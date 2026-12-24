@@ -366,6 +366,16 @@ describe("Agent report context pages", () => {
     expect(toAgentReportContext(missing, 24_000)).toEqual(missing);
   });
 
+  it("keeps a pending report block and reserves its wider completeness", () => {
+    const { store } = setup(2);
+    const read = store.getReportSources({ language: "zh-TW", ...WEEK, limit: SESSION_DIGESTS_PAGE_LIMIT });
+    if (read.outcome !== "report_sources" || !read.report) throw new Error("Expected a first page");
+    const completeness = { state: "pending", projection: "session_paths", reason: "newer_version" } as const;
+    const report = { ...read.report, completeness };
+    expect(agentReportFrameLength(report, 24_000)).toBeGreaterThan(agentReportFrameLength(read.report, 24_000));
+    expect(toAgentReport({ ...read, report }, 24_000).completeness).toMatchObject(completeness);
+  });
+
   it("keeps the full report whole except sessionTruncation and the Web's evidence page", () => {
     const { store } = setup(2);
     const report = store.getReport({ language: "zh-TW", ...WEEK, includeAllEvidence: true });
