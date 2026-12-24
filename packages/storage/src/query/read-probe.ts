@@ -22,6 +22,22 @@ export interface ReadProbeSqlTotals {
   unboundedSteps: string[];
   /** SQLite virtual-machine steps of every execution, triggers included; undefined where Node has no `stat` (see `vmStepsAvailable`). */
   vmSteps?: number;
+  /** This statement's share of `ReadProbeTotals.writeLock`; undefined where none of its executions ran under the lock. */
+  lockExecutions?: number;
+  lockVmSteps?: number;
+}
+
+/**
+ * @internal test-only. Work under the write lock (#680). A segment opens when a `BEGIN IMMEDIATE` or `BEGIN EXCLUSIVE` passed to `exec`
+ * succeeds and closes when its connection is no longer in a transaction (COMMIT, END, ROLLBACK but not ROLLBACK TO, a
+ * statement SQLite rolled back, or a close). An execution counts when a segment was open at any point of it.
+ */
+export interface ReadProbeWriteLock {
+  /** Write transactions opened. */
+  transactions: number;
+  executions: number;
+  /** Undefined where `ReadProbeTotals.vmSteps` is. */
+  vmSteps?: number;
 }
 
 export interface ReadProbeTotals {
@@ -42,6 +58,11 @@ export interface ReadProbeTotals {
    * `StatementSync.stat` (before Node 26.8).
    */
   vmSteps?: number;
+  /**
+   * The part of the work above done while this process held a write transaction, on whichever connection; undefined
+   * where none was opened.
+   */
+  writeLock?: ReadProbeWriteLock;
   /**
    * Rows the probed connections wrote (SQLite's total_changes), the writes FTS5 makes to its shadow tables through its
    * own statements included. Those statements are invisible to `executions` and `vmSteps`; their row count is the
@@ -85,6 +106,9 @@ export class ReadProbeUncountedError extends Error {
 const TRANSACTION_CONTROL =
   /^\s*(?:BEGIN(?:\s+(?:DEFERRED|IMMEDIATE|EXCLUSIVE))?(?:\s+TRANSACTION)?|COMMIT|END|ROLLBACK(?:\s+TO(?:\s+SAVEPOINT)?\s+\w+)?|SAVEPOINT\s+\w+|RELEASE(?:\s+SAVEPOINT)?\s+\w+)\s*;?\s*$/i;
 
+/** `exec` SQL that takes the write lock as it starts. */
+const WRITE_TRANSACTION = /^\s*BEGIN\s+(?:IMMEDIATE|EXCLUSIVE)\b/i;
+
 /**
  * The live probe. Probes do not nest, so there is at most one. `owned` holds the statements this probe prepared or runs
  * itself: a statement from an earlier probe is not in it, so a statement cache cannot carry work from one probe into the
@@ -94,7 +118,25 @@ interface Probe {
   totals: ReadProbeTotals;
   owned: WeakSet<StatementSync>;
   open: Set<() => void>;
+  /** Connections with a write transaction open, as far as the last look (`lockHeld`). */
+  locked: Set<DatabaseSync>;
   live: boolean;
+}
+
+/** Whether any connection still holds the write transaction the probe saw it open. */
+function lockHeld(probe: Probe): boolean {
+  for (const db of probe.locked) if (!db.isOpen || !db.isTransaction) probe.locked.delete(db);
+  return probe.locked.size > 0;
+}
+
+/** Whether the lock was held as an execution began, and how many transactions had been opened by then. */
+interface LockMark {
+  held: boolean;
+  transactions: number;
+}
+
+function lockMark(probe: Probe): LockMark {
+  return { held: lockHeld(probe), transactions: probe.totals.writeLock?.transactions ?? 0 };
 }
 
 function excerpt(sql: string): string {
@@ -427,7 +469,13 @@ function wrapStatement(
     }
     return total;
   };
-  const record = (rows: readonly unknown[], started: number, args: readonly unknown[], read = true): void => {
+  const record = (
+    rows: readonly unknown[],
+    started: number,
+    mark: LockMark,
+    args: readonly unknown[],
+    read = true,
+  ): void => {
     const sqlTotals = entry();
     if (!sqlTotals) return;
     if (read && !planRead) {
@@ -437,6 +485,13 @@ function wrapStatement(
         sqlTotals.unboundedSteps = steps;
         totals.unbounded.push({ sql: key, steps });
       }
+    }
+    // Held as it began, or a transaction opened while it ran (an iteration pulled across one).
+    const underLock = mark.held || (totals.writeLock?.transactions ?? 0) > mark.transactions;
+    const lock = underLock ? totals.writeLock : undefined;
+    if (lock) {
+      lock.executions += 1;
+      sqlTotals.lockExecutions = (sqlTotals.lockExecutions ?? 0) + 1;
     }
     let bytes = 0;
     for (const row of rows) bytes += rowBytes(row);
@@ -458,6 +513,10 @@ function wrapStatement(
       const steps = counted.stat("vmStep");
       totals.vmSteps! += steps;
       sqlTotals.vmSteps! += steps;
+      if (lock) {
+        lock.vmSteps! += steps;
+        sqlTotals.lockVmSteps = (sqlTotals.lockVmSteps ?? 0) + steps;
+      }
     }
   };
   // An iteration of this statement that was pulled but not finished: a new execution resets the statement, so the
@@ -473,18 +532,20 @@ function wrapStatement(
       if (property === "all") {
         return (...args: never[]) => {
           begin();
+          const mark = lockMark(probe);
           const started = performance.now();
           const rows = target.all(...args);
-          record(rows, started, args);
+          record(rows, started, mark, args);
           return rows;
         };
       }
       if (property === "get") {
         return (...args: never[]) => {
           begin();
+          const mark = lockMark(probe);
           const started = performance.now();
           const row = target.get(...args);
-          record(row === undefined ? [] : [row], started, args);
+          record(row === undefined ? [] : [row], started, mark, args);
           return row;
         };
       }
@@ -493,6 +554,7 @@ function wrapStatement(
         // first: an iterator pulled by hand and never returned still counts what it ran.
         return function* (...args: never[]) {
           begin();
+          const mark = lockMark(probe);
           const started = performance.now();
           const pulled: unknown[] = [];
           let settled = false;
@@ -501,7 +563,7 @@ function wrapStatement(
             settled = true;
             probe.open.delete(settle);
             if (unfinished === settle) unfinished = undefined;
-            record(pulled, started, args);
+            record(pulled, started, mark, args);
           };
           unfinished = settle;
           probe.open.add(settle);
@@ -518,9 +580,10 @@ function wrapStatement(
       if (property === "run") {
         return (...args: never[]) => {
           begin();
+          const mark = lockMark(probe);
           const started = performance.now();
           const result = target.run(...args);
-          record([], started, [], false);
+          record([], started, mark, [], false);
           return result;
         };
       }
@@ -557,7 +620,7 @@ function emptyTotals(): ReadProbeTotals {
 
 function beginProbe(): Probe {
   if (activeProbe) throw new Error("Read probes cannot be nested.");
-  activeProbe = { totals: emptyTotals(), owned: new WeakSet(), open: new Set(), live: true };
+  activeProbe = { totals: emptyTotals(), owned: new WeakSet(), open: new Set(), locked: new Set(), live: true };
   return activeProbe;
 }
 
@@ -650,6 +713,35 @@ function guardMethod(
 }
 
 /*
+ * Follows the write transactions of every connection through `exec`, the route all transaction control takes here (a
+ * statement or `exec` script that is not one transaction-control statement is uncounted work and fails the probe). A
+ * segment opens only once the BEGIN has succeeded, so one refused with SQLITE_BUSY opens none.
+ */
+function followWriteLock(probe: Probe): () => void {
+  const prototype = sqlitePrototypes().database as unknown as Record<string, Method>;
+  const original = prototype.exec!;
+  prototype.exec = function (this: DatabaseSync, ...args: unknown[]) {
+    if (!probe.live) return original.apply(this, args);
+    // Before the statement: a transaction SQLite ended by itself must not pass for the one this call may open.
+    lockHeld(probe);
+    const result = original.apply(this, args);
+    if (WRITE_TRANSACTION.test(String(args[0]))) {
+      const lock = (probe.totals.writeLock ??= {
+        transactions: 0,
+        executions: 0,
+        ...(probe.totals.vmSteps === undefined ? {} : { vmSteps: 0 }),
+      });
+      lock.transactions += 1;
+      probe.locked.add(this);
+    } else lockHeld(probe);
+    return result;
+  };
+  return () => {
+    prototype.exec = original;
+  };
+}
+
+/*
  * Lists the work the probe cannot count while it is live: a statement this probe did not prepare (before the probe, in
  * an earlier probe, or on a connection `withReadProbe` does not watch; a statement has no handle on its database, so the
  * check is by statement), `exec` SQL other than transaction control on any connection, and the routes of
@@ -670,6 +762,7 @@ function guardUncounted(probe: Probe): () => void {
       TRANSACTION_CONTROL.test(String(sql)) ? undefined : `exec: ${excerpt(String(sql))}`,
     ),
   );
+  undo.push(followWriteLock(probe));
   for (const route of uncountedRoutes()) {
     if (!route.prototype) continue;
     for (const method of route.methods)

@@ -240,6 +240,15 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "lockTransactions": 2,
+        "lockExecutions": 5,
+        "lockVmSteps": 85
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "report fixed-source context page": [
@@ -350,6 +359,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "lockTransactions": 1,
+        "lockExecutions": 11,
+        "lockVmSteps": 3734
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "report Agent context budget": [
@@ -452,6 +470,15 @@
       },
       "issue": "#659",
       "reason": "The report context has one form: projection names no view, and readWith names only the read of a whole Session"
+    },
+    {
+      "to": {
+        "lockTransactions": 1,
+        "lockExecutions": 35,
+        "lockVmSteps": 920365
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "report Agent context later page": [
@@ -561,6 +588,15 @@
       },
       "issue": "#659",
       "reason": "The report context has one form: projection names no view, and readWith names only the read of a whole Session"
+    },
+    {
+      "to": {
+        "lockTransactions": 1,
+        "lockExecutions": 11,
+        "lockVmSteps": 3734
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "getAttention (suppressed preferences)": [
@@ -781,6 +817,15 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "lockTransactions": 2,
+        "lockExecutions": 5,
+        "lockVmSteps": 85
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": [
@@ -2103,6 +2148,15 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "lockTransactions": 2,
+        "lockExecutions": 5,
+        "lockVmSteps": 85
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "metadata follow-up counts": [
@@ -2170,6 +2224,15 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "lockTransactions": 1,
+        "lockExecutions": 131472,
+        "lockVmSteps": 4320706
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "requestKnowledgeCandidates selection": [
@@ -2214,6 +2277,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "lockTransactions": 1,
+        "lockExecutions": 6,
+        "lockVmSteps": 284983
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "getContext with knowledge backlog (cold token)": [
@@ -2325,6 +2397,15 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "lockTransactions": 2,
+        "lockExecutions": 5,
+        "lockVmSteps": 85
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "getContext with knowledge backlog (warm token)": [
@@ -2428,6 +2509,15 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "lockTransactions": 2,
+        "lockExecutions": 5,
+        "lockVmSteps": 85
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "getContext (project with pages)": [
@@ -2523,6 +2613,15 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "lockTransactions": 2,
+        "lockExecutions": 5,
+        "lockVmSteps": 85
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "getContext (related pending items)": [
@@ -2640,6 +2739,15 @@
       },
       "issue": "#659",
       "reason": "The answer no longer sends the caller's own task and paths back; the read work has not regressed."
+    },
+    {
+      "to": {
+        "lockTransactions": 2,
+        "lockExecutions": 5,
+        "lockVmSteps": 85
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge)": [
@@ -2742,6 +2850,15 @@
       },
       "issue": "#659",
       "reason": "The answer no longer sends the caller's own task and paths back; the read work has not regressed."
+    },
+    {
+      "to": {
+        "lockTransactions": 2,
+        "lockExecutions": 5,
+        "lockVmSteps": 85
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge, after a write)": [
@@ -2902,6 +3019,15 @@
       },
       "issue": "#659",
       "reason": "The answer no longer sends the caller's own task and paths back; the read work has not regressed."
+    },
+    {
+      "to": {
+        "lockTransactions": 2,
+        "lockExecutions": 5,
+        "lockVmSteps": 85
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "getContext (task only, inferred-path Knowledge)": [
@@ -3019,6 +3145,15 @@
       },
       "issue": "#659",
       "reason": "The answer no longer sends the caller's own task and paths back; the read work has not regressed."
+    },
+    {
+      "to": {
+        "lockTransactions": 2,
+        "lockExecutions": 5,
+        "lockVmSteps": 85
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": [
@@ -3154,6 +3289,15 @@
       },
       "issue": "#659",
       "reason": "With no placed row to move out of the way, the move's UPDATE no longer runs: one statement less per finalize."
+    },
+    {
+      "to": {
+        "lockTransactions": 1,
+        "lockExecutions": 12,
+        "lockVmSteps": 1541
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "finalizeSession (changed files, Knowledge review)": [
@@ -3274,6 +3418,15 @@
       },
       "issue": "#659",
       "reason": "With no placed row to move out of the way, the move's UPDATE no longer runs: one statement less per finalize."
+    },
+    {
+      "to": {
+        "lockTransactions": 1,
+        "lockExecutions": 12,
+        "lockVmSteps": 1541
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "listKnowledgePages (staleness)": [
@@ -3419,6 +3572,15 @@
       },
       "issue": "#659",
       "reason": "With no placed row to move out of the way, the move's UPDATE no longer runs: one statement less per finalize."
+    },
+    {
+      "to": {
+        "lockTransactions": 1,
+        "lockExecutions": 12,
+        "lockVmSteps": 1541
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "MCP guarded finalize (schema check)": [
@@ -3532,6 +3694,15 @@
       },
       "issue": "#659",
       "reason": "With no placed row to move out of the way, the move's UPDATE no longer runs: one statement less per finalize."
+    },
+    {
+      "to": {
+        "lockTransactions": 1,
+        "lockExecutions": 14,
+        "lockVmSteps": 1573
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "getMcpRuntimeStatus (cached identity)": [
@@ -4523,6 +4694,15 @@
       },
       "issue": "#659",
       "reason": "The answer no longer sends the caller's own task and paths back; the read work has not regressed."
+    },
+    {
+      "to": {
+        "lockTransactions": 4,
+        "lockExecutions": 45,
+        "lockVmSteps": 361905
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "searchKnowledge (staleness)": [
@@ -5292,6 +5472,15 @@
       },
       "issue": "#659",
       "reason": "A Session excerpt of a review that has nothing to show says what the Session was"
+    },
+    {
+      "to": {
+        "lockTransactions": 3,
+        "lockExecutions": 523,
+        "lockVmSteps": 259915
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "agentReview (200 possibly stale Knowledge: snapshot, first context page)": [
@@ -5412,6 +5601,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "lockTransactions": 3,
+        "lockExecutions": 228,
+        "lockVmSteps": 118891
+      },
+      "issue": "#659",
+      "reason": "Counts the work done while the write lock is held (#680)"
     }
   ],
   "listAgentReviewPending (10 projects, 1,400 pending decisions: counts only)": [
