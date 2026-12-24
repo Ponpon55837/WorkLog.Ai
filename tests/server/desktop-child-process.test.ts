@@ -252,7 +252,7 @@ describe("desktop child over IPC (real process)", () => {
 
   it("refuses to run without an IPC channel and says so", async () => {
     const sandbox = newSandbox();
-    const entry = sandbox.spawnEntry(ENTRY);
+    const entry = sandbox.spawnEntry(ENTRY, [], { LC_ALL: "zh_TW.UTF-8" });
 
     expect(await entry.exited).toBe(2);
     expect(entry.stderr()).toContain("桌面 App");

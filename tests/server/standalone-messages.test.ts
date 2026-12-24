@@ -53,29 +53,29 @@ function connections(): SystemAgentConnections {
 
 describe("command names in messages", () => {
   it("names pnpm commands in a checkout and work-intelligence commands standalone", () => {
-    expect(describeListenError({ code: "EADDRINUSE" }, 3210, false)).toContain("pnpm check");
-    expect(describeListenError({ code: "EADDRINUSE" }, 3210, true)).toContain("work-intelligence check");
-    expect(describeListenError({ code: "EADDRINUSE" }, 3210, true)).not.toContain("pnpm");
-    expect(describeListenError(new Error("x"), 3210, true)).toContain("work-intelligence check");
+    expect(describeListenError({ code: "EADDRINUSE" }, 3210, false, "zh-TW")).toContain("pnpm check");
+    expect(describeListenError({ code: "EADDRINUSE" }, 3210, true, "zh-TW")).toContain("work-intelligence check");
+    expect(describeListenError({ code: "EADDRINUSE" }, 3210, true, "zh-TW")).not.toContain("pnpm");
+    expect(describeListenError(new Error("x"), 3210, true, "zh-TW")).toContain("work-intelligence check");
 
-    const staleHooks = collectStartupHints({ inspectConnections: connections, standalone: true });
+    const staleHooks = collectStartupHints({ language: "zh-TW", inspectConnections: connections, standalone: true });
     expect(staleHooks.join("\n")).toContain("work-intelligence setup");
     expect(staleHooks.join("\n")).toContain("work-intelligence setup-agents");
     expect(staleHooks.join("\n")).not.toContain("pnpm");
-    expect(collectStartupHints({ inspectConnections: connections, standalone: false }).join("\n")).toContain(
-      "pnpm bootstrap",
-    );
+    expect(
+      collectStartupHints({ language: "zh-TW", inspectConnections: connections, standalone: false }).join("\n"),
+    ).toContain("pnpm bootstrap");
 
-    expect(trackUsage(false)).toContain("pnpm track <資料夾>");
-    expect(trackUsage(true)).toContain("work-intelligence track <資料夾>");
-    expect(trackUsage(true)).not.toContain("pnpm");
+    expect(trackUsage(false, "zh-TW")).toContain("pnpm track <資料夾>");
+    expect(trackUsage(true, "zh-TW")).toContain("work-intelligence track <資料夾>");
+    expect(trackUsage(true, "zh-TW")).not.toContain("pnpm");
 
-    const usage = databaseUsage(true);
+    const usage = databaseUsage(true, undefined, "zh-TW");
     expect(usage).toContain("work-intelligence db backups --delete <檔名>");
     expect(usage).toContain("work-intelligence track <資料夾>");
     expect(usage).not.toContain("pnpm");
-    expect(databaseUsage(false)).toContain("pnpm db:backups --delete <檔名>");
-    expect(databaseUsage(false)).toContain("pnpm dev／pnpm start:server");
+    expect(databaseUsage(false, undefined, "zh-TW")).toContain("pnpm db:backups --delete <檔名>");
+    expect(databaseUsage(false, undefined, "zh-TW")).toContain("pnpm dev／pnpm start:server");
   });
 
   it("uses standalone names in database CLI errors and the busy-database diagnosis", async () => {
@@ -90,6 +90,7 @@ describe("command names in messages", () => {
     expect(errors.join("\n")).not.toContain("pnpm");
 
     const lines = await diagnoseDatabaseInUse("/unused", {
+      language: "zh-TW",
       standalone: true,
       platform: "linux",
       port: 3999,
@@ -105,6 +106,7 @@ describe("command names in messages", () => {
   it("uses standalone names in track errors", async () => {
     const errors: string[] = [];
     const exitCode = await runTrackCommand([], {
+      language: "zh-TW",
       standalone: true,
       withStore: () => {
         throw new Error("unused");

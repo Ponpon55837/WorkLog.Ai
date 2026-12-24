@@ -489,7 +489,7 @@ describe("shared monorepo sources", () => {
       error: (message) => messages.error.push(message),
       invocationDirectory: tmpdir(),
       usage: fixture.context,
-      usageLocale: "en",
+      language: "en-US",
     };
 
     expect(await runDatabaseCli(["usage", "--json", "--project", "devtools"], dependencies)).toBe(0);
@@ -556,7 +556,7 @@ describe("db usage (pnpm usage:report)", () => {
       error: (message) => messages.error.push(message),
       invocationDirectory,
       usage: fixture.context,
-      usageLocale: "en",
+      language: "en-US",
     };
     return { messages, dependencies };
   }
@@ -592,7 +592,7 @@ describe("db usage (pnpm usage:report)", () => {
 
     expect(await runDatabaseCli(["usage", "--json", "--project", fixture.projectRoot], dependencies)).toBe(0);
     expect(await runDatabaseCli(["usage", "--json"], dependencies)).toBe(0);
-    expect(await runDatabaseCli(["usage", "--project", "nope"], dependencies)).toBe(1);
+    expect(await runDatabaseCli(["usage", "--project", "nope"], { ...dependencies, language: "zh-TW" })).toBe(1);
     expect(await runDatabaseCli(["usage", "--since", "yesterday-ish"], dependencies)).toBe(2);
     expect(await runDatabaseCli(["usage", "--json", "--for-agent"], dependencies)).toBe(2);
     expect(messages.error.join("\n")).toContain("找不到記錄中的專案");

@@ -1,0 +1,2133 @@
+## cli  -> 0
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli --help -> 0
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli maintain --help -> 0
+用法：
+  pnpm db:maintain  備份後檢查、整理資料庫並重建搜尋索引
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli repair-instants --help -> 0
+用法：
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]  列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+
+repair-instants 選項：
+  "--read=<原文>" "--as=<時間>"       為一段列出的原文指定時間（可重複，每個 --read 後緊接它的 --as）
+  "--read-hex=<UTF-8 十六進位>"       同 --read；原文含引號、$、%、\ 等各種 shell 會改寫的字元時，列出的命令用這個寫法
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli redact --help -> 0
+用法：
+  pnpm db:redact [--dry-run]                      唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                          先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]  預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli backup --help -> 0
+用法：
+  pnpm db:backup  立即備份（存到資料庫旁的 backups/）
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli backups --help -> 0
+用法：
+  pnpm db:backups                列出備份與總大小
+  pnpm db:backups --delete <檔名>  確認後刪除一份備份
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli export --help -> 0
+用法：
+  pnpm db:export <檔案>                     把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]               匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]  匯出單一專案為可攜式 JSON
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli import --help -> 0
+用法：
+  pnpm db:import <檔案> [選項]  預覽後合併匯入可攜式 JSON
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli restore --help -> 0
+用法：
+  pnpm db:restore <檔案> [選項]  用匯出或備份的檔案取代目前的資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli track -h -> 0
+用法：
+  pnpm track <資料夾> [--name <名稱>] [--yes]
+
+把一個專案加入並設為「記錄中」。會先顯示預覽，確認後才寫入。
+  --name <名稱>   專案名稱；預設使用資料夾名稱
+  --yes           略過確認直接套用（非互動環境沒有 --yes 時只顯示預覽）
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli usage -h -> 0
+用法：
+  pnpm usage:report [--project <名稱或根目錄>]... [--all] [--since <ISO>] [--until <ISO>] [--json] [--for-agent]
+
+統計本機 Claude Code／Codex 紀錄的 Agent 用量（只有次數、token 與工具名稱，不含訊息內容或路徑）。
+  --project <名稱或根目錄>   只統計這個記錄中的專案（可重複）；預設為目前資料夾所在的專案，找不到則為全部
+  --all                      統計全部記錄中的專案
+  --since <ISO> / --until <ISO>   時間範圍
+  --json                     輸出彙總 JSON（與 Dashboard 相同的欄位）
+  --for-agent                輸出可貼給 Agent 的純文字報告
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## standalone help
+用法：
+  work-intelligence db maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  work-intelligence db repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  work-intelligence db redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  work-intelligence db redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  work-intelligence db redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  work-intelligence db backup                                              立即備份（存到資料庫旁的 backups/）
+  work-intelligence db backups                                             列出備份與總大小
+  work-intelligence db backups --delete <檔名>                               確認後刪除一份備份
+  work-intelligence db export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  work-intelligence db export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  work-intelligence db export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  work-intelligence db import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  work-intelligence db restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  work-intelligence track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  work-intelligence usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（work-intelligence start），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+用法：
+  work-intelligence track <資料夾> [--name <名稱>] [--yes]
+
+把一個專案加入並設為「記錄中」。會先顯示預覽，確認後才寫入。
+  --name <名稱>   專案名稱；預設使用資料夾名稱
+  --yes           略過確認直接套用（非互動環境沒有 --yes 時只顯示預覽）
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli nope -> 1
+[stderr] 錯誤：未知的指令：nope
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli backup --nope -> 1
+[stderr] 錯誤：看不懂的選項：--nope（若這是以 - 開頭的路徑或名稱，請寫成 ./--nope）
+
+用法：
+  pnpm db:backup  立即備份（存到資料庫旁的 backups/）
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli backup  -> 1
+[stderr] 錯誤：參數不可以是空字串。
+
+用法：
+  pnpm db:backup  立即備份（存到資料庫旁的 backups/）
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli backups --delete -> 1
+[stderr] 錯誤：--delete 需要一個值。
+
+用法：
+  pnpm db:backups                列出備份與總大小
+  pnpm db:backups --delete <檔名>  確認後刪除一份備份
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli export --out -x -> 1
+[stderr] 錯誤：--out 的值不可以像選項：-x（若值以 - 開頭，請寫成 --out=-x）
+
+用法：
+  pnpm db:export <檔案>                     把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]               匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]  匯出單一專案為可攜式 JSON
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli maintain extra -> 1
+[stderr] 錯誤：pnpm db:maintain 不接受參數。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli maintain -> 0
+維護完成：備份 backup.sqlite；重新索引 1 筆 Session、2 筆 Knowledge，共 3 個搜尋段落與 4 個路徑。
+doctor 已記錄最近一次維護結果。
+## cli maintain -> 1
+[stderr] 錯誤：in use
+可能是其他程式開著這個資料庫檔（例如雲端同步或資料庫檢視工具）。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli repair-instants extra -> 1
+[stderr] 錯誤：用法：pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]（每個 --read 後緊接它的 --as）
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli repair-instants --as=2026-01-01 -> 1
+[stderr] 錯誤：--as=2026-01-01 前面沒有對應的 --read。
+用法：pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]（每個 --read 後緊接它的 --as）
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli repair-instants --read=a --read=b -> 1
+[stderr] 錯誤：--read 的原文 "a" 後面要先接它的 --as。
+用法：pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]（每個 --read 後緊接它的 --as）
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli repair-instants --read=a -> 1
+[stderr] 錯誤：--read 的原文 "a" 後面要接它的 --as。
+用法：pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]（每個 --read 後緊接它的 --as）
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli repair-instants --read-hex=zz --as=2026-01-01 -> 1
+[stderr] 錯誤：--read-hex=zz 不是一段 UTF-8 文字的十六進位寫法。
+用法：pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]（每個 --read 後緊接它的 --as）
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli repair-instants -> 0
+升級改寫的時間（欄位與筆數）：
+  sessions.started_at 2
+警告：Session s1 的開始時間 A 晚於完成時間 B；已照指定的時間存入，讀取時不把它當成開始時間。
+警告：Session s2 的完成時間 C 早於建立時間 D；已照指定的時間存入。
+升級完成；重新啟動 Work Intelligence 即可使用。
+## cli repair-instants -> 0
+沒有升級無法保存的時間；重新啟動 Work Intelligence 即可完成升級。
+## cli redact --apply --dry-run -> 1
+[stderr] 錯誤：敏感資料整理只接受 `pnpm db:redact [--dry-run]` 或 `pnpm db:redact --apply`。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli redact --all -> 1
+[stderr] 錯誤：範圍參數只用於私密區塊整理，請加上 --private-blocks。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli redact --private-blocks -> 1
+[stderr] 錯誤：私密區塊整理需要範圍：--all、--project、--session、--before 或 --field 至少一項。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli redact --private-blocks --project=a --project=b -> 1
+[stderr] 錯誤：--project 只能指定一次。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli redact -> 0
+唯讀預覽：涉及 0 筆 Session；各類型遮蔽數量：0。
+## cli redact --private-blocks --field=sessions.work_summary_json -> 0
+  s1 sessions.notes：1 個區塊、1 列
+  （不屬於 Session）k1 knowledge.body：2 個區塊、1 列
+唯讀預覽：範圍內有 3 個以文字保存的 <private> 區塊；加上 --apply 才會遮蔽，遮蔽後無法復原。
+唯讀預覽：涉及 2 筆 Session；各類型遮蔽數量：token 3、password 1。
+另外會更新 2 項摘要內容：這些是現行未結事項（或決策）在 sessions.work_summary_json 裡的同一段文字，只套用憑證規則。
+1 筆現行項目含私密區塊，這次沒有處理。要一起整理，請把 sessions.work_summary_json 加進 --field。
+1 筆現行未結事項（或決策）會跟著摘要一起更新。
+1 筆含未成對的私密標籤，無法判定範圍，沒有處理。
+清單裡已退出的舊項目這次沒有處理；摘要整理過後，跨項區塊的中段就認不出來。要一起整理，請在同一次把 outstanding_items.text、session_decisions.text 加進 --field。
+## cli redact --private-blocks --all --apply -> 0
+  s1 sessions.notes：1 個區塊、1 列
+  （不屬於 Session）k1 knowledge.body：2 個區塊、1 列
+私密區塊整理完成：遮蔽 3 個區塊。已遮蔽的內容無法復原，只能從整理前備份取回。
+整理完成：涉及 2 筆 Session；各類型遮蔽數量：token 3、password 1。
+另外更新了 2 項摘要內容：這些是現行未結事項（或決策）在 sessions.work_summary_json 裡的同一段文字，只套用憑證規則。
+1 筆現行項目含私密區塊，這次沒有處理。要一起整理，請把 sessions.work_summary_json 加進 --field。
+1 筆現行未結事項（或決策）跟著摘要一起更新。
+1 筆含未成對的私密標籤，無法判定範圍，沒有處理。
+整理前備份：before.sqlite。舊備份與舊匯出仍可能保留原始文字，請在備份管理中檢視。
+## cli backup extra -> 1
+[stderr] 錯誤：pnpm db:backup 不接受參數：extra
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli backups -> 0
+備份清單（自動保留 3 份、其他備份保留 3 份）：
+目前沒有備份。
+總計 0 份，<SIZE>。
+## cli backup -> 0
+已備份：cli-manual-<STAMP>.sqlite（手動保留 3 份、自動保留 3 份）
+## cli backups -> 0
+備份清單（自動保留 3 份、其他備份保留 3 份）：
+手動 | <TIME> | <SIZE> | cli-manual-<STAMP>.sqlite
+總計 1 份，<SIZE>。
+## cli backups --delete missing.sqlite -> 1
+[stderr] 錯誤：找不到這份備份。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli backups stray -> 1
+[stderr] 錯誤：備份管理只接受 `pnpm db:backups` 或 `pnpm db:backups --delete <檔名>`。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli backups --delete cli-manual-<STAMP>.sqlite -> 0
+已取消刪除，備份仍保留。
+## cli backups --delete cli-manual-<STAMP>.sqlite -> 1
+[stderr] 錯誤：刪除備份前必須互動確認；請在互動終端重新執行。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli backups --delete cli-manual-<STAMP>.sqlite -> 0
+已刪除：cli-manual-<STAMP>.sqlite（手動）。
+備份清單（自動保留 3 份、其他備份保留 3 份）：
+目前沒有備份。
+總計 0 份，<SIZE>。
+## cli export -> 1
+[stderr] 錯誤：請指定匯出檔案的路徑。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli export a b -> 1
+[stderr] 錯誤：看不懂的參數：b
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli export --all stray -> 1
+[stderr] 錯誤：看不懂的參數：stray
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli export --all --project=Alpha -> 1
+[stderr] 錯誤：--all 與 --project 不能同時使用。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli export --out=a.json --out=b.json -> 1
+[stderr] 錯誤：--project 與 --out 各只能指定一次。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli export --project=Nope -> 1
+[stderr] 錯誤：找不到專案「Nope」。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli export --out=all.json -> 0
+已匯出到 <TMP>/all.json（<SIZE>）。JSON 未加密，請妥善保管。
+## cli export snapshot.sqlite -> 0
+已匯出到 <TMP>/snapshot.sqlite（<SIZE>）。這個檔案包含全部工作記錄，請妥善保管。
+## cli import -> 1
+[stderr] 錯誤：請指定要匯入的 JSON 檔案。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli import a b -> 1
+[stderr] 錯誤：看不懂的參數：b
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli import all.json --project=a --project=b -> 1
+[stderr] 錯誤：--project 與 --strategy 各只能指定一次。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli import all.json --strategy=other -> 1
+[stderr] 錯誤：--strategy 只接受 merge 或 newer-wins。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli import all.json --remap-root=bad -> 1
+[stderr] 錯誤：--remap-root 需要 <舊路徑>=<新路徑>。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli import broken.json -> 1
+[stderr] 錯誤：匯入檔不是有效的 JSON。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli import all.json --dry-run -> 0
+匯入專案：Alpha
+位置：Alpha | 匯出路徑 <TMP>/project-a | 套用路徑 <TMP>/project-a | 找到資料夾
+新增 0 筆、略過 1 筆、衝突 0 筆。
+明細：專案新增 0、Session 新增 0、Knowledge 新增 0。
+合併策略：只新增
+將以匯入資料更新 0 筆、保留本機較新 0 筆、知識頁版本重新編號 0 筆。
+僅預覽，資料沒有變更。
+## cli import all.json -> 1
+匯入專案：Alpha
+位置：Alpha | 匯出路徑 <TMP>/project-a | 套用路徑 <TMP>/project-a | 找到資料夾
+新增 0 筆、略過 1 筆、衝突 0 筆。
+明細：專案新增 0、Session 新增 0、Knowledge 新增 0。
+合併策略：只新增
+將以匯入資料更新 0 筆、保留本機較新 0 筆、知識頁版本重新編號 0 筆。
+[stderr] 錯誤：匯入前必須互動確認；非互動環境請加上 --dry-run，並在互動終端重新執行正式匯入。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli import all.json -> 0
+匯入專案：Alpha
+位置：Alpha | 匯出路徑 <TMP>/project-a | 套用路徑 <TMP>/project-a | 找到資料夾
+新增 0 筆、略過 1 筆、衝突 0 筆。
+明細：專案新增 0、Session 新增 0、Knowledge 新增 0。
+合併策略：只新增
+將以匯入資料更新 0 筆、保留本機較新 0 筆、知識頁版本重新編號 0 筆。
+已取消匯入，資料沒有變更。
+## cli import all.json -> 0
+匯入專案：Alpha
+位置：Alpha | 匯出路徑 <TMP>/project-a | 套用路徑 <TMP>/project-a | 找到資料夾
+新增 0 筆、略過 1 筆、衝突 0 筆。
+明細：專案新增 0、Session 新增 0、Knowledge 新增 0。
+合併策略：只新增
+將以匯入資料更新 0 筆、保留本機較新 0 筆、知識頁版本重新編號 0 筆。
+匯入完成：新增 0 筆，更新 0 筆，保留本機 0 筆，略過 1 筆，衝突 0 筆。
+檔案中的資料這裡都已經有了，資料沒有變更，也沒有建立備份。
+## cli import all.json -> 0
+略過「Gone」：選擇的位置不是可用資料夾。
+匯入專案：Gone、Here
+位置：Gone | 匯出路徑 /gone | 套用路徑 /gone | 這台電腦找不到資料夾
+位置：Here | 匯出路徑 <TMP>/project-a | 套用路徑 <TMP>/project-a | 找到資料夾
+新增 6 筆、略過 6 筆、衝突 6 筆。
+明細：專案新增 1、Session 新增 2、Knowledge 新增 3。
+合併策略：較新者優先
+將以匯入資料更新 6 筆、保留本機較新 6 筆、知識頁版本重新編號 6 筆。
+取代本機過時決策：6 筆（以 Session 摘要的決策為準）
+進行中的請求：1 個不帶入（連同提交與項目）；在匯出的電腦完成後再匯出一次即可帶入。
+專案慣例：1 筆不會保留（超過每個專案 5 筆上限、已封存、需要複查，或匯入的版本改了標題或內文），會以一般 Knowledge 匯入。
+Knowledge 的 Session 引用：1 筆引用其他專案或不存在的 Session，只移除引用（最後確認的 Session 連同確認時間），Knowledge 照常匯入（與升級到 1.8 相同）。
+自動沿用本機路徑：/a → /b（handoff 路徑 1 筆）
+衝突（路徑）：sessions 1 筆：reason（例：x、y）
+衝突（匯入資料較新）：sessions 1 筆：reason（例：x、y）
+衝突（內容不同）：sessions 1 筆：reason（例：x、y）
+衝突（唯一識別值）：sessions 1 筆：reason（例：x、y）
+衝突（依賴連帶）：sessions 1 筆：reason（例：x、y）
+衝突（匯入檔缺少上層資料）：sessions 1 筆：reason（例：x、y）
+衝突（已在本機刪除）：sessions 1 筆：reason（例：x、y）
+匯入完成：新增 6 筆，更新 6 筆，保留本機 6 筆，略過 6 筆，衝突 6 筆。
+匯入前的資料已備份為 import.sqlite。
+新匯入的專案已暫停；確認專案路徑後，可在專案頁啟用記錄。
+## cli import all.json -> 0
+略過「Gone」：選擇的位置不是可用資料夾。
+匯入專案：Gone、Here
+位置：Gone | 匯出路徑 /gone | 套用路徑 /gone | 這台電腦找不到資料夾
+位置：Here | 匯出路徑 <TMP>/project-a | 套用路徑 <TMP>/project-a | 找到資料夾
+新增 6 筆、略過 6 筆、衝突 6 筆。
+明細：專案新增 1、Session 新增 2、Knowledge 新增 3。
+合併策略：較新者優先
+將以匯入資料更新 6 筆、保留本機較新 6 筆、知識頁版本重新編號 6 筆。
+取代本機過時決策：6 筆（以 Session 摘要的決策為準）
+進行中的請求：1 個不帶入（連同提交與項目）；在匯出的電腦完成後再匯出一次即可帶入。
+專案慣例：1 筆不會保留（超過每個專案 5 筆上限、已封存、需要複查，或匯入的版本改了標題或內文），會以一般 Knowledge 匯入。
+Knowledge 的 Session 引用：1 筆引用其他專案或不存在的 Session，只移除引用（最後確認的 Session 連同確認時間），Knowledge 照常匯入（與升級到 1.8 相同）。
+自動沿用本機路徑：/a → /b（handoff 路徑 1 筆）
+衝突（路徑）：sessions 1 筆：reason（例：x、y）
+衝突（匯入資料較新）：sessions 1 筆：reason（例：x、y）
+衝突（內容不同）：sessions 1 筆：reason（例：x、y）
+衝突（唯一識別值）：sessions 1 筆：reason（例：x、y）
+衝突（依賴連帶）：sessions 1 筆：reason（例：x、y）
+衝突（匯入檔缺少上層資料）：sessions 1 筆：reason（例：x、y）
+衝突（已在本機刪除）：sessions 1 筆：reason（例：x、y）
+匯入完成：新增 6 筆，更新 6 筆，保留本機 6 筆，略過 6 筆，衝突 6 筆。
+檔案中的資料這裡都已經有了，資料沒有變更，也沒有建立備份。
+## cli restore -> 1
+[stderr] 錯誤：請指定要還原的檔案。
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli restore a b -> 1
+[stderr] 錯誤：看不懂的參數：b
+
+用法：
+  pnpm db:maintain                                            備份後檢查、整理資料庫並重建搜尋索引
+  pnpm db:repair-instants ["--read=<原文>" "--as=<時間>" ...]     列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）
+  pnpm db:redact [--dry-run]                                  唯讀預覽既有資料的敏感資訊遮蔽數量
+  pnpm db:redact --apply                                      先備份，再遮蔽資料並標記搜尋索引待更新
+  pnpm db:redact --private-blocks <範圍> [--apply]              預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>
+  pnpm db:backup                                              立即備份（存到資料庫旁的 backups/）
+  pnpm db:backups                                             列出備份與總大小
+  pnpm db:backups --delete <檔名>                               確認後刪除一份備份
+  pnpm db:export <檔案>                                         把整份資料匯出成一個 .sqlite 檔，帶到別台電腦
+  pnpm db:export --all [選項]                                   匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）
+  pnpm db:export --project <名稱或 id> [選項]                      匯出單一專案為可攜式 JSON
+  pnpm db:import <檔案> [選項]                                    預覽後合併匯入可攜式 JSON
+  pnpm db:restore <檔案> [選項]                                   用匯出或備份的檔案取代目前的資料
+  pnpm track <資料夾> [--name <名稱>] [--yes]                      預覽後把專案加入並設為記錄中
+  pnpm usage [--project <名稱>] [--all] [--json] [--for-agent]  統計本機 Agent 用量（只有次數與 token）
+
+export 選項：
+  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
+                                    （整份 SQLite 快照請用 db:export <檔案>）
+
+import 選項：
+  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
+  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
+  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
+  --dry-run                         只顯示預覽，不寫入資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli restore a --remap-root= -> 1
+[stderr] 錯誤：--remap-root 需要一個值。
+
+用法：
+  pnpm db:restore <檔案> [選項]  用匯出或備份的檔案取代目前的資料
+
+restore 選項：
+  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）
+
+還原前請先停止 API server（pnpm dev／pnpm start:server），並關閉會啟動 MCP 的 Codex／Claude 對話。
+還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
+資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
+An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.
+
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli track -> 2
+[stderr] 錯誤：請指定要記錄的專案資料夾。
+
+用法：
+  pnpm track <資料夾> [--name <名稱>] [--yes]
+
+把一個專案加入並設為「記錄中」。會先顯示預覽，確認後才寫入。
+  --name <名稱>   專案名稱；預設使用資料夾名稱
+  --yes           略過確認直接套用（非互動環境沒有 --yes 時只顯示預覽）
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli track a b -> 2
+[stderr] 錯誤：看不懂的參數：b
+
+用法：
+  pnpm track <資料夾> [--name <名稱>] [--yes]
+
+把一個專案加入並設為「記錄中」。會先顯示預覽，確認後才寫入。
+  --name <名稱>   專案名稱；預設使用資料夾名稱
+  --yes           略過確認直接套用（非互動環境沒有 --yes 時只顯示預覽）
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli track a --name=x --name=y -> 2
+[stderr] 錯誤：--name 只能指定一次。
+
+用法：
+  pnpm track <資料夾> [--name <名稱>] [--yes]
+
+把一個專案加入並設為「記錄中」。會先顯示預覽，確認後才寫入。
+  --name <名稱>   專案名稱；預設使用資料夾名稱
+  --yes           略過確認直接套用（非互動環境沒有 --yes 時只顯示預覽）
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli track a --name=  -> 2
+[stderr] 錯誤：--name 需要專案名稱。
+
+用法：
+  pnpm track <資料夾> [--name <名稱>] [--yes]
+
+把一個專案加入並設為「記錄中」。會先顯示預覽，確認後才寫入。
+  --name <名稱>   專案名稱；預設使用資料夾名稱
+  --yes           略過確認直接套用（非互動環境沒有 --yes 時只顯示預覽）
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli track missing -> 1
+[stderr] 錯誤：找不到資料夾或無法讀取：<TMP>/missing
+## cli track project-a -> 0
+預覽（尚未寫入任何資料）：
+  專案名稱：Alpha
+  路徑：<TMP>/project-a
+  狀態：未註冊 → 記錄中
+「記錄中」的意思：Agent 可以在這個專案讀取 handoff、Git／worktree 與 source，並保存工作紀錄；其他狀態會安靜略過所有讀取。之後可以在 Web 的「專案」頁暫停或忽略。
+非互動環境：只顯示預覽，資料沒有變更。確認無誤後請加上 --yes 重新執行。
+## cli track project-a/nested -> 0
+預覽（尚未寫入任何資料）：
+  專案名稱：nested
+  路徑：<TMP>/project-a/nested
+  狀態：新增專案 → 記錄中
+  警告：與專案「Alpha」的根目錄重疊（<TMP>/project-a）；兩個專案都可能讀到重疊的檔案。
+「記錄中」的意思：Agent 可以在這個專案讀取 handoff、Git／worktree 與 source，並保存工作紀錄；其他狀態會安靜略過所有讀取。之後可以在 Web 的「專案」頁暫停或忽略。
+非互動環境：只顯示預覽，資料沒有變更。確認無誤後請加上 --yes 重新執行。
+## cli track project-b -> 0
+預覽（尚未寫入任何資料）：
+  專案名稱：project-b
+  路徑：<TMP>/project-b
+  狀態：新增專案 → 記錄中
+「記錄中」的意思：Agent 可以在這個專案讀取 handoff、Git／worktree 與 source，並保存工作紀錄；其他狀態會安靜略過所有讀取。之後可以在 Web 的「專案」頁暫停或忽略。
+已取消，資料沒有變更。
+## cli track project-b --yes -> 0
+即將套用（--yes）：
+  專案名稱：project-b
+  路徑：<TMP>/project-b
+  狀態：新增專案 → 記錄中
+「記錄中」的意思：Agent 可以在這個專案讀取 handoff、Git／worktree 與 source，並保存工作紀錄；其他狀態會安靜略過所有讀取。之後可以在 Web 的「專案」頁暫停或忽略。
+已開始記錄「project-b」（<TMP>/project-b）。
+Dashboard：http://127.0.0.1:3999
+已連線的 Agent 下次讀取時就會生效，不需要重新連線 MCP；完成工作時請 Agent 保存這次工作。
+## cli track project-b -> 0
+「project-b」已在記錄中，資料沒有變更。
+## question
+確認開始記錄這個專案？[y/N] 
+## cli track project-a --name=Renamed -> 0
+預覽（尚未寫入任何資料）：
+  專案名稱：Renamed
+  路徑：<TMP>/project-a
+  狀態：已暫停 → 記錄中
+「記錄中」的意思：Agent 可以在這個專案讀取 handoff、Git／worktree 與 source，並保存工作紀錄；其他狀態會安靜略過所有讀取。之後可以在 Web 的「專案」頁暫停或忽略。
+已開始記錄「Renamed」（<TMP>/project-a）。
+Dashboard：http://127.0.0.1:3999
+已連線的 Agent 下次讀取時就會生效，不需要重新連線 MCP；完成工作時請 Agent 保存這次工作。
+## cli usage extra -> 2
+[stderr] 錯誤：看不懂的參數：extra
+
+用法：
+  pnpm usage:report [--project <名稱或根目錄>]... [--all] [--since <ISO>] [--until <ISO>] [--json] [--for-agent]
+
+統計本機 Claude Code／Codex 紀錄的 Agent 用量（只有次數、token 與工具名稱，不含訊息內容或路徑）。
+  --project <名稱或根目錄>   只統計這個記錄中的專案（可重複）；預設為目前資料夾所在的專案，找不到則為全部
+  --all                      統計全部記錄中的專案
+  --since <ISO> / --until <ISO>   時間範圍
+  --json                     輸出彙總 JSON（與 Dashboard 相同的欄位）
+  --for-agent                輸出可貼給 Agent 的純文字報告
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli usage --since=1 --since=2 -> 2
+[stderr] 錯誤：--since 與 --until 只能各指定一次。
+
+用法：
+  pnpm usage:report [--project <名稱或根目錄>]... [--all] [--since <ISO>] [--until <ISO>] [--json] [--for-agent]
+
+統計本機 Claude Code／Codex 紀錄的 Agent 用量（只有次數、token 與工具名稱，不含訊息內容或路徑）。
+  --project <名稱或根目錄>   只統計這個記錄中的專案（可重複）；預設為目前資料夾所在的專案，找不到則為全部
+  --all                      統計全部記錄中的專案
+  --since <ISO> / --until <ISO>   時間範圍
+  --json                     輸出彙總 JSON（與 Dashboard 相同的欄位）
+  --for-agent                輸出可貼給 Agent 的純文字報告
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli usage --since=nope -> 2
+[stderr] 錯誤：時間格式不正確：nope
+
+用法：
+  pnpm usage:report [--project <名稱或根目錄>]... [--all] [--since <ISO>] [--until <ISO>] [--json] [--for-agent]
+
+統計本機 Claude Code／Codex 紀錄的 Agent 用量（只有次數、token 與工具名稱，不含訊息內容或路徑）。
+  --project <名稱或根目錄>   只統計這個記錄中的專案（可重複）；預設為目前資料夾所在的專案，找不到則為全部
+  --all                      統計全部記錄中的專案
+  --since <ISO> / --until <ISO>   時間範圍
+  --json                     輸出彙總 JSON（與 Dashboard 相同的欄位）
+  --for-agent                輸出可貼給 Agent 的純文字報告
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli usage --json --for-agent -> 2
+[stderr] 錯誤：--json 與 --for-agent 只能擇一。
+
+用法：
+  pnpm usage:report [--project <名稱或根目錄>]... [--all] [--since <ISO>] [--until <ISO>] [--json] [--for-agent]
+
+統計本機 Claude Code／Codex 紀錄的 Agent 用量（只有次數、token 與工具名稱，不含訊息內容或路徑）。
+  --project <名稱或根目錄>   只統計這個記錄中的專案（可重複）；預設為目前資料夾所在的專案，找不到則為全部
+  --all                      統計全部記錄中的專案
+  --since <ISO> / --until <ISO>   時間範圍
+  --json                     輸出彙總 JSON（與 Dashboard 相同的欄位）
+  --for-agent                輸出可貼給 Agent 的純文字報告
+路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
+## cli usage --project=Nope -> 1
+[stderr] 錯誤：找不到記錄中的專案：Nope
+## cli usage -> 1
+[stderr] 錯誤：沒有記錄中的專案可以統計。
+## cli usage -> 1
+[stderr] 錯誤：無法統計 Agent 用量（讀取失敗）。
+## listen EADDRINUSE
+127.0.0.1:3999 已被占用，Work Intelligence 沒有啟動。
+可能已有 Work Intelligence 在執行（開啟 http://127.0.0.1:3999 確認），或其他程式使用了這個 port。
+請停止占用的程式，或設定 WORK_INTELLIGENCE_PORT 改用其他 port；也可以執行 pnpm check 檢查。
+## listen EACCES
+沒有權限使用 127.0.0.1:3999。請設定 WORK_INTELLIGENCE_PORT 改用 1024 以上的 port。
+## listen OTHER
+Work Intelligence 無法在 127.0.0.1:3999 啟動。請執行 pnpm check 檢查。
+## startup hints
+Agent skill 已過期：執行 pnpm bootstrap（或 pnpm setup:agents）同步。
+Codex 保存提醒 hook 使用舊設定：執行 pnpm bootstrap（或 pnpm setup:agents）同步。
+## busy true running 2 linux
+Work Intelligence server 正在 http://127.0.0.1:3999 執行：這是登入自動啟動服務，服務管理器會自動重啟它，Ctrl+C 沒有用。若是登入自動啟動服務，請執行 pnpm service:uninstall 停止，維護完成後執行 pnpm service:install 恢復。
+有 2 個 Agent MCP 連線（Claude Code／Codex 對話）正在使用（依此 checkout 的 MCP 連線計算）：請結束這些對話後重試。
+## busy true running 0 win32
+Work Intelligence server 正在 http://127.0.0.1:3999 執行：這是登入自動啟動服務。若是登入自動啟動服務，請執行 pnpm service:uninstall 停止，維護完成後執行 pnpm service:install 恢復；也可以在工作排程器「結束」名為「Work Intelligence」的工作，維護後執行 pnpm service:install 重新啟動。
+## busy true undefined -1 linux
+Work Intelligence server 正在 http://127.0.0.1:3999 執行：若是用 pnpm start 啟動，請在該終端機按 Ctrl+C。若是登入自動啟動服務，請執行 pnpm service:uninstall 停止，維護完成後執行 pnpm service:install 恢復。
+無法判斷 MCP 連線數。
+## busy true stopped 0 linux
+Work Intelligence server 正在 http://127.0.0.1:3999 執行：請在執行 pnpm start 的終端機按 Ctrl+C。
+## busy false stopped 0 linux
+可能是其他程式開著這個資料庫檔（例如雲端同步或資料庫檢視工具）。
+## standalone help -> 0
+用法：work-intelligence <指令> [選項]
+
+指令：
+  start                                        啟動 Web 介面與 API（http://127.0.0.1:3210；WORK_INTELLIGENCE_PORT 可改 port）
+  mcp                                          以 stdio 啟動 MCP server（供 Agent 連線）
+  track <資料夾> [--name <名稱>] [--yes]        預覽後把專案加入並設為記錄中
+  check                                        唯讀診斷套件、資料庫與 Agent 設定
+  db <子指令>                                   資料庫維護、備份、匯出、匯入與還原（work-intelligence db 查看說明）
+  --version, -v                                顯示版本
+  --help, -h                                   顯示這份說明
+
+資料預設存在 ~/.work-intelligence/data；WORK_INTELLIGENCE_CONFIG_DIR 可改目錄，WORK_INTELLIGENCE_DB 可指定資料庫檔。
+## standalone --version x -> 2
+[stderr] 錯誤：--version 不接受參數。
+
+用法：work-intelligence <指令> [選項]
+
+指令：
+  start                                        啟動 Web 介面與 API（http://127.0.0.1:3210；WORK_INTELLIGENCE_PORT 可改 port）
+  mcp                                          以 stdio 啟動 MCP server（供 Agent 連線）
+  track <資料夾> [--name <名稱>] [--yes]        預覽後把專案加入並設為記錄中
+  check                                        唯讀診斷套件、資料庫與 Agent 設定
+  db <子指令>                                   資料庫維護、備份、匯出、匯入與還原（work-intelligence db 查看說明）
+  --version, -v                                顯示版本
+  --help, -h                                   顯示這份說明
+
+資料預設存在 ~/.work-intelligence/data；WORK_INTELLIGENCE_CONFIG_DIR 可改目錄，WORK_INTELLIGENCE_DB 可指定資料庫檔。
+## standalone start x -> 2
+[stderr] 錯誤：start 不接受參數：x
+
+用法：work-intelligence <指令> [選項]
+
+指令：
+  start                                        啟動 Web 介面與 API（http://127.0.0.1:3210；WORK_INTELLIGENCE_PORT 可改 port）
+  mcp                                          以 stdio 啟動 MCP server（供 Agent 連線）
+  track <資料夾> [--name <名稱>] [--yes]        預覽後把專案加入並設為記錄中
+  check                                        唯讀診斷套件、資料庫與 Agent 設定
+  db <子指令>                                   資料庫維護、備份、匯出、匯入與還原（work-intelligence db 查看說明）
+  --version, -v                                顯示版本
+  --help, -h                                   顯示這份說明
+
+資料預設存在 ~/.work-intelligence/data；WORK_INTELLIGENCE_CONFIG_DIR 可改目錄，WORK_INTELLIGENCE_DB 可指定資料庫檔。
+## standalone nope -> 2
+[stderr] 錯誤：未知的指令：nope
+
+用法：work-intelligence <指令> [選項]
+
+指令：
+  start                                        啟動 Web 介面與 API（http://127.0.0.1:3210；WORK_INTELLIGENCE_PORT 可改 port）
+  mcp                                          以 stdio 啟動 MCP server（供 Agent 連線）
+  track <資料夾> [--name <名稱>] [--yes]        預覽後把專案加入並設為記錄中
+  check                                        唯讀診斷套件、資料庫與 Agent 設定
+  db <子指令>                                   資料庫維護、備份、匯出、匯入與還原（work-intelligence db 查看說明）
+  --version, -v                                顯示版本
+  --help, -h                                   顯示這份說明
+
+資料預設存在 ~/.work-intelligence/data；WORK_INTELLIGENCE_CONFIG_DIR 可改目錄，WORK_INTELLIGENCE_DB 可指定資料庫檔。
+## standalone start -> 1
+[stderr] Work Intelligence 無法完成「start」。請執行 work-intelligence check 檢查。
+## service preview darwin
+服務管理器：LaunchAgent
+
+執行命令：node scripts/start.mjs（正式模式，由 service runner 啟動）
+
+專案目錄：/repo
+
+資料庫：/repo/data/work-intelligence.sqlite
+
+備份目錄：/repo/data/backups
+
+日誌：/home/u/Library/Logs/Work Intelligence/server.log
+
+確認後建立的資料夾：/home/u/Library/LaunchAgents、/repo/data、/repo/data/backups、/home/u/Library/Logs/Work Intelligence
+
+此操作只為目前使用者設定登入啟動，不需要管理員權限；不會刪除資料庫、備份或日誌。
+
+將寫入：/home/u/Library/LaunchAgents/ai.workintelligence.server.plist
+--- /home/u/Library/LaunchAgents/ai.workintelligence.server.plist ---
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>ai.workintelligence.server</string>
+  <key>ProgramArguments</key>
+  <array>
+      <string>/bin/node</string>
+      <string>/repo/scripts/service-runner.mjs</string>
+      <string>/repo</string>
+      <string>/repo/data/work-intelligence.sqlite</string>
+      <string>/repo/data/backups</string>
+      <string>/bin/pnpm</string>
+      <string>/home/u/Library/Logs/Work Intelligence/server.log</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/repo</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/home/u/Library/Logs/Work Intelligence/server.log</string>
+  <key>StandardErrorPath</key>
+  <string>/home/u/Library/Logs/Work Intelligence/server.log</string>
+</dict>
+</plist>
+---
+## service preview linux
+服務管理器：systemd --user
+
+執行命令：node scripts/start.mjs（正式模式，由 service runner 啟動）
+
+專案目錄：/repo
+
+資料庫：/repo/data/work-intelligence.sqlite
+
+備份目錄：/repo/data/backups
+
+日誌：/home/u/.local/state/work-intelligence/logs/server.log
+
+確認後建立的資料夾：/home/u/.config/systemd/user、/repo/data、/repo/data/backups、/home/u/.local/state/work-intelligence/logs
+
+此操作只為目前使用者設定登入啟動，不需要管理員權限；不會刪除資料庫、備份或日誌。
+
+將寫入：/home/u/.config/systemd/user/work-intelligence.service
+--- /home/u/.config/systemd/user/work-intelligence.service ---
+[Unit]
+Description=Work Intelligence local server
+After=default.target
+
+[Service]
+Type=simple
+WorkingDirectory=/repo
+ExecStart="/bin/node" "/repo/scripts/service-runner.mjs" "/repo" "/repo/data/work-intelligence.sqlite" "/repo/data/backups" "/bin/pnpm" "/home/u/.local/state/work-intelligence/logs/server.log"
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=78
+
+[Install]
+WantedBy=default.target
+---
+## service preview win32
+服務管理器：Task Scheduler
+
+執行命令：node scripts/start.mjs（正式模式，由 service runner 啟動）
+
+專案目錄：C:\repo
+
+資料庫：C:\repo\data\work-intelligence.sqlite
+
+備份目錄：C:\repo\data\backups
+
+日誌：C:\Users\u\AppData\Local\Work Intelligence\logs\server.log
+
+確認後建立的資料夾：C:\Users\u\AppData\Local\Work Intelligence\service、C:\repo\data、C:\repo\data\backups、C:\Users\u\AppData\Local\Work Intelligence\logs
+
+此操作只為目前使用者設定登入啟動，不需要管理員權限；不會刪除資料庫、備份或日誌。
+
+將寫入：C:\Users\u\AppData\Local\Work Intelligence\service\work-intelligence.task.xml
+--- C:\Users\u\AppData\Local\Work Intelligence\service\work-intelligence.task.xml ---
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <URI>\Work Intelligence</URI>
+    <Description>Work Intelligence local server for the current user.</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      <UserId>S-1-5-21-1</UserId>
+    </LogonTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>S-1-5-21-1</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <Enabled>true</Enabled>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>%SystemRoot%\System32\conhost.exe</Command>
+      <Arguments>--headless C:\bin\node.exe C:\repo\scripts\service-runner.mjs C:\repo C:\repo\data\work-intelligence.sqlite C:\repo\data\backups C:\bin\pnpm.cmd &quot;C:\Users\u\AppData\Local\Work Intelligence\logs\server.log&quot;</Arguments>
+      <WorkingDirectory>C:\repo</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
+---
+## unsupported platform
+開機自動啟動目前支援 macOS、Windows 與 Linux。
+## memory database
+登入啟動服務需要持久資料庫路徑，不能使用 WORK_INTELLIGENCE_DB=:memory:。
+## systemd directory
+無法為 systemd 寫入工作目錄：路徑含換行、開頭或結尾有空白，或以反斜線結尾（"/repo "）。請把 checkout 移到一般路徑後再安裝。
+## systemd node
+無法為 systemd 寫入 Node 路徑：systemd 不接受執行檔路徑含引號、反斜線或控制字元（"/bin/\"node"）。請改用一般路徑下的 Node 後再安裝。
+## systemd argument
+無法為 systemd 寫入服務參數：路徑不能含換行（"/bin/pn\npm"）。
+## no pnpm
+找不到 pnpm 的絕對路徑；請在已安裝 pnpm 的終端機執行 service:install。
+## windows literal "C:\\a\u0001"
+無法為 Windows 工作排程器寫入服務設定：repo 路徑含有 U+0001，工作排程器的設定檔（XML）無法表示（"C:\\a\u0001"）。請改用名稱不含控制字元或無效 Unicode 字元的資料夾。
+## windows literal "C:\\$(Arg0)"
+無法為 Windows 工作排程器寫入服務設定：repo 路徑中的 $(Arg0) 在工作以參數啟動時會被工作排程器替換，沒有跳脫寫法（"C:\\$(Arg0)"）。請把 repo 或資料搬到名稱不含這段文字的資料夾後再安裝。
+## windows literal "C:\\$(x)"
+no error
+## windows literal "C:\\%PATH%"
+無法為 Windows 工作排程器寫入服務設定：repo 路徑中的 %PATH% 會被當成環境變數展開，沒有跳脫寫法（"C:\\%PATH%"）。請把 repo 或資料搬到名稱不含成對 % 的資料夾後再安裝。
+## service status running
+服務管理器：systemd
+狀態：執行中
+登入時啟動：是
+資料庫：/db
+備份：/backups
+日誌：/log
+服務設定：/config
+## service status stopped
+服務管理器：systemd
+狀態：已安裝，未執行
+登入時啟動：否
+資料庫：/db
+備份：/backups
+日誌：/log
+## service status invalid
+服務管理器：systemd
+狀態：已安裝，但服務設定無法載入；請執行 pnpm service:install 重新寫入
+登入時啟動：無法判定
+資料庫：/db
+備份：/backups
+日誌：/log
+## service status not_installed
+服務管理器：systemd
+狀態：尚未安裝
+登入時啟動：無法判定
+資料庫：/db
+備份：/backups
+日誌：/log
+## service status unavailable
+服務管理器：systemd
+狀態：無法判定
+登入時啟動：無法判定
+資料庫：/db
+備份：/backups
+日誌：/log
+## service status unsupported
+服務管理器：無
+狀態：此平台不支援
+登入時啟動：無法判定
+資料庫：/db
+備份：/backups
+日誌：/log
+## service node null
+登入啟動服務使用的 Node.js（/bin/node）無法執行，需要 Node.js >=<V> <25 || >=<V>；服務會在啟動時停止。請在符合的 Node.js 終端機重新執行 pnpm service:install。
+## service status node null
+服務管理器：systemd
+狀態：執行中
+登入時啟動：是
+資料庫：/db
+備份：/backups
+日誌：/log
+服務設定：/config
+Node.js：/bin/node（無法執行）
+注意：登入啟動服務使用的 Node.js（/bin/node）無法執行，需要 Node.js >=<V> <25 || >=<V>；服務會在啟動時停止。請在符合的 Node.js 終端機重新執行 pnpm service:install。
+## service node 1.0.0
+登入啟動服務使用的 Node.js（/bin/node）是 <V>，需要 Node.js >=<V> <25 || >=<V>；服務會在啟動時停止。請在符合的 Node.js 終端機重新執行 pnpm service:install。
+## service status node 1.0.0
+服務管理器：systemd
+狀態：執行中
+登入時啟動：是
+資料庫：/db
+備份：/backups
+日誌：/log
+服務設定：/config
+Node.js：/bin/node（<V>）
+注意：登入啟動服務使用的 Node.js（/bin/node）是 <V>，需要 Node.js >=<V> <25 || >=<V>；服務會在啟動時停止。請在符合的 Node.js 終端機重新執行 pnpm service:install。
+## service confirm
+確認安裝目前使用者的登入啟動服務？
+## doctor empty checkout
+Work Intelligence 唯讀診斷
+✓ Node.js： 目前版本 <V>，node:sqlite 可用，FTS5 可用，SQLite <V>；需要 Node.js >=<V> <25 || >=<V>。
+✓ pnpm： 目前版本 <V>；專案要求 >=<V>。
+⚠ Build 檔案： 缺少必要 dist 檔案：apps/server/dist/index.js、apps/server/dist/cli.js、apps/server/dist/cli-core.js、apps/server/dist/doctor.js、apps/server/dist/doctor-core.js、apps/server/dist/server-port.js、apps/mcp/dist/index.js、apps/mcp/dist/launcher.js 等，共 19 項。
+  建議：在專案根目錄執行 pnpm build。
+⚠ MCP runtime： 0 個可監測 MCP 連線中，0 個需要重新連線。 無法確認磁碟上的 MCP 建置；請重新連線 MCP 後再繼續。
+  建議：請在 Agent 用戶端重新連線 Work Intelligence MCP。
+✓ 登入自動啟動服務： systemd；尚未安裝。資料庫：/db；備份：/backups；日誌：/log。
+  建議：如需在登入時自動啟動，請先執行 pnpm build，再執行 pnpm service:install。
+⚠ repo 根目錄的資料庫檔： repo 根目錄有 1 個 SQLite 檔案：stray.sqlite。
+  建議：這可能是路徑設定錯誤產生的資料庫；確認內容後自行搬移或刪除（診斷程序不會讀取或刪除它們）。
+✓ 資料庫： <TMP>/cli.sqlite，大小 <SIZE>，integrity_check 正常，schema v75；最近自動備份：尚無自動備份。
+⚠ 資料庫維護： 尚無維護紀錄。
+  建議：執行 pnpm db:maintain 建立備份、整理資料庫並重建搜尋索引。
+⚠ API： port 65533 可用，但 /api/health 無法連線。
+  建議：在專案根目錄執行 pnpm start。
+⚠ Claude MCP： 未找到全域 work-intelligence MCP 註冊。
+  建議：依 docs/agent-setup.md 以 user scope 註冊 work-intelligence。
+⚠ Codex MCP： 未找到全域 work-intelligence MCP 註冊。
+  建議：依 docs/agent-setup.md 註冊 work-intelligence MCP。
+⚠ Codex canonical work-intelligence skill： 找不到 repo 內的 canonical work-intelligence skill。
+  建議：執行 pnpm setup:agents 預覽並依提示安裝或更新 skill。
+⚠ Codex legacy compatibility skill： 找不到 repo 內的 canonical work-intelligence skill。
+  建議：執行 pnpm setup:agents 預覽並依提示安裝或更新 skill。
+⚠ Claude Code work-intelligence skill： 找不到 repo 內的 canonical work-intelligence skill。
+  建議：執行 pnpm setup:agents 預覽並依提示安裝或更新 skill。
+⚠ Claude 全域 hook： apps/mcp/dist/finalize-reminder.js 不存在。
+  建議：先執行 pnpm build，再依 docs/agent-setup.md 設定全域 Claude hook。
+⚠ Codex 全域 hook： apps/mcp/dist/codex-finalize-reminder.js 不存在。
+  建議：先執行 pnpm build，再依 docs/agent-setup.md 設定全域 Codex hook。
+結果：0 個錯誤，12 個提醒。
+## doctor empty package
+Work Intelligence 唯讀診斷
+✓ Node.js： 目前版本 <V>，node:sqlite 可用，FTS5 可用，SQLite <V>；需要 Node.js >=<V> <25 || >=<V>。
+⚠ 套件檔案： 缺少必要檔案：package.json、bin/work-intelligence.mjs、web/index.html、libexec/package.json、libexec/apps/server/dist/standalone-cli.js、libexec/apps/mcp/dist/index.js、libexec/apps/mcp/dist/finalize-reminder.js、libexec/apps/mcp/dist/codex-finalize-reminder.js 等，共 21 項。
+  建議：重新下載對應版本的 Work Intelligence 套件並覆蓋安裝。
+⚠ 套件版本： 執行中的程式 <V>，套件 package.json 無法讀取，libexec 無法讀取；版本不一致。
+  建議：重新下載對應版本的 Work Intelligence 套件並覆蓋安裝。
+✓ 登入自動啟動服務： 獨立套件目前不管理登入自動啟動服務，診斷也不會查詢系統服務管理器。
+✓ 資料庫： <TMP>/cli.sqlite，大小 <SIZE>，integrity_check 正常，schema v75；最近自動備份：尚無自動備份。
+⚠ 資料庫維護： 尚無維護紀錄。
+  建議：執行 work-intelligence db maintain 建立備份、整理資料庫並重建搜尋索引。
+⚠ API： port 65533 可用，但 /api/health 無法連線。
+  建議：執行 work-intelligence start。
+⚠ Claude MCP： 未找到全域 work-intelligence MCP 註冊。
+  建議：依 docs/agent-setup.md 以 user scope 註冊 work-intelligence。
+⚠ Codex MCP： 未找到全域 work-intelligence MCP 註冊。
+  建議：依 docs/agent-setup.md 註冊 work-intelligence MCP。
+⚠ Codex canonical work-intelligence skill： 找不到 repo 內的 canonical work-intelligence skill。
+  建議：執行 work-intelligence setup-agents 預覽並依提示安裝或更新 skill。
+⚠ Codex legacy compatibility skill： 找不到 repo 內的 canonical work-intelligence skill。
+  建議：執行 work-intelligence setup-agents 預覽並依提示安裝或更新 skill。
+⚠ Claude Code work-intelligence skill： 找不到 repo 內的 canonical work-intelligence skill。
+  建議：執行 work-intelligence setup-agents 預覽並依提示安裝或更新 skill。
+⚠ Claude 全域 hook： apps/mcp/dist/finalize-reminder.js 不存在。
+  建議：執行 work-intelligence setup-agents 設定全域 Claude hook。
+⚠ Codex 全域 hook： apps/mcp/dist/codex-finalize-reminder.js 不存在。
+  建議：執行 work-intelligence setup-agents 設定全域 Codex hook。
+結果：0 個錯誤，11 個提醒。
+## doctor bad environment
+Work Intelligence 唯讀診斷
+✓ Node.js： 目前版本 <V>，node:sqlite 可用，FTS5 可用，SQLite <V>；需要 Node.js >=<V> <25 || >=<V>。
+✓ pnpm： 目前版本 <V>；專案要求 >=<V>。
+⚠ Build 檔案： 缺少必要 dist 檔案：apps/server/dist/index.js、apps/server/dist/cli.js、apps/server/dist/cli-core.js、apps/server/dist/doctor.js、apps/server/dist/doctor-core.js、apps/server/dist/server-port.js、apps/mcp/dist/index.js、apps/mcp/dist/launcher.js 等，共 19 項。
+  建議：在專案根目錄執行 pnpm build。
+⚠ MCP runtime： 0 個可監測 MCP 連線中，0 個需要重新連線。 無法確認磁碟上的 MCP 建置；請重新連線 MCP 後再繼續。
+  建議：請在 Agent 用戶端重新連線 Work Intelligence MCP。
+✓ 登入自動啟動服務： systemd；尚未安裝。資料庫：/db；備份：/backups；日誌：/log。
+  建議：如需在登入時自動啟動，請先執行 pnpm build，再執行 pnpm service:install。
+✗ 環境設定： WORK_INTELLIGENCE_DB、WORK_INTELLIGENCE_PORT 或 WORK_INTELLIGENCE_BACKUP_DIR 格式無效。
+  建議：請確認資料庫路徑非空，並讓 port 為 1 到 65535 的整數。
+結果：1 個錯誤，2 個提醒。
+## node no sqlite
+目前版本 <V>，node:sqlite 無法使用，FTS5 無法使用；需要 Node.js >=<V> <25 || >=<V>。
+請改用符合 >=<V> <25 || >=<V> 的 Node.js（原因：缺少內建的 node:sqlite）。
+## node no fts5
+目前版本 <V>，node:sqlite 可用，FTS5 無法使用，SQLite <V>（可能受 WAL-reset 資料庫損毀問題影響）；需要 Node.js >=<V> <25 || >=<V>。
+請改用符合 >=<V> <25 || >=<V> 的 Node.js（原因：SQLite 缺少搜尋索引需要的 FTS5）。
+## node wal reset
+目前版本 <V>，node:sqlite 可用，FTS5 可用，SQLite <V>（可能受 WAL-reset 資料庫損毀問題影響）；需要 Node.js >=<V> <25 || >=<V>。
+請改用符合 >=<V> <25 || >=<V> 的 Node.js（原因：目前版本不在支援範圍 >=<V> <25 || >=<V>）。

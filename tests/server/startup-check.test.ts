@@ -40,11 +40,12 @@ function connections(overrides: {
 
 describe("collectStartupHints", () => {
   it("is silent when everything is current", () => {
-    expect(collectStartupHints({ inspectConnections: () => connections({}) })).toEqual([]);
+    expect(collectStartupHints({ language: "zh-TW", inspectConnections: () => connections({}) })).toEqual([]);
   });
 
   it("is silent when skills and hooks are not installed", () => {
     const hints = collectStartupHints({
+      language: "zh-TW",
       inspectConnections: () =>
         connections({ canonical: "missing", legacy: "missing", claude: "missing", hook: "missing" }),
     });
@@ -56,20 +57,24 @@ describe("collectStartupHints", () => {
     ["Codex legacy skill", { legacy: "stale" as const }],
     ["Claude skill", { claude: "stale" as const }],
   ])("hints to sync when the %s is out of date", (_name, overrides) => {
-    const hints = collectStartupHints({ inspectConnections: () => connections(overrides) });
+    const hints = collectStartupHints({ language: "zh-TW", inspectConnections: () => connections(overrides) });
     expect(hints).toHaveLength(1);
     expect(hints[0]).toContain("pnpm bootstrap");
     expect(hints[0]).toContain("pnpm setup:agents");
   });
 
   it("hints separately when the Codex hook uses the old matcher", () => {
-    const hints = collectStartupHints({ inspectConnections: () => connections({ canonical: "stale", hook: "stale" }) });
+    const hints = collectStartupHints({
+      language: "zh-TW",
+      inspectConnections: () => connections({ canonical: "stale", hook: "stale" }),
+    });
     expect(hints).toHaveLength(2);
     expect(hints[1]).toContain("hook");
   });
 
   it("returns an empty list instead of throwing when reading fails", () => {
     const hints = collectStartupHints({
+      language: "zh-TW",
       inspectConnections: () => {
         throw new Error("EACCES");
       },
@@ -96,7 +101,7 @@ describe("collectStartupHints", () => {
     const previous = { ...process.env };
     Object.assign(process.env, environment);
     try {
-      const hints = collectStartupHints({ repositoryRoot });
+      const hints = collectStartupHints({ language: "zh-TW", repositoryRoot });
       expect(hints).toHaveLength(1);
       expect(hints[0]).toContain("已過期");
     } finally {
