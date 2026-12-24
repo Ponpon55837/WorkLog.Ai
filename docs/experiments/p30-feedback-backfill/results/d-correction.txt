@@ -1,0 +1,28 @@
+| case | answer | rows kept/listed | the last receipt says | to rule on |
+|---|---|---|---|---|
+| applied, then contradicted | doubt S, 0 yes 1 no | 2/2 | the Session's earlier opposite report was withdrawn; this one counts. |  |
+| contradicted, then applied | yes S, 1 yes 0 no | 2/2 | the Session's earlier opposite report was withdrawn; this one counts. |  |
+| applied, contradicted, applied again | doubt S, 0 yes 1 no | 2/2 | this Session already corrected this report once, so it cannot be changed back; nothing was written. Ask the user to confirm the Knowledge, or report it from another Session. |  |
+| contradicted, applied, contradicted again | yes S, 1 yes 0 no | 2/2 | this Session already corrected this report once, so it cannot be changed back; nothing was written. Ask the user to confirm the Knowledge, or report it from another Session. |  |
+| after that a person confirms: the way out the receipt names | yes person, 1 yes 1 no | 3/3 | this Session already corrected this report once, so it cannot be changed back; nothing was written. Ask the user to confirm the Knowledge, or report it from another Session. |  |
+| after that another Session reports: the other way out | yes U, 1 yes 1 no | 3/3 | - |  |
+| both kinds in one call | doubt S, 0 yes 1 no | 1/1 | listed as both applied and contradicted; kept as contradicted. |  |
+| one kind on each computer | doubt S, 0 yes 0 no | 2/2 | - |  |
+| one kind on each, then the Session is voided | nothing, 0 yes 0 no | 2/2 | - |  |
+| one kind on each, then the Session reports once more | yes S, 1 yes 0 no | 2/2 | the Session's earlier opposite report was withdrawn; this one counts. |  |
+| one kind on each, then a person confirms | yes person doubt S, 1 yes 0 no | 3/3 | - | the decided formula leaves it in doubt for good |
+| opposite corrections on the two computers | nothing, 0 yes 0 no | 2/2 | the Session's earlier opposite report was withdrawn; this one counts. | each computer withdrew what the other kept: no kind is left and this Session cannot report again |
+ok   12 cases
+ok   variant "a later confirmation settles a conflict", one kind on each, then a person confirms  yes person, 1 yes 0 no
+ok   wrong version turns red: both stay live  (14: applied, then contradicted: doubt S, 0 yes 0 no, not doubt S, 0 yes 1 no; contradicted, then applied: doubt S, 0 yes 0 no, not yes S, 1 yes 0 no)
+ok   wrong version turns red: silent third report  (8: applied, contradicted, applied again: nothing, 0 yes 0 no, not doubt S, 0 yes 1 no; applied, contradicted, applied again: the receipt is silent)
+ok   wrong version turns red: no conflict rule  (3: one kind on each computer: yes S, 1 yes 1 no, not doubt S, 0 yes 0 no; one kind on each computer: the other computer says yes S, 1 yes 1 no)
+ok   one clock value: two people are one report, one person twice is two  counted 2/2
+ok   a report of a Session deleted here is refused here and stays there  contradicted 0/1
+     today, applied then contradicted: confirmed yes, doubt no, 2 live rows, receipt "silent"
+     today, contradicted then applied: confirmed yes, doubt no, 2 live rows, receipt "silent"
+     today, applied then contradicted then applied: confirmed yes, doubt no, 2 live rows, receipt "silent"
+ok   the derived doubt has the stored text, which a review request's fingerprint hashes  {"reason":"contradicted","sessionId":"S","at":"2026-09-02T00:00:00.000Z"}
+     a report moves knowledge.change_seq: today true, prototype false; updated_at: today true, prototype false
+time 38.3 s, Node v26.15.1, x64
+PASS

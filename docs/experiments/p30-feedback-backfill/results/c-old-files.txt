@@ -1,0 +1,17 @@
+     from 46, as exported: 26 items, 33 report rows, equal both ways
+     from 46, no report rows: 26 items, 24 report rows, equal both ways
+     from 46, three columns only (no report rows, no audit): 26 items, 25 report rows, equal both ways
+     from 75, as exported: 25 items, 33 report rows, equal both ways
+     from 75, no report rows: 25 items, 23 report rows, equal both ways
+     from 75, three columns only (no report rows, no audit): 25 items, 24 report rows, equal both ways
+ok   6 files, 153 items
+ok   wrong version turns red: a file is not converted  (180: from 46, as exported: throws UNIQUE constraint failed: knowledge_feedback.knowledge_id, knowledge_feedback.occurred_at; from 46, no report rows, columns only, person: rows differ)
+ok   wrong version turns red: a streamed row is read as it is  (10: from 46, as exported: throws UNIQUE constraint failed: knowledge_feedback.knowledge_id, knowledge_feedback.occurred_at; from 46, no report rows, audit but no row, person: rows differ when the file is streamed)
+ok   wrong version turns red: a person's report has no natural key  (2: from 46, two names of one fact: throws UNIQUE constraint failed: knowledge_feedback.knowledge_id, knowledge_feedback.occurred_at; from 75, two names of one fact: throws UNIQUE constraint failed: knowledge_feedback.knowledge_id, knowledge_feedback.occurred_at)
+ok   wrong version turns red: the file's state wins  (2: from 46: "three columns only (no report rows, no audit)" brings a withdrawn confirmation back; from 75: "three columns only (no report rows, no audit)" brings a withdrawn confirmation back)
+ok   wrong version turns red: random ids  (202: from 46, as exported, columns only, person: rows differ; from 46, as exported, columns only, person: rows differ when the file is streamed)
+ok   wrong version turns red: a reversed row is no row  (1: from 75, as exported: throws Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更（這次寫出的更新前備份與它相同，已刪除；更新前備份只保留最近 2 份）。請更新 Work Intelligence。)
+ok   wrong version turns red: a deleted Session's time is a person's  (2: from 46, source Session deleted, only its time left, audit names it: 1 rows after a file without the audit; from 75, source Session deleted, only its time left, audit names it: 1 rows after a file without the audit)
+     new file into the old version: refused, 匯入檔使用較新的 schema 版本 76，此程式最高支援 75。請先更新 Work Intelligence 再匯入。
+time 37.7 s, Node v26.15.1, x64
+PASS

@@ -1,0 +1,68 @@
+| from schema | case | columns before | derived after (confirmed/contradicted) | difference |
+|---|---|---|---|---|
+| 46 | never reported | -, doubt - | -, doubt - (0/0) | same |
+| 46 | columns only, person | 2026-09-02, doubt - | 2026-09-02, doubt - (1/0) | same |
+| 46 | columns only, Session | 2026-09-02 by S, doubt - | 2026-09-02 by S, doubt - (1/0) | same |
+| 46 | columns only, in doubt | -, doubt S | -, doubt S (0/1) | same |
+| 46 | columns only, confirmed and later in doubt | 2026-09-02, doubt S | 2026-09-02, doubt S (1/1) | same |
+| 46 | audit but no row, person | 2026-09-02, doubt - | 2026-09-02, doubt - (1/0) | same |
+| 46 | audit but no row, in doubt | -, doubt S | -, doubt S (0/1) | same |
+| 46 | rows present, person then Session | 2026-09-04 by S, doubt - | 2026-09-04 by S, doubt - (2/0) | same |
+| 46 | rows present, contradiction settled by a later person | 2026-09-04, doubt - | 2026-09-04, doubt - (1/1) | same |
+| 46 | contradiction dated before the confirmation | 2026-09-04, doubt - | 2026-09-04, doubt - (1/1) | same |
+| 46 | contradiction at the confirmation's own instant | 2026-09-04, doubt - | 2026-09-04, doubt - (1/1) | same |
+| 46 | two Sessions in doubt, the later is named | -, doubt U | -, doubt U (0/2) | same |
+| 46 | the same person's confirmation twice | 2026-09-02, doubt - | 2026-09-02, doubt - (1/0) | same |
+| 46 | source Session voided, rows present | 2026-09-04 by V, doubt - | 2026-09-02, doubt - (1/0) | rule: a voided Session says nothing (restoring it brings the answer back) |
+| 46 | source Session voided, columns only | -, doubt V | -, doubt - (0/0) | rule: a voided Session says nothing (its row is kept, so restoring it brings the doubt back) |
+| 46 | source Session deleted, its contradiction left | -, doubt X | -, doubt - (0/0) | rule: a report needs its Session; reported as "its Session is gone" |
+| 46 | source Session deleted, only its time left, audit names it | 2026-09-04, doubt - | -, doubt - (0/0) | rule: a report needs its Session; the time is no person's |
+| 46 | source Session deleted, only its time left, no audit | 2026-09-04, doubt - | 2026-09-04, doubt - (1/0) | cannot be told from a person's confirmation; the answer is the column's, its author is a guess |
+| 46 | one Session with both kinds (#623) | 2026-09-04 by S, doubt - | -, doubt S (0/0) | rule: both kinds of one Session are a conflict, neither counts |
+| 46 | a contradiction dated ahead of the person who settled it | 2026-09-04, doubt - | 2026-09-04, doubt S (1/1) | rule: compared by time the doubt is later; which came first is not in the rows |
+| 46 | the columns are behind the rows | 2026-09-02, doubt - | 2026-09-05 by S, doubt - (2/0) | rule: the rows are the facts |
+| 46 | the doubt's time cannot be read | -, doubt S | -, doubt S (0/1) | the time is taken from the Session, whose completion a report is dated by |
+| 46 | other spelling, columns only | 2026-09-02, doubt - | 2026-09-02, doubt - (1/0) | same |
+| 46 | other spelling, audit row | 2026-09-02, doubt - | 2026-09-02, doubt - (1/0) | same |
+| 46 | other spelling, in doubt (review_json is not respelled) | -, doubt S | -, doubt S (0/1) | same |
+| 46 | other spelling, one confirmation twice in two spellings | 2026-09-02, doubt - | 2026-09-02, doubt - (1/0) | same |
+| 46 | the migration's own report | | {"added":13,"merged":2,"lost":{"its Session is gone":2}} | |
+| 75 | never reported | -, doubt - | -, doubt - (0/0) | same |
+| 75 | columns only, person | 2026-09-02, doubt - | 2026-09-02, doubt - (1/0) | same |
+| 75 | columns only, Session | 2026-09-02 by S, doubt - | 2026-09-02 by S, doubt - (1/0) | same |
+| 75 | columns only, in doubt | -, doubt S | -, doubt S (0/1) | same |
+| 75 | columns only, confirmed and later in doubt | 2026-09-02, doubt S | 2026-09-02, doubt S (1/1) | same |
+| 75 | audit but no row, person | 2026-09-02, doubt - | 2026-09-02, doubt - (1/0) | same |
+| 75 | audit but no row, in doubt | -, doubt S | -, doubt S (0/1) | same |
+| 75 | rows present, person then Session | 2026-09-04 by S, doubt - | 2026-09-04 by S, doubt - (2/0) | same |
+| 75 | rows present, contradiction settled by a later person | 2026-09-04, doubt - | 2026-09-04, doubt - (1/1) | same |
+| 75 | contradiction dated before the confirmation | 2026-09-04, doubt - | 2026-09-04, doubt - (1/1) | same |
+| 75 | contradiction at the confirmation's own instant | 2026-09-04, doubt - | 2026-09-04, doubt - (1/1) | same |
+| 75 | two Sessions in doubt, the later is named | -, doubt U | -, doubt U (0/2) | same |
+| 75 | the same person's confirmation twice | 2026-09-02, doubt - | 2026-09-02, doubt - (1/0) | same |
+| 75 | the same person's confirmation twice, one withdrawn | 2026-09-02, doubt - | -, doubt - (0/0) | rule: withdrawn on one computer is withdrawn |
+| 75 | a withdrawn confirmation stays withdrawn | 2026-09-02, doubt - | 2026-09-02, doubt - (1/0) | same |
+| 75 | the columns still say a withdrawn confirmation | 2026-09-04, doubt - | -, doubt - (0/0) | rule: a reversed row is the fact, the column is behind it |
+| 75 | source Session voided, rows present | 2026-09-04 by V, doubt - | 2026-09-02, doubt - (1/0) | rule: a voided Session says nothing (restoring it brings the answer back) |
+| 75 | source Session voided, columns only | -, doubt V | -, doubt - (0/0) | rule: a voided Session says nothing (its row is kept, so restoring it brings the doubt back) |
+| 75 | source Session deleted, its contradiction left | -, doubt X | -, doubt - (0/0) | rule: a report needs its Session; reported as "its Session is gone" |
+| 75 | source Session deleted, only its time left, audit names it | 2026-09-04, doubt - | -, doubt - (0/0) | rule: a report needs its Session; the time is no person's |
+| 75 | source Session deleted, only its time left, no audit | 2026-09-04, doubt - | 2026-09-04, doubt - (1/0) | cannot be told from a person's confirmation; the answer is the column's, its author is a guess |
+| 75 | one Session with both kinds (#623) | 2026-09-04 by S, doubt - | -, doubt S (0/0) | rule: both kinds of one Session are a conflict, neither counts |
+| 75 | a contradiction dated ahead of the person who settled it | 2026-09-04, doubt - | 2026-09-04, doubt S (1/1) | rule: compared by time the doubt is later; which came first is not in the rows |
+| 75 | the columns are behind the rows | 2026-09-02, doubt - | 2026-09-05 by S, doubt - (2/0) | rule: the rows are the facts |
+| 75 | the doubt's time cannot be read | -, doubt S | -, doubt S (0/1) | the time is taken from the Session, whose completion a report is dated by |
+| 75 | the migration's own report | | {"added":10,"merged":2,"lost":{"its Session is gone":2}} | |
+ok   51 upgrades of 29 cases  35 as the columns said, 16 by the rule
+ok   wrong version turns red: the index before the merge  (2: from 46: the upgrade throws Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更（這次寫出的更新前備份與它相同，已刪除；更新前備份只保留最近 2 份; from 75: the upgrade throws Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更（這次寫出的更新前備份與它相同，已刪除；更新前備份只保留最近 2 份)
+ok   wrong version turns red: random ids  (30: from 46, columns only, person: two upgrades differ; from 46, columns only, person: the added row is called 76953d48-bf2e-4998-ab78-684856e4e521)
+ok   wrong version turns red: audit ids ignored  (6: from 46, audit but no row, person: the added row is called 7248117b-8eaa-866e-b1ea-628c66f8178e; from 46, audit but no row, in doubt: the added row is called f78705f9-72d8-8fc5-ae72-4444e5cf6768)
+ok   wrong version turns red: times compared as text  (2: from 46: the upgrade throws Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更（這次寫出的更新前備份與它相同，已刪除；更新前備份只保留最近 2 份; from 75: the upgrade throws Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更（這次寫出的更新前備份與它相同，已刪除；更新前備份只保留最近 2 份)
+ok   wrong version turns red: a reversed row is no row  (1: from 75: the upgrade throws Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更（這次寫出的更新前備份與它相同，已刪除；更新前備份只保留最近 2 份)
+ok   wrong version turns red: a deleted Session's time is a person's  (4: from 46, source Session deleted, only its time left, audit names it: {"at":"2026-09-04T00:00:00.000Z","session":null,"review":null,"confirmed":1,"contradicted":0}; from 46: the report says {"added":14,"merged":2,"lost":{"its Session is gone":1}})
+ok   wrong version turns red: reversed counts  (3: from 75, the same person's confirmation twice, one withdrawn: {"at":"2026-09-02T00:00:00.000Z","session":null,"review":null,"confirmed":1,"contradicted":0}; from 75, a withdrawn confirmation stays withdrawn: {"at":"2026-09-04T00:00:00.000Z","session":null,"review":null,"confirmed":2,"contradicted":0})
+ok   wrong version turns red: voided counts  (4: from 46, source Session voided, rows present: {"at":"2026-09-04T00:00:00.000Z","session":"V","review":null,"confirmed":2,"contradicted":0}; from 46, source Session voided, columns only: {"at":null,"session":null,"review":"V","confirmed":0,"contradicted":1})
+ok   wrong version turns red: no conflict rule  (2: from 46, one Session with both kinds (#623): {"at":"2026-09-04T00:00:00.000Z","session":"S","review":null,"confirmed":1,"contradicted":1}; from 75, one Session with both kinds (#623): {"at":"2026-09-04T00:00:00.000Z","session":"S","review":null,"confirmed":1,"contradicted":1})
+ok   wrong version turns red: a tie is a doubt  (2: from 46, contradiction at the confirmation's own instant: {"at":"2026-09-04T00:00:00.000Z","session":null,"review":"S","confirmed":1,"contradicted":1}; from 75, contradiction at the confirmation's own instant: {"at":"2026-09-04T00:00:00.000Z","session":null,"review":"S","confirmed":1,"contradicted":1})
+time 7.2 s, Node v26.15.1, x64
+PASS

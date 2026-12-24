@@ -1,0 +1,53 @@
+
+500 items, 4 reports each
+| read | VM steps today | derived | ratio | rows today/derived | bytes today/derived | ms today/derived |
+|---|---|---|---|---|---|---|
+| list, first page of 50 | 11394 | 33121 | 2.91 | 104/104 | 17589/17589 | 8.6/9.1 |
+| list for an Agent, page of 20 | 3957 | 12796 | 3.23 | 45/45 | 7744/7744 | 5.6/6.3 |
+| in doubt, one project | 6923 | 57224 | 8.27 | 53/53 | 15654/15654 | 2.4/5.7 |
+| in doubt, every project | 6944 | 57245 | 8.24 | 52/52 | 15645/15645 | 2.0/7.6 |
+| attention | 9369 | 59670 | 6.37 | 57/57 | 15701/15701 | 12.9/16.2 |
+| convention pointers | 2876 | 3681 | 1.28 | 25/25 | 239/239 | 0.9/2.3 |
+| trust counts of 50 | 8631 | 15831 | 1.83 | 50/50 | 3920/3920 | 1.1/1.4 |
+| full-text search | 126004 | 126004 | 1.00 | 2879/2879 | 146372/146372 | 48.2/76.4 |
+| context at the start of work | 64421 | 70158 | 1.09 | 286/286 | 36173/36173 | 21.8/23.4 |
+| recall | 99903 | 174919 | 1.75 | 2443/2443 | 147240/147240 | 16.1/18.5 |
+| history of one item | 410 | 840 | 2.05 | 8/8 | 1009/1009 | 2.6/3.8 |
+| export | 126668 | 126668 | 1.00 | 5680/5680 | 642934/607534 | 35.0/39.6 |
+ok   500 x 4: every read answers the same
+
+2000 items, 4 reports each
+| read | VM steps today | derived | ratio | rows today/derived | bytes today/derived | ms today/derived |
+|---|---|---|---|---|---|---|
+| list, first page of 50 | 15894 | 37621 | 2.37 | 104/104 | 17736/17736 | 2.8/4.6 |
+| list for an Agent, page of 20 | 3957 | 12796 | 3.23 | 45/45 | 7804/7804 | 2.6/3.7 |
+| in doubt, one project | 27473 | 228574 | 8.32 | 203/203 | 62554/62554 | 2.9/12.3 |
+| in doubt, every project | 27494 | 228595 | 8.31 | 202/202 | 62545/62545 | 3.3/12.4 |
+| attention | 31719 | 232820 | 7.34 | 207/207 | 62601/62601 | 11.5/20.9 |
+| convention pointers | 11426 | 14631 | 1.28 | 100/100 | 239/239 | 1.9/5.5 |
+| trust counts of 50 | 8631 | 15831 | 1.83 | 50/50 | 3920/3920 | 0.8/1.1 |
+| full-text search | 366004 | 366004 | 1.00 | 8879/8879 | 404872/404872 | 79.6/70.0 |
+| context at the start of work | 77471 | 85608 | 1.11 | 361/361 | 36206/36206 | 14.6/18.3 |
+| recall | 367103 | 658119 | 1.79 | 8443/8443 | 488340/488340 | 29.8/43.0 |
+| history of one item | 410 | 840 | 2.05 | 8/8 | 1009/1009 | 1.7/2.8 |
+| export | 405868 | 405868 | 1.00 | 20880/20880 | 2377284/2235684 | 77.1/80.3 |
+ok   2000 x 4: every read answers the same
+
+500 items, 40 reports each
+| read | VM steps today | derived | ratio | rows today/derived | bytes today/derived | ms today/derived |
+|---|---|---|---|---|---|---|
+| list, first page of 50 | 76572 | 202508 | 2.64 | 104/104 | 18669/18669 | 3.3/10.5 |
+| list for an Agent, page of 20 | 29229 | 79059 | 2.70 | 45/45 | 8176/8176 | 2.4/6.2 |
+| in doubt, one project | 6923 | 471034 | 68.04 | 53/53 | 15654/15654 | 1.1/21.8 |
+| in doubt, every project | 6944 | 471055 | 67.84 | 52/52 | 15645/15645 | 1.3/22.0 |
+| attention | 21969 | 486080 | 22.13 | 57/57 | 15701/15701 | 9.5/30.1 |
+| convention pointers | 2876 | 25581 | 8.89 | 25/25 | 239/239 | 0.7/3.6 |
+| trust counts of 50 | 75141 | 147141 | 1.96 | 50/50 | 5000/5000 | 2.0/4.9 |
+| full-text search | 513004 | 513004 | 1.00 | 10079/10079 | 642432/642432 | 90.7/85.0 |
+| context at the start of work | 584853 | 635824 | 1.09 | 2086/2086 | 281237/281237 | 26.9/32.0 |
+| recall | 639513 | 1377803 | 2.15 | 6043/6043 | 428208/428208 | 29.5/52.0 |
+| history of one item | 2604 | 5216 | 2.00 | 44/44 | 5357/5357 | 2.1/2.9 |
+| export | 990668 | 990668 | 1.00 | 47080/47080 | 5034334/4998934 | 174.1/163.2 |
+ok   500 x 40: every read answers the same
+time 5.5 s, Node v26.15.1, x64
+PASS

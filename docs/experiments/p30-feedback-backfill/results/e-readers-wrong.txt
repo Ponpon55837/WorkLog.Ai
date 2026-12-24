@@ -1,0 +1,19 @@
+
+500 items, 4 reports each
+| read | VM steps today | derived | ratio | rows today/derived | bytes today/derived | ms today/derived |
+|---|---|---|---|---|---|---|
+| list, first page of 50 | 11394 | 32136 | 2.82 | 104/104 | 17589/17373 | 9.4/10.2 |
+| list for an Agent, page of 20 | 3957 | 12301 | 3.11 | 45/45 | 7744/7564 | 5.6/6.7 |
+| in doubt, one project | 6923 | 46466 | 6.71 | 53/36 | 15654/10355 | 2.8/5.5 |
+| in doubt, every project | 6944 | 46487 | 6.69 | 52/35 | 15645/10346 | 1.9/4.8 |
+| attention | 9369 | 48708 | 5.20 | 57/40 | 15701/10402 | 12.4/16.1 |
+| convention pointers | 2876 | 3681 | 1.28 | 25/25 | 239/239 | 1.2/2.2 |
+| trust counts of 50 | 8631 | 15571 | 1.80 | 50/50 | 3920/3920 | 1.2/1.3 |
+| full-text search | 126004 | 126004 | 1.00 | 2879/2879 | 146372/146372 | 49.2/46.5 |
+| context at the start of work | 64421 | 69935 | 1.09 | 286/286 | 36173/36137 | 22.6/22.4 |
+| recall | 99903 | 171589 | 1.72 | 2443/2443 | 147240/147240 | 16.3/18.5 |
+| history of one item | 410 | 824 | 2.01 | 8/8 | 1009/1009 | 2.6/3.4 |
+| export | 126668 | 126668 | 1.00 | 5680/5680 | 642934/607534 | 33.7/37.2 |
+ok   wrong version turns red: reversed counts  (6: list, first page of 50; list for an Agent, page of 20)
+time 1.5 s, Node v26.15.1, x64
+PASS

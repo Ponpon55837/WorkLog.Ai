@@ -1,0 +1,5 @@
+ok   start "blank": up to 3 steps, a corrected completion time too  4368 sequences, 0 differences, import rounds until nothing is written {"1":42,"2":4326}, same report under two ids 516
+ok   start "contradicted": up to 3 steps, a corrected completion time too  4368 sequences, 0 differences, import rounds until nothing is written {"1":42,"2":4326}, same report under two ids 426
+ok   strategy "merge": the two differ only after a voiding  210 sequences, 16 apart, 0 of them without a voiding
+time 36.1 s, Node v26.15.1, x64
+PASS
