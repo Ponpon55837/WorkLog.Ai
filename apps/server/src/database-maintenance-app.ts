@@ -1,4 +1,5 @@
 import {
+  backupOptionsFromEnvironment,
   DatabaseInitializationError,
   DatabaseMaintenanceError,
   maintainDatabase,
@@ -65,7 +66,10 @@ export async function maintainForApp(request: {
       databasePath: request.databasePath,
       // The App upgrades a database in use only through the update the user approves.
       currentVersionOnly: true,
-      ...(request.backupDirectory ? { backup: { directory: request.backupDirectory } } : {}),
+      backup: {
+        ...backupOptionsFromEnvironment(request.databasePath),
+        ...(request.backupDirectory ? { directory: request.backupDirectory } : {}),
+      },
     });
     const after = fileBytes(request.databasePath);
     return {

@@ -166,7 +166,7 @@ describe("maintenance lock and the supported schema", () => {
       source: supported,
       databasePath,
       upgradeAllowedAt: databaseName(databasePath),
-      backupDirectory,
+      backup: { directory: backupDirectory },
       initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
     });
 

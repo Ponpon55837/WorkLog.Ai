@@ -142,7 +142,7 @@ describe("an unfinished change the connection factory refuses", () => {
       databasePath: path,
       upgradeAllowedAt: databaseName(path),
       initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
-      backupDirectory,
+      backup: { directory: backupDirectory },
     });
     expect(result.previousKeptAs).toBeDefined();
     expect(result.safetyBackup).toBeUndefined();

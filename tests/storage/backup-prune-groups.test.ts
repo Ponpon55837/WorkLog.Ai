@@ -300,7 +300,7 @@ describe("G: a standalone backup a write follows is made under a lock that keeps
         source: join(target.directory, source.created.fileName),
         databasePath: target.databasePath,
         upgradeAllowedAt: databaseName(target.databasePath),
-        backupDirectory: target.directory,
+        backup: { directory: target.directory },
         initializeStaging: (db) => initializeWorkIntelligenceDatabase(db, ":memory:"),
       });
     // A connection that could back the database up holds S for as long as it is open, so X is not given beside it.

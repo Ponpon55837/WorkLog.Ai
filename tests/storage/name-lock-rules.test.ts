@@ -173,7 +173,7 @@ describe("the readers-writer lock on lock(p)", () => {
       source,
       databasePath: path,
       upgradeAllowedAt: databaseName(path),
-      backupDirectory: join(sandbox.root, "backups"),
+      backup: { directory: join(sandbox.root, "backups") },
       initializeStaging,
     });
     expect(readFileSync(`${path}.name-lock`).length).toBe(0);
@@ -253,7 +253,7 @@ describe("X10: a file put at the name from outside before the publish", () => {
         source,
         databasePath: path,
         upgradeAllowedAt: databaseName(path),
-        backupDirectory,
+        backup: { directory: backupDirectory },
         initializeStaging,
       });
     } catch (error) {

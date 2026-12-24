@@ -72,7 +72,7 @@ describe("restoreDatabase verification of the migrated staging copy", () => {
       databasePath,
       upgradeAllowedAt: databaseName(databasePath),
       initializeStaging: initializeThen(),
-      backupDirectory,
+      backup: { directory: backupDirectory },
     });
     expect(result).toMatchObject({ schemaVersion: LATEST_SCHEMA_VERSION, projects: 1, sessions: 1 });
     expect(stagingLeft(databasePath)).toEqual([]);
@@ -141,7 +141,7 @@ describe("restoreDatabase verification of the migrated staging copy", () => {
         databasePath,
         upgradeAllowedAt: databaseName(databasePath),
         initializeStaging: initializeThen(damage),
-        backupDirectory,
+        backup: { directory: backupDirectory },
       });
     } catch (error) {
       caught = error;

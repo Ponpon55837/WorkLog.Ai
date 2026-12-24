@@ -103,7 +103,7 @@ if (role === "open-store") {
     source: restoreSource,
     databasePath,
     upgradeAllowedAt: databaseName(databasePath),
-    backupDirectory,
+    backup: { directory: backupDirectory },
     initializeStaging: (staging) => {
       initializeWorkIntelligenceDatabase(staging, ":memory:");
       hold(false);
@@ -116,7 +116,7 @@ if (role === "open-store") {
       source: restoreSource,
       databasePath,
       upgradeAllowedAt: databaseName(databasePath),
-      backupDirectory,
+      backup: { directory: backupDirectory },
       initializeStaging: (staging) => {
         initializeWorkIntelligenceDatabase(staging, ":memory:");
         if (awaitSignal(signalPath) === "fail") throw new Error("told to stop before its swap");

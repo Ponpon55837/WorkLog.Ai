@@ -10,7 +10,7 @@ try {
     source,
     databasePath,
     upgradeAllowedAt: databaseName(databasePath),
-    backupDirectory,
+    backup: { directory: backupDirectory },
     initializeStaging: (staging) => initializeWorkIntelligenceDatabase(staging, ":memory:"),
   });
   process.stdout.write(`${JSON.stringify(result)}\n`);

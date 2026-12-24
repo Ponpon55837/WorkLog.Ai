@@ -108,6 +108,11 @@ export interface BackupWriteOptions extends BackupRetentionOptions {
   expectedSchemaVersion?: number;
 }
 
+/** A backup made for a restore carries the file it restores from, which that backup's prune never removes. */
+interface BackupFileOptions extends BackupWriteOptions {
+  spared?: string;
+}
+
 export function defaultBackupDirectory(databasePath: string): string {
   return join(dirname(databasePath), "backups");
 }
@@ -622,7 +627,8 @@ function lineageOf(db: DatabaseSync): string | null {
  * before the caller publishes its own (rules P and I), so a backup that takes its name after this one is never among
  * them. With own(b, P) (`holdOwnBackup`) and the order `listDatabaseBackups` already gives (newest first):
  * removable(b) ⟺ b ∈ Own(P, bucket) ∧ rank(b) > room. A backup that is not the database's own is neither removed nor
- * counted, and with lineage ⊥ nothing is: the file name never decides alone (#700). One listing of m entries and one
+ * counted, and with lineage ⊥ nothing is: the file name never decides alone (#700). `spared`, a restore's source, takes
+ * its place in the rank and is never removed, told by (dev, ino) so that no other spelling of its path misses. One listing of m entries and one
  * sort of the b backups of the group, O(m + b log b); no file is opened while b ≤ room, else each of the b is, a header
  * read and two queries each. One that cannot be opened now is ranked again by the group's next prune.
  */
@@ -632,12 +638,18 @@ function holdStale(
   bucket: RetentionBucket,
   room: number,
   lineage: string | null,
+  spared?: string,
 ): HeldBackup[] {
   if (lineage === null) return [];
   const group = listDatabaseBackups(databasePath, directory).filter(
     (backup) => retentionBucket(backup.kind) === bucket,
   );
   if (group.length <= room) return [];
+  const source = spared === undefined ? undefined : statSync(spared, { bigint: true, throwIfNoEntry: false });
+  const isSource = (fd: number): boolean => {
+    const file = fstatSync(fd, { bigint: true });
+    return source !== undefined && file.dev === source.dev && file.ino === source.ino;
+  };
   const held: HeldBackup[] = [];
   let own = 0;
   for (const { fileName } of group) {
@@ -645,7 +657,7 @@ function holdStale(
     const fd = holdOwnBackup(path, lineage);
     if (fd === undefined) continue;
     own += 1;
-    if (own <= room) closeSync(fd);
+    if (own <= room || isSource(fd)) closeSync(fd);
     else held.push({ path, fd });
   }
   return held;
@@ -678,7 +690,7 @@ function letGo(held: HeldBackup[]): void {
 function writeBackupFile<Bucket extends RetentionBucket>(
   db: DatabaseSync,
   databasePath: string,
-  options: BackupWriteOptions,
+  options: BackupFileOptions,
   filePrefix: string,
   bucket: Bucket,
   /** Only a manual or automatic backup passes it (`BackupWriteOptions.expectedSchemaVersion`). */
@@ -719,7 +731,7 @@ function writeBackupFile<Bucket extends RetentionBucket>(
   };
   // The new backup takes one of the kept places; the newest kindKeep − 1 of the others keep the rest, whatever its name
   // sorts as (a clock set back), so it is not ranked itself.
-  const doomed = holdStale(databasePath, directory, bucket, kindKeep - 1, lineageOf(db));
+  const doomed = holdStale(databasePath, directory, bucket, kindKeep - 1, lineageOf(db), options.spared);
   try {
     const target = writeSnapshot(db, nextTarget(), verify, nextTarget);
     return { bucket, directory, target, kind, keep, automaticKeep, kindKeep, bytes, doomed };
@@ -1443,12 +1455,13 @@ function takeAside(databasePath: DatabaseName): string | undefined {
 function holdKept(
   kept: string,
   databasePath: string,
-  backupDirectory: string | undefined,
+  backup: BackupRetentionOptions | undefined,
+  source: string,
 ): { revisions?: ChangeRevisions; safetyBackup?: string; holder?: DatabaseSync } {
   if (!holdsDatabaseFile(kept)) return {};
   let holder: DatabaseSync | undefined;
   try {
-    holder = openDatabaseConnection(kept, { busyTimeoutMs: 0, backupDirectory });
+    holder = openDatabaseConnection(kept, { busyTimeoutMs: 0, backupDirectory: backup?.directory });
     holdFileExclusively(holder);
   } catch (error) {
     holder?.close();
@@ -1462,7 +1475,9 @@ function holdKept(
     return { revisions: noRevisionsOrStop(error) };
   }
   try {
-    const safetyBackup = backupDatabase(holder, databasePath, { directory: backupDirectory }).created.fileName;
+    const options = { ...backup, kind: "manual" as const, spared: source };
+    const written = writeBackupFile(holder, databasePath, options, "manual-", "manual");
+    const safetyBackup = settleStandalone(databasePath, written).created.fileName;
     return { revisions, safetyBackup, holder };
   } catch {
     holder.close();
@@ -1558,10 +1573,11 @@ function swapIn(
   databasePath: DatabaseName,
   backupName: string,
   kept: string | undefined,
-  backupDirectory: string | undefined,
+  backup: BackupRetentionOptions | undefined,
+  source: string,
   publishing: PublishingFile | undefined,
 ): Pick<RestoreDatabaseResult, "safetyBackup" | "previousKeptAs"> {
-  const held = kept !== undefined && pathExists(kept) ? holdKept(kept, backupName, backupDirectory) : {};
+  const held = kept !== undefined && pathExists(kept) ? holdKept(kept, backupName, backup, source) : {};
   try {
     stamp(staging, held.revisions);
     publishing?.(staging, databasePath);
@@ -1610,7 +1626,8 @@ export function restoreDatabase(options: {
   upgradeAllowedAt: string | null;
   remap?: readonly RestorePathRemap[];
   initializeStaging: (database: DatabaseSync) => void;
-  backupDirectory?: string;
+  /** Where the safety backup goes and how many are kept: the whole of what the caller's own backups use. */
+  backup?: BackupRetentionOptions;
   /** The destination has to be a new database: anything at the name refuses the restore, and nothing there is moved. */
   targetMustBeNew?: boolean;
   publishing?: PublishingFile;
@@ -1654,7 +1671,7 @@ export function restoreDatabase(options: {
       if (heldOutsideTheLock(name)) throw inUseError();
       const kept = options.targetMustBeNew ? undefined : takeAside(name);
       try {
-        return swapIn(staging, name, options.databasePath, kept, options.backupDirectory, options.publishing);
+        return swapIn(staging, name, options.databasePath, kept, options.backup, source, options.publishing);
       } catch (error) {
         throw stoppedAfterTakingAside(error, kept);
       }

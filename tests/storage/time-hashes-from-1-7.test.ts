@@ -87,7 +87,7 @@ describe("hashes 1.7.28 stored over offset times (B32 MF-B)", () => {
       upgradeAllowedAt: databaseName(databasePath),
       // As the App's restore and `db:restore` call it.
       initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
-      backupDirectory: backup.directory,
+      backup: { directory: backup.directory },
     });
     expect(result.schemaVersion).toBeGreaterThan(46);
     const store = new WorkIntelligenceStore(databasePath, { backup });

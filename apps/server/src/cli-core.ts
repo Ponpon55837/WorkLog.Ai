@@ -261,7 +261,7 @@ function restoreHere(options: Omit<Parameters<typeof restoreDatabase>[0], "datab
       ...options,
       databasePath,
       initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
-      backupDirectory: storeOptions.backup?.directory,
+      backup: storeOptions.backup,
     });
   } catch (error) {
     if (error instanceof RestoreDatabaseError && error.code === "RESTORE_UPGRADE_NOT_ALLOWED") {

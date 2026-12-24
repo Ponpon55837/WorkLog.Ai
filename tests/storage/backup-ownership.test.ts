@@ -7,7 +7,11 @@ import {
   backupDatabase,
   backupDatabaseBeforeMaintenance,
   backupDatabaseBeforeMigration,
+  listDatabaseBackups,
+  restoreDatabase,
 } from "../../packages/storage/src/backup.js";
+import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -142,5 +146,63 @@ describe("the rotation removes only backups that carry this database's lineage",
     const seconds = upgradeBackup(second);
 
     expect(present(directory)).toEqual([...firsts, seconds].sort());
+  });
+});
+
+function restore(databasePath: string, source: string, directory: string, keep: number): string {
+  const result = restoreDatabase({
+    source,
+    databasePath,
+    upgradeAllowedAt: databaseName(databasePath),
+    initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
+    backup: { directory, keep },
+  });
+  return result.safetyBackup!;
+}
+
+const oldest = (databasePath: string, directory: string): string =>
+  listDatabaseBackups(databasePath, directory).at(-1)!.fileName;
+
+describe("a restore rotates by the settings it is given and keeps its source", () => {
+  it("with ten kept, restoring the oldest of six leaves all six and the safety backup", () => {
+    const folder = root();
+    const directory = join(folder, "elsewhere");
+    const databasePath = createDatabase(folder);
+    const made = [1, 2, 3, 4, 5, 6].map((second) => backUp(databasePath, directory, second, 10));
+    const source = oldest(databasePath, directory);
+
+    const safety = restore(databasePath, join(directory, source), directory, 10);
+
+    expect(source).toBe(made[0]);
+    expect(present(directory)).toEqual([...made, safety].sort());
+  });
+
+  it("with a full set of three, the source stays beside them until the next backup", () => {
+    const folder = root();
+    const directory = join(folder, "backups");
+    const databasePath = createDatabase(folder);
+    const made = [1, 2, 3].map((second) => backUp(databasePath, directory, second));
+    const source = oldest(databasePath, directory);
+
+    const safety = restore(databasePath, join(directory, source), directory, 3);
+    expect(present(directory)).toEqual([...made, safety].sort());
+
+    // The next backup ranks the set again: the two newest of the others stay, the source no longer spared.
+    const next = backUp(databasePath, directory, 30);
+    expect(present(directory)).toEqual([made[1], made[2], next].sort());
+  });
+
+  it("restoring another database here keeps the replaced one's backups and its safety backup", () => {
+    const directory = join(root(), "shared");
+    const databasePath = createDatabase();
+    const other = createDatabase();
+    const replaced = [1, 2].map((second) => backUp(databasePath, directory, second));
+    const source = backUp(other, directory, 3);
+
+    const safety = restore(databasePath, join(directory, source), directory, 3);
+    const later = [11, 12, 13, 14].map((second) => backUp(databasePath, directory, second));
+
+    // The restored database has the source's lineage, so the source is one of its set and ranks out with it.
+    expect(present(directory)).toEqual([...replaced, safety, ...later.slice(-3)].sort());
   });
 });
