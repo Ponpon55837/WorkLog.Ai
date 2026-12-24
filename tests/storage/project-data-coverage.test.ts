@@ -4,6 +4,7 @@ import { PROJECT_DATA_LOCAL_ONLY_COLUMNS, PROJECT_DATA_TABLES } from "../../pack
 import { projectDataExportTableColumns } from "../../packages/schema/src/index.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { REDACTED_TEXT_FIELDS } from "../../packages/storage/src/database-redaction.js";
+import { DERIVED_TABLES } from "../../packages/storage/src/projector/derived-tables.js";
 import { KEEPS_ROWS_NAMING_REMOVED_DATA } from "./project-data-lists.js";
 
 /**
@@ -87,6 +88,8 @@ describe("project data coverage", () => {
       "projection_walks",
       "record_changes",
     ]);
+    // What a restore, redaction or upgrade forgets is exactly the derived side.
+    expect([...DERIVED_TABLES].sort()).toEqual(Object.keys(DERIVED).sort());
     expect(Object.values(NOT_PROJECT_DATA).filter((reason) => !reason)).toEqual([]);
   });
 

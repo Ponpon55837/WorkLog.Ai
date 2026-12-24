@@ -13,6 +13,7 @@ import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
 import { openDatabaseConnection } from "./database-connection.js";
 import { acquireMaintenanceLock } from "./database-initialization.js";
+import { clearDerived } from "./projector/derived-tables.js";
 import { redactStoredDiagramSource } from "./diagram-source-redaction.js";
 import { REDACTABLE_FIELDS, redactStoredColumn } from "./project-data-export.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
@@ -1118,6 +1119,8 @@ export function redactDatabase(options: {
     try {
       database.exec("BEGIN IMMEDIATE");
       result = applyToDatabase(database, true, options.privateBlocks);
+      // Derived rows may copy text that was just masked; all of them go, whether or not they held any.
+      clearDerived(database);
       database.exec("COMMIT");
     } catch (error) {
       try {
