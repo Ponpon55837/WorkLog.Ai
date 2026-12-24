@@ -4,11 +4,14 @@ import {
   applyMembership,
   listItems,
   membership,
+  projectedRows,
+  readAsStored,
   type PlacedRow,
   type Placement,
 } from "./outstanding-item-membership.js";
 import { NON_BLOCKING } from "./project-data-item-sets.js";
 import { hydrateRow } from "./project-data-spill.js";
+import type { SessionLists } from "./project-data-stored-lists.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
 import { versionRank } from "./version-rank.js";
@@ -167,6 +170,13 @@ function repoint(
   }
 }
 
+/** The listed decisions of a Session row's summary; undefined where it holds none of its sections. */
+function decisionsOf(session: ProjectDataRow): string[] | undefined {
+  const json = session.work_summary_json;
+  const sections = parseWorkSummarySections(typeof json === "string" ? json : null);
+  return sections && listItems(sections.decisions);
+}
+
 /**
  * Plans the decisions of every Session the import updates, and of every Session that stays local while the file holds
  * rows of it. A Session with a list place no row can take is left to the row-by-row planning. O(m log m) for m rows.
@@ -175,6 +185,7 @@ export function planDecisionSets(
   db: DatabaseSync,
   importedRows: readonly ProjectDataRow[],
   sessions: readonly PlannedSession[],
+  lists: SessionLists,
   issueOf: (row: ProjectDataRow) => string | undefined,
   filePreferenceIds: ReadonlySet<string>,
 ): DecisionSetPlan {
@@ -225,23 +236,31 @@ export function planDecisionSets(
   for (const [sessionId, { row, fileWins, decided }] of candidates) {
     const here = localSessions.get(sessionId);
     if (!here) continue;
-    // A row the import refuses takes no place.
-    const file = (fileRows.get(sessionId) ?? [])
-      .filter(
-        (entry) => (owners.get(String(entry.id)) ?? sessionId) === sessionId && issueOf({ ...entry }) === undefined,
-      )
-      .map((entry) => fileRow(hydrateRow(entry), fileWins));
+    const fromFile = hydrateRow(row);
+    const fileList = decisionsOf(fromFile) ?? [];
+    // A row the import refuses takes no place. The rest take the words the import gives the file's summary.
+    const file = projectedRows(
+      (fileRows.get(sessionId) ?? [])
+        .filter(
+          (entry) => (owners.get(String(entry.id)) ?? sessionId) === sessionId && issueOf({ ...entry }) === undefined,
+        )
+        .map((entry) => hydrateRow(entry)),
+      lists.get(sessionId)?.decisions ?? { before: fileList, after: fileList },
+    ).map((entry) => fileRow(entry, fileWins));
     const local = localBySession.get(sessionId) ?? [];
     const localIds = new Set(local.map((decision) => decision.id));
     for (const { id } of file) {
       if (localIds.has(id)) (fileWins ? plan.followUpdateIds : plan.followKeepIds).add(id);
     }
-    const winner = fileWins ? hydrateRow(row) : here;
-    const json = winner.work_summary_json;
-    const sections = parseWorkSummarySections(typeof json === "string" ? json : null);
-    if (!sections) continue;
-    const target = listItems(sections.decisions);
-    const rows = mergedRows(local, file, fileWins);
+    const winner = fileWins ? fromFile : here;
+    const target = decisionsOf(winner);
+    if (!target) continue;
+    // Against the file's summary the local rows are read under today's rules; against their own they already agree.
+    const rows = mergedRows(
+      fileWins ? readAsStored(local, (entry) => entry.retiredAt === null) : local,
+      file,
+      fileWins,
+    );
     // A time of the winning version, so both machines record the same one.
     const leftAt = new Date(versionRank("sessions", winner)!).toISOString();
     const placed = placeDecisions(target, rows, { decided, leftAt });

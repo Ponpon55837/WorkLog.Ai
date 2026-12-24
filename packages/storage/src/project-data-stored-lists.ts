@@ -55,8 +55,19 @@ export function spelledBack(time: RespelledTime, stored: unknown): string | unde
   return read.kind === "stored" && read.value === stored ? time.spelling : undefined;
 }
 
-/** Per Session, the items of its list before and after the import masked it, place by place; only where they differ. */
-export type SessionLists = Map<string, { before: string[]; after: string[] }>;
+/** The items of one list before and after the import masked it, place by place. */
+interface RewrittenList {
+  before: string[];
+  after: string[];
+}
+
+/** A Session row's lists that have rows of their own, each only where masking changed it. */
+interface RewrittenLists {
+  nextSteps?: RewrittenList;
+  decisions?: RewrittenList;
+}
+
+export type SessionLists = Map<string, RewrittenLists>;
 
 /**
  * A Session row's list as its item rows see it: each item masked on its own, as a row's words are, beside the item as
@@ -65,13 +76,15 @@ export type SessionLists = Map<string, { before: string[]; after: string[] }>;
 function rewrittenList(
   input: ProjectDataRow,
   stored: ProjectDataRow,
-): { before: string[]; after: string[] } | undefined {
+  section: "nextSteps" | "decisions",
+): RewrittenList | undefined {
   const { work_summary_json: before } = input;
   const { work_summary_json: after } = stored;
   if (typeof before !== "string" || typeof after !== "string") return undefined;
-  const items = rewrittenItems(before, after);
+  const items = rewrittenItems(before, after, section);
+  const table = section === "nextSteps" ? "outstanding_items" : "session_decisions";
   const alone = items.before.map((text) =>
-    String(redactRow("outstanding_items", { id: "", text }, redactArchitectureDiagramSource).row.text),
+    String(redactRow(table, { id: "", text }, redactArchitectureDiagramSource).row.text),
   );
   return alone.every((text, index) => text === items.after[index]) ? undefined : { before: alone, after: items.after };
 }
@@ -84,8 +97,8 @@ export type ImportedRow =
       instantsRewritten: number;
       /** Each column it respelled to a text, for the import to carry the hashes over (`carryTimeHashesOverRespelling`). */
       respelled: RespelledTime[];
-      /** A Session row's list where masking changed it (`rewrittenList`). */
-      list?: { before: string[]; after: string[] };
+      /** A Session row's lists where masking changed them (`rewrittenList`). */
+      lists?: RewrittenLists;
       issue?: undefined;
     }
   | { issue: StoredListIssue };
@@ -253,9 +266,15 @@ export function importedRow(table: ProjectDataTable, input: ProjectDataRow, inde
   const stored = importedForm(table, timed.row);
   const issue = storedRowIssue(table, stored.row, index);
   if (issue) return { issue };
-  const list = table === "sessions" ? rewrittenList(input, stored.row) : undefined;
+  const lists: RewrittenLists = {};
+  if (table === "sessions") {
+    for (const section of ["nextSteps", "decisions"] as const) {
+      const list = rewrittenList(input, stored.row, section);
+      if (list) lists[section] = list;
+    }
+  }
   return {
-    ...(list ? { list } : {}),
+    ...(Object.keys(lists).length > 0 ? { lists } : {}),
     row: stored.row,
     redactions: stored.redactions,
     instantsRewritten: timed.rewritten,
