@@ -145,6 +145,14 @@
       },
       "issue": "#659",
       "reason": "Migrations 74 and 75 add two rows to schema_migrations, which each connection of the evaluator reads, and move the fixture's times; the queries are unchanged"
+    },
+    {
+      "to": {
+        "fixture": "e47a3919355f0afc56082da9338aceea",
+        "sessions": 5000
+      },
+      "issue": "#659",
+      "reason": "Migration 76 queues changed entities: each Session write also upserts a record_changes row, and the added tables, indexes and triggers enlarge what a snapshot open checks"
     }
   ],
   "getContext (large report source request)": [
@@ -3298,6 +3306,14 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "changes": 11,
+        "lockVmSteps": 1740
+      },
+      "issue": "#659",
+      "reason": "Migration 76 queues changed entities: each Session write also upserts a record_changes row, and the added tables, indexes and triggers enlarge what a snapshot open checks"
     }
   ],
   "finalizeSession (changed files, Knowledge review)": [
@@ -3427,6 +3443,14 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "changes": 11,
+        "lockVmSteps": 1740
+      },
+      "issue": "#659",
+      "reason": "Migration 76 queues changed entities: each Session write also upserts a record_changes row, and the added tables, indexes and triggers enlarge what a snapshot open checks"
     }
   ],
   "listKnowledgePages (staleness)": [
@@ -3581,6 +3605,14 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "changes": 11,
+        "lockVmSteps": 1740
+      },
+      "issue": "#659",
+      "reason": "Migration 76 queues changed entities: each Session write also upserts a record_changes row, and the added tables, indexes and triggers enlarge what a snapshot open checks"
     }
   ],
   "MCP guarded finalize (schema check)": [
@@ -3703,6 +3735,14 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "changes": 11,
+        "lockVmSteps": 1772
+      },
+      "issue": "#659",
+      "reason": "Migration 76 queues changed entities: each Session write also upserts a record_changes row, and the added tables, indexes and triggers enlarge what a snapshot open checks"
     }
   ],
   "getMcpRuntimeStatus (cached identity)": [
@@ -4703,6 +4743,15 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "rows": 32802,
+        "bytes": 2367569,
+        "vmSteps": 3536231
+      },
+      "issue": "#659",
+      "reason": "Migration 76 queues changed entities: each Session write also upserts a record_changes row, and the added tables, indexes and triggers enlarge what a snapshot open checks"
     }
   ],
   "searchKnowledge (staleness)": [

@@ -235,6 +235,11 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (75, 'superseded-knowledge-archived', 'fixture')",
   ).run();
+  // Migration 76 puts triggers on every queued table, which these stubs lack; change-map.test.ts and
+  // record-changes.test.ts cover it on a real database.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (76, 'record-changes', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 
@@ -1080,8 +1085,9 @@ describe("database change revision migration", () => {
       });
       expect(
         db
-          // Migration 55 replaces the Session insert trigger with the stamp trigger, which moves the counter too.
-          .prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name='trg_stamp_sessions_insert'")
+          // Migration 55 replaces the Session insert trigger with the stamp trigger, which moves the counter too, and
+          // migration 76 renames it.
+          .prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name='trg_queue_sessions_insert'")
           .get(),
       ).toBeDefined();
       expect(
