@@ -1,0 +1,28 @@
+cases: 36, failed 0
+sequences: 24, failed 0
+exit 0
+== WITHOUT=outstanding_item_events
+FAIL case each role once: missing edge: item_event:Close #571 completed item_closer[] > session:b @alpha
+FAIL case a reopened item keeps who closed it each time: missing edge: item_event:Close #571 completed item_closer[] > session:b @alpha
+FAIL case the closer is voided and deleted: the event still names it: missing edge: item_event:Close #571 completed item_closer[] > session:b @alpha
+FAIL case the item's source is deleted: its events go, and the closer with them: missing edge: item_event:Close #571 completed item_closer[] > session:b @alpha
+cases: 36, failed 4
+FAIL seed 1, entry 13: missing edge
+FAIL seed 2, entry 50: paging while facts change
+FAIL seed 3, entry 37: missing edge
+FAIL seed 4, entry 25: paging while facts change
+FAIL seed 5, entry 23: missing edge
+sequences: 24, failed 21
+exit 1
+== WITHOUT=outstanding_cleanup_proposal_evidence
+FAIL case each role once: missing edge: cleanup_evidence:Read #567 cleanup_evidence[] > session:c @alpha
+FAIL case a cleanup verdict cites its evidence; reopening the item leaves it: missing edge: cleanup_evidence:Read #567 cleanup_evidence[] > session:c @alpha
+FAIL case an evidence Session is deleted: its evidence row goes, the other stays: missing edge: cleanup_evidence:Read #567 cleanup_evidence[] > session:c @alpha
+cases: 36, failed 3
+FAIL seed 1, entry 84: missing edge
+FAIL seed 2, entry 120: missing edge
+FAIL seed 3, entry 37: missing edge
+FAIL seed 5, entry 120: missing edge
+FAIL seed 7, entry 34: missing edge
+sequences: 24, failed 15
+exit 1
