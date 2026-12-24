@@ -20,6 +20,13 @@ const unusedVariables = [
   },
 ];
 
+// Only useFocusTrap gives a dialog its first focus. The browser also acts on a native `autofocus`, and WebKit does it
+// frames later, taking focus back from where a person moved it (#659). The two fields declare a prop of that name.
+const nativeAutofocus = {
+  element: "/^(?!(UiTextInput|UiTextarea)$)/",
+  message: "Use `data-autofocus`, which useFocusTrap reads: the browser acts on `autofocus` by itself, frames later.",
+};
+
 // Whether a script was started, or only imported, is answered in exactly two places. `isMainModule(import.meta)`
 // (scripts/main-module.mjs, i.e. `import.meta.main`) in a script nobody bundles; and no question at all in a bundled or
 // packaged entry, which is a thin file that calls its process function unconditionally. A comparison of path strings
@@ -187,6 +194,8 @@ export default [
         "error",
         { order: ["defineOptions", "defineProps", "defineEmits", "defineModel", "defineSlots"] },
       ],
+      "vue/no-restricted-static-attribute": ["error", { key: "autofocus", ...nativeAutofocus }],
+      "vue/no-restricted-v-bind": ["error", "/^v-/", { argument: "autofocus", ...nativeAutofocus }],
     },
   },
   {

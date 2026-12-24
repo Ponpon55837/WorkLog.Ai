@@ -48,7 +48,7 @@ defineExpose({ focus: () => input.value?.focus() });
       :aria-describedby="describedBy"
       :maxlength="maxlength"
       :required="required"
-      :autofocus="autofocus"
+      :data-autofocus="autofocus || undefined"
       :class="{ mono }"
     />
     <slot name="suffix" />

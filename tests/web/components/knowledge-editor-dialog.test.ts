@@ -62,8 +62,8 @@ describe("turning an Agent decision into Knowledge", () => {
 
     expect(html).toContain(t("knowledge.titleHint"));
     expect(tag(html, /<input[^>]*maxlength="300"[^>]*>/)).toContain(`placeholder="${t("knowledge.titlePlaceholder")}"`);
-    expect(tag(html, /<input[^>]*maxlength="300"[^>]*>/)).not.toContain("autofocus");
-    expect(tag(html, /<textarea[^>]*maxlength="20000"[^>]*>/)).toContain("autofocus");
+    expect(tag(html, /<input[^>]*maxlength="300"[^>]*>/)).not.toContain("data-autofocus");
+    expect(tag(html, /<textarea[^>]*maxlength="20000"[^>]*>/)).toContain("data-autofocus");
   });
 
   it("keeps the cursor in the title when editing existing Knowledge", async () => {
@@ -80,7 +80,7 @@ describe("turning an Agent decision into Knowledge", () => {
     const html = await renderDialog();
 
     expect(html).not.toContain(t("knowledge.titleHint"));
-    expect(tag(html, /<input[^>]*maxlength="300"[^>]*>/)).toContain("autofocus");
-    expect(tag(html, /<textarea[^>]*maxlength="20000"[^>]*>/)).not.toContain("autofocus");
+    expect(tag(html, /<input[^>]*maxlength="300"[^>]*>/)).toContain("data-autofocus");
+    expect(tag(html, /<textarea[^>]*maxlength="20000"[^>]*>/)).not.toContain("data-autofocus");
   });
 });
