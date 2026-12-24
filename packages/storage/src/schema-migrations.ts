@@ -2714,6 +2714,42 @@ const MIGRATIONS: SchemaMigration[] = [
       ) WITHOUT ROWID;
       ${changeTriggersSql(db, MIGRATION_76_CHANGES)}`,
   },
+  {
+    version: 77,
+    name: "session-paths",
+    // The tables of the phase 2 projections (#659); until that phase is released, its later tables join this migration.
+    // Both are derived (`DERIVED_TABLES`): no row is filled in here, the projection builds from the facts. Neither has a
+    // DELETE trigger or is referenced, so a reset empties them. The narrow index is exactly the rows `path_stats` counts.
+    sql: `CREATE TABLE session_paths (
+        session_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        path_exact TEXT NOT NULL,
+        path_key TEXT NOT NULL,
+        key_hash INTEGER NOT NULL,
+        exact_hash INTEGER NOT NULL,
+        key_head INTEGER NOT NULL CHECK (key_head IN (0, 1)),
+        role TEXT NOT NULL CHECK (role IN ('changed', 'rename')),
+        file_count INTEGER NOT NULL,
+        completed_at INTEGER NOT NULL,
+        session_walk_seq INTEGER NOT NULL,
+        verification_status TEXT NOT NULL,
+        confirmed INTEGER NOT NULL CHECK (confirmed IN (0, 1)),
+        PRIMARY KEY (session_id, path_exact)
+      );
+      CREATE INDEX idx_session_paths_key ON session_paths(key_hash, completed_at DESC, session_walk_seq DESC);
+      CREATE INDEX idx_session_paths_exact ON session_paths(exact_hash, completed_at DESC, session_walk_seq DESC);
+      CREATE INDEX idx_session_paths_narrow ON session_paths(key_hash, completed_at DESC, session_walk_seq DESC)
+        WHERE key_head = 1 AND role = 'changed' AND file_count <= 20;
+      CREATE TABLE path_stats (
+        project_id TEXT NOT NULL,
+        path_key TEXT NOT NULL,
+        session_count INTEGER NOT NULL,
+        failed_count INTEGER NOT NULL,
+        not_run_count INTEGER NOT NULL,
+        last_changed_at INTEGER NOT NULL,
+        PRIMARY KEY (project_id, path_key)
+      ) WITHOUT ROWID;`,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
