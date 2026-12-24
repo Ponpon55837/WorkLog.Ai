@@ -77,6 +77,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Correcting the origin of a Session decision that nobody has reviewed now also resets its review state: corrected to Agent autonomous it appears in the pending-review list, and corrected to user requested it leaves it. Decisions you or an Agent already judged keep that verdict. Records corrected by an earlier version are not changed (#604).
 - Two computers that each noted the same Knowledge as applied (or contradicted) on one synced Session can import each other again. Before, the import failed as a whole and wrote nothing, in both directions (#659).
 - The desktop App no longer deletes a database it copied or restored to the local disk when it then fails to switch to it, since the new file may already hold writes: the file stays and its name is shown, one more for each try. An operation that fails after its service was verified now stops that service, a failed **Use this database and retry** brings the previous one back, and a failure the service never saw no longer shows it as stopped (#666).
 - Importing data no longer reopens or downgrades a request that already finished on either computer, a request whose results arrive with the file shows as completed, and a verdict or decision whose request did not come along is imported without that reference instead of being refused.

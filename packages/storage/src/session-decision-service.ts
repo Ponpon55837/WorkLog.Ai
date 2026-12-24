@@ -86,6 +86,11 @@ export function rowCarriesVerdict(row: {
   );
 }
 
+/** The review state of a decision nobody judged: only an autonomous one waits for review. */
+function defaultReviewStatus(origin: SessionDecisionRecord["origin"]): SessionDecisionReviewStatus {
+  return origin === "agent_autonomous" ? "pending" : "confirmed";
+}
+
 /** Re-serialisation, not rewording: Unicode NFC, trimmed, white space collapsed, one trailing full stop dropped. */
 function normalizeDecisionText(text: string): string {
   return text
@@ -126,13 +131,28 @@ type DecisionRow = {
   origin: SessionDecisionRecord["origin"];
   position: number;
   retired_at: string | null;
+  review_status: SessionDecisionReviewStatus;
+  reviewed_at: string | null;
+  knowledge_id: string | null;
+  review_request_id: string | null;
   verdict: number;
 };
+
+/**
+ * The review state of a row a write keeps under `origin`. A corrected origin moves a row nobody judged to the new
+ * origin's default. The verdict test is narrower than `DECISION_VERDICT_SQL`: its autonomous clause reads the state
+ * the old origin left, and an open request holds no verdict yet.
+ */
+function keptReviewStatus(row: DecisionRow, origin: SessionDecisionRecord["origin"]): SessionDecisionReviewStatus {
+  const judged = row.reviewed_at !== null || row.knowledge_id !== null || row.review_request_id !== null;
+  return judged || origin === row.origin ? row.review_status : defaultReviewStatus(origin);
+}
 
 function readDecisionRows(db: DatabaseSync, sessionId: string): DecisionRow[] {
   return db
     .prepare(
-      `SELECT d.id, d.text, d.origin, d.position, d.retired_at, ${DECISION_VERDICT_SQL("d")} AS verdict
+      `SELECT d.id, d.text, d.origin, d.position, d.retired_at, d.review_status, d.reviewed_at, d.knowledge_id,
+         d.review_request_id, ${DECISION_VERDICT_SQL("d")} AS verdict
        FROM session_decisions d WHERE d.session_id = ? ORDER BY d.position ASC, d.id ASC`,
     )
     .all(sessionId) as DecisionRow[];
@@ -201,7 +221,7 @@ export function replaceSessionDecisions(
     [...existing.map((row) => row.position), ...Array(decisions.length + retired.length).keys()],
   );
   const keep = db.prepare(
-    "UPDATE session_decisions SET position = ?, text = ?, origin = ?, retired_at = NULL WHERE id = ?",
+    "UPDATE session_decisions SET position = ?, text = ?, origin = ?, review_status = ?, retired_at = NULL WHERE id = ?",
   );
   const retire = db.prepare(
     "UPDATE session_decisions SET position = ?, retired_at = COALESCE(retired_at, ?) WHERE id = ?",
@@ -214,12 +234,8 @@ export function replaceSessionDecisions(
     const previous = matched[position];
     if (previous) {
       // A re-finalize without an explicit origin must not wash a recorded origin back to unspecified.
-      keep.run(
-        position,
-        decision.text,
-        decision.origin === "unspecified" ? previous.origin : decision.origin,
-        previous.id,
-      );
+      const origin = decision.origin === "unspecified" ? previous.origin : decision.origin;
+      keep.run(position, decision.text, origin, keptReviewStatus(previous, origin), previous.id);
       return;
     }
     insert.run(
@@ -229,7 +245,7 @@ export function replaceSessionDecisions(
       position,
       decision.text,
       decision.origin,
-      decision.origin === "agent_autonomous" ? "pending" : "confirmed",
+      defaultReviewStatus(decision.origin),
     );
   });
   retired.forEach((row, index) => retire.run(decisions.length + index, now, row.id));
