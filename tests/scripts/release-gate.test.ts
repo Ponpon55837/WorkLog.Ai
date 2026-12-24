@@ -339,3 +339,91 @@ describe("release.yml uses the gate and never swallows its exit code", () => {
     expect(verify.indexOf("runs/$run_id/jobs")).toBeGreaterThan(verify.indexOf("esac"));
   });
 });
+
+// A job skipped on purpose (create-tag on a tag push) skips every descendant whose `if` has no status function, all the
+// way down the `needs` graph (actions/runner#491).
+describe("release.yml job graph", () => {
+  interface Job {
+    needs?: string | string[];
+    if?: string;
+  }
+  type Result = "success" | "failure" | "skipped" | "cancelled";
+  interface Scenario {
+    event: "push" | "workflow_dispatch";
+    verified?: boolean;
+    fails?: string;
+    cancelled?: boolean;
+  }
+
+  const jobs: Record<string, Job> = parse(RELEASE_WORKFLOW).jobs;
+  const needsOf = (id: string): string[] => [jobs[id]!.needs ?? []].flat();
+  const ancestorsOf = (id: string): string[] => needsOf(id).flatMap((need) => [need, ...ancestorsOf(need)]);
+  const conditionOf = (id: string) => (jobs[id]!.if ?? "").replace(/^\$\{\{|\}\}$/g, "").trim();
+  const exposed = Object.keys(jobs).filter((id) => ancestorsOf(id).some((ancestor) => jobs[ancestor]!.if));
+
+  it("every job below a skippable one overrides the implicit success() and checks each direct need", () => {
+    expect(exposed).toContain("publish");
+    for (const id of exposed) {
+      expect(conditionOf(id), id).toContain("!cancelled()");
+      for (const need of needsOf(id)) {
+        expect(conditionOf(id), `${id} needs ${need}`).toContain(`needs.${need}.result`);
+      }
+      if (needsOf(id).includes("verify")) {
+        expect(conditionOf(id), id).toContain("needs.verify.result == 'success'");
+      }
+    }
+  });
+
+  // The subset of GitHub's expressions that release.yml uses; without a status function a job also needs every ancestor
+  // to have succeeded.
+  function ran(scenario: Scenario): string[] {
+    const results = new Map<string, Result>();
+    const resultOf = (id: string): Result => {
+      const known = results.get(id);
+      if (known) {
+        return known;
+      }
+      needsOf(id).forEach(resultOf);
+      const condition = conditionOf(id);
+      const implicit = !condition.includes("cancelled()");
+      let runs = !implicit || (!scenario.cancelled && ancestorsOf(id).every((other) => resultOf(other) === "success"));
+      if (runs && condition) {
+        const source = condition
+          .replace(/cancelled\(\)/g, String(scenario.cancelled ?? false))
+          .replace(/needs\.([\w-]+)\.result/g, (_, need: string) => `"${resultOf(need)}"`)
+          .replace(/needs\.verify\.outputs\.verified/g, `"${scenario.verified ?? false}"`)
+          .replace(/github\.event_name/g, `"${scenario.event}"`);
+        runs = new Function(`return (${source});`)() === true;
+      }
+      const result = !runs ? "skipped" : scenario.fails === id ? "failure" : "success";
+      results.set(id, result);
+      return result;
+    };
+    return Object.keys(jobs).filter((id) => resultOf(id) !== "skipped");
+  }
+
+  const ALWAYS = ["prepare", "verify", "desktop-package", "desktop-smoke", "publish"];
+
+  it.each(["push", "workflow_dispatch"] as const)("a %s release reaches publish through either check path", (event) => {
+    const tagger = event === "workflow_dispatch" ? ["create-tag"] : [];
+    expect(ran({ event, verified: true }).sort()).toEqual([...ALWAYS, ...tagger, "audit"].sort());
+    expect(ran({ event, verified: false }).sort()).toEqual([...ALWAYS, ...tagger, "quality", "e2e-browser"].sort());
+  });
+
+  it("a refused release, a failed tag job and a cancelled run start nothing further", () => {
+    for (const event of ["push", "workflow_dispatch"] as const) {
+      const tagger = event === "workflow_dispatch" ? ["create-tag"] : [];
+      // verify writes verified=false before it asks the gate, so a refusal leaves that output behind.
+      expect(ran({ event, fails: "verify" }).sort()).toEqual(["prepare", ...tagger, "verify"].sort());
+      expect(ran({ event, cancelled: true })).toEqual([]);
+    }
+    expect(ran({ event: "workflow_dispatch", fails: "create-tag" })).toEqual(["prepare", "create-tag"]);
+  });
+
+  it.each(["audit", "quality", "e2e-browser", "desktop-package", "desktop-smoke"])(
+    "a failed %s stops publish",
+    (id) => {
+      expect(ran({ event: "push", verified: id === "audit", fails: id })).not.toContain("publish");
+    },
+  );
+});
