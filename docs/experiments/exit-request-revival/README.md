@@ -84,24 +84,26 @@ ref'           = 可用(row.ref) ? row.ref : 同一個裁決(本機, row) ? 本�
 
 ## 怎麼跑
 
+表中「今天」欄是 2026-12-24 在 `30d3c955d59b61ec116296dbfa428c51a5af3133` 實跑的結果（Node 24.24.0）。b3 已完成，沒有紅的項目。下面「基準變了什麼」寫的是第一次的紅項。
+
 先 `pnpm build`，在 repo 根目錄執行。資料全是合成的，暫存檔在系統暫存區，結束時刪除。
 
 | 指令（`node --no-warnings docs/experiments/exit-request-revival/…`） | 證明什麼 | 今天 | 時間 |
 | --- | --- | --- | --- |
 | `run-join.mjs` | 合併在五張表上可交換、可結合、冪等：小的列全部窮舉，再加每表 5000 次五份隨機列任意順序；可重試的一定占用名額 | 47 綠 | 約 2 秒 |
 | `run-model.mjs` | 五張表各 3000 個隨機順序守住全部性質；回補與候選再從舊庫、途中升級跑一次；合法重開仍可用 | 9 綠 | 約 15 秒 |
-| `run-mutants.mjs` | 每個錯版在每張適用的表上都讓它破壞的性質變紅 | 56 綠 | 約 40 秒 |
+| `run-mutants.mjs` | 每個錯版在每張適用的表上都讓它破壞的性質變紅 | 57 綠 | 約 40 秒 |
 | `run-references.mjs` | 外鍵清單和真實結構相同；引用的規則在兩台機器能到達的每一個狀態都成立；5 個錯版各自變紅 | 36 綠 | 約 2 秒 |
-| `run-product-references.mjs` | 引用的具名案例 × 兩個入口：審查一部分、來回、補上、較新的列、由人改判、清理、補完成 | 90 綠 32 紅 1 未涵蓋（預覽沒有未帶入的欄位） | 約 5 秒 |
-| `run-upgrade.mjs` | 真實 store 上先補完成再收斂候選與回補：每個範圍只剩最新、索引建得起來、重跑零寫入；每一個被收掉的 id 走過每一個入口（讀取、提交內容；回補再加同一把 key 重建、取消），請求表一列都不變 | 39 綠 3 未涵蓋（三張表的產品 migration，等 b3） | 約 3 秒 |
-| `run-product-cases.mjs --table agent_review` | 具名案例 × 兩個入口 | 124 綠 54 紅 4 未涵蓋 | 約 8 秒 |
-| `run-product-cases.mjs --table outstanding_cleanup` | 同上 | 98 綠 20 紅 9 未涵蓋 | 約 5 秒 |
-| `run-product-cases.mjs --table knowledge_candidate` | 同上 | 116 綠 64 紅 5 未涵蓋 | 約 8 秒 |
-| `run-product-cases.mjs --table report_synthesis` | 同上 | 138 綠 34 紅 6 未涵蓋 | 約 8 秒 |
-| `run-product-sequences.mjs --table agent_review` | 產品跑隨機順序（41 組 × 25 步），自動縮小反例 | 10 綠 5 紅 | 約 35 秒 |
-| `run-product-sequences.mjs --table outstanding_cleanup` | 同上；時鐘落後與同時的反例要靠具名案例 | 13 綠 2 紅 | 約 20 秒 |
-| `run-product-sequences.mjs --table knowledge_candidate` | 同上 | 8 綠 8 紅 | 約 35 秒 |
-| `run-product-sequences.mjs --table report_synthesis` | 同上 | 8 綠 6 紅 2 未涵蓋 | 約 35 秒 |
+| `run-product-references.mjs` | 引用的具名案例 × 兩個入口：審查一部分、來回、補上、較新的列、由人改判、清理、補完成 | 122 綠 | 約 5 秒 |
+| `run-upgrade.mjs` | 真實 store 上先補完成再收斂候選與回補：每個範圍只剩最新、索引建得起來、重跑零寫入；每一個被收掉的 id 走過每一個入口（讀取、提交內容；回補再加同一把 key 重建、取消），請求表一列都不變 | 69 綠 | 約 3 秒 |
+| `run-product-cases.mjs --table agent_review` | 具名案例 × 兩個入口 | 178 綠 4 未涵蓋 | 約 8 秒 |
+| `run-product-cases.mjs --table outstanding_cleanup` | 同上 | 118 綠 9 未涵蓋 | 約 5 秒 |
+| `run-product-cases.mjs --table knowledge_candidate` | 同上 | 180 綠 5 未涵蓋 | 約 8 秒 |
+| `run-product-cases.mjs --table report_synthesis` | 同上 | 172 綠 6 未涵蓋 | 約 8 秒 |
+| `run-product-sequences.mjs --table agent_review` | 產品跑隨機順序（41 組 × 25 步），自動縮小反例 | 16 綠 | 約 35 秒 |
+| `run-product-sequences.mjs --table outstanding_cleanup` | 同上；時鐘落後與同時的反例要靠具名案例 | 16 綠 | 約 20 秒 |
+| `run-product-sequences.mjs --table knowledge_candidate` | 同上 | 17 綠 | 約 35 秒 |
+| `run-product-sequences.mjs --table report_synthesis` | 同上 | 15 綠 2 未涵蓋 | 約 35 秒 |
 
 - 結束碼：0 全綠，1 有紅，2 腳本自己失敗或超過 55 秒（印出卡在哪一步），3 沒有紅但有未涵蓋。
 - `--baseline`：紅與未涵蓋和 `baseline.json` 完全相同時 0。`run-join`、`run-model`、`run-mutants`、`run-references` 應該全綠，沒有基準，不收這個旗標。`--record` 改寫它自己那一格，不要同時跑兩個。

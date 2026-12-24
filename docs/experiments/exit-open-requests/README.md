@@ -56,6 +56,8 @@ merge(a, b) = 鍵較大的那一列                              全序上的 ma
 
 ## 怎麼跑
 
+表中「今天」欄是 2026-12-24 在 `30d3c955d59b61ec116296dbfa428c51a5af3133` 實跑的結果（Node 24.24.0）。b3 已完成，全部是綠的，不加 `--baseline` 也是結束碼 0。下面「基準變了什麼」寫的是第一次的紅項。
+
 先 `pnpm build`，在 repo 根目錄執行。資料全是合成的，暫存檔在系統暫存區，結束時刪除。
 
 | 指令（`node --no-warnings docs/experiments/exit-open-requests/…`） | 證明什麼 | 今天 | 時間 |
@@ -64,10 +66,10 @@ merge(a, b) = 鍵較大的那一列                              全序上的 ma
 | `run-mutants.mjs` | 每個錯版都讓它破壞的性質變紅；共用的 `merge.mjs` 也被改錯 | 24 綠 | 約 40 秒 |
 | `run-index.mjs` | 兩張表：索引前提、NULL 的寫法、查詢計畫、收斂 SQL 等於 `consolidate` | 23 綠 | 約 9 秒 |
 | `run-consolidation.mjs` | 四種收斂做法各自讓誰看到什麼；定案的那種沒有矛盾 | 5 綠 | 約 2 秒 |
-| `run-product-cases.mjs` | 具名案例 × 兩種範圍 × 兩個入口；一台完成、另一台稍後取消或失敗再 × 兩種策略 | 96 綠 60 紅 1 未涵蓋 | 約 7 秒 |
-| `run-product-sequences.mjs` | 產品跑同樣的隨機順序，自動縮小反例 | 4 綠 4 紅 | 約 40 秒 |
-| `run-preview.mjs` | 預覽數量、digest 等於實際寫入 | 76 綠 16 紅 | 約 3 秒 |
-| `run-scope.mjs` | 契約 4 | 6 綠 4 紅 | 約 1 秒 |
+| `run-product-cases.mjs` | 具名案例 × 兩種範圍 × 兩個入口；一台完成、另一台稍後取消或失敗再 × 兩種策略 | 159 綠 | 約 7 秒 |
+| `run-product-sequences.mjs` | 產品跑同樣的隨機順序，自動縮小反例 | 8 綠 | 約 40 秒 |
+| `run-preview.mjs` | 預覽數量、digest 等於實際寫入 | 92 綠 | 約 3 秒 |
+| `run-scope.mjs` | 契約 4 | 10 綠 | 約 1 秒 |
 
 - 結束碼：0 全綠，1 有紅，2 腳本自己失敗或超過 55 秒（印出卡在哪一步），3 沒有紅但有未涵蓋。
 - `--baseline`：紅與未涵蓋和 `baseline.json` 完全相同時 0；應該全綠的 `run-model`、`run-mutants`、`run-index` 沒有基準，不收這個旗標。**b3 完成後不加這個旗標，全部要 0。**
