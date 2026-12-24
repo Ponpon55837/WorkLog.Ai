@@ -360,7 +360,8 @@ describe("hotspots after a random history", () => {
 
     for (let step = 0; step < 500; step += 1) {
       pick(writes)();
-      for (let slices = next(3); slices > 0; slices -= 1) {
+      // Half the writes are left unapplied, so that reads often find the index behind.
+      for (let slices = next(2) ? 0 : next(4); slices > 0; slices -= 1) {
         slice(db, SESSION_PATHS, pick(["changes", "changes", "walk"]), 1 + next(8));
       }
       if (next(40) === 0) runImmediateTransaction(db, () => resetProjection(db, SESSION_PATHS));
