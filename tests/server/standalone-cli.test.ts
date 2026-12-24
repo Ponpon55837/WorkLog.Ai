@@ -26,55 +26,55 @@ function fakeRuntime(overrides: Partial<StandaloneRuntime> = {}) {
 
 describe("parseStandaloneArgs", () => {
   it.each([[[]], [["help"]], [["--help"]], [["-h"]]])("shows help for %j", (argv) => {
-    expect(parseStandaloneArgs(argv)).toEqual({ kind: "help" });
+    expect(parseStandaloneArgs(argv, "zh-TW")).toEqual({ kind: "help" });
   });
 
   it("parses the internal desktop IPC start and nothing looser", () => {
-    expect(parseStandaloneArgs(["start", "--desktop-ipc"])).toEqual({ kind: "start-desktop" });
-    expect(parseStandaloneArgs(["start", "--desktop-ipc", "x"])).toMatchObject({ kind: "invalid" });
-    expect(parseStandaloneArgs(["start", "--other"])).toMatchObject({ kind: "invalid" });
-    expect(parseStandaloneArgs(["check", "--desktop-ipc"])).toMatchObject({ kind: "invalid" });
+    expect(parseStandaloneArgs(["start", "--desktop-ipc"], "zh-TW")).toEqual({ kind: "start-desktop" });
+    expect(parseStandaloneArgs(["start", "--desktop-ipc", "x"], "zh-TW")).toMatchObject({ kind: "invalid" });
+    expect(parseStandaloneArgs(["start", "--other"], "zh-TW")).toMatchObject({ kind: "invalid" });
+    expect(parseStandaloneArgs(["check", "--desktop-ipc"], "zh-TW")).toMatchObject({ kind: "invalid" });
   });
 
   it.each([[["--version"]], [["-v"]], [["version"]]])("shows the version for %j", (argv) => {
-    expect(parseStandaloneArgs(argv)).toEqual({ kind: "version" });
+    expect(parseStandaloneArgs(argv, "zh-TW")).toEqual({ kind: "version" });
   });
 
   it("rejects arguments after --version", () => {
-    expect(parseStandaloneArgs(["--version", "x"])).toMatchObject({ kind: "invalid" });
+    expect(parseStandaloneArgs(["--version", "x"], "zh-TW")).toMatchObject({ kind: "invalid" });
   });
 
   it.each(["start", "mcp", "check"] as const)("accepts %s without arguments", (command) => {
-    expect(parseStandaloneArgs([command])).toEqual({ kind: command });
+    expect(parseStandaloneArgs([command], "zh-TW")).toEqual({ kind: command });
   });
 
   it.each(["start", "mcp", "check"] as const)("rejects extra arguments for %s but allows --help", (command) => {
-    expect(parseStandaloneArgs([command, "--port", "1"])).toMatchObject({ kind: "invalid" });
-    expect(parseStandaloneArgs([command, "--help"])).toEqual({ kind: "help" });
+    expect(parseStandaloneArgs([command, "--port", "1"], "zh-TW")).toMatchObject({ kind: "invalid" });
+    expect(parseStandaloneArgs([command, "--help"], "zh-TW")).toEqual({ kind: "help" });
   });
 
   it("passes track arguments through untouched", () => {
-    expect(parseStandaloneArgs(["track", "../project", "--name", "A B", "--yes"])).toEqual({
+    expect(parseStandaloneArgs(["track", "../project", "--name", "A B", "--yes"], "zh-TW")).toEqual({
       kind: "track",
       args: ["../project", "--name", "A B", "--yes"],
     });
-    expect(parseStandaloneArgs(["track", "--help"])).toEqual({ kind: "track-help" });
-    expect(parseStandaloneArgs(["track"])).toEqual({ kind: "track", args: [] });
+    expect(parseStandaloneArgs(["track", "--help"], "zh-TW")).toEqual({ kind: "track-help" });
+    expect(parseStandaloneArgs(["track"], "zh-TW")).toEqual({ kind: "track", args: [] });
   });
 
   it("passes db arguments through and maps --help to the database usage", () => {
-    expect(parseStandaloneArgs(["db", "backups", "--delete", "x.sqlite"])).toEqual({
+    expect(parseStandaloneArgs(["db", "backups", "--delete", "x.sqlite"], "zh-TW")).toEqual({
       kind: "db",
       args: ["backups", "--delete", "x.sqlite"],
     });
-    expect(parseStandaloneArgs(["db"])).toEqual({ kind: "db", args: [] });
-    expect(parseStandaloneArgs(["db", "--help"])).toEqual({ kind: "db", args: [] });
+    expect(parseStandaloneArgs(["db"], "zh-TW")).toEqual({ kind: "db", args: [] });
+    expect(parseStandaloneArgs(["db", "--help"], "zh-TW")).toEqual({ kind: "db", args: [] });
   });
 
   it("rejects unknown commands and checkout-only script names", () => {
-    expect(parseStandaloneArgs(["bogus"])).toEqual({ kind: "invalid", message: "未知的指令：bogus" });
-    expect(parseStandaloneArgs(["db:backup"])).toMatchObject({ kind: "invalid" });
-    expect(parseStandaloneArgs(["--port"])).toMatchObject({ kind: "invalid" });
+    expect(parseStandaloneArgs(["bogus"], "zh-TW")).toEqual({ kind: "invalid", message: "未知的指令：bogus" });
+    expect(parseStandaloneArgs(["db:backup"], "zh-TW")).toMatchObject({ kind: "invalid" });
+    expect(parseStandaloneArgs(["--port"], "zh-TW")).toMatchObject({ kind: "invalid" });
   });
 });
 
@@ -82,9 +82,9 @@ describe("runStandaloneCli", () => {
   it("prints the usage with standalone command names and runs nothing", async () => {
     const { runtime, logs } = fakeRuntime();
     expect(await runStandaloneCli([], runtime)).toBe(0);
-    expect(logs.join("\n")).toBe(standaloneUsage());
-    expect(standaloneUsage()).toContain("work-intelligence db");
-    expect(standaloneUsage()).not.toContain("pnpm");
+    expect(logs.join("\n")).toBe(standaloneUsage("zh-TW"));
+    expect(standaloneUsage("zh-TW")).toContain("work-intelligence db");
+    expect(standaloneUsage("zh-TW")).not.toContain("pnpm");
     expect(runtime.start).not.toHaveBeenCalled();
   });
 
@@ -98,7 +98,7 @@ describe("runStandaloneCli", () => {
     const { runtime, errors } = fakeRuntime();
     expect(await runStandaloneCli(["nope"], runtime)).toBe(2);
     expect(errors[0]).toContain("未知的指令：nope");
-    expect(errors[0]).toContain(standaloneUsage());
+    expect(errors[0]).toContain(standaloneUsage("zh-TW"));
   });
 
   it("starts the server and the MCP server through the runtime", async () => {
@@ -117,7 +117,7 @@ describe("runStandaloneCli", () => {
   });
 
   it("does not list the internal desktop switch in the usage", () => {
-    expect(standaloneUsage()).not.toContain("desktop-ipc");
+    expect(standaloneUsage("zh-TW")).not.toContain("desktop-ipc");
   });
 
   it("returns the doctor's exit code", async () => {

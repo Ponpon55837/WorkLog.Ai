@@ -21,6 +21,7 @@ import { clearTimeout, setTimeout } from "node:timers";
 import { gunzipSync } from "node:zlib";
 import { buildStandalone } from "./build-standalone.mjs";
 import { checkBundledSqlite } from "./check-sqlite-version.mjs";
+import { writeDisplayLanguage } from "../plugins/work-intelligence/scripts/display-language.mjs";
 
 const results = [];
 
@@ -331,6 +332,8 @@ async function main() {
     const bin = join(installRoot, `work-intelligence-${built.version}`, "bin", "work-intelligence.mjs");
     const port = await freePort();
     const environment = isolatedEnvironment(root, port);
+    // The checks below read zh-TW sentences: record that language as the user's choice.
+    writeDisplayLanguage("zh-TW", environment);
     const workingDirectory = join(root, "elsewhere");
     mkdirSync(workingDirectory, { recursive: true });
     const projectFolder = join(root, "synthetic project");

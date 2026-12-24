@@ -23,11 +23,42 @@ import {
   type VerifiedDatabaseConfig,
 } from "./database-preflight.js";
 import type { DesktopHandlerOptions } from "./desktop-services.js";
+import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { describeListenError } from "./listen-error.js";
+import type { TextTable } from "./text-table.js";
 import { createApiHandler } from "./server.js";
 import { resolveServerPort } from "./server-port.js";
 import { registerGracefulShutdown } from "./shutdown.js";
 import { resolveWebDirectory } from "./web-directory.js";
+
+/** @internal test-only */
+export const TEXT = {
+  revalidation: {
+    "zh-TW": (reason: string, detail: string) =>
+      `Work Intelligence API 拒絕啟動：資料庫已不是先前確認的那一份（${reason}）。${detail}`,
+    "en-US": (reason: string, detail: string) =>
+      `The Work Intelligence API refused to start: the database is no longer the one confirmed earlier (${reason}). ${detail}`,
+  },
+  openFailed: {
+    "zh-TW": () => "Work Intelligence API 無法啟動。",
+    "en-US": () => "The Work Intelligence API could not start.",
+  },
+  replaced: {
+    "zh-TW": () => "Work Intelligence API 拒絕啟動：開啟時資料庫檔案已被替換（file-replaced）。",
+    "en-US": () =>
+      "The Work Intelligence API refused to start: the database file was replaced while opening (file-replaced).",
+  },
+  noWebFiles: {
+    "zh-TW": () =>
+      "找不到 Web 介面檔案（套件內的 web/ 不完整）；只提供 API。請重新安裝，或執行 work-intelligence check。",
+    "en-US": () =>
+      "The web interface files were not found (web/ in the package is incomplete); only the API is served. Reinstall, or run work-intelligence check.",
+  },
+  setupFailed: {
+    "zh-TW": () => "Work Intelligence API 無法啟動：初始化服務時發生錯誤。",
+    "en-US": () => "The Work Intelligence API could not start: an error occurred while setting up the service.",
+  },
+} satisfies TextTable;
 
 export interface StartApiOptions {
   /**
@@ -113,6 +144,7 @@ function failedStart(error: StartApiError): StartedApi {
 }
 
 export function startApi(options: StartApiOptions = {}): StartedApi {
+  const language = processLanguage();
   let databasePath = configuredDatabasePath;
   let storeOptions: WorkIntelligenceStoreOptions = configuredStoreOptions;
   let committedIdentity: DatabaseIdentity | undefined;
@@ -120,9 +152,7 @@ export function startApi(options: StartApiOptions = {}): StartedApi {
     const verified = options.database;
     const revalidation = revalidateBeforeCommit(verified.path, verified.identity);
     if (!revalidation.ok) {
-      console.error(
-        `Work Intelligence API 拒絕啟動：資料庫已不是先前確認的那一份（${revalidation.reason}）。${revalidation.detail}`,
-      );
+      console.error(TEXT.revalidation[language](revalidation.reason, revalidation.detail));
       process.exitCode = 1;
       return failedStart(new StartApiError("revalidation", revalidation.detail, { revalidation: revalidation.reason }));
     }
@@ -141,7 +171,7 @@ export function startApi(options: StartApiOptions = {}): StartedApi {
   try {
     store = new WorkIntelligenceStore(databasePath, storeOptions);
   } catch (error) {
-    console.error(error instanceof DatabaseInitializationError ? error.message : "Work Intelligence API 無法啟動。");
+    console.error(error instanceof DatabaseInitializationError ? error.message : TEXT.openFailed[language]());
     process.exitCode = 1;
     return failedStart(
       new StartApiError("store-open", "the database could not be opened", {
@@ -151,7 +181,7 @@ export function startApi(options: StartApiOptions = {}): StartedApi {
   }
   if (committedIdentity && !stillSameFile(committedIdentity)) {
     store.close();
-    console.error("Work Intelligence API 拒絕啟動：開啟時資料庫檔案已被替換（file-replaced）。");
+    console.error(TEXT.replaced[language]());
     process.exitCode = 1;
     return failedStart(new StartApiError("file-replaced", "the database file was replaced while opening"));
   }
@@ -177,9 +207,7 @@ export function startApi(options: StartApiOptions = {}): StartedApi {
   const port = options.port ?? resolveServerPort();
   const webDirectory = resolveWebDirectory();
   if (STANDALONE && !webDirectory) {
-    console.error(
-      "找不到 Web 介面檔案（套件內的 web/ 不完整）；只提供 API。請重新安裝，或執行 work-intelligence check。",
-    );
+    console.error(TEXT.noWebFiles[language]());
   }
   sweepTransferDirectories(transferRoot(databasePath));
   let apiHandler: ReturnType<typeof createApiHandler>;
@@ -218,7 +246,7 @@ export function startApi(options: StartApiOptions = {}): StartedApi {
   } catch {
     void closeWorker().catch(() => undefined);
     closeStore();
-    console.error("Work Intelligence API 無法啟動：初始化服務時發生錯誤。");
+    console.error(TEXT.setupFailed[language]());
     process.exitCode = 1;
     return failedStart(new StartApiError("setup", "the API could not be set up"));
   }
@@ -266,7 +294,7 @@ export function startApi(options: StartApiOptions = {}): StartedApi {
 
   const listening = new Promise<ApiListening>((resolve, reject) => {
     function onListenError(error: Error): void {
-      console.error(describeListenError(error, port));
+      console.error(describeListenError(error, port, undefined, language));
       closeStore();
       void closeWorker().catch(() => undefined);
       process.exitCode = 1;

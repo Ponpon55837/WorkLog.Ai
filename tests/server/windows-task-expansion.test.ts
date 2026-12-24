@@ -47,6 +47,7 @@ function fakeCheckout(repositoryRoot: string, outputPath: string): void {
 
 function planXml(repositoryRoot: string, userId: string): string {
   const plan = createUserServicePlan({
+    language: "zh-TW",
     platform: "win32",
     homeDirectory: join(root, "home"),
     repositoryRoot,
