@@ -613,8 +613,14 @@ function holdOwnBackup(path: string, lineage: string): number | undefined {
   return undefined;
 }
 
+function isOwnBackup(path: string, lineage: string): boolean {
+  const fd = holdOwnBackup(path, lineage);
+  if (fd !== undefined) closeSync(fd);
+  return fd !== undefined;
+}
+
 /** lineage(P), ⊥ when it cannot be read: a prune then removes nothing, and the backup is still made. */
-function lineageOf(db: DatabaseSync): string | null {
+export function lineageOf(db: DatabaseSync): string | null {
   try {
     return readDatabaseLineageId(db);
   } catch {
@@ -951,9 +957,20 @@ export function backupDatabase(
 /**
  * One automatic backup per day of the machine's own calendar, read in the server's zone on purpose: the schedule
  * belongs to the machine that keeps the database, not to whoever is viewing it, so no viewer zone applies here.
+ * Due ⟺ the newest automatic backup that is this database's own (`holdOwnBackup`, the rotation's predicate) does not
+ * exist or is of another local day. With lineage ⊥ the newest by name decides, or every check would make a backup.
  */
-export function isBackupDue(databasePath: string, directory?: string, now = new Date()): boolean {
-  const latest = listDatabaseBackups(databasePath, directory).find((backup) => backup.kind === "automatic");
+export function isBackupDue(
+  databasePath: string,
+  directory: string | undefined,
+  now: Date,
+  lineage: string | null,
+): boolean {
+  const folder = directory ?? defaultBackupDirectory(databasePath);
+  const latest = listDatabaseBackups(databasePath, folder).find(
+    (backup) =>
+      backup.kind === "automatic" && (lineage === null || isOwnBackup(join(folder, backup.fileName), lineage)),
+  );
   return !latest || toLocalCalendarDate(latest.createdAt) !== toLocalCalendarDate(now);
 }
 
