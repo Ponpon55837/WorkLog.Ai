@@ -15,6 +15,8 @@ import { PROJECT_DATA_IMPORT_STRATEGIES, storedTimeFindingLine } from "@work-int
 import {
   assertNodeSqliteSupported,
   maintainDatabase,
+  PROJECTIONS,
+  rebuildProjections,
   redactDatabase,
   repairStoredTimes,
   storedTimeRepairGuidance,
@@ -33,6 +35,7 @@ import {
   type DatabaseMaintenanceResult,
   type DatabaseRedactionResult,
   type PrivateBlockCleanupScope,
+  type ProjectionRebuildResult,
   type StoredTimeReadingInput,
   type StoredTimeReadingWarning,
   type StoredTimeRepairResult,
@@ -75,6 +78,7 @@ const NO_PARSED_ARGS: ParsedCliArgs = {
 };
 const COMMAND_SUMMARIES: readonly (readonly [script: string, summary: string])[] = [
   ["db:maintain", "備份後檢查、整理資料庫並重建搜尋索引"],
+  ["db:projections rebuild [名稱]", "清空衍生資料（投影）並從事實重建；省略名稱時重建全部"],
   [
     'db:repair-instants ["--read=<原文>" "--as=<時間>" ...]',
     "列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）",
@@ -119,6 +123,7 @@ const OPTIONS_HELP: Readonly<Record<string, string>> = {
 
 const COMMAND_OPTIONS: Readonly<Record<string, CliOptionSpec>> = {
   maintain: {},
+  projections: {},
   "repair-instants": { valued: ["--read", "--read-hex", "--as"], emptyAllowed: ["--read"] },
   backup: {},
   backups: { valued: ["--delete"] },
@@ -473,6 +478,8 @@ export interface DatabaseCliDependencies {
   runMaintenance?: () => DatabaseMaintenanceResult;
   runRedaction?: (apply: boolean, privateBlocks?: PrivateBlockCleanupScope) => DatabaseRedactionResult;
   runStoredTimeRepair?: (readings: readonly StoredTimeReadingInput[]) => StoredTimeRepairResult;
+  /** `db:projections rebuild`: the projections of this build when absent. */
+  runProjectionRebuild?: (name?: string) => ProjectionRebuildResult[];
   invocationDirectory?: string;
   log?: (message: string) => void;
   error?: (message: string) => void;
@@ -510,6 +517,15 @@ export async function runDatabaseCli(
         apply,
         backup: storeOptions.backup,
         ...(privateBlocks ? { privateBlocks } : {}),
+      }));
+  const runProjectionRebuild =
+    dependencies.runProjectionRebuild ??
+    ((name?: string) =>
+      rebuildProjections({
+        databasePath,
+        projections: PROJECTIONS,
+        ...(name === undefined ? {} : { name }),
+        backupDirectory: storeOptions.backup?.directory,
       }));
   const runStoredTimeRepair =
     dependencies.runStoredTimeRepair ??
@@ -582,6 +598,20 @@ export async function runDatabaseCli(
         `維護完成：備份 ${result.backupFileName}；重新索引 ${result.indexedSessions} 筆 Session、${result.indexedKnowledge} 筆 Knowledge，共 ${result.indexedChunks} 個搜尋段落與 ${result.indexedPaths} 個路徑。`,
       );
       print("doctor 已記錄最近一次維護結果。");
+    } else if (command === "projections") {
+      const [action, name, extra] = parsed.positionals;
+      if (action !== "rebuild" || extra !== undefined) {
+        fail(`投影管理只接受 \`${commandText("db:projections")} rebuild [名稱]\`。`);
+      }
+      const results = runProjectionRebuild(name);
+      if (results.length === 0) print("這個版本沒有投影可重建。");
+      for (const result of results) {
+        print(
+          result.rebuilt
+            ? `投影 ${result.name} 已重建。`
+            : `投影 ${result.name} 由較新版本建立，沒有變更；請用較新的版本重建。`,
+        );
+      }
     } else if (command === "repair-instants") {
       const usage = `用法：${commandText("db:repair-instants")} ["--read=<原文>" "--as=<時間>" ...]（每個 --read 後緊接它的 --as）`;
       if (parsed.positionals.length > 0) fail(usage);

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseToml } from "smol-toml";
 import { z } from "zod";
 import { commandName, SUPPORTED_NODE_RANGE } from "@work-intelligence/shared";
+import type { ProjectionDefinition, ProjectionStatus } from "@work-intelligence/storage";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import { configDirectory, databasePathFor, STANDALONE } from "@work-intelligence/shared/database-location";
 import { isDriveRelativePath } from "@work-intelligence/shared/database-path";
@@ -789,6 +790,70 @@ function addStandalonePackageFindings(
   );
 }
 
+/**
+ * One finding per projection, only for what the stored state proves; nothing at all with no projection and no state row.
+ * A distance in revisions is printed as that: neither a number of records nor a time, and compared with nothing.
+ */
+async function projectionFindings(
+  databasePath: string,
+  cmd: (script: string) => string,
+  given: readonly ProjectionDefinition[] | undefined,
+): Promise<DoctorFinding[]> {
+  const findings: DoctorFinding[] = [];
+  let statuses: ProjectionStatus[];
+  try {
+    const { inspectProjections, PROJECTIONS } = await import("@work-intelligence/storage");
+    statuses = inspectProjections(databasePath, given ?? PROJECTIONS);
+  } catch {
+    addFinding(findings, "warning", "投影", "無法讀取投影狀態。");
+    return findings;
+  }
+  for (const status of statuses) {
+    const title = `投影 ${status.name}`;
+    const holds = status.holdsReclaim ? "回收界線由它決定。" : "";
+    const rest = `未完成的群組走訪 ${status.groupWalks} 個；略過 ${status.skipped} 筆。${holds}`;
+    if (status.codeVersion === undefined) {
+      addFinding(
+        findings,
+        "warning",
+        title,
+        `本版沒有這個投影（存的版本 ${status.state?.version ?? "無"}）；它的狀態列擋住佇列回收。${rest}`,
+        "使用建立它的版本，或等移除它的資料庫升級。",
+      );
+    } else if (!status.state) {
+      addFinding(findings, "ok", title, `尚未建立，之後的第一片會全量建立。${rest}`);
+    } else if (status.state.version > status.codeVersion) {
+      addFinding(
+        findings,
+        "warning",
+        title,
+        `由較新版本建立（版本 ${status.state.version}，本版 ${status.codeVersion}）；本版不執行它。${rest}`,
+        "改用較新的版本。",
+      );
+    } else {
+      const state =
+        status.state.version < status.codeVersion
+          ? `待重建（版本 ${status.state.version}，本版 ${status.codeVersion}）`
+          : status.current
+            ? "目前"
+            : status.pendingRevision === undefined
+              ? "待處理"
+              : `待處理（最低待處理修訂號 ${status.pendingRevision}）`;
+      const build = status.build ? `全量建立中（位置 ${status.build.position ?? "起點"}，剩餘量未知）；` : "";
+      addFinding(
+        findings,
+        status.skipped > 0 ? "warning" : "ok",
+        title,
+        `${state}；${build}落後修訂號距離 ${status.state.revisionGap}（不是筆數或時間；等了多久未知）。${rest}`,
+        status.skipped > 0
+          ? `修正資料後會自動重算；也可以執行 ${cmd("db:projections")} rebuild ${status.name}。`
+          : undefined,
+      );
+    }
+  }
+  return findings;
+}
+
 export async function collectDoctorFindings(
   options: {
     homeDirectory?: string;
@@ -800,6 +865,8 @@ export async function collectDoctorFindings(
     standalone?: boolean;
     packageRoot?: string;
     appVersion?: string;
+    /** The projections reported; those of this build when absent. */
+    projections?: readonly ProjectionDefinition[];
   } = {},
 ): Promise<DoctorFinding[]> {
   const environment = options.environment ?? process.env;
@@ -1065,6 +1132,8 @@ export async function collectDoctorFindings(
       );
     }
   }
+
+  if (database.state === "ok") findings.push(...(await projectionFindings(dbPath, cmd, options.projections)));
 
   const port = parsedEnvironment.data.WORK_INTELLIGENCE_PORT ?? DEFAULT_SERVER_PORT;
   const apiState = await checkApi(port);

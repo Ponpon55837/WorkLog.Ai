@@ -53,6 +53,7 @@
     "db:import": "node apps/server/dist/cli.js import",
     "db:restore": "node apps/server/dist/cli.js restore",
     "db:maintain": "node apps/server/dist/cli.js maintain",
+    "db:projections": "node apps/server/dist/cli.js projections",
     "db:redact": "node apps/server/dist/cli.js redact",
     "db:repair-instants": "node apps/server/dist/cli.js repair-instants",
     "track": "node apps/server/dist/cli.js track",
