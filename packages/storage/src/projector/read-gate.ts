@@ -1,0 +1,83 @@
+/*
+ * What a reader of projections does (#659): one bounded try to catch up before its transaction, then, inside it, what
+ * the rows it reads in the same snapshot may be told as. The answer is complete only when every projection has applied
+ * every change of its types and passed over nothing of the projects asked about.
+ */
+import type { DatabaseSync } from "node:sqlite";
+import { COMPLETE, combineCompleteness, type Completeness, type PendingReason } from "@work-intelligence/core";
+import { isDatabaseSchemaChangedError } from "../schema-write-gate.js";
+import { projectionStanding, runProjectionSlice, unreadableReason, type ProjectionDefinition } from "./projector.js";
+import { SWEEP_MAX_UNITS, SWEEP_SLICE_MS } from "./sweep.js";
+
+/** @internal test-only until a reader uses it. */
+export interface CatchUpOptions {
+  /** A read-only store writes nothing. */
+  readonly readOnly: boolean;
+  readonly now?: () => number;
+}
+
+/** @internal test-only until a reader uses it. */
+export interface ProjectionReadState {
+  /** False: the stored rows of one of them must not be read. */
+  readonly readable: boolean;
+  readonly completeness: Completeness;
+}
+
+/**
+ * Applies queued changes to the readable projections that are behind, for at most one sweep slice's budget in all (past
+ * it by at most one revision). It never waits for the write lock and never begins a build. Inside a transaction, or
+ * read-only, it does nothing. Walks are left to the sweep.
+ *
+ * @internal test-only until a reader uses it.
+ */
+export function catchUpForRead(
+  db: DatabaseSync,
+  projections: readonly ProjectionDefinition[],
+  { readOnly, now = () => performance.now() }: CatchUpOptions,
+): void {
+  if (readOnly || db.isTransaction) return;
+  const deadline = now() + SWEEP_SLICE_MS;
+  try {
+    for (const projection of projections) {
+      for (;;) {
+        const standing = projectionStanding(db, projection);
+        if (unreadableReason(standing, projection) || !standing?.behind) break;
+        const budgetMs = deadline - now();
+        if (budgetMs <= 0) return;
+        const options = { maxEntities: SWEEP_MAX_UNITS, budgetMs, now, mayBuild: false };
+        const slice = runProjectionSlice(db, projection, "changes", options);
+        if (slice.busy) return;
+        if (slice.units === 0) break;
+      }
+    }
+  } catch (error) {
+    if (!isDatabaseSchemaChangedError(error)) throw error;
+  }
+}
+
+/**
+ * For the projects the answer is about, one statement per projection. It runs in the caller's transaction, the one that
+ * reads the rows, so no commit can land between the two.
+ *
+ * @internal test-only until a reader uses it.
+ */
+export function projectionReadState(
+  db: DatabaseSync,
+  projections: readonly ProjectionDefinition[],
+  projectIds: readonly string[],
+): ProjectionReadState {
+  if (!db.isTransaction) throw new Error("A projection's state is read in the transaction that reads its rows.");
+  let readable = true;
+  const parts = projections.map((projection) => {
+    const pending = (reason: PendingReason) => ({ state: "pending" as const, projection: projection.name, reason });
+    const standing = projectionStanding(db, projection, projectIds);
+    const unreadable = unreadableReason(standing, projection);
+    if (unreadable) {
+      readable = false;
+      return pending(unreadable);
+    }
+    if (standing?.behind) return pending("behind");
+    return standing?.skipped ? pending("skipped") : COMPLETE;
+  });
+  return { readable, completeness: combineCompleteness(COMPLETE, parts) };
+}
