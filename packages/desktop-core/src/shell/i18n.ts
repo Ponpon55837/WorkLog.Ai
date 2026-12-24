@@ -16,7 +16,8 @@ export type ShellErrorCode =
   | "LEGACY_SERVICE_ACTIVE"
   | "DB_INTEGRITY_CHECK_FAILED"
   | "DB_STORAGE_NETWORK"
-  | "DIAGNOSTICS_SCAN_FAILED";
+  | "DIAGNOSTICS_SCAN_FAILED"
+  | "SETTINGS_NOT_WRITTEN";
 
 export interface ErrorMessage {
   readonly title: string;
@@ -400,6 +401,10 @@ const zhTW: ShellMessages = {
       hint: "資料庫沒有問題：另一個程式（例如 Agent 的 MCP）暫時鎖住了它。App 會自動再試；也可以稍後在「狀態」分頁重試。",
     },
     DB_PERMISSION: { title: "沒有權限讀取資料庫", hint: "請確認檔案的存取權限後重試。" },
+    SETTINGS_NOT_WRITTEN: {
+      title: "設定沒有寫入，這次切換沒有生效",
+      hint: "App 已停下剛啟動的服務。請確認磁碟空間與 App 資料夾的權限後再試一次。",
+    },
     DB_NEEDS_RECOVERY: {
       title: "資料庫旁有一筆沒有完成的變更",
       hint: "資料庫旁有一個檔名結尾是「-journal」的檔案，是某次寫入中途被中斷留下的。在撤銷這筆變更之前，App 讀不到資料庫的內容，也沒有寫入任何東西。可以怎麼做，見「資料庫」卡片的說明。",
@@ -804,6 +809,10 @@ const en: ShellMessages = {
       hint: "Nothing is wrong with the database: another program (such as an Agent's MCP) has it locked for a moment. The App retries on its own; you can also retry from the Status tab later.",
     },
     DB_PERMISSION: { title: "No permission to read the database", hint: "Check the file's permissions and retry." },
+    SETTINGS_NOT_WRITTEN: {
+      title: "The settings were not written, so the switch did not take effect",
+      hint: "The App stopped the service it had just started. Check the disk space and the App folder's permissions, then retry.",
+    },
     DB_NEEDS_RECOVERY: {
       title: "An unfinished change is beside the database",
       hint: "A file whose name ends in “-journal” is beside the database, left by a write that was cut off. Until that change is undone the App cannot read the database, and it has written nothing. What you can do is on the Database card.",

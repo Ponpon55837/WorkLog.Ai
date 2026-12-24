@@ -102,7 +102,8 @@ export function createBackendController(options: BackendControllerOptions): Back
     };
   }
 
-  async function persistActive(info: BackendInfo, commitPort?: number): Promise<boolean> {
+  /** Records the verified service; `switched` is what this start moves the settings to, written in the same file. */
+  async function persistActive(info: BackendInfo, switched: Partial<DesktopSettingsV1["desired"]>): Promise<boolean> {
     if (!state.settings) return true;
     const active: NonNullable<DesktopSettingsV1["active"]> = {
       databaseIdentity: info.databaseIdentity,
@@ -117,7 +118,7 @@ export function createBackendController(options: BackendControllerOptions): Back
     };
     try {
       await state.updateSettings(paths.settingsFile, (current) => {
-        const desired = commitPort === undefined ? current.desired : { ...current.desired, port: commitPort };
+        const desired = { ...current.desired, ...switched };
         // A steady-state start finds the same record: the fsync'd rewrite is skipped.
         if (
           isDeepStrictEqual(current.active, active) &&
@@ -302,17 +303,25 @@ export function createBackendController(options: BackendControllerOptions): Back
         portFallbackFailed = null;
       }
       log(`[shell] backend started pid=${result.backend.pid} port=${result.backend.port}`);
-      if (override) {
-        state.settings = { ...settings, desired: { ...settings.desired, databasePath: override.databasePath } };
-      }
       lastBackup.bindDatabase(databaseKey(result.backend.databaseIdentity));
-      const recorded = await persistActive(result.backend, portChange?.port);
-      if (!recorded && portChange) {
-        // The new port could not be committed: it must not keep serving while the settings name the old one.
-        await supervisor.stop();
-        state.backend = "stopped";
+      const recorded = await persistActive(result.backend, {
+        ...(override ? { databasePath } : {}),
+        ...(portChange ? { port: portChange.port } : {}),
+      });
+      // A switch counts once the settings on disk name it. A write that failed changed neither file nor memory, so the
+      // disk holds what memory does, except before first-run setup has any file. A fallback port is never written.
+      const onDisk =
+        recorded ||
+        (!state.needsSetup &&
+          state.settings?.desired.databasePath === databasePath &&
+          state.settings.desired.port === (portChange?.port ?? settings.desired.port));
+      if (!onDisk) {
+        const stopped = await supervisor.stop();
         state.setOwner("NEEDS_REPAIR");
-        return { ok: false, code: "REPAIR_REQUIRED" };
+        // A child not seen to exit, or a port still held, may still be serving: it is not called stopped.
+        if (!stopped.exited || !stopped.portReleased) return { ok: false, code: "REPAIR_REQUIRED" };
+        state.backend = "stopped";
+        return { ok: false, code: portChange ? "REPAIR_REQUIRED" : "SETTINGS_NOT_WRITTEN" };
       }
       state.setOwner("MANAGED");
       return { ok: true };

@@ -480,7 +480,6 @@ function runShell(configInputs: DesktopConfigInputs): void {
   const copyRunner = createCopyRunner(copyOptions);
   const switchOptions = {
     state,
-    paths,
     info,
     backend,
     supervisor,
@@ -513,7 +512,6 @@ function runShell(configInputs: DesktopConfigInputs): void {
   const firstRun = createFirstRun({
     copyRunner,
     state,
-    paths,
     supervisor,
     backend,
     legacy,
@@ -774,7 +772,6 @@ function runShell(configInputs: DesktopConfigInputs): void {
     backend.useLaunchMode(state.launchMode);
     registerRepairIpc({
       state,
-      paths,
       window,
       info,
       backend,

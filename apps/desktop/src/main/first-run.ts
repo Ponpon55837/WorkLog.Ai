@@ -36,7 +36,6 @@ import {
   setupMessages,
 } from "@work-intelligence/desktop-core";
 import type { BackendController, StartOverride } from "./backend.js";
-import type { DesktopPaths } from "./config.js";
 import type { CopyRunner } from "./local-copy.js";
 import type { LegacyGuard } from "./legacy.js";
 import type { Logger } from "./log.js";
@@ -67,7 +66,6 @@ export interface FirstRun {
 
 export interface FirstRunOptions {
   readonly state: ShellState;
-  readonly paths: DesktopPaths;
   readonly supervisor: BackendSupervisor;
   readonly backend: BackendController;
   readonly legacy: LegacyGuard;
@@ -145,7 +143,7 @@ function agentSources(log: Logger): EnvironmentSource[] {
 }
 
 export function createFirstRun(options: FirstRunOptions): FirstRun {
-  const { state, paths, supervisor, backend, legacy, window, log } = options;
+  const { state, supervisor, backend, legacy, window, log } = options;
   const defaults = defaultSettings(false, options.defaultPort);
   let phase: SetupPhase = "detecting";
   let decision: DbSourceDecision | null = null;
@@ -329,10 +327,7 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
           allowSchemaMigration: false,
         }),
         start: (chosen) => backend.start("takeover", chosen as StartOverride | undefined),
-        stopBackend: async () => {
-          await supervisor.stop();
-        },
-        commit: () => commitSettings(state, paths),
+        commit: () => commitSettings(state),
         log,
       },
     );

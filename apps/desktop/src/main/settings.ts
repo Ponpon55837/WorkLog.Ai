@@ -7,7 +7,6 @@ import {
   loginItemSettingsFor,
   readDesktopSettings,
   shouldApplyLoginItemAtStart,
-  writeDesktopSettingsAtomic,
   type DesktopSettingsV1,
 } from "@work-intelligence/desktop-core";
 import { configDirectory } from "@work-intelligence/shared/database-location";
@@ -48,10 +47,8 @@ export async function loadSettings(state: ShellState, paths: DesktopPaths, log: 
   return "repair";
 }
 
-/** Commits the settings the first-run page started with; the file is what marks the App as set up. */
-export async function commitSettings(state: ShellState, paths: DesktopPaths): Promise<void> {
-  if (!state.settings) return;
-  await writeDesktopSettingsAtomic(paths.settingsFile, state.settings);
+/** The first-run start wrote the settings file (a start that cannot fails), and the file is what marks the App as set up. */
+export function commitSettings(state: ShellState): void {
   state.needsSetup = false;
   state.touch();
 }

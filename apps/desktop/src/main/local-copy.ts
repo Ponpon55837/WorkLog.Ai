@@ -29,7 +29,6 @@ import type { StorageRiskService } from "./storage-risk.js";
 import type { RepairWindow } from "./repair-window.js";
 import { defaultSettings } from "./settings.js";
 import type { ShellState } from "./state.js";
-import type { DesktopPaths } from "./config.js";
 
 /**
  * What a writer did: the copy's reply. `kept`: the file it wrote stays, though the App does not switch to it.
@@ -72,7 +71,6 @@ export interface CopyRunnerOptions {
 
 export interface LocalCopyOptions {
   readonly state: ShellState;
-  readonly paths: DesktopPaths;
   readonly info: RepairInfo;
   readonly backend: BackendController;
   readonly supervisor: BackendSupervisor;
@@ -201,9 +199,8 @@ export function createCopyRunner(options: CopyRunnerOptions): CopyRunner {
       chooseTarget: async () => uniqueCopyTarget(directory),
       prepareRuntime: options.prepareRuntime,
       copyDatabase: async (target) => {
-        // Journaled first: a crash from here until the settings name the copy leaves a record, and the next start deletes the
-        // orphan copy (recovery checks the path is a copy file inside the App's own folder). A journal that cannot be
-        // written fails the copy before anything is copied.
+        // Journaled first: a crash from here until the settings name the copy leaves a record, and the next start closes it
+        // and names the file left. A journal that cannot be written fails the copy before anything is copied.
         copyOperationId = randomUUID();
         await journal.begin({
           operationId: copyOperationId,
@@ -286,7 +283,7 @@ async function confirmCopy(options: CopyRunnerOptions, text: ReturnType<typeof s
 }
 
 export function createCopyAndSwitch(options: LocalCopyOptions): CopyAndSwitch {
-  const { state, paths, info, backend, supervisor, success, log } = options;
+  const { state, info, backend, supervisor, success, log } = options;
 
   return async ({ source, runner, stopFirst, keptText, switched }) => {
     const text = setupMessages(state.locale);
@@ -304,14 +301,12 @@ export function createCopyAndSwitch(options: LocalCopyOptions): CopyAndSwitch {
     const result = await runner(
       source,
       async (target, identity, allowSchemaMigration) => {
-        const outcome = await backend.start("change-db", {
+        return backend.start("change-db", {
           databasePath: target,
           expectedIdentity: identity,
           // The click was the consent to update the copy; where it is was judged right before this call.
           allowSchemaMigration,
         });
-        if (outcome.ok) await state.updateSettings(paths.settingsFile, (current) => current);
-        return outcome;
       },
       async () => {
         if (stopFirst && wasRunning && !(await options.stopForCopy()))
@@ -344,7 +339,8 @@ export function createCopyAndSwitch(options: LocalCopyOptions): CopyAndSwitch {
     // the reassurance that the settings and the original are unchanged.
     success.finish({ ok: false, ...result.backend }, opensAtStart);
     const title = errorMessageFor(shellMessages(state.locale), result.backend).title;
-    const message = told(kept ?? `${title} ${text.copyErrors["start-failed"]}`);
+    // "The copy was removed" is only true when nothing is left to name.
+    const message = told(kept ?? (left === undefined ? `${title} ${text.copyErrors["start-failed"]}` : title));
     // The failed switch stopped a backend that was serving: it serves its own database again, if it can.
     if (await restorePrevious()) {
       log("[shell] copy to local disk: the previous database is serving again");

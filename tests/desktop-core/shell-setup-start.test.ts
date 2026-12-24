@@ -46,13 +46,8 @@ function harness(overrides: Partial<SetupStartDeps> = {}) {
       events.push("start");
       return Promise.resolve({ ok: true });
     },
-    stopBackend: () => {
-      events.push("stop");
-      return Promise.resolve();
-    },
     commit: () => {
       events.push("commit");
-      return Promise.resolve();
     },
     createdOverride: (path) => ({ path }),
     log: (line) => events.push(`log:${line}`),
@@ -118,21 +113,6 @@ describe("runSetupStart", () => {
     const { events, deps } = harness({ start: () => Promise.reject(new Error("spawn failed")) });
     expect(await runSetupStart(defaults, deps)).toEqual({ kind: "failed", errorCode: "REPAIR_REQUIRED" });
     expect(steps(events)).toEqual(["stage", "create"]);
-  });
-
-  it("an exception while the settings are written stops the backend and keeps the created database", async () => {
-    const { events, deps } = harness({ commit: () => Promise.reject(new Error("disk full")) });
-    expect(await runSetupStart(defaults, deps)).toEqual({ kind: "failed", errorCode: "REPAIR_REQUIRED" });
-    expect(steps(events)).toEqual(["stage", "create", "start", "stop"]);
-  });
-
-  it("still fails cleanly when stopping the backend fails too", async () => {
-    const { events, deps } = harness({
-      commit: () => Promise.reject(new Error("disk full")),
-      stopBackend: () => Promise.reject(new Error("stuck")),
-    });
-    expect(await runSetupStart(defaults, deps)).toEqual({ kind: "failed", errorCode: "REPAIR_REQUIRED" });
-    expect(steps(events)).toEqual(["stage", "create", "start"]);
   });
 
   it("remembers 仍要啟動 before anything else", async () => {

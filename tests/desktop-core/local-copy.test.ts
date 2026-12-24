@@ -229,7 +229,6 @@ function copyHarness(options: {
   const approvals: boolean[] = [];
   const copy = createLocalCopy({
     state: { locale: "en", databasePath: () => "/synthetic/db.sqlite", candidates: { get: () => undefined } } as never,
-    paths: { settingsFile: "/synthetic/settings.json" } as never,
     info: { snapshot: async () => ({}) } as never,
     backend: {
       start: async (kind: string, override?: { allowSchemaMigration: boolean }) => {
