@@ -3,6 +3,7 @@
 // One ledger row in the main database decides everything; the trash file only holds the text:
 //   restorable(d) <=> ledger(d) = 'kept' and d is in the trash file
 //   a trash entry with any other ledger answer (none, restored, purged) is left over and is removed
+//   except one the ledger does not know because a backup was restored since: it is taken over (see recover)
 //   'kept' without an entry <=> a purge that did not finish; doing it again finishes it
 // Orders (each step can be done again):
 //   delete:  entry committed to the trash file -> main: delete + ledger 'kept', one transaction
