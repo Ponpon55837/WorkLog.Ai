@@ -1,0 +1,41 @@
+tables: 45, columns: 460, mutations applied: 5004, refused: 1504
+tables left without a row: none
+changed a result: knowledge.body, knowledge.id, knowledge.last_confirmed_session_id, knowledge.project_id, knowledge.references_json, knowledge.session_id, knowledge.supersedes_id, knowledge.tags_json, knowledge.title, knowledge.updated_at, knowledge_candidates.id, knowledge_candidates.project_id, knowledge_candidates.session_id, knowledge_feedback.kind, knowledge_feedback.project_id, knowledge_feedback.reversed_at, knowledge_feedback.session_id, knowledge_pages.id, knowledge_pages.project_id, knowledge_pages.sections_json, outstanding_cleanup_proposal_evidence.project_id, outstanding_cleanup_proposal_evidence.proposal_id, outstanding_cleanup_proposal_evidence.session_id, outstanding_item_events.actor_session_id, outstanding_item_events.id, outstanding_item_events.project_id, outstanding_item_events.source, outstanding_item_events.to_status, outstanding_items.id, outstanding_items.project_id, outstanding_items.source_session_id, outstanding_items.text, projects.name, projects.root_path, projects.status, raw_snapshots.content, raw_snapshots.session_id, report_summaries.comparison_json, report_summaries.decisions_json, report_summaries.highlights_json, report_summaries.id, report_summaries.next_steps_json, report_summaries.project_id, report_summaries.risks_json, report_summaries.source_session_ids_json, report_summaries.themes_json, report_summaries.verification_json, session_links.related_session_id, session_links.relation, session_links.removed_at, session_links.session_id, sessions.changed_file_changes_json, sessions.changed_files_json, sessions.completed_at, sessions.git_branch, sessions.id, sessions.project_id, sessions.started_at, sessions.summary, sessions.title, sessions.voided_at, sessions.work_summary_json, work_events.occurred_at, work_events.session_id, work_events.summary
+read by a projection, never changed a result: projects.id, sessions.walk_seq, raw_snapshots.captured_at, session_links.id, session_links.walk_seq, knowledge_feedback.id, outstanding_cleanup_proposal_evidence.id
+  projects.id: last refusal: UNIQUE constraint failed: projects.id
+  sessions.walk_seq: last refusal: none
+  raw_snapshots.captured_at: last refusal: a stored time must be an instant in the form YYYY-MM-DDTHH:mm:ss.SSSZ
+  session_links.id: last refusal: UNIQUE constraint failed: session_links.session_id, session_links.related_session_id
+  session_links.walk_seq: last refusal: none
+  knowledge_feedback.id: last refusal: CHECK constraint failed: kind IN ('applied', 'contradicted', 'manual_confirm')
+  outstanding_cleanup_proposal_evidence.id: last refusal: UNIQUE constraint failed: outstanding_cleanup_proposal_evidence.proposal_id, outstanding_cleanup_proposal_evidence.session_id
+changed a result but outside the declared read list: none
+columns with a changed result and no covering queue row: 0
+exit 0
+== WITHOUT=outstanding_item_events
+columns with a changed result and no covering queue row: 9
+  GAP insert outstanding_item_events.id (refs)
+  GAP insert outstanding_item_events.item_id (refs)
+  GAP insert outstanding_item_events.project_id (refs)
+  GAP insert outstanding_item_events.from_status (refs)
+  GAP insert outstanding_item_events.to_status (refs)
+  GAP insert outstanding_item_events.actor_session_id (refs)
+  GAP insert outstanding_item_events.created_at (refs)
+== WITHOUT=knowledge
+columns with a changed result and no covering queue row: 30
+  GAP insert knowledge.id (refs)
+  GAP update knowledge.project_id (search-chunks)
+  GAP insert knowledge.project_id (search-chunks)
+  GAP update knowledge.session_id (refs)
+  GAP insert knowledge.session_id (refs)
+  GAP insert knowledge.idempotency_key (refs)
+  GAP insert knowledge.kind (refs)
+== WITHOUT=sessions
+columns with a changed result and no covering queue row: 35
+  GAP insert sessions.id (files)
+  GAP update sessions.project_id (files)
+  GAP insert sessions.project_id (files)
+  GAP insert sessions.external_session_id (files)
+  GAP insert sessions.idempotency_key (files)
+  GAP update sessions.title (search-chunks)
+  GAP insert sessions.title (files)
