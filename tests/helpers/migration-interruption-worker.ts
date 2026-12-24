@@ -6,6 +6,7 @@ import {
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION, schemaMigrationSql } from "../../packages/storage/src/schema-migrations.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 const MAX_HOLD_MS = 120_000;
 
@@ -101,6 +102,7 @@ if (role === "open-store") {
   restoreDatabase({
     source: restoreSource,
     databasePath,
+    upgradeAllowedAt: databaseName(databasePath),
     backupDirectory,
     initializeStaging: (staging) => {
       initializeWorkIntelligenceDatabase(staging, ":memory:");
@@ -113,6 +115,7 @@ if (role === "open-store") {
     const result = restoreDatabase({
       source: restoreSource,
       databasePath,
+      upgradeAllowedAt: databaseName(databasePath),
       backupDirectory,
       initializeStaging: (staging) => {
         initializeWorkIntelligenceDatabase(staging, ":memory:");

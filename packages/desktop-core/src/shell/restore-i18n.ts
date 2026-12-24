@@ -48,6 +48,8 @@ export interface RestoreMessages {
   readonly noSpace: string;
   readonly verifyFailed: string;
   readonly sameFile: string;
+  /** The backup would be upgraded, and the storage policy does not allow that where the database is (#666). */
+  readonly migrationBlocked: string;
   readonly noDatabaseToRestore: string;
   readonly failed: string;
   /** Why storage stopped on the backup's copy, by its code; the sentence about the database in use is added after. */
@@ -150,6 +152,8 @@ const zhTW: RestoreMessages = {
   noSpace: "磁碟空間不足，無法還原。原本的資料庫沒有任何變更。請釋出空間後再試。",
   verifyFailed: "還原用的副本在升級後沒有通過檢查，所以沒有取代目前的資料庫。請改用其他備份。",
   sameFile: "這個檔案就是目前使用的資料庫，不需要還原。",
+  migrationBlocked:
+    "這份備份是舊版資料庫，還原時會更新到目前版本；但目前資料庫的位置（例如同步資料夾、網路或外接磁碟，或檔案有其他硬連結）不能直接更新資料庫。",
   noDatabaseToRestore: "尚未設定資料庫，無法還原。",
   failed: "還原沒有成功。原本的資料庫沒有任何變更。",
   stopped: {
@@ -280,6 +284,8 @@ const en: RestoreMessages = {
   verifyFailed:
     "The copy prepared for the restore failed its check after the upgrade, so the current database was not replaced. Use another backup.",
   sameFile: "This file is the database in use right now; there is nothing to restore.",
+  migrationBlocked:
+    "This backup is an older database, and restoring it updates it to the current version. A database cannot be updated where the current one is stored (for example a synced folder, a network or external drive, or a file with other hard links).",
   noDatabaseToRestore: "No database is set up yet, so nothing can be restored.",
   failed: "The restore did not succeed. The original database was not changed.",
   stopped: {
@@ -424,6 +430,8 @@ export function runFailureText(messages: RestoreMessages, result: Extract<Restor
       return `${messages.verifyFailed}${tail}`;
     case "same-file":
       return messages.sameFile;
+    case "migration-blocked-by-storage":
+      return `${messages.migrationBlocked} ${messages.dataIntact}${tail}`;
     case "no-database":
       return messages.noDatabaseToRestore;
     case "newer-schema":

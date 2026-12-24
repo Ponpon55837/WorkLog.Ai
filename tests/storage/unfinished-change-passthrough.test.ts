@@ -11,6 +11,7 @@ import { maintainDatabase, repairStoredTimes } from "../../packages/storage/src/
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { isDatabaseBusyError } from "../../packages/storage/src/sqlite-errors.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 /*
  * #677 joins the connection factory at one place (S/redesign/advice-672-preflight.md §2, §4.2 point 7; red team 672e
@@ -139,6 +140,7 @@ describe("an unfinished change the connection factory refuses", () => {
     const result = restoreDatabase({
       source: source(),
       databasePath: path,
+      upgradeAllowedAt: databaseName(path),
       initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
       backupDirectory,
     });

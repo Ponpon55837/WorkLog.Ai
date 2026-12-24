@@ -10,6 +10,7 @@ import {
   restoreFailureOf,
   restoreMessages,
   RestoreBackupStore,
+  upgradeAllowedAt,
   viewOf,
   type BackendSupervisor,
   type DatabaseRestoreOutcome,
@@ -30,6 +31,7 @@ import type { BackendController } from "./backend.js";
 import { databaseFingerprint } from "./database-fingerprint.js";
 import type { Logger } from "./log.js";
 import type { ShellState } from "./state.js";
+import type { StorageRiskService } from "./storage-risk.js";
 
 // Nothing is stopped before the user confirmed: checks and the native confirmation run first, then the operation.
 export interface RestoreController {
@@ -62,6 +64,7 @@ export interface RestoreOptions {
     BackendSupervisor,
     "running" | "queryActivity" | "inspectBackups" | "restoreDatabase" | "backupRoots"
   >;
+  readonly storage: Pick<StorageRiskService, "classify">;
   readonly backend: Pick<BackendController, "restoreWhileStopped" | "start" | "presenter" | "recovery">;
   readonly agentsRunning: () => Promise<boolean>;
   readonly chooseFile: () => Promise<string | null>;
@@ -84,6 +87,7 @@ const MAY_TRY_AGAIN: ReadonlySet<RestoreFailureReason | DatabaseInitializationEr
   "agents-running",
   "no-space",
   "failed",
+  "migration-blocked-by-storage",
   "DATABASE_BUSY",
   "DATABASE_READ_ONLY",
   "DATABASE_UPGRADE_REVOKED",
@@ -119,7 +123,7 @@ function keptOf(child: DatabaseRestoreOutcome | undefined): { previousKeptAs?: s
 }
 
 export function createRestore(options: RestoreOptions): RestoreController {
-  const { state, coordinator, supervisor, backend, log } = options;
+  const { state, coordinator, supervisor, storage, backend, log } = options;
   const fingerprintOf = options.fingerprint ?? databaseFingerprint;
   const directoryExists =
     options.directoryExists ??
@@ -215,6 +219,8 @@ export function createRestore(options: RestoreOptions): RestoreController {
       const child = await supervisor.restoreDatabase({
         source: entry.path,
         databasePath,
+        // Judged here and not before: the location may have changed while the dialogs were open (#666).
+        upgradeAllowedAt: await upgradeAllowedAt(databasePath, storage.classify),
         ...(backupDirectory() ? { backupDirectory: backupDirectory() } : {}),
         ...(remap.length > 0 ? { remap } : {}),
       });

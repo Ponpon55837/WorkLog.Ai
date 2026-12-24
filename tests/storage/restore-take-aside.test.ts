@@ -17,6 +17,7 @@ import {
   stagingLeft,
   type RestoreWorld,
 } from "../helpers/restore-world.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 /*
  * #659 M-r2: a restore moves what is at the database's name to one kept set and never moves it back (advice-p1x2 2.1,
@@ -69,6 +70,7 @@ function restore(world: RestoreWorld) {
   return restoreDatabase({
     source: world.source,
     databasePath: world.databasePath,
+    upgradeAllowedAt: databaseName(world.databasePath),
     backupDirectory: world.backupDirectory,
     initializeStaging,
   });

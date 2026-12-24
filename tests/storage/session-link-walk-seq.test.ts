@@ -15,6 +15,7 @@ import {
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { expectStampInvariant } from "../helpers/stamp-invariant.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 // walk_seq on session_links (migration 54): assigned by the database at insert, never changed, unique; the links walk
 // is on it, so every link that stays live during a walk is listed once.
@@ -211,6 +212,7 @@ describe("walking a Session's links on walk_seq", () => {
     restoreDatabase({
       source: exported,
       databasePath: path,
+      upgradeAllowedAt: databaseName(path),
       initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
     });
 

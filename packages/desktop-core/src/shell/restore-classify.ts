@@ -33,6 +33,7 @@ const FAILURE_OF_STATUS: Record<
   "verify-failed": "verify-failed",
   missing: "missing",
   "same-file": "same-file",
+  "upgrade-not-allowed": "migration-blocked-by-storage",
   failed: "failed",
 };
 

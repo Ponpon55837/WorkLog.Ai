@@ -5,12 +5,14 @@ import { DatabaseSync } from "node:sqlite";
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
 import { describe, expect, it } from "vitest";
 import { createRestore, type RestoreOptions } from "../../apps/desktop/src/main/restore.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
+import type { StorageRisk } from "../../packages/shared/src/storage-risk.js";
 
 const DATABASE = "/synthetic/data/work-intelligence.sqlite";
 const WINDOW = 3;
 
 type ItemStatus = "ok" | "newer-schema" | "corrupt" | "not-database";
-type RestoreStatus = "ok" | "in-use" | "locked" | "corrupt" | "failed";
+type RestoreStatus = "ok" | "in-use" | "locked" | "corrupt" | "upgrade-not-allowed" | "failed";
 
 interface Setup {
   readonly noDatabase?: boolean;
@@ -37,6 +39,9 @@ interface Setup {
   readonly relocateChoices?: readonly ("choose" | "skip" | "cancel")[];
   readonly folders?: readonly (string | null)[];
   readonly existing?: readonly string[];
+  /** The verdict on the location, asked at each decision. */
+  readonly risk?: () => StorageRisk;
+  readonly onConfirm?: () => void;
 }
 
 function setup(options: Setup = {}) {
@@ -50,6 +55,7 @@ function setup(options: Setup = {}) {
   let fingerprintCalls = 0;
   let activityCalls = 0;
   const relocations: unknown[] = [];
+  const judged: string[] = [];
   let folderCalls = 0;
   const state = {
     busy: false,
@@ -133,6 +139,12 @@ function setup(options: Setup = {}) {
         };
       },
     },
+    storage: {
+      classify: async (path: string) => {
+        judged.push(path);
+        return { risk: options.risk?.() ?? "none", evidence: [], symlinked: false };
+      },
+    },
     backend: {
       restoreWhileStopped: async (replace: (context: unknown) => Promise<unknown>) => {
         events.push("stop");
@@ -186,6 +198,7 @@ function setup(options: Setup = {}) {
     confirm: async (details: unknown) => {
       events.push("confirm");
       confirmations.push(details);
+      options.onConfirm?.();
       return options.confirm ?? true;
     },
     backupsChanged: () => events.push("backups-changed"),
@@ -198,6 +211,7 @@ function setup(options: Setup = {}) {
     state,
     confirmations,
     relocations,
+    judged,
     restoreRequests,
     inspectRequests,
     failures,
@@ -345,6 +359,30 @@ describe("running a restore", () => {
       expect(await controller.run(WINDOW, id)).toMatchObject({ ok: false });
     },
   );
+
+  it("asks for the location when the backend has stopped, right before it hands the name on (#666)", async () => {
+    let risk: StorageRisk = "none";
+    const { controller, restoreRequests, judged } = setup({
+      risk: () => risk,
+      // The location becomes a synced folder while the confirmation is open.
+      onConfirm: () => (risk = "cloud-sync"),
+    });
+    await controller.run(WINDOW, await firstListedId(controller));
+    expect(judged.at(-1)).toBe(databaseName(DATABASE));
+    expect(restoreRequests).toMatchObject([{ databasePath: DATABASE, upgradeAllowedAt: null }]);
+    const allowed = setup();
+    await allowed.controller.run(WINDOW, await firstListedId(allowed.controller));
+    expect(allowed.restoreRequests).toMatchObject([{ upgradeAllowedAt: databaseName(DATABASE) }]);
+  });
+
+  it("a restore the location held back says so, and the same backup may be used again", async () => {
+    const { controller, isRunning } = setup({ restore: "upgrade-not-allowed" });
+    const id = await firstListedId(controller);
+    const refusal = { ok: false, reason: "migration-blocked-by-storage", dataIntact: true, backendRunning: true };
+    expect(await controller.run(WINDOW, id)).toMatchObject(refusal);
+    expect(isRunning()).toBe(true);
+    expect(await controller.run(WINDOW, id)).toMatchObject(refusal);
+  });
 
   it("a corrupt backup stays refused, and the original backend still comes back", async () => {
     const { controller, isRunning } = setup({ restore: "corrupt" });

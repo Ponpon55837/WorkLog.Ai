@@ -26,6 +26,7 @@ import {
   ProjectDataTransferError,
   readProjectDataImportFile,
   restoreDatabase,
+  RestoreDatabaseError,
   ValidatedProjectDataImport,
   WorkIntelligenceStore,
   type BackupRetentionOptions,
@@ -40,6 +41,7 @@ import {
 import { commandName } from "@work-intelligence/shared";
 import { STANDALONE } from "@work-intelligence/shared/database-location";
 import { isSideFileName } from "@work-intelligence/shared/sqlite-side-files";
+import { createStorageRiskClassifier, upgradeAllowedAt } from "@work-intelligence/shared/storage-risk-node";
 import {
   CLI_DASH_HELP,
   asksForHelp,
@@ -241,6 +243,26 @@ function parseRemap(value: string | undefined): RestorePathRemap {
     fail("--remap-root 需要 <舊路徑>=<新路徑>。");
   }
   return { from: value.slice(0, separator), to: value.slice(separator + 1) };
+}
+
+/** The way out of a restore refused for its location (#666): the same command, with the database at a new local place. */
+const RESTORE_LOCATION_MESSAGE = `這份備份是舊版資料庫，還原時會更新到目前版本，但資料庫的位置（${databasePath}）不能直接更新：它在同步資料夾、網路或外接磁碟，或檔案有其他硬連結。沒有變更資料庫。請先建立一個本機資料夾，把環境變數 WORK_INTELLIGENCE_DB 設成那個資料夾裡的新檔案（例如 work-intelligence.sqlite），再執行一次同樣的還原指令；之後 API server 與 Agent 也要用同一個 WORK_INTELLIGENCE_DB。
+This backup is an older database, and restoring it updates it to the current version, but a database cannot be updated at this location: it is in a synced folder, on a network or external drive, or the file has other hard links. The database was not changed. Create a local folder first, set the environment variable WORK_INTELLIGENCE_DB to a new file in it (for example work-intelligence.sqlite), and run the same restore command again; the API server and Agents then need the same WORK_INTELLIGENCE_DB.`;
+
+function restoreHere(options: Omit<Parameters<typeof restoreDatabase>[0], "databasePath" | "initializeStaging">) {
+  try {
+    return restoreDatabase({
+      ...options,
+      databasePath,
+      initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
+      backupDirectory: storeOptions.backup?.directory,
+    });
+  } catch (error) {
+    if (error instanceof RestoreDatabaseError && error.code === "RESTORE_UPGRADE_NOT_ALLOWED") {
+      fail(RESTORE_LOCATION_MESSAGE);
+    }
+    throw error;
+  }
 }
 
 function withStore<T>(task: (store: WorkIntelligenceStore) => T): T {
@@ -810,12 +832,10 @@ export async function runDatabaseCli(
       if (!source) {
         fail("請指定要還原的檔案。");
       }
-      const result = restoreDatabase({
+      const result = restoreHere({
         source,
-        databasePath,
         remap,
-        initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
-        backupDirectory: storeOptions.backup?.directory,
+        upgradeAllowedAt: await upgradeAllowedAt(databasePath, createStorageRiskClassifier()),
       });
       if (result.safetyBackup) {
         print(`已先備份原本的資料：${result.safetyBackup}`);

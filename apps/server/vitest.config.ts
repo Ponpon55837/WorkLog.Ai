@@ -48,6 +48,9 @@ export const serverAliases = {
   "@work-intelligence/shared/windows-system-tool": fileURLToPath(
     new URL("../../packages/shared/src/windows-system-tool.ts", import.meta.url),
   ),
+  "@work-intelligence/shared/storage-risk-node": fileURLToPath(
+    new URL("../../packages/shared/src/storage-risk-node.ts", import.meta.url),
+  ),
   "@work-intelligence/agent-setup": fileURLToPath(new URL("../../packages/agent-setup/src/index.ts", import.meta.url)),
   "@work-intelligence/core": fileURLToPath(new URL("../../packages/core/src/index.ts", import.meta.url)),
   "@work-intelligence/schema": fileURLToPath(new URL("../../packages/schema/src/index.ts", import.meta.url)),

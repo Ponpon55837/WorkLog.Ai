@@ -56,6 +56,7 @@ export const RESTORE_FAILURE_REASONS = [
   "verify-failed",
   "missing",
   "same-file",
+  "migration-blocked-by-storage",
   "no-database",
   "start-failed",
   "outcome-unknown",

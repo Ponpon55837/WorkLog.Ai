@@ -37,6 +37,7 @@ describe("restore failure classification", () => {
     ["verify-failed", "verify-failed"],
     ["missing", "missing"],
     ["same-file", "same-file"],
+    ["upgrade-not-allowed", "migration-blocked-by-storage"],
     ["failed", "failed"],
   ])("maps the child's %s to %s", (status, reason) => {
     expect(restoreFailureOf(checked(status))).toBe(reason);
@@ -88,7 +89,7 @@ describe("restore failure classification", () => {
   });
 
   it("marks a file that cannot be restored from with its problem", () => {
-    const base = { path: "/p/a.sqlite", fileName: "a.sqlite", bytes: 10 };
+    const base = { path: "/p/a.sqlite", fileName: "a.sqlite", bytes: 10, needsMigration: false };
     expect(viewOf({ ...base, status: "ok", schemaVersion: 3, projects: 1, sessions: 2 }).problem).toBeNull();
     expect(viewOf({ ...base, status: "newer-schema" }).problem).toBe("newer-schema");
     expect(viewOf({ ...base, status: "corrupt" }).problem).toBe("corrupt");

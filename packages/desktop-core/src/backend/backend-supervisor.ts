@@ -428,6 +428,8 @@ export class BackendSupervisor {
   restoreDatabase(request: {
     readonly source: string;
     readonly databasePath: string;
+    /** From `upgradeAllowedAt`, asked right before this call (#666). */
+    readonly upgradeAllowedAt: string | null;
     readonly backupDirectory?: string;
     readonly remap?: readonly { readonly from: string; readonly to: string }[];
   }): Promise<DatabaseRestoreOutcome> {
@@ -596,6 +598,7 @@ export class BackendSupervisor {
     request: {
       readonly source: string;
       readonly databasePath: string;
+      readonly upgradeAllowedAt: string | null;
       readonly backupDirectory?: string;
       readonly remap?: readonly { readonly from: string; readonly to: string }[];
     },
@@ -618,6 +621,7 @@ export class BackendSupervisor {
         type: "restore-database",
         source: request.source,
         databasePath: request.databasePath,
+        upgradeAllowedAt: request.upgradeAllowedAt,
         ...(request.backupDirectory ? { backupDirectory: request.backupDirectory } : {}),
         ...(request.remap && request.remap.length > 0 ? { remap: request.remap.map((entry) => ({ ...entry })) } : {}),
       });

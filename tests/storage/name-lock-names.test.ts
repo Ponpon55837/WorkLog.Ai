@@ -9,6 +9,7 @@ import * as backup from "../../packages/storage/src/backup.js";
 import { createDatabaseFile } from "../../packages/storage/src/database-file-permissions.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { BarrierSandbox } from "../helpers/old-writer-barrier.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 /*
  * #659 M-r2, exit invariant 1 (one product process at a time changes a database's name or side files), advice-p1x5.
@@ -233,6 +234,7 @@ describe("#659 M-r2: one product process at a time changes a name (advice-p1x5 N
         const { projects, safetyBackup, previousKeptAs } = backup.restoreDatabase({
           source: a,
           databasePath,
+          upgradeAllowedAt: databaseName(databasePath),
           backupDirectory,
           initializeStaging,
         }) as unknown as { projects: number; safetyBackup?: string; previousKeptAs?: string };

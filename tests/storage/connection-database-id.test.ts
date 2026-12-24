@@ -9,6 +9,7 @@ import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/d
 import { keysetScope } from "../../packages/storage/src/query/keyset.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { copySample } from "../helpers/sample-copy.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 // Invariant I_id: a connection reads `change_revisions.database_id` at most once while it is open, because a restore
 // swaps the file only under the exclusive name lock, which no open product connection leaves free. For every product
@@ -107,6 +108,7 @@ describe("a connection reads its database identity at most once (I_id)", () => {
       restoreDatabase({
         source: exported,
         databasePath: path,
+        upgradeAllowedAt: databaseName(path),
         initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
       });
     expect(restore).toThrow(expect.objectContaining({ code: "RESTORE_DATABASE_IN_USE" }));
@@ -126,6 +128,7 @@ describe("a connection reads its database identity at most once (I_id)", () => {
       restoreDatabase({
         source: exported,
         databasePath: path,
+        upgradeAllowedAt: databaseName(path),
         initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
       });
     first.close();

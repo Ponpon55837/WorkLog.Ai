@@ -160,7 +160,14 @@ function world(mode: "WAL" | "DELETE" = "WAL") {
     plain.close();
   }
   const backupDirectory = join(root, "backups");
-  const restore = () => restoreDatabase({ source, databasePath, backupDirectory, initializeStaging });
+  const restore = () =>
+    restoreDatabase({
+      source,
+      databasePath,
+      upgradeAllowedAt: databaseName(databasePath),
+      backupDirectory,
+      initializeStaging,
+    });
   return { sandbox, root, databasePath, source, backupDirectory, restore };
 }
 
@@ -740,6 +747,7 @@ describe("one T: every X is taken on the name the path stands for, and opens ins
           restoreDatabase({
             source: w.source,
             databasePath: link,
+            upgradeAllowedAt: databaseName(link),
             backupDirectory: w.backupDirectory,
             initializeStaging,
           }),

@@ -26,6 +26,7 @@ import { createDatabaseFile } from "../../packages/storage/src/database-file-per
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 /** A restore's own staging directory (`stagingDirectoryName`) and the copy it builds inside it. */
 const staging = vi.hoisted(() => ({
@@ -278,6 +279,7 @@ describe("looking at a backup read-only", () => {
     expect(inspectDatabaseBackup(snapshot)).toEqual({
       status: "ok",
       schemaVersion: LATEST_SCHEMA_VERSION,
+      needsMigration: false,
       projects: 2,
       sessions: 0,
     });
@@ -329,7 +331,14 @@ describe("looking at a backup read-only", () => {
 describe("a restore that cannot finish never loses data", () => {
   it("classifies a database in use, touches nothing and makes no replacement", () => {
     const { databasePath, snapshot } = fixture();
-    const code = codeOf(() => restoreDatabase({ source: snapshot, databasePath, initializeStaging }));
+    const code = codeOf(() =>
+      restoreDatabase({
+        source: snapshot,
+        databasePath,
+        upgradeAllowedAt: databaseName(databasePath),
+        initializeStaging,
+      }),
+    );
     expect(code).toBe("RESTORE_DATABASE_IN_USE");
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
     expect(stagingLeft(databasePath)).toEqual([]);
@@ -361,7 +370,14 @@ describe("a restore that cannot finish never loses data", () => {
       waits.database = databasePath;
       let code: string | undefined;
       try {
-        code = codeOf(() => restoreDatabase({ source: snapshot, databasePath, initializeStaging }));
+        code = codeOf(() =>
+          restoreDatabase({
+            source: snapshot,
+            databasePath,
+            upgradeAllowedAt: databaseName(databasePath),
+            initializeStaging,
+          }),
+        );
       } finally {
         waits.database = undefined;
       }
@@ -390,6 +406,7 @@ describe("a restore that cannot finish never loses data", () => {
         restoreDatabase({
           source: snapshot,
           databasePath,
+          upgradeAllowedAt: databaseName(databasePath),
           initializeStaging: (database) => {
             initializeStaging(database);
             holder = new DatabaseSync(databasePath);
@@ -427,12 +444,26 @@ describe("a restore that cannot finish never loses data", () => {
     other.exec("CREATE TABLE notes (body TEXT)");
     other.close();
 
-    expect(codeOf(() => restoreDatabase({ source: newer, databasePath, initializeStaging }))).toBe(
-      "RESTORE_SCHEMA_TOO_NEW",
-    );
-    expect(codeOf(() => restoreDatabase({ source: foreign, databasePath, initializeStaging }))).toBe(
-      "RESTORE_NOT_DATABASE",
-    );
+    expect(
+      codeOf(() =>
+        restoreDatabase({
+          source: newer,
+          databasePath,
+          upgradeAllowedAt: databaseName(databasePath),
+          initializeStaging,
+        }),
+      ),
+    ).toBe("RESTORE_SCHEMA_TOO_NEW");
+    expect(
+      codeOf(() =>
+        restoreDatabase({
+          source: foreign,
+          databasePath,
+          upgradeAllowedAt: databaseName(databasePath),
+          initializeStaging,
+        }),
+      ),
+    ).toBe("RESTORE_NOT_DATABASE");
     expect(projectNames(databasePath)).toEqual(before);
     expect(listDatabaseBackups(databasePath)).toEqual([]);
     expect(stagingLeft(databasePath)).toEqual([]);
@@ -454,7 +485,12 @@ describe("a restore that cannot finish never loses data", () => {
 
       let thrown: unknown;
       try {
-        restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+        restoreDatabase({
+          source: snapshot,
+          databasePath,
+          upgradeAllowedAt: databaseName(databasePath),
+          initializeStaging,
+        });
       } catch (error) {
         thrown = error;
       }
@@ -469,7 +505,12 @@ describe("a restore that cannot finish never loses data", () => {
       expect(stagingLeft(databasePath)).toEqual([]);
 
       failures.rename = undefined;
-      const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+      const result = restoreDatabase({
+        source: snapshot,
+        databasePath,
+        upgradeAllowedAt: databaseName(databasePath),
+        initializeStaging,
+      });
       expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
       expect(result.safetyBackup).toBeUndefined();
       expect(projectNames(join(root, keptAs))).toEqual(["Apiary"]);
@@ -481,7 +522,12 @@ describe("a restore that cannot finish never loses data", () => {
     closeStore(store);
     failures.link = "EPERM";
     failures.rename = { code: "EBUSY", message: "EBUSY: resource busy or locked", times: 2 };
-    restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    restoreDatabase({
+      source: snapshot,
+      databasePath,
+      upgradeAllowedAt: databaseName(databasePath),
+      initializeStaging,
+    });
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
   });
 
@@ -490,7 +536,12 @@ describe("a restore that cannot finish never loses data", () => {
     closeStore(store);
     writeFileSync(`${databasePath}-wal`, "");
     writeFileSync(`${databasePath}-shm`, "");
-    const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    const result = restoreDatabase({
+      source: snapshot,
+      databasePath,
+      upgradeAllowedAt: databaseName(databasePath),
+      initializeStaging,
+    });
     expect(result.safetyBackup).toBeDefined();
     expect(readdirSync(root).filter((name) => name.includes(".replaced-") || /-(wal|shm)$/.test(name))).toEqual([]);
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
@@ -503,7 +554,12 @@ describe("a restore that cannot finish never loses data", () => {
     original.prepare("DELETE FROM projects WHERE name = 'Beehive'").run();
     original.close();
 
-    const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    const result = restoreDatabase({
+      source: snapshot,
+      databasePath,
+      upgradeAllowedAt: databaseName(databasePath),
+      initializeStaging,
+    });
     expect(result).toMatchObject({ projects: 2, schemaVersion: LATEST_SCHEMA_VERSION });
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
     expect(projectNames(join(root, "backups", result.safetyBackup ?? ""))).toEqual(["Apiary"]);
@@ -515,7 +571,12 @@ describe("a restore that cannot finish never loses data", () => {
     rmSync(databasePath);
     rmSync(`${databasePath}-wal`, { force: true });
     rmSync(`${databasePath}-shm`, { force: true });
-    const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    const result = restoreDatabase({
+      source: snapshot,
+      databasePath,
+      upgradeAllowedAt: databaseName(databasePath),
+      initializeStaging,
+    });
     expect(result.safetyBackup).toBeUndefined();
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
   });
@@ -524,7 +585,12 @@ describe("a restore that cannot finish never loses data", () => {
     const { store, databasePath, snapshot } = fixture();
     closeStore(store);
     for (const suffix of ["", "-wal", "-shm"]) rmSync(`${databasePath}${suffix}`, { force: true });
-    restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    restoreDatabase({
+      source: snapshot,
+      databasePath,
+      upgradeAllowedAt: databaseName(databasePath),
+      initializeStaging,
+    });
     expect(statSync(databasePath).nlink).toBe(1);
     expect(stagingLeft(databasePath)).toEqual([]);
   });
@@ -544,6 +610,7 @@ describe("a restore that cannot finish never loses data", () => {
         restoreDatabase({
           source: snapshot,
           databasePath,
+          upgradeAllowedAt: databaseName(databasePath),
           initializeStaging: (database) => {
             initializeStaging(database);
             expect(createDatabaseFile(aside)).toBe(true);
@@ -587,7 +654,12 @@ describe("a restore that cannot finish never loses data", () => {
     const before = readFileSync(kept);
     expect(codeOf(() => new WorkIntelligenceStore(databasePath).close())).toBe("DATABASE_NEEDS_RECOVERY");
 
-    const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    const result = restoreDatabase({
+      source: snapshot,
+      databasePath,
+      upgradeAllowedAt: databaseName(databasePath),
+      initializeStaging,
+    });
 
     expect(result.previousKeptAs).toBeUndefined();
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
@@ -639,7 +711,12 @@ describe("a restore that cannot finish never loses data", () => {
     const journal = cutOffWrite(databasePath);
     rmSync(databasePath);
 
-    const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    const result = restoreDatabase({
+      source: snapshot,
+      databasePath,
+      upgradeAllowedAt: databaseName(databasePath),
+      initializeStaging,
+    });
 
     expect(existsSync(`${databasePath}-journal`)).toBe(false);
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
@@ -698,6 +775,7 @@ describe("a restore that cannot finish never loses data", () => {
     const result = restoreDatabase({
       source: snapshot,
       databasePath,
+      upgradeAllowedAt: databaseName(databasePath),
       initializeStaging: (database) => {
         initializeStaging(database);
         inject(databasePath);
@@ -740,6 +818,7 @@ describe("a restore that cannot finish never loses data", () => {
       restoreDatabase({
         source: snapshot,
         databasePath,
+        upgradeAllowedAt: databaseName(databasePath),
         initializeStaging: (database) => {
           initializeStaging(database);
           failures.stagingUnremovable = true;
@@ -759,7 +838,12 @@ describe("a restore that cannot finish never loses data", () => {
     failures.rename = undefined;
     failures.stagingUnremovable = false;
     processGone(process.pid);
-    restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    restoreDatabase({
+      source: snapshot,
+      databasePath,
+      upgradeAllowedAt: databaseName(databasePath),
+      initializeStaging,
+    });
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
     expect(replacedSet(root, keptAs)).toEqual({ "": file, "-journal": journal });
     expect(stagingLeft(databasePath)).toEqual([]);
@@ -780,7 +864,12 @@ describe("a restore that cannot finish never loses data", () => {
     }
     processGone(goneProcess);
 
-    const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    const result = restoreDatabase({
+      source: snapshot,
+      databasePath,
+      upgradeAllowedAt: databaseName(databasePath),
+      initializeStaging,
+    });
 
     expect(result.projects).toBe(2);
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
@@ -798,7 +887,12 @@ describe("a restore that cannot finish never loses data", () => {
     for (const suffix of ["", "-wal", "-shm"]) rmSync(`${databasePath}${suffix}`, { force: true });
     failures.stagingUnremovableWhile = databasePath;
 
-    const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    const result = restoreDatabase({
+      source: snapshot,
+      databasePath,
+      upgradeAllowedAt: databaseName(databasePath),
+      initializeStaging,
+    });
 
     expect(result.projects).toBe(2);
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
@@ -810,7 +904,12 @@ describe("a restore that cannot finish never loses data", () => {
 
     failures.stagingUnremovableWhile = undefined;
     processGone(process.pid);
-    restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    restoreDatabase({
+      source: snapshot,
+      databasePath,
+      upgradeAllowedAt: databaseName(databasePath),
+      initializeStaging,
+    });
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
     expect(stagingLeft(databasePath)).toEqual([]);
   });
@@ -823,7 +922,12 @@ describe("a restore that cannot finish never loses data", () => {
     const journal = cutOffWrite(databasePath);
     const file = readFileSync(databasePath);
 
-    const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+    const result = restoreDatabase({
+      source: snapshot,
+      databasePath,
+      upgradeAllowedAt: databaseName(databasePath),
+      initializeStaging,
+    });
 
     expect(result.safetyBackup).toBeUndefined();
     expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
@@ -850,7 +954,12 @@ describe("a restore that cannot finish never loses data", () => {
       if (where === "header") noise(100).copy(bytes, 0);
       writeFileSync(databasePath, bytes);
 
-      const result = restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+      const result = restoreDatabase({
+        source: snapshot,
+        databasePath,
+        upgradeAllowedAt: databaseName(databasePath),
+        initializeStaging,
+      });
 
       expect(result.safetyBackup).toBeUndefined();
       expect(projectNames(databasePath)).toEqual(["Apiary", "Beehive"]);
@@ -885,6 +994,7 @@ describe("a restore that cannot finish never loses data", () => {
           restoreDatabase({
             source: snapshot,
             databasePath,
+            upgradeAllowedAt: databaseName(databasePath),
             initializeStaging: (database) => {
               holder = new DatabaseSync(databasePath);
               holder.exec("BEGIN IMMEDIATE");
@@ -910,9 +1020,16 @@ describe("a restore that cannot finish never loses data", () => {
     holder.exec("BEGIN IMMEDIATE");
     const atName = filesAtName(databasePath);
     try {
-      expect(codeOf(() => restoreDatabase({ source: snapshot, databasePath, initializeStaging }))).toBe(
-        "RESTORE_DATABASE_IN_USE",
-      );
+      expect(
+        codeOf(() =>
+          restoreDatabase({
+            source: snapshot,
+            databasePath,
+            upgradeAllowedAt: databaseName(databasePath),
+            initializeStaging,
+          }),
+        ),
+      ).toBe("RESTORE_DATABASE_IN_USE");
       expect(filesAtName(databasePath)).toEqual(atName);
     } finally {
       holder.exec("ROLLBACK");
@@ -942,7 +1059,12 @@ describe("the look for a program outside the name lock", () => {
       exec.call(this, sql);
     });
     try {
-      restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+      restoreDatabase({
+        source: snapshot,
+        databasePath,
+        upgradeAllowedAt: databaseName(databasePath),
+        initializeStaging,
+      });
     } finally {
       vi.restoreAllMocks();
     }
@@ -970,7 +1092,12 @@ describe("a claim of the database file that the file system refuses", () => {
 
     let thrown: unknown;
     try {
-      restoreDatabase({ source: snapshot, databasePath, initializeStaging });
+      restoreDatabase({
+        source: snapshot,
+        databasePath,
+        upgradeAllowedAt: databaseName(databasePath),
+        initializeStaging,
+      });
     } catch (error) {
       thrown = error;
     }

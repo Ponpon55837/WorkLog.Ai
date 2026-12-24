@@ -109,6 +109,7 @@ describe.skipIf(process.platform === "win32")("the name a path through links sta
     restoreDatabase({
       source: backupHolding(root, "Restored"),
       databasePath: path,
+      upgradeAllowedAt: databaseName(path),
       backupDirectory: backups,
       initializeStaging: () => undefined,
     });
@@ -134,6 +135,7 @@ describe.skipIf(process.platform === "win32")("the name a path through links sta
           restoreDatabase({
             source,
             databasePath: path,
+            upgradeAllowedAt: databaseName(path),
             backupDirectory: backups,
             initializeStaging: () => undefined,
           });

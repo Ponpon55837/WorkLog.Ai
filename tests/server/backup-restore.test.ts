@@ -6,6 +6,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { classifyRestoreFailure, inspectBackups, restoreFromBackup } from "../../apps/server/src/backup-restore.js";
 import { copyOf17Database, hashOutcomes } from "../helpers/time-hash-fixture.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -61,7 +62,9 @@ describe("inspectBackups and restoreFromBackup on synthetic files", () => {
     const directory = root();
     const good = snapshotOf(directory, "good");
     const databasePath = join(directory, "restored.sqlite");
-    expect(restoreFromBackup({ source: good, databasePath })).toMatchObject({ status: "ok", projects: 1 });
+    expect(
+      restoreFromBackup({ source: good, databasePath, upgradeAllowedAt: databaseName(databasePath) }),
+    ).toMatchObject({ status: "ok", projects: 1 });
     const database = new DatabaseSync(databasePath, { readOnly: true });
     expect(database.prepare("SELECT count(*) AS n FROM projects").get()).toEqual({ n: 1 });
     database.close();
@@ -72,7 +75,7 @@ describe("inspectBackups and restoreFromBackup on synthetic files", () => {
     const good = snapshotOf(directory, "good");
     const databasePath = join(directory, "restored.sqlite");
     writeFileSync(`${databasePath}-journal`, Buffer.alloc(4096, 9));
-    const result = restoreFromBackup({ source: good, databasePath });
+    const result = restoreFromBackup({ source: good, databasePath, upgradeAllowedAt: databaseName(databasePath) });
     expect(result).toMatchObject({ status: "ok" });
     expect(result.previousKeptAs).toMatch(/^restored\.sqlite\.replaced-.+-journal$/);
     expect(existsSync(join(directory, result.previousKeptAs as string))).toBe(true);
@@ -83,15 +86,21 @@ describe("inspectBackups and restoreFromBackup on synthetic files", () => {
     const databasePath = join(directory, "current.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
     const good = snapshotOf(directory, "good");
-    expect(restoreFromBackup({ source: good, databasePath }).status).toBe("in-use");
-    expect(restoreFromBackup({ source: databasePath, databasePath }).status).toMatch(/same-file|in-use/);
+    expect(restoreFromBackup({ source: good, databasePath, upgradeAllowedAt: databaseName(databasePath) }).status).toBe(
+      "in-use",
+    );
+    expect(
+      restoreFromBackup({ source: databasePath, databasePath, upgradeAllowedAt: databaseName(databasePath) }).status,
+    ).toMatch(/same-file|in-use/);
     store.close();
     const newer = join(directory, "newer.sqlite");
     copyFileSync(good, newer);
     const database = new DatabaseSync(newer);
     database.exec("INSERT INTO schema_migrations (version, name, applied_at) VALUES (9999, 'future', '2030-01-01')");
     database.close();
-    expect(restoreFromBackup({ source: newer, databasePath }).status).toBe("newer-schema");
+    expect(
+      restoreFromBackup({ source: newer, databasePath, upgradeAllowedAt: databaseName(databasePath) }).status,
+    ).toBe("newer-schema");
   });
 
   it("never throws, and a refused file leaves the existing database as it was", () => {
@@ -102,8 +111,13 @@ describe("inspectBackups and restoreFromBackup on synthetic files", () => {
     store.close();
     const foreign = join(directory, "foreign.txt");
     writeFileSync(foreign, "just synthetic text, not a database ".repeat(30));
-    expect(restoreFromBackup({ source: foreign, databasePath }).status).toBe("not-database");
-    expect(restoreFromBackup({ source: join(directory, "gone"), databasePath }).status).toBe("missing");
+    expect(
+      restoreFromBackup({ source: foreign, databasePath, upgradeAllowedAt: databaseName(databasePath) }).status,
+    ).toBe("not-database");
+    expect(
+      restoreFromBackup({ source: join(directory, "gone"), databasePath, upgradeAllowedAt: databaseName(databasePath) })
+        .status,
+    ).toBe("missing");
     const database = new DatabaseSync(databasePath, { readOnly: true });
     expect(database.prepare("SELECT name FROM projects").all()).toEqual([{ name: "Current" }]);
     database.close();
@@ -116,7 +130,9 @@ describe("restoring a backup 1.7.28 wrote (B32 MF-B)", () => {
     const databasePath = join(directory, "restored.sqlite");
     const backupDirectory = join(directory, "backups");
     new WorkIntelligenceStore(databasePath, { backup: { directory: backupDirectory } }).close();
-    expect(restoreFromBackup({ source, databasePath, backupDirectory })).toMatchObject({ status: "ok" });
+    expect(
+      restoreFromBackup({ source, databasePath, upgradeAllowedAt: databaseName(databasePath), backupDirectory }),
+    ).toMatchObject({ status: "ok" });
     const store = new WorkIntelligenceStore(databasePath, { backup: { directory: backupDirectory } });
     try {
       expect(hashOutcomes(store)).toEqual({

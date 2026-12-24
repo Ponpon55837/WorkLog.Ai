@@ -92,6 +92,7 @@ describe("restoreDatabase remap", () => {
       harness.supervisor.restoreDatabase({
         source: SOURCE,
         databasePath: DB,
+        upgradeAllowedAt: null,
         remap: [{ from: "/old/app", to: "/new/app" }],
       }),
     );

@@ -870,6 +870,7 @@ export type RestoreDatabaseErrorCode =
   | "RESTORE_NOT_DATABASE"
   | "RESTORE_SOURCE_CORRUPT"
   | "RESTORE_SCHEMA_TOO_NEW"
+  | "RESTORE_UPGRADE_NOT_ALLOWED"
   | "RESTORE_DATABASE_IN_USE"
   | "RESTORE_FILES_LOCKED";
 
@@ -909,8 +910,16 @@ export interface RestoreDatabaseResult {
   previousKeptAs?: string;
 }
 
+interface InspectedDatabase {
+  schemaVersion: number;
+  /** U(x), the one definition: opening or restoring the file would bring it to a later schema version. */
+  needsMigration: boolean;
+  projects: number;
+  sessions: number;
+}
+
 export type BackupInspection =
-  | { status: "ok"; schemaVersion: number; projects: number; sessions: number }
+  | ({ status: "ok" } & InspectedDatabase)
   | { status: "newer-schema"; schemaVersion: number }
   | { status: "not-database" }
   | { status: "corrupt"; detail?: string }
@@ -972,7 +981,13 @@ export function inspectDatabaseBackup(
     }
     const count = (table: string): number =>
       (db?.prepare(`SELECT COUNT(*) AS total FROM ${table}`).get() as { total: number }).total;
-    return { status: "ok", schemaVersion, projects: count("projects"), sessions: count("sessions") };
+    return {
+      status: "ok",
+      schemaVersion,
+      needsMigration: schemaVersion < LATEST_SCHEMA_VERSION,
+      projects: count("projects"),
+      sessions: count("sessions"),
+    };
   } catch (error) {
     return classifyOpenFailure(error);
   } finally {
@@ -984,7 +999,7 @@ export function inspectDatabaseBackup(
   }
 }
 
-function inspectSnapshot(source: string): { schemaVersion: number; projects: number; sessions: number } {
+function inspectSnapshot(source: string): InspectedDatabase {
   const found = inspectDatabaseBackup(source, { full: true });
   if (found.status === "ok") return found;
   if (found.status === "newer-schema") {
@@ -1002,6 +1017,8 @@ function inspectSnapshot(source: string): { schemaVersion: number; projects: num
   );
 }
 
+const UPGRADE_NOT_ALLOWED_MESSAGE =
+  "The file to restore is from an older version, and it may not be upgraded at the location of this database. Nothing was changed.";
 const IN_USE_MESSAGE = "The database is in use. Stop the API server and close Agents first.";
 const NAME_HELD_MESSAGE =
   "The database is in use, or another restore or the creation of this database is in progress. Stop the API server and close Agents, wait for the other restore to finish, check the database, and restore again.";
@@ -1478,7 +1495,9 @@ function swapIn(
 }
 
 /**
- * Replaces the database with a checked copy of `source` (#659 M-r2, p1x6). In order: the source is checked; X on the
+ * Replaces the database with a checked copy of `source` (#659 M-r2, p1x6). In order: the source is checked; a source
+ * that would be upgraded is refused unless its destination is the approved one (`upgradeAllowedAt`), before any file is
+ * made or removed; X on the
  * database's name is taken with no wait and released at once, so a name a product connection holds is refused before
  * the copy is built (`RESTORE_DATABASE_IN_USE`, nothing touched); the copy is built and checked aside, outside any lock
  * (it may take long). Then X again, with no wait (rule M; held by another restore, a creation, or S of any product
@@ -1495,6 +1514,13 @@ function swapIn(
 export function restoreDatabase(options: {
   source: string;
   databasePath: string;
+  /**
+   * a: the name (`databaseName`) at which the caller found, just now, that a database may be upgraded, or `null` where it
+   * may not (`upgradeAllowedAt` in `@work-intelligence/shared/storage-risk-node`). The restore is refused if and only if
+   * U(source) and T(databasePath) is not a (#666): a name, not a yes, so an approval of one place is none for another,
+   * nor for this path once its link points elsewhere. A source of this version is restored anywhere.
+   */
+  upgradeAllowedAt: string | null;
   remap?: readonly RestorePathRemap[];
   initializeStaging: (database: DatabaseSync) => void;
   backupDirectory?: string;
@@ -1511,6 +1537,9 @@ export function restoreDatabase(options: {
     throw new RestoreDatabaseError("RESTORE_SAME_FILE", "The file to restore is the current database.");
   }
   const inspected = inspectSnapshot(source);
+  if (inspected.needsMigration && databasePath !== options.upgradeAllowedAt) {
+    throw new RestoreDatabaseError("RESTORE_UPGRADE_NOT_ALLOWED", UPGRADE_NOT_ALLOWED_MESSAGE);
+  }
   if (!holdDatabaseName(databasePath, 0, () => true)) {
     throw new RestoreDatabaseError("RESTORE_DATABASE_IN_USE", NAME_HELD_MESSAGE);
   }
@@ -1534,7 +1563,8 @@ export function restoreDatabase(options: {
       }
     });
     if (!swapped) throw new RestoreDatabaseError("RESTORE_DATABASE_IN_USE", NAME_HELD_MESSAGE);
-    return { ...inspected, schemaVersion: LATEST_SCHEMA_VERSION, remapped, ...swapped.done };
+    const { projects, sessions } = inspected;
+    return { projects, sessions, schemaVersion: LATEST_SCHEMA_VERSION, remapped, ...swapped.done };
   } finally {
     try {
       rmSync(own, { recursive: true, force: true });

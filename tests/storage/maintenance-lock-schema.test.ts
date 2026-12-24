@@ -12,6 +12,7 @@ import { redactDatabase } from "../../packages/storage/src/database-redaction.js
 import { LATEST_SCHEMA_VERSION, SCHEMA_MIGRATION_VERSIONS } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 const FUTURE_VERSION = LATEST_SCHEMA_VERSION + 1;
 const TOKEN = `ghp_${"M".repeat(36)}`;
@@ -164,6 +165,7 @@ describe("maintenance lock and the supported schema", () => {
     const result = restoreDatabase({
       source: supported,
       databasePath,
+      upgradeAllowedAt: databaseName(databasePath),
       backupDirectory,
       initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
     });

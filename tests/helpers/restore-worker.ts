@@ -1,4 +1,5 @@
 import { initializeWorkIntelligenceDatabase, restoreDatabase } from "../../packages/storage/src/index.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 // One whole restore in a process of its own (tests/helpers/restore-world.ts, `restoreInAnotherProcess`): its answer on
 // the last line of stdout, as JSON.
@@ -8,6 +9,7 @@ try {
   const result = restoreDatabase({
     source,
     databasePath,
+    upgradeAllowedAt: databaseName(databasePath),
     backupDirectory,
     initializeStaging: (staging) => initializeWorkIntelligenceDatabase(staging, ":memory:"),
   });

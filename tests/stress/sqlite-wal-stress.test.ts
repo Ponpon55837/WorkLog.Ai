@@ -20,6 +20,7 @@ import {
   WRITER_COUNT,
   type CheckpointMode,
 } from "./stress-support.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 // Gate: writers may throw at most max(5, ceil(2% of their ops)) SQLITE_BUSY after the 5 s busy_timeout, everyone else none; the checkpoint `busy` flag is report-only.
 // WI_SQLITE_STRESS_SECONDS sets the load duration (default 45); WI_SQLITE_STRESS_SEED (default random, printed) reproduces the plan, not the exact kill moments.
@@ -551,6 +552,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
           const result = restoreDatabase({
             source: snapshot.path,
             databasePath: target,
+            upgradeAllowedAt: databaseName(target),
             initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
             backupDirectory: join(sandbox.root, `restored-${snapshot.index}`, "backups"),
           });

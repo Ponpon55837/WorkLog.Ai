@@ -20,6 +20,7 @@ import { applySchemaMigrations } from "../../packages/storage/src/schema-migrati
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { expectBoundedPlan } from "../helpers/query-plan.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 // One effective Agent decision per item (review F1): the list, its count, the reversal read and the reversal write
 // agree on it, a reversal undoes exactly the decision the person saw, and only while it and the record still stand.
@@ -367,6 +368,7 @@ describe("one effective Agent decision", () => {
       restoreDatabase({
         source: backup,
         databasePath: f.path,
+        upgradeAllowedAt: databaseName(f.path),
         initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
       });
       const restored = new WorkIntelligenceStore(f.path);

@@ -169,7 +169,13 @@ describe("the readers-writer lock on lock(p)", () => {
     expect(createDatabaseFile(path)).toBe(true);
     expect(readFileSync(`${path}.name-lock`).length).toBe(0);
     const source = rollbackDatabase(join(sandbox.root, "source.sqlite"), "Apiary");
-    restoreDatabase({ source, databasePath: path, backupDirectory: join(sandbox.root, "backups"), initializeStaging });
+    restoreDatabase({
+      source,
+      databasePath: path,
+      upgradeAllowedAt: databaseName(path),
+      backupDirectory: join(sandbox.root, "backups"),
+      initializeStaging,
+    });
     expect(readFileSync(`${path}.name-lock`).length).toBe(0);
     expect(readdirSync(sandbox.root).filter((name) => name.startsWith("work-intelligence.sqlite.name-lock-"))).toEqual(
       [],
@@ -243,7 +249,13 @@ describe("X10: a file put at the name from outside before the publish", () => {
     const backupDirectory = join(sandbox.root, "backups");
     let code: unknown;
     try {
-      restoreDatabase({ source, databasePath: path, backupDirectory, initializeStaging });
+      restoreDatabase({
+        source,
+        databasePath: path,
+        upgradeAllowedAt: databaseName(path),
+        backupDirectory,
+        initializeStaging,
+      });
     } catch (error) {
       code = (error as { code?: unknown }).code;
     }

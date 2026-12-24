@@ -405,6 +405,7 @@ function runShell(configInputs: DesktopConfigInputs): void {
     state,
     coordinator,
     supervisor,
+    storage,
     backend,
     agentsRunning: async () => (await countActiveAgentLeases(paths.runtimeRoot)) > 0,
     ...createRestoreDialogs({

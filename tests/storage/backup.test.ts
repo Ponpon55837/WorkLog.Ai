@@ -38,6 +38,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { LAST_RELEASED_SCHEMA_VERSION, migrationsAfter } from "../helpers/schema-versions.js";
+import { databaseName } from "../../packages/shared/src/database-path.js";
 
 const fileSystemFailures = vi.hoisted(() => ({
   link: undefined as { code: string; message: string } | undefined,
@@ -734,6 +735,7 @@ describe("moving the database to another computer", () => {
     const result = restoreDatabase({
       source: exported,
       databasePath: target,
+      upgradeAllowedAt: databaseName(target),
       remap: [{ from: `${storedParent}/`, to: "/Volumes/New/work" }],
       initializeStaging: initializeRestoredDatabase,
     });
@@ -758,11 +760,21 @@ describe("moving the database to another computer", () => {
     stores.splice(stores.indexOf(store), 1);
 
     expect(() =>
-      restoreDatabase({ source: databasePath, databasePath, initializeStaging: initializeRestoredDatabase }),
+      restoreDatabase({
+        source: databasePath,
+        databasePath,
+        upgradeAllowedAt: databaseName(databasePath),
+        initializeStaging: initializeRestoredDatabase,
+      }),
     ).toThrow(/is the current database/);
     // A distinct file is never mistaken for the current database (64-bit NTFS ids lose precision as numbers).
     expect(
-      restoreDatabase({ source: exported, databasePath, initializeStaging: initializeRestoredDatabase }),
+      restoreDatabase({
+        source: exported,
+        databasePath,
+        upgradeAllowedAt: databaseName(databasePath),
+        initializeStaging: initializeRestoredDatabase,
+      }),
     ).toMatchObject({ projects: 1 });
   });
 
@@ -773,7 +785,12 @@ describe("moving the database to another computer", () => {
     const target = join(mkdtempSync(join(tmpdir(), "work-intelligence-restore-")), "work-intelligence.sqlite");
     tempDirs.push(join(target, ".."));
     expect(
-      restoreDatabase({ source: databasePath, databasePath: target, initializeStaging: initializeRestoredDatabase }),
+      restoreDatabase({
+        source: databasePath,
+        databasePath: target,
+        upgradeAllowedAt: databaseName(target),
+        initializeStaging: initializeRestoredDatabase,
+      }),
     ).toMatchObject({ projects: 2 });
     const restored = new WorkIntelligenceStore(target);
     stores.push(restored);
@@ -801,6 +818,7 @@ describe("moving the database to another computer", () => {
     const result = restoreDatabase({
       source: exported,
       databasePath: target,
+      upgradeAllowedAt: databaseName(target),
       initializeStaging: initializeRestoredDatabase,
     });
     const restored = new WorkIntelligenceStore(target);
@@ -823,6 +841,7 @@ describe("moving the database to another computer", () => {
     const result = restoreDatabase({
       source: exported,
       databasePath: target,
+      upgradeAllowedAt: databaseName(target),
       initializeStaging: initializeRestoredDatabase,
       remap: [
         {
@@ -839,7 +858,12 @@ describe("moving the database to another computer", () => {
     const { root, store, databasePath } = setup();
     const exported = exportFrom(store, root);
     expect(() =>
-      restoreDatabase({ source: exported, databasePath, initializeStaging: initializeRestoredDatabase }),
+      restoreDatabase({
+        source: exported,
+        databasePath,
+        upgradeAllowedAt: databaseName(databasePath),
+        initializeStaging: initializeRestoredDatabase,
+      }),
     ).toThrow(/in use/);
 
     const newer = join(root, "newer.sqlite");
@@ -851,7 +875,12 @@ describe("moving the database to another computer", () => {
     db.close();
     const elsewhere = join(root, "elsewhere.sqlite");
     expect(() =>
-      restoreDatabase({ source: newer, databasePath: elsewhere, initializeStaging: initializeRestoredDatabase }),
+      restoreDatabase({
+        source: newer,
+        databasePath: elsewhere,
+        upgradeAllowedAt: databaseName(elsewhere),
+        initializeStaging: initializeRestoredDatabase,
+      }),
     ).toThrow(/newer than this version/);
 
     const other = join(root, "other.sqlite");
@@ -859,12 +888,18 @@ describe("moving the database to another computer", () => {
     foreign.exec("CREATE TABLE notes (body TEXT)");
     foreign.close();
     expect(() =>
-      restoreDatabase({ source: other, databasePath: elsewhere, initializeStaging: initializeRestoredDatabase }),
+      restoreDatabase({
+        source: other,
+        databasePath: elsewhere,
+        upgradeAllowedAt: databaseName(elsewhere),
+        initializeStaging: initializeRestoredDatabase,
+      }),
     ).toThrow(/not a Work Intelligence/);
     expect(() =>
       restoreDatabase({
         source: join(root, "missing.sqlite"),
         databasePath: elsewhere,
+        upgradeAllowedAt: databaseName(elsewhere),
         initializeStaging: initializeRestoredDatabase,
       }),
     ).toThrow(/does not exist/);
@@ -881,6 +916,7 @@ describe("moving the database to another computer", () => {
     const result = restoreDatabase({
       source: exported,
       databasePath: target,
+      upgradeAllowedAt: databaseName(target),
       initializeStaging: initializeRestoredDatabase,
       remap: [{ from: "c:\\users\\me\\code", to: "/Users/me/code" }],
     });
