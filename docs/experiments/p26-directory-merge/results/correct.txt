@@ -1,0 +1,24 @@
+merge static: {"walks":1500,"returned":11223,"voided":0,"deleted":0,"addedAboveCursor":0}
+merge with writes: {"walks":1500,"returned":10769,"voided":1611,"deleted":1753,"addedAboveCursor":1280}
+merge+partial static: {"walks":1500,"returned":11223,"voided":0,"deleted":0,"addedAboveCursor":0}
+merge+partial with writes: {"walks":1500,"returned":10769,"voided":1611,"deleted":1753,"addedAboveCursor":1280}
+甲 static: {"walks":1500,"returned":11223,"voided":0,"deleted":0,"addedAboveCursor":0}
+甲 with writes: {"walks":1500,"returned":10769,"voided":1611,"deleted":1753,"addedAboveCursor":1280}
+乙-scan static: {"walks":1500,"returned":11223,"voided":0,"deleted":0,"addedAboveCursor":0}
+乙-scan with writes: {"walks":1500,"returned":10769,"voided":1611,"deleted":1753,"addedAboveCursor":1280}
+乙-skip static: {"walks":1500,"returned":11223,"voided":0,"deleted":0,"addedAboveCursor":0}
+乙-skip with writes: {"walks":1500,"returned":10769,"voided":1611,"deleted":1753,"addedAboveCursor":1280}
+
+wrong versions (each must fail):
+  RED? merge/noDedupe: yes — seed 9 dir src limit 2 page 0: got [s1,s1] want [s1]
+  RED? merge/timeOnly: yes — seed 3 dir src/sub limit 3 page 1: got [s10] want [s17,s8,s10]
+  RED? merge/tieAscending: yes — seed 3 dir src/sub limit 3 page 0: got [s13,s9,s8] want [s13,s9,s25]
+  RED? merge/inclusive: yes — seed 1: no progress: the stream does not advance
+  RED? merge/noRole: yes — seed 4 dir . limit 3 page 0: got [s25,s16,s13] want [s16,s13,s4]
+  RED? merge/subtree: yes — seed 1 dir src/sub limit 3 page 0: got [s7,s8,s3] want [s8]
+  RED? merge/skipSlash: yes — seed 16 dir src limit 2 page 1: got [s10,s15] want [s10,s3]
+  RED? 甲/openOne: yes — seed 11 dir src limit 4 page 1: got [s14,s3,s18,s3] want [s18,s14,s3,s17]
+  RED? 乙-scan/noDedupe: yes — seed 9 dir src limit 2 page 0: got [s1,s1] want [s1]
+  RED? merge/noFingerprint: yes — accepted src's cursor for lib and answered s2,s1
+
+rewritten completed_at: pages [s3] [s2,s3]
