@@ -2012,7 +2012,7 @@ export class ContextRecallService {
       }),
       total: result.total,
       omitted: Math.max(0, result.total - result.items.length),
-      ...(result.completeness.state === "partial" ? { completeness: result.completeness } : {}),
+      ...(result.completeness.state !== "complete" ? { completeness: result.completeness } : {}),
       ...(result.total > 0 ? { hint: RELATED_OUTSTANDING_HINT } : {}),
     };
   }
@@ -2021,7 +2021,7 @@ export class ContextRecallService {
     const { completeness, ...rest } = digest;
     return {
       ...rest,
-      ...(completeness.state === "partial" ? { completeness } : {}),
+      ...(completeness.state !== "complete" ? { completeness } : {}),
       items: digest.items.map((item) => {
         const text = truncateAtSentenceBoundary(item.text, CONTEXT_EXCERPT_CHARS);
         return {
