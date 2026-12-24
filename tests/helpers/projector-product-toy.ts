@@ -1,5 +1,6 @@
-// A toy projection over the product's own Sessions (#659), for the paths that change project data: each Session's title,
-// and a count per project kept through `onDifference`. Its tables are made beside the product schema.
+// Toy projections over the product's own records (#659), for the paths that change project data: each Session's title
+// with a count per project kept through `onDifference`, and each Knowledge page's title. Their tables are made beside
+// the product schema.
 import { DatabaseSync } from "node:sqlite";
 import {
   isProjectionCurrent,
@@ -12,6 +13,7 @@ import { all, run } from "./projector-toy.js";
 export function addToyTables(db: DatabaseSync): void {
   db.exec(`CREATE TABLE IF NOT EXISTS toy_session_titles (
       id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS toy_page_titles (id TEXT PRIMARY KEY, title TEXT NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS toy_project_counts (project_id TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;`);
 }
 
@@ -51,10 +53,36 @@ export const TITLES: ProjectionDefinition = {
   },
 };
 
-export function catchUp(db: DatabaseSync): void {
-  for (let i = 0; i < 100 && !isProjectionCurrent(db, TITLES); i += 1) {
-    runProjectionSlice(db, TITLES, "changes", { maxEntities: 100 });
-    runProjectionSlice(db, TITLES, "walk", { maxEntities: 100 });
+export const PAGES: ProjectionDefinition = {
+  name: "toy_pages",
+  version: 1,
+  entityTypes: ["knowledge_page"],
+  tables: ["toy_page_titles"],
+  aggregates: [],
+  sourceKeys: { knowledge_page: ["id"] },
+  derive: (db, { id }) => ({
+    rows: { toy_page_titles: all(db, "SELECT id, title FROM knowledge_pages WHERE id = ?", id) },
+  }),
+  enumerate: (db, after, limit) => {
+    const ids = all<{ id: string }>(
+      db,
+      "SELECT id FROM knowledge_pages WHERE id > ? ORDER BY id LIMIT ?",
+      after ?? "",
+      limit,
+    );
+    return {
+      owners: ids.map(({ id }) => ({ type: "knowledge_page", id })),
+      next: ids.length === limit ? ids.at(-1)!.id : null,
+    };
+  },
+};
+
+export function catchUp(db: DatabaseSync, projections: readonly ProjectionDefinition[] = [TITLES]): void {
+  for (const projection of projections) {
+    for (let i = 0; i < 100 && !isProjectionCurrent(db, projection); i += 1) {
+      runProjectionSlice(db, projection, "changes", { maxEntities: 100 });
+      runProjectionSlice(db, projection, "walk", { maxEntities: 100 });
+    }
   }
 }
 
