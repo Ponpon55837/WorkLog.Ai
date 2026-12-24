@@ -739,7 +739,7 @@ index d30d48f..9f26280 100644
      },
    ]),
 diff --git a/packages/storage/src/project-data-transfer.ts b/packages/storage/src/project-data-transfer.ts
-index 50a2030..947ef76 100644
+index 50a2030..2fd94a7 100644
 --- a/packages/storage/src/project-data-transfer.ts
 +++ b/packages/storage/src/project-data-transfer.ts
 @@ -23,6 +23,7 @@ import {
@@ -800,24 +800,21 @@ index 50a2030..947ef76 100644
    { table: "knowledge_candidates", column: "request_id", parent: "knowledge_candidate_requests" },
    { table: "session_decisions", column: "review_request_id", parent: "agent_review_requests" },
    { table: "knowledge_candidates", column: "review_request_id", parent: "agent_review_requests" },
-@@ -1675,6 +1682,16 @@ function dependencyIssue(
+@@ -1675,6 +1682,13 @@ function dependencyIssue(
      }
    }
  
 +  if (table === "knowledge_page_update_requests") {
++    // Only the page itself is needed, whichever body it keeps: requests merge by id and an answer always wins.
 +    const pageId = String(row.page_id);
-+    // A request waits on any copy of the page. An answer needs what answered it: it stays out while the page does.
-+    const pageHere =
-+      row.answered_by === null || row.answered_by === undefined
-+        ? availableIds.knowledge_pages.has(pageId)
-+        : isAvailable("knowledge_pages", pageId, selectedIds.knowledge_pages, availableIds, conflictIds);
-+    if (!selectedIds.knowledge_pages.has(pageId) || !pageHere) return "更新請求對應的頁面發生衝突或不存在。";
++    if (!selectedIds.knowledge_pages.has(pageId) || !availableIds.knowledge_pages.has(pageId))
++      return "更新請求對應的頁面不存在。";
 +  }
 +
    if (table === "knowledge_pages") {
      const checkedThroughSessionId =
        typeof row.checked_through_session_id === "string" ? row.checked_through_session_id : undefined;
-@@ -1908,27 +1925,40 @@ function laterTimestamp(local: ProjectDataValue | undefined, imported: ProjectDa
+@@ -1908,27 +1922,40 @@ function laterTimestamp(local: ProjectDataValue | undefined, imported: ProjectDa
    return typeof imported === "string" && (typeof local !== "string" || versionTime(imported) > versionTime(local));
  }
  
@@ -874,7 +871,7 @@ index 50a2030..947ef76 100644
   */
  function planKnowledgePage(
    db: DatabaseSync,
-@@ -1947,11 +1977,10 @@ function planKnowledgePage(
+@@ -1947,11 +1974,10 @@ function planKnowledgePage(
    const identical = equalRows("knowledge_pages", current, row);
    const sameBody = equalRows("knowledge_pages", current, row, PAGE_NON_BODY_COLUMNS);
    let importedBody = false;
@@ -887,7 +884,7 @@ index 50a2030..947ef76 100644
        if (!newest) {
          addPlan("knowledge_pages", row, "conflict", PAGE_UNPROVABLE_ORDER_REASON, "content");
          return true;
-@@ -2005,8 +2034,6 @@ function planKnowledgePage(
+@@ -2005,8 +2031,6 @@ function planKnowledgePage(
            : local;
      } else if (column === "title" || column === "question" || column === "updated_at") {
        merged[column] = importedRowIsNewer ? (imported[column] ?? null) : local;
@@ -896,7 +893,7 @@ index 50a2030..947ef76 100644
      } else if (column === "checked_through_session_id") {
        // The label names a Session somebody listed: the file's, when it names the position. A position moved to a Session
        // that was only confirmed unrelated has none.
-@@ -2449,6 +2476,9 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
+@@ -2449,6 +2473,9 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
    // Before anything read from this database, so the count is the same for every machine that reads the file.
    const openRequestsNotCarried = dropOpenRequests(db, TABLE_ORDER, selectedBundle.tables);
    selectedBundle.tables.knowledge_pages = normalizePagePositions(selectedBundle.tables.knowledge_pages);
@@ -906,7 +903,7 @@ index 50a2030..947ef76 100644
    // A file of 1.4 through 1.7.x keeps what migration 61 removes on upgrade, so the file's rows lose it by the same query,
    // judged by the file's own Sessions. A Session this database gives another project is a clash, refused below.
    const citationsEmptied = new Map(
-@@ -2991,6 +3021,7 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
+@@ -2991,6 +3018,7 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
          continue;
        }
        if (current && table === "knowledge_feedback" && planFeedbackReversal(current, row, addPlan)) continue;

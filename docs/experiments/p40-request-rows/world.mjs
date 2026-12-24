@@ -93,10 +93,12 @@ export class Machine {
     return result.session.id;
   }
 
+  /** Asks for an update and returns the id of the row it made (today's product: the time its cell holds). */
   request(extra = {}) {
+    const before = new Set(this.stored().map((row) => row.id));
     const result = this.store.requestKnowledgePageUpdate({ projectRoot: this.root, slug: SLUG, ...extra });
     if (result.outcome !== "knowledge_page_update_requested") throw new Error(JSON.stringify(result));
-    return result.page.updateRequests?.at(-1).id ?? result.page.updateRequestedAt;
+    return this.stored().find((row) => !before.has(row.id)).id;
   }
 
   read(extra = {}) {
