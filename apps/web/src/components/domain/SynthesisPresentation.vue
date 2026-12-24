@@ -7,6 +7,7 @@ import {
   emptyReportPresentation,
   projectReportSummary,
   type ReportSectionKey,
+  type ReportSourceReason,
   type ReportSummary,
 } from "@work-intelligence/core";
 import { confirmAction } from "../../composables/useConfirm";
@@ -45,6 +46,19 @@ const keys: Record<ReportSectionKey, MessageKey> = {
   decisions: "common.decisions",
   nextSteps: "common.statusOpenItems",
 };
+const sourceReasonKeys: Record<ReportSourceReason, MessageKey> = {
+  changed: "presentation.sourcesChanged",
+  voided: "presentation.sourcesVoided",
+  missing: "presentation.sourcesMissing",
+  untracked: "presentation.sourcesUntracked",
+  unknown: "presentation.sourcesUnknown",
+};
+const sourceNotices = computed(() => {
+  const groups = new Map<ReportSourceReason, string[]>();
+  for (const { sessionId, reason } of data.value?.sources ?? [])
+    groups.set(reason, [...(groups.get(reason) ?? []), sessionId]);
+  return [...groups].map(([reason, sessionIds]) => ({ reason, sessionIds }));
+});
 const executiveIsLong = computed(() => props.summary.executiveSummary.length > 320);
 const sections = computed(() => projectReportSummary(props.summary, state.value));
 const modified = computed(
@@ -145,6 +159,14 @@ onBeforeUnmount(() => presentation.setSummary(""));
         {{ t(executiveExpanded ? "reports.collapseSummary" : "reports.expandSummary") }}
       </UiButton>
     </div>
+    <UiFlash v-for="notice in sourceNotices" :key="notice.reason" tone="attention">
+      {{ t(sourceReasonKeys[notice.reason], { count: notice.sessionIds.length }) }}
+      <template v-if="notice.reason !== 'missing'" #actions>
+        <UiButton size="sm" @click="emit('openSources', notice.sessionIds)">{{
+          t("presentation.openSources")
+        }}</UiButton>
+      </template>
+    </UiFlash>
     <div v-if="data" ref="controls" class="synthesis-presentation__controls">
       <ReportCopyButton size="sm" :summary-id="summary.id" :revision="data.revision" :disabled="saving" />
       <UiLabel>{{ t("presentation.revision", { revision: data.revision }) }}</UiLabel>

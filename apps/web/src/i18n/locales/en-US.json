@@ -2303,7 +2303,13 @@
     "different": "The displayed report changed. This draft still belongs to the original version shown below.",
     "loading": "Loading report presentation",
     "loadOlderRevisions": "Load older revisions",
-    "historyChanged": "This report changed. Reload it to see the rest of its history."
+    "historyChanged": "This report changed. Reload it to see the rest of its history.",
+    "sourcesChanged": "{count} source changed after the report was started|{count} sources changed after the report was started",
+    "sourcesVoided": "{count} source is voided|{count} sources are voided",
+    "sourcesMissing": "{count} source is not on this computer|{count} sources are not on this computer",
+    "sourcesUntracked": "{count} source is in a project that is not tracked|{count} sources are in a project that is not tracked",
+    "sourcesUnknown": "Cannot tell whether {count} source changed after the report was started|Cannot tell whether {count} sources changed after the report was started",
+    "openSources": "View sources"
   },
   "insights": {
     "title": "Weekly insights",

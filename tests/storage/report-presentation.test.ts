@@ -84,8 +84,8 @@ describe("report presentation revisions", () => {
     });
     expect(JSON.stringify(result)).not.toContain("X".repeat(24));
   });
-  it("gates paused projects, voided sources and foreign/global citations for both reads and writes", () => {
-    const { store, summary, sourceId, project } = fixture(true);
+  it("refuses a paused project's report for reads and writes, and lists its voided source", () => {
+    const { store, summary, sourceId, project } = fixture();
     store.updateProject(project.id, { status: "paused" });
     expect(() => store.getReportPresentation(summary.id)).toThrowError(ReportPresentationError);
     expect(() =>
@@ -93,7 +93,12 @@ describe("report presentation revisions", () => {
     ).toThrowError(ReportPresentationError);
     store.updateProject(project.id, { status: "tracked" });
     store.setSessionVoid({ sessionId: sourceId, voided: true, reason: "Fictional invalidation" });
-    expect(() => store.getReportPresentation(summary.id)).toThrowError(ReportPresentationError);
+    expect(store.getReportPresentation(summary.id).sources).toEqual([{ sessionId: sourceId, reason: "voided" }]);
+  });
+  it("lists the source of a global report whose project is paused", () => {
+    const { store, summary, sourceId, project } = fixture(true);
+    store.updateProject(project.id, { status: "paused" });
+    expect(store.getReportPresentation(summary.id).sources).toEqual([{ sessionId: sourceId, reason: "untracked" }]);
   });
   it("rejects foreign project sources and block references outside the base source list", () => {
     const { store, summary, root } = fixture();
@@ -191,7 +196,7 @@ describe("report presentation revisions", () => {
       db.close();
     }
   });
-  it("exports the same projected revision and denies stale or unavailable sources", () => {
+  it("exports the same projected revision, denies a stale one and names a voided source", () => {
     const { store, summary, sourceId, project } = fixture();
     store.updateReportPresentation({
       summaryId: summary.id,
@@ -219,11 +224,15 @@ describe("report presentation revisions", () => {
     );
     store.updateProject(project.id, { status: "tracked" });
     store.setSessionVoid({ sessionId: sourceId, voided: true, reason: "Fictional invalidation" });
-    expect(() => store.exportReportPresentation({ summaryId: summary.id, revision: 1, locale: "en-US" })).toThrowError(
-      ReportPresentationError,
-    );
+    const voided = store.exportReportPresentation({ summaryId: summary.id, revision: 1, locale: "en-US" });
+    expect(voided.content).toContain(`- ${sourceId} — voided`);
+    const chinese = store.exportReportPresentation({ summaryId: summary.id, revision: 1, locale: "zh-TW" });
+    expect(chinese.content).toContain(`- ${sourceId} — 已作廢`);
     store.setSessionVoid({ sessionId: sourceId, voided: false });
-    expect(store.getReportPresentation(summary.id).revision).toBe(1);
+    expect(store.getReportPresentation(summary.id)).toMatchObject({
+      revision: 1,
+      sources: [{ sessionId: sourceId, reason: "changed" }],
+    });
   });
   it("escapes Markdown/HTML, keeps citations and never restores hidden content in either language", () => {
     const { store, summary, sourceId, project } = fixture();

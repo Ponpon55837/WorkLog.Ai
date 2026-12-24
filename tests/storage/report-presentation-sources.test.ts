@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { REPORT_SOURCE_SESSION_LIMIT, emptyReportPresentation } from "../../packages/core/src/index.js";
-import { ReportPresentationError } from "../../packages/storage/src/report-presentation-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { seedLargeReportPresentation } from "../helpers/report-presentation-fixture.js";
 
@@ -52,17 +51,16 @@ describe("report presentation with many sources", () => {
     expect(lines[start + REPORT_SOURCE_SESSION_LIMIT - 1]).toBe(`- ${last}`);
     expect(exported.content).toContain(`Source Sessions: ${last}`);
   });
-  it("refuses read, update and export when a source near the end is voided", () => {
+  it("reads, updates and exports, naming the voided source near the end", () => {
     const { store, summary } = seed(201);
-    store.setSessionVoid({
-      sessionId: summary.sourceSessionIds.at(-2)!,
-      voided: true,
-      reason: "Fictional invalidation",
-    });
-    expect(() => store.getReportPresentation(summary.id)).toThrowError(ReportPresentationError);
-    expect(() =>
-      store.updateReportPresentation({ summaryId: summary.id, expectedRevision: 0, state: emptyReportPresentation() }),
-    ).toThrowError(ReportPresentationError);
-    expect(() => exportMarkdown(store, summary.id, 0)).toThrowError(ReportPresentationError);
+    const sessionId = summary.sourceSessionIds.at(-2)!;
+    store.setSessionVoid({ sessionId, voided: true, reason: "Fictional invalidation" });
+    const expected = [{ sessionId, reason: "voided" }];
+    expect(store.getReportPresentation(summary.id).sources).toEqual(expected);
+    expect(
+      store.updateReportPresentation({ summaryId: summary.id, expectedRevision: 0, state: emptyReportPresentation() })
+        .sources,
+    ).toEqual(expected);
+    expect(exportMarkdown(store, summary.id, 0).content).toContain(`- ${sessionId} — voided`);
   });
 });
