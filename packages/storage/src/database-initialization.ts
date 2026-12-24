@@ -27,6 +27,7 @@ import {
   storedTimesPending,
   type SchemaMigrationContext,
 } from "./schema-migrations.js";
+import { archiveKnowledge } from "./knowledge-service.js";
 import {
   assertUtf8,
   type StoredTimePreflight,
@@ -856,7 +857,7 @@ export function initializeWorkIntelligenceDatabase(
     upgradeFence,
     ...readings
   } = options;
-  const context: SchemaMigrationContext = { ...readings, timeHashes: STORED_TIME_HASHES };
+  const context: SchemaMigrationContext = { ...readings, timeHashes: STORED_TIME_HASHES, archiveKnowledge };
   let waitsForMigrationLock: boolean;
   let pendingBackupVersion: number;
   let exclusiveLocking: boolean;

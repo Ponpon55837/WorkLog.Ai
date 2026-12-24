@@ -39,6 +39,12 @@ export interface SchemaMigrationContext {
    * migrations do not import the services that compute them.
    */
   timeHashes: StoredTimeHashCarrier | null;
+  /**
+   * Archives Knowledge items with their audit rows (`archiveKnowledge`), passed in for the same reason: this module is
+   * in the import graph of the export worker, which loads no schema package. `initializeWorkIntelligenceDatabase`
+   * always passes it; a database with an item to archive and no archiver fails the upgrade.
+   */
+  archiveKnowledge?: (db: DatabaseSync, ids: readonly string[]) => unknown;
 }
 
 export interface StoredTimeHashCarrier {
@@ -589,6 +595,40 @@ function afterStoredTimes(db: DatabaseSync): SchemaMigrationReport {
     rewritten: Object.fromEntries([...pending.rewritten].sort(([left], [right]) => (left < right ? -1 : 1))),
     reindexedSessions: pending.reordered.length,
   };
+}
+
+/**
+ * Archives every active item of a project that an active item not on a cycle replaces, directly or through earlier
+ * versions: what `supersededKnowledge` answers for all of them at once, as one recursive query. `ends` are the items
+ * whose chain stops, so only those behind them (`looping`) are walked to tell a cycle from what leads into one. Each is
+ * dated by its own row (`archiveKnowledge` without a time): two machines that upgrade the same rows date them alike.
+ */
+function archiveBehindSuperseding(db: DatabaseSync, context: SchemaMigrationContext): void {
+  const rows = db
+    .prepare(
+      `WITH RECURSIVE
+        link(id, prev) AS MATERIALIZED (
+          SELECT k.id, p.id FROM knowledge k JOIN knowledge p ON p.id = k.supersedes_id AND p.project_id = k.project_id),
+        ends(id) AS (
+          SELECT k.id FROM knowledge k WHERE NOT EXISTS (SELECT 1 FROM link l WHERE l.id = k.id)
+          UNION SELECT l.id FROM ends e JOIN link l ON l.prev = e.id),
+        looping(id, prev) AS MATERIALIZED (SELECT id, prev FROM link WHERE id NOT IN (SELECT id FROM ends)),
+        walk(start, id) AS (
+          SELECT id, prev FROM looping
+          UNION SELECT w.start, l.prev FROM walk w JOIN looping l ON l.id = w.id),
+        behind(id) AS (
+          SELECT l.prev FROM link l JOIN knowledge k ON k.id = l.id
+          WHERE k.status = 'active' AND NOT EXISTS (SELECT 1 FROM walk w WHERE w.start = l.id AND w.id = l.id)
+          UNION SELECT l.prev FROM behind b JOIN link l ON l.id = b.id)
+      SELECT id FROM knowledge WHERE status = 'active' AND id IN (SELECT id FROM behind) ORDER BY id`,
+    )
+    .all() as Array<{ id: string }>;
+  if (rows.length === 0) return;
+  if (!context.archiveKnowledge) throw new Error("Superseded Knowledge is left active and nothing can archive it.");
+  context.archiveKnowledge(
+    db,
+    rows.map((row) => row.id),
+  );
 }
 
 const MIGRATIONS: SchemaMigration[] = [
@@ -2418,6 +2458,84 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE UNIQUE INDEX idx_outstanding_items_live_position
         ON outstanding_items(source_session_id, position) WHERE retired_at IS NULL;`,
     after: addMissingListRows,
+  },
+  {
+    version: 74,
+    name: "one-open-request-per-scope",
+    // A scope (a project, or all projects) holds one open request of a table from here on. Three steps, in this order:
+    //
+    // 1. A request its own rows prove finished is completed, dated 1 ms before its last result so that any real
+    //    completion ranks after it: a candidate or report request with a result; a review or cleanup not cancelled whose
+    //    items all have a conclusion (one with no item left is cancelled). The statements are the SQL form of
+    //    `provenCompletion`, frozen here, and the tests hold the two equal.
+    // 2. Of the open requests of one scope the last created (`requested_at`, `id`) stays; the others end.
+    // 3. The unique indexes. Reviews and cleanups have had theirs since the tables were made.
+    //
+    // No time is read from the clock, so two machines that upgrade the same rows at different times hold the same ones.
+    sql: `
+      UPDATE knowledge_candidate_requests
+      SET status = 'completed', completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', c.latest, '-0.001 seconds'),
+          failure_reason = NULL, candidate_count = c.results
+      FROM (SELECT request_id, MAX(created_at) AS latest, COUNT(*) AS results FROM knowledge_candidates
+            GROUP BY request_id) AS c
+      WHERE c.request_id = knowledge_candidate_requests.id AND status <> 'completed' AND c.latest IS NOT NULL;
+      UPDATE report_synthesis_requests
+      SET status = 'completed', completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', c.latest, '-0.001 seconds'),
+          failure_reason = NULL
+      FROM (SELECT request_id, MAX(created_at) AS latest FROM report_summaries GROUP BY request_id) AS c
+      WHERE c.request_id = report_synthesis_requests.id AND status <> 'completed' AND c.latest IS NOT NULL;
+      UPDATE agent_review_requests
+      SET status = 'completed', completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', i.latest, '-0.001 seconds'),
+          failure_reason = NULL
+      FROM (SELECT request_id, MAX(decided_at) AS latest FROM agent_review_request_items
+            GROUP BY request_id HAVING COUNT(*) = COUNT(outcome)) AS i
+      WHERE i.request_id = agent_review_requests.id AND status IN ('pending', 'processing', 'failed')
+        AND i.latest IS NOT NULL;
+      UPDATE agent_review_requests
+      SET status = 'cancelled', failure_reason = '要審查的項目都已隨來源 Session 刪除，沒有留下任何審查結果。'
+      WHERE status IN ('pending', 'processing', 'failed')
+        AND NOT EXISTS (SELECT 1 FROM agent_review_request_items i WHERE i.request_id = agent_review_requests.id);
+      UPDATE outstanding_cleanup_requests
+      SET status = 'completed', completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', i.latest, '-0.001 seconds')
+      FROM (SELECT ci.request_id, MAX(s.created_at) AS latest
+            FROM outstanding_cleanup_request_items ci
+            LEFT JOIN outstanding_cleanup_submissions s ON s.id = ci.examined_submission_id
+            GROUP BY ci.request_id HAVING COUNT(*) = COUNT(ci.examined_submission_id)) AS i
+      WHERE i.request_id = outstanding_cleanup_requests.id AND status IN ('pending', 'awaiting_review')
+        AND i.latest IS NOT NULL;
+      UPDATE outstanding_cleanup_requests SET status = 'cancelled'
+      WHERE status IN ('pending', 'awaiting_review') AND NOT EXISTS (
+        SELECT 1 FROM outstanding_cleanup_request_items i WHERE i.request_id = outstanding_cleanup_requests.id);
+
+      UPDATE metadata_backfill_requests
+      SET status = 'failed', completed_at = NULL, failure_reason = '同一範圍有多個進行中的請求，升級時只保留最新建立的一個。'
+      WHERE id IN (
+        SELECT id FROM (
+          SELECT id, ROW_NUMBER() OVER (
+              PARTITION BY COALESCE(project_id, 0) ORDER BY requested_at DESC, id DESC) AS place
+          FROM metadata_backfill_requests WHERE status IN ('pending', 'processing'))
+        WHERE place > 1);
+      -- Cancelled, not failed: a failed candidate request is still open, since a read starts it again.
+      UPDATE knowledge_candidate_requests
+      SET status = 'cancelled', completed_at = NULL, failure_reason = '同一範圍有多個進行中的請求，升級時只保留最新建立的一個。'
+      WHERE id IN (
+        SELECT id FROM (
+          SELECT id, ROW_NUMBER() OVER (PARTITION BY project_id ORDER BY requested_at DESC, id DESC) AS place
+          FROM knowledge_candidate_requests WHERE status IN ('pending', 'processing', 'failed'))
+        WHERE place > 1);
+
+      CREATE UNIQUE INDEX idx_metadata_backfill_requests_open ON metadata_backfill_requests(COALESCE(project_id, 0))
+        WHERE status IN ('pending', 'processing');
+      CREATE UNIQUE INDEX idx_knowledge_candidate_requests_open ON knowledge_candidate_requests(project_id)
+        WHERE status IN ('pending', 'processing', 'failed');
+    `,
+  },
+  {
+    version: 75,
+    name: "superseded-knowledge-archived",
+    // Rows only: no schema object changes.
+    sql: "-- See `after`.",
+    after: archiveBehindSuperseding,
   },
 ];
 

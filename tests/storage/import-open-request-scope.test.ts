@@ -208,6 +208,8 @@ describe("open backfill requests across an import", () => {
     const { walk_seq: _stamp, ...stored } = rowsOf(b, kind)[0]!;
     const second = { ...stored, id: "second-local", idempotency_key: "second-local", status: "processing" };
     const columns = Object.keys(second);
+    // The state an earlier version left, which the index of this one refuses.
+    b.db.exec("DROP INDEX idx_metadata_backfill_requests_open");
     b.db
       .prepare(`INSERT INTO ${kind.table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`)
       .run(...columns.map((column) => second[column as keyof typeof second] as string | null));

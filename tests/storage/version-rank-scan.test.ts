@@ -120,7 +120,12 @@ const LEDGER: Record<string, Classification[]> = {
   "schema-migrations.ts sessions changed_files_confirmed": [UPGRADE],
   "schema-migrations.ts sessions content_updated_at": [UPGRADE],
   "schema-migrations.ts outstanding_cleanup_proposals review_status": [UPGRADE],
-  "schema-migrations.ts outstanding_cleanup_requests status": [UPGRADE],
+  // Two of the three are migration 74: completion from the items, and no items left.
+  "schema-migrations.ts outstanding_cleanup_requests status": times(3, UPGRADE),
+  "schema-migrations.ts agent_review_requests status": times(2, UPGRADE),
+  "schema-migrations.ts knowledge_candidate_requests status": times(2, UPGRADE),
+  "schema-migrations.ts metadata_backfill_requests status": [UPGRADE],
+  "schema-migrations.ts report_synthesis_requests status": [UPGRADE],
   "schema-migrations.ts evidence state_changed_at": [UPGRADE],
   "schema-migrations.ts session_diagrams state_changed_at": [UPGRADE],
   "schema-migrations.ts knowledge_candidates decided_at": [UPGRADE],
