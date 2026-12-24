@@ -8,6 +8,7 @@ import {
   type RuntimeCollection,
   type ShellErrorCode,
 } from "@work-intelligence/desktop-core";
+import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
 import type { DesktopPaths } from "./config.js";
 import type { Logger } from "./log.js";
 
@@ -16,6 +17,8 @@ export interface RuntimeProvisionerOptions {
   readonly paths: Pick<DesktopPaths, "runtimeRoot">;
   readonly resourcesPath: string;
   readonly log: Logger;
+  /** The App's language when an install writes the launcher shim. */
+  readonly language: () => DisplayLanguage;
 }
 
 export interface RuntimeProvisioner {
@@ -116,6 +119,7 @@ export function createRuntimeProvisioner(options: RuntimeProvisionerOptions): Ru
         options.paths.runtimeRoot,
         join(options.resourcesPath, BUNDLE_DIRECTORY_NAME),
         {
+          language: options.language(),
           expectedManifestSha256: __WI_BUNDLED_RUNTIME_SHA256__,
           requiredRuntimeKind: "node",
           verifyInstalled,

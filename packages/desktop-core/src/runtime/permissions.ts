@@ -1,3 +1,4 @@
+import { RUNTIME_TEXT, type LocalizedText } from "./runtime-text.js";
 export type AclCheck = "checked" | "skipped";
 
 export interface PermissionPolicy {
@@ -16,11 +17,13 @@ export function currentPermissionPolicy(): PermissionPolicy {
   return { platform: process.platform, uid: process.getuid?.() };
 }
 
-export function permissionProblem(entry: EntryOwnership, policy: PermissionPolicy): string | undefined {
+export function permissionProblem(entry: EntryOwnership, policy: PermissionPolicy): LocalizedText | undefined {
   if (policy.platform === "win32") return undefined;
-  if ((entry.mode & WORLD_WRITABLE) !== 0) return `可被任何使用者寫入（mode ${(entry.mode & 0o7777).toString(8)}）`;
-  if (policy.uid !== undefined && entry.uid !== policy.uid) {
-    return `擁有者是 uid ${entry.uid}，不是目前使用者 uid ${policy.uid}`;
+  if ((entry.mode & WORLD_WRITABLE) !== 0)
+    return (language) => RUNTIME_TEXT.worldWritable[language]((entry.mode & 0o7777).toString(8));
+  const { uid } = policy;
+  if (uid !== undefined && entry.uid !== uid) {
+    return (language) => RUNTIME_TEXT.otherOwner[language](entry.uid, uid);
   }
   return undefined;
 }

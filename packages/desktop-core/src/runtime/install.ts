@@ -1,3 +1,4 @@
+import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { writeFileAtomic } from "../internal/atomic-file.js";
@@ -19,6 +20,7 @@ import { assertSymlinksStayInside } from "./symlinks.js";
 import { writeVerifiedCache, type CachedFile } from "./verified-cache.js";
 import { currentPermissionPolicy } from "./permissions.js";
 import { verifyRuntime, type VerifiedRuntime, type VerifyRuntimeOptions } from "./verify.js";
+import { localized } from "./runtime-text.js";
 
 export interface RuntimeDefinition {
   readonly runtimeId: string;
@@ -34,6 +36,8 @@ export interface InstalledRuntime {
 }
 
 export interface InstallRuntimeOptions {
+  /** Language of the messages in the launcher shim this install writes. */
+  readonly language: DisplayLanguage;
   readonly fullVerification?: boolean;
   readonly aclReader?: VerifyRuntimeOptions["aclReader"];
   readonly policy?: VerifyRuntimeOptions["policy"];
@@ -62,10 +66,10 @@ async function writeIfChanged(target: string, content: string, mode: number): Pr
  * `leases` is created here, before verification stamps the root, so a later lease does not cost the next start an ACL
  * read.
  */
-export async function writeShims(root: string): Promise<void> {
+export async function writeShims(root: string, language: DisplayLanguage): Promise<void> {
   const { binDirectory, leasesDirectory } = runtimeLayout(root);
   await fs.mkdir(leasesDirectory, { recursive: true, mode: 0o700 });
-  await writeIfChanged(path.join(binDirectory, POSIX_SHIM_NAME), renderPosixShim(), SHIM_MODE);
+  await writeIfChanged(path.join(binDirectory, POSIX_SHIM_NAME), renderPosixShim(language), SHIM_MODE);
   await writeIfChanged(path.join(binDirectory, WINDOWS_SHIM_NAME), renderWindowsShim(), SHIM_MODE);
 }
 
@@ -75,7 +79,7 @@ export async function measureRuntime(
 ): Promise<MeasuredRuntime> {
   const scan = await scanRuntimeDirectory(runtimeDirectory);
   if (scan.special.length > 0) {
-    throw new RuntimeError("RUNTIME_FILE_UNEXPECTED", "要安裝的目錄內有特殊檔案", { file: scan.special[0] });
+    throw new RuntimeError("RUNTIME_FILE_UNEXPECTED", localized("installSpecialFile"), { file: scan.special[0] });
   }
   await assertSymlinksStayInside(runtimeDirectory, scan.symlinks);
   const hashes = new Map<string, string>();
@@ -110,7 +114,7 @@ export async function buildRuntimeManifest(
 export async function installRuntime(
   root: string,
   definition: RuntimeDefinition,
-  options: InstallRuntimeOptions = {},
+  options: InstallRuntimeOptions,
 ): Promise<InstalledRuntime> {
   const runtimeDirectory = runtimeDirectoryFor(root, definition.runtimeId);
   const manifestPath = path.join(runtimeDirectory, MANIFEST_FILE_NAME);
@@ -120,7 +124,7 @@ export async function installRuntime(
       () => false,
     )
   ) {
-    throw new RuntimeError("RUNTIME_ALREADY_INSTALLED", "這個 runtime id 已安裝；runtime 不可覆寫，請使用新的 id", {
+    throw new RuntimeError("RUNTIME_ALREADY_INSTALLED", localized("alreadyInstalled"), {
       file: manifestPath,
     });
   }
@@ -131,7 +135,7 @@ export async function installRuntime(
   await writeFileAtomic(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, { mode: MANIFEST_MODE });
   await writeVerifiedCache(runtimeDirectory, definition.runtimeId, cache);
 
-  await writeShims(root);
+  await writeShims(root, options.language);
 
   const verification = await verifyRuntime(root, definition.runtimeId, {
     useCache: !options.fullVerification,

@@ -1,10 +1,11 @@
+import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { errorCode } from "../internal/error-code.js";
 import { forEachLimited } from "./concurrency.js";
-import { REINSTALLABLE_CODES, RuntimeError } from "./errors.js";
+import { errorText, REINSTALLABLE_CODES, RuntimeError } from "./errors.js";
 import { commitCurrent, writeShims } from "./install.js";
 import {
   MANIFEST_FILE_NAME,
@@ -20,6 +21,7 @@ import { scanRuntimeDirectory } from "./scan.js";
 import { assertSymlinksStayInside } from "./symlinks.js";
 import { verifyRuntime, type VerifyRuntimeOptions } from "./verify.js";
 import { createWindowsAclReader, type AclPrewarm, type AclReadReport, type WindowsAclReader } from "./windows-acl.js";
+import { localized, type LocalizedText } from "./runtime-text.js";
 
 export type BundledRuntimeStatus = "already-current" | "switched" | "installed" | "reinstalled";
 
@@ -41,6 +43,8 @@ export interface BundledInstallDeps {
 }
 
 export interface EnsureBundledRuntimeOptions {
+  /** Language of the messages in the launcher shim this install writes. */
+  readonly language: DisplayLanguage;
   readonly expectedManifestSha256: string;
   readonly requiredRuntimeKind?: RuntimeKind;
   readonly verifyInstalled?: boolean;
@@ -69,15 +73,15 @@ const NODE_DEPS: BundledInstallDeps = {
   now: () => performance.now(),
 };
 
-function bundleError(summary: string, file: string, cause?: unknown): RuntimeError {
+function bundleError(summary: LocalizedText, file: string, cause?: unknown): RuntimeError {
   return new RuntimeError("RUNTIME_BUNDLE_INVALID", summary, { file }, cause === undefined ? undefined : { cause });
 }
 
-function installFailed(summary: string, file: string, cause: unknown): RuntimeError {
+function installFailed(summary: LocalizedText, file: string, cause: unknown): RuntimeError {
   return new RuntimeError(
     "RUNTIME_INSTALL_FAILED",
     summary,
-    { file, actual: cause instanceof Error ? cause.message : String(cause) },
+    { file, actual: (language) => errorText(cause, language) },
     { cause },
   );
 }
@@ -85,13 +89,13 @@ function installFailed(summary: string, file: string, cause: unknown): RuntimeEr
 async function readBundle(bundleRoot: string, options: EnsureBundledRuntimeOptions): Promise<Bundle> {
   const expected = options.expectedManifestSha256.toLowerCase();
   if (!SHA256_PATTERN.test(expected)) {
-    throw bundleError("App 內建的 runtime manifest 雜湊格式不正確", bundleRoot);
+    throw bundleError(localized("bundleHashFormat"), bundleRoot);
   }
   let runtimeId: string;
   try {
     runtimeId = await readCurrentRuntimeId(bundleRoot);
   } catch (error) {
-    throw bundleError("找不到或無法讀取隨 App 附的 runtime 指標", bundleRoot, error);
+    throw bundleError(localized("bundlePointerUnreadable"), bundleRoot, error);
   }
   const directory = runtimeDirectoryFor(bundleRoot, runtimeId);
   const manifestPath = path.join(directory, MANIFEST_FILE_NAME);
@@ -102,20 +106,20 @@ async function readBundle(bundleRoot: string, options: EnsureBundledRuntimeOptio
       throw new RangeError("not a regular file of sane size");
     manifestBytes = await fs.readFile(manifestPath);
   } catch (error) {
-    throw bundleError("找不到或無法讀取隨 App 附的 runtime manifest", manifestPath, error);
+    throw bundleError(localized("bundleManifestUnreadable"), manifestPath, error);
   }
   if (createHash("sha256").update(manifestBytes).digest("hex") !== expected) {
-    throw bundleError("隨 App 附的 runtime manifest 與建置時記錄的不同", manifestPath);
+    throw bundleError(localized("bundleManifestDiffers"), manifestPath);
   }
   let manifest: RuntimeManifest;
   try {
     manifest = parseRuntimeManifest(JSON.parse(manifestBytes.toString("utf8")));
   } catch (error) {
-    throw bundleError("隨 App 附的 runtime manifest 格式不正確", manifestPath, error);
+    throw bundleError(localized("bundleManifestFormat"), manifestPath, error);
   }
-  if (manifest.runtimeId !== runtimeId) throw bundleError("隨 App 附的 manifest 的 runtimeId 與指標不同", manifestPath);
+  if (manifest.runtimeId !== runtimeId) throw bundleError(localized("bundleManifestId"), manifestPath);
   if (options.requiredRuntimeKind !== undefined && manifest.runtimeKind !== options.requiredRuntimeKind) {
-    throw new RuntimeError("RUNTIME_KIND_NOT_ALLOWED", "隨 App 附的 runtime 種類不允許", {
+    throw new RuntimeError("RUNTIME_KIND_NOT_ALLOWED", localized("bundleKind"), {
       file: manifestPath,
       expected: options.requiredRuntimeKind,
       actual: manifest.runtimeKind,
@@ -184,12 +188,12 @@ async function quarantine(root: string, runtimeId: string, deps: BundledInstallD
     if (RENAME_RETRYABLE.has(errorCode(error) ?? "")) {
       throw new RuntimeError(
         "RUNTIME_IN_USE",
-        "runtime 目錄正被執行中的程序使用",
-        { file: target, actual: error instanceof Error ? error.message : String(error) },
+        localized("runtimeInUse"),
+        { file: target, actual: (language) => errorText(error, language) },
         { cause: error },
       );
     }
-    throw installFailed("無法移開損壞的 runtime 目錄", target, error);
+    throw installFailed(localized("quarantineFailed"), target, error);
   }
 }
 
@@ -204,15 +208,14 @@ async function restoreQuarantined(deps: BundledInstallDeps, aside: string, targe
 
 async function checkBundleContent(bundle: Bundle): Promise<Awaited<ReturnType<typeof scanRuntimeDirectory>>> {
   const scan = await scanRuntimeDirectory(bundle.directory);
-  if (scan.special.length > 0) throw bundleError("隨 App 附的 runtime 內有特殊檔案", scan.special[0] as string);
+  if (scan.special.length > 0) throw bundleError(localized("bundleSpecialFile"), scan.special[0] as string);
   await assertSymlinksStayInside(bundle.directory, scan.symlinks);
   const listed = new Map(bundle.manifest.files.map((entry) => [entry.path, entry.size]));
   const found = new Set(scan.files.map((file) => file.path));
   const unexpected = scan.files.find((file) => listed.get(file.path) !== file.stat.size);
   const missing = bundle.manifest.files.find((entry) => !found.has(entry.path));
-  if (unexpected !== undefined)
-    throw bundleError("隨 App 附的 runtime 內有 manifest 未列出或大小不符的檔案", unexpected.path);
-  if (missing !== undefined) throw bundleError("隨 App 附的 runtime 缺少 manifest 列出的檔案", missing.path);
+  if (unexpected !== undefined) throw bundleError(localized("bundleUnexpectedFile"), unexpected.path);
+  if (missing !== undefined) throw bundleError(localized("bundleMissingFile"), missing.path);
   return scan;
 }
 
@@ -288,10 +291,10 @@ async function installFromBundle(
   } catch (error) {
     warmup?.prewarm.release();
     await removeQuietly(staging);
-    throw error instanceof RuntimeError ? error : installFailed("無法把 runtime 複製到安裝目錄", target, error);
+    throw error instanceof RuntimeError ? error : installFailed(localized("copyFailed"), target, error);
   }
   try {
-    await writeShims(root);
+    await writeShims(root, options.language);
     const verification = await commitCurrent(root, bundle.runtimeId, {
       ...options.verify,
       ...(warmup ? { aclReader: warmup.reader } : {}),
@@ -304,7 +307,7 @@ async function installFromBundle(
     if (error instanceof RuntimeError && REINSTALLABLE_CODES.has(error.code)) {
       await quarantine(root, bundle.runtimeId, deps).catch(() => undefined);
     }
-    throw error instanceof RuntimeError ? error : installFailed("無法完成 runtime 安裝", target, error);
+    throw error instanceof RuntimeError ? error : installFailed(localized("installIncomplete"), target, error);
   } finally {
     warmup?.prewarm.release();
   }
@@ -344,8 +347,8 @@ export async function ensureBundledRuntime(
   });
 
   if (sameManifest && currentId === bundle.runtimeId && options.verifyInstalled !== true) {
-    await writeShims(root).catch((error: unknown) => {
-      throw installFailed("無法寫入 launcher shim", path.join(root, "bin"), error);
+    await writeShims(root, options.language).catch((error: unknown) => {
+      throw installFailed(localized("shimWriteFailed"), path.join(root, "bin"), error);
     });
     return finish("already-current", 0, 0);
   }
@@ -355,8 +358,8 @@ export async function ensureBundledRuntime(
         currentId === bundle.runtimeId
           ? await verifyRuntime(root, bundle.runtimeId, { ...options.verify, useCache: true })
           : await commitCurrent(root, bundle.runtimeId, { ...options.verify, useCache: true });
-      await writeShims(root).catch((error: unknown) => {
-        throw installFailed("無法寫入 launcher shim", path.join(root, "bin"), error);
+      await writeShims(root, options.language).catch((error: unknown) => {
+        throw installFailed(localized("shimWriteFailed"), path.join(root, "bin"), error);
       });
       return finish(
         currentId === bundle.runtimeId ? "already-current" : "switched",

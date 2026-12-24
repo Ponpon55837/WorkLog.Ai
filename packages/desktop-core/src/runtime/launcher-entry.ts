@@ -1,6 +1,7 @@
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { processLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { resolveDesktopDatabase } from "./desktop-database.js";
 import { createLease } from "./lease.js";
 import { runLauncher, type LauncherHost } from "./launcher-main.js";
@@ -8,7 +9,10 @@ import { runLauncher, type LauncherHost } from "./launcher-main.js";
 // Read .asar files as plain files inside Electron so verification sees real sizes and bytes.
 if (process.versions.electron !== undefined) (process as { noAsar?: boolean }).noAsar = true;
 
+const language = processLanguage();
+
 const host: LauncherHost = {
+  language,
   execPath: process.execPath,
   versions: process.versions,
   platform: process.platform,
@@ -18,7 +22,7 @@ const host: LauncherHost = {
   unsetEnv: (name) => void delete process.env[name],
   getEnv: (name) => process.env[name],
   setEnv: (name, value) => void (process.env[name] = value),
-  desktopDatabase: (launcherRoot) => resolveDesktopDatabase(launcherRoot),
+  desktopDatabase: (launcherRoot) => resolveDesktopDatabase(launcherRoot, language),
   setArgv: (argv) => void (process.argv = argv),
   importModule: (url) => import(url),
   acquireLease: createLease,

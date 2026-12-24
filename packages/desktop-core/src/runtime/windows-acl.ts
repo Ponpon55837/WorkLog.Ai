@@ -7,6 +7,7 @@ import {
   windowsSystemTool,
 } from "@work-intelligence/shared/windows-system-tool";
 import { RuntimeError } from "./errors.js";
+import { RUNTIME_TEXT, localized, type LocalizedText } from "./runtime-text.js";
 
 export interface ParsedAce {
   readonly type: string;
@@ -542,16 +543,17 @@ function principalName(sid: string, alias: string | undefined): string {
  * Only deny types D, OD, XD and ZD are skipped. An inheritance-only entry still counts: it is copied to every child
  * created later. Entries are judged by SID, never by name, so a localized Windows reads the same.
  */
-export function aclProblem(descriptor: ParsedSddl, trust: AclTrust): string | undefined {
-  if (descriptor.nullDacl) return "沒有存取控制清單（DACL 為空），任何人都能寫入";
+export function aclProblem(descriptor: ParsedSddl, trust: AclTrust): LocalizedText | undefined {
+  if (descriptor.nullDacl) return localized("aclMissing");
   if (!isTrustedOwner(descriptor.ownerSid, trust)) {
-    return `擁有者是 ${principalName(descriptor.ownerSid, descriptor.ownerAlias)}，不是目前使用者、SYSTEM、Administrators 或 TrustedInstaller`;
+    const owner = principalName(descriptor.ownerSid, descriptor.ownerAlias);
+    return (language) => RUNTIME_TEXT.aclOwner[language](owner);
   }
   for (const ace of descriptor.aces) {
     if (DENY_TYPES.has(ace.type)) continue;
     if ((ace.rights & WRITE_MASK) === 0) continue;
     if (!isTrustedWriter(ace.sid, trust)) {
-      return `${principalName(ace.sid, ace.alias)} 擁有寫入權限（0x${ace.rights.toString(16)}）`;
+      return (language) => RUNTIME_TEXT.aclWriter[language](principalName(ace.sid, ace.alias), ace.rights.toString(16));
     }
   }
   return undefined;
@@ -806,7 +808,7 @@ export async function assertWindowsAcl(paths: readonly string[], reader: Windows
     if ("failure" in outcome) {
       throw new RuntimeError(
         "RUNTIME_ACL_UNREADABLE",
-        "無法讀取 Windows 存取控制清單（ACL），無法確認 runtime 安全；PowerShell 可能被原則封鎖",
+        localized("aclUnreadable"),
         { actual: `${dotnetFailure}; ${outcome.failure}` },
         { cause: outcome.error },
       );
@@ -816,7 +818,7 @@ export async function assertWindowsAcl(paths: readonly string[], reader: Windows
   for (const [index, descriptor] of descriptors.entries()) {
     const problem = aclProblem(descriptor, trust);
     if (problem !== undefined) {
-      throw new RuntimeError("RUNTIME_UNSAFE_PERMISSIONS", "launcher 或 runtime 的 Windows 存取權限不安全", {
+      throw new RuntimeError("RUNTIME_UNSAFE_PERMISSIONS", localized("aclUnsafe"), {
         file: paths[index] as string,
         actual: problem,
       });

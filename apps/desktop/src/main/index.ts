@@ -96,7 +96,7 @@ import { createRuntimeProvisioner } from "./runtime-provision.js";
 import { createSecondInstance } from "./second-instance.js";
 import { applySecurityPolicy, createSessionPolicy, registerRepairScheme } from "./security.js";
 import { createLoginItemController } from "./login-item.js";
-import { createShellLanguage } from "./language.js";
+import { createShellLanguage, displayLanguageOf } from "./language.js";
 import { applyLoginItemAtStart, loadSettings, type SettingsLoad } from "./settings.js";
 import { ShellState } from "./state.js";
 import { installTestHook } from "./test-hook.js";
@@ -220,6 +220,7 @@ function runShell(configInputs: DesktopConfigInputs): void {
     paths,
     resourcesPath: process.resourcesPath,
     log,
+    language: () => displayLanguageOf(state.locale),
   });
   const applySessionPolicy = createSessionPolicy(ASSET_FILES.rendererDirectory);
   const window = createRepairWindow({
