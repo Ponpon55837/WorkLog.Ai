@@ -134,6 +134,8 @@ describe("the target folder of the copy", () => {
     expect(done.events).toContain("journaled");
     const open = done.openRecords[0]!;
     expect(open.details?.[COPY_FILE_DETAIL]).toBe(done.copyRequests[0]?.[1]);
+    // 1.7.36 removes, by path, the file an open record names `copyPath`, so that key is never written again (#666).
+    expect(open.details).not.toHaveProperty("copyPath");
     expect(await done.journal.get(open.operationId)).toMatchObject({ kind: "change-db", status: "completed" });
     expect(await done.journal.findInProgress()).toBeNull();
 

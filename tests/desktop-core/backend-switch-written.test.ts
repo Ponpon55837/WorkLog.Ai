@@ -36,6 +36,7 @@ vi.mock("../../apps/desktop/src/main/settings.js", async (original) => ({
 
 const { createBackendController } = await import("../../apps/desktop/src/main/backend.js");
 const { createCopyAndSwitch, createCopyRunner } = await import("../../apps/desktop/src/main/local-copy.js");
+const { recoverAtStartup } = await import("../../apps/desktop/src/main/recovery-startup.js");
 const { commitSettings } = await import("../../apps/desktop/src/main/settings.js");
 const { ShellState } = await import("../../apps/desktop/src/main/state.js");
 
@@ -266,8 +267,12 @@ describe("first-run setup writes its settings once (T13)", () => {
 });
 
 describe("a copy that was in use before its switch could not be written (T6)", () => {
-  it("keeps the file and what was written to it, closes the record and names the file", async () => {
+  it.each([
+    ["from the repair page", false],
+    ["during first-run setup (T13)", true],
+  ])("keeps the file and what was written to it, closes the record and names the file, %s", async (_from, firstRun) => {
     const at = setup({
+      firstRun,
       unwritable: true,
       onStart: (databasePath) => {
         if (!databasePath.includes("local")) return;
@@ -296,6 +301,14 @@ describe("a copy that was in use before its switch could not be written (T6)", (
       },
     };
     const shared = { state: at.state, backend: at.controller, supervisor, log: () => undefined };
+    const runner = createCopyRunner({
+      ...shared,
+      journal,
+      window: { window: () => null },
+      storage: { classify: async () => ({ risk: "none", evidence: [], symlinked: false }) },
+      prepareRuntime: async () => undefined,
+      autoConfirm: true,
+    } as never);
     const copyAndSwitch = createCopyAndSwitch({
       ...shared,
       paths: { settingsFile: at.settingsFile },
@@ -303,27 +316,35 @@ describe("a copy that was in use before its switch could not be written (T6)", (
       success: { opens: () => 0, finish: () => undefined },
       stopForCopy: async () => true,
     } as never);
-    const result = await copyAndSwitch({
-      source: at.oldPath,
-      runner: createCopyRunner({
-        ...shared,
-        journal,
-        window: { window: () => null },
-        storage: { classify: async () => ({ risk: "none", evidence: [], symlinked: false }) },
-        prepareRuntime: async () => undefined,
-        autoConfirm: true,
-      } as never),
-      stopFirst: false,
-      keptText: "{copy}",
-    } as never);
+    // First-run setup drives the runner itself, with a takeover start; the repair page goes through `createCopyAndSwitch`.
+    const result = firstRun
+      ? await runner(at.oldPath, (databasePath, expectedIdentity, allowSchemaMigration) =>
+          at.controller.start("takeover", { databasePath, expectedIdentity, allowSchemaMigration }),
+        )
+      : await copyAndSwitch({ source: at.oldPath, runner, stopFirst: false, keptText: "{copy}" } as never);
 
     const copy = at.started[0]!.databasePath;
-    expect(result).toMatchObject({ ok: false, message: expect.stringContaining(copy) });
+    expect(result).toMatchObject(
+      firstRun ? { ok: false, leftCopy: copy } : { ok: false, message: expect.stringContaining(copy) },
+    );
     expect(removals).toEqual([]);
     const db = new DatabaseSync(copy, { readOnly: true });
     expect(db.prepare("SELECT note FROM agent_notes").get()).toEqual({ note: "after the switch" });
     db.close();
     expect(await journal.findInProgress()).toBeNull();
+    // The next start, over the same journal, leaves the file where it is.
+    await recoverAtStartup({
+      journal,
+      state: at.state,
+      supervisor: { running: undefined },
+      storage: {},
+      detectLegacy: async () => ({ kind: "none" }),
+      prepareRuntime: async () => undefined,
+      platform: process.platform,
+      settingsLoad: "ok",
+      log: () => undefined,
+    } as never);
+    expect(existsSync(copy)).toBe(true);
     expect(at.state.databasePath()).toBe(at.oldPath);
   });
 });
