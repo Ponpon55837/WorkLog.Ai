@@ -1200,3 +1200,69 @@ describe("seeded histories", () => {
     }
   }, 60_000);
 });
+
+describe("projector: cases a mutant passed", () => {
+  it("a row whose second value column alone changed is rewritten", () => {
+    const db = toy();
+    db.exec("CREATE TABLE toy_pairs (id TEXT PRIMARY KEY, first TEXT NOT NULL, second TEXT NOT NULL) WITHOUT ROWID");
+    const Q: ProjectionDefinition = {
+      ...OTHERS,
+      name: "q",
+      entityTypes: ["toy_item"],
+      tables: ["toy_pairs"],
+      sourceKeys: { toy_item: ["id"] },
+      derive: (d, { id }) => ({
+        rows: { toy_pairs: all(d, "SELECT id, 'same' AS first, note AS second FROM toy_items WHERE id = ?", id) },
+      }),
+    };
+    seed(db, Q);
+    addItem(db, "a");
+    slice(db, Q);
+    run(db, "UPDATE toy_items SET note = 'changed' WHERE id = 'a'");
+    slice(db, Q);
+    expect(all(db, "SELECT second FROM toy_pairs")).toEqual([{ second: "changed" }]);
+  });
+
+  it("a projection stored at a higher version is not written, and deleted queue rows are still reclaimed", () => {
+    const db = toy();
+    seed(db, { ...F, version: 2 });
+    addItem(db, "a");
+    run(db, "DELETE FROM toy_items WHERE id = 'a'");
+    // The higher version holds the bound at its checkpoint; moving it is what that build would do.
+    run(db, "UPDATE projection_state SET last_revision = ?", revisionOf(db));
+    slice(db, F);
+    expect(queue(db)).toEqual([]);
+    expect(all(db, "SELECT version FROM projection_state")).toEqual([{ version: 2 }]);
+  });
+
+  it("two owners of a row, one end's derive throwing: the rows are a subset of a rebuild and read as incomplete", () => {
+    const db = toy();
+    const BAD: ProjectionDefinition = {
+      ...P,
+      derive: (d, owner) => {
+        if (owner.type === "toy_item") throw new Error("bad item");
+        return P.derive(d, owner);
+      },
+    };
+    seed(db, BAD);
+    addItem(db, "a");
+    run(db, "INSERT INTO toy_others (id) VALUES ('o')");
+    addLink(db, "k", "a", "o");
+    const check = () => {
+      settle(db, BAD);
+      const wanted = relinked(db).ends.map((row) => JSON.stringify(row));
+      for (const row of linked(db).ends) expect(wanted).toContain(JSON.stringify(row));
+      // A skip with no project: a reader of any project must call itself incomplete.
+      expect(all(db, "SELECT reason, project_id FROM projection_skips WHERE entity_type = 'toy_item'")).toEqual([
+        { reason: "derive_failed", project_id: null },
+      ]);
+    };
+    check();
+    for (const statement of ["UPDATE toy_items SET note = 'x'", "UPDATE toy_others SET note = 'x'"]) {
+      run(db, statement);
+      check();
+    }
+    reset(db, BAD);
+    check();
+  });
+});

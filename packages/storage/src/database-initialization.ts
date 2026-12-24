@@ -36,7 +36,7 @@ import {
 } from "./stored-times.js";
 import type { DatabaseUnavailableReason } from "./sqlite-errors.js";
 import { databaseUnavailableMessage, databaseUnavailableReason, isDiskIoError } from "./sqlite-errors.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
 import { DatabaseInitializationError, type DatabaseInitializationErrorCode } from "./database-connection.js";
 import { assertWriteLock } from "./database-open.js";
 import { STORED_TIME_HASHES } from "./stored-time-hashes.js";
@@ -552,14 +552,10 @@ function gibibytes(bytes: number): string {
  */
 function reclaimJournal(db: DatabaseSync, databasePath: string): boolean {
   if (databasePath === ":memory:" || !usesWriteAheadLog(db)) return journalBytesOnDisk(databasePath) === 0;
-  const busyTimeout = readBusyTimeout(db);
-  db.exec("PRAGMA busy_timeout = 0");
   try {
-    db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get();
+    withoutBusyWait(db, () => db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get());
   } catch {
     // A reader or writer holds it: the next upgrade attempt tries again.
-  } finally {
-    db.exec(`PRAGMA busy_timeout = ${busyTimeout}`);
   }
   return journalBytesOnDisk(databasePath) === 0;
 }
