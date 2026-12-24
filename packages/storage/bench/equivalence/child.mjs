@@ -12,6 +12,7 @@ import { isWriteCase, selectCases, settled, windowed } from "./cases.mjs";
 import { endedOpen, measureWindow, recordCalls } from "./endpoint.mjs";
 import { repositoryRoot } from "./prepare-base.mjs";
 import { ftsSegments, pinClock, seedRandomUuids } from "../lib/work-baseline.mjs";
+import { buildProjections } from "../lib/projections.mjs";
 
 const args = process.argv.slice(2);
 const option = (name) => args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -282,6 +283,7 @@ async function endpointMeasure() {
   const { withProcessReadProbe } = await buildModule(repositoryRoot, join("query", "read-probe.js"));
   const store = new WorkIntelligenceStore(databasePath);
   const db = store.databaseHandle ?? store.db;
+  await buildProjections(buildRoot, db);
   const output = { role, case: entry.name, totals: totalsOf(db) };
   try {
     const input = entry.select(db);
@@ -434,6 +436,7 @@ async function endpointCalibrate() {
   const { WorkIntelligenceStore } = await buildModule(buildRoot, "index.js");
   const store = new WorkIntelligenceStore(databasePath);
   const db = store.databaseHandle ?? store.db;
+  await buildProjections(buildRoot, db);
   try {
     const input = entry.select(db);
     if (input === undefined) return { role, case: entry.name, skipped: true };
@@ -527,6 +530,7 @@ async function main() {
     );
     store = new WorkIntelligenceStore(databasePath);
     db = store.databaseHandle ?? store.db;
+    await buildProjections(buildRoot, db);
   }
   if (timeMode) {
     if (role === "truth") throw new Error("--time runs the base and branch roles only.");

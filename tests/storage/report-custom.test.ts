@@ -8,6 +8,7 @@ import {
   toAgentReport,
 } from "../../packages/storage/src/report-agent-view.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { builtBeforeReads } from "../helpers/built-projections.js";
 
 // Storage tests run with TZ=UTC, so calendar days match the ISO dates.
 const stores: WorkIntelligenceStore[] = [];
@@ -26,7 +27,7 @@ afterEach(() => {
 function setup() {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-custom-report-"));
   tempDirs.push(root);
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
   const project = store.addProject("Apiary", root);
   store.updateProject(project.id, { status: "tracked" });
@@ -234,7 +235,7 @@ describe("work that crosses the report period", () => {
   it("lists earlier starts, later completions and later corrections without counting them twice", () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-spanning-"));
     tempDirs.push(root);
-    const store = new WorkIntelligenceStore(":memory:");
+    const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     stores.push(store);
     const project = store.addProject("Apiary", root);
     store.updateProject(project.id, { status: "tracked" });

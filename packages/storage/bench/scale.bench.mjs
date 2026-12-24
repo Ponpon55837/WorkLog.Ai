@@ -18,6 +18,7 @@ import {
   statementsSince,
 } from "./lib/finalize-call.mjs";
 import { SCALE_SEED, generateScaleDatabase } from "./lib/synthetic-scale.mjs";
+import { buildProjections } from "./lib/projections.mjs";
 import { liveViolations, readKnownViolations, repositoryTolerance } from "./lib/work-gates.mjs";
 import {
   acceptanceProblems,
@@ -108,8 +109,8 @@ const NON_EMPTY = {
   "graph (smallest project, next page)": (result) => result.cursor !== undefined && result.nodes.length > 0,
   "fileHistory (hot file)": (result) => result.files.length > 0 && result.knowledge.length > 0,
   "fileHistory (cold file)": (result) => result.files.length > 0,
-  "hotspots (all time)": (result) => result.items.length > 0,
-  "hotspots (date range)": (result) => result.items.length > 0,
+  "hotspots (all time)": (result) => result.items.length > 0 && result.completeness.state === "complete",
+  "hotspots (date range)": (result) => result.items.length > 0 && result.completeness.state === "complete",
   "timeline (month)": (result) => result.sessions.length > 0,
   "timeline (year)": (result) => result.sessions.length > 0,
   attention: (result) => result.items.length > 0,
@@ -704,6 +705,7 @@ async function measureTier(tier) {
       log: (message) => console.log(`  ${message}`),
     });
     store = generated.store;
+    await buildProjections(repositoryRoot, store.databaseHandle);
     // What the store kept, after its normalization: one length in characters and in bytes for every project root.
     const stored = store.databaseHandle
       .prepare("SELECT DISTINCT length(root_path) AS chars, length(CAST(root_path AS BLOB)) AS bytes FROM projects")

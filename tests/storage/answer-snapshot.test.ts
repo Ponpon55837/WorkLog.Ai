@@ -2,13 +2,16 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VerificationSummary, WorkSummarySections } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { withInterleavedCommits } from "../helpers/interleaved-commits.js";
+import { HotspotRepository } from "../../packages/storage/src/hotspot-repository.js";
+import { buildProjections } from "../helpers/built-projections.js";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
@@ -168,7 +171,11 @@ const UNVARIED: Record<string, string> = {
   evidence: "no row in this world; follow-up card (report reader)",
   raw_snapshots: "no row in this world; follow-up card (report reader)",
   session_decisions: "no row in this world; follow-up card (report reader)",
-  search_paths: "the index: one version behind the rows (r11 L5), Phase 2",
+  session_paths: "the path index: built at the seed and never caught up here, so behind every version (#659)",
+  projection_state: "the path index's bookkeeping, as at the seed",
+  projection_walks: "the path index's bookkeeping, as at the seed",
+  projection_skips: "no row in this world",
+  record_changes: "whether the path index has applied it: read as yes or no, the same at every version",
   json_each: "a table-valued function, not stored data: over a bound parameter or a column read and named beside it",
 };
 /**
@@ -254,8 +261,10 @@ const NOT_INJECTIVE: Record<string, string> = Object.fromEntries(
         `.report.evidence[].detail .report.evidence[].label .report.projects[].eventCount
          .report.projects[].sessionCount .report.projects[].sourceSessionIds[] .report.risks[].detail
          .report.trends[].events .report.trends[].sessions .sources[].evidence[].detail
-         .sources[].evidence[].label`,
+         .sources[].evidence[].label .report.risks[].sourceSessionIds[]`,
       ],
+      // the path index's standing: behind at every version of this world
+      ["fixed", `.report.completeness.projection .report.completeness.reason`],
       // the period report where this world has no row: no decision, no Session in progress or without a verification,
       // nothing before the period, no time slot, no truncation; follow-up card (report reader)
       [
@@ -317,6 +326,10 @@ function world() {
     } as never);
     if (result.outcome !== "finalized") throw new Error(result.outcome);
   }
+  // The path index as a sweep leaves it, and no read catches it up again: the commits below leave it behind, so every
+  // answer, the fresh store's too, says so alike.
+  buildProjections(store);
+  vi.spyOn(HotspotRepository.prototype, "catchUp").mockImplementation(() => {});
   // Sessions finalized in a checkout carry where their Git was observed; the seed names it, so that an answer's `checkout`
   // is in the world the snapshot gate watches (a folder here is no repository, so finalize itself observes nothing).
   const seeding = new DatabaseSync(path);
@@ -439,7 +452,7 @@ const ANSWERS: Array<[string, (context: World) => (store: WorkIntelligenceStore)
     "getReportSources, first page",
     () => (store) => {
       const page = store.getReportSources({ language: "zh-TW", ...month, budget });
-      // The index was behind when the read began (no read had synced it): the period's hotspot is there all the same.
+      // The path index is behind the commits (this world never catches it up): the period's hotspot is there all the same.
       if (page.outcome === "report_sources")
         expect(page.report!.risks.map((risk) => risk.label)).toContain("熱點：src/shared.ts");
       return page;
@@ -623,9 +636,10 @@ describe("an answer of the Sessions lists reads one snapshot of the database", (
       .filter((member) => member.includes("runReadTransaction("))
       .map((member) => /^(?:public )?((?:\w+ )?\w+)/.exec(member)![1]!);
     const answered = ANSWERS.map(([label]) => /^\w+/.exec(label)![0]);
-    // Not a Sessions list: one Session's detail, two paths, and the hotspot ranking (its states and fact checks are in
-    // hotspot-projection.test.ts). Their snapshots are not tested here.
-    const excluded = ["getSessionDetailForAgent", "getHotspots"];
+    // Not a Sessions list: one Session's detail, two paths, the hotspot ranking (its states and fact checks are in
+    // hotspot-projection.test.ts) and the report, whose hotspot read getReportSources' first page makes the same way.
+    // Their snapshots are not tested here.
+    const excluded = ["getSessionDetailForAgent", "getHotspots", "getReport"];
     expect([...new Set(opening)].sort()).toEqual([...new Set([...answered, ...excluded])].sort());
   });
 });

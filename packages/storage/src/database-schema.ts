@@ -542,6 +542,7 @@ export const NAMED_READ_INDEXES = {
   sqlite_autoindex_session_links_2: { table: "session_links", origin: "u" },
   sqlite_autoindex_projects_1: { table: "projects", origin: "pk" },
   sqlite_autoindex_sessions_1: { table: "sessions", origin: "pk" },
+  sqlite_autoindex_session_paths_1: { table: "session_paths", origin: "pk" },
   sqlite_autoindex_agent_review_requests_1: { table: "agent_review_requests", origin: "pk" },
   sqlite_autoindex_agent_review_request_items_2: { table: "agent_review_request_items", origin: "u" },
   // UNIQUE(request_id, position), the table's third constraint: a snapshot in position order.

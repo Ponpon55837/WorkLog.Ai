@@ -33,6 +33,7 @@ import {
 } from "../../packages/shared/src/mcp-runtime.js";
 import { writeImportRequest, writeSyntheticProjectExport } from "../helpers/synthetic-project-export.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
+import { builtBeforeReads } from "../helpers/built-projections.js";
 
 const resources: Array<{
   server: Server;
@@ -1894,7 +1895,7 @@ describe("Work Intelligence REST API", () => {
 
   it("serves hotspots with validated filters", async () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-hotspots-test-"));
-    const store = new WorkIntelligenceStore(":memory:");
+    const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
     const project = store.addProject("Hotspot API fixture", root);

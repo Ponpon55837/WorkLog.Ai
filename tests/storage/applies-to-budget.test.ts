@@ -11,7 +11,7 @@ import {
   setAppliesToWorkCounter,
   type AppliesToBudget,
 } from "../../packages/storage/src/applies-to-match.js";
-import { normalizePath, projectRelativePath } from "../../packages/storage/src/search-text.js";
+import { normalizePath } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const MAX_PATTERN = 1_000;
@@ -149,28 +149,6 @@ function legacyNormalizePath(raw: string, projects: Array<{ name: string; rootPa
     if (name && lower.startsWith(`${name}/`)) return lower.slice(name.length + 1).replace(/\/+$/, "");
   }
   return lower.replace(/\/+$/, "");
-}
-
-function legacyProjectRelativePath(
-  raw: string,
-  projects: Array<{ name: string; rootPath: string }>,
-): string | undefined {
-  let value = raw.trim().replace(/\\/g, "/").replace(/^\.\//, "");
-  value = value
-    .replace(/#L\d+.*$/i, "")
-    .replace(/:\d+(?::\d+)?$/, "")
-    .replace(/\/+$/, "");
-  const lower = value.toLowerCase();
-  if (lower.length !== value.length) return undefined;
-  for (const project of projects) {
-    const root = project.rootPath.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-    if (root && lower.startsWith(`${root}/`)) return value.slice(root.length + 1);
-  }
-  for (const project of projects) {
-    const name = project.name.toLowerCase();
-    if (name && lower.startsWith(`${name}/`)) return value.slice(name.length + 1);
-  }
-  return value;
 }
 
 function trackedStore(): { store: WorkIntelligenceStore; root: string; db: DatabaseSync } {
@@ -329,7 +307,6 @@ describe("path normalization", () => {
     }
     for (const raw of cases) {
       expect([raw, normalizePath(raw, contexts)]).toEqual([raw, legacyNormalizePath(raw, contexts)]);
-      expect([raw, projectRelativePath(raw, contexts)]).toEqual([raw, legacyProjectRelativePath(raw, contexts)]);
     }
   });
 });
