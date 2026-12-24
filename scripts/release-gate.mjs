@@ -1,15 +1,18 @@
 #!/usr/bin/env node
-// Decides whether the newest CI push run on main for one commit is green. Release workflow only; Node built-ins only,
-// and main-module.mjs, so the Detect-verified-commit job needs those two files only.
+// Decides what the newest CI push run on main for one commit allows at each release entry. Release workflow only; Node
+// built-ins only, and main-module.mjs, so the Detect-verified-commit job needs those two files only.
 //
 // Input (stdin): the JSON answer of `GET /repos/{repo}/actions/workflows/ci.yml/runs?head_sha=..&event=push&branch=main&per_page=100`
 // (no `status=` filter: a newer run that is still going must stay visible). Env: SHA, REPO.
-// Output (stdout), exactly one of: "green|pending|not-green <integer run id>" or "no-run|query-failed -". Exit code 0 for every state.
+// Argument: the entry, create-tag or publish.
+// Output (stdout): "green|pending|not-green <integer run id> <action>" or "no-run|query-failed - <action>", with action one of
+// reuse, full-check, refuse; a refusal also says on stderr how to recover. Exit code 0 for every state.
 // A non-zero exit code only means this script itself is broken; the workflow must fail on it and never swallow it.
 //
 // Rule: candidates = runs with this head_sha, head_branch main, event push, head repository REPO.
 // Selected run = argmax run_number over the candidates (one linear scan, O(k), k <= 100).
 // green <=> status completed and conclusion success. A re-run keeps its run_number and the list shows only its newest attempt.
+// Action = ACTIONS[state][entry]; a release proceeds <=> action is reuse, or full-check and every full check passes.
 import console from "node:console";
 import { readFileSync } from "node:fs";
 import process from "node:process";
@@ -22,6 +25,37 @@ export const GATE_STATES = Object.freeze({
   noRun: "no-run",
   queryFailed: "query-failed",
 });
+
+const ACTIONS = Object.freeze({
+  [GATE_STATES.green]: { "create-tag": "reuse", publish: "reuse" },
+  [GATE_STATES.pending]: { "create-tag": "refuse", publish: "refuse" },
+  [GATE_STATES.notGreen]: { "create-tag": "refuse", publish: "refuse" },
+  [GATE_STATES.queryFailed]: { "create-tag": "refuse", publish: "refuse" },
+  [GATE_STATES.noRun]: { "create-tag": "refuse", publish: "full-check" },
+});
+
+const RECOVERY = Object.freeze({
+  [GATE_STATES.pending]:
+    "Wait for the newest CI run of this commit to finish successfully, then re-run the failed jobs of this Release run.",
+  [GATE_STATES.notGreen]:
+    "Fix or re-run the newest CI run of this commit (the largest run number) until it succeeds, then re-run the failed jobs of this Release run. A fix that changes code needs a new version.",
+  [GATE_STATES.queryFailed]: "Try again later: re-run the failed jobs of this Release run.",
+  [GATE_STATES.noRun]:
+    "Wait for CI on main to run this commit successfully, then re-run the failed jobs of this Release run; or push the tag yourself, which runs the full checks.",
+});
+
+/**
+ * @param {string} state one of GATE_STATES
+ * @param {string} entry create-tag or publish
+ * @returns {{ action: string, recovery: string }} recovery is empty unless the action is refuse
+ */
+export function releaseDecision(state, entry) {
+  if (!Object.hasOwn(ACTIONS, state) || !Object.hasOwn(ACTIONS[state], entry)) {
+    throw new Error(`No release action for state '${state}' at entry '${entry}'.`);
+  }
+  const action = ACTIONS[state][entry];
+  return { action, recovery: action === "refuse" ? RECOVERY[state] : "" };
+}
 
 /**
  * @param {unknown} response parsed list-workflow-runs answer (anything else is a failed query)
@@ -81,5 +115,10 @@ if (isMainModule(import.meta)) {
     sha: process.env.SHA ?? "",
     repo: process.env.REPO ?? "",
   });
-  console.log(`${state} ${runId ?? "-"}`);
+  const entry = process.argv[2] ?? "";
+  const { action, recovery } = releaseDecision(state, entry);
+  if (action === "refuse") {
+    console.error(`Refusing ${entry}: the newest CI push run on main for this commit gives ${state}. ${recovery}`);
+  }
+  console.log(`${state} ${runId ?? "-"} ${action}`);
 }
