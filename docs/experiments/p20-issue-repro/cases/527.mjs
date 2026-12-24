@@ -17,7 +17,8 @@ const steps = [
   session("c", { minute: 2, checked: ["WaylandFractionalScale passed", "分數縮放通過", "HDR passed"] }),
   session("plain", { minute: 3 }),
 ];
-const both = (...names) => ({ search: names, recall: names });
+/** `search` and `recall` are the reads of work_search and work_recall, `rest` is the one of GET /api/search. */
+const both = (...names) => ({ search: names, recall: names, rest: names });
 const finds = (kind, name, query, names, extra = []) => ({
   kind,
   name,
@@ -29,7 +30,7 @@ const finds = (kind, name, query, names, extra = []) => ({
 export const case527 = {
   issue: 527,
   contract:
-    "只寫在 verification.gaps 的詞，work_search 與 work_recall 都找得到那筆 Session，且只列一次；遮蔽、作廢、清空、未追蹤的內容都找不到。",
+    "只寫在 verification.gaps 的詞，work_search、work_recall 與 REST 搜尋都找得到那筆 Session，且只列一次；遮蔽、作廢、清空、未追蹤的內容都找不到。",
   read(world, { query }) {
     const found = world.store.searchForAgent(query);
     const recalled = world.store.recall({ q: query, limit: 20 });
@@ -37,6 +38,10 @@ export const case527 = {
     return {
       search: found.hits.map((hit) => world.nameOf(hit.session.id)).sort(),
       recall: recalledSessions.map((hit) => world.nameOf(hit.id)).sort(),
+      rest: world.store
+        .search(query)
+        .map((hit) => world.nameOf(hit.session.id))
+        .sort(),
     };
   },
   truth(world, { query }, facts, without) {
@@ -47,7 +52,8 @@ export const case527 = {
     );
   },
   wrong: [
-    ["只修 work_search", ({ right, truth }) => ({ ...right, recall: truth("gaps").recall })],
+    ["只修 work_search", ({ right, truth }) => ({ ...truth("gaps"), search: right.search })],
+    ["兩個 Agent 工具修了，REST 搜尋沒修", ({ right, truth }) => ({ ...right, rest: truth("gaps").rest })],
     ["兩欄都有時列兩次", ({ right }) => both(...right.search.flatMap((name) => (name === "b" ? [name, name] : [name])))],
     ["只認英文", ({ right, truth, ask }) => (/^[\x20-\x7e]+$/.test(ask.query) ? right : truth("gaps"))],
     ["短詞略過", ({ right, truth, ask }) => (ask.query.length > 3 ? right : truth("gaps"))],

@@ -28,11 +28,22 @@ function liveSessions(facts, without) {
   );
 }
 
-/** Sessions that changed `path`, newest first. Broad ones (over 20 files) belong to the history, not to a hotspot. */
-export function sessionsOfPath(facts, { projectId, path, from, to, broad = true }, without) {
+const directoryOf = (file) => (file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : ".");
+
+/**
+ * Sessions that changed `path`, or with `directory` a file directly in it, newest first and once each. Broad ones (over 20 files) belong to the
+ * history, not to a hotspot.
+ */
+export function sessionsOfPath(facts, { projectId, path, from, to, broad = true, directory = false }, without) {
+  const within = (file) =>
+    !directory
+      ? file === path
+      : without === "direct"
+        ? file.startsWith(`${path}/`)
+        : directoryOf(file) === path;
   return liveSessions(facts, without)
     .filter((session) => without === "project" || session.project_id === projectId)
-    .filter((session) => list(session.changed_files_json).includes(path))
+    .filter((session) => list(session.changed_files_json).some(within))
     .filter((session) => broad || without === "broad" || list(session.changed_files_json).length <= 20)
     .filter((session) => {
       const day = session.completed_at.slice(0, 10);

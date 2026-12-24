@@ -74,15 +74,17 @@ function historyOf(seed) {
   const kinds = ["link", "link", "page", "page", "report", "report", "report", "verify", "verify", "void", "restore"];
   for (let index = 0; index < 14; index += 1) steps.push(write[chance(0.05) ? "pause" : pick(kinds)](index));
   const names = Array.from({ length: SESSIONS }, (_, index) => `s${index}`);
+  const range = { from: "2026-09-01", to: "2026-09-30" };
   const words = WORDS.map((query) => ({ query }));
   return {
     steps,
     asks: {
       658: PATHS.map((path) => ({ paths: [path] })),
-      637: PATHS.flatMap((path) => [{ path }, { path, from: "2026-09-01", to: "2026-09-30" }]),
+      637: PATHS.flatMap((path) => [{ path }, { path, ...range }]),
+      "637-directory": [{ path: "src" }, { path: "src", ...range }],
       616: names.slice(1).map((to) => ({ from: "s0", to })),
       571: names.map((session) => ({ session })),
-      567: ["r0", "r1", "r2"].map((report) => ({ report })),
+      567: ["r0", "r1", "r2"].flatMap((report) => [{ report }, { report, markdown: true }]),
       527: words,
       638: words,
       582: words,
@@ -95,9 +97,10 @@ const same = (right, less) => isDeepStrictEqual(right, less);
 const RIGHT_TODAY = {
   658: () => true,
   637: ({ right }) => right.total <= 5,
+  "637-directory": ({ right }) => right.total <= 5,
   616: () => true,
   571: ({ right }) => right.outcome !== "impact" || right.pages.length + right.reports.length === 0,
-  567: ({ right }) => right.outcome === "refused" || right.sources.length === 0,
+  567: ({ right }) => right.outcome === "refused" || (right.sources ? right.sources.length === 0 : !right.hint),
   527: ({ right, truth }) => same(right, truth("gaps")),
   638: ({ right, truth }) => same(right, truth("later events")),
   582: ({ right }) => right.length === 0,

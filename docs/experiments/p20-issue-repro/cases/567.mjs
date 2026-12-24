@@ -45,14 +45,53 @@ function readPage(world, name) {
   return readable([...new Set(sources)].sort(), marked.map((section) => section.heading));
 }
 
+const exported = (hint) => ({ outcome: "exported", hint, kept: true });
+
+/** The lines of an unmarked export, from the stored row: any other line, or one with words added, is the hint. */
+const LABELS = {
+  "en-US": ["Report version", "Presentation revision", "Days of", "Source Sessions", "Original report sources (including hidden sections)", "Key outcomes", "Risks and limits", "Status / open items"],
+  "zh-TW": ["報告版本", "呈現修訂", "日期依", "來源 Sessions", "完整原報告來源（含隱藏群組）", "主要成果", "風險與限制", "狀態／未結項"],
+};
+function plainLines(row, [version, revision, calendar, sources, all, ...headings]) {
+  const blocks = ["highlights", "risks", "next_steps"].flatMap((section) => JSON.parse(row[`${section}_json`]));
+  return new Set([
+    "",
+    `# ${row.title}`,
+    `${row.range_from} — ${row.range_to} · ${calendar} UTC`,
+    `${version}: ${row.id} · ${revision}: 0`,
+    row.executive_summary,
+    ...[all, ...headings].map((heading) => `## ${heading}`),
+    ...blocks.flatMap((block) => [`### ${block.title}`, block.detail, `${sources}: ${block.sourceSessionIds.join(", ")}`]),
+    ...JSON.parse(row.source_session_ids_json).map((id) => `- ${id}`),
+  ]);
+}
+
+/** Wording and place are the product's: judged is only that both languages say something more, and drop nothing. */
+function readExport(world, name) {
+  const summaryId = world.idOf("report", name);
+  const row = world.facts().report_summaries.find((each) => each.id === summaryId);
+  const seen = Object.entries(LABELS).map(([locale, labels]) => {
+    const { content } = world.store.exportReportPresentation({ summaryId, revision: 0, locale });
+    const plain = plainLines(row, labels);
+    return {
+      hint: content.split("\n").some((line) => !plain.has(line)),
+      kept: [...plain].filter((line) => !line.startsWith("## ")).every((line) => content.includes(line)),
+    };
+  });
+  const [first, second] = seen;
+  if (first.hint !== second.hint) return { outcome: "exported", hint: "one language only", kept: first.kept && second.kept };
+  return { outcome: "exported", hint: first.hint, kept: first.kept && second.kept };
+}
+
 export const case567 = {
   issue: 567,
   contract:
-    "可呈現的報告版本要指出整理開始後內容有更新的引用來源（各一次）與實際引用它們的區塊；沒被引用的更新、只改關聯、同期新增都不算；不能呈現的報告仍拒絕。",
+    "可呈現的報告版本要指出整理開始後內容有更新的引用來源（各一次）與實際引用它們的區塊；沒被引用的更新、只改關聯、同期新增都不算；不能呈現的報告仍拒絕。匯出的 Markdown 在同樣的情況附上提示，並保留原敘述。",
   /** Today a presentation has no word on its sources: any source id in it would show. The blocks go here when it has. */
-  read(world, { report, page: name }) {
+  read(world, { report, page: name, markdown }) {
     if (name) return readPage(world, name);
     try {
+      if (markdown) return readExport(world, report);
       const told = JSON.stringify(world.store.getReportPresentation(world.idOf("report", report)));
       const sources = world.facts().sessions.filter((session) => told.includes(session.id));
       return readable(sources.map((session) => world.nameOf(session.id)).sort(), []);
@@ -61,13 +100,14 @@ export const case567 = {
       throw error;
     }
   },
-  truth(world, { report, page: name }, facts, without) {
+  truth(world, { report, page: name, markdown }, facts, without) {
     if (name) {
       const { sources, headings } = changedPageSources(facts, world.idOf("page", name));
       return readable(sources.map((id) => world.nameOf(id)).sort(), headings);
     }
     const changed = changedSources(facts, world.idOf("report", report), without);
     if (!changed) return refused;
+    if (markdown) return exported(changed.sources.length > 0);
     return readable(changed.sources.map((id) => world.nameOf(id)).sort(), changed.slots);
   },
   /** A source voided and restored since: whether that counts as changed is the product's to decide. */
@@ -80,6 +120,9 @@ export const case567 = {
     ["沒被引用的更新也算", ({ truth }) => truth("cited")],
     ["不能呈現的報告也回答", ({ truth }) => truth("presentable")],
     ["只處理第一個來源", ({ right }) => (right.sources ? { ...right, sources: right.sources.slice(0, 1) } : right)],
+    ["畫面提示了，匯出沒有", ({ right }) => (right.hint ? exported(false) : right)],
+    ["每份匯出都附提示", ({ right }) => (right.outcome === "exported" ? exported(true) : right)],
+    ["匯出的提示換掉原敘述", ({ right }) => (right.hint ? { ...right, kept: false } : right)],
   ],
   scenarios: [
     {
@@ -121,6 +164,48 @@ export const case567 = {
       steps: [...start, week, correct("a"), { ...week, name: "again" }],
       ask: { report: "week" },
       expected: readable(["a"], ["highlights:0"]),
+    },
+    {
+      kind: "repro",
+      name: "匯出：存檔後更正 a",
+      steps: [...start, week, correct("a")],
+      ask: { report: "week", markdown: true },
+      expected: exported(true),
+    },
+    {
+      kind: "repro",
+      name: "匯出：Agent 讀第一頁後、存檔前更正 a",
+      steps: [...start, { ...week, during: [correct("a")] }],
+      ask: { report: "week", markdown: true },
+      expected: exported(true),
+    },
+    {
+      kind: "repro",
+      name: "匯出：更正的 c 只在頂層清單",
+      steps: [...start, { ...week, listed: ["c"] }, correct("c")],
+      ask: { report: "week", markdown: true },
+      expected: exported(true),
+    },
+    {
+      kind: "control",
+      name: "匯出：引用的來源沒有更新",
+      steps: [...start, week, { op: "link", from: "a", to: "c" }, correct("x")],
+      ask: { report: "week", markdown: true },
+      expected: exported(false),
+    },
+    {
+      kind: "control",
+      name: "匯出：重新整理後的新版",
+      steps: [...start, week, correct("a"), { ...week, name: "again" }],
+      ask: { report: "again", markdown: true },
+      expected: exported(false),
+    },
+    {
+      kind: "control",
+      name: "匯出：引用的 a 已作廢",
+      steps: [...start, week, { op: "void", session: "a" }],
+      ask: { report: "week", markdown: true },
+      expected: refused,
     },
     {
       kind: "control",

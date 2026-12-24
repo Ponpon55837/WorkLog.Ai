@@ -18,13 +18,13 @@ const steps = [
   { op: "void", session: "mistake" },
 ];
 
-export const case637 = {
-  issue: 637,
-  contract: "從一個檔案熱點能讀到它計入的每一筆 Session：同一專案、同一檔案、同一期間，總數等於成員數，沿用熱點的排除規則。",
+/** How a hotspot is read and answered, grouped by file or by directory. */
+export const hotspotReads = (groupBy) => ({
   /** Today a hotspot gives at most 5 Sessions and no way on; the reader of the rest goes here when there is one. */
   read(world, { path, from, to }) {
     const { items } = world.store.getHotspots({
       projectId: world.idOf("project", "alpha"),
+      groupBy,
       from,
       to,
       timeZone: "UTC",
@@ -36,17 +36,26 @@ export const case637 = {
   },
   truth(world, ask, facts, without) {
     const projectId = world.idOf("project", "alpha");
-    const found = sessionsOfPath(facts, { ...ask, projectId, broad: false }, without);
+    const directory = groupBy === "directory";
+    const found = sessionsOfPath(facts, { ...ask, projectId, broad: false, directory }, without);
     return { total: found.length, sessions: found.map((row) => world.nameOf(row.id)) };
   },
-  wrong: [
-    ["只改數字：總數對，成員仍是 5 筆", ({ right }) => ({ ...right, sessions: right.sessions.slice(0, 5) })],
-    ["把 5 筆說成全部", ({ right }) => ({ total: Math.min(right.total, 5), sessions: right.sessions.slice(0, 5) })],
-    ["改列檔案歷史：收進廣泛變更", ({ truth }) => truth("broad")],
-    ["忘了期間", ({ truth }) => truth("range")],
-    ["收進另一專案的同路徑", ({ truth }) => truth("project")],
-    ["收進已作廢的", ({ truth }) => truth("voided")],
-  ],
+});
+
+export const WRONG = [
+  ["只改數字：總數對，成員仍是 5 筆", ({ right }) => ({ ...right, sessions: right.sessions.slice(0, 5) })],
+  ["把 5 筆說成全部", ({ right }) => ({ total: Math.min(right.total, 5), sessions: right.sessions.slice(0, 5) })],
+  ["改列檔案歷史：收進廣泛變更", ({ truth }) => truth("broad")],
+  ["忘了期間", ({ truth }) => truth("range")],
+  ["收進另一專案的同路徑", ({ truth }) => truth("project")],
+  ["收進已作廢的", ({ truth }) => truth("voided")],
+];
+
+export const case637 = {
+  issue: 637,
+  contract: "從一個檔案熱點能讀到它計入的每一筆 Session：同一專案、同一檔案、同一期間，總數等於成員數，沿用熱點的排除規則。",
+  ...hotspotReads("file"),
+  wrong: WRONG,
   scenarios: [
     {
       kind: "repro",
