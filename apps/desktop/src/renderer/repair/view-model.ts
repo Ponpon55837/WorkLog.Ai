@@ -1,5 +1,6 @@
 import type { AppTab, RepairRecoveryNotice, RepairState } from "@work-intelligence/desktop-core";
 import { formatMessage, type ShellMessages, type UpdateButton } from "@work-intelligence/desktop-core/shell/i18n";
+import type { SetupMessages } from "@work-intelligence/desktop-core/shell/setup-i18n";
 
 export interface RecoveryBannerText {
   readonly message: string;
@@ -19,6 +20,16 @@ export function workingText(
 ): string {
   if ("copying" in step) return migrates ? `${step.copying} ${messages.migrationWorking}` : step.copying;
   return migrates ? messages.migrationWorking : step.starting;
+}
+
+export function listText(text: SetupMessages, items: readonly string[]): string {
+  return items.join(text.setupListSeparator);
+}
+
+/** A found database's project count, followed by the names when it gave any. */
+export function projectsText(text: SetupMessages, count: number, names: readonly string[]): string {
+  const counted = formatMessage(text.setupProjectCount, { count: String(count) });
+  return names.length > 0 ? `${counted}${text.setupDetailSeparator}${listText(text, names)}` : counted;
 }
 
 export function recoveryBannerText(notice: RepairRecoveryNotice, messages: ShellMessages): RecoveryBannerText {
