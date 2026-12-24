@@ -53,14 +53,14 @@
         "max": 28
       },
       "latencyMs": {
-        "p50": 1.14,
-        "p90": 57.28,
-        "max": 77.26
+        "p50": 0.81,
+        "p90": 43.99,
+        "max": 56.89
       },
       "latencyCompleteMs": {
-        "p50": 1.14,
-        "p90": 57.28,
-        "max": 77.26
+        "p50": 0.81,
+        "p90": 43.99,
+        "max": 56.89
       }
     },
     "fileToFileLarge": {
@@ -101,14 +101,14 @@
         "max": 159
       },
       "latencyMs": {
-        "p50": 88.09,
-        "p90": 110.85,
-        "max": 130.77
+        "p50": 60.97,
+        "p90": 66.92,
+        "max": 83.86
       },
       "latencyCompleteMs": {
-        "p50": 77.99,
-        "p90": 80.82,
-        "max": 80.82
+        "p50": 55.5,
+        "p90": 56.34,
+        "max": 56.34
       }
     },
     "sessionLowDegree": {
@@ -148,14 +148,14 @@
         "max": 14
       },
       "latencyMs": {
-        "p50": 1.32,
-        "p90": 1.56,
-        "max": 3.51
+        "p50": 1.01,
+        "p90": 1.19,
+        "max": 2.79
       },
       "latencyCompleteMs": {
-        "p50": 1.32,
-        "p90": 1.56,
-        "max": 3.51
+        "p50": 1.01,
+        "p90": 1.19,
+        "max": 2.79
       }
     },
     "sessionHighDegree": {
@@ -195,14 +195,14 @@
         "max": 14
       },
       "latencyMs": {
-        "p50": 1.44,
-        "p90": 1.74,
-        "max": 1.97
+        "p50": 1.06,
+        "p90": 1.14,
+        "max": 1.46
       },
       "latencyCompleteMs": {
-        "p50": 1.44,
-        "p90": 1.74,
-        "max": 1.97
+        "p50": 1.06,
+        "p90": 1.14,
+        "max": 1.46
       }
     },
     "disconnected": {
@@ -242,33 +242,33 @@
         "max": 731
       },
       "latencyMs": {
-        "p50": 13.05,
-        "p90": 49.32,
-        "max": 119.8
+        "p50": 9.37,
+        "p90": 32.32,
+        "max": 60.32
       },
       "latencyCompleteMs": {
-        "p50": 5.04,
-        "p90": 33.53,
-        "max": 35.67
+        "p50": 2.87,
+        "p90": 20.64,
+        "max": 23.03
       }
     },
     "derived": {
       "questions": 40,
       "outcomes": {
-        "shortest": 20,
+        "shortest": 0,
         "noPath": 0,
-        "partialFound": 0,
+        "partialFound": 20,
         "partialMissing": 20,
         "timeout": 0
       },
-      "partialRate": 0.5,
+      "partialRate": 1,
       "partialCauses": {
         "candidates": 0,
         "scan": 0,
         "both": 0,
-        "derivedCut": 20
+        "derivedCut": 40
       },
-      "wrongComplete": 15,
+      "wrongComplete": 0,
       "invalidPath": 0,
       "truthDistances": {
         "2": 26,
@@ -291,27 +291,44 @@
         "max": 67
       },
       "latencyMs": {
-        "p50": 380.85,
-        "p90": 404.83,
-        "max": 419.25
+        "p50": 268,
+        "p90": 272.43,
+        "max": 276.86
       },
       "latencyCompleteMs": {
-        "p50": 380.79,
-        "p90": 398.94,
-        "max": 404.83
+        "p50": null,
+        "p90": null,
+        "max": null
       }
     }
   },
   "identity": {
     "storedPaths": {
-      "upper": ["src/Case/File.ts"],
-      "lower": ["src/case/file.ts"],
-      "slash": ["src/win/dir.ts"],
-      "input-backslash": ["src/win/dir.ts"],
-      "stored-backslash": ["src\\win\\dir.ts"],
-      "before-rename": ["src/old-name.ts"],
-      "rename": ["src/new-name.ts", "src/old-name.ts"],
-      "after-rename": ["src/new-name.ts"]
+      "upper": [
+        "src/Case/File.ts"
+      ],
+      "lower": [
+        "src/case/file.ts"
+      ],
+      "slash": [
+        "src/win/dir.ts"
+      ],
+      "input-backslash": [
+        "src/win/dir.ts"
+      ],
+      "stored-backslash": [
+        "src\\win\\dir.ts"
+      ],
+      "before-rename": [
+        "src/old-name.ts"
+      ],
+      "rename": [
+        "src/new-name.ts",
+        "src/old-name.ts"
+      ],
+      "after-rename": [
+        "src/new-name.ts"
+      ]
     },
     "edgesChecked": 9,
     "inconsistencies": [],
@@ -388,7 +405,7 @@
       }
     ]
   },
-  "violations": ["derived: 15 complete answer(s) differ from the truth"],
+  "violations": [],
   "questions": {
     "projectToFile": [
       {
@@ -405,7 +422,7 @@
         "candidates": 24,
         "scanned": 2,
         "rows": 11,
-        "ms": 0.51
+        "ms": 0.44
       },
       {
         "from": "project:{p13}",
@@ -421,7 +438,7 @@
         "candidates": 24,
         "scanned": 1078,
         "rows": 11,
-        "ms": 4.97
+        "ms": 4.58
       },
       {
         "from": "project:{p21}",
@@ -437,7 +454,7 @@
         "candidates": 23,
         "scanned": 181,
         "rows": 10,
-        "ms": 1.12
+        "ms": 0.98
       },
       {
         "from": "project:{p37}",
@@ -453,7 +470,7 @@
         "candidates": 23,
         "scanned": 5,
         "rows": 10,
-        "ms": 0.49
+        "ms": 0.37
       },
       {
         "from": "project:{p48}",
@@ -469,7 +486,7 @@
         "candidates": 22,
         "scanned": 2,
         "rows": 9,
-        "ms": 0.54
+        "ms": 0.32
       },
       {
         "from": "project:{p20}",
@@ -485,7 +502,7 @@
         "candidates": 22,
         "scanned": 226,
         "rows": 9,
-        "ms": 1.25
+        "ms": 1.05
       },
       {
         "from": "project:{p28}",
@@ -501,7 +518,7 @@
         "candidates": 22,
         "scanned": 38,
         "rows": 9,
-        "ms": 0.49
+        "ms": 0.44
       },
       {
         "from": "project:{p0}",
@@ -517,7 +534,7 @@
         "candidates": 32,
         "scanned": 19601,
         "rows": 19,
-        "ms": 66.78
+        "ms": 55.76
       },
       {
         "from": "project:{p23}",
@@ -549,7 +566,7 @@
         "candidates": 25,
         "scanned": 3288,
         "rows": 12,
-        "ms": 12.37
+        "ms": 11.7
       },
       {
         "from": "project:{p29}",
@@ -565,7 +582,7 @@
         "candidates": 22,
         "scanned": 30,
         "rows": 9,
-        "ms": 0.39
+        "ms": 0.4
       },
       {
         "from": "project:{p0}",
@@ -581,7 +598,7 @@
         "candidates": 41,
         "scanned": 19601,
         "rows": 28,
-        "ms": 76.28
+        "ms": 56.89
       },
       {
         "from": "project:{p34}",
@@ -597,7 +614,7 @@
         "candidates": 25,
         "scanned": 10,
         "rows": 12,
-        "ms": 0.57
+        "ms": 0.38
       },
       {
         "from": "project:{p40}",
@@ -613,7 +630,7 @@
         "candidates": 22,
         "scanned": 3,
         "rows": 9,
-        "ms": 0.6
+        "ms": 0.3
       },
       {
         "from": "project:{p16}",
@@ -629,7 +646,7 @@
         "candidates": 22,
         "scanned": 551,
         "rows": 9,
-        "ms": 2.86
+        "ms": 1.77
       },
       {
         "from": "project:{p4}",
@@ -645,7 +662,7 @@
         "candidates": 25,
         "scanned": 8029,
         "rows": 12,
-        "ms": 37.38
+        "ms": 24.75
       },
       {
         "from": "project:{p22}",
@@ -661,7 +678,7 @@
         "candidates": 22,
         "scanned": 145,
         "rows": 9,
-        "ms": 1.18
+        "ms": 0.81
       },
       {
         "from": "project:{p26}",
@@ -677,7 +694,7 @@
         "candidates": 22,
         "scanned": 59,
         "rows": 9,
-        "ms": 0.64
+        "ms": 0.47
       },
       {
         "from": "project:{p8}",
@@ -693,7 +710,7 @@
         "candidates": 24,
         "scanned": 3288,
         "rows": 11,
-        "ms": 13.31
+        "ms": 9.07
       },
       {
         "from": "project:{p29}",
@@ -709,7 +726,7 @@
         "candidates": 22,
         "scanned": 30,
         "rows": 9,
-        "ms": 0.55
+        "ms": 0.37
       },
       {
         "from": "project:{p46}",
@@ -725,7 +742,7 @@
         "candidates": 24,
         "scanned": 2,
         "rows": 11,
-        "ms": 0.5
+        "ms": 0.32
       },
       {
         "from": "project:{p23}",
@@ -741,7 +758,7 @@
         "candidates": 22,
         "scanned": 116,
         "rows": 9,
-        "ms": 1.05
+        "ms": 0.65
       },
       {
         "from": "project:{p19}",
@@ -757,7 +774,7 @@
         "candidates": 24,
         "scanned": 283,
         "rows": 11,
-        "ms": 1.25
+        "ms": 0.91
       },
       {
         "from": "project:{p13}",
@@ -773,7 +790,7 @@
         "candidates": 23,
         "scanned": 1078,
         "rows": 10,
-        "ms": 5.82
+        "ms": 4.09
       },
       {
         "from": "project:{p22}",
@@ -789,7 +806,7 @@
         "candidates": 22,
         "scanned": 145,
         "rows": 9,
-        "ms": 0.96
+        "ms": 0.68
       },
       {
         "from": "project:{p18}",
@@ -805,7 +822,7 @@
         "candidates": 22,
         "scanned": 353,
         "rows": 9,
-        "ms": 2
+        "ms": 1.44
       },
       {
         "from": "project:{p6}",
@@ -821,7 +838,7 @@
         "candidates": 27,
         "scanned": 5138,
         "rows": 14,
-        "ms": 24.28
+        "ms": 15.84
       },
       {
         "from": "project:{p26}",
@@ -837,7 +854,7 @@
         "candidates": 22,
         "scanned": 59,
         "rows": 9,
-        "ms": 0.6
+        "ms": 0.49
       },
       {
         "from": "project:{p1}",
@@ -853,7 +870,7 @@
         "candidates": 27,
         "scanned": 15681,
         "rows": 14,
-        "ms": 63.69
+        "ms": 43.99
       },
       {
         "from": "project:{p21}",
@@ -869,7 +886,7 @@
         "candidates": 22,
         "scanned": 181,
         "rows": 9,
-        "ms": 1.14
+        "ms": 0.78
       },
       {
         "from": "project:{p30}",
@@ -885,7 +902,7 @@
         "candidates": 23,
         "scanned": 24,
         "rows": 10,
-        "ms": 0.43
+        "ms": 0.34
       },
       {
         "from": "project:{p46}",
@@ -901,7 +918,7 @@
         "candidates": 22,
         "scanned": 2,
         "rows": 9,
-        "ms": 0.34
+        "ms": 0.25
       },
       {
         "from": "project:{p20}",
@@ -917,7 +934,7 @@
         "candidates": 22,
         "scanned": 226,
         "rows": 9,
-        "ms": 1.25
+        "ms": 0.9
       },
       {
         "from": "project:{p29}",
@@ -933,7 +950,7 @@
         "candidates": 22,
         "scanned": 30,
         "rows": 9,
-        "ms": 0.45
+        "ms": 0.33
       },
       {
         "from": "project:{p9}",
@@ -949,7 +966,7 @@
         "candidates": 23,
         "scanned": 2631,
         "rows": 10,
-        "ms": 8.83
+        "ms": 6.11
       },
       {
         "from": "project:{p39}",
@@ -965,7 +982,7 @@
         "candidates": 22,
         "scanned": 4,
         "rows": 9,
-        "ms": 0.35
+        "ms": 0.27
       },
       {
         "from": "project:{p8}",
@@ -981,7 +998,7 @@
         "candidates": 25,
         "scanned": 3288,
         "rows": 12,
-        "ms": 10.52
+        "ms": 7.41
       },
       {
         "from": "project:{p10}",
@@ -997,7 +1014,7 @@
         "candidates": 22,
         "scanned": 2105,
         "rows": 9,
-        "ms": 6.5
+        "ms": 4.64
       },
       {
         "from": "project:{p0}",
@@ -1013,7 +1030,7 @@
         "candidates": 30,
         "scanned": 19601,
         "rows": 17,
-        "ms": 77.26
+        "ms": 54.32
       },
       {
         "from": "project:{p1}",
@@ -1029,7 +1046,7 @@
         "candidates": 34,
         "scanned": 15681,
         "rows": 21,
-        "ms": 57.28
+        "ms": 46.09
       }
     ],
     "fileToFileLarge": [
@@ -1047,7 +1064,7 @@
         "candidates": 765,
         "scanned": 19601,
         "rows": 92,
-        "ms": 84.83
+        "ms": 61.77
       },
       {
         "from": "file:{p0}:src/area-11/mod-18/file-25.ts",
@@ -1063,7 +1080,7 @@
         "candidates": 225,
         "scanned": 19601,
         "rows": 32,
-        "ms": 99.6
+        "ms": 66.1
       },
       {
         "from": "file:{p0}:src/area-9/mod-9/file-19.ts",
@@ -1079,7 +1096,7 @@
         "candidates": 386,
         "scanned": 19601,
         "rows": 53,
-        "ms": 86.48
+        "ms": 57.84
       },
       {
         "from": "file:{p0}:src/area-1/mod-17/file-8.ts",
@@ -1095,7 +1112,7 @@
         "candidates": 658,
         "scanned": 19601,
         "rows": 85,
-        "ms": 95.02
+        "ms": 60.97
       },
       {
         "from": "file:{p0}:src/area-3/mod-5/file-47.ts",
@@ -1111,7 +1128,7 @@
         "candidates": 500,
         "scanned": 19601,
         "rows": 67,
-        "ms": 102.79
+        "ms": 66.92
       },
       {
         "from": "file:{p0}:src/area-2/mod-17/file-23.ts",
@@ -1127,7 +1144,7 @@
         "candidates": 495,
         "scanned": 19601,
         "rows": 62,
-        "ms": 91.98
+        "ms": 60.62
       },
       {
         "from": "file:{p0}:src/area-10/mod-14/file-20.ts",
@@ -1143,7 +1160,7 @@
         "candidates": 273,
         "scanned": 19601,
         "rows": 40,
-        "ms": 124.08
+        "ms": 83.86
       },
       {
         "from": "file:{p0}:src/area-1/mod-12/file-16.ts",
@@ -1159,7 +1176,7 @@
         "candidates": 984,
         "scanned": 19601,
         "rows": 111,
-        "ms": 90.05
+        "ms": 63.69
       },
       {
         "from": "file:{p0}:src/area-0/mod-4/file-29.ts",
@@ -1175,7 +1192,7 @@
         "candidates": 1000,
         "scanned": 19601,
         "rows": 159,
-        "ms": 86.76
+        "ms": 61.41
       },
       {
         "from": "file:{p0}:src/area-3/mod-2/file-23.ts",
@@ -1191,7 +1208,7 @@
         "candidates": 493,
         "scanned": 19601,
         "rows": 60,
-        "ms": 87.81
+        "ms": 61.4
       },
       {
         "from": "file:{p0}:src/area-6/mod-6/file-25.ts",
@@ -1207,7 +1224,7 @@
         "candidates": 267,
         "scanned": 19601,
         "rows": 34,
-        "ms": 85.76
+        "ms": 58.12
       },
       {
         "from": "file:{p0}:src/area-0/mod-12/file-19.ts",
@@ -1223,7 +1240,7 @@
         "candidates": 246,
         "scanned": 19601,
         "rows": 74,
-        "ms": 77.99
+        "ms": 55.5
       },
       {
         "from": "file:{p0}:src/area-0/mod-18/file-23.ts",
@@ -1239,7 +1256,7 @@
         "candidates": 302,
         "scanned": 19601,
         "rows": 70,
-        "ms": 80.82
+        "ms": 56.34
       },
       {
         "from": "file:{p0}:src/area-3/mod-0/file-34.ts",
@@ -1255,7 +1272,7 @@
         "candidates": 657,
         "scanned": 19601,
         "rows": 84,
-        "ms": 85.28
+        "ms": 61.31
       },
       {
         "from": "file:{p0}:src/area-9/mod-0/file-39.ts",
@@ -1271,7 +1288,7 @@
         "candidates": 206,
         "scanned": 19601,
         "rows": 33,
-        "ms": 79.64
+        "ms": 63.66
       },
       {
         "from": "file:{p0}:src/area-16/mod-13/file-15.ts",
@@ -1287,7 +1304,7 @@
         "candidates": 112,
         "scanned": 19601,
         "rows": 19,
-        "ms": 99.54
+        "ms": 67.43
       },
       {
         "from": "file:{p0}:src/area-5/mod-16/file-0.ts",
@@ -1303,7 +1320,7 @@
         "candidates": 635,
         "scanned": 19601,
         "rows": 82,
-        "ms": 83.54
+        "ms": 58.4
       },
       {
         "from": "file:{p0}:src/area-15/mod-7/file-8.ts",
@@ -1319,7 +1336,7 @@
         "candidates": 133,
         "scanned": 19601,
         "rows": 20,
-        "ms": 90.55
+        "ms": 63.51
       },
       {
         "from": "file:{p0}:src/area-6/mod-17/file-47.ts",
@@ -1335,7 +1352,7 @@
         "candidates": 345,
         "scanned": 19601,
         "rows": 52,
-        "ms": 91.49
+        "ms": 57.98
       },
       {
         "from": "file:{p0}:src/area-14/mod-16/file-40.ts",
@@ -1351,7 +1368,7 @@
         "candidates": 160,
         "scanned": 19601,
         "rows": 27,
-        "ms": 90.99
+        "ms": 67.22
       },
       {
         "from": "file:{p0}:src/area-1/mod-11/file-24.ts",
@@ -1367,7 +1384,7 @@
         "candidates": 699,
         "scanned": 19601,
         "rows": 86,
-        "ms": 73.49
+        "ms": 60.15
       },
       {
         "from": "file:{p0}:src/area-13/mod-4/file-24.ts",
@@ -1383,7 +1400,7 @@
         "candidates": 269,
         "scanned": 19601,
         "rows": 36,
-        "ms": 68.53
+        "ms": 58.88
       },
       {
         "from": "file:{p0}:src/area-1/mod-12/file-21.ts",
@@ -1399,7 +1416,7 @@
         "candidates": 857,
         "scanned": 19601,
         "rows": 104,
-        "ms": 98.45
+        "ms": 66.16
       },
       {
         "from": "file:{p0}:src/area-3/mod-18/file-44.ts",
@@ -1415,7 +1432,7 @@
         "candidates": 334,
         "scanned": 19601,
         "rows": 41,
-        "ms": 80.2
+        "ms": 58.69
       },
       {
         "from": "file:{p0}:src/area-13/mod-9/file-29.ts",
@@ -1431,7 +1448,7 @@
         "candidates": 110,
         "scanned": 19601,
         "rows": 17,
-        "ms": 82.93
+        "ms": 56.49
       },
       {
         "from": "file:{p0}:src/area-9/mod-6/file-2.ts",
@@ -1447,7 +1464,7 @@
         "candidates": 154,
         "scanned": 19601,
         "rows": 21,
-        "ms": 88.09
+        "ms": 58.15
       },
       {
         "from": "file:{p0}:src/area-4/mod-1/file-5.ts",
@@ -1463,7 +1480,7 @@
         "candidates": 519,
         "scanned": 19601,
         "rows": 66,
-        "ms": 91.7
+        "ms": 62.41
       },
       {
         "from": "file:{p0}:src/area-14/mod-18/file-38.ts",
@@ -1479,7 +1496,7 @@
         "candidates": 202,
         "scanned": 19601,
         "rows": 29,
-        "ms": 85.68
+        "ms": 56.1
       },
       {
         "from": "file:{p0}:src/area-5/mod-14/file-26.ts",
@@ -1495,7 +1512,7 @@
         "candidates": 449,
         "scanned": 19601,
         "rows": 56,
-        "ms": 92.79
+        "ms": 56.93
       },
       {
         "from": "file:{p0}:src/area-3/mod-1/file-6.ts",
@@ -1511,7 +1528,7 @@
         "candidates": 515,
         "scanned": 19601,
         "rows": 62,
-        "ms": 110.85
+        "ms": 57.72
       },
       {
         "from": "file:{p0}:src/area-14/mod-16/file-17.ts",
@@ -1527,7 +1544,7 @@
         "candidates": 155,
         "scanned": 19601,
         "rows": 22,
-        "ms": 112.9
+        "ms": 57.21
       },
       {
         "from": "file:{p0}:src/area-6/mod-16/file-33.ts",
@@ -1543,7 +1560,7 @@
         "candidates": 335,
         "scanned": 19601,
         "rows": 42,
-        "ms": 130.77
+        "ms": 60.97
       },
       {
         "from": "file:{p0}:src/area-16/mod-2/file-16.ts",
@@ -1559,7 +1576,7 @@
         "candidates": 273,
         "scanned": 19601,
         "rows": 40,
-        "ms": 123.68
+        "ms": 61.94
       },
       {
         "from": "file:{p0}:src/area-18/mod-17/file-7.ts",
@@ -1575,7 +1592,7 @@
         "candidates": 708,
         "scanned": 19601,
         "rows": 35,
-        "ms": 88.42
+        "ms": 61
       },
       {
         "from": "file:{p0}:src/area-12/mod-12/file-30.ts",
@@ -1591,7 +1608,7 @@
         "candidates": 288,
         "scanned": 19601,
         "rows": 35,
-        "ms": 74.46
+        "ms": 61.23
       },
       {
         "from": "file:{p0}:src/area-4/mod-16/file-34.ts",
@@ -1607,7 +1624,7 @@
         "candidates": 291,
         "scanned": 19601,
         "rows": 38,
-        "ms": 78.65
+        "ms": 68.52
       },
       {
         "from": "file:{p0}:src/area-14/mod-13/file-28.ts",
@@ -1623,7 +1640,7 @@
         "candidates": 228,
         "scanned": 19601,
         "rows": 35,
-        "ms": 89.3
+        "ms": 62.06
       },
       {
         "from": "file:{p0}:src/area-3/mod-14/file-30.ts",
@@ -1639,7 +1656,7 @@
         "candidates": 497,
         "scanned": 19601,
         "rows": 64,
-        "ms": 88.42
+        "ms": 59.1
       },
       {
         "from": "file:{p0}:src/area-9/mod-8/file-43.ts",
@@ -1655,7 +1672,7 @@
         "candidates": 243,
         "scanned": 19601,
         "rows": 30,
-        "ms": 82.72
+        "ms": 57.66
       },
       {
         "from": "file:{p0}:src/area-3/mod-4/file-18.ts",
@@ -1671,7 +1688,7 @@
         "candidates": 448,
         "scanned": 19601,
         "rows": 55,
-        "ms": 86.65
+        "ms": 60.34
       }
     ],
     "sessionLowDegree": [
@@ -1689,7 +1706,7 @@
         "candidates": 44,
         "scanned": 0,
         "rows": 11,
-        "ms": 1.36
+        "ms": 0.95
       },
       {
         "from": "session:s-0-14429",
@@ -1705,7 +1722,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.27
+        "ms": 0.94
       },
       {
         "from": "session:s-0-6137",
@@ -1721,7 +1738,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.32
+        "ms": 0.97
       },
       {
         "from": "session:s-0-3334",
@@ -1737,7 +1754,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 9,
-        "ms": 1.27
+        "ms": 0.94
       },
       {
         "from": "session:s-0-1729",
@@ -1753,7 +1770,7 @@
         "candidates": 44,
         "scanned": 0,
         "rows": 11,
-        "ms": 1.34
+        "ms": 1
       },
       {
         "from": "session:s-0-3207",
@@ -1769,7 +1786,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.56
+        "ms": 1.05
       },
       {
         "from": "session:s-0-5881",
@@ -1785,7 +1802,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 9,
-        "ms": 1.26
+        "ms": 1.04
       },
       {
         "from": "session:s-0-8924",
@@ -1801,7 +1818,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 9,
-        "ms": 1.2
+        "ms": 1.01
       },
       {
         "from": "session:s-0-2881",
@@ -1817,7 +1834,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 2.79
+        "ms": 1.84
       },
       {
         "from": "session:s-0-14146",
@@ -1833,7 +1850,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 9,
-        "ms": 1.24
+        "ms": 1.02
       },
       {
         "from": "session:s-0-5974",
@@ -1849,7 +1866,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 2.03
+        "ms": 2
       },
       {
         "from": "session:s-0-13500",
@@ -1865,7 +1882,7 @@
         "candidates": 45,
         "scanned": 0,
         "rows": 13,
-        "ms": 1.35
+        "ms": 1.19
       },
       {
         "from": "session:s-0-8520",
@@ -1881,7 +1898,7 @@
         "candidates": 45,
         "scanned": 0,
         "rows": 12,
-        "ms": 1.22
+        "ms": 1.02
       },
       {
         "from": "session:s-0-7476",
@@ -1897,7 +1914,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 9,
-        "ms": 1.14
+        "ms": 0.99
       },
       {
         "from": "session:s-0-8455",
@@ -1913,7 +1930,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.14
+        "ms": 1.01
       },
       {
         "from": "session:s-0-14829",
@@ -1929,7 +1946,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 9,
-        "ms": 1.18
+        "ms": 0.99
       },
       {
         "from": "session:s-0-4188",
@@ -1945,7 +1962,7 @@
         "candidates": 45,
         "scanned": 0,
         "rows": 12,
-        "ms": 1.49
+        "ms": 1.03
       },
       {
         "from": "session:s-0-8709",
@@ -1961,7 +1978,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 9,
-        "ms": 1.56
+        "ms": 1
       },
       {
         "from": "session:s-0-12533",
@@ -1977,7 +1994,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 9,
-        "ms": 1.38
+        "ms": 1
       },
       {
         "from": "session:s-0-6016",
@@ -1993,7 +2010,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 9,
-        "ms": 1.56
+        "ms": 1.01
       },
       {
         "from": "session:s-0-3225",
@@ -2009,7 +2026,7 @@
         "candidates": 45,
         "scanned": 0,
         "rows": 12,
-        "ms": 1.5
+        "ms": 1.01
       },
       {
         "from": "session:s-0-18031",
@@ -2025,7 +2042,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.35
+        "ms": 1.01
       },
       {
         "from": "session:s-0-3090",
@@ -2041,7 +2058,7 @@
         "candidates": 44,
         "scanned": 0,
         "rows": 11,
-        "ms": 1.3
+        "ms": 1.02
       },
       {
         "from": "session:s-0-1516",
@@ -2057,7 +2074,7 @@
         "candidates": 47,
         "scanned": 0,
         "rows": 14,
-        "ms": 1.38
+        "ms": 1.05
       },
       {
         "from": "session:s-0-5378",
@@ -2073,7 +2090,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 11,
-        "ms": 1.6
+        "ms": 1.24
       },
       {
         "from": "session:s-0-2474",
@@ -2089,7 +2106,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 9,
-        "ms": 1.32
+        "ms": 1
       },
       {
         "from": "session:s-0-6146",
@@ -2105,7 +2122,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 9,
-        "ms": 1.5
+        "ms": 1.02
       },
       {
         "from": "session:s-0-13561",
@@ -2121,7 +2138,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.34
+        "ms": 0.98
       },
       {
         "from": "session:s-0-15269",
@@ -2137,7 +2154,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 9,
-        "ms": 1.29
+        "ms": 1.01
       },
       {
         "from": "session:s-0-4827",
@@ -2153,7 +2170,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.38
+        "ms": 0.96
       },
       {
         "from": "session:s-0-4348",
@@ -2169,7 +2186,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 9,
-        "ms": 1.37
+        "ms": 0.97
       },
       {
         "from": "session:s-0-15316",
@@ -2185,7 +2202,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.28
+        "ms": 0.92
       },
       {
         "from": "session:s-0-2177",
@@ -2201,7 +2218,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.3
+        "ms": 0.96
       },
       {
         "from": "session:s-0-12780",
@@ -2217,7 +2234,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.28
+        "ms": 1
       },
       {
         "from": "session:s-0-5150",
@@ -2233,7 +2250,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.28
+        "ms": 1.16
       },
       {
         "from": "session:s-0-16028",
@@ -2249,7 +2266,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 9,
-        "ms": 1.25
+        "ms": 1.04
       },
       {
         "from": "session:s-0-8016",
@@ -2265,7 +2282,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 3.51
+        "ms": 2.79
       },
       {
         "from": "session:s-0-18418",
@@ -2281,7 +2298,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 9,
-        "ms": 1.25
+        "ms": 1
       },
       {
         "from": "session:s-0-6274",
@@ -2297,7 +2314,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.48
+        "ms": 1
       },
       {
         "from": "session:s-0-4938",
@@ -2313,7 +2330,7 @@
         "candidates": 44,
         "scanned": 0,
         "rows": 11,
-        "ms": 1.29
+        "ms": 1.03
       }
     ],
     "sessionHighDegree": [
@@ -2331,7 +2348,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.34
+        "ms": 1.05
       },
       {
         "from": "session:s-0-13328",
@@ -2347,7 +2364,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.23
+        "ms": 1.02
       },
       {
         "from": "session:s-0-17074",
@@ -2363,7 +2380,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.28
+        "ms": 1.06
       },
       {
         "from": "session:s-0-11437",
@@ -2379,7 +2396,7 @@
         "candidates": 45,
         "scanned": 0,
         "rows": 13,
-        "ms": 1.44
+        "ms": 1.04
       },
       {
         "from": "session:s-0-19079",
@@ -2395,7 +2412,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.2
+        "ms": 1.02
       },
       {
         "from": "session:s-0-14220",
@@ -2411,7 +2428,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 11,
-        "ms": 1.25
+        "ms": 1.05
       },
       {
         "from": "session:s-0-11034",
@@ -2427,7 +2444,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.5
+        "ms": 1.04
       },
       {
         "from": "session:s-0-9983",
@@ -2443,7 +2460,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.43
+        "ms": 1.06
       },
       {
         "from": "session:s-0-1072",
@@ -2459,7 +2476,7 @@
         "candidates": 44,
         "scanned": 0,
         "rows": 12,
-        "ms": 1.51
+        "ms": 1.16
       },
       {
         "from": "session:s-0-564",
@@ -2475,7 +2492,7 @@
         "candidates": 46,
         "scanned": 0,
         "rows": 14,
-        "ms": 1.55
+        "ms": 1.08
       },
       {
         "from": "session:s-0-7187",
@@ -2491,7 +2508,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.43
+        "ms": 1.06
       },
       {
         "from": "session:s-0-16914",
@@ -2507,7 +2524,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 11,
-        "ms": 1.74
+        "ms": 1.26
       },
       {
         "from": "session:s-0-4714",
@@ -2523,7 +2540,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.46
+        "ms": 1.23
       },
       {
         "from": "session:s-0-1889",
@@ -2539,7 +2556,7 @@
         "candidates": 44,
         "scanned": 0,
         "rows": 12,
-        "ms": 1.48
+        "ms": 1.07
       },
       {
         "from": "session:s-0-3285",
@@ -2555,7 +2572,7 @@
         "candidates": 44,
         "scanned": 0,
         "rows": 12,
-        "ms": 1.5
+        "ms": 1.07
       },
       {
         "from": "session:s-0-7865",
@@ -2571,7 +2588,7 @@
         "candidates": 44,
         "scanned": 0,
         "rows": 12,
-        "ms": 1.38
+        "ms": 1.09
       },
       {
         "from": "session:s-0-10330",
@@ -2587,7 +2604,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 11,
-        "ms": 1.38
+        "ms": 1.09
       },
       {
         "from": "session:s-0-795",
@@ -2603,7 +2620,7 @@
         "candidates": 46,
         "scanned": 0,
         "rows": 14,
-        "ms": 1.97
+        "ms": 1.46
       },
       {
         "from": "session:s-0-14883",
@@ -2619,7 +2636,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.42
+        "ms": 1.14
       },
       {
         "from": "session:s-0-49",
@@ -2635,7 +2652,7 @@
         "candidates": 46,
         "scanned": 0,
         "rows": 14,
-        "ms": 1.61
+        "ms": 1.09
       },
       {
         "from": "session:s-0-8717",
@@ -2651,7 +2668,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.3
+        "ms": 1.03
       },
       {
         "from": "session:s-0-7263",
@@ -2667,7 +2684,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 11,
-        "ms": 1.46
+        "ms": 1.08
       },
       {
         "from": "session:s-0-16097",
@@ -2683,7 +2700,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.59
+        "ms": 0.97
       },
       {
         "from": "session:s-0-18433",
@@ -2699,7 +2716,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.43
+        "ms": 1.09
       },
       {
         "from": "session:s-0-7856",
@@ -2715,7 +2732,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.49
+        "ms": 1.05
       },
       {
         "from": "session:s-0-14523",
@@ -2731,7 +2748,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.5
+        "ms": 1.06
       },
       {
         "from": "session:s-0-7705",
@@ -2747,7 +2764,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 11,
-        "ms": 1.41
+        "ms": 1.07
       },
       {
         "from": "session:s-0-14287",
@@ -2763,7 +2780,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.46
+        "ms": 1.07
       },
       {
         "from": "session:s-0-11661",
@@ -2779,7 +2796,7 @@
         "candidates": 44,
         "scanned": 0,
         "rows": 12,
-        "ms": 1.81
+        "ms": 1.11
       },
       {
         "from": "session:s-0-19300",
@@ -2795,7 +2812,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 11,
-        "ms": 1.35
+        "ms": 1.05
       },
       {
         "from": "session:s-0-7300",
@@ -2811,7 +2828,7 @@
         "candidates": 44,
         "scanned": 0,
         "rows": 12,
-        "ms": 1.42
+        "ms": 1.06
       },
       {
         "from": "session:s-0-5441",
@@ -2827,7 +2844,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.32
+        "ms": 1.02
       },
       {
         "from": "session:s-0-18936",
@@ -2843,7 +2860,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.27
+        "ms": 1.04
       },
       {
         "from": "session:s-0-18375",
@@ -2859,7 +2876,7 @@
         "candidates": 44,
         "scanned": 0,
         "rows": 12,
-        "ms": 1.47
+        "ms": 1.12
       },
       {
         "from": "session:s-0-19168",
@@ -2875,7 +2892,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.19
+        "ms": 1.07
       },
       {
         "from": "session:s-0-9674",
@@ -2891,7 +2908,7 @@
         "candidates": 43,
         "scanned": 0,
         "rows": 11,
-        "ms": 1.23
+        "ms": 1.04
       },
       {
         "from": "session:s-0-5099",
@@ -2907,7 +2924,7 @@
         "candidates": 44,
         "scanned": 0,
         "rows": 12,
-        "ms": 1.72
+        "ms": 1.04
       },
       {
         "from": "session:s-0-8033",
@@ -2923,7 +2940,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.74
+        "ms": 1.01
       },
       {
         "from": "session:s-0-14751",
@@ -2939,7 +2956,7 @@
         "candidates": 42,
         "scanned": 0,
         "rows": 10,
-        "ms": 1.8
+        "ms": 1.03
       },
       {
         "from": "session:s-0-12035",
@@ -2955,7 +2972,7 @@
         "candidates": 46,
         "scanned": 0,
         "rows": 14,
-        "ms": 1.94
+        "ms": 1.08
       }
     ],
     "disconnected": [
@@ -2972,7 +2989,7 @@
         "candidates": 136,
         "scanned": 3368,
         "rows": 63,
-        "ms": 15.07
+        "ms": 9.9
       },
       {
         "from": "session:s-16-137",
@@ -2987,7 +3004,7 @@
         "candidates": 1000,
         "scanned": 6211,
         "rows": 501,
-        "ms": 21.89
+        "ms": 16.65
       },
       {
         "from": "file:{p38}:src/area-12/mod-11/file-22.ts",
@@ -3002,7 +3019,7 @@
         "candidates": 241,
         "scanned": 470,
         "rows": 128,
-        "ms": 5.04
+        "ms": 4.23
       },
       {
         "from": "session:s-4-7746",
@@ -3017,7 +3034,7 @@
         "candidates": 112,
         "scanned": 80,
         "rows": 59,
-        "ms": 2.35
+        "ms": 1.88
       },
       {
         "from": "file:{p32}:src/area-5/mod-12/file-13.ts",
@@ -3032,7 +3049,7 @@
         "candidates": 760,
         "scanned": 7578,
         "rows": 367,
-        "ms": 34.5
+        "ms": 23.03
       },
       {
         "from": "session:s-9-1637",
@@ -3047,7 +3064,7 @@
         "candidates": 112,
         "scanned": 80,
         "rows": 59,
-        "ms": 2.38
+        "ms": 1.6
       },
       {
         "from": "file:{p4}:src/area-9/mod-3/file-26.ts",
@@ -3062,7 +3079,7 @@
         "candidates": 96,
         "scanned": 14452,
         "rows": 22,
-        "ms": 61.28
+        "ms": 41.6
       },
       {
         "from": "session:s-4-1768",
@@ -3077,7 +3094,7 @@
         "candidates": 1000,
         "scanned": 10349,
         "rows": 265,
-        "ms": 14.64
+        "ms": 9.37
       },
       {
         "from": "file:{p41}:src/area-16/mod-19/file-25.ts",
@@ -3092,7 +3109,7 @@
         "candidates": 179,
         "scanned": 3465,
         "rows": 86,
-        "ms": 16.08
+        "ms": 10.35
       },
       {
         "from": "session:s-37-1",
@@ -3107,7 +3124,7 @@
         "candidates": 113,
         "scanned": 80,
         "rows": 60,
-        "ms": 2.12
+        "ms": 1.83
       },
       {
         "from": "file:{p1}:src/area-16/mod-19/file-17.ts",
@@ -3122,7 +3139,7 @@
         "candidates": 199,
         "scanned": 19659,
         "rows": 45,
-        "ms": 73.32
+        "ms": 55.15
       },
       {
         "from": "session:s-19-214",
@@ -3137,7 +3154,7 @@
         "candidates": 112,
         "scanned": 80,
         "rows": 59,
-        "ms": 1.56
+        "ms": 1.92
       },
       {
         "from": "file:{p5}:src/area-17/mod-0/file-48.ts",
@@ -3152,7 +3169,7 @@
         "candidates": 135,
         "scanned": 6503,
         "rows": 62,
-        "ms": 35.67
+        "ms": 22.19
       },
       {
         "from": "session:s-46-0",
@@ -3167,7 +3184,7 @@
         "candidates": 114,
         "scanned": 99,
         "rows": 61,
-        "ms": 2.88
+        "ms": 1.65
       },
       {
         "from": "file:{p30}:src/area-7/mod-4/file-45.ts",
@@ -3182,7 +3199,7 @@
         "candidates": 1000,
         "scanned": 16047,
         "rows": 507,
-        "ms": 36.05
+        "ms": 27.26
       },
       {
         "from": "session:s-30-8",
@@ -3197,7 +3214,7 @@
         "candidates": 874,
         "scanned": 1446,
         "rows": 262,
-        "ms": 14.21
+        "ms": 9.27
       },
       {
         "from": "file:{p44}:src/area-14/mod-7/file-11.ts",
@@ -3212,7 +3229,7 @@
         "candidates": 228,
         "scanned": 942,
         "rows": 75,
-        "ms": 5.7
+        "ms": 4.61
       },
       {
         "from": "session:s-30-22",
@@ -3227,7 +3244,7 @@
         "candidates": 1000,
         "scanned": 13830,
         "rows": 467,
-        "ms": 45.01
+        "ms": 32.32
       },
       {
         "from": "file:{p12}:src/area-3/mod-0/file-14.ts",
@@ -3242,7 +3259,7 @@
         "candidates": 1000,
         "scanned": 5594,
         "rows": 302,
-        "ms": 19.53
+        "ms": 14.7
       },
       {
         "from": "session:s-11-278",
@@ -3257,7 +3274,7 @@
         "candidates": 1000,
         "scanned": 12704,
         "rows": 731,
-        "ms": 37.65
+        "ms": 25.25
       },
       {
         "from": "file:{p17}:src/area-2/mod-6/file-45.ts",
@@ -3272,7 +3289,7 @@
         "candidates": 372,
         "scanned": 1642,
         "rows": 199,
-        "ms": 11.75
+        "ms": 8.89
       },
       {
         "from": "session:s-46-0",
@@ -3287,7 +3304,7 @@
         "candidates": 116,
         "scanned": 88,
         "rows": 63,
-        "ms": 2.37
+        "ms": 1.81
       },
       {
         "from": "file:{p30}:src/area-18/mod-16/file-3.ts",
@@ -3302,7 +3319,7 @@
         "candidates": 1000,
         "scanned": 2824,
         "rows": 304,
-        "ms": 13.05
+        "ms": 11.25
       },
       {
         "from": "session:s-23-32",
@@ -3317,7 +3334,7 @@
         "candidates": 112,
         "scanned": 78,
         "rows": 59,
-        "ms": 1.69
+        "ms": 1.53
       },
       {
         "from": "file:{p5}:src/area-6/mod-14/file-43.ts",
@@ -3332,7 +3349,7 @@
         "candidates": 243,
         "scanned": 14452,
         "rows": 29,
-        "ms": 54.83
+        "ms": 46.85
       },
       {
         "from": "session:s-17-247",
@@ -3347,7 +3364,7 @@
         "candidates": 1000,
         "scanned": 13050,
         "rows": 629,
-        "ms": 40.68
+        "ms": 27.28
       },
       {
         "from": "file:{p17}:src/area-1/mod-2/file-22.ts",
@@ -3362,7 +3379,7 @@
         "candidates": 135,
         "scanned": 522,
         "rows": 62,
-        "ms": 3.55
+        "ms": 2.87
       },
       {
         "from": "session:s-37-4",
@@ -3377,7 +3394,7 @@
         "candidates": 112,
         "scanned": 80,
         "rows": 59,
-        "ms": 3
+        "ms": 1.67
       },
       {
         "from": "file:{p16}:src/area-0/mod-11/file-40.ts",
@@ -3392,7 +3409,7 @@
         "candidates": 113,
         "scanned": 631,
         "rows": 60,
-        "ms": 5.31
+        "ms": 3.06
       },
       {
         "from": "session:s-18-64",
@@ -3407,7 +3424,7 @@
         "candidates": 1000,
         "scanned": 15089,
         "rows": 607,
-        "ms": 119.8
+        "ms": 60.32
       },
       {
         "from": "file:{p31}:src/area-4/mod-1/file-40.ts",
@@ -3422,7 +3439,7 @@
         "candidates": 839,
         "scanned": 6973,
         "rows": 446,
-        "ms": 28.18
+        "ms": 20.64
       },
       {
         "from": "session:s-47-0",
@@ -3437,7 +3454,7 @@
         "candidates": 112,
         "scanned": 80,
         "rows": 59,
-        "ms": 2.13
+        "ms": 1.48
       },
       {
         "from": "file:{p36}:src/area-13/mod-4/file-37.ts",
@@ -3452,7 +3469,7 @@
         "candidates": 1000,
         "scanned": 1533,
         "rows": 268,
-        "ms": 12.91
+        "ms": 11.22
       },
       {
         "from": "session:s-18-194",
@@ -3467,7 +3484,7 @@
         "candidates": 1000,
         "scanned": 1313,
         "rows": 147,
-        "ms": 12
+        "ms": 7.23
       },
       {
         "from": "file:{p18}:src/area-5/mod-9/file-19.ts",
@@ -3482,7 +3499,7 @@
         "candidates": 1000,
         "scanned": 10348,
         "rows": 543,
-        "ms": 24.29
+        "ms": 18.31
       },
       {
         "from": "session:s-9-631",
@@ -3497,7 +3514,7 @@
         "candidates": 855,
         "scanned": 6840,
         "rows": 464,
-        "ms": 33.53
+        "ms": 20.3
       },
       {
         "from": "file:{p38}:src/area-10/mod-3/file-5.ts",
@@ -3512,7 +3529,7 @@
         "candidates": 113,
         "scanned": 85,
         "rows": 60,
-        "ms": 2.08
+        "ms": 1.83
       },
       {
         "from": "session:s-36-4",
@@ -3527,7 +3544,7 @@
         "candidates": 327,
         "scanned": 2044,
         "rows": 174,
-        "ms": 12.22
+        "ms": 9.27
       },
       {
         "from": "file:{p38}:src/area-13/mod-12/file-14.ts",
@@ -3542,7 +3559,7 @@
         "candidates": 116,
         "scanned": 85,
         "rows": 63,
-        "ms": 5.19
+        "ms": 1.58
       },
       {
         "from": "session:s-29-9",
@@ -3557,7 +3574,7 @@
         "candidates": 1000,
         "scanned": 10055,
         "rows": 387,
-        "ms": 49.32
+        "ms": 22.91
       }
     ],
     "derived": [
@@ -3567,16 +3584,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 4,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 4,
-        "cause": null,
+        "cause": "derivedCut",
         "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 67,
-        "ms": 390.45
+        "ms": 267.92
       },
       {
         "from": "file:{p0}:src/area-18/mod-12/file-30.ts",
@@ -3593,7 +3610,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 415.84
+        "ms": 268.47
       },
       {
         "from": "file:{p0}:src/area-3/mod-11/file-0.ts",
@@ -3601,16 +3618,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 2,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 4,
-        "cause": null,
-        "wrongComplete": true,
+        "cause": "derivedCut",
+        "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 395.13
+        "ms": 276.86
       },
       {
         "from": "file:{p0}:src/area-4/mod-19/file-14.ts",
@@ -3627,7 +3644,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 313.58
+        "ms": 276.18
       },
       {
         "from": "file:{p0}:src/area-14/mod-6/file-18.ts",
@@ -3635,16 +3652,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 2,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 4,
-        "cause": null,
-        "wrongComplete": true,
+        "cause": "derivedCut",
+        "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 326.04
+        "ms": 272.02
       },
       {
         "from": "file:{p0}:src/area-19/mod-17/file-2.ts",
@@ -3661,7 +3678,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 324.52
+        "ms": 271.08
       },
       {
         "from": "file:{p0}:src/area-0/mod-18/file-35.ts",
@@ -3669,16 +3686,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 3,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 4,
-        "cause": null,
-        "wrongComplete": true,
+        "cause": "derivedCut",
+        "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 339.5
+        "ms": 270.64
       },
       {
         "from": "file:{p0}:src/area-8/mod-15/file-17.ts",
@@ -3695,7 +3712,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 406.01
+        "ms": 271.43
       },
       {
         "from": "file:{p0}:src/area-0/mod-18/file-17.ts",
@@ -3703,16 +3720,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 3,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 4,
-        "cause": null,
-        "wrongComplete": true,
+        "cause": "derivedCut",
+        "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 376.27
+        "ms": 270.46
       },
       {
         "from": "file:{p0}:src/area-11/mod-9/file-39.ts",
@@ -3729,7 +3746,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 313.95
+        "ms": 267.76
       },
       {
         "from": "file:{p0}:src/area-13/mod-9/file-18.ts",
@@ -3737,16 +3754,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 2,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 2,
-        "cause": null,
+        "cause": "derivedCut",
         "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 311.6
+        "ms": 272.2
       },
       {
         "from": "file:{p0}:src/area-9/mod-7/file-44.ts",
@@ -3763,7 +3780,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 394.56
+        "ms": 267.5
       },
       {
         "from": "file:{p0}:src/area-17/mod-13/file-37.ts",
@@ -3771,16 +3788,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 2,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 2,
-        "cause": null,
+        "cause": "derivedCut",
         "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 370.66
+        "ms": 268.91
       },
       {
         "from": "file:{p0}:src/area-13/mod-7/file-7.ts",
@@ -3797,7 +3814,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 363.24
+        "ms": 264.37
       },
       {
         "from": "file:{p0}:src/area-1/mod-19/file-27.ts",
@@ -3805,16 +3822,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 2,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 4,
-        "cause": null,
-        "wrongComplete": true,
+        "cause": "derivedCut",
+        "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 383.63
+        "ms": 270.97
       },
       {
         "from": "file:{p0}:src/area-11/mod-19/file-38.ts",
@@ -3831,7 +3848,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 380.85
+        "ms": 270.26
       },
       {
         "from": "file:{p0}:src/area-0/mod-0/file-13.ts",
@@ -3839,16 +3856,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 2,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 2,
-        "cause": null,
+        "cause": "derivedCut",
         "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 347.54
+        "ms": 269.79
       },
       {
         "from": "file:{p0}:src/area-13/mod-5/file-9.ts",
@@ -3865,7 +3882,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 328.76
+        "ms": 269.02
       },
       {
         "from": "file:{p0}:src/area-1/mod-5/file-33.ts",
@@ -3873,16 +3890,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 3,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 4,
-        "cause": null,
-        "wrongComplete": true,
+        "cause": "derivedCut",
+        "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 398.94
+        "ms": 272.43
       },
       {
         "from": "file:{p0}:src/area-14/mod-10/file-29.ts",
@@ -3899,7 +3916,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 419.25
+        "ms": 273.07
       },
       {
         "from": "file:{p0}:src/area-3/mod-1/file-30.ts",
@@ -3907,16 +3924,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 3,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 4,
-        "cause": null,
-        "wrongComplete": true,
+        "cause": "derivedCut",
+        "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 393.6
+        "ms": 268.93
       },
       {
         "from": "file:{p0}:src/area-10/mod-8/file-19.ts",
@@ -3933,7 +3950,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 401.77
+        "ms": 274.61
       },
       {
         "from": "file:{p0}:src/area-6/mod-12/file-36.ts",
@@ -3941,16 +3958,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 2,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 2,
-        "cause": null,
+        "cause": "derivedCut",
         "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 404.83
+        "ms": 268.06
       },
       {
         "from": "file:{p0}:src/area-0/mod-11/file-13.ts",
@@ -3967,7 +3984,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 358.52
+        "ms": 266.72
       },
       {
         "from": "file:{p0}:src/area-3/mod-1/file-30.ts",
@@ -3975,16 +3992,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 2,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 4,
-        "cause": null,
-        "wrongComplete": true,
+        "cause": "derivedCut",
+        "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 374.29
+        "ms": 264.11
       },
       {
         "from": "file:{p0}:src/area-6/mod-19/file-32.ts",
@@ -4001,7 +4018,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 376.85
+        "ms": 265.38
       },
       {
         "from": "file:{p0}:src/area-8/mod-3/file-14.ts",
@@ -4009,16 +4026,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 2,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 4,
-        "cause": null,
-        "wrongComplete": true,
+        "cause": "derivedCut",
+        "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 386.93
+        "ms": 262.6
       },
       {
         "from": "file:{p0}:src/area-14/mod-3/file-30.ts",
@@ -4035,7 +4052,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 400.05
+        "ms": 260.73
       },
       {
         "from": "file:{p0}:src/area-0/mod-18/file-17.ts",
@@ -4043,16 +4060,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 3,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 4,
-        "cause": null,
-        "wrongComplete": true,
+        "cause": "derivedCut",
+        "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 380.79
+        "ms": 260.47
       },
       {
         "from": "file:{p0}:src/area-17/mod-18/file-2.ts",
@@ -4069,7 +4086,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 399.69
+        "ms": 264.13
       },
       {
         "from": "file:{p0}:src/area-5/mod-7/file-46.ts",
@@ -4077,16 +4094,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 2,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 4,
-        "cause": null,
-        "wrongComplete": true,
+        "cause": "derivedCut",
+        "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 391.97
+        "ms": 263.85
       },
       {
         "from": "file:{p0}:src/area-5/mod-2/file-15.ts",
@@ -4103,7 +4120,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 382.82
+        "ms": 264.3
       },
       {
         "from": "file:{p0}:src/area-1/mod-4/file-47.ts",
@@ -4111,16 +4128,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 2,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 4,
-        "cause": null,
-        "wrongComplete": true,
+        "cause": "derivedCut",
+        "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 357.48
+        "ms": 265.95
       },
       {
         "from": "file:{p0}:src/area-6/mod-6/file-30.ts",
@@ -4137,7 +4154,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 397.36
+        "ms": 261.3
       },
       {
         "from": "file:{p0}:src/area-2/mod-16/file-9.ts",
@@ -4145,16 +4162,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 2,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 4,
-        "cause": null,
-        "wrongComplete": true,
+        "cause": "derivedCut",
+        "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 404.83
+        "ms": 268.92
       },
       {
         "from": "file:{p0}:src/area-9/mod-7/file-16.ts",
@@ -4171,7 +4188,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 346.41
+        "ms": 263.47
       },
       {
         "from": "file:{p0}:src/area-16/mod-1/file-18.ts",
@@ -4179,16 +4196,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 2,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 4,
-        "cause": null,
-        "wrongComplete": true,
+        "cause": "derivedCut",
+        "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 344.28
+        "ms": 264.08
       },
       {
         "from": "file:{p0}:src/area-13/mod-12/file-39.ts",
@@ -4205,7 +4222,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 395.07
+        "ms": 265.73
       },
       {
         "from": "file:{p0}:src/area-17/mod-13/file-16.ts",
@@ -4213,16 +4230,16 @@
         "project": 0,
         "includeDerived": true,
         "truth": 2,
-        "complete": true,
+        "complete": false,
         "found": true,
         "steps": 4,
-        "cause": null,
-        "wrongComplete": true,
+        "cause": "derivedCut",
+        "wrongComplete": false,
         "invalidPath": false,
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 392.75
+        "ms": 258.01
       },
       {
         "from": "file:{p0}:src/area-9/mod-15/file-6.ts",
@@ -4239,7 +4256,7 @@
         "candidates": null,
         "scanned": null,
         "rows": 66,
-        "ms": 326.96
+        "ms": 268
       }
     ]
   }
