@@ -14,6 +14,7 @@ import {
   type DatabaseUnavailableReason,
   isDatabaseSchemaChangedError,
   WorkIntelligenceStore,
+  SWEEP_IDLE_MS,
 } from "@work-intelligence/storage";
 import {
   computeInstanceProof,
@@ -49,7 +50,6 @@ import { Router, apiRoutes, type BackgroundStoreOperations, type RouteServices }
 import { resolveWebDirectory } from "./web-directory.js";
 import { applyProductionSecurityHeaders, createStaticFilesHandler } from "./static-files.js";
 
-const DEFAULT_EVENT_POLL_INTERVAL_MS = 2_000;
 const DATABASE_UNAVAILABLE_RESPONSES: Record<DatabaseUnavailableReason, { status: number; code: ApiErrorCode }> = {
   busy: { status: 503, code: "database_busy" },
   read_only: { status: 503, code: "database_read_only" },
@@ -245,7 +245,7 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
     return pendingUserService;
   }
   const eventClients = new Set<ServerResponse>();
-  const eventPollIntervalMs = Math.max(1, options.eventPollIntervalMs ?? DEFAULT_EVENT_POLL_INTERVAL_MS);
+  const eventPollIntervalMs = Math.max(1, options.eventPollIntervalMs ?? SWEEP_IDLE_MS);
   const requestedMaxEventClients = options.maxEventClients ?? DEFAULT_MAX_EVENT_CLIENTS;
   const maxEventClients = Number.isFinite(requestedMaxEventClients)
     ? Math.max(1, Math.trunc(requestedMaxEventClients))
