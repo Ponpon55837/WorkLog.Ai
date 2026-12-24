@@ -10,6 +10,7 @@ import {
   verifyInstanceProof,
 } from "../../packages/shared/src/instance-proof.js";
 import { probeLoopbackPort } from "../../packages/shared/src/loopback-port.js";
+import { writeDisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
 import { BarrierSandbox, freePort, REPOSITORY_ROOT, type Waiter } from "../helpers/old-writer-barrier.js";
 
 const ENTRY = "tests/helpers/desktop-child-entry.ts";
@@ -250,11 +251,16 @@ describe("desktop child over IPC (real process)", () => {
     expect(await child.exited).toBe(0);
   });
 
-  it("refuses to run without an IPC channel and says so", async () => {
+  // The recorded language, because Windows does not take the locale from the environment.
+  it.each([
+    ["zh-TW", "桌面 App"],
+    ["en-US", "desktop App"],
+  ] as const)("refuses to run without an IPC channel and says so in %s", async (language, words) => {
     const sandbox = newSandbox();
-    const entry = sandbox.spawnEntry(ENTRY, [], { LC_ALL: "zh_TW.UTF-8" });
+    expect(writeDisplayLanguage(language, sandbox.environment())).toBe(true);
+    const entry = sandbox.spawnEntry(ENTRY);
 
     expect(await entry.exited).toBe(2);
-    expect(entry.stderr()).toContain("桌面 App");
+    expect(entry.stderr()).toContain(words);
   });
 });
