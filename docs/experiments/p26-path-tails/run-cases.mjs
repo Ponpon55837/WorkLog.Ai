@@ -1,13 +1,16 @@
-// node docs/experiments/p26-path-tails/run-cases.mjs : hand-written smallest cases, each with its answer written here
+// node docs/experiments/p26-path-tails/run-cases.mjs [--compare-left-over] : hand-written smallest cases, each with its answer written here
 import console from "node:console";
 import process from "node:process";
+import { has } from "./flags.mjs";
 import { SearchRepository } from "../../../packages/storage/dist/search-repository.js";
 import { deepPath } from "./data.mjs";
 import { World, tableProblems } from "./maintenance.mjs";
 import { TailsRepository, attach, settings } from "./tails.mjs";
 
 attach();
-/** [name, stored paths by Session, queried path, expected score / 4 by Session, is the new answer complete, note]. */
+settings.compareLeftOver = has("compare-left-over");
+/** [name, stored paths by Session, queried path, expected score / 4 by Session, is the new answer complete, score / 4 when --compare-left-over
+ *  makes it complete]. */
 const CASES = [
   ["equal", { a: ["x/y.ts"] }, "x/y.ts", { a: 1 }, true],
   ["stored longer", { a: ["r/x/y.ts"], b: ["rx/y.ts"] }, "x/y.ts", { a: 0.8 }, true],
@@ -38,14 +41,30 @@ const CASES = [
     { a: 0.6 },
     true,
   ],
-  ["65 segments: left out, and said so", { a: [deepPath(65)], b: ["x/leaf.ts"] }, "leaf.ts", { b: 0.8 }, false],
-  ["a NUL: left out, and said so", { a: ["n\u0000m/d/x.ts"], b: ["d/x.ts"] }, "d", { b: 0.6 }, false],
+  [
+    "65 segments: left out, and said so",
+    { a: [deepPath(65)], b: ["x/leaf.ts"] },
+    "leaf.ts",
+    { b: 0.8 },
+    false,
+    { a: 0.8, b: 0.8 },
+  ],
+  [
+    "a NUL: left out, and said so",
+    { a: ["n\u0000m/d/x.ts"], b: ["d/x.ts"] },
+    "d",
+    { b: 0.6 },
+    false,
+    { a: 0.6, b: 0.6 },
+  ],
 ];
 
 let wrong = 0;
 for (const mode of ["code", "trigger"]) {
   settings.mode = mode;
-  for (const [name, documents, queried, expected, complete] of CASES) {
+  for (const [name, documents, queried, tailsOnly, tailsComplete, compared] of CASES) {
+    const expected = (settings.compareLeftOver && compared) || tailsOnly;
+    const complete = tailsComplete || settings.compareLeftOver;
     const world = new World(mode);
     try {
       const project = world.addProject("cases");

@@ -1,0 +1,8 @@
+$ node run-mutants.mjs --only=write
+RED as wanted | leak: removeDirtyDocuments, search-repository.ts:1653 | seed 1, step 6 (files): extra 3, e.g. {"project_id":"0fc03412-776b-4edf-85c5-d4e24db03c74","tail":"100%/[id]/src","head":""}
+RED as wanted | leak: removeDocument, search-repository.ts:1614 | seed 1, step 8 (delete project): extra 41, e.g. {"project_id":"d688e864-227c-4a92-949c-9b1d8754da22","tail":"0","head":"a-b/"}
+RED as wanted | leak: rebuildIndex, search-repository.ts:447 | seed 1, step 12 (rebuild index): extra 2, e.g. {"project_id":"ea3108a5-47eb-4e78-a37b-d3e43d784077","tail":"renamed-8/stale.ts","head":""}
+RED as wanted | leak: redactDatabase, database-redaction.ts:990 | seed 1, step 8 (redact): extra 3, e.g. {"project_id":"88943a09-17e6-485b-b5df-4c17ae8131a0","tail":"a.ts","head":"keys/ghp_0123456789abcdefghijklmnopqrstuvwxyz/"}
+RED as wanted | write: the last cut is not stored | seed 1, step 0 (finalize): missing 2, e.g. {"project_id":"18e58157-f5a7-4888-a5ba-3836aedf5692","tail":"0","head":"a.ts/area-1/b/index.ts/"}
+RED as wanted | write: a path is dropped while another row has it | seed 1, step 19 (files): missing 1, e.g. {"project_id":"c16c6143-2105-4261-b4ea-0ff4cd550b31","tail":"a","head":""}
+exit 0

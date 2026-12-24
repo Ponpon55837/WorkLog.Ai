@@ -1,16 +1,19 @@
-// node docs/experiments/p26-path-tails/run-equivalence.mjs [--full | --tier=M --count=2000 --shard=0/4 --seed=1]
+// node docs/experiments/p26-path-tails/run-equivalence.mjs [--full | --tier=M --count=2000 --shard=0/4 --seed=1 --compare-left-over]
 import { performance } from "node:perf_hooks";
 import console from "node:console";
 import process from "node:process";
 import { flag, has } from "./flags.mjs";
 import { rmSync } from "node:fs";
 import { compare, openWithTails, randomQueries } from "./equivalence.mjs";
+import { settings } from "./tails.mjs";
 import { loadFacts } from "./truth.mjs";
 
 const counts = has("full") ? { W: 2000, S: 2000, M: 2000 } : { W: 2000, S: 300, M: 40 };
 const [shard, shards] = (flag("shard") ?? "0/1").split("/").map(Number);
 // Recency is a function of the clock; both rankings of a query must see the same one.
 Date.now = () => Date.parse("2026-12-01T12:00:00.000Z");
+
+settings.compareLeftOver = has("compare-left-over");
 
 let failed = false;
 for (const tier of flag("tier") ? [flag("tier")] : ["W", "S", "M"]) {

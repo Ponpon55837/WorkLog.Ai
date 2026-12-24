@@ -5,8 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 import { SearchRepository } from "../../../packages/storage/dist/search-repository.js";
 import { registerListSearchFunctions } from "../../../packages/storage/dist/list-search-scan.js";
 import { database, deepPath, longPath, random, randomPath } from "./data.mjs";
-import { TailsRepository, byRank, hasTails, install, normalizePath } from "./tails.mjs";
-import { loadFacts, pathMatches } from "./truth.mjs";
+import { TailsRepository, byRank, hasTails, install, normalizePath, settings } from "./tails.mjs";
+import { isIndexable, loadFacts, pathMatches, withinBytes } from "./truth.mjs";
 
 const pick = (next, list) => list[Math.floor(next() * list.length)];
 
@@ -119,6 +119,8 @@ export function compare(db, queries, facts = loadFacts(db)) {
     oldIncomplete: 0,
     newIncomplete: 0,
     checkedByTruth: 0,
+    checkedWithoutLeftOut: 0,
+    truncated: 0,
     matches: 0,
   };
   const reasons = new Map();
@@ -136,11 +138,18 @@ export function compare(db, queries, facts = loadFacts(db)) {
     const complete = after.skipped === 0;
     if (before.skipped > 0) count.oldIncomplete += 1;
     if (!complete) count.newIncomplete += 1;
-    // A complete answer is the truth; an incomplete one never gives a document more than the truth does.
+    // A complete answer is the truth. One that is incomplete only because of rows the table cannot hold is the truth
+    // without those rows. One cut at the limit never gives a document more than the truth does.
     if (complete) {
       count.checkedByTruth += 1;
       if (!samePaths(after.paths, truth)) wrong.push({ query, what: "complete, but not the full scan's matches" });
+    } else if (!now.pathWork.truncated) {
+      count.checkedWithoutLeftOut += 1;
+      const readable = pathMatches(facts, queried, query, settings.compareLeftOver ? withinBytes : isIndexable);
+      if (!samePaths(after.paths, readable))
+        wrong.push({ query, what: "incomplete, and more is missing than the rows left out" });
     } else {
+      count.truncated += 1;
       for (const [key, value] of after.paths)
         if (!(value.score <= (truth.get(key)?.score ?? 0))) wrong.push({ query, what: `${key} above the truth` });
     }
@@ -162,6 +171,7 @@ export function compare(db, queries, facts = loadFacts(db)) {
         because("only the order of equal scores and dates", query);
       }
     } else if (complete && !oldIsTruth) because("old missed a match, new is the full scan's answer", query);
+    else if (now.pathWork.truncated) because("new is cut at the limit and says so", query);
     else if (!complete && oldIsTruth) because("new leaves out a path past the limits and says so", query);
     else if (!complete) because("both leave out paths past the limits", query);
     else wrong.push({ query, what: "different, and no reason" });

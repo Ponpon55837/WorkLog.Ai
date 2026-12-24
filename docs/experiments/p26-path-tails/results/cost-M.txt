@@ -1,0 +1,54 @@
+$ node run-cost.mjs --tier=M
+tier M, node v26.15.1, SQLite 3.54.1, linux x64
+
+File size
+
+| file | bytes | of before |
+| --- | --- | --- |
+| before | 451,493,888 | 100% |
+| after | 554,926,080 | 122.9% |
+
+Parts of the file after (dbstat)
+
+| object | bytes |
+| --- | --- |
+| exp_path_tails | 54,722,560 |
+| exp_search_paths_project_path | 48,701,440 |
+| exp_search_paths_unindexable | 4,096 |
+| search_paths | 62,255,104 |
+| idx_search_paths_doc | 11,767,808 |
+| idx_search_paths_basename | 12,025,856 |
+
+494358 search_paths rows now, 216330 different (project, path), 773447 table rows built in 21210078 steps, 2473 ms
+
+Write steps (search index sync; the import rows are the whole import and its integrity check)
+
+| write | before | code after | code added | trigger after | trigger added | ms before/code/trigger |
+| --- | --- | --- | --- | --- | --- | --- |
+| one Session, 20 new paths | 1,225 | 4,838 | 3,613 | 6,552 | 5,327 | 2.0 / 2.4 / 12.2 |
+| one Session, 20 known paths | 1,225 | 2,145 | 920 | 2,652 | 1,427 | 1.1 / 1.3 / 2.2 |
+| rewritten, same paths, shared | 1,766 | 3,528 | 1,762 | 4,415 | 2,649 | 1.1 / 7.6 / 2.6 |
+| rewritten, same paths, its own | 1,766 | 5,828 | 4,062 | 12,255 | 10,489 | 1.2 / 1.8 / 2.1 |
+| 20 paths replaced by 20 new | 1,727 | 5,789 | 4,062 | 12,216 | 10,489 | 1.0 / 1.5 / 1.9 |
+| import of 1,000 Sessions x 20 files, less the check | 2,864,536 | 4,752,304 | 1,887,768 | 7,340,431 | 4,475,895 | 2209.3 / 2765.1 / 3084.9 |
+| the integrity check in that import | 28,456,666 | 35,955,752 | 7,499,086 | 36,918,989 | 8,462,323 | 0.0 / 0.0 / 0.0 |
+
+Path ranking steps
+
+| query | before | after | after / before | documents | documents after | entries | cut | ms before/after |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| hot path, exact | 2,567,185 | 18,467 | 0.7% | 1,215 | 1,215 | 1,215 | false | 75.1 / 27.4 |
+| cold path with a hot name | 2,567,185 | 257 | 0.0% | 1 | 1 | 1 | false | 66.7 / 0.7 |
+| name alone | 2,567,185 | 51,678 | 2.0% | 2,055 | 2,055 | 2,683 | false | 70.5 / 14.9 |
+| directory in the middle | 2,623,229 | 83,276 | 3.2% | 2,476 | 2,476 | 3,767 | false | 71.8 / 20.0 |
+| leaf directory | 2,550,937 | 8,865 | 0.3% | 450 | 450 | 481 | false | 62.9 / 3.3 |
+| top directory | 4,267,355 | 1,347,342 | 31.6% | 3,921 | 3,574 | 20,000 | true | 222.6 / 378.0 |
+| longer query | 2,567,185 | 18,475 | 0.7% | 1,215 | 1,215 | 1,215 | false | 65.1 / 7.9 |
+| no match | 2,540,344 | 174 | 0.0% | 0 | 0 | 0 | false | 60.3 / 0.6 |
+| hot path, every project | 7,435,283 | 95,931 | 1.3% | 6,203 | 6,203 | 6,203 | false | 171.4 / 26.9 |
+| no match, every project | 7,268,388 | 1,834 | 0.0% | 0 | 0 | 0 | false | 145.0 / 0.8 |
+| index.ts, one path in 10,000 Sessions | 1,612,853 | 150,180 | 9.3% | 10,000 | 10,000 | 10,000 | false | 73.6 / 24.6 |
+| index.ts, 10,000 paths, one Session each | 1,612,853 | 460,149 | 28.5% | 10,000 | 10,000 | 10,000 | false | 84.1 / 45.8 |
+
+queries whose answer differs without saying so: 0
+exit 0

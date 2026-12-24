@@ -1,0 +1,29 @@
+$ node run-cases.mjs --compare-left-over
+ok    code | equal | {"a":1} complete true
+ok    code | stored longer | {"a":0.8} complete true
+ok    code | query longer, by one and by many | {"a":0.8,"b":0.8} complete true
+ok    code | directory first and in the middle | {"a":0.6,"b":0.6} complete true
+ok    code | one path in two classes takes the stronger | {"a":0.8} complete true
+ok    code | two paths of one document take the stronger | {"a":0.8} complete true
+ok    code | no wildcards | {"a":0.6} complete true
+ok    code | empty segments and a leading slash | {"a":0.6,"b":0.6} complete true
+ok    code | composed and decomposed are different | {"a":0.6} complete true
+ok    code | case and backslash go through normalizePath | {"a":1} complete true
+ok    code | astral characters sort by code point in the range | {"a":0.6} complete true
+ok    code | 65 segments: left out, and said so | {"a":0.8,"b":0.8} complete true
+ok    code | a NUL: left out, and said so | {"a":0.6,"b":0.6} complete true
+ok    trigger | equal | {"a":1} complete true
+ok    trigger | stored longer | {"a":0.8} complete true
+ok    trigger | query longer, by one and by many | {"a":0.8,"b":0.8} complete true
+ok    trigger | directory first and in the middle | {"a":0.6,"b":0.6} complete true
+ok    trigger | one path in two classes takes the stronger | {"a":0.8} complete true
+ok    trigger | two paths of one document take the stronger | {"a":0.8} complete true
+ok    trigger | no wildcards | {"a":0.6} complete true
+ok    trigger | empty segments and a leading slash | {"a":0.6,"b":0.6} complete true
+ok    trigger | composed and decomposed are different | {"a":0.6} complete true
+ok    trigger | case and backslash go through normalizePath | {"a":1} complete true
+ok    trigger | astral characters sort by code point in the range | {"a":0.6} complete true
+ok    trigger | 65 segments: left out, and said so | {"a":0.8,"b":0.8} complete true
+ok    trigger | a NUL: left out, and said so | {"a":0.6,"b":0.6} complete true
+wrong: 0
+exit 0

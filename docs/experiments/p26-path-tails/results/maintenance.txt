@@ -1,0 +1,6 @@
+$ node run-maintenance.mjs
+code: 10 sequences of 50, 1152 table rows at the ends; {"delete session":22,"redact":26,"restore":11,"finalize":116,"files":102,"same files":44,"knowledge":79,"rename project":27,"void":9,"no files":16,"import":14,"rebuild index":16,"delete knowledge":9,"delete project":9}
+  time 19.2 s
+trigger: 10 sequences of 50, 1167 table rows at the ends; {"delete session":22,"redact":26,"restore":11,"finalize":116,"files":102,"same files":44,"knowledge":79,"rename project":27,"void":9,"no files":16,"import":14,"rebuild index":16,"delete knowledge":9,"delete project":9}
+  time 19.1 s
+exit 0

@@ -18,9 +18,11 @@ function segmentStrength(long, short) {
   return 0;
 }
 
+export const withinBytes = (path) => encoder.encode(path).length <= 4096;
+
 export function isIndexable(path) {
   const bytes = encoder.encode(path);
-  return bytes.length <= 4096 && !bytes.includes(0) && path.split("/").length <= 64;
+  return withinBytes(path) && !bytes.includes(0) && path.split("/").length <= 64;
 }
 
 /** Every (project, tail, head) the table must hold, as JSON keys, from the rows of search_paths. */
@@ -80,8 +82,11 @@ function inScope(facts, options) {
   };
 }
 
-/** Per document: the strongest row of each queried path (the first written of equals), summed over the queried paths. */
-export function pathMatches(facts, queriedPaths, options) {
+/**
+ * Per document: the strongest row of each queried path (the first written of equals), summed over the queried paths.
+ * `readable` leaves out the stored paths an incomplete answer may not have read.
+ */
+export function pathMatches(facts, queriedPaths, options, readable = () => true) {
   const wanted = inScope(facts, options);
   const documents = new Map();
   for (const queried of queriedPaths) {
@@ -90,7 +95,7 @@ export function pathMatches(facts, queriedPaths, options) {
     let at = 0;
     for (const rows of facts.byPath.values()) {
       const strength = segmentStrength(facts.segments[at++], wantedSegments);
-      if (strength === 0) continue;
+      if (strength === 0 || !readable(rows[0].path)) continue;
       for (const row of rows) {
         if (!wanted(row)) continue;
         const key = `${row.doc_type}:${row.doc_id}`;

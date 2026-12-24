@@ -1,0 +1,29 @@
+$ node run-limits.mjs
+| name | size | truncated | kept | steps | ms |
+| --- | --- | --- | --- | --- | --- |
+| one path in every document | 20000 | false | 20000 | 300152 | 63 |
+| one path in every document | 20001 | true | 20000 | 949592 | 144 |
+| one document per path | 20000 | false | 20000 | 880086 | 48 |
+| one document per path | 20001 | true | 20000 | 1900127 | 195 |
+| 200 paths in 100 documents each | 20000 | false | 20000 | 305886 | 33 |
+| 200 paths in 100 documents each | 20001 | true | 20000 | 1296432 | 268 |
+| three classes, the weakest cut | 20000 | false | 20000 | 300290 | 58 |
+| three classes, the weakest cut | 20001 | true | 20000 | 469820 | 85 |
+| only misses: paths of Sessions, asked for Knowledge | 20000 | false | 0 | 780083 | 27 |
+| only misses: paths of Sessions, asked for Knowledge | 20001 | true | 0 | 1260137 | 95 |
+| path | segments | bytes | table rows | table bytes | write steps over a one-segment path | delete steps | read steps | old hits/state | new hits/state |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 8 segments | 8 | 21 | 8 | 456 | 147 | 750 | 359 | 1/complete | 1/complete |
+| 16 segments | 16 | 37 | 16 | 1168 | 315 | 894 | 359 | 1/complete | 1/complete |
+| 32 segments | 32 | 69 | 32 | 3360 | 651 | 1182 | 359 | 1/complete | 1/complete |
+| 64 segments | 64 | 133 | 64 | 10816 | 1323 | 1758 | 359 | 1/complete | 1/complete |
+| 65 segments | 65 | 135 | 0 | 0 | -33 | 593 | 204 | 1/complete | 0/partial |
+| 4,096 bytes | 3 | 4096 | 3 | 12396 | 42 | 660 | 364 | 1/complete | 1/complete |
+| 4,097 bytes | 3 | 4097 | 0 | 0 | -40 | 586 | 204 | 1/complete | 0/partial |
+| 64 segments of 4,096 bytes | 64 | 4096 | 64 | 264448 | 1323 | 1758 | 364 | 1/complete | 1/complete |
+| 2,048 segments | 2048 | 4101 | 0 | 0 | -40 | 586 | 204 | 1/complete | 0/partial |
+| path | segments | bytes | table rows | table bytes | write steps over a one-segment path | delete steps | read steps | old hits/state | new hits/state |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| wrong version without limits: 2,048 segments | 2048 | 4101 | 2048 | 8472576 | 42980 | 37462 | 372 | 1/complete | 1/partial |
+wrong: 0
+exit 0

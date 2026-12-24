@@ -78,7 +78,7 @@ export function indexable(path) {
  * What the experiment can break or vary. `leaks` names the sites that delete from search_paths without the table;
  * `mutant` a wrong reading or writing rule.
  */
-export const settings = { mode: "code", limit: DEFAULT_LIMIT, leaks: new Set(), mutant: "", onStatement: undefined };
+export const settings = { mode: "code", limit: DEFAULT_LIMIT, leaks: new Set(), mutant: "", compareLeftOver: false };
 
 const statements = new WeakMap();
 function prepared(db, sql) {
@@ -288,20 +288,41 @@ export function readPath(db, queried, scope, limit = settings.limit) {
   }
 }
 
+const COUNT = "COUNT(*) AS count";
+
 /** Rows the table cannot hold, in the scope that was read: their projects are answered as incomplete. */
-export function unindexableRows(db, { projects, types, from, before }) {
+export function unindexableRows(db, scope) {
+  return selectUnindexable(db, scope, COUNT)[0].count;
+}
+
+/**
+ * The alternative to answering them as incomplete (`settings.compareLeftOver`): the rows of the partial index that fit
+ * the byte limit are compared like any other row, at most `limit` of them, and only the rest is incomplete.
+ */
+function leftOverRows(db, scope, limit) {
+  const read = selectUnindexable(
+    db,
+    scope,
+    `${ROW}, octet_length(sp.path) > ${MAX_BYTES} AS over`,
+    `LIMIT ${Number(limit) + 1}`,
+  );
+  const rows = read.slice(0, limit).filter((row) => row.over === 0);
+  return { rows, unread: read.length - rows.length };
+}
+
+function selectUnindexable(db, { projects, types, from, before }, columns, tail = "") {
   const statement = prepared(
     db,
-    `SELECT COUNT(*) AS count FROM json_each(?) p
+    `SELECT ${columns} FROM json_each(?) p
      CROSS JOIN search_paths sp INDEXED BY exp_search_paths_unindexable ON sp.project_id = p.value
        AND sp.doc_type IN (SELECT value FROM json_each(?)) AND ${UNINDEXABLE("sp.path")}
-     WHERE (? IS NULL OR sp.doc_date >= ?) AND (? IS NULL OR sp.doc_date < ?)`,
+     WHERE (? IS NULL OR sp.doc_date >= ?) AND (? IS NULL OR sp.doc_date < ?) ${tail}`,
   );
-  return statement.get(
+  return statement.all(
     JSON.stringify(projects),
     JSON.stringify(types ?? ["session", "knowledge"]),
     ...[from ?? null, from ?? null, before ?? null, before ?? null],
-  ).count;
+  );
 }
 
 const compareText = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
@@ -353,14 +374,22 @@ export class TailsRepository extends SearchRepository {
     };
     const statuses = options.knowledgeStatuses ?? ["active"];
     const work = { entries: 0, truncated: false, unindexable: 0, paths: [] };
+    const leftOver = settings.compareLeftOver
+      ? leftOverRows(this.db, scope, settings.limit)
+      : { rows: [], unread: unindexableRows(this.db, scope) };
     for (const queried of queriedPaths) {
       const read = readPath(this.db, queried, scope);
       work.entries += read.work.entries;
       work.truncated ||= read.work.truncated;
       work.paths.push(read.work);
-      this.scorePath(this.withKnowledge(read.rows, statuses, options.kind), queried, accumulator);
+      // By rowid, because the first of equally strong rows names the matched path.
+      const rows =
+        leftOver.rows.length === 0
+          ? read.rows
+          : [...read.rows, ...leftOver.rows].sort((left, right) => left.row - right.row);
+      this.scorePath(this.withKnowledge(rows, statuses, options.kind), queried, accumulator);
     }
-    if (settings.mutant !== "silent-unindexable") work.unindexable = unindexableRows(this.db, scope);
+    if (settings.mutant !== "silent-unindexable") work.unindexable = leftOver.unread;
     this.pathWork = work;
     return work.unindexable + (work.truncated ? 1 : 0);
   }

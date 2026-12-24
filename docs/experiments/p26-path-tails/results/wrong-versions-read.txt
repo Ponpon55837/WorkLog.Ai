@@ -1,0 +1,9 @@
+$ node run-mutants.mjs --only=read
+RED as wanted | read: no-stored-longer | 56 of 150 queries, e.g. query 2: incomplete, and more is missing than the rows left out
+RED as wanted | read: no-query-longer | 59 of 150 queries, e.g. query 1: incomplete, and more is missing than the rows left out
+RED as wanted | read: range-end | 63 of 150 queries, e.g. query 2: incomplete, and more is missing than the rows left out
+RED as wanted | read: first-class-wins | 48 of 150 queries, e.g. query 3: incomplete, and more is missing than the rows left out
+RED as wanted | read: silent-unindexable | 4 of 150 queries, e.g. query 4: complete, but not the full scan's matches
+RED as wanted | limit: silent-limit | one path in every document, 20001 entries: truncated is false
+RED as wanted | limit: limit-any-order | one path in every document, 20001 entries: 1 of the newest 19999 rows left out
+exit 0
