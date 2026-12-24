@@ -67,7 +67,7 @@ describe("file helpers", () => {
 
   it("reports directories as unreadable and missing files as absent", () => {
     const fixture = createFixture();
-    expect(readRegularFile(fixture.temporaryRoot).conflict).toContain("不是一般檔案");
+    expect(readRegularFile(fixture.temporaryRoot).conflict?.("zh-TW")).toContain("不是一般檔案");
     expect(() => readCurrent(fixture.temporaryRoot)).toThrow();
     expect(readCurrent(join(fixture.temporaryRoot, "missing"))).toBeNull();
   });

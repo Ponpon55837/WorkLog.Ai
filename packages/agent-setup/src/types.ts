@@ -1,3 +1,4 @@
+import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import type { AgentRegistrationDuplicate } from "./inspect.js";
 
 export type AgentSetupComponentId =
@@ -18,10 +19,22 @@ export type AgentSetupComponentId =
 
 export type CodexHooksFeature = "enabled" | "disabled" | "unknown";
 
+export type AgentSkillReason =
+  | "no-source"
+  | "unreadable"
+  | "missing-legacy"
+  | "missing-canonical"
+  | "missing-claude"
+  | "current-legacy"
+  | "current"
+  | "stale-legacy"
+  | "stale";
+
 export interface AgentSetupFinding {
   componentId: AgentSetupComponentId;
   state: "current" | "missing" | "stale" | "unreadable";
-  detail: string;
+  /** Turned into text where it is shown, by `agentSkillFindingText`. */
+  reason: AgentSkillReason;
 }
 
 /** The shim path is taken as input, never derived, so this package does not depend on desktop-core. */
@@ -41,6 +54,8 @@ export interface AgentSetupAdoptOptions {
 export interface AgentSetupPlanOptions {
   homeDirectory: string;
   repositoryRoot: string;
+  /** The language of every message the plan and its application produce. */
+  language: DisplayLanguage;
   target?: AgentSetupTarget;
   adopt?: AgentSetupAdoptOptions;
   /**
@@ -78,6 +93,7 @@ export interface AgentSetupAdoptedRegistration {
 
 export interface AgentSetupPlan {
   mode: "install" | "uninstall";
+  language: DisplayLanguage;
   actions: string[];
   conflicts: string[];
   mutations: AgentSetupFileMutation[];
@@ -128,7 +144,7 @@ export interface JsonMutationSpec {
   kind: "property" | "array-item";
   path: string[];
   expected: unknown;
-  label: string;
+  label: (language: DisplayLanguage) => string;
   similar?: (value: unknown) => boolean;
   // Kept as is and not recorded as setup-owned.
   equivalent?: (value: unknown) => boolean;
@@ -138,5 +154,6 @@ export interface JsonMutationSpec {
 export interface ReadFileResult {
   bytes: Buffer | null;
   mode: number;
-  conflict?: string;
+  /** Turned into text where it is shown. */
+  conflict?: (language: DisplayLanguage) => string;
 }

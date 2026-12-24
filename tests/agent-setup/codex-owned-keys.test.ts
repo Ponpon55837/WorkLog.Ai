@@ -59,7 +59,7 @@ const conflictNames =
 const other = (): "other" => "other";
 
 function install(text: string, recorded: CodexOwnedValues | undefined, desired = D): CodexMcpInstallStep {
-  return planCodexMcpInstall(text, recorded, desired, other, "/synthetic/checkout", {});
+  return planCodexMcpInstall(text, recorded, desired, other, "/synthetic/checkout", {}, "zh-TW");
 }
 
 function withOwned(text: string, values: CodexOwnedValues): unknown {
@@ -436,13 +436,13 @@ describe("Codex MCP ownership by key path: install corpus", () => {
   it("names a database variable on a hand-written launcher registration, and only under the App's database", () => {
     const text = `${block(SHIM)}env = { WORK_INTELLIGENCE_DB = "/elsewhere/other.sqlite" }\n`;
     const launcher = (): "launcher" => "launcher";
-    const step = planCodexMcpInstall(text, undefined, D, launcher, "/synthetic/checkout", {});
+    const step = planCodexMcpInstall(text, undefined, D, launcher, "/synthetic/checkout", {}, "zh-TW");
     expect(step.kind === "conflict" && step.message).toContain("env.WORK_INTELLIGENCE_DB 讓 MCP 不使用 App 的資料庫");
-    expect(planCodexMcpInstall(text, undefined, D, launcher, "/synthetic/checkout", undefined)).toMatchObject({
+    expect(planCodexMcpInstall(text, undefined, D, launcher, "/synthetic/checkout", undefined, "zh-TW")).toMatchObject({
       kind: "keep",
       owned: false,
     });
-    expect(planCodexMcpInstall(text, D, D, other, "/synthetic/checkout", undefined)).toEqual({
+    expect(planCodexMcpInstall(text, D, D, other, "/synthetic/checkout", undefined, "zh-TW")).toEqual({
       kind: "keep",
       owned: true,
       actions: [],
@@ -510,7 +510,7 @@ describe("Codex MCP ownership by key path: removal corpus", () => {
       "Codex config.toml 的 mcp_servers.work-intelligence.args 已在設定後被修改；保留且不解除安裝。",
     ],
   ] as const)("%s", (_name, text, recorded, kind, result) => {
-    const step = planCodexMcpRemoval(text, recorded);
+    const step = planCodexMcpRemoval(text, recorded, "zh-TW");
     expect(step.kind).toBe(kind);
     if (step.kind === "remove") expect(step.next).toBe(result);
     if (step.kind === "keep") expect(step.message).toContain(result ?? "mcp_servers.work-intelligence.command");
@@ -555,7 +555,7 @@ describe("Codex MCP ownership by key path: random re-serialisations", () => {
     const rnd = random(730);
     for (let index = 0; index < N; index += 1) {
       const text = variant(rnd, SHIM, ["mcp"]);
-      const step = planCodexMcpRemoval(text, D);
+      const step = planCodexMcpRemoval(text, D, "zh-TW");
       expect(step.kind, text).toBe("remove");
       const before = parseTomlDocument(text) as { mcp_servers: Record<string, unknown> };
       delete before.mcp_servers["work-intelligence"];
@@ -996,7 +996,7 @@ describe("Codex MCP: a WORK_INTELLIGENCE_DB that is the App's database (round-3 
     const text = `${block(SHIM)}env = { WORK_INTELLIGENCE_DB = ${JSON.stringify(elsewhere)} }\n`;
     const recorded = { ...D, env: { WORK_INTELLIGENCE_DB: `${database}.old` } };
 
-    const step = planCodexMcpInstall(text, recorded, D, other, "/synthetic/checkout", {});
+    const step = planCodexMcpInstall(text, recorded, D, other, "/synthetic/checkout", {}, "zh-TW");
 
     expect(step.kind === "conflict" && step.message).toContain("env.WORK_INTELLIGENCE_DB 讓 MCP 不使用 App 的資料庫");
   });
@@ -1011,6 +1011,7 @@ describe("Codex MCP: a WORK_INTELLIGENCE_DB that is the App's database (round-3 
       other,
       "/synthetic/checkout",
       { appDatabase: `${database}/` },
+      "zh-TW",
     );
 
     expect(step).toEqual({ kind: "write", next: head, owned: true, actions: [dropped] });
@@ -1031,9 +1032,17 @@ describe("Codex MCP: a WORK_INTELLIGENCE_DB that is the App's database (round-3 
   ])("takes only the variable out of %s and keeps everything else", (_name, env, rest) => {
     const { database } = appFixture();
     const head = `model = "m"\n[mcp_servers.work-intelligence]\ncommand = ${JSON.stringify(SHIM)}\nargs = ["mcp"]\n`;
-    const step = planCodexMcpInstall(`${head}${env(database)}${MARKET}`, D, D, other, "/synthetic/checkout", {
-      appDatabase: database,
-    });
+    const step = planCodexMcpInstall(
+      `${head}${env(database)}${MARKET}`,
+      D,
+      D,
+      other,
+      "/synthetic/checkout",
+      {
+        appDatabase: database,
+      },
+      "zh-TW",
+    );
 
     expect(step).toEqual({ kind: "write", next: `${head}${rest}${MARKET}`, owned: true, actions: [dropped] });
   });
@@ -1056,7 +1065,7 @@ describe("Codex MCP: a WORK_INTELLIGENCE_DB that is the App's database (round-3 
     const elsewhere = `${database}.other`;
     writeFileSync(elsewhere, "");
     const text = `${block(SHIM)}env = { ${env(elsewhere, database)} }\n`;
-    const step = planCodexMcpInstall(text, D, D, other, "/synthetic/checkout", { appDatabase: database });
+    const step = planCodexMcpInstall(text, D, D, other, "/synthetic/checkout", { appDatabase: database }, "zh-TW");
 
     expect(step.kind === "conflict" && step.message).toContain(named);
     expect(step.kind === "conflict" && step.message).not.toContain("env.WORK_INTELLIGENCE_DB、");
@@ -1123,12 +1132,12 @@ describe("Codex MCP record migration (acceptance 8)", () => {
     ["no database", {}],
   ])("refuses a new record whose env holds %s", (_name, env) => {
     const parsed = parseManifest(manifest([{ id: "codexMcp", kind: "toml-keys", expected: { ...D, env } }]));
-    expect(parsed.conflict).toContain("未知項目");
+    expect(parsed.conflict?.("zh-TW")).toContain("未知項目");
   });
 
   it("refuses an old block that no longer parses instead of dropping the ownership it held", () => {
     const parsed = parseManifest(manifest([{ id: "codexMcp", kind: "toml-block", expected: "[mcp_servers\n" }]));
-    expect(parsed.conflict).toBe("Work Intelligence 安裝紀錄的 Codex MCP 項目無法讀取；保留且拒絕修改。");
+    expect(parsed.conflict?.("zh-TW")).toBe("Work Intelligence 安裝紀錄的 Codex MCP 項目無法讀取；保留且拒絕修改。");
     expect(parsed.manifest.components).toEqual([]);
   });
 
@@ -1136,6 +1145,6 @@ describe("Codex MCP record migration (acceptance 8)", () => {
     const parsed = parseManifest(
       manifest([{ id: "codexMcp", kind: "toml-keys", expected: { command: SHIM, args: [1] } }]),
     );
-    expect(parsed.conflict).toContain("未知項目");
+    expect(parsed.conflict?.("zh-TW")).toContain("未知項目");
   });
 });
