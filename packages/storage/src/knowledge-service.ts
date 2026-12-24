@@ -68,7 +68,7 @@ import {
   runAfterImmediateTransaction,
   runImmediateTransaction as runImmediateSqlTransaction,
 } from "./sqlite-transaction.js";
-import { readAuditPage, readFeedbackPage, readHistoryCursorPage } from "./knowledge-history-pages.js";
+import { readAuditPage, readChangesPage, readFeedbackPage, readHistoryCursorPage } from "./knowledge-history-pages.js";
 import { keysetScope } from "./query/keyset.js";
 import { cleanList, knowledgeColumns, parseJson, toKnowledge, withKnowledgeDefaults } from "./session-record-codecs.js";
 import type { KnowledgeRow } from "./session-record-codecs.js";
@@ -1759,10 +1759,31 @@ export class KnowledgeService {
       });
     }
 
+    if (input.view === "changes") {
+      // The record itself is not read: only that this project holds it.
+      const held = this.db
+        .prepare("SELECT 1 FROM knowledge WHERE id = ? AND project_id = ?")
+        .get(input.knowledgeId, decision.project.id);
+      if (!held) return { outcome: "not_found", knowledgeId: input.knowledgeId };
+      const changes = readChangesPage(this.db, input.knowledgeId, decision.project.id, {
+        cursor: input.cursor,
+        limit: input.limit,
+      });
+      return "outcome" in changes ? changes : { outcome: "knowledge_changes", knowledgeId: input.knowledgeId, changes };
+    }
+
     const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, decision.project.id) as
       KnowledgeRow | undefined;
     if (!row) {
       return { outcome: "not_found", knowledgeId: input.knowledgeId };
+    }
+    if (input.view === "current") {
+      const { id, name } = decision.project;
+      return {
+        outcome: "knowledge_current",
+        project: { id, name },
+        knowledge: this.withKnowledgeTrust(toKnowledge(row)),
+      };
     }
 
     const scope = keysetScope(this.db);

@@ -48,6 +48,7 @@ import {
   handoffImportApplyInputSchema,
   handoffImportOptionsSchema,
   mcpKnowledgeHistoryQuerySchema,
+  mcpKnowledgeHistoryQuerySchemaBase,
   knowledgePageContextQuerySchema,
   knowledgePageContextQuerySchemaBase,
   markKnowledgePageCheckedInputSchema,
@@ -1738,8 +1739,8 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_knowledge_history", {
     title: "Get Knowledge audit history",
     description:
-      "Return the immutable audit history for one Knowledge item (created, updated, archived, restored snapshots with changed fields) and its confirmations (a withdrawn one carries reversedAt and counts for nothing), newest first, as pages history and feedback ({ items, completeness }). A page that is not complete carries completeness.nextCursor: pass it as cursor to read only that list's next page (outcome knowledge_history_page). knowledgeId is enough; projectRoot is optional, and a project that does not own the Knowledge answers not_found. The policy gate runs before anything of the Knowledge is read; non-tracked projects are skipped quietly.",
-    inputShape: mcpKnowledgeHistoryQuerySchema.shape,
+      "Return the immutable audit history for one Knowledge item (created, updated, archived, restored snapshots with changed fields) and its confirmations (a withdrawn one carries reversedAt and counts for nothing), newest first, as pages history and feedback ({ items, completeness }). A page that is not complete carries completeness.nextCursor: pass it as cursor to read only that list's next page (outcome knowledge_history_page). view current answers what holds now: the record with its trust, reading no history. view changes answers what changed: newest first as changes, each with action, occurredAt, changedFields and before and after of those fields only (a creation: the first record as after), so limit 1 is the latest change. The default full is the history described above. knowledgeId is enough; projectRoot is optional, and a project that does not own the Knowledge answers not_found. The policy gate runs before anything of the Knowledge is read; non-tracked projects are skipped quietly.",
+    inputShape: mcpKnowledgeHistoryQuerySchemaBase.shape,
     schema: mcpKnowledgeHistoryQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid knowledge history query.",

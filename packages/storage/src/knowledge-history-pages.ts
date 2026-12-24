@@ -3,18 +3,20 @@ import {
   KEYSET_CURSOR_SHAPES,
   type Completeness,
   type KnowledgeAuditRecord,
+  type KnowledgeChange,
   type KnowledgeFeedbackKind,
   type KnowledgeFeedbackRecord,
+  type KnowledgeRecord,
 } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { keysetScope, runKeyset, type KeysetScope, type KeysetSpec } from "./query/keyset.js";
 import { SESSION_TITLE_SQL } from "./query/single-candidate.js";
-import { toKnowledgeAudit, type KnowledgeAuditRow } from "./session-record-codecs.js";
+import { parseJson, toKnowledgeAudit, type KnowledgeAuditRow } from "./session-record-codecs.js";
 
 const HISTORY_PAGE_DEFAULT = 100;
 const HISTORY_PAGE_MAX = 200;
 
-type AuditKeyRow = KnowledgeAuditRow & { sequence: number; walk_seq: number };
+type AuditKeyRow = { occurred_at: string; sequence: number; walk_seq: number };
 
 interface FeedbackRow {
   id: string;
@@ -66,6 +68,29 @@ export interface HistoryPageRequest {
 export type HistoryPage<Item> =
   { items: Item[]; completeness: Completeness } | { outcome: "invalid_cursor"; reason: string };
 
+/** One page of a Knowledge's audit rows, newest first, with the columns the reader asks for beside the key. */
+function auditRows<Row extends AuditKeyRow>(
+  db: DatabaseSync,
+  knowledgeId: string,
+  projectId: string,
+  request: HistoryPageRequest,
+  scope: KeysetScope,
+  columns: string,
+) {
+  return runKeyset<Row>(
+    db,
+    KNOWLEDGE_AUDIT_BY_OCCURRED,
+    { ...request, filter: { knowledgeId, projectId } },
+    (plan) => ({
+      sql: `SELECT ${columns}, a.occurred_at, a.sequence, a.walk_seq
+            FROM ${throughIndex("idx_knowledge_audit_knowledge_occurred", "a")}
+            WHERE a.knowledge_id = ? AND a.project_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+      parameters: [knowledgeId, projectId, ...plan.whereParameters],
+    }),
+    scope,
+  );
+}
+
 export function readAuditPage(
   db: DatabaseSync,
   knowledgeId: string,
@@ -73,21 +98,68 @@ export function readAuditPage(
   request: HistoryPageRequest,
   scope: KeysetScope = keysetScope(db),
 ): HistoryPage<KnowledgeAuditRecord> {
-  const page = runKeyset(
+  const page = auditRows<KnowledgeAuditRow & AuditKeyRow>(
     db,
-    KNOWLEDGE_AUDIT_BY_OCCURRED,
-    { ...request, filter: { knowledgeId, projectId } },
-    (plan) => ({
-      sql: `SELECT a.id, a.knowledge_id, a.project_id, a.action, a.before_json, a.after_json, a.changed_fields_json,
-                   a.occurred_at, a.sequence, a.walk_seq
-            FROM ${throughIndex("idx_knowledge_audit_knowledge_occurred", "a")}
-            WHERE a.knowledge_id = ? AND a.project_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
-      parameters: [knowledgeId, projectId, ...plan.whereParameters],
-    }),
+    knowledgeId,
+    projectId,
+    request,
     scope,
+    "a.id, a.knowledge_id, a.project_id, a.action, a.before_json, a.after_json, a.changed_fields_json",
   );
   if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
   return { items: page.items.map(toKnowledgeAudit), completeness: page.completeness };
+}
+
+/** `snapshot`'s values of the row's changed fields, taken in SQL so that the fields left as they were stay there. */
+function changedValuesSql(snapshot: "a.before_json" | "a.after_json"): string {
+  return `(SELECT json_group_object(field.value, ${snapshot} -> field.value)
+           FROM json_each(a.changed_fields_json) AS field WHERE (${snapshot} -> field.value) IS NOT NULL)`;
+}
+
+interface ChangeRow extends AuditKeyRow {
+  id: string;
+  action: KnowledgeChange["action"];
+  changed_fields_json: string;
+  before_values: string | null;
+  after_values: string | null;
+}
+
+function toKnowledgeChange(row: ChangeRow): KnowledgeChange {
+  const changedFields = parseJson<string[]>(row.changed_fields_json, []);
+  const values = (stored: string): Partial<KnowledgeRecord> => {
+    const snapshot = parseJson<Partial<KnowledgeRecord>>(stored, {});
+    // An older snapshot carries no appliesTo; the history reads it as empty (`withKnowledgeDefaults`).
+    return changedFields.includes("appliesTo") || row.action === "created" ? { appliesTo: [], ...snapshot } : snapshot;
+  };
+  return {
+    id: row.id,
+    action: row.action,
+    occurredAt: row.occurred_at,
+    changedFields,
+    ...(row.before_values === null ? {} : { before: values(row.before_values) }),
+    after: values(row.after_values ?? "{}"),
+  };
+}
+
+export function readChangesPage(
+  db: DatabaseSync,
+  knowledgeId: string,
+  projectId: string,
+  request: HistoryPageRequest,
+): HistoryPage<KnowledgeChange> {
+  const page = auditRows<ChangeRow>(
+    db,
+    knowledgeId,
+    projectId,
+    request,
+    keysetScope(db),
+    `a.id, a.action, a.changed_fields_json,
+     CASE WHEN a.action <> 'created' AND a.before_json IS NOT NULL THEN ${changedValuesSql("a.before_json")} END
+       AS before_values,
+     CASE WHEN a.action = 'created' THEN a.after_json ELSE ${changedValuesSql("a.after_json")} END AS after_values`,
+  );
+  if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+  return { items: page.items.map(toKnowledgeChange), completeness: page.completeness };
 }
 
 export function readFeedbackPage(

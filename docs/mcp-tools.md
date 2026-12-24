@@ -767,6 +767,17 @@ Knowledge 會出現在 「工作知識」頁、Session 面板的 Knowledge 區�
 
 查詢單筆 Knowledge 的不可變 audit history。只需要 `knowledgeId`（Knowledge id 跨專案唯一）；`projectRoot`（或 `projectId`）可省略，給了不是這筆所屬的專案回 `not_found`。所屬專案的政策閘門在讀取任何 Knowledge 欄位前執行；結果會依最新到最舊回傳建立、更新、封存或恢復事件，包含 `before`、`after` 與 `changedFields`，另有 `feedback`（最新到最舊的確認與推翻，附 Session id 與標題；被撤回的確認也列出並帶 `reversedAt`，不計入 `evidence` 的確認數）。兩者都是分頁物件 `{ items, completeness }`，`limit` 為每頁筆數（1–200，預設 100）；還有下一頁時該清單帶 `completeness`（`partial` 與 `nextCursor`），讀完則省略。把 `nextCursor` 當 `cursor` 再呼叫一次，回傳 `outcome: "knowledge_history_page"`、`list`（`history` 或 `feedback`）與那份清單的下一頁。同一毫秒內的 audit 依寫入順序排列。既有 audit 功能加入前建立的 Knowledge 不會被猜測補造歷史，會從下一次變更開始留下快照；unregistered、paused、ignored 專案會安靜回傳 `outcome: "skipped"`。
 
+`view` 決定回傳多少（預設 `full`，即上一段的完整歷史；REST 只有完整歷史）：
+
+| `view` | 回傳 | 用在 |
+| --- | --- | --- |
+| `current` | `{ outcome: "knowledge_current", project: { id, name }, knowledge }`，`knowledge` 是現行一筆與可信度訊號；不讀任何稽核事件，讀取量與歷史長度無關。帶 `cursor` 會被拒絕 | 「現在的做法是什麼、適用在哪裡、要不要複查」 |
+| `changes` | `{ outcome: "knowledge_changes", knowledgeId, changes }`，新到舊；每個事件只有 `id`、`action`、`occurredAt`、`changedFields` 與這些欄位的 `before`、`after`（建立事件的 `after` 是初始完整內容）。沒有改到的欄位（例如只更新確認時間時的正文）不在回應裡。分頁與 cursor 和 `history` 相同；沒有歷史的舊資料回空清單 | 「上次改了什麼」（`limit: 1`） |
+
+```json
+{ "knowledgeId": "<Knowledge id>", "view": "current" }
+```
+
 「工作知識」頁每筆記錄的「更多」選單都有「變更紀錄」，顯示同一套前後快照。
 
 ## `work_get_graph`

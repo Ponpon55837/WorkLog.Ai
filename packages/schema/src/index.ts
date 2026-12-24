@@ -1760,7 +1760,13 @@ export const knowledgeHistoryQuerySchema = z.object({
   cursor: cursorSchema.optional(),
 });
 /** The Agent's read: a Knowledge id is unique across projects, so its project may be left out. */
-export const mcpKnowledgeHistoryQuerySchema = knowledgeHistoryQuerySchema.partial({ projectRoot: true });
+export const mcpKnowledgeHistoryQuerySchemaBase = knowledgeHistoryQuerySchema.partial({ projectRoot: true }).extend({
+  view: z.enum(["full", "current", "changes"]).default("full"),
+});
+export const mcpKnowledgeHistoryQuerySchema = mcpKnowledgeHistoryQuerySchemaBase.refine(
+  (query) => query.view !== "current" || query.cursor === undefined,
+  { path: ["cursor"], message: "cursor does not apply to view current, which answers with one record." },
+);
 
 export const graphQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000).optional(),

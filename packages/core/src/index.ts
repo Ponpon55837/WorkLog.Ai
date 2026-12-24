@@ -1248,6 +1248,35 @@ export interface KnowledgeHistoryQuery {
   limit?: number;
   /** A `nextCursor` from either list; the answer is then that list's next page alone. */
   cursor?: string;
+  /** `current` answers with the record as it is, `changes` with what each audit row changed; default `full`. */
+  view?: "full" | "current" | "changes";
+}
+
+/** The record as it is now, with its trust; no audit row is read. */
+export interface KnowledgeCurrentResult {
+  outcome: "knowledge_current";
+  project: Pick<ProjectRecord, "id" | "name">;
+  knowledge: KnowledgeRecord;
+}
+
+/**
+ * One audit row without what it left as it was: `before` and `after` hold the fields of `changedFields` (a field the
+ * snapshot does not carry is left out), and a creation holds the whole first record as `after`.
+ */
+export interface KnowledgeChange {
+  id: string;
+  action: KnowledgeAuditAction;
+  occurredAt: string;
+  changedFields: string[];
+  before?: Partial<KnowledgeRecord>;
+  after: Partial<KnowledgeRecord>;
+}
+
+/** The changes, newest first, paged by the cursor of the audit history. */
+export interface KnowledgeChangesResult {
+  outcome: "knowledge_changes";
+  knowledgeId: string;
+  changes: Page<KnowledgeChange>;
 }
 
 export interface KnowledgeHistoryQueryResult {
@@ -1284,6 +1313,8 @@ export interface KnowledgeHistorySkippedResult extends Omit<KnowledgeSkippedResu
 export type KnowledgeHistoryResult =
   | KnowledgeHistoryQueryResult
   | KnowledgeHistoryPageResult
+  | KnowledgeCurrentResult
+  | KnowledgeChangesResult
   | KnowledgeHistoryNotFoundResult
   | KnowledgeHistorySkippedResult
   | { outcome: "invalid_cursor"; reason: string };
