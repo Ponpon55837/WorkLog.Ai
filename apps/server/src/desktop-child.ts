@@ -32,6 +32,7 @@ import {
   type RevalidationFailureReason,
 } from "./database-preflight.js";
 import { StartApiError, startApi, type StartApiOptions, type StartedApi } from "./start-api.js";
+import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 
 export interface DesktopChildHost {
   readonly pid: number;
@@ -579,15 +580,20 @@ function processHost(): DesktopChildHost {
   };
 }
 
+const NO_PARENT: Record<DisplayLanguage, string> = {
+  "zh-TW":
+    "這個入口只供 Work Intelligence 桌面 App 使用，需要由它的父程序以 IPC 啟動；一般使用請執行 work-intelligence start。",
+  "en-US":
+    "This entry point is only for the Work Intelligence desktop App and must be started by its parent process over IPC; for ordinary use run work-intelligence start.",
+};
+
 export async function runDesktopChild(
   host?: DesktopChildHost,
   dependencies?: DesktopChildDependencies,
 ): Promise<number> {
   const resolved = host ?? (process.send ? processHost() : undefined);
   if (!resolved) {
-    console.error(
-      "這個入口只供 Work Intelligence 桌面 App 使用，需要由它的父程序以 IPC 啟動；一般使用請執行 work-intelligence start。",
-    );
+    console.error(NO_PARENT[processLanguage()]);
     return 2;
   }
   new DesktopChild(resolved, dependencies).begin();

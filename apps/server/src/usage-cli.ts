@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import type { ProjectRecord } from "@work-intelligence/core";
 import { commandName } from "@work-intelligence/shared";
 import {
@@ -9,9 +10,10 @@ import {
   type UsageProjectInput,
 } from "@work-intelligence/shared/agent-usage";
 import { canonicalizeProjectRoot, isPathWithinProject, type WorkIntelligenceStore } from "@work-intelligence/storage";
-import { CLI_DASH_HELP, checkCliArgs, type ParsedCliArgs } from "./cli-args.js";
+import { cliDashHelp, checkCliArgs, type ParsedCliArgs } from "./cli-args.js";
 import { buildUsageResponse } from "./usage-response.js";
 import { runUsageScan, USAGE_SCAN_TIMEOUT_MS, type UsageScanContext } from "./usage-scan.js";
+import type { TextTable } from "./text-table.js";
 
 interface UsageCliDependencies {
   withStore: <T>(task: (store: WorkIntelligenceStore) => T) => T;
@@ -19,8 +21,8 @@ interface UsageCliDependencies {
   log: (message: string) => void;
   error: (message: string) => void;
   context: UsageScanContext;
-  locale?: "en" | "zh-TW";
   standalone?: boolean;
+  language: DisplayLanguage;
 }
 
 interface UsageOptions {
@@ -35,9 +37,10 @@ interface UsageOptions {
 const USAGE_EXIT_CODE = 2;
 
 /** @internal test-only */
-export function usageHelp(standalone?: boolean): string {
-  return `用法：
-  ${commandName("usage:report", standalone)} [--project <名稱或根目錄>]... [--all] [--since <ISO>] [--until <ISO>] [--json] [--for-agent]
+export const TEXT = {
+  usage: {
+    "zh-TW": (command: string, dashHelp: string) => `用法：
+  ${command} [--project <名稱或根目錄>]... [--all] [--since <ISO>] [--until <ISO>] [--json] [--for-agent]
 
 統計本機 Claude Code／Codex 紀錄的 Agent 用量（只有次數、token 與工具名稱，不含訊息內容或路徑）。
   --project <名稱或根目錄>   只統計這個記錄中的專案（可重複）；預設為目前資料夾所在的專案，找不到則為全部
@@ -45,22 +48,73 @@ export function usageHelp(standalone?: boolean): string {
   --since <ISO> / --until <ISO>   時間範圍
   --json                     輸出彙總 JSON（與 Dashboard 相同的欄位）
   --for-agent                輸出可貼給 Agent 的純文字報告
-${CLI_DASH_HELP}`;
+${dashHelp}`,
+    "en-US": (command: string, dashHelp: string) => `Usage:
+  ${command} [--project <name or root>]... [--all] [--since <ISO>] [--until <ISO>] [--json] [--for-agent]
+
+Count the Agent usage recorded by local Claude Code / Codex logs (only counts, tokens and tool names; no message content or paths).
+  --project <name or root>   count only this tracked project (repeatable); by default the project of the current folder, or all when there is none
+  --all                      count all tracked projects
+  --since <ISO> / --until <ISO>   time range
+  --json                     print the totals as JSON (the same fields as the Dashboard)
+  --for-agent                print a plain-text report you can paste to an Agent
+${dashHelp}`,
+  },
+  unknownArgument: {
+    "zh-TW": (argument: string) => `看不懂的參數：${argument}`,
+    "en-US": (argument: string) => `Unknown argument: ${argument}`,
+  },
+  rangeOnce: {
+    "zh-TW": () => "--since 與 --until 只能各指定一次。",
+    "en-US": () => "--since and --until can each be given only once.",
+  },
+  invalidTime: {
+    "zh-TW": (value: string) => `時間格式不正確：${value}`,
+    "en-US": (value: string) => `Invalid time format: ${value}`,
+  },
+  oneFormat: {
+    "zh-TW": () => "--json 與 --for-agent 只能擇一。",
+    "en-US": () => "Use only one of --json and --for-agent.",
+  },
+  projectNotFound: {
+    "zh-TW": (value: string) => `找不到記錄中的專案：${value}`,
+    "en-US": (value: string) => `No tracked project found: ${value}`,
+  },
+  noProjects: {
+    "zh-TW": () => "沒有記錄中的專案可以統計。",
+    "en-US": () => "There is no tracked project to count.",
+  },
+  timedOut: { "zh-TW": () => "逾時", "en-US": () => "timed out" },
+  aborted: { "zh-TW": () => "已取消", "en-US": () => "cancelled" },
+  readFailed: { "zh-TW": () => "讀取失敗", "en-US": () => "read failed" },
+  scanFailed: {
+    "zh-TW": (reason: string) => `無法統計 Agent 用量（${reason}）。`,
+    "en-US": (reason: string) => `Could not count Agent usage (${reason}).`,
+  },
+  errorLine: {
+    "zh-TW": (message: string) => `錯誤：${message}`,
+    "en-US": (message: string) => `Error: ${message}`,
+  },
+} satisfies TextTable;
+
+/** @internal test-only */
+export function usageHelp(standalone: boolean | undefined, language: DisplayLanguage): string {
+  return TEXT.usage[language](commandName("usage:report", standalone), cliDashHelp(language));
 }
 
 function toInput(project: ProjectRecord): UsageProjectInput {
   return { id: project.id, name: project.name, root: project.rootPath };
 }
 
-function readOptions(parsed: ParsedCliArgs): UsageOptions | string {
-  if (parsed.positionals.length > 0) return `看不懂的參數：${parsed.positionals[0]}`;
+function readOptions(parsed: ParsedCliArgs, language: DisplayLanguage): UsageOptions | string {
+  if (parsed.positionals.length > 0) return TEXT.unknownArgument[language](String(parsed.positionals[0]));
   const since = parsed.values.get("--since") ?? [];
   const until = parsed.values.get("--until") ?? [];
-  if (since.length > 1 || until.length > 1) return "--since 與 --until 只能各指定一次。";
+  if (since.length > 1 || until.length > 1) return TEXT.rangeOnce[language]();
   for (const value of [...since, ...until]) {
-    if (!Number.isFinite(Date.parse(value))) return `時間格式不正確：${value}`;
+    if (!Number.isFinite(Date.parse(value))) return TEXT.invalidTime[language](value);
   }
-  if (parsed.flags.has("--json") && parsed.flags.has("--for-agent")) return "--json 與 --for-agent 只能擇一。";
+  if (parsed.flags.has("--json") && parsed.flags.has("--for-agent")) return TEXT.oneFormat[language]();
   return {
     projects: [...(parsed.values.get("--project") ?? [])],
     all: parsed.flags.has("--all"),
@@ -79,7 +133,12 @@ function sameRoot(project: ProjectRecord, value: string, directory: string): boo
   }
 }
 
-function selectProjects(tracked: ProjectRecord[], options: UsageOptions, directory: string): ProjectRecord[] | string {
+function selectProjects(
+  tracked: ProjectRecord[],
+  options: UsageOptions,
+  directory: string,
+  language: DisplayLanguage,
+): ProjectRecord[] | string {
   if (options.all) return tracked;
   if (options.projects.length > 0) {
     const selected: ProjectRecord[] = [];
@@ -87,7 +146,7 @@ function selectProjects(tracked: ProjectRecord[], options: UsageOptions, directo
       const match = tracked.find(
         (project) => project.name === value || project.id === value || sameRoot(project, value, directory),
       );
-      if (!match) return `找不到記錄中的專案：${value}`;
+      if (!match) return TEXT.projectNotFound[language](value);
       if (!selected.includes(match)) selected.push(match);
     }
     return selected;
@@ -98,30 +157,32 @@ function selectProjects(tracked: ProjectRecord[], options: UsageOptions, directo
 }
 
 export async function runUsageCommand(args: readonly string[], dependencies: UsageCliDependencies): Promise<number> {
-  const check = checkCliArgs(args, {
-    flags: ["--all", "--json", "--for-agent"],
-    valued: ["--project", "--since", "--until"],
-  });
+  const { language } = dependencies;
+  const check = checkCliArgs(
+    args,
+    { flags: ["--all", "--json", "--for-agent"], valued: ["--project", "--since", "--until"] },
+    language,
+  );
   if (check.kind === "help") {
-    dependencies.log(usageHelp(dependencies.standalone));
+    dependencies.log(usageHelp(dependencies.standalone, language));
     return 0;
   }
-  const options = check.kind === "error" ? check.message : readOptions(check);
+  const options = check.kind === "error" ? check.message : readOptions(check, language);
   if (typeof options === "string") {
-    dependencies.error(`錯誤：${options}\n\n${usageHelp(dependencies.standalone)}`);
+    dependencies.error(`${TEXT.errorLine[language](options)}\n\n${usageHelp(dependencies.standalone, language)}`);
     return USAGE_EXIT_CODE;
   }
   try {
     const tracked = dependencies.withStore((store) =>
       store.listProjects().filter((project) => project.status === "tracked"),
     );
-    const projects = selectProjects(tracked, options, dependencies.invocationDirectory);
+    const projects = selectProjects(tracked, options, dependencies.invocationDirectory, language);
     if (typeof projects === "string") {
-      dependencies.error(`錯誤：${projects}`);
+      dependencies.error(TEXT.errorLine[language](projects));
       return 1;
     }
     if (projects.length === 0) {
-      dependencies.error("錯誤：沒有記錄中的專案可以統計。");
+      dependencies.error(TEXT.errorLine[language](TEXT.noProjects[language]()));
       return 1;
     }
     const started = Date.now();
@@ -136,7 +197,8 @@ export async function runUsageCommand(args: readonly string[], dependencies: Usa
       dependencies.context,
       { deadlineMs: started + USAGE_SCAN_TIMEOUT_MS },
     );
-    const locale = dependencies.locale ?? (/^zh/i.test(process.env.LANG ?? "") ? "zh-TW" : "en");
+    // The JSON and the Agent report name English `en`.
+    const locale = language === "en-US" ? "en" : "zh-TW";
     const range = { since: options.since ?? null, until: options.until ?? null };
     const names = projects.map((project) => project.name);
     const namesById = Object.fromEntries(tracked.map((project) => [project.id, project.name]));
@@ -171,9 +233,13 @@ export async function runUsageCommand(args: readonly string[], dependencies: Usa
     return 0;
   } catch (error) {
     // Only the kind of failure is printed: file-system error messages embed paths.
-    const reason =
-      error instanceof UsageScanTimeoutError ? "逾時" : error instanceof UsageScanAbortedError ? "已取消" : "讀取失敗";
-    dependencies.error(`錯誤：無法統計 Agent 用量（${reason}）。`);
+    const cause =
+      error instanceof UsageScanTimeoutError
+        ? "timedOut"
+        : error instanceof UsageScanAbortedError
+          ? "aborted"
+          : "readFailed";
+    dependencies.error(TEXT.errorLine[language](TEXT.scanFailed[language](TEXT[cause][language]())));
     return 1;
   }
 }

@@ -29,6 +29,7 @@ function createHarness(
     pnpmVersion: () => "11.16.0",
     requiredPnpm: "11.16.0",
     interactive: true,
+    language: "zh-TW",
     serviceState: async () => "not_installed",
     log: (message) => output.push(message),
     error: (message) => errors.push(message),

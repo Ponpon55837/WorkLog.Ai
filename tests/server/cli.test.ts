@@ -723,8 +723,8 @@ describe("database CLI option safety", () => {
     expect(messages.error.join("\n")).toContain("--out 的值不可以像選項：-x.json");
     expect(messages.error.join("\n")).toContain("--out=-x.json");
 
-    expect(databaseUsage(false)).toContain("./-name");
-    expect(databaseUsage(false, "export")).toContain("--選項=-值");
+    expect(databaseUsage(false, undefined, "zh-TW")).toContain("./-name");
+    expect(databaseUsage(false, "export", "zh-TW")).toContain("--選項=-值");
   });
 
   it("refuses extra positional arguments to backup instead of ignoring them", async () => {
@@ -896,6 +896,7 @@ describe("database in-use diagnosis", () => {
 
   it("lists the running server and the Agent MCP connection count", async () => {
     const result = await runBusy("maintain", {
+      language: "zh-TW",
       port: 3999,
       probeServer: async () => true,
       getServiceStatus: () => ({ state: "unavailable" }),
@@ -912,6 +913,7 @@ describe("database in-use diagnosis", () => {
 
   it("describes the login service stop and restore steps when the service is running", async () => {
     const result = await runBusy("maintain", {
+      language: "zh-TW",
       platform: "win32",
       probeServer: async () => true,
       getServiceStatus: () => ({ state: "running" }),
@@ -926,6 +928,7 @@ describe("database in-use diagnosis", () => {
 
   it("does not suggest Ctrl+C for a running macOS or Linux service", async () => {
     const result = await runBusy("maintain", {
+      language: "zh-TW",
       platform: "linux",
       probeServer: async () => true,
       getServiceStatus: () => ({ state: "running" }),
@@ -938,6 +941,7 @@ describe("database in-use diagnosis", () => {
 
   it("suggests Ctrl+C when the server is not the login service", async () => {
     const result = await runBusy("maintain", {
+      language: "zh-TW",
       probeServer: async () => true,
       getServiceStatus: () => ({ state: "not_installed" }),
       getMcpStatus: () => ({ activeProcesses: 0, monitoringAvailable: true }),
@@ -948,6 +952,7 @@ describe("database in-use diagnosis", () => {
 
   it("lists both stop methods when the service status query throws", async () => {
     const result = await runBusy("maintain", {
+      language: "zh-TW",
       probeServer: async () => true,
       getServiceStatus: () => {
         throw new Error("query failed");
@@ -961,6 +966,7 @@ describe("database in-use diagnosis", () => {
 
   it("reports only the MCP connections when the server is stopped (redact --apply)", async () => {
     const result = await runBusy("redact", {
+      language: "zh-TW",
       probeServer: async () => false,
       getMcpStatus: () => ({ activeProcesses: 1, monitoringAvailable: true }),
     });
@@ -972,6 +978,7 @@ describe("database in-use diagnosis", () => {
 
   it("suggests other programs when nothing is detected", async () => {
     const result = await runBusy("maintain", {
+      language: "zh-TW",
       probeServer: async () => false,
       getMcpStatus: () => ({ activeProcesses: 0, monitoringAvailable: true }),
     });
@@ -981,6 +988,7 @@ describe("database in-use diagnosis", () => {
 
   it("says the MCP count is unknown when monitoring is unavailable", async () => {
     const result = await runBusy("maintain", {
+      language: "zh-TW",
       probeServer: async () => false,
       getMcpStatus: () => ({ activeProcesses: 0, monitoringAvailable: false }),
     });
@@ -989,6 +997,7 @@ describe("database in-use diagnosis", () => {
 
   it("keeps the original error and exit code when the probes themselves throw", async () => {
     const result = await runBusy("maintain", {
+      language: "zh-TW",
       probeServer: async () => {
         throw new Error("probe failed");
       },

@@ -47,7 +47,8 @@ import {
   type HookInstallation,
   unknownHookInstallation,
 } from "@work-intelligence/agent-setup";
-import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import { DOCTOR_TEXT } from "./doctor-text.js";
 
 const ROOT_DIRECTORY = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const PACKAGE_MANAGER_SCHEMA = z.string().regex(/^pnpm@\d+\.\d+\.\d+(?:\+.*)?$/);
@@ -344,27 +345,25 @@ function inspectClaudeMcpState(homeDirectory: string): McpRegistrationInspection
   return mcpRegistrationOf(server);
 }
 
-function hookEntryTarget(installation: HookInstallation, script: string): string {
+function hookEntryTarget(installation: HookInstallation, script: string, language: DisplayLanguage): string {
   const sources = new Set(installation.events.map((event) => (event.state === "installed" ? event.source : null)));
   const launcher = sources.has("app");
   const checkout = sources.has("checkout");
-  if (launcher && checkout) return `指向桌面 App 啟動器或 ${script}`;
-  if (launcher) return "指向桌面 App 啟動器";
-  if (checkout) return `指向 ${script}`;
-  return "屬於 Work Intelligence";
+  if (launcher && checkout) return DOCTOR_TEXT.hookTargetBoth[language](script);
+  if (launcher) return DOCTOR_TEXT.hookTargetLauncher[language]();
+  if (checkout) return DOCTOR_TEXT.hookTargetScript[language](script);
+  return DOCTOR_TEXT.hookTargetOwn[language]();
 }
 
-function hookTargetLabel(source: AgentRegistrationSource | null): string {
-  return source === "app" ? "桌面 App 的啟動器" : "checkout 的 dist 腳本";
+function hookTargetLabel(source: AgentRegistrationSource | null, language: DisplayLanguage): string {
+  return source === "app" ? DOCTOR_TEXT.targetLauncher[language]() : DOCTOR_TEXT.targetCheckout[language]();
 }
 
-function staleHookDetail(installation: HookInstallation): string {
+function staleHookDetail(installation: HookInstallation, language: DisplayLanguage): string {
   const reason = installation.events.find((event) => event.required && event.state === "stale")?.reason;
-  if (reason === "shim-differs") return "hook 指向的 App 啟動器已不存在，或不是目前這份 App 的啟動器。";
-  if (reason === "script-missing") {
-    return "hook 指向的 dist 腳本已不存在；checkout 可能被移動或刪除，或尚未執行 pnpm build。";
-  }
-  return "hook 的設定已過期，沒有符合目前的事件與 matcher。";
+  if (reason === "shim-differs") return DOCTOR_TEXT.staleShim[language]();
+  if (reason === "script-missing") return DOCTOR_TEXT.staleScript[language]();
+  return DOCTOR_TEXT.staleConfig[language]();
 }
 
 function addMcpRegistrationFinding(
@@ -374,27 +373,22 @@ function addMcpRegistrationFinding(
   missingFix: string,
   unknownDetail: string,
   unknownFix: string,
+  language: DisplayLanguage,
 ): void {
   if (state === "registered") {
-    addFinding(findings, "ok", label, "全域設定已註冊 work-intelligence。");
+    addFinding(findings, "ok", label, DOCTOR_TEXT.mcpRegistered[language]());
   } else if (state === "direct") {
-    addFinding(
-      findings,
-      "warning",
-      label,
-      "work-intelligence 直接執行 apps/mcp/dist/index.js；每次 pnpm build 後都要重新連線 MCP。",
-      "執行 pnpm setup:agents 改用 apps/mcp/dist/launcher.js，之後的建置更新會自動切換，不必重新連線。",
-    );
+    addFinding(findings, "warning", label, DOCTOR_TEXT.mcpDirect[language](), DOCTOR_TEXT.mcpDirectFix[language]());
   } else if (state === "other") {
     addFinding(
       findings,
       "warning",
       label,
-      "work-intelligence 已登錄，但指令不是 Work Intelligence；它可能是舊設定、自訂指令，或指向已不存在的 checkout。",
-      `確認這個項目是否還需要。要改用 Work Intelligence：在桌面 App 的 Agent 頁選擇「改由桌面 App 管理…」，或執行 ${commandName("setup:agents")} 預覽後確認。`,
+      DOCTOR_TEXT.mcpOther[language](),
+      DOCTOR_TEXT.mcpOtherFix[language](commandName("setup:agents")),
     );
   } else if (state === "missing") {
-    addFinding(findings, "warning", label, "未找到全域 work-intelligence MCP 註冊。", missingFix);
+    addFinding(findings, "warning", label, DOCTOR_TEXT.mcpMissing[language](), missingFix);
   } else {
     addFinding(findings, "warning", label, unknownDetail, unknownFix);
   }
@@ -549,13 +543,16 @@ async function checkApi(port: number): Promise<"healthy" | "occupied" | "offline
   return (await portIsAvailable(port)) ? "offline" : "occupied";
 }
 
-function readPackageManagerVersion(): { required: string; installed?: string } {
-  let required = "未知";
+function readPackageManagerVersion(language: DisplayLanguage): { required: string; installed?: string } {
+  let required = DOCTOR_TEXT.unknown[language]();
   try {
     const rootPackage: unknown = JSON.parse(readFileSync(join(ROOT_DIRECTORY, "package.json"), "utf8"));
     const parsed = ROOT_PACKAGE_SCHEMA.safeParse(rootPackage);
     if (parsed.success) {
-      required = parsed.data.packageManager?.slice("pnpm@".length).split("+")[0] ?? parsed.data.engines?.pnpm ?? "未知";
+      required =
+        parsed.data.packageManager?.slice("pnpm@".length).split("+")[0] ??
+        parsed.data.engines?.pnpm ??
+        DOCTOR_TEXT.unknown[language]();
     }
   } catch {
     // Report an unknown requirement without exposing the file contents.
@@ -627,27 +624,25 @@ async function probeSqlite(): Promise<SqliteProbe> {
  * on the same comparison). Otherwise a warning when its SQLite has the WAL-reset bug, judged by the same status
  * `/api/health` and `/api/system/status` report; a Node.js linked against an older system SQLite gets here.
  */
-export function nodeFinding(nodeVersion: string, sqlite: SqliteProbe): DoctorFinding {
+export function nodeFinding(nodeVersion: string, sqlite: SqliteProbe, language: DisplayLanguage): DoctorFinding {
   const missing = !sqlite.sqlite
-    ? "缺少內建的 node:sqlite"
+    ? DOCTOR_TEXT.nodeNoSqlite[language]()
     : !sqlite.fts5
-      ? "SQLite 缺少搜尋索引需要的 FTS5"
+      ? DOCTOR_TEXT.nodeNoFts5[language]()
       : unsupportedNodeMessage(SUPPORTED_NODE_RANGE, nodeVersion) !== undefined
-        ? `目前版本不在支援範圍 ${SUPPORTED_NODE_RANGE}`
+        ? DOCTOR_TEXT.nodeOutOfRange[language](SUPPORTED_NODE_RANGE)
         : undefined;
   const walReset = sqlite.version ? getSqliteRuntimeStatus(sqlite.version) : undefined;
   const walResetAffected = walReset !== undefined && !walReset.walResetFixed;
+  const wal = walReset ? { version: walReset.version, affected: walResetAffected } : undefined;
   return {
     severity: missing ? "error" : walResetAffected ? "warning" : "ok",
     title: "Node.js",
-    detail:
-      `目前版本 ${nodeVersion}，node:sqlite ${sqlite.sqlite ? "可用" : "無法使用"}，FTS5 ${sqlite.fts5 ? "可用" : "無法使用"}` +
-      `${walReset ? `，SQLite ${walReset.version}${walResetAffected ? "（可能受 WAL-reset 資料庫損毀問題影響）" : ""}` : ""}` +
-      `；需要 Node.js ${SUPPORTED_NODE_RANGE}。`,
+    detail: DOCTOR_TEXT.nodeDetail[language](nodeVersion, sqlite.sqlite, sqlite.fts5, wal, SUPPORTED_NODE_RANGE),
     recommendation: missing
-      ? `請改用符合 ${SUPPORTED_NODE_RANGE} 的 Node.js（原因：${missing}）。`
+      ? DOCTOR_TEXT.nodeMissingFix[language](SUPPORTED_NODE_RANGE, missing)
       : walResetAffected
-        ? `請改用符合 ${SUPPORTED_NODE_RANGE} 的官方 Node.js，它內建已修正的 SQLite；若 Node.js 使用系統的 SQLite，${walReset.fixedIn ? `請讓它達到 ${walReset.fixedIn} 以上。` : "請升級到已修正 WAL-reset 的版本。"}`
+        ? DOCTOR_TEXT.nodeWalFix[language](SUPPORTED_NODE_RANGE, walReset.fixedIn ?? undefined)
         : undefined,
   };
 }
@@ -666,16 +661,16 @@ export function wideDatabasePermissions(databasePath: string): { path: string; m
   return wide;
 }
 
-function envFailure(): DoctorFinding {
+function envFailure(language: DisplayLanguage): DoctorFinding {
   return {
     severity: "error",
-    title: "環境設定",
-    detail: "WORK_INTELLIGENCE_DB、WORK_INTELLIGENCE_PORT 或 WORK_INTELLIGENCE_BACKUP_DIR 格式無效。",
-    recommendation: "請確認資料庫路徑非空，並讓 port 為 1 到 65535 的整數。",
+    title: DOCTOR_TEXT.envTitle[language](),
+    detail: DOCTOR_TEXT.envDetail[language](),
+    recommendation: DOCTOR_TEXT.envFix[language](),
   };
 }
 
-function addRootSqliteFinding(findings: DoctorFinding[], repositoryRoot: string): void {
+function addRootSqliteFinding(findings: DoctorFinding[], repositoryRoot: string, language: DisplayLanguage): void {
   let names: string[];
   try {
     names = readdirSync(repositoryRoot, { withFileTypes: true })
@@ -689,9 +684,9 @@ function addRootSqliteFinding(findings: DoctorFinding[], repositoryRoot: string)
   addFinding(
     findings,
     "warning",
-    "repo 根目錄的資料庫檔",
-    `repo 根目錄有 ${names.length} 個 SQLite 檔案：${names.join("、")}。`,
-    "這可能是路徑設定錯誤產生的資料庫；確認內容後自行搬移或刪除（診斷程序不會讀取或刪除它們）。",
+    DOCTOR_TEXT.rootDbTitle[language](),
+    DOCTOR_TEXT.rootDbDetail[language](names),
+    DOCTOR_TEXT.rootDbFix[language](),
   );
 }
 
@@ -758,35 +753,36 @@ export function inspectStandalonePackage(options: { packageRoot: string; libexec
 function addStandalonePackageFindings(
   findings: DoctorFinding[],
   options: { packageRoot: string; libexecRoot: string; appVersion: string },
+  language: DisplayLanguage,
 ): void {
   const inspection = inspectStandalonePackage(options);
-  const missingSummary =
-    inspection.missingFiles.slice(0, 8).join("、") +
-    (inspection.missingFiles.length > 8 ? " 等，共 " + inspection.missingFiles.length + " 項" : "");
-  const reinstall = "重新下載對應版本的 Work Intelligence 套件並覆蓋安裝。";
+  const missingSummary = DOCTOR_TEXT.missingSummary[language](
+    inspection.missingFiles.slice(0, 8),
+    inspection.missingFiles.length,
+  );
+  const reinstall = DOCTOR_TEXT.reinstall[language]();
   addFinding(
     findings,
     inspection.missingFiles.length === 0 ? "ok" : "warning",
-    "套件檔案",
+    DOCTOR_TEXT.packageFilesTitle[language](),
     inspection.missingFiles.length === 0
-      ? "server、MCP、Web 與 Agent 資源的必要檔案都完整。"
-      : "缺少必要檔案：" + missingSummary + "。",
+      ? DOCTOR_TEXT.packageFilesOk[language]()
+      : DOCTOR_TEXT.packageFilesMissing[language](missingSummary),
     inspection.missingFiles.length === 0 ? undefined : reinstall,
   );
   const { versions } = inspection;
+  const unreadable = DOCTOR_TEXT.unreadableVersion[language]();
   addFinding(
     findings,
     inspection.versionsAgree ? "ok" : "warning",
-    "套件版本",
+    DOCTOR_TEXT.packageVersionTitle[language](),
     inspection.versionsAgree
-      ? "執行中的程式、套件與 libexec 都是 " + versions.running + "。"
-      : "執行中的程式 " +
-          versions.running +
-          "，套件 package.json " +
-          (versions.package ?? "無法讀取") +
-          "，libexec " +
-          (versions.libexec ?? "無法讀取") +
-          "；版本不一致。",
+      ? DOCTOR_TEXT.packageVersionOk[language](versions.running)
+      : DOCTOR_TEXT.packageVersionMismatch[language](
+          versions.running,
+          versions.package ?? unreadable,
+          versions.libexec ?? unreadable,
+        ),
     inspection.versionsAgree ? undefined : reinstall,
   );
 }
@@ -802,8 +798,11 @@ export async function collectDoctorFindings(
     standalone?: boolean;
     packageRoot?: string;
     appVersion?: string;
+    /** Defaults to the language the process decided. */
+    language?: DisplayLanguage;
   } = {},
 ): Promise<DoctorFinding[]> {
+  const language = options.language ?? processLanguage();
   const environment = options.environment ?? process.env;
   const homeDirectory = options.homeDirectory ?? environment.HOME ?? environment.USERPROFILE ?? "";
   const repositoryRoot = options.repositoryRoot ?? ROOT_DIRECTORY;
@@ -813,40 +812,43 @@ export async function collectDoctorFindings(
   const findings: DoctorFinding[] = [];
 
   const sqlite = await probeSqlite();
-  findings.push(nodeFinding(process.versions.node, sqlite));
+  findings.push(nodeFinding(process.versions.node, sqlite, language));
 
   if (standalone) {
-    addStandalonePackageFindings(findings, {
-      packageRoot: options.packageRoot ?? resolve(repositoryRoot, ".."),
-      libexecRoot: repositoryRoot,
-      appVersion: options.appVersion ?? APP_VERSION,
-    });
+    addStandalonePackageFindings(
+      findings,
+      {
+        packageRoot: options.packageRoot ?? resolve(repositoryRoot, ".."),
+        libexecRoot: repositoryRoot,
+        appVersion: options.appVersion ?? APP_VERSION,
+      },
+      language,
+    );
   } else {
-    const packageManager = readPackageManagerVersion();
+    const packageManager = readPackageManagerVersion(language);
     const pnpmMatches = versionRequirementSatisfied(packageManager.installed, packageManager.required);
     addFinding(
       findings,
       pnpmMatches ? "ok" : "warning",
       "pnpm",
       packageManager.installed
-        ? "目前版本 " + packageManager.installed + "；專案要求 " + packageManager.required + "。"
-        : "無法取得 pnpm 版本；專案要求 " + packageManager.required + "。",
-      pnpmMatches ? undefined : `使用符合 package.json 要求的 pnpm 版本執行 pnpm install 與 ${cmd("check")}。`,
+        ? DOCTOR_TEXT.pnpmVersion[language](packageManager.installed, packageManager.required)
+        : DOCTOR_TEXT.pnpmUnknown[language](packageManager.required),
+      pnpmMatches ? undefined : DOCTOR_TEXT.pnpmFix[language](cmd("check")),
     );
 
     const missingDist = expectedDistFiles(repositoryRoot).filter(
       (path) => path.includes("*") || !existsSync(resolve(repositoryRoot, path)),
     );
-    const missingDistSummary =
-      missingDist.slice(0, 8).join("、") + (missingDist.length > 8 ? " 等，共 " + missingDist.length + " 項" : "");
+    const missingDistSummary = DOCTOR_TEXT.missingSummary[language](missingDist.slice(0, 8), missingDist.length);
     addFinding(
       findings,
       missingDist.length === 0 ? "ok" : "warning",
-      "Build 檔案",
+      DOCTOR_TEXT.buildTitle[language](),
       missingDist.length === 0
-        ? "server、MCP、Web 與 workspace 的必要 dist 檔案都完整。"
-        : "缺少必要 dist 檔案：" + missingDistSummary + "。",
-      missingDist.length === 0 ? undefined : "在專案根目錄執行 pnpm build。",
+        ? DOCTOR_TEXT.buildOk[language]()
+        : DOCTOR_TEXT.buildMissing[language](missingDistSummary),
+      missingDist.length === 0 ? undefined : DOCTOR_TEXT.buildFix[language](),
     );
   }
 
@@ -854,12 +856,7 @@ export async function collectDoctorFindings(
   const databaseDriveRelative = databaseSetting !== undefined && isDriveRelativePath(databaseSetting);
 
   if (standalone) {
-    addFinding(
-      findings,
-      "ok",
-      "登入自動啟動服務",
-      "獨立套件目前不管理登入自動啟動服務，診斷也不會查詢系統服務管理器。",
-    );
+    addFinding(findings, "ok", DOCTOR_TEXT.serviceTitle[language](), DOCTOR_TEXT.serviceStandalone[language]());
   } else {
     const mcpRuntime = getMcpRuntimeStatus(repositoryRoot);
     const mcpRuntimeHealthy =
@@ -869,12 +866,16 @@ export async function collectDoctorFindings(
       !mcpRuntime.updateAvailable;
     const mcpRuntimeDetail =
       mcpRuntime.updateAvailable && !mcpRuntime.restartRequired
-        ? `${mcpRuntime.updateAvailableProcesses} 個 MCP 連線有新版可用，仍可照常讀寫。`
+        ? DOCTOR_TEXT.mcpUpdatable[language](mcpRuntime.updateAvailableProcesses)
         : mcpRuntime.restartRequired
-          ? `${mcpRuntime.activeProcesses} 個可監測 MCP 連線中，${mcpRuntime.outdatedProcesses} 個需要重新連線。 ${mcpRuntime.message ?? ""}`.trim()
+          ? DOCTOR_TEXT.mcpRestart[language](
+              mcpRuntime.activeProcesses,
+              mcpRuntime.outdatedProcesses,
+              mcpRuntime.message ?? "",
+            )
           : mcpRuntime.activeProcesses > 0 && mcpRuntime.monitoringAvailable
-            ? `${mcpRuntime.activeProcesses} 個可監測 MCP 連線均使用目前建置。`
-            : (mcpRuntime.message ?? "無法確認 MCP runtime 狀態。");
+            ? DOCTOR_TEXT.mcpCurrent[language](mcpRuntime.activeProcesses)
+            : (mcpRuntime.message ?? DOCTOR_TEXT.mcpUnknown[language]());
     addFinding(
       findings,
       mcpRuntimeHealthy ? "ok" : "warning",
@@ -883,12 +884,12 @@ export async function collectDoctorFindings(
       mcpRuntimeHealthy
         ? undefined
         : mcpRuntime.restartRequired
-          ? "請在 Agent 用戶端重新連線 Work Intelligence MCP。"
+          ? DOCTOR_TEXT.mcpReconnect[language]()
           : mcpRuntime.updateAvailable
-            ? "目前契約相容，可照常讀寫；收尾後重新連線即可載入新版。"
+            ? DOCTOR_TEXT.mcpCompatible[language]()
             : mcpRuntime.monitoringAvailable
-              ? "尚無可監測的 MCP heartbeat；重新連線後可確認 Agent 使用的建置。"
-              : "請確認建置完成後重新執行 doctor。",
+              ? DOCTOR_TEXT.mcpNoHeartbeat[language]()
+              : DOCTOR_TEXT.mcpRebuild[language](),
     );
 
     // A drive-relative database path is reported as its own error below; keep the service probe from throwing on it.
@@ -903,15 +904,7 @@ export async function collectDoctorFindings(
       options.userServiceNode === undefined
         ? readUserServiceNode(serviceOptions)
         : (options.userServiceNode ?? undefined);
-    const userServiceNodeIssue = userServiceNodeProblem(userServiceNode, cmd("service:install"));
-    const userServiceLabel = {
-      running: "正在執行",
-      stopped: "已安裝但目前未執行",
-      invalid: "已安裝，但服務管理器無法載入服務設定",
-      not_installed: "尚未安裝",
-      unavailable: "無法判定服務管理器狀態",
-      unsupported: "此作業系統不支援自動啟動服務",
-    }[userService.state];
+    const userServiceNodeIssue = userServiceNodeProblem(userServiceNode, cmd("service:install"), language);
     const userServiceHealthy =
       (userService.state === "running" && userService.enabled !== false) ||
       userService.state === "not_installed" ||
@@ -919,23 +912,32 @@ export async function collectDoctorFindings(
     addFinding(
       findings,
       userServiceNodeIssue ? "error" : userServiceHealthy ? "ok" : "warning",
-      "登入自動啟動服務",
-      `${userService.manager ?? "服務管理器未提供"}；${userServiceLabel}。資料庫：${userService.databasePath}；備份：${userService.backupDirectory}；日誌：${userService.logPath}` +
-        `${userServiceNode ? `；Node.js：${userServiceNode.executable}（${userServiceNode.version ?? "無法執行"}）` : ""}。`,
+      DOCTOR_TEXT.serviceTitle[language](),
+      DOCTOR_TEXT.serviceDetail[language](
+        userService.manager ?? DOCTOR_TEXT.noManager[language](),
+        DOCTOR_TEXT.serviceState[language](userService.state),
+        userService.databasePath,
+        userService.backupDirectory,
+        userService.logPath,
+        userServiceNode && {
+          executable: userServiceNode.executable,
+          version: userServiceNode.version ?? DOCTOR_TEXT.cannotRun[language](),
+        },
+      ),
       userServiceNodeIssue
         ? userServiceNodeIssue
         : userService.state === "not_installed"
-          ? `如需在登入時自動啟動，請先執行 pnpm build，再執行 ${cmd("service:install")}。`
+          ? DOCTOR_TEXT.serviceInstallFix[language](cmd("service:install"))
           : userService.state === "invalid"
-            ? `執行 ${cmd("service:install")} 重新寫入服務設定；${cmd("service:restart")} 不會改寫設定，修不好這個狀態。`
+            ? DOCTOR_TEXT.serviceInvalidFix[language](cmd("service:install"), cmd("service:restart"))
             : userServiceHealthy
               ? undefined
-              : `執行 ${cmd("service:status")} 查看狀態；若服務已停止，可重新執行 ${cmd("service:install")}。`,
+              : DOCTOR_TEXT.serviceStatusFix[language](cmd("service:status"), cmd("service:install")),
     );
   }
 
   if (!parsedEnvironment.success) {
-    findings.push(envFailure());
+    findings.push(envFailure(language));
     return findings;
   }
 
@@ -943,70 +945,61 @@ export async function collectDoctorFindings(
     addFinding(
       findings,
       "error",
-      "資料庫路徑",
-      `WORK_INTELLIGENCE_DB 的值「${databaseSetting}」是磁碟相對路徑，反斜線可能被 shell 吃掉了。`,
-      "請改用正斜線，或以引號包住完整絕對路徑（PowerShell 中用單引號）。",
+      DOCTOR_TEXT.dbPathTitle[language](),
+      DOCTOR_TEXT.driveRelative[language](databaseSetting),
+      DOCTOR_TEXT.driveRelativeFix[language](),
     );
-    if (!standalone) addRootSqliteFinding(findings, repositoryRoot);
+    if (!standalone) addRootSqliteFinding(findings, repositoryRoot, language);
     return findings;
   }
   const dbPath = databasePathFor(repositoryRoot, { environment, home: homeDirectory || undefined, standalone });
   if (databaseSetting && !isAbsolute(databaseSetting) && databaseSetting !== ":memory:") {
     const base = standalone
-      ? `設定目錄 ${configDirectory({ environment, home: homeDirectory || undefined })}`
-      : "repo 根目錄";
-    addFinding(findings, "ok", "資料庫路徑", `WORK_INTELLIGENCE_DB 是相對路徑，已以${base}解析為 ${dbPath}。`);
+      ? DOCTOR_TEXT.configBase[language](configDirectory({ environment, home: homeDirectory || undefined }))
+      : DOCTOR_TEXT.repoRootBase[language]();
+    addFinding(findings, "ok", DOCTOR_TEXT.dbPathTitle[language](), DOCTOR_TEXT.relativePath[language](base, dbPath));
   }
-  if (!standalone) addRootSqliteFinding(findings, repositoryRoot);
+  if (!standalone) addRootSqliteFinding(findings, repositoryRoot, language);
   const database = await inspectDatabaseReadOnly(dbPath);
   const backupDirectory = resolveBackupDirectory(dbPath, parsedEnvironment.data.WORK_INTELLIGENCE_BACKUP_DIR);
   const latestBackup = findLatestAutomaticBackup(dbPath, backupDirectory);
-  const backupDetail = latestBackup ? latestBackup.toISOString() : "尚無自動備份";
+  const backupDetail = latestBackup ? latestBackup.toISOString() : DOCTOR_TEXT.noBackup[language]();
 
   if (database.state === "missing") {
     addFinding(
       findings,
       "warning",
-      "資料庫",
-      dbPath + " 尚未建立；最近自動備份：" + backupDetail + "。",
-      `第一次啟動 ${cmd("start")} 後會建立資料庫。`,
+      DOCTOR_TEXT.databaseTitle[language](),
+      DOCTOR_TEXT.dbMissing[language](dbPath, backupDetail),
+      DOCTOR_TEXT.dbMissingFix[language](cmd("start")),
     );
   } else if (database.state === "unreadable") {
     addFinding(
       findings,
       "error",
-      "資料庫",
-      dbPath + " 無法以唯讀模式檢查；大小與 schema 版本無法取得。",
-      `確認檔案權限與 SQLite 狀態，再用備份還原或執行 ${cmd("db:backup")}。`,
+      DOCTOR_TEXT.databaseTitle[language](),
+      DOCTOR_TEXT.dbUnreadable[language](dbPath),
+      DOCTOR_TEXT.dbUnreadableFix[language](cmd("db:backup")),
     );
   } else if (database.state === "unhealthy") {
     addFinding(
       findings,
       "error",
-      "資料庫",
-      dbPath +
-        "，大小 " +
-        formatBytes(database.bytes ?? 0) +
-        "，integrity_check 失敗，schema v" +
-        (database.schemaVersion ?? 0) +
-        "；最近自動備份：" +
-        backupDetail +
-        "。",
-      "停止寫入並檢查備份；診斷程序沒有修改資料庫。",
+      DOCTOR_TEXT.databaseTitle[language](),
+      DOCTOR_TEXT.dbUnhealthy[language](
+        dbPath,
+        formatBytes(database.bytes ?? 0),
+        database.schemaVersion ?? 0,
+        backupDetail,
+      ),
+      DOCTOR_TEXT.dbUnhealthyFix[language](),
     );
   } else {
     addFinding(
       findings,
       "ok",
-      "資料庫",
-      dbPath +
-        "，大小 " +
-        formatBytes(database.bytes ?? 0) +
-        "，integrity_check 正常，schema v" +
-        (database.schemaVersion ?? 0) +
-        "；最近自動備份：" +
-        backupDetail +
-        "。",
+      DOCTOR_TEXT.databaseTitle[language](),
+      DOCTOR_TEXT.dbOk[language](dbPath, formatBytes(database.bytes ?? 0), database.schemaVersion ?? 0, backupDetail),
     );
   }
 
@@ -1016,9 +1009,9 @@ export async function collectDoctorFindings(
       addFinding(
         findings,
         "warning",
-        "資料庫檔案權限",
-        `${wide.map((entry) => `${entry.path}（${entry.mode}）`).join("、")} 允許同一台電腦上的其他使用者存取；資料庫內有工作紀錄。`,
-        `執行 chmod 700 與 chmod 600 收緊：資料庫目錄設為 700，資料庫與 -wal、-shm 檔設為 600；診斷程序不會自動修改。若目錄是共用資料夾，請改把資料庫放到專用目錄。`,
+        DOCTOR_TEXT.permissionsTitle[language](),
+        DOCTOR_TEXT.permissions[language](wide),
+        DOCTOR_TEXT.permissionsFix[language](),
       );
     }
   }
@@ -1032,9 +1025,9 @@ export async function collectDoctorFindings(
     addFinding(
       findings,
       "warning",
-      "可回收空間",
-      `資料庫檔案內有 ${formatBytes(database.reclaimableBytes)} 未使用空間（約占 ${share}%）；SQLite 會留給之後的資料重複使用，不影響運作。`,
-      `如要縮小檔案，先停止 server 與 Agent，再執行 ${cmd("db:maintain")}（會先備份）；診斷程序不會自動執行。`,
+      DOCTOR_TEXT.reclaimTitle[language](),
+      DOCTOR_TEXT.reclaim[language](formatBytes(database.reclaimableBytes), share),
+      DOCTOR_TEXT.reclaimFix[language](cmd("db:maintain")),
     );
   }
 
@@ -1042,9 +1035,9 @@ export async function collectDoctorFindings(
     addFinding(
       findings,
       "warning",
-      "資料庫維護",
-      "尚無維護紀錄。",
-      `執行 ${cmd("db:maintain")} 建立備份、整理資料庫並重建搜尋索引。`,
+      DOCTOR_TEXT.maintenanceTitle[language](),
+      DOCTOR_TEXT.neverMaintained[language](),
+      DOCTOR_TEXT.neverMaintainedFix[language](cmd("db:maintain")),
     );
   } else if (database.maintenance) {
     const maintenance = database.maintenance;
@@ -1052,18 +1045,29 @@ export async function collectDoctorFindings(
       addFinding(
         findings,
         "ok",
-        "資料庫維護",
-        `完成於 ${maintenance.completedAt ?? maintenance.startedAt}；備份 ${maintenance.backupFileName}；重新索引 ${maintenance.indexedSessions} 筆 Session、${maintenance.indexedKnowledge} 筆 Knowledge，共 ${maintenance.indexedChunks} 個搜尋段落與 ${maintenance.indexedPaths} 個路徑。`,
+        DOCTOR_TEXT.maintenanceTitle[language](),
+        DOCTOR_TEXT.maintained[language](
+          maintenance.completedAt ?? maintenance.startedAt,
+          maintenance.backupFileName,
+          maintenance.indexedSessions,
+          maintenance.indexedKnowledge,
+          maintenance.indexedChunks,
+          maintenance.indexedPaths,
+        ),
       );
     } else {
       addFinding(
         findings,
         "warning",
-        "資料庫維護",
+        DOCTOR_TEXT.maintenanceTitle[language](),
         maintenance.status === "running"
-          ? `最近一次維護於 ${maintenance.startedAt} 開始但未完成；備份 ${maintenance.backupFileName}。`
-          : `最近一次維護於 ${maintenance.completedAt ?? maintenance.startedAt} 未完成；備份 ${maintenance.backupFileName}；分類 ${maintenance.failureCode ?? "DATABASE_MAINTENANCE_FAILED"}。`,
-        `確認 server 與 Agent 已停止，再次執行 ${cmd("db:maintain")}；如仍失敗，請依疑難排解從維護前備份還原。`,
+          ? DOCTOR_TEXT.maintenanceUnfinished[language](maintenance.startedAt, maintenance.backupFileName)
+          : DOCTOR_TEXT.maintenanceFailed[language](
+              maintenance.completedAt ?? maintenance.startedAt,
+              maintenance.backupFileName,
+              maintenance.failureCode ?? "DATABASE_MAINTENANCE_FAILED",
+            ),
+        DOCTOR_TEXT.maintenanceFix[language](cmd("db:maintain")),
       );
     }
   }
@@ -1071,27 +1075,26 @@ export async function collectDoctorFindings(
   const port = parsedEnvironment.data.WORK_INTELLIGENCE_PORT ?? DEFAULT_SERVER_PORT;
   const apiState = await checkApi(port);
   if (apiState === "healthy") {
-    addFinding(findings, "ok", "API", "127.0.0.1:" + port + " 的 /api/health 正常。");
+    addFinding(findings, "ok", "API", DOCTOR_TEXT.apiHealthy[language](port));
   } else if (apiState === "occupied") {
     addFinding(
       findings,
       "warning",
       "API",
-      "port " + port + " 已被占用，但回應不是可識別的 Work Intelligence API。",
-      "停止占用該 port 的程式，或設定 WORK_INTELLIGENCE_PORT 後重新啟動。",
+      DOCTOR_TEXT.apiOccupied[language](port),
+      DOCTOR_TEXT.apiOccupiedFix[language](),
     );
   } else {
     addFinding(
       findings,
       "warning",
       "API",
-      "port " + port + " 可用，但 /api/health 無法連線。",
-      `${standalone ? "" : "在專案根目錄"}執行 ${cmd("start")}。`,
+      DOCTOR_TEXT.apiOffline[language](port),
+      DOCTOR_TEXT.apiOfflineFix[language](standalone, cmd("start")),
     );
   }
 
   const agentInspection = inspectAgentConnectionDetails({ homeDirectory, repositoryRoot, environment });
-  const language = processLanguage(environment);
   const { skillFindings, globalHooks, claudeHookExists, codexHookExists } = agentInspection;
   const claudeMcp = agentInspection.claudeMcp;
   const codexMcp = agentInspection.codexMcp;
@@ -1102,11 +1105,12 @@ export async function collectDoctorFindings(
       findings,
       duplicated ? "warning" : "ok",
       "Claude Code plugin",
+      duplicated ? DOCTOR_TEXT.claudePluginDuplicated[language]() : DOCTOR_TEXT.claudePluginOk[language](),
       duplicated
-        ? "work-intelligence plugin 已啟用，但全域設定也註冊了 work-intelligence MCP 或 Stop hook；Agent 會看到兩份相同工具與提醒。"
-        : "work-intelligence plugin 已啟用，提供 MCP、skill 與 Stop hook。",
-      duplicated
-        ? `保留一種接法即可：停用 plugin，或移除手動註冊。由 ${cmd("setup:agents")} 安裝的用 ${cmd("setup:agents")} --uninstall 移除（也會移除 Codex 的設定）；手動加入的請執行 claude mcp remove work-intelligence --scope user，並刪除 Claude settings.json 中${hookEntryTarget(agentInspection.claudeOwnHooks, "apps/mcp/dist/finalize-reminder.js")}的 Stop hook。plugin 不會自動移除任何設定。`
+        ? DOCTOR_TEXT.claudePluginFix[language](
+            cmd("setup:agents"),
+            hookEntryTarget(agentInspection.claudeOwnHooks, "apps/mcp/dist/finalize-reminder.js", language),
+          )
         : undefined,
     );
   }
@@ -1115,9 +1119,10 @@ export async function collectDoctorFindings(
       findings,
       "Claude MCP",
       claudeMcp,
-      "依 docs/agent-setup.md 以 user scope 註冊 work-intelligence。",
-      "無法判定 Claude MCP 註冊狀態；.claude.json 無法讀取或不是有效 JSON。",
-      `確認 .claude.json 存在且可讀、格式有效後重新執行 ${cmd("check")}。`,
+      DOCTOR_TEXT.claudeMcpFix[language](),
+      DOCTOR_TEXT.claudeMcpUnknown[language](),
+      DOCTOR_TEXT.claudeMcpUnknownFix[language](cmd("check")),
+      language,
     );
   }
   const codexPlugin = agentInspection.codexPluginEnabled;
@@ -1126,26 +1131,34 @@ export async function collectDoctorFindings(
     // The plugin brings the save-reminder hooks too; one still in hooks.json runs a second time.
     const duplicateHook = globalHooks.codexConfigured || globalHooks.codexLegacyMatcher;
     const duplicates = [
-      duplicateMcp ? "config.toml 也註冊了 work-intelligence MCP" : "",
-      duplicateHook ? "hooks.json 也設定了保存提醒 hook" : "",
+      duplicateMcp ? DOCTOR_TEXT.codexDuplicateMcp[language]() : "",
+      duplicateHook ? DOCTOR_TEXT.codexDuplicateHook[language]() : "",
     ].filter(Boolean);
     addFinding(
       findings,
       duplicates.length ? "warning" : "ok",
       "Codex plugin",
       duplicates.length
-        ? `work-intelligence plugin 已啟用，但${duplicates.join("，")}；Agent 會看到兩份相同的工具或提醒。`
-        : "work-intelligence plugin 已啟用，提供 MCP、skill 與保存提醒 hook；hook 需在 Codex 的 /hooks 審查並信任才會執行。",
+        ? DOCTOR_TEXT.codexPluginDuplicated[language](duplicates)
+        : DOCTOR_TEXT.codexPluginOk[language](),
       duplicates.length
-        ? [
-            "保留一種接法即可：停用 plugin，或移除手動設定。",
-            duplicateMcp ? "執行 codex mcp remove work-intelligence。" : "",
-            duplicateHook
-              ? `刪除 Codex hooks.json 中${hookEntryTarget(agentInspection.codexOwnHooks, "apps/mcp/dist/codex-finalize-reminder.js")}的項目。`
-              : "",
-            "plugin 不會自動移除任何設定。",
-          ].join("")
-        : "在 Codex 執行 /hooks，檢視並信任 work-intelligence plugin 的 hooks。",
+        ? DOCTOR_TEXT.sentences[language](
+            [
+              DOCTOR_TEXT.codexKeepOne[language](),
+              duplicateMcp ? DOCTOR_TEXT.codexRemoveMcp[language]() : "",
+              duplicateHook
+                ? DOCTOR_TEXT.codexRemoveHook[language](
+                    hookEntryTarget(
+                      agentInspection.codexOwnHooks,
+                      "apps/mcp/dist/codex-finalize-reminder.js",
+                      language,
+                    ),
+                  )
+                : "",
+              DOCTOR_TEXT.pluginKeeps[language](),
+            ].filter(Boolean),
+          )
+        : DOCTOR_TEXT.codexTrustPlugin[language](),
     );
   }
   if (!(codexPlugin && codexMcp === "missing")) {
@@ -1153,9 +1166,10 @@ export async function collectDoctorFindings(
       findings,
       "Codex MCP",
       codexMcp,
-      "依 docs/agent-setup.md 註冊 work-intelligence MCP。",
-      "無法判定 Codex MCP 註冊狀態；config.toml 無法讀取或格式無法判定。",
-      `確認 CODEX_HOME 下的 config.toml 存在且可讀、格式有效後重新執行 ${cmd("check")}。`,
+      DOCTOR_TEXT.codexMcpFix[language](),
+      DOCTOR_TEXT.codexMcpUnknown[language](),
+      DOCTOR_TEXT.codexMcpUnknownFix[language](cmd("check")),
+      language,
     );
   }
 
@@ -1174,48 +1188,49 @@ export async function collectDoctorFindings(
       finding.state === "current" ? "ok" : "warning",
       title,
       agentSkillFindingText(finding.reason, language),
-      finding.state === "current" ? undefined : `執行 ${cmd("setup:agents")} 預覽並依提示安裝或更新 skill。`,
+      finding.state === "current" ? undefined : DOCTOR_TEXT.skillFix[language](cmd("setup:agents")),
     );
   }
 
   const claudeHooks = agentInspection.claudeHooks;
   const claudeHookState = agentInspection.connections.claudeCode.hook;
-  const staleFix = `重新執行 ${cmd("setup:agents")} 預覽後確認，或在桌面 App 的 Agent 頁選擇「改由桌面 App 管理…」。`;
+  const staleFix = DOCTOR_TEXT.staleFix[language](cmd("setup:agents"));
   if (!(claudePlugin && claudeHooks.source === "plugin"))
     addFinding(
       findings,
       claudeHookState === "installed" ? "ok" : "warning",
-      "Claude 全域 hook",
+      DOCTOR_TEXT.claudeHookTitle[language](),
       claudeHookState === "unknown"
-        ? "無法判定 Claude Stop hook 狀態；settings.json 無法讀取或不是有效 JSON。"
+        ? DOCTOR_TEXT.claudeHookUnknown[language]()
         : claudeHookState === "disabled"
-          ? "settings.json 設定了 disableAllHooks；Claude Code 不會執行任何 hook。"
+          ? DOCTOR_TEXT.claudeHookDisabled[language]()
           : claudeHookState === "stale"
-            ? staleHookDetail(claudeHooks)
+            ? staleHookDetail(claudeHooks, language)
             : claudeHookState === "installed"
               ? globalHooks.claudeCompactionConfigured
-                ? `全域 Stop、PreCompact 與 SessionStart（compact）hook 已設定指向${hookTargetLabel(claudeHooks.source)}${
-                    globalHooks.claudeStartGuardConfigured ? "" : "，未設定 PreToolUse hook（保存前提示開始時間）"
-                  }；doctor 只檢查設定檔，沒有執行 hook。`
-                : "全域 Stop hook 已設定，但未設定 PreCompact 與 SessionStart（compact）hook，上下文壓縮後可能遺失未保存工作的開始時間與改過的檔案；doctor 沒有執行 hook。"
+                ? DOCTOR_TEXT.claudeHookInstalled[language](
+                    hookTargetLabel(claudeHooks.source, language),
+                    globalHooks.claudeStartGuardConfigured,
+                  )
+                : DOCTOR_TEXT.claudeHookNoCompaction[language]()
               : claudeHookExists
-                ? "dist 腳本存在，但目前 Claude 設定目錄的 settings.json 沒有指向它的 Stop hook。"
-                : "apps/mcp/dist/finalize-reminder.js 不存在。",
+                ? DOCTOR_TEXT.claudeHookAbsent[language]()
+                : DOCTOR_TEXT.scriptMissing[language]("apps/mcp/dist/finalize-reminder.js"),
       claudeHookState === "installed"
         ? globalHooks.claudeCompactionConfigured
           ? globalHooks.claudeStartGuardConfigured
-            ? "在 Claude Code 工作階段確認 Stop hook 執行與提醒結果。"
-            : `執行 ${cmd("setup:agents")}，預覽後確認即可補上 PreToolUse hook（保存前提示開始時間），或更新 plugin。`
-          : `執行 ${cmd("setup:agents")}，預覽後確認即可補上壓縮前後的提醒 hook。`
+            ? DOCTOR_TEXT.claudeHookConfirm[language]()
+            : DOCTOR_TEXT.claudeHookAddGuard[language](cmd("setup:agents"))
+          : DOCTOR_TEXT.claudeHookAddCompaction[language](cmd("setup:agents"))
         : claudeHookState === "unknown"
-          ? `確認 Claude 設定目錄中的 settings.json 存在且可讀、格式有效後重新執行 ${cmd("check")}。`
+          ? DOCTOR_TEXT.claudeHookUnknownFix[language](cmd("check"))
           : claudeHookState === "disabled"
-            ? `如要使用保存提醒，請手動移除 settings.json 的 disableAllHooks，再重跑 ${cmd("check")}。`
+            ? DOCTOR_TEXT.claudeHookDisabledFix[language](cmd("check"))
             : claudeHookState === "stale"
               ? staleFix
               : standalone
-                ? `執行 ${cmd("setup:agents")} 設定全域 Claude hook。`
-                : "先執行 pnpm build，再依 docs/agent-setup.md 設定全域 Claude hook。",
+                ? DOCTOR_TEXT.claudeHookSetup[language](cmd("setup:agents"))
+                : DOCTOR_TEXT.claudeHookBuild[language](),
     );
   const codexHooks = agentInspection.codexHooks;
   const codexHookState = agentInspection.connections.codex.hook;
@@ -1223,75 +1238,74 @@ export async function collectDoctorFindings(
     addFinding(
       findings,
       codexHookState === "installed" ? "ok" : "warning",
-      "Codex 全域 hook",
+      DOCTOR_TEXT.codexHookTitle[language](),
       codexHookState === "unknown"
-        ? "無法判定 Codex hook 狀態；config.toml 或 hooks.json 無法讀取或格式無法判定。"
+        ? DOCTOR_TEXT.codexHookUnknown[language]()
         : codexHookState === "disabled"
-          ? "config.toml 明確停用了 Codex hooks；hooks.json 即使有設定也不代表會執行。"
+          ? DOCTOR_TEXT.codexHookDisabled[language]()
           : codexHookState === "installed"
-            ? `${
-                globalHooks.codexSegmentStartConfigured
-                  ? "PostToolUse、Stop 與 UserPromptSubmit hook 已設定"
-                  : "PostToolUse 與 Stop hook 已設定，未設定 UserPromptSubmit"
-              }${
-                globalHooks.codexCompactionConfigured ? "" : "，未設定壓縮後提醒的 SessionStart（compact）hook"
-              }${globalHooks.codexStartGuardConfigured ? "" : "，未設定 PreToolUse hook（保存前提示開始時間）"}；Codex 仍需在 /hooks 審查並信任，doctor 沒有執行 hook。`
+            ? DOCTOR_TEXT.codexHookInstalled[language](
+                globalHooks.codexSegmentStartConfigured,
+                globalHooks.codexCompactionConfigured,
+                globalHooks.codexStartGuardConfigured,
+              )
             : codexHookState === "stale"
               ? globalHooks.codexLegacyMatcher
-                ? "PostToolUse hook 仍使用 MCP dispatcher 之前的舊 matcher，漏掉 work_write_idempotent 的 finalize 呼叫。"
-                : staleHookDetail(codexHooks)
+                ? DOCTOR_TEXT.codexLegacyMatcher[language]()
+                : staleHookDetail(codexHooks, language)
               : codexHookExists
-                ? "dist 腳本存在，但目前 Codex hooks 設定目錄未同時設定指定的 PostToolUse 與 Stop hook。"
-                : "apps/mcp/dist/codex-finalize-reminder.js 不存在。",
+                ? DOCTOR_TEXT.codexHookAbsent[language]()
+                : DOCTOR_TEXT.scriptMissing[language]("apps/mcp/dist/codex-finalize-reminder.js"),
       codexHookState === "unknown"
-        ? `確認 CODEX_HOME 下的 config.toml 與 hooks.json 存在且可讀、格式有效後重新執行 ${cmd("check")}。`
+        ? DOCTOR_TEXT.codexHookUnknownFix[language](cmd("check"))
         : codexHookState === "disabled"
-          ? `如要使用此 hook，請先手動檢視並調整 Codex config.toml 的 [features].hooks 設定，再重跑 ${cmd("check")}。`
+          ? DOCTOR_TEXT.codexHookDisabledFix[language](cmd("check"))
           : codexHookState === "installed"
             ? globalHooks.codexCompactionConfigured &&
               globalHooks.codexSegmentStartConfigured &&
               globalHooks.codexStartGuardConfigured
-              ? "在 Codex 執行 /hooks，檢視並信任 Work Intelligence hooks；再於工作階段確認執行結果。"
-              : `執行 ${cmd("setup:agents")} 補上缺少的選用 hook；之後在 Codex 執行 /hooks，檢視並信任 Work Intelligence hooks。`
+              ? DOCTOR_TEXT.codexHookTrust[language]()
+              : DOCTOR_TEXT.codexHookAddOptional[language](cmd("setup:agents"))
             : codexHookState === "stale"
               ? globalHooks.codexLegacyMatcher
-                ? `執行 ${cmd("setup:agents")}，預覽後確認即可更新 matcher；更新後在 Codex /hooks 重新信任。`
+                ? DOCTOR_TEXT.codexHookUpdateMatcher[language](cmd("setup:agents"))
                 : staleFix
               : standalone
-                ? `執行 ${cmd("setup:agents")} 設定全域 Codex hook。`
-                : "先執行 pnpm build，再依 docs/agent-setup.md 設定全域 Codex hook。",
+                ? DOCTOR_TEXT.codexHookSetup[language](cmd("setup:agents"))
+                : DOCTOR_TEXT.codexHookBuild[language](),
     );
   return findings;
 }
 
-export function formatDoctorFindings(findings: DoctorFinding[]): string {
+export function formatDoctorFindings(findings: DoctorFinding[], language: DisplayLanguage): string {
   const icon = { ok: "✓", warning: "⚠", error: "✗" } as const;
-  const lines = ["Work Intelligence 唯讀診斷"];
+  const lines = [DOCTOR_TEXT.reportTitle[language]()];
   for (const finding of findings) {
-    lines.push(icon[finding.severity] + " " + finding.title + "： " + finding.detail);
+    lines.push(DOCTOR_TEXT.finding[language](icon[finding.severity], finding.title, finding.detail));
     if (finding.recommendation) {
-      lines.push("  建議：" + finding.recommendation);
+      lines.push(DOCTOR_TEXT.recommendation[language](finding.recommendation));
     }
   }
   const errors = findings.filter((finding) => finding.severity === "error").length;
   const warnings = findings.filter((finding) => finding.severity === "warning").length;
-  lines.push("結果：" + errors + " 個錯誤，" + warnings + " 個提醒。");
+  lines.push(DOCTOR_TEXT.result[language](errors, warnings));
   return lines.join("\n");
 }
 
-export async function runDoctorCli(): Promise<number> {
-  const findings = await collectDoctorFindings();
-  console.log(formatDoctorFindings(findings));
+export async function runDoctorCli(language: DisplayLanguage = processLanguage()): Promise<number> {
+  const findings = await collectDoctorFindings({ language });
+  console.log(formatDoctorFindings(findings, language));
   return findings.some((finding) => finding.severity === "error") ? 1 : 0;
 }
 
 /** What `doctor.ts` runs: the diagnosis as a process, with its exit code. */
 export async function runDoctorProcess(): Promise<void> {
+  const language = processLanguage();
   try {
-    const exitCode = await runDoctorCli();
+    const exitCode = await runDoctorCli(language);
     if (exitCode !== 0) process.exitCode = exitCode;
   } catch {
-    console.error("Work Intelligence 唯讀診斷無法完成；請確認 Node.js 環境後重試。");
+    console.error(DOCTOR_TEXT.incomplete[language]());
     process.exitCode = 1;
   }
 }

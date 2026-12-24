@@ -1,3 +1,6 @@
+import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import type { TextTable } from "./text-table.js";
+
 export interface CliOptionSpec {
   flags?: readonly string[];
   valued?: readonly string[];
@@ -5,7 +8,37 @@ export interface CliOptionSpec {
   emptyAllowed?: readonly string[];
 }
 
-export const CLI_DASH_HELP = "路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。";
+/** @internal test-only */
+export const TEXT = {
+  dashHelp: {
+    "zh-TW": () => "路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。",
+    "en-US": () =>
+      "Write a path that starts with - as ./-name; write an option value that starts with - as --option=-value.",
+  },
+  emptyArgument: {
+    "zh-TW": () => "參數不可以是空字串。",
+    "en-US": () => "An argument cannot be an empty string.",
+  },
+  optionLikeValue: {
+    "zh-TW": (name: string, value: string) =>
+      `${name} 的值不可以像選項：${value}（若值以 - 開頭，請寫成 ${name}=${value}）`,
+    "en-US": (name: string, value: string) =>
+      `The value of ${name} cannot look like an option: ${value} (if the value starts with -, write ${name}=${value})`,
+  },
+  missingValue: {
+    "zh-TW": (name: string) => `${name} 需要一個值。`,
+    "en-US": (name: string) => `${name} needs a value.`,
+  },
+  unknownOption: {
+    "zh-TW": (option: string) => `看不懂的選項：${option}（若這是以 - 開頭的路徑或名稱，請寫成 ./${option}）`,
+    "en-US": (option: string) =>
+      `Unknown option: ${option} (if this is a path or name that starts with -, write ./${option})`,
+  },
+} satisfies TextTable;
+
+export function cliDashHelp(language: DisplayLanguage): string {
+  return TEXT.dashHelp[language]();
+}
 
 const HELP_FLAGS: ReadonlySet<string> = new Set(["--help", "-h"]);
 
@@ -36,6 +69,7 @@ export type CliArgsCheck = ParsedCliArgs | { kind: "help" } | { kind: "error"; m
 export function parseCliArgs(
   args: readonly string[],
   spec: CliOptionSpec,
+  language: DisplayLanguage,
 ): ParsedCliArgs | { kind: "error"; message: string } {
   const knownFlags = new Set(spec.flags ?? []);
   const valued = new Set(spec.valued ?? []);
@@ -47,7 +81,7 @@ export function parseCliArgs(
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index] ?? "";
     if (!looksLikeOption(arg)) {
-      if (!arg) return { kind: "error", message: "參數不可以是空字串。" };
+      if (!arg) return { kind: "error", message: TEXT.emptyArgument[language]() };
       positionals.push(arg);
       continue;
     }
@@ -61,14 +95,11 @@ export function parseCliArgs(
         value = args[index + 1];
         index += 1;
         if (value !== undefined && looksLikeOption(value)) {
-          return {
-            kind: "error",
-            message: `${name} 的值不可以像選項：${value}（若值以 - 開頭，請寫成 ${name}=${value}）`,
-          };
+          return { kind: "error", message: TEXT.optionLikeValue[language](name, value) };
         }
       }
       if (value === undefined || (!value && !emptyAllowed.has(name)))
-        return { kind: "error", message: `${name} 需要一個值。` };
+        return { kind: "error", message: TEXT.missingValue[language](name) };
       const existing = values.get(name);
       if (existing) existing.push(value);
       else values.set(name, [value]);
@@ -76,13 +107,13 @@ export function parseCliArgs(
     } else if (knownFlags.has(arg)) {
       flags.add(arg);
     } else {
-      return { kind: "error", message: `看不懂的選項：${arg}（若這是以 - 開頭的路徑或名稱，請寫成 ./${arg}）` };
+      return { kind: "error", message: TEXT.unknownOption[language](arg) };
     }
   }
   return { kind: "ok", flags, values, valuedInOrder, positionals };
 }
 
-export function checkCliArgs(args: readonly string[], spec: CliOptionSpec): CliArgsCheck {
+export function checkCliArgs(args: readonly string[], spec: CliOptionSpec, language: DisplayLanguage): CliArgsCheck {
   if (asksForHelp(args)) return { kind: "help" };
-  return parseCliArgs(args, spec);
+  return parseCliArgs(args, spec, language);
 }

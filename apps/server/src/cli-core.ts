@@ -3,11 +3,9 @@ import { createInterface } from "node:readline/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type {
   DatabaseBackup,
-  DatabaseBackupKind,
   ProjectDataExportScope,
   ProjectDataImportInput,
   ProjectDataImportPreview,
-  ProjectDataImportConflictCategory,
   ProjectDataImportStrategy,
   ProjectPathRemap,
 } from "@work-intelligence/core";
@@ -39,17 +37,19 @@ import {
   type RestorePathRemap,
 } from "@work-intelligence/storage";
 import { commandName } from "@work-intelligence/shared";
+import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { STANDALONE } from "@work-intelligence/shared/database-location";
 import { isSideFileName } from "@work-intelligence/shared/sqlite-side-files";
 import { createStorageRiskClassifier, upgradeAllowedAt } from "@work-intelligence/shared/storage-risk-node";
 import {
-  CLI_DASH_HELP,
   asksForHelp,
+  cliDashHelp,
   checkCliArgs,
   isHelpFlag,
   type CliOptionSpec,
   type ParsedCliArgs,
 } from "./cli-args.js";
+import { CLI_TEXT, COMMAND_SUMMARIES } from "./cli-text.js";
 import { databasePath, repositoryRoot, storeOptions } from "./config.js";
 import {
   diagnoseDatabaseInUse,
@@ -73,49 +73,12 @@ const NO_PARSED_ARGS: ParsedCliArgs = {
   valuedInOrder: [],
   positionals: [],
 };
-const COMMAND_SUMMARIES: readonly (readonly [script: string, summary: string])[] = [
-  ["db:maintain", "備份後檢查、整理資料庫並重建搜尋索引"],
-  [
-    'db:repair-instants ["--read=<原文>" "--as=<時間>" ...]',
-    "列出升級無法保存的時間；對每段原文指定時間後，完成升級（升級前會先備份）",
-  ],
-  ["db:redact [--dry-run]", "唯讀預覽既有資料的敏感資訊遮蔽數量"],
-  ["db:redact --apply", "先備份，再遮蔽資料並標記搜尋索引待更新"],
-  [
-    "db:redact --private-blocks <範圍> [--apply]",
-    "預覽（或加 --apply 套用）所有保存文字的資料中仍以文字保存的 <private> 區塊；範圍取交集：--all、--project <id>、--session <id>、--before <時間>（屬於 Session 的資料比 Session 完成時間，其他比該筆資料最後寫入時間）、--field <表.欄>",
-  ],
-  ["db:backup", "立即備份（存到資料庫旁的 backups/）"],
-  ["db:backups", "列出備份與總大小"],
-  ["db:backups --delete <檔名>", "確認後刪除一份備份"],
-  ["db:export <檔案>", "把整份資料匯出成一個 .sqlite 檔，帶到別台電腦"],
-  ["db:export --all [選項]", "匯出全部專案為可攜式 JSON（只加 --out 時等同 --all）"],
-  ["db:export --project <名稱或 id> [選項]", "匯出單一專案為可攜式 JSON"],
-  ["db:import <檔案> [選項]", "預覽後合併匯入可攜式 JSON"],
-  ["db:restore <檔案> [選項]", "用匯出或備份的檔案取代目前的資料"],
-  ["track <資料夾> [--name <名稱>] [--yes]", "預覽後把專案加入並設為記錄中"],
-  ["usage [--project <名稱>] [--all] [--json] [--for-agent]", "統計本機 Agent 用量（只有次數與 token）"],
-];
-
-const EXPORT_OPTIONS_HELP = `export 選項：
-  --out <檔案.json>                  指定可攜式 JSON 匯出檔路徑；沒有 --all／--project 時等同 --all
-                                    （整份 SQLite 快照請用 db:export <檔案>）`;
-const IMPORT_OPTIONS_HELP = `import 選項：
-  --project <名稱或 id>              只匯入檔案中的單一專案；預設為全部
-  --remap-root <舊路徑>=<新路徑>     換電腦時替換路徑前綴（可重複）；相同專案 ID 會自動沿用本機路徑
-  --strategy <merge|newer-wins>     merge 只新增（預設）；newer-wins 同 ID 內容不同時以較新者覆寫，本機較新則保留
-  --dry-run                         只顯示預覽，不寫入資料`;
-const RESTORE_OPTIONS_HELP = `restore 選項：
-  --remap-root <舊路徑>=<新路徑>     專案在新電腦的位置不同時，把路徑前綴換掉（可重複）`;
-const REPAIR_INSTANTS_OPTIONS_HELP = `repair-instants 選項：
-  "--read=<原文>" "--as=<時間>"       為一段列出的原文指定時間（可重複，每個 --read 後緊接它的 --as）
-  "--read-hex=<UTF-8 十六進位>"       同 --read；原文含引號、$、%、\\ 等各種 shell 會改寫的字元時，列出的命令用這個寫法`;
-const OPTIONS_HELP: Readonly<Record<string, string>> = {
-  "repair-instants": REPAIR_INSTANTS_OPTIONS_HELP,
-  export: EXPORT_OPTIONS_HELP,
-  import: IMPORT_OPTIONS_HELP,
-  restore: RESTORE_OPTIONS_HELP,
-};
+const OPTIONS_HELP = {
+  "repair-instants": CLI_TEXT.repairOptions,
+  export: CLI_TEXT.exportOptions,
+  import: CLI_TEXT.importOptions,
+  restore: CLI_TEXT.restoreOptions,
+} as const;
 
 const COMMAND_OPTIONS: Readonly<Record<string, CliOptionSpec>> = {
   maintain: {},
@@ -131,47 +94,42 @@ const COMMAND_OPTIONS: Readonly<Record<string, CliOptionSpec>> = {
   restore: { valued: ["--remap-root"] },
 };
 
-export function databaseUsage(standalone?: boolean, subcommand?: string): string {
-  const commands = COMMAND_SUMMARIES.filter(
-    ([script]) => !subcommand || script.split(" ")[0]?.replace(/^db:/, "") === subcommand,
-  ).map(([script, summary]) => {
-    const [name = script, ...rest] = script.split(" ");
-    return [[commandName(name, standalone), ...rest].join(" "), summary] as const;
-  });
+export function databaseUsage(
+  standalone: boolean | undefined,
+  subcommand: string | undefined,
+  language: DisplayLanguage,
+): string {
+  const commands = COMMAND_SUMMARIES[language]
+    .filter(([script]) => !subcommand || script.split(" ")[0]?.replace(/^db:/, "") === subcommand)
+    .map(([script, summary]) => {
+      const [name = script, ...rest] = script.split(" ");
+      return [[commandName(name, standalone), ...rest].join(" "), summary] as const;
+    });
   const width = Math.max(...commands.map(([command]) => command.length));
-  const lines = `用法：
+  const lines = `${CLI_TEXT.usageHeading[language]()}
 ${commands.map(([command, summary]) => `  ${command.padEnd(width)}  ${summary}`).join("\n")}`;
-  const restoreNote = `還原前請先停止 API server（${(standalone ?? STANDALONE) ? commandName("start", true) : "pnpm dev／pnpm start:server"}），並關閉會啟動 MCP 的 Codex／Claude 對話。
-還原會先取得獨佔鎖、自動備份目前的資料，並將資料庫升級至本版 schema；回傳新的 revision，重新啟動 server 後前端會重新讀取資料。
-資料庫在同步資料夾、網路或外接磁碟，或檔案有其他硬連結時，不能還原舊版備份；請把 WORK_INTELLIGENCE_DB 設成本機資料夾裡的新檔案再還原。
-An older backup cannot be restored over a database in a synced folder, on a network or external drive, or with other hard links; set WORK_INTELLIGENCE_DB to a new file in a local folder and restore there.`;
+  const restoreNote = CLI_TEXT.restoreNote[language](
+    (standalone ?? STANDALONE) ? commandName("start", true) : CLI_TEXT.standaloneStartOr[language](),
+  );
+  const dashHelp = cliDashHelp(language);
   if (subcommand) {
-    return [lines, OPTIONS_HELP[subcommand], subcommand === "restore" ? restoreNote : undefined, CLI_DASH_HELP]
+    const options = OPTIONS_HELP[subcommand as keyof typeof OPTIONS_HELP];
+    return [lines, options?.[language](), subcommand === "restore" ? restoreNote : undefined, dashHelp]
       .filter(Boolean)
       .join("\n\n");
   }
   return `${lines}
 
-${EXPORT_OPTIONS_HELP}
+${CLI_TEXT.exportOptions[language]()}
 
-${IMPORT_OPTIONS_HELP}
+${CLI_TEXT.importOptions[language]()}
 
-${RESTORE_OPTIONS_HELP}
+${CLI_TEXT.restoreOptions[language]()}
 
 ${restoreNote}
 
-${CLI_DASH_HELP}`;
+${dashHelp}`;
 }
-
-const backupKindLabels: Record<DatabaseBackupKind, string> = {
-  automatic: "每日自動",
-  manual: "手動",
-  migration: "資料庫遷移前",
-  deletion: "專案刪除前",
-  session_deletion: "Session 刪除前",
-  maintenance: "資料維護前",
-  import: "專案資料匯入前",
-};
 
 function formatBackupSize(bytes: number): string {
   const units = ["B", "KiB", "MiB", "GiB", "TiB"];
@@ -189,18 +147,18 @@ function printBackupList(
   keep: number,
   automaticKeep: number,
   print: (message: string) => void,
+  language: DisplayLanguage,
 ): void {
-  print(`備份清單（自動保留 ${automaticKeep} 份、其他備份保留 ${keep} 份）：`);
+  print(CLI_TEXT.backupListHeading[language](automaticKeep, keep));
   if (backups.length === 0) {
-    print("目前沒有備份。");
+    print(CLI_TEXT.noBackups[language]());
   }
   for (const backup of backups) {
-    print(
-      `${backupKindLabels[backup.kind]} | ${backup.createdAt} | ${formatBackupSize(backup.bytes)} | ${backup.fileName}`,
-    );
+    const kind = CLI_TEXT.backupKind[language](backup.kind);
+    print(`${kind} | ${backup.createdAt} | ${formatBackupSize(backup.bytes)} | ${backup.fileName}`);
   }
   const totalBytes = backups.reduce((total, backup) => total + backup.bytes, 0);
-  print(`總計 ${backups.length} 份，${formatBackupSize(totalBytes)}。`);
+  print(CLI_TEXT.backupTotal[language](backups.length, formatBackupSize(totalBytes)));
 }
 
 function fail(message: string): never {
@@ -216,46 +174,43 @@ function decodeHexText(hex: string): string | undefined {
 /** Each `--read` (or `--read-hex`) followed by its own `--as`, in the order given. */
 function readingPairs(
   options: ReadonlyArray<{ name: string; value: string }>,
+  language: DisplayLanguage,
 ): StoredTimeReadingInput[] | { error: string } {
   const pairs: StoredTimeReadingInput[] = [];
   let text: string | undefined;
   for (const { name, value } of options) {
     if (name === "--as") {
-      if (text === undefined) return { error: `--as=${value} 前面沒有對應的 --read。` };
+      if (text === undefined) return { error: CLI_TEXT.asWithoutRead[language](value) };
       pairs.push({ read: text, as: value });
       text = undefined;
       continue;
     }
-    if (text !== undefined) return { error: `--read 的原文 ${JSON.stringify(text)} 後面要先接它的 --as。` };
+    if (text !== undefined) return { error: CLI_TEXT.readNeedsAsFirst[language](JSON.stringify(text)) };
     text = name === "--read-hex" ? decodeHexText(value) : value;
-    if (text === undefined) return { error: `--read-hex=${value} 不是一段 UTF-8 文字的十六進位寫法。` };
+    if (text === undefined) return { error: CLI_TEXT.badHex[language](value) };
   }
-  return text === undefined ? pairs : { error: `--read 的原文 ${JSON.stringify(text)} 後面要接它的 --as。` };
+  return text === undefined ? pairs : { error: CLI_TEXT.readNeedsAs[language](JSON.stringify(text)) };
 }
 
-function storedTimeReadingWarningLine(warning: StoredTimeReadingWarning): string {
+function storedTimeReadingWarningLine(warning: StoredTimeReadingWarning, language: DisplayLanguage): string {
   return warning.kind === "started_after_completed"
-    ? `警告：Session ${warning.sessionId} 的開始時間 ${warning.startedAt} 晚於完成時間 ${warning.completedAt}；已照指定的時間存入，讀取時不把它當成開始時間。`
-    : `警告：Session ${warning.sessionId} 的完成時間 ${warning.completedAt} 早於建立時間 ${warning.createdAt}；已照指定的時間存入。`;
+    ? CLI_TEXT.startedAfterCompleted[language](warning.sessionId, warning.startedAt, warning.completedAt)
+    : CLI_TEXT.completedBeforeCreated[language](warning.sessionId, warning.completedAt, warning.createdAt);
 }
 
-function parseRemap(value: string | undefined): RestorePathRemap {
+function parseRemap(value: string | undefined, language: DisplayLanguage): RestorePathRemap {
   const separator = value?.lastIndexOf("=") ?? -1;
   if (!value || separator <= 0 || separator === value.length - 1) {
-    fail("--remap-root 需要 <舊路徑>=<新路徑>。");
+    fail(CLI_TEXT.remapFormat[language]());
   }
   return { from: value.slice(0, separator), to: value.slice(separator + 1) };
 }
 
-/** The way out of a restore refused for its location (#666): a local copy of the backup, restored to a new local place. */
-const RESTORE_LOCATION_MESSAGE = `這份備份是舊版資料庫，還原時會更新到目前版本，但資料庫的位置（${databasePath}）不能直接更新：它在同步資料夾、網路或外接磁碟，或檔案有其他硬連結。沒有變更資料庫。請先建立一個本機資料夾，把這份備份檔複製進去，把環境變數 WORK_INTELLIGENCE_DB 設成那個資料夾裡的另一個新檔案（例如 work-intelligence.sqlite），再對複製出來的備份檔執行還原指令；之後 API server 與 Agent 也要用同一個 WORK_INTELLIGENCE_DB。
-This backup is an older database, and restoring it updates it to the current version, but a database cannot be updated at this location: it is in a synced folder, on a network or external drive, or the file has other hard links. The database was not changed. Create a local folder first, copy this backup file into it, set the environment variable WORK_INTELLIGENCE_DB to another, new file in that folder (for example work-intelligence.sqlite), and run the restore command on the copied backup; the API server and Agents then need the same WORK_INTELLIGENCE_DB.`;
-
-/** Steps, not a guard (#666): `repair-instants` upgrades where it is told to. A copy on the local disk is the safe place. */
-const REPAIR_LOCATION_STEPS = `修正會一併更新資料庫，而這個資料庫的位置（${databasePath}）不適合直接更新：它在同步資料夾、網路或外接磁碟，或檔案有其他硬連結。請先停止 API server、桌面 App 與 Agent，把資料庫檔案連同同名的 -wal 檔（如果有）複製到一個本機資料夾，把環境變數 WORK_INTELLIGENCE_DB 設成那份副本，再執行上面的修正指令；之後 API server 與 Agent 也要用同一個 WORK_INTELLIGENCE_DB。
-The repair also updates the database, and this is not a place to update one: it is in a synced folder, on a network or external drive, or the file has other hard links. Stop the API server, the desktop App and Agents first, copy the database file, with the -wal file of the same name if there is one, to a local folder, set the environment variable WORK_INTELLIGENCE_DB to that copy, and run the repair command above; the API server and Agents then need the same WORK_INTELLIGENCE_DB.`;
-
-function restoreHere(options: Omit<Parameters<typeof restoreDatabase>[0], "databasePath" | "initializeStaging">) {
+// The two location messages are the way out of a restore or repair refused for where the database is (#666).
+function restoreHere(
+  options: Omit<Parameters<typeof restoreDatabase>[0], "databasePath" | "initializeStaging">,
+  language: DisplayLanguage,
+) {
   try {
     return restoreDatabase({
       ...options,
@@ -265,7 +220,7 @@ function restoreHere(options: Omit<Parameters<typeof restoreDatabase>[0], "datab
     });
   } catch (error) {
     if (error instanceof RestoreDatabaseError && error.code === "RESTORE_UPGRADE_NOT_ALLOWED") {
-      fail(RESTORE_LOCATION_MESSAGE);
+      fail(CLI_TEXT.restoreLocation[language](databasePath));
     }
     throw error;
   }
@@ -284,15 +239,19 @@ function totalCounts(counts: ProjectDataImportPreview["additions"]): number {
   return Object.values(counts).reduce((total, count) => total + (count ?? 0), 0);
 }
 
-function findProjectId(projects: Array<{ id: string; name: string }>, value: string): string {
+function findProjectId(
+  projects: Array<{ id: string; name: string }>,
+  value: string,
+  language: DisplayLanguage,
+): string {
   const matches = projects.filter((project) => project.id === value || project.name === value);
   if (matches.length === 0) {
-    fail(`找不到專案「${value}」。`);
+    fail(CLI_TEXT.projectNotFound[language](value));
   }
   if (matches.length > 1) {
-    fail(`專案名稱「${value}」不唯一，請改用專案 id。`);
+    fail(CLI_TEXT.projectNameNotUnique[language](value));
   }
-  return matches[0]?.id ?? fail(`找不到專案「${value}」。`);
+  return matches[0]?.id ?? fail(CLI_TEXT.projectNotFound[language](value));
 }
 
 function defaultPortableFileName(scope: "all" | "project", invocationDirectory: string, projectId?: string): string {
@@ -312,80 +271,61 @@ function writePortableExport(store: WorkIntelligenceStore, scope: ProjectDataExp
   return bytes;
 }
 
-function readPortableImport(source: string, directory: string): ValidatedProjectDataImport {
+function readPortableImport(source: string, directory: string, language: DisplayLanguage): ValidatedProjectDataImport {
   if (statSync(source).size > MAX_PROJECT_IMPORT_BYTES) fail(PROJECT_IMPORT_TOO_LARGE_MESSAGE);
   try {
     return readProjectDataImportFile(source, { envelope: "bundle", spillPath: join(directory, "import.spill") });
   } catch (error) {
     if (error instanceof ProjectDataImportSyntaxError) {
-      fail(error.kind === "invalid_json" ? "匯入檔不是有效的 JSON。" : error.message);
+      fail(error.kind === "invalid_json" ? CLI_TEXT.invalidJson[language]() : error.message);
     }
     if (error instanceof ProjectDataTransferError) fail(error.message);
     throw error;
   }
 }
 
-const IMPORT_CONFLICT_CATEGORY_LABELS: Record<ProjectDataImportConflictCategory, string> = {
-  path: "路徑",
-  newer_content: "匯入資料較新",
-  content: "內容不同",
-  unique: "唯一識別值",
-  dependency: "依賴連帶",
-  missing_parent: "匯入檔缺少上層資料",
-  deleted: "已在本機刪除",
-};
-
-function logReplacedLocal(counts: ProjectDataImportPreview["replacedLocal"], log: (message: string) => void): void {
+function logReplacedLocal(
+  counts: ProjectDataImportPreview["replacedLocal"],
+  log: (message: string) => void,
+  language: DisplayLanguage,
+): void {
   const replaced = totalCounts(counts);
-  if (replaced > 0) log(`取代本機過時決策：${replaced} 筆（以 Session 摘要的決策為準）`);
+  if (replaced > 0) log(CLI_TEXT.replacedLocal[language](replaced));
 }
 
 function printImportPreview(
   preview: ProjectDataImportPreview,
-  log: (message: string) => void = (message) => console.log(message),
+  log: (message: string) => void,
+  language: DisplayLanguage,
 ): void {
-  log(`匯入專案：${preview.selectedProjects.map((project) => project.name).join("、")}`);
+  log(CLI_TEXT.importProjects[language](preview.selectedProjects.map((project) => project.name)));
   for (const project of preview.selectedProjects) {
-    const status = isLocalProjectFolder(project.rootPath) ? "找到資料夾" : "這台電腦找不到資料夾";
-    log(`位置：${project.name} | 匯出路徑 ${project.sourceRootPath} | 套用路徑 ${project.rootPath} | ${status}`);
+    const status = isLocalProjectFolder(project.rootPath)
+      ? CLI_TEXT.folderFound[language]()
+      : CLI_TEXT.folderNotFound[language]();
+    log(CLI_TEXT.projectLocation[language](project.name, project.sourceRootPath, project.rootPath, status));
   }
-  log(
-    `新增 ${totalCounts(preview.additions)} 筆、略過 ${totalCounts(preview.skipped)} 筆、衝突 ${totalCounts(preview.conflicts)} 筆。`,
-  );
-  log(
-    `明細：專案新增 ${preview.additions.projects ?? 0}、Session 新增 ${preview.additions.sessions ?? 0}、Knowledge 新增 ${preview.additions.knowledge ?? 0}。`,
-  );
-  log(`合併策略：${preview.strategy === "newer-wins" ? "較新者優先" : "只新增"}`);
-  log(
-    `將以匯入資料更新 ${totalCounts(preview.updates)} 筆、保留本機較新 ${totalCounts(preview.keptLocal)} 筆、知識頁版本重新編號 ${totalCounts(preview.renumbered)} 筆。`,
-  );
-  logReplacedLocal(preview.replacedLocal, log);
+  const { additions, skipped, conflicts, updates, keptLocal, renumbered } = preview;
+  log(CLI_TEXT.importCounts[language](totalCounts(additions), totalCounts(skipped), totalCounts(conflicts)));
+  log(CLI_TEXT.importDetails[language](additions.projects ?? 0, additions.sessions ?? 0, additions.knowledge ?? 0));
+  log(CLI_TEXT.strategy[language](preview.strategy === "newer-wins"));
+  log(CLI_TEXT.importChanges[language](totalCounts(updates), totalCounts(keptLocal), totalCounts(renumbered)));
+  logReplacedLocal(preview.replacedLocal, log, language);
   const openRequests =
     (preview.openRequestsNotCarried?.metadata_backfill_requests ?? 0) +
     (preview.openRequestsNotCarried?.agent_review_requests ?? 0) +
     (preview.openRequestsNotCarried?.outstanding_cleanup_requests ?? 0) +
     (preview.openRequestsNotCarried?.knowledge_candidate_requests ?? 0) +
     (preview.openRequestsNotCarried?.report_synthesis_requests ?? 0);
-  if (openRequests > 0) {
-    log(`進行中的請求：${openRequests} 個不帶入（連同提交與項目）；在匯出的電腦完成後再匯出一次即可帶入。`);
-  }
-  if (preview.conventionsWithdrawn) {
-    log(
-      `專案慣例：${preview.conventionsWithdrawn} 筆不會保留（超過每個專案 5 筆上限、已封存、需要複查，或匯入的版本改了標題或內文），會以一般 Knowledge 匯入。`,
-    );
-  }
+  if (openRequests > 0) log(CLI_TEXT.openRequests[language](openRequests));
+  if (preview.conventionsWithdrawn) log(CLI_TEXT.conventionsWithdrawn[language](preview.conventionsWithdrawn));
   if (preview.knowledgeSessionCleared) {
-    log(
-      `Knowledge 的 Session 引用：${preview.knowledgeSessionCleared} 筆引用其他專案或不存在的 Session，只移除引用（最後確認的 Session 連同確認時間），Knowledge 照常匯入（與升級到 1.8 相同）。`,
-    );
+    log(CLI_TEXT.knowledgeSessionCleared[language](preview.knowledgeSessionCleared));
   }
-  for (const remap of preview.autoRemaps) {
-    log(`自動沿用本機路徑：${remap.from} → ${remap.to}（handoff 路徑 ${remap.snapshots} 筆）`);
-  }
+  for (const remap of preview.autoRemaps) log(CLI_TEXT.autoRemap[language](remap.from, remap.to, remap.snapshots));
   for (const group of preview.conflictGroups) {
-    log(
-      `衝突（${IMPORT_CONFLICT_CATEGORY_LABELS[group.category]}）：${group.table} ${group.count} 筆：${group.reason}（例：${group.sampleIds.join("、")}）`,
-    );
+    const category = CLI_TEXT.conflictCategory[language](group.category);
+    log(CLI_TEXT.conflictGroup[language](category, group.table, group.count, group.reason, group.sampleIds));
   }
 }
 
@@ -400,41 +340,44 @@ function isLocalProjectFolder(path: string): boolean {
 
 async function promptImportProjectLocation(
   project: ProjectDataImportPreview["selectedProjects"][number],
+  language: DisplayLanguage,
 ): Promise<string> {
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
   try {
-    return await prompt.question(
-      `找不到「${project.name}」的資料夾（${project.sourceRootPath}）。輸入新位置，直接按 Enter 略過：`,
-    );
+    return await prompt.question(CLI_TEXT.askLocation[language](project.name, project.sourceRootPath));
   } finally {
     prompt.close();
   }
 }
 
-async function confirmPortableImport(): Promise<boolean> {
+async function confirmPortableImport(language: DisplayLanguage): Promise<boolean> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    fail("匯入前必須互動確認；非互動環境請加上 --dry-run，並在互動終端重新執行正式匯入。");
+    fail(CLI_TEXT.importNeedsTerminal[language]());
   }
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
   try {
-    const answer = await prompt.question("新專案會以暫停狀態加入；確認合併匯入？輸入 yes 繼續：");
+    const answer = await prompt.question(CLI_TEXT.confirmImport[language]());
     return answer.trim().toLowerCase() === "yes";
   } finally {
     prompt.close();
   }
 }
 
-async function confirmBackupDeletion(backup: DatabaseBackup, isLastBackup: boolean): Promise<boolean> {
+async function confirmBackupDeletion(
+  backup: DatabaseBackup,
+  isLastBackup: boolean,
+  language: DisplayLanguage,
+): Promise<boolean> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    fail("刪除備份前必須互動確認；請在互動終端重新執行。");
+    fail(CLI_TEXT.deleteNeedsTerminal[language]());
   }
-  console.log(`即將刪除備份：${backup.fileName}（${backupKindLabels[backup.kind]}）。`);
+  console.log(CLI_TEXT.aboutToDelete[language](backup.fileName, CLI_TEXT.backupKind[language](backup.kind)));
   if (isLastBackup) {
-    console.log("警告：這是目前唯一列出的備份；刪除後將沒有可供還原的備份。");
+    console.log(CLI_TEXT.lastBackup[language]());
   }
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
   try {
-    const answer = await prompt.question("這會永久刪除備份檔。輸入 yes 確認：");
+    const answer = await prompt.question(CLI_TEXT.confirmDelete[language]());
     return answer.trim().toLowerCase() === "yes";
   } finally {
     prompt.close();
@@ -442,18 +385,13 @@ async function confirmBackupDeletion(backup: DatabaseBackup, isLastBackup: boole
 }
 
 /** What a redaction did between a stored list and its rows: counts only. */
-function redactionListLines(result: DatabaseRedactionResult, apply: boolean): string[] {
+function redactionListLines(result: DatabaseRedactionResult, apply: boolean, language: DisplayLanguage): string[] {
   const { followedItems, followedRows, listedBlocksKept, unpairedTags } = result.lists ?? {};
-  const will = apply ? "" : "會";
   return [
-    followedItems
-      ? `另外${will}更新${apply ? "了" : ""} ${followedItems} 項摘要內容：這些是現行未結事項（或決策）在 sessions.work_summary_json 裡的同一段文字，只套用憑證規則。`
-      : "",
-    listedBlocksKept
-      ? `${listedBlocksKept} 筆現行項目含私密區塊，這次沒有處理。要一起整理，請把 sessions.work_summary_json 加進 --field。`
-      : "",
-    followedRows ? `${followedRows} 筆現行未結事項（或決策）${will}跟著摘要一起更新。` : "",
-    unpairedTags ? `${unpairedTags} 筆含未成對的私密標籤，無法判定範圍，沒有處理。` : "",
+    followedItems ? CLI_TEXT.followedItems[language](followedItems, apply) : "",
+    listedBlocksKept ? CLI_TEXT.listedBlocksKept[language](listedBlocksKept) : "",
+    followedRows ? CLI_TEXT.followedRows[language](followedRows, apply) : "",
+    unpairedTags ? CLI_TEXT.unpairedTags[language](unpairedTags) : "",
   ].filter((line) => line !== "");
 }
 
@@ -482,8 +420,9 @@ export interface DatabaseCliDependencies {
   busyDiagnosis?: DatabaseBusyDiagnosisDependencies;
   track?: Pick<TrackCliDependencies, "isInteractive" | "confirm" | "port">;
   usage?: UsageScanContext;
-  usageLocale?: "en" | "zh-TW";
   standalone?: boolean;
+  /** Defaults to the language the process decided. */
+  language?: DisplayLanguage;
 }
 
 export async function runDatabaseCli(
@@ -494,7 +433,9 @@ export async function runDatabaseCli(
   // runs where the user typed it and ignores an inherited INIT_CWD.
   const invocationDirectory =
     dependencies.invocationDirectory ?? (STANDALONE ? undefined : process.env.INIT_CWD) ?? process.cwd();
-  const usage = databaseUsage(dependencies.standalone);
+  const language = dependencies.language ?? processLanguage();
+  const usage = databaseUsage(dependencies.standalone, undefined, language);
+  const errorLine = (message: string): string => CLI_TEXT.errorLine[language](message);
   const commandText = (script: string): string => commandName(script, dependencies.standalone);
   const fromInvocation = (path: string): string => resolve(invocationDirectory, path);
   const runWithStore = dependencies.withStore ?? withStore;
@@ -517,9 +458,13 @@ export async function runDatabaseCli(
       repairStoredTimes({ databasePath, readings, backup: storeOptions.backup }));
   const print = dependencies.log ?? ((message: string) => console.log(message));
   const printError = dependencies.error ?? ((message: string) => console.error(message));
-  const confirmImport = dependencies.confirmPortableImport ?? confirmPortableImport;
-  const chooseImportProjectLocation = dependencies.chooseImportProjectLocation ?? promptImportProjectLocation;
-  const confirmDeleteBackup = dependencies.confirmBackupDeletion ?? confirmBackupDeletion;
+  const confirmImport = dependencies.confirmPortableImport ?? (() => confirmPortableImport(language));
+  const chooseImportProjectLocation =
+    dependencies.chooseImportProjectLocation ??
+    ((project: ProjectDataImportPreview["selectedProjects"][number]) => promptImportProjectLocation(project, language));
+  const confirmDeleteBackup =
+    dependencies.confirmBackupDeletion ??
+    ((backup: DatabaseBackup, isLastBackup: boolean) => confirmBackupDeletion(backup, isLastBackup, language));
   const [command, ...args] = argv;
   if (isHelpFlag(command)) {
     print(usage);
@@ -533,7 +478,7 @@ export async function runDatabaseCli(
     try {
       assertNodeSqliteSupported();
     } catch (error) {
-      printError(`錯誤：${error instanceof Error ? error.message : String(error)}`);
+      printError(errorLine(error instanceof Error ? error.message : String(error)));
       return 1;
     }
   }
@@ -544,6 +489,7 @@ export async function runDatabaseCli(
       standalone: dependencies.standalone,
       log: print,
       error: printError,
+      language,
       ...dependencies.track,
     });
   }
@@ -555,19 +501,19 @@ export async function runDatabaseCli(
       log: print,
       error: printError,
       context: dependencies.usage ?? defaultUsageScanContext(dirname(databasePath)),
-      ...(dependencies.usageLocale ? { locale: dependencies.usageLocale } : {}),
+      language,
     });
   }
   const optionSpec = command ? COMMAND_OPTIONS[command] : undefined;
   let parsed = NO_PARSED_ARGS;
   if (command && optionSpec) {
-    const check = checkCliArgs(args, optionSpec);
+    const check = checkCliArgs(args, optionSpec, language);
     if (check.kind === "help") {
-      print(databaseUsage(dependencies.standalone, command));
+      print(databaseUsage(dependencies.standalone, command, language));
       return 0;
     }
     if (check.kind === "error") {
-      printError(`錯誤：${check.message}\n\n${databaseUsage(dependencies.standalone, command)}`);
+      printError(`${errorLine(check.message)}\n\n${databaseUsage(dependencies.standalone, command, language)}`);
       return 1;
     }
     parsed = check;
@@ -575,48 +521,50 @@ export async function runDatabaseCli(
   try {
     if (command === "maintain") {
       if (parsed.positionals.length > 0) {
-        fail(`${commandText("db:maintain")} 不接受參數。`);
+        fail(CLI_TEXT.noArguments[language](commandText("db:maintain")));
       }
       const result = runMaintenance();
       print(
-        `維護完成：備份 ${result.backupFileName}；重新索引 ${result.indexedSessions} 筆 Session、${result.indexedKnowledge} 筆 Knowledge，共 ${result.indexedChunks} 個搜尋段落與 ${result.indexedPaths} 個路徑。`,
+        CLI_TEXT.maintained[language](
+          result.backupFileName,
+          result.indexedSessions,
+          result.indexedKnowledge,
+          result.indexedChunks,
+          result.indexedPaths,
+        ),
       );
-      print("doctor 已記錄最近一次維護結果。");
+      print(CLI_TEXT.maintenanceRecorded[language]());
     } else if (command === "repair-instants") {
-      const usage = `用法：${commandText("db:repair-instants")} ["--read=<原文>" "--as=<時間>" ...]（每個 --read 後緊接它的 --as）`;
+      const usage = CLI_TEXT.repairUsage[language](commandText("db:repair-instants"));
       if (parsed.positionals.length > 0) fail(usage);
-      const readings = readingPairs(parsed.valuedInOrder);
+      const readings = readingPairs(parsed.valuedInOrder, language);
       if ("error" in readings) fail(`${readings.error}\n${usage}`);
       const result = runStoredTimeRepair(readings);
       if (result.upgraded) {
         const rewritten = Object.entries(result.rewritten ?? {});
         if (rewritten.length > 0) {
-          print("升級改寫的時間（欄位與筆數）：");
+          print(CLI_TEXT.rewrittenHeading[language]());
           for (const [column, count] of rewritten) print(`  ${column} ${count}`);
         }
-        for (const warning of result.warnings) print(storedTimeReadingWarningLine(warning));
-        print("升級完成；重新啟動 Work Intelligence 即可使用。");
+        for (const warning of result.warnings) print(storedTimeReadingWarningLine(warning, language));
+        print(CLI_TEXT.upgraded[language]());
       } else if (result.remaining.length === 0) {
-        print("沒有升級無法保存的時間；重新啟動 Work Intelligence 即可完成升級。");
+        print(CLI_TEXT.nothingToRepair[language]());
       } else {
-        print(
-          `${readings.length > 0 ? "指定的時間仍未涵蓋全部；" : ""}升級無法保存下列時間（沒有變更檔案）。同一段原文在每個欄位都會存成同一個時間：`,
-        );
+        print(CLI_TEXT.remainingTimes[language](readings.length > 0));
         for (const finding of result.remaining) print(storedTimeFindingLine(finding));
         for (const line of storedTimeRepairGuidance(result.remaining, dependencies.standalone)) print(line);
         if ((await upgradeAllowedAt(databasePath, createStorageRiskClassifier())) === null)
-          print(REPAIR_LOCATION_STEPS);
+          print(CLI_TEXT.repairLocation[language](databasePath));
       }
     } else if (command === "redact") {
       if (parsed.positionals.length > 0 || (parsed.flags.has("--apply") && parsed.flags.has("--dry-run"))) {
-        fail(
-          `敏感資料整理只接受 \`${commandText("db:redact")} [--dry-run]\` 或 \`${commandText("db:redact")} --apply\`。`,
-        );
+        fail(CLI_TEXT.redactForms[language](commandText("db:redact")));
       }
       const apply = parsed.flags.has("--apply");
       const one = (name: string): string | undefined => {
         const given = parsed.values.get(name) ?? [];
-        if (given.length > 1) fail(`${name} 只能指定一次。`);
+        if (given.length > 1) fail(CLI_TEXT.givenOnce[language](name));
         return given[0];
       };
       const [projectId, sessionId, completedBefore] = [one("--project"), one("--session"), one("--before")];
@@ -625,10 +573,10 @@ export async function runDatabaseCli(
       const scoped =
         all || [projectId, sessionId, completedBefore].some((value) => value !== undefined) || fields.length > 0;
       const cleanup = parsed.flags.has("--private-blocks");
-      if (scoped && !cleanup) fail("範圍參數只用於私密區塊整理，請加上 --private-blocks。");
+      if (scoped && !cleanup) fail(CLI_TEXT.scopeNeedsCleanup[language]());
       // The scope is the authorisation: without one the command reads no block.
       if (cleanup && !scoped) {
-        fail("私密區塊整理需要範圍：--all、--project、--session、--before 或 --field 至少一項。");
+        fail(CLI_TEXT.cleanupNeedsScope[language]());
       }
       const scope: PrivateBlockCleanupScope | undefined = cleanup
         ? {
@@ -643,83 +591,74 @@ export async function runDatabaseCli(
       if (scope) {
         // Where the blocks are and how many, never what they hold.
         for (const entry of result.privateBlocks ?? []) {
-          print(
-            `  ${entry.sessionId ?? `（不屬於 Session）${entry.recordId ?? ""}`} ${entry.field}：${entry.blocks} 個區塊、${entry.rows} 列`,
-          );
+          const { sessionId: owner, recordId, field, blocks, rows } = entry;
+          print(CLI_TEXT.blockEntry[language](owner ?? undefined, recordId ?? "", field, blocks, rows));
         }
         const total = (result.privateBlocks ?? []).reduce((sum, entry) => sum + entry.blocks, 0);
-        print(
-          apply
-            ? `私密區塊整理完成：遮蔽 ${total} 個區塊。已遮蔽的內容無法復原，只能從整理前備份取回。`
-            : `唯讀預覽：範圍內有 ${total} 個以文字保存的 <private> 區塊；加上 --apply 才會遮蔽，遮蔽後無法復原。`,
-        );
+        print(apply ? CLI_TEXT.blocksMasked[language](total) : CLI_TEXT.blocksPreview[language](total));
       }
       const counts = Object.entries(result.redactions.byKind)
         .filter((entry): entry is [string, number] => typeof entry[1] === "number")
-        .map(([kind, count]) => `${kind} ${count}`)
-        .join("、");
-      print(
-        `${apply ? "整理完成" : "唯讀預覽"}：涉及 ${result.affectedSessions} 筆 Session；各類型遮蔽數量：${counts || "0"}。`,
-      );
-      for (const line of redactionListLines(result, apply)) print(line);
+        .map(([kind, count]) => `${kind} ${count}`);
+      print(CLI_TEXT.redactionSummary[language](apply, result.affectedSessions, counts));
+      for (const line of redactionListLines(result, apply, language)) print(line);
       if (scope && namesSummaryWithoutRows(scope)) {
-        print(
-          "清單裡已退出的舊項目這次沒有處理；摘要整理過後，跨項區塊的中段就認不出來。要一起整理，請在同一次把 outstanding_items.text、session_decisions.text 加進 --field。",
-        );
+        print(CLI_TEXT.olderItemsKept[language]());
       }
       if (apply && result.backupFileName) {
-        print(`整理前備份：${result.backupFileName}。舊備份與舊匯出仍可能保留原始文字，請在備份管理中檢視。`);
+        print(CLI_TEXT.cleanupBackup[language](result.backupFileName));
       }
     } else if (command === "backup") {
       if (parsed.positionals.length > 0) {
-        fail(`${commandText("db:backup")} 不接受參數：${parsed.positionals[0]}`);
+        fail(CLI_TEXT.unexpected[language](commandText("db:backup"), String(parsed.positionals[0])));
       }
       const result = runWithStore((store) => store.createBackup());
       if (result.outcome !== "database_backups") {
         fail(result.reason);
       }
-      print(`已備份：${result.created.fileName}（手動保留 ${result.keep} 份、自動保留 ${result.automaticKeep} 份）`);
+      print(CLI_TEXT.backedUp[language](result.created.fileName, result.keep, result.automaticKeep));
     } else if (command === "backups") {
       const deleteValues = parsed.values.get("--delete") ?? [];
       // Only the backup folder is read or changed, so this works while the database itself cannot be opened for writing
       // (an unfinished change beside it), when the list is what a restore needs.
       if (deleteValues.length === 0 && parsed.positionals.length === 0) {
         const result = listBackups();
-        printBackupList(result.backups, result.keep, result.automaticKeep, print);
+        printBackupList(result.backups, result.keep, result.automaticKeep, print, language);
       } else if (deleteValues.length === 1 && parsed.positionals.length === 0 && deleteValues[0]) {
         const fileName = deleteValues[0];
         const list = listBackups();
         const backup = list.backups.find((entry) => entry.fileName === fileName);
         if (!backup) {
-          fail("找不到這份備份。");
+          fail(CLI_TEXT.backupNotFound[language]());
         }
         const isLastBackup = list.backups.length === 1;
         if (!(await confirmDeleteBackup(backup, isLastBackup))) {
-          print("已取消刪除，備份仍保留。");
+          print(CLI_TEXT.deletionCancelled[language]());
         } else {
           const result = deleteDatabaseBackup(backupLocation.databasePath, fileName, backupLocation.backup);
           if (result.outcome === "backup_deleted") {
-            print(`已刪除：${result.deleted.fileName}（${backupKindLabels[result.deleted.kind]}）。`);
-            printBackupList(result.backups, result.keep, result.automaticKeep, print);
+            const kind = CLI_TEXT.backupKind[language](result.deleted.kind);
+            print(CLI_TEXT.deleted[language](result.deleted.fileName, kind));
+            printBackupList(result.backups, result.keep, result.automaticKeep, print, language);
           } else if (result.outcome === "backup_not_found") {
-            fail("找不到這份備份。");
+            fail(CLI_TEXT.backupNotFound[language]());
           } else if (result.outcome === "invalid_backup_file_name") {
-            fail("備份檔名無效。");
+            fail(CLI_TEXT.invalidBackupName[language]());
           } else {
             fail(result.reason);
           }
         }
       } else {
-        fail(`備份管理只接受 \`${commandText("db:backups")}\` 或 \`${commandText("db:backups")} --delete <檔名>\`。`);
+        fail(CLI_TEXT.backupForms[language](commandText("db:backups")));
       }
     } else if (command === "export") {
       const projectValues = parsed.values.get("--project") ?? [];
       const outputValues = parsed.values.get("--out") ?? [];
       const portable = parsed.flags.has("--all") || projectValues.length > 0 || outputValues.length > 0;
       if (portable) {
-        if (parsed.positionals.length > 0) fail(`看不懂的參數：${parsed.positionals[0]}`);
-        if (parsed.flags.has("--all") && projectValues.length > 0) fail("--all 與 --project 不能同時使用。");
-        if (projectValues.length > 1 || outputValues.length > 1) fail("--project 與 --out 各只能指定一次。");
+        if (parsed.positionals.length > 0) fail(CLI_TEXT.unknownArgument[language](String(parsed.positionals[0])));
+        if (parsed.flags.has("--all") && projectValues.length > 0) fail(CLI_TEXT.allWithProject[language]());
+        if (projectValues.length > 1 || outputValues.length > 1) fail(CLI_TEXT.projectAndOutOnce[language]());
         const projectValue = projectValues[0];
         const output = outputValues[0];
         const scopeType = projectValue ? "project" : "all";
@@ -729,6 +668,7 @@ export async function runDatabaseCli(
               ? findProjectId(
                   store.listProjects().map(({ id, name }) => ({ id, name })),
                   projectValue ?? "",
+                  language,
                 )
               : undefined;
           const scope = projectId ? { type: "project" as const, projectId } : { type: "all" as const };
@@ -737,39 +677,42 @@ export async function runDatabaseCli(
             : defaultPortableFileName(scopeType, invocationDirectory, projectId);
           return { target, bytes: writePortableExport(store, scope, target) };
         });
-        print(`已匯出到 ${result.target}（${(result.bytes / 1024 / 1024).toFixed(1)} MiB）。JSON 未加密，請妥善保管。`);
+        print(CLI_TEXT.exportedJson[language](result.target, (result.bytes / 1024 / 1024).toFixed(1)));
       } else {
-        if (parsed.positionals.length === 0) fail("請指定匯出檔案的路徑。");
-        if (parsed.positionals.length > 1) fail(`看不懂的參數：${parsed.positionals[1]}`);
+        if (parsed.positionals.length === 0) fail(CLI_TEXT.exportPathRequired[language]());
+        if (parsed.positionals.length > 1) fail(CLI_TEXT.unknownArgument[language](String(parsed.positionals[1])));
         const target = fromInvocation(parsed.positionals[0] ?? "");
         const { bytes } = runWithStore((store) => store.exportTo(target));
-        print(`已匯出到 ${target}（${(bytes / 1024 / 1024).toFixed(1)} MB）。這個檔案包含全部工作記錄，請妥善保管。`);
+        print(CLI_TEXT.exportedDatabase[language](target, (bytes / 1024 / 1024).toFixed(1)));
       }
     } else if (command === "import") {
-      if (parsed.positionals.length > 1) fail(`看不懂的參數：${parsed.positionals[1]}`);
+      if (parsed.positionals.length > 1) fail(CLI_TEXT.unknownArgument[language](String(parsed.positionals[1])));
       const projectValues = parsed.values.get("--project") ?? [];
       const strategyValues = parsed.values.get("--strategy") ?? [];
-      if (projectValues.length > 1 || strategyValues.length > 1) fail("--project 與 --strategy 各只能指定一次。");
+      if (projectValues.length > 1 || strategyValues.length > 1) fail(CLI_TEXT.projectAndStrategyOnce[language]());
       const projectValue = projectValues[0];
       const dryRun = parsed.flags.has("--dry-run");
       const strategy = strategyValues[0] as ProjectDataImportStrategy | undefined;
       if (strategy && !PROJECT_DATA_IMPORT_STRATEGIES.includes(strategy)) {
-        fail("--strategy 只接受 merge 或 newer-wins。");
+        fail(CLI_TEXT.strategyValues[language]());
       }
-      const remap: ProjectPathRemap[] = (parsed.values.get("--remap-root") ?? []).map((value) => parseRemap(value));
+      const remap: ProjectPathRemap[] = (parsed.values.get("--remap-root") ?? []).map((value) =>
+        parseRemap(value, language),
+      );
       const source = parsed.positionals[0] ? fromInvocation(parsed.positionals[0]) : undefined;
       if (!source) {
-        fail("請指定要匯入的 JSON 檔案。");
+        fail(CLI_TEXT.importFileRequired[language]());
       }
       const directory = createTransferDirectory(transferRoot(databasePath), "import");
       try {
-        let validatedInput = readPortableImport(source, directory);
+        let validatedInput = readPortableImport(source, directory, language);
         try {
           const bundle = validatedInput.input.bundle;
           const projectId = projectValue
             ? findProjectId(
                 bundle.tables.projects.map((project) => ({ id: String(project.id), name: String(project.name) })),
                 projectValue,
+                language,
               )
             : undefined;
           const withOptions = (options: Omit<ProjectDataImportInput, "bundle">): ValidatedProjectDataImport => {
@@ -794,7 +737,7 @@ export async function runDatabaseCli(
               const selectedRoot = (await chooseImportProjectLocation(project)).trim();
               if (!selectedRoot) continue;
               if (!isLocalProjectFolder(selectedRoot)) {
-                print(`略過「${project.name}」：選擇的位置不是可用資料夾。`);
+                print(CLI_TEXT.locationSkipped[language](project.name));
                 continue;
               }
               const current = validatedInput.input;
@@ -808,23 +751,30 @@ export async function runDatabaseCli(
               preview = runWithStore((store) => store.previewProjectDataImport(validatedInput));
             }
           }
-          printImportPreview(preview, print);
+          printImportPreview(preview, print, language);
           if (dryRun) {
-            print("僅預覽，資料沒有變更。");
+            print(CLI_TEXT.previewOnly[language]());
           } else if (await confirmImport()) {
             const result = runWithStore((store) => store.importProjectData(validatedInput));
+            const { additions, updates, keptLocal, skipped, conflicts } = result;
             print(
-              `匯入完成：新增 ${totalCounts(result.additions)} 筆，更新 ${totalCounts(result.updates)} 筆，保留本機 ${totalCounts(result.keptLocal)} 筆，略過 ${totalCounts(result.skipped)} 筆，衝突 ${totalCounts(result.conflicts)} 筆。`,
+              CLI_TEXT.imported[language](
+                totalCounts(additions),
+                totalCounts(updates),
+                totalCounts(keptLocal),
+                totalCounts(skipped),
+                totalCounts(conflicts),
+              ),
             );
-            logReplacedLocal(result.replacedLocal, print);
-            if (result.backupFileName) print(`匯入前的資料已備份為 ${result.backupFileName}。`);
+            logReplacedLocal(result.replacedLocal, print, language);
+            if (result.backupFileName) print(CLI_TEXT.importBackup[language](result.backupFileName));
             if (result.changed) {
-              print("新匯入的專案已暫停；確認專案路徑後，可在專案頁啟用記錄。");
+              print(CLI_TEXT.importedPaused[language]());
             } else {
-              print("檔案中的資料這裡都已經有了，資料沒有變更，也沒有建立備份。");
+              print(CLI_TEXT.importNothingNew[language]());
             }
           } else {
-            print("已取消匯入，資料沒有變更。");
+            print(CLI_TEXT.importCancelled[language]());
           }
         } finally {
           // Every copy made with withOptions shares one spill file, so disposing the last one closes it.
@@ -834,36 +784,35 @@ export async function runDatabaseCli(
         removeTransferDirectory(directory);
       }
     } else if (command === "restore") {
-      if (parsed.positionals.length > 1) fail(`看不懂的參數：${parsed.positionals[1]}`);
-      const remap: RestorePathRemap[] = (parsed.values.get("--remap-root") ?? []).map((value) => parseRemap(value));
+      if (parsed.positionals.length > 1) fail(CLI_TEXT.unknownArgument[language](String(parsed.positionals[1])));
+      const remap: RestorePathRemap[] = (parsed.values.get("--remap-root") ?? []).map((value) =>
+        parseRemap(value, language),
+      );
       const source = parsed.positionals[0] ? fromInvocation(parsed.positionals[0]) : undefined;
       if (!source) {
-        fail("請指定要還原的檔案。");
+        fail(CLI_TEXT.restoreFileRequired[language]());
       }
-      const result = restoreHere({
-        source,
-        remap,
-        upgradeAllowedAt: await upgradeAllowedAt(databasePath, createStorageRiskClassifier()),
-      });
+      const allowedAt = await upgradeAllowedAt(databasePath, createStorageRiskClassifier());
+      const result = restoreHere({ source, remap, upgradeAllowedAt: allowedAt }, language);
       if (result.safetyBackup) {
-        print(`已先備份原本的資料：${result.safetyBackup}`);
+        print(CLI_TEXT.safetyBackup[language](result.safetyBackup));
       }
       if (result.previousKeptAs) {
         print(
           isSideFileName(result.previousKeptAs)
-            ? `資料庫的位置沒有資料庫檔案，只有殘留的 -journal 等檔案，已原樣改名（例如：${result.previousKeptAs}）`
-            : `原本的資料庫讀不出來，或旁邊有沒有完成的變更，已原樣改名為：${result.previousKeptAs}`,
+            ? CLI_TEXT.sideFilesRenamed[language](result.previousKeptAs)
+            : CLI_TEXT.previousRenamed[language](result.previousKeptAs),
         );
       }
-      print(`已還原 ${result.projects} 個專案、${result.sessions} 筆 Session（schema 版本 ${result.schemaVersion}）。`);
+      print(CLI_TEXT.restored[language](result.projects, result.sessions, result.schemaVersion));
       if (remap.length) {
-        print(`已更新 ${result.remapped.projects} 個專案路徑、${result.remapped.handoffSnapshots} 個 handoff 路徑。`);
+        print(CLI_TEXT.remapped[language](result.remapped.projects, result.remapped.handoffSnapshots));
       }
       // Applies newer migrations and re-indexes the restored documents now, before the server or an Agent opens it.
       runWithStore((store) => store.syncSearchIndex());
-      print("完成。重新啟動 API server 與 Agent 對話即可使用。");
+      print(CLI_TEXT.restoreDone[language]());
     } else if (command) {
-      printError(`錯誤：未知的指令：${command}\n\n${usage}`);
+      printError(`${errorLine(CLI_TEXT.unknownCommand[language](command))}\n\n${usage}`);
       return 1;
     } else {
       print(usage);
@@ -875,12 +824,12 @@ export async function runDatabaseCli(
     let diagnosis: string[] = [];
     if ((command === "maintain" || command === "redact") && isDatabaseInUseError(error)) {
       try {
-        diagnosis = await diagnoseDatabaseInUse(repositoryRoot, dependencies.busyDiagnosis);
+        diagnosis = await diagnoseDatabaseInUse(repositoryRoot, { language, ...dependencies.busyDiagnosis });
       } catch {
         // The diagnosis is advisory; never hide the original error.
       }
     }
-    printError(`錯誤：${message}${diagnosis.length > 0 ? `\n${diagnosis.join("\n")}` : ""}\n\n${usage}`);
+    printError(`${errorLine(message)}${diagnosis.length > 0 ? `\n${diagnosis.join("\n")}` : ""}\n\n${usage}`);
     return 1;
   }
 }
