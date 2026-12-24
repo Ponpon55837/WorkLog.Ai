@@ -1,9 +1,16 @@
 // #659 scale goal 7: every timeline page equals a model that uses no index: the stream sorted in JS, each Session's
 // candidates as all its live links in walk order, and the page rules (meter, page-end Session, cursor) simulated.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { TimelineLink, TimelineQuery, TimelineResult } from "../../packages/core/src/index.js";
 import { effectiveStart } from "../../packages/storage/src/query/validity.js";
 import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
+
+// These rules are about a spent meter, whatever the constant: at 1 the meter is the page's own limit, so small worlds
+// reach it. link-candidate-limit.test.ts runs the real constant.
+vi.mock("../../packages/storage/src/query/link-candidates.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  LINK_CANDIDATE_METER: 1,
+}));
 
 type Timeline = Extract<TimelineResult, { outcome: "timeline" }>;
 type Candidate = { walk: number; link?: TimelineLink };

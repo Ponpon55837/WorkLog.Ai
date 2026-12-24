@@ -91,14 +91,14 @@ describe("a Session's links as an embedded page", () => {
   it("reads a page of links, not every link, through the four ranges of the two live-link indexes in one statement", () => {
     const f = seeded();
     const read = withReadProbe(f.db, () => f.store.getSessionDetail(f.hub));
-    // The first 50 links decided hold the paused project's link, which is not listed: the budget ends the page.
-    expect(read.value!.links.items).toHaveLength(49);
-    expect(read.value!.links.completeness).toMatchObject({ state: "partial", reason: "work_budget" });
+    // The paused project's link among the first 50 is decided and not listed; the page goes on to its 50th listed link.
+    expect(read.value!.links.items).toHaveLength(50);
+    expect(read.value!.links.completeness).toMatchObject({ state: "partial", reason: "page_limit" });
     const linkReads = [...read.totals.bySql.entries()].filter(([sql]) => /FROM session_links l/.test(sql));
     expect(linkReads).toHaveLength(1);
     const [sql, totals] = linkReads[0]!;
-    // The 50 links decided and the one read to tell the end.
-    expect(totals).toMatchObject({ executions: 1, rows: 51 });
+    // The 51 links decided and the one read to tell the end.
+    expect(totals).toMatchObject({ executions: 1, rows: 52 });
     expect(read.totals.unbounded).toEqual([]);
     const facts = expectBoundedPlan(f.db, { sql, parameters: ["x", 0, "x", 0] }, undefined);
     const searches = facts.ranges.filter((range) => /^idx_session_links_(from|to)_walk$/.test(range.index));

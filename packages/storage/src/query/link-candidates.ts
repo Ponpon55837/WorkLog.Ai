@@ -205,6 +205,14 @@ export function anchoredLinkCandidates(anchors: PageAnchors, limit: number): Anc
   };
 }
 
+/**
+ * K_link, the candidates a page of links (a Session's links, the timeline's link rows) may decide: its meter is
+ * `max(limit, LINK_CANDIDATE_METER)`, not the sum, so a run of ineligible links shorter than it leaves no page empty.
+ * A request's link work is at most `max(limit, K_link) * c`, c the cost of one candidate (row and decision): measured
+ * 3.1 to 3.6 µs with Node 26.15.1 on a 2.1 GHz cloud Xeon, so about 7 ms at most.
+ */
+export const LINK_CANDIDATE_METER = 2_000;
+
 /** The `limit` of a read that wants every row the meter allows: no row limit, only the request's meter bounds it. */
 export const METER_ONLY = Number.POSITIVE_INFINITY;
 
@@ -213,8 +221,8 @@ export const METER_ONLY = Number.POSITIVE_INFINITY;
  * undefined to pass it over). Every raw row decided costs one from the meter, accepted or not. Then it pulls one more
  * row without deciding on it, only to tell "ended" from "more"; that row is read again by the next call. On a meter
  * already spent it reads nothing ("not_read"). So a call reads at most `meter.remaining + 1` raw rows, and "more" means
- * at least one row was decided. Neither bound has a default: the caller derives both from its own limits (`limit` is
- * METER_ONLY when only the meter bounds the read). An accepted item counts toward `limit` unless `counts` says it does
+ * at least one row was decided. Neither bound has a default: the caller derives both from its own limits
+ * (`LINK_CANDIDATE_METER` is the one constant among them; `limit` is METER_ONLY when only the meter bounds the read). An accepted item counts toward `limit` unless `counts` says it does
  * not: a caller keeps items it can name before reading (and has paid for in its meter) without letting them fill the
  * limit. The stream is closed before it returns.
  */

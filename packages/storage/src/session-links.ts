@@ -10,7 +10,7 @@ import {
   type KeysetRefusal,
 } from "./query/keyset.js";
 import { SESSION_LINKS_BY_WALK } from "./query/keyset-specs.js";
-import { linkCandidates, readBounded, type LinkCandidate } from "./query/link-candidates.js";
+import { LINK_CANDIDATE_METER, linkCandidates, readBounded, type LinkCandidate } from "./query/link-candidates.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 /**
@@ -39,10 +39,10 @@ function detailItem(row: LinkCandidate): SessionLinkRecord | undefined {
 /**
  * One page of a Session's live links to Sessions of tracked projects, in `walk_seq` order (arrival order on this
  * computer; recorded creation order for links from before 1.8), read by `readBounded` from the one candidate statement.
- * The page decides at most `limit` links (its work budget is its limit) and reads one more to tell the end, so it reads
- * at most `limit + 1` links however many link to this Session, eligible or not. With many links to untracked projects
- * it can hold fewer than `limit` links, or none, and carries a `work_budget` cursor: the walk continues from the last
- * link it decided. The page is one read transaction.
+ * The page decides at most `max(limit, LINK_CANDIDATE_METER)` links (its work budget), stops once it holds `limit`, and
+ * reads one more to tell the end, so it reads at most that many links plus one however many link to this Session,
+ * eligible or not. Past that many links to untracked projects it can hold fewer than `limit` links, or none, and
+ * carries a `work_budget` cursor: the walk continues from the last link it decided. The page is one read transaction.
  */
 export function readSessionLinks(
   db: DatabaseSync,
@@ -62,7 +62,7 @@ export function readSessionLinks(
     const read = readBounded(linkCandidates(db, "all", sessionId, from === undefined ? 0 : (from[0] as number)), {
       accept: detailItem,
       limit,
-      meter: { remaining: limit },
+      meter: { remaining: Math.max(limit, LINK_CANDIDATE_METER) },
     });
     if (read.state === "ended") return { items: read.items, completeness: COMPLETE };
     if (read.state === "not_read") throw new Error("A links page was read with no work budget.");
