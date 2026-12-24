@@ -6,7 +6,8 @@
 # after a fix, run the whole suite at HEAD first, then re-gate earlier commits by impact).
 # --preflight (12-24) takes about 8 minutes at the branch tip and judges what a long gate would find only after hours: the
 # machine, the build, every package's coverage floor, equivalence and Scale S,M. Rule: start(any gate) => the tip of $BR
-# has a passing preflight record. On 12-24 a stale dist, a missing core test and an illegal fixture each cost a head-full.
+# has a passing preflight record. The static checks come first: on 12-24 three generated files that prettier refuses were
+# found an hour into five gates. On 12-24 a stale dist, a missing core test and an illegal fixture each cost a head-full.
 # GATE_STUB=1 (tests only): steps are not executed; a step fails when its name is in GATE_STUB_FAIL.
 # 12-21: bash reads a script while running it, so editing run.sh during a run broke that run (EOF at line 47). Run from
 # a private snapshot of the scripts instead; edits then reach only later runs.
@@ -32,6 +33,7 @@ if [ "${1:-}" = --preflight ]; then
   mode=preflight; N24=${N24:-$S/nodes/node-v24.24.0-linux-x64}
   [ "$c" = "$tip" ] || { echo "run: the preflight is of the tip of $BR (${tip:0:8}), not ${c:0:8}" >&2; exit 3; }
   steps=$(printf '%s\t%s\n' machine '. "$GATE_SNAPSHOT/lib.sh"; machine_ready' build 'pnpm build' \
+    static 'pnpm typecheck && pnpm lint && pnpm format:check && pnpm check:unused-exports && node scripts/check-work-baseline.mjs' \
     equivalence-check 'node packages/storage/bench/equivalence/run.mjs --check --tier=W,S,M' \
     scale 'pnpm run test:performance:scale -- --tier=S,M' typecheck-e2e 'pnpm typecheck:e2e' \
     coverage-rest "PATH=$N24/bin:\$PATH pnpm test:coverage:rest")
