@@ -78,6 +78,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A path between two graph nodes found with derived relations (`includeDerived`) now says `partial` when only part of the graph was read: the path is real, but a shorter one may exist. Before, it was reported as complete (#659).
 - Knowledge candidates are no longer stored from, or accepted from, a voided Session. An Agent's submission keeps the other candidates and reports the ones it left out, and accepting one (by you or in an Agent review) writes nothing and leaves it pending with the reason; restore the Session to accept it. A candidate whose source Session was permanently deleted can still be accepted, as before. Rejecting still works, and Knowledge accepted before a Session was voided is not changed (#605).
 - Correcting the origin of a Session decision that nobody has reviewed now also resets its review state: corrected to Agent autonomous it appears in the pending-review list, and corrected to user requested it leaves it. Decisions you or an Agent already judged keep that verdict. Records corrected by an earlier version are not changed (#604).
 - Two computers that each noted the same Knowledge as applied (or contradicted) on one synced Session can import each other again. Before, the import failed as a whole and wrote nothing, in both directions (#659).

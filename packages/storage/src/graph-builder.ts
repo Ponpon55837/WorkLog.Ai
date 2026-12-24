@@ -373,7 +373,7 @@ export class GraphBuilder {
     if (graph.outcome !== "graph") {
       return graph;
     }
-    // A negative answer is only "no path exists" when the search saw the whole scoped graph.
+    // "No path exists" and "this path is the shortest" both hold only when the search saw the whole scoped graph.
     const seenAll = graph.completeness.state === "complete";
     const notSeenAll: Completeness = seenAll
       ? COMPLETE
@@ -404,7 +404,7 @@ export class GraphBuilder {
         found: true,
         steps,
         searchedNodes: graph.nodes.length,
-        completeness: COMPLETE,
+        completeness: notSeenAll,
       };
     }
     return {
