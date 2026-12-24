@@ -1,4 +1,5 @@
 import type {
+  AdjacentSessionsResult,
   RelatedWorkResult,
   DeleteSessionResult,
   LinkSessionsResult,
@@ -23,13 +24,19 @@ import type {
   UpdateSessionWorkSummaryInput,
   UpdateSessionWorkSummaryResult,
 } from "@work-intelligence/core";
-import type { SessionListRequest } from "./types";
+import type { SessionListFilter, SessionListRequest } from "./types";
 import { appendQuery, type ApiTransport } from "./transport";
 import { viewerTimeZone } from "../utils/time-zone";
 
 export interface SessionsApi {
   getRelatedWork(sessionId: string, signal?: AbortSignal): Promise<RelatedWorkResult>;
   listSessions(options?: SessionListRequest, signal?: AbortSignal): Promise<SessionListResult>;
+  /** The previous and next Session of one in the list these filters give, and its place there. */
+  getAdjacentSessions(
+    sessionId: string,
+    filter: SessionListFilter,
+    signal?: AbortSignal,
+  ): Promise<AdjacentSessionsResult>;
   listSessionAgents(signal?: AbortSignal): Promise<string[]>;
   getSessionDetail(sessionId: string, signal?: AbortSignal): Promise<SessionDetail>;
   listSessionLinks(sessionId: string, cursor: string, signal?: AbortSignal): Promise<SessionLinkPageResult>;
@@ -59,6 +66,18 @@ export interface SessionsApi {
   ): Promise<UpdateSessionWorkSummaryResult>;
 }
 
+function filterQuery(filter: SessionListFilter) {
+  return {
+    q: filter.q,
+    projectId: filter.projectId,
+    agent: filter.agent,
+    voided: filter.voided === "exclude" ? undefined : filter.voided,
+    from: filter.from,
+    to: filter.to,
+    timeZone: filter.from || filter.to ? viewerTimeZone() : undefined,
+  };
+}
+
 export function createSessionsApi(client: ApiTransport): SessionsApi {
   return {
     getRelatedWork: (sessionId, signal) =>
@@ -66,19 +85,19 @@ export function createSessionsApi(client: ApiTransport): SessionsApi {
     listSessions(options: SessionListRequest = {}, signal?: AbortSignal): Promise<SessionListResult> {
       return client.request<SessionListResult>(
         appendQuery("/api/sessions", {
-          q: options.q,
-          projectId: options.projectId,
-          agent: options.agent,
-          voided: options.voided === "exclude" ? undefined : options.voided,
-          from: options.from,
-          to: options.to,
-          timeZone: options.from || options.to ? viewerTimeZone() : undefined,
+          ...filterQuery(options),
           page: options.page,
           pageSize: options.pageSize === "all" ? 0 : options.pageSize,
         }),
         { signal },
       );
     },
+
+    getAdjacentSessions: (sessionId, filter, signal) =>
+      client.request<AdjacentSessionsResult>(
+        appendQuery(`/api/sessions/${encodeURIComponent(sessionId)}/adjacent`, filterQuery(filter)),
+        { signal },
+      ),
 
     async listSessionAgents(signal?: AbortSignal): Promise<string[]> {
       const result = await client.request<{ agents: string[] }>("/api/sessions/agents", { signal });

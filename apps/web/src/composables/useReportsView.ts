@@ -180,7 +180,7 @@ function createReportsViewModel() {
   });
 
   function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecord[]): void {
-    void openSessionDetail(session.id, { sequence: list.map((item) => item.id) });
+    void openSessionDetail(session.id, { origin: { kind: "list", ids: list.map((item) => item.id) } });
   }
 
   async function openReportSession(sessionId: string | undefined): Promise<void> {

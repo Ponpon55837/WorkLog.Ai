@@ -88,6 +88,9 @@ export type SessionListRequest = {
   pageSize?: number | "all";
 };
 
+/** The Sessions list's filters, without its page. */
+export type SessionListFilter = Omit<SessionListRequest, "page" | "pageSize">;
+
 export type ReportRequest = {
   period: ReportPeriod;
   date?: string;

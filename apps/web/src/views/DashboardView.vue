@@ -94,7 +94,9 @@ const showFirstRunChecklist = computed(
 );
 
 function openSession(session: WorkSessionRecord): void {
-  void openSessionDetail(session.id, { sequence: recentSessions.value.map((item) => item.id) });
+  void openSessionDetail(session.id, {
+    origin: { kind: "list", ids: recentSessions.value.map((item) => item.id) },
+  });
 }
 
 async function openDayReport(date: string): Promise<void> {

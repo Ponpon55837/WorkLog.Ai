@@ -17,7 +17,7 @@ import { t } from "../../i18n";
 
 const route = useRoute();
 const sessionsStore = useSessionsStore();
-const { selectedDetail, position } = storeToRefs(sessionsStore);
+const { selectedDetail, position, positionIsLowerBound, leftFilter } = storeToRefs(sessionsStore);
 const { closeSessionDetail, openAdjacentSession } = sessionsStore;
 const { openSessionEditor } = useSessionEditor();
 const { openVoidDialog, restoreRecord, deleteVoidedSession } = useRecordVoid();
@@ -26,6 +26,13 @@ const { openLinkDialog, removeLink } = useSessionLinks();
 const body = ref<HTMLElement | null>(null);
 
 const session = computed(() => selectedDetail.value?.session);
+const positionText = computed(() => {
+  if (leftFilter.value) return t("session.noLongerInTheFilter");
+  const { index, total } = position.value;
+  if (index < 0) return "";
+  const more = positionIsLowerBound.value ? "+" : "";
+  return `${index + 1}${more} / ${total}${more}`;
+});
 const isDiagramOpen = computed(() =>
   selectedDetail.value?.diagrams.some((item) => item.id === route.query.diagram && !item.voided),
 );
@@ -115,7 +122,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         <span class="session-panel__keys"
           ><kbd>J</kbd> / <kbd>K</kbd> {{ t("session.previousNext") }} <kbd>Esc</kbd> {{ t("common.close") }}</span
         >
-        <span v-if="position.index >= 0">{{ position.index + 1 }} / {{ position.total }}</span>
+        <span v-if="positionText" :title="positionIsLowerBound ? t('session.positionIsALowerBound') : undefined">{{
+          positionText
+        }}</span>
       </div>
     </template>
   </UiSidePanel>

@@ -42,7 +42,7 @@ export function useSessionAddress(): void {
         const outcome = await sessionsStore.openSessionDetail(id, evidenceId ? { evidenceId } : {});
         if (outcome === "missing" || outcome === "failed") writeAddress(shown.value);
       } else if (!id && shown.value.session) {
-        sessionsStore.closeSessionDetail();
+        sessionsStore.dismissSessionDetail();
       }
     },
     { immediate: true },
