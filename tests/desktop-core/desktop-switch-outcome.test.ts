@@ -9,10 +9,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // The main-process modules read the built package, so these come from the same build (one class, one type).
 import {
   BackendSupervisor,
+  CandidateRegistry,
   FileOperationJournalStore,
   ManagedBackendService,
   OperationCoordinator,
   OperationJournal,
+  REPAIR_CHANNELS,
+  REPAIR_PAGE_URL,
   createNodeBackendDependencies,
 } from "../../packages/desktop-core/dist/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
@@ -34,6 +37,9 @@ vi.mock("../../apps/desktop/src/main/settings.js", async (original) => ({
 }));
 const { createBackendController } = await import("../../apps/desktop/src/main/backend.js");
 const { createCopyAndSwitch, createCopyRunner } = await import("../../apps/desktop/src/main/local-copy.js");
+const { offerCandidate } = await import("../../apps/desktop/src/main/candidate-offer.js");
+const { registerRepairIpc } = await import("../../apps/desktop/src/main/ipc.js");
+const { createStorageRiskService } = await import("../../apps/desktop/src/main/storage-risk.js");
 const { ShellState } = await import("../../apps/desktop/src/main/state.js");
 
 const CHILD = pathToFileURL(join(import.meta.dirname, "../../apps/server/dist/desktop-child.js")).href;
@@ -307,6 +313,41 @@ describe("a switch while the port in the settings is another program's", () => {
     await at.occupy(at.lastGood);
     expect(await at.backend.start("restart")).toEqual({ ok: false, code: "PORT_OCCUPIED_BY_OTHER" });
     expect(at.state.startupFallback).toMatchObject({ kind: "port-failed", triedPort: at.lastGood });
+  }, 60_000);
+});
+
+describe("「改用這個資料庫」 that fails", () => {
+  it("brings the previous service back and opens no repair prompt when the settings cannot be written (D)", async () => {
+    const at = await world();
+    const chosen = join(at.root, "chosen.sqlite");
+    new WorkIntelligenceStore(chosen).close();
+    expect(await at.backend.start("restart")).toEqual({ ok: true });
+    const contents = { id: 1 };
+    const storage = createStorageRiskService({
+      classifier: async () => ({ risk: "none", evidence: [], symlinked: false }),
+    });
+    (at.state as unknown as { candidates: unknown }).candidates = new CandidateRegistry(
+      () => "00000000-0000-4000-8000-000000000001",
+    );
+    const shared = { state: at.state, supervisor: at.supervisor, storage };
+    registerRepairIpc({
+      ...shared,
+      backend: at.backend,
+      window: { contents: () => contents },
+      success: { opens: () => 0, finish: () => undefined },
+      info: { snapshot: async () => ({}) },
+      paths: { settingsFile: at.settingsFile },
+      currentOperation: () => null,
+      log: () => undefined,
+    } as never);
+    const candidateId = await offerCandidate(shared as never, chosen);
+    rmSync(at.settingsFile);
+    mkdirSync(at.settingsFile);
+    const press = place.handlers.get(REPAIR_CHANNELS.confirmDatabase) as (e: unknown, raw: unknown) => unknown;
+    const event = { sender: contents, senderFrame: { url: REPAIR_PAGE_URL, parent: null } };
+    expect(await press(event, { candidateId })).toMatchObject({ ok: false, errorCode: "SETTINGS_NOT_WRITTEN" });
+    expect(at.serving()).toBe(at.oldPath);
+    expect(at.presented).toEqual([]);
   }, 60_000);
 });
 

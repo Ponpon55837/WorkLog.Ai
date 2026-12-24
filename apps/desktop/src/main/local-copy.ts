@@ -277,6 +277,18 @@ async function confirmCopy(options: CopyRunnerOptions, text: ReturnType<typeof s
   return response === 0;
 }
 
+/** After a switch that failed: the previous database serves again, if it did before and no service runs now. */
+export async function restorePrevious(
+  backend: BackendController,
+  supervisor: BackendSupervisor,
+  wasRunning: boolean,
+): Promise<boolean> {
+  if (!wasRunning || supervisor.running !== undefined) return false;
+  const restored = await backend.start("restart").catch(() => ({ ok: false as const, code: "REPAIR_REQUIRED" }));
+  if (restored.ok) backend.presenter().clear();
+  return restored.ok;
+}
+
 export function createCopyAndSwitch(options: LocalCopyOptions): CopyAndSwitch {
   const { state, info, backend, supervisor, success, log } = options;
 
@@ -285,13 +297,6 @@ export function createCopyAndSwitch(options: LocalCopyOptions): CopyAndSwitch {
     const opensAtStart = success.opens();
     /** The backend served before the copy: a failed or refused copy must not leave the App without it. */
     const wasRunning = supervisor.running !== undefined;
-
-    async function restorePrevious(): Promise<boolean> {
-      if (!wasRunning || supervisor.running !== undefined) return false;
-      const restored = await backend.start("restart").catch(() => ({ ok: false as const, code: "REPAIR_REQUIRED" }));
-      if (restored.ok) backend.presenter().clear();
-      return restored.ok;
-    }
 
     const result = await runner(
       source,
@@ -317,12 +322,12 @@ export function createCopyAndSwitch(options: LocalCopyOptions): CopyAndSwitch {
       result.leftCopy === undefined ? undefined : formatMessage(text.copyLeftBehind, { copy: result.leftCopy });
     const told = (message: string): string => (left === undefined ? message : `${message} ${left}`);
     if (result.reason !== "failed") {
-      await restorePrevious();
+      await restorePrevious(backend, supervisor, wasRunning);
       return { ok: false, reason: result.reason, ...(left === undefined ? {} : { message: left }) };
     }
     const kept = result.keptCopy === undefined ? undefined : formatMessage(keptText, { copy: result.keptCopy });
     if (result.backend === undefined) {
-      await restorePrevious();
+      await restorePrevious(backend, supervisor, wasRunning);
       return {
         ok: false,
         reason: "failed",
@@ -336,7 +341,7 @@ export function createCopyAndSwitch(options: LocalCopyOptions): CopyAndSwitch {
     const title = errorMessageFor(shellMessages(state.locale), result.backend).title;
     const message = told(kept ?? `${title} ${text.copyErrors["start-failed"]}`);
     // The failed switch stopped a backend that was serving: it serves its own database again, if it can.
-    if (await restorePrevious()) {
+    if (await restorePrevious(backend, supervisor, wasRunning)) {
       log("[shell] copy to local disk: the previous database is serving again");
       return { ok: false, reason: "failed", errorCode: result.backend.code, message };
     }
