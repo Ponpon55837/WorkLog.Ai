@@ -1578,6 +1578,13 @@
             },
             "issue": "#659",
             "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
+          },
+          {
+            "to": {
+              "vmSteps": 4591871
+            },
+            "issue": "#659",
+            "reason": "Related pending items are read from the newest 2,000 by their walk order instead of every match"
           }
         ],
         "L": [
@@ -1622,6 +1629,13 @@
             },
             "issue": "#659",
             "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
+          },
+          {
+            "to": {
+              "vmSteps": 105068215
+            },
+            "issue": "#659",
+            "reason": "Related pending items are read from the newest 2,000 by their walk order instead of every match"
           }
         ]
       }
@@ -1668,6 +1682,13 @@
             },
             "issue": "#659",
             "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals (+1 or +2 executions). The page row has more columns: finalize reads 2 more steps per page (2 x 401 at L). Phase 3 page_freshness retires these."
+          },
+          {
+            "to": {
+              "rows": 111372
+            },
+            "issue": "#659",
+            "reason": "Related pending items are read from the newest 2,000 by their walk order instead of every match"
           }
         ]
       }
@@ -3492,6 +3513,13 @@
             },
             "issue": "#659",
             "reason": "Projection (#659 U1): reads of Session, Knowledge and Outstanding rows name their columns, so fewer bytes and VM steps per row (measured on Node 26.14.0, WI_REQUIRE_VM_STEPS=1)"
+          },
+          {
+            "to": {
+              "vmSteps": 80276
+            },
+            "issue": "#659",
+            "reason": "Related pending items are read from the newest 2,000 by their walk order instead of every match"
           }
         ],
         "L": [
@@ -3509,6 +3537,13 @@
             },
             "issue": "#659",
             "reason": "Tier L was last measured before #659 U1: G17 (400b8682) reads the database identity once per connection (-1 statement, -1 row, -32 bytes, -8 VM steps on graph, fileHistory and timeline); the named-column projection (b3cfb96f) drops 8 bytes per unread integer column (getContext, agentReview.pending, finalizeSession related pending, session.detail); #675 B adds +8 bytes and +8 VM steps (writeRevision) to getContext and session.detail. Rows and statements are otherwise equal; S/M equivalence is green. No R L-3 change is included in these values."
+          },
+          {
+            "to": {
+              "vmSteps": 100120
+            },
+            "issue": "#659",
+            "reason": "Related pending items are read from the newest 2,000 by their walk order instead of every match"
           }
         ]
       }
@@ -3541,6 +3576,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "rows": 2001
+            },
+            "issue": "#659",
+            "reason": "Related pending items are read from the newest 2,000 by their walk order instead of every match"
           }
         ]
       }
