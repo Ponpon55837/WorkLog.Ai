@@ -24,6 +24,7 @@ import {
   cleanupOrphanedStagingDirectories,
   exportDatabase,
   isBackupDue,
+  lineageOf,
   listDatabaseBackups,
   restoreDatabase,
   MIGRATION_BACKUP_KEEP,
@@ -523,16 +524,17 @@ describe("database backups", () => {
   it("keeps manual and automatic backups separately and manual copies do not delay the daily backup", () => {
     const { databasePath, directory } = setup({ keep: 1, automaticKeep: 2 });
     const db = new DatabaseSync(databasePath);
+    const lineage = lineageOf(db);
     const dayOne = new Date("2030-01-01T00:00:00Z");
     const dayTwo = new Date("2030-01-02T00:00:00Z");
     const dayThree = new Date("2030-01-03T00:00:00Z");
 
     backupDatabase(db, databasePath, { now: dayOne, kind: "manual", keep: 1, automaticKeep: 2 });
-    expect(isBackupDue(databasePath, directory, dayOne)).toBe(true);
+    expect(isBackupDue(databasePath, directory, dayOne, lineage)).toBe(true);
     backupDatabase(db, databasePath, { now: dayOne, kind: "automatic", keep: 1, automaticKeep: 2 });
-    expect(isBackupDue(databasePath, directory, new Date("2030-01-01T23:59:00Z"))).toBe(false);
+    expect(isBackupDue(databasePath, directory, new Date("2030-01-01T23:59:00Z"), lineage)).toBe(false);
     backupDatabase(db, databasePath, { now: dayTwo, kind: "manual", keep: 1, automaticKeep: 2 });
-    expect(isBackupDue(databasePath, directory, dayTwo)).toBe(true);
+    expect(isBackupDue(databasePath, directory, dayTwo, lineage)).toBe(true);
     backupDatabase(db, databasePath, { now: dayTwo, kind: "automatic", keep: 1, automaticKeep: 2 });
     backupDatabase(db, databasePath, { now: dayThree, kind: "manual", keep: 1, automaticKeep: 2 });
     db.close();
@@ -544,7 +546,7 @@ describe("database backups", () => {
       "2030-01-02T00:00:00Z",
       "2030-01-01T00:00:00Z",
     ]);
-    expect(isBackupDue(databasePath, directory, new Date("2030-01-03T00:00:00Z"))).toBe(true);
+    expect(isBackupDue(databasePath, directory, new Date("2030-01-03T00:00:00Z"), lineage)).toBe(true);
   });
 
   it("reads legacy untagged backup names as manual copies", () => {

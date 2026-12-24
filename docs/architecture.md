@@ -390,6 +390,21 @@ REST JSON 寫入要求 `Content-Type: application/json`，HTTP body 與 MCP stdi
 清單（`nextSteps`、`decisions`）在 `outstanding_items`、`outstanding_cleanup_request_items`、`session_decisions` 一項一列，歷史列夾在其中、沒有可用的順序，所以逐列判定。清單文字是各項以一個換行相連，第 j 項的起點是 o_j = Σ_{t<j}(len_t + 1)，區塊 [s_i, e_i) 落在第 j 項的片段是 [max(s_i, o_j), min(e_i, o_j + len_j)) − o_j（core 的 `cutToItems`，寫入時遮罩與副本遮罩共用）。橫跨兩項以上的區塊，在來源清單的那幾張表裡：列尾等於首段就遮列尾、整列等於中段就遮整列、列首等於末段就遮列首，不要求其他段同時存在。已接受的取捨：同一來源範圍內，與中段同字的歷史列一律遮。欄位目前仍寫著的文字不是副本。成本是每列 O(跨項區塊數) 次字串比較。
 
 
+### 備份輪替只刪能證明是自己的檔（issue 700）
+
+檔名只用來分組，不能單獨決定刪除。寫 P 的備份、輪替類別 c（保留 K_c 份）時：
+
+```
+lineage(x)    = schema_migrations 版本最小那一列的 (version, name, applied_at)；沒有或讀不到 = ⊥
+自己的(b, P)  ⟺ lineage(P) ≠ ⊥ ∧ 檔頭(b) 是 SQLite 單檔（第 18、19 位元組 = 1、1）
+               ∧ lineage(b) = lineage(P) ∧ 讀完後 b 的檔名仍指向開著的那個檔
+可刪(b, P, c) ⟺ b 是 P 的檔名前綴、類別 c、自己的 ∧ 在這些檔裡由新到舊的名次 > K_c − 1
+               ∧ b 不是正在還原的來源（比 dev、ino）
+今天該自動備份 ⟺ 最新一份自己的自動備份不存在，或不是今天（lineage(P) = ⊥ 時用檔名判斷）
+```
+
+血統只有一個定義（`database-lineage.ts`），App 的資料庫身分也用它。判斷不了的檔（垃圾、截斷、WAL 模式的複本、別的資料庫）不刪，也不佔名額。同類備份不超過 K_c − 1 份時一個檔都不開，超過時每份開一次。限制：在產品外用 `cp` 複製出來、或把一份備份還原到另一個位置得到的資料庫，血統與原本的相同，同檔名又同資料夾時仍共用一組；清單、狀態、doctor 與桌面殼仍照檔名列出；還原、手動刪除與份數設定不受血統限制。
+
 ## Project Recording Policy
 
 1. 在 UI 的「專案」頁按「加入專案」。加入後一定是 `unregistered`。

@@ -4,6 +4,7 @@ import {
   backupDatabase,
   exportDatabase,
   isBackupDue,
+  lineageOf,
   type BackupRetentionOptions,
   type BackupWriteOptions,
   type ExportOptions,
@@ -66,7 +67,7 @@ export class BackupExportStore {
   }
 
   public backupIfDue(now = new Date()): DatabaseBackupCreated | null {
-    if (!isBackupDue(this.databasePath, this.backupOptions.directory, now)) return null;
+    if (!isBackupDue(this.databasePath, this.backupOptions.directory, now, lineageOf(this.db))) return null;
     return backupDatabase(this.db, this.databasePath, { ...this.backupOptions, kind: "automatic", now });
   }
 

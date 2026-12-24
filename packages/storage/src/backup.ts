@@ -84,7 +84,8 @@ export const MIGRATION_BACKUP_KEEP = 2;
  * set back and no two run at once, and otherwise the new rule only keeps more.
  * The rule is about one database. A folder and file-name prefix shared by two databases hold two sets of each group:
  * a prune ranks and removes only its own database's (`holdStale`), so neither touches the other's (#700). A copy of a
- * database made outside the product (`cp`) has the same lineage, so with the same name and folder the two share a set.
+ * database made outside the product (`cp`), or one made by restoring its backup elsewhere, has the same lineage, so with
+ * the same name and folder the two share a set.
  */
 type StandaloneBucket = "automatic" | "manual";
 type PendingBucket = "project_deletion" | "session_deletion" | "import" | "migration";
@@ -613,8 +614,14 @@ function holdOwnBackup(path: string, lineage: string): number | undefined {
   return undefined;
 }
 
+function isOwnBackup(path: string, lineage: string): boolean {
+  const fd = holdOwnBackup(path, lineage);
+  if (fd !== undefined) closeSync(fd);
+  return fd !== undefined;
+}
+
 /** lineage(P), ⊥ when it cannot be read: a prune then removes nothing, and the backup is still made. */
-function lineageOf(db: DatabaseSync): string | null {
+export function lineageOf(db: DatabaseSync): string | null {
   try {
     return readDatabaseLineageId(db);
   } catch {
@@ -951,9 +958,20 @@ export function backupDatabase(
 /**
  * One automatic backup per day of the machine's own calendar, read in the server's zone on purpose: the schedule
  * belongs to the machine that keeps the database, not to whoever is viewing it, so no viewer zone applies here.
+ * Due ⟺ the newest automatic backup that is this database's own (`holdOwnBackup`, the rotation's predicate) does not
+ * exist or is of another local day. With lineage ⊥ the newest by name decides, or every check would make a backup.
  */
-export function isBackupDue(databasePath: string, directory?: string, now = new Date()): boolean {
-  const latest = listDatabaseBackups(databasePath, directory).find((backup) => backup.kind === "automatic");
+export function isBackupDue(
+  databasePath: string,
+  directory: string | undefined,
+  now: Date,
+  lineage: string | null,
+): boolean {
+  const folder = directory ?? defaultBackupDirectory(databasePath);
+  const latest = listDatabaseBackups(databasePath, folder).find(
+    (backup) =>
+      backup.kind === "automatic" && (lineage === null || isOwnBackup(join(folder, backup.fileName), lineage)),
+  );
   return !latest || toLocalCalendarDate(latest.createdAt) !== toLocalCalendarDate(now);
 }
 
