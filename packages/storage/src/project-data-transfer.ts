@@ -106,7 +106,8 @@ import { carryTimeHashesOverRespelling, type SpelledValue } from "./stored-time-
 
 export { ProjectDataTransferError, type ProjectDataTransferErrorCode };
 
-const TABLE_ORDER: readonly ProjectDataTable[] = [
+/** @internal test-only */
+export const TABLE_ORDER: readonly ProjectDataTable[] = [
   "projects",
   // Before the decisions and candidates that cite a request in review_request_id.
   "agent_review_requests",
@@ -145,7 +146,8 @@ const TABLE_ORDER: readonly ProjectDataTable[] = [
   "session_diagrams",
 ];
 
-const UNIQUE_FIELDS: Partial<Record<ProjectDataTable, readonly (readonly string[])[]>> = {
+/** @internal test-only */
+export const UNIQUE_FIELDS: Partial<Record<ProjectDataTable, readonly (readonly string[])[]>> = {
   sessions: [["idempotency_key"]],
   evidence: [["session_id", "kind", "reference"]],
   knowledge: [["project_id", "idempotency_key"]],
@@ -172,6 +174,7 @@ const UNIQUE_FIELDS: Partial<Record<ProjectDataTable, readonly (readonly string[
   ],
   outstanding_item_events: [["id"]],
   session_links: [["session_id", "related_session_id"]],
+  knowledge_feedback: [["knowledge_id", "session_id", "kind"]],
   session_decisions: [["session_id", "position"]],
   knowledge_pages: [["project_id", "slug"]],
   // (page_id, version) is resolved by renumbering both machines' versions by time instead of conflicting.
@@ -3035,7 +3038,10 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
 
       const unique = existingUniqueRow(db, table, row, undefined, decisionSets.released);
       if (unique) {
-        if (table === "session_links" && unique.relation === hydrateRow(row).relation) {
+        // One Session applies or contradicts a Knowledge once, whichever computer noted it.
+        const sameFact =
+          table === "knowledge_feedback" || (table === "session_links" && unique.relation === hydrateRow(row).relation);
+        if (sameFact) {
           addPlan(table, row, "skip");
         } else {
           addPlan(table, row, "conflict", UNIQUE_TAKEN_REASON, "unique");

@@ -77,6 +77,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Two computers that each noted the same Knowledge as applied (or contradicted) on one synced Session can import each other again. Before, the import failed as a whole and wrote nothing, in both directions (#659).
 - Importing data no longer reopens or downgrades a request that already finished on either computer, a request whose results arrive with the file shows as completed, and a verdict or decision whose request did not come along is imported without that reference instead of being refused.
 - Importing no longer brings over requests that were still open on the computer that wrote the file; the preview says how many were left there, and cancelling a timed-out review or Knowledge candidate request no longer keeps its timeout reason. A decision or candidate that an Agent judged in a review still open there can be put back here; a Knowledge verdict of such a review is listed once the review has ended and is imported again.
 - Upgrading leaves at most one open metadata backfill and one open Knowledge candidate request per project: the newest stays, older ones end, and an Agent still working on an ended candidate request gets `request_not_open`. A request whose results are all in is marked completed.
