@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "./database-schema.js";
-import { LIVE_DECISION_SQL, LIVE_LINK_SQL } from "./query/validity.js";
-import { LIVE_SESSION_SQL, perTrackedProject, SESSION_COLUMN_SQL } from "./query/single-candidate.js";
+import { LIVE_DECISION_SQL } from "./query/validity.js";
+import { CONTINUES_FAILED_LINK_SQL, INBOUND_LINK_COUNT_SQL } from "./query/link-candidates.js";
+import { perTrackedProject } from "./query/single-candidate.js";
 
 /** @internal test-only */
 export const BACKLOG_SCORE_WEIGHTS = {
@@ -108,15 +109,12 @@ export function loadUncoveredBacklogSessions(db: DatabaseSync, projectId?: strin
            OR (
              json_extract(s.verification_json, '$.status') = 'passed'
              AND EXISTS (
-               SELECT 1 FROM ${throughIndex("idx_session_links_from_walk", "l")}
-               WHERE l.session_id = s.id AND l.relation = 'continues' AND ${LIVE_LINK_SQL("l")}
-                 AND json_extract(${SESSION_COLUMN_SQL("l", "verification_json", "related_session_id")}, '$.status') = 'failed'
+               ${CONTINUES_FAILED_LINK_SQL}
              )
            )
          ) AS verification_recovered,
          (
-           SELECT COUNT(*) FROM ${throughIndex("idx_session_links_to_walk", "l")}
-           WHERE l.related_session_id = s.id AND ${LIVE_LINK_SQL("l")} AND ${LIVE_SESSION_SQL("l")}
+           ${INBOUND_LINK_COUNT_SQL}
          ) AS inbound_links,
          (
            SELECT COUNT(*) FROM (

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -15,6 +15,20 @@ const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..")
 const allowlist = JSON.parse(
   readFileSync(join(repositoryRoot, "tests", "storage", "fixtures", "query-contract-allowlist.json"), "utf8"),
 ) as Record<string, AllowlistEntry>;
+
+/** Product reads of `session_links` go through query/link-candidates.ts; each other file is here for its own reason. */
+const SESSION_LINK_FILES = [
+  "database-schema.ts", // index definitions
+  "knowledge-page-import.ts", // the import planner reads the rows it is about to write
+  "project-data-export.ts", // the export copies the table
+  "project-data-transfer.ts", // the import writes the table
+  "project-deletion-service.ts", // counts and deletes the rows of a project
+  "query/link-candidates.ts",
+  "schema-migrations.ts",
+  "session-deletion-service.ts", // counts the rows of a Session it deletes
+  "session-record-service.ts", // the writer, and its read-back before a write
+  "version-rank.ts", // the columns that version a row
+];
 
 function expected(file: string): QueryContractCounts {
   const entry = allowlist[file];
@@ -46,6 +60,15 @@ describe("query contract inventory", () => {
       }
     }
     expect(problems).toEqual([]);
+  });
+
+  it("names session_links only in the files listed here", () => {
+    const source = join(repositoryRoot, "packages", "storage", "src");
+    const found = readdirSync(source, { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith(".ts") && readFileSync(join(source, file), "utf8").includes("session_links"))
+      .map((file) => file.replaceAll("\\", "/"))
+      .sort();
+    expect(found).toEqual(SESSION_LINK_FILES);
   });
 
   it("gives every allowance a reason", () => {

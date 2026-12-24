@@ -150,6 +150,7 @@ import {
 import { findTransientNextSteps } from "./transient-next-steps.js";
 import type { KnowledgeFeedbackResult } from "./knowledge-service.js";
 import { isLiveLink, LIVE_LINK_SQL } from "./query/validity.js";
+import { linkRemovedByPerson } from "./query/link-candidates.js";
 import { throughIndex } from "./database-schema.js";
 import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { SESSION_PART_SQL } from "./query/session-parts.js";
@@ -522,16 +523,8 @@ export class SessionRecordService {
     return undefined;
   }
 
-  /** True when a person removed the link between the two Sessions (in either direction) and it was not linked again. */
   public linkRemovedByPerson(sessionId: string, relatedSessionId: string): boolean {
-    const row = this.db
-      .prepare(
-        `SELECT COUNT(*) AS total, SUM(CASE WHEN ${LIVE_LINK_SQL("l")} THEN 1 ELSE 0 END) AS live
-         FROM session_links l
-         WHERE (l.session_id = ? AND l.related_session_id = ?) OR (l.session_id = ? AND l.related_session_id = ?)`,
-      )
-      .get(sessionId, relatedSessionId, relatedSessionId, sessionId) as { total: number; live: number | null };
-    return row.total > 0 && (row.live ?? 0) === 0;
+    return linkRemovedByPerson(this.db, sessionId, relatedSessionId);
   }
 
   public writeSessionLink(

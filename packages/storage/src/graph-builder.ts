@@ -41,6 +41,7 @@ import {
 } from "./query/keyset.js";
 import {
   anchoredLinkCandidates,
+  liveLinkCountSql,
   type AnchoredLinkCandidate,
   type AnchoredLinks,
   type ReadMeter,
@@ -981,15 +982,7 @@ export class GraphBuilder {
       FROM ${liveSessions} CROSS JOIN ${throughIndex("idx_evidence_session_live", "e")} ON e.session_id = s.id
       WHERE ${liveScope} AND e.voided_at IS NULL`);
     // Each live link of the scope's live Sessions, then its other Session by its key, in the scope too.
-    const links = count(
-      `SELECT COUNT(*) AS count
-      FROM ${liveSessions}
-      CROSS JOIN ${throughIndex("idx_session_links_from_walk", "l")} ON l.session_id = s.id
-      CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "o")} ON o.id = l.related_session_id
-      WHERE ${liveScope} AND l.removed_at IS NULL AND o.voided_at IS NULL
-        AND o.project_id IN (SELECT value FROM json_each(?))`,
-      2,
-    );
+    const links = count(liveLinkCountSql(liveSessions, liveScope), 2);
     return {
       totalNodes: projects.length + sessions.count + files + knowledge + evidence,
       totalEdges: links + sessions.count + sessions.files + knowledge + evidence,
