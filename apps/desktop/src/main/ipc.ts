@@ -27,7 +27,7 @@ import { busyReasonOf, checkActivity } from "./activity-gate.js";
 import { createApproveMigration } from "./approve-migration.js";
 import { offerCandidate } from "./candidate-offer.js";
 import type { StorageRiskService } from "./storage-risk.js";
-import type { BackendController } from "./backend.js";
+import { bringBack, type BackendController } from "./backend.js";
 import type { ChangePortController } from "./change-port.js";
 import type { FirstRun } from "./first-run.js";
 import type { LegacyGuard } from "./legacy.js";
@@ -259,6 +259,7 @@ export function registerRepairIpc(options: IpcOptions): void {
         // A pending automatic retry must not start the old database while the user's choice runs.
         backend.recovery.cancel();
         const opensAtStart = success.opens();
+        const wasRunning = supervisor.running !== undefined;
         const outcome = await backend.start("change-db", {
           databasePath: check.entry.path,
           expectedIdentity: check.identity,
@@ -267,7 +268,8 @@ export function registerRepairIpc(options: IpcOptions): void {
         if (!outcome.ok) {
           if (outcome.busy) return { ok: false, reason: "busy", busyReason: busyReason() };
           success.finish(outcome, opensAtStart);
-          backend.presenter().present(outcome);
+          // With the previous database serving again the App is healthy, so no repair prompt opens.
+          if (!wasRunning || !(await bringBack(backend, supervisor))) backend.presenter().present(outcome);
           return { ok: false, reason: "failed", errorCode: outcome.code, upgrade: outcome.upgrade };
         }
         state.candidates.remove(candidateId);

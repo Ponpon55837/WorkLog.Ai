@@ -23,13 +23,12 @@ import {
   type RestoreFailureReason,
   type RestoreListResult,
   type RestorePickResult,
-  type RestartOutcome,
   type RestoreRunResult,
   type RestoreToLocalResult,
   runFailureText,
 } from "@work-intelligence/desktop-core";
 import type { DatabaseInitializationErrorCode } from "@work-intelligence/schema";
-import type { BackendController } from "./backend.js";
+import { bringBack, type BackendController } from "./backend.js";
 import { databaseFingerprint } from "./database-fingerprint.js";
 import type { Logger } from "./log.js";
 import type { RestoreToLocal } from "./restore-to-local.js";
@@ -241,21 +240,6 @@ export function createRestore(options: RestoreOptions): RestoreController {
     };
   }
 
-  /** The step failed or never ran: the original database is as it was, so the backend goes back to it. */
-  async function bringBackOriginal(): Promise<boolean> {
-    // A refusal before anything was stopped (the old login service, a network share) leaves the backend serving.
-    if (supervisor.running !== undefined) return true;
-    const restored: RestartOutcome = await backend
-      .start("restart")
-      .catch(() => ({ ok: false as const, code: "REPAIR_REQUIRED" }));
-    if (restored.ok) {
-      backend.presenter().clear();
-      return true;
-    }
-    if (!restored.busy) backend.recovery.handleFailure(restored);
-    return false;
-  }
-
   /**
    * The project folders of the backup that are not on this computer, matched to a place the user chooses in the native
    * dialog. `null`: the user cancelled. An empty map: nothing to move (every folder exists, the file could not be read, or the
@@ -442,13 +426,13 @@ export function createRestore(options: RestoreOptions): RestoreController {
       if (seen.before != null && now === seen.before) reason = "failed";
       else {
         log("[shell] restore gave no verdict and the database could not be shown unchanged");
-        const running = await bringBackOriginal();
+        const running = await bringBack(backend, supervisor);
         return failure("outcome-unknown", { dataIntact: false, backendRunning: running });
       }
     }
     log(`[shell] restore did not replace the database (${reason})`);
     if (MAY_TRY_AGAIN.has(reason)) claim.release();
-    const running = await bringBackOriginal();
+    const running = await bringBack(backend, supervisor);
     // The files could not go back under their own name: the database is not where it was, and the answer says where.
     const kept = keptOf(child);
     return failure(reason, { backendRunning: running, ...kept, ...(kept.previousKeptAs ? { dataIntact: false } : {}) });

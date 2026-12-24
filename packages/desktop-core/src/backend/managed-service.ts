@@ -33,6 +33,11 @@ export interface ManagedStartResult {
   readonly backend?: BackendInfo;
   readonly errorCode?: BackendErrorCode;
   readonly upgrade?: UpgradeStop;
+  /**
+   * The stop made because the operation did not complete although it had the service: nothing may go on serving what
+   * the caller is told was not started. Only a report with `exited` and `portReleased` proves it stopped.
+   */
+  readonly stopped?: BackendStopReport;
 }
 
 export type ManagedStartHold = (point: { readonly kind: ManagedStartKind }) => Promise<void>;
@@ -62,6 +67,7 @@ export class ManagedBackendService {
   async start(request: ManagedStartRequest): Promise<ManagedStartResult> {
     // The journal keeps only the failure's text; the facts of a stopped upgrade are taken from the failure itself.
     let started: BackendFailure | undefined;
+    let serving = false;
     const operation = await this.coordinator.run(
       {
         operationId: request.operationId,
@@ -70,9 +76,15 @@ export class ManagedBackendService {
         ...(request.selectedDb === undefined ? {} : { selectedDb: request.selectedDb }),
         ...(request.details === undefined ? {} : { details: request.details }),
       },
-      this.startSteps(request, (failure) => {
-        started = failure;
-      }),
+      this.startSteps(
+        request,
+        () => {
+          serving = true;
+        },
+        (failure) => {
+          started = failure;
+        },
+      ),
     );
     if (operation.status === "completed") {
       const backend = this.supervisor.running;
@@ -80,7 +92,13 @@ export class ManagedBackendService {
     }
     const errorCode = operation.status === "failed" ? errorCodeOf(operation.error) : undefined;
     const upgrade = errorCode !== undefined && started?.code === errorCode ? started.upgrade : undefined;
-    return { operation, ...(errorCode ? { errorCode } : {}), ...(upgrade ? { upgrade } : {}) };
+    const stopped = serving && operation.status !== "busy" ? await this.supervisor.stop() : undefined;
+    return {
+      operation,
+      ...(errorCode ? { errorCode } : {}),
+      ...(upgrade ? { upgrade } : {}),
+      ...(stopped ? { stopped } : {}),
+    };
   }
 
   async stop(): Promise<ManagedStopResult> {
@@ -89,7 +107,11 @@ export class ManagedBackendService {
     return { status: "stopped", report: await this.supervisor.stop() };
   }
 
-  private startSteps(request: ManagedStartRequest, onStartFailed: (failure: BackendFailure) => void): OperationStep[] {
+  private startSteps(
+    request: ManagedStartRequest,
+    onServing: () => void,
+    onStartFailed: (failure: BackendFailure) => void,
+  ): OperationStep[] {
     return [
       {
         name: "prepare",
@@ -134,6 +156,8 @@ export class ManagedBackendService {
             onStartFailed(failure);
             throw failure;
           }
+          // Noted with no wait in between: whatever fails from here on, the operation had the service.
+          onServing();
           const { info } = result;
           return {
             outcome: result.status,

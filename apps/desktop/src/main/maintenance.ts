@@ -8,11 +8,10 @@ import {
   type OperationCoordinator,
   type OperationStepContext,
   type RepairMaintenanceSection,
-  type RestartOutcome,
   type JournalJson,
 } from "@work-intelligence/desktop-core";
 import type { DatabaseInitializationErrorCode } from "@work-intelligence/schema";
-import type { BackendController } from "./backend.js";
+import { bringBack, type BackendController } from "./backend.js";
 import { databaseFingerprint } from "./database-fingerprint.js";
 import type { Logger } from "./log.js";
 import type { ShellState } from "./state.js";
@@ -134,20 +133,6 @@ export function createMaintenance(options: MaintenanceOptions): MaintenanceContr
     return busyDetailOf({ current: coordinator.current(), pageAction: state.busy, activity });
   }
 
-  /** The step failed or never ran: the backend goes back to the database. */
-  async function bringBack(): Promise<boolean> {
-    if (supervisor.running !== undefined) return true;
-    const restored: RestartOutcome = await backend
-      .start("restart")
-      .catch(() => ({ ok: false as const, code: "REPAIR_REQUIRED" }));
-    if (restored.ok) {
-      backend.presenter().clear();
-      return true;
-    }
-    if (!restored.busy) backend.recovery.handleFailure(restored);
-    return false;
-  }
-
   /** The only ground for saying that a failed run changed nothing. */
   function shownUnchanged(databasePath: string, before: string | null | undefined): boolean {
     return before != null && fingerprintOf(databasePath) === before;
@@ -230,7 +215,7 @@ export function createMaintenance(options: MaintenanceOptions): MaintenanceContr
     // No verdict: only a file that is provably the same one it was may be called unchanged.
     if (reason === "outcome-unknown" && shownUnchanged(databasePath, seen.before)) reason = "failed";
     log(`[shell] database maintenance did not finish (${reason})`);
-    const running = await bringBack();
+    const running = await bringBack(backend, supervisor);
     // Compared after the restart, which may repair the file. A step that never ran touched nothing.
     const dataIntact = !seen.entered || (reason !== "integrity-failed" && shownUnchanged(databasePath, seen.before));
     return failure("maintain", reason, {

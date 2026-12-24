@@ -9,11 +9,13 @@ import {
   RestartPolicy,
   decideRuntimeRecovery,
   planPortFallback,
+  PORT_FAILURE_CODES,
   sameAsLastKnownGood,
   isRuntimeReinstallable,
   type BackendInfo,
   type BundledRuntimeStatus,
   type BackendStartRequest,
+  type BackendStopReport,
   type BackendSupervisor,
   type DesktopSettingsV1,
   type LastBackupTracker,
@@ -56,11 +58,28 @@ export interface BackendController {
     operationId?: string,
   ): Promise<RestartOutcome>;
   startOnPort(change: PortStart, operationId?: string): Promise<RestartOutcome>;
-  /** Whether a start of this App run was verified on the database at `path`: it may hold writes, so it is not removed. */
-  served(path: string): boolean;
+  /** `unproven`: a child was not seen to exit, or the port is still held, so the service is not called stopped. */
+  stop(): Promise<"busy" | "stopped" | "unproven">;
   presenter(): ErrorPresenter;
   useLaunchMode(mode: LaunchMode): void;
   attach(): void;
+}
+
+/**
+ * After an operation that did not complete: the service runs, or its failure is reported and may be retried. A service that
+ * was never stopped is left alone. False when it does not run.
+ */
+export async function bringBack(
+  backend: Pick<BackendController, "start" | "presenter" | "recovery">,
+  supervisor: Pick<BackendSupervisor, "running">,
+): Promise<boolean> {
+  if (supervisor.running !== undefined) return true;
+  const restored: RestartOutcome = await backend
+    .start("restart")
+    .catch(() => ({ ok: false as const, code: "REPAIR_REQUIRED" }));
+  if (restored.ok) backend.presenter().clear();
+  else if (!restored.busy) backend.recovery.handleFailure(restored);
+  return restored.ok;
 }
 
 /** @internal test-only */
@@ -94,7 +113,6 @@ export function createBackendController(options: BackendControllerOptions): Back
   let runtimeSuspect = false;
   let reinstallAttempted = false;
   let portFallbackFailed: number | null = null;
-  const servedPaths = new Set<string>();
 
   function presenterActions() {
     return {
@@ -140,8 +158,9 @@ export function createBackendController(options: BackendControllerOptions): Back
 
   /**
    * A start that failed because its port is unusable gets one more try on the port the last verified start used (a start
-   * the user asked to move to another port never does). The settings' own port stays as the user chose it; a fallback that
-   * fails too returns the original failure, so the repair flow shows the real reason. See startup-fallback.ts.
+   * the user asked to move to another port never does). The settings' own port stays as the user chose it. A fallback
+   * port that is unusable too returns the original failure; a fallback that fails for another reason returns that one,
+   * since the port problem was got past. See startup-fallback.ts.
    */
   async function start(
     kind: StartKind,
@@ -168,7 +187,6 @@ export function createBackendController(options: BackendControllerOptions): Back
       // Another Work Intelligence server (CLI or standalone) already serves this database on that port: a fallback would
       // start a second server on one database. The original failure goes to repair, which names the busy port.
       log(`[shell] port ${wantedPort} is held by another Work Intelligence server on this database; no fallback`);
-      portFallbackFailed = wantedPort;
       return outcome;
     }
     log(`[shell] port ${wantedPort} unusable (${outcome.code}); trying the last working port ${plan.port}`);
@@ -186,6 +204,7 @@ export function createBackendController(options: BackendControllerOptions): Back
       state.touch();
       return fallback;
     }
+    if (fallback.busy || !PORT_FAILURE_CODES.has(fallback.code)) return fallback;
     // Remembered, so the automatic restarts do not try the same port again this App run.
     portFallbackFailed = wantedPort;
     state.startupFallback = { kind: "port-failed", wantedPort, triedPort: plan.port, code: outcome.code };
@@ -224,6 +243,32 @@ export function createBackendController(options: BackendControllerOptions): Back
     return startOnce(kind, override, randomUUID());
   }
 
+  /** A failure that did not stop the service: it is called stopped, and in need of repair, only where there is none. */
+  function settleUntouched(previousState: ShellState["backend"]): void {
+    if (supervisor.running === undefined) {
+      state.backend = "stopped";
+      state.setOwner("NEEDS_REPAIR");
+    } else {
+      state.backend = previousState;
+    }
+  }
+
+  /**
+   * After a stop: false when it was not proven, since a child not seen to exit, or a port still held, may still be
+   * serving and is not called stopped.
+   */
+  function settleStopped(report: BackendStopReport): boolean {
+    const proven = report.exited && report.portReleased;
+    state.backend = proven ? "stopped" : "running";
+    return proven;
+  }
+
+  async function stop(): Promise<"busy" | "stopped" | "unproven"> {
+    const stopped = await managed.stop();
+    if (stopped.status !== "stopped") return "busy";
+    return settleStopped(stopped.report) ? "stopped" : "unproven";
+  }
+
   async function startOnce(
     kind: StartKind,
     override: StartOverride | undefined,
@@ -238,15 +283,13 @@ export function createBackendController(options: BackendControllerOptions): Back
     const databasePath = override?.databasePath ?? settings.desired.databasePath;
     if (options.legacyBlocks && (await options.legacyBlocks(databasePath))) {
       log("[shell] start held back: the old login service may use this database");
-      if (supervisor.running === undefined) state.backend = "stopped";
-      state.setOwner(supervisor.running === undefined ? "NEEDS_REPAIR" : state.owner);
+      settleUntouched(state.backend);
       return { ok: false, code: "LEGACY_SERVICE_ACTIVE" };
     }
     // DB_ is a deterministic code: the restart policy schedules no automatic retry for it, so this cannot loop.
     if (await options.storageRefused?.(databasePath)) {
       log("[shell] start refused: the database is on a network share");
-      if (supervisor.running === undefined) state.backend = "stopped";
-      state.setOwner(supervisor.running === undefined ? "NEEDS_REPAIR" : state.owner);
+      settleUntouched(state.backend);
       return { ok: false, code: STORAGE_NETWORK_CODE };
     }
     const port = portChange?.port ?? fallbackPort ?? settings.desired.port;
@@ -259,12 +302,7 @@ export function createBackendController(options: BackendControllerOptions): Back
     } catch (error) {
       runtimeSuspect = true;
       // Nothing was stopped yet: a service that is still running keeps serving, and the window must not say it needs repair.
-      if (supervisor.running === undefined) {
-        state.backend = "stopped";
-        state.setOwner("NEEDS_REPAIR");
-      } else {
-        state.backend = previousState;
-      }
+      settleUntouched(previousState);
       return { ok: false, code: error instanceof RuntimeProvisionError ? error.code : "RUNTIME_INSTALL_FAILED" };
     }
     // The caller's yes is what the user consented to; whether the place takes an update is judged here, after the dialogs
@@ -300,8 +338,6 @@ export function createBackendController(options: BackendControllerOptions): Back
     }
     runtimeSuspect = outcome.kind === "failed" && isRuntimeReinstallable(outcome.code);
     if (outcome.kind === "started" && result.backend) {
-      // Noted before the settings are written: whatever follows, this file was in use.
-      servedPaths.add(databasePath);
       state.backend = "running";
       // A start on the port the settings name ends any earlier fallback note.
       if (fallbackPort === undefined) {
@@ -322,18 +358,22 @@ export function createBackendController(options: BackendControllerOptions): Back
           state.settings?.desired.databasePath === databasePath &&
           state.settings.desired.port === (portChange?.port ?? settings.desired.port));
       if (!onDisk) {
-        const stopped = await supervisor.stop();
+        const proven = settleStopped(await supervisor.stop());
         state.setOwner("NEEDS_REPAIR");
-        // A child not seen to exit, or a port still held, may still be serving: it is not called stopped.
-        if (!stopped.exited || !stopped.portReleased) return { ok: false, code: "REPAIR_REQUIRED" };
-        state.backend = "stopped";
+        if (!proven) return { ok: false, code: "REPAIR_REQUIRED" };
         return { ok: false, code: portChange ? "REPAIR_REQUIRED" : "SETTINGS_NOT_WRITTEN" };
       }
       state.setOwner("MANAGED");
       return { ok: true };
     }
-    state.backend = "stopped";
-    state.setOwner("NEEDS_REPAIR");
+    if (!result.stopped) {
+      // The operation failed before it had the service, as when its journal record could not be written.
+      settleUntouched(previousState);
+    } else {
+      const proven = settleStopped(result.stopped);
+      state.setOwner("NEEDS_REPAIR");
+      if (!proven) return { ok: false, code: "REPAIR_REQUIRED" };
+    }
     if (outcome.kind !== "failed") return { ok: false, code: "REPAIR_REQUIRED" };
     return { ok: false, code: outcome.code, ...(outcome.upgrade ? { upgrade: outcome.upgrade } : {}) };
   }
@@ -362,7 +402,7 @@ export function createBackendController(options: BackendControllerOptions): Back
     maintainWhileStopped: (work, operationId = randomUUID()) =>
       startOnce("maintenance", undefined, operationId, undefined, work),
     startOnPort: (change, operationId = randomUUID()) => startOnce("change-port", undefined, operationId, change),
-    served: (path) => servedPaths.has(path),
+    stop,
     recovery,
     presenter: () => presenter,
     useLaunchMode: (mode) => {

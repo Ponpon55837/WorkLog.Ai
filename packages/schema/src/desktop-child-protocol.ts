@@ -171,14 +171,6 @@ const copyDatabaseRequestSchema = z.strictObject({
   target: pathSchema,
 });
 
-// Preview child only (#659 M-r2): removes a database the App made (a copy that did not take) under the database name's
-// lock, so the main process never loads SQLite; only the very file `identity` names.
-const removeDatabaseRequestSchema = z.strictObject({
-  type: z.literal("remove-database"),
-  path: pathSchema,
-  identity: desktopDatabaseIdentitySchema,
-});
-
 export const DESKTOP_MAX_INSPECTED_BACKUPS = 50;
 
 const inspectBackupsRequestSchema = z.strictObject({
@@ -344,12 +336,6 @@ const copyResultSchema = z.strictObject({
   detail: z.string().max(MAX_DETAIL_LENGTH).optional(),
 });
 
-/** `kept`: the file there is not the one meant, or the name is held (in use, a restore or creation at work). */
-const removeResultSchema = z.strictObject({
-  type: z.literal("remove-result"),
-  status: z.enum(["removed", "absent", "kept", "failed"]),
-});
-
 /** What the child found in one backup file; names and numbers only. `path` is for the parent, never for a page. */
 const inspectedBackupSchema = z.strictObject({
   path: pathSchema,
@@ -423,7 +409,6 @@ export const desktopParentMessageSchema = z.discriminatedUnion("type", [
   activityQuerySchema,
   updateFactsSchema,
   copyDatabaseRequestSchema,
-  removeDatabaseRequestSchema,
   inspectBackupsRequestSchema,
   restoreDatabaseRequestSchema,
   backupRootsRequestSchema,
@@ -445,7 +430,6 @@ export const desktopChildMessageSchema = z.discriminatedUnion("type", [
   setLanguageSchema,
   activitySchema,
   copyResultSchema,
-  removeResultSchema,
   inspectResultSchema,
   restoreResultSchema,
   backupRootsResultSchema,
@@ -464,7 +448,6 @@ export type DesktopReadyMessage = z.infer<typeof readySchema>;
 export type DesktopHelloMessage = z.infer<typeof helloSchema>;
 export type DesktopBackendActivity = (typeof DESKTOP_BACKEND_ACTIVITIES)[number];
 export type DesktopCopyResultMessage = z.infer<typeof copyResultSchema>;
-export type DesktopRemoveResultMessage = z.infer<typeof removeResultSchema>;
 export type DesktopInspectResultMessage = z.infer<typeof inspectResultSchema>;
 export type DesktopInspectedBackup = z.infer<typeof inspectedBackupSchema>;
 export type DesktopRestoreResultMessage = z.infer<typeof restoreResultSchema>;
