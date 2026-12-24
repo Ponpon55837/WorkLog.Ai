@@ -94,7 +94,7 @@ import {
   perTrackedProject,
   TRACKED_PROJECT_IDS_SQL,
 } from "./query/single-candidate.js";
-import { LIVE_LINK_SQL } from "./query/validity.js";
+import { pairedLinks } from "./query/link-candidates.js";
 import { refusal } from "./policy-helper.js";
 import { writeFor } from "./observation-stamp.js";
 
@@ -3488,19 +3488,7 @@ export class KnowledgePageService {
     const linksByNew = new Map<string, string[]>();
     // Both lists drive the read and each pair is one seek on the (session_id, related_session_id) key, so the plan does
     // not depend on the planner statistics (docs/architecture.md, "資料庫沒有規劃器統計").
-    for (const link of this.db
-      .prepare(
-        `SELECT n.value AS new_id, c.value AS cited_id
-         FROM json_each(?) n CROSS JOIN json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
-           ON l.session_id = n.value AND l.related_session_id = c.value
-         WHERE ${LIVE_LINK_SQL("l")}
-         UNION
-         SELECT n.value, c.value
-         FROM json_each(?) n CROSS JOIN json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
-           ON l.session_id = c.value AND l.related_session_id = n.value
-         WHERE ${LIVE_LINK_SQL("l")}`,
-      )
-      .all(newIds, citedIds, newIds, citedIds) as Array<{ new_id: string; cited_id: string }>) {
+    for (const link of pairedLinks(this.db, newIds, citedIds)) {
       const linked = linksByNew.get(link.new_id) ?? [];
       linked.push(link.cited_id);
       linksByNew.set(link.new_id, linked);

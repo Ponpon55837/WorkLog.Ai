@@ -16,7 +16,7 @@ import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./cha
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
-import { LIVE_LINK_SQL } from "./query/validity.js";
+import { LINKED_TO_LISTED_SQL, linkedSessionRows } from "./query/link-candidates.js";
 import { parseChangedFiles, parseJson } from "./stored-json.js";
 
 /** A Session row without this is one a read can list. */
@@ -112,23 +112,7 @@ export function readLinkedSessions(db: DatabaseSync, ids: readonly string[]): Ma
   const linked = new Map<string, string[]>();
   if (ids.length === 0) return linked;
   const list = idListJson(ids);
-  for (const row of db
-    .prepare(
-      `SELECT c.value AS cited_id, l.related_session_id AS other_id
-       FROM json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
-         ON l.session_id = c.value
-         CROSS JOIN ${throughIndex("idx_sessions_id_project", "mine")} ON mine.id = c.value
-         CROSS JOIN ${throughIndex("idx_sessions_id_project", "other")} ON other.id = l.related_session_id AND other.project_id = mine.project_id
-       WHERE ${LIVE_LINK_SQL("l")}
-       UNION ALL
-       SELECT c.value, l.session_id
-       FROM json_each(?) c CROSS JOIN ${throughIndex("idx_session_links_to_walk", "l")}
-         ON l.related_session_id = c.value
-         CROSS JOIN ${throughIndex("idx_sessions_id_project", "mine")} ON mine.id = c.value
-         CROSS JOIN ${throughIndex("idx_sessions_id_project", "other")} ON other.id = l.session_id AND other.project_id = mine.project_id
-       WHERE ${LIVE_LINK_SQL("l")}`,
-    )
-    .all(list, list) as Array<{ cited_id: string; other_id: string }>) {
+  for (const row of linkedSessionRows(db, list)) {
     const others = linked.get(row.cited_id);
     if (others) others.push(row.other_id);
     else linked.set(row.cited_id, [row.other_id]);
@@ -428,14 +412,7 @@ export function arrivalFilter(
   // an id list read first: an `OR` of two `IN` lists left the choice between the two link indexes, or a scan of the
   // links, to the planner statistics (docs/architecture.md, "資料庫沒有規劃器統計").
   const related = `(
-           EXISTS (
-             SELECT 1 FROM json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
-             WHERE l.session_id = s.id AND l.related_session_id = c.value AND ${LIVE_LINK_SQL("l")}
-           )
-           OR EXISTS (
-             SELECT 1 FROM json_each(?) c CROSS JOIN ${throughIndex("sqlite_autoindex_session_links_2", "l")}
-             WHERE l.session_id = c.value AND l.related_session_id = s.id AND ${LIVE_LINK_SQL("l")}
-           )
+           ${LINKED_TO_LISTED_SQL}
            OR NOT (${changedFilesConfirmedSql("s.changed_files_json", "s.changed_files_confirmed")})
            OR EXISTS (
              SELECT 1 FROM json_each(CASE WHEN json_valid(s.changed_files_json) THEN s.changed_files_json ELSE '[]' END) f

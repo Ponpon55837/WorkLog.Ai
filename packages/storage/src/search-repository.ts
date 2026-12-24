@@ -48,7 +48,8 @@ import { windowHit, windowScan } from "./query/scan-window.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
-import { LIVE_FEEDBACK_SQL, LIVE_LINK_SQL } from "./query/validity.js";
+import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
+import { continuationsAmong } from "./query/link-candidates.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import {
   byIdList,
@@ -960,13 +961,7 @@ export class SearchRepository {
     const sessionIds = JSON.stringify(
       window.filter((entry) => entry.doc.type === "session").map((entry) => entry.doc.id),
     );
-    const links = this.db
-      .prepare(
-        `SELECT l.session_id AS later, l.related_session_id AS earlier
-         FROM ${byIdList("idx_session_links_from_walk", "l")} ON l.session_id = ids.value AND l.relation = 'continues'
-         WHERE ${LIVE_LINK_SQL("l")} AND l.related_session_id IN (SELECT value FROM json_each(?))`,
-      )
-      .all(sessionIds, sessionIds) as Array<{ later: string; earlier: string }>;
+    const links = continuationsAmong(this.db, sessionIds);
     if (links.length === 0) {
       return ranked;
     }

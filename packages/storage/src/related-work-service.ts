@@ -7,7 +7,7 @@ import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
-import { LIVE_LINK_SQL } from "./query/validity.js";
+import { unlinkedSql } from "./query/link-candidates.js";
 
 type Source = {
   id: string;
@@ -80,8 +80,7 @@ export class RelatedWorkService {
       WHERE sp.project_id=? AND sp.path=? AND sp.doc_id<>?
         AND (SELECT s.voided_at IS NULL AND s.changed_files_confirmed=1 AND json_array_length(CASE WHEN json_valid(s.changed_files_json) AND json_type(s.changed_files_json)='array' THEN s.changed_files_json ELSE '[]' END) BETWEEN 1 AND 20
           FROM sessions s WHERE s.id=sp.doc_id AND s.project_id=?)
-        AND NOT EXISTS (SELECT 1 FROM session_links l WHERE l.session_id=? AND l.related_session_id=sp.doc_id AND ${LIVE_LINK_SQL("l")})
-        AND NOT EXISTS (SELECT 1 FROM session_links l WHERE l.related_session_id=? AND l.session_id=sp.doc_id AND ${LIVE_LINK_SQL("l")})
+        AND ${unlinkedSql("sp.doc_id")}
       ORDER BY sp.doc_date DESC, sp.doc_id LIMIT ?)`,
     );
     const values = [...focus].flatMap((p) => [
