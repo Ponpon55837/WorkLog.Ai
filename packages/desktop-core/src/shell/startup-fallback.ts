@@ -2,7 +2,8 @@ import { isDeepStrictEqual } from "node:util";
 import type { DatabaseIdentityRecord } from "../db-source/identity-schema.js";
 import type { DesktopSettingsV1 } from "../settings/schema.js";
 
-const PORT_FAILURE_CODES: ReadonlySet<string> = new Set(["PORT_OCCUPIED_BY_OTHER", "PORT_NOT_PERMITTED"]);
+/** The failures that say the port itself cannot be used, so another port may serve. */
+export const PORT_FAILURE_CODES: ReadonlySet<string> = new Set(["PORT_OCCUPIED_BY_OTHER", "PORT_NOT_PERMITTED"]);
 
 export interface StartupFallbackInputs {
   readonly failureCode: string;

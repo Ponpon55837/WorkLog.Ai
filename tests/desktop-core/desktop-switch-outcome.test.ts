@@ -271,6 +271,45 @@ describe("an operation that did not complete although it had the service", () =>
   }, 60_000);
 });
 
+describe("a switch while the port in the settings is another program's", () => {
+  /** The App last ran on another port; the one the settings name is taken. */
+  async function onTheFallbackPort() {
+    const at = await world();
+    const wanted = at.state.settings!.desired.port;
+    const lastGood = await freePort();
+    const port = (value: number) => {
+      at.state.settings = { ...at.state.settings!, desired: { ...at.state.settings!.desired, port: value } };
+      writeFileSync(at.settingsFile, JSON.stringify(at.state.settings));
+    };
+    port(lastGood);
+    expect(await at.backend.start("restart")).toEqual({ ok: true });
+    port(wanted);
+    await at.occupy(wanted);
+    expect(await at.backend.start("restart")).toEqual({ ok: true });
+    expect(at.supervisor.running?.port).toBe(lastGood);
+    return { ...at, lastGood };
+  }
+
+  it("brings the previous service back when the settings cannot be written, and does not blame that port (C)", async () => {
+    const at = await onTheFallbackPort();
+    // A folder is at the name of the settings file, so it cannot be replaced.
+    rmSync(at.settingsFile);
+    mkdirSync(at.settingsFile);
+    expect(await at.copy()).toMatchObject({ ok: false, errorCode: "SETTINGS_NOT_WRITTEN" });
+    expect(at.serving()).toBe(at.oldPath);
+    expect(at.supervisor.running?.port).toBe(at.lastGood);
+    expect(at.state.startupFallback).toMatchObject({ kind: "port-restored" });
+  }, 60_000);
+
+  it("still notes a fallback port that is unusable too, and answers with the first failure (J)", async () => {
+    const at = await onTheFallbackPort();
+    await at.supervisor.stop();
+    await at.occupy(at.lastGood);
+    expect(await at.backend.start("restart")).toEqual({ ok: false, code: "PORT_OCCUPIED_BY_OTHER" });
+    expect(at.state.startupFallback).toMatchObject({ kind: "port-failed", triedPort: at.lastGood });
+  }, 60_000);
+});
+
 describe("an operation that failed before it reached the service", () => {
   it("does not stop it, or call it stopped, when its journal record cannot be written (G)", async () => {
     const at = await world();

@@ -197,13 +197,14 @@ describe("a switch counts once the settings on disk name it", () => {
     }
   });
 
-  it("fails a switch on the fallback port whose path cannot be written, with the start's own failure (T4)", async () => {
+  it("fails a switch on the fallback port whose path cannot be written, with what stopped the fallback (T4)", async () => {
     const at = setup({ portTaken: true, unwritable: true });
     expect(await at.controller.start("change-db", at.to(at.newPath))).toEqual({
       ok: false,
-      code: "PORT_OCCUPIED_BY_OTHER",
+      code: "SETTINGS_NOT_WRITTEN",
     });
     expect(at.stopped).toHaveLength(1);
+    expect(at.state.startupFallback).toBeNull();
   });
 
   it.each([

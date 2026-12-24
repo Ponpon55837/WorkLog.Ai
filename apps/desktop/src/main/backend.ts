@@ -9,6 +9,7 @@ import {
   RestartPolicy,
   decideRuntimeRecovery,
   planPortFallback,
+  PORT_FAILURE_CODES,
   sameAsLastKnownGood,
   isRuntimeReinstallable,
   type BackendInfo,
@@ -138,8 +139,9 @@ export function createBackendController(options: BackendControllerOptions): Back
 
   /**
    * A start that failed because its port is unusable gets one more try on the port the last verified start used (a start
-   * the user asked to move to another port never does). The settings' own port stays as the user chose it; a fallback that
-   * fails too returns the original failure, so the repair flow shows the real reason. See startup-fallback.ts.
+   * the user asked to move to another port never does). The settings' own port stays as the user chose it. A fallback
+   * port that is unusable too returns the original failure; a fallback that fails for another reason returns that one,
+   * since the port problem was got past. See startup-fallback.ts.
    */
   async function start(
     kind: StartKind,
@@ -184,6 +186,7 @@ export function createBackendController(options: BackendControllerOptions): Back
       state.touch();
       return fallback;
     }
+    if (fallback.busy || !PORT_FAILURE_CODES.has(fallback.code)) return fallback;
     // Remembered, so the automatic restarts do not try the same port again this App run.
     portFallbackFailed = wantedPort;
     state.startupFallback = { kind: "port-failed", wantedPort, triedPort: plan.port, code: outcome.code };
