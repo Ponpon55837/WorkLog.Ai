@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { Flame, FolderGit2 } from "lucide-vue-next";
 import type { HotspotGroup } from "@work-intelligence/core";
@@ -13,6 +13,7 @@ import UiSegmentedControl from "../ui/UiSegmentedControl.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import HotspotList from "./HotspotList.vue";
+import PendingNotice from "./PendingNotice.vue";
 import ProjectFilterMenu from "./ProjectFilterMenu.vue";
 import { t } from "../../i18n";
 
@@ -30,8 +31,10 @@ const periodOptions: { value: HotspotPeriod; label: string }[] = [
 ];
 
 const hotspotsStore = useHotspotsStore();
-const { groupBy, period, hotspots, hotspotsLoading, hotspotsError } = storeToRefs(hotspotsStore);
+const { groupBy, period, hotspots, hotspotsPending, hotspotsLoading, hotspotsError } = storeToRefs(hotspotsStore);
 const sessionsStore = useSessionsStore();
+// With nothing listed, only an index that has read what it can may say there are none.
+const unsettled = computed(() => hotspotsPending.value !== undefined && hotspotsPending.value !== "skipped");
 
 function openSession(sessionId: string): void {
   void sessionsStore.openSessionDetail(sessionId, { failureMessage: t("graph.couldNotLoadTheSessionThatChangedThis") });
@@ -52,7 +55,11 @@ onBeforeUnmount(() => hotspotsStore.setActive(false));
 <template>
   <UiBox class="graph-hotspots" sticky-header data-testid="graph-hotspots">
     <template #header>
-      <UiBoxTitle :icon="Flame" :title="t('graph.hotspotFiles')" :count="hotspots.length" />
+      <UiBoxTitle
+        :icon="Flame"
+        :title="t('graph.hotspotFiles')"
+        :count="unsettled && hotspots.length === 0 ? undefined : hotspots.length"
+      />
       <div class="graph-hotspots__tools">
         <ProjectFilterMenu
           v-model="projectId"
@@ -67,15 +74,16 @@ onBeforeUnmount(() => hotspotsStore.setActive(false));
       </div>
     </template>
     <UiFlash v-if="hotspotsError" tone="danger">{{ hotspotsError }}</UiFlash>
+    <PendingNotice v-if="hotspotsPending" :reason="hotspotsPending" />
     <UiSkeleton v-if="hotspotsLoading && hotspots.length === 0" :count="4" :label="t('graph.loadingHotspotFiles')" />
     <UiEmptyState
-      v-else-if="hotspots.length === 0"
+      v-else-if="hotspots.length === 0 && !unsettled"
       :icon="Flame"
       :title="t('graph.noHotspotsInThisPeriod')"
       :description="t('graph.onceSessionsRecordChangedFiles')"
     />
     <HotspotList
-      v-else
+      v-else-if="hotspots.length > 0"
       :items="hotspots"
       :show-project="!projectId"
       :label="t('graph.hotspotFileList')"
@@ -85,6 +93,10 @@ onBeforeUnmount(() => hotspotsStore.setActive(false));
 </template>
 
 <style scoped>
+.graph-hotspots :deep([data-testid="pending-notice"]) {
+  margin: var(--space-3) var(--space-4);
+}
+
 .graph-hotspots__tools {
   display: flex;
   flex-wrap: wrap;
