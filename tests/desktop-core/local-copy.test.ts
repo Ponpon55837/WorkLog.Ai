@@ -1,4 +1,6 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { StorageRisk } from "../../packages/desktop-core/src/index.js";
@@ -32,6 +34,16 @@ describe("the name of the copy", () => {
     // issue 677: a rollback journal left there would be applied to the new copy on its first writable open.
     taken.add(name("work-intelligence-local-4.sqlite-journal"));
     expect(uniqueCopyTarget(folder, (path) => taken.has(path))).toBe(name("work-intelligence-local-5.sqlite"));
+  });
+
+  it.skipIf(process.platform === "win32")("passes over a link to nothing, which the publish would refuse", () => {
+    const folder = mkdtempSync(join(tmpdir(), "wi-copy-target-"));
+    try {
+      symlinkSync(join(folder, "nothing"), join(folder, "work-intelligence-local.sqlite"));
+      expect(uniqueCopyTarget(folder)).toBe(join(folder, "work-intelligence-local-2.sqlite"));
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });
 

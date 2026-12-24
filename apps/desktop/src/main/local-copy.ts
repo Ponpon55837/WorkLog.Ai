@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { stat, statfs } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { dialog } from "electron";
 import { SQLITE_SIDE_FILE_SUFFIXES } from "@work-intelligence/shared/database-path";
@@ -114,7 +114,12 @@ export type CopyRunner = (
 const COPY_BASE_NAME = "work-intelligence-local";
 
 /** @internal test-only */
-export function uniqueCopyTarget(directory: string, exists: (path: string) => boolean = existsSync): string {
+/** Anything at the name counts, a link to nothing too: publishing there would be refused. */
+function somethingAt(path: string): boolean {
+  return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+}
+
+export function uniqueCopyTarget(directory: string, exists: (path: string) => boolean = somethingAt): string {
   for (let index = 1; ; index += 1) {
     const name = index === 1 ? `${COPY_BASE_NAME}.sqlite` : `${COPY_BASE_NAME}-${index}.sqlite`;
     const candidate = join(directory, name);
