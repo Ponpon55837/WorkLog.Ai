@@ -207,9 +207,9 @@ describe("the Windows Claude Code hook under a POSIX shell", () => {
   });
 
   it.each(shells)("passes silently and starts nothing under %s", (_name, shell, flags) => {
-    // A bare `exit` would pass on the code of the last command of a start-up file.
+    // A start-up file that fails last, for a bare `exit`, and drops the space from IFS, for an expansion of two words.
     const startup = join(root, "startup.sh");
-    writeFileSync(startup, "(exit 2)\n");
+    writeFileSync(startup, "IFS=$'\\n\\t'\n(exit 2)\n");
     for (const folder of [SPACED, AWKWARD]) {
       const marker = join(root, "started");
       const shimPath = join(root, folder, "launcher");
@@ -226,7 +226,8 @@ describe("the Windows Claude Code hook under a POSIX shell", () => {
         const result = spawnSync(shell, [...flags, "-c", command], {
           input: INPUT,
           timeout: 60_000,
-          env: { ...process.env, BASH_ENV: startup },
+          // Below SHLVL 1 a bash whose input is a socket reads ~/.bashrc in place of BASH_ENV.
+          env: { ...process.env, SHLVL: "1", BASH_ENV: startup },
         });
 
         const detail = `${result.status}\n${result.stderr}\n${command}`;
