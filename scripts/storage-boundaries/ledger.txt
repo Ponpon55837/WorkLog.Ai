@@ -1,0 +1,304 @@
+# Generated: node scripts/storage-boundaries/check.mjs --write. It only shrinks; do not edit by hand.
+dynamic agent-review-service.ts from
+dynamic backup.ts table
+dynamic database-initialization.ts metadata_backfill_requests_legacy
+dynamic database-redaction.ts read.table
+dynamic database-redaction.ts table
+dynamic knowledge-candidate-pages.ts throughIndex(index,"c")
+dynamic knowledge-candidates.ts throughIndex(source.index,"t")
+dynamic metadata-backfill-service.ts throughIndex(index,"r")
+dynamic outstanding-cleanup-service.ts walk
+dynamic outstanding-item-service.ts throughIndex(walk,"i")
+dynamic pending-decisions.ts walk
+dynamic project-data-export.ts source.table
+dynamic project-data-export.ts table
+dynamic project-data-transfer.ts parent
+dynamic project-data-transfer.ts table
+dynamic project-deletion-service.ts table
+dynamic request-merge.ts table
+dynamic schema-migrations.ts of
+dynamic schema-migrations.ts table
+dynamic search-repository.ts source.table
+dynamic session-walk.ts filter.from
+dynamic single-candidate.ts throughIndex(index,alias)
+dynamic stored-time-hashes.ts quoteIdentifier(table)
+dynamic stored-times.ts quoteIdentifier(copy.table)
+dynamic stored-times.ts quoteIdentifier(entry.table)
+dynamic stored-times.ts quoteIdentifier(table)
+dynamic stored-times.ts rows?`${rows}ASrow_,`:""
+dynamic stored-times.ts table
+dynamic stored-times.ts target
+import agent-review-service.ts -> agent-decision-order.ts
+import agent-review-service.ts -> knowledge-candidate-overlap.ts
+import agent-review-service.ts -> knowledge-candidates.ts
+import agent-review-service.ts -> knowledge-service.ts
+import agent-review-service.ts -> pending-decisions.ts
+import agent-review-service.ts -> session-decision-service.ts
+import agent-review-service.ts -> session-record-codecs.ts
+import agent-review-unchecked.ts -> knowledge-service.ts
+import agent-reviewed-knowledge-pages.ts -> agent-decision-order.ts
+import attention-service.ts -> knowledge-service.ts
+import attention-service.ts -> pending-decisions.ts
+import attention-service.ts -> report-versions.ts
+import database-initialization.ts -> knowledge-service.ts
+import database-initialization.ts -> stored-time-hashes.ts
+import database-redaction.ts -> outstanding-item-membership.ts
+import database-redaction.ts -> session-text-writes.ts
+import file-history-service.ts -> session-record-codecs.ts
+import graph-builder.ts -> session-record-codecs.ts
+import graph-path-search.ts -> session-record-codecs.ts
+import hotspot-repository.ts -> session-record-codecs.ts
+import knowledge-breadth.ts -> search-repository.ts
+import knowledge-history-pages.ts -> session-record-codecs.ts
+import knowledge-mentions.ts -> session-record-codecs.ts
+import knowledge-page-import.ts -> session-receipt.ts
+import knowledge-page-service.ts -> session-receipt.ts
+import knowledge-page-service.ts -> session-record-codecs.ts
+import knowledge-repository.ts -> session-record-codecs.ts
+import knowledge-review-hint.ts -> search-repository.ts
+import knowledge-review-hint.ts -> session-record-codecs.ts
+import knowledge-search-service.ts -> search-repository.ts
+import knowledge-service.ts -> session-record-codecs.ts
+import later-change-index.ts -> search-repository.ts
+import later-change-index.ts -> session-record-codecs.ts
+import outstanding-cleanup-service.ts -> session-record-codecs.ts
+import outstanding-cleanup-service.ts -> session-repository.ts
+import project-data-decision-sets.ts -> outstanding-item-membership.ts
+import project-data-decision-sets.ts -> session-decision-service.ts
+import project-data-decision-sets.ts -> session-record-codecs.ts
+import project-data-export.ts -> knowledge-page-export.ts
+import project-data-export.ts -> outstanding-item-membership.ts
+import project-data-export.ts -> report-versions.ts
+import project-data-item-sets.ts -> outstanding-item-membership.ts
+import project-data-stored-lists.ts -> outstanding-item-membership.ts
+import project-data-transfer.ts -> knowledge-own-session.ts
+import project-data-transfer.ts -> knowledge-page-import.ts
+import project-data-transfer.ts -> knowledge-service.ts
+import project-data-transfer.ts -> outstanding-item-membership.ts
+import project-data-transfer.ts -> report-versions.ts
+import project-data-transfer.ts -> server-facts.ts
+import project-data-transfer.ts -> session-decision-service.ts
+import project-data-transfer.ts -> session-receipt.ts
+import project-data-transfer.ts -> stored-time-hashes.ts
+import report-service.ts -> search-repository.ts
+import report-service.ts -> session-record-codecs.ts
+import report-service.ts -> session-repository.ts
+import report-source-evidence.ts -> session-record-codecs.ts
+import report-synthesis-service.ts -> session-repository.ts
+import schema-migrations.ts -> knowledge-own-session.ts
+import schema-migrations.ts -> outstanding-item-membership.ts
+import schema-migrations.ts -> report-versions.ts
+import session-decision-service.ts -> outstanding-item-membership.ts
+import session-deletion-service.ts -> backup.ts
+import session-deletion-service.ts -> knowledge-page-progress.ts
+import session-deletion-service.ts -> pre-write-backup.ts
+import session-deletion-service.ts -> search-repository.ts
+import session-record-codecs.ts -> outstanding-item-membership.ts
+import session-record-service.ts -> database-redaction.ts
+import session-record-service.ts -> knowledge-service.ts
+import stored-time-hashes.ts -> knowledge-page-service.ts
+import stored-time-hashes.ts -> knowledge-service.ts
+import stored-time-hashes.ts -> schema-migrations.ts
+sql agent-decision-order.ts read agent_review_request_items.*
+sql agent-review-service.ts read knowledge.applies_to_json
+sql agent-review-service.ts read knowledge.body
+sql agent-review-service.ts read knowledge.convention_withdrawal_json
+sql agent-review-service.ts read knowledge.idempotency_key
+sql agent-review-service.ts read knowledge.references_json
+sql agent-review-service.ts read knowledge.review_json
+sql agent-review-service.ts read knowledge.tags_json
+sql agent-review-service.ts read knowledge.title
+sql agent-review-service.ts read knowledge_candidates.*
+sql agent-review-service.ts read knowledge_candidates.applies_to_json
+sql agent-review-service.ts read knowledge_candidates.body
+sql agent-review-service.ts read knowledge_candidates.overlaps_json
+sql agent-review-service.ts read knowledge_candidates.rationale
+sql agent-review-service.ts read knowledge_candidates.references_json
+sql agent-review-service.ts read knowledge_candidates.review_reason
+sql agent-review-service.ts read knowledge_candidates.tags_json
+sql agent-review-service.ts read knowledge_candidates.title
+sql agent-review-service.ts read session_decisions.*
+sql agent-review-service.ts read session_decisions.review_reason
+sql agent-review-service.ts read session_decisions.text
+sql agent-review-service.ts read sessions.*
+sql agent-review-service.ts read sessions.agent_model
+sql agent-review-service.ts read sessions.changed_file_changes_json
+sql agent-review-service.ts read sessions.changed_files_json
+sql agent-review-service.ts read sessions.changed_files_provenance_json
+sql agent-review-service.ts read sessions.checkout
+sql agent-review-service.ts read sessions.commit_sha
+sql agent-review-service.ts read sessions.execution_status
+sql agent-review-service.ts read sessions.git_branch
+sql agent-review-service.ts read sessions.idempotency_key
+sql agent-review-service.ts read sessions.request_fingerprint
+sql agent-review-service.ts read sessions.summary
+sql agent-review-service.ts read sessions.title
+sql agent-review-service.ts read sessions.verification_json
+sql agent-review-service.ts read sessions.void_reason
+sql agent-review-service.ts read sessions.work_summary_json
+sql agent-review-service.ts write knowledge_candidates
+sql agent-review-service.ts write session_decisions
+sql agent-reviewed-knowledge-pages.ts read knowledge.*
+sql attention-service.ts read report_synthesis_requests.*
+sql attention-service.ts read report_synthesis_requests.calendar_json
+sql attention-service.ts read report_synthesis_requests.calendar_key
+sql attention-service.ts read report_synthesis_requests.failure_reason
+sql attention-service.ts read report_synthesis_requests.idempotency_key
+sql attention-service.ts read report_synthesis_requests.range_from
+sql attention-service.ts read report_synthesis_requests.range_to
+sql attention-service.ts read report_synthesis_requests.source_session_ids_json
+sql attention-service.ts read report_synthesis_requests.time_zone
+sql attention-service.ts read session_decisions.*
+sql attention-service.ts read session_decisions.text
+sql attention-service.ts read sessions.*
+sql attention-service.ts read sessions.title
+sql attention-service.ts read sessions.verification_json
+sql file-history-service.ts read knowledge.applies_to_json
+sql file-history-service.ts read knowledge.title
+sql file-history-service.ts read outstanding_items.text
+sql file-history-service.ts read sessions.*
+sql file-history-service.ts read sessions.title
+sql file-history-service.ts read sessions.verification_json
+sql file-history-service.ts read sessions.work_summary_json
+sql graph-builder.ts read evidence.reference
+sql graph-builder.ts read evidence.summary
+sql graph-builder.ts read knowledge.tags_json
+sql graph-builder.ts read knowledge.title
+sql graph-builder.ts read sessions.changed_files_json
+sql graph-builder.ts read sessions.title
+sql graph-builder.ts read sessions.verification_json
+sql graph-path-search.ts read evidence.reference
+sql graph-path-search.ts read evidence.summary
+sql graph-path-search.ts read knowledge.tags_json
+sql graph-path-search.ts read knowledge.title
+sql graph-path-search.ts read sessions.changed_files_json
+sql graph-path-search.ts read sessions.summary
+sql graph-path-search.ts read sessions.title
+sql graph-path-search.ts read sessions.verification_json
+sql hotspot-repository.ts read sessions.*
+sql hotspot-repository.ts read sessions.changed_files_json
+sql hotspot-repository.ts read sessions.title
+sql hotspot-repository.ts read sessions.verification_json
+sql knowledge-breadth.ts read sessions.changed_files_json
+sql knowledge-breadth.ts read sessions.title
+sql knowledge-candidate-backlog.ts read session_verification_updates.previous_json
+sql knowledge-candidate-backlog.ts read session_verification_updates.resulting_json
+sql knowledge-candidate-backlog.ts read sessions.verification_json
+sql knowledge-candidate-backlog.ts read sessions.work_summary_json
+sql knowledge-candidate-pages.ts read sessions.*
+sql knowledge-candidate-pages.ts read sessions.title
+sql knowledge-candidates.ts read raw_snapshots.content
+sql knowledge-candidates.ts read sessions.summary
+sql knowledge-candidates.ts read sessions.title
+sql knowledge-candidates.ts read sessions.work_summary_json
+sql knowledge-history-pages.ts read sessions.*
+sql knowledge-history-pages.ts read sessions.title
+sql knowledge-own-session.ts read sessions.*
+sql knowledge-page-export.ts read session_links.*
+sql knowledge-page-export.ts read sessions.*
+sql knowledge-page-export.ts read sessions.changed_files_json
+sql knowledge-page-export.ts read sessions.verification_json
+sql knowledge-page-import.ts read sessions.changed_files_json
+sql knowledge-page-import.ts read sessions.verification_json
+sql knowledge-page-progress.ts read sessions.changed_files_json
+sql knowledge-page-progress.ts read sessions.verification_json
+sql knowledge-page-service.ts read session_links.*
+sql knowledge-page-service.ts read sessions.*
+sql knowledge-page-service.ts read sessions.changed_files_json
+sql knowledge-page-service.ts read sessions.title
+sql knowledge-page-service.ts read sessions.verification_json
+sql knowledge-page-service.ts read sessions.work_summary_json
+sql knowledge-review-hint.ts read sessions.changed_files_json
+sql knowledge-service.ts read sessions.changed_files_json
+sql knowledge-service.ts read sessions.title
+sql outstanding-cleanup-service.ts read sessions.*
+sql outstanding-cleanup-service.ts read sessions.agent_model
+sql outstanding-cleanup-service.ts read sessions.changed_file_changes_json
+sql outstanding-cleanup-service.ts read sessions.changed_files_json
+sql outstanding-cleanup-service.ts read sessions.changed_files_provenance_json
+sql outstanding-cleanup-service.ts read sessions.checkout
+sql outstanding-cleanup-service.ts read sessions.commit_sha
+sql outstanding-cleanup-service.ts read sessions.execution_status
+sql outstanding-cleanup-service.ts read sessions.git_branch
+sql outstanding-cleanup-service.ts read sessions.idempotency_key
+sql outstanding-cleanup-service.ts read sessions.request_fingerprint
+sql outstanding-cleanup-service.ts read sessions.summary
+sql outstanding-cleanup-service.ts read sessions.title
+sql outstanding-cleanup-service.ts read sessions.verification_json
+sql outstanding-cleanup-service.ts read sessions.void_reason
+sql outstanding-cleanup-service.ts read sessions.work_summary_json
+sql outstanding-item-membership.ts write session_decisions
+sql outstanding-item-service.ts read sessions.*
+sql outstanding-item-service.ts read sessions.changed_files_json
+sql outstanding-item-service.ts read sessions.title
+sql outstanding-item-service.ts read sessions.work_summary_json
+sql pending-decisions.ts read agent_review_request_items.*
+sql report-service.ts read evidence.*
+sql report-service.ts read evidence.reference
+sql report-service.ts read evidence.summary
+sql report-service.ts read evidence.void_reason
+sql report-service.ts read raw_snapshots.source_path
+sql report-service.ts read session_decisions.*
+sql report-service.ts read session_decisions.text
+sql report-service.ts read sessions.*
+sql report-service.ts read sessions.changed_files_json
+sql report-service.ts read sessions.summary
+sql report-service.ts read sessions.title
+sql report-service.ts read sessions.verification_json
+sql report-service.ts read work_events.*
+sql report-service.ts read work_events.details_json
+sql report-service.ts read work_events.summary
+sql report-source-evidence.ts read evidence.*
+sql report-source-evidence.ts read evidence.reference
+sql report-source-evidence.ts read evidence.summary
+sql report-source-evidence.ts read evidence.void_reason
+sql report-source-evidence.ts read raw_snapshots.source_path
+sql report-source-evidence.ts read sessions.summary
+sql report-source-evidence.ts read sessions.title
+sql report-source-evidence.ts read work_events.details_json
+sql report-source-evidence.ts read work_events.summary
+sql report-synthesis-service.ts read raw_snapshots.*
+sql report-synthesis-service.ts read raw_snapshots.content
+sql report-synthesis-service.ts read raw_snapshots.kind
+sql report-synthesis-service.ts read raw_snapshots.source_path
+sql report-synthesis-service.ts read sessions.title
+sql report-synthesis-service.ts read sessions.verification_json
+sql session-decision-service.ts read agent_review_request_items.*
+sql session-decision-service.ts read agent_review_requests.*
+sql session-deletion-service.ts write agent_review_request_items
+sql session-deletion-service.ts write knowledge
+sql session-deletion-service.ts write knowledge_candidates
+sql session-deletion-service.ts write knowledge_pages
+sql session-deletion-service.ts write outstanding_items
+sql session-parts.ts read knowledge.applies_to_json
+sql session-parts.ts read knowledge.body
+sql session-parts.ts read knowledge.convention_withdrawal_json
+sql session-parts.ts read knowledge.idempotency_key
+sql session-parts.ts read knowledge.references_json
+sql session-parts.ts read knowledge.review_json
+sql session-parts.ts read knowledge.tags_json
+sql session-parts.ts read knowledge.title
+sql timeline-repository.ts read knowledge.*
+sql timeline-repository.ts read knowledge.title
+sql timeline-repository.ts read knowledge_feedback.*
+sql timeline-repository.ts read sessions.*
+sql timeline-repository.ts read sessions.title
+sql timeline-repository.ts read sessions.verification_json
+sql unreported-knowledge.ts read sessions.title
+wiring agent-review-service.ts -> knowledge-page-service.ts
+wiring agent-review-service.ts -> knowledge-service.ts
+wiring attention-service.ts -> knowledge-page-service.ts
+wiring attention-service.ts -> knowledge-service.ts
+wiring attention-service.ts -> report-synthesis-service.ts
+wiring file-history-service.ts -> search-repository.ts
+wiring knowledge-search-service.ts -> search-repository.ts
+wiring report-synthesis-service.ts -> hotspot-repository.ts
+wiring report-synthesis-service.ts -> search-repository.ts
+wiring report-synthesis-service.ts -> session-repository.ts
+wiring session-agent-read-service.ts -> knowledge-service.ts
+wiring session-deletion-service.ts -> agent-review-service.ts
+wiring session-deletion-service.ts -> backup.ts
+wiring session-deletion-service.ts -> outstanding-cleanup-service.ts
+wiring session-deletion-service.ts -> search-repository.ts
+wiring session-record-service.ts -> knowledge-service.ts
+wiring session-record-service.ts -> outstanding-item-service.ts
