@@ -223,7 +223,10 @@ jobs:
     name: Production dependency audit (verified commit)
     runs-on: ubuntu-latest
     needs: [prepare, verify]
-    if: needs.verify.outputs.verified == 'true'
+    # A tag push skips create-tag, which would skip every job below it that has no status function (actions/runner#491).
+    # So each of them says itself: not cancelled, its direct needs succeeded, then its own condition.
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' && needs.verify.result == 'success' && needs.verify.outputs.verified == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -245,7 +248,8 @@ jobs:
     name: Release quality (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     needs: [prepare, verify]
-    if: needs.verify.outputs.verified != 'true'
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' && needs.verify.result == 'success' && needs.verify.outputs.verified != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -301,7 +305,8 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.64.1-resolute@sha256:f76885029244e5a384243a930ff283cef67d90653978ee27a77dd4cff8882fb4
       options: --user 1001
     needs: [prepare, verify]
-    if: needs.verify.outputs.verified != 'true'
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' && needs.verify.result == 'success' && needs.verify.outputs.verified != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -333,6 +338,8 @@ jobs:
   desktop-package:
     name: Desktop installers
     needs: [prepare, verify]
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' && needs.verify.result == 'success' }}
     permissions:
       contents: read
     uses: ./.github/workflows/desktop-package.yml
@@ -343,6 +350,8 @@ jobs:
   desktop-smoke:
     name: Desktop smoke
     needs: [prepare, verify]
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' && needs.verify.result == 'success' }}
     permissions:
       contents: read
     uses: ./.github/workflows/desktop-smoke.yml
@@ -355,7 +364,7 @@ jobs:
     needs: [prepare, verify, audit, quality, e2e-browser, desktop-package, desktop-smoke]
     # Either every check ran and passed, or the commit was verified and only the fast audit ran. Never publish on cancelled, failed or ambiguous results.
     if: >-
-      ${{ !cancelled() && needs.verify.result == 'success' && needs.desktop-package.result == 'success' && needs.desktop-smoke.result == 'success' && (
+      ${{ !cancelled() && needs.prepare.result == 'success' && needs.verify.result == 'success' && needs.desktop-package.result == 'success' && needs.desktop-smoke.result == 'success' && (
       (needs.verify.outputs.verified == 'true' && needs.audit.result == 'success' && needs.quality.result == 'skipped' && needs.e2e-browser.result == 'skipped') ||
       (needs.verify.outputs.verified != 'true' && needs.quality.result == 'success' && needs.e2e-browser.result == 'success')) }}
     permissions:
