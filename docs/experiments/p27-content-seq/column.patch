@@ -1,0 +1,231 @@
+diff --git a/packages/core/src/project-data-columns.ts b/packages/core/src/project-data-columns.ts
+index d2833bc..4052b8e 100644
+--- a/packages/core/src/project-data-columns.ts
++++ b/packages/core/src/project-data-columns.ts
+@@ -403,7 +403,7 @@ export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, r
+   // import clears it when the file replaces the commit or the branch (`UPDATE` in `importProjectData`). Older files that
+   // carry the column are read and the value is dropped (`PROJECT_DATA_LEGACY_COLUMNS`).
+   // `request_fingerprint` is what a repeat of a call to this database is compared with.
+-  sessions: ["change_seq", "checkout", "receipt_revision", "request_fingerprint", "walk_seq"],
++  sessions: ["change_seq", "checkout", "content_seq", "receipt_revision", "request_fingerprint", "walk_seq"],
+   knowledge: ["change_seq", "walk_seq"],
+   evidence: ["walk_seq"],
+   session_links: ["walk_seq"],
+@@ -415,6 +415,6 @@ export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, r
+   knowledge_page_versions: ["walk_seq"],
+   outstanding_items: ["walk_seq"],
+   outstanding_cleanup_requests: ["walk_seq"],
+-  report_synthesis_requests: ["walk_seq"],
++  report_synthesis_requests: ["read_revision", "walk_seq"],
+   metadata_backfill_requests: ["walk_seq"],
+ };
+diff --git a/packages/storage/src/report-synthesis-service.ts b/packages/storage/src/report-synthesis-service.ts
+index d7a44c5..70496d0 100644
+--- a/packages/storage/src/report-synthesis-service.ts
++++ b/packages/storage/src/report-synthesis-service.ts
+@@ -1040,7 +1040,9 @@ export class ReportSynthesisService {
+         const startedAt = nowIso();
+         this.db
+           .prepare(
+-            "UPDATE report_synthesis_requests SET status = 'processing', started_at = ? WHERE id = ? AND status = 'pending'",
++            `UPDATE report_synthesis_requests SET status = 'processing', started_at = ?,
++               read_revision = (SELECT data_revision FROM change_revisions WHERE singleton = 1)
++             WHERE id = ? AND status = 'pending'`,
+           )
+           .run(startedAt, request.id);
+         request.status = "processing";
+diff --git a/packages/storage/src/schema-migrations.ts b/packages/storage/src/schema-migrations.ts
+index 8b911d0..97c25e2 100644
+--- a/packages/storage/src/schema-migrations.ts
++++ b/packages/storage/src/schema-migrations.ts
+@@ -28,6 +28,7 @@ import {
+ } from "./outstanding-item-membership.js";
+ import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowledge-own-session.js";
+ import { SearchRepository } from "./search-repository.js";
++import { contentChangedSql, type ColumnClasses, SESSION_COLUMN_CLASSES } from "./session-content-columns.js";
+ 
+ /** What an upgrade is given beyond the database: the owner's readings of stored texts that denote no instant. */
+ export interface SchemaMigrationContext {
+@@ -228,14 +229,19 @@ function queueSql(
+  *   unique, never exported or imported; the keyset lists end their keys in it.
+  * - `change_seq`: the counter's value at the row's last write. The expected-state token of an Agent verdict's reversal
+  *   on `knowledge`, compared with the value a person read on the database it was read from.
++ * - `content_seq`: the counter's value at the last write that changed what the row says (`StampedTable.content`).
+  */
+ const STAMP_COLUMNS = {
+   walk_seq: { definition: "INTEGER", unset: "NULL" },
+   change_seq: { definition: "INTEGER NOT NULL DEFAULT 0", unset: "0" },
++  content_seq: { definition: "INTEGER NOT NULL DEFAULT 0", unset: "0" },
+ } as const;
+ 
+ type StampColumn = keyof typeof STAMP_COLUMNS;
+ 
++/** The stamps a later write moves, each to the counter's current value only. */
++const WRITE_STAMPS = ["change_seq", "content_seq"] as const satisfies readonly StampColumn[];
++
+ /**
+  * The condition of every AFTER UPDATE trigger on a stamped table: the write changed no stamp column. An update of a
+  * stamped table is either a stamp event (it writes stamp columns only) or a business event (it writes none), so this one
+@@ -305,6 +311,8 @@ interface StampedTable {
+    * write changed; a table that has them keeps them, so every later run for it passes them.
+    */
+   readonly changes?: readonly ChangeEntry[];
++  /** The class of every column; needed with `content_seq`, whose condition is generated from it. */
++  readonly content?: ColumnClasses;
+ }
+ 
+ /**
+@@ -331,7 +339,7 @@ interface StampedTable {
+  * and after it runs.
+  */
+ /** @internal test-only (the undo of a migration that stamps a table runs it with its two lists exchanged). */
+-export function stampedTableSql(db: DatabaseSync, { table, stamps, previous, order, changes }: StampedTable): string {
++export function stampedTableSql(db: DatabaseSync, { table, stamps, previous, order, changes, content }: StampedTable): string {
+   const info = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string; pk: number }>;
+   const columns = info.map(({ name }) => name).filter((name) => !(name in STAMP_COLUMNS));
+   const counting = previous.length ? "stamp" : "data_revision";
+@@ -339,7 +347,7 @@ export function stampedTableSql(db: DatabaseSync, { table, stamps, previous, ord
+     ? [
+         `trg_stamp_${table}_given`,
+         `trg_stamp_${table}_alone`,
+-        ...(previous.includes("change_seq") ? [`trg_change_seq_${table}_fixed`] : []),
++        ...WRITE_STAMPS.filter((column) => previous.includes(column)).map((column) => `trg_${column}_${table}_fixed`),
+       ]
+     : [];
+   // With `changes`, the counting triggers go by whichever of their names the table has them under, so the text is the
+@@ -362,6 +370,9 @@ export function stampedTableSql(db: DatabaseSync, { table, stamps, previous, ord
+     : [];
+   const changed = stamps.map((column) => `NEW.${column} IS NOT OLD.${column}`).join(" OR ");
+   const written = stamps.map((column) => `${column} = ${CURRENT_REVISION_SQL}`).join(", ");
++  const contentWrite = stamps.includes("content_seq")
++    ? `, content_seq = CASE WHEN ${contentChangedSql(columns, content)} THEN ${CURRENT_REVISION_SQL} ELSE content_seq END`
++    : "";
+   const backfill = !previous.includes("walk_seq") && stamps.includes("walk_seq") ? order : undefined;
+   const counted = (operation: "INSERT" | "UPDATE" | "DELETE", stampWrite: string[]) => {
+     const name = `trg_${changes ? "queue" : "stamp"}_${table}_${operation.toLowerCase()}`;
+@@ -384,15 +395,15 @@ export function stampedTableSql(db: DatabaseSync, { table, stamps, previous, ord
+   CREATE TRIGGER trg_stamp_${table}_alone BEFORE UPDATE OF ${stamps.join(", ")} ON ${table}
+     WHEN (${changed}) AND (${stamps.includes("walk_seq") ? "(OLD.walk_seq IS NOT NULL AND NEW.walk_seq IS NOT OLD.walk_seq) OR " : ""}NOT (${columns.map((column) => `NEW.${column} IS OLD.${column}`).join(" AND ")})) BEGIN
+     SELECT RAISE(ABORT, 'a stamp is written alone, and walk_seq is assigned once');
+-  END;${
+-    stamps.includes("change_seq")
+-      ? `
+-  CREATE TRIGGER trg_change_seq_${table}_fixed BEFORE UPDATE OF change_seq ON ${table}
+-    WHEN NEW.change_seq IS NOT OLD.change_seq AND NEW.change_seq IS NOT ${CURRENT_REVISION_SQL} BEGIN
+-    SELECT RAISE(ABORT, 'change_seq is assigned by the database');
+-  END;`
+-      : ""
+-  }`
++  END;${WRITE_STAMPS.filter((column) => stamps.includes(column))
++    .map(
++      (column) => `
++  CREATE TRIGGER trg_${column}_${table}_fixed BEFORE UPDATE OF ${column} ON ${table}
++    WHEN NEW.${column} IS NOT OLD.${column} AND NEW.${column} IS NOT ${CURRENT_REVISION_SQL} BEGIN
++    SELECT RAISE(ABORT, '${column} is assigned by the database');
++  END;`,
++    )
++    .join("")}`
+     : "";
+   return `
+   ${stamps
+@@ -408,7 +419,7 @@ export function stampedTableSql(db: DatabaseSync, { table, stamps, previous, ord
+   ${counted(
+     "UPDATE",
+     stamps.includes("change_seq")
+-      ? [`UPDATE ${table} SET change_seq = ${CURRENT_REVISION_SQL} WHERE rowid = NEW.rowid;`]
++      ? [`UPDATE ${table} SET change_seq = ${CURRENT_REVISION_SQL}${contentWrite} WHERE rowid = NEW.rowid;`]
+       : [],
+   )}
+   ${changes ? counted("DELETE", []) : ""}
+@@ -2718,6 +2729,28 @@ const MIGRATIONS: SchemaMigration[] = [
+       ) WITHOUT ROWID;
+       ${changeTriggersSql(db, MIGRATION_76_CHANGES)}`,
+   },
++  {
++    version: 77,
++    name: "session-content-seq",
++    // `sessions.content_seq` is the counter at the last write here that changed what the Session says; existing rows keep
++    // 0. `report_synthesis_requests.read_revision` is the counter when the Agent started to read; NULL is not known.
++    before: (db) => {
++      db.exec("ALTER TABLE report_synthesis_requests ADD COLUMN read_revision INTEGER;");
++    },
++    sql: (db) => `${stampedTableSql(db, {
++      table: "sessions",
++      stamps: ["walk_seq", "change_seq", "content_seq"],
++      previous: ["walk_seq", "change_seq"],
++      changes: MIGRATION_76_CHANGES.sessions,
++      content: SESSION_COLUMN_CLASSES,
++    })}
++      ${stampedTableSql(db, {
++        table: "report_synthesis_requests",
++        stamps: ["walk_seq"],
++        previous: ["walk_seq"],
++        changes: MIGRATION_76_CHANGES.report_synthesis_requests,
++      })}`,
++  },
+ ];
+ 
+ export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
+diff --git a/packages/storage/src/session-content-columns.ts b/packages/storage/src/session-content-columns.ts
+new file mode 100644
+index 0000000..34c183c
+--- /dev/null
++++ b/packages/storage/src/session-content-columns.ts
+@@ -0,0 +1,57 @@
++/**
++ * What a write of each column of `sessions` says about the Session. Every column has one class, and the condition that
++ * moves `content_seq` is generated from it.
++ * - `value`: what the Session says; the write counts when the value differs.
++ * - `presence`: a state kept as a time; it counts when the column goes from no value to one, or back.
++ * - `other`: not what the Session says. - `local`: a value of this database alone.
++ */
++export type ColumnClass = "value" | "presence" | "other" | "local";
++export type ColumnClasses = Readonly<Record<string, ColumnClass>>;
++
++export const SESSION_COLUMN_CLASSES = {
++  id: "other",
++  project_id: "other",
++  external_session_id: "other",
++  idempotency_key: "other",
++  title: "value",
++  summary: "value",
++  work_summary_json: "value",
++  status: "other",
++  execution_status: "other",
++  completed_at: "value",
++  created_at: "other",
++  commit_sha: "value",
++  git_branch: "value",
++  changed_files_json: "value",
++  changed_files_provenance_json: "other",
++  changed_file_changes_json: "value",
++  verification_json: "value",
++  voided_at: "presence",
++  void_reason: "other",
++  started_at: "value",
++  updated_at: "other",
++  changed_files_confirmed: "value",
++  redaction_count: "other",
++  agent_client: "other",
++  agent_model: "other",
++  content_updated_at: "other",
++  receipt_revision: "local",
++  checkout: "local",
++  request_fingerprint: "local",
++} as const satisfies ColumnClasses;
++
++/** The condition over `NEW` and `OLD`; refuses a column with no class and a class with no column. */
++export function contentChangedSql(columns: readonly string[], classes: ColumnClasses = {}): string {
++  const missing = columns.filter((column) => !Object.hasOwn(classes, column));
++  const gone = Object.keys(classes).filter((column) => !columns.includes(column));
++  if (missing.length + gone.length > 0) {
++    throw new Error(`Columns without a class: ${missing.join(", ") || "none"}; classes without a column: ${gone.join(", ") || "none"}`);
++  }
++  return columns
++    .flatMap((column) => {
++      if (classes[column] === "value") return [`NEW.${column} IS NOT OLD.${column}`];
++      if (classes[column] === "presence") return [`(NEW.${column} IS NULL) IS NOT (OLD.${column} IS NULL)`];
++      return [];
++    })
++    .join(" OR ");
++}

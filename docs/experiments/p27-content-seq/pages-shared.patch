@@ -1,0 +1,134 @@
+diff --git a/packages/storage/src/knowledge-page-import.ts b/packages/storage/src/knowledge-page-import.ts
+index 4a0d2e8..869ff5c 100644
+--- a/packages/storage/src/knowledge-page-import.ts
++++ b/packages/storage/src/knowledge-page-import.ts
+@@ -97,6 +97,7 @@ function sessionFacts(row: ProjectDataRow): SessionFacts {
+     completedAt: String(full.completed_at),
+     // The file holds no revision; `plannedWorld` gives one to each row that will be received here.
+     revision: 0,
++    changed: 0,
+     visible: columns.voided_at === null && !isInProgress(full.verification_json),
+     files: sessionFiles(columns),
+     citedFiles: citedSessionFiles(columns),
+@@ -122,7 +123,7 @@ function readPage(db: DatabaseSync, pageId: string): StoredPage {
+ function storedWorld(db: DatabaseSync, projectId: string): PageWorld & { sessions: Map<string, ProgressSession> } {
+   const rows = db
+     .prepare(
+-      `SELECT id, completed_at, receipt_revision, changed_files_json, changed_files_confirmed, voided_at,
++      `SELECT id, completed_at, receipt_revision, content_seq, changed_files_json, changed_files_confirmed, voided_at,
+          voided_at IS NULL AND ${NOT_IN_PROGRESS} AS visible
+        FROM ${throughIndex("idx_sessions_project_voided_completed", "sessions")} WHERE project_id = ?`,
+     )
+@@ -233,15 +234,15 @@ export class PageImport {
+       const vouched = this.vouched(page.project_id, transfer.through, sections, basis);
+       const stored = pointOf(page.covered_through_completed_at, page.covered_through_session_id);
+       // The content is known as far as the last revision, less the cited Sessions the file does not vouch for:
+-      // `w′ = V = ∅ ? max e : min e(V) − 1`, over the visible ones (a hidden one is received again when restored).
+-      const { sessions, byArrival } = after;
+-      const last = byArrival.at(-1)?.revision ?? 0;
++      // `w′ = V = ∅ ? max c : min(e or, when that is known, c)(V) − 1`, over the visible ones (a hidden one is received
++      // again when restored).
++      const { sessions, byKey } = after;
++      const last = byKey.reduce((latest, session) => Math.max(latest, session.changed), 0);
+       const knownUpTo = (above: number) =>
+         basis.cited.reduce((known, id) => {
+           const session = sessions.get(id);
+-          return session?.visible && session.revision > above && !vouched(session)
+-            ? Math.min(known, session.revision - 1)
+-            : known;
++          const since = session && (session.revision > above ? session.revision : session.changed);
++          return session?.visible && since! > above && !vouched(session) ? Math.min(known, since! - 1) : known;
+         }, last);
+       if (transfer.kind === "same") {
+         const revision = advancedRevision(after, basis, stored!, page.reviewed_through_revision, vouched);
+diff --git a/packages/storage/src/knowledge-page-progress.ts b/packages/storage/src/knowledge-page-progress.ts
+index 60f8ef7..61ad637 100644
+--- a/packages/storage/src/knowledge-page-progress.ts
++++ b/packages/storage/src/knowledge-page-progress.ts
+@@ -317,12 +317,20 @@ export function shrinkReviewBases(db: DatabaseSync, projectId: string, sessionId
+   }
+ }
+ 
++/**
++ * The revision of a Session's last change here, whatever changed: `e <= c`. A row older than `content_seq` has 0 there.
++ * It answers whether a cited source changed; which Sessions arrived late stays with `e`.
++ */
++export const CHANGED_REVISION_SQL = (alias: string) => `MAX(${alias}.receipt_revision, ${alias}.content_seq)`;
++
+ /** What the progress of a page asks of one Session. */
+ export interface ProgressSession {
+   id: string;
+   completedAt: string;
+   /** Its receipt revision on this machine. */
+   revision: number;
++  /** `CHANGED_REVISION_SQL`; only an import asks for it. */
++  changed: number;
+   visible: boolean;
+   /** F(s): undefined is unknown. */
+   files: ReadonlySet<string> | undefined;
+@@ -357,6 +365,7 @@ export function returnedAmong(
+ export interface ProgressSessionRow extends SessionFileColumns {
+   completed_at: string;
+   receipt_revision: number;
++  content_seq: number;
+   visible: number;
+   voided_at: string | null;
+ }
+@@ -365,6 +374,7 @@ export const progressSession = (row: ProgressSessionRow): ProgressSession => ({
+   id: row.id,
+   completedAt: row.completed_at,
+   revision: row.receipt_revision,
++  changed: Math.max(row.receipt_revision, row.content_seq),
+   visible: row.visible === 1,
+   files: sessionFiles(row),
+   citedFiles: citedSessionFiles(row),
+@@ -374,7 +384,8 @@ export const progressSession = (row: ProgressSessionRow): ProgressSession => ({
+ export function readReadableSessions(db: DatabaseSync, projectId: string): ProgressSession[] {
+   const rows = db
+     .prepare(
+-      `SELECT id, completed_at, receipt_revision, changed_files_json, changed_files_confirmed, voided_at, 1 AS visible
++      `SELECT id, completed_at, receipt_revision, content_seq, changed_files_json, changed_files_confirmed, voided_at,
++         1 AS visible
+        FROM ${throughIndex("idx_sessions_project_voided_completed", "sessions")}
+        WHERE project_id = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS}`,
+     )
+diff --git a/packages/storage/src/knowledge-page-service.ts b/packages/storage/src/knowledge-page-service.ts
+index 9c2bd3f..5966e42 100644
+--- a/packages/storage/src/knowledge-page-service.ts
++++ b/packages/storage/src/knowledge-page-service.ts
+@@ -61,6 +61,7 @@ import { parseChangedFiles, parseJson, parseWorkSummarySections } from "./sessio
+ import { parseQueryWords, tokenize } from "./search-text.js";
+ import {
+   arrivalFilter,
++  CHANGED_REVISION_SQL,
+   basisDigest,
+   mayReturn,
+   knownRevision,
+@@ -316,7 +317,7 @@ type CitedSessionRow = SessionFileColumns & {
+   title: string;
+   content_updated_at: string;
+   voided_at: string | null;
+-  receipt_revision: number;
++  changed_revision: number;
+ };
+ 
+ type CitedSessionVoidEventRow = {
+@@ -1829,7 +1830,8 @@ export class KnowledgePageService {
+       for (const source of this.db
+         .prepare(
+           `SELECT s.id, s.project_id, s.title, COALESCE(s.content_updated_at, s.updated_at) AS content_updated_at,
+-                  s.voided_at, s.changed_files_json, s.changed_files_confirmed, s.receipt_revision
++                  s.voided_at, s.changed_files_json, s.changed_files_confirmed,
++                  ${CHANGED_REVISION_SQL("s")} AS changed_revision
+            FROM ${byIdList("idx_sessions_id_project", "s")} ON ${ID_PROJECT_MATCH("s")}`,
+         )
+         .all(citedKeys) as unknown as CitedSessionRow[]) {
+@@ -1899,7 +1901,7 @@ export class KnowledgePageService {
+               reasons.add("source_state_unknown");
+             } else if (
+               source.content_updated_at >= baseline ||
+-              (known !== undefined && source.receipt_revision > known)
++              (known !== undefined && source.changed_revision > known)
+             ) {
+               reasons.add("source_updated_after_save");
+             }

@@ -1,0 +1,394 @@
+diff --git a/packages/core/src/project-data-columns.ts b/packages/core/src/project-data-columns.ts
+index 4052b8e..3ccb2f0 100644
+--- a/packages/core/src/project-data-columns.ts
++++ b/packages/core/src/project-data-columns.ts
+@@ -407,7 +407,7 @@ export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, r
+   knowledge: ["change_seq", "walk_seq"],
+   evidence: ["walk_seq"],
+   session_links: ["walk_seq"],
+-  knowledge_pages: ["reviewed_through_revision", "review_basis_json"],
++  knowledge_pages: ["reviewed_through_revision", "review_basis_json", "source_revision"],
+   knowledge_candidates: ["walk_seq"],
+   agent_review_request_items: ["walk_seq"],
+   knowledge_audit: ["walk_seq"],
+diff --git a/packages/storage/src/knowledge-page-import.ts b/packages/storage/src/knowledge-page-import.ts
+index 4a0d2e8..ba77fd6 100644
+--- a/packages/storage/src/knowledge-page-import.ts
++++ b/packages/storage/src/knowledge-page-import.ts
+@@ -68,6 +68,7 @@ interface StoredPage {
+   review_basis_json: string | null;
+   covered_through_completed_at: string | null;
+   covered_through_session_id: string | null;
++  source_revision: number | null;
+ }
+ 
+ const text = (value: unknown) => (typeof value === "string" ? value : null);
+@@ -97,6 +98,7 @@ function sessionFacts(row: ProjectDataRow): SessionFacts {
+     completedAt: String(full.completed_at),
+     // The file holds no revision; `plannedWorld` gives one to each row that will be received here.
+     revision: 0,
++    changed: 0,
+     visible: columns.voided_at === null && !isInProgress(full.verification_json),
+     files: sessionFiles(columns),
+     citedFiles: citedSessionFiles(columns),
+@@ -112,7 +114,7 @@ function readPage(db: DatabaseSync, pageId: string): StoredPage {
+   return db
+     .prepare(
+       `SELECT project_id, version, sections_json, reviewed_through_revision, review_basis_json,
+-         covered_through_completed_at, covered_through_session_id
++         covered_through_completed_at, covered_through_session_id, source_revision
+        FROM knowledge_pages WHERE id = ?`,
+     )
+     .get(pageId) as unknown as StoredPage;
+@@ -122,7 +124,7 @@ function readPage(db: DatabaseSync, pageId: string): StoredPage {
+ function storedWorld(db: DatabaseSync, projectId: string): PageWorld & { sessions: Map<string, ProgressSession> } {
+   const rows = db
+     .prepare(
+-      `SELECT id, completed_at, receipt_revision, changed_files_json, changed_files_confirmed, voided_at,
++      `SELECT id, completed_at, receipt_revision, content_seq, changed_files_json, changed_files_confirmed, voided_at,
+          voided_at IS NULL AND ${NOT_IN_PROGRESS} AS visible
+        FROM ${throughIndex("idx_sessions_project_voided_completed", "sessions")} WHERE project_id = ?`,
+     )
+@@ -217,11 +219,12 @@ export class PageImport {
+     const worlds = new Map<string, OrderedWorld>();
+     const update = this.db.prepare(
+       `UPDATE knowledge_pages SET covered_through_completed_at = ?, covered_through_session_id = ?,
+-         checked_through_session_id = ?, reviewed_through_revision = ?, review_basis_json = ?
++         checked_through_session_id = ?, reviewed_through_revision = ?, review_basis_json = ?,
++         source_revision = ?
+        WHERE id = ?`,
+     );
+     const raise = this.db.prepare(
+-      "UPDATE knowledge_pages SET reviewed_through_revision = ?, review_basis_json = ? WHERE id = ?",
++      "UPDATE knowledge_pages SET reviewed_through_revision = ?, review_basis_json = ?, source_revision = ? WHERE id = ?",
+     );
+     for (const transfer of transfers) {
+       const page = readPage(this.db, transfer.pageId);
+@@ -233,16 +236,18 @@ export class PageImport {
+       const vouched = this.vouched(page.project_id, transfer.through, sections, basis);
+       const stored = pointOf(page.covered_through_completed_at, page.covered_through_session_id);
+       // The content is known as far as the last revision, less the cited Sessions the file does not vouch for:
+-      // `w′ = V = ∅ ? max e : min e(V) − 1`, over the visible ones (a hidden one is received again when restored).
++      // `w′ = V = ∅ ? max e : min e(V) − 1`, over the visible ones (a hidden one is received again when restored). The
++      // sources' own revision is the same over every change here, `c`.
+       const { sessions, byArrival } = after;
+-      const last = byArrival.at(-1)?.revision ?? 0;
+-      const knownUpTo = (above: number) =>
++      const upTo = (at: (session: ProgressSession) => number, last: number) => (above: number) =>
+         basis.cited.reduce((known, id) => {
+           const session = sessions.get(id);
+-          return session?.visible && session.revision > above && !vouched(session)
+-            ? Math.min(known, session.revision - 1)
++          return session?.visible && at(session) > above && !vouched(session)
++            ? Math.min(known, at(session) - 1)
+             : known;
+         }, last);
++      const knownUpTo = upTo((session) => session.revision, byArrival.at(-1)?.revision ?? 0);
++      const sourcesUpTo = upTo((session) => session.changed, currentDataRevision(this.db));
+       if (transfer.kind === "same") {
+         const revision = advancedRevision(after, basis, stored!, page.reviewed_through_revision, vouched);
+         if (!transfer.moved && revision === page.reviewed_through_revision) continue;
+@@ -250,7 +255,13 @@ export class PageImport {
+         // What this machine already knew stays known, so only a later change can lower the file's claim.
+         const known = knownRevision(page.reviewed_through_revision, before);
+         const w = Math.max(known, knownUpTo(known));
+-        raise.run(revision, serializeBasis({ ...basis, h: before?.h, w }), transfer.pageId);
++        const sources = page.source_revision ?? known;
++        raise.run(
++          revision,
++          serializeBasis({ ...basis, h: before?.h, w }),
++          Math.max(sources, sourcesUpTo(sources)),
++          transfer.pageId,
++        );
+         continue;
+       }
+       const progress = adoptedProgress(after, basis, transfer.through, page.reviewed_through_revision, vouched);
+@@ -262,6 +273,7 @@ export class PageImport {
+         id !== undefined && transfer.label === id ? id : null,
+         progress.revision,
+         serializeBasis({ ...basis, w: knownUpTo(0) }),
++        sourcesUpTo(0),
+         transfer.pageId,
+       );
+     }
+diff --git a/packages/storage/src/knowledge-page-progress.ts b/packages/storage/src/knowledge-page-progress.ts
+index 60f8ef7..61ad637 100644
+--- a/packages/storage/src/knowledge-page-progress.ts
++++ b/packages/storage/src/knowledge-page-progress.ts
+@@ -317,12 +317,20 @@ export function shrinkReviewBases(db: DatabaseSync, projectId: string, sessionId
+   }
+ }
+ 
++/**
++ * The revision of a Session's last change here, whatever changed: `e <= c`. A row older than `content_seq` has 0 there.
++ * It answers whether a cited source changed; which Sessions arrived late stays with `e`.
++ */
++export const CHANGED_REVISION_SQL = (alias: string) => `MAX(${alias}.receipt_revision, ${alias}.content_seq)`;
++
+ /** What the progress of a page asks of one Session. */
+ export interface ProgressSession {
+   id: string;
+   completedAt: string;
+   /** Its receipt revision on this machine. */
+   revision: number;
++  /** `CHANGED_REVISION_SQL`; only an import asks for it. */
++  changed: number;
+   visible: boolean;
+   /** F(s): undefined is unknown. */
+   files: ReadonlySet<string> | undefined;
+@@ -357,6 +365,7 @@ export function returnedAmong(
+ export interface ProgressSessionRow extends SessionFileColumns {
+   completed_at: string;
+   receipt_revision: number;
++  content_seq: number;
+   visible: number;
+   voided_at: string | null;
+ }
+@@ -365,6 +374,7 @@ export const progressSession = (row: ProgressSessionRow): ProgressSession => ({
+   id: row.id,
+   completedAt: row.completed_at,
+   revision: row.receipt_revision,
++  changed: Math.max(row.receipt_revision, row.content_seq),
+   visible: row.visible === 1,
+   files: sessionFiles(row),
+   citedFiles: citedSessionFiles(row),
+@@ -374,7 +384,8 @@ export const progressSession = (row: ProgressSessionRow): ProgressSession => ({
+ export function readReadableSessions(db: DatabaseSync, projectId: string): ProgressSession[] {
+   const rows = db
+     .prepare(
+-      `SELECT id, completed_at, receipt_revision, changed_files_json, changed_files_confirmed, voided_at, 1 AS visible
++      `SELECT id, completed_at, receipt_revision, content_seq, changed_files_json, changed_files_confirmed, voided_at,
++         1 AS visible
+        FROM ${throughIndex("idx_sessions_project_voided_completed", "sessions")}
+        WHERE project_id = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS}`,
+     )
+diff --git a/packages/storage/src/knowledge-page-service.ts b/packages/storage/src/knowledge-page-service.ts
+index 9c2bd3f..f321684 100644
+--- a/packages/storage/src/knowledge-page-service.ts
++++ b/packages/storage/src/knowledge-page-service.ts
+@@ -61,6 +61,7 @@ import { parseChangedFiles, parseJson, parseWorkSummarySections } from "./sessio
+ import { parseQueryWords, tokenize } from "./search-text.js";
+ import {
+   arrivalFilter,
++  CHANGED_REVISION_SQL,
+   basisDigest,
+   mayReturn,
+   knownRevision,
+@@ -185,6 +186,7 @@ type PageRow = {
+   covered_through_session_id: string | null;
+   reviewed_through_revision: number;
+   review_basis_json: string | null;
++  source_revision: number | null;
+ };
+ 
+ /** sourcedThrough: a string is that time, null is unknown, an absent key means the page's own sourced_through. */
+@@ -316,7 +318,7 @@ type CitedSessionRow = SessionFileColumns & {
+   title: string;
+   content_updated_at: string;
+   voided_at: string | null;
+-  receipt_revision: number;
++  changed_revision: number;
+ };
+ 
+ type CitedSessionVoidEventRow = {
+@@ -520,6 +522,8 @@ interface ReviewTokenContent {
+    * A focused read lists none, so its token has none and leaves the reviewed revision and `w` alone.
+    */
+   revision?: number;
++  /** The data revision when that read started: its page named every cited Session changed up to it. */
++  sourcesAt?: number;
+   /** `basisDigest` at the read: another value means something a move depends on changed. */
+   basis: string;
+   /** The last returned Session the read listed, when it left some out; `{ completedAt: "", id: "" }` for none. */
+@@ -535,13 +539,13 @@ interface ReviewTokenContent {
+ /** What one read vouches for, before the page's own identity is added to make its token. */
+ type ReviewTokenRead = Pick<
+   ReviewTokenContent,
+-  "through" | "given" | "readStart" | "revision" | "readAt" | "window" | "unreturned"
++  "through" | "given" | "readStart" | "revision" | "sourcesAt" | "readAt" | "window" | "unreturned"
+ > & { basis?: string };
+ 
+ /** A token that still speaks for its page, with the Session ids in it resolved. */
+ type CheckedReviewToken = Pick<
+   ReviewTokenContent,
+-  "through" | "given" | "readStart" | "revision" | "readAt" | "basis" | "unreturned"
++  "through" | "given" | "readStart" | "revision" | "sourcesAt" | "readAt" | "basis" | "unreturned"
+ >;
+ 
+ /** What a token-backed write did to the progress (`advance`). */
+@@ -633,6 +637,7 @@ function encodeReviewToken(content: ReviewTokenContent): string {
+     ...(given && !sameCoverage(given, content.through) ? { g: tokenKey(given) } : {}),
+     ...(content.readStart ? { rs: tokenKey(content.readStart) } : {}),
+     ...(content.revision !== undefined ? { rv: content.revision } : {}),
++    ...(content.sourcesAt !== undefined ? { sr: content.sourcesAt } : {}),
+     t: content.readAt,
+     // A window is only a way to shorten a later read, so one that starts at an over-long id is left out.
+     ...(window && tokenRef(window.fromId) === window.fromId
+@@ -669,7 +674,7 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
+     return undefined;
+   }
+   if (typeof payload !== "object" || payload === null) return undefined;
+-  const { p, v, vi, qd, bd, bk, at, id, g, rs, rv, t, fi, n, m, d } = payload as Record<string, unknown>;
++  const { p, v, vi, qd, bd, bk, at, id, g, rs, rv, sr, t, fi, n, m, d } = payload as Record<string, unknown>;
+   const boundedText = (value: unknown): value is string =>
+     typeof value === "string" && value.length <= REVIEW_TOKEN_FIELD_LIMIT;
+   if (!boundedText(p) || p.length === 0 || !boundedText(at)) return undefined;
+@@ -677,6 +682,7 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
+   if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) return undefined;
+   if (id !== undefined && (!boundedText(id) || id.length === 0)) return undefined;
+   if (rv !== undefined && (typeof rv !== "number" || !Number.isSafeInteger(rv) || rv < 0)) return undefined;
++  if (sr !== undefined && (typeof sr !== "number" || !Number.isSafeInteger(sr) || sr < 0)) return undefined;
+   // A token's times are read like stored times: any spelling (an offset, no fraction) of an instant is that instant.
+   // `''` is the start; a text that is no stored instant is no token, and a token without a read time (1.7's `kpr1.`)
+   // is no token either: the Agent reads again (#697).
+@@ -722,6 +728,7 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
+     ...(given ? { given } : {}),
+     ...(readStart ? { readStart } : {}),
+     ...(rv !== undefined ? { revision: rv } : {}),
++    ...(sr !== undefined ? { sourcesAt: sr } : {}),
+     readAt: readAt.value,
+     ...(window ? { window } : {}),
+   };
+@@ -1829,7 +1836,8 @@ export class KnowledgePageService {
+       for (const source of this.db
+         .prepare(
+           `SELECT s.id, s.project_id, s.title, COALESCE(s.content_updated_at, s.updated_at) AS content_updated_at,
+-                  s.voided_at, s.changed_files_json, s.changed_files_confirmed, s.receipt_revision
++                  s.voided_at, s.changed_files_json, s.changed_files_confirmed,
++                  ${CHANGED_REVISION_SQL("s")} AS changed_revision
+            FROM ${byIdList("idx_sessions_id_project", "s")} ON ${ID_PROJECT_MATCH("s")}`,
+         )
+         .all(citedKeys) as unknown as CitedSessionRow[]) {
+@@ -1886,7 +1894,9 @@ export class KnowledgePageService {
+       const newSessionCount = (position ? completions.length - start : 0) + lateSessionCount;
+       const reviewSections: KnowledgePageReviewSection[] = [];
+       // Only a read names them: a Web edit or an import that kept such a source leaves the page as shown.
+-      const known = read && knownRevision(row.reviewed_through_revision, parseBasis(row.review_basis_json));
++      const known =
++        read &&
++        (row.source_revision ?? knownRevision(row.reviewed_through_revision, parseBasis(row.review_basis_json)));
+       for (const section of sections) {
+         const baseline = baselineOf(section, row.sourced_through);
+         const sources = [...new Set(section.sourceSessionIds)].flatMap((sourceSessionId) => {
+@@ -1899,7 +1909,7 @@ export class KnowledgePageService {
+               reasons.add("source_state_unknown");
+             } else if (
+               source.content_updated_at >= baseline ||
+-              (known !== undefined && source.receipt_revision > known)
++              (known !== undefined && source.changed_revision > known)
+             ) {
+               reasons.add("source_updated_after_save");
+             }
+@@ -2113,6 +2123,7 @@ export class KnowledgePageService {
+           // What the first read claimed, whether or not this write marks any Session.
+           revision: this.revisionAfterMove(current, read.revision),
+           known: this.knownByWrite(read.revision),
++          sources: this.knownByWrite(read.sourcesAt ?? read.revision),
+           sections: redacted.value,
+           ...(checked ? { label: checked.id } : {}),
+         });
+@@ -2320,6 +2331,9 @@ export class KnowledgePageService {
+               stored?.h,
+               w,
+             ),
++      ...(move && read.sourcesAt !== undefined
++        ? { sources: Math.max(before.source_revision ?? 0, this.knownByWrite(read.sourcesAt)) }
++        : {}),
+       ...(move && cursor ? { label: cursor.id } : {}),
+     });
+     return "advanced";
+@@ -2356,6 +2370,7 @@ export class KnowledgePageService {
+       position: CoveragePoint;
+       revision: number;
+       known: number;
++      sources: number;
+       sections: readonly KnowledgePageSection[];
+       label?: string;
+     },
+@@ -2365,6 +2380,7 @@ export class KnowledgePageService {
+       position: start.position,
+       revision: start.revision,
+       basis: serializeBasis({ ...basis, h: start.revision, w: start.known }),
++      sources: start.sources,
+       ...(start.label === undefined ? {} : { label: start.label }),
+     });
+   }
+@@ -2372,12 +2388,18 @@ export class KnowledgePageService {
+   /** Stores position, reviewed revision, basis and, when given, the label together. */
+   private writeProgress(
+     pageId: string,
+-    progress: { position: CoveragePoint | undefined; revision: number; basis: string | null; label?: string },
++    progress: {
++      position: CoveragePoint | undefined;
++      revision: number;
++      basis: string | null;
++      label?: string;
++      sources?: number;
++    },
+   ): void {
+     this.db
+       .prepare(
+         `UPDATE knowledge_pages SET covered_through_completed_at = ?, covered_through_session_id = ?,
+-           reviewed_through_revision = ?, review_basis_json = ?,
++           reviewed_through_revision = ?, review_basis_json = ?, source_revision = COALESCE(?, source_revision),
+            checked_through_session_id = COALESCE(?, checked_through_session_id)
+          WHERE id = ?`,
+       )
+@@ -2386,6 +2408,7 @@ export class KnowledgePageService {
+         progress.position?.id ?? null,
+         progress.revision,
+         progress.basis,
++        progress.sources ?? null,
+         progress.label ?? null,
+         pageId,
+       );
+@@ -2702,6 +2725,7 @@ export class KnowledgePageService {
+                 ? current.reviewed_through_revision
+                 : this.revisionWithoutToken(current),
+             known: this.knownByWrite(read?.revision),
++            sources: this.knownByWrite(read?.sourcesAt ?? read?.revision),
+             sections: saved,
+           });
+         } else if (read) {
+@@ -2980,7 +3004,12 @@ export class KnowledgePageService {
+     window?: ShownWindow,
+   ): KnowledgePageContext {
+     const { through, given, readStart, revision, unreturned } = sessions;
+-    const read = { through, given, readStart, revision, unreturned, readAt: point.at, basis: point.basis, window };
++    const sourcesAt = revision === undefined ? undefined : point.revision;
++    const read = {
++      ...{ through, given, readStart, revision, sourcesAt, unreturned, window },
++      readAt: point.at,
++      basis: point.basis,
++    };
+     return pageContext(page, mode, sessions, this.issueReviewToken(row, read, point.versionId));
+   }
+ 
+@@ -3060,6 +3089,7 @@ export class KnowledgePageService {
+       basis: token.basis,
+       ...(token.unreturned ? { unreturned: this.resolvedUnreturned(row.project_id, token.unreturned) } : {}),
+       ...(token.revision !== undefined ? { revision: token.revision } : {}),
++      ...(token.sourcesAt !== undefined ? { sourcesAt: token.sourcesAt } : {}),
+       readAt: token.readAt,
+     };
+   }
+@@ -3300,6 +3330,7 @@ export class KnowledgePageService {
+             through: after,
+             given,
+             ...claim,
++            sourcesAt: read.revision,
+             readAt: read.at,
+             basis: read.basis,
+             window,
+diff --git a/packages/storage/src/schema-migrations.ts b/packages/storage/src/schema-migrations.ts
+index 97c25e2..72ca432 100644
+--- a/packages/storage/src/schema-migrations.ts
++++ b/packages/storage/src/schema-migrations.ts
+@@ -2736,6 +2736,7 @@ const MIGRATIONS: SchemaMigration[] = [
+     // 0. `report_synthesis_requests.read_revision` is the counter when the Agent started to read; NULL is not known.
+     before: (db) => {
+       db.exec("ALTER TABLE report_synthesis_requests ADD COLUMN read_revision INTEGER;");
++      db.exec("ALTER TABLE knowledge_pages ADD COLUMN source_revision INTEGER;");
+     },
+     sql: (db) => `${stampedTableSql(db, {
+       table: "sessions",

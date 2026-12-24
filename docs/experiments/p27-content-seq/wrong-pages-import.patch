@@ -1,0 +1,26 @@
+diff --git a/packages/storage/src/knowledge-page-import.ts b/packages/storage/src/knowledge-page-import.ts
+index 869ff5c..004bc3e 100644
+--- a/packages/storage/src/knowledge-page-import.ts
++++ b/packages/storage/src/knowledge-page-import.ts
+@@ -234,15 +234,15 @@ export class PageImport {
+       const vouched = this.vouched(page.project_id, transfer.through, sections, basis);
+       const stored = pointOf(page.covered_through_completed_at, page.covered_through_session_id);
+       // The content is known as far as the last revision, less the cited Sessions the file does not vouch for:
+-      // `w′ = V = ∅ ? max c : min(e or, when that is known, c)(V) − 1`, over the visible ones (a hidden one is received
+-      // again when restored).
+-      const { sessions, byKey } = after;
+-      const last = byKey.reduce((latest, session) => Math.max(latest, session.changed), 0);
++      // `w′ = V = ∅ ? max e : min e(V) − 1`, over the visible ones (a hidden one is received again when restored).
++      const { sessions, byArrival } = after;
++      const last = byArrival.at(-1)?.revision ?? 0;
+       const knownUpTo = (above: number) =>
+         basis.cited.reduce((known, id) => {
+           const session = sessions.get(id);
+-          const since = session && (session.revision > above ? session.revision : session.changed);
+-          return session?.visible && since! > above && !vouched(session) ? Math.min(known, since! - 1) : known;
++          return session?.visible && session.revision > above && !vouched(session)
++            ? Math.min(known, session.revision - 1)
++            : known;
+         }, last);
+       if (transfer.kind === "same") {
+         const revision = advancedRevision(after, basis, stored!, page.reviewed_through_revision, vouched);

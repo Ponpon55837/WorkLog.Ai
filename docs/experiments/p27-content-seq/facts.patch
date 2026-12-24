@@ -1,0 +1,586 @@
+diff --git a/packages/storage/src/attention-facts.ts b/packages/storage/src/attention-facts.ts
+new file mode 100644
+index 0000000..64da2bc
+--- /dev/null
++++ b/packages/storage/src/attention-facts.ts
+@@ -0,0 +1,71 @@
++/**
++ * What makes a hidden reminder come back (#725): only facts that travel with the data and that the reminder is about.
++ * Every collection is the whole set of ids, sorted; a Session nobody can place is in none of them.
++ */
++import { compareSqlText } from "./sql-text-order.js";
++
++export interface KnowledgeFacts {
++  id: string;
++  title: string;
++  body: string;
++  appliesTo: readonly string[];
++  /** Where "later" starts. */
++  since: string;
++  review?: { at: string; sessionId?: string | undefined };
++  /** The Sessions whose contradiction still stands. */
++  conflicts: readonly string[];
++  /** Every later focused Session that changed a covered file. */
++  hits: readonly string[];
++}
++
++export interface PageFacts {
++  id: string;
++  reason: string;
++  title: string;
++  question: string;
++  sections: ReadonlyArray<{ heading: string; content: string; sourceSessionIds?: readonly string[] }>;
++  requestedAt: string | null;
++  review: ReadonlyArray<{
++    heading: string;
++    sources: ReadonlyArray<{ sourceSessionId: string; reasons: readonly string[] }>;
++  }>;
++  waiting: readonly WaitingSession[];
++}
++
++/** `related` is certain; `undetermined` cannot be told without the Session's or a source's files. */
++export interface WaitingSession {
++  id: string;
++  place: "related" | "undetermined" | "unrelated";
++}
++
++const setOf = (ids: Iterable<string>) => [...new Set(ids)].sort(compareSqlText);
++
++export const ATTENTION_FACTS = {
++  knowledge(item: KnowledgeFacts): unknown {
++    const content = [item.title, item.body, setOf(item.appliesTo)];
++    return item.review
++      ? [item.id, "review", content, item.review.at, item.review.sessionId ?? null, setOf(item.conflicts)]
++      : [item.id, "stale", content, item.since, setOf(item.hits)];
++  },
++  page(page: PageFacts): unknown {
++    return [
++      page.id,
++      page.reason,
++      [
++        page.title,
++        page.question,
++        page.sections.map(({ heading, content, sourceSessionIds }) => [heading, content, setOf(sourceSessionIds ?? [])]),
++      ],
++      page.requestedAt,
++      page.review.map(({ heading, sources }) => [
++        heading,
++        sources.map(({ sourceSessionId, reasons }) => [sourceSessionId, setOf(reasons)] as const).sort(([a], [b]) => compareSqlText(a, b)),
++      ]),
++      setOf(page.waiting.filter(({ place }) => place === "related").map(({ id }) => id)),
++    ];
++  },
++  /** Open items, or the Sessions with missing details, of one project. */
++  counted(projectId: string, reason: string, ids: readonly string[]): unknown {
++    return [projectId, reason, setOf(ids)];
++  },
++};
+diff --git a/packages/storage/src/attention-service.ts b/packages/storage/src/attention-service.ts
+index 296197b..c1b75b1 100644
+--- a/packages/storage/src/attention-service.ts
++++ b/packages/storage/src/attention-service.ts
+@@ -17,7 +17,8 @@ import {
+ import { nowIso } from "@work-intelligence/shared";
+ import { runImmediateTransaction } from "./sqlite-transaction.js";
+ import { createPageInfo } from "./pagination.js";
+-import type { InDoubtKnowledge, InDoubtResult } from "./knowledge-service.js";
++import { ATTENTION_FACTS, type PageFacts } from "./attention-facts.js";
++import { type InDoubtKnowledge, type InDoubtResult, stalenessSince } from "./knowledge-service.js";
+ import {
+   byIdList,
+   idListJson,
+@@ -40,7 +41,7 @@ export interface AttentionDependencies {
+   pages(projectId?: string): {
+     items: KnowledgePageRecord[];
+     total: number;
+-    late: ReadonlyMap<string, readonly string[]>;
++    facts: (pageIds: readonly string[]) => Map<string, Pick<PageFacts, "waiting">>;
+   };
+ }
+ 
+@@ -56,7 +57,7 @@ type PointerRow = {
+   period?: AttentionItem["target"]["period"];
+   range_from?: string;
+   range_to?: string;
+-  fingerprint?: string;
++  source_ids?: string;
+ };
+ type PreferenceRow = {
+   project_id: string;
+@@ -84,13 +85,13 @@ function pointer(
+   kind: AttentionKind,
+   row: Omit<PointerRow, "total">,
+   extra: Partial<AttentionItem["target"]> = {},
+-  fingerprint?: unknown,
++  facts?: unknown,
+ ): AttentionItem {
+   const project = row.project_id ? { projectId: row.project_id, projectName: row.project_name ?? undefined } : {};
+   const target = { kind, sourceId: row.source_id, ...(row.project_id ? { projectId: row.project_id } : {}), ...extra };
+   const id = JSON.stringify([kind, row.project_id, row.source_id]);
+   const sourceRevision = createHash("sha256")
+-    .update(JSON.stringify([id, row.reason, row.count, row.updated_at, target, fingerprint ?? row.fingerprint]))
++    .update(JSON.stringify(facts ?? [id, row.reason, row.count, row.updated_at, target]))
+     .digest("hex");
+   return {
+     id,
+@@ -106,20 +107,53 @@ function pointer(
+   };
+ }
+ 
+-function knowledgePointer(item: InDoubtKnowledge): AttentionItem {
+-  return pointer(
+-    "knowledge",
+-    {
+-      source_id: item.id,
+-      project_id: item.projectId,
+-      project_name: item.projectName ?? null,
+-      title: item.title,
+-      reason: item.review ? "review" : "stale",
+-      count: item.possiblyStale?.sessionCount ?? 0,
+-      updated_at: item.review?.at ?? item.possiblyStale?.completedAt ?? item.updatedAt,
+-    },
+-    {},
+-    [item.updatedAt, item.review, item.possiblyStale],
++/** The records as reminders; their text and standing conflicts are read by one id list each. */
++function knowledgePointers(db: DatabaseSync, items: readonly InDoubtKnowledge[]): AttentionItem[] {
++  const ids = idListJson(items.map((item) => item.id));
++  const bodies = new Map(
++    (
++      db
++        .prepare(`SELECT k.id, k.body FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`)
++        .all(ids) as Array<{ id: string; body: string }>
++    ).map(({ id, body }) => [id, body]),
++  );
++  const conflicts = new Map(
++    (
++      db
++        .prepare(
++          `SELECT f.knowledge_id AS id, json_group_array(f.session_id) AS sessions FROM json_each(?) ids
++           CROSS JOIN knowledge_feedback f ON f.knowledge_id = ids.value
++           WHERE f.kind = 'contradicted' AND f.reversed_at IS NULL
++             AND f.occurred_at > COALESCE((SELECT last_confirmed_at FROM knowledge WHERE id = f.knowledge_id), '')
++           GROUP BY f.knowledge_id`,
++        )
++        .all(ids) as Array<{ id: string; sessions: string }>
++    ).map(({ id, sessions }) => [id, JSON.parse(sessions) as string[]]),
++  );
++  return items.map((item) =>
++    pointer(
++      "knowledge",
++      {
++        source_id: item.id,
++        project_id: item.projectId,
++        project_name: item.projectName ?? null,
++        title: item.title,
++        reason: item.review ? "review" : "stale",
++        count: item.possiblyStale?.sessionCount ?? 0,
++        updated_at: item.review?.at ?? item.possiblyStale?.completedAt ?? item.updatedAt,
++      },
++      {},
++      ATTENTION_FACTS.knowledge({
++        id: item.id,
++        title: item.title,
++        body: bodies.get(item.id) ?? "",
++        appliesTo: item.appliesTo,
++        since: stalenessSince(item),
++        ...(item.review ? { review: item.review } : {}),
++        conflicts: conflicts.get(item.id) ?? [],
++        hits: item.laterSessionIds ?? [],
++      }),
++    ),
+   );
+ }
+ 
+@@ -255,7 +289,7 @@ export class AttentionService {
+   public currentRevisions(kind: AttentionKind, projectId: string): Map<string, string> {
+     const items =
+       kind === "knowledge"
+-        ? this.dependencies.knowledgeInDoubt(projectId).items.map(knowledgePointer)
++        ? knowledgePointers(this.db, this.dependencies.knowledgeInDoubt(projectId).items)
+         : this.readKind(kind, projectId).items;
+     return new Map(items.map((item) => [item.sourceId, item.sourceRevision]));
+   }
+@@ -263,7 +297,7 @@ export class AttentionService {
+   private sourceItem(input: UpdateAttentionPreference): AttentionItem | undefined {
+     if (input.kind === "knowledge") {
+       const item = this.dependencies.knowledgeInDoubtOf(input.projectId, input.sourceId);
+-      return item && knowledgePointer(item);
++      return item && knowledgePointers(this.db, [item])[0];
+     }
+     return this.readKind(input.kind, input.projectId).items.find(
+       (candidate) => candidate.sourceId === input.sourceId && candidate.projectId === input.projectId,
+@@ -273,7 +307,7 @@ export class AttentionService {
+   private readKind(kind: AttentionKind, projectId?: string): { items: AttentionItem[]; coverage: AttentionCoverage } {
+     if (kind === "knowledge") {
+       const result = this.dependencies.knowledgeInDoubt(projectId);
+-      const items = result.items.map(knowledgePointer);
++      const items = knowledgePointers(this.db, result.items);
+       const complete = result.unchecked === 0;
+       return {
+         items,
+@@ -288,60 +322,36 @@ export class AttentionService {
+     }
+     if (kind === "knowledge_page") {
+       const result = this.dependencies.pages(projectId);
+-      // Each listed page by its key, then its project's live, finished Sessions after the page's checkpoint as one
+-      // aggregate per page: a range seek of the Session index. The checkpoint is a (time, id) position and the index
+-      // holds no id, so the later instants and the later ids of its own instant are two seeks: one comparison of the
+-      // pair would be evaluated again for every Session passed. Without an id only later instants count.
+-      // Joined and grouped instead, the Sessions of every page went through a temporary B-tree for the GROUP BY.
+-      // Cost: the Sessions after each page's checkpoint, and those of its instant.
+-      const arrivals = (after: string) =>
+-        `(SELECT json_array(COUNT(s.id),MAX(COALESCE(s.content_updated_at,s.updated_at)),MAX(s.id))
+-              FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
+-              WHERE s.project_id=kp.project_id AND s.voided_at IS NULL
+-                AND COALESCE(json_extract(s.verification_json,'$.status'),'')<>'in_progress' AND ${after})`;
+-      const revisions = this.db
+-        .prepare(
+-          `SELECT kp.id,
+-             ${arrivals("s.completed_at>COALESCE(kp.covered_through_completed_at,'')")} AS later,
+-             ${arrivals("s.completed_at=kp.covered_through_completed_at AND s.id>kp.covered_through_session_id")} AS same_instant
+-        FROM ${byIdList("sqlite_autoindex_knowledge_pages_1", "kp")} ON kp.id = ids.value
+-        WHERE ${TRACKED_PROJECT_SQL("kp")}`,
+-        )
+-        .all(idListJson(result.items.map((page) => page.id))) as Array<{
+-        id: string;
+-        later: string;
+-        same_instant: string;
+-      }>;
+-      // What waits for the page: the Sessions after its position, then those of its own instant and the late ones, each
+-      // part only when it has any. Without them the text is the one released versions stored, so what a user hid in one
+-      // stays hidden after the upgrade and in an import. No part is a number of this machine alone.
+-      const waiting = new Map(
+-        revisions.map(({ id, later, same_instant: sameInstant }) => {
+-          const late = result.late.get(id);
+-          return [
+-            id,
+-            [later, ...(sameInstant.startsWith("[0,") ? [] : [sameInstant]), ...(late ? [[...late].sort()] : [])],
+-          ];
+-        }),
++      const listed = result.items.filter(
++        (page) => page.needsReview || page.updateRequestedAt || page.newSessionCount >= 3,
+       );
+-      const items = result.items
+-        .filter((page) => page.needsReview || page.updateRequestedAt || page.newSessionCount >= 3)
+-        .map((page) =>
+-          pointer(
+-            kind,
+-            {
+-              source_id: page.id,
+-              project_id: page.projectId,
+-              project_name: null,
+-              title: page.title,
+-              reason: page.needsReview ? "review" : page.updateRequestedAt ? "requested" : "new_data",
+-              count: page.newSessionCount,
+-              updated_at: page.updateRequestedAt ?? page.updatedAt,
+-            },
+-            { slug: page.slug },
+-            [page.version, page.updatedAt, page.checkedThrough, page.reviewSections, ...(waiting.get(page.id) ?? [])],
+-          ),
++      const facts = result.facts(listed.map((page) => page.id));
++      const items = listed.map((page) => {
++        const reason = page.needsReview ? "review" : page.updateRequestedAt ? "requested" : "new_data";
++        return pointer(
++          kind,
++          {
++            source_id: page.id,
++            project_id: page.projectId,
++            project_name: null,
++            title: page.title,
++            reason,
++            count: page.newSessionCount,
++            updated_at: page.updateRequestedAt ?? page.updatedAt,
++          },
++          { slug: page.slug },
++          ATTENTION_FACTS.page({
++            id: page.id,
++            reason,
++            title: page.title,
++            question: page.question,
++            sections: page.sections,
++            requestedAt: page.updateRequestedAt ?? null,
++            review: page.reviewSections ?? [],
++            waiting: facts.get(page.id)!.waiting,
++          }),
+         );
++      });
+       const complete = result.total <= result.items.length;
+       return {
+         items,
+@@ -357,7 +367,14 @@ export class AttentionService {
+     const rows = this.readRows(kind, projectId);
+     const total = rows[0]?.total ?? 0;
+     const items = rows.map((row) =>
+-      pointer(kind, row, row.period ? { period: row.period, from: row.range_from, to: row.range_to } : {}),
++      pointer(
++        kind,
++        row,
++        row.period ? { period: row.period, from: row.range_from, to: row.range_to } : {},
++        row.source_ids === undefined
++          ? undefined
++          : ATTENTION_FACTS.counted(row.source_id, row.reason, JSON.parse(row.source_ids) as string[]),
++      ),
+     );
+     return {
+       items,
+@@ -415,7 +432,7 @@ export class AttentionService {
+           CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = o.source_session_id`
+         : perTrackedProject("idx_sessions_project_voided_completed", "s", projectId !== undefined);
+       sql = `WITH counts AS (SELECT tracked.value AS project_id, (SELECT name FROM projects WHERE id = tracked.value) AS project_name, COUNT(*) AS count, MAX(s.completed_at) AS updated_at,
+-        ${pending ? "json_array(COUNT(*),MAX(o.updated_at),MAX(o.id))" : "json_array(COUNT(*),MAX(COALESCE(s.content_updated_at,s.updated_at)),MAX(s.id))"} AS fingerprint
++        json_group_array(${pending ? "o.id" : "s.id"}) AS source_ids
+         FROM ${source} WHERE s.voided_at IS NULL AND ${condition}
+         GROUP BY tracked.value) SELECT project_id AS source_id, *, '' AS title, '${pending ? "open" : "missing"}' AS reason, COUNT(*) OVER () AS total FROM counts ORDER BY updated_at DESC, source_id DESC LIMIT ?`;
+     }
+diff --git a/packages/storage/src/knowledge-page-service.ts b/packages/storage/src/knowledge-page-service.ts
+index 9c2bd3f..0d99c9d 100644
+--- a/packages/storage/src/knowledge-page-service.ts
++++ b/packages/storage/src/knowledge-page-service.ts
+@@ -62,6 +62,7 @@ import { parseQueryWords, tokenize } from "./search-text.js";
+ import {
+   arrivalFilter,
+   basisDigest,
++  candidateUnder,
+   mayReturn,
+   knownRevision,
+   movedBasis,
+@@ -72,6 +73,7 @@ import {
+   readPageBasis,
+   readReadableSessions,
+   idsOf,
++  progressSession,
+   readChangedCitations,
+   returnedAmong,
+   serializeBasis,
+@@ -79,9 +81,11 @@ import {
+   type PageBasis,
+   type PageEvidence,
+   type ProgressSession,
++  type ProgressSessionRow,
+   type ReviewBasis,
+   type SessionFileColumns,
+ } from "./knowledge-page-progress.js";
++import type { PageFacts, WaitingSession } from "./attention-facts.js";
+ import { currentDataRevision } from "./session-receipt.js";
+ import { runImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
+ import { compareSqlText } from "./sql-text-order.js";
+@@ -1150,11 +1154,11 @@ export class KnowledgePageService {
+     }
+   }
+ 
+-  /** `late` are the Sessions each page still waits to have listed before its position. */
++  /** `facts` reads, for the pages that are reminders, every Session each one waits for. */
+   public attentionPages(projectId?: string): {
+     items: KnowledgePageRecord[];
+     total: number;
+-    late: ReadonlyMap<string, readonly string[]>;
++    facts: (pageIds: readonly string[]) => Map<string, Pick<PageFacts, "waiting">>;
+   } {
+     // Each tracked project's pages through their (project, slug) index; cost the pages of the tracked projects, sorted.
+     const from = `FROM ${perTrackedProject("idx_knowledge_pages_project_slug", "k", projectId !== undefined)}`;
+@@ -1163,8 +1167,68 @@ export class KnowledgePageService {
+     const rows = this.db
+       .prepare(`SELECT k.* ${from} ORDER BY k.updated_at DESC, k.id DESC LIMIT 200`)
+       .all(...args) as PageRow[];
+-    const late = new Map<string, string[]>();
+-    return { items: this.toRecords(rows, undefined, late), total, late };
++    const facts = (pageIds: readonly string[]) => {
++      const listed = new Set(pageIds);
++      const revision = currentDataRevision(this.db);
++      const sessionsByProject = new Map<string, ProgressSession[]>();
++      return new Map(
++        rows
++          .filter((row) => listed.has(row.id))
++          .map((row) => [row.id, { waiting: this.waitingFor(row, revision, sessionsByProject) }]),
++      );
++    };
++    return { items: this.toRecords(rows), total, facts };
++  }
++
++  /**
++   * Every Session a page waits for, whole: those after its position, the arrivals before it (no `LATE_CANDIDATE_LIMIT`)
++   * and those that came back. Cost: the Sessions after the position, the arrivals after the reviewed revision, and one
++   * read of the project when one may come back.
++   */
++  private waitingFor(
++    row: PageRow,
++    readRevision: number,
++    sessionsByProject: Map<string, ProgressSession[]>,
++  ): WaitingSession[] {
++    const position = sessionCoverage(row);
++    if (!position || row.version === 0) return [];
++    const now = readPageBasis(this.db, row.project_id, publicSections(row));
++    const columns = `s.id, s.completed_at, s.receipt_revision, s.changed_files_json, s.changed_files_confirmed,
++      s.voided_at, 1 AS visible`;
++    const live = `s.project_id = ? AND s.voided_at IS NULL AND ${NOT_IN_PROGRESS}`;
++    const byKey = throughIndex("idx_sessions_project_voided_completed", "s");
++    const { range, rangeValues, related, relatedValues } = this.arrivalsOf(row, position, readRevision, now);
++    const sessions = (
++      [
++        ...this.db
++          .prepare(`SELECT ${columns} FROM ${byKey} WHERE ${live} AND s.completed_at > ?`)
++          .all(row.project_id, position.completedAt),
++        ...this.db
++          .prepare(`SELECT ${columns} FROM ${byKey} WHERE ${live} AND s.completed_at = ? AND s.id > ?`)
++          .all(row.project_id, position.completedAt, position.id ?? null),
++        ...this.db
++          .prepare(
++            `SELECT ${columns} FROM ${throughIndex("idx_sessions_project_receipt", "s")}
++             WHERE ${range}${related ? ` AND ${related}` : ""}`,
++          )
++          .all(...rangeValues, ...relatedValues),
++      ] as unknown as ProgressSessionRow[]
++    ).map(progressSession);
++    const returned = new Set(idsOf(this.returnedSessions(row, now.basis, sessionsByProject)));
++    if (returned.size > 0)
++      sessions.push(...sessionsByProject.get(row.project_id)!.filter(({ id }) => returned.has(id)));
++    const cited = new Set(now.basis.cited);
++    const matters = candidateUnder({ ...now.basis, lack: false });
++    return sessions
++      .filter(({ id }) => !cited.has(id))
++      .map(({ id, files }) => ({
++        id,
++        place: matters(id, files ?? new Set())
++          ? "related"
++          : files && now.evidence === "full"
++            ? "unrelated"
++            : "undetermined",
++      }));
+   }
+ 
+   public listPages(query: KnowledgePageListQuery = {}): KnowledgePageListResult {
+@@ -1768,7 +1832,6 @@ export class KnowledgePageService {
+   private toRecords(
+     rows: readonly PageRow[],
+     read?: ContextRead,
+-    lateByPage?: Map<string, string[]>,
+   ): KnowledgePageRecord[] {
+     const readRevision = read?.revision ?? currentDataRevision(this.db);
+     const coverageByPage = new Map(rows.map((row) => [row.id, sessionCoverage(row)]));
+@@ -1875,13 +1938,7 @@ export class KnowledgePageService {
+         const late = read
+           ? this.lateOfRead(row, read)
+           : this.lateSessions(row, position, readRevision, basisNow(), sessionsByProject);
+-        const listable = [...late.returned, ...late.rows];
+-        lateSessionCount = listable.length;
+-        if (listable.length > 0)
+-          lateByPage?.set(
+-            row.id,
+-            listable.map((session) => session.id),
+-          );
++        lateSessionCount = late.returned.length + late.rows.length;
+       }
+       const newSessionCount = (position ? completions.length - start : 0) + lateSessionCount;
+       const reviewSections: KnowledgePageReviewSection[] = [];
+diff --git a/packages/storage/src/knowledge-service.ts b/packages/storage/src/knowledge-service.ts
+index baf65d9..f4a7fbe 100644
+--- a/packages/storage/src/knowledge-service.ts
++++ b/packages/storage/src/knowledge-service.ts
+@@ -115,7 +115,10 @@ type StalenessSubject = Pick<
+ >;
+ 
+ export type InDoubtKnowledge = StalenessSubject &
+-  Pick<KnowledgeRecord, "projectName" | "title" | "updatedAt" | "review" | "possiblyStale">;
++  Pick<KnowledgeRecord, "projectName" | "title" | "updatedAt" | "review" | "possiblyStale"> & {
++    /** Every Session `possiblyStale.sessionCount` counts. */
++    laterSessionIds?: readonly string[];
++  };
+ 
+ export interface InDoubtResult {
+   items: InDoubtKnowledge[];
+@@ -144,6 +147,7 @@ interface ItemPatterns {
+ }
+ 
+ interface StalenessSignals {
++  laterSessionIds?: readonly string[];
+   possiblyStale?: KnowledgeStaleness;
+   broadChangesSince?: number;
+ }
+@@ -483,20 +487,20 @@ function knowledgeStaleness(
+   if (!changes) return "unchecked";
+   const { coverage, touched } = changes;
+   let broadSessions = 0;
+-  let focusedTouched = 0;
++  const focused: string[] = [];
+   let firstIndex = Number.POSITIVE_INFINITY;
+   for (const sessionIndex of touched) {
+     if (later.isBroad(sessionIndex)) {
+       broadSessions += 1;
+     } else {
+-      focusedTouched += 1;
++      focused.push(later.sessions[sessionIndex]!.id);
+       if (sessionIndex < firstIndex) {
+         firstIndex = sessionIndex;
+       }
+     }
+   }
+   const broadChangesSince = broadSessions > 0 ? { broadChangesSince: broadSessions } : {};
+-  if (focusedTouched === 0) {
++  if (focused.length === 0) {
+     return broadSessions > 0 ? broadChangesSince : undefined;
+   }
+   const session = later.sessions[firstIndex]!;
+@@ -506,12 +510,13 @@ function knowledgeStaleness(
+   if (windowTouched === undefined) return "unchecked";
+   const appliesToBreadth = appliesToBreadthOf(windowTouched, window.sessions);
+   return {
++    laterSessionIds: focused,
+     possiblyStale: {
+       sessionId: session.id,
+       sessionTitle: session.title,
+       completedAt: session.completedAt,
+       paths: paths.slice(0, 5),
+-      sessionCount: focusedTouched,
++      sessionCount: focused.length,
+       reason: isBroadAppliesTo(windowTouched, window.sessions) ? "broad_applies_to" : "applies_to_changed",
+       ...(appliesToBreadth ? { appliesToBreadth } : {}),
+     },
+@@ -519,6 +524,9 @@ function knowledgeStaleness(
+   };
+ }
+ 
++/** Where "later" starts for a Knowledge record. */
++export { stalenessSince };
++
+ function toInDoubtCandidate(row: InDoubtRow): InDoubtKnowledge {
+   return {
+     id: row.id,
+@@ -551,9 +559,9 @@ function inDoubtWith(
+   candidate: InDoubtKnowledge,
+   staleness: StalenessSignals | "unchecked" | undefined,
+ ): InDoubtKnowledge | undefined {
+-  const possiblyStale = staleness && staleness !== "unchecked" ? staleness.possiblyStale : undefined;
++  const { possiblyStale, laterSessionIds = [] } = staleness && staleness !== "unchecked" ? staleness : {};
+   if (!candidate.review && !possiblyStale) return undefined;
+-  return possiblyStale ? { ...candidate, possiblyStale } : candidate;
++  return possiblyStale ? { ...candidate, possiblyStale, laterSessionIds } : candidate;
+ }
+ 
+ const STALENESS_CACHE_KEYS = 512;
+@@ -937,9 +945,10 @@ export class KnowledgeService {
+     return items.map((item) => {
+       const result = staleness.get(item.id);
+       const counts = evidence.get(item.id);
++      const { laterSessionIds: _internal, ...signals } = result === "unchecked" || !result ? {} : result;
+       return {
+         ...item,
+-        ...(result === "unchecked" ? { stalenessUnchecked: true as const } : (result ?? {})),
++        ...(result === "unchecked" ? { stalenessUnchecked: true as const } : signals),
+         ...(counts ? { evidence: counts } : {}),
+       };
+     });
+diff --git a/packages/storage/src/project-data-transfer.ts b/packages/storage/src/project-data-transfer.ts
+index 50a2030..115dde7 100644
+--- a/packages/storage/src/project-data-transfer.ts
++++ b/packages/storage/src/project-data-transfer.ts
+@@ -2412,8 +2412,8 @@ function normalizeLegacyCleanupRows(tables: ProjectDataExport["tables"]): void {
+       ? { ...row, status: "completed", completed_at: row.completed_at ?? row.requested_at ?? null }
+       : row,
+   );
+-  // Review reminders for these requests no longer exist, and the attention kind was removed with them.
+-  tables.attention_preferences = tables.attention_preferences.filter((row) => row.kind !== "cleanup");
++  // What a user hid belongs to this machine: a file neither writes nor is compared by it (#725).
++  tables.attention_preferences = [];
+   tables.outstanding_cleanup_proposals = tables.outstanding_cleanup_proposals.map((row) =>
+     row.review_status === "pending" ? { ...row, review_status: "rejected" } : row,
+   );
