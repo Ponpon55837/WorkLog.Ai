@@ -10,18 +10,19 @@ import { case571 } from "./cases/571.mjs";
 import { case582 } from "./cases/582.mjs";
 import { case616 } from "./cases/616.mjs";
 import { case637 } from "./cases/637.mjs";
+import { case637Directory } from "./cases/637-directory.mjs";
 import { case638 } from "./cases/638.mjs";
 import { case658 } from "./cases/658.mjs";
 import { runCase } from "./harness.mjs";
 import { compareRandomly } from "./random.mjs";
 
-const CASES = [case658, case637, case616, case571, case567, case527, case638, case582];
+const CASES = [case658, case637, case637Directory, case616, case571, case567, case527, case638, case582];
 const { values } = parseArgs({
   options: { "expect-fixed": { type: "string", multiple: true, default: [] }, seeds: { type: "string", default: "25" } },
 });
-const fixed = new Set(values["expect-fixed"].map(Number));
+const fixed = new Set(values["expect-fixed"]);
 const seeds = Number(values.seeds);
-const unknown = [...fixed].filter((issue) => !CASES.some((each) => each.issue === issue));
+const unknown = [...fixed].filter((issue) => !CASES.some((each) => String(each.issue) === issue));
 if (unknown.length > 0 || !Number.isInteger(seeds) || seeds < 1) {
   console.error(`--expect-fixed takes one of ${CASES.map((each) => each.issue).join(", ")}; --seeds a whole number.`);
   process.exit(2);
@@ -53,7 +54,7 @@ for (const each of CASES) {
   for (const fault of broken) console.log(`  素材有錯：${fault}`);
   faults += broken.length;
   unexpected += redControls.length + survived.length;
-  if (fixed.has(each.issue) && status !== "已不能重現") {
+  if (fixed.has(String(each.issue)) && status !== "已不能重現") {
     console.log(`  --expect-fixed ${each.issue}：還沒有全綠`);
     unexpected += 1;
   }
@@ -68,7 +69,7 @@ for (const [issue, { asked, differ, faults: wrongTruth, first, firstFault }] of 
     console.log(`    得到 ${line(shown.answer)}\n    應為 ${line(shown.right)}`);
   }
   faults += wrongTruth;
-  if (fixed.has(issue) && differ > 0) unexpected += 1;
+  if (fixed.has(String(issue)) && differ > 0) unexpected += 1;
 }
 console.log(`\n${seconds()}；素材錯誤 ${faults}，不符預期 ${unexpected}`);
 process.exitCode = faults > 0 ? 2 : unexpected > 0 ? 1 : 0;
