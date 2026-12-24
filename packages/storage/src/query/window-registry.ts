@@ -187,7 +187,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: 2,
     reason:
-      "With includeDerived the path search runs over the first page of the graph walk (200 Sessions, 500 nodes, 1,000 edges), because derived co-change edges are computed over the page's Sessions only; a page that is not the whole walk makes the answer `completeness` partial: a no-path answer is no evidence, a found path is not proven shortest. Phase 2 derives co-change from the file index and this mode joins the recorded-relation search.",
+      "With includeDerived the path search runs over the first page of the graph walk (200 Sessions, 500 nodes, 1,000 edges), because derived co-change edges are computed over the page's Sessions only; a page that is not the whole walk makes the answer `completeness` partial: a no-path answer is no evidence, a found path is not proven shortest. Phase 2 (P2-6d) derives co-change from the file index and this mode joins the recorded-relation search.",
   },
   {
     id: "context.supplementLinks",
@@ -198,7 +198,7 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     resumable: false,
     removedIn: 2,
     reason:
-      "The work_get_context supplements read, per source Session (at most three), its parents (one index range) with a limit of the slots of the source and its related Sessions (two merged ranges) with the slots left, each read's meter its limit plus one row per Session id already shown and range (decision 9; a Knowledge id is never a link endpoint, so it is not counted); a read cut short by links it may not use (voided, untracked, already shown) makes the context `completeness` partial (work_budget), with `examined` = links decided and `limit` = the sum of the read limits. A valid-adjacency projection (Phase 2) holds only usable neighbours, so the reads become plain ranges and this goes.",
+      "The work_get_context supplements read, per source Session (at most three), its parents (one index range) with a limit of the slots of the source and its related Sessions (two merged ranges) with the slots left, each read's meter its limit plus one row per Session id already shown and range (decision 9; a Knowledge id is never a link endpoint, so it is not counted); a read cut short by links it may not use (voided, untracked, already shown) makes the context `completeness` partial (work_budget), with `examined` = links decided and `limit` = the sum of the read limits. A valid-adjacency projection (Phase 2, P2-7b) holds only usable neighbours, so the reads become plain ranges and this goes.",
   },
   {
     id: "candidates.existingTitles",
