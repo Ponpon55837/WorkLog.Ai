@@ -56,6 +56,9 @@ T              = 那次讀取顯示的待處理請求；和頁面在同一個 SE
 - 兩台在不同時間升級，同一個請求的 ID 相同；時間寫成 `+00:00` 的舊檔也相同（匯入先正規化時間）。
 - 回答之後再匯入舊檔，不會復活。
 - **踩到的缺陷**：第一版只有整檔匯入會換算，串流匯入把舊格漏掉，因為規劃用的欄位（`plannerColumns`）只從現有匯出欄位挑；舊格裡不是時間的文字也沒有被檢查。兩處都要讀 `PROJECT_DATA_LEGACY_COLUMNS` 和退役的時間欄。這兩處都沒有型別錯誤。
+- **踩到的缺陷：較早的遷移用現行查詢讀頁面。** 遷移 57 重寫時間拼法時，會經 `stored-time-hashes.ts` 用現行的 `attentionPages` 重算「已隱藏的提醒」的雜湊，那時新表還沒建立。schema 56 以下、有任何一個知識頁提醒被隱藏或延後的資料庫，第一版**整個升級失敗**（`no such table: knowledge_page_update_requests`）。修正：舊格對應哪些列只寫一次（`LEGACY_UPDATE_REQUEST_ROWS_SQL`），新遷移照它寫入，較早的遷移把它當暫時的檢視讀。雜湊含請求時間，所以不能只給一張空表：那樣升級會過，但隱藏的提醒會重新出現。
+- **同一處的另一個缺陷**：舊檔的請求時間用別種拼法（`+00:00`）而且帶著提醒偏好時，匯入會把檔案的拼法寫回已經不存在的欄位（`no such column: update_requested_at`）。修正：寫到換算後那一列的 `requested_at`。
+- 儲存庫裡 16 份已發行版本的資料庫（schema 31 到 46）全部升級成功，各一個等待中的請求、一列。
 
 ## B. 流程
 
@@ -81,11 +84,12 @@ T              = 那次讀取顯示的待處理請求；和頁面在同一個 SE
 | --- | --- | --- | --- | --- | --- | --- |
 | 長度 1 到 4，`newer-wins`，B 的時鐘慢一小時 | 680 | 0 | 0 | 0 | 0 | 2 |
 | 長度 1 到 3，兩台都已開著頁面，`merge` | 639 | 0 | 0 | 0 | 0 | 2 |
+| 長度 1 到 4，兩台都已開著頁面，`merge`（`--count 4`，約 5 分鐘） | 6,983 | 0 | 0 | 0 | 0 | 2 |
 | 今天的產品，長度 1 到 3，`newer-wins` | 338 | 76 | 156 | 0 | 0 | 2 |
 
 - 去掉的序列只有三種，結果和留下的某一個相同：由 B 開頭的（兩台起點相同，對調名字）、沒有回答用到的讀取、讀取和另一台操作對調順序的（讀取不寫入）。
 - 今天的最小反例。遺失：A 請求（原本那個被蓋掉）。復活：A 讀取、A 儲存、互匯，B 的舊格把已結掉的請求帶回來。
-- `merge` 時頁面正文本來就可以兩台不同（301 個序列），請求列仍然相同。
+- `merge` 時頁面正文本來就可以兩台不同（長度 3 是 301 個序列，長度 4 是 4,001 個），請求列仍然相同。
 - 為了速度，資料庫用 SQLite 備份 API 還原而不重開；抽樣與全新開啟的資料庫比對，全部相同。
 - **踩到的缺陷**：第一版讓「已回答」的列在頁面衝突時不帶入，`merge` 下 B 就永遠在等。刪掉這個條件後只剩公式本身；它留在錯版裡。
 
@@ -117,7 +121,42 @@ T              = 那次讀取顯示的待處理請求；和頁面在同一個 SE
 - **輸入**：`PATCH /api/knowledge-pages/:pageId` 多選填的 `seenRequestIds`；新增 `POST /api/knowledge-pages/:pageId/request-answers`（`answer`: `checked`、`cancelled`；`requestIds`）。
 - **MCP 分派**：重複呼叫 `work_request_knowledge_page_update` 會多一列，標註改成不冪等後，它從 `work_write_idempotent` 移到 `work_write_additive`。
 
-<!-- tests -->
+### 既有測試
+
+在複本上原封不動跑完既有測試（沒有改儲存庫裡的任何測試），再逐一分類。
+
+**斷言單格語意，要改寫期望值**
+
+| 測試 | 它斷言的 | 新規則 |
+| --- | --- | --- |
+| `tests/storage/retrieval-quality.test.ts:1181` | 看過請求再標「仍然正確」，請求還在 | 這次就結掉（定案的改變） |
+| `tests/storage/knowledge-page-review-token.test.ts:234` | 沒帶 token 的第一次儲存後，請求已經不在 | 沒有 T，仍待處理 |
+| `tests/storage/knowledge-page-limits.test.ts:79` | 同上：之後的讀取是一般讀取 | 頁面仍在等，讀取回完整模式 |
+| `tests/mcp/server.test.ts`（空頁提示） | 同上：儲存後有 `emptyPageHint` | 頁面仍在等，沒有提示 |
+| `tests/mcp/write-receipt-bounds.test.ts`（`work_mark_knowledge_page_checked`） | 同上：沒帶 token 的儲存後讀取大小 | 同上 |
+| `tests/storage/knowledge-pages.test.ts:1467` | 直接讀 `update_requested_at` 欄 | 讀列；語意不變（更新一節不結） |
+| `tests/storage/agent-review-pages.test.ts:218` | 直接把欄位清成 `NULL` | 改成回答那一列 |
+| `tests/storage/knowledge-page-read-baseline.test.ts:264` | 以查詢文字 `FROM knowledge_pages WHERE project_id` 認出頁面讀取 | 查詢多了別名，換認出的文字 |
+| `tests/storage/upgrade-samples.test.ts`（17 個案例） | `tests/fixtures/upgrade/fingerprint.mjs` 依欄名取值 | 指紋排除移除的欄，另比對新列 |
+| `tests/storage/schema-33-upgrade.test.ts:212` | 同上 | 同上 |
+
+**登記檔與計數，新增表時本來就要補**
+
+- `tests/storage/project-data-coverage.test.ts:77`（`REDACTED_TEXT_FIELDS` 或 `NO_FREE_TEXT`）、`project-deletion.test.ts:840`、`project-data-cross-project.test.ts:69` 與 `:537`、`stored-times.test.ts:741`、`:1078`、`:1492`、`:1760`（時間數、表數、觸發器數）、`session-list-plans.test.ts:215`（索引清單）。
+- `tests/storage/window-registry.test.ts:190`、`query-contract-inventory.test.ts:48`：新常數 `REVIEW_TOKEN_REQUEST_LIMIT`。
+- `tests/schema/project-data-transfer.test.ts` 的 12 項：`requiredColumns` 缺新表。
+- `tests/server/rest-docs-parity.test.ts`、`tests/server/routes.test.ts`：路由 120 變 121，REST 文件要補。
+- `tests/mcp/server.test.ts`（冪等分派的操作數 19 變 18）、`tools-list-budget.test.ts` 的 3 項。
+
+**把資料庫倒回舊版的測試工具**
+
+- `tests/helpers/schema-migration-fixture.ts` 的 `undoSchemaMigration` 只會倒回「新增」；新遷移移除一欄，要在這裡加上還原。只在暫存複本補上這一段（和 `schema-migrations.test.ts` 的一列樁），storage 的失敗由 155 項降為 46 項，剩下的都在這一節的清單裡。
+- 各檔自己列出「之後的遷移」的樁要加一個版本：`git-checkout-root.test.ts:82`、`schema-migration-67.test.ts:223`、`checkout-migration.test.ts:258`。
+- `stored-times.test.ts:461`、`project-data-cross-project.test.ts` 的 5 項：拿現行的表清單去讀倒回的舊資料庫，要略過還不存在的表。
+
+**只和複本的環境有關**：`tests/storage/sqlite-timing.test.ts` 的 2 項，複本的 `node_modules` 找不到 `tsx/esm`。
+
+網頁單元測試 816 項全過。端對端（Playwright）沒有跑；讀碼看到 `tests/e2e/work-intelligence.spec.ts` 會按「要求更新」。
 
 ## 錯版
 
@@ -125,7 +164,9 @@ T              = 那次讀取顯示的待處理請求；和頁面在同一個 SE
 | --- | --- |
 | A 升級給隨機 ID | `run-migration`（11 項） |
 | A 舊檔的 ID 和升級的不同 | `run-migration`（10 項） |
-| A 串流匯入沒留舊格 | `run-migration`（6 項） |
+| A 串流匯入沒留舊格 | `run-migration`（8 項） |
+| A 較早的遷移在列建立前讀頁面 | `run-migration`（2 項） |
+| A 檔案的拼法寫回已移除的欄位 | `run-migration`（2 項） |
 | B 儲存結掉所有待處理 | `run-flows`（6 項） |
 | B 「仍然正確」不結 | `run-flows`（2 項） |
 | C 檔案的狀態蓋過本機的回答 | `run-exchange`（2 項） |
@@ -150,9 +191,12 @@ T              = 那次讀取顯示的待處理請求；和頁面在同一個 SE
    - `schema-migrations.ts`：新 migration；`MIGRATION_57_TIME_COLUMNS` 要含退役欄，`storedTimeTriggersCurrent` 用現行清單；先寫列再建 revision 觸發器。
    - `knowledge-page-service.ts`：`PAGE_COLUMNS`、`requestUpdate`、`answerSeen`、`answerRequests`、`writeVersion`、`markChecked`、token 編解碼與衝突重試、`sessionContext`。
    - `project-data-transfer.ts`：`TABLE_ORDER`、`PARENT_REFERENCES`、`EXTRA_PLANNER_COLUMNS`、`plannerColumns`、`knowledgePageIdOf`、`dependencyIssue`、`legacyUpdateRequestRow`、`planUpdateRequest`；刪掉 `mergedUpdateRequest`。
+   - `stored-time-hashes.ts`（較早的遷移讀頁面）、`database-redaction.ts`（登記新表沒有自由文字）。
    - `database-schema.ts`、`project-data-export.ts`、`project-data-stored-lists.ts`、`project-deletion-service.ts`、`knowledge-page-deletion-service.ts`、`store.ts`。
 4. `apps/server/src/routes/knowledge.ts`、`apps/mcp/src/server.ts`。
 5. `apps/web/src`：`api/knowledge-pages.ts`、`stores/knowledge-pages.ts`、`KnowledgePagePanel.vue`、`KnowledgePagesBox.vue`、`KnowledgePageEditorDialog.vue`。
 6. `docs/mcp-tools.md`、`docs/rest-api.md`、`docs/architecture.md`。
 
-必測：A 表每一列 × 升級、整檔、串流；兩台不同時間升級；回答後匯入舊檔；讀取和回答之間的請求 × 五種回答；重試 token；超過 10 個請求；`merge` 與 `newer-wins`；時鐘慢的一台；沒有 token 的儲存。
+7. 測試與登記檔：E 段「既有測試」的表。
+
+必測：A 表每一列 × 升級、整檔、串流；兩台不同時間升級；回答後匯入舊檔；schema 56 以下有隱藏提醒的資料庫；拼法不同又帶提醒偏好的舊檔；讀取和回答之間的請求 × 五種回答；重試 token；超過 10 個請求；`merge` 與 `newer-wins`；時鐘慢的一台；沒有 token 的儲存。

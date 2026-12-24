@@ -270,7 +270,7 @@ for (const spelling of ["Z", "+00:00"]) {
   const [page] = file.tables.knowledge_pages;
   page.update_requested_at = page.update_requested_at.replace("Z", spelling);
   file.tables.attention_preferences[0].source_revision = item.sourceRevision;
-  let upgraded = "";
+  let upgraded;
   try {
     const machine = new Machine(next, copy());
     upgraded = reminders(machine, "suppressed").length;
@@ -285,7 +285,7 @@ for (const spelling of ["Z", "+00:00"]) {
   );
   for (const entry of ["bundle", "stream"]) {
     const imported = new Machine(next);
-    let rows = "";
+    let rows;
     try {
       imported.import(file, { entry });
       rows = imported.stored();

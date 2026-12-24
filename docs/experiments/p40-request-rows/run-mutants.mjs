@@ -23,8 +23,8 @@ const MUTANTS = [
     name: "A: the upgrade gives a request a random id",
     script: "run-migration",
     file: "packages/storage/dist/schema-migrations.js",
-    from: "SELECT 'page:' || id || ':' || update_requested_at,",
-    to: "SELECT lower(hex(randomblob(16))),",
+    from: "SELECT 'page:' || id || ':' || update_requested_at AS id,",
+    to: "SELECT lower(hex(randomblob(16))) AS id,",
   },
   {
     name: "A: a file's cell gets another id than the upgrade gives",
