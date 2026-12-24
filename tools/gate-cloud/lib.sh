@@ -14,7 +14,8 @@ ledger_pass() { [ -f "$LEDGER" ] || return 1; jq -c --arg k "$1" --arg m "${2:-.
 machine_ready() { local bad=0 g; g=$(df -BG --output=avail /tmp | tail -1 | tr -dc 0-9)
   [ "$g" -ge 15 ] || { echo "only ${g}G free, a head-full needs 15G"; bad=1; }
   [ ! -e .work-intelligence-build-in-progress ] || { echo "a build marker is left: $(cat .work-intelligence-build-in-progress)"; bad=1; }
-  [ -x apps/desktop/node_modules/electron/dist/electron ] || { echo "the Electron binary is missing"; bad=1; }
+  # Electron takes itself for installed only with path.txt beside dist (12-24: a copied dist alone turned one suite red).
+  [ -x "apps/desktop/node_modules/electron/dist/$(cat apps/desktop/node_modules/electron/path.txt 2>/dev/null || echo none)" ] || { echo "Electron is not installed (path.txt and dist)"; bad=1; }
   [ -z "$(git ls-files --others --exclude-standard)" ] || { echo "untracked files:"; git ls-files --others --exclude-standard | head; bad=1; }
   return $bad; }
 # Files that a commit may change while still allowing impact mode. Anything else (web, desktop, build config,
