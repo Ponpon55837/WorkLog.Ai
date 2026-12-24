@@ -1356,6 +1356,15 @@
         "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
       }
+    },
+    "[].hits[].matchedPaths[]": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "Among stored paths of one document that match equally strongly, the example named is now the first in byte order; the base build names the first as stored (the order changedFiles was written in).",
+      "digests": {
+        "S": "b4d9da60bc331c636c81224d3d189615d4c0be812a2cfc6b252fb4df70cf9a87",
+        "M": "e5b6592397a0a36badcb0970dd1fdb6f0c80870fb43f9de6e984c4f420ef373c"
+      }
     }
   },
   "recall (paths, longer query)": {
@@ -1399,6 +1408,14 @@
       "digests": {
         "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "[].relevant.sessions[].matchedPaths[]": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "Among stored paths of one document that match equally strongly, the example named is now the first in byte order; the base build names the first as stored (the order changedFiles was written in).",
+      "digests": {
+        "S": "79eaff5192e0c9a15887cd666bbe36664c14b5d86b64a269c5770b0e9f8662ce"
       }
     }
   }

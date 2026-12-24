@@ -38,6 +38,7 @@ import { APPLIES_TO_FETCH_ROWS, AppliesToScanWindow } from "./query/applies-to-s
 import { rangeClauses } from "./query/calendar-range.js";
 import { windowHit, windowScan } from "./query/scan-window.js";
 import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
+import { compareSqlText } from "./sql-text-order.js";
 import { prepareSearchFactReads, searchDocument, type DocType, type SearchDocument } from "./search-documents.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
@@ -314,6 +315,24 @@ function countTermHits(words: QueryWord[], terms: string[], docs: Iterable<DocAc
       }
       return [{ term: word.word, count }];
     });
+}
+
+/**
+ * Among equally scored documents of one date: by type, then id, in byte order. The answer is then a function of the
+ * records, not of the order their rows were written in.
+ */
+function compareRanked(left: RankedDoc, right: RankedDoc): number {
+  return (
+    right.score - left.score ||
+    right.doc.date.localeCompare(left.doc.date) ||
+    compareSqlText(left.doc.type, right.doc.type) ||
+    compareSqlText(left.doc.id, right.doc.id)
+  );
+}
+
+/** The stronger stored path, and among equally strong ones the first in byte order, is the one an answer names. */
+function namesBefore(strength: number, path: string, best: { strength: number; path: string }): boolean {
+  return strength > best.strength || (strength === best.strength && compareSqlText(path, best.path) < 0);
 }
 
 function isSynonymOnly(doc: DocAccumulator): boolean {
@@ -608,7 +627,7 @@ export class SearchRepository {
       merged.set(normalized, entry);
     }
     const files = [...merged]
-      .sort(([leftPath, left], [rightPath, right]) => right.weight - left.weight || (leftPath < rightPath ? -1 : 1))
+      .sort(([leftPath, left], [rightPath, right]) => right.weight - left.weight || compareSqlText(leftPath, rightPath))
       .slice(0, WEIGHTED_PATH_LIMIT)
       .map(([file, { weight }]) => [file, weight] as const);
     if (files.length === 0) return [];
@@ -685,7 +704,7 @@ export class SearchRepository {
          CROSS JOIN ${throughIndex("idx_search_paths_basename", "sp")} ON sp.basename = j.value
          LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON sp.doc_type = 'knowledge' AND k.id = sp.doc_id
          WHERE ${referenceScope.clause}
-         ORDER BY sp.doc_date DESC LIMIT ?`,
+         ORDER BY sp.doc_date DESC, sp.doc_type, sp.doc_id, sp.path LIMIT ?`,
       )
       .all(
         JSON.stringify([...filesByBasename.keys()]),
@@ -711,7 +730,7 @@ export class SearchRepository {
     if (matched) for (const id of scored.keys()) matched.add(id);
 
     const winners = [...scored]
-      .sort(([leftId, left], [rightId, right]) => right.score - left.score || (leftId < rightId ? -1 : 1))
+      .sort(([leftId, left], [rightId, right]) => right.score - left.score || compareSqlText(leftId, rightId))
       .slice(0, count);
     if (winners.length === 0) return [];
     const titles = this.knowledgeTitles(winners.map(([id]) => id));
@@ -859,7 +878,7 @@ export class SearchRepository {
             (entry.doc.bestSynonymChunk?.score ?? 0) > 0 ||
             (entry.doc.bestSynonymRaw?.score ?? 0) > 0),
       )
-      .sort((left, right) => right.score - left.score || right.doc.date.localeCompare(left.doc.date));
+      .sort(compareRanked);
     return { words, terms, termsTruncated, idf, docs, ranked, appliesToScan, pathScanSkipped };
   }
 
@@ -1169,7 +1188,11 @@ export class SearchRepository {
     for (const row of rows) {
       const strength = pathMatchStrength(row.path, queried) * row.weight;
       const key = docKey(row.doc_type, row.doc_id);
-      if (strength > 0 && strength > (best.get(key)?.strength ?? 0)) {
+      const held = best.get(key);
+      if (
+        strength > 0 &&
+        (!held || namesBefore(strength, row.path, { strength: held.strength, path: held.row.path }))
+      ) {
         best.set(key, { row, strength });
       }
     }
