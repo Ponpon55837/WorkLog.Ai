@@ -6,6 +6,8 @@ import { storeOptions } from "../../apps/server/dist/config.js";
 import { createApiHandler } from "../../apps/server/dist/server.js";
 
 const store = new WorkIntelligenceStore(process.env.WORK_INTELLIGENCE_DB, storeOptions);
+// As the product API does: hotspots and reports are answered from the projections it builds.
+store.startProjectionSweep();
 const handler = createApiHandler(store, {
   webDirectory: resolve("apps/web/dist"),
   userServiceStatus: () => ({

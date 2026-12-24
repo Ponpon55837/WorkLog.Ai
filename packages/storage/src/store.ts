@@ -6,6 +6,7 @@ import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts
 import {
   listTextOf,
   CALENDAR_RANGE_RULES,
+  combineCompleteness,
   isCalendarRangeIssue,
   NoopInsightProvider,
   readingZone,
@@ -15,6 +16,7 @@ import {
 import type {
   AdjacentSessionsResult,
   CompactKnowledgeItem,
+  ScanCompleteness,
   MatchingProject,
   ReportPresentation,
   ReportPresentationExport,
@@ -1608,28 +1610,25 @@ export class WorkIntelligenceStore {
   }
 
   public getReport(options: ReportReadOptions): ReportQueryResult {
-    const { report, range } = this.reportReader.readReport(options);
-    if (report.outcome !== "report") {
-      return report;
-    }
-    this.searchIndex.syncIndexForRead();
-    return this.withHotspotRisks(report, range);
+    this.hotspots.catchUp(this.readOnly);
+    return runReadTransaction(this.db, () => {
+      const { report, range } = this.reportReader.readReport(options);
+      return report.outcome === "report" ? this.withHotspotRisks(report, range) : report;
+    });
   }
 
   /**
-   * `report` with the period's hotspots among its risks, read from the search index as it is: the caller syncs it first
-   * (`getReport`, `getReportSources`). The sync opens an immediate transaction of its own, which cannot be opened inside
-   * a read transaction, so a read transaction cannot sync. Hotspots are therefore as fresh as the sync before the read:
-   * a write that lands after it and before the snapshot begins is in the rows, and in the hotspots at the next read.
+   * `report` with the period's hotspots among its risks, in the caller's read transaction, after it tried to catch the
+   * path index up. While the index is not current the report says so; unreadable, it adds no hotspot risk.
    */
   private withHotspotRisks(report: WorkReport, range: HotspotOptions["range"]): WorkReport {
-    const hotspotRisks = this.hotspots
-      .hotspots({
-        projectId: report.project?.id,
-        range,
-        limit: REPORT_HOTSPOT_LIMIT,
-        groupBy: "file",
-      })
+    const hotspots = this.hotspots.hotspots({
+      projectId: report.project?.id,
+      range,
+      limit: REPORT_HOTSPOT_LIMIT,
+      groupBy: "file",
+    });
+    const risks = hotspots.items
       .filter((hotspot) => hotspot.sessionCount >= REPORT_HOTSPOT_MIN_SESSIONS)
       .map((hotspot): ReportInsight => ({
         kind: "hotspot",
@@ -1641,7 +1640,13 @@ export class WorkIntelligenceStore {
           "。",
         sourceSessionIds: hotspot.recentSessions.map((session) => session.id),
       }));
-    return hotspotRisks.length > 0 ? { ...report, risks: [...report.risks, ...hotspotRisks] } : report;
+    return {
+      ...report,
+      completeness: combineCompleteness(report.completeness, [
+        hotspots.completeness as ScanCompleteness,
+      ]) as ScanCompleteness,
+      risks: [...report.risks, ...risks],
+    };
   }
 
   /**
@@ -1658,10 +1663,8 @@ export class WorkIntelligenceStore {
     },
   ): ReportSourcesQueryResult {
     // One answer is one snapshot: the scope, the period's report, the page and every name read in one read transaction.
-    // The search index is brought up to date first: the sync opens an immediate transaction of its own, which cannot be
-    // opened inside a read transaction (the first page's report reads the index's hotspots). A write that lands between
-    // the sync and the snapshot is in the rows; its hotspot shows at the next read.
-    if (options.cursor === undefined) this.searchIndex.syncIndexForRead();
+    // The first page's report reads hotspots, so it tries to catch the path index up before the transaction opens.
+    if (options.cursor === undefined) this.hotspots.catchUp(this.readOnly);
     return runReadTransaction(this.db, () => this.readReportSources(options));
   }
 
@@ -2293,20 +2296,17 @@ export class WorkIntelligenceStore {
     }
     const range = resolveCalendarRange(query, readingZone(query.timeZone), CALENDAR_RANGE_RULES.open);
     if (isCalendarRangeIssue(range)) return range;
-    this.searchIndex.syncIndexForRead();
     const groupBy = query.groupBy ?? "file";
+    const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
+    this.hotspots.catchUp(this.readOnly);
+    const answer = runReadTransaction(this.db, () => this.hotspots.hotspots({ projectId, range, limit, groupBy }));
     return {
       outcome: "hotspots",
       groupBy,
       ...(range.from ? { from: range.from } : {}),
       ...(range.to ? { to: range.to } : {}),
       timeZone: range.timeZone,
-      items: this.hotspots.hotspots({
-        projectId,
-        range,
-        limit: Math.min(Math.max(query.limit ?? 20, 1), 100),
-        groupBy,
-      }),
+      ...answer,
     };
   }
 

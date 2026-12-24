@@ -161,6 +161,14 @@
       },
       "issue": "#659",
       "reason": "Migration 77 adds the path projection tables: the evaluator's snapshot open reads three more migration rows and more schema objects; recall itself runs the same queries"
+    },
+    {
+      "to": {
+        "fixture": "2581fba8c0fb2c01ab31684188cb1d66",
+        "sessions": 5000
+      },
+      "issue": "#659",
+      "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
     }
   ],
   "getContext (large report source request)": [
@@ -495,6 +503,18 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "executions": 41,
+        "rows": 3222,
+        "bytes": 385270,
+        "vmSteps": 805338,
+        "lockExecutions": 41,
+        "lockVmSteps": 805338
+      },
+      "issue": "#659",
+      "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
     }
   ],
   "report Agent context later page": [
@@ -1899,6 +1919,16 @@
       },
       "issue": "#659",
       "reason": "The updated-in-period clause compares ISO text instead of two julianday() values per row"
+    },
+    {
+      "to": {
+        "executions": 27,
+        "rows": 663,
+        "bytes": 113364,
+        "vmSteps": 162357
+      },
+      "issue": "#659",
+      "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
     }
   ],
   "getReport (in-progress verification)": [
@@ -1965,6 +1995,16 @@
       },
       "issue": "#659",
       "reason": "The updated-in-period clause compares ISO text instead of two julianday() values per row"
+    },
+    {
+      "to": {
+        "executions": 30,
+        "rows": 355,
+        "bytes": 59404,
+        "vmSteps": 87094
+      },
+      "issue": "#659",
+      "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
     }
   ],
   "getReport month": [
@@ -2023,6 +2063,16 @@
       },
       "issue": "#659",
       "reason": "The updated-in-period clause compares ISO text instead of two julianday() values per row"
+    },
+    {
+      "to": {
+        "executions": 27,
+        "rows": 1466,
+        "bytes": 242516,
+        "vmSteps": 329214
+      },
+      "issue": "#659",
+      "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
     }
   ],
   "getReport year": [
@@ -2074,6 +2124,16 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "executions": 27,
+        "rows": 5108,
+        "bytes": 347549,
+        "vmSteps": 1494448
+      },
+      "issue": "#659",
+      "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
     }
   ],
   "getContext": [
@@ -2249,6 +2309,14 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "changes": 274647,
+        "ftsSegments": 1
+      },
+      "issue": "#659",
+      "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
     }
   ],
   "requestKnowledgeCandidates selection": [
@@ -2302,6 +2370,13 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "ftsSegments": 0
+      },
+      "issue": "#659",
+      "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
     }
   ],
   "getContext with knowledge backlog (cold token)": [
@@ -4775,6 +4850,15 @@
       },
       "issue": "#659",
       "reason": "Opening the snapshot checks two more indexes that file history names (idx_session_paths_key and _exact); recall itself runs the same queries"
+    },
+    {
+      "to": {
+        "rows": 32812,
+        "bytes": 2368266,
+        "vmSteps": 3828437
+      },
+      "issue": "#659",
+      "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
     }
   ],
   "searchKnowledge (staleness)": [
@@ -5282,6 +5366,17 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 26,
+        "rows": 236,
+        "bytes": 19241,
+        "vmSteps": 3206,
+        "result": "6f52e64229ee848efb031f5dddad9351"
+      },
+      "issue": "#659",
+      "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
     }
   ],
   "getHotspots (directories, month)": [
@@ -5304,6 +5399,17 @@
       },
       "issue": "#659",
       "reason": "量測定義改為冷值（#659 帳本卡）: the work of the first read after data_revision advances, and the hash of its answer"
+    },
+    {
+      "to": {
+        "executions": 25,
+        "rows": 214,
+        "bytes": 24045,
+        "vmSteps": 104635,
+        "result": "4ccc96e8945ce4ec46fdb52236d98a01"
+      },
+      "issue": "#659",
+      "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
     }
   ],
   "getFileHistory (3 paths)": [

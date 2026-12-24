@@ -44,7 +44,7 @@ const CONFUSED_KEY_CANDIDATES: Readonly<Record<string, readonly string[]>> = {
 
 /** How to fill a key named in a hint, when its value comes from an earlier answer. */
 const CANDIDATE_SOURCE: Readonly<Record<string, string>> = {
-  cursor: "the previous page's `completeness.nextCursor`; read again until `completeness.state` is complete",
+  cursor: "the previous page's `completeness.nextCursor`; read again until there is none",
 };
 
 function confusedKeyHints(keys: readonly string[], accepted: readonly string[]): string[] {
