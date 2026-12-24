@@ -486,12 +486,7 @@ function runShell(configInputs: DesktopConfigInputs): void {
     backend,
     supervisor,
     success,
-    stopForCopy: async () => {
-      const stopped = await managed.stop();
-      if (stopped.status !== "stopped") return false;
-      state.backend = "stopped";
-      return true;
-    },
+    stopForCopy: async () => (await backend.stop()) === "stopped",
     log,
   };
   const restore = createRestore({
@@ -728,9 +723,7 @@ function runShell(configInputs: DesktopConfigInputs): void {
                 return { ...currentFacts(databasePath), ...(port === undefined ? {} : { activePort: port }) };
               },
               stopBackend: async () => {
-                const stopped = await managed.stop();
-                if (stopped.status !== "stopped") throw new OperationBusyError();
-                state.backend = "stopped";
+                if ((await backend.stop()) === "busy") throw new OperationBusyError();
               },
               updateFacts: (facts) => supervisor.updateFacts(facts),
             },

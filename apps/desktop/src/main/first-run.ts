@@ -427,7 +427,7 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
         if (copied.reason !== "failed") {
           return { ok: false, reason: copied.reason, ...(left ? { message: left } : {}), state: snapshot() };
         }
-        // The start's code is the page's error, with what it says of the original file (the copy is removed); any other
+        // The start's code is the page's error, with what it says of the original file (it is unchanged); any other
         // failure carries the copy's message.
         if (copied.backend !== undefined) {
           errorCode = copied.backend.code;

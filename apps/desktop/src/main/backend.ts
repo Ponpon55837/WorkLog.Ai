@@ -58,6 +58,8 @@ export interface BackendController {
     operationId?: string,
   ): Promise<RestartOutcome>;
   startOnPort(change: PortStart, operationId?: string): Promise<RestartOutcome>;
+  /** `unproven`: a child was not seen to exit, or the port is still held, so the service is not called stopped. */
+  stop(): Promise<"busy" | "stopped" | "unproven">;
   presenter(): ErrorPresenter;
   useLaunchMode(mode: LaunchMode): void;
   attach(): void;
@@ -236,14 +238,19 @@ export function createBackendController(options: BackendControllerOptions): Back
   }
 
   /**
-   * After a start stopped the service it had: false when the stop was not proven, since a child not seen to exit, or a
-   * port still held, may still be serving and is not called stopped.
+   * After a stop: false when it was not proven, since a child not seen to exit, or a port still held, may still be
+   * serving and is not called stopped.
    */
   function settleStopped(report: BackendStopReport): boolean {
     const proven = report.exited && report.portReleased;
     state.backend = proven ? "stopped" : "running";
-    state.setOwner("NEEDS_REPAIR");
     return proven;
+  }
+
+  async function stop(): Promise<"busy" | "stopped" | "unproven"> {
+    const stopped = await managed.stop();
+    if (stopped.status !== "stopped") return "busy";
+    return settleStopped(stopped.report) ? "stopped" : "unproven";
   }
 
   async function startOnce(
@@ -335,7 +342,9 @@ export function createBackendController(options: BackendControllerOptions): Back
           state.settings?.desired.databasePath === databasePath &&
           state.settings.desired.port === (portChange?.port ?? settings.desired.port));
       if (!onDisk) {
-        if (!settleStopped(await supervisor.stop())) return { ok: false, code: "REPAIR_REQUIRED" };
+        const proven = settleStopped(await supervisor.stop());
+        state.setOwner("NEEDS_REPAIR");
+        if (!proven) return { ok: false, code: "REPAIR_REQUIRED" };
         return { ok: false, code: portChange ? "REPAIR_REQUIRED" : "SETTINGS_NOT_WRITTEN" };
       }
       state.setOwner("MANAGED");
@@ -344,8 +353,10 @@ export function createBackendController(options: BackendControllerOptions): Back
     if (!result.stopped) {
       // The operation failed before it had the service, as when its journal record could not be written.
       settleUntouched(previousState);
-    } else if (!settleStopped(result.stopped)) {
-      return { ok: false, code: "REPAIR_REQUIRED" };
+    } else {
+      const proven = settleStopped(result.stopped);
+      state.setOwner("NEEDS_REPAIR");
+      if (!proven) return { ok: false, code: "REPAIR_REQUIRED" };
     }
     if (outcome.kind !== "failed") return { ok: false, code: "REPAIR_REQUIRED" };
     return { ok: false, code: outcome.code, ...(outcome.upgrade ? { upgrade: outcome.upgrade } : {}) };
@@ -375,6 +386,7 @@ export function createBackendController(options: BackendControllerOptions): Back
     maintainWhileStopped: (work, operationId = randomUUID()) =>
       startOnce("maintenance", undefined, operationId, undefined, work),
     startOnPort: (change, operationId = randomUUID()) => startOnce("change-port", undefined, operationId, change),
+    stop,
     recovery,
     presenter: () => presenter,
     useLaunchMode: (mode) => {

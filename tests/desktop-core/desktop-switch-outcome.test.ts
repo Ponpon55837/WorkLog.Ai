@@ -150,7 +150,7 @@ async function world() {
     paths: { settingsFile, journalFile },
     info: { snapshot: async () => ({}) },
     success: { opens: () => 0, finish: () => undefined },
-    stopForCopy: async () => (await supervisor.stop()).exited,
+    stopForCopy: async () => (await backend.stop()) === "stopped",
   } as never);
   return {
     ...{ root, oldPath, settingsFile, port, supervisor, state, backend, presented, health, journalHook, verdict },
@@ -274,6 +274,26 @@ describe("an operation that did not complete although it had the service", () =>
     expect(await at.backend.start("restart")).toEqual({ ok: false, code: "REPAIR_REQUIRED" });
     expect(at.state.backend).not.toBe("stopped");
     expect(at.state.owner).toBe("NEEDS_REPAIR");
+  }, 60_000);
+
+  it("copies nothing, and does not call the service stopped, when the stop before a copy is not proven (L)", async () => {
+    const at = await world();
+    expect(await at.backend.start("restart")).toEqual({ ok: true });
+    const stop = at.supervisor.stop.bind(at.supervisor);
+    const said: string[] = [];
+    at.supervisor.stop = async () => {
+      at.supervisor.stop = stop;
+      return { ...(await stop()), portReleased: false };
+    };
+    const { touch } = at.state;
+    at.state.touch = function (this: typeof at.state) {
+      said.push(this.backend);
+      touch.call(this);
+    };
+    expect(await at.copy()).toMatchObject({ ok: false, reason: "failed" });
+    expect(said).not.toContain("stopped");
+    expect(existsSync(at.local)).toBe(false);
+    expect(at.serving()).toBe(at.oldPath);
   }, 60_000);
 });
 
