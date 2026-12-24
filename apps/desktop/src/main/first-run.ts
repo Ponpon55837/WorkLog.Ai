@@ -36,7 +36,6 @@ import {
   setupMessages,
 } from "@work-intelligence/desktop-core";
 import type { BackendController, StartOverride } from "./backend.js";
-import type { DesktopPaths } from "./config.js";
 import type { CopyRunner } from "./local-copy.js";
 import type { LegacyGuard } from "./legacy.js";
 import type { Logger } from "./log.js";
@@ -67,7 +66,6 @@ export interface FirstRun {
 
 export interface FirstRunOptions {
   readonly state: ShellState;
-  readonly paths: DesktopPaths;
   readonly supervisor: BackendSupervisor;
   readonly backend: BackendController;
   readonly legacy: LegacyGuard;
@@ -145,7 +143,7 @@ function agentSources(log: Logger): EnvironmentSource[] {
 }
 
 export function createFirstRun(options: FirstRunOptions): FirstRun {
-  const { state, paths, supervisor, backend, legacy, window, log } = options;
+  const { state, supervisor, backend, legacy, window, log } = options;
   const defaults = defaultSettings(false, options.defaultPort);
   let phase: SetupPhase = "detecting";
   let decision: DbSourceDecision | null = null;
@@ -329,10 +327,7 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
           allowSchemaMigration: false,
         }),
         start: (chosen) => backend.start("takeover", chosen as StartOverride | undefined),
-        stopBackend: async () => {
-          await supervisor.stop();
-        },
-        commit: () => commitSettings(state, paths),
+        commit: () => commitSettings(state),
         log,
       },
     );
@@ -425,7 +420,13 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
           };
         });
         if (copied.ok) return started ?? { ok: true, state: snapshot() };
-        if (copied.reason !== "failed") return { ok: false, reason: copied.reason, state: snapshot() };
+        const left =
+          copied.leftCopy === undefined
+            ? undefined
+            : formatMessage(setupMessages(state.locale).copyLeftBehind, { copy: copied.leftCopy });
+        if (copied.reason !== "failed") {
+          return { ok: false, reason: copied.reason, ...(left ? { message: left } : {}), state: snapshot() };
+        }
         // The start's code is the page's error, with what it says of the original file (the copy is removed); any other
         // failure carries the copy's message.
         if (copied.backend !== undefined) {
@@ -437,7 +438,9 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
             errorCode: copied.backend.code,
             ...(copied.backend.upgrade ? { upgrade: copied.backend.upgrade } : {}),
             ...(copied.keptCopy === undefined
-              ? {}
+              ? left
+                ? { message: left }
+                : {}
               : { message: formatMessage(setupMessages(state.locale).copyKeptForRepair, { copy: copied.keptCopy }) }),
             state: snapshot(),
           };
@@ -446,7 +449,7 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
           ok: false,
           reason: "failed",
           errorCode: copied.errorCode,
-          message: setupMessages(state.locale).copyErrors[copied.failure],
+          message: [setupMessages(state.locale).copyErrors[copied.failure], left].filter(Boolean).join(" "),
           state: snapshot(),
         };
       } finally {

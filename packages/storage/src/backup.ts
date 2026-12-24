@@ -438,6 +438,22 @@ export class SnapshotTargetRefusedError extends Error {
 }
 
 /**
+ * Called under the name's lock with the finished file, still in its staging directory, right before it is published: what
+ * is read there is the file about to take `name`, whatever takes that name later (#666). Must not throw.
+ */
+export type PublishingFile = (file: string, name: string) => void;
+
+/** Nothing at the name, side files and a set left by a restore included; asked while the name is held. */
+function assertNameFree(held: string): void {
+  if (pathExists(held)) throw new SnapshotTargetExistsError();
+  if (leftoversWithoutDatabase(held)) {
+    throw new SnapshotTargetRefusedError(
+      `Files of an unfinished restore or a database's side files are at "${basename(held)}"; nothing was written there. Restore that database first, or choose another name.`,
+    );
+  }
+}
+
+/**
  * A copy of `db` at a path the user names (`db:export <path>`, the App's copy to a local disk), which is a name a
  * database can be opened or restored at, so it is published as a database name is (#659 M-r2, decision D1): the copy
  * is made and verified outside the lock; then, holding the name (X on `lock(T(target))`, no wait), nothing is there,
@@ -449,6 +465,7 @@ export function writeDatabaseCopy(
   db: DatabaseSync,
   target: string,
   verifySnapshot: (path: string, label: string) => void = assertHealthy,
+  publishing?: PublishingFile,
 ): string {
   const name = databaseName(target);
   if (isReservedName(name)) {
@@ -460,12 +477,8 @@ export function writeDatabaseCopy(
   const staged = stageSnapshot(db, name, verifySnapshot);
   try {
     const published = holdDatabaseName(name, 0, (held) => {
-      if (pathExists(held)) throw new SnapshotTargetExistsError();
-      if (leftoversWithoutDatabase(held)) {
-        throw new SnapshotTargetRefusedError(
-          `Files of an unfinished restore or a database's side files are at "${basename(held)}"; nothing was written there. Restore that database first, or choose another name.`,
-        );
-      }
+      assertNameFree(held);
+      publishing?.(staged.file, held);
       if (!publishDatabaseFile(staged.file, held)) throw new SnapshotTargetExistsError();
       return held;
     });
@@ -872,6 +885,7 @@ export type RestoreDatabaseErrorCode =
   | "RESTORE_SCHEMA_TOO_NEW"
   | "RESTORE_UPGRADE_NOT_ALLOWED"
   | "RESTORE_DATABASE_IN_USE"
+  | "RESTORE_TARGET_EXISTS"
   | "RESTORE_FILES_LOCKED";
 
 /**
@@ -1474,10 +1488,12 @@ function swapIn(
   backupName: string,
   kept: string | undefined,
   backupDirectory: string | undefined,
+  publishing: PublishingFile | undefined,
 ): Pick<RestoreDatabaseResult, "safetyBackup" | "previousKeptAs"> {
   const held = kept !== undefined && pathExists(kept) ? holdKept(kept, backupName, backupDirectory) : {};
   try {
     stamp(staging, held.revisions);
+    publishing?.(staging, databasePath);
     if (!publishDatabaseFile(staging, databasePath)) throw inUseError();
   } finally {
     held.holder?.close();
@@ -1524,6 +1540,9 @@ export function restoreDatabase(options: {
   remap?: readonly RestorePathRemap[];
   initializeStaging: (database: DatabaseSync) => void;
   backupDirectory?: string;
+  /** The destination has to be a new database: anything at the name refuses the restore, and nothing there is moved. */
+  targetMustBeNew?: boolean;
+  publishing?: PublishingFile;
 }): RestoreDatabaseResult {
   const { source } = options;
   // The name the path stands for, T(p) (`databaseName`): a link at the path stays a link and the restore puts the file
@@ -1554,10 +1573,17 @@ export function restoreDatabase(options: {
   try {
     const remapped = buildCopy(source, staging, options.remap ?? [], options.initializeStaging);
     const swapped = holdDatabaseName(databasePath, 0, (name) => {
+      if (options.targetMustBeNew) {
+        try {
+          assertNameFree(name);
+        } catch (error) {
+          throw new RestoreDatabaseError("RESTORE_TARGET_EXISTS", (error as Error).message, { cause: error });
+        }
+      }
       if (heldOutsideTheLock(name)) throw inUseError();
-      const kept = takeAside(name);
+      const kept = options.targetMustBeNew ? undefined : takeAside(name);
       try {
-        return swapIn(staging, name, options.databasePath, kept, options.backupDirectory);
+        return swapIn(staging, name, options.databasePath, kept, options.backupDirectory, options.publishing);
       } catch (error) {
         throw stoppedAfterTakingAside(error, kept);
       }

@@ -39,4 +39,19 @@ describe("the storage verdict service", () => {
     expect(await service.classify("/synthetic/broken.sqlite")).toMatchObject({ risk: "unknown" });
     expect(service.last("/synthetic/never.sqlite")).toBeUndefined();
   });
+
+  it("asks the machine once for one path asked twice at a time, and again for the next ask", async () => {
+    let asks = 0;
+    const service = createStorageRiskService({
+      classifier: async () => {
+        asks += 1;
+        return NETWORK;
+      },
+    });
+    const both = await Promise.all([service.classify("/synthetic/a.sqlite"), service.classify("/synthetic/a.sqlite")]);
+    expect(both).toEqual([NETWORK, NETWORK]);
+    expect(asks).toBe(1);
+    await service.classify("/synthetic/a.sqlite");
+    expect(asks).toBe(2);
+  });
 });

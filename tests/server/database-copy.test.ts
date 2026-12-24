@@ -241,18 +241,24 @@ describe("removeMadeDatabase (#659 M-r2: the App's cleanup, in the child, under 
     expect(readFileSync(path, "utf8")).toBe("someone else's");
   });
 
-  it("keeps everything while another holds the name, and removes an orphan copy's leftovers without an identity", () => {
+  it("keeps everything while another holds the name", () => {
     const directory = tempDir();
-    const path = join(directory, "work-intelligence-local.sqlite");
+    const path = join(directory, "work.sqlite");
     writeFileSync(path, "x");
     writeFileSync(`${path}-wal`, "x");
-    const held = holdDatabaseName(databaseName(path), 0, () => removeMadeDatabase(path));
+    const made = identityOf(path);
+    const held = holdDatabaseName(databaseName(path), 0, () => removeMadeDatabase(path, made));
     expect(held).toEqual({ done: "kept" });
     expect(existsSync(path)).toBe(true);
-    expect(removeMadeDatabase(path)).toBe("removed");
-    writeFileSync(`${path}-shm`, "left");
-    expect(removeMadeDatabase(path)).toBe("removed");
-    expect(existsSync(`${path}-shm`)).toBe(false);
-    expect(removeMadeDatabase(path)).toBe("absent");
+    expect(removeMadeDatabase(path, made)).toBe("removed");
+    expect(existsSync(`${path}-wal`)).toBe(false);
+  });
+
+  it("keeps a file when either side has no file number: nothing says it is the one made", () => {
+    const directory = tempDir();
+    const path = join(directory, "work.sqlite");
+    writeFileSync(path, "x");
+    expect(removeMadeDatabase(path, { ...identityOf(path), fileId: null })).toBe("kept");
+    expect(existsSync(path)).toBe(true);
   });
 });

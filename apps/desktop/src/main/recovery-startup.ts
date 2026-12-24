@@ -1,11 +1,12 @@
 import { realpathSync } from "node:fs";
-import { dirname } from "node:path";
+import { lstat } from "node:fs/promises";
 import { normalizePathForCompare } from "@work-intelligence/shared/file-identity";
 import {
   awaitsUpgradeEnding,
+  canonicalDatabasePath,
   runStartupRecovery,
-  settleOrphanCopy,
   type BackendSupervisor,
+  type CopyState,
   type DatabaseIdentityRecord,
   type LegacyServiceDetection,
   type OperationJournal,
@@ -14,7 +15,7 @@ import {
   type StartupRecoveryResult,
 } from "@work-intelligence/desktop-core";
 import type { Logger } from "./log.js";
-import { defaultSettings, type SettingsLoad } from "./settings.js";
+import type { SettingsLoad } from "./settings.js";
 import type { ShellState } from "./state.js";
 import type { StorageRiskService } from "./storage-risk.js";
 import { settledPreview, verdictFor } from "./unfinished-change.js";
@@ -22,7 +23,7 @@ import { settledPreview, verdictFor } from "./unfinished-change.js";
 export interface StartupRecoveryOptions {
   readonly journal: OperationJournal;
   readonly state: ShellState;
-  readonly supervisor: Pick<BackendSupervisor, "running" | "preview" | "removeDatabase">;
+  readonly supervisor: Pick<BackendSupervisor, "running" | "preview">;
   readonly storage: Pick<StorageRiskService, "classify">;
   readonly detectLegacy: () => Promise<LegacyServiceDetection>;
   readonly prepareRuntime: () => Promise<unknown>;
@@ -53,8 +54,26 @@ function needsDatabase(record: OperationRecord): boolean {
 
 export function recoverAtStartup(options: StartupRecoveryOptions): Promise<StartupRecoveryResult> {
   const { journal, state, supervisor, platform, log } = options;
-  const copyDirectory = dirname(defaultSettings().desired.databasePath);
   let detection: Promise<LegacyServiceDetection> | undefined;
+
+  async function copyState(copyPath: string): Promise<CopyState> {
+    const key = canonicalDatabasePath(copyPath, platform);
+    // Every database this App knows it uses: the settings' two paths and the one the state serves right now.
+    const inUse = [
+      state.settings?.desired.databasePath,
+      state.settings?.active?.databaseIdentity.realPath,
+      state.databasePath(),
+    ].some((path) => typeof path === "string" && path.length > 0 && canonicalDatabasePath(path, platform) === key);
+    if (inUse) return "in-use";
+    try {
+      await lstat(copyPath);
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      if (code === "ENOENT" || code === "ENOTDIR") return "absent";
+      throw error;
+    }
+    return "left";
+  }
 
   async function probe(record: OperationRecord): Promise<ProbeReport> {
     detection ??= options.detectLegacy();
@@ -116,20 +135,7 @@ export function recoverAtStartup(options: StartupRecoveryOptions): Promise<Start
     journal,
     settingsUnreadable: options.settingsLoad === "repair",
     probe,
-    settleCopy: (copyPath, record) =>
-      settleOrphanCopy({
-        copyPath,
-        copyDirectory,
-        // Every database this App knows it uses: the settings' two paths and the one the state serves right now.
-        settingsDatabasePaths: [
-          state.settings?.desired.databasePath,
-          state.settings?.active?.databaseIdentity.realPath,
-          state.databasePath(),
-        ],
-        recordUpdatedAt: record.updatedAt,
-        platform,
-        removeFiles: (path) => supervisor.removeDatabase(path),
-      }),
+    copyState,
     log,
   });
 }

@@ -16,7 +16,8 @@ export type ShellErrorCode =
   | "LEGACY_SERVICE_ACTIVE"
   | "DB_INTEGRITY_CHECK_FAILED"
   | "DB_STORAGE_NETWORK"
-  | "DIAGNOSTICS_SCAN_FAILED";
+  | "DIAGNOSTICS_SCAN_FAILED"
+  | "SETTINGS_NOT_WRITTEN";
 
 export interface ErrorMessage {
   readonly title: string;
@@ -221,6 +222,7 @@ const zhTW: ShellMessages = {
     "db-kept": "上次切換資料庫時 App 被中斷，切換沒有生效，仍使用原本的資料庫，資料沒有被改動。",
     "db-applied": "上次切換資料庫時 App 被中斷，但切換已經完成，現在使用的是你選的資料庫。",
     "copy-removed": "上次複製資料庫到本機磁碟時 App 被中斷，已清除未完成的副本，原本的資料庫沒有被改動。",
+    "copy-kept": "上次複製資料庫到本機磁碟時 App 被中斷，本機留下了 {file}。App 沒有刪除它，原本的資料庫沒有被改動。",
     "legacy-present": "上次停用舊的登入服務時 App 被中斷，舊的登入服務仍在，App 沒有動它。",
     "legacy-disabled": "上次停用舊的登入服務時 App 被中斷，但舊的登入服務已經停用。",
     "agent-interrupted": "上次設定 Agent 時 App 被中斷，未完成的變更已經還原或補完。",
@@ -240,6 +242,7 @@ const zhTW: ShellMessages = {
     "db-kept": "想改用另一個資料庫，可以到「資料」分頁再選一次。",
     "db-applied": "可以到「資料」分頁確認目前使用的資料庫。",
     "copy-removed": "想再複製一次，可以到「資料」分頁按「複製到本機磁碟並改用」。",
+    "copy-kept": "確認不需要後，可以自行刪除這個檔案。想再複製一次，可以到「資料」分頁按「複製到本機磁碟並改用」。",
     "legacy-present": "想再試一次，可以在「狀態」分頁按「停用舊的登入服務…」。",
     "legacy-disabled": "不需要再做任何事。",
     "agent-interrupted": "請到「Agent」分頁確認各 Agent 的狀態，需要時再設定一次。",
@@ -398,6 +401,10 @@ const zhTW: ShellMessages = {
       hint: "資料庫沒有問題：另一個程式（例如 Agent 的 MCP）暫時鎖住了它。App 會自動再試；也可以稍後在「狀態」分頁重試。",
     },
     DB_PERMISSION: { title: "沒有權限讀取資料庫", hint: "請確認檔案的存取權限後重試。" },
+    SETTINGS_NOT_WRITTEN: {
+      title: "設定沒有寫入，這次切換沒有生效",
+      hint: "App 已停下剛啟動的服務。請確認磁碟空間與 App 資料夾的權限後再試一次。",
+    },
     DB_NEEDS_RECOVERY: {
       title: "資料庫旁有一筆沒有完成的變更",
       hint: "資料庫旁有一個檔名結尾是「-journal」的檔案，是某次寫入中途被中斷留下的。在撤銷這筆變更之前，App 讀不到資料庫的內容，也沒有寫入任何東西。可以怎麼做，見「資料庫」卡片的說明。",
@@ -608,6 +615,8 @@ const en: ShellMessages = {
       "The App was interrupted while switching the database last time, but the switch had finished: the database you chose is now in use.",
     "copy-removed":
       "The App was interrupted while copying the database to the local disk last time. The unfinished copy was removed and the original database was not changed.",
+    "copy-kept":
+      "The App was interrupted while copying the database to the local disk last time, and {file} was left on the local disk. The App did not delete it, and the original database was not changed.",
     "legacy-present":
       "The App was interrupted while turning off the old login service last time. The old login service is still there and the App did not touch it.",
     "legacy-disabled":
@@ -631,6 +640,8 @@ const en: ShellMessages = {
     "db-kept": "To use another database, choose it again on the Data tab.",
     "db-applied": "You can check the database in use on the Data tab.",
     "copy-removed": 'To copy again, choose "Copy to local disk and switch" on the Data tab.',
+    "copy-kept":
+      'Delete the file yourself once you are sure you do not need it. To copy again, choose "Copy to local disk and switch" on the Data tab.',
     "legacy-present": 'To try again, choose "Turn off the old login service…" on the Status tab.',
     "legacy-disabled": "There is nothing more to do.",
     "agent-interrupted": "Check each Agent's state on the Agent tab and set it up again if needed.",
@@ -798,6 +809,10 @@ const en: ShellMessages = {
       hint: "Nothing is wrong with the database: another program (such as an Agent's MCP) has it locked for a moment. The App retries on its own; you can also retry from the Status tab later.",
     },
     DB_PERMISSION: { title: "No permission to read the database", hint: "Check the file's permissions and retry." },
+    SETTINGS_NOT_WRITTEN: {
+      title: "The settings were not written, so the switch did not take effect",
+      hint: "The App stopped the service it had just started. Check the disk space and the App folder's permissions, then retry.",
+    },
     DB_NEEDS_RECOVERY: {
       title: "An unfinished change is beside the database",
       hint: "A file whose name ends in “-journal” is beside the database, left by a write that was cut off. Until that change is undone the App cannot read the database, and it has written nothing. What you can do is on the Database card.",

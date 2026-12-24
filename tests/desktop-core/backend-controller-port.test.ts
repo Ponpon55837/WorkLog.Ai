@@ -69,6 +69,7 @@ function setup(
     stop: async () => {
       stops += 1;
       running = undefined;
+      return { exited: true, portReleased: true };
     },
   };
   const managed = {
@@ -225,6 +226,7 @@ function setupBrokenWrite(root: string) {
       stop: async () => {
         stops += 1;
         running = undefined;
+        return { exited: true, portReleased: true };
       },
     },
     managed: {

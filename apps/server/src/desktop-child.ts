@@ -370,7 +370,7 @@ export class DesktopChild {
     );
   }
 
-  private removeDatabase(path: string, identity: DatabaseIdentity | undefined): void {
+  private removeDatabase(path: string, identity: DatabaseIdentity): void {
     if (this.phase !== "idle" || !this.dependencies.removeDatabase) {
       this.host.log("[desktop-child] dropped a remove request: not a preview child");
       this.host.send({ type: "remove-result", status: "failed" }, () => undefined);

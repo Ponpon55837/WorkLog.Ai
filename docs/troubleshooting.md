@@ -128,7 +128,7 @@
 
 如果 App 說備份含有讀不懂的時間，它會把備份原樣複製到本機並寫出複本的路徑，設定維持原樣。照[升級停在「The database upgrade stopped before changing anything or writing a backup」](#升級停在the-database-upgrade-stopped-before-changing-anything-or-writing-a-backup)的步驟修正那份複本，再按「選擇備份檔…」還原它。
 
-**給命令列使用者**：`db:restore` 在這些位置同樣會拒絕舊版備份。請先建立一個本機資料夾，把環境變數 `WORK_INTELLIGENCE_DB` 設成那個資料夾裡的新檔案（例如 `work-intelligence.sqlite`），再執行同樣的還原指令。之後 API server 與 Agent 的 MCP 設定也要用同一個 `WORK_INTELLIGENCE_DB`。
+**給命令列使用者**：`db:restore` 在這些位置同樣會拒絕舊版備份。請先建立一個本機資料夾，把要還原的備份檔複製進去，把環境變數 `WORK_INTELLIGENCE_DB` 設成那個資料夾裡的另一個新檔案（例如 `work-intelligence.sqlite`），再對複製出來的備份檔執行還原指令。之後 API server 與 Agent 的 MCP 設定也要用同一個 `WORK_INTELLIGENCE_DB`。
 
 ### 選取的備份檔被拒絕
 

@@ -1,12 +1,13 @@
 import { mkdir, realpath } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import { app } from "electron";
 import { configDirectory } from "@work-intelligence/shared/database-location";
 import {
   buildDiagnostics,
   buildRepairState,
   buildStorageRiskView,
+  copyFileOf,
   databaseStatusFor,
   legacyServiceRelevance,
   readMcpLeaseInput,
@@ -137,9 +138,12 @@ export function createRepairInfo(options: RepairInfoOptions): RepairInfo {
       retryOperationId: state.retryIds.current(),
       busy: state.busy,
       recovered: state.recovered,
-      recoveryNotices: pending.flatMap((record) =>
-        record.recoveryNotice ? [{ id: record.operationId, notice: record.recoveryNotice }] : [],
-      ),
+      recoveryNotices: pending.flatMap((record) => {
+        if (!record.recoveryNotice) return [];
+        const file = copyFileOf(record);
+        const named = file === null ? {} : { file: basename(file) };
+        return [{ id: record.operationId, notice: record.recoveryNotice, ...named }];
+      }),
       ...(options.port ? { port: options.port() } : {}),
       ...(options.update ? { update: options.update() } : {}),
       ...(options.loginItem ? { loginItem: options.loginItem() } : {}),

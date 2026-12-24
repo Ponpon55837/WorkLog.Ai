@@ -81,17 +81,21 @@ describe("restore from the command line, by location", () => {
     expect(said).toContain("WORK_INTELLIGENCE_DB");
     expect(said).toContain("請先建立一個本機資料夾");
     expect(said).toContain("Create a local folder first");
+    expect(said).toContain("把這份備份檔複製進去");
+    expect(said).toContain("copy this backup file into it");
     expect(readFileSync(databasePath).equals(before)).toBe(true);
     expect(readdirSync(synced)).toEqual(names);
   });
 
-  it("the steps of the message work: a new local folder, WORK_INTELLIGENCE_DB in it, the same command", async () => {
+  it("the steps of the message work: the backup copied to a new local folder, WORK_INTELLIGENCE_DB in it", async () => {
     const { root, databasePath, backup } = sandbox();
     const kept = readFileSync(databasePath);
     const local = join(root, "local");
     mkdirSync(local);
     const moved = join(local, "work-intelligence.sqlite");
-    expect(await restore(root, moved, backup)).toEqual({ code: 0, error: "" });
+    const copied = join(local, "old-backup.sqlite");
+    copyFileSync(backup, copied);
+    expect(await restore(root, moved, copied)).toEqual({ code: 0, error: "" });
     expect(versionOf(moved)).toBe(LATEST_SCHEMA_VERSION);
     expect(versionOf(backup)).toBe(46);
     expect(readFileSync(databasePath).equals(kept)).toBe(true);

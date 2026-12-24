@@ -1,20 +1,19 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  COPY_PATH_DETAIL,
+  COPY_FILE_DETAIL,
+  OLD_COPY_PATH_DETAIL,
   InMemoryOperationJournalStore,
   JournalStoreError,
   OPERATION_KINDS,
   OperationJournal,
   describeRecovery,
-  isOwnCopyPath,
   runStartupRecovery,
-  settleOrphanCopy,
   shellMessages,
-  type CopySettlement,
+  type CopyState,
   type OperationJournalFile,
   type OperationJournalStore,
   type OperationKind,
@@ -34,7 +33,7 @@ const PATH: Record<string, ServiceOwnerState[]> = {
   MANAGED: ["PREPARING", "QUIESCING", "STARTING", "MANAGED"],
 };
 
-const noCopy = async (): Promise<CopySettlement> => "absent";
+const noCopy = async (): Promise<CopyState> => "absent";
 
 class CountingStore implements OperationJournalStore {
   loads = 0;
@@ -66,7 +65,7 @@ function run(journal: OperationJournal, report: ProbeReport | (() => ProbeReport
   const probeFn = vi.fn(typeof report === "function" ? report : () => report);
   return {
     probeFn,
-    result: runStartupRecovery({ journal, probe: probeFn, settleCopy: settle, log: () => undefined }),
+    result: runStartupRecovery({ journal, probe: probeFn, copyState: settle, log: () => undefined }),
   };
 }
 
@@ -81,7 +80,7 @@ describe("start-up recovery when the journal cannot be read", () => {
       },
       makeClock(),
     );
-    expect(await runStartupRecovery({ journal, probe: probe(), settleCopy: noCopy, log: () => undefined })).toEqual({
+    expect(await runStartupRecovery({ journal, probe: probe(), copyState: noCopy, log: () => undefined })).toEqual({
       closed: 0,
       holdStart: true,
       journalProblem: code,
@@ -92,14 +91,14 @@ describe("start-up recovery when the journal cannot be read", () => {
 describe("start-up recovery when the settings file cannot be read", () => {
   it("closes nothing, deletes no copy, probes nothing and holds the start; the record stays open", async () => {
     const journal = await journalWith("change-db", "STARTING", {
-      details: { [COPY_PATH_DETAIL]: "/synthetic/data/work-intelligence-local.sqlite" },
+      details: { [COPY_FILE_DETAIL]: "/synthetic/data/work-intelligence-local.sqlite" },
     });
     const settle = vi.fn(noCopy);
     const probeFn = vi.fn(probe());
     const result = await runStartupRecovery({
       journal,
       probe: probeFn,
-      settleCopy: settle,
+      copyState: settle,
       settingsUnreadable: true,
       log: () => undefined,
     });
@@ -115,7 +114,7 @@ describe("start-up recovery when the settings file cannot be read", () => {
       await runStartupRecovery({
         journal,
         probe: probe(),
-        settleCopy: noCopy,
+        copyState: noCopy,
         settingsUnreadable: true,
         log: () => undefined,
       }),
@@ -272,158 +271,85 @@ describe("start-up recovery decision table (every kind x phase)", () => {
 });
 
 describe("the copy to the local disk (L-10)", () => {
-  const copyDetails = (copyPath: string) => ({ [COPY_PATH_DETAIL]: copyPath });
+  it.each([COPY_FILE_DETAIL, OLD_COPY_PATH_DETAIL])(
+    "closes a record naming the file as %s without probing the service, and tells of a file that is there",
+    async (key) => {
+      const journal = await journalWith("change-db", "PREPARING", { details: { [key]: "/synthetic/copy.sqlite" } });
+      const look = vi.fn(async () => "left" as CopyState);
+      const { probeFn, result } = run(journal, probe(), look);
+      expect(await result).toEqual({ closed: 1, holdStart: false });
+      expect(look).toHaveBeenCalledWith("/synthetic/copy.sqlite");
+      expect(probeFn).not.toHaveBeenCalled();
+      expect(await journal.findInProgress()).toBeNull();
+      expect((await journal.get("op-1"))?.recoveryNotice?.kind).toBe("copy-kept");
+    },
+  );
 
-  it("closes the copy record by settling the copy, without probing the service", async () => {
-    const journal = await journalWith("change-db", "PREPARING", { details: copyDetails("/synthetic/copy.sqlite") });
-    const settle = vi.fn(async () => "removed" as CopySettlement);
-    const { probeFn, result } = run(journal, probe(), settle);
-    expect(await result).toEqual({ closed: 1, holdStart: false });
-    expect(settle).toHaveBeenCalledWith("/synthetic/copy.sqlite", expect.objectContaining({ operationId: "op-1" }));
-    expect(probeFn).not.toHaveBeenCalled();
-    expect((await journal.get("op-1"))?.recoveryNotice?.kind).toBe("copy-removed");
-  });
-
-  it("closes silently when the settings use the copy or nothing was left", async () => {
-    for (const settlement of ["in-use", "absent", "refused"] as const) {
-      const journal = await journalWith("change-db", "PREPARING", { details: copyDetails("/synthetic/c.sqlite") });
-      await run(journal, probe(), async () => settlement).result;
+  it("closes silently when the settings use the copy or no file is there", async () => {
+    for (const found of ["in-use", "absent"] as const) {
+      const journal = await journalWith("change-db", "PREPARING", { details: { [COPY_FILE_DETAIL]: "/synthetic/c" } });
+      await run(journal, probe(), async () => found).result;
       expect(await journal.findInProgress()).toBeNull();
       expect(await journal.pendingNotices()).toEqual([]);
     }
   });
 
-  it("treats a settle that throws as refused and still closes the record", async () => {
-    const journal = await journalWith("change-db", "PREPARING", { details: copyDetails("/synthetic/c.sqlite") });
+  it("tells of a file a failed look cannot rule out, and still closes the record", async () => {
+    const journal = await journalWith("change-db", "PREPARING", { details: { [COPY_FILE_DETAIL]: "/synthetic/c" } });
     await run(journal, probe(), async () => {
       throw new Error("EACCES");
     }).result;
     expect(await journal.findInProgress()).toBeNull();
+    expect((await journal.pendingNotices())[0]?.recoveryNotice?.kind).toBe("copy-kept");
   });
 });
 
-describe("settleOrphanCopy containment", () => {
+describe("a start after a copy was cut off deletes nothing (#666)", () => {
   const dirs: string[] = [];
-  // The child's `removeMadeDatabase` (tests/server) does this under the name lock; here only the main process's policy.
-  const removeFiles = async (copyPath: string): Promise<"removed"> => {
-    for (const suffix of ["", "-wal", "-shm", "-journal"]) await rm(`${copyPath}${suffix}`, { force: true });
-    return "removed";
-  };
   afterEach(async () => {
     await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
   });
-  async function copyFolder(): Promise<string> {
+
+  /** A record left open, a file at its path, and the App's own start-up recovery over both. */
+  async function world(options: { file: boolean; named: boolean; key?: string }) {
     const dir = await mkdtemp(path.join(tmpdir(), "wi-copy-"));
     dirs.push(dir);
-    return dir;
-  }
-  const platform = process.platform;
-
-  it("removes an unused copy with its WAL, shared-memory and journal files", async () => {
-    const dir = await copyFolder();
-    const copy = path.join(dir, "work-intelligence-local-2.sqlite");
-    for (const suffix of ["", "-wal", "-shm", "-journal"]) await writeFile(`${copy}${suffix}`, "x");
-    await writeFile(path.join(dir, "work-intelligence-local.sqlite"), "keep");
-    const outcome = await settleOrphanCopy({
-      removeFiles,
-      copyPath: copy,
-      copyDirectory: dir,
-      settingsDatabasePaths: [path.join(dir, "work-intelligence-local.sqlite")],
-      platform,
+    const copy = path.join(dir, "work-intelligence-local.sqlite");
+    if (options.file) for (const suffix of ["", "-wal"]) await writeFile(`${copy}${suffix}`, "somebody's data");
+    const journal = await journalWith("change-db", "PREPARING", {
+      details: { [options.key ?? COPY_FILE_DETAIL]: copy },
     });
-    expect(outcome).toBe("removed");
-    expect(await readdir(dir)).toEqual(["work-intelligence-local.sqlite"]);
+    const state = new ShellState();
+    if (options.named) state.settings = { desired: { databasePath: copy } } as DesktopSettingsV1;
+    await recoverAtStartup({
+      // The main-process module is typed against the built package; the class is the same one.
+      journal: journal as never,
+      state,
+      supervisor: { running: undefined } as never,
+      storage: {} as never,
+      detectLegacy: async () => ({ kind: "none" }) as never,
+      prepareRuntime: async () => undefined,
+      platform: process.platform,
+      settingsLoad: "ok",
+      log: () => undefined,
+    });
+    return { journal, files: async () => (await readdir(dir)).sort() };
+  }
+
+  it.each([COPY_FILE_DETAIL, OLD_COPY_PATH_DETAIL])("keeps a file the settings do not name (%s)", async (key) => {
+    const at = await world({ file: true, named: false, key });
+    expect(await at.files()).toEqual(["work-intelligence-local.sqlite", "work-intelligence-local.sqlite-wal"]);
+    expect(await at.journal.findInProgress()).toBeNull();
+    expect((await at.journal.pendingNotices())[0]?.recoveryNotice?.kind).toBe("copy-kept");
   });
 
-  it("keeps a copy the settings name, and reports absent when it is already gone", async () => {
-    const dir = await copyFolder();
-    const copy = path.join(dir, "work-intelligence-local.sqlite");
-    await writeFile(copy, "x");
-    expect(
-      await settleOrphanCopy({
-        removeFiles,
-        copyPath: copy,
-        copyDirectory: dir,
-        settingsDatabasePaths: [null, copy],
-        platform,
-      }),
-    ).toBe("in-use");
-    expect(await readdir(dir)).toEqual(["work-intelligence-local.sqlite"]);
-    await rm(copy);
-    expect(
-      await settleOrphanCopy({ removeFiles, copyPath: copy, copyDirectory: dir, settingsDatabasePaths: [], platform }),
-    ).toBe("absent");
-  });
-
-  it("refuses a copy file that was written long after its record: something uses it, it is not an orphan", async () => {
-    const dir = await copyFolder();
-    const copy = path.join(dir, "work-intelligence-local.sqlite");
-    await writeFile(copy, "x");
-    const recordWritten = new Date(Date.now() - 3_600_000).toISOString();
-    expect(
-      await settleOrphanCopy({
-        removeFiles,
-        copyPath: copy,
-        copyDirectory: dir,
-        settingsDatabasePaths: [],
-        recordUpdatedAt: recordWritten,
-        platform,
-      }),
-    ).toBe("refused");
-    expect(await readdir(dir)).toEqual(["work-intelligence-local.sqlite"]);
-    expect(
-      await settleOrphanCopy({
-        removeFiles,
-        copyPath: copy,
-        copyDirectory: dir,
-        settingsDatabasePaths: [],
-        recordUpdatedAt: new Date().toISOString(),
-        platform,
-      }),
-    ).toBe("removed");
-  });
-
-  it("refuses anything outside the copy folder or not named like a copy, and touches nothing", async () => {
-    const dir = await copyFolder();
-    const other = await copyFolder();
-    const outside = path.join(other, "work-intelligence-local.sqlite");
-    const wrongName = path.join(dir, "notes.sqlite");
-    const traversal = path.join(dir, "..", path.basename(other), "work-intelligence-local.sqlite");
-    for (const file of [outside, wrongName]) await writeFile(file, "precious");
-    for (const copyPath of [outside, wrongName, traversal, "relative.sqlite", ""]) {
-      expect(
-        await settleOrphanCopy({ removeFiles, copyPath, copyDirectory: dir, settingsDatabasePaths: [], platform }),
-      ).toBe("refused");
-    }
-    expect(await readdir(other)).toEqual(["work-intelligence-local.sqlite"]);
-    expect(await readdir(dir)).toEqual(["notes.sqlite"]);
-    expect(isOwnCopyPath(path.join(dir, "work-intelligence-local-12.sqlite"), dir, platform)).toBe(true);
-    expect(isOwnCopyPath(path.join(dir, "sub", "work-intelligence-local.sqlite"), dir, platform)).toBe(false);
-  });
-
-  it("refuses a folder or a symlink with a copy's name", async () => {
-    const dir = await copyFolder();
-    const folder = path.join(dir, "work-intelligence-local.sqlite");
-    await mkdir(folder);
-    expect(
-      await settleOrphanCopy({
-        removeFiles,
-        copyPath: folder,
-        copyDirectory: dir,
-        settingsDatabasePaths: [],
-        platform,
-      }),
-    ).toBe("refused");
-    if (process.platform === "win32") return;
-    const target = await copyFolder();
-    const precious = path.join(target, "precious.txt");
-    await writeFile(precious, "x");
-    const link = path.join(dir, "work-intelligence-local-2.sqlite");
-    await symlink(precious, link);
-    expect(
-      await settleOrphanCopy({ removeFiles, copyPath: link, copyDirectory: dir, settingsDatabasePaths: [], platform }),
-    ).toBe("refused");
-    expect(await readdir(target)).toEqual(["precious.txt"]);
+  it.each([
+    ["the settings name the file", { file: true, named: true }],
+    ["no file is there", { file: false, named: false }],
+  ])("says nothing when %s", async (_why, options) => {
+    const at = await world(options);
+    expect(await at.journal.findInProgress()).toBeNull();
+    expect(await at.journal.pendingNotices()).toEqual([]);
   });
 });
 

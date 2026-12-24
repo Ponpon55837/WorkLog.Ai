@@ -247,9 +247,9 @@ function parseRemap(value: string | undefined): RestorePathRemap {
   return { from: value.slice(0, separator), to: value.slice(separator + 1) };
 }
 
-/** The way out of a restore refused for its location (#666): the same command, with the database at a new local place. */
-const RESTORE_LOCATION_MESSAGE = `這份備份是舊版資料庫，還原時會更新到目前版本，但資料庫的位置（${databasePath}）不能直接更新：它在同步資料夾、網路或外接磁碟，或檔案有其他硬連結。沒有變更資料庫。請先建立一個本機資料夾，把環境變數 WORK_INTELLIGENCE_DB 設成那個資料夾裡的新檔案（例如 work-intelligence.sqlite），再執行一次同樣的還原指令；之後 API server 與 Agent 也要用同一個 WORK_INTELLIGENCE_DB。
-This backup is an older database, and restoring it updates it to the current version, but a database cannot be updated at this location: it is in a synced folder, on a network or external drive, or the file has other hard links. The database was not changed. Create a local folder first, set the environment variable WORK_INTELLIGENCE_DB to a new file in it (for example work-intelligence.sqlite), and run the same restore command again; the API server and Agents then need the same WORK_INTELLIGENCE_DB.`;
+/** The way out of a restore refused for its location (#666): a local copy of the backup, restored to a new local place. */
+const RESTORE_LOCATION_MESSAGE = `這份備份是舊版資料庫，還原時會更新到目前版本，但資料庫的位置（${databasePath}）不能直接更新：它在同步資料夾、網路或外接磁碟，或檔案有其他硬連結。沒有變更資料庫。請先建立一個本機資料夾，把這份備份檔複製進去，把環境變數 WORK_INTELLIGENCE_DB 設成那個資料夾裡的另一個新檔案（例如 work-intelligence.sqlite），再對複製出來的備份檔執行還原指令；之後 API server 與 Agent 也要用同一個 WORK_INTELLIGENCE_DB。
+This backup is an older database, and restoring it updates it to the current version, but a database cannot be updated at this location: it is in a synced folder, on a network or external drive, or the file has other hard links. The database was not changed. Create a local folder first, copy this backup file into it, set the environment variable WORK_INTELLIGENCE_DB to another, new file in that folder (for example work-intelligence.sqlite), and run the restore command on the copied backup; the API server and Agents then need the same WORK_INTELLIGENCE_DB.`;
 
 /** Steps, not a guard (#666): `repair-instants` upgrades where it is told to. A copy on the local disk is the safe place. */
 const REPAIR_LOCATION_STEPS = `修正會一併更新資料庫，而這個資料庫的位置（${databasePath}）不適合直接更新：它在同步資料夾、網路或外接磁碟，或檔案有其他硬連結。請先停止 API server、桌面 App 與 Agent，把資料庫檔案連同同名的 -wal 檔（如果有）複製到一個本機資料夾，把環境變數 WORK_INTELLIGENCE_DB 設成那份副本，再執行上面的修正指令；之後 API server 與 Agent 也要用同一個 WORK_INTELLIGENCE_DB。

@@ -60,6 +60,13 @@ export async function upgradeAllowedAt(
   databasePath: string,
   classify: (databasePath: string) => Promise<Pick<StorageRiskResult, "risk">>,
 ): Promise<DatabaseName | null> {
-  const name = databaseName(databasePath);
+  let name: DatabaseName;
+  try {
+    name = databaseName(databasePath);
+  } catch (error) {
+    // Links that go round name no file, so there is no place to allow (#666).
+    if ((error as { code?: unknown }).code === "ELOOP") return null;
+    throw error;
+  }
   return allowMigrationFor(true, (await classify(name)).risk) ? name : null;
 }

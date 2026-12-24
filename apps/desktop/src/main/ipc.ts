@@ -32,7 +32,6 @@ import type { ChangePortController } from "./change-port.js";
 import type { FirstRun } from "./first-run.js";
 import type { LegacyGuard } from "./legacy.js";
 import type { LegacyDisableController } from "./legacy-disable.js";
-import type { DesktopPaths } from "./config.js";
 import type { Logger } from "./log.js";
 import type { RepairInfo } from "./repair-info.js";
 import type { RepairSuccess } from "./repair-success.js";
@@ -52,7 +51,6 @@ interface Parser<T> {
 
 export interface IpcOptions {
   readonly state: ShellState;
-  readonly paths: DesktopPaths;
   readonly window: RepairWindow;
   readonly info: RepairInfo;
   readonly backend: BackendController;
@@ -84,7 +82,6 @@ const parser =
 export function registerRepairIpc(options: IpcOptions): void {
   const {
     state,
-    paths,
     window,
     info,
     backend,
@@ -274,7 +271,6 @@ export function registerRepairIpc(options: IpcOptions): void {
           return { ok: false, reason: "failed", errorCode: outcome.code, upgrade: outcome.upgrade };
         }
         state.candidates.remove(candidateId);
-        await state.updateSettings(paths.settingsFile, (current) => current);
         success.finish(outcome, opensAtStart);
         return { ok: true, state: await info.snapshot() };
       }),
