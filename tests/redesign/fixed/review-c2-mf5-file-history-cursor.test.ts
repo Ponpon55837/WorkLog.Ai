@@ -2,12 +2,12 @@
 // written for one path read another path's Sessions from that position instead of being refused.
 import { describe, expect, it } from "vitest";
 import { fixture } from "../../helpers/repro-fixture.js";
-import { buildProjections } from "../../helpers/build-projections.js";
+import { buildProjectionsIfAny } from "../../helpers/projections-if-any.js";
 
 describe("review C2 MF5: file history cursor bound to its list", () => {
   it("review C2 MF5: a cursor written for one path is refused for another path", () => {
     const f = fixture();
-    buildProjections(f.store);
+    buildProjectionsIfAny(f.store);
     const owner = f.project("history");
     for (let index = 0; index < 3; index += 1)
       f.finalize(owner, `both-${index}`, {

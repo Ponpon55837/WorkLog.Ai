@@ -230,7 +230,8 @@ export const FIXTURES: Fixture[] = [
     script: [
       project(),
       done("s1", 1, ["src/Lamp.ts"]),
-      moved("s2", 2, [["src/Lamp.ts", "src/lamp.ts"]]),
+      // Raw, as an import brings it: Windows' own writes keep one of two spellings that differ only by case.
+      moved("s2", 2, [["src/Lamp.ts", "src/lamp.ts"]], { files: ["src/lamp.ts", "src/Lamp.ts"], raw: true }),
       done("s3", 3, ["src/lamp.ts"]),
       key("src/lamp.ts", ["s3", "s2", "s1"], { hints: {}, spellings: ["src/Lamp.ts", "src/lamp.ts"] }),
       exact("src/lamp.ts", ["s3", "s2"], { hints: hint("s2", ["src/Lamp.ts"]) }),
@@ -241,7 +242,7 @@ export const FIXTURES: Fixture[] = [
     name: "one Session with two files that differ only by case",
     script: [
       project(),
-      done("s1", 1, ["docs/README.md", "docs/readme.md"], { status: "not_run", pending: 2 }),
+      done("s1", 1, ["docs/README.md", "docs/readme.md"], { status: "not_run", pending: 2, raw: true }),
       done("s2", 2, ["docs/other.md"]),
       key("docs/readme.md", ["s1"], { verification: { not_run: 1 }, pending: 2, attention: ["s1"] }),
       exact("docs/README.md", ["s1"]),

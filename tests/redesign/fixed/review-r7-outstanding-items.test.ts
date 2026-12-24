@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { withReadProbe } from "../../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../../packages/storage/src/store.js";
 import { fixture } from "../../helpers/repro-fixture.js";
-import { buildProjections } from "../../helpers/build-projections.js";
+import { buildProjectionsIfAny } from "../../helpers/projections-if-any.js";
 
 const targets: WorkIntelligenceStore[] = [];
 
@@ -17,7 +17,7 @@ afterEach(() => {
 /** Three Sessions on one path, the middle one with 1,000 pending items, imported into a new database. */
 function importedBacklog() {
   const f = fixture();
-  buildProjections(f.store);
+  buildProjectionsIfAny(f.store);
   const owner = f.project("backlog");
   f.finalize(owner, "newest", { completedAt: "2026-01-03T00:00:00.000Z", files: ["src/beam.ts"] });
   const heavy = f.finalize(owner, "heavy", {
@@ -48,7 +48,7 @@ function importedBacklog() {
       : session,
   );
   const target = new WorkIntelligenceStore(":memory:");
-  buildProjections(target);
+  buildProjectionsIfAny(target);
   targets.push(target);
   target.importProjectData({ bundle });
   for (const project of target.listProjects()) target.updateProject(project.id, { status: "tracked" });

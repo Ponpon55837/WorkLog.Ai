@@ -81,6 +81,7 @@ function history(): { store: WorkIntelligenceStore; labels: Map<string, string> 
     tick();
     const kind = next(10);
     if (kind < 5 || sessions.length === 0) {
+      let picked: string[];
       const long = next(8) === 0;
       const handoff =
         next(3) === 0 ? shared : `## ${text(3)}\n\n${text(long ? 1_500 : 20)}\n\n\`\`\`\n# fenced\n\`\`\``;
@@ -96,8 +97,8 @@ function history(): { store: WorkIntelligenceStore; labels: Map<string, string> 
           verification: some(2, () => text(4)),
           nextSteps: some(2, () => text(4)),
         },
-        changedFiles:
-          next(7) === 0 ? Array.from({ length: 25 }, (_, i) => `src/bulk/${i}.ts`) : some(5, () => pick(PATHS)),
+        changedFiles: (picked =
+          next(7) === 0 ? Array.from({ length: 25 }, (_, i) => `src/bulk/${i}.ts`) : some(5, () => pick(PATHS))),
         verification: { status: "passed", summary: text(3), gaps: [text(3)] },
         events: some(4, () => ({
           type: "execution" as const,
@@ -108,6 +109,14 @@ function history(): { store: WorkIntelligenceStore; labels: Map<string, string> 
         ...(next(3) === 0 ? { git: { branch: pick(["main", "feature/蜂-comb", "fix/HTTPServer"]) } } : {}),
       });
       if (result.outcome !== "finalized") throw new Error(`finalize: ${result.outcome}`);
+      // Windows' own writes keep one of two paths that differ only by case; the history holds them all, as an import does.
+      const stored = result.session.changedFiles;
+      const all = [...new Set(picked.map((path) => path.replaceAll("\\", "/").replace(/^\.\//, "")))];
+      if (stored.length < all.length) {
+        store.databaseHandle
+          .prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?")
+          .run(JSON.stringify(all), result.session.id);
+      }
       sessions.push(result.session.id);
       labels.set(result.session.id, `s${step}`);
     } else if (kind < 7 || knowledge.length === 0) {

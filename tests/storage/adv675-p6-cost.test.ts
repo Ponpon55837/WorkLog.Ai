@@ -14,18 +14,21 @@ function ownMilliseconds(work: () => void): number {
 }
 
 it("p6 cost: mapping m hits among h earlier markers grows linearly", () => {
-  const rows = [4000, 8000, 16000, 32000].map((m) => ({ m, text: textOf(m), k: 0, ms: Infinity }));
-  // Every size in each round, so a slow stretch of the machine falls on all of them.
-  for (let round = 0; round < 3; round += 1) {
+  // Each size maps the same markers in total: 32 texts of 4,000 or 4 of 32,000. Linear is 1x, quadratic is 8x, and both
+  // sums are far above one tick of the thread's clock (15.6 ms on Windows).
+  const rows = [
+    { m: 4_000, times: 32, k: 0, ms: 0 },
+    { m: 32_000, times: 4, k: 0, ms: 0 },
+  ].map((row) => ({ ...row, text: textOf(row.m) }));
+  // The sizes take turns, so a slow stretch of the machine falls on both.
+  for (let round = 0; round < 4; round += 1) {
     for (const row of rows) {
-      const spent = ownMilliseconds(() => {
-        row.k = redactNewText(row.text).redactions.total;
+      row.ms += ownMilliseconds(() => {
+        for (let i = 0; i < row.times / 4; i += 1) row.k = redactNewText(row.text).redactions.total;
       });
-      row.ms = Math.min(row.ms, spent);
     }
   }
-  console.log(JSON.stringify(rows.map(({ m, text, k, ms }) => ({ m, length: text.length, k, ms: Math.round(ms) }))));
+  console.log(JSON.stringify(rows.map(({ m, times, k, ms }) => ({ m, times, k, ms: Math.round(ms) }))));
   expect(rows[0]!.k).toBe(rows[0]!.m + 1);
-  // Doubling the input three times: linear is 8x, quadratic is 64x.
-  expect(rows[3]!.ms / Math.max(rows[0]!.ms, 1)).toBeLessThan(12);
+  expect(rows[1]!.ms / rows[0]!.ms).toBeLessThan(3);
 });

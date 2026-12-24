@@ -127,7 +127,9 @@ describe("path_stats", () => {
     { status: "modified", head: "A.ts" },
   ])("puts the old end last among a key's spellings only for a rename: $status", ({ status, head }) => {
     const w = world();
-    const id = w.finalize(["A.ts", "a.ts"]);
+    const id = w.finalize([]);
+    // Two spellings reach Windows only by an import: its own writes keep one.
+    w.files(id, ["A.ts", "a.ts"]);
     w.renames(id, [{ path: "a.ts", previousPath: "A.ts", status }]);
     w.settled();
     expect(

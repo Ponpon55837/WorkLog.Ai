@@ -485,7 +485,9 @@ describe("file history over the path tables: hints and spellings in a bounded an
 
   it("spellings: a Session's second spelling of a key is listed, though it is no member row", () => {
     const t = setup();
-    t.finalize(["docs/README.md", "docs/readme.md"]);
+    const id = t.finalize([]);
+    // Two spellings reach Windows only by an import: its own writes keep one.
+    run(t.w.db, "UPDATE sessions SET changed_files_json = ? WHERE id = ?", '["docs/README.md","docs/readme.md"]', id);
     t.w.settle();
     expect(t.read(["docs/readme.md"]).files[0]).toMatchObject({
       totals: { sessions: 1 },

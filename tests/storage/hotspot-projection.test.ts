@@ -7,6 +7,7 @@ import type { HotspotResult, VerificationStatus } from "../../packages/core/src/
 import { HotspotRepository } from "../../packages/storage/src/hotspot-repository.js";
 import { resetProjection } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
+import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { observeReads } from "../helpers/observe-reads.js";
 import { all, run } from "../helpers/projector-toy.js";
@@ -301,7 +302,7 @@ describe("what a hotspot read costs", () => {
     return made;
   }
 
-  it.each([200, 4_000])(
+  it.skipIf(!vmStepsAvailable()).each([200, 4_000])(
     "stays within its bound at %i Sessions",
     (sessions) => {
       const { db, answer } = filled(sessions);
