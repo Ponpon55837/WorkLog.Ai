@@ -2,6 +2,7 @@ import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import type {
+  AdjacentSessionsResult,
   DeleteSessionResult,
   LinkSessionsResult,
   PageInfo,
@@ -20,6 +21,7 @@ import type {
   SetSessionVoidResult,
 } from "@work-intelligence/core";
 import { ApiError } from "../api/client";
+import type { SessionListFilter } from "../api/types";
 import { errorMessage } from "../utils/format";
 import type { ListPageSize } from "../utils/labels";
 import { useApi } from "../composables/useApi";
@@ -44,7 +46,12 @@ export const emptyPageInfo: PageInfo = {
 /** One save of the editor. A selection alone is a change: it hides blocks of text the save sends. */
 export type SessionEditorSaveInput = SaveSessionEditsInput;
 
-type OpenSessionOptions = { sequence?: readonly string[]; failureMessage?: string; evidenceId?: string };
+/**
+ * What previous and next move through: the Sessions list under the filters the panel was opened from, whichever page a
+ * Session is on, or a fixed list of ids (Sessions a page shows, a report's sources), which no filter can read again.
+ */
+export type SessionOrigin = { kind: "filter"; filter: SessionListFilter } | { kind: "list"; ids: readonly string[] };
+type OpenSessionOptions = { origin?: SessionOrigin; failureMessage?: string; evidenceId?: string };
 /** One request to show an attachment: each selection is a new request, so choosing the same one again shows it again. */
 export type EvidenceFocus = { evidenceId: string; request: number };
 type ShowOutcome = "shown" | "missing" | "failed" | "superseded";
@@ -63,7 +70,7 @@ export const useSessionsStore = defineStore("sessions", () => {
   const selectedSessionId = ref<string | null>(null);
   const evidenceFocus = ref<EvidenceFocus | null>(null);
   let evidenceFocusRequests = 0;
-  const sequence = ref<string[]>([]);
+  const origin = ref<SessionOrigin>({ kind: "list", ids: [] });
   let latestShow = 0;
   const listActive = ref(false);
   const searchTerm = ref("");
@@ -123,6 +130,22 @@ export const useSessionsStore = defineStore("sessions", () => {
       const sessionId = selectedSessionId.value;
       if (!sessionId) throw new Error("A Session must be selected before loading its detail.");
       return useApi().client.getSessionDetail(sessionId, signal);
+    },
+  });
+  function adjacentKey(filter: SessionListFilter | null, sessionId: string | null) {
+    // Under the list's key, so whatever changes the list reads the neighbors again.
+    return [...queryKeys.sessions.list, "adjacent", filter, sessionId];
+  }
+
+  const originFilter = computed(() => (origin.value.kind === "filter" ? origin.value.filter : null));
+  const adjacentQuery = useQuery<AdjacentSessionsResult>({
+    key: () => adjacentKey(originFilter.value, selectedSessionId.value),
+    enabled: computed(() => originFilter.value !== null && selectedSessionId.value !== null),
+    query: ({ signal }) => {
+      const filter = originFilter.value;
+      const sessionId = selectedSessionId.value;
+      if (!filter || !sessionId) throw new Error("A Session opened from a filtered list must be selected.");
+      return useApi().client.getAdjacentSessions(sessionId, filter, signal);
     },
   });
   const linkPages = useCursorPages<SessionLinkRecord>({
@@ -328,10 +351,26 @@ export const useSessionsStore = defineStore("sessions", () => {
       ? errorMessage(linkCandidatesQuery.error.value, t("session.couldNotSearchSessions"))
       : "",
   );
+  /** The shown Session's place in what it was opened from; index -1 when it has none, which stops both moves. */
   const position = computed(() => {
-    const id = selectedDetail.value?.session.id;
-    const index = id ? sequence.value.indexOf(id) : -1;
-    return { index, total: sequence.value.length };
+    if (origin.value.kind === "list") {
+      const id = selectedDetail.value?.session.id;
+      return { index: id ? origin.value.ids.indexOf(id) : -1, total: origin.value.ids.length };
+    }
+    const adjacent = adjacentQuery.data.value;
+    return adjacent?.outcome === "adjacent"
+      ? { index: adjacent.position - 1, total: adjacent.total }
+      : { index: -1, total: 0 };
+  });
+  /** A text search left records out, so the position and total are lower bounds. */
+  const positionIsLowerBound = computed(() => {
+    const adjacent = originFilter.value ? adjacentQuery.data.value : undefined;
+    return adjacent?.outcome === "adjacent" && Boolean(adjacent.searchSkippedRecords);
+  });
+  /** The shown Session is no longer in the filtered list it was opened from (voided, deleted or edited since). */
+  const leftFilter = computed(() => {
+    const adjacent = originFilter.value ? adjacentQuery.data.value : undefined;
+    return adjacent !== undefined && adjacent.outcome !== "adjacent";
   });
 
   watch(
@@ -431,32 +470,50 @@ export const useSessionsStore = defineStore("sessions", () => {
   }
 
   /**
-   * Opens a Session from an entry point. The entry names the ordered list that previous and next move through, or no
-   * list when it opens a single Session; a list left by an earlier entry is never reused.
+   * Opens a Session from an entry point. The entry names what previous and next move through, or nothing when it opens
+   * a single Session; what an earlier entry left is never reused.
    */
   async function openSessionDetail(
     sessionId: string | undefined,
     options: OpenSessionOptions = {},
   ): Promise<ShowOutcome | undefined> {
     if (!sessionId) return;
-    return await showSessionDetail(sessionId, { ...options, sequence: options.sequence ?? [] });
+    return await showSessionDetail(sessionId, { ...options, origin: options.origin ?? { kind: "list", ids: [] } });
+  }
+
+  /** Opens a row of the Sessions list: previous and next then cover every page of the list as it is filtered now. */
+  async function openListedSession(sessionId: string): Promise<ShowOutcome | undefined> {
+    const { page: _page, pageSize: _pageSize, ...filter } = sessionListScope();
+    return await openSessionDetail(sessionId, { origin: { kind: "filter", filter } });
   }
 
   /**
-   * Loads the Session first and selects it only once it has loaded, together with its list when one is given, so a
-   * Session that cannot open never replaces the shown one, its list or its `?session=` address. Only the latest call
-   * selects; closing the panel cancels the one in flight.
+   * Loads the Session first and selects it only once it has loaded, together with its origin when one is given, so a
+   * Session that cannot open never replaces the shown one, its neighbors or its `?session=` address. Only the latest
+   * call selects; closing the panel cancels the one in flight.
    */
   async function showSessionDetail(
     sessionId: string,
     options: OpenSessionOptions & { quietWhenMissing?: boolean } = {},
   ): Promise<ShowOutcome> {
     const request = ++latestShow;
+    const from = options.origin ?? origin.value;
+    const filter = from.kind === "filter" ? from.filter : null;
     try {
-      const detail = await useApi().client.getSessionDetail(sessionId);
+      // The neighbors come with the detail, so the panel never shows a Session with the buttons still unknown. Without
+      // them the Session still opens; the query asks again.
+      const [detail, adjacent] = await Promise.all([
+        useApi().client.getSessionDetail(sessionId),
+        filter
+          ? useApi()
+              .client.getAdjacentSessions(sessionId, filter)
+              .catch(() => undefined)
+          : undefined,
+      ]);
       if (request !== latestShow) return "superseded";
       queryCache.setQueryData([...queryKeys.sessions.detail, sessionId], detail);
-      if (options.sequence) sequence.value = [...options.sequence];
+      if (adjacent) queryCache.setQueryData(adjacentKey(filter, sessionId), adjacent);
+      origin.value = from;
       selectedSessionId.value = sessionId;
       evidenceFocus.value = options.evidenceId
         ? { evidenceId: options.evidenceId, request: ++evidenceFocusRequests }
@@ -475,27 +532,85 @@ export const useSessionsStore = defineStore("sessions", () => {
     }
   }
 
-  function closeSessionDetail(): void {
+  /** Closes the panel and leaves the list as it is: the address no longer names a Session. */
+  function dismissSessionDetail(): void {
     latestShow += 1;
     selectedSessionId.value = null;
     evidenceFocus.value = null;
   }
 
+  /** The reader closes the panel: the Sessions list then shows the page of the Session read last. */
+  function closeSessionDetail(): void {
+    const filter = originFilter.value;
+    const sessionId = selectedSessionId.value;
+    dismissSessionDetail();
+    if (filter && sessionId && listActive.value) void showListPageOf(sessionId, filter, latestShow);
+  }
+
+  /** What the reader has the list set to, with a search still being typed. */
+  function listSettings(): string {
+    return JSON.stringify([searchTerm.value, sessionListScope()]);
+  }
+
+  async function showListPageOf(sessionId: string, filter: SessionListFilter, request: number): Promise<void> {
+    const settings = listSettings();
+    // A failed read leaves the list where it is; a Session that left the filter has no page in it.
+    const adjacent = await useApi()
+      .client.getAdjacentSessions(sessionId, filter)
+      .catch(() => undefined);
+    if (request !== latestShow || !listActive.value || adjacent?.outcome !== "adjacent") return;
+    // The reader turned the page or changed a filter while the position was read: that is the newer wish.
+    if (listSettings() !== settings) return;
+    const { page: _page, pageSize, ...shown } = sessionListScope();
+    if (JSON.stringify(shown) !== JSON.stringify(filter)) {
+      searchTerm.value = appliedSearchTerm.value = filter.q ?? "";
+      selectedProjectId.value = filter.projectId ?? "";
+      selectedAgent.value = filter.agent ?? "";
+      dateFrom.value = filter.from ?? "";
+      dateTo.value = filter.to ?? "";
+      voidedFilter.value = filter.voided ?? "exclude";
+    }
+    sessionPage.value = pageSize === "all" ? 1 : Math.floor((adjacent.position - 1) / pageSize) + 1;
+  }
+
   function openAdjacentSession(step: 1 | -1): void {
     const fromId = selectedDetail.value?.session.id;
-    if (fromId) void stepFrom(fromId, step);
+    if (!fromId) return;
+    if (originFilter.value) void stepThroughFilter(originFilter.value, fromId, step);
+    else void stepThroughList(fromId, step);
+  }
+
+  /**
+   * The neighbor is read when the move is asked for, so it is the one the list has now. A move asked for again before
+   * it is shown supersedes this one and starts from the same Session, so no Session is stepped over.
+   */
+  async function stepThroughFilter(filter: SessionListFilter, fromId: string, step: 1 | -1): Promise<void> {
+    const request = ++latestShow;
+    try {
+      const adjacent = await useApi().client.getAdjacentSessions(fromId, filter);
+      if (request !== latestShow) return;
+      queryCache.setQueryData(adjacentKey(filter, fromId), adjacent);
+      if (adjacent.outcome !== "adjacent") return;
+      const nextId = step === 1 ? adjacent.nextId : adjacent.previousId;
+      if (nextId) await showSessionDetail(nextId);
+    } catch (error) {
+      if (request === latestShow)
+        useToast().showToast(errorMessage(error, t("session.couldNotLoadSessionDetails")), "danger");
+    }
   }
 
   /**
    * The list is the one the entry showed when it opened the panel; a Session deleted since then (here, in another tab
    * or by an Agent) is dropped from it when previous or next reaches it, and the move goes on in the same direction.
    */
-  async function stepFrom(fromId: string, step: 1 | -1): Promise<void> {
-    const index = sequence.value.indexOf(fromId);
-    const nextId = index >= 0 ? sequence.value[index + step] : undefined;
+  async function stepThroughList(fromId: string, step: 1 | -1): Promise<void> {
+    if (origin.value.kind !== "list") return;
+    const { ids } = origin.value;
+    const index = ids.indexOf(fromId);
+    const nextId = index >= 0 ? ids[index + step] : undefined;
     if (!nextId || (await showSessionDetail(nextId, { quietWhenMissing: true })) !== "missing") return;
-    sequence.value = sequence.value.filter((id) => id !== nextId);
-    await stepFrom(fromId, step);
+    origin.value = { kind: "list", ids: ids.filter((id) => id !== nextId) };
+    await stepThroughList(fromId, step);
   }
 
   return {
@@ -530,6 +645,8 @@ export const useSessionsStore = defineStore("sessions", () => {
     linksError,
     loadMoreLinks: linkPages.loadMore,
     position,
+    positionIsLowerBound,
+    leftFilter,
     setSessionsListActive,
     loadSessions,
     retrySessions,
@@ -540,6 +657,8 @@ export const useSessionsStore = defineStore("sessions", () => {
     searchLinkCandidates,
     closeLinkCandidates,
     openSessionDetail,
+    openListedSession,
+    dismissSessionDetail,
     closeSessionDetail,
     openAdjacentSession,
     linkSessions,
