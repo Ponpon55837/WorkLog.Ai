@@ -143,6 +143,29 @@ describe("move-modules", () => {
     expect(checked.status, checked.stdout).toBe(1);
   });
 
+  // Files of one name in two folders: only the whole path tells them apart.
+  it("fails the verification on an import repointed to a file of the same name in another folder", () => {
+    const root = repository({
+      [`${SRC}/query/index.ts`]: `export { scan as beta } from "./scan.js";\n`,
+      "tests/storage/barrel.test.ts": `export { beta } from "../../packages/storage/src/index.js";\n`,
+    });
+    expect(apply(root).status).toBe(0);
+    expect(verify(root).status).toBe(0);
+    edit(root, "tests/storage/barrel.test.ts", "src/index.js", "src/query/index.js");
+    const checked = verify(root);
+    expect(checked.status, checked.stdout).toBe(1);
+  });
+
+  it("reports two files of one name that left, instead of pairing the first", () => {
+    const root = repository({ [`${SRC}/query/beta.ts`]: `export const beta = 2;\n` });
+    write(root, `${SRC}/two/beta.ts`, read(root, `${SRC}/beta.ts`));
+    rmSync(join(root, `${SRC}/beta.ts`));
+    rmSync(join(root, `${SRC}/query/beta.ts`));
+    const checked = verify(root);
+    expect(checked.status).toBe(1);
+    expect(checked.stdout).toContain("more than one file of this name");
+  });
+
   it.each([
     [
       "two files with one name",

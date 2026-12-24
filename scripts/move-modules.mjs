@@ -274,6 +274,13 @@ function apply(root, src, tablePath) {
 
 // ---------------------------------------------------------------- verification (shares nothing with the rewrite)
 
+/** Every folder above a file, nearest first. */
+function foldersOf(file) {
+  const found = [];
+  for (let at = posix.dirname(file); at !== "."; at = posix.dirname(at)) found.push(at);
+  return found;
+}
+
 /** The files of a tree as they are at a git ref, or in the working tree. */
 function snapshot(root, ref) {
   if (ref === undefined) {
@@ -298,12 +305,14 @@ function snapshot(root, ref) {
   return { files, read: (file) => texts.get(file) };
 }
 
-/** multiset of "importer file name -> target file name" over every relative or `packages/…` path, plus the misses. */
-function referencesOf(tree, src) {
+/**
+ * multiset of "importer path -> target path" over every relative or `packages/…` path, plus the misses. `moved` gives the
+ * place a file or folder of this tree has after the move, so two trees compare as one.
+ */
+function referencesOf(tree, src, moved) {
   const base = "/repository/";
   const files = new Set(tree.files);
-  const folders = new Set();
-  for (const file of files) for (let at = posix.dirname(file); at !== "."; at = posix.dirname(at)) folders.add(at);
+  const folders = new Set([...files].flatMap((file) => foldersOf(file)));
   const host = {
     fileExists: (path) => files.has(path.slice(base.length)),
     readFile: (path) => (files.has(path.slice(base.length)) ? tree.read(path.slice(base.length)) : undefined),
@@ -324,13 +333,14 @@ function referencesOf(tree, src) {
   const count = (key) => found.set(key, (found.get(key) ?? 0) + 1);
   for (const file of tree.files.filter(isText)) {
     const text = tree.read(file);
-    const name = posix.basename(file);
+    const refer = (target) =>
+      count(`${moved(file)} -> ${target.startsWith("folder ") ? `folder ${moved(target.slice(7))}` : moved(target)}`);
     if (CODE.test(file))
       for (const [, url, , spelling] of text.matchAll(/(new URL\(\s*)?(["'`])(\.\.?(?:\/[^"'`\n$*]*)?)\2/g)) {
         // "." and "./" alone are data far more often than paths; `new URL` says which it is.
         if (!url && /^\.\.?\/?$/.test(spelling)) continue;
         const target = locate(file, spelling);
-        if (target) count(`${name} -> ${posix.basename(target)}`);
+        if (target) refer(target);
         else missing += 1;
       }
     if (RECORDS.test(file)) continue;
@@ -341,11 +351,11 @@ function referencesOf(tree, src) {
     if (nearSource)
       for (const [, , path] of loaded.matchAll(/(["'`])([\w-]+(?:\/[\w-]+)*\.(?:ts|js))\1/g)) {
         const target = `${src}/${path.replace(/\.js$/, ".ts")}`;
-        if (files.has(target)) count(`${name} -> ${posix.basename(target)}`);
+        if (files.has(target)) refer(target);
       }
     for (const [path] of loaded.matchAll(/(?<![\w-])packages\/[\w-]+\/(?:src|dist)\/[\w./-]*?\.(?:ts|js)(?![\w-])/g)) {
       const target = files.has(path) ? path : files.has(built(path)) ? built(path) : undefined;
-      if (target) count(`${name} -> ${posix.basename(target)}`);
+      if (target) refer(target);
       else missing += 1;
     }
   }
@@ -387,34 +397,65 @@ function skeleton(file, text) {
   return `${tokens.join(" ")}\n${[...comments.values()].join("\n")}`;
 }
 
+/**
+ * A move is a file that left one path and arrived at another under the same name. A name that left or arrived twice is
+ * reported, never paired by guess.
+ */
+function pairsOf(left, arrived, problems) {
+  const byName = (files) => Map.groupBy(files, (file) => posix.basename(file));
+  const [from, to] = [byName(left), byName(arrived)];
+  const pairs = new Map();
+  for (const name of new Set([...from.keys(), ...to.keys()])) {
+    const [was, is] = [from.get(name) ?? [], to.get(name) ?? []];
+    if (was.length === 1 && is.length === 1) pairs.set(was[0], is[0]);
+    else if (was.length && is.length)
+      problems.push(`difference\tmore than one file of this name\t${[...was, ...is].join(", ")}`);
+    else for (const file of [...was, ...is]) problems.push(`difference\t${was.length ? "D" : "A"}\t${file}`);
+  }
+  return pairs;
+}
+
+/** m: old path -> new path. A folder that is gone moved where all its files went, if they kept their places in it. */
+function movedBy(pairs, before, after) {
+  const there = new Set(after.files.flatMap((file) => foldersOf(file)));
+  return (path) => {
+    if (pairs.has(path)) return pairs.get(path);
+    if (there.has(path)) return path;
+    const folders = new Set(
+      before.files
+        .filter((file) => file.startsWith(`${path}/`))
+        .map((file) => {
+          const inside = file.slice(path.length);
+          const to = pairs.get(file) ?? file;
+          return to.endsWith(inside) ? to.slice(0, -inside.length) : undefined;
+        }),
+    );
+    const [folder] = folders;
+    return folders.size === 1 && folder !== undefined ? folder : path;
+  };
+}
+
 function verify(root, src, ref) {
   const before = snapshot(root, ref);
-  const after = snapshot(root);
-  const problems = [];
-  const old = referencesOf(before, src);
-  const now = referencesOf(after, src);
-  for (const key of new Set([...old.found.keys(), ...now.found.keys()])) {
-    const [was, is] = [old.found.get(key) ?? 0, now.found.get(key) ?? 0];
-    if (was !== is) problems.push(`target\t${key}\t${was} -> ${is}`);
-  }
-  if (old.missing !== now.missing) problems.push(`unresolved\t${old.missing} -> ${now.missing}`);
-  // A move is a file that left one path and arrived at another under the same name; names are unique in the table.
   git(root, "add", "--intent-to-add", "--all");
   const status = git(root, "diff", "--name-status", "--no-renames", "-z", ref, "--").split("\0").filter(Boolean);
+  const after = snapshot(root);
+  const problems = [];
   const changes = { A: [], D: [], M: [] };
   for (let at = 0; at < status.length; at += 2) {
     const [kind, file] = [status[at], status[at + 1]];
     if (changes[kind]) changes[kind].push(file);
     else problems.push(`difference\t${kind}\t${file}`);
   }
-  const pairs = changes.M.map((file) => [file, file]);
-  for (const to of changes.A) {
-    const at = changes.D.findIndex((from) => posix.basename(from) === posix.basename(to));
-    if (at < 0) problems.push(`difference\tA\t${to}`);
-    else pairs.push([changes.D.splice(at, 1)[0], to]);
+  const moves = pairsOf(changes.D, changes.A, problems);
+  const old = referencesOf(before, src, movedBy(moves, before, after));
+  const now = referencesOf(after, src, (path) => path);
+  for (const key of new Set([...old.found.keys(), ...now.found.keys()])) {
+    const [was, is] = [old.found.get(key) ?? 0, now.found.get(key) ?? 0];
+    if (was !== is) problems.push(`target\t${key}\t${was} -> ${is}`);
   }
-  for (const from of changes.D) problems.push(`difference\tD\t${from}`);
-  for (const [from, to] of pairs)
+  if (old.missing !== now.missing) problems.push(`unresolved\t${old.missing} -> ${now.missing}`);
+  for (const [from, to] of [...changes.M.map((file) => [file, file]), ...moves])
     if (skeleton(from, before.read(from)) !== skeleton(to, after.read(to)))
       problems.push(`difference\tmore than strings changed\t${to}`);
   const total = [...now.found.values()].reduce((sum, value) => sum + value, 0);
