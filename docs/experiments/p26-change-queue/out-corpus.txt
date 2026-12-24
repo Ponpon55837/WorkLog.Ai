@@ -1,0 +1,14 @@
+writes observed: 3939, documents marked: 2436, parts changed: 7781
+uncovered: 0
+exit 0
+== WITHOUT=session_links
+writes observed: 3939, documents marked: 2436, parts changed: 13822
+FAIL uncovered refs: 712, e.g. each role once link
+FAIL uncovered adjacency: 6428, e.g. each role once link
+uncovered: see above
+exit 1
+== WITHOUT=projects
+writes observed: 3939, documents marked: 2436, parts changed: 7783
+FAIL uncovered adjacency: 712, e.g. links seed 1 project
+uncovered: see above
+exit 1
