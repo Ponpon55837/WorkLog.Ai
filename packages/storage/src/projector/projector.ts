@@ -1,12 +1,13 @@
 /*
  * The core of a projection (#659): tables derived from the fact tables that the change queue (`record_changes`) keeps
  * equal to a rebuild from the facts, however writes and slices are ordered or interrupted. One rule for every
- * projection, one short IMMEDIATE transaction per slice. The callers pass the projections they run; there is no
- * registry. Building, reset and the triggers of a sweep are not here.
+ * projection, one short IMMEDIATE transaction per slice. A projection with no state row is to be built: its first slice
+ * clears it and starts a walk over all owners, and that walk is the build. The callers pass the projections they run.
+ * The triggers of a sweep are not here.
  */
 import type { DatabaseSync, SQLOutputValue, StatementSync } from "node:sqlite";
 import { compareSqlText } from "../sql-text-order.js";
-import { hasSqliteBusyCode } from "../sqlite-errors.js";
+import { hasSqliteBusyCode, hasSqliteResultCode } from "../sqlite-errors.js";
 import { runImmediateTransaction } from "../sqlite-transaction.js";
 
 /** @internal test-only until a product projection is written. */
@@ -31,6 +32,27 @@ export type ProjectionRow = Readonly<Record<string, SQLOutputValue>>;
 export type OwnerColumn = string | { readonly type: string; readonly id: string };
 
 /** @internal test-only until a product projection is written. */
+export interface OwnerBatch {
+  readonly owners: readonly EntityRef[];
+  /** The position after these owners; null when there are no more. */
+  readonly next: string | null;
+}
+
+/**
+ * Why `derive` could not read something of an owner; `derive_failed` is the framework's, for a `derive` that threw.
+ *
+ * @internal test-only until a product projection is written.
+ */
+export type SkipReason =
+  "invalid_json" | "json_null" | "oversized" | "invalid_instant" | "invalid_path" | "derive_failed";
+
+/** @internal test-only until a product projection is written. */
+export interface Derived {
+  readonly rows: Readonly<Record<string, readonly ProjectionRow[]>>;
+  readonly skips?: ReadonlyArray<{ readonly reason: SkipReason; readonly projectId: string | null }>;
+}
+
+/** @internal test-only until a product projection is written. */
 export interface ProjectionDefinition {
   readonly name: string;
   readonly version: number;
@@ -38,6 +60,8 @@ export interface ProjectionDefinition {
   readonly entityTypes: readonly string[];
   /** The tables whose rows the rule compares. Key columns are BINARY text, integers or blobs. */
   readonly tables: readonly string[];
+  /** The tables `onDifference` writes. A reset empties them and `tables`, so none has a DELETE trigger or is referenced. */
+  readonly aggregates: readonly string[];
   /**
    * Per type of an owner: the columns, in every table, that name the owner; where owners of two types may share an id in
    * a table, the type column too. The owner columns are all part of the primary key, so the owners of a key are fixed,
@@ -48,19 +72,17 @@ export interface ProjectionDefinition {
   /**
    * The rows that should exist now for one owner, per table, read from the facts: all of the rows the owner columns
    * would find, with no key twice, and an entry for every table. A source that is gone derives none. It is given no
-   * `op`, revision or stored row.
+   * `op`, revision or stored row, and writes nothing. A throw that is not SQLite's leaves the owner with no rows and a
+   * `derive_failed` skip; SQLite's fails the slice.
    */
-  derive(db: DatabaseSync, owner: EntityRef): Readonly<Record<string, readonly ProjectionRow[]>>;
+  derive(db: DatabaseSync, owner: EntityRef): Derived;
   /**
-   * For an input group (a queue type that changes rows other entities own): at most `limit` owners after the position
-   * `after` (null at the start), and the position after them, null when there are no more.
+   * All owners, for the build: at most `limit` after the position `after` (null at the start), in a keyset order of the
+   * projection's own, so that every owner that exists past a position is in a later batch.
    */
-  expand?(
-    db: DatabaseSync,
-    group: EntityRef,
-    after: string | null,
-    limit: number,
-  ): { readonly owners: readonly EntityRef[]; readonly next: string | null };
+  enumerate(db: DatabaseSync, after: string | null, limit: number): OwnerBatch;
+  /** The same for the owners of an input group (a queue type that changes rows other entities own). */
+  expand?(db: DatabaseSync, group: EntityRef, after: string | null, limit: number): OwnerBatch;
   /** Rows that left and arrived in one table for one owner; a row whose value changed is in both. */
   onDifference?(
     db: DatabaseSync,
@@ -200,17 +222,50 @@ function replaceRows(
   };
 }
 
-/** The one rule, for one owner: each table's rows of the owner become what `derive` gives. */
+/**
+ * `derive`, or for a throw that is not SQLite's: no rows and a `derive_failed` skip. It only reads, so there is nothing
+ * to undo; a SQLite error (busy, full, damaged) would meet the next owner too and fails the slice.
+ */
+function deriveOrSkip(db: DatabaseSync, projection: ProjectionDefinition, owner: EntityRef): Derived {
+  try {
+    return projection.derive(db, owner);
+  } catch (error) {
+    if (hasSqliteResultCode(error)) throw error;
+    return {
+      rows: Object.fromEntries(projection.tables.map((table) => [table, []])),
+      skips: [{ reason: "derive_failed", projectId: null }],
+    };
+  }
+}
+
+/**
+ * The one rule, for one owner: each table's rows of the owner, and its skips, become what `derive` gives, in the
+ * caller's transaction.
+ */
 function applyRule(slice: Slice, projection: ProjectionDefinition, owner: EntityRef): void {
-  const derived = projection.derive(slice.db, owner);
+  const derived = deriveOrSkip(slice.db, projection, owner);
   const owned = ownedBy(projection.sourceKeys[owner.type]!, owner);
   for (const table of projection.tables) {
-    const wanted = derived[table];
+    const wanted = derived.rows[table];
     // A table left out is a fault of the projection, never "no rows": that would delete the owner's rows.
     if (!wanted) throw new Error(`Projection ${projection.name} derived nothing for its table ${table}.`);
     const { removed, added } = replaceRows(slice, table, owned, wanted);
     if (removed.length + added.length > 0) projection.onDifference?.(slice.db, table, removed, added);
   }
+  // The skips of an owner are a set of reasons, kept like one more table of its rows.
+  const skips = new Map(derived.skips?.map((skip) => [skip.reason, skip]));
+  replaceRows(
+    slice,
+    "projection_skips",
+    { where: "name = ? AND entity_type = ? AND entity_id = ?", values: [projection.name, owner.type, owner.id] },
+    [...skips.values()].map(({ reason, projectId }) => ({
+      name: projection.name,
+      entity_type: owner.type,
+      entity_id: owner.id,
+      reason,
+      project_id: projectId,
+    })),
+  );
 }
 
 /** Covers one queue row: passed for its type, recorded as a walk to start over, or the rule run for its entity. */
@@ -264,7 +319,10 @@ function applyChanges(
   return units;
 }
 
-/** One batch of one unfinished walk, from its stored position. Returns the owners the rule ran for. */
+/**
+ * One batch of one unfinished walk, from its stored position. The walk over all owners has the empty type, which no queue
+ * type has, so it comes before the walks of input groups. Returns the owners the rule ran for.
+ */
 function applyWalk(slice: Slice, projection: ProjectionDefinition, maxEntities: number): number {
   const { db } = slice;
   const walk = db
@@ -274,7 +332,10 @@ function applyWalk(slice: Slice, projection: ProjectionDefinition, maxEntities: 
     )
     .get(projection.name) as (EntityRef & { position: string | null }) | undefined;
   if (!walk) return 0;
-  const { owners, next } = projection.expand!(db, { type: walk.type, id: walk.id }, walk.position, maxEntities);
+  const { owners, next } =
+    walk.type === ""
+      ? projection.enumerate(db, walk.position, maxEntities)
+      : projection.expand!(db, { type: walk.type, id: walk.id }, walk.position, maxEntities);
   for (const owner of owners) applyRule(slice, projection, owner);
   const step =
     next === null
@@ -300,6 +361,46 @@ function reclaim(db: DatabaseSync, maxEntities: number): void {
   ).run(maxEntities);
 }
 
+interface State {
+  readonly version: number;
+  readonly last_revision: number;
+}
+
+function stateOf(db: DatabaseSync, name: string): State | undefined {
+  return db.prepare("SELECT version, last_revision FROM projection_state WHERE name = ?").get(name) as
+    State | undefined;
+}
+
+/**
+ * Forgets what a projection holds, in the caller's transaction: its tables, aggregates, walks, skips and state row are
+ * emptied, so its next slice builds it from the facts. A projection stored at a higher version is left as it is.
+ *
+ * @internal test-only until the rebuild command and the writers that need a reset use it.
+ */
+export function resetProjection(db: DatabaseSync, projection: ProjectionDefinition): void {
+  if ((stateOf(db, projection.name)?.version ?? 0) > projection.version) return;
+  for (const table of [...projection.tables, ...projection.aggregates]) db.exec(`DELETE FROM ${table}`);
+  for (const table of ["projection_walks", "projection_skips", "projection_state"]) {
+    db.prepare(`DELETE FROM ${table} WHERE name = ?`).run(projection.name);
+  }
+}
+
+/**
+ * The start of a build, in the caller's IMMEDIATE transaction: reset, a checkpoint at the present revision (whatever is
+ * written from now on is queued above it) and a walk over all owners.
+ */
+function begin(db: DatabaseSync, projection: ProjectionDefinition): State {
+  resetProjection(db, projection);
+  db.prepare(
+    `INSERT INTO projection_state (name, version, last_revision)
+     VALUES (?, ?, (SELECT data_revision FROM change_revisions WHERE singleton = 1))`,
+  ).run(projection.name, projection.version);
+  db.prepare("INSERT INTO projection_walks (name, entity_type, entity_id, position) VALUES (?, '', '', NULL)").run(
+    projection.name,
+  );
+  return stateOf(db, projection.name)!;
+}
+
 /** @internal test-only until the sweep is written. */
 export interface SliceOptions {
   readonly maxEntities: number;
@@ -314,7 +415,8 @@ export type SliceResult = { readonly busy: true } | { readonly busy: false; read
 /**
  * One slice: one IMMEDIATE transaction, one projection, one kind of work, then one bounded reclaim (also when the
  * projection did not move or may not be written). It never waits for the write lock: another writer makes it `busy`.
- * Only a projection stored at this definition's version is written.
+ * A projection with no state row, or stored at a lower version, begins its build first; one stored at a higher version is
+ * not written at all.
  *
  * @internal test-only until the sweep is written.
  */
@@ -328,11 +430,10 @@ export function runProjectionSlice(
   db.exec("PRAGMA busy_timeout = 0");
   try {
     const units = runImmediateTransaction(db, () => {
-      const state = db
-        .prepare("SELECT last_revision FROM projection_state WHERE name = ? AND version = ?")
-        .get(projection.name, projection.version) as { last_revision: number } | undefined;
+      let state = stateOf(db, projection.name);
+      if (!state || state.version < projection.version) state = begin(db, projection);
       let done = 0;
-      if (state) {
+      if (state.version === projection.version) {
         const slice = sliceOf(db);
         done =
           work === "changes"
