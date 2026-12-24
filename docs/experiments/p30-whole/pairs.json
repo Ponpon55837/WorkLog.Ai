@@ -1,0 +1,206 @@
+{
+  "wired": {
+    "1 void of one of two contradictions, hidden reminder: comes back once, then stays hidden": [
+      "review hidden",
+      "review shown",
+      "review hidden"
+    ],
+    "2 the only change is a time (a confirmation is voided, the related Sessions stay the same)": [
+      "stale hidden",
+      "stale shown"
+    ],
+    "3 page hidden: a voided source of doubt less, an unknown Session, a related one": [
+      "hidden",
+      "hidden",
+      "shown",
+      "shown"
+    ],
+    "4 a correction on two computers after the completion time moved: the earliest time joins": [
+      "in doubt",
+      "settled",
+      "settled",
+      "settled"
+    ],
+    "5 opposite corrections on two computers: both withdrawn": [
+      "settled",
+      "settled",
+      "0 live reports"
+    ],
+    "6 a Session's report ahead of the clock, the person confirms, then a new contradiction completes between": [
+      "settled",
+      "settled",
+      "none"
+    ],
+    "6b the same after the Session ahead of the clock was voided": [
+      "settled",
+      "none"
+    ],
+    "6c a file from a computer whose clock is a year ahead, then confirmed and contradicted here": [
+      "settled",
+      "none"
+    ],
+    "7 a contradiction completed before the confirmation but reported after it (never seen by the person)": [
+      "settled",
+      "none"
+    ],
+    "8 the same, the contradiction arrives from another computer after the confirmation": [
+      "settled",
+      "settled"
+    ],
+    "9 the revision a decision was made on, after a report, a void, a restore and a withdrawal": [
+      "new answer, same revision",
+      "new answer, same revision",
+      "new answer, same revision",
+      "new answer, new revision",
+      "new answer, same revision"
+    ],
+    "10 voided on one computer, only linked later on the other": [
+      "live",
+      "live"
+    ],
+    "10b the same with only a report later on the other": [
+      "live"
+    ],
+    "11 a convention is withdrawn by a contradiction on one computer; the other imports it": [
+      "none",
+      "convention",
+      "none",
+      "convention"
+    ],
+    "12 a voided Session's contradiction in the other readers: timeline events, search order factors": [
+      "settled",
+      "1 by LIVE_FEEDBACK_SQL"
+    ],
+    "13 a hidden doubt is settled, its confirmation is voided: the doubt is back and still hidden": [
+      "none",
+      "review hidden"
+    ],
+    "14 a hidden doubt, the same report arrives with an earlier time": [
+      "review hidden",
+      "review shown"
+    ],
+    "15 the same Session said both on two computers (a conflict), then the person confirms": [
+      "in doubt",
+      "2 live reports",
+      "settled"
+    ],
+    "16 a report withdrawn here comes back in an older file": [
+      "settled",
+      "1 live reports"
+    ],
+    "17 a Session corrects itself twice": [
+      "in doubt",
+      "1 live reports"
+    ],
+    "18 a contradiction ahead of the clock is shown and confirmed": [
+      "in doubt",
+      "settled"
+    ],
+    "19 a settled contradiction is voided while a newer one is hidden": [
+      "review hidden",
+      "review hidden"
+    ]
+  },
+  "start": {
+    "1 void of one of two contradictions, hidden reminder: comes back once, then stays hidden": [
+      "review hidden",
+      "review shown",
+      "review hidden"
+    ],
+    "2 the only change is a time (a confirmation is voided, the related Sessions stay the same)": [
+      "stale hidden",
+      "stale shown"
+    ],
+    "3 page hidden: a voided source of doubt less, an unknown Session, a related one": [
+      "hidden",
+      "shown",
+      "shown",
+      "shown"
+    ],
+    "4 a correction on two computers after the completion time moved: the earliest time joins": [
+      "in doubt",
+      "settled",
+      "in doubt",
+      "in doubt"
+    ],
+    "5 opposite corrections on two computers: both withdrawn": [
+      "settled",
+      "settled",
+      "2 live reports"
+    ],
+    "6 a Session's report ahead of the clock, the person confirms, then a new contradiction completes between": [
+      "settled",
+      "in doubt",
+      "review shown"
+    ],
+    "6b the same after the Session ahead of the clock was voided": [
+      "in doubt",
+      "review shown"
+    ],
+    "6c a file from a computer whose clock is a year ahead, then confirmed and contradicted here": [
+      "in doubt",
+      "review shown"
+    ],
+    "7 a contradiction completed before the confirmation but reported after it (never seen by the person)": [
+      "settled",
+      "none"
+    ],
+    "8 the same, the contradiction arrives from another computer after the confirmation": [
+      "settled",
+      "settled"
+    ],
+    "9 the revision a decision was made on, after a report, a void, a restore and a withdrawal": [
+      "new answer, new revision",
+      "same answer, same revision",
+      "same answer, same revision",
+      "new answer, new revision",
+      "new answer, new revision"
+    ],
+    "10 voided on one computer, only linked later on the other": [
+      "live",
+      "live"
+    ],
+    "10b the same with only a report later on the other": [
+      "live"
+    ],
+    "11 a convention is withdrawn by a contradiction on one computer; the other imports it": [
+      "none",
+      "none",
+      "none",
+      "none"
+    ],
+    "12 a voided Session's contradiction in the other readers: timeline events, search order factors": [
+      "in doubt",
+      "1 by LIVE_FEEDBACK_SQL"
+    ],
+    "13 a hidden doubt is settled, its confirmation is voided: the doubt is back and still hidden": [
+      "none",
+      "none"
+    ],
+    "14 a hidden doubt, the same report arrives with an earlier time": [
+      "review hidden",
+      "review hidden"
+    ],
+    "15 the same Session said both on two computers (a conflict), then the person confirms": [
+      "in doubt",
+      "2 live reports",
+      "settled"
+    ],
+    "16 a report withdrawn here comes back in an older file": [
+      "settled",
+      "2 live reports"
+    ],
+    "17 a Session corrects itself twice": [
+      "settled",
+      "2 live reports"
+    ],
+    "18 a contradiction ahead of the clock is shown and confirmed": [
+      "in doubt",
+      "settled"
+    ],
+    "19 a settled contradiction is voided while a newer one is hidden": [
+      "review hidden",
+      "review shown"
+    ]
+  }
+}
