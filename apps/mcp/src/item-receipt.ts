@@ -12,6 +12,8 @@ import {
   skippedReceipt,
   storedInstant,
   type ReceiptSurroundings,
+  codeOnly,
+  codeReceipt,
 } from "./receipt-blocks.js";
 import {
   BOOL,
@@ -62,6 +64,7 @@ const VOID_EVIDENCE_SHAPES = {
 
 const ATTACH_EVIDENCE_SHAPES = {
   evidence_attached: evidenceShape("evidence_attached"),
+  idempotency_conflict: codeOnly("idempotency_conflict"),
   not_found: NOT_FOUND,
   skipped: SKIPPED,
 } as const satisfies Record<AttachEvidenceResult["outcome"], Shape>;
@@ -96,6 +99,7 @@ export function toEvidenceVoidReceipt(
 export function toEvidenceReceipt(result: AttachEvidenceResult, around: ReceiptSurroundings): Record<string, unknown> {
   if (result.outcome === "not_found") return notFoundReceipt(around);
   if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "idempotency_conflict") return codeReceipt(result.outcome, around);
   const receipt = new Receipt(ATTACH_EVIDENCE_SHAPES.evidence_attached);
   receipt.put("outcome", result.outcome);
   receipt.put("duplicate", result.duplicate);
@@ -162,6 +166,7 @@ const WRITTEN_KNOWLEDGE = {
 
 const RECORD_KNOWLEDGE_SHAPES = {
   knowledge_recorded: { outcome: oneOf("knowledge_recorded"), duplicate: BOOL, ...WRITTEN_KNOWLEDGE },
+  idempotency_conflict: codeOnly("idempotency_conflict"),
   not_found: NOT_FOUND,
   skipped: SKIPPED,
 } as const satisfies Record<RecordKnowledgeResult["outcome"], Shape>;
@@ -215,6 +220,7 @@ export function toKnowledgeRecordReceipt(
 ): Record<string, unknown> {
   if (result.outcome === "not_found") return notFoundReceipt(around);
   if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "idempotency_conflict") return codeReceipt(result.outcome, around);
   const receipt = new Receipt(RECORD_KNOWLEDGE_SHAPES.knowledge_recorded);
   receipt.put("outcome", result.outcome);
   receipt.put("duplicate", result.duplicate);

@@ -30,6 +30,8 @@ import {
   skippedReceipt,
   storedInstant,
   type ReceiptSurroundings,
+  codeOnly,
+  codeReceipt,
 } from "./receipt-blocks.js";
 import {
   BOOL,
@@ -202,20 +204,11 @@ function putCleanupRequest(
   for (const key of CLEANUP_COUNTS) receipt.put(`request.${key}`, count(request[key]));
 }
 
-/** An answer that is only a code: the description says what each means and what to do. */
-const codeOnly = (outcome: string) => ({ outcome: oneOf(outcome), server: SERVER });
 /** A refusal the request's state decides alone, so the state is the reason. */
 const refusedByStatus = (outcome: string, statuses: readonly string[]) => ({
   ...codeOnly(outcome),
   status: oneOf(...statuses),
 });
-
-function codeReceipt(outcome: string, around: ReceiptSurroundings): Record<string, unknown> {
-  const receipt = new Receipt(codeOnly(outcome));
-  receipt.put("outcome", outcome);
-  putServer(receipt, around.server);
-  return receipt.value;
-}
 
 function statusReceipt(
   shape: ReturnType<typeof refusedByStatus>,

@@ -175,7 +175,7 @@ async function saveKnowledge(): Promise<void> {
         });
         if (recorded.outcome !== "knowledge_recorded") {
           useKnowledgeEditorStore().knowledgeEditorError =
-            recorded.outcome === "skipped" ? recorded.reason : t("knowledge.theSourceSessionNoLonger");
+            recorded.outcome === "not_found" ? t("knowledge.theSourceSessionNoLonger") : recorded.reason;
           return;
         }
         knowledgeId = recorded.knowledge.id;

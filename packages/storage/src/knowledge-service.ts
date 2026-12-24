@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
 import { KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
 import { storedKnowledgeSnapshotSchema } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
@@ -69,7 +70,7 @@ import {
 } from "./sqlite-transaction.js";
 import { readAuditPage, readFeedbackPage, readHistoryCursorPage } from "./knowledge-history-pages.js";
 import { keysetScope } from "./query/keyset.js";
-import { cleanList, knowledgeColumns, parseJson, toKnowledge } from "./session-record-codecs.js";
+import { cleanList, knowledgeColumns, parseJson, toKnowledge, withKnowledgeDefaults } from "./session-record-codecs.js";
 import type { KnowledgeRow } from "./session-record-codecs.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { redactStoredCopy } from "./stored-json-shapes.js";
@@ -1292,6 +1293,14 @@ export class KnowledgeService {
           )
           .get(project.id, input.idempotencyKey) as KnowledgeRow | undefined;
         if (existing) {
+          const asked = { ...sanitizedContent.value, sessionId: input.sessionId, kind: input.kind };
+          if (!this.asksAsCreated(existing.id, project.id, asked, input.supersedesId)) {
+            return {
+              outcome: "idempotency_conflict",
+              reason:
+                "這個 idempotencyKey 已經記錄過內容不同的 Knowledge；這次沒有寫入。要另外記錄請換一個 idempotencyKey。",
+            };
+          }
           return {
             outcome: "knowledge_recorded",
             duplicate: true,
@@ -1387,6 +1396,48 @@ export class KnowledgeService {
       });
     };
     return writeFor(this.db, decision, write);
+  }
+
+  /**
+   * Whether a record request asks for what its key already stored, read from the creation audit because the item may
+   * have been edited since; both sides under today's masking. A supersedesId naming nothing here stores nothing, so it
+   * asks for none. Without a creation record there is nothing to compare, so it counts as the same.
+   */
+  private asksAsCreated(
+    knowledgeId: string,
+    projectId: string,
+    asked: Pick<KnowledgeRecord, "sessionId" | "kind" | "title" | "body" | "tags" | "references" | "appliesTo">,
+    supersedesId: string | undefined,
+  ): boolean {
+    const audit = this.db
+      .prepare(
+        `SELECT after_json FROM knowledge_audit WHERE knowledge_id = ? AND action = 'created'
+         ORDER BY sequence LIMIT 1`,
+      )
+      .get(knowledgeId) as { after_json: string } | undefined;
+    if (!audit) return true;
+    const created = withKnowledgeDefaults(JSON.parse(audit.after_json) as KnowledgeRecord);
+    const namesNothing =
+      supersedesId !== undefined &&
+      supersedesId !== created.supersedesId &&
+      !this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(supersedesId, projectId);
+    const content = (record: KnowledgeRecord) => {
+      const { value } = redactStoredCopy("knowledge_audit", "after_json", record);
+      return [
+        value.sessionId,
+        value.kind,
+        value.title,
+        value.body,
+        value.tags,
+        value.references,
+        value.appliesTo,
+        value.supersedesId,
+      ];
+    };
+    return isDeepStrictEqual(
+      content(created),
+      content({ ...created, ...asked, supersedesId: namesNothing ? undefined : supersedesId }),
+    );
   }
 
   public updateKnowledge(

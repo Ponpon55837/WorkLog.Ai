@@ -287,6 +287,7 @@ import { createPageInfo } from "./pagination.js";
 import { GraphBuilder } from "./graph-builder.js";
 import { KnowledgeRepository } from "./knowledge-repository.js";
 import { registerListSearchFunctions } from "./list-search-scan.js";
+import { wellFormed } from "./outstanding-item-membership.js";
 import { atWrite, writeFor } from "./observation-stamp.js";
 import { repositoryProjects } from "./followed-checkout.js";
 import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
@@ -2285,7 +2286,7 @@ export class WorkIntelligenceStore {
     const project = decision.project;
     const kindResult = redactText(input.kind.trim());
     const referenceResult = redactText(input.reference.trim());
-    const summaryResult = input.summary?.trim() ? redactText(input.summary.trim()) : undefined;
+    const summaryResult = input.summary?.trim() ? redactText(wellFormed(input.summary.trim())) : undefined;
     const redactions = combineRedactionSummaries(
       kindResult.redactions,
       referenceResult.redactions,
@@ -2298,6 +2299,14 @@ export class WorkIntelligenceStore {
         .prepare("SELECT * FROM evidence WHERE session_id = ? AND kind = ? AND reference = ?")
         .get(input.sessionId, kind, reference) as EvidenceRow | undefined;
       if (existing) {
+        // A voided record answers as it is; otherwise the same reference with another summary is another observation.
+        const stored = existing.summary ? redactText(existing.summary).value : undefined;
+        if (!existing.voided_at && stored !== (summaryResult?.value || undefined)) {
+          return {
+            outcome: "idempotency_conflict",
+            reason: "這筆紀錄已有相同 reference 的證據，內容不同；若是新的觀察請用不同的 reference。",
+          };
+        }
         return { outcome: "evidence_attached", duplicate: true, evidence: toEvidence(existing), redactions };
       }
 
