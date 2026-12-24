@@ -140,12 +140,20 @@ type DecisionRow = {
 
 /**
  * The review state of a row a write keeps under `origin`. A corrected origin moves a row nobody judged to the new
- * origin's default. The verdict test is narrower than `DECISION_VERDICT_SQL`: its autonomous clause reads the state
- * the old origin left, and an open request holds no verdict yet.
+ * origin's default, without the time an overturned verdict left on it. `confirmed` alone is no verdict, because it is
+ * also the default of the other origins; `rejected` and `promoted` are never a default, and `pending` never a verdict.
+ * An open request on a pending row holds no verdict yet, which is why this is narrower than `DECISION_VERDICT_SQL`.
  */
-function keptReviewStatus(row: DecisionRow, origin: SessionDecisionRecord["origin"]): SessionDecisionReviewStatus {
-  const judged = row.reviewed_at !== null || row.knowledge_id !== null || row.review_request_id !== null;
-  return judged || origin === row.origin ? row.review_status : defaultReviewStatus(origin);
+function keptReview(
+  row: DecisionRow,
+  origin: SessionDecisionRecord["origin"],
+): [status: SessionDecisionReviewStatus, reviewedAt: string | null] {
+  const judged =
+    row.review_status === "rejected" ||
+    row.review_status === "promoted" ||
+    (row.review_status === "confirmed" &&
+      (row.reviewed_at !== null || row.knowledge_id !== null || row.review_request_id !== null));
+  return judged || origin === row.origin ? [row.review_status, row.reviewed_at] : [defaultReviewStatus(origin), null];
 }
 
 function readDecisionRows(db: DatabaseSync, sessionId: string): DecisionRow[] {
@@ -221,7 +229,7 @@ export function replaceSessionDecisions(
     [...existing.map((row) => row.position), ...Array(decisions.length + retired.length).keys()],
   );
   const keep = db.prepare(
-    "UPDATE session_decisions SET position = ?, text = ?, origin = ?, review_status = ?, retired_at = NULL WHERE id = ?",
+    "UPDATE session_decisions SET position = ?, text = ?, origin = ?, review_status = ?, reviewed_at = ?, retired_at = NULL WHERE id = ?",
   );
   const retire = db.prepare(
     "UPDATE session_decisions SET position = ?, retired_at = COALESCE(retired_at, ?) WHERE id = ?",
@@ -235,7 +243,7 @@ export function replaceSessionDecisions(
     if (previous) {
       // A re-finalize without an explicit origin must not wash a recorded origin back to unspecified.
       const origin = decision.origin === "unspecified" ? previous.origin : decision.origin;
-      keep.run(position, decision.text, origin, keptReviewStatus(previous, origin), previous.id);
+      keep.run(position, decision.text, origin, ...keptReview(previous, origin), previous.id);
       return;
     }
     insert.run(
