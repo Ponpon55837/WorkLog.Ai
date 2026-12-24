@@ -17,6 +17,7 @@ import type {
   SystemAgentConnections,
   UserServiceStatus,
 } from "@work-intelligence/core";
+import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { satisfiesNodeRange, unsupportedNodeMessage } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
 import { DEFAULT_SERVER_PORT } from "./server-port.js";
 import { getSqliteRuntimeStatus } from "./sqlite-runtime.js";
@@ -630,7 +631,7 @@ export function nodeFinding(nodeVersion: string, sqlite: SqliteProbe): DoctorFin
     ? "缺少內建的 node:sqlite"
     : !sqlite.fts5
       ? "SQLite 缺少搜尋索引需要的 FTS5"
-      : unsupportedNodeMessage(SUPPORTED_NODE_RANGE, nodeVersion) !== undefined
+      : unsupportedNodeMessage(SUPPORTED_NODE_RANGE, nodeVersion, processLanguage()) !== undefined
         ? `目前版本不在支援範圍 ${SUPPORTED_NODE_RANGE}`
         : undefined;
   const walReset = sqlite.version ? getSqliteRuntimeStatus(sqlite.version) : undefined;

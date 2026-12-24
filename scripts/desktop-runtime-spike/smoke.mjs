@@ -28,6 +28,7 @@ import {
   UNSUPPORTED_NODE_EXIT_CODE,
   unsupportedNodeMessage,
 } from "../../plugins/work-intelligence/scripts/node-range.mjs";
+import { processLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
 import { median, parseSpikeArguments, platformTag, readJson, repositoryRoot } from "./common.mjs";
 import {
   McpSession,
@@ -537,6 +538,7 @@ async function main() {
     const refusal = unsupportedNodeMessage(
       readEnginesNode(join(repositoryRoot, "package.json")),
       info.nodeVersion ?? "",
+      processLanguage(),
     );
     let verification = {};
     let starts = {};

@@ -5,7 +5,7 @@ import { hookResponseForUnsupportedNode as gate } from "../../plugins/work-intel
 const RANGE = (
   JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { engines: { node: string } }
 ).engines.node;
-const hookResponseForUnsupportedNode = (raw: string, version: string) => gate(RANGE, raw, version);
+const hookResponseForUnsupportedNode = (raw: string, version: string) => gate(RANGE, raw, version, "zh-TW");
 
 const payload = (event: string, extra: Record<string, unknown> = {}): string =>
   JSON.stringify({ hook_event_name: event, ...extra });

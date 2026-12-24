@@ -35,6 +35,8 @@ export function createMcpRuntimeFixture(repositoryRoot: string): string {
     join(repositoryRoot, "plugins/work-intelligence/scripts/node-range.mjs"),
     'export const runtime = "node-range";\n',
   );
+  for (const module of ["display-language.mjs", "desktop-integration.mjs"])
+    writeFileSync(join(repositoryRoot, "plugins/work-intelligence/scripts", module), "export const fixture = true;\n");
   finalizeMcpRuntimeFixture(repositoryRoot);
   return repositoryRoot;
 }
