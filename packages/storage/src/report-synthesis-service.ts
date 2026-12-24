@@ -1040,7 +1040,10 @@ export class ReportSynthesisService {
         const startedAt = nowIso();
         this.db
           .prepare(
-            "UPDATE report_synthesis_requests SET status = 'processing', started_at = ? WHERE id = ? AND status = 'pending'",
+            // `read_revision` is the counter before this write, so a source changed later has a greater `content_seq`.
+            `UPDATE report_synthesis_requests SET status = 'processing', started_at = ?,
+               read_revision = (SELECT data_revision FROM change_revisions WHERE singleton = 1)
+             WHERE id = ? AND status = 'pending'`,
           )
           .run(startedAt, request.id);
         request.status = "processing";

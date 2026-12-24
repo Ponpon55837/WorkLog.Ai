@@ -403,7 +403,7 @@ export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, r
   // import clears it when the file replaces the commit or the branch (`UPDATE` in `importProjectData`). Older files that
   // carry the column are read and the value is dropped (`PROJECT_DATA_LEGACY_COLUMNS`).
   // `request_fingerprint` is what a repeat of a call to this database is compared with.
-  sessions: ["change_seq", "checkout", "receipt_revision", "request_fingerprint", "walk_seq"],
+  sessions: ["change_seq", "checkout", "content_seq", "receipt_revision", "request_fingerprint", "walk_seq"],
   knowledge: ["change_seq", "walk_seq"],
   evidence: ["walk_seq"],
   session_links: ["walk_seq"],
@@ -415,6 +415,6 @@ export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, r
   knowledge_page_versions: ["walk_seq"],
   outstanding_items: ["walk_seq"],
   outstanding_cleanup_requests: ["walk_seq"],
-  report_synthesis_requests: ["walk_seq"],
+  report_synthesis_requests: ["read_revision", "walk_seq"],
   metadata_backfill_requests: ["walk_seq"],
 };

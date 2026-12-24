@@ -169,6 +169,14 @@
       },
       "issue": "#659",
       "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+    },
+    {
+      "to": {
+        "fixture": "a357596ff193351bd6cb126c88fdffed",
+        "sessions": 5000
+      },
+      "issue": "#659",
+      "reason": "The stored schema gained the content order of a Session and the read order of a report"
     }
   ],
   "getContext (large report source request)": [
@@ -392,6 +400,13 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "bytes": 97919
+      },
+      "issue": "#659",
+      "reason": "The stored schema gained the content order of a Session and the read order of a report"
     }
   ],
   "report Agent context budget": [
@@ -515,6 +530,13 @@
       },
       "issue": "#659",
       "reason": "Hotspots and the hotspot risks of a report are read from the path tables: the first files of each project through the rank index, a range by its own rows, previews per listed path"
+    },
+    {
+      "to": {
+        "bytes": 385278
+      },
+      "issue": "#659",
+      "reason": "The stored schema gained the content order of a Session and the read order of a report"
     }
   ],
   "report Agent context later page": [
@@ -633,6 +655,13 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "bytes": 97915
+      },
+      "issue": "#659",
+      "reason": "The stored schema gained the content order of a Session and the read order of a report"
     }
   ],
   "getAttention (suppressed preferences)": [
@@ -4925,6 +4954,15 @@
       },
       "issue": "#659",
       "reason": "Related pending items are read from the newest 2,000 by their walk order instead of every match"
+    },
+    {
+      "to": {
+        "rows": 32813,
+        "bytes": 2371365,
+        "vmSteps": 3833877
+      },
+      "issue": "#659",
+      "reason": "The stored schema gained the content order of a Session and the read order of a report"
     }
   ],
   "searchKnowledge (staleness)": [

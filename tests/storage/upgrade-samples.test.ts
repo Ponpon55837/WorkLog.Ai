@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { listViolations } from "../helpers/list-invariant.js";
+import { applyMigrationsThrough } from "../helpers/schema-migration-fixture.js";
 import { expectStampInvariant, stampedTables } from "../helpers/stamp-invariant.js";
 
 type TableFingerprint = { columns: string[]; rows: number; hash: string };
@@ -197,22 +198,16 @@ describe("upgrade sample coverage guard", () => {
 });
 
 describe("migration 68 on a real sample", () => {
-  // The newest real sample is upgraded to schema 67 (68 held back by a marker row), read, then upgraded by 68 alone and
-  // read again: every Session keeps each value it had, change_seq and walk_seq included, and the counter does not move.
+  // The newest real sample is upgraded to schema 67, read, then upgraded by 68 and every later migration and read again:
+  // every Session keeps each value it had, change_seq and walk_seq included, and the counter does not move.
   // The table-hash check below compares the sample with its backup; it cannot see a value 68 itself changed after
   // 47 to 67 had already numbered the rows.
   it("keeps the commit, the branch and both stamps of every Session, value by value", () => {
     const fixture = upgradable.at(-1)!;
     const location = copyFixture(fixture);
-    const held = new DatabaseSync(location.databasePath);
-    // 70 replaces a trigger 68 makes, and 76 makes the Session triggers again with 68's column, so both wait with it.
-    held
-      .prepare(
-        "INSERT INTO schema_migrations (version, name, applied_at) VALUES (68, 'held back', ''), (70, 'held back', ''), (76, 'held back', '')",
-      )
-      .run();
-    held.close();
-    openStore(location).close();
+    const older = new DatabaseSync(location.databasePath);
+    applyMigrationsThrough(older, 67);
+    older.close();
     const read = () =>
       withDatabase(location.databasePath, (db) => ({
         sessions: db
@@ -232,9 +227,6 @@ describe("migration 68 on a real sample", () => {
         (row) => typeof row.commit_sha === "string" && Number(row.walk_seq) > 0 && row.change_seq === 0,
       ),
     ).toBe(true);
-    const marker = new DatabaseSync(location.databasePath);
-    marker.prepare("DELETE FROM schema_migrations WHERE name = 'held back'").run();
-    marker.close();
     openStore(location).close();
     const after = read();
     expect(after.hasCheckout).toBe(true);

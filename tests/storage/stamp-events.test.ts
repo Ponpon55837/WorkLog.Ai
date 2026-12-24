@@ -13,7 +13,7 @@ import { expectStampInvariant } from "../helpers/stamp-invariant.js";
 
 /** Every stamped table and its stamps. */
 const STAMPED: Readonly<Record<string, readonly string[]>> = {
-  sessions: ["walk_seq", "change_seq"],
+  sessions: ["walk_seq", "change_seq", "content_seq"],
   knowledge: ["walk_seq", "change_seq"],
   knowledge_candidates: ["walk_seq"],
   agent_review_request_items: ["walk_seq"],
@@ -326,7 +326,7 @@ describe("the stamp lists", () => {
         .map(({ name }) => [
           name,
           columnsOf(db, name)
-            .filter((column) => ["walk_seq", "change_seq"].includes(column))
+            .filter((column) => ["walk_seq", "change_seq", "content_seq"].includes(column))
             .sort(),
         ])
         .filter(([, stamps]) => stamps!.length > 0),

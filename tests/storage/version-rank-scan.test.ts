@@ -133,6 +133,7 @@ const LEDGER: Record<string, Classification[]> = {
   "schema-migrations.ts knowledge_candidates decided_at": times(2, UPGRADE),
   "schema-migrations.ts outstanding_items position": [UPGRADE],
   "schema-migrations.ts report_synthesis_requests time_zone": times(2, UPGRADE),
+  "project-data-transfer.ts report_synthesis_requests read_revision": [LOCAL],
   "project-data-transfer.ts sessions receipt_revision": [LOCAL],
   "projector/projector.ts ${table} $": [exempt("a projection's own tables: derived from the facts and never exported")],
   "schema-migrations.ts agent_review_request_items decision_sequence": [UPGRADE],

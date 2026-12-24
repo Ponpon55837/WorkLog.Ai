@@ -92,6 +92,23 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }
+  if (version === 77) {
+    db.exec(`DROP TABLE session_paths; DROP TABLE path_stats;
+    ${stampedTableSql(db, {
+      table: "sessions",
+      stamps: ["walk_seq", "change_seq"],
+      previous: ["walk_seq", "change_seq", "content_seq"],
+      changes: MIGRATION_76_CHANGES.sessions,
+    })}
+    ALTER TABLE sessions DROP COLUMN content_seq;
+    DROP TRIGGER trg_stamp_report_synthesis_requests_alone;
+    ALTER TABLE report_synthesis_requests DROP COLUMN read_revision;
+    CREATE TRIGGER trg_stamp_report_synthesis_requests_alone BEFORE UPDATE OF walk_seq ON report_synthesis_requests
+      BEGIN SELECT 1; END;`);
+    db.exec(stampedTableSql(db, { table: "report_synthesis_requests", stamps: ["walk_seq"], previous: ["walk_seq"] }));
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 67) {
     // The inverse of the migration, from the same generator with its two lists exchanged: the generic path below would
     // generate migration 55's text on a database whose `sessions` triggers it has already dropped, and so lose their

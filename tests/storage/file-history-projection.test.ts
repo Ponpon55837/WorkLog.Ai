@@ -390,7 +390,7 @@ describe("file history over the path tables: cost", () => {
     const id = t.finalize(["a.ts"], { status: "failed" });
     const columns = all<{ name: string }>(t.w.db, "PRAGMA table_info(sessions)")
       .map((each) => each.name)
-      .filter((name) => !["walk_seq", "change_seq"].includes(name));
+      .filter((name) => !["walk_seq", "change_seq", "content_seq"].includes(name));
     const own: Record<string, string> = {
       id: "'c' || n",
       idempotency_key: "'c' || n",

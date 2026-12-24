@@ -3618,6 +3618,13 @@ export class ProjectDataTransferService {
         ]),
       ]);
       applyRequestEffects(this.db, plan.requestEffects);
+      // A summary from the file was not read here, so what its request's Agent read on this database says nothing of it.
+      this.db
+        .prepare(
+          `UPDATE report_synthesis_requests SET read_revision = NULL
+           WHERE read_revision IS NOT NULL AND id IN (SELECT value FROM json_each(?))`,
+        )
+        .run(JSON.stringify(written("report_summaries").map(({ row }) => String(row.request_id))));
       revertConfirmations(this.db, plan.reversedConfirmations);
       // After every planned row is in place and before nothing else moves a receipt revision.
       const transferred = plan.pages.imports.settle(plan.pages.transfers);
