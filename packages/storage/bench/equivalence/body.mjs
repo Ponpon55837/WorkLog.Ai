@@ -79,6 +79,7 @@ export const VOLATILE = {
   // getContext answers with the server's clock (`clock.serverTime`), read while the answer is made.
   "knowledge.appliesTo (getContext)": { "[].clock.serverTime": "instant of this read" },
   "getContext (task)": { "[].clock.serverTime": "instant of this read" },
+  "getContext (paths)": { "[].clock.serverTime": "instant of this read" },
   "getContext (task, a week after the last candidate request)": { "[].clock.serverTime": "instant of this read" },
   // The review token binds the instant of the read, in its field `t` only (knowledge-page-service.ts, `kpr2.`); every
   // other field of the token is compared (DECODED opens the token).
