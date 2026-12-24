@@ -11,6 +11,7 @@ import { insertShared } from "../helpers/shared-request.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { pageReadToken, RELEASE_FILES, sectionFile, seedSectionedPage } from "../helpers/knowledge-page-fixture.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 interface ConnectedFixture {
   client: Client;
@@ -96,6 +97,7 @@ async function connectWithSyntheticHistory(
 ): Promise<ConnectedFixture> {
   const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-response-size-"));
   const store = new WorkIntelligenceStore(":memory:");
+  buildProjections(store);
   const project = store.addProject("Synthetic Cedar", projectRoot);
   store.updateProject(project.id, { status: "tracked" });
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -522,6 +524,7 @@ describe("synthetic MCP response-size baseline", () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-response-size-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const store = new WorkIntelligenceStore(":memory:");
+    buildProjections(store);
     cleanups.push(() => store.close());
     const project = store.addProject("Synthetic Pending Project", projectRoot);
     store.updateProject(project.id, { status: "tracked" });
@@ -1399,6 +1402,7 @@ describe("synthetic MCP response-size baseline", () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-response-size-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const store = new WorkIntelligenceStore(":memory:");
+    buildProjections(store);
     cleanups.push(() => store.close());
     const project = store.addProject("Synthetic Agent Review Project", projectRoot);
     store.updateProject(project.id, { status: "tracked" });
@@ -1464,6 +1468,7 @@ describe("synthetic MCP response-size baseline", () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-knowledge-size-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const store = new WorkIntelligenceStore(":memory:");
+    buildProjections(store);
     cleanups.push(() => store.close());
     const project = store.addProject("Synthetic Knowledge Review Project", projectRoot);
     store.updateProject(project.id, { status: "tracked" });
@@ -1540,7 +1545,9 @@ describe("synthetic MCP response-size baseline", () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-long-cleanup-identity-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const source = new WorkIntelligenceStore(":memory:");
+    buildProjections(source);
     const imported = new WorkIntelligenceStore(":memory:");
+    buildProjections(imported);
     cleanups.push(
       () => source.close(),
       () => imported.close(),
@@ -1630,10 +1637,13 @@ describe("synthetic MCP response-size baseline", () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-legacy-item-response-size-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const source = new WorkIntelligenceStore(":memory:");
+    buildProjections(source);
     cleanups.push(() => source.close());
     const imported = new WorkIntelligenceStore(":memory:");
+    buildProjections(imported);
     cleanups.push(() => imported.close());
     const roundTrip = new WorkIntelligenceStore(":memory:");
+    buildProjections(roundTrip);
     cleanups.push(() => roundTrip.close());
 
     const project = source.addProject("Synthetic Legacy Items", projectRoot);
@@ -1720,6 +1730,7 @@ describe("synthetic MCP response-size baseline", () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-oversized-item-metadata-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const store = new WorkIntelligenceStore(":memory:");
+    buildProjections(store);
     cleanups.push(() => store.close());
     const project = store.addProject("Synthetic Metadata Project", projectRoot);
     store.updateProject(project.id, { status: "tracked" });
@@ -2502,6 +2513,7 @@ describe("Knowledge candidate continuation response budgets", () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-candidate-response-size-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const store = new WorkIntelligenceStore(":memory:");
+    buildProjections(store);
     cleanups.push(() => store.close());
     const project = store.addProject("Synthetic Candidate Project", projectRoot);
     store.updateProject(project.id, { status: "tracked" });

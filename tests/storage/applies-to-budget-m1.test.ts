@@ -7,6 +7,7 @@ import {
 } from "../../packages/storage/src/applies-to-match.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 // #659 mcp-a round 5, M1 (advice-p1-closeout 1.4): what a path read spends today when the two newest Knowledge rows
 // hold 100 globs of 4,096 characters each that match nothing. Each such row costs about 10.66 million units, so two use
@@ -22,6 +23,7 @@ const globs = (salt: string) =>
 
 function seeded(): { store: WorkIntelligenceStore; db: DatabaseSync; normal: string } {
   const store = new WorkIntelligenceStore(":memory:");
+  buildProjections(store);
   const db = (store as unknown as { db: DatabaseSync }).db;
   const project = store.addProject("Synthetic M1", ROOT);
   store.updateProject(project.id, { status: "tracked" });

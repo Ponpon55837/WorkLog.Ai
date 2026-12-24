@@ -31,6 +31,7 @@ import {
 } from "../../packages/storage/src/list-search-scan.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { isStampColumn } from "../helpers/stamp-invariant.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 const ENTRY = "a".repeat(1_000);
 /** 30 entries of 1,000 characters; the last ends with every near-miss word's tail, so each word matches only there. */
@@ -48,6 +49,7 @@ const cleanups: Array<() => void> = [];
 function trackedStore(): { store: WorkIntelligenceStore; root: string; db: DatabaseSync; projectId: string } {
   const store = new WorkIntelligenceStore(":memory:");
   const root = mkdtempSync(join(tmpdir(), "wi-text-bounds-"));
+  buildProjections(store);
   cleanups.push(
     () => rmSync(root, { recursive: true, force: true }),
     () => store.close(),

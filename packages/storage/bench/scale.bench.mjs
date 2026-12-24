@@ -18,6 +18,7 @@ import {
   statementsSince,
 } from "./lib/finalize-call.mjs";
 import { SCALE_SEED, generateScaleDatabase } from "./lib/synthetic-scale.mjs";
+import { projectionSettler } from "./lib/settle-projections.mjs";
 import { liveViolations, readKnownViolations, repositoryTolerance } from "./lib/work-gates.mjs";
 import {
   acceptanceProblems,
@@ -721,6 +722,8 @@ async function measureTier(tier) {
       candidateRequestId: request.request.id,
       stats: generated.stats,
     };
+    // The path tables are the sweep's to build; a read measured before that would answer from nothing.
+    (await projectionSettler(repositoryRoot))(store);
     // The reads, then finalize, which writes.
     const entries = buildCases(context);
     const timedStarted = performance.now();

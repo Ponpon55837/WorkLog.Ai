@@ -12,6 +12,7 @@ import {
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
 import { WINDOW_REGISTRY } from "../../packages/storage/src/query/window-registry.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 /** The completeness resource is read on demand; it stays small enough to read in one go. */
 const COMPLETENESS_RESOURCE_CHARACTER_LIMIT = 3_000;
@@ -36,6 +37,7 @@ afterEach(async () => {
 async function connect() {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-completeness-"));
   const store = new WorkIntelligenceStore(":memory:");
+  buildProjections(store);
   const project = store.addProject("Synthetic Orchard", root);
   store.updateProject(project.id, { status: "tracked" });
   const server = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION);
