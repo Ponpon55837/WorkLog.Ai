@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { indexSearch } from "../helpers/build-projections.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -229,13 +230,7 @@ describe("database redaction", () => {
           }
         ).count,
       ).toBe(0);
-      expect(
-        (
-          verify.prepare("SELECT COUNT(*) AS count FROM search_dirty WHERE doc_id = ?").get(finalized.session.id) as {
-            count: number;
-          }
-        ).count,
-      ).toBe(0);
+      indexSearch(verify);
       expect(
         (
           verify

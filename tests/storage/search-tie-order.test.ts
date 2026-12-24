@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { SearchRepository } from "../../packages/storage/src/search-repository.js";
+import { indexSearch, rebuildSearch } from "../helpers/build-projections.js";
 import { compareSqlText } from "../../packages/storage/src/sql-text-order.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
@@ -69,22 +70,12 @@ function knowledge(store: WorkIntelligenceStore, key: string, references: string
   return result.knowledge.id;
 }
 
-/** The index as it is, then written again one document at a time, last id first, then rebuilt once and twice. */
-function rewritings(store: WorkIntelligenceStore, ids: { session: string[]; knowledge: string[] }): Array<() => void> {
-  const index = new SearchRepository(store.databaseHandle);
-  const documents = Object.entries(ids)
-    .flatMap(([type, list]) => list.map((id) => [type, id] as const))
-    .sort((left, right) => compareSqlText(right[1], left[1]));
+/** The index as caught up, then rebuilt once and twice. */
+function rewritings(store: WorkIntelligenceStore): Array<() => void> {
   return [
-    () => index.syncIndex(),
-    () => {
-      for (const [type, id] of documents) {
-        store.databaseHandle.prepare("INSERT INTO search_dirty (doc_type, doc_id) VALUES (?, ?)").run(type, id);
-        index.syncIndex();
-      }
-    },
-    () => void index.rebuildIndex(),
-    () => void index.rebuildIndex(),
+    () => indexSearch(store.databaseHandle),
+    () => rebuildSearch(store.databaseHandle),
+    () => rebuildSearch(store.databaseHandle),
   ];
 }
 
@@ -110,7 +101,7 @@ describe("the order of equally ranked search answers", () => {
     for (const write of reversed ? writes.reverse() : writes) write();
     const expected = [...ordered(ids.knowledge), ...ordered(ids.session)];
 
-    for (const rewrite of rewritings(store, ids)) {
+    for (const rewrite of rewritings(store)) {
       rewrite();
       const all = recalled(store, 20);
       expect(new Set(all.map((hit) => hit.score)).size).toBe(1);
@@ -138,7 +129,7 @@ describe("the order of equally ranked search answers", () => {
     };
     const [references, astral, twin] = ids.knowledge as [string, string, string];
 
-    for (const rewrite of rewritings(store, ids)) {
+    for (const rewrite of rewritings(store)) {
       rewrite();
       const index = new SearchRepository(store.databaseHandle);
       const named = new Map(
@@ -175,15 +166,15 @@ describe("the order of equally ranked search answers", () => {
       string,
     ];
     const index = new SearchRepository(store.databaseHandle);
-    index.syncIndex();
-    // 2,000 references of the later id are written before the one of the earlier id; the window holds 2,000 of the 2,001.
+    indexSearch(store.databaseHandle);
+    // 2,000 references of the later id and one of the earlier: the window holds 2,000 of the 2,001, ordered by id.
     store.databaseHandle.exec("DELETE FROM search_paths");
     const insert = store.databaseHandle.prepare(
-      `INSERT INTO search_paths (doc_type, doc_id, project_id, path, basename, weight, doc_date)
-       VALUES ('knowledge', ?, ?, 'src/a.ts', 'a.ts', 1, ?)`,
+      `INSERT INTO search_paths (doc_type, doc_id, path, project_id, basename, weight, doc_date)
+       VALUES ('knowledge', ?, ?, ?, 'a.ts', 1, ?)`,
     );
-    for (let row = 0; row < 2_000; row += 1) insert.run(second, projectId, AT);
-    insert.run(first, projectId, AT);
+    for (let row = 0; row < 2_000; row += 1) insert.run(second, `d${row}/src/a.ts`, projectId, AT);
+    insert.run(first, "src/a.ts", projectId, AT);
     const weighted = index.knowledgeForWeightedPaths(new Map([["src/a.ts", 1]]), projectId, 10);
     expect(weighted.map((item) => item.id)).toEqual([first, second]);
   });

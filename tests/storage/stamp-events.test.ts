@@ -27,13 +27,13 @@ const STAMPED: Readonly<Record<string, readonly string[]>> = {
   report_synthesis_requests: ["walk_seq"],
   metadata_backfill_requests: ["walk_seq"],
 };
-/** The search and related-work marks an update of a row leaves, by table, and how many (one per marking trigger). */
+/** The queue rows of the changed entity and the related-work marks an update of a row leaves, by table. */
 const MARKS: Readonly<Record<string, { sql: string; count: number }>> = {
   sessions: {
-    sql: "(SELECT COUNT(*) FROM search_dirty WHERE doc_type = 'session') + (SELECT COUNT(*) FROM related_work_dirty)",
+    sql: "(SELECT COUNT(*) FROM record_changes WHERE entity_type = 'session') + (SELECT COUNT(*) FROM related_work_dirty)",
     count: 2,
   },
-  knowledge: { sql: "(SELECT COUNT(*) FROM search_dirty WHERE doc_type = 'knowledge')", count: 1 },
+  knowledge: { sql: "(SELECT COUNT(*) FROM record_changes WHERE entity_type = 'knowledge')", count: 1 },
 };
 const SAMPLE = join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
 const TIME = "2026-02-01T00:00:00.000Z";
@@ -127,7 +127,7 @@ function marks(db: DatabaseSync, table: string): number {
 }
 
 function clearMarks(db: DatabaseSync): void {
-  db.exec("DELETE FROM search_dirty; DELETE FROM related_work_dirty;");
+  db.exec("DELETE FROM record_changes; DELETE FROM related_work_dirty;");
 }
 
 /** What one statement did: the counter's move, the marks it left (from none) and the row's stamps after it. */
@@ -280,7 +280,7 @@ describe("stamped table triggers", () => {
 });
 
 describe("the walk_seq backfill (migration 55)", () => {
-  /** The sample at schema 54 with search and related-work marks pending, then migration 55. */
+  /** The sample with related-work marks pending, then the latest migration. */
   function upgradeWithPendingMarks() {
     const db = new DatabaseSync(copySample(SAMPLE).databasePath);
     databases.push(db);
@@ -290,10 +290,7 @@ describe("the walk_seq backfill (migration 55)", () => {
     applySchemaMigrations(db, { timeHashes: null });
     db.exec(`DELETE FROM schema_migrations WHERE version = ${LATEST_SCHEMA_VERSION}`);
     db.exec("COMMIT");
-    db.exec(`INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'session', id FROM sessions LIMIT 2;
-      INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'knowledge', id FROM knowledge LIMIT 1;`);
     const read = () => ({
-      search: db.prepare("SELECT doc_type, doc_id FROM search_dirty ORDER BY doc_type, doc_id").all(),
       related: db.prepare("SELECT session_id, project_id FROM related_work_dirty ORDER BY session_id").all(),
       changeSeq: db.prepare("SELECT id, change_seq FROM knowledge ORDER BY id").all(),
     });
@@ -306,7 +303,6 @@ describe("the walk_seq backfill (migration 55)", () => {
 
   it("keeps every pending mark, adds none and leaves change_seq as it was", () => {
     const { db, before, after } = upgradeWithPendingMarks();
-    expect(before.search.length).toBeGreaterThan(0);
     expect(before.related.length).toBeGreaterThan(0);
     expect(after).toEqual(before);
     expectStampInvariant(db, "after migration 55");

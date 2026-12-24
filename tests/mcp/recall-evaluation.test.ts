@@ -69,7 +69,8 @@ function readDatabaseState(databasePath: string): Record<string, unknown> {
       sessions: database.prepare("SELECT id, title, summary FROM sessions ORDER BY id").all(),
       knowledge: database.prepare("SELECT id, title, body FROM knowledge ORDER BY id").all(),
       searchChunks: database.prepare("SELECT doc_type, doc_id, field, content FROM search_chunks ORDER BY id").all(),
-      searchDirty: database.prepare("SELECT doc_type, doc_id FROM search_dirty ORDER BY doc_type, doc_id").all(),
+      searchIndex: database.prepare("SELECT * FROM projection_state ORDER BY name").all(),
+      queued: database.prepare("SELECT * FROM record_changes ORDER BY entity_type, entity_id").all(),
       searchPaths: database.prepare("SELECT doc_type, doc_id, path FROM search_paths ORDER BY doc_id, path").all(),
       ftsRows: database.prepare("SELECT rowid, tokens FROM search_fts ORDER BY rowid").all(),
     };
@@ -95,9 +96,9 @@ describe("recall evaluator", () => {
     const walPath = `${databasePath}-wal`;
     expect(existsSync(walPath)).toBe(true);
     const beforeWal = readFileSync(walPath);
-    const dirty = beforeState.searchDirty as Array<{ doc_type: string; doc_id: string }>;
-    expect(dirty).toContainEqual({ doc_type: "session", doc_id: sessionId });
-    expect(dirty).toContainEqual({ doc_type: "knowledge", doc_id: knowledgeId });
+    const queued = beforeState.queued as Array<{ entity_type: string; entity_id: string }>;
+    expect(queued).toContainEqual(expect.objectContaining({ entity_type: "session", entity_id: sessionId }));
+    expect(queued).toContainEqual(expect.objectContaining({ entity_type: "knowledge", entity_id: knowledgeId }));
     expect(beforeState.searchChunks).toEqual([]);
 
     const questions = parseRecallEvaluationQuestions([
@@ -275,7 +276,8 @@ describe("recall evaluator", () => {
     const snapshotState = readDatabaseState(scratchPath);
     expect(snapshotState.sessions).toContainEqual(expect.objectContaining({ id: sessionId }));
     expect(snapshotState.knowledge).toContainEqual(expect.objectContaining({ id: knowledgeId }));
-    expect(snapshotState.searchDirty).toEqual(beforeState.searchDirty);
+    expect(snapshotState.queued).toEqual(beforeState.queued);
+    expect(snapshotState.searchIndex).toEqual(beforeState.searchIndex);
     if (process.platform !== "win32") expect(statSync(scratchPath).mode & 0o077).toBe(0);
   }, 30_000);
 

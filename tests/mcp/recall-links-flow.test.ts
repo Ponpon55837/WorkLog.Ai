@@ -1,5 +1,6 @@
 // A2.4 (review MF1-c): recall is a ranked list without links; a Session's links are read from the Session, page by
 // page, through the real MCP server.
+import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,7 +53,7 @@ afterEach(async () => {
 
 async function connect() {
   const directory = mkdtempSync(join(tmpdir(), "work-intelligence-recall-links-"));
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   const db = (store as unknown as { db: DatabaseSync }).db;
   const project = (name: string) => {
     const root = join(directory, name);
@@ -155,6 +156,7 @@ describe("recall without links, links read from the Session (A2.4)", () => {
     f.store.updateProject(pausedProject.id, { status: "paused" });
 
     // 1. Recall: no related, within the limits; and the links are not read for the output.
+    buildProjections(f.store);
     const probed = withReadProbe(f.db, () => f.store.recall({ projectRoot: home.root, q: QUERY, limit: 5 }));
     // No link read runs (the ranking's own continuation query also names session_links, so the readers are named).
     const linkReads = new Set(Object.values(LINK_READS).map((sql) => sql.replace(/\s+/g, " ").trim()));

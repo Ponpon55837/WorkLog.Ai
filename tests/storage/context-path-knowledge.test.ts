@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +14,7 @@ const longTitle = "Queen cell spacing rule for the east hive frames that must be
 function setup() {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-context-path-knowledge-"));
   tempDirs.push(root);
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
   const project = store.addProject("Fictional Apiary", root);
   store.updateProject(project.id, { status: "tracked" });

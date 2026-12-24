@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { indexSearch } from "../helpers/build-projections.js";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -703,7 +704,7 @@ describe("portable project data transfer", () => {
     const db = new DatabaseSync(destination.databasePath);
     try {
       expect(db.prepare("SELECT COUNT(*) AS total FROM project_data_import_audits").get()).toEqual({ total: 1 });
-      expect(db.prepare("SELECT COUNT(*) AS total FROM search_dirty").get()).toEqual({ total: 0 });
+      indexSearch(db);
       const indexedSessions = db
         .prepare(
           `SELECT COUNT(DISTINCT c.doc_id) AS total FROM search_chunks c

@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -82,7 +83,9 @@ async function connect(
   fileBacked = false,
 ) {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-test-"));
-  const store = new WorkIntelligenceStore(fileBacked ? join(root, "work-intelligence.sqlite") : ":memory:");
+  const store = builtBeforeReads(
+    new WorkIntelligenceStore(fileBacked ? join(root, "work-intelligence.sqlite") : ":memory:"),
+  );
   const server = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION, undefined, getRestartStatus);
   const client = new Client({ name: "test-client", version: "1.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -697,7 +700,7 @@ describe("Work Intelligence MCP server", () => {
   it("records server time with completedAtNow and rejects it together with completedAt", async () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-completed-now-"));
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-    const store = new WorkIntelligenceStore(":memory:");
+    const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     cleanups.push(() => store.close());
     const project = store.addProject("Completed now", root);
     store.updateProject(project.id, { status: "tracked" });
@@ -734,7 +737,7 @@ describe("Work Intelligence MCP server", () => {
   it("records the connecting client name and the optional model on finalize without Agent input", async () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-agent-source-"));
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
-    const store = new WorkIntelligenceStore(":memory:");
+    const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     cleanups.push(() => store.close());
     const project = store.addProject("Agent source", root);
     store.updateProject(project.id, { status: "tracked" });
@@ -821,7 +824,7 @@ describe("Work Intelligence MCP server", () => {
   it("returns a safe retryable error when another SQLite connection holds a write lock", async () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-busy-test-"));
     const databasePath = join(root, "work-intelligence.sqlite");
-    const store = new WorkIntelligenceStore(databasePath);
+    const store = builtBeforeReads(new WorkIntelligenceStore(databasePath));
     const project = store.addProject("Busy MCP project", root);
     store.updateProject(project.id, { status: "tracked" });
     const server = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION);
@@ -908,7 +911,7 @@ describe("Work Intelligence MCP server", () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-startup-busy-"));
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const databasePath = join(root, "work-intelligence.sqlite");
-    const initial = new WorkIntelligenceStore(databasePath);
+    const initial = builtBeforeReads(new WorkIntelligenceStore(databasePath));
     const project = initial.addProject("Startup busy project", root);
     initial.updateProject(project.id, { status: "tracked" });
     initial.close();
@@ -927,10 +930,12 @@ describe("Work Intelligence MCP server", () => {
     try {
       access = new McpStoreAccess(
         () =>
-          new WorkIntelligenceStore(databasePath, {
-            backup: { directory: join(root, "backups") },
-            migrationLockTimeoutMs: 100,
-          }),
+          builtBeforeReads(
+            new WorkIntelligenceStore(databasePath, {
+              backup: { directory: join(root, "backups") },
+              migrationLockTimeoutMs: 100,
+            }),
+          ),
         { retryIntervalMs: 0 },
       );
     } finally {

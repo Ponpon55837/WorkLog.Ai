@@ -2,6 +2,7 @@ import { mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { projectionSettler } from "./settle-projections.mjs";
 import { copier, sectionsCheckedAtSave, templateRow } from "./synthetic-scale.mjs";
 
 export const WINDOW_COUNTS = {
@@ -424,7 +425,8 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
   }
 
   const reopened = new WorkIntelligenceStore(databasePath);
-  reopened.syncSearchIndex();
+  reopened.syncSearchIndex?.();
+  (await projectionSettler(repositoryRoot))(reopened);
   log("window database ready");
   return { store: reopened, databasePath, stats: { fileBytes: statSync(databasePath).size } };
 }

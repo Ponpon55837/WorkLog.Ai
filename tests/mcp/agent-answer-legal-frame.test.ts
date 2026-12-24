@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -37,7 +38,7 @@ async function widestWorld(filler: string) {
     root += `/${letter.repeat(left > longest + 2 ? longest : left)}`;
   }
   mkdirSync(root, { recursive: true });
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   const project = store.addProject(fill(120), root);
   store.updateProject(project.id, { status: "tracked" });
   const client = await connect(store);

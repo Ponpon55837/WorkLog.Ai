@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -20,7 +21,7 @@ interface FinalizeTestOptions {
 function createTrackedProject(name: string): { store: WorkIntelligenceStore; root: string; projectId: string } {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-items-"));
   tempDirs.push(root);
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
   const project = store.addProject(name, root);
   store.updateProject(project.id, { status: "tracked" });
@@ -458,7 +459,7 @@ describe("outstanding items", () => {
   it("rolls back both finalize transitions and audit rows when superseded audit insertion fails", () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-finalize-rollback-"));
     tempDirs.push(root);
-    const store = new WorkIntelligenceStore(join(root, "store.sqlite"));
+    const store = builtBeforeReads(new WorkIntelligenceStore(join(root, "store.sqlite")));
     stores.push(store);
     const project = store.addProject("Outstanding finalize rollback fixture", root);
     store.updateProject(project.id, { status: "tracked" });
@@ -904,7 +905,7 @@ describe("outstanding items", () => {
   it("rolls back every status and audit when one batch audit insert fails", () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-batch-rollback-"));
     tempDirs.push(root);
-    const store = new WorkIntelligenceStore(join(root, "store.sqlite"));
+    const store = builtBeforeReads(new WorkIntelligenceStore(join(root, "store.sqlite")));
     stores.push(store);
     const project = store.addProject("Outstanding batch rollback fixture", root);
     store.updateProject(project.id, { status: "tracked" });

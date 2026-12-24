@@ -1,4 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
+import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -34,7 +36,7 @@ function tempDir(): string {
 
 function trackedStore(databasePath = ":memory:"): { store: WorkIntelligenceStore; root: string; projectId: string } {
   const root = tempDir();
-  const store = new WorkIntelligenceStore(databasePath);
+  const store = builtBeforeReads(new WorkIntelligenceStore(databasePath));
   stores.push(store);
   const project = store.addProject("Orchard", root);
   store.updateProject(project.id, { status: "tracked" });
@@ -573,19 +575,13 @@ describe("recall", () => {
     stores.splice(stores.indexOf(store), 1);
 
     const database = new DatabaseSync(databasePath);
-    database.exec(`
-      DROP TABLE search_chunks; DROP TABLE search_fts; DROP TABLE search_paths; DROP TABLE search_dirty;
-      DELETE FROM schema_migrations WHERE version IN (1, 20);
-    `);
-    for (const { name } of database
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_search_%'")
-      .all() as Array<{ name: string }>) {
-      database.exec(`DROP TRIGGER ${name}`);
-    }
+    // Back to the schema before the search projection: its old tables, empty.
+    undoMigrationsAfter(database, 76);
     database.close();
 
-    const reopened = new WorkIntelligenceStore(databasePath);
+    const reopened = builtBeforeReads(new WorkIntelligenceStore(databasePath));
     stores.push(reopened);
+    buildProjections(reopened);
     expect(recall(reopened, { q: "compost" }).hits.map((hit) => hit.id)).toEqual([sessionId]);
   });
 });
@@ -821,32 +817,5 @@ describe("symbol language names", () => {
         .hits.filter((hit) => hit.type === "knowledge")
         .map((hit) => hit.id),
     ).toEqual([ids.get("C++ compiler flags")]);
-  });
-
-  it("finds a Session indexed before the symbol tokens existed once the migration has run", () => {
-    const directory = tempDir();
-    const databasePath = join(directory, "legacy.sqlite");
-    const root = join(directory, "project");
-    mkdirSync(root);
-    const first = new WorkIntelligenceStore(databasePath);
-    const project = first.addProject("Orchard", root);
-    first.updateProject(project.id, { status: "tracked" });
-    const target = finalize(first, root, "legacy-cpp", { title: "C++" });
-    first.close();
-
-    const db = new DatabaseSync(databasePath);
-    db.exec(`
-      DELETE FROM search_fts WHERE rowid IN (SELECT id FROM search_chunks WHERE doc_id = '${target}');
-      DELETE FROM search_chunks WHERE doc_id = '${target}';
-      DELETE FROM search_dirty;
-      DELETE FROM schema_migrations WHERE version = 45;
-    `);
-    db.close();
-
-    const upgraded = new WorkIntelligenceStore(databasePath);
-    stores.push(upgraded);
-    const result = recall(upgraded, { projectRoot: root, q: "C++" });
-    expect(result.hits.map((hit) => hit.id)).toEqual([target]);
-    expect(result.confidence).toBe("high");
   });
 });

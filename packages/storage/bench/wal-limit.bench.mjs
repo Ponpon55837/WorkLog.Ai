@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
 import { generateScaleDatabase } from "./lib/synthetic-scale.mjs";
+import { projectionSettler } from "./lib/settle-projections.mjs";
 import { largeTransactionScenario, MIB, startPeer, walBytes } from "./lib/wal-limit.mjs";
 
 const args = process.argv.slice(2);
@@ -117,7 +118,7 @@ function walTracker(databasePath) {
   return tracker;
 }
 
-function routineWrites(store, refs) {
+function routineWrites(store, refs, settle) {
   const database = store.databaseHandle;
   const project = refs.projects[0];
   let count = 0;
@@ -182,10 +183,10 @@ function routineWrites(store, refs) {
     store.setSessionVoid({ sessionId, voided: true, reason: "Synthetic deletion." });
     store.deleteSession(sessionId);
   };
-  // A finalize is followed by the reads that index it, as the next request does.
+  // A finalize is followed by what indexes it: the search projection's catch-up and the related-work read.
   const finalizeAndIndex = () => {
     const sessionId = finalize();
-    store.syncSearchIndex();
+    settle(store);
     store.getRelatedWork(sessionId);
   };
   return { finalize, finalizeAndIndex, updatePage, resolveOutstanding, deleteSession };
@@ -197,7 +198,8 @@ async function routinePart(workspace) {
   const { store, databasePath, refs } = generated;
   const pageSize = store.databaseHandle.prepare("PRAGMA page_size").get().page_size;
   const thresholdMiB = round(((AUTOCHECKPOINT_PAGES - 1) * (pageSize + 24) + 32) / MIB, 3);
-  const writes = routineWrites(store, refs);
+  const settle = await projectionSettler(repositoryRoot);
+  const writes = routineWrites(store, refs, settle);
   const counts = store.databaseHandle
     .prepare("SELECT project_id AS id, count(*) AS sessions FROM sessions GROUP BY project_id ORDER BY sessions")
     .all();
@@ -218,7 +220,7 @@ async function routinePart(workspace) {
 
   // 1. Each routine write path's transactions, many times each, on the scale database.
   for (let index = 0; index < 3; index += 1) writes.finalize();
-  store.syncSearchIndex();
+  settle(store);
   const measured = [
     ["finalize Session with its index and related-work syncs", RUNS.finalize, () => writes.finalizeAndIndex()],
     ["Knowledge page update (12 sections × 8,000 chars)", RUNS.page, () => writes.updatePage()],
@@ -321,7 +323,7 @@ async function routinePart(workspace) {
       const importMs = round(performance.now() - started, 0);
       tracker.after();
       await targetPeer.call("read");
-      const fresh = routineWrites(target.store, { projects: [{ ...project, id: added.id }] });
+      const fresh = routineWrites(target.store, { projects: [{ ...project, id: added.id }] }, settle);
       for (let index = 0; index < 50; index += 1) {
         fresh.finalizeAndIndex();
         tracker.after();

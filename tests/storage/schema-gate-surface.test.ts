@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { buildProjections } from "../helpers/build-projections.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -66,6 +67,7 @@ describe("schema write gate across the public API", () => {
   it("serves reads from the existing index and writes nothing, while every write is refused", () => {
     const { store, other, root, finalize, changes, scalar } = setup();
     finalize("first", "Pruned the apple trees");
+    buildProjections(store);
     expect(store.search("apple", root)).toHaveLength(1);
     finalize("second", "Pruned the pear trees");
     const request = store.requestKnowledgeCandidates(root);
@@ -73,10 +75,12 @@ describe("schema write gate across the public API", () => {
     store.getKnowledgeCandidateContext({ requestId: request.request.id });
     // The request has been processing for far longer than the 30 minute timeout the lazy recovery applies.
     other.prepare("UPDATE knowledge_candidate_requests SET started_at = '2020-01-01T00:00:00.000Z'").run();
-    expect(scalar("SELECT COUNT(*) FROM search_dirty")).toBeGreaterThan(0);
+    const checkpoint = () => scalar("SELECT last_revision FROM projection_state WHERE name = 'search'");
+    const behind = () => scalar(`SELECT COUNT(*) FROM record_changes WHERE revision > ${String(checkpoint())}`);
+    expect(behind()).toBeGreaterThan(0);
     migrateFromAnotherProcess(other);
     const before = changes();
-    const dirtyBefore = scalar("SELECT COUNT(*) FROM search_dirty");
+    const checkpointBefore = checkpoint();
 
     expect(store.search("apple", root)).toHaveLength(1);
     expect(store.searchForAgent("apple", root)).toMatchObject({ outcome: "search" });
@@ -86,7 +90,7 @@ describe("schema write gate across the public API", () => {
     expect(store.listProjects()).toHaveLength(1);
 
     expect(scalar("SELECT status FROM knowledge_candidate_requests")).toBe("processing");
-    expect(scalar("SELECT COUNT(*) FROM search_dirty")).toBe(dirtyBefore);
+    expect(checkpoint()).toBe(checkpointBefore);
     expect(changes()).toBe(before);
 
     const writes: Array<() => unknown> = [

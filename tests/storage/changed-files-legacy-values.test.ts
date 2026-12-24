@@ -1,3 +1,4 @@
+import { buildProjections } from "../helpers/build-projections.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -48,7 +49,6 @@ function setup(value: string) {
     }
   ).db;
   db.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?").run(value, ids[0]);
-  db.exec("INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'session', id FROM sessions");
   return { store, root, project, ids };
 }
 
@@ -87,7 +87,7 @@ describe.each(LEGACY_VALUES)("changed_files_json holding $label", ({ value, file
 
   it("answers getContext, recall and index sync", () => {
     const { store, root } = setup(value);
-    expect(() => store.syncSearchIndex()).not.toThrow();
+    expect(() => buildProjections(store)).not.toThrow();
     expect(() => store.getContext(root, { paths: ["src/kiln/glaze.ts"] })).not.toThrow();
     expect(() => store.getContext(root)).not.toThrow();
     expect(() => store.recall({ projectRoot: root, q: "glaze" })).not.toThrow();

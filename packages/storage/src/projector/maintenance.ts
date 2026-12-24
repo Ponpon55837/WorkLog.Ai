@@ -153,13 +153,21 @@ export function rebuildProjections({
     }
     const gate = new SchemaWriteGate(db, LATEST_SCHEMA_VERSION);
     setImmediateTransactionGate(db, () => gate.assertCompatible());
-    return selected.map((projection) => ({ name: projection.name, rebuilt: rebuild(db, projection) }));
+    return selected.map((projection) => ({ name: projection.name, rebuilt: rebuildProjectionOn(db, projection) }));
   } finally {
     db.close();
   }
 }
 
-function rebuild(db: DatabaseSync, projection: ProjectionDefinition): boolean {
+/**
+ * Resets one projection on an open database and runs its slices until it is current; false when a newer build holds it.
+ * `alone`: the caller keeps every other process out, so no slice waits for them to have a turn.
+ */
+export function rebuildProjectionOn(
+  db: DatabaseSync,
+  projection: ProjectionDefinition,
+  { alone = false }: { alone?: boolean } = {},
+): boolean {
   const newer = (): boolean => {
     const row = db.prepare("SELECT version FROM projection_state WHERE name = ?").get(projection.name) as
       { version: number } | undefined;
@@ -192,7 +200,7 @@ function rebuild(db: DatabaseSync, projection: ProjectionDefinition): boolean {
       }
       pauses = 0;
       // As after a slice of the sweep: a rebuild that takes the lock again at once leaves the other processes none.
-      wait(gapAfter(performance.now() - started));
+      if (!alone) wait(gapAfter(performance.now() - started));
     }
   }
   return true;
