@@ -1831,6 +1831,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "vmSteps": 169046
+      },
+      "issue": "#659",
+      "reason": "The updated-in-period clause compares ISO text instead of two julianday() values per row"
     }
   ],
   "getReport (in-progress verification)": [
@@ -1890,6 +1897,13 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "vmSteps": 91110
+      },
+      "issue": "#659",
+      "reason": "The updated-in-period clause compares ISO text instead of two julianday() values per row"
     }
   ],
   "getReport month": [
@@ -1941,6 +1955,13 @@
       },
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
+    },
+    {
+      "to": {
+        "vmSteps": 353578
+      },
+      "issue": "#659",
+      "reason": "The updated-in-period clause compares ISO text instead of two julianday() values per row"
     }
   ],
   "getReport year": [
