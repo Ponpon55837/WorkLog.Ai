@@ -1,0 +1,21 @@
+ok   applied by a Session  same answer
+ok   an older Session applies later  same answer
+ok   contradicted after a confirmation  same answer
+ok   contradicted, then applied at the same instant (tie)  same answer
+ok   a person confirms a contradicted item  same answer
+ok   one Session applied, later says contradicted  ANSWER CHANGES
+ok   the confirming Session is voided  ANSWER CHANGES
+ok   the contradicting Session is voided  ANSWER CHANGES
+ok   voided, then restored  same answer
+ok   the last confirming Session is deleted  ANSWER CHANGES
+ok   the contradicting Session is deleted  ANSWER CHANGES
+ok   a person's confirmation is reversed  same answer
+ok   an import (merge) keeps this computer's row and takes the reports  ANSWER CHANGES
+ok   an import (newer wins) takes a row that knows fewer reports  ANSWER CHANGES
+ok   cases where the answer changes  7 of 14
+ok   wrong version turns red: voided Sessions still count  (2: the confirming Session is voided; the contradicting Session is voided)
+ok   wrong version turns red: a tie counts as a contradiction (>= for >)  (1: contradicted, then applied at the same instant (tie))
+ok   wrong version turns red: two kinds from one Session are ignored  (1: one Session applied, later says contradicted)
+ok   wrong version turns red: a report without a Session is not valid  (1: a person confirms a contradicted item)
+ok   wrong version turns red: reversed reports still count  (1: a person's confirmation is reversed)
+PASS

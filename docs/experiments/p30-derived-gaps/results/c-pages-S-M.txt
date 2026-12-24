@@ -1,0 +1,39 @@
+S (5000 Sessions, 100 pages, hot file 2549)
+     with the hot file: rows read: 2602 (file, Session), up to 40000 probes page first, 110 (file, page)
+ok     two joins, file first  100 pages, 37019 steps, 1.51 ms
+ok     two joins, page first  100 pages, 178102 steps, 12.23 ms
+ok     reverse table  100 pages, 2644 steps, 0.16 ms
+     without it: rows read: 55 (file, Session), up to 40000 probes page first, 10 (file, page)
+ok     two joins, file first  9 pages, 743 steps, 0.09 ms
+ok     two joins, page first  9 pages, 303680 steps, 19.35 ms
+ok     reverse table  9 pages, 353 steps, 0.04 ms
+     reverse table: 38464 rows, first page 389; one source added to a page: 19 rows, 22599 steps; a cited Session voided or restored: 1 page(s), 19 rows, 59133 steps
+ok   wrong version turns red: voided sources still count  (1: files 1)
+ok   wrong version turns red: the newest 200 Sessions per read  (3: files 0; files 1; files 3)
+ok     a cited Session's files change: two joins need nothing
+ok     the reverse table is right when that write also refreshes the page
+ok   wrong version turns red: the reverse table refreshed at page saves only  (1: files 2)
+M (20000 Sessions, 400 pages, hot file 2549)
+     with the hot file: rows read: 2620 (file, Session), up to 160000 probes page first, 397 (file, page)
+ok     two joins, file first  376 pages, 39671 steps, 1.94 ms
+ok     two joins, page first  376 pages, 1098608 steps, 79.57 ms
+ok     reverse table  376 pages, 9400 steps, 0.38 ms
+     without it: rows read: 76 (file, Session), up to 160000 probes page first, 24 (file, page)
+ok     two joins, file first  20 pages, 1276 steps, 0.11 ms
+ok     two joins, page first  20 pages, 1215042 steps, 82.55 ms
+ok     reverse table  20 pages, 653 steps, 0.07 ms
+     reverse table: 156102 rows, first page 399; one source added to a page: 19 rows, 22959 steps; a cited Session voided or restored: 1 page(s), 20 rows, 62327 steps
+M (20000 Sessions, 400 pages, hot file 10000)
+     with the hot file: rows read: 10087 (file, Session), up to 160000 probes page first, 428 (file, page)
+ok     two joins, file first  400 pages, 144114 steps, 4.45 ms
+ok     two joins, page first  400 pages, 721974 steps, 38.15 ms
+ok     reverse table  400 pages, 10060 steps, 0.22 ms
+     without it: rows read: 88 (file, Session), up to 160000 probes page first, 28 (file, page)
+ok     two joins, file first  25 pages, 1484 steps, 0.10 ms
+ok     two joins, page first  25 pages, 1214984 steps, 52.36 ms
+ok     reverse table  25 pages, 761 steps, 0.04 ms
+     reverse table: 152866 rows, first page 389; one source added to a page: 19 rows, 22599 steps; a cited Session voided or restored: 1 page(s), 20 rows, 60967 steps
+     S hot 2549: 14.5 steps and 0.59 µs per hot Session
+     M hot 2549: 15.6 steps and 0.76 µs per hot Session
+     M hot 10000: 14.4 steps and 0.45 µs per hot Session
+PASS
