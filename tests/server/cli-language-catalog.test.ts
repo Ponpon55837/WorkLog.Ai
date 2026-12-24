@@ -44,6 +44,9 @@ const ANY = Object.assign(["x"], {
 
 type Sentence = (...params: unknown[]) => unknown;
 
+// Han characters and the full-width punctuation that would give a Chinese sentence away.
+const CHINESE = /[\p{Script=Han}，。：；！？（）「」、]/u;
+
 /** Every sentence of every table, written with all parameters present and then with all of them empty. */
 function written(language: "zh-TW" | "en-US"): Array<{ code: string; text: string }> {
   return Object.entries(TABLES).flatMap(([table, entries]) =>
@@ -66,7 +69,7 @@ function written(language: "zh-TW" | "en-US"): Array<{ code: string; text: strin
 describe("command line text catalog", () => {
   it("writes every sentence in en-US without Chinese", () => {
     const chinese = [...written("en-US"), { code: "summaries", text: JSON.stringify(COMMAND_SUMMARIES["en-US"]) }]
-      .filter(({ text }) => /\p{Script=Han}/u.test(text))
+      .filter(({ text }) => CHINESE.test(text))
       .map(({ code }) => code);
     expect(chinese).toEqual([]);
   });

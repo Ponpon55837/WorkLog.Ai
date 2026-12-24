@@ -869,6 +869,7 @@ export async function collectDoctorFindings(
       mcpRuntime.activeProcesses > 0 &&
       !mcpRuntime.restartRequired &&
       !mcpRuntime.updateAvailable;
+    // Worded from the state, not from mcpRuntime.message: that sentence is the zh-TW one MCP and the Web show.
     const mcpRuntimeDetail =
       mcpRuntime.updateAvailable && !mcpRuntime.restartRequired
         ? DOCTOR_TEXT.mcpUpdatable[language](mcpRuntime.updateAvailableProcesses)
@@ -876,11 +877,13 @@ export async function collectDoctorFindings(
           ? DOCTOR_TEXT.mcpRestart[language](
               mcpRuntime.activeProcesses,
               mcpRuntime.outdatedProcesses,
-              mcpRuntime.message ?? "",
+              mcpRuntime.monitoringAvailable
+                ? DOCTOR_TEXT.mcpBuildChanged[language]()
+                : DOCTOR_TEXT.mcpBuildUnverified[language](),
             )
           : mcpRuntime.activeProcesses > 0 && mcpRuntime.monitoringAvailable
             ? DOCTOR_TEXT.mcpCurrent[language](mcpRuntime.activeProcesses)
-            : (mcpRuntime.message ?? DOCTOR_TEXT.mcpUnknown[language]());
+            : DOCTOR_TEXT.mcpNoConnections[language]();
     addFinding(
       findings,
       mcpRuntimeHealthy ? "ok" : "warning",
