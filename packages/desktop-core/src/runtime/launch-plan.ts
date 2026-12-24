@@ -3,6 +3,7 @@ import { RuntimeError } from "./errors.js";
 import { readCurrentRuntimeId } from "./layout.js";
 import { isRuntimeAction, type RuntimeAction, type RuntimeKind, type RuntimeManifest } from "./manifest.js";
 import { verifyRuntime, type VerifyRuntimeOptions } from "./verify.js";
+import { RUNTIME_TEXT, localized } from "./runtime-text.js";
 
 export interface LaunchPlan {
   readonly command: string;
@@ -17,8 +18,8 @@ export const ELECTRON_AS_NODE_ENV: Readonly<Record<string, string>> = {
 
 export function assertAllowedAction(action: string): asserts action is RuntimeAction {
   if (!isRuntimeAction(action)) {
-    throw new RuntimeError("RUNTIME_ACTION_NOT_ALLOWED", "不允許的 action", {
-      expected: "mcp、serve 或 *-finalize-reminder",
+    throw new RuntimeError("RUNTIME_ACTION_NOT_ALLOWED", localized("actionNotAllowed"), {
+      expected: localized("allowedActions"),
       actual: action,
     });
   }
@@ -34,8 +35,8 @@ export function buildLaunchPlan(
   assertAllowedAction(action);
   const spec = manifest.actions[action];
   if (spec === undefined) {
-    throw new RuntimeError("RUNTIME_ACTION_NOT_ALLOWED", "這個 runtime 沒有提供該 action", {
-      expected: Object.keys(manifest.actions).join("、"),
+    throw new RuntimeError("RUNTIME_ACTION_NOT_ALLOWED", localized("actionNotProvided"), {
+      expected: (language) => RUNTIME_TEXT.actionList[language](Object.keys(manifest.actions)),
       actual: action,
     });
   }
@@ -61,7 +62,7 @@ export async function planLaunch(
   const verified = await verifyRuntime(root, await readCurrentRuntimeId(root), options);
   const { runtimeKind } = verified.manifest;
   if (options.requiredRuntimeKind !== undefined && runtimeKind !== options.requiredRuntimeKind) {
-    throw new RuntimeError("RUNTIME_KIND_NOT_ALLOWED", "這個 runtime 的類型不能啟動此程序", {
+    throw new RuntimeError("RUNTIME_KIND_NOT_ALLOWED", localized("kindCannotLaunch"), {
       expected: options.requiredRuntimeKind,
       actual: runtimeKind,
     });

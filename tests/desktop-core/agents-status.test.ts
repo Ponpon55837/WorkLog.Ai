@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   AGENT_DISPLAY_STATES,
-  AGENT_DISPLAY_STATE_LABELS,
   classifyAgentStatus,
   hostForClientName,
   type AgentStatusFacts,
@@ -98,10 +97,6 @@ describe("classifyAgentStatus", () => {
   it("reaches every display state", () => {
     const reached = new Set(cases.map(([, overrides]) => classifyAgentStatus(facts(overrides)).state));
     expect([...reached].sort()).toEqual([...AGENT_DISPLAY_STATES].sort());
-  });
-
-  it("labels every display state", () => {
-    expect(Object.keys(AGENT_DISPLAY_STATE_LABELS).sort()).toEqual([...AGENT_DISPLAY_STATES].sort());
   });
 
   it("reports the four result levels separately from the state", () => {

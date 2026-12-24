@@ -69,8 +69,8 @@ const inheritedAclReader: WindowsAclReader | undefined = IS_WINDOWS
   ? { read: async (paths) => ({ currentUserSid: FIXTURE_USER_SID, sddls: paths.map(() => FIXTURE_SDDL) }) }
   : undefined;
 
-export const fixtureAcl: { readonly aclReader?: WindowsAclReader } =
-  inheritedAclReader === undefined ? {} : { aclReader: inheritedAclReader };
+export const fixtureAcl: { readonly aclReader?: WindowsAclReader; readonly language: "zh-TW" } =
+  inheritedAclReader === undefined ? { language: "zh-TW" } : { aclReader: inheritedAclReader, language: "zh-TW" };
 
 export async function writeFiles(directory: string, files: Readonly<Record<string, string>>): Promise<void> {
   for (const [relative, content] of Object.entries(files)) {

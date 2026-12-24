@@ -220,6 +220,7 @@ function runShell(configInputs: DesktopConfigInputs): void {
     paths,
     resourcesPath: process.resourcesPath,
     log,
+    state,
   });
   const applySessionPolicy = createSessionPolicy(ASSET_FILES.rendererDirectory);
   const window = createRepairWindow({

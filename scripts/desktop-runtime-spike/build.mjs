@@ -7,6 +7,7 @@ import process from "node:process";
 import console from "node:console";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { processLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
 import { buildStandalone } from "../build-standalone.mjs";
 import {
   DEFAULT_ELECTRON_VERSION,
@@ -110,7 +111,8 @@ async function main() {
         executable: prepared.executable,
         actions: ACTIONS,
       },
-      { checkAcl: false },
+      // The App rewrites the shim in its own language when it installs this bundle.
+      { checkAcl: false, language: processLanguage() },
     ); // a build machine's folders carry the build agent's ACLs: content only; the installed App checks them
     await commitCurrent(options.root, runtimeId, { checkAcl: false });
     const { verification } = installed;

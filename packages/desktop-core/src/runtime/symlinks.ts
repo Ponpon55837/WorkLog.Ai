@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { RuntimeError } from "./errors.js";
+import { localized } from "./runtime-text.js";
 
 function isInside(directory: string, candidate: string): boolean {
   const relative = path.relative(directory, candidate);
@@ -20,13 +21,13 @@ export async function assertSymlinksStayInside(
     } catch (error) {
       throw new RuntimeError(
         "RUNTIME_SYMLINK_REJECTED",
-        "符號連結無法解析到 runtime 內的檔案（懸空或循環）",
+        localized("symlinkUnresolvable"),
         { file: link.path },
         { cause: error },
       );
     }
     if (!isInside(resolvedDirectory, resolved)) {
-      throw new RuntimeError("RUNTIME_SYMLINK_REJECTED", "符號連結（含連鎖）解析後離開了 runtime 目錄", {
+      throw new RuntimeError("RUNTIME_SYMLINK_REJECTED", localized("symlinkEscapes"), {
         file: link.path,
         actual: resolved,
       });

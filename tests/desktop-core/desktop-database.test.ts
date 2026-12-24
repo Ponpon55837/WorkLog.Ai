@@ -49,6 +49,7 @@ function launchHost(environment: Record<string, string | undefined> = {}): Launc
   const stderr: string[] = [];
   const seen: (string | undefined)[] = [];
   const host: LauncherHost = {
+    language: "zh-TW",
     execPath: path.join(runtimeDirectory, "node/bin/node"),
     versions: { node: "24.0.0" },
     platform: "linux",
@@ -58,7 +59,7 @@ function launchHost(environment: Record<string, string | undefined> = {}): Launc
     unsetEnv: (name) => void delete env[name],
     getEnv: (name) => env[name],
     setEnv: (name, value) => void (env[name] = value),
-    desktopDatabase: (launcherRoot) => resolveDesktopDatabase(launcherRoot),
+    desktopDatabase: (launcherRoot) => resolveDesktopDatabase(launcherRoot, "zh-TW"),
     setArgv: () => undefined,
     importModule: async () => void seen.push(env.WORK_INTELLIGENCE_DB),
     ...INERT_LEASE_HOST,
@@ -72,18 +73,18 @@ async function launch(action: string, record: LaunchRecord): Promise<void> {
 
 describe("resolveDesktopDatabase", () => {
   it("has no opinion before the App recorded its settings, or before it is set up", async () => {
-    expect(resolveDesktopDatabase(root)).toEqual({ kind: "none" });
+    expect(resolveDesktopDatabase(root, "zh-TW")).toEqual({ kind: "none" });
     await writeDesktopSettingsPointer(root, settingsFile);
-    expect(resolveDesktopDatabase(root)).toEqual({ kind: "none" });
+    expect(resolveDesktopDatabase(root, "zh-TW")).toEqual({ kind: "none" });
     await fsp.rm(path.dirname(settingsFile), { recursive: true });
-    expect(resolveDesktopDatabase(root)).toEqual({ kind: "none" });
+    expect(resolveDesktopDatabase(root, "zh-TW")).toEqual({ kind: "none" });
   });
 
   it("reads the committed database through the pointer", async () => {
     const database = path.join(root, "資料 庫", "work-intelligence.sqlite");
     await writeDesktopSettingsPointer(root, settingsFile);
     await writeDesktopSettingsAtomic(settingsFile, settings(database));
-    expect(resolveDesktopDatabase(root)).toEqual({ kind: "ok", databasePath: database });
+    expect(resolveDesktopDatabase(root, "zh-TW")).toEqual({ kind: "ok", databasePath: database });
   });
 
   it("costs a hook well under the 5 ms budget: two small reads on every call", async () => {
@@ -92,12 +93,12 @@ describe("resolveDesktopDatabase", () => {
     await writeDesktopSettingsPointer(root, settingsFile);
     await writeDesktopSettingsAtomic(settingsFile, settings(database));
     const coldStart = performance.now();
-    expect(resolveDesktopDatabase(root).kind).toBe("ok");
+    expect(resolveDesktopDatabase(root, "zh-TW").kind).toBe("ok");
     const coldMs = performance.now() - coldStart;
     const samples: number[] = [];
     for (let run = 0; run < 51; run += 1) {
       const started = performance.now();
-      resolveDesktopDatabase(root);
+      resolveDesktopDatabase(root, "zh-TW");
       samples.push(performance.now() - started);
     }
     samples.sort((left, right) => left - right);
@@ -128,14 +129,14 @@ describe("resolveDesktopDatabase", () => {
     ];
     for (const [text, reason] of cases) {
       fs.writeFileSync(settingsFile, text);
-      const resolution = resolveDesktopDatabase(root);
+      const resolution = resolveDesktopDatabase(root, "zh-TW");
       expect(resolution.kind).toBe("invalid");
       expect(resolution.kind === "invalid" && resolution.reason).toContain(reason);
     }
     fs.writeFileSync(settingsFile, "x".repeat(70 * 1024));
-    expect(resolveDesktopDatabase(root)).toEqual({ kind: "invalid", reason: "設定檔過大" });
+    expect(resolveDesktopDatabase(root, "zh-TW")).toEqual({ kind: "invalid", reason: "設定檔過大" });
     fs.writeFileSync(path.join(root, DESKTOP_SETTINGS_POINTER_FILE_NAME), "relative/path\n");
-    expect(resolveDesktopDatabase(root)).toEqual({
+    expect(resolveDesktopDatabase(root, "zh-TW")).toEqual({
       kind: "invalid",
       reason: "指標檔的內容不是支援的絕對路徑",
     });
@@ -147,11 +148,11 @@ describe("resolveDesktopDatabase", () => {
     await writeDesktopSettingsAtomic(real, settings(database));
     fs.symlinkSync(real, settingsFile);
     await writeDesktopSettingsPointer(root, settingsFile);
-    expect(resolveDesktopDatabase(root)).toEqual({ kind: "invalid", reason: "設定檔是符號連結" });
+    expect(resolveDesktopDatabase(root, "zh-TW")).toEqual({ kind: "invalid", reason: "設定檔是符號連結" });
 
     await writeDesktopSettingsPointer(root, real);
     fs.chmodSync(real, 0o666);
-    expect(resolveDesktopDatabase(root)).toEqual({ kind: "invalid", reason: "設定檔所有人都可寫入" });
+    expect(resolveDesktopDatabase(root, "zh-TW")).toEqual({ kind: "invalid", reason: "設定檔所有人都可寫入" });
     fs.chmodSync(real, 0o600);
     const foreign: DesktopDatabaseDeps = {
       platform: "linux",
@@ -159,7 +160,7 @@ describe("resolveDesktopDatabase", () => {
       lstat: (file) => fs.lstatSync(file),
       readFile: (file) => fs.readFileSync(file),
     };
-    expect(resolveDesktopDatabase(root, foreign)).toEqual({
+    expect(resolveDesktopDatabase(root, "zh-TW", foreign)).toEqual({
       kind: "invalid",
       reason: "指標檔屬於其他使用者",
     });
@@ -167,13 +168,13 @@ describe("resolveDesktopDatabase", () => {
 
   it("accepts only Windows drive paths on Windows", () => {
     const text = (databasePath: string) => JSON.stringify({ configVersion: 1, desired: { databasePath } });
-    expect(databaseFromSettingsText(text("C:\\Users\\測試 者\\wi.sqlite"), "win32")).toEqual({
+    expect(databaseFromSettingsText(text("C:\\Users\\測試 者\\wi.sqlite"), "win32", "zh-TW")).toEqual({
       kind: "ok",
       databasePath: "C:\\Users\\測試 者\\wi.sqlite",
     });
-    expect(databaseFromSettingsText(text("\\\\server\\share\\wi.sqlite"), "win32").kind).toBe("invalid");
-    expect(databaseFromSettingsText(text("\\\\?\\C:\\wi.sqlite"), "win32").kind).toBe("invalid");
-    expect(databaseFromSettingsText(text("/home/a/wi.sqlite"), "win32").kind).toBe("invalid");
+    expect(databaseFromSettingsText(text("\\\\server\\share\\wi.sqlite"), "win32", "zh-TW").kind).toBe("invalid");
+    expect(databaseFromSettingsText(text("\\\\?\\C:\\wi.sqlite"), "win32", "zh-TW").kind).toBe("invalid");
+    expect(databaseFromSettingsText(text("/home/a/wi.sqlite"), "win32", "zh-TW").kind).toBe("invalid");
   });
 });
 
