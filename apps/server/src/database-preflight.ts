@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto";
 import { accessSync, constants as fsConstants, statSync } from "node:fs";
 import {
   isDatabaseBusyError,
   LATEST_SCHEMA_VERSION,
   openDatabaseConnection,
   openWriteLock,
+  readDatabaseLineageId,
   type WriteLock,
 } from "@work-intelligence/storage";
 import {
@@ -159,14 +159,9 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-// The oldest `schema_migrations` row is written once at creation and survives copies, so it names the lineage, not the file.
+/** The same lineage the backup rotation judges by (`readDatabaseLineageId`). */
 export function readLineageId(database: ReadOnlySqliteDatabase): string | null {
-  if (!readOnlyTableExists(database, "schema_migrations")) return null;
-  const row = database
-    .prepare("SELECT version, name, applied_at FROM schema_migrations ORDER BY version ASC LIMIT 1")
-    .get() as { version: number | bigint; name: string; applied_at: string } | undefined;
-  if (!row) return null;
-  return createHash("sha256").update(`${row.version}|${row.name}|${row.applied_at}`).digest("hex");
+  return readDatabaseLineageId(database);
 }
 
 export const PREVIEW_PROJECT_NAMES = 5;

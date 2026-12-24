@@ -43,6 +43,7 @@ export type { SessionDigest } from "@work-intelligence/core";
 // The Agent form of a result (decision D3), for the MCP server, which reads core only through storage.
 export { omitWhenComplete } from "@work-intelligence/core";
 export { backupOptionsFromEnvironment } from "./backup-environment.js";
+export { readDatabaseLineageId } from "./database-lineage.js";
 export {
   databaseBackupList,
   DEFAULT_BACKUP_KEEP,
