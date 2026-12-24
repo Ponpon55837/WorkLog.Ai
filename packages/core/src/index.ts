@@ -26,6 +26,9 @@ export * from "./stored-json-shape.js";
 export * from "./time-columns.js";
 export * from "./usage.js";
 
+/** The request header naming the language the user picked in the web app ("zh-TW" or "en-US"). */
+export const DISPLAY_LANGUAGE_HEADER = "x-work-intelligence-locale";
+
 export const PROJECT_STATUSES = ["unregistered", "tracked", "paused", "ignored"] as const;
 
 export const API_ERROR_CODES = [

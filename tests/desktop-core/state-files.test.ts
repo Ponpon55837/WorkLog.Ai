@@ -47,6 +47,12 @@ const STATE_FILES: readonly StateFile[] = [
     reader: "packages/desktop-core/src/operations/startup-recovery.ts",
   },
   {
+    name: "display-language.json",
+    marker: /display-language\.json|readDisplayLanguage|writeDisplayLanguage/,
+    writer: "apps/desktop/src/main/language.ts",
+    reader: "plugins/work-intelligence/scripts/display-language.mjs",
+  },
+  {
     name: "MCP process lease",
     marker: /registerMcpProcess|getMcpRuntimeStatus|McpRuntimeStatus/,
     writer: "packages/shared/src/mcp-runtime.ts",

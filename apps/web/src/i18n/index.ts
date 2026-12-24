@@ -42,7 +42,8 @@ const catalogLoaders: Record<Exclude<Locale, "zh-TW">, () => Promise<{ default: 
 };
 
 let currentLocale: Locale = "zh-TW";
-let requestedLocale: Locale = "zh-TW";
+/** Unset until the preferences store has read or detected the choice: the starting value above is nobody's. */
+let requestedLocale: Locale | undefined;
 let pendingSwitch: Promise<void> = Promise.resolve();
 
 /**
@@ -83,6 +84,14 @@ export const locale: Ref<Locale> = customRef<Locale>((track, trigger) => ({
 /** Resolves when the most recent locale write has taken effect (immediately when nothing is pending). */
 export function localeReady(): Promise<void> {
   return pendingSwitch;
+}
+
+/**
+ * The language the user picked, which is not the one on screen while its catalog loads or after it failed to. This is
+ * what the API is told. Undefined before a choice is made.
+ */
+export function chosenLocale(): Locale | undefined {
+  return requestedLocale;
 }
 
 /** Each language is named in itself, so it stays recognisable whatever the current locale is. */

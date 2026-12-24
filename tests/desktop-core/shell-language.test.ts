@@ -187,6 +187,40 @@ describe("the language file", () => {
   });
 });
 
+describe("the language left for outputs without a window", () => {
+  const evidence = join(process.env.WORK_INTELLIGENCE_CONFIG_DIR!, "display-language.json");
+  const recorded = () => readFileSync(evidence, "utf8");
+
+  it("is written at the start, also when the language did not change, with en as en-US", async () => {
+    const { language, state, changes, preferencesFile } = harness({ system: "en-US" });
+    await language.load();
+    rmSync(evidence);
+    language.apply();
+    expect(state.locale).toBe("en");
+    expect(recorded()).toBe('{"language":"en-US"}\n');
+    expect(changes).toEqual(changes.slice(0, 1));
+    expect(existsSync(preferencesFile)).toBe(false);
+  });
+
+  it("is written when a language is picked", async () => {
+    const { language } = harness({ system: "en-US" });
+    await language.set("zh-TW");
+    expect(recorded()).toBe('{"language":"zh-TW"}\n');
+    await language.set("en");
+    expect(recorded()).toBe('{"language":"en-US"}\n');
+  });
+
+  it("does not stop the start when it cannot be written", async () => {
+    const { language, state, logs } = harness({ system: "en-US" });
+    rmSync(evidence, { force: true });
+    mkdirSync(join(evidence, "occupied"), { recursive: true });
+    await language.load();
+    expect(state.locale).toBe("en");
+    expect(logs).toContain("[shell] the display language could not be recorded");
+    rmSync(evidence, { recursive: true });
+  });
+});
+
 describe("starting with the language file", () => {
   it("takes the language from the file", async () => {
     const { language, state, logs } = harness({ system: "en-US", preferences: JSON.stringify({ language: "zh-TW" }) });

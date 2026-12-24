@@ -1,7 +1,16 @@
 /** Vitest setup shared by every suite: repoints HOME, config dirs, the database and ports into a temp root so no test touches real user data, the checkout's
  * data/ folder or port 3210. Strict snapshot comparison runs only in CI or with WORK_INTELLIGENCE_ISOLATION_STRICT=1; locally a real Agent session may
  * rewrite those paths (an MCP server on this checkout writes data/). */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import { join } from "node:path";
@@ -157,6 +166,8 @@ function applyIsolation(): void {
     mkdirSync(directory, { recursive: true });
   }
   Object.assign(process.env, isolatedValues());
+  // The assertions read 繁體中文 text; without this the language of the machine running the tests would decide it.
+  writeFileSync(join(home, ".work-intelligence", "display-language.json"), '{"language":"zh-TW"}\n', { mode: 0o600 });
   // The backup folder then follows the database into the temp root; WORK_INTELLIGENCE_HOME would link another checkout.
   for (const name of ["WORK_INTELLIGENCE_HOME", "WORK_INTELLIGENCE_BACKUP_DIR"]) {
     delete process.env[name];

@@ -1,6 +1,7 @@
 import { useQueryCache } from "@pinia/colada";
 import { getActivePinia } from "pinia";
 import { watch } from "vue";
+import { locale } from "../i18n";
 import { queryKeys } from "../stores/query-keys";
 import { useApi } from "./useApi";
 import { updateApiConnection, useApiConnection } from "./useApiConnection";
@@ -36,6 +37,9 @@ export function startAppRefreshEvents(): () => void {
     }
   });
 
+  // Some answers hold text the server writes in the chosen language (the report's period summary).
+  const stopWatchingLocale = watch(locale, invalidate);
+
   function connect(): void {
     if (stopped || source || document.visibilityState !== "visible") {
       return;
@@ -70,6 +74,7 @@ export function startAppRefreshEvents(): () => void {
     stopped = true;
     document.removeEventListener("visibilitychange", onVisibilityChange);
     stopWatchingConnection();
+    stopWatchingLocale();
     source?.close();
     source = undefined;
   };

@@ -6,6 +6,7 @@ import {
   type RepairLanguageSection,
 } from "@work-intelligence/desktop-core";
 import type { DesktopFacts, ShellLanguagePreference } from "@work-intelligence/schema";
+import { writeDisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
 import type { DesktopPaths } from "./config.js";
 import type { Logger } from "./log.js";
 import type { ShellState } from "./state.js";
@@ -34,6 +35,13 @@ export function createShellLanguage(options: ShellLanguageOptions): ShellLanguag
     return resolveShellLanguage("system", options.systemLocale());
   }
 
+  /** For the outputs that have no window; written at every decision, so an unchanged language is recorded too. */
+  function record(): void {
+    if (!writeDisplayLanguage(state.locale === "en" ? "en-US" : "zh-TW")) {
+      log("[shell] the display language could not be recorded");
+    }
+  }
+
   async function load(): Promise<void> {
     const read = await readLanguagePreference(paths.preferencesFile);
     if (read.problem) log(`[shell] the language file is ${read.problem}; following the system language`);
@@ -43,9 +51,10 @@ export function createShellLanguage(options: ShellLanguageOptions): ShellLanguag
 
   function apply(): void {
     const next = resolveShellLanguage(state.languagePreference, options.systemLocale());
-    if (next === state.locale) return;
+    const changed = next !== state.locale;
     state.locale = next;
-    options.onChange();
+    record();
+    if (changed) options.onChange();
   }
 
   async function set(preference: ShellLanguagePreference): Promise<LanguageSetResult> {
@@ -57,6 +66,7 @@ export function createShellLanguage(options: ShellLanguageOptions): ShellLanguag
     }
     state.languagePreference = preference;
     state.locale = resolveShellLanguage(preference, options.systemLocale());
+    record();
     log(`[shell] language ${preference} (${state.locale})`);
     // Also when the language stayed (跟隨系統 → the language it already read as): the card and the facts changed.
     options.onChange();

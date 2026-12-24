@@ -1,5 +1,5 @@
-import type { ApiErrorCode } from "@work-intelligence/core";
-import { t } from "../i18n";
+import { DISPLAY_LANGUAGE_HEADER, type ApiErrorCode } from "@work-intelligence/core";
+import { chosenLocale, t } from "../i18n";
 
 type ApiErrorPayload = { error?: string; code?: string; details?: unknown };
 
@@ -87,8 +87,12 @@ export class ApiTransport {
   }
 
   private async fetchResponse(path: string, init?: RequestInit): Promise<Response> {
+    const language = chosenLocale();
     try {
-      const response = await fetch(`${this.baseUrl}${path}`, init);
+      const response = await fetch(
+        `${this.baseUrl}${path}`,
+        language ? { ...init, headers: { ...init?.headers, [DISPLAY_LANGUAGE_HEADER]: language } } : init,
+      );
       this.onConnectionChange?.(!isGatewayFailure(response));
       return response;
     } catch (error) {

@@ -1,11 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, URL } from "node:url";
-import type {
-  ApiErrorCode,
-  FolderPickResult,
-  SystemAgentConnections,
-  UserServiceStatus,
+import {
+  DISPLAY_LANGUAGE_HEADER,
+  type ApiErrorCode,
+  type FolderPickResult,
+  type SystemAgentConnections,
+  type UserServiceStatus,
 } from "@work-intelligence/core";
 import {
   databaseUnavailableMessage,
@@ -21,6 +22,10 @@ import {
 } from "@work-intelligence/shared/instance-proof";
 import type { DesktopBackendActivity } from "@work-intelligence/schema";
 import { getMcpLeaseScopeId, getMcpRuntimeStatus } from "@work-intelligence/shared/mcp-runtime";
+import {
+  isDisplayLanguage,
+  writeDisplayLanguage,
+} from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { createFolderPicker } from "./folder-picker.js";
 import { BackupWorkerOutOfMemoryError, BackupWorkerTimeoutError } from "./backup-worker-errors.js";
 import { inspectAgentConnections } from "./doctor-core.js";
@@ -115,7 +120,7 @@ function applyCorsHeaders(request: IncomingMessage, response: ServerResponse): v
     return;
   }
 
-  response.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  response.setHeader("Access-Control-Allow-Headers", `Content-Type,${DISPLAY_LANGUAGE_HEADER}`);
   response.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
   response.setHeader("Access-Control-Allow-Origin", origin);
   response.setHeader("Vary", "Origin");
@@ -353,6 +358,14 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
     },
   };
 
+  // Behind a desktop App the App alone records the language: it decides what is shown, the browser only reports it.
+  function recordDisplayLanguage(request: IncomingMessage): void {
+    const language = request.headers[DISPLAY_LANGUAGE_HEADER];
+    if (options.desktop || !isDisplayLanguage(language)) return;
+    if (!writeDisplayLanguage(language))
+      console.error("[work-intelligence] the display language could not be recorded");
+  }
+
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     try {
       if (serveWebFiles) {
@@ -376,6 +389,8 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
         response.end();
         return;
       }
+
+      recordDisplayLanguage(request);
 
       const requestUrl = parseRequestTarget(request.url || "/");
       if (!requestUrl) {
