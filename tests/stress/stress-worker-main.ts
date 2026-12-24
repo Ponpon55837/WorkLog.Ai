@@ -9,9 +9,11 @@ import {
   expectedEventCount,
   idempotencyKey,
   paddingFor,
+  SWEEPING_WRITERS,
 } from "./stress-support.js";
+import { STRESS_PROJECTIONS } from "./stress-projection.js";
 
-type Role = "writer" | "reader-long" | "reader-short" | "checkpointer" | "snapshotter";
+type Role = "writer" | "sweeper" | "reader-long" | "reader-short" | "checkpointer" | "snapshotter";
 type Message = { type: string; [key: string]: unknown };
 
 interface WorkerConfig {
@@ -105,19 +107,24 @@ function writeOne(store: WorkIntelligenceStore, config: WorkerConfig, writer: nu
   return result.outcome;
 }
 
+async function openStore(databasePath: string): Promise<WorkIntelligenceStore | undefined> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return new WorkIntelligenceStore(databasePath);
+    } catch (error) {
+      recordFailure(error, "open store");
+      if (!isDatabaseBusyError(error) || attempt >= 5) return undefined;
+    }
+  }
+}
+
 /** "go" for write N+1 follows the ack of N, so at most one committed write is ever unacknowledged. */
 async function runWriter(config: WorkerConfig): Promise<void> {
   const writer = config.writer ?? 0;
   let seq = config.startSeq ?? 1;
-  let store: WorkIntelligenceStore | undefined;
-  for (let attempt = 0; !store; attempt += 1) {
-    try {
-      store = new WorkIntelligenceStore(config.databasePath);
-    } catch (error) {
-      recordFailure(error, "open store");
-      if (!isDatabaseBusyError(error) || attempt >= 5) return;
-    }
-  }
+  const store = await openStore(config.databasePath);
+  if (!store) return;
+  if (writer < SWEEPING_WRITERS) store.startProjectionSweep(STRESS_PROJECTIONS);
   send({ type: "ready" });
   try {
     for (;;) {
@@ -141,6 +148,19 @@ async function runWriter(config: WorkerConfig): Promise<void> {
       }
       seq += 1;
     }
+  } finally {
+    store.close();
+  }
+}
+
+/** Runs the sweep and nothing else until told to stop; the open IPC channel keeps the process alive. */
+async function runSweeper(config: WorkerConfig): Promise<void> {
+  const store = await openStore(config.databasePath);
+  if (!store) return;
+  try {
+    store.startProjectionSweep(STRESS_PROJECTIONS);
+    send({ type: "ready" });
+    await receive("stop");
   } finally {
     store.close();
   }
@@ -267,6 +287,7 @@ async function main(): Promise<void> {
   const statsTimer = setInterval(reportStats, 1000);
   try {
     if (role === "writer") await runWriter(config);
+    else if (role === "sweeper") await runSweeper(config);
     else if (role === "reader-long") await runLongReader(config);
     else if (role === "reader-short") await runShortReader(config);
     else if (role === "checkpointer") await runCheckpointer(config);
