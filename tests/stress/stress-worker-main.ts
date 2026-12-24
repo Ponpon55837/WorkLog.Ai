@@ -134,7 +134,8 @@ async function runWriter(config: WorkerConfig): Promise<void> {
         try {
           const outcome = writeOne(store, config, writer, seq);
           counters.ops += 1;
-          if (seq % 10 === 0) store.syncSearchIndex();
+          // A search catches the index up with the writes so far: index writes beside the other writers.
+          if (seq % 10 === 0) store.search("stress");
           send({ type: "ack", writer, seq, outcome });
           break;
         } catch (error) {

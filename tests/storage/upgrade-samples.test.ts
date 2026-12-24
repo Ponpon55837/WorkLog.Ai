@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { buildProjections } from "../helpers/build-projections.js";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -130,11 +131,14 @@ function expectCounterAboveStamps(beforePath: string, afterPath: string): void {
  * pre-migration backup, which equals the sample (checked above).
  */
 function survivingFingerprints(fixture: FixtureEntry, backupPath: string, databasePath: string) {
+  // The search tables are derived: migration 77 makes them again, empty, and the search projection builds them.
   const columns = new Map(
-    Object.entries(fixture.fingerprint).map(([table, value]) => [
-      table,
-      value.columns.filter((column) => ![...DROPPED_COLUMNS, ...REWRITTEN_COLUMNS].includes(`${table}.${column}`)),
-    ]),
+    Object.entries(fixture.fingerprint)
+      .filter(([table]) => !table.startsWith("search_"))
+      .map(([table, value]) => [
+        table,
+        value.columns.filter((column) => ![...DROPPED_COLUMNS, ...REWRITTEN_COLUMNS].includes(`${table}.${column}`)),
+      ]),
   );
   return {
     before: fingerprintDatabase(backupPath, { columnsByTable: columns }),
@@ -243,6 +247,7 @@ describe("upgrading committed samples", () => {
       const store = openStore(location);
       let hits: unknown;
       try {
+        buildProjections(store);
         hits = store.search(TOKEN);
         expect(store.getDashboardSummary()).toMatchObject({ finalizedSessions: SEEDED_SESSIONS });
       } finally {
@@ -283,7 +288,7 @@ describe("upgrading committed samples", () => {
       );
       expectCounterAboveStamps(join(location.backupDirectory, backups[0]!), location.databasePath);
       for (const [table, before] of Object.entries(kept)) {
-        if (table === "change_revisions") continue;
+        if (table === "change_revisions" || table.startsWith("search_")) continue;
         expect({ table, rows: after[table]?.rows, hash: after[table]?.hash }, `table ${table} changed`).toEqual({
           table,
           rows: before.rows,
@@ -433,7 +438,7 @@ describe("upgrading committed samples", () => {
     const { before: kept, after } = survivingFingerprints(fixture!, backupPath, location.databasePath);
     expectCounterAboveStamps(backupPath, location.databasePath);
     for (const [table, before] of Object.entries(kept)) {
-      if (table === "change_revisions") continue;
+      if (table === "change_revisions" || table.startsWith("search_")) continue;
       expect({ table, rows: after[table]?.rows, hash: after[table]?.hash }).toEqual({
         table,
         rows: before.rows,

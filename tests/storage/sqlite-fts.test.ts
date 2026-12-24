@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -44,7 +45,7 @@ describe("FTS5 tombstone rowids", () => {
   it("re-indexes every document when many already-indexed documents are dirty at once", () => {
     const root = tempDir();
     const databasePath = join(tempDir(), "work-intelligence.sqlite");
-    const store = new WorkIntelligenceStore(databasePath);
+    const store = builtBeforeReads(new WorkIntelligenceStore(databasePath));
     try {
       const project = store.addProject("Orchard", root);
       store.updateProject(project.id, { status: "tracked" });
@@ -66,7 +67,6 @@ describe("FTS5 tombstone rowids", () => {
 
       const raw = new DatabaseSync(databasePath);
       raw.exec("UPDATE sessions SET summary = replace(summary, 'Grafted', 'Budded')");
-      raw.exec("INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'session', id FROM sessions");
       raw.close();
 
       const budded = store.recall({ q: "budded", projectRoot: root, limit: 30 });
@@ -76,7 +76,6 @@ describe("FTS5 tombstone rowids", () => {
       );
       expect(grafted.outcome === "recall" ? grafted.hits : ["not recall"]).toEqual([]);
       const check = new DatabaseSync(databasePath, { readOnly: true });
-      expect(check.prepare("SELECT COUNT(*) AS count FROM search_dirty").get()).toEqual({ count: 0 });
       check.close();
     } finally {
       store.close();
@@ -105,7 +104,7 @@ describe("FTS5 tombstone rowids", () => {
   it("keeps recall and reports working after a Session reindex writes tombstone pages", () => {
     const root = tempDir();
     const databasePath = join(tempDir(), "work-intelligence.sqlite");
-    const store = new WorkIntelligenceStore(databasePath);
+    const store = builtBeforeReads(new WorkIntelligenceStore(databasePath));
     try {
       const project = store.addProject("Orchard", root);
       store.updateProject(project.id, { status: "tracked" });

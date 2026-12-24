@@ -400,7 +400,7 @@ function world() {
     store.close();
     rmSync(directory, { recursive: true, force: true });
   });
-  const { searchIndex } = store as unknown as { searchIndex: { syncIndexForRead(...args: never[]): unknown } };
+  const { searchIndex } = store as unknown as { searchIndex: { catchUp(...args: never[]): unknown } };
   return {
     store,
     path,

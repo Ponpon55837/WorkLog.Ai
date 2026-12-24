@@ -380,11 +380,11 @@ Schema 升為 23 並新增 operation 契約，更新主安裝並建置後，現�
 { "q": "排程 重複執行 lock", "paths": ["src/scheduler/queue.ts"], "projectRoot": "C:\\work\\assistant" }
 ```
 
-索引存在同一個 SQLite：寫入時由 trigger 標記變動的 Session／Knowledge，下一次查詢前才重建那幾筆，所以 REST、MCP 與 Web UI 的任何修改都會反映在檢索結果。Schema 20 為舊索引加入 raw 片段 hash 並標記既有 Session 重建，於第一次查詢時惰性更新；hash 是衍生索引資料，不納入專案匯出。
+索引存在同一個 SQLite，是由事實資料建出的衍生資料（1.8.0 起是投影 `search`，不納入專案匯出）：寫入由變更佇列記下，App、REST 與 MCP 行程在背景補上，讀取前也會短暫試追一次（不等寫入鎖），所以 REST、MCP 與 Web UI 的任何修改都會反映在檢索結果，大量寫入後的第一次查詢不再卡住。`completeness` 為 `pending`（`projection: "search"`）時：`behind`（照給結果，最新的寫入可能還沒收進；列出的紀錄逐筆以事實核對）、`skipped`（有紀錄的內容超過單筆上限或讀不出來）、`rebuilding`（升級、還原或遮蔽後正在建立）與 `newer_version`（索引由較新版本建立，請更新 App）；後兩種不讀索引、回空結果，不代表沒有相關紀錄。單一紀錄最多收前 4,096 段。專案改名或改位置後，路徑索引隨之更新。
 
 ## `work_search`
 
-與 `work_recall` 使用同一個排序引擎，但只查 Session，最多 20 筆，同樣可帶 `from`／`to`。排序優先採用 title、summary、workSummary 等結構化 Session 欄位；同一專案重複引用的 raw handoff 片段依正規化 hash 去重，最早來源保留完整權重，後續引用降為 10%。回傳 `{ outcome: "search", confidence, hits, termHits?, termHitsTruncated? }`；confidence 規則與 `work_recall` 相同，`none` 時 `hits` 為空，`low` 的部分命中與同義詞線索須先核對原文；`high` 也只代表字面相符，引用前同樣要讀 Session。每筆是精簡 hit：`id`、標題、完成日期、選用的 `matchedIn`（無可命名的欄位時省略）、選用的 `matchedVia`、選用的 raw 段落標題、最多 110 字元的 `excerpt`、選用的 `truncated` 與 `verificationStatus`。當標題是最強命中且摘要也包含查詢詞時，`excerpt` 改取摘要片段，以保留回答脈絡。project-scoped 結果省略重複的專案識別欄位。它不再重複回傳整份 Session digest；以 `work_get_session` 讀取完整摘要、未結項及其他欄位。需要 Knowledge 或路徑比對時改用 `work_recall`。結果只來自 tracked projects；project-scoped search 會再次通過 policy gate。
+與 `work_recall` 使用同一個排序引擎，但只查 Session，最多 20 筆，同樣可帶 `from`／`to`。排序優先採用 title、summary、workSummary 等結構化 Session 欄位；同一專案重複引用的 raw handoff 片段依正規化 hash 去重，最早來源保留完整權重，後續引用降為 10%。回傳 `{ outcome: "search", confidence, hits, termHits?, termHitsTruncated?, completeness? }`（`completeness` 的意義同 `work_recall`）；confidence 規則與 `work_recall` 相同，`none` 時 `hits` 為空，`low` 的部分命中與同義詞線索須先核對原文；`high` 也只代表字面相符，引用前同樣要讀 Session。每筆是精簡 hit：`id`、標題、完成日期、選用的 `matchedIn`（無可命名的欄位時省略）、選用的 `matchedVia`、選用的 raw 段落標題、最多 110 字元的 `excerpt`、選用的 `truncated` 與 `verificationStatus`。當標題是最強命中且摘要也包含查詢詞時，`excerpt` 改取摘要片段，以保留回答脈絡。project-scoped 結果省略重複的專案識別欄位。它不再重複回傳整份 Session digest；以 `work_get_session` 讀取完整摘要、未結項及其他欄位。需要 Knowledge 或路徑比對時改用 `work_recall`。結果只來自 tracked projects；project-scoped search 會再次通過 policy gate。
 讀完來源後，只有來源直接支持答案時才引用；否則明確回覆「資料不足」，不可依字面相似、confidence 或排名推論。
 
 ## 讀取稽核（被動）

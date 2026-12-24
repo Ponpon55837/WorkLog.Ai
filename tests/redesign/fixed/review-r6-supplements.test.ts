@@ -2,6 +2,7 @@
 // times. `related.slice(0, relatedWanted)` cut a source's related Sessions before the selector ran, so two rows of one
 // neighbour (A → B and B → A) took both slots, or the one slot left after parent B, and the selector then dropped the
 // repeat: C was never chosen.
+import { builtBeforeReads } from "../../helpers/build-projections.js";
 import type { ContextResult } from "../../../packages/core/src/index.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../../packages/storage/src/store.js";
@@ -39,7 +40,7 @@ function importedTriangle(relationAB: "related" | "continues") {
     { ...ab, id: "r6-link-2", session_id: b, related_session_id: a.session.id, relation: "related" },
     { ...ac, id: "r6-link-3" },
   ];
-  const target = new WorkIntelligenceStore(":memory:");
+  const target = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   targets.push(target);
   target.importProjectData({ bundle });
   for (const project of target.listProjects()) target.updateProject(project.id, { status: "tracked" });

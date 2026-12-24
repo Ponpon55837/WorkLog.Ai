@@ -1457,12 +1457,14 @@ try {
       1 + (file % 7),
     ]),
   );
+  const settleProjections = await projectionSettler(benchRoot);
   const dirtyDocumentCount = Math.min(5000, sessionCount);
   const markSessionsDirty = () =>
     withBenchConnection(reindexPath, (connection) =>
       connection.exec(
-        `INSERT OR IGNORE INTO search_dirty (doc_type, doc_id)
-         SELECT 'session', id FROM sessions ORDER BY id LIMIT ${dirtyDocumentCount}`,
+        `UPDATE sessions SET title = CASE WHEN title LIKE '% x' THEN substr(title, 1, length(title) - 2)
+           ELSE title || ' x' END
+         WHERE id IN (SELECT id FROM sessions ORDER BY id LIMIT ${dirtyDocumentCount})`,
       ),
     );
   const backlogPath = join(root, "bench-backlog.sqlite");
@@ -1809,13 +1811,10 @@ try {
       }
       return result;
     },
+    // The sweep applying 5,000 changed documents, then a search over what it wrote.
     "first read after 5,000 dirty documents": () => {
-      const result = reindexStore.search("zzqxnomatchterm");
-      withBenchConnection(reindexPath, (connection) => {
-        if (connection.prepare("SELECT COUNT(*) AS count FROM search_dirty").get().count !== 0)
-          throw new Error("The first read must re-index every dirty document before it searches.");
-      });
-      return result;
+      settleProjections(reindexStore);
+      return reindexStore.search("zzqxnomatchterm");
     },
     "requestKnowledgeCandidates selection": () => {
       const result = backlogStore.requestKnowledgeCandidates(alphaRoot);
@@ -2393,18 +2392,21 @@ try {
   const heavyHealthCases = makeHeavyCases(benchmarkBaseUrl, true);
   const coldStartHeavyCases = coldStartBaseUrl ? makeHeavyCases(coldStartBaseUrl, false) : {};
   const heavyRuns = 10;
-  const settleProjections = await projectionSettler(benchRoot);
+  // A read answers from the projections of its store: each case finds them current, as after a sweep that has had time.
+  const storeOfCase = (name) =>
+    name.startsWith("weighted") ? weightedStore : name.includes("backlog") ? backlogStore : benchStore;
   const beforeEachRun = {
-    // The reads that answer from a projection: each finds it current, as after a sweep that has had time.
-    ...Object.fromEntries(
-      Object.keys(cases)
-        .filter((name) => /^(getHotspots|getReport|report|getFileHistory)\b/.test(name))
-        .map((name) => [name, () => settleProjections(benchStore)]),
-    ),
+    ...Object.fromEntries(Object.keys(cases).map((name) => [name, () => settleProjections(storeOfCase(name))])),
     "finalizeSession (changed files, Knowledge review)": seedFreshReviewKnowledge,
     "requestKnowledgeCandidates selection": resetBacklogRequests,
-    "getContext with knowledge backlog (cold token)": prepareColdBacklogRead,
-    "first read after 5,000 dirty documents": markSessionsDirty,
+    "getContext with knowledge backlog (cold token)": () => {
+      settleProjections(backlogStore);
+      prepareColdBacklogRead();
+    },
+    "first read after 5,000 dirty documents": () => {
+      settleProjections(reindexStore);
+      markSessionsDirty();
+    },
     "getMcpRuntimeStatus (286 expired leases)": seedExpiredLeases,
     "registerMcpProcess (286 expired leases)": seedExpiredLeases,
     createBackup: resetHeavyOutputs,

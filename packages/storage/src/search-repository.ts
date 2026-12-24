@@ -1,4 +1,4 @@
-import type { DatabaseSync, StatementSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { COMPLETE, combineCompleteness, KNOWLEDGE_STATUSES } from "@work-intelligence/core";
 import type {
   CalendarRange,
@@ -9,6 +9,7 @@ import type {
   RecallHit,
   RecallTermHits,
   Completeness,
+  PendingCompleteness,
   ScanCompleteness,
 } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
@@ -37,11 +38,11 @@ import { LIST_SEARCH_CHARGE_FUNCTION, PATH_SEARCH_ROW_BYTES, runListSearchScan }
 import { APPLIES_TO_FETCH_ROWS, AppliesToScanWindow } from "./query/applies-to-scan.js";
 import { rangeClauses } from "./query/calendar-range.js";
 import { windowHit, windowScan } from "./query/scan-window.js";
-import { resetLastInsertRowid, runFtsWrite } from "./sqlite-fts.js";
 import { compareSqlText } from "./sql-text-order.js";
-import { prepareSearchFactReads, searchDocument, type DocType, type SearchDocument } from "./search-documents.js";
-import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
+import type { DocType } from "./search-documents.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
+import { catchUpForRead, projectionReadState } from "./projector/read-gate.js";
+import { SEARCH } from "./projector/search.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { continuationsAmong } from "./query/link-candidates.js";
 import { byRowid, throughIndex } from "./database-schema.js";
@@ -131,16 +132,6 @@ const SOFTWARE_TERM_SYNONYMS = new Map<string, string[]>(
     return terms.map((term) => [term, terms.filter((synonym) => synonym !== term)] as const);
   }),
 );
-
-interface IndexWriteStatements {
-  chunkIds: StatementSync;
-  deleteFts: StatementSync;
-  deleteChunks: StatementSync;
-  deletePaths: StatementSync;
-  insertChunk: StatementSync;
-  insertFts: StatementSync;
-  insertPath: StatementSync;
-}
 
 interface ScoredChunkRow {
   id: number;
@@ -280,13 +271,6 @@ export interface KnowledgeRanking {
   queryTruncated?: true;
 }
 
-export interface SearchIndexRebuildResult {
-  sessions: number;
-  knowledge: number;
-  chunks: number;
-  paths: number;
-}
-
 function docKey(type: DocType, id: string): string {
   return `${type}:${id}`;
 }
@@ -351,9 +335,12 @@ function expandSoftwareTermSynonyms(terms: string[]): string[] {
     .slice(0, MAX_SYNONYM_TERMS);
 }
 
-/** The completeness of a ranked read: the appliesTo scan, and stored paths too long to compare (`examined` counts them). */
-function scanCompleteness(appliesToScan: ScanCompleteness, pathScanSkipped: number): Completeness {
-  return combineCompleteness(COMPLETE, [
+/**
+ * The completeness of a ranked read: the index it read, the appliesTo scan, and stored paths too long to compare
+ * (`examined` counts them).
+ */
+function scanCompleteness(index: Completeness, appliesToScan: ScanCompleteness, pathScanSkipped: number): Completeness {
+  return combineCompleteness(index, [
     appliesToScan,
     ...(pathScanSkipped > 0
       ? [windowHit("search.pathRowBytes", pathScanSkipped, PATH_SEARCH_ROW_BYTES, "work_budget")]
@@ -362,93 +349,70 @@ function scanCompleteness(appliesToScan: ScanCompleteness, pathScanSkipped: numb
 }
 
 export class SearchRepository {
-  public constructor(private readonly db: DatabaseSync) {}
+  private readonly readOnly: boolean;
 
-  public rebuildIndex(): SearchIndexRebuildResult {
-    const documents = this.db.prepare("SELECT COUNT(*) AS count FROM sessions").get() as { count: number };
-    const knowledge = this.db.prepare("SELECT COUNT(*) AS count FROM knowledge").get() as { count: number };
-
-    runImmediateTransaction(this.db, () => {
-      runFtsWrite(this.db.prepare("DELETE FROM search_fts"));
-      resetLastInsertRowid(this.db);
-      this.db.prepare("DELETE FROM search_chunks").run();
-      this.db.prepare("DELETE FROM search_paths").run();
-      this.db.prepare("DELETE FROM search_dirty").run();
-      this.db.prepare("INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'session', id FROM sessions").run();
-      this.db
-        .prepare("INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT 'knowledge', id FROM knowledge")
-        .run();
-    });
-    this.syncIndex();
-
-    return {
-      sessions: documents.count,
-      knowledge: knowledge.count,
-      chunks: this.chunkCount(),
-      paths: (this.db.prepare("SELECT COUNT(*) AS count FROM search_paths").get() as { count: number }).count,
-    };
+  public constructor(
+    private readonly db: DatabaseSync,
+    { readOnly = false }: { readOnly?: boolean } = {},
+  ) {
+    this.readOnly = readOnly;
   }
 
-  /*
-   * Every old FTS row is deleted before any new one is inserted: interleaving per document makes FTS5 flush and merge a
-   * small segment per lower rowid, which grew far faster than linear for thousands of dirty documents.
-   */
-  public syncIndex(): void {
-    const pending = this.db.prepare("SELECT 1 FROM search_dirty LIMIT 1").get();
-    if (!pending) {
-      return;
-    }
-    runImmediateTransaction(this.db, () => {
-      const dirty = this.db.prepare("SELECT doc_type, doc_id FROM search_dirty").all() as Array<{
-        doc_type: DocType;
-        doc_id: string;
-      }>;
-      const statements = this.prepareIndexWrites();
-      this.removeDirtyDocuments(statements);
-      const reads = prepareSearchFactReads(this.db);
-      for (const row of dirty) {
-        const document = searchDocument(reads, row.doc_type, row.doc_id);
-        if (document) {
-          this.insertDocument(statements, row.doc_type, row.doc_id, document);
-        }
-      }
-      this.db.prepare("DELETE FROM search_dirty").run();
-    });
-    resetLastInsertRowid(this.db);
+  /** One bounded try to apply what the index has not, before the transaction that reads it. */
+  public catchUp(): void {
+    catchUpForRead(this.db, [SEARCH], { readOnly: this.readOnly });
   }
 
   /**
-   * Rebuilds these Sessions' documents now, by the same code `syncIndex` uses, inside the caller's transaction: the upgrade
-   * rebuilds the Sessions whose row order its respelling changed (F-1, B32 round 3) without leaving them to a read.
+   * `read` in one snapshot with the state of the index, or `unreadable` while the stored rows may not be read. A read of
+   * `projectId` or, without one, of every tracked project. The state is what the rows read in the same snapshot may be
+   * told as: `completeness` is complete only when every change is applied and nothing of those projects was passed over.
    */
-  public reindexSessions(sessionIds: readonly string[]): void {
-    if (sessionIds.length === 0) return;
-    const rebuild = () => {
-      const statements = this.prepareIndexWrites();
-      for (const id of sessionIds) this.removeDocument(statements, "session", id);
-      const reads = prepareSearchFactReads(this.db);
-      for (const id of sessionIds) {
-        const document = searchDocument(reads, "session", id);
-        if (document) this.insertDocument(statements, "session", id, document);
-      }
-    };
-    if (this.db.isTransaction) rebuild();
-    else runImmediateTransaction(this.db, rebuild);
-    resetLastInsertRowid(this.db);
+  private readIndex<T>(
+    projectId: string | undefined,
+    unreadable: (completeness: PendingCompleteness) => T,
+    read: (completeness: Completeness, behind: boolean) => T,
+  ): T {
+    this.catchUp();
+    return runReadTransaction(this.db, () => {
+      const projects = projectId === undefined ? this.trackedProjectIds() : [projectId];
+      const state = projectionReadState(this.db, [SEARCH], projects);
+      const { completeness } = state;
+      if (!state.readable) return unreadable(completeness as PendingCompleteness);
+      return read(completeness, completeness.state === "pending" && completeness.reason === "behind");
+    });
   }
 
-  /** Skipped after another process migrated past this build: a read must not fail because a write is refused. */
-  public syncIndexForRead(): void {
-    try {
-      this.syncIndex();
-    } catch (error) {
-      if (!isDatabaseSchemaChangedError(error)) throw error;
-    }
+  /** For a reader of `search_paths` outside this class: `empty` while the index may not be read. */
+  public readWhenReadable<T>(projectId: string | undefined, empty: T, read: () => T): T {
+    return this.readIndex(projectId, () => empty, read);
+  }
+
+  /** How many rows of the index a project has, for the record of its deletion. */
+  public projectRowCounts(projectId: string): { chunks: number; fts: number; paths: number } {
+    return this.db
+      .prepare(
+        `SELECT (SELECT COUNT(*) FROM search_chunks WHERE project_id = $project) AS chunks,
+           (SELECT COUNT(*) FROM search_fts f JOIN search_chunks c ON c.id = f.rowid
+             WHERE c.project_id = $project) AS fts,
+           (SELECT COUNT(*) FROM search_paths WHERE project_id = $project) AS paths`,
+      )
+      .get({ $project: projectId }) as { chunks: number; fts: number; paths: number };
   }
 
   public recall(options: RecallOptions): RecallComputation {
-    this.syncIndexForRead();
-    const { words, terms, termsTruncated, idf, docs, ranked, pathScanSkipped, appliesToScan } = this.rank(options);
+    return this.readIndex<RecallComputation>(
+      options.projectId,
+      (completeness) => ({ hits: [], confidence: "none", knowledgeConfidence: "none", completeness }),
+      (completeness, behind) => this.recallRows(options, completeness, behind),
+    );
+  }
+
+  private recallRows(options: RecallOptions, index: Completeness, behind: boolean): RecallComputation {
+    const { words, terms, termsTruncated, idf, docs, ranked, pathScanSkipped, appliesToScan } = this.rank(
+      options,
+      behind,
+    );
     const excerptTerms = terms
       .map((term, index) => ({ term, idf: idf[index] ?? 0 }))
       .sort((left, right) => right.idf - left.idf)
@@ -481,28 +445,38 @@ export class SearchRepository {
       knowledgeConfidence,
       ...(termHits.some((entry) => entry.count === 0) ? { termHits } : {}),
       ...(termsTruncated ? { termHitsTruncated: true as const } : {}),
-      completeness: scanCompleteness(appliesToScan, pathScanSkipped),
+      completeness: scanCompleteness(index, appliesToScan, pathScanSkipped),
     };
   }
 
   public rankKnowledge(options: KnowledgeRankOptions): KnowledgeRanking {
-    this.syncIndexForRead();
+    return this.readIndex<KnowledgeRanking>(
+      options.projectId,
+      (completeness) => ({ totals: {}, hits: [], termHits: [], completeness }),
+      (completeness, behind) => this.rankKnowledgeRows(options, completeness, behind),
+    );
+  }
+
+  private rankKnowledgeRows(options: KnowledgeRankOptions, index: Completeness, behind: boolean): KnowledgeRanking {
     const paths = options.q
       .split(/\s+/u)
       .flatMap((word) => normalizeReference(word))
       .filter((reference) => reference.kind === "path")
       .map((reference) => reference.value);
     const uniquePaths = [...new Set(paths)];
-    const { words, terms, termsTruncated, docs, ranked, appliesToScan, pathScanSkipped } = this.rank({
-      q: options.q,
-      paths: uniquePaths.slice(0, MAX_QUERY_PATH_WORDS),
-      projectId: options.projectId,
-      types: ["knowledge"],
-      knowledgeStatuses: [...KNOWLEDGE_STATUSES],
-      ...(options.kind ? { kind: options.kind } : {}),
-      matchAppliesTo: true,
-      limit: options.limit,
-    });
+    const { words, terms, termsTruncated, docs, ranked, appliesToScan, pathScanSkipped } = this.rank(
+      {
+        q: options.q,
+        paths: uniquePaths.slice(0, MAX_QUERY_PATH_WORDS),
+        projectId: options.projectId,
+        types: ["knowledge"],
+        knowledgeStatuses: [...KNOWLEDGE_STATUSES],
+        ...(options.kind ? { kind: options.kind } : {}),
+        matchAppliesTo: true,
+        limit: options.limit,
+      },
+      behind,
+    );
     const queryTruncated = uniquePaths.length > MAX_QUERY_PATH_WORDS || termsTruncated;
     const matches = ranked.filter((entry) => entry.doc.terms.size > 0 || entry.doc.matchedPaths.size > 0);
     const statuses = this.knowledgeStatuses([...docs.values()].map((doc) => doc.id));
@@ -529,79 +503,9 @@ export class SearchRepository {
           matchedTerms: terms.filter((_, index) => doc.terms.has(index)).slice(0, MAX_MATCHED_TERMS),
           ...(doc.matchedPaths.size > 0 ? { matchedPaths: [...doc.matchedPaths].slice(0, MAX_MATCHED_PATHS) } : {}),
         })),
-      completeness: scanCompleteness(appliesToScan, pathScanSkipped),
+      completeness: scanCompleteness(index, appliesToScan, pathScanSkipped),
       ...(queryTruncated ? { queryTruncated: true as const } : {}),
     };
-  }
-
-  public deleteProjectDocuments(
-    projectId: string,
-    sessionIds: string[],
-    knowledgeIds: string[],
-  ): { chunks: number; fts: number; paths: number; dirty: number } {
-    const indexedDocuments = this.db
-      .prepare(
-        `SELECT doc_type, doc_id FROM search_chunks WHERE project_id = ?
-         UNION SELECT doc_type, doc_id FROM search_paths WHERE project_id = ?`,
-      )
-      .all(projectId, projectId) as Array<{ doc_type: DocType; doc_id: string }>;
-    const documents = new Map<string, { type: DocType; id: string }>();
-    for (const document of indexedDocuments) {
-      documents.set(docKey(document.doc_type, document.doc_id), { type: document.doc_type, id: document.doc_id });
-    }
-    for (const id of sessionIds) {
-      documents.set(docKey("session", id), { type: "session", id });
-    }
-    for (const id of knowledgeIds) {
-      documents.set(docKey("knowledge", id), { type: "knowledge", id });
-    }
-
-    const sessionIdJson = JSON.stringify([
-      ...new Set([
-        ...sessionIds,
-        ...indexedDocuments.filter((document) => document.doc_type === "session").map((document) => document.doc_id),
-      ]),
-    ]);
-    const knowledgeIdJson = JSON.stringify([
-      ...new Set([
-        ...knowledgeIds,
-        ...indexedDocuments.filter((document) => document.doc_type === "knowledge").map((document) => document.doc_id),
-      ]),
-    ]);
-    const chunks = (
-      this.db.prepare("SELECT COUNT(*) AS count FROM search_chunks WHERE project_id = ?").get(projectId) as {
-        count: number;
-      }
-    ).count;
-    const fts = (
-      this.db
-        .prepare(
-          "SELECT COUNT(*) AS count FROM search_fts f JOIN search_chunks c ON c.id = f.rowid WHERE c.project_id = ?",
-        )
-        .get(projectId) as { count: number }
-    ).count;
-    const paths = (
-      this.db.prepare("SELECT COUNT(*) AS count FROM search_paths WHERE project_id = ?").get(projectId) as {
-        count: number;
-      }
-    ).count;
-    const dirtyPredicate = `
-      (doc_type = 'session' AND doc_id IN (SELECT value FROM json_each(?)))
-      OR (doc_type = 'knowledge' AND doc_id IN (SELECT value FROM json_each(?)))`;
-    const dirty = (
-      this.db
-        .prepare(`SELECT COUNT(*) AS count FROM search_dirty WHERE ${dirtyPredicate}`)
-        .get(sessionIdJson, knowledgeIdJson) as {
-        count: number;
-      }
-    ).count;
-
-    const statements = this.prepareIndexWrites();
-    for (const document of documents.values()) {
-      this.removeDocument(statements, document.type, document.id);
-    }
-    this.db.prepare(`DELETE FROM search_dirty WHERE ${dirtyPredicate}`).run(sessionIdJson, knowledgeIdJson);
-    return { chunks, fts, paths, dirty };
   }
 
   /**
@@ -616,6 +520,27 @@ export class SearchRepository {
     scans?: ScanCompleteness[],
   ): WeightedPathKnowledge[] {
     if (weights.size === 0 || count <= 0) return [];
+    return this.readIndex(
+      projectId,
+      (completeness) => {
+        scans?.push(completeness);
+        return [];
+      },
+      (completeness, behind) => {
+        if (completeness.state === "pending") scans?.push(completeness);
+        return this.weightedKnowledgeRows(weights, projectId, count, behind, matched, scans);
+      },
+    );
+  }
+
+  private weightedKnowledgeRows(
+    weights: ReadonlyMap<string, number>,
+    projectId: string,
+    count: number,
+    behind: boolean,
+    matched?: Set<string>,
+    scans?: ScanCompleteness[],
+  ): WeightedPathKnowledge[] {
     const contexts = this.pathContexts(projectId);
     const merged = new Map<string, { weight: number; sources: string[] }>();
     for (const [path, weight] of weights) {
@@ -727,6 +652,11 @@ export class SearchRepository {
       }
     }
     for (const { id, contribution, file } of bestPerFile.values()) add(id, contribution, file);
+    if (behind) {
+      for (const id of scored.keys()) {
+        if (!this.isCurrentDocument("knowledge", id, projectId)) scored.delete(id);
+      }
+    }
     if (matched) for (const id of scored.keys()) matched.add(id);
 
     const winners = [...scored]
@@ -779,7 +709,11 @@ export class SearchRepository {
     });
   }
 
-  private rank(options: RecallOptions): {
+  /** Behind, a ranked document is checked against the facts before any cut, so a limit is filled with live ones. */
+  private rank(
+    options: RecallOptions,
+    behind: boolean,
+  ): {
     words: QueryWord[];
     terms: string[];
     termsTruncated: boolean;
@@ -878,8 +812,29 @@ export class SearchRepository {
             (entry.doc.bestSynonymChunk?.score ?? 0) > 0 ||
             (entry.doc.bestSynonymRaw?.score ?? 0) > 0),
       )
+      .filter((entry) => !behind || this.isCurrentDocument(entry.doc.type, entry.doc.id, entry.doc.projectId))
       .sort(compareRanked);
     return { words, terms, termsTruncated, idf, docs, ranked, appliesToScan, pathScanSkipped };
+  }
+
+  /** Present, not voided and still of the project its indexed rows say. */
+  private isCurrentDocument(type: DocType, id: string, projectId: string): boolean {
+    const row = this.db
+      .prepare(
+        type === "session"
+          ? `SELECT project_id FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
+             WHERE s.id = ? AND s.voided_at IS NULL`
+          : `SELECT project_id FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")} WHERE k.id = ?`,
+      )
+      .get(id) as { project_id: string } | undefined;
+    return row?.project_id === projectId;
+  }
+
+  private trackedProjectIds(): string[] {
+    const rows = this.db
+      .prepare(`SELECT p.id FROM ${throughIndex("idx_projects_status_id", "p")} WHERE p.status = 'tracked'`)
+      .all() as Array<{ id: string }>;
+    return rows.map((row) => row.id);
   }
 
   private preferContinuations<T extends { doc: { type: DocType; id: string }; score: number }>(ranked: T[]): T[] {
@@ -1157,9 +1112,10 @@ export class SearchRepository {
         sql: match,
         parameters: [pathBasename(queried), `${queried}/`],
       });
+    // With no index to use, the primary key (doc type first) is the only seek.
     const source = types
-      ? `json_each(?) wanted CROSS JOIN ${throughIndex("idx_search_paths_doc", "sp")} ON sp.doc_type = wanted.value`
-      : "search_paths sp NOT INDEXED";
+      ? `json_each(?) wanted CROSS JOIN ${byRowid("search_paths", "sp")} ON sp.doc_type = wanted.value`
+      : byRowid("search_paths", "sp");
     const statement = this.db.prepare(
       `SELECT sp.doc_type, sp.doc_id, sp.project_id, sp.path, sp.weight, sp.doc_date
        FROM ${source}
@@ -1402,76 +1358,5 @@ export class SearchRepository {
       )
       .all(...(projectId ? [projectId] : [])) as Array<{ name: string; root_path: string }>;
     return rows.map((row) => ({ name: row.name, rootPath: row.root_path }));
-  }
-
-  private prepareIndexWrites(): IndexWriteStatements {
-    return {
-      chunkIds: this.db.prepare("SELECT id FROM search_chunks WHERE doc_type = ? AND doc_id = ?"),
-      deleteFts: this.db.prepare("DELETE FROM search_fts WHERE rowid = ?"),
-      deleteChunks: this.db.prepare("DELETE FROM search_chunks WHERE doc_type = ? AND doc_id = ?"),
-      deletePaths: this.db.prepare("DELETE FROM search_paths WHERE doc_type = ? AND doc_id = ?"),
-      insertChunk: this.db.prepare(
-        `INSERT INTO search_chunks (doc_type, doc_id, project_id, field, heading, content, weight, doc_date, content_hash)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ),
-      insertFts: this.db.prepare("INSERT INTO search_fts (rowid, tokens) VALUES (?, ?)"),
-      insertPath: this.db.prepare(
-        `INSERT INTO search_paths (doc_type, doc_id, project_id, path, basename, weight, doc_date)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      ),
-    };
-  }
-
-  private removeDocument(statements: IndexWriteStatements, type: DocType, id: string): void {
-    const chunkIds = statements.chunkIds.all(type, id) as Array<{ id: number }>;
-    if (chunkIds.length > 0) {
-      for (const chunk of chunkIds) {
-        runFtsWrite(statements.deleteFts, chunk.id);
-      }
-      resetLastInsertRowid(this.db);
-      statements.deleteChunks.run(type, id);
-    }
-    statements.deletePaths.run(type, id);
-  }
-
-  /** Call inside the sync transaction, before any document is inserted again. */
-  private removeDirtyDocuments(statements: IndexWriteStatements): void {
-    const dirtyChunks = `SELECT c.id FROM search_dirty d
-      CROSS JOIN ${throughIndex("idx_search_chunks_doc", "c")} ON c.doc_type = d.doc_type AND c.doc_id = d.doc_id`;
-    const chunkIds = this.db.prepare(dirtyChunks).all() as Array<{ id: number }>;
-    for (const chunk of chunkIds) {
-      runFtsWrite(statements.deleteFts, chunk.id);
-    }
-    resetLastInsertRowid(this.db);
-    this.db.prepare(`DELETE FROM search_chunks WHERE id IN (${dirtyChunks})`).run();
-    // As the chunks: each dirty document's paths through the (doc_type, doc_id) index. Cost: the dirty documents' paths,
-    // where a test of every path against the dirty list read the whole table.
-    this.db
-      .prepare(
-        `DELETE FROM search_paths WHERE rowid IN (SELECT sp.rowid FROM search_dirty d
-           CROSS JOIN ${throughIndex("idx_search_paths_doc", "sp")} ON sp.doc_type = d.doc_type AND sp.doc_id = d.doc_id)`,
-      )
-      .run();
-  }
-
-  private insertDocument(statements: IndexWriteStatements, type: DocType, id: string, document: SearchDocument): void {
-    for (const chunk of document.chunks) {
-      const result = statements.insertChunk.run(
-        type,
-        id,
-        document.projectId,
-        chunk.field,
-        chunk.heading,
-        chunk.content,
-        chunk.weight,
-        document.date,
-        chunk.contentHash,
-      );
-      runFtsWrite(statements.insertFts, result.lastInsertRowid, chunk.tokens.join(" "));
-    }
-    // No rowid reset is needed: each INSERT below reports its own new rowid, never an FTS shadow rowid.
-    for (const { path, basename, weight } of document.paths) {
-      statements.insertPath.run(type, id, document.projectId, path, basename, weight, document.date);
-    }
   }
 }

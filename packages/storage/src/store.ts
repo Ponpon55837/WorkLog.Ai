@@ -923,7 +923,7 @@ export class WorkIntelligenceStore {
       },
       new MetadataBackfillRepository(this.db),
     );
-    this.searchIndex = new SearchRepository(this.db);
+    this.searchIndex = new SearchRepository(this.db, { readOnly: this.readOnly });
     this.knowledgeSearch = new KnowledgeSearchService({
       searchKnowledgeByCursor: (query) => this.knowledgeService.searchKnowledgeByCursor(query),
       searchKnowledgeCompactByCursor: (query) => this.knowledge.searchCompactByCursor(query),
@@ -945,16 +945,10 @@ export class WorkIntelligenceStore {
       this.backupOptions,
       this.searchIndex,
     );
-    this.sessionDeletionService = new SessionDeletionService(
-      this.db,
-      this.databasePath,
-      this.backupOptions,
-      this.searchIndex,
-      {
-        cleanup: (requestId, at) => this.outstandingCleanup.settle(requestId, at),
-        review: (requestId, at) => this.agentReviews.settle(requestId, at),
-      },
-    );
+    this.sessionDeletionService = new SessionDeletionService(this.db, this.databasePath, this.backupOptions, {
+      cleanup: (requestId, at) => this.outstandingCleanup.settle(requestId, at),
+      review: (requestId, at) => this.agentReviews.settle(requestId, at),
+    });
     this.knowledgePageDeletion = new KnowledgePageDeletionService(this.db, (projectId) =>
       this.checkProjectById(projectId),
     );
@@ -1026,10 +1020,8 @@ export class WorkIntelligenceStore {
         return result.outcome === "knowledge_pages" ? result.items.filter((page) => page.version > 0) : [];
       },
       pendingKnowledgePages: (projectId) => this.knowledgePages.pendingForProject(projectId),
-      hotspotHints: (projectId, paths) => {
-        this.searchIndex.syncIndexForRead();
-        return this.hotspots.hints(projectId, paths);
-      },
+      hotspotHints: (projectId, paths) =>
+        this.searchIndex.readWhenReadable(projectId, [], () => this.hotspots.hints(projectId, paths)),
       withSharedReads: (read) => this.knowledgePages.withSharedReads(read),
     });
   }
@@ -1151,19 +1143,7 @@ export class WorkIntelligenceStore {
   }
 
   public importProjectData(input: ProjectDataImportInput | ValidatedProjectDataImport): ProjectDataImportResult {
-    const result = this.projectDataTransfer.import(ValidatedProjectDataImport.from(input));
-    runAfterImmediateTransaction(this.db, () => {
-      try {
-        this.searchIndex.syncIndex();
-      } catch {
-        // The next read re-indexes.
-      }
-    });
-    return result;
-  }
-
-  public syncSearchIndex(): void {
-    this.searchIndex.syncIndex();
+    return this.projectDataTransfer.import(ValidatedProjectDataImport.from(input));
   }
 
   public backupIfDue(now = new Date()): DatabaseBackupCreated | null {

@@ -1,4 +1,5 @@
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -20,7 +21,7 @@ function setup(summaryRepeat: number, task = "unrelated osprey lantern") {
   const root = join(dir, "project");
   mkdirSync(root);
   const databasePath = join(dir, "base.sqlite");
-  const store = new WorkIntelligenceStore(databasePath);
+  const store = builtBeforeReads(new WorkIntelligenceStore(databasePath));
   const project = store.addProject("Kestrel Weir", root);
   store.updateProject(project.id, { status: "tracked" });
   vi.useFakeTimers({ now: Date.UTC(2026, 11, 1, 12), toFake: ["Date"] });
@@ -45,7 +46,7 @@ function setup(summaryRepeat: number, task = "unrelated osprey lantern") {
   store.close();
   const input = { root, task };
   const read = (path: string, change?: (store: WorkIntelligenceStore) => void): Projection => {
-    const reader = new WorkIntelligenceStore(path);
+    const reader = builtBeforeReads(new WorkIntelligenceStore(path));
     try {
       change?.(reader);
       return TASK_CASE.base(reader, input);
@@ -74,7 +75,7 @@ function conventionSetup() {
   const root = join(dir, "project");
   mkdirSync(root);
   const databasePath = join(dir, "base.sqlite");
-  const store = new WorkIntelligenceStore(databasePath);
+  const store = builtBeforeReads(new WorkIntelligenceStore(databasePath));
   const project = store.addProject("Osprey Lantern", root);
   store.updateProject(project.id, { status: "tracked" });
   vi.useFakeTimers({ now: Date.UTC(2026, 11, 1, 12), toFake: ["Date"] });
@@ -97,7 +98,7 @@ function conventionSetup() {
   store.setKnowledgeConvention({ projectRoot: root, knowledgeId: tail, confirmed: true });
   store.close();
   const read = (path: string, change?: (store: WorkIntelligenceStore) => void): Projection => {
-    const reader = new WorkIntelligenceStore(path);
+    const reader = builtBeforeReads(new WorkIntelligenceStore(path));
     try {
       change?.(reader);
       return TASK_CASE.base(reader, input);

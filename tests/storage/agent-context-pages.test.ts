@@ -1,6 +1,7 @@
 // The Agent's two snapshot contexts, read by cursor and cut by the answer budget (#699 card 3a): the Agent review
 // context and the outstanding cleanup context. Each page is the longest prefix of the snapshot (position order) whose
 // answer fits B, so a snapshot read in pages of any budget is the snapshot read in one.
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,7 +36,7 @@ afterEach(() => {
 });
 
 function project(name: string) {
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-context-pages-"));
   directories.push(root);
