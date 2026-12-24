@@ -22,12 +22,12 @@ const OUTPUT_LANGUAGE: Record<"report" | "knowledge", Record<DisplayLanguage, ()
 export const QUOTED_TEXT = {
   openItemsLabel: { "zh-TW": () => "狀態／未結項", "en-US": () => "Status / open items" },
   scopeExclusion: {
-    "zh-TW": () => "未處理：…, 不在本 PR 範圍",
-    "en-US": () => "what was deliberately left untouched or outside the change",
+    "zh-TW": () => " (未處理：…, 不在本 PR 範圍)",
+    "en-US": () => "",
   },
   platformCaveat: {
-    "zh-TW": () => "未實測, 只在 … 上驗證",
-    "en-US": () => "what was not measured, or was verified on one platform only",
+    "zh-TW": () => " (未實測, 只在 … 上驗證)",
+    "en-US": () => "",
   },
   agentFilterLabel: { "zh-TW": () => "由 Agent 處理", "en-US": () => "Processed by Agent" },
   newDataLabel: { "zh-TW": () => "有新資料", "en-US": () => "New data available" },
@@ -56,7 +56,7 @@ export const serverInstructions = [
 ].join(" ");
 
 export const workRecordContract = (language: DisplayLanguage): string =>
-  `Work record contract: summary is one outcome-first sentence; workSummary has five arrays (see field descriptions). decisions: explicit choices and source-stated rationale only; keep legacy strings when the source is unclear; {text, origin:'user_requested'} only for a decision the user directly requested, {text, origin:'agent_autonomous'} only for an Agent-selected decision or trade-off; never guess origin. nextSteps (${QUOTED_TEXT.openItemsLabel[language]()}) keeps only objective items with a concrete later action or verification that stay open after this Session. Facts that need no action go in outcomes or verification, not nextSteps: progress (uncommitted, not pushed, PR awaiting merge, CI running), scope exclusions (${QUOTED_TEXT.scopeExclusion[language]()}), known limitations, unverified-platform caveats (${QUOTED_TEXT.platformCaveat[language]()}) and decisions deferred to the user; nextStepsWarnings flags such items. verification.gaps: one fact each; [] = none, omit = undeclared; copy a gap into nextSteps only if later action is needed (verificationGapsHint). One confirmed fact per item, none repeated across sections; [] when none is supported. Git is optional observed metadata; changedFiles is not proof of a commit. Do not infer facts from titles or file counts.`;
+  `Work record contract: summary is one outcome-first sentence; workSummary has five arrays (see field descriptions). decisions: explicit choices and source-stated rationale only; keep legacy strings when the source is unclear; {text, origin:'user_requested'} only for a decision the user directly requested, {text, origin:'agent_autonomous'} only for an Agent-selected decision or trade-off; never guess origin. nextSteps (${QUOTED_TEXT.openItemsLabel[language]()}) keeps only objective items with a concrete later action or verification that stay open after this Session. Facts that need no action go in outcomes or verification, not nextSteps: progress (uncommitted, not pushed, PR awaiting merge, CI running), scope exclusions${QUOTED_TEXT.scopeExclusion[language]()}, known limitations, unverified-platform caveats${QUOTED_TEXT.platformCaveat[language]()} and decisions deferred to the user; nextStepsWarnings flags such items. verification.gaps: one fact each; [] = none, omit = undeclared; copy a gap into nextSteps only if later action is needed (verificationGapsHint). One confirmed fact per item, none repeated across sections; [] when none is supported. Git is optional observed metadata; changedFiles is not proof of a commit. Do not infer facts from titles or file counts.`;
 
 /**
  * What a finalize must know about closing items on every call. The rules its Skill steps and field descriptions state
