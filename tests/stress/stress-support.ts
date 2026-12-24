@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { DERIVED_TABLES } from "../../packages/storage/src/projector/derived-tables.js";
+import { STRESS_PROJECTION_TABLES } from "./stress-projection.js";
 
 export const WRITER_COUNT = 4;
+/** Writers below this index also run the projection sweep; the rest write without one, as the command line does. */
+export const SWEEPING_WRITERS = 2;
 export const CHECKPOINT_MODES = ["PASSIVE", "FULL", "RESTART", "TRUNCATE"] as const;
 export type CheckpointMode = (typeof CHECKPOINT_MODES)[number];
 
@@ -78,8 +81,13 @@ export interface TableFingerprint {
 }
 
 // change_revisions holds database_id and the revisions, which restoreDatabase rewrites on purpose so caches keyed on them are invalidated.
-// The derived tables are emptied by a restore, so that projections build again from the restored facts.
-export const RESTORE_EXCLUDED_TABLES = ["change_revisions", ...DERIVED_TABLES] as const;
+// The derived tables are emptied by a restore, so that projections build again from the restored facts; the tables of the
+// projections themselves are left for that build.
+export const RESTORE_EXCLUDED_TABLES: readonly string[] = [
+  "change_revisions",
+  ...DERIVED_TABLES,
+  ...STRESS_PROJECTION_TABLES,
+];
 
 function fingerprintTables(db: DatabaseSync, excluded: readonly string[]): string[] {
   const all = (

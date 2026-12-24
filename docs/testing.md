@@ -156,6 +156,18 @@ Agent 固定閱讀量（`tests/mcp/agent-reading-budget.test.ts`：instructions�
 
 Root `pnpm build` 在任何 runtime dist 清理前建立排他的進行標記，完成所有 workspace builds 與 MCP entry fingerprint 注入後才移除；直接 runtime package build 使用相同標記。失敗時標記保留，狀態以 unknown 呈現。
 
+## SQLite 多程序壓力測試（DT-07）
+
+`pnpm test:sqlite-stress`（不在 `pnpm test` 內；`WI_SQLITE_STRESS_SECONDS` 設負載秒數，預設 45，`WI_SQLITE_STRESS_SEED` 重用種子）。三個平台與打包 smoke 跑同一份 `tests/stress/`。角色：4 個寫入行程（0、1 同時跑投影掃動，2、3 像命令列一樣不跑）、1 個只跑掃動的 `sweeper`、2 個讀取行程、1 個 checkpoint 行程、快照行程；寫入行程與 `sweeper` 會被 SIGKILL 後重開。掃動的清單是產品的 `PROJECTIONS` 加一個測試投影（`tests/stress/stress-projection.ts`：每個 Session 一列，`seen` 是 derive 讀到的佇列 revision；聚合是每專案列數）。測試投影在建立任何 Session 前先追平，所以負載期間沒有 walk。
+
+c 是測試投影的 `last_revision`，rev(e) 是 e 的佇列列 revision。每個完成的快照、每次 SIGKILL 之後、最終檔，在一個讀交易裡各用一句 SQL 檢查（檢查到的 `rev ≤ c` Session 總數必須大於 0）：
+
+- I1 前綴：沒有 Session e 滿足 rev(e) ≤ c 且它的列不等於 derive(e)。
+- I2 不超前：沒有列的 `seen` 大於 c。
+- I3 聚合：每個專案的計數等於該專案的列數。
+
+寫入行程、讀者、checkpointer、snapshotter 停止後，只剩 `sweeper`，待處理列數必須在 30 秒內變成 0（以唯讀連線輪詢）。全部行程結束後，清單的表與聚合必須等於重設再重建的結果。還原比對排除 `DERIVED_TABLES` 與清單的表、聚合，還原後 `projection_state` 是 0 列。結果檔的 `projection.advancedDuringLoad` 是停止時與開始時的 c 之差（以 revision 計），`projection.pendingAtStop` 是停止時的待處理列數；兩者只報告。`sweeper` 的掃動會吞下忙碌與 SQLite 錯誤，`busyGate` 只數它丟出的部分（開啟資料庫時）。
+
 ## 桌面版打包與煙霧測試（1.6.45）
 
 - `pnpm test:desktop-packaged` 對打包後的 App 做黑箱測試：含空白與中文字元的沙盒 userData 路徑、無 Node 的 PATH、第二個實例、缺少資料庫時開啟修復視窗、`--quit`、runtime 重用與竄改偵測、被拒絕的除錯開關，以及 macOS 的 codesign 與 DMG 掛載檢查（Windows 另有靜默安裝與解除安裝）。除非測的是互動行為（修復視窗、開啟 Dashboard），App 一律以 `--background` 啟動，避免開出外部瀏覽器；一個互動測試確認 `[shell] dashboard opened`，背景啟動確認沒有這行。清理沙盒前會等待並結束所有使用沙盒的程序，刪不掉時列出佔用者。Linux 本機通過 15 項，連跑 2 次。
