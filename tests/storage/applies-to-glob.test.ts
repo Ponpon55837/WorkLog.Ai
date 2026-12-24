@@ -14,6 +14,7 @@ import {
 } from "../../packages/storage/src/applies-to-match.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 const ORDINARY_PATTERNS = [
   "src/*.ts",
@@ -142,6 +143,7 @@ function randomGlobTable(seed: number, rounds: number, maxPattern: number, maxPa
 
 function syntheticStore(): { store: WorkIntelligenceStore; root: string; otherRoot: string } {
   const store = new WorkIntelligenceStore(":memory:");
+  buildProjections(store);
   const roots = ["wi-glob-a-", "wi-glob-b-"].map((prefix) => mkdtempSync(join(tmpdir(), prefix)));
   cleanups.push(
     () => roots.forEach((root) => rmSync(root, { recursive: true, force: true })),
@@ -266,6 +268,7 @@ describe("appliesTo glob matching", () => {
   it("keeps file history and relaxed Knowledge search linear in the path when stored appliesTo is star-heavy", () => {
     const root = mkdtempSync(join(tmpdir(), "wi-glob-"));
     const store = new WorkIntelligenceStore(":memory:");
+    buildProjections(store);
     cleanups.push(
       () => rmSync(root, { recursive: true, force: true }),
       () => store.close(),
@@ -469,6 +472,7 @@ describe("stored appliesTo above the star bound", () => {
     if (!project) throw new Error("Expected the synthetic project.");
     const bundle = store.exportProjectData({ type: "project", projectId: project.id });
     const destination = new WorkIntelligenceStore(":memory:");
+    buildProjections(destination);
     cleanups.push(() => destination.close());
     expect(destination.importProjectData({ bundle, remap: [] }).additions.knowledge).toBe(1);
     const imported = destination.listProjects().find((candidate) => candidate.id === project.id);

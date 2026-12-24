@@ -353,6 +353,14 @@
             },
             "issue": "#659",
             "reason": "G17 (#659 U1): a connection reads its database identity at most once (I_id), kept across the transactions a call pages in, so these reads are one statement and one row fewer (32 bytes, 8 VM steps) than when every call read it."
+          },
+          {
+            "to": {
+              "executions": 11,
+              "vmSteps": 147912
+            },
+            "issue": "#659",
+            "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
           }
         ],
         "L": [
@@ -377,6 +385,14 @@
             },
             "issue": "#659",
             "reason": "Tier L was last measured before #659 U1: G17 (400b8682) reads the database identity once per connection (-1 statement, -1 row, -32 bytes, -8 VM steps on graph, fileHistory and timeline); the named-column projection (b3cfb96f) drops 8 bytes per unread integer column (getContext, agentReview.pending, finalizeSession related pending, session.detail); #675 B adds +8 bytes and +8 VM steps (writeRevision) to getContext and session.detail. Rows and statements are otherwise equal; S/M equivalence is green. No R L-3 change is included in these values."
+          },
+          {
+            "to": {
+              "executions": 12,
+              "vmSteps": 647649
+            },
+            "issue": "#659",
+            "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
           }
         ]
       }
@@ -407,6 +423,13 @@
             },
             "issue": "#659",
             "reason": "G17 (#659 U1): a connection reads its database identity at most once (I_id), kept across the transactions a call pages in, so these reads are one statement and one row fewer (32 bytes, 8 VM steps) than when every call read it."
+          },
+          {
+            "to": {
+              "rows": 1020
+            },
+            "issue": "#659",
+            "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
           }
         ],
         "L": [
@@ -423,6 +446,13 @@
             },
             "issue": "#659",
             "reason": "Tier L was last measured before #659 U1: G17 (400b8682) reads the database identity once per connection (-1 statement, -1 row, -32 bytes, -8 VM steps on graph, fileHistory and timeline); the named-column projection (b3cfb96f) drops 8 bytes per unread integer column (getContext, agentReview.pending, finalizeSession related pending, session.detail); #675 B adds +8 bytes and +8 VM steps (writeRevision) to getContext and session.detail. Rows and statements are otherwise equal; S/M equivalence is green. No R L-3 change is included in these values."
+          },
+          {
+            "to": {
+              "rows": 2022
+            },
+            "issue": "#659",
+            "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
           }
         ]
       }
@@ -446,6 +476,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "aggregatedRows": 2431
+            },
+            "issue": "#659",
+            "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
           }
         ],
         "L": [
@@ -455,6 +492,13 @@
             },
             "issue": "#659",
             "reason": "The value the file held when its records moved into the ledger format (#659 帳本卡)"
+          },
+          {
+            "to": {
+              "aggregatedRows": 12422
+            },
+            "issue": "#659",
+            "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
           }
         ]
       }
@@ -494,6 +538,13 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "executions": 10
+            },
+            "issue": "#659",
+            "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
           }
         ],
         "L": [
@@ -517,6 +568,13 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "executions": 10
+            },
+            "issue": "#659",
+            "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
           }
         ]
       }
@@ -547,6 +605,13 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "rows": 1009
+            },
+            "issue": "#659",
+            "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
           }
         ],
         "L": [
@@ -563,6 +628,13 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "rows": 2009
+            },
+            "issue": "#659",
+            "reason": "The history is read from the path tables: one choice of spelling, one page and one count in SQL instead of every Session of the path"
           }
         ]
       }

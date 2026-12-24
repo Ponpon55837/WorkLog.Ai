@@ -15,6 +15,7 @@ import { seedReportPresentation } from "../helpers/report-presentation-fixture.j
 import { UNSETTLED } from "./fixtures/unsettled-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 // #659 mcp-a round 5 (red team a4 L1, advice-p1-closeout 1.1): an import stores each appliesTo and changed-files list in
 // one spelling, JSON.stringify of its parsed array, after redaction. Round 6 (red team a5): an import refuses a stored
@@ -42,6 +43,7 @@ interface Source {
 
 function open(): { store: WorkIntelligenceStore; db: DatabaseSync } {
   const store = new WorkIntelligenceStore(":memory:");
+  buildProjections(store);
   stores.push(store);
   return { store, db: (store as unknown as { db: DatabaseSync }).db };
 }

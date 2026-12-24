@@ -56,6 +56,16 @@ export const COMPUTED_LOADS: ReadonlyArray<{ file: string; argument: string; why
     why: "loads the storage build of the checkout under test, a path given at run time",
   },
   {
+    file: "packages/storage/bench/lib/settle-projections.mjs",
+    argument: 'pathToFileURL(join(dist, "index.js")).href',
+    why: "loads the storage build of the checkout under test, a path given at run time",
+  },
+  {
+    file: "packages/storage/bench/lib/settle-projections.mjs",
+    argument: 'pathToFileURL(join(dist, "projector", "projector.js")).href',
+    why: "loads the storage build of the checkout under test, a path given at run time",
+  },
+  {
     file: "packages/storage/bench/lib/synthetic-scale.mjs",
     argument: 'pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href',
     why: "loads the storage build of the checkout under test, a path given at run time",

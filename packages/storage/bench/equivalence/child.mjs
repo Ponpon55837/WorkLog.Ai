@@ -12,6 +12,7 @@ import { isWriteCase, selectCases, settled, windowed } from "./cases.mjs";
 import { endedOpen, measureWindow, recordCalls } from "./endpoint.mjs";
 import { repositoryRoot } from "./prepare-base.mjs";
 import { ftsSegments, pinClock, seedRandomUuids } from "../lib/work-baseline.mjs";
+import { projectionSettler } from "../lib/settle-projections.mjs";
 
 const args = process.argv.slice(2);
 const option = (name) => args.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -267,6 +268,19 @@ function sealedProduct(entry) {
 }
 
 /**
+ * The build's store on this child's database, ready for the cases it runs: a case that reads a projection finds it built,
+ * as the sweep leaves it in an app.
+ * @param {ReturnType<typeof selectCases>} entries
+ */
+async function openForCases(entries) {
+  if (buildRoot === undefined) throw new Error("--build is required for the base and branch roles.");
+  const { WorkIntelligenceStore } = await buildModule(buildRoot, "index.js");
+  const store = new WorkIntelligenceStore(databasePath);
+  if (entries.some((entry) => entry.needsProjections)) (await projectionSettler(buildRoot))(store);
+  return { store, db: store.databaseHandle ?? store.db };
+}
+
+/**
  * The endpoint mode (docs/testing.md, "端點證明"): one case, once, on a new copy in a new process, so every cache is empty
  * and nothing is warmed. Everything but the read itself is outside the window: opening the store, choosing the input, the
  * truth query and sealing the result. The probe is this checkout's, one probe only (installReadProbe stays off), and
@@ -277,11 +291,9 @@ async function endpointMeasure() {
     throw new Error("--endpoint=measure needs --role=base|branch, --build and exactly one case in --cases.");
   const [entry] = selectCases(caseNames);
   const read = entry[role];
-  const { WorkIntelligenceStore } = await buildModule(buildRoot, "index.js");
   const { setAppliesToBudgetProbe } = await buildModule(buildRoot, "applies-to-match.js");
   const { withProcessReadProbe } = await buildModule(repositoryRoot, join("query", "read-probe.js"));
-  const store = new WorkIntelligenceStore(databasePath);
-  const db = store.databaseHandle ?? store.db;
+  const { store, db } = await openForCases([entry]);
   const output = { role, case: entry.name, totals: totalsOf(db) };
   try {
     const input = entry.select(db);
@@ -431,9 +443,7 @@ async function endpointCalibrate() {
   /** @type {Set<string>} */
   const walked = new Set();
   installCallCounter(counted, () => armed, walked);
-  const { WorkIntelligenceStore } = await buildModule(buildRoot, "index.js");
-  const store = new WorkIntelligenceStore(databasePath);
-  const db = store.databaseHandle ?? store.db;
+  const { store, db } = await openForCases([entry]);
   try {
     const input = entry.select(db);
     if (input === undefined) return { role, case: entry.name, skipped: true };
@@ -459,9 +469,7 @@ async function endpointPrepare() {
   if (role === "truth" || caseNames?.length !== 1 || buildRoot === undefined)
     throw new Error("--endpoint=prepare needs --role=base|branch, --build and exactly one case in --cases.");
   const [entry] = selectCases(caseNames);
-  const { WorkIntelligenceStore } = await buildModule(buildRoot, "index.js");
-  const store = new WorkIntelligenceStore(databasePath);
-  const db = store.databaseHandle ?? store.db;
+  const { store, db } = await openForCases([entry]);
   try {
     const input = entry.select(db);
     if (input === undefined) return { role, case: entry.name, skipped: true };
@@ -522,11 +530,7 @@ async function main() {
   } else {
     if (timeMode) installReadProbe();
     if (buildRoot === undefined) throw new Error("--build is required for the base and branch roles.");
-    const { WorkIntelligenceStore } = await import(
-      pathToFileURL(join(buildRoot, "packages", "storage", "dist", "index.js")).href
-    );
-    store = new WorkIntelligenceStore(databasePath);
-    db = store.databaseHandle ?? store.db;
+    ({ store, db } = await openForCases(selectCases(caseNames)));
   }
   if (timeMode) {
     if (role === "truth") throw new Error("--time runs the base and branch roles only.");

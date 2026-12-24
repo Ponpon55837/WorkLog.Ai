@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fixture, seedKnowledge } from "../helpers/repro-fixture.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 const WIDGET = "src/special/widget.ts";
 const CUT = {
@@ -11,6 +12,7 @@ const CUT = {
 // The seed adds one template record next to `total`, so 1,999 seeds 2,000 Knowledge with appliesTo and 2,000 seeds 2,001.
 function seeded(withAppliesTo: number) {
   const f = fixture();
+  buildProjections(f.store);
   const { owner } = seedKnowledge(f, withAppliesTo - 1, true);
   return { store: f.store, root: owner.root };
 }
