@@ -386,6 +386,8 @@ for (const table of Object.keys(TABLES) as Table[]) {
         .prepare("SELECT calendar_json, calendar_key FROM report_synthesis_requests WHERE idempotency_key = 'c'")
         .get() as { calendar_json: string; calendar_key: string };
       f.db.exec("DELETE FROM report_synthesis_requests");
+      // The block is bounded however many rows are open; the index allows one a scope, so it is dropped here.
+      f.db.exec("DROP INDEX idx_metadata_backfill_requests_open");
       for (let index = 0; index < 12; index += 1) {
         const projectId = [owner.id, null, other.id][index % 3]!;
         const id = `open-${index}`;

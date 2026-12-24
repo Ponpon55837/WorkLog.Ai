@@ -137,6 +137,14 @@
       },
       "issue": "#718",
       "reason": "Migration 73 adds outstanding_items.retired_at and its unique index over listed places: the seeded file changes, and the recall evaluator reads 4 more rows of the longer schema."
+    },
+    {
+      "to": {
+        "fixture": "5691020f3f00e6700f31bd8388e0ff66",
+        "sessions": 5000
+      },
+      "issue": "#659",
+      "reason": "Migrations 74 and 75 add two rows to schema_migrations, which each connection of the evaluator reads, and move the fixture's times; the queries are unchanged"
     }
   ],
   "getContext (large report source request)": [
@@ -4409,6 +4417,14 @@
       },
       "issue": "#718",
       "reason": "Migration 73 adds outstanding_items.retired_at and its unique index over listed places: the seeded file changes, and the recall evaluator reads 4 more rows of the longer schema."
+    },
+    {
+      "to": {
+        "rows": 32793,
+        "bytes": 2367430
+      },
+      "issue": "#659",
+      "reason": "Migrations 74 and 75 add two rows to schema_migrations, which each connection of the evaluator reads, and move the fixture's times; the queries are unchanged"
     }
   ],
   "searchKnowledge (staleness)": [

@@ -86,6 +86,8 @@ describe("metadata backfill request creation", () => {
     const older = create(f).request;
     const template = f.db.prepare("SELECT * FROM metadata_backfill_requests").get() as Record<string, unknown>;
     minutes(1);
+    // The state an earlier version left, which the index of this one refuses.
+    f.db.exec("DROP INDEX idx_metadata_backfill_requests_open");
     copyRows(
       f.db,
       "metadata_backfill_requests",

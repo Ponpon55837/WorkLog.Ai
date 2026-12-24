@@ -595,6 +595,8 @@ describe("Knowledge candidate continuation", () => {
     const fixture = setup();
     valuable(fixture, 14);
     const request = openRequest(fixture.store, fixture.root);
+    // Two open rows of one project: the index refuses them, and the check of the service is what is under test.
+    databaseOf(fixture.store).exec("DROP INDEX idx_knowledge_candidate_requests_open");
     databaseOf(fixture.store)
       .prepare(
         `INSERT INTO knowledge_candidate_requests (id, project_id, status, requested_at, source_session_ids_json)

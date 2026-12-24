@@ -41,7 +41,7 @@ function schema66({ before72 = false } = {}): DatabaseSync {
   INSERT INTO schema_migrations VALUES (71, 'session-request-fingerprint', 'fixture')`);
   if (before72)
     db.exec(`INSERT INTO schema_migrations VALUES (72, 'knowledge-page-review-basis', 'fixture'),
-      (73, 'outstanding-item-membership', 'fixture')`);
+      (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");

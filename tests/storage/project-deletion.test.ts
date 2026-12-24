@@ -163,7 +163,7 @@ describe("project deletion", () => {
         .prepare(
           `INSERT INTO knowledge_candidate_requests
          (id, project_id, status, requested_at, source_session_ids_json, candidate_count)
-         VALUES (?, ?, 'pending', ?, ?, 1)`,
+         VALUES (?, ?, 'cancelled', ?, ?, 1)`,
         )
         .run(candidateRequestId, targetProject.id, at, JSON.stringify([targetSessionId]));
       seed

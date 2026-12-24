@@ -226,6 +226,15 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (73, 'outstanding-item-membership', 'fixture')",
   ).run();
+  // Migration 74 closes and indexes the request tables some of these partial fixtures lack; request-upgrade.test.ts
+  // covers it on a real database.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (74, 'one-open-request-per-scope', 'fixture')",
+  ).run();
+  // Migration 75 reads `knowledge.supersedes_id`, which these stubs lack; superseded-upgrade.test.ts covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (75, 'superseded-knowledge-archived', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 
