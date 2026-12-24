@@ -131,6 +131,11 @@ describe("the API process killed in the middle of an import", () => {
       expect(await request).toBe("connection lost");
 
       await until(() => !writeLockHeld(probe), "the orphaned import to release the write lock");
+      // It removes its own working file after that (measured: 1.3 s later), which makes the directory new again.
+      const root = transferRoot(sandbox.databasePath);
+      const working = () =>
+        transferDirectories(root).some((name) => readdirSync(join(root, name)).some((file) => file.endsWith(".spill")));
+      await until(() => !working(), "the orphaned import to remove its working file");
     } finally {
       probe.close();
     }

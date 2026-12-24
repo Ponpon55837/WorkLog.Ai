@@ -418,7 +418,8 @@ export async function cliTranscript(language: DisplayLanguage): Promise<string> 
   mkdirSync(doctorHome, { recursive: true });
   const doctorEnvironment = {
     HOME: doctorHome,
-    WORK_INTELLIGENCE_PORT: "65533",
+    // Its own port: the doctor binds the port it looks at, so two test files sharing one may each see the other.
+    WORK_INTELLIGENCE_PORT: "65530",
     WORK_INTELLIGENCE_DB: join(root, "cli.sqlite"),
     PATH: "",
   };

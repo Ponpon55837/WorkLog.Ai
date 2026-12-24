@@ -2099,7 +2099,7 @@ Work Intelligence 唯讀診斷
 ⚠ 資料庫維護： 尚無維護紀錄。
   建議：執行 pnpm db:maintain 建立備份、整理資料庫並重建搜尋索引。
 ✓ 投影 session_paths： 尚未建立，之後的第一片會全量建立。未完成的群組走訪 0 個；略過 0 筆。
-⚠ API： port 65533 可用，但 /api/health 無法連線。
+⚠ API： port 65530 可用，但 /api/health 無法連線。
   建議：在專案根目錄執行 pnpm start。
 ⚠ Claude MCP： 未找到全域 work-intelligence MCP 註冊。
   建議：依 docs/agent-setup.md 以 user scope 註冊 work-intelligence。
@@ -2128,7 +2128,7 @@ Work Intelligence 唯讀診斷
 ⚠ 資料庫維護： 尚無維護紀錄。
   建議：執行 work-intelligence db maintain 建立備份、整理資料庫並重建搜尋索引。
 ✓ 投影 session_paths： 尚未建立，之後的第一片會全量建立。未完成的群組走訪 0 個；略過 0 筆。
-⚠ API： port 65533 可用，但 /api/health 無法連線。
+⚠ API： port 65530 可用，但 /api/health 無法連線。
   建議：執行 work-intelligence start。
 ⚠ Claude MCP： 未找到全域 work-intelligence MCP 註冊。
   建議：依 docs/agent-setup.md 以 user scope 註冊 work-intelligence。
