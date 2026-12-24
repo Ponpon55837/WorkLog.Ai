@@ -7,7 +7,7 @@
  * At rest, with no `derive_failed` skip the projection equals a rebuild from the facts. With one, its rows are a subset
  * of that rebuild (a row two owners share is there or not by which was derived last), and every project reads as
  * incomplete.
- * The triggers of a sweep are not here.
+ * `sweep.ts` decides when a slice runs.
  */
 import type { DatabaseSync, SQLOutputValue, StatementSync } from "node:sqlite";
 import { compareSqlText } from "../sql-text-order.js";
@@ -351,19 +351,23 @@ function applyWalk(slice: Slice, projection: ProjectionDefinition, maxEntities: 
 }
 
 /**
- * Drops deleted and input-group rows that every projection has passed. The bound is one query over the stored states,
+ * The deleted and input-group rows that every projection has passed. The bound is one query over the stored states,
  * whatever this build runs: the lowest checkpoint, or the counter when there is none. Rows are found through the partial
- * index on `op <> 'upsert'`, at most `maxEntities` of them, lowest revision first.
+ * index on `op <> 'upsert'`, lowest revision first.
  */
+const RECLAIMABLE_SQL = `SELECT entity_type, entity_id FROM record_changes
+  WHERE op <> 'upsert' AND revision <= (
+    SELECT COALESCE(MIN(last_revision), (SELECT data_revision FROM change_revisions WHERE singleton = 1))
+    FROM projection_state)
+  ORDER BY revision LIMIT ?`;
+
+export function hasReclaimableRows(db: DatabaseSync): boolean {
+  return db.prepare(RECLAIMABLE_SQL).get(1) !== undefined;
+}
+
+/** Drops at most `maxEntities` reclaimable rows. */
 function reclaim(db: DatabaseSync, maxEntities: number): void {
-  db.prepare(
-    `DELETE FROM record_changes WHERE (entity_type, entity_id) IN (
-       SELECT entity_type, entity_id FROM record_changes
-       WHERE op <> 'upsert' AND revision <= (
-         SELECT COALESCE(MIN(last_revision), (SELECT data_revision FROM change_revisions WHERE singleton = 1))
-         FROM projection_state)
-       ORDER BY revision LIMIT ?)`,
-  ).run(maxEntities);
+  db.prepare(`DELETE FROM record_changes WHERE (entity_type, entity_id) IN (${RECLAIMABLE_SQL})`).run(maxEntities);
 }
 
 interface State {
@@ -406,7 +410,6 @@ function begin(db: DatabaseSync, projection: ProjectionDefinition): State {
   return stateOf(db, projection.name)!;
 }
 
-/** @internal test-only until the sweep is written. */
 export interface SliceOptions {
   readonly maxEntities: number;
   /** Checked between revisions of a changes slice. */
@@ -414,7 +417,6 @@ export interface SliceOptions {
   readonly now?: () => number;
 }
 
-/** @internal test-only until the sweep is written. */
 export type SliceResult = { readonly busy: true } | { readonly busy: false; readonly units: number };
 
 /**
@@ -422,8 +424,6 @@ export type SliceResult = { readonly busy: true } | { readonly busy: false; read
  * projection did not move or may not be written). It never waits for the write lock: another writer makes it `busy`.
  * A projection with no state row, or stored at a lower version, begins its build first; one stored at a higher version is
  * not written at all.
- *
- * @internal test-only until the sweep is written.
  */
 export function runProjectionSlice(
   db: DatabaseSync,
@@ -444,6 +444,14 @@ export function runProjectionSlice(
     }
     reclaim(db, options.maxEntities);
     return done;
+  });
+}
+
+/** A slice that only reclaims: what a sweep runs when no projection has work but deleted rows are left. */
+export function runReclaimSlice(db: DatabaseSync, maxEntities: number): SliceResult {
+  return sliceTransaction(db, () => {
+    reclaim(db, maxEntities);
+    return 0;
   });
 }
 

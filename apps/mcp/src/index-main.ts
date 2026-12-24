@@ -60,7 +60,11 @@ async function startSelfTestServer(): Promise<void> {
 
 async function startMcpServer(runningBuild: RunningBuild): Promise<void> {
   const storeAccess = new McpStoreAccess(
-    () => new WorkIntelligenceStore(databasePath, { backup: backupOptionsFromEnvironment(databasePath) }),
+    () => {
+      const store = new WorkIntelligenceStore(databasePath, { backup: backupOptionsFromEnvironment(databasePath) });
+      store.startProjectionSweep();
+      return store;
+    },
     {
       onFailure: (failure) =>
         console.error(`Work Intelligence MCP database unavailable (${failure.code}): ${failure.message}`),
