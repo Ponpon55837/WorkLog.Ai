@@ -11,6 +11,11 @@ import {
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
 
+export interface ReportEvidenceFilter {
+  evidenceKind?: ReportEvidenceKind;
+  evidenceQuery?: string;
+}
+
 type SnapshotRow = { session_id: string; source_path: string | null };
 type EvidenceRow = {
   id: string;
@@ -135,7 +140,7 @@ export function buildSourceReportEvidence(
 /** The evidence a report filter keeps: of one kind, and/or whose text holds the query (case-insensitive). */
 export function filterReportEvidence(
   evidence: readonly ReportEvidence[],
-  filter: { evidenceKind?: ReportEvidenceKind; evidenceQuery?: string },
+  filter: ReportEvidenceFilter,
 ): ReportEvidence[] {
   const query = filter.evidenceQuery?.trim().toLowerCase();
   return evidence.filter((item) => {

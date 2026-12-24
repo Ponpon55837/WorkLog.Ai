@@ -93,7 +93,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | 視窗 | 位置 | 上限 | 現行停止訊號 | 可續讀 | 移除階段 |
 | --- | --- | ---: | --- | --- | --- |
 | `attention.sources` | `attention-service.ts` `SOURCE_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
-| `report.sessions` | `report-service.ts` `REPORT_SESSION_LIMIT` | 200 | 舊旗標 | 否 | 階段 3 |
+| `report.sessions` | `report-service.ts` `REPORT_SESSION_LIMIT` | 200 | 舊旗標 | 否 | 保留 |
 | `page.lateSessions` | `knowledge-page-service.ts` `LATE_CANDIDATE_LIMIT` | 200 | 舊旗標 | 是 | 階段 3 |
 | `knowledge.appliesTo.scan` | `applies-to-match.ts` `APPLIES_TO_SCAN_LIMIT` | 2,000 | completeness | 否 | 階段 3，階段 1 加標記 |
 | `outstanding.relatedPending` | `outstanding-item-service.ts` `RELATED_PENDING_CANDIDATE_LIMIT` | 2,000 | 舊旗標 | 否 | 階段 3 |
@@ -114,6 +114,10 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `cleanup.completedAfterRequest` | `outstanding-cleanup-service.ts` `COMPLETED_AFTER_REQUEST_LIMIT` | 10 | 舊旗標 | 否 | 保留 |
 | `candidates.existingTitleLists` | `knowledge-candidates.ts` `EXISTING_KNOWLEDGE_LIMITS` | 300 / 100 / 50 / 30 | 舊旗標 | 否 | 階段 3，階段 1 加標記 |
 | `page.contextSessions` | `knowledge-page-service.ts` `CONTEXT_SESSION_LIMIT` | 60 | 舊旗標 | 否 | 階段 3 |
+| `report.decisions` | `report-service.ts` `REPORT_DECISION_LIMIT` | 8 | 舊旗標 | 否 | 保留 |
+| `report.completedWork` | `report-service.ts` `REPORT_COMPLETED_WORK_LIMIT` | 10 | 舊旗標 | 否 | 保留 |
+| `report.spanning` | `report-service.ts` `REPORT_SPANNING_LIMIT` | 20 | 舊旗標 | 否 | 保留 |
+| `report.pendingDecisions` | `report-service.ts` `REPORT_PENDING_DECISION_LIMIT` | 20 | 舊旗標 | 否 | 保留 |
 | `report.inProgress` | `report-service.ts` `REPORT_IN_PROGRESS_LIMIT` | 20 | 舊旗標 | 否 | 保留 |
 | `sessions.searchRowBytes` | `list-search-scan.ts` `SESSION_SEARCH_ROW_BYTES` | 4,194,304 | completeness | 否 | 保留 |
 | `search.pathRowBytes` | `list-search-scan.ts` `PATH_SEARCH_ROW_BYTES` | 4,096 | completeness | 否 | 保留 |
@@ -125,11 +129,11 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 - **現行停止訊號**：視窗被打到時，呼叫端現在會看到什麼。「舊旗標」是各路徑原有的欄位（`truncated`、`coverage.partial`、`omitted`、`existingKnowledgeOmitted` 等）；「無」表示視窗被打到時結果沒有任何標示。
 - **可續讀**：呼叫端能否從視窗之後繼續讀。目前只有改用游標的圖譜與知識頁的「之後的 Session」可以。
 - **階段 1 加標記**：視窗在階段 1 先加上 `completeness: partial`，讓「找不到」不再被誤讀成「不存在」；視窗本身在後續階段才移除。
-- **保留**：`agentReview.snapshot`、`cleanup.snapshot`、`cleanup.completedAfterRequest`、`report.presentationHistory`、`search.continuation`、`candidates.existingTitles` 是刻意的批次大小、取樣或排序視窗，不會漏掉未列入的資料，或已用明確欄位回報，理由寫在登錄表。
+- **保留**：`agentReview.snapshot`、`cleanup.snapshot`、`cleanup.completedAfterRequest`、`report.presentationHistory`、`search.continuation`、`candidates.existingTitles`、`report.*` 是刻意的批次大小、取樣或排序視窗，不會漏掉未列入的資料，或已用明確欄位回報，理由寫在登錄表。
 
 沒有列入登錄表的上限有三類：
 
-- 純顯示上限（`context-recall-service.ts` 的 `RECENT_DECISION_LIMIT`、`report-service.ts` 的 `REPORT_PENDING_DECISION_LIMIT`）只決定一個區塊最多顯示幾筆，已在 `tests/storage/fixtures/query-contract-allowlist.json` 標明並附理由；其餘每一個查詢上限都必須對應登錄表的一列，由 `tests/storage/window-registry.test.ts` 交叉檢查。
+- 純顯示上限（`context-recall-service.ts` 的 `RECENT_DECISION_LIMIT`）只決定一個區塊最多顯示幾筆，已在 `tests/storage/fixtures/query-contract-allowlist.json` 標明並附理由；其餘每一個查詢上限都必須對應登錄表的一列，由 `tests/storage/window-registry.test.ts` 交叉檢查。
 - 寫入端上限（例如 `MAX_PARSED_CHANGED_FILES` 200、`MAX_STORED_APPLIES_TO_ENTRIES` 100、`MAX_MENTIONS` 50）限制的是輸入，不是讀取。
 
 ### 讀取計量（meter）：三種形式

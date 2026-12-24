@@ -48,19 +48,18 @@ export class ReportBuilder {
       "",
     ];
 
-    if (report.sessionTruncation.currentPeriod || report.sessionTruncation.previousPeriod) {
-      lines.push("## 資料範圍提醒", "");
-      if (report.sessionTruncation.currentPeriod) {
-        lines.push("本期符合條件的 Session 超過 200 筆，部分資料未納入報告。", "");
-      }
-      if (report.sessionTruncation.previousPeriod) {
-        lines.push("比較期間符合條件的 Session 超過 200 筆，部分資料未納入比較。", "");
-      }
-      if (report.sessionTruncation.currentPeriod) {
-        lines.push("Session 明細：顯示 " + report.sessions.length + "／共 " + report.totals.sessions + "。", "");
-      }
+    if (report.sessionTruncation.currentPeriod) {
       lines.push(
-        "期間摘要、上一期比較、專案分布、verification 統計、趨勢與時段涵蓋整個期間；完成事項、風險、決策與來源證據只依列出的 Session 計算。",
+        "## 資料範圍提醒",
+        "",
+        "本期符合條件的 Session 超過 200 筆，部分資料未納入報告。",
+        "",
+        "Session 明細：顯示 " + report.sessions.length + "／共 " + report.totals.sessions + "。",
+        "",
+        ...(report.evidenceTotal === undefined
+          ? []
+          : ["來源證據：顯示 " + report.evidence.length + "／共 " + report.evidenceTotal + "。", ""]),
+        "期間摘要、上一期比較、專案分布、verification 統計、風險、決策、趨勢與時段涵蓋整個期間；完成事項與來源證據只列出清單內的 Session。",
         "",
       );
     }
@@ -127,7 +126,7 @@ export class ReportBuilder {
             "** — " +
             markdownInline(risk.detail) +
             "（來源 Session：" +
-            risk.sourceSessionIds.length +
+            (risk.sourceSessionCount ?? risk.sourceSessionIds.length) +
             "）",
         );
       }
@@ -149,6 +148,9 @@ export class ReportBuilder {
             "）",
         );
       }
+      if (report.decisionCount !== undefined) {
+        lines.push("- 另有 " + (report.decisionCount - report.decisions.length) + " 筆未列出");
+      }
       lines.push("");
     }
 
@@ -169,14 +171,15 @@ export class ReportBuilder {
       lines.push("");
     }
 
+    const totals = report.spanning.totals;
     const spanningGroups = [
-      ["更早開始、在這段期間完成", report.spanning.startedEarlier],
-      ["在這段期間開始、之後才完成", report.spanning.continuedLater],
-      ["更早完成、在這段期間修改", report.spanning.updatedInPeriod],
+      ["更早開始、在這段期間完成", report.spanning.startedEarlier, totals?.startedEarlier],
+      ["在這段期間開始、之後才完成", report.spanning.continuedLater, totals?.continuedLater],
+      ["更早完成、在這段期間修改", report.spanning.updatedInPeriod, totals?.updatedInPeriod],
     ] as const;
     if (spanningGroups.some(([, items]) => items.length > 0)) {
       lines.push("## 跨期工作", "", "數字只計算這段期間完成的 Session；以下列出跨越期間邊界的工作，不重複計算。", "");
-      for (const [title, items] of spanningGroups) {
+      for (const [title, items, total = items.length] of spanningGroups) {
         if (items.length === 0) {
           continue;
         }
@@ -194,6 +197,9 @@ export class ReportBuilder {
               item.updatedAt +
               "）",
           );
+        }
+        if (total > items.length) {
+          lines.push("- 另有 " + (total - items.length) + " 筆未列出");
         }
         lines.push("");
       }

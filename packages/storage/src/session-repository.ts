@@ -318,6 +318,29 @@ export class SessionRepository {
     return this.withProjectNames(rows, names).map(this.mapSession);
   }
 
+  /** How many Sessions a list of these options holds; not for a text query. */
+  public count(options: SessionListOptions): number {
+    const source = countSource(options);
+    const { clauses, parameters } = this.buildFilter(options, { tracked: source.tracked });
+    return (
+      this.db.prepare(`SELECT COUNT(*) AS count FROM ${source.from} ${whereOf(clauses)}`).get(...parameters) as {
+        count: number;
+      }
+    ).count;
+  }
+
+  /** The Sessions of `ids`, in that order; the caller has already chosen them by the policy it reads under. */
+  public listByIds(ids: readonly string[]): WorkSessionRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT ${sessionColumns("s")}, ${PROJECT_NAME_SQL("s")} AS project_name
+         FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
+         WHERE ${TRACKED_PROJECT_SQL("s")}`,
+      )
+      .all(idListJson(ids)) as SessionRow[];
+    return rows.map(this.mapSession);
+  }
+
   /** The WHERE clauses and parameters of a list, for the keyset readers that page the same rows another way. */
   public filterFor(options: SessionListOptions): {
     from: string;

@@ -279,6 +279,7 @@ function blockOf(report: WorkReport): ReportBlock {
     evidence: _evidence,
     evidencePageInfo: _page,
     sessionTruncation: _legacy,
+    evidenceTotal: _evidenceTotal,
     ...block
   } = report;
   return block;
@@ -297,6 +298,7 @@ function blockCopy(block: ReportBlock): ReportBlock {
       pendingItems: [...block.agentAutonomousDecisions.pendingItems],
     },
     spanning: {
+      ...block.spanning,
       startedEarlier: [...block.spanning.startedEarlier],
       continuedLater: [...block.spanning.continuedLater],
       updatedInPeriod: [...block.spanning.updatedInPeriod],
@@ -377,12 +379,15 @@ export function toFullReport(
   return report;
 }
 
-function boundSourceIds<T extends { sourceSessionIds: string[] }>(item: T): BoundedSourceIds<T> {
+function boundSourceIds<T extends { sourceSessionIds: string[]; sourceSessionCount?: number }>(
+  item: T,
+): BoundedSourceIds<T> {
   if (item.sourceSessionIds.length <= BLOCK_SOURCE_ID_LIMIT) return item;
+  const { sourceSessionCount, ...rest } = item;
   return {
-    ...item,
+    ...(rest as T),
     sourceSessionIds: item.sourceSessionIds.slice(0, BLOCK_SOURCE_ID_LIMIT),
-    sourceSessionIdsOmittedCount: item.sourceSessionIds.length - BLOCK_SOURCE_ID_LIMIT,
+    sourceSessionIdsOmittedCount: (sourceSessionCount ?? item.sourceSessionIds.length) - BLOCK_SOURCE_ID_LIMIT,
   };
 }
 

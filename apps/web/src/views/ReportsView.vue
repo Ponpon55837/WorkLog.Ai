@@ -105,14 +105,13 @@ const {
 
   <template v-else-if="report">
     <UiFlash
-      v-if="report.sessionTruncation?.currentPeriod || report.sessionTruncation?.previousPeriod"
+      v-if="report.sessionTruncation?.currentPeriod"
       tone="attention"
       :title="t('reports.theReportCoversOnlyPart')"
       data-testid="report-session-truncation"
     >
-      <span v-if="report.sessionTruncation?.currentPeriod">{{ t("reports.thisPeriodExceedsTheReport") }}</span>
-      <span v-if="report.sessionTruncation?.previousPeriod">{{ t("reports.theComparisonPeriodExceedsThe") }}</span>
-      <span v-if="report.sessionTruncation?.currentPeriod">
+      <span>{{ t("reports.thisPeriodExceedsTheReport") }}</span>
+      <span>
         {{ t("reports.sessionDetailsShownOfTotal", { shown: report.sessions.length, total: report.totals.sessions }) }}
       </span>
       {{ t("reports.summariesTrendsProjectSharesAnd") }}

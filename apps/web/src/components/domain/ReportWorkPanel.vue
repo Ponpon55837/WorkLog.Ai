@@ -40,6 +40,7 @@ const spanningGroups = computed(() => {
       key: "startedEarlier",
       title: t("reports.startedEarlierCompletedInThis"),
       items: spanning.startedEarlier,
+      total: spanning.totals?.startedEarlier ?? spanning.startedEarlier.length,
       meta: (item: ReportSpanningSession) =>
         t("reports.started", {
           project: project(item),
@@ -50,6 +51,7 @@ const spanningGroups = computed(() => {
       key: "continuedLater",
       title: t("reports.startedInThisPeriodCompleted"),
       items: spanning.continuedLater,
+      total: spanning.totals?.continuedLater ?? spanning.continuedLater.length,
       meta: (item: ReportSpanningSession) =>
         t("reports.startedCompleted", {
           project: project(item),
@@ -61,6 +63,7 @@ const spanningGroups = computed(() => {
       key: "updatedInPeriod",
       title: t("reports.completedEarlierChangedInThis"),
       items: spanning.updatedInPeriod,
+      total: spanning.totals?.updatedInPeriod ?? spanning.updatedInPeriod.length,
       meta: (item: ReportSpanningSession) =>
         t("reports.completedUpdated", {
           project: project(item),
@@ -72,6 +75,7 @@ const spanningGroups = computed(() => {
       key: "inProgress",
       title: t("reports.inProgressNotCounted"),
       items: report.inProgress.sessions,
+      total: report.inProgress.total,
       meta: (item: ReportSpanningSession) =>
         t("reports.started", {
           project: project(item),
@@ -80,12 +84,16 @@ const spanningGroups = computed(() => {
     },
   ];
 });
-const spanningCount = computed(() => spanningGroups.value.reduce((total, group) => total + group.items.length, 0));
+const spanningCount = computed(() => spanningGroups.value.reduce((total, group) => total + group.total, 0));
 const spanningRows = computed<SpanningListRow[]>(() => {
   const rows: SpanningListRow[] = [];
   for (const group of spanningGroups.value) {
     if (group.items.length === 0) continue;
-    rows.push({ kind: "group", key: `${group.key}-heading`, title: group.title });
+    const title =
+      group.total > group.items.length
+        ? `${group.title} · ${t("reports.shownOfTotal", { shown: group.items.length, total: group.total })}`
+        : group.title;
+    rows.push({ kind: "group", key: `${group.key}-heading`, title });
     for (const item of group.items) {
       rows.push({
         kind: "session",

@@ -5,6 +5,9 @@
     "packages/storage/src/file-history-service.ts|ATTENTION_LIMIT": "Shows the first 3 failing Sessions of a file history; it inherits the file-history window (Phase 2), so it is not a separate window."
   },
   "files": {
+    "packages/storage/src/report-whole-period.ts": {
+      "EVIDENCE_SEARCH_BATCH_LIMIT": "work-budget"
+    },
     "packages/storage/src/agent-read-audit-service.ts": {
       "REFERENCE_LIMIT": "display-cap-with-count"
     },

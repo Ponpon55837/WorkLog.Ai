@@ -10,6 +10,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Changed
 
+- Reports count the whole period. Risks, the Sessions they are counted over, decisions and evidence no longer stop at the newest 200 Sessions, and a list cut at its limit (decisions, completed work, spanning Sessions, pending decisions) says how many there are. New optional fields: `decisionCount`, `evidenceTotal`, `spanning.totals` and `risks[].sourceSessionCount` (#659).
 - `work_get_context` no longer sends the request's `task` and `paths` back in `relevant` (also over REST): twenty long paths could push the answer past its 10,000 characters and drop useful rows. The descriptions of `work_get_session`, `work_get_knowledge_page_context`, `work_get_graph` and `work_export_report` now say that the whole answer has no upper bound.
 - `work_record_knowledge` sent again with its `idempotencyKey` but other content, and `work_attach_evidence` sent again for the same `kind` and `reference` with another summary, now answer `idempotency_conflict` and write nothing (also over REST). Earlier versions answered `duplicate: true` and dropped the new content.
 - An MCP `work_search_knowledge` across projects returns `projectCount` instead of `projects`, the full record of every tracked project. Each item still names its project, and the REST answer is unchanged. With about 100 tracked projects the list left almost no room for the Knowledge text, and from 106 on an answer could pass its 24,000-character limit (#659).

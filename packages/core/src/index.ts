@@ -1484,6 +1484,8 @@ export interface ReportInsight {
   label: string;
   detail: string;
   sourceSessionIds: string[];
+  /** How many Sessions the risk covers, when `sourceSessionIds` names only the newest of them. */
+  sourceSessionCount?: number;
 }
 
 export interface ReportDecision {
@@ -1526,6 +1528,8 @@ export interface ReportSpanningSessions {
   startedEarlier: ReportSpanningSession[];
   continuedLater: ReportSpanningSession[];
   updatedInPeriod: ReportSpanningSession[];
+  /** How many Sessions each list has, when one of them lists fewer. */
+  totals?: { startedEarlier: number; continuedLater: number; updatedInPeriod: number };
 }
 
 export interface ReportInProgressSessions {
@@ -1567,6 +1571,8 @@ export interface WorkReport {
   /** Includes up to five "hotspot" risks: files that at least two of the period's Sessions changed. */
   risks: ReportInsight[];
   decisions: ReportDecision[];
+  /** How many note and closing events the period has, when `decisions` lists fewer. */
+  decisionCount?: number;
   agentAutonomousDecisions: {
     total: number;
     pending: number;
@@ -1580,6 +1586,8 @@ export interface WorkReport {
   /** Start records (verification in_progress) of the period; they are not counted as completed work. */
   inProgress: ReportInProgressSessions;
   evidence: ReportEvidence[];
+  /** How many evidence entries the period has, when a read of every entry gives only the listed Sessions'. */
+  evidenceTotal?: number;
   evidencePageInfo: PageInfo;
 }
 

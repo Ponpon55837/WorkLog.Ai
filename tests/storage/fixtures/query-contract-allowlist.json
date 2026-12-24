@@ -120,7 +120,7 @@
     "windows": {
       "constants": ["REPORT_PENDING_DECISION_LIMIT"],
       "reason": "pending decisions shown in a report",
-      "displayCaps": ["REPORT_PENDING_DECISION_LIMIT"]
+      "registry": ["report.pendingDecisions"]
     }
   },
   "packages/storage/src/report-source-evidence.ts": {

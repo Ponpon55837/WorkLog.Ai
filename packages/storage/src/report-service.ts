@@ -3,12 +3,13 @@ import type {
   ProjectRecord,
   ReportEvidenceKind,
   ReportExportFormat,
+  PageInfo,
   ReportExportResult,
   ReportInProgressSessions,
   ReportPeriod,
   ReportQueryResult,
   ReportDecision,
-  ReportInsight,
+  ReportEvidence,
   ReportProjectSummary,
   ReportSpanningSession,
   ReportSpanningSessions,
@@ -37,6 +38,20 @@ import {
 import { createPageInfo } from "./pagination.js";
 import { windowScan } from "./query/scan-window.js";
 import { buildSourceReportEvidence, filterReportEvidence } from "./report-source-evidence.js";
+import {
+  readPeriodDecisions,
+  firstSessionIds,
+  readPeriodEvidence,
+  readPeriodFactGroups,
+  REPORT_CHANGED_FILES_COUNT_SQL,
+  REPORT_VERIFICATION_JSON,
+  sessionCountOf,
+  sessionRisks,
+  walkPeriodSessions,
+  type ListedSession,
+  type ReportFactGroup,
+  type ReportSessionFilter,
+} from "./report-whole-period.js";
 import { ReportBuilder } from "./report-builder.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import { SESSION_NOT_IN_PROGRESS_SQL, type SessionListOptions } from "./session-repository.js";
@@ -126,6 +141,11 @@ interface ReportStoreReader {
   listSessions(options: SessionListOptions): WorkSessionRecord[];
 }
 
+interface ReportSessionReader {
+  count(options: SessionListOptions): number;
+  listByIds(ids: readonly string[]): WorkSessionRecord[];
+}
+
 type ReportAttachedEvidenceRow = {
   id: string;
   session_id: string;
@@ -177,7 +197,9 @@ const REPORT_SESSION_LIMIT = 200;
 const REPORT_SESSION_WINDOW_ID = "report.sessions";
 const REPORT_PENDING_DECISION_LIMIT = 20;
 const REPORT_IN_PROGRESS_LIMIT = 20;
-const REPORT_VERIFICATION_JSON = "CASE WHEN json_valid(s.verification_json) THEN s.verification_json END";
+const REPORT_DECISION_LIMIT = 8;
+const REPORT_COMPLETED_WORK_LIMIT = 10;
+const REPORT_SPANNING_LIMIT = 20;
 
 function digestSpanningSession(session: WorkSessionRecord): ReportSpanningSession {
   return {
@@ -213,6 +235,7 @@ export class ReportReadService {
   public constructor(
     private readonly db: DatabaseSync,
     private readonly store: ReportStoreReader,
+    private readonly sessionReader: ReportSessionReader,
   ) {}
 
   private getProjectById(projectId: string): ProjectRecord | undefined {
@@ -225,26 +248,33 @@ export class ReportReadService {
 
   private getReportSpanningSessions(
     range: ClosedCalendarRange,
-    sessions: WorkSessionRecord[],
+    startedEarlier: { sessions: readonly WorkSessionRecord[]; total: number },
     projectId: string | undefined,
   ): ReportSpanningSessions {
-    const limit = 20;
-    const scope = { projectId, trackedOnly: true, limit, inProgress: "exclude" as const };
+    const scope = { projectId, trackedOnly: true, inProgress: "exclude" as const };
+    const listed = (filter: SessionListOptions) => {
+      const sessions = this.listSessions({ ...scope, ...filter, limit: REPORT_SPANNING_LIMIT });
+      // A list shorter than the limit is the whole list; only a full one is counted.
+      const total =
+        sessions.length < REPORT_SPANNING_LIMIT ? sessions.length : this.sessionReader.count({ ...scope, ...filter });
+      return { sessions, total };
+    };
+    const continuedLater = listed({ startedIn: range, completedAfter: range });
+    const updatedInPeriod = listed({ updatedIn: range, completedBefore: range });
+    const lists = [startedEarlier, continuedLater, updatedInPeriod];
     return {
-      startedEarlier: sessions
-        .filter((session) => session.startedAt && session.startedAt < range.start)
-        .slice(0, limit)
-        .map(digestSpanningSession),
-      continuedLater: this.listSessions({
-        ...scope,
-        startedIn: range,
-        completedAfter: range,
-      }).map(digestSpanningSession),
-      updatedInPeriod: this.listSessions({
-        ...scope,
-        updatedIn: range,
-        completedBefore: range,
-      }).map(digestSpanningSession),
+      startedEarlier: startedEarlier.sessions.map(digestSpanningSession),
+      continuedLater: continuedLater.sessions.map(digestSpanningSession),
+      updatedInPeriod: updatedInPeriod.sessions.map(digestSpanningSession),
+      ...(lists.some((list) => list.total > list.sessions.length)
+        ? {
+            totals: {
+              startedEarlier: startedEarlier.total,
+              continuedLater: continuedLater.total,
+              updatedInPeriod: updatedInPeriod.total,
+            },
+          }
+        : {}),
     };
   }
 
@@ -338,17 +368,7 @@ export class ReportReadService {
       previousPeriod: previousMetrics.sessions > REPORT_SESSION_LIMIT,
     };
     const sessionIds = sessions.map((session) => session.id);
-    const eventRows = this.getReportEvents(sessionIds);
-    const snapshotRows = sessionIds.length
-      ? (this.db
-          .prepare(
-            `SELECT rs.session_id, rs.source_path
-             FROM ${byIdList("idx_snapshots_session_captured", "rs")} ON rs.session_id = ids.value
-             WHERE ${TRACKED_PROJECT_SQL("rs")}
-             ORDER BY rs.captured_at ASC, rs.id ASC`,
-          )
-          .all(idListJson(sessionIds)) as ReportSnapshotSummaryRow[])
-      : [];
+    const { eventRows, eventsBySession, snapshotsBySession } = this.readSessionEvidenceRows(sessionIds);
     const attachedEvidenceRows = sessionIds.length
       ? (this.db
           .prepare(
@@ -387,132 +407,64 @@ export class ReportReadService {
         ? `${range.from} 至 ${range.to}，${periodScope}完成 ${currentMetrics.sessions} 個 Session，留下 ${currentMetrics.events} 個事件與 ${currentMetrics.changedFiles} 筆檔案變更 metadata${oversizedNote}。`
         : `${range.from} 至 ${range.to} 沒有可彙整的完成工作。`) + inProgressNote;
 
-    const sessionById = new Map(sessions.map((session) => [session.id, session]));
-    const eventsBySession = new Map<string, ReportEventRow[]>();
-    for (const event of eventRows) {
-      const events = eventsBySession.get(event.session_id) ?? [];
-      events.push(event);
-      eventsBySession.set(event.session_id, events);
-    }
-    const snapshotsBySession = new Map<string, ReportSnapshotSummaryRow>();
-    for (const snapshot of snapshotRows) {
-      if (!snapshotsBySession.has(snapshot.session_id)) {
-        snapshotsBySession.set(snapshot.session_id, snapshot);
-      }
-    }
-
-    const risks: ReportInsight[] = [];
-    const verificationIds = new Map<ReportVerificationStatus, string[]>([
-      ["passed", []],
-      ["failed", []],
-      ["in_progress", []],
-      ["not_run", []],
-      ["not_supplied", []],
-    ]);
-    const partiallyVerifiedIds: string[] = [];
-    const missingHandoffIds: string[] = [];
-    const missingChangedFileIds: string[] = [];
-    for (const session of sessions) {
-      const status = session.verification?.status ?? "not_supplied";
-      const ids = verificationIds.get(status) ?? verificationIds.get("not_supplied")!;
-      ids.push(session.id);
-      if (status === "passed" && session.verification?.gaps?.length) partiallyVerifiedIds.push(session.id);
-      if (!snapshotsBySession.has(session.id)) missingHandoffIds.push(session.id);
-      if (session.changedFiles.length === 0) missingChangedFileIds.push(session.id);
-    }
-    const verificationRisks = [
-      {
-        status: "not_supplied",
-        label: "Verification 尚未回報",
-        detail: "沒有結構化 verification；不能只根據文件內容推測結果。",
+    // The listed Sessions are the whole period unless the list was cut; then the period is read for what it is.
+    const cut = sessionTruncation.currentPeriod;
+    const filter = this.getReportSessionFilter(range, project?.id);
+    const listed = sessions.map((session): ListedSession => ({
+      id: session.id,
+      facts: {
+        status: session.verification?.status ?? "not_supplied",
+        gaps: Boolean(session.verification?.gaps?.length),
+        files: session.changedFiles.length > 0,
+        snapshot: snapshotsBySession.has(session.id),
+        verified: Boolean(session.verification),
+        noted: (eventsBySession.get(session.id) ?? []).some(
+          (event) => event.type === "verification" || event.type === "note" || event.type === "closing",
+        ),
+        earlier: Boolean(session.startedAt && session.startedAt < range.start),
       },
+    }));
+    const groups = cut
+      ? readPeriodFactGroups(this.db, filter, range.start, REPORT_SESSION_LIMIT)
+      : listed.map(({ id, facts }, position): ReportFactGroup => ({ facts, count: 1, first: [{ id, position }] }));
+    const risks = sessionRisks(groups, REPORT_SESSION_LIMIT);
+
+    const { decisions, total: decisionTotal } = cut
+      ? readPeriodDecisions(this.db, filter, REPORT_DECISION_LIMIT)
+      : this.listedDecisions(sessions, eventRows);
+
+    const earlier = groups.filter((group) => group.facts.earlier);
+    const shownEarlier = new Set(firstSessionIds(earlier, REPORT_SPANNING_LIMIT));
+    const spanning = this.getReportSpanningSessions(
+      range,
       {
-        status: "not_run",
-        label: "Verification 明確標示未執行",
-        detail: "由 Agent 明確回報 verification 尚未執行；Agent 應再確認是否能補回 passed 或 failed。",
+        sessions: cut
+          ? this.sessionReader.listByIds([...shownEarlier])
+          : sessions.filter((session) => shownEarlier.has(session.id)),
+        total: sessionCountOf(earlier),
       },
-      { status: "failed", label: "Verification 失敗", detail: "回報 failed，請回到來源工作檢查驗證事件。" },
-    ] as const;
-    for (const risk of verificationRisks) {
-      const ids = verificationIds.get(risk.status)!;
-      if (ids.length)
-        risks.push({
-          kind: "verification",
-          label: risk.label,
-          detail: `${ids.length} 個 Session ${risk.detail}`,
-          sourceSessionIds: ids,
-        });
-    }
-    if (partiallyVerifiedIds.length) {
-      risks.push({
-        kind: "verification",
-        label: "Verification 部分驗證",
-        detail: `${partiallyVerifiedIds.length} 個 Session 回報 passed，但列出未驗證的範圍（verification.gaps）；這是當時的涵蓋範圍，之後可能已由其他 Session 補驗。`,
-        sourceSessionIds: partiallyVerifiedIds,
-      });
-    }
-    if (missingHandoffIds.length) {
-      risks.push({
-        kind: "metadata",
-        label: "Handoff snapshot 未保存",
-        detail: `${missingHandoffIds.length} 個 Session 沒有可追溯的 raw handoff snapshot。`,
-        sourceSessionIds: missingHandoffIds,
-      });
-    }
-    if (missingChangedFileIds.length) {
-      risks.push({
-        kind: "metadata",
-        label: "變更檔案 metadata 未提供",
-        detail: `${missingChangedFileIds.length} 個 Session 沒有 changed files metadata；請由 Agent 檢查工作樹後補回，這不代表工作沒有完成。`,
-        sourceSessionIds: missingChangedFileIds,
-      });
-    }
-
-    const decisions: ReportDecision[] = eventRows
-      .filter((event) => event.type === "note" || event.type === "closing")
-      .sort((left, right) => {
-        if (right.occurred_at !== left.occurred_at) {
-          return right.occurred_at < left.occurred_at ? -1 : 1;
-        }
-        return right.id < left.id ? -1 : right.id > left.id ? 1 : 0;
-      })
-      .slice(0, 8)
-      .flatMap((event) => {
-        const session = sessionById.get(event.session_id);
-        return session
-          ? [
-              {
-                sessionId: session.id,
-                sessionTitle: session.title,
-                projectName: session.projectName,
-                summary: event.summary,
-                occurredAt: event.occurred_at,
-              },
-            ]
-          : [];
-      });
-
-    const spanning = this.getReportSpanningSessions(range, sessions, project?.id);
+      project?.id,
+    );
     const trendGranularity = getReportTrendGranularity(period, range);
     const timeline = this.getReportTimeline(range, project?.id);
     const trends = buildReportTrends(trendGranularity, periods.calendar.days, timeline);
     const timeSlots = period === "day" ? buildReportTimeSlots(periods.calendar.slotStarts, timeline) : [];
 
-    const evidence = buildSourceReportEvidence(sessions, snapshotsBySession, eventsBySession, attachedEvidenceRows);
-
-    const filteredEvidence = filterReportEvidence(evidence, options);
-    const evidencePageInfo = createPageInfo(
-      options.evidencePage,
-      options.evidencePageSize,
-      filteredEvidence.length,
-      100,
+    const listedEvidence = buildSourceReportEvidence(
+      sessions,
+      snapshotsBySession,
+      eventsBySession,
+      attachedEvidenceRows,
     );
-    const pageEvidence = options.includeAllEvidence
-      ? filteredEvidence
-      : filteredEvidence.slice(
-          (evidencePageInfo.page - 1) * evidencePageInfo.pageSize,
-          evidencePageInfo.page * evidencePageInfo.pageSize,
-        );
+    const {
+      evidence: pageEvidence,
+      pageInfo: evidencePageInfo,
+      total: evidenceTotal,
+    } = this.getReportEvidence(
+      options,
+      listedEvidence,
+      cut ? { filter, groups, sessions: () => walkPeriodSessions(this.db, filter, range.start, listed) } : undefined,
+    );
 
     return {
       outcome: "report",
@@ -526,7 +478,7 @@ export class ReportReadService {
       sessions,
       sessionTruncation,
       completeness,
-      completedWork: sessions.slice(0, 10),
+      completedWork: sessions.slice(0, REPORT_COMPLETED_WORK_LIMIT),
       projects: projectSummaries.sort((left, right) => {
         if (right.sessionCount !== left.sessionCount) {
           return right.sessionCount - left.sessionCount;
@@ -544,6 +496,7 @@ export class ReportReadService {
       comparison,
       risks,
       decisions,
+      ...(decisionTotal > decisions.length ? { decisionCount: decisionTotal } : {}),
       agentAutonomousDecisions,
       trendGranularity,
       trends,
@@ -551,8 +504,109 @@ export class ReportReadService {
       spanning,
       inProgress,
       evidence: pageEvidence,
+      ...(evidenceTotal === undefined ? {} : { evidenceTotal }),
       evidencePageInfo,
     };
+  }
+
+  private listedDecisions(
+    sessions: readonly WorkSessionRecord[],
+    eventRows: readonly ReportEventRow[],
+  ): { decisions: ReportDecision[]; total: number } {
+    const sessionById = new Map(sessions.map((session) => [session.id, session]));
+    const events = eventRows.filter((event) => event.type === "note" || event.type === "closing");
+    const decisions = events
+      .sort((left, right) => {
+        if (right.occurred_at !== left.occurred_at) {
+          return right.occurred_at < left.occurred_at ? -1 : 1;
+        }
+        return right.id < left.id ? -1 : right.id > left.id ? 1 : 0;
+      })
+      .slice(0, REPORT_DECISION_LIMIT)
+      .flatMap((event) => {
+        const session = sessionById.get(event.session_id);
+        return session
+          ? [
+              {
+                sessionId: session.id,
+                sessionTitle: session.title,
+                projectName: session.projectName,
+                summary: event.summary,
+                occurredAt: event.occurred_at,
+              },
+            ]
+          : [];
+      });
+    return { decisions, total: events.length };
+  }
+
+  private readSessionEvidenceRows(sessionIds: string[]) {
+    const eventRows = this.getReportEvents(sessionIds);
+    const snapshotRows = sessionIds.length
+      ? (this.db
+          .prepare(
+            `SELECT rs.session_id, rs.source_path
+             FROM ${byIdList("idx_snapshots_session_captured", "rs")} ON rs.session_id = ids.value
+             WHERE ${TRACKED_PROJECT_SQL("rs")}
+             ORDER BY rs.captured_at ASC, rs.id ASC`,
+          )
+          .all(idListJson(sessionIds)) as ReportSnapshotSummaryRow[])
+      : [];
+    const eventsBySession = new Map<string, ReportEventRow[]>();
+    for (const event of eventRows) {
+      const events = eventsBySession.get(event.session_id) ?? [];
+      events.push(event);
+      eventsBySession.set(event.session_id, events);
+    }
+    const snapshotsBySession = new Map<string, ReportSnapshotSummaryRow>();
+    for (const snapshot of snapshotRows) {
+      if (!snapshotsBySession.has(snapshot.session_id)) {
+        snapshotsBySession.set(snapshot.session_id, snapshot);
+      }
+    }
+    return { eventRows, eventsBySession, snapshotsBySession };
+  }
+
+  /**
+   * The evidence the report answers with. A read of every entry gives the listed Sessions' and says the period's total;
+   * a page is cut from the whole period.
+   */
+  private getReportEvidence(
+    options: ReportReadOptions,
+    listed: ReportEvidence[],
+    cut:
+      | { filter: ReportSessionFilter; groups: readonly ReportFactGroup[]; sessions: () => Iterable<ListedSession> }
+      | undefined,
+  ): { evidence: ReportEvidence[]; pageInfo: PageInfo; total?: number } {
+    const matching = filterReportEvidence(listed, options);
+    const page = { ...options, page: options.evidencePage, pageSize: options.evidencePageSize };
+    const period = cut
+      ? readPeriodEvidence(
+          this.db,
+          cut.filter,
+          cut.groups,
+          cut.sessions,
+          page,
+          (ids) => this.sessionReader.listByIds(ids),
+          (sessions) => {
+            const rows = this.readSessionEvidenceRows(sessions.map((session) => session.id));
+            return buildSourceReportEvidence([...sessions], rows.snapshotsBySession, rows.eventsBySession, []);
+          },
+          !options.includeAllEvidence,
+        )
+      : undefined;
+    if (period && !options.includeAllEvidence) return period;
+    const pageInfo = createPageInfo(page.page, page.pageSize, matching.length, 100);
+    if (options.includeAllEvidence) {
+      const total = period?.pageInfo.total;
+      return {
+        evidence: matching,
+        pageInfo,
+        ...(total !== undefined && total > matching.length ? { total } : {}),
+      };
+    }
+    const from = (pageInfo.page - 1) * pageInfo.pageSize;
+    return { evidence: matching.slice(from, from + pageInfo.pageSize), pageInfo };
   }
 
   /**
@@ -564,7 +618,7 @@ export class ReportReadService {
     range: ClosedCalendarRange,
     projectId?: string,
     state: "finished" | "in_progress" = "finished",
-  ): { from: string; sql: string; parameters: string[] } {
+  ): ReportSessionFilter {
     const progress = state === "finished" ? SESSION_NOT_IN_PROGRESS_SQL : `NOT (${SESSION_NOT_IN_PROGRESS_SQL})`;
     const index = "idx_sessions_project_voided_completed";
     return {
@@ -600,8 +654,7 @@ export class ReportReadService {
                 SUM(status = 'in_progress') AS in_progress, SUM(status = 'not_run') AS not_run, SUM(status = 'not_supplied') AS not_supplied
          FROM (
            SELECT s.project_id, ${PROJECT_NAME_SQL("s")} AS project_name,
-                  json_array_length(CASE WHEN json_valid(s.changed_files_json) THEN s.changed_files_json ELSE '[]' END)
-                    AS files,
+                  ${REPORT_CHANGED_FILES_COUNT_SQL} AS files,
                   COALESCE(json_extract(${REPORT_VERIFICATION_JSON}, '$.status'), 'not_supplied') AS status,
                   COALESCE(json_array_length(${REPORT_VERIFICATION_JSON}, '$.gaps'), 0) AS gaps
            FROM ${sessions}

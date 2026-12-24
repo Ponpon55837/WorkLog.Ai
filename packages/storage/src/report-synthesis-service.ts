@@ -1067,6 +1067,7 @@ export class ReportSynthesisService {
           evidence: _evidence,
           evidencePageInfo: _evidencePage,
           sessionTruncation: _truncation,
+          evidenceTotal: _evidenceTotal,
           ...report
         } = reportResult;
         const requestedSessions = new Set(request.sourceSessionIds).size;

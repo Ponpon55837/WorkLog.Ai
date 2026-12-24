@@ -114,7 +114,7 @@ function bucketSegments(bucket: { label: string; count: number }): { value: numb
             >
               <template #leading><FolderGit2 :size="16" :stroke-width="1.75" aria-hidden="true" /></template>
               <template #trailing
-                ><UiLabel>{{ t("reports.sources", { length: project.sourceSessionIds.length }) }}</UiLabel></template
+                ><UiLabel>{{ t("reports.sources", { length: project.sessionCount }) }}</UiLabel></template
               >
             </UiBoxRow>
           </template>

@@ -43,7 +43,11 @@ const emit = defineEmits<{
             <UiBoxRow
               clickable
               :title="insight.label"
-              :meta="t('reports.sourceSessionCount', { length: insight.sourceSessionIds.length })"
+              :meta="
+                t('reports.sourceSessionCount', {
+                  length: insight.sourceSessionCount ?? insight.sourceSessionIds.length,
+                })
+              "
               @select="emit('open-report-session', insight.sourceSessionIds[0])"
             >
               <template #labels
@@ -107,8 +111,13 @@ const emit = defineEmits<{
     <template #aside>
       <UiBox sticky-header>
         <template #header
-          ><UiBoxTitle :title="t('reports.decisionsAndClosingEvents')" :count="report.decisions.length"
+          ><UiBoxTitle
+            :title="t('reports.decisionsAndClosingEvents')"
+            :count="report.decisionCount ?? report.decisions.length"
         /></template>
+        <UiFlash v-if="report.decisionCount !== undefined" tone="attention">
+          {{ t("reports.shownOfTotal", { shown: report.decisions.length, total: report.decisionCount }) }}
+        </UiFlash>
         <UiEmptyState
           v-if="report.decisions.length === 0"
           compact

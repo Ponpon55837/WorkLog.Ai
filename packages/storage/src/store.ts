@@ -861,7 +861,7 @@ export class WorkIntelligenceStore {
         return detail ? toAgentSessionDetail(detail) : undefined;
       },
     });
-    this.reportReader = new ReportReadService(this.db, this);
+    this.reportReader = new ReportReadService(this.db, this, this.sessions);
     this.knowledge = new KnowledgeRepository(this.db, toKnowledge, createPageInfo, {
       listTrackedProjects: () => this.projects.listTracked(),
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
