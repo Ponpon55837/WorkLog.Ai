@@ -23,7 +23,7 @@ function harness(overrides: Partial<CopyToLocalDeps> = {}) {
     prepareRuntime: async () => void events.push("runtime"),
     copyDatabase: async () => (events.push("copy"), { type: "copy-result", status: "ok", identity: IDENTITY }),
     switchTo: async () => (events.push("switch"), { ok: true }),
-    removeCopy: async () => void events.push("remove"),
+    leaveCopy: () => void events.push("leave"),
     log: () => undefined,
     ...overrides,
   };
@@ -96,7 +96,7 @@ describe("copy to the local disk", () => {
     expect(await runCopyToLocal(deps)).toMatchObject({ failure: "integrity-failed" });
   });
 
-  // #677 L1: the copy is removed and the original was never opened for writing, so the text speaks of the original.
+  // #677 L1: the copy is not switched to and the original was never opened for writing, so the text speaks of the original.
   it("says an update of the copy that could not be confirmed leaves the original unchanged, keeping the backup fact", async () => {
     const stopped = harness({
       switchTo: async () => ({
@@ -110,7 +110,7 @@ describe("copy to the local disk", () => {
       failure: "start-failed",
       backend: { code: "SCHEMA_MIGRATION_BLOCKED", upgrade: { database: "unchanged", backup: "kept" } },
     });
-    expect(stopped.events).toContain("remove");
+    expect(stopped.events).toContain("leave");
     const backend = result.ok || result.reason !== "failed" ? undefined : result.backend;
     const zh = errorMessageFor(shellMessages("zh-TW"), backend ?? "");
     expect(zh.hint).toContain(shellMessages("zh-TW").upgradeStop.database.unchanged);
@@ -119,14 +119,14 @@ describe("copy to the local disk", () => {
     expect(en.hint).not.toContain("Restore from backup");
   });
 
-  it("takes the copy back when the switch fails or throws, and reports a busy switch", async () => {
+  it("leaves the copy to be told of when the switch fails, throws or is busy", async () => {
     const failed = harness({ switchTo: async () => ({ ok: false, code: "X" }) });
     expect(await runCopyToLocal(failed.deps)).toMatchObject({
       failure: "start-failed",
       errorCode: "COPY_START_FAILED",
       backend: { code: "X" },
     });
-    expect(failed.events).toContain("remove");
+    expect(failed.events).toContain("leave");
     const thrown = harness({
       switchTo: async () => {
         throw new Error("x");
@@ -135,10 +135,10 @@ describe("copy to the local disk", () => {
     const thrownResult = await runCopyToLocal(thrown.deps);
     expect(thrownResult).toMatchObject({ failure: "start-failed" });
     expect(thrownResult).not.toHaveProperty("backend");
-    expect(thrown.events).toContain("remove");
+    expect(thrown.events).toContain("leave");
     const busy = harness({ switchTo: async () => ({ ok: false, busy: true }) });
     expect(await runCopyToLocal(busy.deps)).toEqual({ ok: false, reason: "busy" });
-    expect(busy.events).toContain("remove");
+    expect(busy.events).toContain("leave");
   });
 
   it("reports a copy-failed when any earlier step throws", async () => {

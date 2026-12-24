@@ -8,6 +8,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -24,9 +25,9 @@ import {
 } from "../../packages/desktop-core/dist/index.js";
 import { LATEST_SCHEMA_VERSION, repairStoredTimes, WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
 import { inspectBackups, restoreFromBackup } from "../../apps/server/src/backup-restore.js";
-import { copyDatabaseConsistently, removeMadeDatabase } from "../../apps/server/src/database-copy.js";
+import { copyDatabaseConsistently } from "../../apps/server/src/database-copy.js";
 
-// The way out of a restore refused for its location (#666), with the real restore, copy, check and removal on real files.
+// The way out of a restore refused for its location (#666), with the real restore, copy and check on real files.
 // Stood in for: Electron, the process between them and the App, and the start of the service.
 
 const place = vi.hoisted(() => ({ data: "" }));
@@ -57,8 +58,8 @@ interface Setup {
   /** The verdict on the App's own data folder, by how often it was asked. */
   readonly localRisk?: (asked: number) => StorageRisk;
   readonly answerLost?: boolean;
+  copyAnswerLost?: boolean;
   readonly noIdentity?: boolean;
-  readonly removal?: "kept" | "failed";
   readonly startFails?: boolean;
 }
 
@@ -100,21 +101,15 @@ function world(options: Setup = {}) {
     },
     copyDatabase: async (source: string, target: string) => {
       events.push("copy");
-      return {
-        outcome: "checked",
-        result: { type: "copy-result", ...(await copyDatabaseConsistently(source, target)) },
-      };
+      const result = { type: "copy-result", ...(await copyDatabaseConsistently(source, target)) };
+      return options.copyAnswerLost ? { outcome: "unknown", code: "CHILD_EXITED" } : { outcome: "checked", result };
     },
-    removeDatabase: async (path: string, identity: never) => options.removal ?? removeMadeDatabase(path, identity),
   };
-  const served: string[] = [];
   const backend = {
-    served: (path: string) => served.includes(path),
     start: async (kind: string, override?: Record<string, unknown>) => {
       events.push(`start ${kind}`);
       if (override) starts.push(override);
       serving = kind === "restart" || !options.startFails;
-      if (serving && override) served.push(String(override.databasePath));
       return serving ? { ok: true } : { ok: false, code: "DB_PERMISSION" };
     },
     presenter: () => ({ clear: () => undefined, present: () => undefined }),
@@ -236,10 +231,13 @@ describe("a restore refused for its location", () => {
     const at = world({ startFails: true });
     const id = await at.pick();
     const failed = await at.restore.runToLocal(WINDOW, id);
-    expect(failed).toMatchObject({ ok: false, message: expect.stringContaining("the copy was removed") });
-    expect(at.made()).toEqual([]);
+    expect(failed).toMatchObject({ ok: false, message: expect.stringContaining(at.local) });
+    expect(at.made()).toEqual(["work-intelligence-local.sqlite"]);
     expect(at.events).toEqual(["restore", "start change-db", "start restart"]);
-    expect((await at.restore.runToLocal(WINDOW, id)).message).toBe(failed.message);
+    // The choice is still there: a second try makes a file of its own and names it.
+    const again = await at.restore.runToLocal(WINDOW, id);
+    expect(again.message).toContain("work-intelligence-local-2.sqlite");
+    expect(at.made()).toHaveLength(2);
   });
 });
 
@@ -284,6 +282,19 @@ describe("the database the way out makes", () => {
 });
 
 describe("a way out that does not finish", () => {
+  it("says no file may be left when the App's folder cannot be made", async () => {
+    // From the judgement right before the write on, a file is where the App's own folder would be made.
+    const at = world({
+      localRisk: (asked) => {
+        if (asked === 2) writeFileSync(dirname(place.data), "");
+        return "none";
+      },
+    });
+    const left = await at.leave();
+    expect(left).toEqual({ ok: false, message: setupMessages("en").copyErrors["copy-failed"] });
+    expect(at.events).toEqual([]);
+  });
+
   it.each([
     ["the restore brings no identity back", { noIdentity: true }],
     ["no answer came though the file was made", { answerLost: true }],
@@ -302,9 +313,14 @@ describe("a way out that does not finish", () => {
     [3, ["restore"]],
   ] as const)("the App's folder becomes a place no database is updated in, at judgement %i", async (from, events) => {
     const at = world({ localRisk: (asked) => (asked >= from ? "cloud-sync" : "none") });
-    expect(await at.leave()).toEqual({ ok: false, message: setupMessages("en").copyErrors["target-risky"] });
+    const refused = setupMessages("en").copyErrors["target-risky"];
+    const written = events.length > 0;
+    const message = written
+      ? `${refused} ${setupMessages("en").copyLeftBehind.replace("{copy}", () => at.local)}`
+      : refused;
+    expect(await at.leave()).toEqual({ ok: false, message });
     expect(at.events).toEqual(events);
-    expect(at.made()).toEqual([]);
+    expect(at.made()).toEqual(written ? ["work-intelligence-local.sqlite"] : []);
     expect(await at.journal.findInProgress()).toBeNull();
   });
 });
@@ -326,6 +342,13 @@ describe("a backup that cannot be upgraded anywhere", () => {
     expect(repairStoredTimes({ databasePath: at.local, readings: [read] }).upgraded).toBe(true);
     const restored = restoreFromBackup({ source: at.local, databasePath: at.databasePath, upgradeAllowedAt: null });
     expect(restored).toMatchObject({ status: "ok", schemaVersion: LATEST_SCHEMA_VERSION });
+  });
+
+  it("one copied as it is without an answer is told of by its name (R5)", async () => {
+    const at = world({ backup: damageTimes, copyAnswerLost: true });
+    const left = await at.leave();
+    expect(existsSync(at.local)).toBe(true);
+    expect(left).toMatchObject({ ok: false, message: expect.stringContaining(at.local) });
   });
 
   it("every message about those times says how they are repaired", () => {

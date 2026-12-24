@@ -21,7 +21,7 @@ import {
   type RestartOutcome,
 } from "@work-intelligence/desktop-core";
 import type { DesktopCopyResultMessage, DesktopDatabaseIdentity } from "@work-intelligence/schema";
-import type { BackendController } from "./backend.js";
+import { bringBack, type BackendController } from "./backend.js";
 import type { Logger } from "./log.js";
 import type { RepairInfo } from "./repair-info.js";
 import type { RepairSuccess } from "./repair-success.js";
@@ -162,17 +162,6 @@ export function createCopyRunner(options: CopyRunnerOptions): CopyRunner {
     let keptCopy: string | undefined;
     let leftCopy: string | undefined;
 
-    // Only the file whose identity came back, and only one no start was verified on. In a preview child, under the
-    // database name's lock (#659 M-r2): this process never loads SQLite.
-    async function removeMade(target: string, identity: DesktopDatabaseIdentity): Promise<void> {
-      if (!backend.served(target)) {
-        const removal = await supervisor.removeDatabase(target, identity).catch(() => "failed" as const);
-        if (removal === "removed" || removal === "absent") return;
-        log(`[shell] copy to local disk: the new file was not removed (${removal})`);
-      }
-      leftCopy = target;
-    }
-
     async function allowedAt(target: string): Promise<string | null> {
       const name = await upgradeAllowedAt(target, storage.classify);
       if (name === null) refused = true;
@@ -239,8 +228,9 @@ export function createCopyRunner(options: CopyRunnerOptions): CopyRunner {
         if (!outcome.ok && !outcome.busy && outcome.code === TIMES_UNREADABLE) keptCopy = target;
         return outcome;
       },
-      removeCopy: async (target, identity) => {
-        if (keptCopy === undefined) await removeMade(target, identity);
+      // Never removed here: once a start was asked on it, nothing says it holds no writes (#666).
+      leaveCopy: (target) => {
+        if (keptCopy === undefined) leftCopy = target;
       },
       log,
     });
@@ -296,13 +286,6 @@ export function createCopyAndSwitch(options: LocalCopyOptions): CopyAndSwitch {
     /** The backend served before the copy: a failed or refused copy must not leave the App without it. */
     const wasRunning = supervisor.running !== undefined;
 
-    async function restorePrevious(): Promise<boolean> {
-      if (!wasRunning || supervisor.running !== undefined) return false;
-      const restored = await backend.start("restart").catch(() => ({ ok: false as const, code: "REPAIR_REQUIRED" }));
-      if (restored.ok) backend.presenter().clear();
-      return restored.ok;
-    }
-
     const result = await runner(
       source,
       async (target, identity, allowSchemaMigration) => {
@@ -327,12 +310,12 @@ export function createCopyAndSwitch(options: LocalCopyOptions): CopyAndSwitch {
       result.leftCopy === undefined ? undefined : formatMessage(text.copyLeftBehind, { copy: result.leftCopy });
     const told = (message: string): string => (left === undefined ? message : `${message} ${left}`);
     if (result.reason !== "failed") {
-      await restorePrevious();
+      if (wasRunning) await bringBack(backend, supervisor);
       return { ok: false, reason: result.reason, ...(left === undefined ? {} : { message: left }) };
     }
     const kept = result.keptCopy === undefined ? undefined : formatMessage(keptText, { copy: result.keptCopy });
     if (result.backend === undefined) {
-      await restorePrevious();
+      if (wasRunning) await bringBack(backend, supervisor);
       return {
         ok: false,
         reason: "failed",
@@ -344,10 +327,9 @@ export function createCopyAndSwitch(options: LocalCopyOptions): CopyAndSwitch {
     // the reassurance that the settings and the original are unchanged.
     success.finish({ ok: false, ...result.backend }, opensAtStart);
     const title = errorMessageFor(shellMessages(state.locale), result.backend).title;
-    // "The copy was removed" is only true when nothing is left to name.
-    const message = told(kept ?? (left === undefined ? `${title} ${text.copyErrors["start-failed"]}` : title));
+    const message = told(kept ?? `${title} ${text.copyErrors["start-failed"]}`);
     // The failed switch stopped a backend that was serving: it serves its own database again, if it can.
-    if (await restorePrevious()) {
+    if (wasRunning && (await bringBack(backend, supervisor))) {
       log("[shell] copy to local disk: the previous database is serving again");
       return { ok: false, reason: "failed", errorCode: result.backend.code, message };
     }

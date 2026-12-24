@@ -22,7 +22,7 @@ import {
   type BackendInfo,
   type DesktopSettingsV1,
 } from "../../packages/desktop-core/dist/index.js";
-import { copyDatabaseConsistently, removeMadeDatabase } from "../../apps/server/src/database-copy.js";
+import { copyDatabaseConsistently } from "../../apps/server/src/database-copy.js";
 
 // A switch of database counts once the settings on disk name it (#666): the real controller and settings writes, with
 // the service itself stood in for.
@@ -178,7 +178,6 @@ describe("a switch counts once the settings on disk name it", () => {
     expect(at.state.backend).toBe("stopped");
     expect(at.state.owner).toBe("NEEDS_REPAIR");
     expect(at.state.databasePath()).toBe(at.oldPath);
-    expect(at.controller.served(at.newPath)).toBe(true);
   });
 
   it("keeps serving when the same database is started again and the write fails (T3)", async () => {
@@ -198,14 +197,14 @@ describe("a switch counts once the settings on disk name it", () => {
     }
   });
 
-  it("fails a switch on the fallback port whose path cannot be written, with the start's own failure (T4)", async () => {
+  it("fails a switch on the fallback port whose path cannot be written, with what stopped the fallback (T4)", async () => {
     const at = setup({ portTaken: true, unwritable: true });
     expect(await at.controller.start("change-db", at.to(at.newPath))).toEqual({
       ok: false,
-      code: "PORT_OCCUPIED_BY_OTHER",
+      code: "SETTINGS_NOT_WRITTEN",
     });
     expect(at.stopped).toHaveLength(1);
-    expect(at.controller.served(at.newPath)).toBe(true);
+    expect(at.state.startupFallback).toBeNull();
   });
 
   it.each([
@@ -286,7 +285,6 @@ describe("a copy that was in use before its switch could not be written (T6)", (
     mkdirSync(dirname(at.oldPath), { recursive: true });
     copyFileSync(FIXTURE, at.oldPath);
     const journal = new OperationJournal(new InMemoryOperationJournalStore());
-    const removals: string[] = [];
     const supervisor = {
       get running() {
         return at.supervisor.running;
@@ -295,10 +293,6 @@ describe("a copy that was in use before its switch could not be written (T6)", (
         outcome: "checked",
         result: { type: "copy-result", ...(await copyDatabaseConsistently(source, target)) },
       }),
-      removeDatabase: async (path: string, identity: never) => {
-        removals.push(path);
-        return removeMadeDatabase(path, identity);
-      },
     };
     const shared = { state: at.state, backend: at.controller, supervisor, log: () => undefined };
     const runner = createCopyRunner({
@@ -327,7 +321,6 @@ describe("a copy that was in use before its switch could not be written (T6)", (
     expect(result).toMatchObject(
       firstRun ? { ok: false, leftCopy: copy } : { ok: false, message: expect.stringContaining(copy) },
     );
-    expect(removals).toEqual([]);
     const db = new DatabaseSync(copy, { readOnly: true });
     expect(db.prepare("SELECT note FROM agent_notes").get()).toEqual({ note: "after the switch" });
     db.close();

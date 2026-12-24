@@ -174,7 +174,6 @@ export {
   type DesktopCopyResultMessage,
   type DesktopInspectedBackup,
   type DesktopInspectResultMessage,
-  type DesktopRemoveResultMessage,
   type DesktopRestoreResultMessage,
   type DesktopBackupRootsResultMessage,
   type DesktopMaintainResultMessage,

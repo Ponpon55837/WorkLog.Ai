@@ -94,7 +94,7 @@ export async function copyDatabaseConsistently(
   return made ? { status: "ok", identity: made } : { status: "ok" };
 }
 
-export type DatabaseRemoval = "removed" | "absent" | "kept";
+type DatabaseRemoval = "removed" | "absent" | "kept";
 
 /** Whether the file at `path` is the file `meant` identifies; without a file id on either side nothing says so. */
 function namesFile(path: string, meant: DatabaseIdentity): boolean {
@@ -103,9 +103,10 @@ function namesFile(path: string, meant: DatabaseIdentity): boolean {
 }
 
 /**
- * Removes a database the App made and no longer wants (#659 M-r2): only the very file `meant` identifies, looked at
- * under the database name's lock (`removeDatabaseFiles`), in this child process, so the App's main process never loads
- * SQLite; `kept` when the file there is another one, has no file id to tell by, or the name is held.
+ * Removes a copy this child made and could not finish (#659 M-r2): only the very file `meant` identifies, looked at
+ * under the database name's lock (`removeDatabaseFiles`); `kept` when the file there is another one, has no file id to
+ * tell by, or the name is held.
+ * @internal test-only
  */
 export function removeMadeDatabase(path: string, meant: DatabaseIdentity): DatabaseRemoval {
   if (!lstatSync(path, { throwIfNoEntry: false })) return "absent";
