@@ -20,7 +20,7 @@ const { values } = parseArgs({
 });
 const root = resolve(values.root ?? repository);
 
-const schema = await openSchema(repository);
+const schema = await openSchema();
 const result = scan(join(root, "packages/storage/src"), schema);
 schema.close();
 

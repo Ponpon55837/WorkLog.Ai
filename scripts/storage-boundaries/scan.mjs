@@ -14,7 +14,6 @@ import { tmpdir } from "node:os";
 import { join, posix, relative } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync, constants } from "node:sqlite";
-import { pathToFileURL } from "node:url";
 import ts from "typescript";
 
 // ---------------------------------------------------------------- the rules (the only place a name is written by hand)
@@ -69,10 +68,9 @@ const PUBLIC_BY_NAME = new Set(["sessions.status", "evidence.kind", "sessions.ag
 const tableDomain = (table) => TABLE_RULES.find(([, pattern]) => pattern.test(table))?.[0] ?? "?";
 
 // ---------------------------------------------------------------- the schema, from a fresh database
-/** @param {string} repository a built checkout: its packages/storage/dist makes the database */
-export async function openSchema(repository) {
-  const entry = join(repository, "packages/storage/dist/index.js");
-  const { WorkIntelligenceStore } = await import(pathToFileURL(entry).href);
+/** The schema of a fresh database made by this checkout's built storage package. */
+export async function openSchema() {
+  const { WorkIntelligenceStore } = await import("../../packages/storage/dist/index.js");
   const directory = mkdtempSync(join(tmpdir(), "wi-boundaries-"));
   const path = join(directory, "schema.db");
   new WorkIntelligenceStore(path).close();

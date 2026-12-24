@@ -1,19 +1,23 @@
-// The boundary check end to end (scripts/storage-boundaries/check.mjs) on a copy of the real storage sources: each
-// planted violation turns it red, and taking the plant out turns it green again. Needs `pnpm build` (the schema).
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// The boundary check end to end (scripts/storage-boundaries/check.mjs) on a small storage source tree of its own, so
+// that no change to the product can turn it red: the ledger is written from the tree, each planted violation turns the
+// check red, and taking the plant out turns it green again. Needs `pnpm build` (the schema comes from it).
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execBounded, spawnBounded } from "../helpers/bounded-process.js";
 import { commands } from "../helpers/process-limit.js";
 
-const repository = fileURLToPath(new URL("../../", import.meta.url));
-const SOURCE = "packages/storage/src";
+const script = fileURLToPath(new URL("../../scripts/storage-boundaries/check.mjs", import.meta.url));
 const LEDGER = "scripts/storage-boundaries/ledger.txt";
-// knowledge-breadth.ts is a knowledge file that already has entries: an import, and two columns of `sessions`.
-const FILE = `${SOURCE}/knowledge-breadth.ts`;
-const IMPORTED = 'import { CHANGED_FILES_NORMAL } from "./search-repository.js";';
+const FILE = "packages/storage/src/knowledge-plant.ts";
+const IMPORTED = 'import { OWN } from "./session-plant.js";';
+const SOURCES = {
+  [FILE]: `${IMPORTED}\nexport const READ = "SELECT title FROM sessions";\nexport const USED = OWN;\n`,
+  "packages/storage/src/session-plant.ts": 'export const OWN = "SELECT summary FROM sessions";\n',
+  "packages/storage/src/session-other.ts": 'export const OTHER = "SELECT id FROM sessions";\n',
+};
 
 let root = "";
 
@@ -21,8 +25,7 @@ const git = (...args: string[]) =>
   execBounded("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
     stdio: ["ignore", "pipe", "pipe"],
   });
-const check = () =>
-  spawnBounded(process.execPath, [join(repository, "scripts/storage-boundaries/check.mjs"), "--root", root]);
+const check = (...args: string[]) => spawnBounded(process.execPath, [script, "--root", root, ...args]);
 /** Runs the check with `edit` applied to some files, puts them back, and returns the FAIL lines. */
 function planted(edits: Record<string, (text: string) => string>) {
   const before = new Map(Object.keys(edits).map((path) => [path, readFileSync(join(root, path), "utf8")]));
@@ -39,8 +42,12 @@ const append = (line: string) => (text: string) => `${text}\n${line}\n`;
 
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), "wi-boundaries-plant-"));
-  cpSync(join(repository, SOURCE), join(root, SOURCE), { recursive: true });
-  cpSync(join(repository, LEDGER), join(root, LEDGER), { recursive: true });
+  for (const [path, text] of Object.entries(SOURCES)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  mkdirSync(dirname(join(root, LEDGER)), { recursive: true });
+  expect(check("--write").status).toBe(0);
   git("init", "-q", "-b", "main");
   git("add", "-A");
   git("commit", "-q", "-m", "base");
@@ -48,14 +55,18 @@ beforeAll(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe("storage boundary check", () => {
-  it("passes on the sources the ledger was written from", () => {
+  it("writes a ledger of the violations and passes on it", () => {
+    expect(readFileSync(join(root, LEDGER), "utf8").split("\n").slice(1, -1)).toEqual([
+      "import knowledge-plant.ts -> session-plant.ts",
+      "sql knowledge-plant.ts read sessions.title",
+    ]);
     const run = check();
     expect(run.stderr).toBe("");
     expect(run.status).toBe(0);
   });
 
-  const newImport = append('import "./session-repository.js";');
-  const key = "import knowledge-breadth.ts -> session-repository.ts";
+  const newImport = append('import "./session-other.js";');
+  const key = "import knowledge-plant.ts -> session-other.ts";
 
   it("is red on a new import across domains", commands(2), () => {
     expect(planted({ [FILE]: newImport })).toEqual([`FAIL new ${key}`]);
@@ -68,20 +79,21 @@ describe("storage boundary check", () => {
   });
 
   it("is red when a listed import is gone and its entry stays", commands(2), () => {
-    const lines = planted({ [FILE]: (text) => text.replace(IMPORTED, "const CHANGED_FILES_NORMAL = '';") });
-    expect(lines).toContain("FAIL stale import knowledge-breadth.ts -> search-repository.ts");
+    expect(planted({ [FILE]: (text) => text.replace(IMPORTED, "const OWN = '';") })).toEqual([
+      "FAIL stale import knowledge-plant.ts -> session-plant.ts",
+    ]);
     expect(check().status).toBe(0);
   });
 
-  it("is red on one more content column of a table the file already reads", commands(2), () => {
+  it("is red on a content column of a table the file already reads", commands(2), () => {
     const read = 'export const PLANT = "SELECT summary FROM sessions";';
-    expect(planted({ [FILE]: append(read) })).toEqual(["FAIL new sql knowledge-breadth.ts read sessions.summary"]);
+    expect(planted({ [FILE]: append(read) })).toEqual(["FAIL new sql knowledge-plant.ts read sessions.summary"]);
     expect(check().status).toBe(0);
   });
 
   it("is red on a table name it cannot follow", commands(2), () => {
     const read = "export const plant = (anyTable: string) => `SELECT id FROM ${anyTable}`;";
-    expect(planted({ [FILE]: append(read) })).toEqual(["FAIL new dynamic knowledge-breadth.ts anyTable"]);
+    expect(planted({ [FILE]: append(read) })).toEqual(["FAIL new dynamic knowledge-plant.ts anyTable"]);
     expect(check().status).toBe(0);
   });
 
