@@ -66,6 +66,7 @@ import {
   loadExistingKnowledge,
   toCandidate,
   type CandidateRow,
+  liveSourceIds,
 } from "./knowledge-candidates.js";
 import {
   OVERLAP_WINDOW_ID,
@@ -1463,6 +1464,9 @@ export class AgentReviewService {
     let knowledgeId: string | null = null;
     let redactions: RedactionSummary | undefined;
     if (verdict.verdict === "accept") {
+      if (!liveSourceIds(this.db, row.project_id, [row.session_id ?? undefined]).size) {
+        return { outcome: "knowledge_rejected", knowledgeOutcome: "rejected", knowledgeReason: "source_voided" };
+      }
       const edits = verdict.edits ?? {};
       const recorded = this.dependencies.recordKnowledge({
         projectRoot: rootPath,

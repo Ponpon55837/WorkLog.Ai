@@ -85,6 +85,9 @@ async function decide(
     );
     if (result.outcome === "already_decided") {
       showToast(t("knowledge.thisCandidateHasAlreadyBeen"));
+    } else if (result.outcome === "skipped_source_voided") {
+      showToast(t("knowledge.candidateSourceVoided"), "danger");
+      return false;
     } else if (result.outcome !== "knowledge_candidate_decided") {
       showToast(result.outcome === "not_found" ? t("knowledge.candidateNotFound") : result.reason, "danger");
       return false;

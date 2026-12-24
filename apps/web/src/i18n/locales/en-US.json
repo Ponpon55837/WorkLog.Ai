@@ -589,6 +589,7 @@
     "theseSourceSessionsDoNot": "These source Sessions do not exist, are voided or belong to another project: {value}",
     "theseSourcesChangedAfterThe": "These sources changed after the page was saved",
     "thisCandidateHasAlreadyBeen": "This candidate has already been handled.",
+    "candidateSourceVoided": "The source Session is voided, so nothing was written and this candidate is still pending. Restore the Session to accept it.",
     "thisKnowledgeMayPredateAudit": "This Knowledge may predate audit history; tracking starts with its next change.",
     "thisKnowledgeNoLongerExists": "This Knowledge no longer exists.",
     "thisKnowledgeWasReplaced": "A newer Knowledge replaced this one, so it cannot be restored. Edit the newer one instead.",

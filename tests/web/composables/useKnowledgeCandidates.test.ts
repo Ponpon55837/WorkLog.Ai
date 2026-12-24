@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeCandidate, KnowledgeCandidateRequest } from "@work-intelligence/core";
+import { t } from "../../../apps/web/src/i18n";
 
 const showToast = vi.fn();
 let resolveCancel: (value: unknown) => void = () => undefined;
@@ -56,5 +57,15 @@ describe("useKnowledgeCandidates accept", () => {
     const accepted = await useKnowledgeCandidates().acceptCandidate({ id: "c-1" } as KnowledgeCandidate);
     expect(accepted).toBe(false);
     expect(showToast).toHaveBeenCalledWith("Key already held.", "danger");
+  });
+});
+
+describe("useKnowledgeCandidates accept of a voided source", () => {
+  it("says in the interface language that nothing was written and keeps the editor's answer false", async () => {
+    showToast.mockReset();
+    store.decideKnowledgeCandidate.mockResolvedValue({ outcome: "skipped_source_voided", reason: "Store text." });
+    const accepted = await useKnowledgeCandidates().acceptCandidate({ id: "c-2" } as KnowledgeCandidate);
+    expect(accepted).toBe(false);
+    expect(showToast).toHaveBeenCalledWith(t("knowledge.candidateSourceVoided"), "danger");
   });
 });
