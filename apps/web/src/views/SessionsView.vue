@@ -72,7 +72,7 @@ const {
   hasSessionFilters,
 } = storeToRefs(sessionsStore);
 const { loadSessions, retrySessions, clearSessionFilters, setSessionsListActive } = sessionsStore;
-const { openSessionDetail } = sessionsStore;
+const { openSessionDetail, openListedSession } = sessionsStore;
 const { dashboard } = storeToRefs(useProjectsStore());
 const dayInsightsStore = useSessionDayInsightsStore();
 const { insights: dayInsights } = storeToRefs(dayInsightsStore);
@@ -261,7 +261,7 @@ function daySummaryOf(session: WorkSessionRecord): string | undefined {
 }
 
 function openSession(session: WorkSessionRecord): void {
-  void openSessionDetail(session.id, { sequence: sessions.value.map((item) => item.id) });
+  void openListedSession(session.id);
 }
 
 watch(

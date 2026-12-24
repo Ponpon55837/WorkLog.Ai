@@ -103,7 +103,7 @@ const pendingMessage = computed(() => {
 });
 
 function openSources(sessionIds: string[]): void {
-  void openSessionDetail(sessionIds[0], { sequence: sessionIds });
+  void openSessionDetail(sessionIds[0], { origin: { kind: "list", ids: sessionIds } });
 }
 
 /** A version of the viewer's group needs no zone; another calendar's version is named by its label. */

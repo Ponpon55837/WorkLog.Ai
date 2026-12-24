@@ -141,7 +141,7 @@ describe("work data stores", () => {
     await vi.waitFor(() => expect(store.sessionsLoaded).toBe(true));
     expect(store.sessionsLoaded).toBe(true);
     expect(harness.count("/api/sessions")).toBe(1);
-    await store.openSessionDetail("session-1", { sequence: ["session-1", "session-2"] });
+    await store.openSessionDetail("session-1", { origin: { kind: "list", ids: ["session-1", "session-2"] } });
     expect(store.position).toEqual({ index: 0, total: 2 });
     store.openAdjacentSession(1);
     await vi.waitFor(() => expect(store.selectedDetail?.session.id).toBe("session-2"));
@@ -338,7 +338,7 @@ describe("work data stores", () => {
 describe("the previous and next list of an open Session", () => {
   it("comes only from the entry that opened it, so a single Session opened later has no list", async () => {
     const store = useSessionsStore();
-    await store.openSessionDetail("session-1", { sequence: ["session-1", "session-2"] });
+    await store.openSessionDetail("session-1", { origin: { kind: "list", ids: ["session-1", "session-2"] } });
     expect(store.position).toEqual({ index: 0, total: 2 });
 
     await store.openSessionDetail("session-1");
@@ -350,8 +350,8 @@ describe("the previous and next list of an open Session", () => {
 
   it("keeps the list the shown Session was opened with when another entry fails to open", async () => {
     const store = useSessionsStore();
-    await store.openSessionDetail("session-1", { sequence: ["session-1", "session-2"] });
-    await store.openSessionDetail("bad", { sequence: ["bad"] });
+    await store.openSessionDetail("session-1", { origin: { kind: "list", ids: ["session-1", "session-2"] } });
+    await store.openSessionDetail("bad", { origin: { kind: "list", ids: ["bad"] } });
     expect(store.selectedDetail?.session.id).toBe("session-1");
     expect(store.position).toEqual({ index: 0, total: 2 });
     store.openAdjacentSession(1);
@@ -361,7 +361,7 @@ describe("the previous and next list of an open Session", () => {
 
   it("drops a Session deleted since the list was opened and moves on to the one after it", async () => {
     const store = useSessionsStore();
-    await store.openSessionDetail("session-1", { sequence: ["session-1", "bad", "session-2"] });
+    await store.openSessionDetail("session-1", { origin: { kind: "list", ids: ["session-1", "bad", "session-2"] } });
     store.openAdjacentSession(1);
     await vi.waitFor(() => expect(store.selectedDetail?.session.id).toBe("session-2"));
     expect(store.position).toEqual({ index: 1, total: 2 });
@@ -370,7 +370,7 @@ describe("the previous and next list of an open Session", () => {
 
   it("keeps the shown Session selected until the next one has loaded, and a close cancels a load in flight", async () => {
     const store = useSessionsStore();
-    await store.openSessionDetail("session-1", { sequence: ["session-1", "session-2"] });
+    await store.openSessionDetail("session-1", { origin: { kind: "list", ids: ["session-1", "session-2"] } });
     const loading = store.openSessionDetail("session-2");
     expect(store.selectedDetail?.session.id).toBe("session-1");
     expect(store.position).toEqual({ index: 0, total: 2 });
@@ -381,7 +381,7 @@ describe("the previous and next list of an open Session", () => {
 
   it("stays on the shown Session when the only Session after it was deleted", async () => {
     const store = useSessionsStore();
-    await store.openSessionDetail("session-1", { sequence: ["session-1", "bad"] });
+    await store.openSessionDetail("session-1", { origin: { kind: "list", ids: ["session-1", "bad"] } });
     store.openAdjacentSession(1);
     await vi.waitFor(() => expect(store.position).toEqual({ index: 0, total: 1 }));
     expect(store.selectedDetail?.session.id).toBe("session-1");
@@ -406,7 +406,10 @@ describe("the attachment a report selected", () => {
 
   it("stays with the shown Session when another fails to open, and leaves with a plain open, a step or a close", async () => {
     const store = useSessionsStore();
-    await store.openSessionDetail("session-1", { sequence: ["session-1", "session-2"], evidenceId: "evidence-1" });
+    await store.openSessionDetail("session-1", {
+      origin: { kind: "list", ids: ["session-1", "session-2"] },
+      evidenceId: "evidence-1",
+    });
     await store.openSessionDetail("bad", { evidenceId: "evidence-9" });
     expect(store.evidenceFocus).toMatchObject({ evidenceId: "evidence-1" });
     store.openAdjacentSession(1);
