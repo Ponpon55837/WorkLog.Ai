@@ -3,6 +3,7 @@ import { stdin, stdout } from "node:process";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { SUPPORTED_NODE_RANGE } from "@work-intelligence/shared";
+import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { unsupportedNodeMessage } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import { resolveServerPort } from "./server-port.js";
@@ -34,7 +35,7 @@ async function confirm(prompt: string): Promise<boolean> {
 
 async function install(): Promise<void> {
   // The service is pinned to this Node.js (process.execPath), so it is checked before the plan creates anything.
-  if (unsupportedNodeMessage(SUPPORTED_NODE_RANGE, process.versions.node) !== undefined) {
+  if (unsupportedNodeMessage(SUPPORTED_NODE_RANGE, process.versions.node, processLanguage()) !== undefined) {
     console.error(
       `目前的 Node.js ${process.versions.node} 不在 Work Intelligence 支援的範圍；登入啟動服務會固定使用安裝時的 Node.js，請在 Node.js ${SUPPORTED_NODE_RANGE} 的終端機重新執行 pnpm service:install。沒有寫入設定或建立資料夾。`,
     );

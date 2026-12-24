@@ -5,6 +5,7 @@ import { createInterface } from "node:readline/promises";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { runPnpm } from "./run-pnpm.mjs";
+import { processLanguage } from "../plugins/work-intelligence/scripts/display-language.mjs";
 import { satisfiesNodeRange, unsupportedNodeMessage } from "../plugins/work-intelligence/scripts/node-range.mjs";
 
 // The logic of `pnpm bootstrap` (scripts/bootstrap.mjs starts it). Node built-ins only: it can run before `pnpm install`.
@@ -117,7 +118,7 @@ export async function runBootstrap(argv, dependencies = defaultBootstrapDependen
     return 0;
   }
 
-  const nodeRefusal = unsupportedNodeMessage(dependencies.requiredNode, dependencies.nodeVersion);
+  const nodeRefusal = unsupportedNodeMessage(dependencies.requiredNode, dependencies.nodeVersion, processLanguage());
   if (nodeRefusal) {
     error(`Node.js 版本不支援。${nodeRefusal}`);
     error("升級 Node.js 後，再重新執行 pnpm bootstrap。");

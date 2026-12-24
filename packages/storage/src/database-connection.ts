@@ -4,6 +4,7 @@ import type { DatabaseInitializationErrorCode, UpgradeStop } from "@work-intelli
 import { commandName, SUPPORTED_NODE_RANGE } from "@work-intelligence/shared";
 import { STANDALONE } from "@work-intelligence/shared/database-location";
 import { leftoversWithoutDatabase } from "@work-intelligence/shared/database-path";
+import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { unsupportedNodeMessage } from "../../../scripts/standalone/node-range.mjs";
 import { defaultBackupDirectory, listDatabaseBackups } from "./backup.js";
 import { openAttached, type DatabaseConnectionOptions } from "./database-open.js";
@@ -61,7 +62,7 @@ export class DatabaseInitializationError extends Error {
  * each capability.
  */
 export function assertNodeSqliteSupported(): void {
-  const refusal = unsupportedNodeMessage(SUPPORTED_NODE_RANGE, process.versions.node);
+  const refusal = unsupportedNodeMessage(SUPPORTED_NODE_RANGE, process.versions.node, processLanguage());
   if (refusal !== undefined) throw new DatabaseInitializationError("NODE_SQLITE_UNSUPPORTED", refusal);
 }
 

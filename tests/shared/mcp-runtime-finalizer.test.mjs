@@ -45,6 +45,8 @@ function createFixture() {
     join(root, "plugins/work-intelligence/scripts/node-range.mjs"),
     'export const runtime = "node-range";\n',
   );
+  for (const module of ["display-language.mjs", "desktop-integration.mjs"])
+    writeFileSync(join(root, "plugins/work-intelligence/scripts", module), "export const fixture = true;\n");
   mkdirSync(join(root, "apps/mcp/dist"), { recursive: true });
   writeFileSync(join(root, "apps/mcp/dist/build-compatibility.js"), "export const fixture = true;\n");
   return root;

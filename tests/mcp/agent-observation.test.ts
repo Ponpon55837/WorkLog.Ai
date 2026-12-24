@@ -269,12 +269,14 @@ describe("the built MCP process", () => {
 
   it("keeps the MCP session working when the observation cannot be written", async () => {
     const directory = temporaryDirectory();
-    const blocker = join(directory, "blocker");
-    writeFileSync(blocker, "file");
+    // A folder where the observation file goes: it cannot be written, and the language record beside it is still read.
+    const config = join(directory, "config");
+    mkdirSync(join(config, "agent-observations.json"), { recursive: true });
+    writeFileSync(join(config, "display-language.json"), '{"language":"zh-TW"}\n');
 
     const { stdout, stderr } = await runSession("claude-code", {
       WORK_INTELLIGENCE_DB: join(directory, "data", "work-intelligence.sqlite"),
-      WORK_INTELLIGENCE_CONFIG_DIR: join(blocker, "config"),
+      WORK_INTELLIGENCE_CONFIG_DIR: config,
     });
 
     expect(stdout.some((line) => line.includes('"id":2'))).toBe(true);

@@ -10,7 +10,12 @@ import { dirname, resolve } from "node:path";
 import process from "node:process";
 import type { Readable, Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { exitUnlessSupportedNode, readEnginesNode } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
+import {
+  exitUnlessSupportedNode,
+  processLanguage,
+  readEnginesNode,
+  type DisplayLanguage,
+} from "../../../plugins/work-intelligence/scripts/node-range.mjs";
 
 export interface McpSupervisorOptions {
   entryPath: string;
@@ -46,7 +51,7 @@ interface ServerConnection {
 }
 
 /** Bumped whenever the bytes `tsc` emits for this file change (tests/mcp/launcher-identity.test.ts). */
-export const MCP_LAUNCHER_VERSION = 2;
+export const MCP_LAUNCHER_VERSION = 3;
 /** @internal test-only */
 export const MCP_LAUNCHER_ENVIRONMENT = {
   path: "WORK_INTELLIGENCE_MCP_LAUNCHER_PATH",
@@ -63,12 +68,39 @@ const CRASH_WINDOW_MS = 60_000;
 const CRASH_LIMIT = 3;
 const STABLE_BUILD_WAIT_MS = 120_000;
 const RACY_WINDOW_MS = 2_000;
-const SWAP_FAILED_MESSAGE =
-  "Work Intelligence MCP 新版 server 無法啟動，仍使用目前版本；請檢查 pnpm build 的輸出後再試。";
-const SERVER_STOPPED_MESSAGE = "Work Intelligence MCP server 行程意外結束，已自動重新啟動；請重試這個請求。";
-const SERVER_UNAVAILABLE_MESSAGE = "Work Intelligence MCP server 無法啟動；請執行 pnpm build 後再試。";
-const BUILD_MARKER_MESSAGE =
-  "Work Intelligence MCP：建置標記檔仍在（.work-intelligence-build-in-progress），先以目前的 dist 啟動；若沒有建置在執行，請重新執行 pnpm build。";
+type LauncherMessage = "swapFailed" | "serverStopped" | "serverUnavailable" | "buildMarkerLeft";
+
+/** In this file, so the launcher's identity covers its own words. @internal test-only */
+export const LAUNCHER_TEXT: Record<LauncherMessage, Record<DisplayLanguage, () => string>> = {
+  swapFailed: {
+    "zh-TW": () => "Work Intelligence MCP 新版 server 無法啟動，仍使用目前版本；請檢查 pnpm build 的輸出後再試。",
+    "en-US": () =>
+      "The new Work Intelligence MCP server cannot start, so the current version stays in use; check the output of pnpm build and try again.",
+  },
+  serverStopped: {
+    "zh-TW": () => "Work Intelligence MCP server 行程意外結束，已自動重新啟動；請重試這個請求。",
+    "en-US": () =>
+      "The Work Intelligence MCP server process ended unexpectedly and was restarted automatically; retry this request.",
+  },
+  serverUnavailable: {
+    "zh-TW": () => "Work Intelligence MCP server 無法啟動；請執行 pnpm build 後再試。",
+    "en-US": () => "The Work Intelligence MCP server cannot start; run pnpm build and try again.",
+  },
+  buildMarkerLeft: {
+    "zh-TW": () =>
+      "Work Intelligence MCP：建置標記檔仍在（.work-intelligence-build-in-progress），先以目前的 dist 啟動；若沒有建置在執行，請重新執行 pnpm build。",
+    "en-US": () =>
+      "Work Intelligence MCP: the build marker file is still there (.work-intelligence-build-in-progress), so the current dist is started; if no build is running, run pnpm build again.",
+  },
+};
+
+/**
+ * The language is read at every output, not at start: one launcher lives as long as the Agent, the user can change the
+ * language meanwhile, and these messages are rare.
+ */
+function launcherText(message: LauncherMessage): string {
+  return LAUNCHER_TEXT[message][processLanguage()]();
+}
 
 function delay(milliseconds: number): Promise<void> {
   return new Promise((resolveDelay) => setTimeout(resolveDelay, milliseconds).unref());
@@ -201,7 +233,7 @@ export class McpSupervisor {
   private readonly queue: JsonRpcMessage[] = [];
   private drainWaiters: (() => void)[] = [];
   private swapping = false;
-  private pendingFailure: string | undefined;
+  private pendingFailure: LauncherMessage | undefined;
   private failedBuildId: string | undefined;
   private deferredBuildId: string | undefined;
   private crashTimes: number[] = [];
@@ -227,7 +259,7 @@ export class McpSupervisor {
     try {
       this.current = await this.startServer(false, this.options.startupTimeoutMs);
     } catch {
-      this.options.errorOutput.write(`${SERVER_UNAVAILABLE_MESSAGE}\n`);
+      this.options.errorOutput.write(`${launcherText("serverUnavailable")}\n`);
     } finally {
       this.swapping = false;
       this.flushQueue();
@@ -285,7 +317,7 @@ export class McpSupervisor {
       return;
     }
     if (!this.current) {
-      this.reply(message.id, SERVER_UNAVAILABLE_MESSAGE);
+      this.reply(message.id, "serverUnavailable");
       return;
     }
     // Only an initialize that a server actually received is replayed; a queued one reaches the new server itself.
@@ -349,11 +381,11 @@ export class McpSupervisor {
       } catch {
         this.failedBuildId = this.options.readBuildId();
         if (old && !old.hasExited) {
-          this.pendingFailure = SWAP_FAILED_MESSAGE;
+          this.pendingFailure = "swapFailed";
         } else {
           this.current = undefined;
           for (const message of this.queue.splice(0)) {
-            if (isRequest(message)) this.reply(message.id, SERVER_UNAVAILABLE_MESSAGE);
+            if (isRequest(message)) this.reply(message.id, "serverUnavailable");
           }
         }
         return;
@@ -446,7 +478,7 @@ export class McpSupervisor {
       const buildId = this.options.readBuildId();
       if (buildId !== undefined || this.closing) return buildId;
       if (Date.now() >= deadline) {
-        if (this.buildInProgress()) this.options.errorOutput.write(`${BUILD_MARKER_MESSAGE}\n`);
+        if (this.buildInProgress()) this.options.errorOutput.write(`${launcherText("buildMarkerLeft")}\n`);
         return buildId;
       }
       // Without an embedded hash (a development build) there is nothing to wait for.
@@ -515,13 +547,13 @@ export class McpSupervisor {
   private handleExit(connection: ServerConnection): void {
     if (connection !== this.current || this.closing) return;
     this.current = undefined;
-    for (const id of this.inFlight.values()) this.reply(id, SERVER_STOPPED_MESSAGE);
+    for (const id of this.inFlight.values()) this.reply(id, "serverStopped");
     this.inFlight.clear();
     this.notifyDrained();
     const now = Date.now();
     this.crashTimes = [...this.crashTimes.filter((time) => now - time < CRASH_WINDOW_MS), now];
     if (this.crashTimes.length > CRASH_LIMIT) {
-      this.options.errorOutput.write(`${SERVER_UNAVAILABLE_MESSAGE}\n`);
+      this.options.errorOutput.write(`${launcherText("serverUnavailable")}\n`);
       void this.close();
       return;
     }
@@ -535,8 +567,9 @@ export class McpSupervisor {
     });
   }
 
-  private reply(id: JsonRpcId, message: string): void {
-    this.options.output.write(`${JSON.stringify({ jsonrpc: "2.0", id, error: { code: INTERNAL_ERROR, message } })}\n`);
+  private reply(id: JsonRpcId, message: LauncherMessage): void {
+    const error = { code: INTERNAL_ERROR, message: launcherText(message) };
+    this.options.output.write(`${JSON.stringify({ jsonrpc: "2.0", id, error })}\n`);
   }
 
   private writeTo(connection: ServerConnection | undefined, line: string): void {

@@ -4,6 +4,8 @@ import {
   StoredTimesNeedReadingError,
   type WorkIntelligenceStore,
 } from "@work-intelligence/storage";
+import { PROCESS_TEXT } from "./process-text.js";
+import { serverLanguage } from "./server-language.js";
 
 export interface McpStartupFailure {
   code: string;
@@ -28,10 +30,6 @@ const TRANSIENT_STARTUP_CODES: ReadonlySet<string> = new Set([
   "DATABASE_NEEDS_RECOVERY",
 ]);
 const DEFAULT_RETRY_INTERVAL_MS = 1000;
-const UNOPENABLE_DATABASE: McpStartupFailure = {
-  code: "DATABASE_INITIALIZATION_FAILED",
-  message: "Work Intelligence 資料庫無法開啟，請檢查資料庫檔案、目錄與權限。",
-};
 
 /**
  * What the Agent is told of a failed start, in every instructions text and tool answer. The stored times an upgrade
@@ -39,7 +37,9 @@ const UNOPENABLE_DATABASE: McpStartupFailure = {
  * passes `boundedMessage`, so the size never follows what the database holds.
  */
 function classifyStartupFailure(error: unknown): McpStartupFailure {
-  if (!(error instanceof DatabaseInitializationError)) return UNOPENABLE_DATABASE;
+  if (!(error instanceof DatabaseInitializationError)) {
+    return { code: "DATABASE_INITIALIZATION_FAILED", message: PROCESS_TEXT.databaseUnopenable[serverLanguage()]() };
+  }
   const message =
     error.cause instanceof StoredTimesNeedReadingError ? error.cause.summary : boundedMessage(error.message);
   return { code: error.code, message };
