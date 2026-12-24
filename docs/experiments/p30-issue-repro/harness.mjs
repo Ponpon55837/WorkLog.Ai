@@ -123,7 +123,7 @@ export class World {
     return {
       projects: read("SELECT id, name, status FROM projects"),
       sessions: read("SELECT id, project_id, completed_at, voided_at, changed_files_json FROM sessions"),
-      links: read("SELECT session_id, related_session_id FROM session_links"),
+      links: read("SELECT session_id, related_session_id FROM session_links WHERE removed_at IS NULL"),
       knowledge: read(
         `SELECT id, project_id, session_id, status, title, body, applies_to_json, created_at, updated_at, review_json
          FROM knowledge`,
