@@ -10,7 +10,7 @@
 
 ## 起點
 - 儲存庫 Ponpon55837/WorkLog.Ai。`git fetch origin claude/exit-gate-scripts claude/backend-redesign-1.8-a claude/exit-p1-supp-r3`，並確認有完整歷史（淺層複製就 `git fetch --unshallow`）。
-- 把 8c9ecd80822ccc77236b7552e96e35dfbdcafda7 的 `tools/gate-cloud/*.sh` 用 `git show` 取到儲存庫外的資料夾 `$HOME/gates/`。SHA-256 必須是：
+- 把 397327735ca3612659caab0df01a06e1e99b06eb 的 `tools/gate-cloud/*.sh` 用 `git show` 取到儲存庫外的資料夾 `$HOME/gates/`。SHA-256 必須是：
 ```
 39624110545159e5f5fba2c25375cb03a77a1cb2e49e9966d30dfbf2787f61a4  tools/gate-cloud/lib.sh
 e8cc51d321bcec9297acee02e7459f63feb05d105a1f4e0abf9f14f1adff6e34  tools/gate-cloud/plan.sh
