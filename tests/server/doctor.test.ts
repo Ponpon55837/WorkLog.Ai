@@ -1033,7 +1033,12 @@ describe("pnpm doctor read-only checks", () => {
       Object.defineProperty(process, "platform", { ...original, value: "win32" });
       try {
         const findings = await collectDoctorFindings(home);
-        expect(findings.find((finding) => finding.title === "Claude 全域 hook")?.detail).toContain("預覽並套用");
+        const claude = findings.find((finding) => finding.title === "Claude 全域 hook");
+        expect(claude?.detail).toContain("指令格式已過期");
+        // One way out, in the App: neither alternative the other reasons offer rewrites this form.
+        expect(claude?.recommendation).toContain("預覽並套用");
+        expect(claude?.recommendation).not.toContain("setup:agents");
+        expect(claude?.recommendation).not.toContain("改由桌面 App 管理");
       } finally {
         Object.defineProperty(process, "platform", original);
       }

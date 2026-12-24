@@ -51,7 +51,11 @@ function hookInvocation(
   return {
     hook: commandForLauncherHook(shimPath, launcherAction, agent, platform),
     // A hand-written checkout hook counts too: adding the shim beside it would run the hook twice.
-    references: (value) => referencesScriptPath(value, shimPath) || referencesScriptPath(value, scriptPath),
+    // Every entry `invokes` can accept on some host is also a reference, so none gets a second hook beside it.
+    references: (value) =>
+      referencesScriptPath(value, shimPath) ||
+      referencesScriptPath(value, scriptPath) ||
+      invokesLauncherAction(value, launcherAction, shimPath),
     invokes: (value) => invokesLauncherAction(value, launcherAction, shimPath, { agent, platform }),
   };
 }

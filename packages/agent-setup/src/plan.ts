@@ -17,6 +17,7 @@ import {
   lineEndingNeutralSha256,
   readRegularFile,
   sha256,
+  JSON_OBJECT,
 } from "./files.js";
 import { getClaudeHookSpecs, getClaudeMcpSpec, getCodexHookSpecs } from "./hook-specs.js";
 import { inspectAgentRegistrations } from "./inspect.js";
@@ -110,6 +111,22 @@ export function stageMutation(
   plan.actions.push(
     `${verb} ${label}：${displayPath(path, options.homeDirectory)}${mutation.backupPath ? `（備份：${displayPath(mutation.backupPath, options.homeDirectory)}）` : ""}`,
   );
+}
+
+// The App cannot see which Claude Code is installed, so the preview says what the new form needs.
+const POWERSHELL_HOOK_NOTE =
+  "Claude Code 的 hook 會改由 PowerShell 執行，需要 Claude Code 2.1.84 以上。2.1.80 以前會讓回合無法結束並持續消耗用量，請先更新 Claude Code。";
+
+function countPowerShellHooks(value: unknown): number {
+  if (Array.isArray(value)) return value.reduce<number>((total, item) => total + countPowerShellHooks(item), 0);
+  if (!JSON_OBJECT(value)) return 0;
+  const own = value.shell === "powershell" && typeof value.command === "string" ? 1 : 0;
+  return Object.values(value).reduce<number>((total, item) => total + countPowerShellHooks(item), own);
+}
+
+function writesPowerShellHook(before: Buffer | null, after: unknown): boolean {
+  const previous: unknown = before ? JSON.parse(before.toString("utf8")) : {};
+  return countPowerShellHooks(after) > countPowerShellHooks(previous);
 }
 
 /**
@@ -428,6 +445,10 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     manifestAfter,
     manifestFile.mode,
   );
+  const claudeSettings = jsonFileChanges.get(targetPath("claudeStopHook", options));
+  if (!plan.conflicts.length && claudeSettings && writesPowerShellHook(claudeSettings.before, claudeSettings.root)) {
+    plan.actions.push(POWERSHELL_HOOK_NOTE);
+  }
   if (!plan.actions.length) plan.actions.push("Codex 與 Claude Code 的 MCP、skill 及可用 hooks 已符合設定；不需變更。");
   plan.findings = inspectAgentRegistrations(options).duplicates;
   return plan;

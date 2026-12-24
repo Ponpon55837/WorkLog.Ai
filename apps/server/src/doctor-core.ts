@@ -356,14 +356,22 @@ function hookTargetLabel(source: AgentRegistrationSource | null): string {
   return source === "app" ? "桌面 App 的啟動器" : "checkout 的 dist 腳本";
 }
 
+function staleHookReason(installation: HookInstallation) {
+  return installation.events.find((event) => event.required && event.state === "stale")?.reason;
+}
+
+// Neither setup:agents nor taking the entry over rewrites an old-form launcher hook; the App does.
+const SHELL_OUTDATED_FIX =
+  "請到桌面 App 的 Agent 分頁預覽並套用。預覽沒有變更時（接手的項目），先按「移除 Agent 設定」再重新預覽並套用；預覽列出衝突時（手動寫的項目），刪掉該項目後再預覽並套用。";
+
 function staleHookDetail(installation: HookInstallation): string {
-  const reason = installation.events.find((event) => event.required && event.state === "stale")?.reason;
+  const reason = staleHookReason(installation);
   if (reason === "shim-differs") return "hook 指向的 App 啟動器已不存在，或不是目前這份 App 的啟動器。";
   if (reason === "script-missing") {
     return "hook 指向的 dist 腳本已不存在；checkout 可能被移動或刪除，或尚未執行 pnpm build。";
   }
   if (reason === "shell-outdated") {
-    return "hook 的指令格式已過期，在這台電腦上不會啟動；請到 App 的 Agent 分頁預覽並套用。";
+    return "hook 的指令格式已過期，在這台電腦上不會啟動。";
   }
   return "hook 的設定已過期，沒有符合目前的事件與 matcher。";
 }
@@ -1212,7 +1220,9 @@ export async function collectDoctorFindings(
           : claudeHookState === "disabled"
             ? `如要使用保存提醒，請手動移除 settings.json 的 disableAllHooks，再重跑 ${cmd("check")}。`
             : claudeHookState === "stale"
-              ? staleFix
+              ? staleHookReason(claudeHooks) === "shell-outdated"
+                ? SHELL_OUTDATED_FIX
+                : staleFix
               : standalone
                 ? `執行 ${cmd("setup:agents")} 設定全域 Claude hook。`
                 : "先執行 pnpm build，再依 docs/agent-setup.md 設定全域 Claude hook。",
@@ -1256,7 +1266,9 @@ export async function collectDoctorFindings(
             : codexHookState === "stale"
               ? globalHooks.codexLegacyMatcher
                 ? `執行 ${cmd("setup:agents")}，預覽後確認即可更新 matcher；更新後在 Codex /hooks 重新信任。`
-                : staleFix
+                : staleHookReason(codexHooks) === "shell-outdated"
+                  ? SHELL_OUTDATED_FIX
+                  : staleFix
               : standalone
                 ? `執行 ${cmd("setup:agents")} 設定全域 Codex hook。`
                 : "先執行 pnpm build，再依 docs/agent-setup.md 設定全域 Codex hook。",

@@ -172,15 +172,19 @@ export function commandForLauncherHook(
   return { type: "command", shell: "powershell", command: `& ${invocation}${POWERSHELL_EXIT_TAIL}` };
 }
 
-/** The words of a launcher hook command, with PowerShell's call operator and exit tail taken off. */
+/**
+ * The words of a launcher hook command. A leading call operator makes it PowerShell's form, and only then are that
+ * operator and the exit tail taken off.
+ */
 export function launcherHookWords(
   command: string,
   platform?: NodeJS.Platform,
 ): { words: string[]; called: boolean } | undefined {
-  const body = command.endsWith(POWERSHELL_EXIT_TAIL) ? command.slice(0, -POWERSHELL_EXIT_TAIL.length) : command;
+  const operator = /^\s*&\s+/.exec(command)?.[0];
+  let body = command.slice(operator?.length ?? 0);
+  if (operator && body.endsWith(POWERSHELL_EXIT_TAIL)) body = body.slice(0, -POWERSHELL_EXIT_TAIL.length);
   const words = commandWords(body, platform);
-  if (!words) return undefined;
-  return words[0] === "&" ? { words: words.slice(1), called: true } : { words, called: false };
+  return words && { words, called: operator !== undefined };
 }
 
 /** Whether the Agent's own way of running a hook can start a launcher command written like this. */
