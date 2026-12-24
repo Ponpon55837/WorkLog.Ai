@@ -7,6 +7,7 @@ import { saveReportSummaryInputSchema } from "../../packages/schema/src/index.js
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { useSequentialIds } from "../helpers/sequential-ids.js";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 
 // A deep page and a shallow one compare equal: both are away from the sources' end (useSequentialIds).
 useSequentialIds();
@@ -30,7 +31,7 @@ function fixtureSaveInput(requestId: string, sourceSessionIds: string[]) {
 const resources: Array<{ root: string; store: WorkIntelligenceStore }> = [];
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "wi-report-sources-"));
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   resources.push({ root, store });
   const project = store.addProject("Fictional source scope", root);
   store.updateProject(project.id, { status: "tracked" });

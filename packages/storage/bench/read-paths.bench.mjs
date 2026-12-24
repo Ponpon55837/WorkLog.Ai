@@ -1668,6 +1668,12 @@ try {
   const attentionKnowledge = seedAttentionKnowledge(root);
   const graphNeighbours = seedGraphNeighbours(root);
   const graphManyProjects = seedGraphManyProjects(root);
+  // A hotspot read of an index that is not current would be measured as a cheaper, different answer.
+  const completeHotspots = (query) => {
+    const result = benchStore.getHotspots(query);
+    if (result.completeness.state !== "complete") throw new Error("Hotspots were measured on an index not current.");
+    return result;
+  };
   const cases = {
     "getContext (large report source request)": () => {
       const result = benchStore.getContext(alphaRoot);
@@ -2050,9 +2056,9 @@ try {
     "getTimeline (month)": () => benchStore.getTimeline({ from: "2026-03-01", to: "2026-03-31" }),
     "getTimeline (year)": () => benchStore.getTimeline({ from: "2025-10-01", to: "2026-09-30" }),
     "getActivity (year)": () => benchStore.getActivity({ from: "2025-10-01", to: "2026-09-30" }),
-    "getHotspots (files)": () => benchStore.getHotspots({ limit: 20 }),
+    "getHotspots (files)": () => completeHotspots({ limit: 20 }),
     "getHotspots (directories, month)": () =>
-      benchStore.getHotspots({ groupBy: "directory", from: "2026-03-01", to: "2026-03-31", limit: 20 }),
+      completeHotspots({ groupBy: "directory", from: "2026-03-01", to: "2026-03-31", limit: 20 }),
     "getFileHistory (3 paths)": () => {
       const result = benchStore.getFileHistory({
         projectRoot: alphaRoot,
@@ -2389,7 +2395,12 @@ try {
   const heavyRuns = 10;
   const settleProjections = await projectionSettler(benchRoot);
   const beforeEachRun = {
-    "getFileHistory (3 paths)": () => settleProjections(benchStore),
+    // The reads that answer from a projection: each finds it current, as after a sweep that has had time.
+    ...Object.fromEntries(
+      Object.keys(cases)
+        .filter((name) => /^(getHotspots|getReport|report|getFileHistory)\b/.test(name))
+        .map((name) => [name, () => settleProjections(benchStore)]),
+    ),
     "finalizeSession (changed files, Knowledge review)": seedFreshReviewKnowledge,
     "requestKnowledgeCandidates selection": resetBacklogRequests,
     "getContext with knowledge backlog (cold token)": prepareColdBacklogRead,

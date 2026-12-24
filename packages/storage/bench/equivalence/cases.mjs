@@ -67,7 +67,6 @@ import {
  * @property {(db: import("node:sqlite").DatabaseSync, input: unknown, context?: CaseContext) => Projection | Promise<Projection>} [truth] The answer the database itself gives, by SQL, for the cases that have one.
  * @property {number} [daysAfterNow] The case reads this many days after the pinned now.
  * @property {boolean} [timed] false: a write case, not timed.
- * @property {boolean} [needsProjections] The read answers from derived tables, which the branch builds before it.
  */
 
 const PAGE = 100;
@@ -669,22 +668,17 @@ function fileHistoryProjection(store, root, path, context) {
   return { ids, facts };
 }
 
-/** A case whose read answers from derived tables: the branch builds them before the read (child.mjs). */
-const fromProjections = (entry) => ({ ...entry, needsProjections: true });
-
 const fileHistoryCases = ["hot", "cold"].map((kind) =>
-  fromProjections(
-    both(
-      `fileHistory (${kind})`,
-      1,
-      "sequence",
-      (db) => {
-        const project = largestSessionProject(db);
-        const paths = project ? fileHistoryPaths(db, project.id) : undefined;
-        return paths ? { root: project.root, path: paths[kind] } : undefined;
-      },
-      (store, input, context) => fileHistoryProjection(store, input.root, input.path, context),
-    ),
+  both(
+    `fileHistory (${kind})`,
+    1,
+    "sequence",
+    (db) => {
+      const project = largestSessionProject(db);
+      const paths = project ? fileHistoryPaths(db, project.id) : undefined;
+      return paths ? { root: project.root, path: paths[kind] } : undefined;
+    },
+    (store, input, context) => fileHistoryProjection(store, input.root, input.path, context),
   ),
 );
 
@@ -692,15 +686,13 @@ const fileHistoryCases = ["hot", "cold"].map((kind) =>
 // on a tier where the row is missing altogether, neither side has a hit. The hit is read from the answer's rows (I').
 const appliesToSelect = (db) => appliesToTarget(db);
 const appliesToCases = [
-  fromProjections(
-    both("knowledge.appliesTo (file history)", 1, "set", appliesToSelect, (store, input) => {
-      const result = rows(store.getFileHistory({ projectRoot: input.root, paths: [input.path] }));
-      return {
-        ids: result.knowledge.map((item) => item.id).filter((id) => id === input.knowledgeId),
-        facts: { partial: partialOf(result) },
-      };
-    }),
-  ),
+  both("knowledge.appliesTo (file history)", 1, "set", appliesToSelect, (store, input) => {
+    const result = rows(store.getFileHistory({ projectRoot: input.root, paths: [input.path] }));
+    return {
+      ids: result.knowledge.map((item) => item.id).filter((id) => id === input.knowledgeId),
+      facts: { partial: partialOf(result) },
+    };
+  }),
   both("knowledge.appliesTo (recall)", 1, "set", appliesToSelect, (store, input) => {
     const result = rows(store.recall({ projectRoot: input.root, paths: [input.path], limit: 8 }));
     return {

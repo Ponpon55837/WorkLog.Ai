@@ -267,16 +267,12 @@ function sealedProduct(entry) {
   return JSON.parse(bytes.toString("utf8"));
 }
 
-/**
- * The build's store on this child's database, ready for the cases it runs: a case that reads a projection finds it built,
- * as the sweep leaves it in an app.
- * @param {ReturnType<typeof selectCases>} entries
- */
-async function openForCases(entries) {
+/** The build's store on this child's database, its projections built as the sweep leaves them in an app. */
+async function openStore() {
   if (buildRoot === undefined) throw new Error("--build is required for the base and branch roles.");
   const { WorkIntelligenceStore } = await buildModule(buildRoot, "index.js");
   const store = new WorkIntelligenceStore(databasePath);
-  if (entries.some((entry) => entry.needsProjections)) (await projectionSettler(buildRoot))(store);
+  (await projectionSettler(buildRoot))(store);
   return { store, db: store.databaseHandle ?? store.db };
 }
 
@@ -293,7 +289,7 @@ async function endpointMeasure() {
   const read = entry[role];
   const { setAppliesToBudgetProbe } = await buildModule(buildRoot, "applies-to-match.js");
   const { withProcessReadProbe } = await buildModule(repositoryRoot, join("query", "read-probe.js"));
-  const { store, db } = await openForCases([entry]);
+  const { store, db } = await openStore();
   const output = { role, case: entry.name, totals: totalsOf(db) };
   try {
     const input = entry.select(db);
@@ -443,7 +439,7 @@ async function endpointCalibrate() {
   /** @type {Set<string>} */
   const walked = new Set();
   installCallCounter(counted, () => armed, walked);
-  const { store, db } = await openForCases([entry]);
+  const { store, db } = await openStore();
   try {
     const input = entry.select(db);
     if (input === undefined) return { role, case: entry.name, skipped: true };
@@ -469,7 +465,7 @@ async function endpointPrepare() {
   if (role === "truth" || caseNames?.length !== 1 || buildRoot === undefined)
     throw new Error("--endpoint=prepare needs --role=base|branch, --build and exactly one case in --cases.");
   const [entry] = selectCases(caseNames);
-  const { store, db } = await openForCases([entry]);
+  const { store, db } = await openStore();
   try {
     const input = entry.select(db);
     if (input === undefined) return { role, case: entry.name, skipped: true };
@@ -530,7 +526,7 @@ async function main() {
   } else {
     if (timeMode) installReadProbe();
     if (buildRoot === undefined) throw new Error("--build is required for the base and branch roles.");
-    ({ store, db } = await openForCases(selectCases(caseNames)));
+    ({ store, db } = await openStore());
   }
   if (timeMode) {
     if (role === "truth") throw new Error("--time runs the base and branch roles only.");

@@ -4,6 +4,7 @@ import { LEGACY_OPEN_REQUEST_REASON } from "../../packages/storage/src/report-ve
 import { fixture } from "../helpers/repro-fixture.js";
 import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { inRange } from "../helpers/calendar-range.js";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 
 /**
  * The server runs in UTC (the test environment). One Session completes at 2026-01-01 17:00 UTC, which is
@@ -11,6 +12,7 @@ import { inRange } from "../helpers/calendar-range.js";
  */
 function seeded() {
   const f = fixture();
+  builtBeforeReads(f.store);
   const owner = f.project("zone");
   const sessionId = f.finalize(owner, "evening", {
     completedAt: "2026-01-01T17:00:00.000Z",
