@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { isDatabaseBusyError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { transferRoot } from "../../apps/server/src/transfer-workspace.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { BarrierSandbox, freePort, REPOSITORY_ROOT, type Waiter } from "../helpers/old-writer-barrier.js";
 import { writeImportRequest, writeSyntheticProjectExport } from "../helpers/synthetic-project-export.js";
 
@@ -88,6 +89,8 @@ describe("the API process killed in the middle of an import", () => {
       summary: "Already in the database before the import.",
       completedAt: "2026-04-01T00:00:00.000Z",
     });
+    // Nothing is left for the API's sweep, so it takes no lock of its own while the upload arrives.
+    buildProjections(store);
     store.close();
     const bundleFile = join(sandbox.root, "export.json");
     writeSyntheticProjectExport(bundleFile, IMPORTED_SESSIONS - 1);
@@ -115,9 +118,11 @@ describe("the API process killed in the middle of an import", () => {
           return "connection lost";
         },
       );
+      // The import keeps its upload's directory for as long as it writes; a lock without one is another writer's, such as
+      // the projection sweep's.
       await until(() => {
         if (settled) throw new Error("The import finished before its write lock was seen.");
-        return writeLockHeld(probe);
+        return transferDirectories(transferRoot(sandbox.databasePath)).length === 1 && writeLockHeld(probe);
       }, "the import to take the write lock");
 
       // SIGKILL cannot be handled; on Windows Node ends the process whatever the signal.

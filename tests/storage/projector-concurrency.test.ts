@@ -12,6 +12,7 @@ import {
   runProjectionSlice,
   type ProjectionDefinition,
 } from "../../packages/storage/src/projector/projector.js";
+import { endChildren } from "../helpers/end-children.js";
 import { addItem, addRef, checkpointOf, F, openToy, rebuilt, seed, stored } from "../helpers/projector-toy.js";
 
 const ROOT = resolve(import.meta.dirname, "../..");
@@ -21,8 +22,8 @@ const loader = pathToFileURL(createRequire(join(ROOT, "apps/server/package.json"
 const directories: string[] = [];
 const connections: DatabaseSync[] = [];
 const children: ChildProcess[] = [];
-afterEach(() => {
-  for (const child of children.splice(0)) child.kill();
+afterEach(async () => {
+  await endChildren(children);
   for (const db of connections.splice(0)) db.close();
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });

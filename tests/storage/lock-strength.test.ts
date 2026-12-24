@@ -14,6 +14,7 @@ import {
   openWriteLock,
 } from "../../packages/storage/src/database-open.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { endChildren } from "../helpers/end-children.js";
 import { lockTestFolder, removeLockTestFolder, withoutWriteAccessTo } from "../helpers/without-write-access.js";
 
 /*
@@ -27,8 +28,8 @@ import { lockTestFolder, removeLockTestFolder, withoutWriteAccessTo } from "../h
 const folders: string[] = [];
 const children: ChildProcess[] = [];
 
-afterEach(() => {
-  for (const child of children.splice(0)) child.kill();
+afterEach(async () => {
+  await endChildren(children);
   for (const folder of folders.splice(0)) removeLockTestFolder(folder);
 });
 
