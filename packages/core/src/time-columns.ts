@@ -87,6 +87,9 @@ export const NOT_TIME_COLUMNS: Readonly<Record<string, Readonly<Record<string, s
     started_at: "file-level contract: read by builds that hold no migrated store (1.7.9's inspection)",
     completed_at: "file-level contract: read by builds that hold no migrated store (1.7.9's inspection)",
   },
+  projection_state: {
+    updated_at: "a projection's own bookkeeping: rebuilt with it, never compared with a record's time",
+  },
   report_synthesis_requests: {
     range_from: "a calendar date (YYYY-MM-DD) of the report's zone, not an instant",
     range_to: "a calendar date (YYYY-MM-DD) of the report's zone, not an instant",

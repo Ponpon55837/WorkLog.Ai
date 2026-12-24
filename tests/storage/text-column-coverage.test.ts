@@ -118,6 +118,13 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
       "sessions.changed_files_json",
       "sessions.changed_file_changes_json",
     ],
+  "a projection's bookkeeping: ids, cursors and times the server writes (nothing writes it yet)": [
+    "projection_skips.project_id",
+    "projection_state.build_cursor",
+    "projection_state.updated_at",
+    "projection_walks.inputs",
+    "projection_walks.position",
+  ],
   "the search index, rebuilt from the masked columns": [
     "search_chunks.doc_id",
     "search_chunks.project_id",
