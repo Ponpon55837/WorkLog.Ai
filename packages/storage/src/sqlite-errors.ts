@@ -100,6 +100,18 @@ export function isDatabaseBusyError(error: unknown): boolean {
   return databaseUnavailableReason(error) === "busy";
 }
 
+/**
+ * busy by the result code alone: some error of the cause chain has a SQLite code of BUSY or LOCKED. No message is read,
+ * for where an error can quote stored text (a JSON parse error does), that text decides nothing.
+ *
+ * @internal test-only until the projector is reached from the product.
+ */
+export function hasSqliteBusyCode(error: unknown): boolean {
+  return errorChain(error).some(
+    ({ errcode }) => typeof errcode === "number" && [SQLITE_BUSY, SQLITE_LOCKED].includes(errcode & 0xff),
+  );
+}
+
 const NOT_DATABASE: ErrorClassifier = {
   // SQLITE_CORRUPT (11) and SQLITE_NOTADB (26): the file opened, but its contents are not a usable SQLite database.
   primaryCodes: [11, 26],
