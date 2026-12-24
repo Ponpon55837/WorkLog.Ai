@@ -126,6 +126,50 @@ describe("projector across processes", () => {
     expect(applied).toEqual(["a", "b"]);
   });
 
+  it("processes: two processes start one build, and the second goes on from where the first stands", () => {
+    const { path, db } = file();
+    for (const id of ["a", "b", "c", "d"]) addItem(db, id);
+    db.exec("DELETE FROM projection_state");
+    const applied: string[] = [];
+    const recording: ProjectionDefinition = {
+      ...F,
+      derive: (source, owner) => (applied.push(owner.id), F.derive(source, owner)),
+    };
+    const second = other(path);
+    const exec = db.exec.bind(db);
+    let first = true;
+    db.exec = (sql: string) => {
+      // The other connection begins the build and walks one batch just before this one asks for the lock.
+      if (first && sql === "BEGIN IMMEDIATE") {
+        first = false;
+        runProjectionSlice(second, recording, "walk", { maxEntities: 2 });
+      }
+      exec(sql);
+    };
+    expect(runProjectionSlice(db, recording, "walk", { maxEntities: 2 })).toEqual({ busy: false, units: 2 });
+    expect(applied).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("processes: a build killed between batches goes on from its stored position", () => {
+    const { path, db } = file();
+    for (const id of ["a", "b", "c", "d"]) addItem(db, id);
+    db.exec("DELETE FROM projection_state; DELETE FROM record_changes");
+    const applied: string[] = [];
+    const recording: ProjectionDefinition = {
+      ...F,
+      derive: (source, owner) => (applied.push(owner.id), F.derive(source, owner)),
+    };
+    const early = other(path);
+    runProjectionSlice(early, recording, "walk", { maxEntities: 2 });
+    early.close();
+    connections.splice(connections.indexOf(early), 1);
+    runProjectionSlice(db, recording, "walk", { maxEntities: 2 });
+    expect(applied).toEqual(["a", "b", "c", "d"]);
+    expect(isProjectionCurrent(db, F)).toBe(false);
+    runProjectionSlice(db, recording, "walk", { maxEntities: 2 });
+    expect(isProjectionCurrent(db, F)).toBe(true);
+  });
+
   it("processes: a slice commits while another process reads an earlier snapshot, which still agrees", () => {
     const { path, db } = file();
     addItem(db, "a");
