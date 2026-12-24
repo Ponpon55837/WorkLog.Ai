@@ -31,12 +31,12 @@ import { resultHash } from "./work-result.mjs";
  * @typedef {import("./work-gates.mjs").WorkClock} WorkClock
  * @typedef {import("./work-gates.mjs").Fixture} Fixture
  * @typedef {import("./work-gates.mjs").Tolerance} Tolerance
- * @typedef {{ executions: number, rows: number, bytes: number, vmSteps?: number }} IdentityWork the work of the statement that reads a connection's identity
+ * @typedef {{ executions: number, rows: number, bytes: number, vmSteps?: number, lockExecutions?: number, lockVmSteps?: number }} IdentityWork the work of the statement that reads a connection's identity
  * @typedef {WorkValues & { result: string, identity?: IdentityWork, connections?: number }} CaseWork one case's measured work, with the hash of what it returned, where `identitySql` was given and the run executed it, the work of that statement (already inside the values), and, where `connectionMark` was given, the number of connections the run used that were opened after the mark
  * @typedef {{
  *   run: () => unknown,
  *   before?: () => void,
- *   probe: (run: () => unknown) => Promise<{ value: unknown, totals: { executions: number, rows: number, bytes: number, vmSteps?: number, changes: number, writers: any[], used: object[], forSql(sql: string): IdentityWork | undefined } }>,
+ *   probe: (run: () => unknown) => Promise<{ value: unknown, totals: { executions: number, rows: number, bytes: number, vmSteps?: number, writeLock?: { transactions: number, executions: number, vmSteps?: number }, changes: number, writers: any[], used: object[], forSql(sql: string): IdentityWork | undefined } }>,
  *   setAppliesToBudgetProbe(budgets: Array<{ units: number }> | undefined): void,
  *   clearAppliesToCaches: () => void,
  *   advance: () => void,
@@ -393,6 +393,8 @@ async function measureProbed({ run, probe, setAppliesToBudgetProbe, placeholders
               rows: identity.rows,
               bytes: identity.bytes,
               ...(identity.vmSteps === undefined ? {} : { vmSteps: identity.vmSteps }),
+              ...(identity.lockExecutions === undefined ? {} : { lockExecutions: identity.lockExecutions }),
+              ...(identity.lockVmSteps === undefined ? {} : { lockVmSteps: identity.lockVmSteps }),
             },
           }),
       ...(opened === undefined ? {} : { connections: totals.used.filter(opened).length }),
@@ -403,6 +405,14 @@ async function measureProbed({ run, probe, setAppliesToBudgetProbe, placeholders
       changes: totals.changes,
       appliesToUnits: budgets.reduce((sum, budget) => sum + budget.units, 0),
       ...(segments === undefined ? {} : { ftsSegments: segments }),
+      // A case that opened no write transaction records none of the three, as one without an FTS index records none.
+      ...(totals.writeLock === undefined
+        ? {}
+        : {
+            lockTransactions: totals.writeLock.transactions,
+            lockExecutions: totals.writeLock.executions,
+            ...(totals.writeLock.vmSteps === undefined ? {} : { lockVmSteps: totals.writeLock.vmSteps }),
+          }),
       result: resultHash(value, placeholders),
     };
   } finally {

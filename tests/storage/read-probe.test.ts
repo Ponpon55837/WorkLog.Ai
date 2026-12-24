@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PAGE_ANCHORS } from "../../packages/storage/src/query/page-anchors.js";
@@ -10,6 +13,7 @@ import {
   withReadProbe,
 } from "../../packages/storage/src/query/read-probe.js";
 import { budgetViolation } from "../../packages/storage/src/query/read-budget.js";
+import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 
 const databases: DatabaseSync[] = [];
 
@@ -485,5 +489,158 @@ describe("classifyPlan: scans of a table the read wrote", () => {
     expect(unbounded(shadowed.replace("agent_read_audit a WHERE a.note", "agent_read_audit r WHERE r.note"))).toEqual([
       "SCAN r",
     ]);
+  });
+});
+
+// #680: the work done while a write transaction is open, apart from the totals.
+describe("read probe write-lock partition", () => {
+  const READ = "SELECT id FROM t";
+  const read = (db: DatabaseSync) => db.prepare(READ).all();
+  const lockOf = (db: DatabaseSync, run: () => void) => withReadProbe(db, run).totals;
+
+  it("counts only what runs between BEGIN IMMEDIATE or EXCLUSIVE and COMMIT, END or ROLLBACK", () => {
+    const db = setup();
+    const totals = lockOf(db, () => {
+      read(db);
+      db.exec("BEGIN IMMEDIATE");
+      read(db);
+      db.exec("COMMIT");
+      read(db);
+      db.exec("BEGIN EXCLUSIVE");
+      read(db);
+      db.exec("END");
+      db.exec("BEGIN IMMEDIATE");
+      read(db);
+      db.exec("ROLLBACK");
+      read(db);
+      db.exec("BEGIN");
+      read(db);
+      db.exec("COMMIT");
+    });
+    expect(totals.executions).toBe(7);
+    expect(totals.writeLock).toMatchObject({ transactions: 3, executions: 3 });
+  });
+
+  it("has no write-lock entry where no write transaction was opened", () => {
+    const db = setup();
+    const totals = lockOf(db, () => {
+      db.exec("BEGIN");
+      read(db);
+      db.exec("COMMIT");
+    });
+    expect(totals.writeLock).toBeUndefined();
+  });
+
+  it("keeps one segment through nested savepoints", () => {
+    const db = setup();
+    const totals = lockOf(db, () => {
+      runImmediateTransaction(db, () => {
+        runImmediateTransaction(db, () => runImmediateTransaction(db, () => read(db)));
+        read(db);
+      });
+      read(db);
+    });
+    expect(totals.writeLock).toMatchObject({ transactions: 1, executions: 2 });
+  });
+
+  it("does not close the segment on ROLLBACK TO", () => {
+    const db = setup();
+    const totals = lockOf(db, () => {
+      db.exec("BEGIN IMMEDIATE");
+      db.exec("SAVEPOINT step");
+      db.exec("ROLLBACK TO step");
+      read(db);
+      db.exec("ROLLBACK TO SAVEPOINT step");
+      read(db);
+      db.exec("RELEASE step");
+      db.exec("COMMIT");
+      read(db);
+    });
+    expect(totals.writeLock).toMatchObject({ transactions: 1, executions: 2 });
+  });
+
+  it("opens no segment for a BEGIN IMMEDIATE that fails with SQLITE_BUSY", () => {
+    const directory = mkdtempSync(join(tmpdir(), "wi-probe-"));
+    const holder = new DatabaseSync(join(directory, "busy.sqlite"));
+    const contender = new DatabaseSync(join(directory, "busy.sqlite"), { timeout: 0 });
+    try {
+      holder.exec("CREATE TABLE t (id INTEGER PRIMARY KEY); BEGIN IMMEDIATE");
+      const totals = lockOf(contender, () => {
+        expect(() => contender.exec("BEGIN IMMEDIATE")).toThrow(/locked/);
+        read(contender);
+      });
+      expect(totals.executions).toBe(1);
+      expect(totals.writeLock).toBeUndefined();
+    } finally {
+      contender.close();
+      holder.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("closes the segment when the transaction throws, and when a statement ends it by itself", () => {
+    const db = setup();
+    db.exec("CREATE TRIGGER t_stop BEFORE DELETE ON t BEGIN SELECT RAISE(ROLLBACK, 'stopped'); END");
+    const thrown = lockOf(db, () => {
+      expect(() =>
+        runImmediateTransaction(db, () => {
+          read(db);
+          throw new Error("boom");
+        }),
+      ).toThrow("boom");
+      read(db);
+    });
+    expect(thrown.writeLock).toMatchObject({ transactions: 1, executions: 1 });
+    // SQLite ends the transaction itself: no COMMIT or ROLLBACK follows.
+    const lost = lockOf(db, () => {
+      db.exec("BEGIN IMMEDIATE");
+      expect(() => db.prepare("DELETE FROM t WHERE id = 1").run()).toThrow("stopped");
+      read(db);
+    });
+    expect(lost.writeLock).toMatchObject({ transactions: 1, executions: 0 });
+  });
+
+  it("charges the lock with what another connection runs while it is held", async () => {
+    const writer = setup();
+    const reader = setup();
+    const { totals } = await withProcessReadProbe(() => {
+      read(reader);
+      writer.exec("BEGIN IMMEDIATE");
+      read(reader);
+      writer.exec("COMMIT");
+      read(reader);
+    });
+    expect(totals.executions).toBe(3);
+    expect(totals.writeLock).toMatchObject({ transactions: 1, executions: 1 });
+  });
+
+  it("counts an iteration that ran under the lock at any point, wherever it was started or finished", () => {
+    const db = setup();
+    const totals = lockOf(db, () => {
+      db.exec("BEGIN IMMEDIATE");
+      const startedInside = db.prepare(READ).iterate();
+      startedInside.next();
+      db.exec("COMMIT");
+      for (const row of startedInside) void row;
+      const spanning = db.prepare("SELECT name FROM t").iterate();
+      spanning.next();
+      db.exec("BEGIN IMMEDIATE");
+      db.exec("COMMIT");
+      for (const row of spanning) void row;
+    });
+    expect(totals.writeLock).toMatchObject({ transactions: 2, executions: 2 });
+  });
+
+  it.runIf(vmStepsAvailable())("splits the VM steps the same way", () => {
+    const db = setup();
+    const once = lockOf(db, () => read(db)).vmSteps!;
+    const totals = lockOf(db, () => {
+      read(db);
+      db.exec("BEGIN IMMEDIATE");
+      read(db);
+      db.exec("COMMIT");
+      read(db);
+    });
+    expect([totals.vmSteps, totals.writeLock?.vmSteps]).toEqual([3 * once, once]);
   });
 });

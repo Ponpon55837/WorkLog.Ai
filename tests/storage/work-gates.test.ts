@@ -9,6 +9,7 @@ import { join } from "node:path";
 import process from "node:process";
 import {
   checkAgainstLedger,
+  coldDifferences,
   describeWork,
   fixtureRoot,
   measureCaseWork,
@@ -472,6 +473,103 @@ describe("work mode", () => {
   });
 });
 
+// #680: a case that writes also records what it did while it held the write lock; the bands are those of the counts
+// those measures partition, so the ledger's (tolerance) sequence holds no new value.
+describe("work ledger write-lock measures", () => {
+  const measured = (run: () => void) =>
+    measureCaseWork({
+      run,
+      probe: withProcessReadProbe,
+      setAppliesToBudgetProbe: () => undefined,
+      clearAppliesToCaches: () => undefined,
+      advance: () => undefined,
+    });
+
+  it("records the three measures for a case that writes in a transaction, and none for a read", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY)");
+      const read = () => db.prepare("SELECT id FROM t").all();
+      const writing = await measured(() => {
+        read();
+        db.exec("BEGIN IMMEDIATE");
+        read();
+        read();
+        db.exec("COMMIT");
+      });
+      expect(writing).toMatchObject({ executions: 3, lockTransactions: 1, lockExecutions: 2 });
+      if (writing.vmSteps !== undefined) expect(writing.lockVmSteps).toBeGreaterThan(0);
+      const reading = await measured(() => void read());
+      expect(Object.keys(reading).filter((key) => key.startsWith("lock"))).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  // #680: a new instance reads its connection's identity once, and may do so under the lock; `--verify-cold` takes that
+  // one-time work out of the lock measures as it does out of the totals.
+  it("takes the identity statement's share out of the lock measures too", async () => {
+    const identitySql = "SELECT 1 AS identity";
+    const db = new DatabaseSync(":memory:");
+    try {
+      const side = async (reads: number) => ({
+        ...(await measureCaseWork({
+          run: () => {
+            db.exec("BEGIN IMMEDIATE");
+            db.prepare("SELECT 2").get();
+            for (let index = 0; index < reads; index += 1) db.prepare(identitySql).get();
+            db.exec("COMMIT");
+          },
+          probe: withProcessReadProbe,
+          setAppliesToBudgetProbe: () => undefined,
+          clearAppliesToCaches: () => undefined,
+          advance: () => undefined,
+          identitySql,
+        })),
+        connections: reads,
+      });
+      const renewed = await side(1);
+      expect(renewed.identity).toMatchObject({ executions: 1, lockExecutions: 1 });
+      expect(coldDifferences("write", { advanced: await side(0), renewed }, tolerance)).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  const locked = { executions: 21, vmSteps: 100_000, lockTransactions: 1, lockExecutions: 11, lockVmSteps: 100_000 };
+  const ledger = () => ledgerOf({ write: [event(locked)] });
+
+  it("holds the lock counts exactly and gives the lock's VM steps the band of the VM steps", () => {
+    expect(toleranceBand("lockTransactions", 1, tolerance)).toEqual({ low: 1, high: 1 });
+    expect(toleranceBand("lockExecutions", 11, tolerance)).toEqual({ low: 11, high: 11 });
+    expect(toleranceBand("lockVmSteps", 100_000, tolerance)).toEqual(toleranceBand("vmSteps", 100_000, tolerance));
+    const moved = { ...locked, lockTransactions: 2, lockExecutions: 12, lockVmSteps: 102_051 };
+    expect(compareToLedger(ledger(), { write: moved }, clock).regressions).toEqual([
+      expect.stringMatching(/^write: lockTransactions 2/),
+      expect.stringMatching(/^write: lockExecutions 12/),
+      expect.stringMatching(/^write: lockVmSteps 102051/),
+    ]);
+    expect(compareToLedger(ledger(), { write: { ...locked, lockVmSteps: 102_050 } }, clock).regressions).toEqual([]);
+  });
+
+  it("fails a lock measure on one side only", () => {
+    const { lockTransactions, lockExecutions, lockVmSteps, ...unlocked } = locked;
+    expect([lockTransactions, lockExecutions, lockVmSteps]).not.toContain(undefined);
+    expect(compareToLedger(ledger(), { write: unlocked }, clock).missing).toHaveLength(3);
+    expect(compareToLedger(ledgerOf({ write: [event(unlocked)] }), { write: locked }, clock).missing).toHaveLength(3);
+  });
+
+  it("lets a run on another engine record the lock's VM steps, but not its counts", () => {
+    const other = { node: "v0.0.0", sqlite: "0.0.0" };
+    const update = (values: object) =>
+      updateLedger(ledger(), { write: values }, { clock, engine: other, reason: "engine", issue });
+    expect(update({ ...locked, lockVmSteps: 200_000 }).refusals).toEqual([]);
+    expect(update({ ...locked, lockExecutions: 12 }).refusals).toEqual([
+      expect.stringContaining("lockExecutions moved in a run on another Node or SQLite"),
+    ]);
+  });
+});
+
 // The benches' project root has one length whatever TMPDIR is (red team gates round 3, L4; round 4, L5): a longer
 // temporary directory moved the measured bytes of every row that carries a project path.
 describe("fixture root", () => {
@@ -664,7 +762,7 @@ describe("the conflicts R2b finds, as the writer takes them (I-M2 of the ledger 
       expect(run.ledger).toBeUndefined();
       expect(run.refusals).toEqual([
         expect.stringMatching(
-          /^search: rows moved in a run on another Node or SQLite than the ledger's; only vmSteps and ftsSegments follow the engine/,
+          /^search: rows moved in a run on another Node or SQLite than the ledger's; only vmSteps and ftsSegments and lockVmSteps follow the engine/,
         ),
       ]);
       // On the engine the ledger holds, the same measurement is the ordinary event.
