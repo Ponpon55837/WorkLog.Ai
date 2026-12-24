@@ -33,7 +33,9 @@ function schema67(): DatabaseSync {
     -- Migration 71 adds a column to \`sessions\`, which this file does not test.
     (71, 'session-request-fingerprint', 'fixture'), (72, 'knowledge-page-review-basis', 'fixture'), (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture'),
     -- Migration 76 renames the counting triggers of \`sessions\`, which this file does not test.
-    (76, 'record-changes', 'fixture')`);
+    (76, 'record-changes', 'fixture'),
+    -- Migration 77 makes the tables of a projection, which an older schema has not.
+    (77, 'session-paths', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name LIKE 'held back%'");

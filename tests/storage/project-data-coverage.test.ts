@@ -16,6 +16,8 @@ const DERIVED: Record<string, string> = {
   projection_state: "a projection's progress; without it the projection builds again",
   projection_skips: "what a projection could not read; found again when it builds",
   projection_walks: "where a projection's unfinished walk stands",
+  session_paths: "the paths each Session changed, read from its own row",
+  path_stats: "counts per path, kept from session_paths",
 };
 
 /** Not project data, and left as a restore brings them. */
@@ -83,10 +85,12 @@ describe("project data coverage", () => {
     expect(Object.keys(DERIVED).filter((table) => table in KEPT_AFTER_RESTORE)).toEqual([]);
     expect(Object.keys(NOT_PROJECT_DATA).filter((table) => !userTables(db).includes(table))).toEqual([]);
     expect(Object.keys(DERIVED).sort()).toEqual([
+      "path_stats",
       "projection_skips",
       "projection_state",
       "projection_walks",
       "record_changes",
+      "session_paths",
     ]);
     // What a restore, redaction or upgrade forgets is exactly the derived side.
     expect([...DERIVED_TABLES].sort()).toEqual(Object.keys(DERIVED).sort());

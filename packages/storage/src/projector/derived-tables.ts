@@ -9,7 +9,14 @@ import type { DatabaseSync } from "node:sqlite";
  *
  * @internal test-only: the product reads it through `clearDerived`.
  */
-export const DERIVED_TABLES = ["record_changes", "projection_state", "projection_skips", "projection_walks"] as const;
+export const DERIVED_TABLES = [
+  "record_changes",
+  "projection_state",
+  "projection_skips",
+  "projection_walks",
+  "session_paths",
+  "path_stats",
+] as const;
 
 /**
  * Forgets everything derived, in the caller's transaction, so every projection builds again from the facts: no state row

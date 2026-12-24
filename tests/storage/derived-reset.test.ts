@@ -179,8 +179,9 @@ describe("lifecycle entries and what is derived", () => {
     expect([...covered].sort()).toEqual(lifecycle.sort());
   });
 
-  it("has no migration after the change queue's: each one that changes facts without triggers clears, with a row", () => {
-    expect(SCHEMA_MIGRATION_VERSIONS.filter((version) => version > 76)).toEqual([]);
+  it("knows every migration after the change queue's: one that changes facts without triggers clears, with a row", () => {
+    // 77 makes empty derived tables and changes no fact.
+    expect(SCHEMA_MIGRATION_VERSIONS.filter((version) => version > 76)).toEqual([77]);
   });
 
   it("lists every place that drops a trigger or takes the maintenance lock", () => {

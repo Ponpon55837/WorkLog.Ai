@@ -6,8 +6,6 @@
 /**
  * The spelling with well-formed UTF-16, `/` as the only separator, no doubled separator, no leading `./` and no
  * trailing `/`; undefined when nothing is left or it holds U+0000, which makes it no path. O(n).
- *
- * @internal test-only until the path projection uses it.
  */
 export function pathExact(spelling: string): string | undefined {
   const path = spelling
@@ -23,8 +21,6 @@ export function pathExact(spelling: string): string | undefined {
 /**
  * The identity of a `pathExact` result regardless of case and Unicode composition. Two files that differ only in case
  * share it. It depends on the Unicode data of the running Node.js, so a change of that data changes stored keys.
- *
- * @internal test-only until the path projection uses it.
  */
 export function pathKey(exact: string): string {
   return exact.normalize("NFC").toLowerCase().normalize("NFC");
