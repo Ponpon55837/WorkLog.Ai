@@ -26,6 +26,7 @@ describe("the request fingerprint column", () => {
   it("is NULL on a row that was there before the upgrade", () => {
     const f = fixture();
     const { id } = recorded(f, "a");
+    undoSchemaMigration(f.db, 76);
     undoSchemaMigration(f.db, 71);
 
     applySchemaMigrations(f.db, { timeHashes: null });
