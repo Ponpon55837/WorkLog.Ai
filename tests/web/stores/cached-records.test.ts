@@ -25,14 +25,15 @@ const presentation = (revision: number) => ({
   state: { pinned: [], hidden: [], overrides: [] },
   history: { items: [], completeness: { state: "complete" } },
 });
-const item = (revision: number, id = "d1") => ({
-  id,
-  kind: "decision",
-  projectId: "p1",
-  sourceId: id,
-  sourceRevision: "source-1",
+const reminder = { kind: "decision" as const, projectId: "p1", sourceId: "d1", sourceRevision: "source-1" };
+const item = (revision: number, other: Partial<Record<keyof typeof reminder, string>> = {}) => ({
+  id: Object.values({ ...reminder, ...other }).join(),
+  ...reminder,
+  ...other,
   preference: { revision, state: revision === 1 ? "visible" : "hidden" },
 });
+/** Reminders that differ from the saved one in a single part of its identity. */
+const otherReminders = [{ kind: "session" }, { projectId: "p2" }, { sourceId: "d0" }, { sourceRevision: "source-2" }];
 const sessionShown = () => useSessionsStore().selectedDetail?.session.writeRevision;
 
 const cases: Case[] = [
@@ -81,21 +82,23 @@ const cases: Case[] = [
   },
   {
     name: "a reminder",
-    reading: (revision) => ({ outcome: "attention", items: [item(1, "d0"), item(revision)], groups: [] }),
+    reading: (revision) => ({
+      outcome: "attention",
+      items: [item(revision), ...otherReminders.map((other) => item(1, other))],
+      groups: [],
+    }),
     answer: (revision) => ({ outcome: "attention_preference", preference: item(revision).preference }),
     show: () => useAttentionStore().setActive(true),
     save: () =>
       useAttentionStore().setPreference({
-        projectId: "p1",
-        kind: "decision",
-        sourceId: "d1",
-        sourceRevision: "source-1",
+        ...reminder,
         expectedRevision: 1,
         action: "hide",
       }),
     shown: () => {
-      const [other, own] = useAttentionStore().items;
-      return other?.preference?.revision === 1 ? own?.preference?.revision : undefined;
+      const [own, ...others] = useAttentionStore().items;
+      const untouched = others.length === otherReminders.length && others.every((it) => it.preference?.revision === 1);
+      return untouched ? own?.preference?.revision : undefined;
     },
   },
 ];
