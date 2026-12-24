@@ -657,6 +657,9 @@ function reportGroupKey(row: ProjectDataRow): string {
   return JSON.stringify(REPORT_GROUP_COLUMNS.map((column) => row[column] ?? null));
 }
 
+/** What a request's id stands for on every machine. Its project may be mapped to another local id. */
+const REPORT_DATE_COLUMNS = ["period", "range_from", "range_to"] as const;
+
 /** The part of a report group a version or record takes from its request as the file holds both; the key is derived. */
 function reportScopeKey(row: ProjectDataRow): string {
   return JSON.stringify(
@@ -671,7 +674,8 @@ function reportScopeKey(row: ProjectDataRow): string {
  * the local one). A record of the file takes the calendar key of the version that wrote it (`replaced_by_id`, else the
  * replaced one). A summary whose period, dates or project differ from its request's, or a record whose differ from a
  * version it names, refuses the whole file: accept(row) <=> row.c = parent.c for every group column but the derived
- * key. A file that still carries 1.7's `is_current` flag gets, per group of its own summaries, the records the upgrade
+ * key. A request stored here under the same id with other dates refuses it too: whichever of the two the import kept,
+ * summaries of the other would no longer match it. A file that still carries 1.7's `is_current` flag gets, per group of its own summaries, the records the upgrade
  * writes (`legacyReportReplacements`), and the flag is dropped. No input row is changed.
  */
 function normalizeReportRows(db: DatabaseSync, bundle: ProjectDataExport): ProjectDataExport {
@@ -682,28 +686,27 @@ function normalizeReportRows(db: DatabaseSync, bundle: ProjectDataExport): Proje
   });
   const fileKeys = new Map(requests.map((row) => [String(row.id), row.calendar_key ?? null]));
   const scopes = new Map(requests.map((row) => [String(row.id), reportScopeKey(row)]));
-  const outside = [
-    ...new Set(
-      bundle.tables.report_summaries.flatMap((row) =>
-        fileKeys.has(String(row.request_id)) ? [] : [String(row.request_id)],
-      ),
-    ),
-  ];
-  const localKeys = new Map(
-    outside.length === 0
-      ? []
-      : (
-          db
-            .prepare(
-              `SELECT id, ${REPORT_GROUP_COLUMNS.join(", ")} FROM report_synthesis_requests
-               WHERE id IN (SELECT value FROM json_each(?))`,
-            )
-            .all(JSON.stringify(outside)) as Array<ProjectDataRow & { id: string; calendar_key: string | null }>
-        ).map((row) => {
-          scopes.set(row.id, reportScopeKey(row));
-          return [row.id, row.calendar_key] as const;
-        }),
-  );
+  const local = db
+    .prepare(
+      `SELECT id, ${REPORT_GROUP_COLUMNS.join(", ")} FROM report_synthesis_requests
+       WHERE id IN (SELECT value FROM json_each(?))`,
+    )
+    .all(
+      JSON.stringify([
+        ...new Set([...fileKeys.keys(), ...bundle.tables.report_summaries.map((row) => String(row.request_id))]),
+      ]),
+    ) as Array<ProjectDataRow & { id: string; calendar_key: string | null }>;
+  const localKeys = new Map(local.map((row) => [row.id, row.calendar_key]));
+  const fileRequests = new Map(requests.map((row) => [String(row.id), row]));
+  for (const row of local) {
+    const inFile = fileRequests.get(row.id);
+    if (!inFile) scopes.set(row.id, reportScopeKey(row));
+    else if (REPORT_DATE_COLUMNS.some((column) => inFile[column] !== row[column]))
+      throw new ProjectDataTransferError(
+        "invalid_input",
+        `報告請求 ${row.id} 的期間或日期範圍與本機同一筆請求不同；沒有匯入任何資料。`,
+      );
+  }
   for (const row of bundle.tables.report_summaries) {
     const scope = scopes.get(String(row.request_id));
     if (scope !== undefined && scope !== reportScopeKey(row))
@@ -1239,6 +1242,7 @@ const PARENT_REFERENCES: ReadonlyArray<{
   { table: "agent_review_submissions", column: "request_id", parent: "agent_review_requests" },
   { table: "agent_review_request_items", column: "request_id", parent: "agent_review_requests" },
   { table: "agent_review_request_items", column: "knowledge_id", parent: "knowledge" },
+  { table: "agent_review_request_items", column: "source_session_id", parent: "sessions" },
   { table: "report_summaries", column: "request_id", parent: "report_synthesis_requests" },
   { table: "report_presentations", column: "summary_id", parent: "report_summaries" },
 ];
