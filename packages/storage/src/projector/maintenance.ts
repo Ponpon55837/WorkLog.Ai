@@ -112,6 +112,8 @@ export interface ProjectionRebuildResult {
 
 /** How long a rebuild goes on finding the database busy before it gives up, in pauses of this length. */
 const BUSY_PAUSE_MS = 50;
+/** How long one slice of a rebuild may hold the write lock, one owner past it. */
+const REBUILD_SLICE_MS = 50;
 const BUSY_PAUSES = 600;
 
 /**
@@ -175,7 +177,7 @@ function rebuild(db: DatabaseSync, projection: ProjectionDefinition): boolean {
     // A newer process took it over: it can never become current for this build.
     if (newer()) return false;
     for (const work of ["changes", "walk"] as const) {
-      if (!runProjectionSlice(db, projection, work, { maxEntities: 500 }).busy) pauses = 0;
+      if (!runProjectionSlice(db, projection, work, { maxEntities: 500, budgetMs: REBUILD_SLICE_MS }).busy) pauses = 0;
       else pause();
     }
   }

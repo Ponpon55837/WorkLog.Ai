@@ -324,6 +324,9 @@ import {
   setImmediateTransactionGate,
 } from "./sqlite-transaction.js";
 import { isDatabaseSchemaChangedError, SchemaWriteGate } from "./schema-write-gate.js";
+import { PROJECTIONS } from "./projector/projections.js";
+import type { ProjectionDefinition } from "./projector/projector.js";
+import { startSweep } from "./projector/sweep.js";
 import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { KnowledgeCandidateService } from "./knowledge-candidates.js";
@@ -752,6 +755,8 @@ export class WorkIntelligenceStore {
   private readonly agentReviews: AgentReviewService;
   private readonly policyGate: ProjectPolicyGate;
   public readonly insightProvider: InsightProvider;
+  private readonly readOnly: boolean;
+  private stopSweep: (() => void) | undefined;
 
   public constructor(
     public readonly databasePath: string,
@@ -762,6 +767,7 @@ export class WorkIntelligenceStore {
     this.insightProvider = options.insightProvider ?? new NoopInsightProvider();
     const backup = options.backup ?? {};
     const readOnly = options.mode === "read-only";
+    this.readOnly = readOnly;
     const existingOnly = readOnly || options.mode === "existing";
     if (
       existingOnly &&
@@ -1064,7 +1070,18 @@ export class WorkIntelligenceStore {
     }
   }
 
+  /**
+   * Makes this store the one that keeps the projections current in this process, until it closes. A read-only store
+   * writes nothing, so it runs none.
+   */
+  public startProjectionSweep(projections: readonly ProjectionDefinition[] = PROJECTIONS): void {
+    if (this.readOnly) return;
+    this.stopSweep?.();
+    this.stopSweep = startSweep(this.db, projections);
+  }
+
   public close(): void {
+    this.stopSweep?.();
     this.db.close();
   }
 
