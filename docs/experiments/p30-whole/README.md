@@ -21,6 +21,8 @@ timeout 120 node fixture.mjs 20000                                # 20,000 筆�
 timeout 120 node --no-warnings run-upgrade.mjs 1000               # 升級前後答案；20000 要先建好上面那份
 timeout 120 node --no-warnings run-cost.mjs 1000                  # 讀寫步數，同上；也核對頁 → 檔案的答案
 timeout 120 node --no-warnings run-wrong.mjs 0                    # 錯版，第 0、1、2 份
+timeout 120 node --no-warnings run-cost.mjs 20000 "the reviewed revision first"  # 任何開關都可以接在筆數後面
+timeout 120 node seek.mjs                                         # 同一句的兩種條件順序
 ```
 
 `ALL="no times in the fingerprint + seen_json + a report's time is its Session's + a Session's version is its content's"`
@@ -31,6 +33,8 @@ timeout 120 node --no-warnings run-wrong.mjs 0                    # 錯版，第
 | `seen_json` | 本人確認記下看過的反駁，確認時間就是現在 |
 | `a report's time is its Session's` | Session 回報的時間讀 Session 的完成時間 |
 | `a Session's version is its content's` | 匯入比新舊時，Session 只看 `content_updated_at` |
+| `the revision names the answer` | Agent 決定看的 Knowledge 版本加上三個推導答案的雜湊（只影響第 9 段歷史） |
+| `the reviewed revision first` | 頁面找遲到紀錄時，索引從已看過的版本開始讀；只影響成本，`seek.mjs` 是單句的對照 |
 
 其他名稱是錯版，列在 `run-wrong.mjs`。
 

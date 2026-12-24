@@ -94,8 +94,8 @@ function fill(m, state, files, end, count) {
       tick();
       must(m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: pick(rules), confirm: true }), "knowledge_updated");
     }
-    // Every save compares all pages with what arrived: the pages come near the end, with a twentieth arriving after them.
-    if (n + 1 === Math.floor(count * 0.95))
+    // Every save compares all pages with what arrived: the pages come near the end, with 50 Sessions after them.
+    if (n + 1 === count - 50)
       for (let page = 99; page < count; page += 100) m.writePage([...new Set([pick(live), pick(live)])], `page-${page}`);
   }
 }

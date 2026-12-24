@@ -19,6 +19,33 @@ const IMPORT_RULE = (names) => `import { ${names} } from "./p30-feedback.js";\n`
 
 /** file -> [text, replacement, occurrences = 1][]; `head` is put before the file. */
 const EDITS = {
+  // The proposed revision of a decision: the row's counter and the answer the person saw, which a report moves alone.
+  "agent-decision-order.js": {
+    head: IMPORT_RULE("derivedColumn, DERIVED_COLUMNS") + `import { createHash } from "node:crypto";\n`,
+    edits: [
+      [
+        "return `${hashDatabase(databaseId)}.${changeSeq}`;",
+        "const seen = typeof changeSeq === 'number' ? { change_seq: changeSeq } : changeSeq;\n    return `${hashDatabase(databaseId)}.${seen.change_seq}${globalThis.p30Mutant?.includes('the revision names the answer') ? '.' + createHash('sha256').update(JSON.stringify(DERIVED_COLUMNS.map((column) => seen[column] ?? null))).digest('hex').slice(0, 16) : ''}`;",
+      ],
+      [
+        '"SELECT change_seq FROM knowledge WHERE id = ?"',
+        '`SELECT change_seq, ${DERIVED_COLUMNS.map((column) => `${derivedColumn("k", column)} AS ${column}`).join(", ")} FROM knowledge k WHERE id = ?`',
+      ],
+      ["knowledgeRevision(readConnectionDatabaseId(db), row.change_seq)", "knowledgeRevision(readConnectionDatabaseId(db), row)"],
+    ],
+  },
+  "agent-review-service.js": {
+    edits: [["knowledge.get(row.item_id).change_seq)", "knowledge.get(row.item_id))"]],
+  },
+  // One index, two lower bounds: SQLite starts from the first one written.
+  "knowledge-page-progress.js": {
+    edits: [
+      [
+        "s.receipt_revision > 0 AND s.receipt_revision > ? AND",
+        "${globalThis.p30Mutant?.includes('the reviewed revision first') ? 's.receipt_revision > ? AND s.receipt_revision > 0' : 's.receipt_revision > 0 AND s.receipt_revision > ?'} AND",
+      ],
+    ],
+  },
   "session-record-codecs.js": {
     head: IMPORT_RULE("derivedColumn, DERIVED_COLUMNS"),
     edits: [

@@ -32,8 +32,8 @@ let green = 0;
 for (const name of chosen) {
   const steps = name === "a second id is skipped" ? ["4800", "2001"] : ["960", "1"];
   const args = PAIRS.includes(name) ? [here("run-pairs.mjs"), name] : COST.includes(name) ? [here("run-cost.mjs"), "1000", name] : [here("run-history.mjs"), ...steps, name];
-  const { stdout, status } = spawnSync(process.execPath, ["--no-warnings", ...args], { encoding: "utf8", timeout: 60_000 });
-  const last = stdout.trim().split("\n").at(-1);
+  const { stdout, stderr, status } = spawnSync(process.execPath, ["--no-warnings", ...args], { encoding: "utf8", timeout: 60_000 });
+  const last = COST.includes(name) ? (stderr.match(/Error: (RED: .*)/)?.[1] ?? "no RED") : stdout.trim().split("\n").at(-1);
   if (status === 0) green += 1;
   console.log(`${name}: ${last}`);
 }

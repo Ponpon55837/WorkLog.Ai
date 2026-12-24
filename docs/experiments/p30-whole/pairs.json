@@ -39,6 +39,10 @@
       "settled",
       "none"
     ],
+    "6d the same file, its Session never voided": [
+      "settled",
+      "none"
+    ],
     "7 a contradiction completed before the confirmation but reported after it (never seen by the person)": [
       "settled",
       "none"
@@ -142,6 +146,10 @@
       "review shown"
     ],
     "6c a file from a computer whose clock is a year ahead, then confirmed and contradicted here": [
+      "in doubt",
+      "review shown"
+    ],
+    "6d the same file, its Session never voided": [
       "in doubt",
       "review shown"
     ],

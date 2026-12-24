@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { base, wired } from "./copy.mjs";
 
 const minutes = (at, n) => new Date(Date.parse(at) + n * 60_000).toISOString();
 const PAIRS = {
@@ -105,6 +106,18 @@ const PAIRS = {
     say(m, rule, "contradicted", {});
     return [review(m, rule), shown(m, rule)];
   },
+  "6d the same file, its Session never voided": (m) => {
+    const rule = m.rule();
+    const file = m.copy();
+    const s = say(file, rule, "applied");
+    const bundle = JSON.parse(JSON.stringify(file.file()).replaceAll(file.db.prepare("SELECT completed_at AS at FROM sessions WHERE id = ?").get(s).at, "2031-01-01T00:00:00.000Z"));
+    file.close();
+    m.import(bundle);
+    confirm(m, rule);
+    tick(600);
+    say(m, rule, "contradicted", {});
+    return [review(m, rule), shown(m, rule)];
+  },
   "7 a contradiction completed before the confirmation but reported after it (never seen by the person)": (m) => {
     const rule = m.rule();
     const s = m.session();
@@ -125,7 +138,7 @@ const PAIRS = {
   },
   "9 the revision a decision was made on, after a report, a void, a restore and a withdrawal": (m) => {
     const rule = m.rule();
-    const revision = () => m.db.prepare("SELECT change_seq AS n FROM knowledge WHERE id = ?").get(rule).n;
+    const revision = () => readKnowledgeRevision(m.db, rule);
     const moves = (work) => {
       const before = [revision(), state(m, rule)];
       work();
@@ -306,10 +319,12 @@ const lines = (m, rule) =>
 const timeline = (m) =>
   `${m.db.prepare("SELECT COUNT(*) AS n FROM knowledge_feedback f WHERE f.reversed_at IS NULL AND f.project_id = ?").get(m.projectId).n} by LIVE_FEEDBACK_SQL`;
 
+let readKnowledgeRevision;
 if (process.env.P30_SHARD) {
   if (process.argv[2]) globalThis.p30Mutant = process.argv[2];
   const machine = await import("./machine.mjs");
   ({ must, tick } = machine);
+  ({ readKnowledgeRevision } = await (process.env.P30_BASE ? base : wired)("agent-decision-order.js"));
   const answers = {};
   for (const [name, run] of Object.entries(PAIRS)) {
     const m = new machine.Machine().addProject();
