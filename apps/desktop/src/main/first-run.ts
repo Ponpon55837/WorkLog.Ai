@@ -32,6 +32,7 @@ import {
   type SetupPhase,
   type SetupSourceInput,
   type SetupState,
+  formatMessage,
   setupMessages,
 } from "@work-intelligence/desktop-core";
 import type { BackendController, StartOverride } from "./backend.js";
@@ -406,11 +407,11 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
       try {
         // A single failed step is shown by the page: the start's own code, or the copy's message.
         let started: SetupActionResult | undefined;
-        const copied = await options.copyRunner(entry.path, async (target, identity) => {
+        const copied = await options.copyRunner(entry.path, async (target, identity, allowSchemaMigration) => {
           started = await startLocked(
             target,
-            // The copy is local, and the click was the consent to update it.
-            { databasePath: target, expectedIdentity: identity, allowSchemaMigration: true },
+            // The click was the consent to update the copy; where it is was judged right before this call.
+            { databasePath: target, expectedIdentity: identity, allowSchemaMigration },
             launchAtLogin,
             false,
           );
@@ -435,6 +436,9 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
             reason: "failed",
             errorCode: copied.backend.code,
             ...(copied.backend.upgrade ? { upgrade: copied.backend.upgrade } : {}),
+            ...(copied.keptCopy === undefined
+              ? {}
+              : { message: formatMessage(setupMessages(state.locale).copyKeptForRepair, { copy: copied.keptCopy }) }),
             state: snapshot(),
           };
         }

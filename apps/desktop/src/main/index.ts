@@ -74,7 +74,7 @@ import { createIntegrationPublisher } from "./integration-record.js";
 import { registerRepairIpc } from "./ipc.js";
 import { createLegacyGuard } from "./legacy.js";
 import { createLegacyDisable, syntheticLegacyDisable } from "./legacy-disable.js";
-import { createCopyRunner, createLocalCopy } from "./local-copy.js";
+import { createCopyAndSwitch, createCopyRunner, createLocalCopy } from "./local-copy.js";
 import { createLogger } from "./log.js";
 import { createErrorNotifier, createRecoveredNotifier } from "./notify.js";
 import { createQuit } from "./quit.js";
@@ -85,6 +85,7 @@ import { createMaintenance } from "./maintenance.js";
 import { createMaintenanceDialogs } from "./maintenance-dialogs.js";
 import { createRestore } from "./restore.js";
 import { createRestoreDialogs } from "./restore-dialogs.js";
+import { createRestoreToLocal } from "./restore-to-local.js";
 import { createStorageRiskService } from "./storage-risk.js";
 import { createRepairSuccess } from "./repair-success.js";
 import { recoverAtStartup } from "./recovery-startup.js";
@@ -401,22 +402,6 @@ function runShell(configInputs: DesktopConfigInputs): void {
     showSection: () => window.open("settings"),
     log,
   });
-  const restore = createRestore({
-    state,
-    coordinator,
-    supervisor,
-    storage,
-    backend,
-    agentsRunning: async () => (await countActiveAgentLeases(paths.runtimeRoot)) > 0,
-    ...createRestoreDialogs({
-      state,
-      window,
-      autoConfirm: testSwitch(configInputs, "autoConfirmRestore"),
-      chooseFileOverride: restoreChooseFileOverride(configInputs),
-    }),
-    backupsChanged: () => lastBackup.invalidate(),
-    log,
-  });
   const maintenance = createMaintenance({
     state,
     coordinator,
@@ -480,7 +465,7 @@ function runShell(configInputs: DesktopConfigInputs): void {
     backupDirectory: backupDirectory.section,
     journal,
   });
-  const copyRunner = createCopyRunner({
+  const copyOptions = {
     state,
     window,
     backend,
@@ -489,6 +474,39 @@ function runShell(configInputs: DesktopConfigInputs): void {
     prepareRuntime: () => prepareRuntime(false),
     autoConfirm: testSwitch(configInputs, "autoConfirmCopy"),
     journal,
+    log,
+  };
+  const copyRunner = createCopyRunner(copyOptions);
+  const switchOptions = {
+    state,
+    paths,
+    info,
+    backend,
+    supervisor,
+    success,
+    stopForCopy: async () => {
+      const stopped = await managed.stop();
+      if (stopped.status !== "stopped") return false;
+      state.backend = "stopped";
+      return true;
+    },
+    log,
+  };
+  const restore = createRestore({
+    state,
+    coordinator,
+    supervisor,
+    storage,
+    backend,
+    agentsRunning: async () => (await countActiveAgentLeases(paths.runtimeRoot)) > 0,
+    ...createRestoreDialogs({
+      state,
+      window,
+      autoConfirm: testSwitch(configInputs, "autoConfirmRestore"),
+      chooseFileOverride: restoreChooseFileOverride(configInputs),
+    }),
+    toLocal: createRestoreToLocal({ ...copyOptions, copyAndSwitch: createCopyAndSwitch(switchOptions) }),
+    backupsChanged: () => lastBackup.invalidate(),
     log,
   });
   const firstRun = createFirstRun({
@@ -775,22 +793,7 @@ function runShell(configInputs: DesktopConfigInputs): void {
       restore,
       journal,
       currentOperation: () => coordinator.current()?.kind ?? null,
-      copyToLocal: createLocalCopy({
-        state,
-        paths,
-        info,
-        backend,
-        supervisor,
-        success,
-        runner: copyRunner,
-        stopForCopy: async () => {
-          const stopped = await managed.stop();
-          if (stopped.status !== "stopped") return false;
-          state.backend = "stopped";
-          return true;
-        },
-        log,
-      }),
+      copyToLocal: createLocalCopy({ ...switchOptions, runner: copyRunner }),
       log,
     });
     if (process.platform === "darwin" && state.launchMode === "background") app.dock?.hide();

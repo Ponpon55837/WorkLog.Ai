@@ -249,6 +249,10 @@ function parseRemap(value: string | undefined): RestorePathRemap {
 const RESTORE_LOCATION_MESSAGE = `這份備份是舊版資料庫，還原時會更新到目前版本，但資料庫的位置（${databasePath}）不能直接更新：它在同步資料夾、網路或外接磁碟，或檔案有其他硬連結。沒有變更資料庫。請先建立一個本機資料夾，把環境變數 WORK_INTELLIGENCE_DB 設成那個資料夾裡的新檔案（例如 work-intelligence.sqlite），再執行一次同樣的還原指令；之後 API server 與 Agent 也要用同一個 WORK_INTELLIGENCE_DB。
 This backup is an older database, and restoring it updates it to the current version, but a database cannot be updated at this location: it is in a synced folder, on a network or external drive, or the file has other hard links. The database was not changed. Create a local folder first, set the environment variable WORK_INTELLIGENCE_DB to a new file in it (for example work-intelligence.sqlite), and run the same restore command again; the API server and Agents then need the same WORK_INTELLIGENCE_DB.`;
 
+/** Steps, not a guard (#666): `repair-instants` upgrades where it is told to. A copy on the local disk is the safe place. */
+const REPAIR_LOCATION_STEPS = `修正會一併更新資料庫，而這個資料庫的位置（${databasePath}）不適合直接更新：它在同步資料夾、網路或外接磁碟，或檔案有其他硬連結。請先停止 API server、桌面 App 與 Agent，把資料庫檔案連同同名的 -wal 檔（如果有）複製到一個本機資料夾，把環境變數 WORK_INTELLIGENCE_DB 設成那份副本，再執行上面的修正指令；之後 API server 與 Agent 也要用同一個 WORK_INTELLIGENCE_DB。
+The repair also updates the database, and this is not a place to update one: it is in a synced folder, on a network or external drive, or the file has other hard links. Stop the API server, the desktop App and Agents first, copy the database file, with the -wal file of the same name if there is one, to a local folder, set the environment variable WORK_INTELLIGENCE_DB to that copy, and run the repair command above; the API server and Agents then need the same WORK_INTELLIGENCE_DB.`;
+
 function restoreHere(options: Omit<Parameters<typeof restoreDatabase>[0], "databasePath" | "initializeStaging">) {
   try {
     return restoreDatabase({
@@ -598,6 +602,8 @@ export async function runDatabaseCli(
         );
         for (const finding of result.remaining) print(storedTimeFindingLine(finding));
         for (const line of storedTimeRepairGuidance(result.remaining, dependencies.standalone)) print(line);
+        if ((await upgradeAllowedAt(databasePath, createStorageRiskClassifier())) === null)
+          print(REPAIR_LOCATION_STEPS);
       }
     } else if (command === "redact") {
       if (parsed.positionals.length > 0 || (parsed.flags.has("--apply") && parsed.flags.has("--dry-run"))) {

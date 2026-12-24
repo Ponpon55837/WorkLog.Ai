@@ -160,6 +160,7 @@ describe("repair IPC", () => {
       "restore:list",
       "restore:pick",
       "restore:run",
+      "restore:to-local",
       "setup:choose-file",
       "setup:copy-to-local",
       "setup:get-state",

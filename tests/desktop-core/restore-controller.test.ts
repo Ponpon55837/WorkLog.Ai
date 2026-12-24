@@ -42,6 +42,9 @@ interface Setup {
   /** The verdict on the location, asked at each decision. */
   readonly risk?: () => StorageRisk;
   readonly onConfirm?: () => void;
+  /** The listed backups are older than this version, so restoring one updates it. */
+  readonly older?: boolean;
+  readonly toLocalFails?: boolean;
 }
 
 function setup(options: Setup = {}) {
@@ -56,6 +59,7 @@ function setup(options: Setup = {}) {
   let activityCalls = 0;
   const relocations: unknown[] = [];
   const judged: string[] = [];
+  const toLocal: unknown[] = [];
   let folderCalls = 0;
   const state = {
     busy: false,
@@ -99,6 +103,7 @@ function setup(options: Setup = {}) {
               kind: "manual",
               createdAt: "2026-01-02T03:04:05.000Z",
               bytes: 4096,
+              needsMigration: options.older === true,
               status: item.status,
               ...(item.status === "ok" ? { schemaVersion: 9, projects: 2, sessions: 5 } : {}),
             })),
@@ -202,6 +207,10 @@ function setup(options: Setup = {}) {
       return options.confirm ?? true;
     },
     backupsChanged: () => events.push("backups-changed"),
+    toLocal: async (backup: unknown) => {
+      toLocal.push({ backup, action: (state as { busyAction?: string }).busyAction });
+      return { ok: options.toLocalFails !== true, message: "said by the way out" };
+    },
     log: () => undefined,
   };
   const controller = createRestore(controllerOptions as unknown as RestoreOptions);
@@ -212,6 +221,7 @@ function setup(options: Setup = {}) {
     confirmations,
     relocations,
     judged,
+    toLocal,
     restoreRequests,
     inspectRequests,
     failures,
@@ -373,6 +383,49 @@ describe("running a restore", () => {
     const allowed = setup();
     await allowed.controller.run(WINDOW, await firstListedId(allowed.controller));
     expect(allowed.restoreRequests).toMatchObject([{ upgradeAllowedAt: databaseName(DATABASE) }]);
+  });
+
+  it("refuses an older backup before it asks or stops anything, and the same backup may be used again (#666)", async () => {
+    let risk: StorageRisk = "hard-link";
+    const { controller, events, confirmations, isRunning } = setup({ older: true, agents: true, risk: () => risk });
+    const id = await firstListedId(controller);
+    const refusal = { ok: false, reason: "migration-blocked-by-storage", dataIntact: true, backendRunning: true };
+    for (let press = 1; press <= 2; press += 1) expect(await controller.run(WINDOW, id)).toEqual(refusal);
+    expect(events).toEqual([]);
+    expect(confirmations).toEqual([]);
+    expect(isRunning()).toBe(true);
+    // Judged at each press: the second name is gone, and the restore goes on to its next check.
+    risk = "none";
+    expect(await controller.run(WINDOW, id)).toMatchObject({ reason: "agents-running" });
+  });
+
+  it("restores a backup of this version at that location as before", async () => {
+    const { controller, restoreRequests } = setup({ risk: () => "hard-link" });
+    expect(await controller.run(WINDOW, await firstListedId(controller))).toMatchObject({ ok: true });
+    expect(restoreRequests).toHaveLength(1);
+  });
+
+  it("the way out takes the backup that was refused, holds the page's lock, and is used up only by a success", async () => {
+    const refused = setup({ older: true, risk: () => "cloud-sync", toLocalFails: true });
+    const id = await firstListedId(refused.controller);
+    await refused.controller.run(WINDOW, id);
+    const failed = { ok: false, message: "said by the way out" };
+    for (let press = 1; press <= 2; press += 1) expect(await refused.controller.runToLocal(WINDOW, id)).toEqual(failed);
+    expect(refused.toLocal[0]).toMatchObject({
+      backup: { path: "/synthetic/backups/good.sqlite" },
+      action: "copy-to-local",
+    });
+    const done = setup({ older: true });
+    const used = await firstListedId(done.controller);
+    expect(await done.controller.runToLocal(WINDOW, used)).toMatchObject({ ok: true });
+    expect(await done.controller.runToLocal(WINDOW, used)).toMatchObject({ ok: false });
+    expect(done.toLocal).toHaveLength(1);
+  });
+
+  it("the way out waits for what the Dashboard writes", async () => {
+    const { controller, toLocal } = setup({ older: true, busyActivity: true });
+    expect(await controller.runToLocal(WINDOW, await firstListedId(controller))).toMatchObject({ ok: false });
+    expect(toLocal).toEqual([]);
   });
 
   it("a restore the location held back says so, and the same backup may be used again", async () => {

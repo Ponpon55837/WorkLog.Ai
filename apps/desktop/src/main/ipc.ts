@@ -569,6 +569,9 @@ export function registerRepairIpc(options: IpcOptions): void {
   handle(REPAIR_CHANNELS.restoreRun, parser(repairInputSchemas.restoreRun), ({ backupId }, senderId) =>
     restore.run(senderId, backupId),
   );
+  handle(REPAIR_CHANNELS.restoreToLocal, parser(repairInputSchemas.restoreToLocal), ({ backupId }, senderId) =>
+    restore.runToLocal(senderId, backupId),
+  );
   handle(REPAIR_CHANNELS.legacyStartNow, parser(repairInputSchemas.legacyStartNow), () =>
     exclusive(
       "takeover",

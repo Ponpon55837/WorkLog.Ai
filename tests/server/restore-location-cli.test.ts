@@ -41,17 +41,23 @@ function sandbox() {
 }
 
 /** The command with `WORK_INTELLIGENCE_DB` set to `databasePath`, which it reads once, when its modules load. */
-async function restore(root: string, databasePath: string, backup: string) {
+async function run(root: string, databasePath: string, args: string[]) {
   vi.resetModules();
   vi.stubEnv("WORK_INTELLIGENCE_DB", databasePath);
   vi.stubEnv("WORK_INTELLIGENCE_BACKUP_DIR", join(root, "backups"));
   const { runDatabaseCli } = await import("../../apps/server/src/cli-core.js");
   const errors: string[] = [];
-  const code = await runDatabaseCli(["restore", backup], {
-    log: () => undefined,
+  const lines: string[] = [];
+  const code = await runDatabaseCli(args, {
+    log: (message) => lines.push(message),
     error: (message) => errors.push(message),
   });
-  return { code, error: errors.join("\n") };
+  return { code, error: errors.join("\n"), output: lines.join("\n") };
+}
+
+async function restore(root: string, databasePath: string, backup: string) {
+  const { code, error } = await run(root, databasePath, ["restore", backup]);
+  return { code, error };
 }
 
 function versionOf(path: string): number {
@@ -88,6 +94,35 @@ describe("restore from the command line, by location", () => {
     expect(await restore(root, moved, backup)).toEqual({ code: 0, error: "" });
     expect(versionOf(moved)).toBe(LATEST_SCHEMA_VERSION);
     expect(versionOf(backup)).toBe(46);
+    expect(readFileSync(databasePath).equals(kept)).toBe(true);
+  });
+});
+
+describe("repair-instants from the command line, by location", () => {
+  const text = "2026-02-30T12:00:00.000Z";
+
+  it("names a local copy as the place to repair, and those steps work", async () => {
+    const { root, databasePath } = sandbox();
+    const db = new DatabaseSync(databasePath);
+    db.prepare("UPDATE projects SET created_at = ? WHERE rowid = (SELECT MIN(rowid) FROM projects)").run(text);
+    db.close();
+    const kept = readFileSync(databasePath);
+    const listed = await run(root, databasePath, ["repair-instants"]);
+    expect(listed.code).toBe(0);
+    expect(listed.output).toContain(text);
+    expect(listed.output).toContain("請先停止 API server、桌面 App 與 Agent");
+    expect(listed.output).toContain("Stop the API server, the desktop App and Agents first");
+
+    const local = join(root, "local");
+    mkdirSync(local);
+    const copy = join(local, "work-intelligence.sqlite");
+    copyFileSync(databasePath, copy);
+    const asked = await run(root, copy, ["repair-instants"]);
+    expect(asked.output).toContain(text);
+    expect(asked.output).not.toContain("WORK_INTELLIGENCE_DB");
+    const readings = [`--read=${text}`, "--as=2026-03-02T12:00:00.000Z"];
+    expect(await run(root, copy, ["repair-instants", ...readings])).toMatchObject({ code: 0, error: "" });
+    expect(versionOf(copy)).toBe(LATEST_SCHEMA_VERSION);
     expect(readFileSync(databasePath).equals(kept)).toBe(true);
   });
 });

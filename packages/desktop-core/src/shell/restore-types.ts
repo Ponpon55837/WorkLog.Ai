@@ -65,6 +65,12 @@ export const RESTORE_FAILURE_REASONS = [
 ] as const;
 export type RestoreFailureReason = (typeof RESTORE_FAILURE_REASONS)[number];
 
+/** The way out of a restore refused for its location (#666): `message` is in the user's language already. */
+export interface RestoreToLocalResult {
+  readonly ok: boolean;
+  readonly message: string;
+}
+
 export type RestoreRunResult =
   | {
       readonly ok: true;

@@ -7,6 +7,7 @@ import {
   REPAIR_CHANNELS,
   RESTORE_FAILURE_REASONS,
   busyDetailOf,
+  copyStatusOfRestore,
   countActiveAgentLeases,
   repairInputSchemas,
   restoreFailureOf,
@@ -41,6 +42,34 @@ describe("restore failure classification", () => {
     ["failed", "failed"],
   ])("maps the child's %s to %s", (status, reason) => {
     expect(restoreFailureOf(checked(status))).toBe(reason);
+  });
+
+  // The way out reports as a copy does (#666): one row per status, so a new one is decided and not guessed.
+  it.each([
+    ["ok", "ok"],
+    ["in-use", "target-exists"],
+    ["locked", "failed"],
+    ["no-space", "no-space"],
+    ["newer-schema", "failed"],
+    ["not-database", "failed"],
+    ["corrupt", "failed"],
+    ["verify-failed", "integrity-failed"],
+    ["missing", "failed"],
+    ["same-file", "failed"],
+    ["upgrade-not-allowed", "failed"],
+    ["failed", "failed"],
+  ])("a restore into a new file that ends %s is a copy that ends %s", (status, copy) => {
+    expect(copyStatusOfRestore(checked(status))).toBe(copy);
+  });
+
+  it.each([
+    ["DATABASE_DISK_FULL", "no-space"],
+    ["DATABASE_NEEDS_RECOVERY", "needs-recovery"],
+    ["DATABASE_MIGRATION_FAILED", "failed"],
+  ])("a restore into a new file that storage stopped with %s is %s", (code, copy) => {
+    const stopped = { outcome: "checked", result: { type: "restore-result", status: "stopped", code } };
+    expect(copyStatusOfRestore(stopped as unknown as DatabaseRestoreOutcome)).toBe(copy);
+    expect(copyStatusOfRestore({ outcome: "unknown" } as unknown as DatabaseRestoreOutcome)).toBe("failed");
   });
 
   it("treats a child that could not answer as failed", () => {

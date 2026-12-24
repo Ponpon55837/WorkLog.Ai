@@ -1,4 +1,8 @@
-import type { DatabaseInitializationErrorCode, DesktopInspectedBackup } from "@work-intelligence/schema";
+import type {
+  DatabaseInitializationErrorCode,
+  DesktopCopyResultMessage,
+  DesktopInspectedBackup,
+} from "@work-intelligence/schema";
 import type {
   BackupInspectOutcome,
   BackendActivityReport,
@@ -15,6 +19,8 @@ import type {
 
 export interface RestoreEntry {
   readonly path: string;
+  /** U(backup), as the child found it: restoring it upgrades it (#666). */
+  readonly needsMigration: boolean;
   readonly view: Omit<RestoreBackupView, "backupId">;
 }
 
@@ -36,6 +42,36 @@ const FAILURE_OF_STATUS: Record<
   "upgrade-not-allowed": "migration-blocked-by-storage",
   failed: "failed",
 };
+
+type RestoreStatus = Extract<DatabaseRestoreOutcome, { outcome: "checked" }>["result"]["status"];
+
+/**
+ * A restore to a new local file, answered as a copy is (#666): the way out runs the copy's sequence with only the write
+ * replaced. `in-use`: another program holds the new name, so the file there is not the App's to remove.
+ */
+const COPY_STATUS_OF_RESTORE: Readonly<Record<Exclude<RestoreStatus, "stopped">, DesktopCopyResultMessage["status"]>> =
+  {
+    ok: "ok",
+    "in-use": "target-exists",
+    locked: "failed",
+    "no-space": "no-space",
+    "newer-schema": "failed",
+    "not-database": "failed",
+    corrupt: "failed",
+    "verify-failed": "integrity-failed",
+    missing: "failed",
+    "same-file": "failed",
+    "upgrade-not-allowed": "failed",
+    failed: "failed",
+  };
+
+export function copyStatusOfRestore(outcome: DatabaseRestoreOutcome): DesktopCopyResultMessage["status"] {
+  if (outcome.outcome !== "checked") return "failed";
+  const { result } = outcome;
+  if (result.status !== "stopped") return COPY_STATUS_OF_RESTORE[result.status];
+  if (result.code === "DATABASE_DISK_FULL") return "no-space";
+  return result.code === "DATABASE_NEEDS_RECOVERY" ? "needs-recovery" : "failed";
+}
 
 export function problemOf(item: Pick<DesktopInspectedBackup, "status">): BackupProblem | null {
   return item.status === "ok" ? null : item.status;
