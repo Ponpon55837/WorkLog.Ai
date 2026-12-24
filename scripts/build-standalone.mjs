@@ -104,6 +104,20 @@ node bin/work-intelligence.mjs check
 
 資料預設存在 ~/.work-intelligence/data；WORK_INTELLIGENCE_CONFIG_DIR 可改目錄，WORK_INTELLIGENCE_DB 可指定資料庫檔。
 完整說明見 docs/standalone.md：https://github.com/Ponpon55837/WorkLog.Ai/blob/main/docs/standalone.md
+
+## English
+
+No git checkout, pnpm or build is needed. Node.js is required (see engines.node in package.json).
+
+\`\`\`sh
+node bin/work-intelligence.mjs --help      # or add bin/ to PATH and run work-intelligence directly
+node bin/work-intelligence.mjs start       # start the web interface and API, by default at http://127.0.0.1:3210
+node bin/work-intelligence.mjs track <folder>
+node bin/work-intelligence.mjs check
+\`\`\`
+
+Data is stored in ~/.work-intelligence/data by default; WORK_INTELLIGENCE_CONFIG_DIR changes the directory and WORK_INTELLIGENCE_DB names the database file.
+Full instructions are in docs/standalone.md: https://github.com/Ponpon55837/WorkLog.Ai/blob/main/docs/standalone.md
 `;
 }
 

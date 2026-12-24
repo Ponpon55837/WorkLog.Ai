@@ -12,31 +12,128 @@ import { satisfiesNodeRange, unsupportedNodeMessage } from "../plugins/work-inte
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-const SERVICE_RESTART_REMINDER = "更新後請執行 pnpm service:restart 重啟服務，讓新版生效。";
-
-const SERVICE_REINSTALL_REMINDER =
-  "登入自動啟動服務的設定無法被服務管理器載入（Linux 上 1.7.30 以前寫入的設定就是這樣），pnpm service:restart 修不好；請執行 pnpm service:install 重新寫入。";
+// Both languages hold the same keys; tests/server/bootstrap-language.test.ts checks that and prints every branch.
+export const BOOTSTRAP_TEXT = {
+  "zh-TW": {
+    serviceRestartReminder: () => "更新後請執行 pnpm service:restart 重啟服務，讓新版生效。",
+    serviceReinstallReminder: () =>
+      "登入自動啟動服務的設定無法被服務管理器載入（Linux 上 1.7.30 以前寫入的設定就是這樣），pnpm service:restart 修不好；請執行 pnpm service:install 重新寫入。",
+    usage: () =>
+      [
+        "用法：pnpm bootstrap [--yes] [--skip-agents] [--service] [--help]",
+        "",
+        "  --yes          不詢問，直接執行安裝與建置（非互動終端必須帶這個旗標才會執行）",
+        "  --skip-agents  略過連接 Agent（pnpm setup:agents）",
+        "  --service      執行登入自動啟動設定（pnpm service:install，仍會顯示預覽並要求確認）",
+        "  --help         顯示這段說明",
+        "",
+        "可重複執行；git pull 之後再跑一次，就等於更新後同步。",
+      ].join("\n"),
+    nextSteps: () =>
+      [
+        "完成。接下來：",
+        "  1. 啟動：pnpm start（若已安裝登入自動啟動服務，Dashboard 網址為 http://127.0.0.1:3210；更新後請執行 pnpm service:restart 重啟服務，讓新版生效）",
+        "  2. 開啟 http://127.0.0.1:3210 →「專案」→「加入專案」→ 設為「記錄中」（或執行 pnpm track <資料夾>）",
+        "  3. 第一次連接 Agent：開新對話或重啟 Agent 載入 MCP；Codex 需在 /hooks 信任 hook",
+        "     之後更新不必重新連線：已連線的 MCP 會自動切換到新版；只有 Agent 回報 restartRequired 時才重新連線一次",
+      ].join("\n"),
+    unknownFlags: (flags) => `不認得的旗標：${flags}`,
+    unsupportedNode: (refusal) => `Node.js 版本不支援。${refusal}`,
+    upgradeNode: () => "升級 Node.js 後，再重新執行 pnpm bootstrap。",
+    pnpmMismatch: (installed, required) => `pnpm 版本不符：目前 ${installed ?? "無法取得"}，需要 ${required} 以上。`,
+    updatePnpm: () => "請執行 corepack enable 或 npm install -g pnpm 更新，再重新執行 pnpm bootstrap。",
+    plan: (skipAgents, service) =>
+      [
+        "pnpm bootstrap 會依序執行：",
+        "  ① 安裝依賴（pnpm install）— 只寫入此 repo",
+        "  ② 建置（pnpm build）— 只寫入此 repo",
+        skipAgents
+          ? "  ③ 連接 Agent（pnpm setup:agents）— 已用 --skip-agents 略過"
+          : "  ③ 連接 Agent（pnpm setup:agents）— 會寫入全域 Agent 設定，另外顯示預覽並要求輸入 yes",
+        service
+          ? "  ④ 登入自動啟動（pnpm service:install）— 會寫入服務設定，另外顯示預覽並要求確認"
+          : "  ④ 登入自動啟動（pnpm service:install，選用）— 會寫入服務設定，另外顯示預覽並要求確認",
+        "  ⑤ 診斷（pnpm check）— 唯讀",
+      ].join("\n"),
+    planOnly: () => "非互動終端：只顯示計畫。要直接執行請加上 --yes。",
+    askSteps: () => "要執行 ①② 嗎？[Y/n] ",
+    cancelled: () => "已取消，沒有執行任何步驟。",
+    stepInstall: () => "① 安裝依賴",
+    stepBuild: () => "② 建置",
+    stepAgents: () => "③ 連接 Agent",
+    stepHeading: (label, command) => `\n== ${label}（pnpm ${command}）==`,
+    stepFailed: (label) => `${label} 失敗。請依上方訊息修正後，重新執行 pnpm bootstrap。`,
+    serviceInstalled: () => "\n登入自動啟動服務已安裝，不再詢問是否設定。",
+    askReinstall: () => "要現在重新寫入登入自動啟動服務嗎？[Y/n] ",
+    askService: () => "要設定登入自動啟動嗎？[y/N] ",
+    serviceHeading: () => "\n== ④ 登入自動啟動（pnpm service:install）==",
+    serviceFailed: () => "④ 登入自動啟動 失敗。請依上方訊息修正後，重新執行 pnpm bootstrap。",
+    doctorHeading: () => "\n== ⑤ 診斷（pnpm check）==",
+    doctorFindings: () => "診斷回報了需要處理的項目（不影響 bootstrap 結果）；請依上方建議修正。",
+  },
+  "en-US": {
+    serviceRestartReminder: () =>
+      "After updating, run pnpm service:restart to restart the service so the new version takes effect.",
+    serviceReinstallReminder: () =>
+      "The service manager cannot load the configuration of the login service (this is so for configurations written on Linux by 1.7.30 and earlier), and pnpm service:restart does not fix it; run pnpm service:install to write it again.",
+    usage: () =>
+      [
+        "Usage: pnpm bootstrap [--yes] [--skip-agents] [--service] [--help]",
+        "",
+        "  --yes          install and build without asking (required to run in a non-interactive terminal)",
+        "  --skip-agents  skip connecting Agents (pnpm setup:agents)",
+        "  --service      set up start at login (pnpm service:install; it still shows a preview and asks to confirm)",
+        "  --help         show this help",
+        "",
+        "Safe to run again; running it after git pull is how you sync after an update.",
+      ].join("\n"),
+    nextSteps: () =>
+      [
+        "Done. Next:",
+        "  1. Start: pnpm start (if the start-at-login service is installed, the Dashboard is at http://127.0.0.1:3210; after updating, run pnpm service:restart to restart the service so the new version takes effect)",
+        "  2. Open http://127.0.0.1:3210 → Projects → Add project → set it to Tracked (or run pnpm track <folder>)",
+        "  3. Connecting an Agent for the first time: start a new conversation or restart the Agent to load the MCP; Codex needs the hooks trusted in /hooks",
+        "     Later updates need no reconnecting: a connected MCP switches to the new version by itself; reconnect once only when the Agent reports restartRequired",
+      ].join("\n"),
+    unknownFlags: (flags) => `Unrecognized flag: ${flags}`,
+    unsupportedNode: (refusal) => `This Node.js version is not supported. ${refusal}`,
+    upgradeNode: () => "Upgrade Node.js, then run pnpm bootstrap again.",
+    pnpmMismatch: (installed, required) =>
+      `The pnpm version does not match: found ${installed ?? "none that can be read"}, ${required} or later is required.`,
+    updatePnpm: () => "Update with corepack enable or npm install -g pnpm, then run pnpm bootstrap again.",
+    plan: (skipAgents, service) =>
+      [
+        "pnpm bootstrap runs these in order:",
+        "  ① Install dependencies (pnpm install): writes only to this repo",
+        "  ② Build (pnpm build): writes only to this repo",
+        skipAgents
+          ? "  ③ Connect Agents (pnpm setup:agents): skipped by --skip-agents"
+          : "  ③ Connect Agents (pnpm setup:agents): writes to the global Agent configuration; it shows its own preview and asks you to type yes",
+        service
+          ? "  ④ Start at login (pnpm service:install): writes the service configuration; it shows its own preview and asks to confirm"
+          : "  ④ Start at login (pnpm service:install, optional): writes the service configuration; it shows its own preview and asks to confirm",
+        "  ⑤ Diagnose (pnpm check): read-only",
+      ].join("\n"),
+    planOnly: () => "Non-interactive terminal: only the plan is shown. Add --yes to run it.",
+    askSteps: () => "Run ① and ②? [Y/n] ",
+    cancelled: () => "Cancelled; no step was run.",
+    stepInstall: () => "① Install dependencies",
+    stepBuild: () => "② Build",
+    stepAgents: () => "③ Connect Agents",
+    stepHeading: (label, command) => `\n== ${label} (pnpm ${command}) ==`,
+    stepFailed: (label) => `${label} failed. Fix it as the messages above say, then run pnpm bootstrap again.`,
+    serviceInstalled: () => "\nThe start-at-login service is installed; you will not be asked to set it up again.",
+    askReinstall: () => "Write the start-at-login service again now? [Y/n] ",
+    askService: () => "Set up start at login? [y/N] ",
+    serviceHeading: () => "\n== ④ Start at login (pnpm service:install) ==",
+    serviceFailed: () => "④ Start at login failed. Fix it as the messages above say, then run pnpm bootstrap again.",
+    doctorHeading: () => "\n== ⑤ Diagnose (pnpm check) ==",
+    doctorFindings: () =>
+      "The diagnosis reported items to deal with (this does not affect the bootstrap result); fix them as suggested above.",
+  },
+};
 
 const FLAGS = new Set(["--yes", "--skip-agents", "--service", "--help"]);
-
-const USAGE = [
-  "用法：pnpm bootstrap [--yes] [--skip-agents] [--service] [--help]",
-  "",
-  "  --yes          不詢問，直接執行安裝與建置（非互動終端必須帶這個旗標才會執行）",
-  "  --skip-agents  略過連接 Agent（pnpm setup:agents）",
-  "  --service      執行登入自動啟動設定（pnpm service:install，仍會顯示預覽並要求確認）",
-  "  --help         顯示這段說明",
-  "",
-  "可重複執行；git pull 之後再跑一次，就等於更新後同步。",
-].join("\n");
-
-const NEXT_STEPS = [
-  "完成。接下來：",
-  "  1. 啟動：pnpm start（若已安裝登入自動啟動服務，Dashboard 網址為 http://127.0.0.1:3210；更新後請執行 pnpm service:restart 重啟服務，讓新版生效）",
-  "  2. 開啟 http://127.0.0.1:3210 →「專案」→「加入專案」→ 設為「記錄中」（或執行 pnpm track <資料夾>）",
-  "  3. 第一次連接 Agent：開新對話或重啟 Agent 載入 MCP；Codex 需在 /hooks 信任 hook",
-  "     之後更新不必重新連線：已連線的 MCP 會自動切換到新版；只有 Agent 回報 restartRequired 時才重新連線一次",
-].join("\n");
 
 function readEngines() {
   try {
@@ -86,6 +183,7 @@ export function defaultBootstrapDependencies() {
     pnpmVersion: readPnpmVersion,
     requiredPnpm: readRequiredPnpm(engines),
     interactive,
+    language: processLanguage(),
     serviceState: readServiceState,
     log: (message) => consoleLog(message),
     error: (message) => consoleError(message),
@@ -107,69 +205,57 @@ export function defaultBootstrapDependencies() {
 export async function runBootstrap(argv, dependencies = defaultBootstrapDependencies()) {
   const options = parseBootstrapArguments(argv);
   const { log, error } = dependencies;
+  const text = BOOTSTRAP_TEXT[dependencies.language];
 
   if (options.unknown.length > 0) {
-    error(`不認得的旗標：${options.unknown.join(" ")}`);
-    error(USAGE);
+    error(text.unknownFlags(options.unknown.join(" ")));
+    error(text.usage());
     return 2;
   }
   if (options.help) {
-    log(USAGE);
+    log(text.usage());
     return 0;
   }
 
-  const refusal = unsupportedNodeMessage(dependencies.requiredNode, dependencies.nodeVersion, processLanguage());
+  const refusal = unsupportedNodeMessage(dependencies.requiredNode, dependencies.nodeVersion, dependencies.language);
   if (refusal) {
-    error(`Node.js 版本不支援。${refusal}`);
-    error("升級 Node.js 後，再重新執行 pnpm bootstrap。");
+    error(text.unsupportedNode(refusal));
+    error(text.upgradeNode());
     return 1;
   }
   const requiredPnpm = dependencies.requiredPnpm;
   const installedPnpm = dependencies.pnpmVersion();
   if (requiredPnpm && !satisfiesNodeRange(`>=${requiredPnpm}`, installedPnpm)) {
-    error(`pnpm 版本不符：目前 ${installedPnpm ?? "無法取得"}，需要 ${requiredPnpm} 以上。`);
-    error("請執行 corepack enable 或 npm install -g pnpm 更新，再重新執行 pnpm bootstrap。");
+    error(text.pnpmMismatch(installedPnpm, requiredPnpm));
+    error(text.updatePnpm());
     return 1;
   }
 
-  log(
-    [
-      "pnpm bootstrap 會依序執行：",
-      "  ① 安裝依賴（pnpm install）— 只寫入此 repo",
-      "  ② 建置（pnpm build）— 只寫入此 repo",
-      options.skipAgents
-        ? "  ③ 連接 Agent（pnpm setup:agents）— 已用 --skip-agents 略過"
-        : "  ③ 連接 Agent（pnpm setup:agents）— 會寫入全域 Agent 設定，另外顯示預覽並要求輸入 yes",
-      options.service
-        ? "  ④ 登入自動啟動（pnpm service:install）— 會寫入服務設定，另外顯示預覽並要求確認"
-        : "  ④ 登入自動啟動（pnpm service:install，選用）— 會寫入服務設定，另外顯示預覽並要求確認",
-      "  ⑤ 診斷（pnpm check）— 唯讀",
-    ].join("\n"),
-  );
+  log(text.plan(options.skipAgents, options.service));
 
   if (!options.yes) {
     if (!dependencies.interactive) {
-      log("非互動終端：只顯示計畫。要直接執行請加上 --yes。");
+      log(text.planOnly());
       return 0;
     }
-    const answer = await dependencies.ask("要執行 ①② 嗎？[Y/n] ");
+    const answer = await dependencies.ask(text.askSteps());
     if (answer === "n" || answer === "no") {
-      log("已取消，沒有執行任何步驟。");
+      log(text.cancelled());
       return 0;
     }
   }
 
   const steps = [
-    { label: "① 安裝依賴", args: ["install"] },
-    { label: "② 建置", args: ["build"] },
+    { label: text.stepInstall(), args: ["install"] },
+    { label: text.stepBuild(), args: ["build"] },
   ];
-  if (!options.skipAgents) steps.push({ label: "③ 連接 Agent", args: ["setup:agents"] });
+  if (!options.skipAgents) steps.push({ label: text.stepAgents(), args: ["setup:agents"] });
 
   let runService = options.service;
   for (const step of steps) {
-    log(`\n== ${step.label}（pnpm ${step.args.join(" ")}）==`);
+    log(text.stepHeading(step.label, step.args.join(" ")));
     if (dependencies.runStep(step.args) !== 0) {
-      error(`${step.label} 失敗。請依上方訊息修正後，重新執行 pnpm bootstrap。`);
+      error(text.stepFailed(step.label));
       return 1;
     }
   }
@@ -178,33 +264,33 @@ export async function runBootstrap(argv, dependencies = defaultBootstrapDependen
     const serviceState = await dependencies.serviceState();
     if (serviceState === "running" || serviceState === "stopped") {
       // service:restart stops the old server (on Windows its whole runner tree) and starts the rebuilt one.
-      log("\n登入自動啟動服務已安裝，不再詢問是否設定。");
-      log(SERVICE_RESTART_REMINDER);
+      log(text.serviceInstalled());
+      log(text.serviceRestartReminder());
     } else if (serviceState === "invalid") {
       // restart never rewrites the config, so only service:install repairs one the service manager cannot load.
-      log(`\n${SERVICE_REINSTALL_REMINDER}`);
+      log(`\n${text.serviceReinstallReminder()}`);
       if (dependencies.interactive) {
-        const answer = await dependencies.ask("要現在重新寫入登入自動啟動服務嗎？[Y/n] ");
+        const answer = await dependencies.ask(text.askReinstall());
         runService = answer !== "n" && answer !== "no";
       }
     } else if (dependencies.interactive) {
-      const answer = await dependencies.ask("要設定登入自動啟動嗎？[y/N] ");
+      const answer = await dependencies.ask(text.askService());
       runService = answer === "y" || answer === "yes";
     }
   }
   if (runService) {
-    log("\n== ④ 登入自動啟動（pnpm service:install）==");
+    log(text.serviceHeading());
     if (dependencies.runStep(["service:install"]) !== 0) {
-      error("④ 登入自動啟動 失敗。請依上方訊息修正後，重新執行 pnpm bootstrap。");
+      error(text.serviceFailed());
       return 1;
     }
   }
 
-  log("\n== ⑤ 診斷（pnpm check）==");
+  log(text.doctorHeading());
   if (dependencies.runStep(["check"]) !== 0) {
-    log("診斷回報了需要處理的項目（不影響 bootstrap 結果）；請依上方建議修正。");
+    log(text.doctorFindings());
   }
 
-  log(`\n${NEXT_STEPS}`);
+  log(`\n${text.nextSteps()}`);
   return 0;
 }

@@ -11,6 +11,7 @@ export interface BootstrapDependencies {
   error: (message: string) => void;
   ask: (question: string) => Promise<string>;
   runStep: (args: string[]) => number;
+  language: "zh-TW" | "en-US";
 }
 export interface BootstrapOptions {
   unknown: string[];
@@ -22,3 +23,4 @@ export interface BootstrapOptions {
 export declare function parseBootstrapArguments(argv: string[]): BootstrapOptions;
 export declare function defaultBootstrapDependencies(): BootstrapDependencies;
 export declare function runBootstrap(argv: string[], dependencies?: BootstrapDependencies): Promise<number>;
+export declare const BOOTSTRAP_TEXT: Record<"zh-TW" | "en-US", Record<string, (...params: never[]) => string>>;

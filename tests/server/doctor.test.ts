@@ -103,23 +103,28 @@ describe("pnpm doctor read-only checks", () => {
 
   it("names the missing node:sqlite capability, or the minimum, as the reason Node.js is unsupported", () => {
     const capable = { sqlite: true, fts5: true, version: "3.54.1" };
-    expect(nodeFinding(MINIMUM_NODE_VERSION, capable)).toMatchObject({ severity: "ok", recommendation: undefined });
-    expect(nodeFinding("26.15.1", capable)).toMatchObject({ severity: "ok", recommendation: undefined });
+    expect(nodeFinding(MINIMUM_NODE_VERSION, capable, "zh-TW")).toMatchObject({
+      severity: "ok",
+      recommendation: undefined,
+    });
+    expect(nodeFinding("26.15.1", capable, "zh-TW")).toMatchObject({ severity: "ok", recommendation: undefined });
 
     // Below the minimum: the store refuses to open on the same comparison (tests/storage/node-sqlite-gate.test.ts).
     for (const version of ["24.14.0", "24.22.2", "24.6.0"]) {
-      expect(nodeFinding(version, capable)).toMatchObject({
+      expect(nodeFinding(version, capable, "zh-TW")).toMatchObject({
         severity: "error",
         recommendation: `請改用符合 ${SUPPORTED_NODE_RANGE} 的 Node.js（原因：目前版本不在支援範圍 ${SUPPORTED_NODE_RANGE}）。`,
       });
     }
-    expect(nodeFinding(MINIMUM_NODE_VERSION, { ...capable, fts5: false }).recommendation).toContain("FTS5");
-    expect(nodeFinding("22.4.0", { sqlite: false, fts5: false }).recommendation).toContain("缺少內建的 node:sqlite");
+    expect(nodeFinding(MINIMUM_NODE_VERSION, { ...capable, fts5: false }, "zh-TW").recommendation).toContain("FTS5");
+    expect(nodeFinding("22.4.0", { sqlite: false, fts5: false }, "zh-TW").recommendation).toContain(
+      "缺少內建的 node:sqlite",
+    );
   });
 
   it("warns about a WAL-reset-affected SQLite with the same verdict as /api/health", () => {
     // A Node.js at the minimum built against an older system SQLite (`--shared-sqlite`).
-    const finding = nodeFinding(MINIMUM_NODE_VERSION, { sqlite: true, fts5: true, version: "3.46.1" });
+    const finding = nodeFinding(MINIMUM_NODE_VERSION, { sqlite: true, fts5: true, version: "3.46.1" }, "zh-TW");
     expect(getSqliteRuntimeStatus("3.46.1")).toEqual({ version: "3.46.1", walResetFixed: false, fixedIn: "3.50.7" });
     expect(getSqliteRuntimeStatus()).toEqual(getSqliteRuntimeStatus(process.versions.sqlite));
     expect(finding.severity).toBe("warning");
@@ -128,8 +133,8 @@ describe("pnpm doctor read-only checks", () => {
     expect(finding.detail).not.toContain("內建 SQLite");
 
     // Below the minimum the error wins; an unparsable version is affected but has no single fix to name.
-    expect(nodeFinding("24.14.0", { sqlite: true, fts5: true, version: "3.50.4" }).severity).toBe("error");
-    expect(nodeFinding(MINIMUM_NODE_VERSION, { sqlite: true, fts5: true, version: "unknown" })).toMatchObject({
+    expect(nodeFinding("24.14.0", { sqlite: true, fts5: true, version: "3.50.4" }, "zh-TW").severity).toBe("error");
+    expect(nodeFinding(MINIMUM_NODE_VERSION, { sqlite: true, fts5: true, version: "unknown" }, "zh-TW")).toMatchObject({
       severity: "warning",
       recommendation: expect.stringContaining("請升級到已修正 WAL-reset 的版本。"),
     });

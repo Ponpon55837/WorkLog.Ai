@@ -67,6 +67,7 @@ function createPlan(platform: Exclude<UserServicePlatform, "unsupported">, root:
     PATH: process.env.PATH ?? delimiter,
   };
   return createUserServicePlan({
+    language: "zh-TW",
     platform,
     homeDirectory,
     repositoryRoot,
@@ -107,7 +108,7 @@ describe("user-level login service definitions", () => {
     const targetRoot = temporaryRootForPlatform(platform, root);
     const plan = createPlan(platform, root);
     const contents = plan.files[0]?.contents ?? "";
-    const preview = formatUserServicePreview(plan);
+    const preview = formatUserServicePreview(plan, "zh-TW");
 
     expect(plan.manager).toBe(managerFor(platform));
     expect(plan.configPath).toContain(
@@ -143,6 +144,7 @@ describe("user-level login service definitions", () => {
 
   it("uses the repository data path by default and resolves relative backup paths beside that database", () => {
     const plan = createUserServicePlan({
+      language: "zh-TW",
       platform: "linux",
       homeDirectory: "/home/tester",
       repositoryRoot: "/workspace/WorkLog.Ai",
@@ -180,6 +182,7 @@ describe("user-level login service definitions", () => {
     const root = temporaryDirectory();
     const targetRoot = temporaryRootForPlatform("darwin", root);
     const plan = createUserServicePlan({
+      language: "zh-TW",
       platform: "darwin",
       homeDirectory: `${targetRoot}/R&D`,
       repositoryRoot: `${targetRoot}/Work & Intelligence`,
@@ -198,6 +201,7 @@ describe("user-level login service definitions", () => {
         order.push("confirm");
         return false;
       },
+      "zh-TW",
       () => {
         throw new Error("A declined installation must not call the service manager.");
       },
@@ -224,6 +228,7 @@ describe("user-level login service definitions", () => {
       plan,
       () => undefined,
       async () => true,
+      "zh-TW",
       runCommand,
     );
 
@@ -254,6 +259,7 @@ describe("user-level login service definitions", () => {
 describe("systemd unit quoting", () => {
   function linuxPlan(repositoryRoot: string, nodeExecutable: string, homeDirectory = "/home/tester") {
     return createUserServicePlan({
+      language: "zh-TW",
       platform: "linux",
       homeDirectory,
       repositoryRoot,
@@ -318,6 +324,7 @@ describe("systemd unit quoting", () => {
     const homeDirectory = temporaryDirectory();
     expect(() =>
       createUserServicePlan({
+        language: "zh-TW",
         platform: "linux",
         homeDirectory,
         repositoryRoot: "/srv/repo",
@@ -361,6 +368,7 @@ describe("Task Scheduler paths", () => {
   function windowsPlan(repositoryRoot: string, databasePath = "D:\\data\\work-intelligence.sqlite") {
     const homeDirectory = "C:\\Users\\tester";
     return createUserServicePlan({
+      language: "zh-TW",
       platform: "win32",
       homeDirectory,
       repositoryRoot,
@@ -462,8 +470,8 @@ describe("login service restart", () => {
         nodeExecutable,
         packageManagerExecutable: "/usr/bin/pnpm",
       };
-      expect(() => createUserServicePlan(options)).toThrow("無法為 systemd 寫入");
-      const target = resolveUserServiceTarget(options);
+      expect(() => createUserServicePlan({ ...options, language: "zh-TW" })).toThrow("無法為 systemd 寫入");
+      const target = resolveUserServiceTarget({ ...options, language: "zh-TW" });
       mkdirSync(dirname(target.configPath), { recursive: true });
       writeFileSync(target.configPath, '[Service]\nWorkingDirectory="/srv/repo"\n');
       const commands: string[] = [];
@@ -592,7 +600,7 @@ describe("read-only login service status", () => {
         runCommand: () => `LoadState=${loadState}\nActiveState=inactive\nUnitFileState=bad\n`,
       });
       expect(status).toMatchObject({ state: "invalid", running: false, enabled: false });
-      expect(formatUserServiceStatus(status)).toContain("pnpm service:install");
+      expect(formatUserServiceStatus(status, undefined, "zh-TW")).toContain("pnpm service:install");
     },
   );
 
@@ -645,6 +653,7 @@ describe("the Node.js a login service runs on", () => {
     (platform, nodeExecutable) => {
       const root = temporaryDirectory();
       const plan = createUserServicePlan({
+        language: "zh-TW",
         platform,
         homeDirectory: platform === "win32" ? "C:\\fixture\\home" : posix.join(root, "home"),
         repositoryRoot: platform === "win32" ? "C:\\fixture\\repo with spaces" : posix.join(root, "repo with spaces"),
@@ -672,6 +681,7 @@ describe("the Node.js a login service runs on", () => {
       };
       expect(readUserServiceNode(options)).toBeUndefined();
       const plan = createUserServicePlan({
+        language: "zh-TW",
         ...options,
         nodeExecutable: "/opt/node-24.22.3/bin/node",
         packageManagerExecutable: "/usr/bin/pnpm",
@@ -688,7 +698,7 @@ describe("the Node.js a login service runs on", () => {
       });
       expect(asked).toEqual([["/opt/node-24.22.3/bin/node", "--version"]]);
       expect(old).toEqual({ executable: "/opt/node-24.22.3/bin/node", version: "24.22.3", supported: false });
-      expect(userServiceNodeProblem(old, "pnpm service:install")).toContain(">=24.24.0 <25 || >=26.15.1");
+      expect(userServiceNodeProblem(old, "pnpm service:install", "zh-TW")).toContain(">=24.24.0 <25 || >=26.15.1");
       const gone = readUserServiceNode({
         ...options,
         runCommand: () => {
@@ -696,14 +706,14 @@ describe("the Node.js a login service runs on", () => {
         },
       });
       expect(gone).toMatchObject({ version: null, supported: false });
-      expect(userServiceNodeProblem(gone, "pnpm service:install")).toContain("無法執行");
+      expect(userServiceNodeProblem(gone, "pnpm service:install", "zh-TW")).toContain("無法執行");
       for (const version of ["26.14.0", "25.9.0", "22.23.5", "26.15.1-pre"]) {
         expect(readUserServiceNode({ ...options, runCommand: () => `v${version}\n` })?.supported, version).toBe(false);
       }
       for (const version of ["24.24.0", "26.15.1"]) {
         const current = readUserServiceNode({ ...options, runCommand: () => `v${version}\n` });
         expect(current?.supported, version).toBe(true);
-        expect(userServiceNodeProblem(current, "pnpm service:install")).toBeUndefined();
+        expect(userServiceNodeProblem(current, "pnpm service:install", "zh-TW")).toBeUndefined();
       }
     },
   );
@@ -715,14 +725,18 @@ describe("the Node.js a login service runs on", () => {
       repositoryRoot: "/workspace/WorkLog.Ai",
       environment: { HOME: "/tmp/work-intelligence-unsupported" },
     });
-    const text = formatUserServiceStatus(status, {
-      executable: "/opt/n/bin/node",
-      version: "26.14.0",
-      supported: false,
-    });
+    const text = formatUserServiceStatus(
+      status,
+      {
+        executable: "/opt/n/bin/node",
+        version: "26.14.0",
+        supported: false,
+      },
+      "zh-TW",
+    );
     expect(text).toContain("Node.js：/opt/n/bin/node（26.14.0）");
     expect(text).toContain("注意：");
-    expect(formatUserServiceStatus(status)).not.toContain("注意：");
+    expect(formatUserServiceStatus(status, undefined, "zh-TW")).not.toContain("注意：");
   });
 
   // Signals cannot be caught on Windows, where the scheduler ends the runner's process tree instead (as in
