@@ -158,8 +158,9 @@ afterEach(async () => {
 });
 
 describe("#659 M-r2: the name lock between restores and creations (advice-p1x4 X5-X7)", () => {
-  it("P1' (X5): restore B (another process) arrives at each point of A's hold: refused, nothing moved", () => {
-    for (const point of ["<before claim>", ".leaving", "-wal", "-shm", "<close>", "<safety backup>", "<removal>"]) {
+  it.each(["<before claim>", ".leaving", "-wal", "-shm", "<close>", "<safety backup>", "<removal>"])(
+    "P1' (X5): restore B (another process) arrives at A's %s: refused, nothing moved",
+    (point) => {
       const world = place(true);
       let b: unknown;
       const arrive = (): void => {
@@ -194,8 +195,8 @@ describe("#659 M-r2: the name lock between restores and creations (advice-p1x4 X
       expect(a).toMatchObject({ projects: 2, safetyBackup: true });
       expect(projectNames(world.databasePath)).toEqual(["Apiary", "Beehive"]);
       noSplit(`P1' after A's ${point}:`, world);
-    }
-  });
+    },
+  );
 
   // X7 (a). The name is empty under A's hold only with nothing of a set beside it when A restores into a missing
   // database: with a set beside it, the creation's early look refuses it (DATABASE_NEEDS_RECOVERY) before it takes any
