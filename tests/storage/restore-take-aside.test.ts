@@ -71,7 +71,7 @@ function restore(world: RestoreWorld) {
     source: world.source,
     databasePath: world.databasePath,
     upgradeAllowedAt: databaseName(world.databasePath),
-    backupDirectory: world.backupDirectory,
+    backup: { directory: world.backupDirectory },
     initializeStaging,
   });
 }

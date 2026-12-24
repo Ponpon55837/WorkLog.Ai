@@ -67,7 +67,7 @@ it("after backup, write and restore, a save or a selection against the version r
     source: join(backupDirectory, backup.fileName),
     databasePath,
     upgradeAllowedAt: databaseName(databasePath),
-    backupDirectory,
+    backup: { directory: backupDirectory },
     initializeStaging,
   });
   store = open(databasePath);

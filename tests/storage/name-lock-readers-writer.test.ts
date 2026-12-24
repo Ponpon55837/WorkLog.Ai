@@ -165,7 +165,7 @@ function world(mode: "WAL" | "DELETE" = "WAL") {
       source,
       databasePath,
       upgradeAllowedAt: databaseName(databasePath),
-      backupDirectory,
+      backup: { directory: backupDirectory },
       initializeStaging,
     });
   return { sandbox, root, databasePath, source, backupDirectory, restore };
@@ -748,7 +748,7 @@ describe("one T: every X is taken on the name the path stands for, and opens ins
             source: w.source,
             databasePath: link,
             upgradeAllowedAt: databaseName(link),
-            backupDirectory: w.backupDirectory,
+            backup: { directory: w.backupDirectory },
             initializeStaging,
           }),
         ),

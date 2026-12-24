@@ -60,7 +60,7 @@ function restore(world: RestoreWorld, meanwhile: () => void = () => {}): Restore
     source: world.source,
     databasePath: world.databasePath,
     upgradeAllowedAt: databaseName(world.databasePath),
-    backupDirectory: world.backupDirectory,
+    backup: { directory: world.backupDirectory },
     initializeStaging: (db) => {
       initializeStaging(db);
       meanwhile();

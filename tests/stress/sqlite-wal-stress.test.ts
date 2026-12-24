@@ -554,7 +554,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
             databasePath: target,
             upgradeAllowedAt: databaseName(target),
             initializeStaging: (database) => initializeWorkIntelligenceDatabase(database, ":memory:"),
-            backupDirectory: join(sandbox.root, `restored-${snapshot.index}`, "backups"),
+            backup: { directory: join(sandbox.root, `restored-${snapshot.index}`, "backups") },
           });
           const source = new DatabaseSync(snapshot.path, { readOnly: true });
           const copy = new DatabaseSync(target);

@@ -71,7 +71,7 @@ function place(mode: "WAL" | "DELETE") {
     source: b,
     databasePath,
     upgradeAllowedAt: databaseName(databasePath),
-    backupDirectory: join(root, "backups"),
+    backup: { directory: join(root, "backups") },
     initializeStaging,
   });
   const again = new WorkIntelligenceStore(databasePath);

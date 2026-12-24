@@ -114,7 +114,7 @@ describe("#659 M-r2: the holder is killed at each of seven points (advice-p1x5 Y
           source: sources[1],
           databasePath: path,
           upgradeAllowedAt: databaseName(path),
-          backupDirectory,
+          backup: { directory: backupDirectory },
           initializeStaging,
         });
         restored = {

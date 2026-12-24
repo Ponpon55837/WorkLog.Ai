@@ -97,7 +97,7 @@ const restore = (world: Place, source: string) =>
     source,
     databasePath: world.databasePath,
     upgradeAllowedAt: databaseName(world.databasePath),
-    backupDirectory: world.backupDirectory,
+    backup: { directory: world.backupDirectory },
     initializeStaging,
   });
 const elsewhere = (world: Place, source: string) =>
