@@ -33,12 +33,24 @@
       {
         "operation": "^finalize: a key another project holds$",
         "place": "^answer\\.outcome$",
-        "values": [["finalized"], ["idempotency_conflict"]]
+        "values": [
+          [
+            "finalized"
+          ],
+          [
+            "idempotency_conflict"
+          ]
+        ]
       },
       {
         "operation": "^finalize: a key another project holds$",
         "place": "^answer\\.duplicate$",
-        "values": [[true], null]
+        "values": [
+          [
+            true
+          ],
+          null
+        ]
       },
       {
         "entry": "rest",
@@ -62,12 +74,24 @@
       {
         "operation": "same summary, other files$",
         "place": "^answer\\.outcome$",
-        "values": [["finalized"], ["idempotency_conflict"]]
+        "values": [
+          [
+            "finalized"
+          ],
+          [
+            "idempotency_conflict"
+          ]
+        ]
       },
       {
         "operation": "same summary, other files$",
         "place": "^answer\\.duplicate$",
-        "values": [[true], null]
+        "values": [
+          [
+            true
+          ],
+          null
+        ]
       },
       {
         "entry": "rest",
@@ -90,7 +114,14 @@
       {
         "operation": "^finalize: a start record, the same request$",
         "place": "^answer\\.duplicate$",
-        "values": [[true], [false]]
+        "values": [
+          [
+            true
+          ],
+          [
+            false
+          ]
+        ]
       },
       {
         "entry": "rest",
@@ -221,7 +252,14 @@
         "entry": "mcp",
         "operation": "^metadata: a commit prefix",
         "place": "^answer\\.outcome$",
-        "values": [["updated"], ["rejected"]]
+        "values": [
+          [
+            "updated"
+          ],
+          [
+            "rejected"
+          ]
+        ]
       },
       {
         "entry": "mcp",
@@ -661,6 +699,491 @@
         "entry": "file",
         "operation": "^schema$",
         "place": "^sessions\\.request_fingerprint$"
+      }
+    ]
+  },
+  {
+    "id": "unconfirmed-repeat",
+    "entry": "MCP、REST",
+    "operation": "finalize: a finished record, the same request；finalize: a finished record with a masked block, the same request；finalize: a finished record, the same summary, other work 等 5 項",
+    "old": "沒有請求指紋的完成紀錄，同 key 當成重播",
+    "new": "idempotency_conflict，零寫入",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "A finished record that keeps no request to compare (completed by an earlier version, or imported) is never taken as a repeat",
+      "commit": "4e908562"
+    },
+    "match": [
+      {
+        "entry": "mcp",
+        "operation": "^(finalize: a finished record with a masked block, the same request|finalize: a finished record, the same request|finalize: a finished record, the same summary, other work|void: finalize of the voided record)$",
+        "place": "^(answer\\.outcome)$",
+        "values": [
+          [
+            "finalized"
+          ],
+          [
+            "idempotency_conflict"
+          ]
+        ]
+      },
+      {
+        "entry": "mcp",
+        "operation": "^(finalize: a finished record with a masked block, the same request|finalize: a finished record, the same request|finalize: a finished record, the same summary, other work|void: finalize of the voided record)$",
+        "place": "^(answer\\.duplicate)$",
+        "values": [
+          [
+            true
+          ],
+          null
+        ]
+      },
+      {
+        "entry": "rest",
+        "operation": "^(finalize: a finished record with a masked block, the same request|finalize: a finished record, the same request|finalize: a finished record, the same summary, other work)$",
+        "place": "^(answer\\.outcome)$",
+        "values": [
+          [
+            "finalized"
+          ],
+          [
+            "idempotency_conflict"
+          ]
+        ]
+      },
+      {
+        "entry": "rest",
+        "operation": "^(finalize: a finished record with a masked block, the same request|finalize: a finished record, the same request|finalize: a finished record, the same summary, other work)$",
+        "place": "^(answer\\.duplicate)$",
+        "values": [
+          [
+            true
+          ],
+          null
+        ]
+      },
+      {
+        "entry": "rest",
+        "operation": "^(finalize: a finished record, the same request|finalize: a finished record, the same summary, other work)$",
+        "place": "^(answer\\.cause|answer\\.changedFileChangesFollowUp\\.message|answer\\.changedFileChangesFollowUp\\.missingCount|answer\\.changedFileChangesFollowUp\\.missingPaths\\[\\]|answer\\.changedFileChangesFollowUp\\.required|answer\\.changedFileChangesFollowUp\\.sessionId|answer\\.existingSummary|answer\\.idempotencyKey|answer\\.knowledgePageMaintenanceHint|answer\\.reason|answer\\.redactions\\.byKind|answer\\.redactions\\.total|answer\\.relatedOutstandingItems\\.hint|answer\\.relatedOutstandingItems\\.items\\[\\]\\.id|answer\\.relatedOutstandingItems\\.items\\[\\]\\.sourceSessionCompletedAt|answer\\.relatedOutstandingItems\\.items\\[\\]\\.sourceSessionId|answer\\.relatedOutstandingItems\\.items\\[\\]\\.sourceSessionTitle|answer\\.relatedOutstandingItems\\.items\\[\\]\\.text|answer\\.relatedOutstandingItems\\.omitted|answer\\.relatedOutstandingItems\\.total|answer\\.resolvedOutstandingItemIds|answer\\.session\\.changedFileChanges|answer\\.session\\.changedFilesProvenance\\[\\]\\.path|answer\\.session\\.changedFilesProvenance\\[\\]\\.sources\\[\\]|answer\\.session\\.changedFiles\\[\\]|answer\\.session\\.commitSha|answer\\.session\\.completedAt|answer\\.session\\.createdAt|answer\\.session\\.executionStatus|answer\\.session\\.gitBranch|answer\\.session\\.id|answer\\.session\\.idempotencyKey|answer\\.session\\.projectId|answer\\.session\\.projectName|answer\\.session\\.redactionCount|answer\\.session\\.status|answer\\.session\\.summary|answer\\.session\\.title|answer\\.session\\.updatedAt|answer\\.session\\.verification\\.status|answer\\.session\\.workSummary\\.decisions\\[\\]|answer\\.session\\.workSummary\\.nextSteps\\[\\]|answer\\.session\\.workSummary\\.outcomes\\[\\]|answer\\.session\\.workSummary\\.scope\\[\\]|answer\\.session\\.workSummary\\.verification\\[\\]|answer\\.sessionId|answer\\.supersededOutstandingItemIds)$"
+      },
+      {
+        "entry": "rest",
+        "operation": "^(finalize: a finished record with a masked block, the same request)$",
+        "place": "^(answer\\.cause|answer\\.changedFileChangesFollowUp\\.message|answer\\.changedFileChangesFollowUp\\.missingCount|answer\\.changedFileChangesFollowUp\\.missingPaths\\[\\]|answer\\.changedFileChangesFollowUp\\.required|answer\\.changedFileChangesFollowUp\\.sessionId|answer\\.existingSummary|answer\\.idempotencyKey|answer\\.knowledgePageMaintenanceHint|answer\\.reason|answer\\.redactions\\.byKind\\.private_block|answer\\.redactions\\.total|answer\\.relatedOutstandingItems\\.hint|answer\\.relatedOutstandingItems\\.items\\[\\]\\.id|answer\\.relatedOutstandingItems\\.items\\[\\]\\.sourceSessionCompletedAt|answer\\.relatedOutstandingItems\\.items\\[\\]\\.sourceSessionId|answer\\.relatedOutstandingItems\\.items\\[\\]\\.sourceSessionTitle|answer\\.relatedOutstandingItems\\.items\\[\\]\\.text|answer\\.relatedOutstandingItems\\.omitted|answer\\.relatedOutstandingItems\\.total|answer\\.resolvedOutstandingItemIds|answer\\.session\\.changedFileChanges|answer\\.session\\.changedFilesProvenance\\[\\]\\.path|answer\\.session\\.changedFilesProvenance\\[\\]\\.sources\\[\\]|answer\\.session\\.changedFiles\\[\\]|answer\\.session\\.commitSha|answer\\.session\\.completedAt|answer\\.session\\.createdAt|answer\\.session\\.executionStatus|answer\\.session\\.gitBranch|answer\\.session\\.id|answer\\.session\\.idempotencyKey|answer\\.session\\.projectId|answer\\.session\\.projectName|answer\\.session\\.redactionCount|answer\\.session\\.status|answer\\.session\\.summary|answer\\.session\\.title|answer\\.session\\.updatedAt|answer\\.session\\.verification\\.status|answer\\.session\\.workSummary\\.decisions\\[\\]|answer\\.session\\.workSummary\\.nextSteps\\[\\]|answer\\.session\\.workSummary\\.outcomes\\[\\]|answer\\.session\\.workSummary\\.scope\\[\\]|answer\\.session\\.workSummary\\.verification\\[\\]|answer\\.sessionId|answer\\.supersededOutstandingItemIds)$"
+      },
+      {
+        "entry": "rest",
+        "operation": "^(finalize: a finished record, another summary)$",
+        "place": "^(answer\\.cause)$"
+      }
+    ]
+  },
+  {
+    "id": "unconfirmed-repeat-no-replacing-tool",
+    "entry": "REST",
+    "operation": "finalize: a finished record, another summary",
+    "old": "摘要不同時建議改摘要的工具",
+    "new": "無法確認的紀錄不建議會覆蓋文字的工具",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "A finished record that keeps no request to compare (completed by an earlier version, or imported) is never taken as a repeat",
+      "commit": "65f99dc0"
+    },
+    "match": [
+      {
+        "entry": "rest",
+        "operation": "^(finalize: a finished record, another summary)$",
+        "place": "^(answer\\.suggestedTool)$"
+      }
+    ]
+  },
+  {
+    "id": "knowledge-key-other-content",
+    "entry": "MCP、REST",
+    "operation": "knowledge: an old key, another body (the stored text stays)",
+    "old": "同 key 不同內容答 duplicate: true，新內容被丟掉",
+    "new": "idempotency_conflict，零寫入",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "`work_record_knowledge` sent again with its `idempotencyKey` but other content",
+      "commit": "d7b6f49d"
+    },
+    "match": [
+      {
+        "entry": "mcp",
+        "operation": "^(knowledge: an old key, another body \\(the stored text stays\\))$",
+        "place": "^(answer\\.outcome)$",
+        "values": [
+          [
+            "knowledge_recorded"
+          ],
+          [
+            "idempotency_conflict"
+          ]
+        ]
+      },
+      {
+        "entry": "mcp",
+        "operation": "^(knowledge: an old key, another body \\(the stored text stays\\))$",
+        "place": "^(answer\\.duplicate)$",
+        "values": [
+          [
+            true
+          ],
+          null
+        ]
+      },
+      {
+        "entry": "rest",
+        "operation": "^(knowledge: an old key, another body \\(the stored text stays\\))$",
+        "place": "^(answer\\.outcome)$",
+        "values": [
+          [
+            "knowledge_recorded"
+          ],
+          [
+            "idempotency_conflict"
+          ]
+        ]
+      },
+      {
+        "entry": "rest",
+        "operation": "^(knowledge: an old key, another body \\(the stored text stays\\))$",
+        "place": "^(answer\\.duplicate)$",
+        "values": [
+          [
+            true
+          ],
+          null
+        ]
+      },
+      {
+        "entry": "mcp",
+        "operation": "^(knowledge: an old key, another body \\(the stored text stays\\))$",
+        "place": "^(answer\\.knowledge\\.createdAt|answer\\.knowledge\\.id|answer\\.knowledge\\.status|answer\\.knowledge\\.updatedAt)$"
+      },
+      {
+        "entry": "rest",
+        "operation": "^(knowledge: an old key, another body \\(the stored text stays\\))$",
+        "place": "^(answer\\.knowledge\\.appliesTo|answer\\.knowledge\\.body|answer\\.knowledge\\.createdAt|answer\\.knowledge\\.id|answer\\.knowledge\\.idempotencyKey|answer\\.knowledge\\.kind|answer\\.knowledge\\.projectId|answer\\.knowledge\\.projectName|answer\\.knowledge\\.references|answer\\.knowledge\\.sessionId|answer\\.knowledge\\.status|answer\\.knowledge\\.tags|answer\\.knowledge\\.title|answer\\.knowledge\\.updatedAt|answer\\.reason|answer\\.redactions\\.byKind|answer\\.redactions\\.total)$"
+      }
+    ]
+  },
+  {
+    "id": "knowledge-evidence-page-receipt",
+    "entry": "MCP",
+    "operation": "void: evidence；void: the evidence is restored；evidence: the run the older release attached 等 12 項",
+    "old": "回傳整筆紀錄與文字",
+    "new": "固定上限的回條：id、狀態、時間與代碼",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "The MCP responses that write evidence, diagrams, Knowledge items and Knowledge pages are receipts with a proven upper bound",
+      "commit": "70bd2a6b"
+    },
+    "match": [
+      {
+        "entry": "mcp",
+        "operation": "^(void: evidence)$",
+        "place": "^(answer\\.evidence\\.kind|answer\\.evidence\\.projectId|answer\\.evidence\\.reference|answer\\.evidence\\.sessionId|answer\\.evidence\\.summary|answer\\.evidence\\.voided\\.at|answer\\.evidence\\.voided\\.reason|answer\\.evidence\\.voidedAt|answer\\.redactions\\.byKind|answer\\.redactions\\.total)$"
+      },
+      {
+        "entry": "mcp",
+        "operation": "^(evidence: the run the older release attached|void: the evidence is restored)$",
+        "place": "^(answer\\.evidence\\.kind|answer\\.evidence\\.projectId|answer\\.evidence\\.reference|answer\\.evidence\\.sessionId|answer\\.evidence\\.summary|answer\\.redactions\\.byKind|answer\\.redactions\\.total)$"
+      },
+      {
+        "entry": "mcp",
+        "operation": "^(knowledge: an old item is corrected|knowledge: an old key, another body \\(the stored text stays\\)|knowledge: an old key, the same request)$",
+        "place": "^(answer\\.knowledge\\.appliesTo|answer\\.knowledge\\.body|answer\\.knowledge\\.idempotencyKey|answer\\.knowledge\\.kind|answer\\.knowledge\\.projectId|answer\\.knowledge\\.projectName|answer\\.knowledge\\.references|answer\\.knowledge\\.sessionId|answer\\.knowledge\\.tags|answer\\.knowledge\\.title|answer\\.redactions\\.byKind|answer\\.redactions\\.total)$"
+      },
+      {
+        "entry": "mcp",
+        "operation": "^(knowledge: a new item supersedes an old one|knowledge: the same again)$",
+        "place": "^(answer\\.knowledge\\.appliesTo|answer\\.knowledge\\.body|answer\\.knowledge\\.idempotencyKey|answer\\.knowledge\\.kind|answer\\.knowledge\\.projectId|answer\\.knowledge\\.projectName|answer\\.knowledge\\.references|answer\\.knowledge\\.supersedesId|answer\\.knowledge\\.tags|answer\\.knowledge\\.title|answer\\.redactions\\.byKind|answer\\.redactions\\.total)$"
+      },
+      {
+        "entry": "mcp",
+        "operation": "^(knowledge: the superseded item is made active)$",
+        "place": "^(answer\\.knowledgeId)$"
+      },
+      {
+        "entry": "mcp",
+        "operation": "^(page: a key of the older release|page: saved over an old version|page: the same again)$",
+        "place": "^(answer\\.page\\.createdAt|answer\\.page\\.id|answer\\.page\\.lastAuthor|answer\\.page\\.projectId|answer\\.page\\.question|answer\\.page\\.sections\\[\\]\\.content|answer\\.page\\.sections\\[\\]\\.heading|answer\\.page\\.sections\\[\\]\\.sourceSessionIds\\[\\]|answer\\.page\\.sourcedThrough|answer\\.page\\.title|answer\\.page\\.updatedAt|answer\\.warnings\\[\\])$"
+      }
+    ]
+  },
+  {
+    "id": "handoff-import-receipt",
+    "entry": "MCP",
+    "operation": "handoff: import of a file imported before；handoff: a new file；handoff: the new file again 等 4 項",
+    "old": "回傳 Session 紀錄、預覽項目與路徑",
+    "new": "固定上限的回條：筆數、id 與位置",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "The MCP response of `work_import_handoffs` is a receipt of at most 17,966 characters",
+      "commit": "31a55185"
+    },
+    "match": [
+      {
+        "entry": "mcp",
+        "operation": "^(handoff: import of a file imported before|handoff: the new file again)$",
+        "place": "^(answer\\.existingSessionIds\\[\\]|answer\\.failures|answer\\.imported|answer\\.project\\.createdAt|answer\\.project\\.id|answer\\.project\\.lastIngestedAt|answer\\.project\\.name|answer\\.project\\.rootPath|answer\\.project\\.status|answer\\.project\\.updatedAt|answer\\.selected|answer\\.selectedCount|answer\\.skipped\\.already_imported\\[\\]|answer\\.skipped\\[\\]\\.changedFiles|answer\\.skipped\\[\\]\\.changedFilesStatus|answer\\.skipped\\[\\]\\.decision|answer\\.skipped\\[\\]\\.detail|answer\\.skipped\\[\\]\\.existingSessionId|answer\\.skipped\\[\\]\\.reason|answer\\.skipped\\[\\]\\.sourcePath|answer\\.skipped\\[\\]\\.summaryPreview|answer\\.skipped\\[\\]\\.title|answer\\.skipped\\[\\]\\.verificationStatus)$"
+      },
+      {
+        "entry": "mcp",
+        "operation": "^(handoff: a new file)$",
+        "place": "^(answer\\.failures|answer\\.imported|answer\\.imported\\[\\]\\.changedFileChanges|answer\\.imported\\[\\]\\.changedFiles|answer\\.imported\\[\\]\\.changedFilesProvenance|answer\\.imported\\[\\]\\.completedAt|answer\\.imported\\[\\]\\.createdAt|answer\\.imported\\[\\]\\.executionStatus|answer\\.imported\\[\\]\\.externalSessionId|answer\\.imported\\[\\]\\.id|answer\\.imported\\[\\]\\.idempotencyKey|answer\\.imported\\[\\]\\.projectId|answer\\.imported\\[\\]\\.projectName|answer\\.imported\\[\\]\\.redactionCount|answer\\.imported\\[\\]\\.status|answer\\.imported\\[\\]\\.summary|answer\\.imported\\[\\]\\.title|answer\\.imported\\[\\]\\.updatedAt|answer\\.imported\\[\\]\\.verification\\.status|answer\\.imported\\[\\]\\.verification\\.summary|answer\\.project\\.createdAt|answer\\.project\\.id|answer\\.project\\.lastIngestedAt|answer\\.project\\.name|answer\\.project\\.rootPath|answer\\.project\\.status|answer\\.project\\.updatedAt|answer\\.selected|answer\\.selectedCount|answer\\.sessionIds\\[\\]|answer\\.skipped)$"
+      },
+      {
+        "entry": "mcp",
+        "operation": "^(handoff: both files after they changed)$",
+        "place": "^(answer\\.existingSessionIds\\[\\]|answer\\.failures|answer\\.imported|answer\\.project\\.createdAt|answer\\.project\\.id|answer\\.project\\.lastIngestedAt|answer\\.project\\.name|answer\\.project\\.rootPath|answer\\.project\\.status|answer\\.project\\.updatedAt|answer\\.selected|answer\\.selectedCount|answer\\.skipped\\.already_imported\\[\\]|answer\\.skipped\\.changed_since_import\\[\\]|answer\\.skipped\\[\\]\\.changedFiles|answer\\.skipped\\[\\]\\.changedFilesStatus|answer\\.skipped\\[\\]\\.decision|answer\\.skipped\\[\\]\\.existingSessionId|answer\\.skipped\\[\\]\\.sourcePath|answer\\.skipped\\[\\]\\.summaryPreview|answer\\.skipped\\[\\]\\.title|answer\\.skipped\\[\\]\\.verificationStatus)$"
+      }
+    ]
+  },
+  {
+    "id": "handoff-import-positions",
+    "entry": "REST",
+    "operation": "handoff: a new file；handoff: both files again",
+    "old": "沒有 positions",
+    "new": "REST 加上 positions",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "REST keeps every field and adds `positions`",
+      "commit": "31a55185"
+    },
+    "match": [
+      {
+        "entry": "rest",
+        "operation": "^(handoff: a new file)$",
+        "place": "^(answer\\.positions\\.failures|answer\\.positions\\.imported\\[\\]\\[\\]|answer\\.positions\\.skipped)$"
+      },
+      {
+        "entry": "rest",
+        "operation": "^(handoff: both files again)$",
+        "place": "^(answer\\.positions\\.failures|answer\\.positions\\.imported|answer\\.positions\\.skipped\\[\\]\\[\\])$"
+      }
+    ]
+  },
+  {
+    "id": "void-receipt",
+    "entry": "MCP",
+    "operation": "void: a Session；void: the same again；void: the Session is restored",
+    "old": "回傳整筆紀錄",
+    "new": "固定上限的回條：固定形狀的 session 與遮蔽筆數",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "The MCP responses of `work_void_session` and `work_link_sessions` are receipts with a proven upper bound",
+      "commit": "91b61762"
+    },
+    "match": [
+      {
+        "entry": "mcp",
+        "operation": "^(void: a Session|void: the same again)$",
+        "place": "^(answer\\.redactions\\.byKind|answer\\.redactions\\.total|answer\\.session\\.changedFileChanges\\[\\]\\.path|answer\\.session\\.changedFileChanges\\[\\]\\.status|answer\\.session\\.changedFilesCount|answer\\.session\\.changedFilesProvenance\\[\\]\\.path|answer\\.session\\.changedFilesProvenance\\[\\]\\.sources\\[\\]|answer\\.session\\.changedFiles\\[\\]|answer\\.session\\.commitSha|answer\\.session\\.createdAt|answer\\.session\\.gitBranch|answer\\.session\\.idempotencyKey|answer\\.session\\.projectId|answer\\.session\\.projectName|answer\\.session\\.redactionCount|answer\\.session\\.status|answer\\.session\\.summary|answer\\.session\\.title|answer\\.session\\.verification\\.status|answer\\.session\\.verificationStatus|answer\\.session\\.voided\\.at|answer\\.session\\.voided\\.reason|answer\\.session\\.voidedAt|answer\\.session\\.workSummary\\.decisions\\[\\]|answer\\.session\\.workSummary\\.nextSteps\\[\\]|answer\\.session\\.workSummary\\.outcomes\\[\\]|answer\\.session\\.workSummary\\.scope\\[\\]|answer\\.session\\.workSummary\\.verification\\[\\])$"
+      },
+      {
+        "entry": "mcp",
+        "operation": "^(void: the Session is restored)$",
+        "place": "^(answer\\.redactions\\.byKind|answer\\.redactions\\.total|answer\\.session\\.changedFileChanges\\[\\]\\.path|answer\\.session\\.changedFileChanges\\[\\]\\.status|answer\\.session\\.changedFilesCount|answer\\.session\\.changedFilesProvenance\\[\\]\\.path|answer\\.session\\.changedFilesProvenance\\[\\]\\.sources\\[\\]|answer\\.session\\.changedFiles\\[\\]|answer\\.session\\.commitSha|answer\\.session\\.createdAt|answer\\.session\\.gitBranch|answer\\.session\\.idempotencyKey|answer\\.session\\.projectId|answer\\.session\\.projectName|answer\\.session\\.redactionCount|answer\\.session\\.status|answer\\.session\\.summary|answer\\.session\\.title|answer\\.session\\.verification\\.status|answer\\.session\\.verificationStatus|answer\\.session\\.workSummary\\.decisions\\[\\]|answer\\.session\\.workSummary\\.nextSteps\\[\\]|answer\\.session\\.workSummary\\.outcomes\\[\\]|answer\\.session\\.workSummary\\.scope\\[\\]|answer\\.session\\.workSummary\\.verification\\[\\])$"
+      }
+    ]
+  },
+  {
+    "id": "update-receipt",
+    "entry": "MCP",
+    "operation": "metadata: a start after the completion；summary: replaced；summary: the same again 等 11 項",
+    "old": "回傳儲存值與句子",
+    "new": "固定上限的回條：代碼、筆數與位置",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "The MCP responses of `work_update_session_metadata`, `_summary`, `_title` and `_work_summary` are receipts with a proven upper bound",
+      "commit": "bbee217a"
+    },
+    "match": [
+      {
+        "entry": "mcp",
+        "operation": "^(metadata: a start after the completion)$",
+        "place": "^(answer\\.timestampWarnings\\[\\])$"
+      },
+      {
+        "entry": "mcp",
+        "operation": "^(summary: a key of the older release|summary: replaced|summary: the same again|work summary: a key of the older release|work summary: replaced|work summary: the same again)$",
+        "place": "^(answer\\.mode)$"
+      },
+      {
+        "entry": "mcp",
+        "operation": "^(summary: other text under the same key|work summary: other text under the same key)$",
+        "place": "^(answer\\.cause|answer\\.idempotencyKey|answer\\.reason|answer\\.sessionId)$"
+      },
+      {
+        "entry": "mcp",
+        "operation": "^(summary: a key of the older release, other text|work summary: a key of the older release, other text)$",
+        "place": "^(answer\\.cause|answer\\.idempotencyKey|answer\\.sessionId)$"
+      }
+    ]
+  },
+  {
+    "id": "list-write-receipt",
+    "entry": "MCP",
+    "operation": "open items: resolved by a Session；open items: the same again；open items: replaced by the next steps 等 4 項",
+    "old": "回傳送出的 id 與儲存的文字",
+    "new": "筆數、伺服器建立的 id 與代碼對位置",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "The MCP responses of the four writes that take a list are receipts with a proven upper bound",
+      "commit": "0ef33e22"
+    },
+    "match": [
+      {
+        "entry": "mcp",
+        "operation": "^(open items: an id that is not there|open items: replaced by the next steps|open items: resolved by a Session)$",
+        "place": "^(answer\\.duplicate)$",
+        "values": [
+          null,
+          [
+            false
+          ]
+        ]
+      },
+      {
+        "entry": "mcp",
+        "operation": "^(open items: resolved by a Session)$",
+        "place": "^(answer\\.alreadyApplied|answer\\.resolved|answer\\.resolvedOutstandingItemIds\\[\\]|answer\\.sessionId|answer\\.superseded|answer\\.supersededOutstandingItemIds)$"
+      },
+      {
+        "entry": "mcp",
+        "operation": "^(open items: the same again)$",
+        "place": "^(answer\\.alreadyApplied|answer\\.alreadyAppliedIds\\[\\]|answer\\.resolved|answer\\.resolvedOutstandingItemIds|answer\\.sessionId|answer\\.superseded|answer\\.supersededOutstandingItemIds)$"
+      },
+      {
+        "entry": "mcp",
+        "operation": "^(open items: replaced by the next steps)$",
+        "place": "^(answer\\.alreadyApplied|answer\\.resolved|answer\\.resolvedOutstandingItemIds|answer\\.sessionId|answer\\.superseded|answer\\.supersededOutstandingItemIds\\[\\])$"
+      },
+      {
+        "entry": "mcp",
+        "operation": "^(open items: an id that is not there)$",
+        "place": "^(answer\\.alreadyApplied|answer\\.idRule|answer\\.outstandingItemWarnings\\.hint|answer\\.outstandingItemWarnings\\.message|answer\\.outstandingItemWarnings\\.reasons\\[\\]\\.code|answer\\.outstandingItemWarnings\\.reasons\\[\\]\\.id|answer\\.outstandingItemWarnings\\.reasons\\[\\]\\.list|answer\\.outstandingItemWarnings\\.unresolvedIds\\[\\]|answer\\.outstandingItemWarnings\\.unsupersededIds|answer\\.resolved|answer\\.resolvedOutstandingItemIds|answer\\.sessionId|answer\\.superseded|answer\\.supersededOutstandingItemIds|answer\\.unchanged\\.resolvedOutstandingItemIds\\.not_found\\[\\])$"
+      }
+    ]
+  },
+  {
+    "id": "write-cause-codes",
+    "entry": "REST",
+    "operation": "metadata: a start after the completion；summary: other text under the same key；work summary: other text under the same key 等 5 項",
+    "old": "原因只寫在句子裡",
+    "new": "REST 在句子旁加代碼",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "The answers of Session writes carry a code beside each sentence that names a cause, in the REST API as well",
+      "commit": "8cc9283e"
+    },
+    "match": [
+      {
+        "entry": "rest",
+        "operation": "^(metadata: a start after the completion)$",
+        "place": "^(answer\\.timestampWarningCodes\\[\\])$"
+      },
+      {
+        "entry": "rest",
+        "operation": "^(summary: a key of the older release, other text|summary: other text under the same key|work summary: a key of the older release, other text|work summary: other text under the same key)$",
+        "place": "^(answer\\.cause)$"
+      }
+    ]
+  },
+  {
+    "id": "schema-page-basis",
+    "entry": "FILE",
+    "operation": "schema",
+    "old": "沒有欄位",
+    "new": "schema 72 加上閱讀起點與審閱依據",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "Schema 72 fills in the position of every written page and adds columns that later steps of this change use",
+      "commit": "0f56cd81"
+    },
+    "match": [
+      {
+        "operation": "^(schema)$",
+        "place": "^(knowledge_page_versions\\.read_from_completed_at|knowledge_page_versions\\.read_from_session_id|knowledge_pages\\.review_basis_json)$"
+      }
+    ]
+  },
+  {
+    "id": "page-stored-position",
+    "entry": "REST",
+    "operation": "page: edited from the version that is stored",
+    "old": "Web 編輯時由已核對的 Session 推算位置，沒有就清空",
+    "new": "位置存在頁面上，編輯後保留",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "A Knowledge page now stores its check position and no longer derives it from the checked Session",
+      "commit": "0f56cd81"
+    },
+    "match": [
+      {
+        "entry": "rest",
+        "operation": "^(page: edited from the version that is stored)$",
+        "place": "^(file\\.knowledge_pages\\.changed\\.covered_through_completed_at)$"
+      }
+    ]
+  },
+  {
+    "id": "schema-retired-item",
+    "entry": "FILE",
+    "operation": "schema",
+    "old": "沒有欄位",
+    "new": "schema 73 記錄一列是否仍在 Session 的清單裡",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "The database upgrade records which outstanding items are in their Session's current `nextSteps` list (schema 73)",
+      "commit": "c6ecf0da"
+    },
+    "match": [
+      {
+        "operation": "^(schema)$",
+        "place": "^(outstanding_items\\.retired_at)$"
+      }
+    ]
+  },
+  {
+    "id": "retired-item-position",
+    "entry": "MCP、REST",
+    "operation": "work summary: replaced",
+    "old": "離開清單的列留在原位置",
+    "new": "移到清單之後，位置不重複",
+    "classification": "expected",
+    "basis": {
+      "file": "CHANGELOG.md",
+      "quote": "The database upgrade records which outstanding items are in their Session's current `nextSteps` list (schema 73)",
+      "commit": "c6ecf0da"
+    },
+    "match": [
+      {
+        "entry": "mcp",
+        "operation": "^(work summary: replaced)$",
+        "place": "^(file\\.outstanding_items\\.changed\\.position)$"
+      },
+      {
+        "entry": "rest",
+        "operation": "^(work summary: replaced)$",
+        "place": "^(file\\.outstanding_items\\.changed\\.position)$"
       }
     ]
   }
