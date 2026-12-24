@@ -14,12 +14,22 @@ import {
   writeSync,
 } from "node:fs";
 import { dirname, posix, win32 } from "node:path";
+import { SETUP_TEXT } from "./setup-text.js";
 import type { ReadFileResult } from "./types.js";
 
 export class FingerprintMismatchError extends Error {
   constructor(readonly path: string) {
     super("fingerprint-mismatch");
     this.name = "FingerprintMismatchError";
+  }
+}
+
+export class UnsafeReadError extends Error {
+  constructor(
+    readonly path: string,
+    cause: unknown,
+  ) {
+    super(`unsafe read: ${path}`, { cause });
   }
 }
 
@@ -45,14 +55,14 @@ export function readRegularFile(path: string): ReadFileResult {
   try {
     const stats = lstatSync(path);
     if (!stats.isFile() || stats.isSymbolicLink()) {
-      return { bytes: null, mode: 0o600, conflict: `${path} 不是一般檔案，保留且拒絕修改。` };
+      return { bytes: null, mode: 0o600, conflict: (language) => SETUP_TEXT.fileNotRegular[language]({ path }) };
     }
     return { bytes: readFileSync(path), mode: stats.mode & 0o777 };
   } catch (error) {
     if (JSON_OBJECT(error) && error.code === "ENOENT") {
       return { bytes: null, mode: 0o600 };
     }
-    return { bytes: null, mode: 0o600, conflict: `無法讀取 ${path}，保留且拒絕修改。` };
+    return { bytes: null, mode: 0o600, conflict: (language) => SETUP_TEXT.fileUnreadable[language]({ path }) };
   }
 }
 
@@ -86,7 +96,7 @@ export function readCurrent(path: string): Buffer | null {
     return readFileSync(path);
   } catch (error) {
     if (JSON_OBJECT(error) && error.code === "ENOENT") return null;
-    throw new Error(`套用前無法安全讀取 ${path}。`, { cause: error });
+    throw new UnsafeReadError(path, error);
   }
 }
 

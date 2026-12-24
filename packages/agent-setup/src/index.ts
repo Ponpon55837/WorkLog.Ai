@@ -74,6 +74,7 @@ export {
   type AgentSetupJournalRead,
 } from "./journal.js";
 export { createAgentSetupPlan, inspectAgentSkillCopies, inspectCodexHooksFeature } from "./plan.js";
+export { agentSkillFindingText } from "./setup-text.js";
 export {
   claudePluginEnabled,
   codexPluginEnabled,

@@ -38,6 +38,7 @@ import {
 } from "./database-inspection.js";
 import {
   classifyMcpRegistration,
+  agentSkillFindingText,
   inspectAgentSkillCopies,
   inspectHookInstallation,
   type AgentSetupFinding,
@@ -46,6 +47,7 @@ import {
   type HookInstallation,
   unknownHookInstallation,
 } from "@work-intelligence/agent-setup";
+import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 
 const ROOT_DIRECTORY = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const PACKAGE_MANAGER_SCHEMA = z.string().regex(/^pnpm@\d+\.\d+\.\d+(?:\+.*)?$/);
@@ -1089,6 +1091,7 @@ export async function collectDoctorFindings(
   }
 
   const agentInspection = inspectAgentConnectionDetails({ homeDirectory, repositoryRoot, environment });
+  const language = processLanguage(environment);
   const { skillFindings, globalHooks, claudeHookExists, codexHookExists } = agentInspection;
   const claudeMcp = agentInspection.claudeMcp;
   const codexMcp = agentInspection.codexMcp;
@@ -1170,7 +1173,7 @@ export async function collectDoctorFindings(
       findings,
       finding.state === "current" ? "ok" : "warning",
       title,
-      finding.detail,
+      agentSkillFindingText(finding.reason, language),
       finding.state === "current" ? undefined : `執行 ${cmd("setup:agents")} 預覽並依提示安裝或更新 skill。`,
     );
   }

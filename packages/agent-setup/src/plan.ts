@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, posix, resolve, win32 } from "node:path";
+import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { adoptClaudeMcp, adoptCodexToml, adoptHooks, createAdoptContext, type AdoptContext } from "./adopt.js";
 import { mcpRegistrationKind, isLauncherMcpRegistration } from "./commands.js";
 import {
@@ -20,10 +21,18 @@ import {
 } from "./files.js";
 import { getClaudeHookSpecs, getClaudeMcpSpec, getCodexHookSpecs } from "./hook-specs.js";
 import { inspectAgentRegistrations } from "./inspect.js";
-import { parseJsonFile, removeJsonSpec, addJsonSpec, serializeJson, equalValue } from "./json-config.js";
+import {
+  parseJsonFile,
+  removeJsonSpec,
+  addJsonSpec,
+  serializeJson,
+  equalValue,
+  type RemovalConflict,
+} from "./json-config.js";
 import { entryIndex, manifestPath, parseManifest, removeEntry, setEntry } from "./manifest.js";
 import { normalizePlanOptions, targetPath } from "./paths.js";
 import { readClaudePluginEnabled, readCodexPluginEnabled } from "./plugins.js";
+import { SETUP_TEXT } from "./setup-text.js";
 import { codexHooksFeatureFromToml } from "./toml.js";
 import type {
   AgentSetupComponentId,
@@ -106,9 +115,14 @@ export function stageMutation(
   };
   if (before) mutation.backupPath = backupPathFor(path, before, options.now ?? new Date());
   plan.mutations.push(mutation);
-  const verb = after === null ? "移除" : before ? "更新" : "建立";
+  const change = after === null ? "delete" : before ? "update" : "create";
   plan.actions.push(
-    `${verb} ${label}：${displayPath(path, options.homeDirectory)}${mutation.backupPath ? `（備份：${displayPath(mutation.backupPath, options.homeDirectory)}）` : ""}`,
+    SETUP_TEXT.fileChange[plan.language]({
+      change,
+      label,
+      path: displayPath(path, options.homeDirectory),
+      ...(mutation.backupPath ? { backup: displayPath(mutation.backupPath, options.homeDirectory) } : {}),
+    }),
   );
 }
 
@@ -127,21 +141,25 @@ function unsafeInDoubleQuotes(value: string, platform: NodeJS.Platform): boolean
  * The launcher command starts with a quoted `.cmd` path, so cmd.exe's quote stripping also makes `^`, `&` and `!` unsafe
  * there; a plain `node "…"` command does not meet that rule.
  */
-function launcherShimConflict(shimPath: string, platform: NodeJS.Platform): string | undefined {
+function launcherShimConflict(
+  shimPath: string,
+  platform: NodeJS.Platform,
+  language: DisplayLanguage,
+): string | undefined {
   const windows = platform === "win32";
   if (!(windows ? win32 : posix).isAbsolute(shimPath)) {
-    return "launcher-shim-not-absolute：launcher shim 路徑必須是絕對路徑；保留且拒絕修改。";
+    return SETUP_TEXT.shimNotAbsolute[language]();
   }
   if (windows && !/^[A-Za-z]:[\\/]/.test(shimPath)) {
-    return "launcher-shim-not-drive-path：launcher shim 路徑必須是 X:\\ 磁碟路徑，不接受 UNC 或裝置路徑；保留且拒絕修改。";
+    return SETUP_TEXT.shimNotDrivePath[language]();
   }
   if (unsafeInDoubleQuotes(shimPath, platform) || /[!^&]/.test(shimPath)) {
-    return "launcher-shim-unsafe-characters：launcher shim 路徑含有會破壞或注入 hook 指令的字元；保留且拒絕修改。";
+    return SETUP_TEXT.shimUnsafeCharacters[language]();
   }
   const name = (windows ? win32 : posix).basename(shimPath);
   const allowed = [...LAUNCHER_SHIM_BASENAMES].filter((basename) => basename.endsWith(".cmd") === windows);
   if (!allowed.includes(windows ? name.toLowerCase() : name)) {
-    return "launcher-shim-name-invalid：launcher shim 檔名不是固定的 work-intelligence-launcher shim；保留且拒絕修改。";
+    return SETUP_TEXT.shimNameInvalid[language]();
   }
   return undefined;
 }
@@ -151,13 +169,17 @@ function launcherShimConflict(shimPath: string, platform: NodeJS.Platform): stri
  * literal. A UNC path is refused because Git Bash reads the leading `\\\\` inside double quotes as one `\\`.
  * @internal test-only
  */
-export function checkoutHookScriptConflict(scriptPath: string, platform: NodeJS.Platform): string | undefined {
+export function checkoutHookScriptConflict(
+  scriptPath: string,
+  platform: NodeJS.Platform,
+  language: DisplayLanguage,
+): string | undefined {
   if (platform !== "win32") return undefined;
   if (!/^[A-Za-z]:[\\/]/.test(scriptPath)) {
-    return `hook-script-not-drive-path：hook 指令稿路徑必須是 X:\\ 磁碟路徑，不接受 UNC 或裝置路徑（${scriptPath}）；保留且拒絕修改。`;
+    return SETUP_TEXT.hookScriptNotDrivePath[language]({ scriptPath });
   }
   if (unsafeInDoubleQuotes(scriptPath, platform)) {
-    return `hook-script-unsafe-characters：hook 指令稿路徑含有 $、反引號、%、雙引號（" 或 “ ” „）或控制字元，執行 hook 的 shell 會改寫路徑（${scriptPath}）；請把 WorkLog.Ai 移到名稱不含這些字元的資料夾，或改用桌面 App 安裝 Agent 連線；保留且拒絕修改。`;
+    return SETUP_TEXT.hookScriptUnsafeCharacters[language]({ scriptPath });
   }
   return undefined;
 }
@@ -165,8 +187,6 @@ export function checkoutHookScriptConflict(scriptPath: string, platform: NodeJS.
 export function addConflict(plan: AgentSetupPlan, message: string): void {
   if (!plan.conflicts.includes(message)) plan.conflicts.push(message);
 }
-
-const ADOPT_REQUIRES_LAUNCHER = "adopt-requires-launcher：改由桌面 App 管理只能搭配 launcher 目標；保留且拒絕修改。";
 
 function registrationKind(value: unknown, options: AgentSetupPlanOptions): "launcher" | "direct" | "other" {
   if (options.target?.kind === "launcher") {
@@ -177,21 +197,23 @@ function registrationKind(value: unknown, options: AgentSetupPlanOptions): "laun
 
 /** @internal test-only */
 export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
-  const plan: AgentSetupPlan = { mode: "install", actions: [], conflicts: [], mutations: [], findings: [] };
+  const { language } = options;
+  const plan: AgentSetupPlan = { mode: "install", language, actions: [], conflicts: [], mutations: [], findings: [] };
   options = normalizePlanOptions(options);
   const homeDirectory = options.homeDirectory;
   const repositoryRoot = options.repositoryRoot;
   const launcherTarget = options.target?.kind === "launcher" ? options.target : undefined;
   if (launcherTarget) {
     const platform = options.platform ?? process.platform;
-    const shimConflict = launcherShimConflict(launcherTarget.shimPath, platform);
+    const shimConflict = launcherShimConflict(launcherTarget.shimPath, platform, language);
     if (shimConflict) addConflict(plan, shimConflict);
   } else {
-    if (options.adopt) addConflict(plan, ADOPT_REQUIRES_LAUNCHER);
+    if (options.adopt) addConflict(plan, SETUP_TEXT.adoptRequiresLauncher[language]());
     for (const script of ["finalize-reminder.js", "codex-finalize-reminder.js"]) {
       const conflict = checkoutHookScriptConflict(
         join(repositoryRoot, "apps", "mcp", "dist", script),
         options.platform ?? process.platform,
+        language,
       );
       if (conflict) addConflict(plan, conflict);
     }
@@ -202,15 +224,15 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
       "apps/mcp/dist/codex-finalize-reminder.js",
     ]) {
       if (!existsSync(join(repositoryRoot, relativePath))) {
-        addConflict(plan, `缺少 ${relativePath}；請先執行 pnpm build，再重新預覽。`);
+        addConflict(plan, SETUP_TEXT.missingBuild[language]({ relativePath }));
       }
     }
   }
   const manifestTarget = manifestPath(homeDirectory);
   const manifestFile = readRegularFile(manifestTarget);
-  if (manifestFile.conflict) addConflict(plan, manifestFile.conflict);
+  if (manifestFile.conflict) addConflict(plan, manifestFile.conflict(language));
   const parsedManifest = parseManifest(manifestFile.bytes);
-  if (parsedManifest.conflict) addConflict(plan, parsedManifest.conflict);
+  if (parsedManifest.conflict) addConflict(plan, parsedManifest.conflict(language));
   if (
     parsedManifest.manifest.components.length > 0 &&
     ((parsedManifest.manifest.codexHomeDirectory &&
@@ -218,10 +240,7 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
       (parsedManifest.manifest.claudeConfigDirectory &&
         parsedManifest.manifest.claudeConfigDirectory !== options.claudeConfigDirectory))
   ) {
-    addConflict(
-      plan,
-      "安裝時使用的 CODEX_HOME 或 CLAUDE_CONFIG_DIR 已變更；請先用原設定解除安裝，避免操作到其他設定目錄。",
-    );
+    addConflict(plan, SETUP_TEXT.directoriesChanged[language]());
   }
   const components = parsedManifest.manifest.components;
   const platform = options.platform ?? process.platform;
@@ -230,11 +249,11 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     const labels = new Map<AgentSetupComponentId, string>(
       [...getClaudeHookSpecs(options, platform), ...getCodexHookSpecs(options, platform)].map((spec) => [
         spec.id,
-        spec.label,
+        spec.label(language),
       ]),
     );
-    labels.set("claudeMcp", "Claude MCP 註冊");
-    labels.set("codexMcp", "Codex MCP 註冊");
+    labels.set("claudeMcp", SETUP_TEXT.claudeMcpLabel[language]());
+    labels.set("codexMcp", SETUP_TEXT.codexMcpLabel[language]());
     plan.adopted = [];
     adoptContext = createAdoptContext({
       plan,
@@ -253,17 +272,15 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
   const skipClaude = claudePlugin || !selected.has("claude-code");
   const skipCodex = codexPlugin || !selected.has("codex");
   if (claudePlugin) {
-    plan.actions.push(
-      "Claude Code 已啟用 work-intelligence plugin，略過手動註冊（plugin 已提供 MCP、skill 與 hook）。",
-    );
+    plan.actions.push(SETUP_TEXT.claudePluginEnabled[language]());
   }
   if (codexPlugin) {
-    plan.actions.push("Codex 已啟用 work-intelligence plugin，略過手動註冊（plugin 已提供 MCP、skill 與 hook）。");
+    plan.actions.push(SETUP_TEXT.codexPluginEnabled[language]());
   }
   const sourcePath = launcherTarget?.skillSourcePath ?? join(repositoryRoot, SKILL_SOURCE_RELATIVE_PATH);
   const sourceFile = readRegularFile(sourcePath);
   if (sourceFile.conflict || !sourceFile.bytes) {
-    addConflict(plan, `找不到可安裝的 work-intelligence skill：${displayPath(sourcePath, homeDirectory)}。`);
+    addConflict(plan, SETUP_TEXT.skillSourceMissing[language]({ path: displayPath(sourcePath, homeDirectory) }));
   }
   const skillBytes = sourceFile.bytes ?? Buffer.alloc(0);
   const skillHash = sha256(skillBytes);
@@ -276,7 +293,7 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     if (id === "claudeSkill" ? skipClaude : skipCodex) continue;
     const path = targetPath(id, options);
     const current = readRegularFile(path);
-    if (current.conflict) addConflict(plan, current.conflict);
+    if (current.conflict) addConflict(plan, current.conflict(language));
     const ownedIndex = entryIndex(components, id);
     const owned = ownedIndex >= 0 ? components[ownedIndex] : undefined;
     const currentHash = current.bytes ? sha256(current.bytes) : undefined;
@@ -286,7 +303,7 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     }
     const ownedAndUnchanged = owned?.kind === "file" && currentHash === owned.expected;
     if (current.bytes && !ownedAndUnchanged && !isPublishedSkillCopy(current.bytes)) {
-      addConflict(plan, `${displayPath(path, homeDirectory)} 已有不同內容；保留且拒絕覆寫。`);
+      addConflict(plan, SETUP_TEXT.skillDiffers[language]({ path: displayPath(path, homeDirectory) }));
       continue;
     }
     stageMutation(plan, options, path, skillLabel(id), current.bytes, skillBytes, current.mode);
@@ -295,7 +312,7 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
 
   const tomlPath = targetPath("codexMcp", options);
   const tomlFile: ReadFileResult = skipCodex ? { bytes: null, mode: 0o600 } : readRegularFile(tomlPath);
-  if (tomlFile.conflict) addConflict(plan, tomlFile.conflict);
+  if (tomlFile.conflict) addConflict(plan, tomlFile.conflict(language));
   const tomlText = tomlFile.bytes?.toString("utf8") ?? "";
   const adoptedToml = !skipCodex && adoptContext ? adoptCodexToml(tomlText, adoptContext, tomlPath) : undefined;
   if (skipCodex) {
@@ -305,7 +322,7 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
       plan,
       options,
       tomlPath,
-      "Codex MCP 註冊",
+      SETUP_TEXT.codexMcpLabel[language](),
       tomlFile.bytes,
       Buffer.from(adoptedToml, "utf8"),
       tomlFile.mode,
@@ -326,6 +343,7 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
       (server) => registrationKind(server, options),
       repositoryRoot,
       followsApp,
+      language,
     );
     if (step.kind === "conflict") addConflict(plan, step.message);
     if (step.kind === "write") {
@@ -333,7 +351,7 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
         plan,
         options,
         tomlPath,
-        "Codex MCP 註冊",
+        SETUP_TEXT.codexMcpLabel[language](),
         tomlFile.bytes,
         Buffer.from(step.next, "utf8"),
         tomlFile.mode,
@@ -357,9 +375,9 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
 
   const codexFeature = skipCodex ? "enabled" : codexHooksFeatureFromToml(tomlText);
   if (codexFeature === "disabled") {
-    plan.actions.push("保留 ~/.codex/config.toml 的 [features].hooks=false；略過 Codex hooks 設定。");
+    plan.actions.push(SETUP_TEXT.codexHooksDisabled[language]());
   } else if (codexFeature === "unknown") {
-    plan.actions.push("無法安全判斷 Codex hooks 是否停用；保留設定並略過 Codex hooks。");
+    plan.actions.push(SETUP_TEXT.codexHooksUnknown[language]());
   }
 
   const jsonFileChanges = new Map<
@@ -367,11 +385,12 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     { before: Buffer | null; mode: number; root: Record<string, unknown>; changed: boolean }
   >();
   const mutateJson = (path: string, specs: JsonMutationSpec[], adopt?: (root: Record<string, unknown>) => boolean) => {
-    const loaded = parseJsonFile(path, homeDirectory, plan.conflicts);
+    const loaded = parseJsonFile(path, homeDirectory, plan.conflicts, language);
     const changes = { before: loaded.before, mode: loaded.mode, root: loaded.root, changed: false };
     changes.changed = adopt?.(loaded.root) ?? false;
     for (const spec of specs)
-      changes.changed = addJsonSpec(changes.root, components, spec, plan.conflicts, plan.actions) || changes.changed;
+      changes.changed =
+        addJsonSpec(changes.root, components, spec, plan.conflicts, plan.actions, language) || changes.changed;
     jsonFileChanges.set(path, changes);
   };
 
@@ -404,7 +423,7 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
         plan,
         options,
         path,
-        "Agent JSON 設定",
+        SETUP_TEXT.agentJsonLabel[language](),
         file.before,
         serializeJson(file.root, file.before),
         file.mode,
@@ -422,34 +441,35 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     plan,
     options,
     manifestTarget,
-    "Work Intelligence 安裝紀錄",
+    SETUP_TEXT.manifestLabel[language](),
     manifestFile.bytes,
     manifestAfter,
     manifestFile.mode,
   );
-  if (!plan.actions.length) plan.actions.push("Codex 與 Claude Code 的 MCP、skill 及可用 hooks 已符合設定；不需變更。");
+  if (!plan.actions.length) plan.actions.push(SETUP_TEXT.installUpToDate[language]());
   plan.findings = inspectAgentRegistrations(options).duplicates;
   return plan;
 }
 
 /** @internal test-only */
 export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
-  const plan: AgentSetupPlan = { mode: "uninstall", actions: [], conflicts: [], mutations: [], findings: [] };
+  const { language } = options;
+  const plan: AgentSetupPlan = { mode: "uninstall", language, actions: [], conflicts: [], mutations: [], findings: [] };
   options = normalizePlanOptions(options);
-  if (options.adopt) addConflict(plan, ADOPT_REQUIRES_LAUNCHER);
+  if (options.adopt) addConflict(plan, SETUP_TEXT.adoptRequiresLauncher[language]());
   const homeDirectory = options.homeDirectory;
   const path = manifestPath(homeDirectory);
   const file = readRegularFile(path);
-  if (file.conflict) addConflict(plan, file.conflict);
+  if (file.conflict) addConflict(plan, file.conflict(language));
   const parsed = parseManifest(file.bytes);
-  if (parsed.conflict) addConflict(plan, parsed.conflict);
+  if (parsed.conflict) addConflict(plan, parsed.conflict(language));
   options = normalizePlanOptions({
     ...options,
     codexHomeDirectory: parsed.manifest.codexHomeDirectory ?? options.codexHomeDirectory,
     claudeConfigDirectory: parsed.manifest.claudeConfigDirectory ?? options.claudeConfigDirectory,
   });
   if (!file.bytes) {
-    plan.actions.push("沒有 Work Intelligence 安裝紀錄；未移除任何設定。");
+    plan.actions.push(SETUP_TEXT.uninstallNoRecord[language]());
     return plan;
   }
   const remaining = [...parsed.manifest.components];
@@ -460,36 +480,42 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
   const loadJson = (target: string) => {
     const existing = changedJson.get(target);
     if (existing) return existing;
-    const loaded = parseJsonFile(target, homeDirectory, plan.conflicts);
+    const loaded = parseJsonFile(target, homeDirectory, plan.conflicts, language);
     const result = { before: loaded.before, mode: loaded.mode, root: loaded.root, changed: false };
     changedJson.set(target, result);
     return result;
   };
+
+  const conflictAs =
+    (label: string) =>
+    (conflict: RemovalConflict): void => {
+      plan.conflicts.push(SETUP_TEXT[conflict][language]({ label }));
+    };
 
   for (const entry of parsed.manifest.components) {
     const target = targetPath(entry.id, options);
     if (entry.kind === "file") {
       const current = readRegularFile(target);
       if (current.conflict) {
-        addConflict(plan, current.conflict);
+        addConflict(plan, current.conflict(language));
       } else if (!current.bytes) {
         removeEntry(remaining, entry.id);
       } else if (sha256(current.bytes) === entry.expected) {
         stageMutation(plan, options, target, skillLabel(entry.id), current.bytes, null, current.mode);
         removeEntry(remaining, entry.id);
       } else {
-        addConflict(plan, `${displayPath(target, homeDirectory)} 已在安裝後修改；保留且不解除安裝。`);
+        addConflict(plan, SETUP_TEXT.uninstallModified[language]({ path: displayPath(target, homeDirectory) }));
       }
       continue;
     }
     if (entry.kind === "toml-keys") {
       const current = readRegularFile(target);
       if (current.conflict) {
-        addConflict(plan, current.conflict);
+        addConflict(plan, current.conflict(language));
         continue;
       }
       const step = current.bytes
-        ? planCodexMcpRemoval(current.bytes.toString("utf8"), entry.expected)
+        ? planCodexMcpRemoval(current.bytes.toString("utf8"), entry.expected, language)
         : ({ kind: "gone" } as const);
       if (step.kind === "keep") {
         addConflict(plan, step.message);
@@ -500,7 +526,7 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
           plan,
           options,
           target,
-          "Codex MCP 註冊",
+          SETUP_TEXT.codexMcpLabel[language](),
           current.bytes,
           Buffer.from(step.next, "utf8"),
           current.mode,
@@ -513,7 +539,7 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
       const spec = getClaudeMcpSpec(options);
       const targetFile = loadJson(target);
       targetFile.changed =
-        removeJsonSpec(targetFile.root, remaining, entry, spec.path, undefined, plan.conflicts, "Claude MCP 註冊") ||
+        removeJsonSpec(targetFile.root, remaining, entry, spec.path, undefined, conflictAs(spec.label(language))) ||
         targetFile.changed;
       continue;
     }
@@ -522,12 +548,12 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
       (item) => item.id === entry.id,
     );
     if (!spec) {
-      addConflict(plan, `無法識別 ${entry.id} 的安裝項目；保留安裝紀錄。`);
+      addConflict(plan, SETUP_TEXT.unknownEntry[language]({ id: entry.id }));
       continue;
     }
     const targetFile = loadJson(target);
     targetFile.changed =
-      removeJsonSpec(targetFile.root, remaining, entry, spec.path, spec.similar, plan.conflicts, spec.label) ||
+      removeJsonSpec(targetFile.root, remaining, entry, spec.path, spec.similar, conflictAs(spec.label(language))) ||
       targetFile.changed;
   }
 
@@ -537,7 +563,7 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
         plan,
         options,
         target,
-        "Agent JSON 設定",
+        SETUP_TEXT.agentJsonLabel[language](),
         targetFile.before,
         serializeJson(targetFile.root, targetFile.before),
         targetFile.mode,
@@ -558,8 +584,8 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
         "utf8",
       )
     : null;
-  stageMutation(plan, options, path, "Work Intelligence 安裝紀錄", file.bytes, remainingManifest, file.mode);
-  if (!plan.actions.length) plan.actions.push("沒有可安全移除的 Work Intelligence 設定。");
+  stageMutation(plan, options, path, SETUP_TEXT.manifestLabel[language](), file.bytes, remainingManifest, file.mode);
+  if (!plan.actions.length) plan.actions.push(SETUP_TEXT.uninstallNothing[language]());
   return plan;
 }
 
@@ -576,36 +602,16 @@ export function inspectAgentSkillCopies(
   return ids.map((id) => {
     const path = targetPath(id, options);
     const current = readRegularFile(path);
-    if (source.conflict || !source.bytes) {
-      return { componentId: id, state: "unreadable", detail: "找不到 repo 內的 canonical work-intelligence skill。" };
-    }
-    if (current.conflict) return { componentId: id, state: "unreadable", detail: "無法安全讀取 user-scope skill。" };
+    if (source.conflict || !source.bytes) return { componentId: id, state: "unreadable", reason: "no-source" };
+    if (current.conflict) return { componentId: id, state: "unreadable", reason: "unreadable" };
     if (!current.bytes) {
-      const detail =
-        id === "codexLegacySkill"
-          ? "尚未安裝 CODEX_HOME 下的 Codex legacy compatibility skill 複本。"
-          : id === "codexSkill"
-            ? "尚未安裝 home/.agents/skills 下的 Codex canonical skill。"
-            : "尚未安裝 Claude Code user-scope skill。";
-      return { componentId: id, state: "missing", detail };
+      const reason =
+        id === "codexLegacySkill" ? "missing-legacy" : id === "codexSkill" ? "missing-canonical" : "missing-claude";
+      return { componentId: id, state: "missing", reason };
     }
     return sha256(current.bytes) === sha256(source.bytes)
-      ? {
-          componentId: id,
-          state: "current",
-          detail:
-            id === "codexLegacySkill"
-              ? "CODEX_HOME 下的 compatibility 複本與 canonical skill 內容完全相同。"
-              : "內容與 repo 內的 canonical skill 完全相同。",
-        }
-      : {
-          componentId: id,
-          state: "stale",
-          detail:
-            id === "codexLegacySkill"
-              ? "CODEX_HOME 下的 compatibility 複本與 repo 內版本不同。"
-              : "user-scope skill 與 repo 內版本不同。",
-        };
+      ? { componentId: id, state: "current", reason: id === "codexLegacySkill" ? "current-legacy" : "current" }
+      : { componentId: id, state: "stale", reason: id === "codexLegacySkill" ? "stale-legacy" : "stale" };
   });
 }
 

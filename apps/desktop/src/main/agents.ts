@@ -43,6 +43,7 @@ import {
 import { configDirectory } from "@work-intelligence/shared/database-location";
 import { runAgentOperation } from "./agent-operation.js";
 import type { DesktopPaths } from "./config.js";
+import { displayLanguageOf } from "./language.js";
 import type { Logger } from "./log.js";
 import type { ShellState } from "./state.js";
 
@@ -98,7 +99,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     try {
       const appDatabase = state.databasePath();
       return findCheckoutRegistrations(
-        { homeDirectory: home, repositoryRoot: home, platform },
+        { homeDirectory: home, repositoryRoot: home, platform, language: displayLanguageOf(state.locale) },
         appDatabase ? { appDatabase } : {},
       );
     } catch {
@@ -122,6 +123,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     return {
       homeDirectory: home,
       repositoryRoot: roots[0] ?? home,
+      language: displayLanguageOf(state.locale),
       target: { kind: "launcher", shimPath, skillSourcePath: options.skillSourcePath },
       platform,
       ...(selected ? { agents: selected } : {}),
@@ -312,7 +314,11 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     previewRemove: () =>
       exclusive(() => {
         // Removal needs no launcher: it only takes out what the setup manifest says setup wrote.
-        const plan = createAgentSetupPlan({ homeDirectory: home, repositoryRoot: home, platform }, "uninstall");
+        const language = displayLanguageOf(state.locale);
+        const plan = createAgentSetupPlan(
+          { homeDirectory: home, repositoryRoot: home, platform, language },
+          "uninstall",
+        );
         const view = previewOf(plan, "uninstall", false);
         pending = { id: view.id, plan, view };
         result = null;

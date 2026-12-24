@@ -97,6 +97,7 @@ function createFixture(repositoryDirectoryName = "repo with space's name"): Fixt
     homeDirectory,
     repositoryRoot,
     now: new Date("2026-09-28T12:34:56.000Z"),
+    language: "zh-TW",
   };
 
   return {

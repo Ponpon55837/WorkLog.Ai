@@ -1,4 +1,6 @@
 /** Values that look like secrets are masked on every line shown, before and after. */
+import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+import { SETUP_TEXT } from "./setup-text.js";
 import type { AgentSetupPlan } from "./types.js";
 
 export type AgentSetupDiffLineType = "context" | "add" | "remove" | "note";
@@ -37,7 +39,6 @@ const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_LINES = 20_000;
 // Above this the LCS table is skipped and the changed middle shows as one removal and one addition.
 const MAX_LCS_CELLS = 16_000_000;
-const TOO_LARGE_NOTE = "檔案過大，無法顯示差異";
 const MASK = "***";
 // The suffixes match a whole trailing word: `API_KEY` and `SIGNING_KEY` match, `MONKEY_MODE` and `KEY_PATH` do not.
 const SECRET_KEY =
@@ -237,29 +238,33 @@ function buildHunks(
 function describeOne(
   before: Buffer | null,
   after: Buffer | null,
+  language: DisplayLanguage,
 ): Pick<AgentSetupMutationDescription, "hunks" | "tooLarge"> {
-  if ((before?.length ?? 0) > MAX_BYTES || (after?.length ?? 0) > MAX_BYTES) return tooLarge();
+  if ((before?.length ?? 0) > MAX_BYTES || (after?.length ?? 0) > MAX_BYTES) return tooLarge(language);
   const oldLines = splitLines(before?.toString("utf8") ?? "");
   const newLines = splitLines(after?.toString("utf8") ?? "");
-  if (oldLines.length > MAX_LINES || newLines.length > MAX_LINES) return tooLarge();
+  if (oldLines.length > MAX_LINES || newLines.length > MAX_LINES) return tooLarge(language);
   return {
     hunks: buildHunks(editScript(oldLines, newLines), maskLines(oldLines), maskLines(newLines)),
     tooLarge: false,
   };
 }
 
-function tooLarge(): Pick<AgentSetupMutationDescription, "hunks" | "tooLarge"> {
+function tooLarge(language: DisplayLanguage): Pick<AgentSetupMutationDescription, "hunks" | "tooLarge"> {
+  const note = { type: "note" as const, text: SETUP_TEXT.diffTooLarge[language]() };
   return {
-    hunks: [{ oldStart: 0, oldLines: 0, newStart: 0, newLines: 0, lines: [{ type: "note", text: TOO_LARGE_NOTE }] }],
+    hunks: [{ oldStart: 0, oldLines: 0, newStart: 0, newLines: 0, lines: [note] }],
     tooLarge: true,
   };
 }
 
-export function describeAgentSetupMutations(plan: Pick<AgentSetupPlan, "mutations">): AgentSetupMutationDescription[] {
+export function describeAgentSetupMutations(
+  plan: Pick<AgentSetupPlan, "mutations" | "language">,
+): AgentSetupMutationDescription[] {
   return plan.mutations.map((mutation) => ({
     path: mutation.path,
     label: mutation.label,
     change: mutation.before === null ? "create" : mutation.after === null ? "delete" : "update",
-    ...describeOne(mutation.before, mutation.after),
+    ...describeOne(mutation.before, mutation.after, plan.language),
   }));
 }
