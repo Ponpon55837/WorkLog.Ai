@@ -23,7 +23,11 @@ import {
   MCP_LAUNCHER_RELATIVE_PATH,
 } from "./constants.js";
 import type { HookAgent } from "./hook-command.js";
+import { SETUP_TEXT } from "./setup-text.js";
 import type { AgentSetupPlanOptions, JsonMutationSpec } from "./types.js";
+
+/** A spec is the same in every language; only its label is read in one. */
+type AgentSetupLocation = Omit<AgentSetupPlanOptions, "language">;
 
 interface HookInvocation {
   hook: LauncherHook;
@@ -32,7 +36,7 @@ interface HookInvocation {
 }
 
 function hookInvocation(
-  options: AgentSetupPlanOptions,
+  options: AgentSetupLocation,
   platform: NodeJS.Platform,
   checkoutScript: string,
   launcherAction: string,
@@ -60,7 +64,7 @@ function hookInvocation(
   };
 }
 
-export function getClaudeMcpSpec(options: AgentSetupPlanOptions): JsonMutationSpec {
+export function getClaudeMcpSpec(options: AgentSetupLocation): JsonMutationSpec {
   const repositoryRoot = options.repositoryRoot;
   if (options.target?.kind === "launcher") {
     const shimPath = options.target.shimPath;
@@ -69,7 +73,7 @@ export function getClaudeMcpSpec(options: AgentSetupPlanOptions): JsonMutationSp
       kind: "property",
       path: ["mcpServers", "work-intelligence"],
       expected: { type: "stdio", command: shimPath, args: [LAUNCHER_MCP_ARGUMENT] },
-      label: "Claude MCP 註冊",
+      label: (language) => SETUP_TEXT.claudeMcpLabel[language](),
       equivalent: (value) => isLauncherMcpRegistration(value, shimPath),
     };
   }
@@ -79,7 +83,7 @@ export function getClaudeMcpSpec(options: AgentSetupPlanOptions): JsonMutationSp
     kind: "property",
     path: ["mcpServers", "work-intelligence"],
     expected: { type: "stdio", command: "node", args: [launcherPath] },
-    label: "Claude MCP 註冊",
+    label: (language) => SETUP_TEXT.claudeMcpLabel[language](),
     equivalent: (value) => mcpRegistrationKind(value, repositoryRoot) === "launcher",
     upgrade: (value) => upgradeDirectMcpRegistration(value, repositoryRoot),
   };
@@ -87,7 +91,7 @@ export function getClaudeMcpSpec(options: AgentSetupPlanOptions): JsonMutationSp
 
 export function compactSessionStartSpec(
   id: "claudeSessionStartHook" | "codexSessionStartHook",
-  label: string,
+  label: JsonMutationSpec["label"],
   invocation: HookInvocation,
 ): JsonMutationSpec {
   const matcher = COMPACT_SESSION_START_MATCHER;
@@ -104,7 +108,7 @@ export function compactSessionStartSpec(
 
 export function preToolUseSpec(
   id: "claudePreToolUseHook" | "codexPreToolUseHook",
-  label: string,
+  label: JsonMutationSpec["label"],
   matcher: string,
   invocation: HookInvocation,
 ): JsonMutationSpec {
@@ -119,7 +123,7 @@ export function preToolUseSpec(
   };
 }
 
-export function getClaudeHookSpecs(options: AgentSetupPlanOptions, platform: NodeJS.Platform): JsonMutationSpec[] {
+export function getClaudeHookSpecs(options: AgentSetupLocation, platform: NodeJS.Platform): JsonMutationSpec[] {
   const invocation = hookInvocation(options, platform, "finalize-reminder.js", CLAUDE_HOOK_ACTION, "claude-code");
   const simpleHook = { hooks: [invocation.hook] };
   return [
@@ -128,7 +132,7 @@ export function getClaudeHookSpecs(options: AgentSetupPlanOptions, platform: Nod
       kind: "array-item",
       path: ["hooks", "Stop"],
       expected: simpleHook,
-      label: "Claude Stop hook",
+      label: () => "Claude Stop hook",
       similar: invocation.references,
       equivalent: invocation.invokes,
     },
@@ -138,16 +142,20 @@ export function getClaudeHookSpecs(options: AgentSetupPlanOptions, platform: Nod
       kind: "array-item",
       path: ["hooks", "PreCompact"],
       expected: simpleHook,
-      label: "Claude PreCompact hook",
+      label: () => "Claude PreCompact hook",
       similar: invocation.references,
       equivalent: invocation.invokes,
     },
-    preToolUseSpec("claudePreToolUseHook", "Claude PreToolUse hook", CLAUDE_PRE_TOOL_USE_MATCHER, invocation),
-    compactSessionStartSpec("claudeSessionStartHook", "Claude SessionStart（compact）hook", invocation),
+    preToolUseSpec("claudePreToolUseHook", () => "Claude PreToolUse hook", CLAUDE_PRE_TOOL_USE_MATCHER, invocation),
+    compactSessionStartSpec(
+      "claudeSessionStartHook",
+      (language) => SETUP_TEXT.claudeCompactHookLabel[language](),
+      invocation,
+    ),
   ];
 }
 
-export function getCodexHookSpecs(options: AgentSetupPlanOptions, platform: NodeJS.Platform): JsonMutationSpec[] {
+export function getCodexHookSpecs(options: AgentSetupLocation, platform: NodeJS.Platform): JsonMutationSpec[] {
   const invocation = hookInvocation(options, platform, "codex-finalize-reminder.js", CODEX_HOOK_ACTION, "codex");
   const simpleHook = { hooks: [invocation.hook] };
   const matcher = CODEX_POST_TOOL_USE_MATCHER;
@@ -158,7 +166,7 @@ export function getCodexHookSpecs(options: AgentSetupPlanOptions, platform: Node
       kind: "array-item",
       path: ["hooks", "PostToolUse"],
       expected: { matcher, hooks: [invocation.hook] },
-      label: "Codex PostToolUse hook",
+      label: () => "Codex PostToolUse hook",
       similar: (value) =>
         JSON_OBJECT(value) &&
         typeof value.matcher === "string" &&
@@ -175,7 +183,7 @@ export function getCodexHookSpecs(options: AgentSetupPlanOptions, platform: Node
       kind: "array-item",
       path: ["hooks", "Stop"],
       expected: simpleHook,
-      label: "Codex Stop hook",
+      label: () => "Codex Stop hook",
       similar: invocation.references,
       equivalent: invocation.invokes,
     },
@@ -184,11 +192,15 @@ export function getCodexHookSpecs(options: AgentSetupPlanOptions, platform: Node
       kind: "array-item",
       path: ["hooks", "UserPromptSubmit"],
       expected: simpleHook,
-      label: "Codex UserPromptSubmit hook",
+      label: () => "Codex UserPromptSubmit hook",
       similar: invocation.references,
       equivalent: invocation.invokes,
     },
-    preToolUseSpec("codexPreToolUseHook", "Codex PreToolUse hook", CODEX_PRE_TOOL_USE_MATCHER, invocation),
-    compactSessionStartSpec("codexSessionStartHook", "Codex SessionStart（compact）hook", invocation),
+    preToolUseSpec("codexPreToolUseHook", () => "Codex PreToolUse hook", CODEX_PRE_TOOL_USE_MATCHER, invocation),
+    compactSessionStartSpec(
+      "codexSessionStartHook",
+      (language) => SETUP_TEXT.codexCompactHookLabel[language](),
+      invocation,
+    ),
   ];
 }

@@ -40,7 +40,7 @@ export interface AgentRegistrationInspection {
   unreadable: string[];
 }
 
-export interface AgentInspectOptions extends AgentSetupPlanOptions {
+export interface AgentInspectOptions extends Omit<AgentSetupPlanOptions, "language"> {
   claudeDesktopConfigDirectory?: string;
   isFile?: (path: string) => boolean;
 }
