@@ -101,6 +101,7 @@ export interface WithdrawnConfirmation {
 
 export interface KnowledgeServiceDependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
+  checkProjectById(projectId: string): PolicyDecision;
   getProjectById(projectId: string): ProjectRecord | undefined;
   searchKnowledge(options: KnowledgeQuery): KnowledgeQueryResult | KnowledgeSkippedResult;
   searchKnowledgeByCursor(options: KnowledgeCursorQuery): KnowledgeCursorQueryResult;
@@ -1741,9 +1742,21 @@ export class KnowledgeService {
   }
 
   public getKnowledgeHistory(input: KnowledgeHistoryQuery): KnowledgeHistoryResult {
-    const decision = this.dependencies.checkProjectRoot(input.projectRoot);
+    let decision: PolicyDecision;
+    if (input.projectRoot !== undefined) {
+      decision = this.dependencies.checkProjectRoot(input.projectRoot);
+    } else {
+      // Only the owning project is read before its policy is checked.
+      const owner = this.db.prepare("SELECT project_id FROM knowledge WHERE id = ?").get(input.knowledgeId) as
+        { project_id: string } | undefined;
+      if (!owner) return { outcome: "not_found", knowledgeId: input.knowledgeId };
+      decision = this.dependencies.checkProjectById(owner.project_id);
+    }
     if (!decision.allowed || !decision.project) {
-      return refusal(decision, { knowledgeId: input.knowledgeId, projectRoot: decision.canonicalRoot });
+      return refusal(decision, {
+        knowledgeId: input.knowledgeId,
+        ...(input.projectRoot === undefined ? {} : { projectRoot: decision.canonicalRoot }),
+      });
     }
 
     const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, decision.project.id) as

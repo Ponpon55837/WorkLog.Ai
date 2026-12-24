@@ -47,7 +47,7 @@ import {
   graphQuerySchema,
   handoffImportApplyInputSchema,
   handoffImportOptionsSchema,
-  knowledgeHistoryQuerySchema,
+  mcpKnowledgeHistoryQuerySchema,
   knowledgePageContextQuerySchema,
   knowledgePageContextQuerySchemaBase,
   markKnowledgePageCheckedInputSchema,
@@ -194,7 +194,7 @@ import {
   observeFinalizeChangedFiles,
   type FinalizeInput,
 } from "./finalize-observation.js";
-import { describeUnknownArguments, parseMcpInput } from "./input.js";
+import { describeUnknownArguments, parseMcpInput, parseReadInput } from "./input.js";
 import { SegmentObserver, opensSegment, type ObservedSegmentStart } from "./segment-observer.js";
 import type { ReceiptSurroundings } from "./receipt-blocks.js";
 import { scopeProject, withoutProjectFields } from "./project-scope.js";
@@ -237,6 +237,10 @@ interface StoreToolBase<S extends z.ZodType, O extends object> {
   invalidMessage: string;
   sessionResult?: boolean;
   includeServerStatus?: boolean;
+  /** A read whose path is the thing asked about, not a project scope: it takes no alias of `projectRoot`. */
+  pathIsSubject?: true;
+  /** What this operation's own `skipped` answer adds to the standard one. */
+  skippedExtra?: Record<string, unknown>;
   /**
    * What a write reads from Git, taken before the write transaction opens and passed to `run` as it is. Set by every
    * tool whose store write would otherwise ask Git inside it; it returns an object, so `run` never observes again.
@@ -774,7 +778,10 @@ export function createWorkIntelligenceMcpServer(
         const readOnly = definition.annotations.readOnlyHint === true;
         // The client name comes from the MCP initialize handshake, never from the Agent's arguments.
         const agentClient = server.server.getClientVersion()?.name;
-        const parsed = parseMcpInput(definition.schema, input);
+        const parsed: ReturnType<typeof parseReadInput<S>> =
+          readOnly && !definition.pathIsSubject
+            ? parseReadInput(definition.schema, definition.inputShape, input)
+            : parseMcpInput(definition.schema, input);
         if (!parsed.success) {
           const invalidResponse = {
             isError: true,
@@ -791,8 +798,7 @@ export function createWorkIntelligenceMcpServer(
           }
           return invalidResponse;
         }
-        const inputProjectId = (parsed.data as { projectId?: unknown } | null)?.projectId;
-        const projectId = typeof inputProjectId === "string" ? inputProjectId : undefined;
+        let projectId: string | undefined;
         const startedAt = performance.now();
         let audited = false;
         try {
@@ -807,6 +813,21 @@ export function createWorkIntelligenceMcpServer(
               }),
             };
           }
+          // A project given by the other key becomes the operation's own; an untracked one is skipped before `run`.
+          let skipped: object | undefined;
+          if (parsed.pending) {
+            const { key, given } = parsed.pending;
+            const scope = store.resolveProjectScope(given);
+            const data = parsed.data as Record<string, unknown>;
+            if ("outcome" in scope) {
+              skipped = { ...scope, ...definition.skippedExtra };
+              delete data[key];
+            } else {
+              data[key] = scope[key];
+            }
+          }
+          const inputProjectId = (parsed.data as { projectId?: unknown } | null)?.projectId;
+          projectId = typeof inputProjectId === "string" ? inputProjectId : parsed.pending?.given.projectId;
           // A save is not its own start: look before recording, and only for a save of work that just finished.
           const projectRoot = (parsed.data as { projectRoot?: unknown } | null)?.projectRoot;
           const observedRoot = typeof projectRoot === "string" ? projectRoot : undefined;
@@ -866,7 +887,7 @@ export function createWorkIntelligenceMcpServer(
           // A tool with no `observe` ignores the argument.
           const observed = definition.observe?.(parsed.data) as O;
           const stored = readOnly
-            ? await definition.run(parsed.data, context, observed)
+            ? (skipped ?? (await definition.run(parsed.data, context, observed)))
             : store.withCompatibleSchema(schemaVersion, () => definition.run(parsed.data, context, observed));
           // A range the store refuses is invalid input, reported like a schema refusal (the same rule, its own clock).
           if (typeof stored === "object" && stored !== null && isCalendarRangeIssue(stored)) {
@@ -970,6 +991,7 @@ export function createWorkIntelligenceMcpServer(
     description:
       "Return whether a workspace root is tracked, paused, ignored, or unregistered in Work Intelligence, plus MCP build status. Use it only when you do not need context, e.g. a quick check; work_get_context with projectRoot already returns tracking status (projectStatus, tracked), clock, and server state, so do not call both. Only tracked projects are recorded. The result includes clock (serverTime, timeZone, utcOffset): take the current time from it, never from your own estimate. Only server.restartRequired stops operations; server.updateAvailable permits normal reads and writes with one reminder at closing. This is read-only and cannot change recording status; only the user can do that in the Web UI. Any operation refused because its projectRoot is unregistered may add matchingProjects: up to 5 tracked or paused projects (name, rootPath, status only) whose folder or project name equals the path's folder name, or whose root contains the path or sits inside it. Ask the user whether one is meant; never read or write through it on your own.",
     inputShape: projectStatusQuerySchema.shape,
+    pathIsSubject: true,
     schema: projectStatusQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid project status query.",
@@ -1367,6 +1389,7 @@ export function createWorkIntelligenceMcpServer(
     annotations: READ_ONLY,
     invalidMessage: "Invalid context query.",
     includeServerStatus: true,
+    skippedExtra: { tracked: false },
     run: (input) =>
       store.getContext(input.projectRoot, {
         task: input.task,
@@ -1661,9 +1684,9 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_knowledge_history", {
     title: "Get Knowledge audit history",
     description:
-      "Return the immutable audit history for one Knowledge item (created, updated, archived, restored snapshots with changed fields) and its confirmations (a withdrawn one carries reversedAt and counts for nothing), newest first, as pages history and feedback ({ items, completeness }). A page that is not complete carries completeness.nextCursor: pass it as cursor to read only that list's next page (outcome knowledge_history_page). projectRoot is required so the policy gate runs before anything is read. Non-tracked projects are skipped quietly.",
-    inputShape: knowledgeHistoryQuerySchema.shape,
-    schema: knowledgeHistoryQuerySchema,
+      "Return the immutable audit history for one Knowledge item (created, updated, archived, restored snapshots with changed fields) and its confirmations (a withdrawn one carries reversedAt and counts for nothing), newest first, as pages history and feedback ({ items, completeness }). A page that is not complete carries completeness.nextCursor: pass it as cursor to read only that list's next page (outcome knowledge_history_page). knowledgeId is enough; projectRoot is optional, and a project that does not own the Knowledge answers not_found. The policy gate runs before anything of the Knowledge is read; non-tracked projects are skipped quietly.",
+    inputShape: mcpKnowledgeHistoryQuerySchema.shape,
+    schema: mcpKnowledgeHistoryQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid knowledge history query.",
     run: (input) => store.getKnowledgeHistory(input),
