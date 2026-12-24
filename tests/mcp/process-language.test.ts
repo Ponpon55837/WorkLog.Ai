@@ -1,6 +1,7 @@
 // What the MCP processes and the Node.js gate say about themselves (#724). 繁體中文 is checked against fixed strings taken
 // from the source before this change (bd5847fb), never against the product's own tables.
 import { spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +9,7 @@ import { PassThrough } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { LAUNCHER_TEXT, McpSupervisor } from "../../apps/mcp/src/launcher.js";
 import { PROCESS_TEXT } from "../../apps/mcp/src/process-text.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
@@ -117,20 +118,41 @@ describe("every text of the processes, in both languages", () => {
   });
 });
 
-describe("with nothing recorded and an English system locale", () => {
+describe("the gate's language", () => {
   const config = mkdtempSync(join(tmpdir(), "wi-gate-text-"));
   afterAll(() => rmSync(config, { recursive: true, force: true }));
+  afterEach(() => vi.restoreAllMocks());
   const gate = fileURLToPath(new URL("../../plugins/work-intelligence/scripts/node-range.mjs", import.meta.url));
 
-  it("a fresh process refuses in English", () => {
-    const env: NodeJS.ProcessEnv = { ...process.env, LANG: "en_US.UTF-8", WORK_INTELLIGENCE_CONFIG_DIR: config };
-    delete env.LC_ALL;
-    delete env.LC_MESSAGES;
+  it("is the recorded one in a fresh process", () => {
+    writeFileSync(join(config, "display-language.json"), '{"language":"en-US"}\n');
+    const env: NodeJS.ProcessEnv = { ...process.env, WORK_INTELLIGENCE_CONFIG_DIR: config };
     const code = `import { exitUnlessSupportedNode } from ${JSON.stringify(pathToFileURL(gate).href)}; exitUnlessSupportedNode(">=999.0.0");`;
     const result = spawnSync(process.execPath, ["--input-type=module", "-e", code], { env, encoding: "utf8" });
     expect(result.status).toBe(78);
     expect(result.stderr).toContain("Work Intelligence needs Node.js >=999.0.0");
     expect(result.stderr).not.toMatch(HAN);
+  });
+
+  // The system's locale is injected: Intl is where processLanguage reads it, on every platform.
+  it.each([
+    ["en-US", "Work Intelligence needs Node.js"],
+    ["ja-JP", "Work Intelligence needs Node.js"],
+    ["zh-TW", "Work Intelligence 需要 Node.js"],
+  ])("is the system's when nothing is recorded: %s", (locale, expected) => {
+    const empty = mkdtempSync(join(config, "empty-"));
+    vi.stubEnv("WORK_INTELLIGENCE_CONFIG_DIR", empty);
+    vi.spyOn(Intl, "DateTimeFormat").mockReturnValue({
+      resolvedOptions: () => ({ locale }),
+    } as unknown as Intl.DateTimeFormat);
+    const written: string[] = [];
+    exitUnlessSupportedNode(RANGE, {
+      version: "22.23.5",
+      write: (text: string) => written.push(text),
+      exit: () => undefined,
+    });
+    vi.unstubAllEnvs();
+    expect(written.join("")).toContain(expected);
   });
 
   // The gate runs before anything else on an old Node.js, so what it imports must stay this small.
@@ -217,11 +239,15 @@ describe("what the running processes send", () => {
       output,
       errorOutput,
     });
+    // The launcher takes a child still alive after 50 ms for started; with that timer held, only the exit can end the wait.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await supervisor.start();
     const ask = async (id: number) => {
       sent = "";
+      // Not expect.poll: it advances the held timers.
+      const answered = once(output, "data");
       input.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/list" })}\n`);
-      await expect.poll(() => sent, { timeout: 10_000 }).toContain("\n");
+      await answered;
       return (JSON.parse(sent.split("\n")[0]!) as { error: { message: string } }).error.message;
     };
     expect(logged).toContain(LAUNCHER_TEXT.serverUnavailable["en-US"]());
@@ -229,6 +255,7 @@ describe("what the running processes send", () => {
     writeDisplayLanguage("zh-TW");
     expect(await ask(2)).toBe(ZH_LAUNCHER.serverUnavailable);
     await supervisor.close();
+    vi.useRealTimers();
     rmSync(config, { recursive: true, force: true });
   }, 60_000);
 });

@@ -1,6 +1,7 @@
 // The MCP process's own language (#724): the two output-language directives and the prompts. 繁體中文 is checked against
 // fixed strings and hashes taken from the build before this change (bd5847fb), never against the product's own tables.
-// English is checked on a real process over stdio, with nothing recorded and an English system locale.
+// English is checked on a real process over stdio. Each process gets its language from its own record file, so the
+// machine's locale decides nothing here.
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -10,7 +11,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { knowledgePageContract, reportSynthesisContract } from "../../apps/mcp/src/contracts.js";
+import { knowledgePageContract, QUOTED_TEXT, reportSynthesisContract } from "../../apps/mcp/src/contracts.js";
+import enUS from "../../apps/web/src/i18n/locales/en-US.json" with { type: "json" };
+import zhTW from "../../apps/web/src/i18n/locales/zh-TW.json" with { type: "json" };
 
 const ENTRY = fileURLToPath(new URL("../../apps/mcp/src/index.ts", import.meta.url));
 const TSX = pathToFileURL(
@@ -52,24 +55,27 @@ const BASELINE_PROMPTS: Record<string, string> = {
     "請整理 Work Intelligence 的自訂期間報告（2026-01-01 至 2026-02-01）：建立或取得完全相同區間的報告提煉請求，再讀取 context、依涵蓋長度與工作性質歸納繁體中文摘要，並附上來源 Session 後存回。",
 };
 
+/** The only Chinese an English contract may hold. */
+const CHINESE_IN_ENGLISH_CONTRACTS = [
+  "資料不足", // the marker stored for a section without sources
+  "整理未結項", // a trigger phrase a user may type
+];
+
 const directories: string[] = [];
 afterAll(() => {
   for (const directory of directories) rmSync(directory, { recursive: true, force: true });
 });
 
-/** A real MCP process: its own config and database, the locale given, and the recorded language when one is named. */
-async function connect(recorded: "zh-TW" | undefined) {
+/** A real MCP process with its own config, database and recorded language. */
+async function connect(language: "zh-TW" | "en-US") {
   const directory = mkdtempSync(join(tmpdir(), "wi-mcp-text-"));
   directories.push(directory);
-  if (recorded) writeFileSync(join(directory, "display-language.json"), JSON.stringify({ language: recorded }));
-  const env = { ...(process.env as Record<string, string>) };
-  delete env.LC_ALL;
-  delete env.LC_MESSAGES;
-  Object.assign(env, {
-    LANG: "en_US.UTF-8",
+  writeFileSync(join(directory, "display-language.json"), JSON.stringify({ language }));
+  const env = {
+    ...(process.env as Record<string, string>),
     WORK_INTELLIGENCE_CONFIG_DIR: directory,
     WORK_INTELLIGENCE_DB: join(directory, "work-intelligence.sqlite"),
-  });
+  };
   const client = new Client({ name: "mcp-language-test", version: "1.0.0" });
   await client.connect(
     new StdioClientTransport({ command: process.execPath, args: ["--import", TSX, ENTRY], env, stderr: "ignore" }),
@@ -120,10 +126,10 @@ describe("the directives and prompts in 繁體中文", () => {
   });
 });
 
-describe("with nothing recorded and an English system locale", () => {
+describe("the MCP process with English recorded", () => {
   let client: Client;
   beforeAll(async () => {
-    client = await connect(undefined);
+    client = await connect("en-US");
   }, 60_000);
   afterAll(() => client.close());
 
@@ -149,5 +155,41 @@ describe("with nothing recorded and an English system locale", () => {
     const page = await contract(client, "work_save_knowledge_page");
     expect(page).toContain("Write in the existing page's language, else the user's, else English, in");
     expect(page).not.toContain("Traditional Chinese");
+  });
+
+  it("has no Chinese in the tool contracts or the resource list beyond the listed words", async () => {
+    const index = await client.readResource({ uri: "work-intelligence://agent/tool-contracts" });
+    const indexText = (index.contents[0] as { text: string }).text;
+    const operations = [...indexText.matchAll(/^- (work_\w+)(?::|$)/gm)].map((match) => match[1]!);
+    expect(operations.length).toBeGreaterThan(40);
+    const texts = [indexText, JSON.stringify((await client.listResources()).resources)];
+    for (const operation of operations) {
+      // The exception for field descriptions covers the schema block only.
+      const text = await contract(client, operation);
+      texts.push(
+        text.replace(/```json\n[\s\S]*?\n```/g, (block) => block.replace(/"description":"(?:[^"\\]|\\.)*"/g, "")),
+      );
+    }
+    let listed = texts.join("\n");
+    for (const word of CHINESE_IN_ENGLISH_CONTRACTS) {
+      expect(listed, word).toContain(word);
+      listed = listed.replaceAll(word, "");
+    }
+    expect(listed.match(/\p{Script=Han}+/gu)).toBeNull();
+  });
+});
+
+describe("the screen labels the contracts quote", () => {
+  it("are the Web UI's own, in both languages", () => {
+    for (const [locale, messages] of [
+      ["en-US", enUS],
+      ["zh-TW", zhTW],
+    ] as const) {
+      const quoted = (label: keyof typeof QUOTED_TEXT) => QUOTED_TEXT[label][locale]().replaceAll('"', "");
+      expect(quoted("openItemsLabel")).toBe(messages.common.statusOpenItems);
+      expect(quoted("agentFilterLabel")).toBe(messages.knowledge.reviewFilterAgent);
+      expect(quoted("newDataLabel")).toBe(messages.common.newDataAvailable);
+      expect(quoted("cleanupRequest")).toBe(messages.outstanding.tidyOpenItems);
+    }
   });
 });
