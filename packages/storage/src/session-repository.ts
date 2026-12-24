@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type {
+  AdjacentSessionsResult,
   AnswerBudget,
   PageInfo,
   SessionCursorListResult,
@@ -13,6 +14,7 @@ import {
   combineCompleteness,
   KEYSET_CURSOR_SHAPES,
   type Completeness,
+  type PolicyStatus,
   parseListSearchTerms,
   type CalendarRange,
   type ClosedCalendarRange,
@@ -30,13 +32,15 @@ import { throughIndex } from "./database-schema.js";
 import { parseJson } from "./session-record-codecs.js";
 import { instantClauses, intersectInstants, rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
-import { keysetFilterOf, runKeyset, type KeysetFilter, type KeysetSpec } from "./query/keyset.js";
+import { keyBoundsSql, keysetFilterOf, runKeyset, type KeysetFilter, type KeysetSpec } from "./query/keyset.js";
+import { refusal } from "./policy-helper.js";
 import { sessionRevision } from "./session-text-writes.js";
 import {
   byIdList,
   idListJson,
   perProject,
   perTrackedProject,
+  PROJECT_COLUMN_SQL,
   PROJECT_NAME_SQL,
   SESSION_BY_KEY,
   TRACKED_PROJECT_SQL,
@@ -475,6 +479,120 @@ export class SessionRepository {
       outcome: "sessions",
       items: this.withProjectNames(rows, names).map(this.mapSession),
       pageInfo,
+    };
+  }
+
+  /**
+   * The neighbors and the place of one Session in the filtered list, whichever page it is on. The list's order is the
+   * total order K = (completed_at, walk_seq), both descending, over the filtered set F (`buildFilter`, as the list):
+   *
+   *   next = max{ r in F : K(r) < K(s) }      previous = min{ r in F : K(r) > K(s) }
+   *   position = |{ r in F : K(r) > K(s) }| + 1      total = |F|
+   *
+   * Without a text search the two neighbors are a keyset seek with LIMIT 1 each (O(log N) plus the rows the filter
+   * passes over on the way), and one COUNT reads position, total and whether s is in F (O(|F|), as the list's total):
+   * at most four rows reach Node.js. A text search is the list's own bounded scan, once, with window functions that
+   * take all four from it (O(M log M) at most for M matches). The caller holds one read transaction.
+   */
+  public adjacent(sessionId: string, options: SessionListOptions): AdjacentSessionsResult {
+    const current = this.db
+      .prepare(
+        `SELECT s.completed_at, s.walk_seq, s.project_id, ${PROJECT_COLUMN_SQL("s", "status")} AS project_status
+         FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
+         WHERE s.id = ?`,
+      )
+      .get(sessionId) as (SessionKeyRow & { project_id: string; project_status: PolicyStatus }) | undefined;
+    if (!current) return { outcome: "not_found" };
+    if (options.trackedOnly && current.project_status !== "tracked")
+      return refusal({ projectStatus: current.project_status, reason: undefined }, { projectId: current.project_id });
+    if (options.projectId && options.projectId !== current.project_id) return { outcome: "not_found" };
+    // The one project of the filter is the Session's, checked above, so the filter need not read it again.
+    const scope = options.projectId ? { ...options, trackedOnly: false } : options;
+    return parseListSearchTerms(scope.query ?? "").terms.length > 0
+      ? this.adjacentInSearch(sessionId, scope)
+      : this.adjacentByKey(current, scope);
+  }
+
+  private adjacentInSearch(sessionId: string, options: SessionListOptions): AdjacentSessionsResult {
+    const { clauses, parameters, warnings } = this.buildFilter(options);
+    const { value: row, scan } = runListSearchScan(
+      this.db,
+      1,
+      () =>
+        this.db
+          .prepare(
+            `SELECT position, total, previous_id, next_id
+             FROM (SELECT s.id AS id, row_number() OVER ordered AS position, count(*) OVER () AS total,
+                          lag(s.id) OVER ordered AS previous_id, lead(s.id) OVER ordered AS next_id
+                   FROM ${displaySource(options)}
+                   ${whereOf(clauses)}
+                   WINDOW ordered AS (ORDER BY s.completed_at DESC, s.walk_seq DESC))
+             WHERE id = ?`,
+          )
+          .get(...parameters, sessionId) as
+          { position: number; total: number; previous_id: string | null; next_id: string | null } | undefined,
+      SESSION_SEARCH_ROW_BYTES,
+    );
+    if (!row) return { outcome: "not_found" };
+    const truncated = listSearchOverBoundWarning(scan);
+    const allWarnings = [...warnings, ...(truncated ? [truncated] : [])];
+    return {
+      outcome: "adjacent",
+      previousId: row.previous_id,
+      nextId: row.next_id,
+      position: row.position,
+      total: row.total,
+      ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
+      ...(scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
+    };
+  }
+
+  private adjacentByKey(current: SessionKeyRow, options: SessionListOptions): AdjacentSessionsResult {
+    const count = countSource(options);
+    const counted = this.buildFilter(options, { tracked: count.tracked });
+    const totals = this.db
+      .prepare(
+        `SELECT COUNT(*) AS total,
+                COALESCE(SUM((s.completed_at, s.walk_seq) > (?, ?)), 0) AS newer,
+                COALESCE(SUM(s.walk_seq = ?), 0) AS member
+         FROM ${count.from} ${whereOf(counted.clauses)}`,
+      )
+      .get(current.completed_at, current.walk_seq, current.walk_seq, ...counted.parameters) as {
+      total: number;
+      newer: number;
+      member: number;
+    };
+    if (totals.member === 0) return { outcome: "not_found" };
+    // The completion bounds and the Session's key become one bound per side of the index range (`keyBoundsSql`).
+    const { clauses, parameters, completed, warnings } = this.buildFilter(options, { completedAs: "range" });
+    const [completedAt, walkSeq] = SESSIONS_BY_COMPLETED.columns;
+    const neighbor = (direction: "asc" | "desc"): string | null => {
+      const bounds = keyBoundsSql(
+        [
+          { ...completedAt!, direction },
+          { ...walkSeq!, direction },
+        ],
+        completed,
+        [current.completed_at, current.walk_seq],
+      );
+      const row = this.db
+        .prepare(
+          `SELECT s.id
+           FROM ${displaySource(options)}
+           WHERE ${clauses.join(" AND ") || "1 = 1"} ${bounds.sql}
+           ORDER BY s.completed_at ${direction.toUpperCase()}, s.walk_seq ${direction.toUpperCase()}
+           LIMIT 1`,
+        )
+        .get(...parameters, ...bounds.parameters) as { id: string } | undefined;
+      return row?.id ?? null;
+    };
+    return {
+      outcome: "adjacent",
+      previousId: neighbor("asc"),
+      nextId: neighbor("desc"),
+      position: totals.newer + 1,
+      total: totals.total,
+      ...(warnings.length > 0 ? { warnings } : {}),
     };
   }
 

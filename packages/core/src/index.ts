@@ -1145,6 +1145,23 @@ export interface SessionListResult {
   searchSkippedRecords?: number;
 }
 
+/**
+ * Where one Session stands in a filtered Sessions list, in the list's order across all its pages: `position` is 1 for
+ * the first row. With `searchSkippedRecords` a text search left records out, so `position` and `total` are lower bounds.
+ */
+export interface AdjacentSessions {
+  outcome: "adjacent";
+  previousId: string | null;
+  nextId: string | null;
+  position: number;
+  total: number;
+  warnings?: string[];
+  searchSkippedRecords?: number;
+}
+
+/** `not_found`: no such Session, or the filter does not list it. */
+export type AdjacentSessionsResult = AdjacentSessions | { outcome: "not_found" } | ProjectIdSkippedResult;
+
 export interface CompactKnowledgeItem {
   id: string;
   projectId: string;
