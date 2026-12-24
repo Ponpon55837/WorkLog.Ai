@@ -140,6 +140,10 @@ ${dashHelp}`,
     "zh-TW": (name: string, path: string) => `已開始記錄「${name}」（${path}）。`,
     "en-US": (name: string, path: string) => `Started tracking "${name}" (${path}).`,
   },
+  dashboard: {
+    "zh-TW": (url: string) => `Dashboard：${url}`,
+    "en-US": (url: string) => `Dashboard: ${url}`,
+  },
   agentsPickUp: {
     "zh-TW": () => "已連線的 Agent 下次讀取時就會生效，不需要重新連線 MCP；完成工作時請 Agent 保存這次工作。",
     "en-US": () =>
@@ -265,7 +269,7 @@ export async function runTrackCommand(args: readonly string[], dependencies: Tra
     }
     const port = dependencies.port ?? resolveServerPort();
     dependencies.log(TEXT.started[language](project.name, project.rootPath));
-    dependencies.log(`Dashboard：http://127.0.0.1:${port}`);
+    dependencies.log(TEXT.dashboard[language](`http://127.0.0.1:${port}`));
     dependencies.log(TEXT.agentsPickUp[language]());
     return 0;
   } catch (error) {

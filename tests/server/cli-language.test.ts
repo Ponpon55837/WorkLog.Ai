@@ -11,12 +11,12 @@ describe.skipIf(process.platform === "win32")("command line text by language", (
   });
 });
 
-// packages/shared words this MCP runtime message itself; it is printed as received until that package follows the language.
-const SHARED_MCP_RUNTIME_MESSAGE = "無法確認磁碟上的 MCP 建置；請重新連線 MCP 後再繼續。";
+// Han characters and the full-width punctuation that would give a Chinese sentence away.
+const CHINESE = /[\p{Script=Han}，。：；！？（）「」、]/u;
 
 describe.skipIf(process.platform === "win32")("command line text in en-US", () => {
   it("writes no Chinese", { timeout: 60_000 }, async () => {
-    const transcript = (await cliTranscript("en-US")).replaceAll(SHARED_MCP_RUNTIME_MESSAGE, "");
-    expect(transcript.split("\n").filter((line) => /\p{Script=Han}/u.test(line))).toEqual([]);
+    const transcript = await cliTranscript("en-US");
+    expect(transcript.split("\n").filter((line) => CHINESE.test(line))).toEqual([]);
   });
 });
