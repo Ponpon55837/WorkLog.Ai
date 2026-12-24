@@ -1,0 +1,161 @@
+/*
+ * What the command line does with projections (#659): the read-only report `doctor` prints and the rebuild of
+ * `projections rebuild`. Both take the projections to act on; the product passes `PROJECTIONS`.
+ */
+import { existsSync } from "node:fs";
+import type { DatabaseSync } from "node:sqlite";
+import { openDatabaseConnection } from "../database-connection.js";
+import { LATEST_SCHEMA_VERSION } from "../schema-migrations.js";
+import { SchemaWriteGate } from "../schema-write-gate.js";
+import { runImmediateTransaction, runReadTransaction, setImmediateTransactionGate } from "../sqlite-transaction.js";
+import { isProjectionCurrent, resetProjection, runProjectionSlice, type ProjectionDefinition } from "./projector.js";
+
+/** What the stored state of one projection proves. How long anything has waited is stored nowhere. */
+export interface ProjectionStatus {
+  readonly name: string;
+  /** Absent for a projection with a state row that this build does not run. */
+  readonly codeVersion?: number;
+  /** Absent for a projection with no state row: it is to be built. */
+  readonly state?: {
+    readonly version: number;
+    /** `data_revision - last_revision`: a distance in revisions, neither a number of records nor a time. */
+    readonly revisionGap: number;
+  };
+  /** Only for a projection this build runs, stored at its version. */
+  readonly current?: boolean;
+  /** The lowest revision of a queue row of its types above its checkpoint. */
+  readonly pendingRevision?: number;
+  /** The walk over all owners, while it stands, and where. */
+  readonly build?: { readonly position: string | null };
+  readonly groupWalks: number;
+  readonly skipped: number;
+  /** Its checkpoint is the reclaim bound: queue rows of deleted entities above it stay. */
+  readonly holdsReclaim: boolean;
+}
+
+/**
+ * The report of one snapshot: the projections given, and any other that has a state row.
+ *
+ * @internal test-only: the product reads it through `inspectProjections`.
+ */
+export function readProjectionStatus(
+  db: DatabaseSync,
+  projections: readonly ProjectionDefinition[],
+): ProjectionStatus[] {
+  return runReadTransaction(db, () => {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'projection_state'").get()) return [];
+    const rows = db.prepare("SELECT name, version, last_revision FROM projection_state ORDER BY name").all() as Array<{
+      name: string;
+      version: number;
+      last_revision: number;
+    }>;
+    const { data_revision: head } = db
+      .prepare("SELECT data_revision FROM change_revisions WHERE singleton = 1")
+      .get() as { data_revision: number };
+    const bound = Math.min(...rows.map((row) => row.last_revision));
+    const names = [...new Set([...projections.map(({ name }) => name), ...rows.map(({ name }) => name)])];
+    return names.map((name) => {
+      const definition = projections.find((projection) => projection.name === name);
+      const row = rows.find((candidate) => candidate.name === name);
+      const runs = definition !== undefined && row?.version === definition.version;
+      const walk = db.prepare("SELECT position FROM projection_walks WHERE name = ? AND entity_type = ''").get(name) as
+        { position: string | null } | undefined;
+      const count = (sql: string) => (db.prepare(sql).get(name) as { n: number }).n;
+      const pending = runs
+        ? (db
+            .prepare(
+              `SELECT revision FROM record_changes
+               WHERE revision > ? AND +entity_type IN (${definition.entityTypes.map(() => "?").join(", ")})
+               ORDER BY revision LIMIT 1`,
+            )
+            .get(row.last_revision, ...definition.entityTypes) as { revision: number } | undefined)
+        : undefined;
+      return {
+        name,
+        ...(definition ? { codeVersion: definition.version } : {}),
+        ...(row ? { state: { version: row.version, revisionGap: head - row.last_revision } } : {}),
+        ...(runs ? { current: isProjectionCurrent(db, definition) } : {}),
+        ...(pending ? { pendingRevision: pending.revision } : {}),
+        ...(walk ? { build: walk } : {}),
+        groupWalks: count("SELECT COUNT(*) AS n FROM projection_walks WHERE name = ? AND entity_type <> ''"),
+        skipped: count("SELECT COUNT(*) AS n FROM projection_skips WHERE name = ?"),
+        holdsReclaim: row?.last_revision === bound,
+      };
+    });
+  });
+}
+
+/** `readProjectionStatus` on a read-only connection of its own. */
+export function inspectProjections(
+  databasePath: string,
+  projections: readonly ProjectionDefinition[],
+): ProjectionStatus[] {
+  const db = openDatabaseConnection(databasePath, { readOnly: true });
+  try {
+    return readProjectionStatus(db, projections);
+  } finally {
+    db.close();
+  }
+}
+
+export interface ProjectionRebuildResult {
+  readonly name: string;
+  /** False for a projection a newer build stored: it is left as it is. */
+  readonly rebuilt: boolean;
+}
+
+/** How long a rebuild goes on finding the database busy before it gives up, in pauses of this length. */
+const BUSY_PAUSE_MS = 50;
+const BUSY_PAUSES = 600;
+
+/**
+ * Resets the named projections (all of those given when none is named) and runs their slices until each is current. It
+ * takes no maintenance lock: other processes go on writing, and a slice that finds the write lock taken is tried again.
+ */
+export function rebuildProjections({
+  databasePath,
+  projections,
+  name,
+  backupDirectory,
+}: {
+  databasePath: string;
+  projections: readonly ProjectionDefinition[];
+  name?: string;
+  backupDirectory?: string;
+}): ProjectionRebuildResult[] {
+  const selected = projections.filter((projection) => name === undefined || projection.name === name);
+  if (name !== undefined && selected.length === 0) {
+    const known = projections.map((each) => each.name).join("、") || "（無）";
+    throw new Error(`沒有名為「${name}」的投影；可用的有：${known}。`);
+  }
+  if (selected.length === 0) return [];
+  if (!existsSync(databasePath)) throw new Error("找不到已建立的資料庫；沒有重建任何投影。");
+  const db = openDatabaseConnection(databasePath, { backupDirectory });
+  try {
+    const gate = new SchemaWriteGate(db, LATEST_SCHEMA_VERSION);
+    setImmediateTransactionGate(db, () => gate.assertCompatible());
+    return selected.map((projection) => ({ name: projection.name, rebuilt: rebuild(db, projection) }));
+  } finally {
+    db.close();
+  }
+}
+
+function rebuild(db: DatabaseSync, projection: ProjectionDefinition): boolean {
+  const newer = (): boolean => {
+    const row = db.prepare("SELECT version FROM projection_state WHERE name = ?").get(projection.name) as
+      { version: number } | undefined;
+    return (row?.version ?? 0) > projection.version;
+  };
+  runImmediateTransaction(db, () => resetProjection(db, projection));
+  let pauses = 0;
+  while (!isProjectionCurrent(db, projection)) {
+    // A newer process took it over: it can never become current for this build.
+    if (newer()) return false;
+    for (const work of ["changes", "walk"] as const) {
+      if (!runProjectionSlice(db, projection, work, { maxEntities: 500 }).busy) pauses = 0;
+      else if (++pauses > BUSY_PAUSES) throw new Error("資料庫持續忙碌；重建沒有完成，請稍後再執行一次。");
+      else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, BUSY_PAUSE_MS);
+    }
+  }
+  return true;
+}

@@ -82,6 +82,38 @@ describe("database CLI test isolation", () => {
 });
 
 describe("database maintenance CLI", () => {
+  it("projections rebuild: prints each result, names none when there is none, and takes nothing else", async () => {
+    const logs: string[] = [];
+    const errors: string[] = [];
+    const named: Array<string | undefined> = [];
+    const deps: DatabaseCliDependencies = {
+      log: (message) => logs.push(message),
+      error: (message) => errors.push(message),
+      runProjectionRebuild: (name) => {
+        named.push(name);
+        return name === "f"
+          ? [
+              { name: "f", rebuilt: true },
+              { name: "s", rebuilt: false },
+            ]
+          : [];
+      },
+    };
+    expect(await runDatabaseCli(["projections", "rebuild", "f"], deps)).toBe(0);
+    expect(await runDatabaseCli(["projections", "rebuild"], deps)).toBe(0);
+    expect(named).toEqual(["f", undefined]);
+    expect(logs).toEqual([
+      "投影 f 已重建。",
+      "投影 s 由較新版本建立，沒有變更；請用較新的版本重建。",
+      "這個版本沒有投影可重建。",
+    ]);
+    for (const args of [["projections"], ["projections", "reset"], ["projections", "rebuild", "f", "s"]]) {
+      expect(await runDatabaseCli(args, deps)).toBe(1);
+    }
+    expect(errors).toHaveLength(3);
+    expect(named).toHaveLength(2);
+  });
+
   it("prints the completed maintenance backup and rebuilt index counts", async () => {
     const messages = { log: [] as string[], error: [] as string[] };
     const deps: DatabaseCliDependencies = {
