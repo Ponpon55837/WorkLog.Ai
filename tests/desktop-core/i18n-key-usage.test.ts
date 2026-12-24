@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { pathsUnder } from "../helpers/listed-files.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const SHELL = path.join(ROOT, "packages/desktop-core/src/shell");
@@ -21,8 +22,8 @@ function code(file: string): string {
     .replace(/^\s*\/\/.*$/gm, "");
 }
 
-const i18nFiles = readdirSync(SHELL)
-  .filter((name) => name.endsWith("-i18n.ts") || name === "i18n.ts")
+const i18nFiles = pathsUnder(SHELL)
+  .filter((name) => name.endsWith("-i18n.ts") || path.basename(name) === "i18n.ts")
   .map((name) => path.join(SHELL, name));
 
 const productSources = PRODUCT_DIRECTORIES.flatMap((directory) => productFiles(path.join(ROOT, directory)));

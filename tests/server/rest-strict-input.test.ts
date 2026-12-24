@@ -1,8 +1,9 @@
 import { createServer, type Server } from "node:http";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { pathsUnder } from "../helpers/listed-files.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { apiRoutes } from "../../apps/server/src/routes/index.js";
@@ -155,7 +156,7 @@ describe("strict REST input", () => {
 
   it("parses every route input through the strict REST parser", () => {
     const allowed = new Set(["projectDataImportInputSchema", "databaseBackupFileNameSchema"]);
-    const direct = readdirSync(ROUTES_DIRECTORY)
+    const direct = pathsUnder(ROUTES_DIRECTORY)
       .filter((file) => file.endsWith(".ts"))
       .flatMap((file) =>
         [...readFileSync(join(ROUTES_DIRECTORY, file), "utf8").matchAll(/(\w+)\.safeParse\(/g)].flatMap((match) =>

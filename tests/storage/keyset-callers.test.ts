@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { notIn } from "../helpers/listed-files.js";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const storageRoot = join(repositoryRoot, "packages/storage/src");
@@ -117,6 +118,16 @@ describe("keyset callers", () => {
         "TIMELINE_STREAM",
       ].sort(),
     );
+  });
+
+  it("names only files of the storage package", () => {
+    const listed = [...EXHAUSTIVE_READERS, ...Object.keys(WALK_READERS), "query/keyset-specs.ts"];
+    expect(
+      notIn(
+        listed,
+        storageFiles.map(({ path }) => path),
+      ),
+    ).toEqual([]);
   });
 
   it("keeps walk lists to the readers that use them as walks", () => {

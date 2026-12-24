@@ -100,6 +100,9 @@ function flatten(value: unknown, prefix = ""): [string, string][] {
 
 describe("no new command spot appears anywhere in the web app", () => {
   it("only the registered files render a command block or copy button", () => {
+    // A listed spot that is no file would keep a later file of that name exempt.
+    const files = new Set(Object.keys(ALL_SOURCES).map((file) => file.split("apps/web/src/")[1]));
+    expect([...COMMAND_SPOTS].filter((spot) => !files.has(spot))).toEqual([]);
     const found = Object.entries(ALL_SOURCES)
       .filter(([, text]) => /\bUiCommandBlock\b|\bUiCopyButton\b|\bpnpm [a-z:]+|\bnpx \w+/.test(text))
       .map(([file]) => file.split("apps/web/src/")[1] as string)

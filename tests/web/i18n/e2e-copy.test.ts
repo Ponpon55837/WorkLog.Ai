@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-const SPECS = import.meta.glob("../../e2e/*.spec.ts", { query: "?raw", import: "default", eager: true }) as Record<
+const SPECS = import.meta.glob("../../e2e/**/*.spec.ts", { query: "?raw", import: "default", eager: true }) as Record<
   string,
   string
 >;
