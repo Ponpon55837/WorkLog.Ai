@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { DATABASE_SCHEMA } from "../../packages/storage/src/database-schema.js";
 import {
   applySchemaMigrations,
+  MIGRATION_76_CHANGES,
   schemaMigrationSql,
   stampedTableSql,
 } from "../../packages/storage/src/schema-migrations.js";
@@ -63,6 +64,31 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     db.exec(`DROP TRIGGER trg_outstanding_cleanup_event_scope;
     ALTER TABLE outstanding_cleanup_proposals DROP COLUMN kind;
     ${original}`);
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
+  if (version === 76) {
+    // The triggers were dropped and made again under new names: stamped tables take them back from the generator, the
+    // others and every delete trigger from their earlier definitions.
+    for (const [table, entries] of Object.entries(MIGRATION_76_CHANGES)) {
+      if (entries.length === 0) continue;
+      for (const operation of ["insert", "update", "delete"]) db.exec(`DROP TRIGGER trg_queue_${table}_${operation}`);
+      const stamps = (["walk_seq", "change_seq"] as const).filter((column) =>
+        db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).get(column),
+      );
+      if (stamps.length > 0) {
+        // Stand-ins for the generator's own first DROP.
+        for (const operation of ["insert", "update"]) {
+          db.exec(`CREATE TRIGGER trg_stamp_${table}_${operation} BEFORE INSERT ON ${table} BEGIN SELECT 1; END;`);
+        }
+        db.exec(stampedTableSql(db, { table, stamps, previous: stamps }));
+      }
+      for (const operation of stamps.length > 0 ? ["delete"] : ["insert", "update", "delete"]) {
+        db.exec(earlierDefinitionSql(db, version, "TRIGGER", `trg_data_revision_${table}_${operation}`));
+      }
+    }
+    db.exec(`DROP TABLE projection_walks; DROP TABLE projection_skips; DROP TABLE projection_state;
+    DROP TABLE record_changes;`);
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }
