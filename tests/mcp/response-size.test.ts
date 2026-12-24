@@ -211,9 +211,14 @@ async function serializedMcpPayload(
 async function agentReviewContextPages(
   client: Client,
   projectRoot: string,
-): Promise<{ pages: Array<Record<string, unknown> & { items: unknown[]; truncated: boolean }>; maxLength: number }> {
+): Promise<{
+  pages: Array<Record<string, unknown> & { items: unknown[]; truncated: boolean }>;
+  maxLength: number;
+  maxBytes: number;
+}> {
   const pages: Array<Record<string, unknown> & { items: unknown[]; truncated: boolean }> = [];
   let maxLength = 0;
+  let maxBytes = 0;
   for (let cursor: string | undefined, first = true; first || cursor; first = false) {
     const payload = await serializedMcpPayload(
       client,
@@ -223,6 +228,7 @@ async function agentReviewContextPages(
     );
     expect(payload.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.agentReviewContext);
     maxLength = Math.max(maxLength, payload.length);
+    maxBytes = Math.max(maxBytes, payload.bytes);
     const page = payload.value as Record<string, unknown> & {
       outcome: string;
       items: unknown[];
@@ -234,7 +240,7 @@ async function agentReviewContextPages(
     // A complete answer carries no completeness through MCP.
     cursor = page.completeness?.state === "partial" ? page.completeness.nextCursor : undefined;
   }
-  return { pages, maxLength };
+  return { pages, maxLength, maxBytes };
 }
 
 async function serializedFinalizePayload(client: Client, args: Record<string, unknown>): Promise<SerializedMcpPayload> {
@@ -455,16 +461,23 @@ describe("synthetic MCP response-size baseline", () => {
     }
 
     console.info(
-      `Synthetic MCP response sizes (characters): ${JSON.stringify({
+      `Synthetic MCP response sizes (characters, bytes): ${JSON.stringify({
         contextWithoutTask: contextWithoutTask.length,
+        contextWithoutTaskBytes: contextWithoutTask.bytes,
         contextWithTask: contextWithTask.length,
+        contextWithTaskBytes: contextWithTask.bytes,
         contextWithTaskOmitted: JSON.stringify((contextWithTask.value as { omitted?: unknown }).omitted ?? []).length,
+        contextWithTaskOmittedBytes: Buffer.byteLength(
+          JSON.stringify((contextWithTask.value as { omitted?: unknown }).omitted ?? []),
+        ),
         outstandingItemsPage: outstandingItemsPage.length,
+        outstandingItemsPageBytes: outstandingItemsPage.bytes,
         recallDefault: recallDefault.length,
         recallDefaultBytes: recallDefault.bytes,
         recallFive: recallFive.length,
         recallFiveBytes: recallFive.bytes,
         searchDefault: searchDefault.length,
+        searchDefaultBytes: searchDefault.bytes,
       })}`,
     );
     expect(contextWithoutTask.length).toBeGreaterThan(0);
@@ -614,7 +627,9 @@ describe("synthetic MCP response-size baseline", () => {
     expect(fullList.items).toHaveLength(5);
     expect(fullList.items.every((item) => item.status === "pending" && item.text === fullText)).toBe(true);
     expect(fullList.items.every((item) => item.sourceSessionId.length > 0)).toBe(true);
-    console.info(`Max MCP outstanding-item page size: ${fullListPage.length} UTF-16 code units`);
+    console.info(
+      `Max MCP outstanding-item page size: ${fullListPage.length} UTF-16 code units, ${fullListPage.bytes} bytes`,
+    );
     expect(fullListPage.length).toBeGreaterThan(20_000);
     expect(fullListPage.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.outstandingItemsPage);
     // Without a limit the page holds what the answer fits: five 4,000-character items, then the budget cuts it.
@@ -797,7 +812,9 @@ describe("synthetic MCP response-size baseline", () => {
     expect(context.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.contextWithTask);
     expect(contextValue.relevant?.knowledge.length ?? 0).toBeGreaterThanOrEqual(1);
     expect(contextValue.relevant?.knowledge.length ?? 0).toBeLessThanOrEqual(5);
-    console.info(`appliesTo context (characters): ${JSON.stringify({ taskAndPaths: context.length })}`);
+    console.info(
+      `appliesTo context (characters, bytes): ${JSON.stringify({ taskAndPaths: context.length, taskAndPathsBytes: context.bytes })}`,
+    );
 
     const pathsOnly = await serializedMcpPayload(client, "work_get_context", { projectRoot, paths });
     const pathsOnlyValue = pathsOnly.value as { relevant?: { knowledge: Array<{ title: string }> } };
@@ -854,9 +871,11 @@ describe("synthetic MCP response-size baseline", () => {
       }>;
     };
     console.info(
-      `Path-matched Knowledge context (characters): ${JSON.stringify({
+      `Path-matched Knowledge context (characters, bytes): ${JSON.stringify({
         context: context.length,
+        contextBytes: context.bytes,
         omitted: JSON.stringify(value.omitted ?? []).length,
+        omittedBytes: Buffer.byteLength(JSON.stringify(value.omitted ?? [])),
       })}`,
     );
     expect(context.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.contextWithTask);
@@ -1068,7 +1087,10 @@ describe("synthetic MCP response-size baseline", () => {
       unreportedKnowledge?: { items: Array<{ id: string }>; omitted?: number };
     };
     const reminder = JSON.stringify({ unreportedKnowledge: value.unreportedKnowledge });
-    console.info(`Unreported Knowledge reminder: ${reminder.length} of ${text.length} UTF-16 code units`);
+    console.info(
+      `Unreported Knowledge reminder: ${reminder.length} of ${text.length} UTF-16 code units, ` +
+        `${Buffer.byteLength(reminder)} of ${Buffer.byteLength(text)} bytes`,
+    );
     // Ids only: storage hands over 3 of 6, the receipt says 3 are omitted, and no title is echoed, however long.
     expect(value.unreportedKnowledge?.items).toHaveLength(3);
     expect(value.unreportedKnowledge?.omitted).toBe(3);
@@ -1139,6 +1161,7 @@ describe("synthetic MCP response-size baseline", () => {
       },
     ];
     const sizes: Record<string, number> = {};
+    const byteSizes: Record<string, number> = {};
     for (const call of calls) {
       vi.setSystemTime(Date.now() + 60_000);
       const result = await client.callTool({
@@ -1151,6 +1174,7 @@ describe("synthetic MCP response-size baseline", () => {
       )!.text!;
       const value = JSON.parse(text) as { outcome: string; session: Record<string, unknown> };
       sizes[call.operation] = text.length;
+      byteSizes[call.operation] = Buffer.byteLength(text);
       expect(text.length, call.operation).toBeLessThanOrEqual(RESPONSE_BUDGETS.sessionUpdateReceipt);
       expect(value.outcome).toBe(call.outcome);
       expect(value.session).toMatchObject({ id: sessionId, verificationStatus: "passed", changedFilesCount: 20 });
@@ -1171,6 +1195,7 @@ describe("synthetic MCP response-size baseline", () => {
       expect(text).not.toContain(projectRoot);
     }
     console.info(`Session update receipt sizes (characters): ${JSON.stringify(sizes)}`);
+    console.info(`Session update receipt sizes (bytes): ${JSON.stringify(byteSizes)}`);
     expect(store.getSessionDetail(sessionId)?.session).toMatchObject({
       title: "Settle fictional ledger rounding after the correction",
       summary: sentence("corrected summary"),
@@ -1308,6 +1333,7 @@ describe("synthetic MCP response-size baseline", () => {
 
     const mcpPages: CleanupContextPage[] = [];
     let maxContextLength = 0;
+    let maxContextBytes = 0;
     for (let cursor: string | undefined, first = true; first || cursor; first = false) {
       const payload = await serializedMcpPayload(client, "work_get_outstanding_cleanup_context", {
         requestId: created.request.id,
@@ -1315,6 +1341,7 @@ describe("synthetic MCP response-size baseline", () => {
       });
       expect(payload.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.outstandingCleanupContext);
       maxContextLength = Math.max(maxContextLength, payload.length);
+      maxContextBytes = Math.max(maxContextBytes, payload.bytes);
       const page = payload.value as CleanupContextPage;
       mcpPages.push(page);
       cursor = nextCursorOf(page);
@@ -1335,7 +1362,9 @@ describe("synthetic MCP response-size baseline", () => {
     ).toBe(true);
     expect(context.truncated).toBe(true);
     expect(maxContextLength).toBeGreaterThan(15_000);
-    console.info(`Max MCP cleanup evidence context size: ${maxContextLength} UTF-16 code units`);
+    console.info(
+      `Max MCP cleanup evidence context size: ${maxContextLength} UTF-16 code units, ${maxContextBytes} bytes`,
+    );
 
     const submitted = store.submitOutstandingCleanupProposals({
       requestId: created.request.id,
@@ -1417,12 +1446,12 @@ describe("synthetic MCP response-size baseline", () => {
     );
     expect(request.value).toMatchObject({ outcome: "agent_review_request", request: { itemCount: 18 } });
 
-    const { pages, maxLength } = await agentReviewContextPages(client, projectRoot);
+    const { pages, maxLength, maxBytes } = await agentReviewContextPages(client, projectRoot);
     expect(pages.flatMap((page) => page.items)).toHaveLength(18);
     expect(pages.some((page) => page.truncated)).toBe(true);
     expect(pages.every((page) => page.items.length > 0)).toBe(true);
     expect(maxLength).toBeGreaterThan(12_000);
-    console.info(`Max MCP Agent review context size: ${maxLength} UTF-16 code units`);
+    console.info(`Max MCP Agent review context size: ${maxLength} UTF-16 code units, ${maxBytes} bytes`);
   });
 
   it("bounds the Agent review context page with long Knowledge in doubt, many later Sessions and existing Knowledge", async () => {
@@ -1492,13 +1521,13 @@ describe("synthetic MCP response-size baseline", () => {
     );
     expect(request.value).toMatchObject({ outcome: "agent_review_request", request: { knowledgeCount: 12 } });
 
-    const { pages, maxLength } = await agentReviewContextPages(client, projectRoot);
+    const { pages, maxLength, maxBytes } = await agentReviewContextPages(client, projectRoot);
     const items = pages.flatMap((page) => page.items) as Array<{ itemKind: string }>;
     expect(items).toHaveLength(12);
     expect(items.every((item) => item.itemKind === "knowledge")).toBe(true);
     expect(pages.some((page) => page.truncated)).toBe(true);
     expect(maxLength).toBeGreaterThan(12_000);
-    console.info(`Max MCP Agent review Knowledge context size: ${maxLength} UTF-16 code units`);
+    console.info(`Max MCP Agent review Knowledge context size: ${maxLength} UTF-16 code units, ${maxBytes} bytes`);
   });
 
   it("returns an imported item whose source identity is wider than an answer, marking the identity", async () => {
@@ -1787,9 +1816,11 @@ describe("synthetic MCP response-size baseline", () => {
       task: "Kestrel",
     });
     console.info(
-      `Cited-source review response sizes (characters): ${JSON.stringify({
+      `Cited-source review response sizes (characters, bytes): ${JSON.stringify({
         contextWithoutTask: defaultContext.length,
+        contextWithoutTaskBytes: defaultContext.bytes,
         contextWithTask: taskContext.length,
+        contextWithTaskBytes: taskContext.bytes,
       })}`,
     );
     expect(defaultContext.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.contextWithoutTask);
@@ -1855,9 +1886,11 @@ describe("synthetic MCP response-size baseline", () => {
     const recall = await serializedMcpPayload(client, "work_recall", { projectRoot, q: retrievalQuery });
     const context = await serializedMcpPayload(client, "work_get_context", { projectRoot });
     console.info(
-      `Scoped response sizes (characters): ${JSON.stringify({
+      `Scoped response sizes (characters, bytes): ${JSON.stringify({
         knowledgeSearchEmpty: emptySearch.length,
+        knowledgeSearchEmptyBytes: emptySearch.bytes,
         sessionListScoped: sessionPage.length,
+        sessionListScopedBytes: sessionPage.bytes,
       })}`,
     );
 
@@ -1969,7 +2002,10 @@ describe("synthetic MCP response-size baseline", () => {
       otherSections: unknown[];
       sessions?: unknown;
     };
-    console.info(`[response-size] knowledge page focused: ${focused.length} of ${full.length} characters`);
+    console.info(
+      `[response-size] knowledge page focused: ${focused.length} of ${full.length} characters, ` +
+        `${focused.bytes} of ${full.bytes} bytes`,
+    );
     expect(value).toMatchObject({ focused: true, match: "sections", sessionsOmitted: true, otherSections: [] });
     expect(value.sections).toHaveLength(1);
     expect(value.sessions).toBeUndefined();
@@ -2034,7 +2070,8 @@ describe("synthetic MCP response-size baseline", () => {
       unmappedSessions: unknown[];
     };
     console.info(
-      `[response-size] knowledge page review-only: ${reviewOnly.length} of ${full.length} characters (idle ${idle.length})`,
+      `[response-size] knowledge page review-only: ${reviewOnly.length} of ${full.length} characters (idle ${idle.length}), ` +
+        `${reviewOnly.bytes} of ${full.bytes} bytes (idle ${idle.bytes})`,
     );
     expect((full.value as { mode: string }).mode).toBe("review");
     expect(value.review).toBe("sections");
@@ -2093,7 +2130,10 @@ describe("synthetic MCP response-size baseline", () => {
       const full = await read();
       const reviewOnly = await read(true);
       const value = reviewOnly.value as { review: string; sections: Array<{ newSessionIds?: string[] }> };
-      sizes.push(`${added} new: ${reviewOnly.length} of ${full.length} (${value.review})`);
+      sizes.push(
+        `${added} new: ${reviewOnly.length} of ${full.length} characters, ` +
+          `${reviewOnly.bytes} of ${full.bytes} bytes (${value.review})`,
+      );
       if (value.review === "use_full_read") {
         const { reviewOnly: _marker, review: _review, ...fallback } = reviewOnly.value as Record<string, unknown>;
         expect(fallback).toEqual(full.value);
@@ -2126,7 +2166,7 @@ describe("synthetic MCP response-size baseline", () => {
       truncated: boolean;
       instructions?: string;
     };
-    console.info(`[response-size] knowledge page context: ${payload.length} characters`);
+    console.info(`[response-size] knowledge page context: ${payload.length} characters, ${payload.bytes} bytes`);
     expect(payload.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.knowledgePageContext);
     expect(context.mode).toBe("full");
     expect(context.instructions).toBeUndefined();
@@ -2170,7 +2210,7 @@ describe("synthetic MCP response-size baseline", () => {
       q: "retrieval budget",
       limit: 1,
     });
-    console.info(`Relaxed Knowledge search size (characters): ${relaxed.length}`);
+    console.info(`Relaxed Knowledge search size: ${relaxed.length} characters, ${relaxed.bytes} bytes`);
 
     const value = relaxed.value as {
       match: string;
@@ -2226,7 +2266,13 @@ describe("synthetic MCP response-size baseline", () => {
     const value = compact.value as { items: Array<Record<string, unknown>>; completeness?: unknown };
     const fullItems = (full.value as { items: unknown[] }).items.length;
     console.info(
-      `Knowledge search page of 50 (characters): ${JSON.stringify({ full: full.length, fullItems, compact: compact.length })}`,
+      `Knowledge search page of 50 (characters, bytes): ${JSON.stringify({
+        full: full.length,
+        fullBytes: full.bytes,
+        fullItems,
+        compact: compact.length,
+        compactBytes: compact.bytes,
+      })}`,
     );
 
     expect(value.completeness).toBeUndefined();
@@ -2278,7 +2324,8 @@ describe("synthetic MCP response-size baseline", () => {
       limit: 10,
     });
     console.info(
-      `File history size (characters): one path ${one.length}, three paths ${three.length}, limit 10 ${widest.length}`,
+      `File history size (characters): one path ${one.length}, three paths ${three.length}, limit 10 ${widest.length}; ` +
+        `bytes: one path ${one.bytes}, three paths ${three.bytes}, limit 10 ${widest.bytes}`,
     );
 
     expect(one.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.fileHistoryOnePath);
@@ -2334,7 +2381,10 @@ describe("synthetic MCP response-size baseline", () => {
       sessionId: finalized.session.id,
       view: "handoff",
     });
-    console.info(`Session read size (characters): full ${full.length}, handoff view ${handoff.length}`);
+    console.info(
+      `Session read size (characters): full ${full.length}, handoff view ${handoff.length}; ` +
+        `bytes: full ${full.bytes}, handoff view ${handoff.bytes}`,
+    );
 
     const value = handoff.value as { session: { files?: Array<Record<string, unknown>>; changedFiles?: unknown } };
     expect(value.session).not.toHaveProperty("changedFiles");
@@ -2654,7 +2704,10 @@ describe("Agent report response budgets", () => {
     expect(first.value.report.projects[0]).toMatchObject({ sessionCount: 20, sourceSessionIdsOmittedCount: 12 });
     expect(first.value.report.projects[0].sourceSessionIds).toHaveLength(8);
     const block = JSON.stringify(first.value.report).length;
-    console.info(`[response-size] report block: ${block} characters, sent once instead of on 4 pages`);
+    const blockBytes = Buffer.byteLength(JSON.stringify(first.value.report));
+    console.info(
+      `[response-size] report block: ${block} characters, ${blockBytes} bytes, sent once instead of on 4 pages`,
+    );
     expect(block).toBeGreaterThan(1_500);
     const seen = new Set<string>(first.value.sessions.map((session: { id: string }) => session.id));
     let later = first;
