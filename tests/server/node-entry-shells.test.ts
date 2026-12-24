@@ -9,6 +9,8 @@ import { UNSUPPORTED_NODE_EXIT_CODE } from "../../plugins/work-intelligence/scri
 const ROOT = new URL("../../", import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, ROOT), "utf8");
 const NODE_RANGE = "plugins/work-intelligence/scripts/node-range.mjs";
+/** What the gate imports, so every installed layout carries it too. */
+const GATE_IMPORTS = ["display-language.mjs", "desktop-integration.mjs"];
 
 /**
  * Why shells: ESM links a module's whole static import graph before it runs anything, so a Node.js gate placed first in a
@@ -168,6 +170,11 @@ describe("a shell on a Node.js without node:sqlite", () => {
     mkdirSync(join(root, "apps/app/dist"), { recursive: true });
     mkdirSync(join(root, "plugins/work-intelligence/scripts"), { recursive: true });
     cpSync(new URL(NODE_RANGE, ROOT), join(root, NODE_RANGE));
+    for (const module of GATE_IMPORTS)
+      cpSync(
+        new URL(`plugins/work-intelligence/scripts/${module}`, ROOT),
+        join(root, `plugins/work-intelligence/scripts/${module}`),
+      );
     writeFileSync(
       join(root, "package.json"),
       JSON.stringify({ type: "module", ...(engines === undefined ? {} : { engines: { node: engines } }) }),
@@ -242,10 +249,8 @@ describe("a shell on a Node.js without node:sqlite", () => {
     mkdirSync(join(root, "libexec/apps/server/dist"), { recursive: true });
     cpSync(new URL("scripts/standalone/work-intelligence.mjs", ROOT), join(root, "bin/work-intelligence.mjs"));
     cpSync(new URL(NODE_RANGE, ROOT), join(root, "bin/node-range.mjs"));
-    cpSync(
-      new URL("plugins/work-intelligence/scripts/desktop-integration.mjs", ROOT),
-      join(root, "bin/desktop-integration.mjs"),
-    );
+    for (const module of GATE_IMPORTS)
+      cpSync(new URL(`plugins/work-intelligence/scripts/${module}`, ROOT), join(root, `bin/${module}`));
     writeFileSync(
       join(root, "package.json"),
       JSON.stringify({ type: "module", ...(engines === undefined ? {} : { engines: { node: engines } }) }),

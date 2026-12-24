@@ -15,6 +15,7 @@ export const DESKTOP_INTEGRATION_SCRIPT = join(
   repositoryRoot,
   "plugins/work-intelligence/scripts/desktop-integration.mjs",
 );
+export const DISPLAY_LANGUAGE_SCRIPT = join(repositoryRoot, "plugins/work-intelligence/scripts/display-language.mjs");
 export const NODE_RANGE_SCRIPT = join(repositoryRoot, "plugins/work-intelligence/scripts/node-range.mjs");
 const ENTRY_POINTS = ["index", "finalize-reminder", "codex-finalize-reminder"];
 /** Copied beside the bundle at the paths apps/mcp/src/agent-resources.ts reads. */

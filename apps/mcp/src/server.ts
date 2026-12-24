@@ -211,6 +211,7 @@ import {
   toReviewRequestReceipt,
   type ReportRequestResult,
 } from "./request-receipt.js";
+import { PROCESS_TEXT } from "./process-text.js";
 import { PROMPT_TEXT } from "./prompt-text.js";
 import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { serverLanguage } from "./server-language.js";
@@ -705,7 +706,7 @@ function failureResponse(error: unknown) {
       isError: true,
       ...textResult({
         code: "MCP_RESTART_REQUIRED",
-        error: "資料庫 schema 已更新，請重新連線 Work Intelligence MCP。",
+        error: PROCESS_TEXT.reconnectAfterSchema[serverLanguage()](),
         server: { restartRequired: true, updateAvailable: false, monitoringAvailable: true },
       }),
     };
@@ -826,7 +827,7 @@ export function createWorkIntelligenceMcpServer(
               isError: true,
               ...textResult({
                 code: "MCP_RESTART_REQUIRED",
-                error: "請重新連線 Work Intelligence MCP 後再寫入。",
+                error: PROCESS_TEXT.reconnectBeforeWrite[serverLanguage()](),
                 server: restartStatus,
               }),
             };

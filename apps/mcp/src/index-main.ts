@@ -13,6 +13,8 @@ import {
 import { backupOptionsFromEnvironment, LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "@work-intelligence/storage";
 import { AgentObservationRecorder } from "./agent-observation.js";
 import { configDirectory, databasePathFor, STANDALONE } from "./database-location.js";
+import { PROCESS_TEXT } from "./process-text.js";
+import { serverLanguage } from "./server-language.js";
 import { createWorkIntelligenceMcpServer } from "./server.js";
 import { McpStoreAccess } from "./store-access.js";
 import { createLauncherUpdateCheck, readLauncherIdentity, supervisedRestartStatus } from "./supervision.js";
@@ -75,13 +77,12 @@ async function startMcpServer(runningBuild: RunningBuild): Promise<void> {
       try {
         lease = registerMcpLease(repositoryRoot, runningBuild);
       } catch {
-        console.error("Work Intelligence MCP runtime 狀態無法寫入；本次連線仍會回報本機建置狀態。");
+        console.error(PROCESS_TEXT.runtimeStateUnwritable[serverLanguage()]());
       }
       const registration = lease?.registration();
       if (registration && !registration.directoryWritable) {
-        console.error(
-          `Work Intelligence MCP lease 無法寫入（${registration.failure ?? "unknown"}${registration.errorCode ? ` ${registration.errorCode}` : ""}）；系統狀態可能看不到本次連線。`,
-        );
+        const { failure = "unknown", errorCode } = registration;
+        console.error(PROCESS_TEXT.leaseUnwritable[serverLanguage()]({ failure, errorCode }));
       }
     }
     const server = createWorkIntelligenceMcpServer(
@@ -97,7 +98,7 @@ async function startMcpServer(runningBuild: RunningBuild): Promise<void> {
       directory: configDirectory(),
       serverVersion: APP_VERSION,
       ...(lease ? { lease: lease.registration } : {}),
-      onError: () => console.error("Work Intelligence MCP 無法記錄 Agent 連線觀察；MCP 連線不受影響。"),
+      onError: () => console.error(PROCESS_TEXT.observationUnwritable[serverLanguage()]()),
     }).attach(server, transport);
     await server.connect(transport);
     if (!startupFailure) {
@@ -106,7 +107,7 @@ async function startMcpServer(runningBuild: RunningBuild): Promise<void> {
       );
     }
   } catch (error) {
-    console.error("Work Intelligence MCP transport 無法啟動。");
+    console.error(PROCESS_TEXT.transportFailed[serverLanguage()]());
     storeAccess.close();
     process.exitCode = 1;
   }
