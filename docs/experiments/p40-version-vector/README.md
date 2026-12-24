@@ -26,7 +26,7 @@
 
 ```bash
 node docs/experiments/p40-version-vector/run-writes.mjs       # A：逐欄植入與 15 個匯入測試，約 30 秒
-node docs/experiments/p40-version-vector/run-writes.mjs all   # A：所有會匯入的 storage 測試，約 20 分鐘，重寫 follow-ups.tsv
+node docs/experiments/p40-version-vector/run-writes.mjs all   # A：所有會匯入的 storage 測試，約 13 分鐘，重寫 follow-ups.tsv
 node docs/experiments/p40-version-vector/run-moments.mjs      # B：約 25 秒
 node docs/experiments/p40-version-vector/run-vectors.mjs      # C：列變動、錯版、作者路徑、每次操作的配發，約 4 秒
 node docs/experiments/p40-version-vector/run-cost.mjs         # C：VM 步數與頁，約 12 秒
@@ -54,26 +54,26 @@ node docs/experiments/p40-version-vector/run-empty.mjs        # D：約 1 分鐘
 
 ### 結果
 
-79 個測試檔、3,134 次匯入，沒有任何一格漏記（3 次匯入期間有另一條連線寫入，不做對照）。涵蓋的形狀：新增 1,497、更新 554、跳過 2,439、保留本機 857、衝突 349、合併或取代 107、對應到別的路徑或專案 1,636、含已刪資料 198（同一次匯入可以有好幾種）。
+154 個測試檔、3,407 次匯入，沒有任何一格漏記（3 次匯入期間有另一條連線寫入，不做對照）。涵蓋的形狀：新增 1,728、更新 573、跳過 2,515、保留本機 872、衝突 359、合併或取代 107、對應到別的路徑或專案 1,696、含已刪資料 198（同一次匯入可以有好幾種）。
 
 會寫到五張表的（計劃裡的那一次寫入不算；全部 46 行 列在 `follow-ups.tsv`）：
 
 | 時刻 | 寫入者 | 表 | 欄位（寫入次數／值有變） | 改到的內容欄 | 匯入數 |
 | --- | --- | --- | --- | --- | --- |
-| 列之後 | `archiveKnowledge` | knowledge | change_seq 16/16, convention_confirmed_at 16/2, convention_withdrawal_json 16/2, status 16/16, updated_at 16/16 | status | 16 |
-| 列之後 | `revertConfirmations` → `revertConfirmation` | knowledge | change_seq 8/8, convention_confirmed_at 8/2, convention_withdrawal_json 8/2, last_confirmed_at 8/8, last_confirmed_session_id 8/0, review_json 8/2, updated_at 8/8 | last_confirmed_at, review_json, (last_confirmed_session_id) | 8 |
-| 列之後 | `settle` | knowledge_pages | checked_through_session_id 238/8, covered_through_completed_at 238/53, covered_through_session_id 238/48, review_basis_json 303/299, reviewed_through_revision 303/217 | 無 | 263 |
-| 列之後 | `syncPageVersionCounters` | knowledge_pages | version 347/19 | 無 | 307 |
-| 不在計劃 | `archiveKnowledge` | knowledge | change_seq 18/18, convention_confirmed_at 18/4, convention_withdrawal_json 18/4, status 18/18, updated_at 18/18 | status | 16 |
-| 不在計劃 | `revertConfirmations` → `revertConfirmation` | knowledge | change_seq 4/4, convention_confirmed_at 4/2, convention_withdrawal_json 4/2, last_confirmed_at 4/4, last_confirmed_session_id 4/0, review_json 4/2, updated_at 4/4 | last_confirmed_at, review_json, (last_confirmed_session_id) | 4 |
+| 列之後 | `archiveKnowledge` | knowledge | change_seq 18/18, convention_confirmed_at 18/2, convention_withdrawal_json 18/2, status 18/18, updated_at 18/18 | status | 18 |
+| 列之後 | `revertConfirmations` → `revertConfirmation` | knowledge | change_seq 10/10, convention_confirmed_at 10/2, convention_withdrawal_json 10/2, last_confirmed_at 10/10, last_confirmed_session_id 10/0, review_json 10/2, updated_at 10/10 | last_confirmed_at, review_json, (last_confirmed_session_id) | 10 |
+| 列之後 | `settle` | knowledge_pages | checked_through_session_id 271/8, covered_through_completed_at 271/53, covered_through_session_id 271/48, review_basis_json 336/332, reviewed_through_revision 336/225 | 無 | 283 |
+| 列之後 | `syncPageVersionCounters` | knowledge_pages | version 380/19 | 無 | 327 |
+| 不在計劃 | `archiveKnowledge` | knowledge | change_seq 20/20, convention_confirmed_at 20/4, convention_withdrawal_json 20/4, status 20/20, updated_at 20/20 | status | 18 |
+| 不在計劃 | `revertConfirmations` → `revertConfirmation` | knowledge | change_seq 6/6, convention_confirmed_at 6/2, convention_withdrawal_json 6/2, last_confirmed_at 6/6, last_confirmed_session_id 6/0, review_json 6/2, updated_at 6/6 | last_confirmed_at, review_json, (last_confirmed_session_id) | 6 |
 | 不在計劃 | `syncPageVersionCounters` | knowledge_pages | version 18/18 | 無 | 18 |
-| 不在計劃 | `applyItemSets` → `applyMembership` | outstanding_items | position 100/100, retired_at 100/20, text 100/10 | 無 | 52 |
-| 不在計劃 | `applyItemSets` → `applyMembership` → `moveAside` | outstanding_items | position 100/100 | 無 | 52 |
+| 不在計劃 | `applyItemSets` → `applyMembership` | outstanding_items | position 101/101, retired_at 101/20, text 101/10 | 無 | 52 |
+| 不在計劃 | `applyItemSets` → `applyMembership` → `moveAside` | outstanding_items | position 101/101 | 無 | 52 |
 | 不在計劃 | `applyDecisionSets` | session_decisions | 刪除 8 | 無 | 6 |
 | 不在計劃 | `applyDecisionSets` → `applyMembership` | session_decisions | position 27/27, retired_at 27/27, text 27/0 | 無 | 17 |
 | 不在計劃 | `applyDecisionSets` → `applyMembership` → `moveAside` | session_decisions | position 27/27 | 無 | 17 |
-| 列之前 | `applyItemSets` → `applyMembership` | outstanding_items | position 94/94, retired_at 94/84, text 94/22 | 無 | 76 |
-| 列之前 | `applyItemSets` → `applyMembership` → `moveAside` | outstanding_items | position 94/94 | 無 | 76 |
+| 列之前 | `applyItemSets` → `applyMembership` | outstanding_items | position 92/92, retired_at 92/84, text 92/22 | 無 | 74 |
+| 列之前 | `applyItemSets` → `applyMembership` → `moveAside` | outstanding_items | position 92/92 | 無 | 74 |
 | 列之前 | `applyDecisionSets` → `applyMembership` | session_decisions | position 14/14, retired_at 14/2, text 14/3 | 無 | 8 |
 | 列之前 | `applyDecisionSets` → `applyMembership` → `moveAside` | session_decisions | position 14/14 | 無 | 8 |
 
@@ -220,7 +220,7 @@ S 規模（5,000 筆 Session，87.5 MB）。格子是相對於基準多出的 VM
 ## 限制
 
 - A 的清單只包含這些測試走得到的寫入。植入證明記錄器不會漏記，不能證明測試走遍所有分支。寫入後又在 savepoint 裡還原的不會留下紀錄。
-- 重錄時 1,280 個測試有 4 個失敗，都來自裝了記錄器：`pre-write-backup-lock` 的 3 個不用記錄器就通過（它要替換 `node:fs`，但 setup 檔已先載入產品模組）；5,000 筆的語句計數測試把記錄器自己的語句也算進去。
+- 重錄時 2,558 個測試有 78 個失敗，分布在 17 個測試檔（備份、還原、名稱鎖、升級指紋、5,000 筆語句計數等）。同樣這 17 個檔用產品原本的設定重跑，354 個測試全部通過，所以失敗來自裝了記錄器，不是產品。原因只查到兩個：`pre-write-backup-lock` 要替換 `node:fs`，而 setup 檔已先載入產品模組（推論）；語句計數測試把記錄器自己的語句也算進去（錯誤訊息指名）。其餘沒有逐一查原因；這些失敗的測試裡若有匯入，斷言之後的部分沒有錄到。
 - B 的隨機歷史只有 24 段一種做法，沒有分出甲和乙；乙的反例是針對 A 的清單寫出來的。歷史裡沒有永久刪除專案、專案對應到別的路徑、兩邊各自建立同一筆資料。
 - B、D 一律用 `newer-wins`，沒有跑預設的 `merge`，也沒有跑串流匯入。
 - 內容相同的列，向量在交易最後才合併；若同一次匯入的後續寫入又改了那一列，就不合併。那種情況只會多列出，但沒有另外量。

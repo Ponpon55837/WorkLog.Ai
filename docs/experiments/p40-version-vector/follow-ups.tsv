@@ -1,47 +1,47 @@
 moment	writer	table	statement	columns (writes/changed)	content columns changed, (named only)	writes	imports
-after the row	applyRequestEffects	change_revisions	UPDATE	data_revision 17/17	-	17	15
-after the row	applyRequestEffects	knowledge_candidate_requests	UPDATE	candidate_count 11/11	-	11	11
-after the row	archiveKnowledge	change_revisions	UPDATE	data_revision 34/34	-	34	32
-after the row	archiveKnowledge	knowledge	UPDATE	change_seq 16/16, convention_confirmed_at 16/2, convention_withdrawal_json 16/2, status 16/16, updated_at 16/16	status	16	16
-after the row	archiveKnowledge > insertKnowledgeAuditRow	change_revisions	UPDATE	data_revision 34/34	-	34	32
+after the row	applyRequestEffects	change_revisions	UPDATE	data_revision 16/16	-	16	14
+after the row	applyRequestEffects	knowledge_candidate_requests	UPDATE	candidate_count 10/10	-	10	10
+after the row	archiveKnowledge	change_revisions	UPDATE	data_revision 38/38	-	38	36
+after the row	archiveKnowledge	knowledge	UPDATE	change_seq 18/18, convention_confirmed_at 18/2, convention_withdrawal_json 18/2, status 18/18, updated_at 18/18	status	18	18
+after the row	archiveKnowledge > insertKnowledgeAuditRow	change_revisions	UPDATE	data_revision 38/38	-	38	36
 after the row	deleteLocalFacts	change_revisions	UPDATE	data_revision 2/2	-	2	1
-after the row	revertConfirmations > revertConfirmation	change_revisions	UPDATE	data_revision 24/24	-	24	12
-after the row	revertConfirmations > revertConfirmation	knowledge	UPDATE	change_seq 8/8, convention_confirmed_at 8/2, convention_withdrawal_json 8/2, last_confirmed_at 8/8, last_confirmed_session_id 8/0, review_json 8/2, updated_at 8/8	last_confirmed_at, review_json, (last_confirmed_session_id)	8	8
-after the row	revertConfirmations > revertConfirmation > insertKnowledgeAuditRow	change_revisions	UPDATE	data_revision 12/12	-	12	12
-after the row	settle	change_revisions	UPDATE	data_revision 303/303	-	303	263
-after the row	settle	knowledge_pages	UPDATE	checked_through_session_id 238/8, covered_through_completed_at 238/53, covered_through_session_id 238/48, review_basis_json 303/299, reviewed_through_revision 303/217	-	303	263
-after the row	syncPageVersionCounters	change_revisions	UPDATE	data_revision 365/365	-	365	325
-after the row	syncPageVersionCounters	knowledge_pages	UPDATE	version 347/19	-	347	307
+after the row	revertConfirmations > revertConfirmation	change_revisions	UPDATE	data_revision 32/32	-	32	16
+after the row	revertConfirmations > revertConfirmation	knowledge	UPDATE	change_seq 10/10, convention_confirmed_at 10/2, convention_withdrawal_json 10/2, last_confirmed_at 10/10, last_confirmed_session_id 10/0, review_json 10/2, updated_at 10/10	last_confirmed_at, review_json, (last_confirmed_session_id)	10	10
+after the row	revertConfirmations > revertConfirmation > insertKnowledgeAuditRow	change_revisions	UPDATE	data_revision 16/16	-	16	16
+after the row	settle	change_revisions	UPDATE	data_revision 336/336	-	336	283
+after the row	settle	knowledge_pages	UPDATE	checked_through_session_id 271/8, covered_through_completed_at 271/53, covered_through_session_id 271/48, review_basis_json 336/332, reviewed_through_revision 336/225	-	336	283
+after the row	syncPageVersionCounters	change_revisions	UPDATE	data_revision 398/398	-	398	345
+after the row	syncPageVersionCounters	knowledge_pages	UPDATE	version 380/19	-	380	327
 before the row	applyDecisionSets	change_revisions	UPDATE	data_revision 10/10	-	10	6
 before the row	applyDecisionSets > applyMembership	change_revisions	UPDATE	data_revision 41/41	-	41	22
 before the row	applyDecisionSets > applyMembership	session_decisions	UPDATE	position 14/14, retired_at 14/2, text 14/3	-	14	8
 before the row	applyDecisionSets > applyMembership > moveAside	change_revisions	UPDATE	data_revision 41/41	-	41	22
 before the row	applyDecisionSets > applyMembership > moveAside	session_decisions	UPDATE	position 14/14	-	14	8
-before the row	applyItemSets > applyMembership	change_revisions	UPDATE	data_revision 192/192	-	192	106
-before the row	applyItemSets > applyMembership	outstanding_items	UPDATE	position 94/94, retired_at 94/84, text 94/22	-	94	76
-before the row	applyItemSets > applyMembership > moveAside	change_revisions	UPDATE	data_revision 192/192	-	192	106
-before the row	applyItemSets > applyMembership > moveAside	outstanding_items	UPDATE	position 94/94	-	94	76
-before the row	applyPageVersionRenumbers	change_revisions	UPDATE	data_revision 62/62	-	62	25
+before the row	applyItemSets > applyMembership	change_revisions	UPDATE	data_revision 191/191	-	191	104
+before the row	applyItemSets > applyMembership	outstanding_items	UPDATE	position 92/92, retired_at 92/84, text 92/22	-	92	74
+before the row	applyItemSets > applyMembership > moveAside	change_revisions	UPDATE	data_revision 191/191	-	191	104
+before the row	applyItemSets > applyMembership > moveAside	outstanding_items	UPDATE	position 92/92	-	92	74
+before the row	applyPageVersionRenumbers	change_revisions	UPDATE	data_revision 64/64	-	64	26
 row not in the plan	applyDecisionSets	attention_preferences	DELETE	* 1/1	-	1	1
 row not in the plan	applyDecisionSets	attention_preferences	UPDATE	source_id 1/1	-	1	1
 row not in the plan	applyDecisionSets	session_decisions	DELETE	* 8/8	-	8	6
 row not in the plan	applyDecisionSets > applyMembership	session_decisions	UPDATE	position 27/27, retired_at 27/27, text 27/0	-	27	17
 row not in the plan	applyDecisionSets > applyMembership > moveAside	session_decisions	UPDATE	position 27/27	-	27	17
 row not in the plan	applyItemSets > applyMembership	change_revisions	UPDATE	data_revision 2/2	-	2	2
-row not in the plan	applyItemSets > applyMembership	outstanding_items	UPDATE	position 100/100, retired_at 100/20, text 100/10	-	100	52
+row not in the plan	applyItemSets > applyMembership	outstanding_items	UPDATE	position 101/101, retired_at 101/20, text 101/10	-	101	52
 row not in the plan	applyItemSets > applyMembership > moveAside	change_revisions	UPDATE	data_revision 2/2	-	2	2
-row not in the plan	applyItemSets > applyMembership > moveAside	outstanding_items	UPDATE	position 100/100	-	100	52
-row not in the plan	applyPageVersionRenumbers	knowledge_page_versions	UPDATE	version 62/62	-	62	25
+row not in the plan	applyItemSets > applyMembership > moveAside	outstanding_items	UPDATE	position 101/101	-	101	52
+row not in the plan	applyPageVersionRenumbers	knowledge_page_versions	UPDATE	version 64/64	-	64	26
 row not in the plan	applyRequestEffects	knowledge_candidate_requests	UPDATE	candidate_count 2/2, completed_at 2/2, failure_reason 2/0, status 2/2	-	2	2
 row not in the plan	applyRequestEffects	report_synthesis_requests	UPDATE	completed_at 2/2, failure_reason 2/2, status 2/2	-	2	2
-row not in the plan	archiveKnowledge	knowledge	UPDATE	change_seq 18/18, convention_confirmed_at 18/4, convention_withdrawal_json 18/4, status 18/18, updated_at 18/18	status	18	16
+row not in the plan	archiveKnowledge	knowledge	UPDATE	change_seq 20/20, convention_confirmed_at 20/4, convention_withdrawal_json 20/4, status 20/20, updated_at 20/20	status	20	18
 row not in the plan	archiveKnowledge	search_dirty	INSERT	* 2/2	-	2	2
-row not in the plan	archiveKnowledge > insertKnowledgeAuditRow	knowledge_audit	INSERT	* 34/34	-	34	32
-row not in the plan	archiveKnowledge > insertKnowledgeAuditRow	knowledge_audit	UPDATE	walk_seq 34/34	-	34	32
+row not in the plan	archiveKnowledge > insertKnowledgeAuditRow	knowledge_audit	INSERT	* 38/38	-	38	36
+row not in the plan	archiveKnowledge > insertKnowledgeAuditRow	knowledge_audit	UPDATE	walk_seq 38/38	-	38	36
 row not in the plan	deleteLocalFacts	work_events	DELETE	* 2/2	-	2	1
-row not in the plan	revertConfirmations > revertConfirmation	knowledge	UPDATE	change_seq 4/4, convention_confirmed_at 4/2, convention_withdrawal_json 4/2, last_confirmed_at 4/4, last_confirmed_session_id 4/0, review_json 4/2, updated_at 4/4	last_confirmed_at, review_json, (last_confirmed_session_id)	4	4
-row not in the plan	revertConfirmations > revertConfirmation	projects	UPDATE	updated_at 12/12	-	12	12
-row not in the plan	revertConfirmations > revertConfirmation > insertKnowledgeAuditRow	knowledge_audit	INSERT	* 12/12	-	12	12
-row not in the plan	revertConfirmations > revertConfirmation > insertKnowledgeAuditRow	knowledge_audit	UPDATE	walk_seq 12/12	-	12	12
+row not in the plan	revertConfirmations > revertConfirmation	knowledge	UPDATE	change_seq 6/6, convention_confirmed_at 6/2, convention_withdrawal_json 6/2, last_confirmed_at 6/6, last_confirmed_session_id 6/0, review_json 6/2, updated_at 6/6	last_confirmed_at, review_json, (last_confirmed_session_id)	6	6
+row not in the plan	revertConfirmations > revertConfirmation	projects	UPDATE	updated_at 16/16	-	16	16
+row not in the plan	revertConfirmations > revertConfirmation > insertKnowledgeAuditRow	knowledge_audit	INSERT	* 16/16	-	16	16
+row not in the plan	revertConfirmations > revertConfirmation > insertKnowledgeAuditRow	knowledge_audit	UPDATE	walk_seq 16/16	-	16	16
 row not in the plan	syncPageVersionCounters	knowledge_pages	UPDATE	version 18/18	-	18	18
-row not in the plan	writePlanned	project_data_import_audits	INSERT	* 3134/3134	-	3134	3134
+row not in the plan	writePlanned	project_data_import_audits	INSERT	* 3407/3407	-	3407	3407
