@@ -23,6 +23,13 @@ import { coChangedEdges, shortestPath } from "./graph-derivation.js";
 import { GraphPathSearch } from "./graph-path-search.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import {
+  changedFileEdge,
+  CHANGED_FILE_EDGE_COUNT_SQL,
+  fileNode,
+  fileNodeCountSql,
+  sessionFiles,
+} from "./query/graph-files.js";
+import {
   clampLimit,
   mergedInKeyOrder,
   keysetScope,
@@ -40,7 +47,7 @@ import {
 } from "./query/link-candidates.js";
 import { PAGE_ANCHORS, withPageAnchors, type PageAnchors } from "./query/page-anchors.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
-import { parseChangedFiles, parseJson } from "./session-record-codecs.js";
+import { parseJson } from "./session-record-codecs.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 
@@ -225,10 +232,6 @@ const VOIDED_SESSION_KEYS_SQL = `SELECT s.id, s.project_id, s.completed_at, s.wa
 const VOIDED_SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
   FROM ${throughIndex("ux_sessions_walk_seq", "s")}
   WHERE s.walk_seq = ? AND s.voided_at IS NOT NULL`;
-/** `[]` for legacy rows whose JSON is malformed or not an array. */
-const CHANGED_FILES_ARRAY_SQL = `CASE WHEN json_valid(s.changed_files_json)
-    THEN CASE WHEN json_type(s.changed_files_json) = 'array' THEN s.changed_files_json ELSE '[]' END
-    ELSE '[]' END`;
 const ZERO_TOTALS: GraphNodeTotals = { project: 0, session: 0, knowledge: 0, evidence: 0, file: 0 };
 
 function toValues(position: GraphPosition): CursorValue[] {
@@ -593,7 +596,7 @@ export class GraphBuilder {
       const fresh = start.stage === DONE;
       const body = batch.bodies.peek(ordinal)!;
       batch.bodies.take();
-      const files = parseChangedFiles(body.changed_files_json);
+      const files = sessionFiles(body);
       const sessionNodeId = `session:${key.id}`;
       addProjectContext(key.project_id);
       if (fresh && !edgeRoom()) return ((cut = "page_limit"), false);
@@ -638,14 +641,10 @@ export class GraphBuilder {
       if (stage === FILES) {
         for (let index = subSeq; index < files.length; index += 1) {
           const file = files[index]!;
-          const fileNodeId = `file:${key.project_id}:${file}`;
-          if (
-            !edgeRoom() ||
-            !addNode({ id: fileNodeId, kind: "file", label: file, projectId: key.project_id, metadata: { path: file } })
-          )
+          if (!edgeRoom() || !addNode(fileNode(key.project_id, file)))
             return stopInside(FILES, OLDEST, index, "page_limit");
           touched = true;
-          addEdge({ id: `changed-file:${key.id}:${file}`, from: sessionNodeId, to: fileNodeId, kind: "changed_file" });
+          addEdge(changedFileEdge(key.id, key.project_id, file));
         }
         [stage, subAt, subSeq] = [KNOWLEDGE, NEWEST, LAST];
       }
@@ -968,15 +967,13 @@ export class GraphBuilder {
     const liveScope = "s.voided_at IS NULL";
     const sessions = this.db
       .prepare(
-        `SELECT COUNT(*) AS count, COALESCE(SUM(json_array_length(${CHANGED_FILES_ARRAY_SQL})), 0) AS files
+        `SELECT COUNT(*) AS count, ${CHANGED_FILE_EDGE_COUNT_SQL} AS files
          FROM ${liveSessions} WHERE ${liveScope}`,
       )
       .get(list) as { count: number; files: number };
     const count = (sql: string, lists = 1) =>
       (this.db.prepare(sql).get(...Array.from({ length: lists }, () => list)) as { count: number }).count;
-    const files = count(`SELECT COUNT(*) AS count FROM (
-        SELECT DISTINCT s.project_id, f.value FROM ${liveSessions}, json_each(${CHANGED_FILES_ARRAY_SQL}) f WHERE ${liveScope}
-      )`);
+    const files = count(fileNodeCountSql(liveSessions, liveScope));
     const knowledge = count(`SELECT COUNT(*) AS count
       FROM ${byIdList("idx_knowledge_project_status_updated_walk", "k")} ON k.project_id = ids.value
       WHERE k.status = 'active'`);

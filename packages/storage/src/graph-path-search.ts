@@ -15,7 +15,15 @@ import type {
 import { COMPLETE } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { stepReason } from "./graph-derivation.js";
-import { parseChangedFiles, parseJson } from "./session-record-codecs.js";
+import { parseJson } from "./session-record-codecs.js";
+import {
+  changedFileEdge,
+  fileNode,
+  fileNodeId,
+  hasLiveFile,
+  sessionFiles,
+  sessionsOfFile,
+} from "./query/graph-files.js";
 import { linkCandidates, readBounded, METER_ONLY, type ReadMeter } from "./query/link-candidates.js";
 import { throughIndex } from "./database-schema.js";
 import { PROJECT_COLUMN_SQL } from "./query/single-candidate.js";
@@ -74,10 +82,6 @@ function newSide(start: string): SearchSide {
 
 /** A project's live Sessions, newest first: `s.project_id = ? AND s.voided_at IS NULL` is the index's key. */
 const LIVE_SESSIONS_OF_PROJECT = throughIndex("idx_sessions_project_voided_completed", "s");
-
-const CHANGED_FILES_ARRAY_SQL = `CASE WHEN json_valid(s.changed_files_json)
-    THEN CASE WHEN json_type(s.changed_files_json) = 'array' THEN s.changed_files_json ELSE '[]' END
-    ELSE '[]' END`;
 
 function recorded(edge: Omit<GraphEdge, "provenance">): GraphEdge {
   return { ...edge, provenance: "recorded" };
@@ -380,15 +384,7 @@ export class GraphPathSearch {
       case "file": {
         const [projectId, path] = parsed.parts as [string, string];
         if (!this.inScope(projectId)) return undefined;
-        // A file node exists when a live Session of a tracked project changed it.
-        const row = this.db
-          .prepare(
-            `SELECT 1 AS found FROM ${LIVE_SESSIONS_OF_PROJECT}
-             WHERE s.project_id = ? AND s.voided_at IS NULL
-               AND EXISTS (SELECT 1 FROM json_each(${CHANGED_FILES_ARRAY_SQL}) f WHERE f.value = ?) LIMIT 1`,
-          )
-          .get(projectId, path);
-        return row ? { id, kind: "file", label: path, projectId, metadata: { path } } : undefined;
+        return hasLiveFile(this.db, projectId, path) ? fileNode(projectId, path) : undefined;
       }
       case "knowledge": {
         const row = this.db
@@ -449,7 +445,7 @@ export class GraphPathSearch {
           projectId: row.project_id,
           title: row.title,
           completedAt: row.completed_at,
-          changedFiles: parseChangedFiles(row.changed_files_json),
+          changedFiles: sessionFiles(row),
           verificationStatus:
             parseJson<VerificationSummary | undefined>(row.verification_json, undefined)?.status ?? "not_supplied",
         }
@@ -533,10 +529,9 @@ export class GraphPathSearch {
       const session = this.session(parsed.parts[0]!);
       if (!session) return;
       for (const file of session.changedFiles) {
-        const fileId = `file:${session.projectId}:${file}`;
         yield {
-          next: fileId,
-          edge: recorded({ id: `changed-file:${session.id}:${file}`, from: id, to: fileId, kind: "changed_file" }),
+          next: fileNodeId(session.projectId, file),
+          edge: recorded(changedFileEdge(session.id, session.projectId, file)),
         };
       }
       for (const row of this.db
@@ -600,23 +595,8 @@ export class GraphPathSearch {
     }
     if (parsed.kind === "file") {
       const [projectId, path] = parsed.parts as [string, string];
-      for (const row of this.db
-        .prepare(
-          `SELECT s.id FROM ${LIVE_SESSIONS_OF_PROJECT}
-            WHERE s.project_id = ? AND s.voided_at IS NULL
-              AND EXISTS (SELECT 1 FROM json_each(${CHANGED_FILES_ARRAY_SQL}) f WHERE f.value = ?)
-            ORDER BY s.completed_at DESC, s.walk_seq DESC`,
-        )
-        .iterate(projectId, path) as Iterable<{ id: string }>) {
-        yield {
-          next: `session:${row.id}`,
-          edge: recorded({
-            id: `changed-file:${row.id}:${path}`,
-            from: `session:${row.id}`,
-            to: id,
-            kind: "changed_file",
-          }),
-        };
+      for (const row of sessionsOfFile(this.db, projectId, path)) {
+        yield { next: `session:${row.id}`, edge: recorded(changedFileEdge(row.id, projectId, path)) };
       }
       return;
     }
