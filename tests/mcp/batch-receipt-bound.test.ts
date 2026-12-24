@@ -160,8 +160,8 @@ describe("static bounds", () => {
     // docs/mcp-tools.md and CHANGELOG.md name these.
     expect(BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved).toBe(2_577);
     expect(BATCH_RECEIPT_BOUNDS[CLEANUP].rejected).toBe(7_778);
-    expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(6_983);
-    expect(BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted).toBe(21_683);
+    expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(7_002);
+    expect(BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted).toBe(21_822);
     expect(BATCH_RECEIPT_BOUNDS[BACKFILL]).toEqual({
       backfill_applied: 4_066,
       metadata_backfill_request_not_ready: 361,
@@ -940,7 +940,10 @@ describe(CANDIDATES, () => {
       30 * 4 * mark +
         `,"requestIdOmitted":"too_wide"`.length +
         `,"overlapsOmitted":9999999`.length +
-        90 * ("overlaps_archived".length - "possible_duplicate".length + 1),
+        90 * ("overlaps_archived".length - "possible_duplicate".length + 1) +
+        // The bound also holds thirty skipped positions, which an answer with thirty stored candidates has none of.
+        `,"skippedCandidates":{"skipped_source_voided":[]}`.length +
+        30 * `29,`.length,
     );
   });
 
