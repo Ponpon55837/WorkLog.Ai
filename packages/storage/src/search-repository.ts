@@ -526,9 +526,10 @@ export class SearchRepository {
         scans?.push(completeness);
         return [];
       },
-      (completeness, behind) => {
+      // No look at the facts when the index is behind: the rows are joined to the live Knowledge records.
+      (completeness) => {
         if (completeness.state === "pending") scans?.push(completeness);
-        return this.weightedKnowledgeRows(weights, projectId, count, behind, matched, scans);
+        return this.weightedKnowledgeRows(weights, projectId, count, matched, scans);
       },
     );
   }
@@ -537,7 +538,6 @@ export class SearchRepository {
     weights: ReadonlyMap<string, number>,
     projectId: string,
     count: number,
-    behind: boolean,
     matched?: Set<string>,
     scans?: ScanCompleteness[],
   ): WeightedPathKnowledge[] {
@@ -652,11 +652,6 @@ export class SearchRepository {
       }
     }
     for (const { id, contribution, file } of bestPerFile.values()) add(id, contribution, file);
-    if (behind) {
-      for (const id of scored.keys()) {
-        if (!this.isCurrentDocument("knowledge", id, projectId)) scored.delete(id);
-      }
-    }
     if (matched) for (const id of scored.keys()) matched.add(id);
 
     const winners = [...scored]

@@ -175,7 +175,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | GET      | `/api/outstanding-items/ids`                     | 依項目 ID 順序列出符合篩選的項目 ID（「全選」用）；可帶同一組篩選、`cursor`、`limit`（至多 5,000） |
 | PATCH    | `/api/outstanding-items/:itemId`                 | Web 更新未結項狀態（pending／completed／not_needed），追加狀態稽核紀錄                   |
 | PATCH    | `/api/outstanding-items/batch`                   | 一次更新 1–100 個不同項目；整批同一交易、逐筆稽核，可帶 expectedStatus 保護復原；項目已被改過時整批回傳 `409` 並列出 `invalidItemIds`，Web 排除這些 ID 後重送並在提示中計為略過 |
-| GET      | `/api/search?q=...`                              | Work history search（與 MCP `work_recall` 同一個排序引擎，只查 Session，最多 20 筆；可帶 `from`／`to`）   |
+| GET      | `/api/search?q=...`                              | Work history search（與 MCP `work_recall` 同一個排序引擎，只查 Session，最多 20 筆；可帶 `from`／`to`）；1.8.0 起回 `{ outcome: "search", hits, confidence, completeness }`（之前是只有結果的陣列），索引還在建立或還沒追上時 `completeness.state` 是 `pending`   |
 | GET      | `/api/backfill/metadata/preview?projectRoot=...` | 唯讀掃描 metadata 缺口                                                                 |
 | GET/POST | `/api/backfill/metadata-requests`                | 建立或查詢 Agent metadata 回補請求                                                     |
 | GET      | `/api/backfill/metadata-requests/:id/context`    | 取得受控 metadata 回補 context：`cursor?`、`limit?`（1–68）；依請求存下的順序列出仍有缺口的 Session，`completeness.nextCursor` 讀下一頁（1.8.0 起，取代 `limit` 1–500 與 `truncated`） |

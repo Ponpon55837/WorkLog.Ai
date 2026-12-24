@@ -209,7 +209,8 @@ export function maintainDatabase(options: {
 
     try {
       database.exec("VACUUM;");
-      rebuildProjectionOn(database, SEARCH);
+      // The exclusive lock is held here. An index a newer build made is left to that build.
+      rebuildProjectionOn(database, SEARCH, { alone: true });
       const indexed = indexedCounts(database);
       assertDatabaseIntegrity(database);
       const completedAt = nowIso();
