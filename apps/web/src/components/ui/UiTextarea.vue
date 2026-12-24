@@ -26,7 +26,7 @@ const describedBy = useFieldDescription();
     :maxlength="maxlength"
     :aria-describedby="describedBy"
     :required="required"
-    :autofocus="autofocus"
+    :data-autofocus="autofocus || undefined"
   ></textarea>
 </template>
 
