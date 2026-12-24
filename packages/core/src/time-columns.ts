@@ -100,6 +100,12 @@ export const NOT_TIME_COLUMNS: Readonly<Record<string, Readonly<Record<string, s
     range_from: "a calendar date (YYYY-MM-DD) of the report's zone, not an instant",
     range_to: "a calendar date (YYYY-MM-DD) of the report's zone, not an instant",
   },
+  session_paths: {
+    completed_at: "derived: milliseconds of sessions.completed_at, written by the path projection",
+  },
+  path_stats: {
+    last_changed_at: "derived: the newest session_paths.completed_at of a path, in milliseconds",
+  },
 };
 
 /**
