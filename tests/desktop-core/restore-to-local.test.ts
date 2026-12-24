@@ -27,7 +27,7 @@ import { LATEST_SCHEMA_VERSION, repairStoredTimes, WorkIntelligenceStore } from 
 import { inspectBackups, restoreFromBackup } from "../../apps/server/src/backup-restore.js";
 import { copyDatabaseConsistently } from "../../apps/server/src/database-copy.js";
 
-// The way out of a restore refused for its location (#666), with the real restore, copy, check and removal on real files.
+// The way out of a restore refused for its location (#666), with the real restore, copy and check on real files.
 // Stood in for: Electron, the process between them and the App, and the start of the service.
 
 const place = vi.hoisted(() => ({ data: "" }));
@@ -58,6 +58,7 @@ interface Setup {
   /** The verdict on the App's own data folder, by how often it was asked. */
   readonly localRisk?: (asked: number) => StorageRisk;
   readonly answerLost?: boolean;
+  copyAnswerLost?: boolean;
   readonly noIdentity?: boolean;
   readonly startFails?: boolean;
 }
@@ -100,10 +101,8 @@ function world(options: Setup = {}) {
     },
     copyDatabase: async (source: string, target: string) => {
       events.push("copy");
-      return {
-        outcome: "checked",
-        result: { type: "copy-result", ...(await copyDatabaseConsistently(source, target)) },
-      };
+      const result = { type: "copy-result", ...(await copyDatabaseConsistently(source, target)) };
+      return options.copyAnswerLost ? { outcome: "unknown", code: "CHILD_EXITED" } : { outcome: "checked", result };
     },
   };
   const backend = {
@@ -343,6 +342,13 @@ describe("a backup that cannot be upgraded anywhere", () => {
     expect(repairStoredTimes({ databasePath: at.local, readings: [read] }).upgraded).toBe(true);
     const restored = restoreFromBackup({ source: at.local, databasePath: at.databasePath, upgradeAllowedAt: null });
     expect(restored).toMatchObject({ status: "ok", schemaVersion: LATEST_SCHEMA_VERSION });
+  });
+
+  it("one copied as it is without an answer is told of by its name (R5)", async () => {
+    const at = world({ backup: damageTimes, copyAnswerLost: true });
+    const left = await at.leave();
+    expect(existsSync(at.local)).toBe(true);
+    expect(left).toMatchObject({ ok: false, message: expect.stringContaining(at.local) });
   });
 
   it("every message about those times says how they are repaired", () => {

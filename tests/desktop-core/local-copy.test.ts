@@ -230,6 +230,7 @@ function copyHarness(options: {
         running = undefined;
         return options.switchOutcome;
       },
+      recovery: { handleFailure: ({ code }: { code: string }) => events.push(`failed ${code}`) },
       presenter: () => ({
         clear: () => events.push("clear"),
         present: ({ code }: { code: string }) => events.push(`present ${code}`),
@@ -286,7 +287,7 @@ describe("a switch to the copy that fails", () => {
   it("presents the code when the previous database cannot come back, or nothing was serving", async () => {
     const stuck = copyHarness({ running: true, switchOutcome: { ok: false, code: "SCHEMA_TOO_NEW" } });
     expect(await stuck.copy(undefined)).toMatchObject({ errorCode: "SCHEMA_TOO_NEW" });
-    expect(stuck.events).toEqual(["start-change-db", "start-restart", "present SCHEMA_TOO_NEW"]);
+    expect(stuck.events).toEqual(["start-change-db", "start-restart", "failed CHILD_EXITED", "present SCHEMA_TOO_NEW"]);
     const idle = copyHarness({ running: false, switchOutcome: { ok: false, code: "DB_PERMISSION" } });
     expect(await idle.copy(undefined)).toMatchObject({ errorCode: "DB_PERMISSION" });
     expect(idle.events).toEqual(["start-change-db", "present DB_PERMISSION"]);

@@ -83,6 +83,8 @@ export function createRestoreToLocal(
         // No local folder makes this upgrade possible: the backup is copied as it is, for its times to be repaired.
         const copied = await copyAsItIs(request);
         kept = copied.result.status === "ok";
+        // The copy's file may be there: its name is told, not only why the backup was refused.
+        if (copied.unanswered) restored = undefined;
         return kept ? { result: reply("failed"), kept } : copied;
       }
       // Sent and never answered: the new file may be there.

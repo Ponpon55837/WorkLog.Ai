@@ -27,12 +27,11 @@ import { busyReasonOf, checkActivity } from "./activity-gate.js";
 import { createApproveMigration } from "./approve-migration.js";
 import { offerCandidate } from "./candidate-offer.js";
 import type { StorageRiskService } from "./storage-risk.js";
-import type { BackendController } from "./backend.js";
+import { bringBack, type BackendController } from "./backend.js";
 import type { ChangePortController } from "./change-port.js";
 import type { FirstRun } from "./first-run.js";
 import type { LegacyGuard } from "./legacy.js";
 import type { LegacyDisableController } from "./legacy-disable.js";
-import { restorePrevious } from "./local-copy.js";
 import type { Logger } from "./log.js";
 import type { RepairInfo } from "./repair-info.js";
 import type { RepairSuccess } from "./repair-success.js";
@@ -270,7 +269,7 @@ export function registerRepairIpc(options: IpcOptions): void {
           if (outcome.busy) return { ok: false, reason: "busy", busyReason: busyReason() };
           success.finish(outcome, opensAtStart);
           // With the previous database serving again the App is healthy, so no repair prompt opens.
-          if (!(await restorePrevious(backend, supervisor, wasRunning))) backend.presenter().present(outcome);
+          if (!wasRunning || !(await bringBack(backend, supervisor))) backend.presenter().present(outcome);
           return { ok: false, reason: "failed", errorCode: outcome.code, upgrade: outcome.upgrade };
         }
         state.candidates.remove(candidateId);

@@ -204,6 +204,15 @@ describe("the backend controller falls back to the last working port", () => {
     }
   });
 
+  it("tries the last good port after a refusal that never tried it (R1)", async () => {
+    const asked = { sameDatabaseServer: true };
+    const { controller, ports } = setup(asked);
+    expect(await controller.start("change-db")).toEqual({ ok: false, code: "PORT_OCCUPIED_BY_OTHER" });
+    asked.sameDatabaseServer = false;
+    expect(await controller.start("restart")).toEqual({ ok: true });
+    expect(ports).toEqual([WANTED, WANTED, GOOD]);
+  });
+
   it("still falls back when the holder is another program", async () => {
     const { controller, ports } = setup({ sameDatabaseServer: false });
     expect(await controller.start("restart")).toEqual({ ok: true });

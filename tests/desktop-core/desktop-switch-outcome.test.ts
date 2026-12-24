@@ -1,5 +1,14 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -276,6 +285,19 @@ describe("an operation that did not complete although it had the service", () =>
     expect(at.state.owner).toBe("NEEDS_REPAIR");
   }, 60_000);
 
+  it("reports a service it stopped for a copy and cannot bring back (R2)", async () => {
+    const at = await world();
+    expect(await at.backend.start("restart")).toEqual({ ok: true });
+    const copy = at.supervisor.copyDatabase.bind(at.supervisor);
+    at.supervisor.copyDatabase = async (...request) => {
+      renameSync(at.oldPath, `${at.oldPath}.offline`);
+      return copy(...request);
+    };
+    expect(await at.copy()).toMatchObject({ ok: false });
+    expect(at.serving()).toBeUndefined();
+    expect(at.state.recentErrors.list()).toHaveLength(1);
+  }, 60_000);
+
   it("copies nothing, and does not call the service stopped, when the stop before a copy is not proven (L)", async () => {
     const at = await world();
     expect(await at.backend.start("restart")).toEqual({ ok: true });
@@ -336,37 +358,58 @@ describe("a switch while the port in the settings is another program's", () => {
   }, 60_000);
 });
 
+/** Offers `chosen` in the repair window; the answer presses 「改用這個資料庫」 on it. */
+async function offered(at: Awaited<ReturnType<typeof world>>, chosen: string) {
+  const contents = { id: 1 };
+  const storage = createStorageRiskService({
+    classifier: async () => ({ risk: "none", evidence: [], symlinked: false }),
+  });
+  (at.state as unknown as { candidates: unknown }).candidates = new CandidateRegistry(
+    () => "00000000-0000-4000-8000-000000000001",
+  );
+  const shared = { state: at.state, supervisor: at.supervisor, storage };
+  registerRepairIpc({
+    ...shared,
+    backend: at.backend,
+    window: { contents: () => contents },
+    success: { opens: () => 0, finish: () => undefined },
+    info: { snapshot: async () => ({}) },
+    paths: { settingsFile: at.settingsFile },
+    currentOperation: () => null,
+    log: () => undefined,
+  } as never);
+  const candidateId = await offerCandidate(shared as never, chosen);
+  // In the background a prompt is a notification, which `presented` records.
+  at.backend.useLaunchMode("background");
+  const press = place.handlers.get(REPAIR_CHANNELS.confirmDatabase) as (e: unknown, raw: unknown) => unknown;
+  const event = { sender: contents, senderFrame: { url: REPAIR_PAGE_URL, parent: null } };
+  return () => press(event, { candidateId });
+}
+
 describe("「改用這個資料庫」 that fails", () => {
   it("brings the previous service back and opens no repair prompt when the settings cannot be written (D)", async () => {
     const at = await world();
     const chosen = join(at.root, "chosen.sqlite");
     new WorkIntelligenceStore(chosen).close();
     expect(await at.backend.start("restart")).toEqual({ ok: true });
-    const contents = { id: 1 };
-    const storage = createStorageRiskService({
-      classifier: async () => ({ risk: "none", evidence: [], symlinked: false }),
-    });
-    (at.state as unknown as { candidates: unknown }).candidates = new CandidateRegistry(
-      () => "00000000-0000-4000-8000-000000000001",
-    );
-    const shared = { state: at.state, supervisor: at.supervisor, storage };
-    registerRepairIpc({
-      ...shared,
-      backend: at.backend,
-      window: { contents: () => contents },
-      success: { opens: () => 0, finish: () => undefined },
-      info: { snapshot: async () => ({}) },
-      paths: { settingsFile: at.settingsFile },
-      currentOperation: () => null,
-      log: () => undefined,
-    } as never);
-    const candidateId = await offerCandidate(shared as never, chosen);
+    const press = await offered(at, chosen);
     rmSync(at.settingsFile);
     mkdirSync(at.settingsFile);
-    const press = place.handlers.get(REPAIR_CHANNELS.confirmDatabase) as (e: unknown, raw: unknown) => unknown;
-    const event = { sender: contents, senderFrame: { url: REPAIR_PAGE_URL, parent: null } };
-    expect(await press(event, { candidateId })).toMatchObject({ ok: false, errorCode: "SETTINGS_NOT_WRITTEN" });
+    expect(await press()).toMatchObject({ ok: false, errorCode: "SETTINGS_NOT_WRITTEN" });
     expect(at.serving()).toBe(at.oldPath);
+    expect(at.presented).toEqual([]);
+  }, 60_000);
+
+  it("opens no repair prompt when it failed before the service was stopped (R3)", async () => {
+    const at = await world();
+    const chosen = join(at.root, "chosen.sqlite");
+    new WorkIntelligenceStore(chosen).close();
+    expect(await at.backend.start("restart")).toEqual({ ok: true });
+    const pid = at.pid();
+    const press = await offered(at, chosen);
+    at.journalHook.broken = true;
+    expect(await press()).toMatchObject({ ok: false });
+    expect(at.pid()).toBe(pid);
     expect(at.presented).toEqual([]);
   }, 60_000);
 });

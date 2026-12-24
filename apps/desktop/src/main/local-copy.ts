@@ -21,7 +21,7 @@ import {
   type RestartOutcome,
 } from "@work-intelligence/desktop-core";
 import type { DesktopCopyResultMessage, DesktopDatabaseIdentity } from "@work-intelligence/schema";
-import type { BackendController } from "./backend.js";
+import { bringBack, type BackendController } from "./backend.js";
 import type { Logger } from "./log.js";
 import type { RepairInfo } from "./repair-info.js";
 import type { RepairSuccess } from "./repair-success.js";
@@ -277,18 +277,6 @@ async function confirmCopy(options: CopyRunnerOptions, text: ReturnType<typeof s
   return response === 0;
 }
 
-/** After a switch that failed: the previous database serves again, if it did before and no service runs now. */
-export async function restorePrevious(
-  backend: BackendController,
-  supervisor: BackendSupervisor,
-  wasRunning: boolean,
-): Promise<boolean> {
-  if (!wasRunning || supervisor.running !== undefined) return false;
-  const restored = await backend.start("restart").catch(() => ({ ok: false as const, code: "REPAIR_REQUIRED" }));
-  if (restored.ok) backend.presenter().clear();
-  return restored.ok;
-}
-
 export function createCopyAndSwitch(options: LocalCopyOptions): CopyAndSwitch {
   const { state, info, backend, supervisor, success, log } = options;
 
@@ -322,12 +310,12 @@ export function createCopyAndSwitch(options: LocalCopyOptions): CopyAndSwitch {
       result.leftCopy === undefined ? undefined : formatMessage(text.copyLeftBehind, { copy: result.leftCopy });
     const told = (message: string): string => (left === undefined ? message : `${message} ${left}`);
     if (result.reason !== "failed") {
-      await restorePrevious(backend, supervisor, wasRunning);
+      if (wasRunning) await bringBack(backend, supervisor);
       return { ok: false, reason: result.reason, ...(left === undefined ? {} : { message: left }) };
     }
     const kept = result.keptCopy === undefined ? undefined : formatMessage(keptText, { copy: result.keptCopy });
     if (result.backend === undefined) {
-      await restorePrevious(backend, supervisor, wasRunning);
+      if (wasRunning) await bringBack(backend, supervisor);
       return {
         ok: false,
         reason: "failed",
@@ -341,7 +329,7 @@ export function createCopyAndSwitch(options: LocalCopyOptions): CopyAndSwitch {
     const title = errorMessageFor(shellMessages(state.locale), result.backend).title;
     const message = told(kept ?? `${title} ${text.copyErrors["start-failed"]}`);
     // The failed switch stopped a backend that was serving: it serves its own database again, if it can.
-    if (await restorePrevious(backend, supervisor, wasRunning)) {
+    if (wasRunning && (await bringBack(backend, supervisor))) {
       log("[shell] copy to local disk: the previous database is serving again");
       return { ok: false, reason: "failed", errorCode: result.backend.code, message };
     }

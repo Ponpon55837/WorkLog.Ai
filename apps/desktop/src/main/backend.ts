@@ -65,6 +65,23 @@ export interface BackendController {
   attach(): void;
 }
 
+/**
+ * After an operation that did not complete: the service runs, or its failure is reported and may be retried. A service that
+ * was never stopped is left alone. False when it does not run.
+ */
+export async function bringBack(
+  backend: Pick<BackendController, "start" | "presenter" | "recovery">,
+  supervisor: Pick<BackendSupervisor, "running">,
+): Promise<boolean> {
+  if (supervisor.running !== undefined) return true;
+  const restored: RestartOutcome = await backend
+    .start("restart")
+    .catch(() => ({ ok: false as const, code: "REPAIR_REQUIRED" }));
+  if (restored.ok) backend.presenter().clear();
+  else if (!restored.busy) backend.recovery.handleFailure(restored);
+  return restored.ok;
+}
+
 /** @internal test-only */
 export interface BackendControllerOptions {
   readonly state: ShellState;
@@ -170,7 +187,6 @@ export function createBackendController(options: BackendControllerOptions): Back
       // Another Work Intelligence server (CLI or standalone) already serves this database on that port: a fallback would
       // start a second server on one database. The original failure goes to repair, which names the busy port.
       log(`[shell] port ${wantedPort} is held by another Work Intelligence server on this database; no fallback`);
-      portFallbackFailed = wantedPort;
       return outcome;
     }
     log(`[shell] port ${wantedPort} unusable (${outcome.code}); trying the last working port ${plan.port}`);
