@@ -5,12 +5,19 @@ import { mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Completeness, TimelineQuery, TimelineResult } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { databaseUnavailableReason } from "../../packages/storage/src/sqlite-errors.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { copyRows } from "../helpers/repro-fixture.js";
+
+// These rules are about a spent meter, whatever the constant: at 1 the meter is the page's own limit, so small worlds
+// reach it. link-candidate-limit.test.ts runs the real constant.
+vi.mock("../../packages/storage/src/query/link-candidates.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  LINK_CANDIDATE_METER: 1,
+}));
 
 type Injection = { prepare?: (sql: string) => boolean; rowOf?: { sql: RegExp; at: number } };
 

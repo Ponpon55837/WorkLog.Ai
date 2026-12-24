@@ -1,11 +1,18 @@
 // Review F3: link rows inside the timeline stream, each under its older end, read under the page's own meter; totals
 // inside the range; created Knowledge per Session outside the timeline.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Completeness, TimelineLink, TimelineQuery, TimelineResult } from "../../packages/core/src/index.js";
 import { ANCHORED_LINK_READS, LINK_READ_RANGES } from "../../packages/storage/src/query/link-candidates.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { capture, declaredOrder, explain } from "../helpers/query-plan.js";
 import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
+
+// These rules are about a spent meter, whatever the constant: at 1 the meter is the page's own limit, so small worlds
+// reach it. link-candidate-limit.test.ts runs the real constant.
+vi.mock("../../packages/storage/src/query/link-candidates.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  LINK_CANDIDATE_METER: 1,
+}));
 
 type Timeline = Extract<TimelineResult, { outcome: "timeline" }>;
 
