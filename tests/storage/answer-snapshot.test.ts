@@ -598,6 +598,27 @@ describe("an answer of the Sessions lists reads one snapshot of the database", (
     });
   }
 
+  // The neighbors of one Session are ids and two numbers, so no `§n` stamp says which version they are of: this holds the
+  // one-transaction half on its own. k70 is never voided by state(n) and its project stays tracked.
+  it("getAdjacentSessions", () => {
+    const context = world();
+    const { id } = context.db.prepare("SELECT id FROM sessions WHERE idempotency_key = 'k70'").get() as { id: string };
+    const read = (store: WorkIntelligenceStore) => store.getAdjacentSessions({ sessionId: id, trackedOnly: true });
+    const { value, steps } = withInterleavedCommits(context.db, context.commit, context.searchIndex, () =>
+      read(context.store),
+    );
+    const snapshot = steps.filter((step) => step.place === "snapshot");
+    expect(steps.filter((step) => step.place !== "sync" && step.place !== "snapshot")).toEqual([]);
+    expect(snapshot.length).toBeGreaterThan(1);
+    expect(new Set(snapshot.map((step) => step.version)).size).toBe(1);
+    expect(value.outcome).toBe("adjacent");
+    const atSomeVersion = Array.from({ length: context.commits() }, (_, index) => {
+      context.state(index + 1);
+      return read(context.store);
+    });
+    expect(atSomeVersion).toContainEqual(value);
+  });
+
   // Nothing is named that need not be: every entry of the three lists is something an answer above reads or holds.
   it("names no column, table or field that every answer varies", () => {
     if (finished < ANSWERS.length) return; // an answer above is red: what it reads and holds was not all seen
@@ -625,6 +646,8 @@ describe("an answer of the Sessions lists reads one snapshot of the database", (
     const answered = ANSWERS.map(([label]) => /^\w+/.exec(label)![0]);
     // Not a Sessions list: one Session's detail, two paths. Its snapshot is not tested here.
     const excluded = ["getSessionDetailForAgent"];
-    expect([...new Set(opening)].sort()).toEqual([...new Set([...answered, ...excluded])].sort());
+    // Tested on its own above.
+    const alone = ["getAdjacentSessions"];
+    expect([...new Set(opening)].sort()).toEqual([...new Set([...answered, ...alone, ...excluded])].sort());
   });
 });

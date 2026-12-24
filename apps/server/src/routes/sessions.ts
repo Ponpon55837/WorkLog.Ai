@@ -129,6 +129,25 @@ const sessionsByPage = validatedRoute(
     ),
 );
 
+// The list's filters, read by the list's schema; its page numbers do not apply and are ignored.
+const adjacentSessions = validatedRoute(
+  sessionsQuerySchema,
+  "Invalid session filters.",
+  ({ url }) => sessionFilterParams(url),
+  ({ store, params }, data) =>
+    store.getAdjacentSessions({
+      sessionId: params.sessionId!,
+      query: data.q,
+      projectId: data.projectId,
+      agentClient: data.agent,
+      voided: data.voided,
+      from: data.from,
+      to: data.to,
+      timeZone: data.timeZone,
+      trackedOnly: true,
+    }),
+);
+
 const sessionsByCursor = validatedRoute(
   sessionsCursorQuerySchema,
   "Invalid session filters.",
@@ -169,6 +188,7 @@ export const sessionRoutes: Route[] = [
       ({ store }, data) => store.getRelatedWork(data.sessionId),
     ),
   },
+  { method: "GET", pattern: "/api/sessions/:sessionId/adjacent", handler: adjacentSessions },
   {
     method: "GET",
     pattern: "/api/sessions",
