@@ -7,6 +7,7 @@ import {
   backupDatabase,
   backupDatabaseBeforeMaintenance,
   backupDatabaseBeforeMigration,
+  isBackupDue,
   listDatabaseBackups,
   restoreDatabase,
 } from "../../packages/storage/src/backup.js";
@@ -205,4 +206,57 @@ describe("a restore rotates by the settings it is given and keeps its source", (
     // The restored database has the source's lineage, so the source is one of its set and ranks out with it.
     expect(present(directory)).toEqual([...replaced, safety, ...later.slice(-3)].sort());
   });
+});
+
+describe("whether today's automatic backup is due follows the database's own backups", () => {
+  const today = new Date("2030-01-01T12:00:00Z");
+
+  it("another database's automatic backup of today does not make this one's done", () => {
+    const directory = join(root(), "shared");
+    const [first, second] = [createDatabase(), createDatabase()].map(
+      (databasePath) => new WorkIntelligenceStore(databasePath, { backup: { directory } }),
+    );
+    try {
+      expect(second!.backupIfDue(today)).not.toBeNull();
+
+      expect(first!.backupIfDue(today)).not.toBeNull();
+      expect(first!.backupIfDue(today)).toBeNull();
+    } finally {
+      first!.close();
+      second!.close();
+    }
+  });
+
+  it("with no lineage the file name decides, so a backup is not made at every check", () => {
+    const folder = root();
+    const directory = join(folder, "backups");
+    const databasePath = createDatabase(folder);
+    withDatabase(databasePath, (db) => backupDatabase(db, databasePath, { directory, kind: "automatic", now: today }));
+
+    expect(isBackupDue(databasePath, directory, today, null)).toBe(false);
+  });
+});
+
+describe("the lineage a backup is judged by survives an upgrade", () => {
+  const oldestRow = (path: string): unknown =>
+    withDatabase(path, (db) =>
+      db.prepare("SELECT version, name, applied_at FROM schema_migrations ORDER BY version LIMIT 1").get(),
+    );
+
+  it.each(Array.from({ length: 16 }, (_, index) => 31 + index))(
+    "schema %i: the same before and after, and in the pre-upgrade backup",
+    (version) => {
+      const folder = root();
+      const directory = join(folder, "backups");
+      const databasePath = join(folder, "work-intelligence.sqlite");
+      copyFileSync(join(import.meta.dirname, "../fixtures/upgrade", `schema-${version}.sqlite`), databasePath);
+      const before = oldestRow(databasePath);
+
+      new WorkIntelligenceStore(databasePath, { backup: { directory } }).close();
+
+      const backup = listDatabaseBackups(databasePath, directory).find((entry) => entry.kind === "migration")!;
+      expect(oldestRow(databasePath)).toEqual(before);
+      expect(oldestRow(join(directory, backup.fileName))).toEqual(before);
+    },
+  );
 });

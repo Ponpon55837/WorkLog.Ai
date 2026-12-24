@@ -261,6 +261,7 @@ import {
   defaultBackupDirectory,
   exportDatabase,
   isBackupDue,
+  lineageOf,
   type BackupRetentionOptions,
   type BackupWriteOptions,
   type ExportOptions,
@@ -1132,7 +1133,10 @@ export class WorkIntelligenceStore {
   }
 
   public backupIfDue(now = new Date()): DatabaseBackupCreated | null {
-    if (this.backupUnavailable() || !isBackupDue(this.databasePath, this.backupOptions.directory, now)) {
+    if (
+      this.backupUnavailable() ||
+      !isBackupDue(this.databasePath, this.backupOptions.directory, now, lineageOf(this.db))
+    ) {
       return null;
     }
     return backupDatabase(this.db, this.databasePath, { ...this.backupOptions, kind: "automatic", now });
