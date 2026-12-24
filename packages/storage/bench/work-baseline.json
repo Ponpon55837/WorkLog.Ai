@@ -281,6 +281,13 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "vmSteps": 852523
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "report fixed-source context page": [
@@ -910,6 +917,13 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "vmSteps": 483319
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": [
@@ -2281,6 +2295,13 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "vmSteps": 942994
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "metadata follow-up counts": [
@@ -2545,6 +2566,13 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "vmSteps": 851371
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "getContext with knowledge backlog (warm token)": [
@@ -2657,6 +2685,13 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "vmSteps": 851371
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "getContext (project with pages)": [
@@ -2761,6 +2796,13 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "vmSteps": 852523
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "getContext (related pending items)": [
@@ -2894,6 +2936,13 @@
       },
       "issue": "#659",
       "reason": "Related pending items are read from the newest 2,000 by their walk order instead of every match"
+    },
+    {
+      "to": {
+        "vmSteps": 1333025
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge)": [
@@ -3012,6 +3061,13 @@
       },
       "issue": "#659",
       "reason": "Related pending items are read from the newest 2,000 by their walk order instead of every match"
+    },
+    {
+      "to": {
+        "vmSteps": 1391518
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge, after a write)": [
@@ -3188,6 +3244,13 @@
       },
       "issue": "#659",
       "reason": "Related pending items are read from the newest 2,000 by their walk order instead of every match"
+    },
+    {
+      "to": {
+        "vmSteps": 1168100
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "getContext (task only, inferred-path Knowledge)": [
@@ -3321,6 +3384,13 @@
       },
       "issue": "#659",
       "reason": "Related pending items are read from the newest 2,000 by their walk order instead of every match"
+    },
+    {
+      "to": {
+        "vmSteps": 1208214
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": [
@@ -3481,6 +3551,13 @@
       },
       "issue": "#659",
       "reason": "Related pending items are read from the newest 2,000 by their walk order instead of every match"
+    },
+    {
+      "to": {
+        "vmSteps": 165340
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "finalizeSession (changed files, Knowledge review)": [
@@ -3625,6 +3702,13 @@
       },
       "issue": "#659",
       "reason": "Related pending items are read from the newest 2,000 by their walk order instead of every match"
+    },
+    {
+      "to": {
+        "vmSteps": 249049
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "listKnowledgePages (staleness)": [
@@ -3657,6 +3741,13 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "vmSteps": 149145
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "finalizeSession (knowledge page reminder)": [
@@ -3795,6 +3886,13 @@
       },
       "issue": "#659",
       "reason": "Related pending items are read from the newest 2,000 by their walk order instead of every match"
+    },
+    {
+      "to": {
+        "vmSteps": 165576
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "MCP guarded finalize (schema check)": [
@@ -3933,6 +4031,13 @@
       },
       "issue": "#659",
       "reason": "Related pending items are read from the newest 2,000 by their walk order instead of every match"
+    },
+    {
+      "to": {
+        "vmSteps": 165694
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "getMcpRuntimeStatus (cached identity)": [
@@ -4032,6 +4137,13 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "vmSteps": 97228
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "getKnowledgePageContext (review-only)": [
@@ -4085,6 +4197,13 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "vmSteps": 100144
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "getKnowledgePageContext (not_found diagnostics)": [
@@ -4982,6 +5101,13 @@
       },
       "issue": "#659",
       "reason": "The stored schema gained the content order of a Session and the read order of a report"
+    },
+    {
+      "to": {
+        "vmSteps": 3818811
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "searchKnowledge (staleness)": [
@@ -6660,6 +6786,13 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "vmSteps": 3156
+      },
+      "issue": "#659",
+      "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
     }
   ],
   "appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths, until the match budget runs out)": [
