@@ -106,6 +106,36 @@ describe("correcting the origin of a Session decision (#604)", () => {
     expect(state(fixture)).toEqual({ origin: AUTO, reviewStatus: verdict, pending: 0 });
   });
 
+  it("treats a decision whose Agent verdict was overturned as unjudged", () => {
+    const fixture = setup(AUTO);
+    const opened = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review" });
+    if (opened.outcome !== "agent_review_request") throw new Error("Expected a request.");
+    const { id: itemId } = listed(fixture, "all")[0]!;
+    fixture.store.submitAgentReviewVerdicts({
+      requestId: opened.request.id,
+      idempotencyKey: "verdict",
+      verdicts: [{ itemKind: "decision", itemId, verdict: "confirm", reason: "Fictional." }],
+    });
+    const overturned = fixture.store.overturnAgentReview({
+      projectRoot: fixture.root,
+      itemKind: "decision",
+      itemId,
+      expectedRequestId: opened.request.id,
+    });
+    expect(overturned.outcome).toBe("agent_review_overturned");
+    rewrite(fixture, USER);
+    expect(state(fixture)).toEqual({ origin: USER, reviewStatus: "confirmed", pending: 0 });
+    rewrite(fixture, AUTO);
+    expect(state(fixture)).toEqual({ origin: AUTO, reviewStatus: "pending", pending: 1 });
+  });
+
+  it("keeps a rejection stored without a time", () => {
+    const fixture = setup(AUTO);
+    fixture.db.exec("UPDATE session_decisions SET review_status = 'rejected'");
+    rewrite(fixture, USER);
+    expect(state(fixture)).toEqual({ origin: USER, reviewStatus: "rejected", pending: 0 });
+  });
+
   it("corrects through one editor save as well", () => {
     const fixture = setup();
     const edit = fixture.store.saveSessionEdits({
