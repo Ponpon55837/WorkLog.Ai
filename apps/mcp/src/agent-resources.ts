@@ -5,7 +5,9 @@ import { ResourceTemplate, type McpServer } from "@modelcontextprotocol/sdk/serv
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { architectureDiagramSchema } from "@work-intelligence/schema";
 import { z } from "zod";
+import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { COMPLETENESS_RESOURCE_URI, completenessResource } from "./completeness-windows.js";
+import { QUOTED_TEXT } from "./contracts.js";
 
 export interface AgentToolContractOperation {
   name: string;
@@ -67,7 +69,8 @@ const AGENT_RESOURCES = [
     name: "work-intelligence-outstanding-cleanup",
     uri: "work-intelligence://agent/work-intelligence/references/outstanding-cleanup.md",
     title: "Outstanding item cleanup",
-    description: "Reviewing a Web-created 整理未結項 request through evidence-linked proposals.",
+    description: (language: DisplayLanguage) =>
+      `Reviewing a Web-created ${QUOTED_TEXT.cleanupRequest[language]()} request through evidence-linked proposals.`,
     path: ".agents/skills/work-intelligence/references/outstanding-cleanup.md",
   },
   {
@@ -210,7 +213,7 @@ function toJsonSchema(schema: z.ZodType): unknown {
   return jsonSchema;
 }
 
-export function registerAgentResources(server: McpServer): void {
+export function registerAgentResources(server: McpServer, language: DisplayLanguage): void {
   server.registerResource(
     "completeness",
     COMPLETENESS_RESOURCE_URI,
@@ -252,7 +255,7 @@ export function registerAgentResources(server: McpServer): void {
       resource.uri,
       {
         title: resource.title,
-        description: resource.description,
+        description: typeof resource.description === "function" ? resource.description(language) : resource.description,
         mimeType: "text/markdown",
       },
       async (uri) => ({
