@@ -1,0 +1,2259 @@
+{
+  "node": "v26.15.1",
+  "sqlite": "3.54.1",
+  "tier": "M",
+  "part": "crossing",
+  "facts": {
+    "sessions": 20020,
+    "largestProject": 4001,
+    "voided": 407,
+    "projects": 20,
+    "sessionPages": 22852
+  },
+  "generated": {
+    "timeline (month): daily": {
+      "executions": 1,
+      "returned": 31,
+      "visited": 413,
+      "steps": 27407,
+      "pages": 477,
+      "ms": 1.25
+    },
+    "timeline (month): after the range": {
+      "executions": 1,
+      "returned": 1,
+      "visited": 3259,
+      "steps": 23049,
+      "pages": 3420,
+      "ms": 2.98
+    },
+    "timeline (year): daily": {
+      "executions": 1,
+      "returned": 333,
+      "visited": 4469,
+      "steps": 304555,
+      "pages": 4680,
+      "ms": 18.52
+    },
+    "timeline (year): after the range": {
+      "executions": 1,
+      "returned": 1,
+      "visited": 0,
+      "steps": 236,
+      "pages": 29,
+      "ms": 0.15
+    }
+  },
+  "variants": {
+    "current": {
+      "build": {
+        "steps": 0,
+        "ms": 0,
+        "rows": 0,
+        "pages": 0
+      },
+      "reads": {
+        "crossing | one | early | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3597,
+          "steps": 25225,
+          "pages": 3674,
+          "ms": 2.15
+        },
+        "crossing | one | early | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 25200,
+          "pages": 3674,
+          "ms": 1.74
+        },
+        "crossing | one | middle | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 653,
+          "steps": 4617,
+          "pages": 670,
+          "ms": 0.31
+        },
+        "crossing | one | middle | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 4592,
+          "pages": 670,
+          "ms": 0.21
+        },
+        "crossing | one | latest | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 46,
+          "pages": 3,
+          "ms": 0.05
+        },
+        "crossing | one | latest | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 21,
+          "pages": 3,
+          "ms": 0.07
+        },
+        "crossing | all | early | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 17993,
+          "steps": 126236,
+          "pages": 18379,
+          "ms": 10.28
+        },
+        "crossing | all | early | page": {
+          "executions": 20,
+          "returned": 2,
+          "steps": 126377,
+          "pages": 18379,
+          "ms": 18
+        },
+        "crossing | all | middle | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3265,
+          "steps": 23166,
+          "pages": 3373,
+          "ms": 1.91
+        },
+        "crossing | all | middle | page": {
+          "executions": 20,
+          "returned": 3,
+          "steps": 23284,
+          "pages": 3373,
+          "ms": 3.15
+        },
+        "crossing | all | latest | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 236,
+          "pages": 27,
+          "ms": 0.09
+        },
+        "crossing | all | latest | page": {
+          "executions": 20,
+          "returned": 0,
+          "steps": 420,
+          "pages": 27,
+          "ms": 0.89
+        },
+        "crossing | one | early, longest 5 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3597,
+          "steps": 25225,
+          "pages": 3695,
+          "ms": 2.53
+        },
+        "crossing | one | early, longest 5 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 25200,
+          "pages": 3695,
+          "ms": 1.86
+        },
+        "crossing | one | middle, longest 5 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 653,
+          "steps": 4617,
+          "pages": 675,
+          "ms": 0.24
+        },
+        "crossing | one | middle, longest 5 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 4592,
+          "pages": 675,
+          "ms": 0.19
+        },
+        "crossing | one | latest, longest 5 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 46,
+          "pages": 3,
+          "ms": 0.05
+        },
+        "crossing | one | latest, longest 5 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 21,
+          "pages": 3,
+          "ms": 0.04
+        },
+        "crossing | all | early, longest 5 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 17993,
+          "steps": 126236,
+          "pages": 18400,
+          "ms": 14.2
+        },
+        "crossing | all | early, longest 5 days | page": {
+          "executions": 20,
+          "returned": 2,
+          "steps": 126377,
+          "pages": 18400,
+          "ms": 15.85
+        },
+        "crossing | all | middle, longest 5 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3265,
+          "steps": 23166,
+          "pages": 3378,
+          "ms": 1.82
+        },
+        "crossing | all | middle, longest 5 days | page": {
+          "executions": 20,
+          "returned": 3,
+          "steps": 23284,
+          "pages": 3378,
+          "ms": 2.4
+        },
+        "crossing | all | latest, longest 5 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 236,
+          "pages": 27,
+          "ms": 0.1
+        },
+        "crossing | all | latest, longest 5 days | page": {
+          "executions": 20,
+          "returned": 0,
+          "steps": 420,
+          "pages": 27,
+          "ms": 0.58
+        },
+        "crossing | one | early, longest 30 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3597,
+          "steps": 25225,
+          "pages": 3695,
+          "ms": 2.14
+        },
+        "crossing | one | early, longest 30 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 25200,
+          "pages": 3695,
+          "ms": 1.44
+        },
+        "crossing | one | middle, longest 30 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 653,
+          "steps": 4617,
+          "pages": 675,
+          "ms": 0.35
+        },
+        "crossing | one | middle, longest 30 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 4592,
+          "pages": 675,
+          "ms": 0.21
+        },
+        "crossing | one | latest, longest 30 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 46,
+          "pages": 3,
+          "ms": 0.05
+        },
+        "crossing | one | latest, longest 30 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 21,
+          "pages": 3,
+          "ms": 0.04
+        },
+        "crossing | all | early, longest 30 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 17993,
+          "steps": 126236,
+          "pages": 18400,
+          "ms": 13.79
+        },
+        "crossing | all | early, longest 30 days | page": {
+          "executions": 20,
+          "returned": 2,
+          "steps": 126377,
+          "pages": 18400,
+          "ms": 15.45
+        },
+        "crossing | all | middle, longest 30 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3265,
+          "steps": 23166,
+          "pages": 3378,
+          "ms": 1.82
+        },
+        "crossing | all | middle, longest 30 days | page": {
+          "executions": 20,
+          "returned": 3,
+          "steps": 23284,
+          "pages": 3378,
+          "ms": 2.32
+        },
+        "crossing | all | latest, longest 30 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 236,
+          "pages": 27,
+          "ms": 0.05
+        },
+        "crossing | all | latest, longest 30 days | page": {
+          "executions": 20,
+          "returned": 0,
+          "steps": 420,
+          "pages": 27,
+          "ms": 0.54
+        },
+        "crossing | one | early, longest 2 years | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3597,
+          "steps": 25225,
+          "pages": 3695,
+          "ms": 2.27
+        },
+        "crossing | one | early, longest 2 years | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 25200,
+          "pages": 3695,
+          "ms": 1.66
+        },
+        "crossing | one | middle, longest 2 years | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 653,
+          "steps": 4617,
+          "pages": 675,
+          "ms": 0.29
+        },
+        "crossing | one | middle, longest 2 years | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 4592,
+          "pages": 675,
+          "ms": 0.17
+        },
+        "crossing | one | latest, longest 2 years | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 46,
+          "pages": 3,
+          "ms": 0.09
+        },
+        "crossing | one | latest, longest 2 years | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 21,
+          "pages": 3,
+          "ms": 0.04
+        },
+        "crossing | all | early, longest 2 years | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 17993,
+          "steps": 126236,
+          "pages": 18400,
+          "ms": 14.11
+        },
+        "crossing | all | early, longest 2 years | page": {
+          "executions": 20,
+          "returned": 2,
+          "steps": 126377,
+          "pages": 18400,
+          "ms": 13.53
+        },
+        "crossing | all | middle, longest 2 years | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3265,
+          "steps": 23166,
+          "pages": 3378,
+          "ms": 1.65
+        },
+        "crossing | all | middle, longest 2 years | page": {
+          "executions": 20,
+          "returned": 3,
+          "steps": 23284,
+          "pages": 3378,
+          "ms": 1.98
+        },
+        "crossing | all | latest, longest 2 years | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 236,
+          "pages": 27,
+          "ms": 0.05
+        },
+        "crossing | all | latest, longest 2 years | page": {
+          "executions": 20,
+          "returned": 0,
+          "steps": 420,
+          "pages": 27,
+          "ms": 0.51
+        }
+      },
+      "writes": {
+        "finalize": {
+          "steps": 942,
+          "rows": 4,
+          "pages": 20
+        },
+        "delete it": {
+          "steps": 3620,
+          "rows": 3,
+          "pages": 20
+        },
+        "completion, same hour": {
+          "steps": 861,
+          "rows": 4,
+          "pages": 6
+        },
+        "completion, 26 hours on": {
+          "steps": 861,
+          "rows": 4,
+          "pages": 6
+        },
+        "completion, back": {
+          "steps": 861,
+          "rows": 4,
+          "pages": 6
+        },
+        "start, an hour earlier": {
+          "steps": 824,
+          "rows": 4,
+          "pages": 3
+        },
+        "start, back": {
+          "steps": 824,
+          "rows": 4,
+          "pages": 3
+        },
+        "verification to failed": {
+          "steps": 442,
+          "rows": 4,
+          "pages": 3
+        },
+        "verification, back": {
+          "steps": 442,
+          "rows": 4,
+          "pages": 3
+        },
+        "void": {
+          "steps": 929,
+          "rows": 4,
+          "pages": 8
+        },
+        "restore": {
+          "steps": 861,
+          "rows": 4,
+          "pages": 8
+        },
+        "title only": {
+          "steps": 443,
+          "rows": 4,
+          "pages": 3
+        },
+        "import 100": {
+          "steps": 93688,
+          "rows": 400,
+          "pages": 427
+        },
+        "delete them": {
+          "steps": 440803,
+          "rows": 300,
+          "pages": 318
+        }
+      }
+    },
+    "wide index": {
+      "build": {
+        "steps": 401925,
+        "ms": 23,
+        "rows": 0,
+        "pages": 144
+      },
+      "reads": {
+        "crossing | one | early | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3597,
+          "steps": 25221,
+          "pages": 98,
+          "ms": 0.3
+        },
+        "crossing | one | early | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 25200,
+          "pages": 98,
+          "ms": 0.35
+        },
+        "crossing | one | middle | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 653,
+          "steps": 4613,
+          "pages": 21,
+          "ms": 0.09
+        },
+        "crossing | one | middle | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 4592,
+          "pages": 21,
+          "ms": 0.08
+        },
+        "crossing | one | latest | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 42,
+          "pages": 3,
+          "ms": 0.05
+        },
+        "crossing | one | latest | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 21,
+          "pages": 3,
+          "ms": 0.04
+        },
+        "crossing | all | early | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 17993,
+          "steps": 126214,
+          "pages": 489,
+          "ms": 1.51
+        },
+        "crossing | all | early | page": {
+          "executions": 20,
+          "returned": 2,
+          "steps": 126377,
+          "pages": 494,
+          "ms": 2.32
+        },
+        "crossing | all | middle | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3265,
+          "steps": 23135,
+          "pages": 115,
+          "ms": 0.75
+        },
+        "crossing | all | middle | page": {
+          "executions": 20,
+          "returned": 3,
+          "steps": 23284,
+          "pages": 122,
+          "ms": 0.86
+        },
+        "crossing | all | latest | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 232,
+          "pages": 29,
+          "ms": 0.06
+        },
+        "crossing | all | latest | page": {
+          "executions": 20,
+          "returned": 0,
+          "steps": 420,
+          "pages": 29,
+          "ms": 0.56
+        },
+        "crossing | one | early, longest 5 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3597,
+          "steps": 25221,
+          "pages": 124,
+          "ms": 0.36
+        },
+        "crossing | one | early, longest 5 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 25200,
+          "pages": 124,
+          "ms": 0.29
+        },
+        "crossing | one | middle, longest 5 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 653,
+          "steps": 4613,
+          "pages": 26,
+          "ms": 0.09
+        },
+        "crossing | one | middle, longest 5 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 4592,
+          "pages": 26,
+          "ms": 0.08
+        },
+        "crossing | one | latest, longest 5 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 42,
+          "pages": 3,
+          "ms": 0.05
+        },
+        "crossing | one | latest, longest 5 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 21,
+          "pages": 3,
+          "ms": 0.05
+        },
+        "crossing | all | early, longest 5 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 17993,
+          "steps": 126214,
+          "pages": 518,
+          "ms": 1.59
+        },
+        "crossing | all | early, longest 5 days | page": {
+          "executions": 20,
+          "returned": 2,
+          "steps": 126377,
+          "pages": 523,
+          "ms": 2
+        },
+        "crossing | all | middle, longest 5 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3265,
+          "steps": 23135,
+          "pages": 121,
+          "ms": 0.38
+        },
+        "crossing | all | middle, longest 5 days | page": {
+          "executions": 20,
+          "returned": 3,
+          "steps": 23284,
+          "pages": 128,
+          "ms": 1.41
+        },
+        "crossing | all | latest, longest 5 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 232,
+          "pages": 29,
+          "ms": 0.13
+        },
+        "crossing | all | latest, longest 5 days | page": {
+          "executions": 20,
+          "returned": 0,
+          "steps": 420,
+          "pages": 29,
+          "ms": 1.08
+        },
+        "crossing | one | early, longest 30 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3597,
+          "steps": 25221,
+          "pages": 124,
+          "ms": 0.35
+        },
+        "crossing | one | early, longest 30 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 25200,
+          "pages": 124,
+          "ms": 0.34
+        },
+        "crossing | one | middle, longest 30 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 653,
+          "steps": 4613,
+          "pages": 26,
+          "ms": 0.1
+        },
+        "crossing | one | middle, longest 30 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 4592,
+          "pages": 26,
+          "ms": 0.09
+        },
+        "crossing | one | latest, longest 30 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 42,
+          "pages": 3,
+          "ms": 0.05
+        },
+        "crossing | one | latest, longest 30 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 21,
+          "pages": 3,
+          "ms": 0.05
+        },
+        "crossing | all | early, longest 30 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 17993,
+          "steps": 126214,
+          "pages": 518,
+          "ms": 1.68
+        },
+        "crossing | all | early, longest 30 days | page": {
+          "executions": 20,
+          "returned": 2,
+          "steps": 126377,
+          "pages": 523,
+          "ms": 2.23
+        },
+        "crossing | all | middle, longest 30 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3265,
+          "steps": 23135,
+          "pages": 121,
+          "ms": 0.39
+        },
+        "crossing | all | middle, longest 30 days | page": {
+          "executions": 20,
+          "returned": 3,
+          "steps": 23284,
+          "pages": 128,
+          "ms": 0.89
+        },
+        "crossing | all | latest, longest 30 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 232,
+          "pages": 29,
+          "ms": 0.08
+        },
+        "crossing | all | latest, longest 30 days | page": {
+          "executions": 20,
+          "returned": 0,
+          "steps": 420,
+          "pages": 29,
+          "ms": 0.72
+        },
+        "crossing | one | early, longest 2 years | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3597,
+          "steps": 25221,
+          "pages": 124,
+          "ms": 0.4
+        },
+        "crossing | one | early, longest 2 years | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 25200,
+          "pages": 124,
+          "ms": 0.35
+        },
+        "crossing | one | middle, longest 2 years | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 653,
+          "steps": 4613,
+          "pages": 26,
+          "ms": 0.09
+        },
+        "crossing | one | middle, longest 2 years | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 4592,
+          "pages": 26,
+          "ms": 0.1
+        },
+        "crossing | one | latest, longest 2 years | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 42,
+          "pages": 3,
+          "ms": 0.05
+        },
+        "crossing | one | latest, longest 2 years | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 21,
+          "pages": 3,
+          "ms": 0.04
+        },
+        "crossing | all | early, longest 2 years | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 17993,
+          "steps": 126214,
+          "pages": 518,
+          "ms": 1.65
+        },
+        "crossing | all | early, longest 2 years | page": {
+          "executions": 20,
+          "returned": 2,
+          "steps": 126377,
+          "pages": 523,
+          "ms": 2.22
+        },
+        "crossing | all | middle, longest 2 years | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3265,
+          "steps": 23135,
+          "pages": 121,
+          "ms": 0.3
+        },
+        "crossing | all | middle, longest 2 years | page": {
+          "executions": 20,
+          "returned": 3,
+          "steps": 23284,
+          "pages": 128,
+          "ms": 0.88
+        },
+        "crossing | all | latest, longest 2 years | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 232,
+          "pages": 29,
+          "ms": 0.07
+        },
+        "crossing | all | latest, longest 2 years | page": {
+          "executions": 20,
+          "returned": 0,
+          "steps": 420,
+          "pages": 29,
+          "ms": 0.66
+        }
+      },
+      "writes": {
+        "finalize": {
+          "steps": 972,
+          "rows": 4,
+          "pages": 20
+        },
+        "delete it": {
+          "steps": 3629,
+          "rows": 3,
+          "pages": 20
+        },
+        "completion, same hour": {
+          "steps": 883,
+          "rows": 4,
+          "pages": 6
+        },
+        "completion, 26 hours on": {
+          "steps": 883,
+          "rows": 4,
+          "pages": 6
+        },
+        "completion, back": {
+          "steps": 883,
+          "rows": 4,
+          "pages": 6
+        },
+        "start, an hour earlier": {
+          "steps": 860,
+          "rows": 4,
+          "pages": 4
+        },
+        "start, back": {
+          "steps": 860,
+          "rows": 4,
+          "pages": 4
+        },
+        "verification to failed": {
+          "steps": 478,
+          "rows": 4,
+          "pages": 4
+        },
+        "verification, back": {
+          "steps": 478,
+          "rows": 4,
+          "pages": 4
+        },
+        "void": {
+          "steps": 950,
+          "rows": 4,
+          "pages": 8
+        },
+        "restore": {
+          "steps": 882,
+          "rows": 4,
+          "pages": 8
+        },
+        "title only": {
+          "steps": 443,
+          "rows": 4,
+          "pages": 3
+        },
+        "import 100": {
+          "steps": 96688,
+          "rows": 400,
+          "pages": 442
+        },
+        "delete them": {
+          "steps": 441505,
+          "rows": 300,
+          "pages": 333
+        }
+      }
+    },
+    "interval tree": {
+      "build": {
+        "steps": 4460460,
+        "ms": 90,
+        "rows": 19033,
+        "pages": 716
+      },
+      "reads": {
+        "crossing | one | early | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 579,
+          "pages": 17,
+          "ms": 0.2
+        },
+        "crossing | one | early | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 571,
+          "pages": 18,
+          "ms": 0.16
+        },
+        "crossing | one | middle | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 574,
+          "pages": 14,
+          "ms": 0.18
+        },
+        "crossing | one | middle | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 566,
+          "pages": 15,
+          "ms": 0.2
+        },
+        "crossing | one | latest | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 577,
+          "pages": 11,
+          "ms": 0.09
+        },
+        "crossing | one | latest | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 569,
+          "pages": 12,
+          "ms": 0.13
+        },
+        "crossing | all | early | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 2,
+          "steps": 10732,
+          "pages": 146,
+          "ms": 0.47
+        },
+        "crossing | all | early | page": {
+          "executions": 1,
+          "returned": 2,
+          "steps": 10698,
+          "pages": 146,
+          "ms": 0.47
+        },
+        "crossing | all | middle | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3,
+          "steps": 10666,
+          "pages": 145,
+          "ms": 0.46
+        },
+        "crossing | all | middle | page": {
+          "executions": 1,
+          "returned": 3,
+          "steps": 10617,
+          "pages": 145,
+          "ms": 0.52
+        },
+        "crossing | all | latest | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 10515,
+          "pages": 91,
+          "ms": 0.44
+        },
+        "crossing | all | latest | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 10507,
+          "pages": 92,
+          "ms": 0.43
+        },
+        "crossing | one | early, longest 5 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 579,
+          "pages": 17,
+          "ms": 0.12
+        },
+        "crossing | one | early, longest 5 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 571,
+          "pages": 18,
+          "ms": 0.18
+        },
+        "crossing | one | middle, longest 5 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 574,
+          "pages": 14,
+          "ms": 0.09
+        },
+        "crossing | one | middle, longest 5 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 566,
+          "pages": 15,
+          "ms": 0.13
+        },
+        "crossing | one | latest, longest 5 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 577,
+          "pages": 11,
+          "ms": 0.09
+        },
+        "crossing | one | latest, longest 5 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 569,
+          "pages": 12,
+          "ms": 0.11
+        },
+        "crossing | all | early, longest 5 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 2,
+          "steps": 10732,
+          "pages": 147,
+          "ms": 0.52
+        },
+        "crossing | all | early, longest 5 days | page": {
+          "executions": 1,
+          "returned": 2,
+          "steps": 10698,
+          "pages": 147,
+          "ms": 0.47
+        },
+        "crossing | all | middle, longest 5 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3,
+          "steps": 10666,
+          "pages": 145,
+          "ms": 0.46
+        },
+        "crossing | all | middle, longest 5 days | page": {
+          "executions": 1,
+          "returned": 3,
+          "steps": 10617,
+          "pages": 145,
+          "ms": 0.59
+        },
+        "crossing | all | latest, longest 5 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 10515,
+          "pages": 91,
+          "ms": 0.45
+        },
+        "crossing | all | latest, longest 5 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 10507,
+          "pages": 92,
+          "ms": 0.44
+        },
+        "crossing | one | early, longest 30 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 579,
+          "pages": 17,
+          "ms": 0.11
+        },
+        "crossing | one | early, longest 30 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 571,
+          "pages": 18,
+          "ms": 0.11
+        },
+        "crossing | one | middle, longest 30 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 574,
+          "pages": 14,
+          "ms": 0.09
+        },
+        "crossing | one | middle, longest 30 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 566,
+          "pages": 15,
+          "ms": 0.18
+        },
+        "crossing | one | latest, longest 30 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 577,
+          "pages": 11,
+          "ms": 0.09
+        },
+        "crossing | one | latest, longest 30 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 569,
+          "pages": 12,
+          "ms": 0.11
+        },
+        "crossing | all | early, longest 30 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 2,
+          "steps": 10732,
+          "pages": 147,
+          "ms": 0.47
+        },
+        "crossing | all | early, longest 30 days | page": {
+          "executions": 1,
+          "returned": 2,
+          "steps": 10698,
+          "pages": 147,
+          "ms": 0.49
+        },
+        "crossing | all | middle, longest 30 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3,
+          "steps": 10666,
+          "pages": 145,
+          "ms": 0.47
+        },
+        "crossing | all | middle, longest 30 days | page": {
+          "executions": 1,
+          "returned": 3,
+          "steps": 10617,
+          "pages": 145,
+          "ms": 0.57
+        },
+        "crossing | all | latest, longest 30 days | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 10515,
+          "pages": 91,
+          "ms": 0.41
+        },
+        "crossing | all | latest, longest 30 days | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 10507,
+          "pages": 92,
+          "ms": 0.43
+        },
+        "crossing | one | early, longest 2 years | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 579,
+          "pages": 17,
+          "ms": 0.1
+        },
+        "crossing | one | early, longest 2 years | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 571,
+          "pages": 18,
+          "ms": 0.2
+        },
+        "crossing | one | middle, longest 2 years | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 574,
+          "pages": 14,
+          "ms": 0.09
+        },
+        "crossing | one | middle, longest 2 years | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 566,
+          "pages": 15,
+          "ms": 0.13
+        },
+        "crossing | one | latest, longest 2 years | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 577,
+          "pages": 11,
+          "ms": 0.09
+        },
+        "crossing | one | latest, longest 2 years | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 569,
+          "pages": 12,
+          "ms": 0.11
+        },
+        "crossing | all | early, longest 2 years | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 2,
+          "steps": 10732,
+          "pages": 147,
+          "ms": 0.48
+        },
+        "crossing | all | early, longest 2 years | page": {
+          "executions": 1,
+          "returned": 2,
+          "steps": 10698,
+          "pages": 147,
+          "ms": 0.48
+        },
+        "crossing | all | middle, longest 2 years | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 3,
+          "steps": 10666,
+          "pages": 145,
+          "ms": 0.55
+        },
+        "crossing | all | middle, longest 2 years | page": {
+          "executions": 1,
+          "returned": 3,
+          "steps": 10617,
+          "pages": 145,
+          "ms": 0.49
+        },
+        "crossing | all | latest, longest 2 years | count": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 0,
+          "steps": 10515,
+          "pages": 91,
+          "ms": 0.45
+        },
+        "crossing | all | latest, longest 2 years | page": {
+          "executions": 1,
+          "returned": 0,
+          "steps": 10507,
+          "pages": 92,
+          "ms": 0.49
+        }
+      },
+      "writes": {
+        "finalize": {
+          "steps": 1070,
+          "rows": 5,
+          "pages": 22
+        },
+        "delete it": {
+          "steps": 3755,
+          "rows": 4,
+          "pages": 22
+        },
+        "completion, same hour": {
+          "steps": 1120,
+          "rows": 6,
+          "pages": 8
+        },
+        "completion, 26 hours on": {
+          "steps": 1130,
+          "rows": 6,
+          "pages": 9
+        },
+        "completion, back": {
+          "steps": 1130,
+          "rows": 6,
+          "pages": 9
+        },
+        "start, an hour earlier": {
+          "steps": 1079,
+          "rows": 6,
+          "pages": 5
+        },
+        "start, back": {
+          "steps": 1079,
+          "rows": 6,
+          "pages": 5
+        },
+        "verification to failed": {
+          "steps": 442,
+          "rows": 4,
+          "pages": 3
+        },
+        "verification, back": {
+          "steps": 442,
+          "rows": 4,
+          "pages": 3
+        },
+        "void": {
+          "steps": 1087,
+          "rows": 5,
+          "pages": 10
+        },
+        "restore": {
+          "steps": 1024,
+          "rows": 5,
+          "pages": 10
+        },
+        "title only": {
+          "steps": 443,
+          "rows": 4,
+          "pages": 3
+        },
+        "import 100": {
+          "steps": 106598,
+          "rows": 500,
+          "pages": 576
+        },
+        "delete them": {
+          "steps": 454413,
+          "rows": 400,
+          "pages": 468
+        }
+      }
+    },
+    "clamped": {
+      "build": {
+        "steps": 634472,
+        "ms": 22,
+        "rows": 20,
+        "pages": 1
+      },
+      "reads": {
+        "crossing | one | early | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 1,
+          "steps": 76,
+          "pages": 7,
+          "ms": 0.11
+        },
+        "crossing | one | early | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 47,
+          "pages": 7,
+          "ms": 0.08
+        },
+        "crossing | one | middle | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 1,
+          "steps": 76,
+          "pages": 7,
+          "ms": 0.1
+        },
+        "crossing | one | middle | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 47,
+          "pages": 7,
+          "ms": 0.09
+        },
+        "crossing | one | latest | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 0,
+          "steps": 69,
+          "pages": 4,
+          "ms": 0.11
+        },
+        "crossing | one | latest | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 40,
+          "pages": 4,
+          "ms": 0.07
+        },
+        "crossing | all | early | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 6,
+          "steps": 559,
+          "pages": 42,
+          "ms": 0.13
+        },
+        "crossing | all | early | page": {
+          "executions": 21,
+          "returned": 22,
+          "steps": 658,
+          "pages": 42,
+          "ms": 0.94
+        },
+        "crossing | all | middle | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 6,
+          "steps": 585,
+          "pages": 42,
+          "ms": 0.13
+        },
+        "crossing | all | middle | page": {
+          "executions": 21,
+          "returned": 23,
+          "steps": 661,
+          "pages": 42,
+          "ms": 0.79
+        },
+        "crossing | all | latest | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 0,
+          "steps": 468,
+          "pages": 28,
+          "ms": 0.12
+        },
+        "crossing | all | latest | page": {
+          "executions": 21,
+          "returned": 20,
+          "steps": 610,
+          "pages": 28,
+          "ms": 0.87
+        },
+        "crossing | one | early, longest 5 days | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 14,
+          "steps": 167,
+          "pages": 20,
+          "ms": 0.13
+        },
+        "crossing | one | early, longest 5 days | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 138,
+          "pages": 20,
+          "ms": 0.07
+        },
+        "crossing | one | middle, longest 5 days | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 13,
+          "steps": 160,
+          "pages": 19,
+          "ms": 0.07
+        },
+        "crossing | one | middle, longest 5 days | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 131,
+          "pages": 19,
+          "ms": 0.07
+        },
+        "crossing | one | latest, longest 5 days | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 0,
+          "steps": 69,
+          "pages": 4,
+          "ms": 0.08
+        },
+        "crossing | one | latest, longest 5 days | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 40,
+          "pages": 4,
+          "ms": 0.06
+        },
+        "crossing | all | early, longest 5 days | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 70,
+          "steps": 1007,
+          "pages": 117,
+          "ms": 0.15
+        },
+        "crossing | all | early, longest 5 days | page": {
+          "executions": 21,
+          "returned": 22,
+          "steps": 1106,
+          "pages": 117,
+          "ms": 0.82
+        },
+        "crossing | all | middle, longest 5 days | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 67,
+          "steps": 1012,
+          "pages": 111,
+          "ms": 31.35
+        },
+        "crossing | all | middle, longest 5 days | page": {
+          "executions": 21,
+          "returned": 23,
+          "steps": 1088,
+          "pages": 111,
+          "ms": 0.86
+        },
+        "crossing | all | latest, longest 5 days | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 0,
+          "steps": 468,
+          "pages": 28,
+          "ms": 0.12
+        },
+        "crossing | all | latest, longest 5 days | page": {
+          "executions": 21,
+          "returned": 20,
+          "steps": 610,
+          "pages": 28,
+          "ms": 0.8
+        },
+        "crossing | one | early, longest 30 days | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 80,
+          "steps": 629,
+          "pages": 87,
+          "ms": 0.16
+        },
+        "crossing | one | early, longest 30 days | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 600,
+          "pages": 87,
+          "ms": 0.08
+        },
+        "crossing | one | middle, longest 30 days | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 80,
+          "steps": 629,
+          "pages": 88,
+          "ms": 0.09
+        },
+        "crossing | one | middle, longest 30 days | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 600,
+          "pages": 88,
+          "ms": 0.08
+        },
+        "crossing | one | latest, longest 30 days | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 0,
+          "steps": 69,
+          "pages": 4,
+          "ms": 0.07
+        },
+        "crossing | one | latest, longest 30 days | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 40,
+          "pages": 4,
+          "ms": 0.06
+        },
+        "crossing | all | early, longest 30 days | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 405,
+          "steps": 3352,
+          "pages": 459,
+          "ms": 0.4
+        },
+        "crossing | all | early, longest 30 days | page": {
+          "executions": 21,
+          "returned": 22,
+          "steps": 3451,
+          "pages": 459,
+          "ms": 1.08
+        },
+        "crossing | all | middle, longest 30 days | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 408,
+          "steps": 3399,
+          "pages": 461,
+          "ms": 0.43
+        },
+        "crossing | all | middle, longest 30 days | page": {
+          "executions": 21,
+          "returned": 23,
+          "steps": 3475,
+          "pages": 461,
+          "ms": 0.97
+        },
+        "crossing | all | latest, longest 30 days | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 0,
+          "steps": 468,
+          "pages": 28,
+          "ms": 0.13
+        },
+        "crossing | all | latest, longest 30 days | page": {
+          "executions": 21,
+          "returned": 20,
+          "steps": 610,
+          "pages": 28,
+          "ms": 0.74
+        },
+        "crossing | one | early, longest 2 years | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 1961,
+          "steps": 13796,
+          "pages": 2018,
+          "ms": 1.19
+        },
+        "crossing | one | early, longest 2 years | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 13767,
+          "pages": 2018,
+          "ms": 1.19
+        },
+        "crossing | one | middle, longest 2 years | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 653,
+          "steps": 4640,
+          "pages": 676,
+          "ms": 0.21
+        },
+        "crossing | one | middle, longest 2 years | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 4611,
+          "pages": 676,
+          "ms": 0.28
+        },
+        "crossing | one | latest, longest 2 years | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 0,
+          "steps": 69,
+          "pages": 4,
+          "ms": 0.08
+        },
+        "crossing | one | latest, longest 2 years | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 40,
+          "pages": 4,
+          "ms": 0.05
+        },
+        "crossing | all | early, longest 2 years | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 9812,
+          "steps": 69201,
+          "pages": 10063,
+          "ms": 6.92
+        },
+        "crossing | all | early, longest 2 years | page": {
+          "executions": 21,
+          "returned": 22,
+          "steps": 69300,
+          "pages": 10063,
+          "ms": 6.24
+        },
+        "crossing | all | middle, longest 2 years | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 3265,
+          "steps": 23398,
+          "pages": 3379,
+          "ms": 2.51
+        },
+        "crossing | all | middle, longest 2 years | page": {
+          "executions": 21,
+          "returned": 23,
+          "steps": 23474,
+          "pages": 3379,
+          "ms": 1.91
+        },
+        "crossing | all | latest, longest 2 years | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 0,
+          "steps": 468,
+          "pages": 28,
+          "ms": 0.09
+        },
+        "crossing | all | latest, longest 2 years | page": {
+          "executions": 21,
+          "returned": 20,
+          "steps": 610,
+          "pages": 28,
+          "ms": 0.63
+        }
+      },
+      "writes": {
+        "finalize": {
+          "steps": 995,
+          "rows": 4,
+          "pages": 20
+        },
+        "delete it": {
+          "steps": 3619,
+          "rows": 3,
+          "pages": 20
+        },
+        "completion, same hour": {
+          "steps": 916,
+          "rows": 4,
+          "pages": 6
+        },
+        "completion, 26 hours on": {
+          "steps": 916,
+          "rows": 4,
+          "pages": 6
+        },
+        "completion, back": {
+          "steps": 916,
+          "rows": 4,
+          "pages": 6
+        },
+        "start, an hour earlier": {
+          "steps": 878,
+          "rows": 4,
+          "pages": 3
+        },
+        "start, back": {
+          "steps": 878,
+          "rows": 4,
+          "pages": 3
+        },
+        "verification to failed": {
+          "steps": 442,
+          "rows": 4,
+          "pages": 3
+        },
+        "verification, back": {
+          "steps": 442,
+          "rows": 4,
+          "pages": 3
+        },
+        "void": {
+          "steps": 934,
+          "rows": 4,
+          "pages": 8
+        },
+        "restore": {
+          "steps": 915,
+          "rows": 4,
+          "pages": 8
+        },
+        "title only": {
+          "steps": 443,
+          "rows": 4,
+          "pages": 3
+        },
+        "import 100": {
+          "steps": 98988,
+          "rows": 400,
+          "pages": 426
+        },
+        "delete them": {
+          "steps": 440703,
+          "rows": 300,
+          "pages": 317
+        }
+      }
+    },
+    "clamped + wide index": {
+      "build": {
+        "steps": 1036406,
+        "ms": 41,
+        "rows": 20,
+        "pages": 145
+      },
+      "reads": {
+        "crossing | one | early | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 1,
+          "steps": 72,
+          "pages": 4,
+          "ms": 0.06
+        },
+        "crossing | one | early | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 47,
+          "pages": 4,
+          "ms": 0.05
+        },
+        "crossing | one | middle | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 1,
+          "steps": 72,
+          "pages": 5,
+          "ms": 0.06
+        },
+        "crossing | one | middle | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 47,
+          "pages": 5,
+          "ms": 0.05
+        },
+        "crossing | one | latest | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 0,
+          "steps": 65,
+          "pages": 4,
+          "ms": 0.07
+        },
+        "crossing | one | latest | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 40,
+          "pages": 4,
+          "ms": 0.05
+        },
+        "crossing | all | early | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 6,
+          "steps": 537,
+          "pages": 32,
+          "ms": 0.1
+        },
+        "crossing | all | early | page": {
+          "executions": 21,
+          "returned": 22,
+          "steps": 658,
+          "pages": 37,
+          "ms": 0.71
+        },
+        "crossing | all | middle | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 6,
+          "steps": 554,
+          "pages": 34,
+          "ms": 0.1
+        },
+        "crossing | all | middle | page": {
+          "executions": 21,
+          "returned": 23,
+          "steps": 661,
+          "pages": 41,
+          "ms": 0.62
+        },
+        "crossing | all | latest | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 0,
+          "steps": 464,
+          "pages": 30,
+          "ms": 0.15
+        },
+        "crossing | all | latest | page": {
+          "executions": 21,
+          "returned": 20,
+          "steps": 610,
+          "pages": 30,
+          "ms": 0.65
+        },
+        "crossing | one | early, longest 5 days | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 14,
+          "steps": 163,
+          "pages": 4,
+          "ms": 0.06
+        },
+        "crossing | one | early, longest 5 days | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 138,
+          "pages": 4,
+          "ms": 0.05
+        },
+        "crossing | one | middle, longest 5 days | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 13,
+          "steps": 156,
+          "pages": 5,
+          "ms": 0.06
+        },
+        "crossing | one | middle, longest 5 days | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 131,
+          "pages": 5,
+          "ms": 0.05
+        },
+        "crossing | one | latest, longest 5 days | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 0,
+          "steps": 65,
+          "pages": 4,
+          "ms": 0.07
+        },
+        "crossing | one | latest, longest 5 days | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 40,
+          "pages": 4,
+          "ms": 0.05
+        },
+        "crossing | all | early, longest 5 days | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 70,
+          "steps": 985,
+          "pages": 32,
+          "ms": 0.17
+        },
+        "crossing | all | early, longest 5 days | page": {
+          "executions": 21,
+          "returned": 22,
+          "steps": 1106,
+          "pages": 37,
+          "ms": 0.66
+        },
+        "crossing | all | middle, longest 5 days | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 67,
+          "steps": 981,
+          "pages": 34,
+          "ms": 0.11
+        },
+        "crossing | all | middle, longest 5 days | page": {
+          "executions": 21,
+          "returned": 23,
+          "steps": 1088,
+          "pages": 41,
+          "ms": 0.67
+        },
+        "crossing | all | latest, longest 5 days | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 0,
+          "steps": 464,
+          "pages": 30,
+          "ms": 0.1
+        },
+        "crossing | all | latest, longest 5 days | page": {
+          "executions": 21,
+          "returned": 20,
+          "steps": 610,
+          "pages": 30,
+          "ms": 0.67
+        },
+        "crossing | one | early, longest 30 days | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 80,
+          "steps": 625,
+          "pages": 7,
+          "ms": 0.06
+        },
+        "crossing | one | early, longest 30 days | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 600,
+          "pages": 7,
+          "ms": 0.1
+        },
+        "crossing | one | middle, longest 30 days | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 80,
+          "steps": 625,
+          "pages": 7,
+          "ms": 0.06
+        },
+        "crossing | one | middle, longest 30 days | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 600,
+          "pages": 7,
+          "ms": 0.06
+        },
+        "crossing | one | latest, longest 30 days | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 0,
+          "steps": 65,
+          "pages": 4,
+          "ms": 0.06
+        },
+        "crossing | one | latest, longest 30 days | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 40,
+          "pages": 4,
+          "ms": 0.05
+        },
+        "crossing | all | early, longest 30 days | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 405,
+          "steps": 3330,
+          "pages": 43,
+          "ms": 0.13
+        },
+        "crossing | all | early, longest 30 days | page": {
+          "executions": 21,
+          "returned": 22,
+          "steps": 3451,
+          "pages": 48,
+          "ms": 0.68
+        },
+        "crossing | all | middle, longest 30 days | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 408,
+          "steps": 3368,
+          "pages": 42,
+          "ms": 0.13
+        },
+        "crossing | all | middle, longest 30 days | page": {
+          "executions": 21,
+          "returned": 23,
+          "steps": 3475,
+          "pages": 49,
+          "ms": 0.68
+        },
+        "crossing | all | latest, longest 30 days | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 0,
+          "steps": 464,
+          "pages": 30,
+          "ms": 0.11
+        },
+        "crossing | all | latest, longest 30 days | page": {
+          "executions": 21,
+          "returned": 20,
+          "steps": 610,
+          "pages": 30,
+          "ms": 0.73
+        },
+        "crossing | one | early, longest 2 years | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 1961,
+          "steps": 13792,
+          "pages": 69,
+          "ms": 0.18
+        },
+        "crossing | one | early, longest 2 years | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 13767,
+          "pages": 69,
+          "ms": 0.16
+        },
+        "crossing | one | middle, longest 2 years | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 653,
+          "steps": 4636,
+          "pages": 27,
+          "ms": 0.2
+        },
+        "crossing | one | middle, longest 2 years | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 4611,
+          "pages": 27,
+          "ms": 0.09
+        },
+        "crossing | one | latest, longest 2 years | count": {
+          "executions": 2,
+          "returned": 2,
+          "visited": 0,
+          "steps": 65,
+          "pages": 4,
+          "ms": 0.06
+        },
+        "crossing | one | latest, longest 2 years | page": {
+          "executions": 2,
+          "returned": 1,
+          "steps": 40,
+          "pages": 4,
+          "ms": 0.05
+        },
+        "crossing | all | early, longest 2 years | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 9812,
+          "steps": 69179,
+          "pages": 303,
+          "ms": 1.11
+        },
+        "crossing | all | early, longest 2 years | page": {
+          "executions": 21,
+          "returned": 22,
+          "steps": 69300,
+          "pages": 308,
+          "ms": 14.32
+        },
+        "crossing | all | middle, longest 2 years | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 3265,
+          "steps": 23367,
+          "pages": 122,
+          "ms": 0.43
+        },
+        "crossing | all | middle, longest 2 years | page": {
+          "executions": 21,
+          "returned": 23,
+          "steps": 23474,
+          "pages": 129,
+          "ms": 1.01
+        },
+        "crossing | all | latest, longest 2 years | count": {
+          "executions": 2,
+          "returned": 21,
+          "visited": 0,
+          "steps": 464,
+          "pages": 30,
+          "ms": 0.1
+        },
+        "crossing | all | latest, longest 2 years | page": {
+          "executions": 21,
+          "returned": 20,
+          "steps": 610,
+          "pages": 30,
+          "ms": 0.67
+        }
+      },
+      "writes": {
+        "finalize": {
+          "steps": 1026,
+          "rows": 4,
+          "pages": 20
+        },
+        "delete it": {
+          "steps": 3629,
+          "rows": 3,
+          "pages": 20
+        },
+        "completion, same hour": {
+          "steps": 937,
+          "rows": 4,
+          "pages": 6
+        },
+        "completion, 26 hours on": {
+          "steps": 937,
+          "rows": 4,
+          "pages": 6
+        },
+        "completion, back": {
+          "steps": 937,
+          "rows": 4,
+          "pages": 6
+        },
+        "start, an hour earlier": {
+          "steps": 914,
+          "rows": 4,
+          "pages": 4
+        },
+        "start, back": {
+          "steps": 914,
+          "rows": 4,
+          "pages": 4
+        },
+        "verification to failed": {
+          "steps": 478,
+          "rows": 4,
+          "pages": 4
+        },
+        "verification, back": {
+          "steps": 478,
+          "rows": 4,
+          "pages": 4
+        },
+        "void": {
+          "steps": 955,
+          "rows": 4,
+          "pages": 8
+        },
+        "restore": {
+          "steps": 936,
+          "rows": 4,
+          "pages": 8
+        },
+        "title only": {
+          "steps": 443,
+          "rows": 4,
+          "pages": 3
+        },
+        "import 100": {
+          "steps": 102088,
+          "rows": 400,
+          "pages": 442
+        },
+        "delete them": {
+          "steps": 441505,
+          "rows": 300,
+          "pages": 333
+        }
+      }
+    }
+  }
+}

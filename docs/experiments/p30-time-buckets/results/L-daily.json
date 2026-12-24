@@ -1,0 +1,1913 @@
+{
+  "node": "v26.15.1",
+  "sqlite": "3.54.1",
+  "tier": "L",
+  "part": "daily",
+  "facts": {
+    "sessions": 100050,
+    "largestProject": 20001,
+    "voided": 2014,
+    "projects": 50,
+    "sessionPages": 114653
+  },
+  "generated": {
+    "timeline (month): daily": {
+      "executions": 1,
+      "returned": 31,
+      "visited": 2080,
+      "steps": 112108,
+      "pages": 2249,
+      "ms": 6.33
+    },
+    "timeline (month): after the range": {
+      "executions": 1,
+      "returned": 1,
+      "visited": 16298,
+      "steps": 114622,
+      "pages": 17017,
+      "ms": 14.62
+    },
+    "timeline (year): daily": {
+      "executions": 1,
+      "returned": 333,
+      "visited": 22339,
+      "steps": 1226265,
+      "pages": 23296,
+      "ms": 67.79
+    },
+    "timeline (year): after the range": {
+      "executions": 1,
+      "returned": 1,
+      "visited": 0,
+      "steps": 536,
+      "pages": 53,
+      "ms": 0.16
+    }
+  },
+  "variants": {
+    "current": {
+      "build": {
+        "steps": 0,
+        "ms": 0,
+        "rows": 0,
+        "pages": 0
+      },
+      "reads": {
+        "daily | one | 28 days | UTC": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 376,
+          "steps": 17575,
+          "pages": 389,
+          "ms": 1.21
+        },
+        "total | one | 28 days | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 376,
+          "steps": 16387,
+          "pages": 389,
+          "ms": 0.6
+        },
+        "daily | one | 28 days | Asia/Taipei": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 376,
+          "steps": 17569,
+          "pages": 389,
+          "ms": 0.49
+        },
+        "total | one | 28 days | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 376,
+          "steps": 16381,
+          "pages": 389,
+          "ms": 0.31
+        },
+        "daily | one | 28 days | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 375,
+          "steps": 17527,
+          "pages": 388,
+          "ms": 0.71
+        },
+        "total | one | 28 days | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 375,
+          "steps": 16339,
+          "pages": 388,
+          "ms": 0.31
+        },
+        "daily | one | month | UTC": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 416,
+          "steps": 19453,
+          "pages": 430,
+          "ms": 0.63
+        },
+        "total | one | month | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 416,
+          "steps": 18133,
+          "pages": 430,
+          "ms": 0.81
+        },
+        "daily | one | month | Asia/Taipei": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 416,
+          "steps": 19446,
+          "pages": 430,
+          "ms": 0.95
+        },
+        "total | one | month | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 416,
+          "steps": 18126,
+          "pages": 430,
+          "ms": 0.38
+        },
+        "daily | one | month | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 415,
+          "steps": 19406,
+          "pages": 429,
+          "ms": 0.58
+        },
+        "total | one | month | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 415,
+          "steps": 18086,
+          "pages": 429,
+          "ms": 0.44
+        },
+        "daily | one | year | UTC": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 4901,
+          "steps": 228891,
+          "pages": 5005,
+          "ms": 7.01
+        },
+        "total | one | year | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 4901,
+          "steps": 212875,
+          "pages": 5005,
+          "ms": 4.22
+        },
+        "daily | one | year | Asia/Taipei": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 4900,
+          "steps": 228849,
+          "pages": 5004,
+          "ms": 6.5
+        },
+        "total | one | year | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 4900,
+          "steps": 212833,
+          "pages": 5004,
+          "ms": 3.98
+        },
+        "daily | one | year | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 4900,
+          "steps": 228845,
+          "pages": 5004,
+          "ms": 8.37
+        },
+        "total | one | year | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 4900,
+          "steps": 212829,
+          "pages": 5004,
+          "ms": 5.04
+        },
+        "daily | one | all | UTC": {
+          "executions": 1,
+          "returned": 1461,
+          "visited": 19601,
+          "steps": 915257,
+          "pages": 20013,
+          "ms": 29.69
+        },
+        "total | one | all | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 19601,
+          "steps": 850960,
+          "pages": 20013,
+          "ms": 23.35
+        },
+        "daily | one | all | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1462,
+          "visited": 19601,
+          "steps": 915282,
+          "pages": 20013,
+          "ms": 30.84
+        },
+        "total | one | all | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 19601,
+          "steps": 850960,
+          "pages": 20013,
+          "ms": 24.39
+        },
+        "daily | one | all | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1462,
+          "visited": 19601,
+          "steps": 915282,
+          "pages": 20013,
+          "ms": 30.14
+        },
+        "total | one | all | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 19601,
+          "steps": 850960,
+          "pages": 20013,
+          "ms": 25.69
+        },
+        "daily | all | 28 days | UTC": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 1881,
+          "steps": 102100,
+          "pages": 2004,
+          "ms": 3.75
+        },
+        "total | all | 28 days | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 1881,
+          "steps": 82390,
+          "pages": 2004,
+          "ms": 1.89
+        },
+        "daily | all | 28 days | Asia/Taipei": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 1878,
+          "steps": 101974,
+          "pages": 2002,
+          "ms": 3.16
+        },
+        "total | all | 28 days | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 1878,
+          "steps": 82264,
+          "pages": 2002,
+          "ms": 1.83
+        },
+        "daily | all | 28 days | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 1881,
+          "steps": 102092,
+          "pages": 2004,
+          "ms": 3.06
+        },
+        "total | all | 28 days | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 1881,
+          "steps": 82382,
+          "pages": 2004,
+          "ms": 2.93
+        },
+        "daily | all | month | UTC": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 2080,
+          "steps": 112917,
+          "pages": 2207,
+          "ms": 3.43
+        },
+        "total | all | month | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 2080,
+          "steps": 91017,
+          "pages": 2207,
+          "ms": 2.62
+        },
+        "daily | all | month | Asia/Taipei": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 2080,
+          "steps": 112921,
+          "pages": 2208,
+          "ms": 3.63
+        },
+        "total | all | month | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 2080,
+          "steps": 91021,
+          "pages": 2208,
+          "ms": 2.2
+        },
+        "daily | all | month | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 2080,
+          "steps": 112920,
+          "pages": 2208,
+          "ms": 3.49
+        },
+        "total | all | month | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 2080,
+          "steps": 91020,
+          "pages": 2208,
+          "ms": 2.02
+        },
+        "daily | all | year | UTC": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 24511,
+          "steps": 1330151,
+          "pages": 25105,
+          "ms": 50.49
+        },
+        "total | all | year | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 24511,
+          "steps": 1064431,
+          "pages": 25105,
+          "ms": 41.42
+        },
+        "daily | all | year | Asia/Taipei": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 24509,
+          "steps": 1330080,
+          "pages": 25103,
+          "ms": 65.12
+        },
+        "total | all | year | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 24509,
+          "steps": 1064360,
+          "pages": 25103,
+          "ms": 38.87
+        },
+        "daily | all | year | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 24512,
+          "steps": 1330200,
+          "pages": 25106,
+          "ms": 69.84
+        },
+        "total | all | year | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 24512,
+          "steps": 1064480,
+          "pages": 25106,
+          "ms": 38.32
+        },
+        "daily | all | all | UTC": {
+          "executions": 1,
+          "returned": 1461,
+          "visited": 98036,
+          "steps": 5323401,
+          "pages": 100113,
+          "ms": 312.05
+        },
+        "total | all | all | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 98036,
+          "steps": 4255486,
+          "pages": 100113,
+          "ms": 144.3
+        },
+        "daily | all | all | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1462,
+          "visited": 98036,
+          "steps": 5323426,
+          "pages": 100113,
+          "ms": 213.29
+        },
+        "total | all | all | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 98036,
+          "steps": 4255486,
+          "pages": 100113,
+          "ms": 150.28
+        },
+        "daily | all | all | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1462,
+          "visited": 98036,
+          "steps": 5323426,
+          "pages": 100113,
+          "ms": 199.59
+        },
+        "total | all | all | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 98036,
+          "steps": 4255486,
+          "pages": 100113,
+          "ms": 109.39
+        }
+      },
+      "writes": {
+        "finalize": {
+          "steps": 942,
+          "rows": 4,
+          "pages": 20
+        },
+        "delete it": {
+          "steps": 4390,
+          "rows": 3,
+          "pages": 20
+        },
+        "completion, same hour": {
+          "steps": 861,
+          "rows": 4,
+          "pages": 6
+        },
+        "completion, 26 hours on": {
+          "steps": 861,
+          "rows": 4,
+          "pages": 9
+        },
+        "completion, back": {
+          "steps": 861,
+          "rows": 4,
+          "pages": 9
+        },
+        "start, an hour earlier": {
+          "steps": 824,
+          "rows": 4,
+          "pages": 3
+        },
+        "start, back": {
+          "steps": 824,
+          "rows": 4,
+          "pages": 3
+        },
+        "verification to failed": {
+          "steps": 442,
+          "rows": 4,
+          "pages": 3
+        },
+        "verification, back": {
+          "steps": 442,
+          "rows": 4,
+          "pages": 3
+        },
+        "void": {
+          "steps": 929,
+          "rows": 4,
+          "pages": 8
+        },
+        "restore": {
+          "steps": 861,
+          "rows": 4,
+          "pages": 8
+        },
+        "title only": {
+          "steps": 443,
+          "rows": 4,
+          "pages": 3
+        },
+        "import 100": {
+          "steps": 93688,
+          "rows": 400,
+          "pages": 443
+        },
+        "delete them": {
+          "steps": 837923,
+          "rows": 300,
+          "pages": 334
+        }
+      }
+    },
+    "hour buckets": {
+      "build": {
+        "steps": 8535782,
+        "ms": 254,
+        "rows": 97020,
+        "pages": 1590
+      },
+      "reads": {
+        "daily | one | 28 days | UTC": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 372,
+          "steps": 10365,
+          "pages": 10,
+          "ms": 0.68
+        },
+        "total | one | 28 days | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 372,
+          "steps": 9366,
+          "pages": 10,
+          "ms": 0.29
+        },
+        "daily | one | 28 days | Asia/Taipei": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 372,
+          "steps": 10365,
+          "pages": 10,
+          "ms": 0.65
+        },
+        "total | one | 28 days | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 372,
+          "steps": 9366,
+          "pages": 10,
+          "ms": 0.32
+        },
+        "daily | one | 28 days | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 44,
+          "visited": 371,
+          "steps": 12146,
+          "pages": 42,
+          "ms": 1.26
+        },
+        "total | one | 28 days | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 1,
+          "visited": 371,
+          "steps": 9413,
+          "pages": 16,
+          "ms": 0.42
+        },
+        "daily | one | month | UTC": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 412,
+          "steps": 11476,
+          "pages": 11,
+          "ms": 0.4
+        },
+        "total | one | month | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 412,
+          "steps": 10366,
+          "pages": 11,
+          "ms": 0.28
+        },
+        "daily | one | month | Asia/Taipei": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 412,
+          "steps": 11476,
+          "pages": 11,
+          "ms": 0.91
+        },
+        "total | one | month | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 412,
+          "steps": 10366,
+          "pages": 11,
+          "ms": 0.27
+        },
+        "daily | one | month | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 48,
+          "visited": 411,
+          "steps": 13414,
+          "pages": 45,
+          "ms": 1.86
+        },
+        "total | one | month | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 1,
+          "visited": 411,
+          "steps": 10413,
+          "pages": 17,
+          "ms": 0.21
+        },
+        "daily | one | year | UTC": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 4851,
+          "steps": 134809,
+          "pages": 83,
+          "ms": 21.8
+        },
+        "total | one | year | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 4851,
+          "steps": 121341,
+          "pages": 83,
+          "ms": 2
+        },
+        "daily | one | year | Asia/Taipei": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 4850,
+          "steps": 134784,
+          "pages": 84,
+          "ms": 3.18
+        },
+        "total | one | year | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 4850,
+          "steps": 121316,
+          "pages": 84,
+          "ms": 1.38
+        },
+        "daily | one | year | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 572,
+          "visited": 4855,
+          "steps": 157857,
+          "pages": 426,
+          "ms": 7.57
+        },
+        "total | one | year | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 1,
+          "visited": 4850,
+          "steps": 121388,
+          "pages": 90,
+          "ms": 1.55
+        },
+        "daily | one | all | UTC": {
+          "executions": 1,
+          "returned": 1461,
+          "visited": 19401,
+          "steps": 539154,
+          "pages": 320,
+          "ms": 20.2
+        },
+        "total | one | all | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 19401,
+          "steps": 485090,
+          "pages": 320,
+          "ms": 5.24
+        },
+        "daily | one | all | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1462,
+          "visited": 19401,
+          "steps": 539178,
+          "pages": 320,
+          "ms": 14.08
+        },
+        "total | one | all | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 19401,
+          "steps": 485090,
+          "pages": 320,
+          "ms": 7.46
+        },
+        "daily | one | all | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 2269,
+          "visited": 19412,
+          "steps": 630247,
+          "pages": 1644,
+          "ms": 26.89
+        },
+        "total | one | all | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 1,
+          "visited": 19401,
+          "steps": 485162,
+          "pages": 326,
+          "ms": 5.74
+        },
+        "daily | all | 28 days | UTC": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 1863,
+          "steps": 65476,
+          "pages": 91,
+          "ms": 2.32
+        },
+        "total | all | 28 days | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 1863,
+          "steps": 47278,
+          "pages": 91,
+          "ms": 0.86
+        },
+        "daily | all | 28 days | Asia/Taipei": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 1860,
+          "steps": 65401,
+          "pages": 92,
+          "ms": 1.83
+        },
+        "total | all | 28 days | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 1860,
+          "steps": 47203,
+          "pages": 92,
+          "ms": 0.83
+        },
+        "daily | all | 28 days | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 66,
+          "visited": 1864,
+          "steps": 107263,
+          "pages": 279,
+          "ms": 5.27
+        },
+        "total | all | 28 days | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 3,
+          "visited": 1863,
+          "steps": 48845,
+          "pages": 176,
+          "ms": 0.68
+        },
+        "daily | all | month | UTC": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 2060,
+          "steps": 72423,
+          "pages": 94,
+          "ms": 1.46
+        },
+        "total | all | month | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 2060,
+          "steps": 52203,
+          "pages": 94,
+          "ms": 0.68
+        },
+        "daily | all | month | Asia/Taipei": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 2059,
+          "steps": 72398,
+          "pages": 94,
+          "ms": 1.83
+        },
+        "total | all | month | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 2059,
+          "steps": 52178,
+          "pages": 94,
+          "ms": 0.84
+        },
+        "daily | all | month | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 74,
+          "visited": 2061,
+          "steps": 118663,
+          "pages": 291,
+          "ms": 5.33
+        },
+        "total | all | month | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 3,
+          "visited": 2060,
+          "steps": 53740,
+          "pages": 176,
+          "ms": 0.7
+        },
+        "daily | all | year | UTC": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 24262,
+          "steps": 852589,
+          "pages": 454,
+          "ms": 17.44
+        },
+        "total | all | year | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 24262,
+          "steps": 607253,
+          "pages": 454,
+          "ms": 5.47
+        },
+        "daily | all | year | Asia/Taipei": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 24260,
+          "steps": 852539,
+          "pages": 455,
+          "ms": 16.73
+        },
+        "total | all | year | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 24260,
+          "steps": 607203,
+          "pages": 455,
+          "ms": 5.19
+        },
+        "daily | all | year | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 888,
+          "visited": 24270,
+          "steps": 1399554,
+          "pages": 2107,
+          "ms": 42.58
+        },
+        "total | all | year | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 3,
+          "visited": 24263,
+          "steps": 608810,
+          "pages": 551,
+          "ms": 5.97
+        },
+        "daily | all | all | UTC": {
+          "executions": 1,
+          "returned": 1461,
+          "visited": 97020,
+          "steps": 3412197,
+          "pages": 1590,
+          "ms": 70.3
+        },
+        "total | all | all | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 97020,
+          "steps": 2426202,
+          "pages": 1590,
+          "ms": 29.88
+        },
+        "daily | all | all | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1462,
+          "visited": 97020,
+          "steps": 3412221,
+          "pages": 1590,
+          "ms": 91.81
+        },
+        "total | all | all | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 97020,
+          "steps": 2426202,
+          "pages": 1590,
+          "ms": 26.15
+        },
+        "daily | all | all | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 3528,
+          "visited": 97050,
+          "steps": 5604066,
+          "pages": 7850,
+          "ms": 198.85
+        },
+        "total | all | all | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 1,
+          "visited": 97020,
+          "steps": 2427646,
+          "pages": 1653,
+          "ms": 26.17
+        }
+      },
+      "writes": {
+        "finalize": {
+          "steps": 1013,
+          "rows": 5,
+          "pages": 21
+        },
+        "delete it": {
+          "steps": 4510,
+          "rows": 5,
+          "pages": 21
+        },
+        "completion, same hour": {
+          "steps": 913,
+          "rows": 4,
+          "pages": 6
+        },
+        "completion, 26 hours on": {
+          "steps": 1080,
+          "rows": 7,
+          "pages": 10
+        },
+        "completion, back": {
+          "steps": 1053,
+          "rows": 6,
+          "pages": 10
+        },
+        "start, an hour earlier": {
+          "steps": 824,
+          "rows": 4,
+          "pages": 3
+        },
+        "start, back": {
+          "steps": 824,
+          "rows": 4,
+          "pages": 3
+        },
+        "verification to failed": {
+          "steps": 677,
+          "rows": 6,
+          "pages": 4
+        },
+        "verification, back": {
+          "steps": 677,
+          "rows": 6,
+          "pages": 4
+        },
+        "void": {
+          "steps": 1072,
+          "rows": 6,
+          "pages": 9
+        },
+        "restore": {
+          "steps": 975,
+          "rows": 5,
+          "pages": 9
+        },
+        "title only": {
+          "steps": 443,
+          "rows": 4,
+          "pages": 3
+        },
+        "import 100": {
+          "steps": 102084,
+          "rows": 500,
+          "pages": 540
+        },
+        "delete them": {
+          "steps": 849761,
+          "rows": 446,
+          "pages": 434
+        }
+      }
+    },
+    "UTC day + hour buckets": {
+      "build": {
+        "steps": 14156524,
+        "ms": 478,
+        "rows": 121164,
+        "pages": 1978
+      },
+      "reads": {
+        "daily | one | 28 days | UTC": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 28,
+          "steps": 1765,
+          "pages": 3,
+          "ms": 0.64
+        },
+        "total | one | 28 days | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 28,
+          "steps": 766,
+          "pages": 3,
+          "ms": 0.09
+        },
+        "daily | one | 28 days | Asia/Taipei": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 372,
+          "steps": 10365,
+          "pages": 10,
+          "ms": 0.55
+        },
+        "total | one | 28 days | Asia/Taipei": {
+          "executions": 2,
+          "returned": 3,
+          "visited": 41,
+          "steps": 1194,
+          "pages": 9,
+          "ms": 0.14
+        },
+        "daily | one | 28 days | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 44,
+          "visited": 371,
+          "steps": 12146,
+          "pages": 42,
+          "ms": 0.58
+        },
+        "total | one | 28 days | Asia/Kathmandu": {
+          "executions": 3,
+          "returned": 3,
+          "visited": 40,
+          "steps": 1241,
+          "pages": 15,
+          "ms": 0.17
+        },
+        "daily | one | month | UTC": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 31,
+          "steps": 1951,
+          "pages": 3,
+          "ms": 0.35
+        },
+        "total | one | month | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 31,
+          "steps": 841,
+          "pages": 3,
+          "ms": 0.06
+        },
+        "daily | one | month | Asia/Taipei": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 412,
+          "steps": 11476,
+          "pages": 11,
+          "ms": 0.46
+        },
+        "total | one | month | Asia/Taipei": {
+          "executions": 2,
+          "returned": 3,
+          "visited": 44,
+          "steps": 1269,
+          "pages": 9,
+          "ms": 0.1
+        },
+        "daily | one | month | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 48,
+          "visited": 411,
+          "steps": 13414,
+          "pages": 45,
+          "ms": 0.85
+        },
+        "total | one | month | Asia/Kathmandu": {
+          "executions": 3,
+          "returned": 3,
+          "visited": 43,
+          "steps": 1316,
+          "pages": 15,
+          "ms": 0.16
+        },
+        "daily | one | year | UTC": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 365,
+          "steps": 22659,
+          "pages": 9,
+          "ms": 2.65
+        },
+        "total | one | year | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 365,
+          "steps": 9191,
+          "pages": 9,
+          "ms": 0.19
+        },
+        "daily | one | year | Asia/Taipei": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 4850,
+          "steps": 134784,
+          "pages": 84,
+          "ms": 3.58
+        },
+        "total | one | year | Asia/Taipei": {
+          "executions": 2,
+          "returned": 3,
+          "visited": 377,
+          "steps": 9594,
+          "pages": 16,
+          "ms": 0.17
+        },
+        "daily | one | year | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 572,
+          "visited": 4855,
+          "steps": 157857,
+          "pages": 426,
+          "ms": 5.89
+        },
+        "total | one | year | Asia/Kathmandu": {
+          "executions": 3,
+          "returned": 3,
+          "visited": 377,
+          "steps": 9666,
+          "pages": 22,
+          "ms": 0.29
+        },
+        "daily | one | all | UTC": {
+          "executions": 1,
+          "returned": 1461,
+          "visited": 1461,
+          "steps": 90654,
+          "pages": 27,
+          "ms": 7.4
+        },
+        "total | one | all | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 1461,
+          "steps": 36590,
+          "pages": 27,
+          "ms": 0.5
+        },
+        "daily | one | all | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1462,
+          "visited": 19401,
+          "steps": 539178,
+          "pages": 320,
+          "ms": 17.21
+        },
+        "total | one | all | Asia/Taipei": {
+          "executions": 2,
+          "returned": 1,
+          "visited": 1461,
+          "steps": 36646,
+          "pages": 32,
+          "ms": 0.49
+        },
+        "daily | one | all | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 2269,
+          "visited": 19412,
+          "steps": 630247,
+          "pages": 1644,
+          "ms": 24.55
+        },
+        "total | one | all | Asia/Kathmandu": {
+          "executions": 3,
+          "returned": 1,
+          "visited": 1461,
+          "steps": 36718,
+          "pages": 38,
+          "ms": 0.91
+        },
+        "daily | all | 28 days | UTC": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 464,
+          "steps": 30501,
+          "pages": 53,
+          "ms": 1.69
+        },
+        "total | all | 28 days | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 464,
+          "steps": 12303,
+          "pages": 53,
+          "ms": 0.37
+        },
+        "daily | all | 28 days | Asia/Taipei": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 1860,
+          "steps": 65401,
+          "pages": 92,
+          "ms": 2.41
+        },
+        "total | all | 28 days | Asia/Taipei": {
+          "executions": 2,
+          "returned": 3,
+          "visited": 514,
+          "steps": 14930,
+          "pages": 130,
+          "ms": 0.66
+        },
+        "daily | all | 28 days | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 66,
+          "visited": 1864,
+          "steps": 107263,
+          "pages": 279,
+          "ms": 5.72
+        },
+        "total | all | 28 days | Asia/Kathmandu": {
+          "executions": 3,
+          "returned": 5,
+          "visited": 517,
+          "steps": 16572,
+          "pages": 214,
+          "ms": 0.99
+        },
+        "daily | all | month | UTC": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 514,
+          "steps": 33773,
+          "pages": 55,
+          "ms": 2
+        },
+        "total | all | month | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 514,
+          "steps": 13553,
+          "pages": 55,
+          "ms": 0.42
+        },
+        "daily | all | month | Asia/Taipei": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 2059,
+          "steps": 72398,
+          "pages": 94,
+          "ms": 2.84
+        },
+        "total | all | month | Asia/Taipei": {
+          "executions": 2,
+          "returned": 3,
+          "visited": 566,
+          "steps": 16230,
+          "pages": 131,
+          "ms": 0.73
+        },
+        "daily | all | month | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 74,
+          "visited": 2061,
+          "steps": 118663,
+          "pages": 291,
+          "ms": 7.07
+        },
+        "total | all | month | Asia/Kathmandu": {
+          "executions": 3,
+          "returned": 5,
+          "visited": 567,
+          "steps": 17792,
+          "pages": 213,
+          "ms": 0.82
+        },
+        "daily | all | year | UTC": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 6046,
+          "steps": 397189,
+          "pages": 144,
+          "ms": 15.12
+        },
+        "total | all | year | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 6046,
+          "steps": 151853,
+          "pages": 144,
+          "ms": 1.76
+        },
+        "daily | all | year | Asia/Taipei": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 24260,
+          "steps": 852539,
+          "pages": 455,
+          "ms": 20.76
+        },
+        "total | all | year | Asia/Taipei": {
+          "executions": 2,
+          "returned": 3,
+          "visited": 6097,
+          "steps": 154505,
+          "pages": 234,
+          "ms": 2.1
+        },
+        "daily | all | year | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 888,
+          "visited": 24270,
+          "steps": 1399554,
+          "pages": 2107,
+          "ms": 49.1
+        },
+        "total | all | year | Asia/Kathmandu": {
+          "executions": 3,
+          "returned": 5,
+          "visited": 6100,
+          "steps": 156112,
+          "pages": 330,
+          "ms": 2.42
+        },
+        "daily | all | all | UTC": {
+          "executions": 1,
+          "returned": 1461,
+          "visited": 24144,
+          "steps": 1590297,
+          "pages": 388,
+          "ms": 62.04
+        },
+        "total | all | all | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 24144,
+          "steps": 604302,
+          "pages": 388,
+          "ms": 7.27
+        },
+        "daily | all | all | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1462,
+          "visited": 97020,
+          "steps": 3412221,
+          "pages": 1590,
+          "ms": 145.95
+        },
+        "total | all | all | Asia/Taipei": {
+          "executions": 2,
+          "returned": 1,
+          "visited": 24144,
+          "steps": 605632,
+          "pages": 434,
+          "ms": 9.09
+        },
+        "daily | all | all | Asia/Kathmandu": {
+          "executions": 2,
+          "returned": 3528,
+          "visited": 97050,
+          "steps": 5604066,
+          "pages": 7850,
+          "ms": 297.43
+        },
+        "total | all | all | Asia/Kathmandu": {
+          "executions": 3,
+          "returned": 1,
+          "visited": 24144,
+          "steps": 607076,
+          "pages": 497,
+          "ms": 11.77
+        }
+      },
+      "writes": {
+        "finalize": {
+          "steps": 1084,
+          "rows": 6,
+          "pages": 22
+        },
+        "delete it": {
+          "steps": 4627,
+          "rows": 7,
+          "pages": 22
+        },
+        "completion, same hour": {
+          "steps": 965,
+          "rows": 4,
+          "pages": 6
+        },
+        "completion, 26 hours on": {
+          "steps": 1296,
+          "rows": 9,
+          "pages": 11
+        },
+        "completion, back": {
+          "steps": 1269,
+          "rows": 8,
+          "pages": 11
+        },
+        "start, an hour earlier": {
+          "steps": 824,
+          "rows": 4,
+          "pages": 3
+        },
+        "start, back": {
+          "steps": 824,
+          "rows": 4,
+          "pages": 3
+        },
+        "verification to failed": {
+          "steps": 912,
+          "rows": 8,
+          "pages": 5
+        },
+        "verification, back": {
+          "steps": 912,
+          "rows": 8,
+          "pages": 5
+        },
+        "void": {
+          "steps": 1212,
+          "rows": 7,
+          "pages": 10
+        },
+        "restore": {
+          "steps": 1113,
+          "rows": 6,
+          "pages": 10
+        },
+        "title only": {
+          "steps": 443,
+          "rows": 4,
+          "pages": 3
+        },
+        "import 100": {
+          "steps": 111584,
+          "rows": 600,
+          "pages": 564
+        },
+        "delete them": {
+          "steps": 861161,
+          "rows": 546,
+          "pages": 459
+        }
+      }
+    },
+    "wide index": {
+      "build": {
+        "steps": 2002375,
+        "ms": 178,
+        "rows": 0,
+        "pages": 735
+      },
+      "reads": {
+        "daily | one | 28 days | UTC": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 376,
+          "steps": 14496,
+          "pages": 15,
+          "ms": 0.8
+        },
+        "total | one | 28 days | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 376,
+          "steps": 13308,
+          "pages": 15,
+          "ms": 0.28
+        },
+        "daily | one | 28 days | Asia/Taipei": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 376,
+          "steps": 14493,
+          "pages": 15,
+          "ms": 0.48
+        },
+        "total | one | 28 days | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 376,
+          "steps": 13305,
+          "pages": 15,
+          "ms": 0.27
+        },
+        "daily | one | 28 days | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 375,
+          "steps": 14459,
+          "pages": 15,
+          "ms": 0.62
+        },
+        "total | one | 28 days | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 375,
+          "steps": 13271,
+          "pages": 15,
+          "ms": 0.4
+        },
+        "daily | one | month | UTC": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 416,
+          "steps": 16040,
+          "pages": 16,
+          "ms": 0.74
+        },
+        "total | one | month | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 416,
+          "steps": 14720,
+          "pages": 16,
+          "ms": 0.51
+        },
+        "daily | one | month | Asia/Taipei": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 416,
+          "steps": 16037,
+          "pages": 16,
+          "ms": 0.43
+        },
+        "total | one | month | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 416,
+          "steps": 14717,
+          "pages": 16,
+          "ms": 0.24
+        },
+        "daily | one | month | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 415,
+          "steps": 16004,
+          "pages": 16,
+          "ms": 0.75
+        },
+        "total | one | month | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 415,
+          "steps": 14684,
+          "pages": 16,
+          "ms": 0.44
+        },
+        "daily | one | year | UTC": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 4901,
+          "steps": 188642,
+          "pages": 134,
+          "ms": 4.69
+        },
+        "total | one | year | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 4901,
+          "steps": 172626,
+          "pages": 134,
+          "ms": 2.32
+        },
+        "daily | one | year | Asia/Taipei": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 4900,
+          "steps": 188608,
+          "pages": 134,
+          "ms": 4.03
+        },
+        "total | one | year | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 4900,
+          "steps": 172592,
+          "pages": 134,
+          "ms": 2.28
+        },
+        "daily | one | year | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 4900,
+          "steps": 188607,
+          "pages": 134,
+          "ms": 3.11
+        },
+        "total | one | year | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 4900,
+          "steps": 172591,
+          "pages": 134,
+          "ms": 1.93
+        },
+        "daily | one | all | UTC": {
+          "executions": 1,
+          "returned": 1461,
+          "visited": 19601,
+          "steps": 754366,
+          "pages": 521,
+          "ms": 15.88
+        },
+        "total | one | all | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 19601,
+          "steps": 690069,
+          "pages": 521,
+          "ms": 9.41
+        },
+        "daily | one | all | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1462,
+          "visited": 19601,
+          "steps": 754391,
+          "pages": 521,
+          "ms": 17.23
+        },
+        "total | one | all | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 19601,
+          "steps": 690069,
+          "pages": 521,
+          "ms": 9.31
+        },
+        "daily | one | all | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1462,
+          "visited": 19601,
+          "steps": 754391,
+          "pages": 521,
+          "ms": 15.82
+        },
+        "total | one | all | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 19601,
+          "steps": 690069,
+          "pages": 521,
+          "ms": 9.27
+        },
+        "daily | all | 28 days | UTC": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 1881,
+          "steps": 86675,
+          "pages": 115,
+          "ms": 3.12
+        },
+        "total | all | 28 days | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 1881,
+          "steps": 66965,
+          "pages": 115,
+          "ms": 0.96
+        },
+        "daily | all | 28 days | Asia/Taipei": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 1878,
+          "steps": 86571,
+          "pages": 115,
+          "ms": 2.73
+        },
+        "total | all | 28 days | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 1878,
+          "steps": 66861,
+          "pages": 115,
+          "ms": 0.96
+        },
+        "daily | all | 28 days | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 28,
+          "visited": 1881,
+          "steps": 86673,
+          "pages": 115,
+          "ms": 2.78
+        },
+        "total | all | 28 days | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 1881,
+          "steps": 66963,
+          "pages": 115,
+          "ms": 0.93
+        },
+        "daily | all | month | UTC": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 2080,
+          "steps": 95866,
+          "pages": 119,
+          "ms": 3.22
+        },
+        "total | all | month | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 2080,
+          "steps": 73966,
+          "pages": 119,
+          "ms": 1.04
+        },
+        "daily | all | month | Asia/Taipei": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 2080,
+          "steps": 95868,
+          "pages": 121,
+          "ms": 3.13
+        },
+        "total | all | month | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 2080,
+          "steps": 73968,
+          "pages": 121,
+          "ms": 1.06
+        },
+        "daily | all | month | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 31,
+          "visited": 2080,
+          "steps": 95868,
+          "pages": 121,
+          "ms": 2.8
+        },
+        "total | all | month | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 2080,
+          "steps": 73968,
+          "pages": 121,
+          "ms": 1.08
+        },
+        "daily | all | year | UTC": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 24511,
+          "steps": 1129227,
+          "pages": 723,
+          "ms": 32.18
+        },
+        "total | all | year | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 24511,
+          "steps": 863507,
+          "pages": 723,
+          "ms": 10.96
+        },
+        "daily | all | year | Asia/Taipei": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 24509,
+          "steps": 1129162,
+          "pages": 723,
+          "ms": 31.54
+        },
+        "total | all | year | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 24509,
+          "steps": 863442,
+          "pages": 723,
+          "ms": 11.81
+        },
+        "daily | all | year | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 365,
+          "visited": 24512,
+          "steps": 1129265,
+          "pages": 723,
+          "ms": 33.45
+        },
+        "total | all | year | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 24512,
+          "steps": 863545,
+          "pages": 723,
+          "ms": 12.07
+        },
+        "daily | all | all | UTC": {
+          "executions": 1,
+          "returned": 1461,
+          "visited": 98036,
+          "steps": 4519536,
+          "pages": 2644,
+          "ms": 135.78
+        },
+        "total | all | all | UTC": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 98036,
+          "steps": 3451621,
+          "pages": 2644,
+          "ms": 52.24
+        },
+        "daily | all | all | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1462,
+          "visited": 98036,
+          "steps": 4519561,
+          "pages": 2644,
+          "ms": 139.64
+        },
+        "total | all | all | Asia/Taipei": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 98036,
+          "steps": 3451621,
+          "pages": 2644,
+          "ms": 50.35
+        },
+        "daily | all | all | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1462,
+          "visited": 98036,
+          "steps": 4519561,
+          "pages": 2644,
+          "ms": 137.37
+        },
+        "total | all | all | Asia/Kathmandu": {
+          "executions": 1,
+          "returned": 1,
+          "visited": 98036,
+          "steps": 3451621,
+          "pages": 2644,
+          "ms": 43.49
+        }
+      },
+      "writes": {
+        "finalize": {
+          "steps": 972,
+          "rows": 4,
+          "pages": 20
+        },
+        "delete it": {
+          "steps": 4399,
+          "rows": 3,
+          "pages": 20
+        },
+        "completion, same hour": {
+          "steps": 883,
+          "rows": 4,
+          "pages": 6
+        },
+        "completion, 26 hours on": {
+          "steps": 883,
+          "rows": 4,
+          "pages": 9
+        },
+        "completion, back": {
+          "steps": 883,
+          "rows": 4,
+          "pages": 9
+        },
+        "start, an hour earlier": {
+          "steps": 860,
+          "rows": 4,
+          "pages": 4
+        },
+        "start, back": {
+          "steps": 860,
+          "rows": 4,
+          "pages": 4
+        },
+        "verification to failed": {
+          "steps": 478,
+          "rows": 4,
+          "pages": 4
+        },
+        "verification, back": {
+          "steps": 478,
+          "rows": 4,
+          "pages": 4
+        },
+        "void": {
+          "steps": 950,
+          "rows": 4,
+          "pages": 8
+        },
+        "restore": {
+          "steps": 882,
+          "rows": 4,
+          "pages": 8
+        },
+        "title only": {
+          "steps": 443,
+          "rows": 4,
+          "pages": 3
+        },
+        "import 100": {
+          "steps": 96688,
+          "rows": 400,
+          "pages": 440
+        },
+        "delete them": {
+          "steps": 838625,
+          "rows": 300,
+          "pages": 334
+        }
+      }
+    }
+  }
+}

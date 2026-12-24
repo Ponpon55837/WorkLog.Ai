@@ -1,0 +1,762 @@
+{
+  "node": "v26.15.1",
+  "days": 28,
+  "windows": [
+    {
+      "shape": "even",
+      "density": 0.25,
+      "from": "2030-03-04",
+      "to": "2030-03-31",
+      "current, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 168,
+        "steps": 8575,
+        "pages": 178,
+        "ms": 0.8
+      },
+      "current, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 166,
+        "steps": 8486,
+        "pages": 176,
+        "ms": 0.46
+      },
+      "hour buckets, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 155,
+        "steps": 4940,
+        "pages": 6,
+        "ms": 0.39
+      },
+      "hour buckets, Asia/Kathmandu": {
+        "executions": 2,
+        "returned": 36,
+        "visited": 154,
+        "steps": 6378,
+        "pages": 25,
+        "ms": 0.73
+      },
+      "wide index, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 168,
+        "steps": 7186,
+        "pages": 10,
+        "ms": 0.29
+      },
+      "wide index, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 166,
+        "steps": 7115,
+        "pages": 9,
+        "ms": 0.29
+      }
+    },
+    {
+      "shape": "even",
+      "density": 0.5,
+      "from": "2031-03-04",
+      "to": "2031-03-31",
+      "current, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 336,
+        "steps": 15792,
+        "pages": 351,
+        "ms": 0.88
+      },
+      "current, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 334,
+        "steps": 15706,
+        "pages": 349,
+        "ms": 0.59
+      },
+      "hour buckets, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 274,
+        "steps": 7915,
+        "pages": 8,
+        "ms": 0.56
+      },
+      "hour buckets, Asia/Kathmandu": {
+        "executions": 2,
+        "returned": 38,
+        "visited": 274,
+        "steps": 9463,
+        "pages": 34,
+        "ms": 0.84
+      },
+      "wide index, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 336,
+        "steps": 13067,
+        "pages": 13,
+        "ms": 0.36
+      },
+      "wide index, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 334,
+        "steps": 12997,
+        "pages": 13,
+        "ms": 0.3
+      }
+    },
+    {
+      "shape": "even",
+      "density": 1,
+      "from": "2032-03-04",
+      "to": "2032-03-31",
+      "current, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 672,
+        "steps": 30483,
+        "pages": 691,
+        "ms": 1.12
+      },
+      "current, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 669,
+        "steps": 30354,
+        "pages": 688,
+        "ms": 0.86
+      },
+      "hour buckets, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 423,
+        "steps": 11640,
+        "pages": 10,
+        "ms": 0.53
+      },
+      "hour buckets, Asia/Kathmandu": {
+        "executions": 2,
+        "returned": 44,
+        "visited": 426,
+        "steps": 13592,
+        "pages": 49,
+        "ms": 1.25
+      },
+      "wide index, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 672,
+        "steps": 24940,
+        "pages": 25,
+        "ms": 0.45
+      },
+      "wide index, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 669,
+        "steps": 24835,
+        "pages": 25,
+        "ms": 0.49
+      }
+    },
+    {
+      "shape": "even",
+      "density": 2,
+      "from": "2033-03-04",
+      "to": "2033-03-31",
+      "current, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 1344,
+        "steps": 59601,
+        "pages": 1380,
+        "ms": 2.47
+      },
+      "current, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 1339,
+        "steps": 59381,
+        "pages": 1375,
+        "ms": 1.69
+      },
+      "hour buckets, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 594,
+        "steps": 15915,
+        "pages": 13,
+        "ms": 0.63
+      },
+      "hour buckets, Asia/Kathmandu": {
+        "executions": 2,
+        "returned": 61,
+        "visited": 623,
+        "steps": 19623,
+        "pages": 106,
+        "ms": 0.94
+      },
+      "wide index, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 1344,
+        "steps": 48570,
+        "pages": 40,
+        "ms": 0.65
+      },
+      "wide index, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 1339,
+        "steps": 48393,
+        "pages": 40,
+        "ms": 0.67
+      }
+    },
+    {
+      "shape": "even",
+      "density": 5,
+      "from": "2034-03-04",
+      "to": "2034-03-31",
+      "current, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 3360,
+        "steps": 147107,
+        "pages": 3443,
+        "ms": 4.71
+      },
+      "current, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 3349,
+        "steps": 146628,
+        "pages": 3431,
+        "ms": 4.03
+      },
+      "hour buckets, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 664,
+        "steps": 17665,
+        "pages": 14,
+        "ms": 0.49
+      },
+      "hour buckets, Asia/Kathmandu": {
+        "executions": 2,
+        "returned": 75,
+        "visited": 772,
+        "steps": 25141,
+        "pages": 198,
+        "ms": 1.19
+      },
+      "wide index, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 3360,
+        "steps": 119549,
+        "pages": 93,
+        "ms": 1.4
+      },
+      "wide index, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 3349,
+        "steps": 119161,
+        "pages": 93,
+        "ms": 1.49
+      }
+    },
+    {
+      "shape": "even",
+      "density": 10,
+      "from": "2035-03-04",
+      "to": "2035-03-31",
+      "current, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 6720,
+        "steps": 293018,
+        "pages": 6877,
+        "ms": 8.86
+      },
+      "current, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 6696,
+        "steps": 291959,
+        "pages": 6853,
+        "ms": 8.63
+      },
+      "hour buckets, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 672,
+        "steps": 17865,
+        "pages": 14,
+        "ms": 0.48
+      },
+      "hour buckets, Asia/Kathmandu": {
+        "executions": 2,
+        "returned": 83,
+        "visited": 921,
+        "steps": 31739,
+        "pages": 349,
+        "ms": 1.28
+      },
+      "wide index, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 6720,
+        "steps": 237848,
+        "pages": 182,
+        "ms": 2.69
+      },
+      "wide index, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 6696,
+        "steps": 236997,
+        "pages": 181,
+        "ms": 2.7
+      }
+    },
+    {
+      "shape": "even",
+      "density": 20,
+      "from": "2036-03-04",
+      "to": "2036-03-31",
+      "current, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 13440,
+        "steps": 584563,
+        "pages": 13754,
+        "ms": 18.63
+      },
+      "current, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 13398,
+        "steps": 582745,
+        "pages": 13711,
+        "ms": 21.66
+      },
+      "hour buckets, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 672,
+        "steps": 17865,
+        "pages": 16,
+        "ms": 0.44
+      },
+      "hour buckets, Asia/Kathmandu": {
+        "executions": 2,
+        "returned": 83,
+        "visited": 1190,
+        "steps": 43404,
+        "pages": 647,
+        "ms": 1.88
+      },
+      "wide index, Asia/Taipei": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 13440,
+        "steps": 474335,
+        "pages": 359,
+        "ms": 5.03
+      },
+      "wide index, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 28,
+        "visited": 13398,
+        "steps": 472858,
+        "pages": 358,
+        "ms": 4.88
+      }
+    },
+    {
+      "shape": "working hours",
+      "density": 0.25,
+      "from": "2037-03-04",
+      "to": "2037-03-31",
+      "current, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 168,
+        "steps": 8382,
+        "pages": 178,
+        "ms": 0.32
+      },
+      "current, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 168,
+        "steps": 8382,
+        "pages": 178,
+        "ms": 0.34
+      },
+      "hour buckets, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 111,
+        "steps": 3688,
+        "pages": 4,
+        "ms": 0.23
+      },
+      "hour buckets, Asia/Kathmandu": {
+        "executions": 2,
+        "returned": 20,
+        "visited": 111,
+        "steps": 4786,
+        "pages": 13,
+        "ms": 0.49
+      },
+      "wide index, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 168,
+        "steps": 6989,
+        "pages": 9,
+        "ms": 0.25
+      },
+      "wide index, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 168,
+        "steps": 6989,
+        "pages": 9,
+        "ms": 0.23
+      }
+    },
+    {
+      "shape": "working hours",
+      "density": 0.5,
+      "from": "2038-03-04",
+      "to": "2038-03-31",
+      "current, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 336,
+        "steps": 15657,
+        "pages": 349,
+        "ms": 0.87
+      },
+      "current, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 336,
+        "steps": 15657,
+        "pages": 349,
+        "ms": 0.74
+      },
+      "hour buckets, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 140,
+        "steps": 4413,
+        "pages": 6,
+        "ms": 0.24
+      },
+      "hour buckets, Asia/Kathmandu": {
+        "executions": 2,
+        "returned": 20,
+        "visited": 140,
+        "steps": 5511,
+        "pages": 17,
+        "ms": 0.51
+      },
+      "wide index, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 336,
+        "steps": 12894,
+        "pages": 14,
+        "ms": 0.35
+      },
+      "wide index, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 336,
+        "steps": 12894,
+        "pages": 14,
+        "ms": 0.3
+      }
+    },
+    {
+      "shape": "working hours",
+      "density": 1,
+      "from": "2039-03-04",
+      "to": "2039-03-31",
+      "current, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 672,
+        "steps": 30202,
+        "pages": 694,
+        "ms": 0.97
+      },
+      "current, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 672,
+        "steps": 30202,
+        "pages": 694,
+        "ms": 0.86
+      },
+      "hour buckets, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 151,
+        "steps": 4688,
+        "pages": 5,
+        "ms": 0.36
+      },
+      "hour buckets, Asia/Kathmandu": {
+        "executions": 2,
+        "returned": 20,
+        "visited": 151,
+        "steps": 5786,
+        "pages": 23,
+        "ms": 0.47
+      },
+      "wide index, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 672,
+        "steps": 24706,
+        "pages": 23,
+        "ms": 0.43
+      },
+      "wide index, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 672,
+        "steps": 24706,
+        "pages": 23,
+        "ms": 0.46
+      }
+    },
+    {
+      "shape": "working hours",
+      "density": 2,
+      "from": "2040-03-04",
+      "to": "2040-03-31",
+      "current, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 1344,
+        "steps": 59460,
+        "pages": 1381,
+        "ms": 1.78
+      },
+      "current, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 1344,
+        "steps": 59460,
+        "pages": 1381,
+        "ms": 1.49
+      },
+      "hour buckets, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 160,
+        "steps": 4913,
+        "pages": 6,
+        "ms": 0.3
+      },
+      "hour buckets, Asia/Kathmandu": {
+        "executions": 2,
+        "returned": 20,
+        "visited": 160,
+        "steps": 6011,
+        "pages": 31,
+        "ms": 0.45
+      },
+      "wide index, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 1344,
+        "steps": 48415,
+        "pages": 41,
+        "ms": 0.89
+      },
+      "wide index, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 1344,
+        "steps": 48415,
+        "pages": 41,
+        "ms": 0.71
+      }
+    },
+    {
+      "shape": "working hours",
+      "density": 5,
+      "from": "2041-03-04",
+      "to": "2041-03-31",
+      "current, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 3360,
+        "steps": 147015,
+        "pages": 3444,
+        "ms": 3.82
+      },
+      "current, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 3360,
+        "steps": 147015,
+        "pages": 3444,
+        "ms": 3.69
+      },
+      "hour buckets, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 160,
+        "steps": 4913,
+        "pages": 6,
+        "ms": 0.26
+      },
+      "hour buckets, Asia/Kathmandu": {
+        "executions": 2,
+        "returned": 20,
+        "visited": 160,
+        "steps": 6011,
+        "pages": 31,
+        "ms": 0.55
+      },
+      "wide index, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 3360,
+        "steps": 119411,
+        "pages": 95,
+        "ms": 1.43
+      },
+      "wide index, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 3360,
+        "steps": 119411,
+        "pages": 95,
+        "ms": 1.44
+      }
+    },
+    {
+      "shape": "working hours",
+      "density": 10,
+      "from": "2042-03-04",
+      "to": "2042-03-31",
+      "current, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 6720,
+        "steps": 292578,
+        "pages": 6883,
+        "ms": 10.94
+      },
+      "current, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 6720,
+        "steps": 292578,
+        "pages": 6883,
+        "ms": 7.47
+      },
+      "hour buckets, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 160,
+        "steps": 4913,
+        "pages": 5,
+        "ms": 0.33
+      },
+      "hour buckets, Asia/Kathmandu": {
+        "executions": 2,
+        "returned": 20,
+        "visited": 160,
+        "steps": 6011,
+        "pages": 34,
+        "ms": 0.42
+      },
+      "wide index, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 6720,
+        "steps": 237559,
+        "pages": 186,
+        "ms": 2.75
+      },
+      "wide index, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 6720,
+        "steps": 237559,
+        "pages": 186,
+        "ms": 2.58
+      }
+    },
+    {
+      "shape": "working hours",
+      "density": 20,
+      "from": "2043-03-04",
+      "to": "2043-03-31",
+      "current, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 13440,
+        "steps": 584300,
+        "pages": 13759,
+        "ms": 19.21
+      },
+      "current, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 13440,
+        "steps": 584300,
+        "pages": 13759,
+        "ms": 22.82
+      },
+      "hour buckets, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 160,
+        "steps": 4913,
+        "pages": 6,
+        "ms": 0.4
+      },
+      "hour buckets, Asia/Kathmandu": {
+        "executions": 2,
+        "returned": 20,
+        "visited": 160,
+        "steps": 6011,
+        "pages": 35,
+        "ms": 0.63
+      },
+      "wide index, Asia/Taipei": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 13440,
+        "steps": 474137,
+        "pages": 366,
+        "ms": 4.9
+      },
+      "wide index, Asia/Kathmandu": {
+        "executions": 1,
+        "returned": 20,
+        "visited": 13440,
+        "steps": 474137,
+        "pages": 366,
+        "ms": 4.98
+      }
+    }
+  ]
+}
