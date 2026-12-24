@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -21,7 +22,7 @@ function setup() {
   tempDirs.push(root);
   const databasePath = join(root, "evidence.sqlite");
   const open = () => {
-    const store = new WorkIntelligenceStore(databasePath);
+    const store = builtBeforeReads(new WorkIntelligenceStore(databasePath));
     stores.push(store);
     return store;
   };
@@ -152,7 +153,7 @@ describe("Knowledge evidence strength", () => {
 
     const bundle = store.exportProjectData({ type: "project", projectId: project.id });
     expect(bundle.tables.knowledge_feedback).toHaveLength(2);
-    const destination = new WorkIntelligenceStore(":memory:");
+    const destination = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     stores.push(destination);
     const imported = destination.importProjectData({ bundle, remap: [] });
     expect(imported.additions.knowledge_feedback).toBe(2);

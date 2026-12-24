@@ -1,6 +1,7 @@
 // Reproduction of the external re-review of f4131f51 (MF1), item 3: a recall hit carried its Session's links, so the
 // response grew with the degree of a hit. Branch-only: recall `related` as a Page exists only on the branch.
 import { describe, expect, it } from "vitest";
+import { buildProjectionsIfAny } from "../../helpers/projections-if-any.js";
 import { at, copyRows, fixture } from "../../helpers/repro-fixture.js";
 
 function recallHitSize(links: number): number {
@@ -20,6 +21,7 @@ function recallHitSize(links: number): number {
     link.run(`link-${index}`, hit, id, new Date(Date.UTC(2026, 0, 1) + index * 1000).toISOString());
   }
   f.db.exec("COMMIT");
+  buildProjectionsIfAny(f.store);
   const result = f.store.recall({ projectRoot: project.root, q: "zeppelin harbour", limit: 5 }) as unknown as {
     hits: Array<{ id: string }>;
   };

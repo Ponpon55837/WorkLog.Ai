@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
@@ -18,7 +19,7 @@ afterEach(() => {
 });
 
 function createStore(): WorkIntelligenceStore {
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
   return store;
 }

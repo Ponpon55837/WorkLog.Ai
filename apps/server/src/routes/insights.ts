@@ -112,7 +112,7 @@ export const insightRoutes: Route[] = [
         from: url.searchParams.get("from") || undefined,
         to: url.searchParams.get("to") || undefined,
       }),
-      ({ store }, data) => store.search(data.q, data.projectRoot, { from: data.from, to: data.to }),
+      ({ store }, data) => store.searchForAgent(data.q, data.projectRoot, { from: data.from, to: data.to }),
     ),
   },
 ];

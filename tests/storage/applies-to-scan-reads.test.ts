@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -28,7 +29,9 @@ function seeded(
   const directory = mkdtempSync(join(tmpdir(), "wi-scan-reads-"));
   directories.push(directory);
   const path = join(directory, "work-intelligence.sqlite");
-  const store = new WorkIntelligenceStore(path, { backup: { directory: join(directory, "backups") } });
+  const store = builtBeforeReads(
+    new WorkIntelligenceStore(path, { backup: { directory: join(directory, "backups") } }),
+  );
   const db = (store as unknown as { db: DatabaseSync }).db;
   const project = store.addProject("Synthetic scan reads", ROOT);
   store.updateProject(project.id, { status: "tracked" });

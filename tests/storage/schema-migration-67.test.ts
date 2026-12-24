@@ -87,12 +87,10 @@ describe("migration 67 on a database with rows", () => {
       sessions: rowsOf(db, "SELECT * FROM sessions ORDER BY id"),
       voidAudit: rowsOf(db, "SELECT * FROM void_audit ORDER BY id"),
       counter: counterOf(db),
-      search: rowsOf(db, "SELECT * FROM search_dirty ORDER BY doc_type, doc_id"),
       related: rowsOf(db, "SELECT * FROM related_work_dirty ORDER BY session_id"),
     });
     const before = read();
     expect(before.sessions).toHaveLength(3);
-    expect(before.search.length).toBeGreaterThan(0);
     expect(before.related.length).toBeGreaterThan(0);
     expect(new Set(before.sessions.map((row) => row.walk_seq)).size).toBe(3);
 

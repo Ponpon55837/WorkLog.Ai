@@ -11,7 +11,8 @@ import {
   initializeWorkIntelligenceDatabase,
   readMigrationState,
 } from "./database-initialization.js";
-import { SearchRepository } from "./search-repository.js";
+import { rebuildProjectionOn } from "./projector/maintenance.js";
+import { SEARCH } from "./projector/search.js";
 import { readStoredTimePreflight, storedTimesPending } from "./schema-migrations.js";
 import { assertUtf8, storedReading, UnsupportedTextEncodingError } from "./stored-times.js";
 import { isDatabaseBusyError, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
@@ -127,6 +128,21 @@ function openForMaintenance(databasePath: string, backupDirectory: string | unde
   }
 }
 
+/** What the rebuilt search index holds, for the record of a maintenance run. */
+function indexedCounts(database: DatabaseSync): {
+  sessions: number;
+  knowledge: number;
+  chunks: number;
+  paths: number;
+} {
+  return database
+    .prepare(
+      `SELECT (SELECT COUNT(*) FROM sessions) AS sessions, (SELECT COUNT(*) FROM knowledge) AS knowledge,
+         (SELECT COUNT(*) FROM search_chunks) AS chunks, (SELECT COUNT(*) FROM search_paths) AS paths`,
+    )
+    .get() as { sessions: number; knowledge: number; chunks: number; paths: number };
+}
+
 function recordFailedRun(database: DatabaseSync, id: string, completedAt: string, code: string): void {
   try {
     database
@@ -193,7 +209,9 @@ export function maintainDatabase(options: {
 
     try {
       database.exec("VACUUM;");
-      const indexed = new SearchRepository(database).rebuildIndex();
+      // The exclusive lock is held here. An index a newer build made is left to that build.
+      rebuildProjectionOn(database, SEARCH, { alone: true });
+      const indexed = indexedCounts(database);
       assertDatabaseIntegrity(database);
       const completedAt = nowIso();
       database

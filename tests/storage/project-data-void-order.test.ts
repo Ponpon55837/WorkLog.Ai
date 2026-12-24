@@ -481,7 +481,6 @@ describe("schema 44 backfill", () => {
       const before = db.prepare("SELECT data_revision FROM change_revisions").get();
       undoMigrationsAfter(db, 43);
       const revisionBefore = db.prepare("SELECT data_revision FROM change_revisions").get();
-      const dirtyBefore = db.prepare("SELECT COUNT(*) AS total FROM search_dirty").get();
       const relatedBefore = db.prepare("SELECT COUNT(*) AS total FROM related_work_dirty").get();
       const updatedBefore = db.prepare("SELECT id, updated_at FROM sessions ORDER BY id").all();
       // Through 44 only: migration 55 numbers every stamped row and moves the counter by design.
@@ -489,7 +488,6 @@ describe("schema 44 backfill", () => {
 
       expect(before).toEqual(revisionBefore);
       expect(db.prepare("SELECT data_revision FROM change_revisions").get()).toEqual(revisionBefore);
-      expect(db.prepare("SELECT COUNT(*) AS total FROM search_dirty").get()).toEqual(dirtyBefore);
       expect(db.prepare("SELECT COUNT(*) AS total FROM related_work_dirty").get()).toEqual(relatedBefore);
       expect(db.prepare("SELECT id, updated_at FROM sessions ORDER BY id").all()).toEqual(updatedBefore);
       expect(

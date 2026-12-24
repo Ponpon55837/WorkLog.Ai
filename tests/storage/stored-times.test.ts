@@ -1,3 +1,4 @@
+import { indexSearch, rebuildSearch } from "../helpers/build-projections.js";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,9 +24,7 @@ import {
   getAppliedSchemaVersions,
   readStoredTimePreflight,
 } from "../../packages/storage/src/schema-migrations.js";
-import { SearchRepository } from "../../packages/storage/src/search-repository.js";
 import {
-  reorderedSessions,
   respellStoredTimes,
   storedTimeCopyTriggers,
   storedTimeTriggers,
@@ -227,7 +226,7 @@ function searchIndexDigest(db: DatabaseSync): string {
   for (const row of db
     .prepare(
       `SELECT doc_type, doc_id, project_id, path, basename, weight, doc_date FROM search_paths
-       ORDER BY doc_type, doc_id, rowid`,
+       ORDER BY doc_type, doc_id, path`,
     )
     .all())
     hash.update(JSON.stringify(row));
@@ -255,12 +254,6 @@ function rebuildRelatedWork(store: WorkIntelligenceStore, db: DatabaseSync): voi
 }
 
 const dirtyDocuments = (db: DatabaseSync) => ({
-  search: (
-    db.prepare("SELECT doc_type, doc_id FROM search_dirty ORDER BY doc_type, doc_id").all() as Array<{
-      doc_type: string;
-      doc_id: string;
-    }>
-  ).map((row) => `${row.doc_type}:${row.doc_id}`),
   related: (
     db.prepare("SELECT session_id, project_id FROM related_work_dirty ORDER BY session_id").all() as Array<{
       session_id: string;
@@ -421,14 +414,12 @@ describe("db:repair-instants (B3d)", () => {
         )
         .get(),
     ).toEqual({ differ: 0 });
-    // An index copy is rebuilt from its Session: the repaired Sessions are marked, and the next read rebuilds them (A5).
-    expect(dirtyDocuments(db).search).toEqual(expect.arrayContaining([`session:${a}`, `session:${b}`]));
     expect(getAppliedSchemaVersions(db)).toContain(57);
     db.close();
     // Nothing is left to repair; the store opens.
     expect(repairStoredTimes({ databasePath: here.path })).toEqual({ upgraded: false, remaining: [], warnings: [] });
     const reopened = handle(open(here.path, here.backups));
-    new SearchRepository(reopened).syncIndex();
+    indexSearch(reopened);
     const copies = reopened
       .prepare(
         `SELECT count(*) AS indexed, sum(c.doc_date <> s.completed_at) AS differ FROM search_chunks c
@@ -463,7 +454,7 @@ describe("migration 57 on a database holding only stored instants (B28)", () => 
     applyMigrationsThrough(here.db, 57);
     expect(state(here.db)).toEqual(before);
     expect(here.db.prepare("SELECT report FROM schema_migrations WHERE version = 57").get()).toEqual({
-      report: JSON.stringify({ rewritten: {}, reindexedSessions: 0 }),
+      report: JSON.stringify({ rewritten: {} }),
     });
     // The trigger set is the generated one: two per listed table, whatever an earlier build left.
     const triggers = (
@@ -494,7 +485,6 @@ describe("migration 57 on a database holding only stored instants (B28)", () => 
       ),
     ).toEqual({
       rewritten: { "sessions.completed_at": 1, "sessions.started_at": 1 },
-      reindexedSessions: 0,
     });
     expect(sessionTimes(here.db)[0]).toMatchObject({
       started_at: "2026-01-01T00:00:00.999Z",
@@ -1474,9 +1464,9 @@ function indexedAt56(
   db.exec("DROP TRIGGER trg_instant_sessions_update; DROP TRIGGER trg_instant_knowledge_update");
   for (const [table, column, id, value] of writes)
     db.prepare(`UPDATE ${table} SET ${column} = ? WHERE id = ?`).run(value, id);
-  new SearchRepository(db).syncIndex();
+  indexSearch(db);
   rebuildRelatedWork(store, db);
-  expect(dirtyDocuments(db)).toEqual({ search: [], related: [] });
+  expect(dirtyDocuments(db)).toEqual({ related: [] });
   for (const [table, , id, value] of writes)
     if (table === "sessions")
       expect(db.prepare("SELECT DISTINCT doc_date FROM related_work_paths WHERE doc_id = ?").all(id)).toEqual([
@@ -1523,7 +1513,7 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     close(here.store);
     const store = open(here.path, here.backups);
     const db = handle(store);
-    new SearchRepository(db).rebuildIndex();
+    rebuildSearch(db);
     rebuildRelatedWork(store, db);
     expect(copyMismatches(db)).toEqual(NO_MISMATCH);
     // Each copy has rows to compare, so a 0 above is a real check.
@@ -1548,7 +1538,8 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
       CREATE TABLE seen_index (doc_id TEXT, last_seen TEXT);
       INSERT INTO seen_index SELECT id, completed_at FROM sessions LIMIT 1;
       PRAGMA ignore_check_constraints = ON;
-      UPDATE search_paths SET doc_type = 'decision' WHERE rowid = (SELECT min(rowid) FROM search_paths);`);
+      UPDATE search_paths SET doc_type = 'decision'
+        WHERE (doc_type, doc_id, path) IN (SELECT doc_type, doc_id, path FROM search_paths LIMIT 1);`);
     expect(rowsOutsideTheList(db)).toEqual(["search_paths.doc_date[decision]"]);
     expect(undeclaredTimeCopies(db)).toEqual(["seen_index.last_seen"]);
   });
@@ -1559,22 +1550,20 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
       ["sessions", "completed_at", sessions[2]!, "2026-01-03T00:00:00Z"],
       ["knowledge", "updated_at", knowledge[1]!, "2026-01-05T08:00:00+08:00"],
     ]);
-    // Already dirty before the upgrade: kept as it was, to be rebuilt by the next read like any dirty document.
-    here.db.prepare("INSERT INTO search_dirty (doc_type, doc_id) VALUES ('session', ?)").run(here.sessions[1]);
     close(here.store);
 
     const store = open(here.path, here.backups);
     const db = handle(store);
     expect(getAppliedSchemaVersions(db)).toContain(57);
-    expect(dirtyDocuments(db)).toEqual({ search: [`session:${here.sessions[1]}`], related: [] });
+    expect(dirtyDocuments(db)).toEqual({ related: [] });
     expect(copyMismatches(db)).toEqual(NO_MISMATCH);
     expect(
       db.prepare("SELECT DISTINCT doc_date FROM related_work_paths WHERE doc_id = ?").all(here.sessions[0]),
     ).toEqual([{ doc_date: "2026-01-01T00:00:00.000Z" }]);
     expect(db.prepare("SELECT name FROM sqlite_temp_master").all()).toEqual([]);
-    new SearchRepository(db).syncIndex();
+    indexSearch(db);
     const upgraded = { search: searchIndexDigest(db), related: relatedWorkRows(db) };
-    new SearchRepository(db).rebuildIndex();
+    rebuildSearch(db);
     rebuildRelatedWork(store, db);
     expect({ search: searchIndexDigest(db), related: relatedWorkRows(db) }).toEqual(upgraded);
   });
@@ -1635,8 +1624,8 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
 
     const store = open(path, backups);
     const db = handle(store);
-    // Rebuilt in the upgrade's transaction: nothing is left for the first read (B32 round 3).
-    expect(dirtyDocuments(db).search).toEqual([]);
+    // The upgrade leaves the index to the projection, which builds it from the respelled facts.
+    indexSearch(db);
     expect(db.prepare("SELECT name FROM sqlite_temp_master WHERE name LIKE 'stored_time%'").all()).toEqual([]);
     expect(copyMismatches(db)).toEqual(NO_MISMATCH);
     expect(db.prepare("SELECT occurred_at FROM work_events WHERE id = ?").get(k1)).toEqual({
@@ -1646,34 +1635,9 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
       content: string;
     };
     expect(event.content).not.toBe(textOrder);
-    // The report says how many Sessions the upgrade rebuilt, for the bench and support to read (S-d).
-    const report = db.prepare("SELECT report FROM schema_migrations WHERE version = 57").get() as { report: string };
-    expect(JSON.parse(report.report).reindexedSessions).toBe(1);
     const upgraded = searchIndexDigest(db);
-    new SearchRepository(db).rebuildIndex();
+    rebuildSearch(db);
     expect(searchIndexDigest(db)).toBe(upgraded);
-  });
-
-  it("marks a Session by the order of its rows in each ordered source, events and snapshots alike (F-1)", () => {
-    const db = new DatabaseSync(":memory:");
-    db.exec(`CREATE TABLE work_events (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, occurred_at TEXT NOT NULL);
-      CREATE TABLE raw_snapshots (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, captured_at TEXT NOT NULL);
-      CREATE TABLE search_dirty (doc_type TEXT NOT NULL, doc_id TEXT NOT NULL, PRIMARY KEY (doc_type, doc_id)) WITHOUT ROWID;
-      INSERT INTO work_events VALUES ('e1', 'event-swap', '2026-01-01T10:00:00.500Z'), ('e2', 'event-swap', '2026-01-01T10:00:00Z'),
-        ('e3', 'event-same', '2026-01-01T09:00:00Z'), ('e4', 'event-same', '2026-01-01T10:00:00.000Z'),
-        ('e5', 'event-alone', '2026-01-01T10:00:00+08:00');
-      INSERT INTO raw_snapshots VALUES ('r1', 'snapshot-swap', '2026-01-01T08:00:00+08:00'), ('r2', 'snapshot-swap', '2026-01-01T01:00:00.000Z'),
-        ('r3', 'snapshot-tie', '2026-01-01T00:00:00Z'), ('r4', 'snapshot-tie', '2026-01-01T00:00:00.000Z');`);
-    const columns = TIME_COLUMN_LIST.filter((entry) => ["work_events", "raw_snapshots"].includes(entry.table));
-    // `snapshot-tie`: 1.7 put r4 (`.000Z`) before r3 (`Z`); equal instants then fall back to rowid, r3 first.
-    expect(reorderedSessions(db, columns, undefined).sort()).toEqual(["event-swap", "snapshot-swap", "snapshot-tie"]);
-    // Read only, before the respelling: nothing is written, not even a temporary table, and nothing marked for a read.
-    expect(db.prepare("SELECT name FROM sqlite_temp_master").all()).toEqual([]);
-    expect(db.prepare("SELECT count(*) AS n FROM search_dirty").get()).toEqual({ n: 0 });
-    // The reading it uses is the respelling's: after the respelling the old order is gone and nothing is listed.
-    respellStoredTimes(db, columns, [], undefined);
-    expect(reorderedSessions(db, columns, undefined)).toEqual([]);
-    db.close();
   });
 
   it("drops its temporary triggers with a rolled-back transaction", () => {
@@ -1701,11 +1665,12 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
       }),
     ).toMatchObject({ upgraded: true, remaining: [] });
     const db = handle(open(here.path, here.backups));
+    indexSearch(db);
     expect(copyMismatches(db)).toEqual(NO_MISMATCH);
     expect(db.prepare("SELECT DISTINCT doc_date FROM search_chunks WHERE doc_id = ?").all(here.sessions[1])).toEqual([
       { doc_date: "2026-01-02T00:00:00.000Z" },
     ]);
-    expect(dirtyDocuments(db)).toEqual({ search: [], related: [] });
+    expect(dirtyDocuments(db)).toEqual({ related: [] });
   });
 
   it("sets the copies of what the trigger rebuild respells at the next start, marking nothing (T2)", () => {
@@ -1715,12 +1680,12 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     const db = handle(store);
     db.exec("DROP TRIGGER trg_instant_sessions_update");
     db.prepare("UPDATE sessions SET completed_at = '2026-01-01T08:00:00+08:00' WHERE id = ?").run(here.sessions[0]);
-    new SearchRepository(db).syncIndex();
+    indexSearch(db);
     expect(store.getRelatedWork(here.sessions[1]).outcome).toBe("related_work");
     expect(
       db.prepare("SELECT DISTINCT doc_date FROM related_work_paths WHERE doc_id = ?").all(here.sessions[0]),
     ).toEqual([{ doc_date: "2026-01-01T08:00:00+08:00" }]);
-    expect(dirtyDocuments(db)).toEqual({ search: [], related: [] });
+    expect(dirtyDocuments(db)).toEqual({ related: [] });
     close(store);
 
     const reopenedStore = open(here.path, here.backups);
@@ -1728,11 +1693,12 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     expect(reopened.prepare("SELECT completed_at FROM sessions WHERE id = ?").get(here.sessions[0])).toEqual({
       completed_at: "2026-01-01T00:00:00.000Z",
     });
-    expect(dirtyDocuments(reopened)).toEqual({ search: [], related: [] });
+    expect(dirtyDocuments(reopened)).toEqual({ related: [] });
     expect(copyMismatches(reopened)).toEqual(NO_MISMATCH);
-    expect(reopened.prepare("SELECT name FROM sqlite_temp_master").all()).toEqual([]);
+    expect(reopened.prepare("SELECT name FROM sqlite_temp_master WHERE type = 'trigger'").all()).toEqual([]);
+    indexSearch(reopened);
     const upgraded = { search: searchIndexDigest(reopened), related: relatedWorkRows(reopened) };
-    new SearchRepository(reopened).rebuildIndex();
+    rebuildSearch(reopened);
     rebuildRelatedWork(reopenedStore, reopened);
     expect({ search: searchIndexDigest(reopened), related: relatedWorkRows(reopened) }).toEqual(upgraded);
   });
