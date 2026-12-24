@@ -281,6 +281,10 @@ export function normalizeChangedFilePath(
   if (!candidate) {
     throw new InvalidChangedPathError("Changed file paths must not be empty.");
   }
+  // No file system has such a name, and the path tables cannot hold one.
+  if (candidate.includes("\0")) {
+    throw new InvalidChangedPathError("Changed file paths must not contain U+0000.");
+  }
 
   const absolutePath = pathResolver.safePath(candidate);
   if (!absolutePath) {
