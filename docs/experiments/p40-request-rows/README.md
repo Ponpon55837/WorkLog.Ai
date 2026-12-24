@@ -148,7 +148,7 @@ T              = 那次讀取顯示的待處理請求；和頁面在同一個 SE
 2. `packages/schema/src/index.ts`：資料表形狀、必填欄、預設值、`PROJECT_DATA_LEGACY_COLUMNS`、`createProjectDataRowChecker`（退役時間欄要檢查）、`TIME_GROUP_POSITION`、`updateKnowledgePageInputSchema`、新的回答輸入。
 3. `packages/storage/src`：
    - `schema-migrations.ts`：新 migration；`MIGRATION_57_TIME_COLUMNS` 要含退役欄，`storedTimeTriggersCurrent` 用現行清單；先寫列再建 revision 觸發器。
-   - `knowledge-page-service.ts`：`PAGE_COLUMNS`、`requestUpdate`、`answerSeen`、`answerRequests`、`writeVersion`、`markChecked`、token 編解碼與衝突重試、`contextFor` 類讀取。
+   - `knowledge-page-service.ts`：`PAGE_COLUMNS`、`requestUpdate`、`answerSeen`、`answerRequests`、`writeVersion`、`markChecked`、token 編解碼與衝突重試、`sessionContext`。
    - `project-data-transfer.ts`：`TABLE_ORDER`、`PARENT_REFERENCES`、`EXTRA_PLANNER_COLUMNS`、`plannerColumns`、`knowledgePageIdOf`、`dependencyIssue`、`legacyUpdateRequestRow`、`planUpdateRequest`；刪掉 `mergedUpdateRequest`。
    - `database-schema.ts`、`project-data-export.ts`、`project-data-stored-lists.ts`、`project-deletion-service.ts`、`knowledge-page-deletion-service.ts`、`store.ts`。
 4. `apps/server/src/routes/knowledge.ts`、`apps/mcp/src/server.ts`。
