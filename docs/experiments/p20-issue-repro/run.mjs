@@ -42,6 +42,10 @@ for (const each of CASES) {
   console.log(`\n#${each.issue} ${status}`);
   console.log(`  契約：${each.contract}`);
   for (const { kind, name, failure, seen, expected } of results) {
+    if (kind === "record") {
+      console.log(`  記錄 ${name}：${line(seen.answer)}`);
+      continue;
+    }
     console.log(`  ${failure ? "紅" : "綠"} ${kind === "repro" ? "重現　" : "控制組"} ${name}`);
     if (seen.measured) console.log(`       量到 ${line(seen.measured)}`);
     if (failure) console.log(`       得到 ${line(seen.answer)}\n       應為 ${line(expected)}`);

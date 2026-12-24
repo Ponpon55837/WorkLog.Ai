@@ -11,10 +11,11 @@ import { World } from "./world.mjs";
 function observe(each, scenario) {
   const worlds = [];
   try {
-    for (const steps of scenario.scales ?? [scenario.steps]) worlds.push(World.of(steps));
+    for (const steps of scenario.scales ?? [scenario.steps]) worlds.push(build(steps, scenario.needs));
     const world = worlds.at(-1);
     const facts = world.facts();
     const answer = each.read(world, scenario.ask, worlds[0]);
+    if (scenario.kind === "record") return { answer };
     const truth = (without) => each.truth(world, scenario.ask, facts, without);
     const wrong = each.wrong.map(([, make]) => make({ truth, right: truth(), ask: scenario.ask, today: answer }));
     // Last, since it writes: what the product does afterwards must be what the truth foretold.
@@ -23,6 +24,16 @@ function observe(each, scenario) {
   } finally {
     for (const world of worlds) world.close();
   }
+}
+
+/** Ids are random: a history that `needs` a relation between them is written again until it has it. */
+function build(steps, needs) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const world = World.of(steps);
+    if (!needs || needs(world.facts())) return world;
+    world.close();
+  }
+  throw new Error("No history has what the scenario needs.");
 }
 
 const differs = (actual, expected) => {
@@ -35,7 +46,7 @@ const differs = (actual, expected) => {
   }
 };
 
-/** `faults` are errors of the material itself: a truth that is not the hand-written answer, or a scenario that threw. */
+/** A scenario of kind "record" is not judged: what the product answers is only shown. `faults` are errors of the material itself: a truth that is not the hand-written answer, or a scenario that threw. */
 export function runCase(each) {
   const faults = [];
   const results = [];
@@ -45,6 +56,10 @@ export function runCase(each) {
       seen = observe(each, scenario);
     } catch (error) {
       faults.push(`${scenario.name}: ${error.stack}`);
+      continue;
+    }
+    if (scenario.kind === "record") {
+      results.push({ ...scenario, seen });
       continue;
     }
     if (differs(seen.truth, scenario.expected))
@@ -63,7 +78,7 @@ export function runCase(each) {
           : "未判定";
   const wrong = each.wrong.map(([name], index) => ({
     name,
-    caughtBy: results.filter((result) => differs(result.seen.wrong[index], result.expected)).map(({ name }) => name),
+    caughtBy: results.filter((result) => result.kind !== "record" && differs(result.seen.wrong[index], result.expected)).map(({ name }) => name),
   }));
   return { status, faults, results, wrong };
 }
@@ -74,8 +89,9 @@ export function startCase(meta, each) {
   const { faults, results } = runCase(each);
   for (const fault of faults) console.error(fault);
   if (faults.length > 0) process.exitCode = 2;
-  for (const result of results)
-    console.log(`${result.failure ? "RED  " : "green"} ${result.kind.padEnd(7)} ${result.name}`);
+  for (const { kind, name, failure, seen } of results)
+    if (kind === "record") console.log(`record  ${name} ${JSON.stringify(seen.answer)}`);
+    else console.log(`${failure ? "RED  " : "green"} ${kind.padEnd(7)} ${name}`);
   const first = results.find((result) => result.failure);
   if (first) throw first.failure;
   console.log(`#${each.issue}: every assertion holds.`);
