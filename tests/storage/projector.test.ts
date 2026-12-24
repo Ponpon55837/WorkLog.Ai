@@ -2,6 +2,7 @@ import { type DatabaseSync, StatementSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   isProjectionCurrent,
+  resetProjection,
   runProjectionSlice,
   type ProjectionDefinition,
 } from "../../packages/storage/src/projector/projector.js";
@@ -29,6 +30,7 @@ import {
   seed,
   stored,
 } from "../helpers/projector-toy.js";
+import { RANKED_TABLES } from "../helpers/version-rank.js";
 
 const open: DatabaseSync[] = [];
 function toy(...projections: ProjectionDefinition[]): DatabaseSync {
@@ -51,7 +53,7 @@ function slice(db: DatabaseSync, projection: ProjectionDefinition, work: "change
 function settle(db: DatabaseSync, projection: ProjectionDefinition, max = 100): void {
   for (let i = 0; i < 1000 && !isProjectionCurrent(db, projection); i += 1) {
     slice(db, projection, "changes", max);
-    if (projection.expand) slice(db, projection, "walk", max);
+    slice(db, projection, "walk", max);
   }
   expect(isProjectionCurrent(db, projection), `${projection.name} is current`).toBe(true);
 }
@@ -68,12 +70,12 @@ function countWrites(db: DatabaseSync, tables = ["toy_cites", "toy_cited", "toy_
   return () => (db.prepare("SELECT COUNT(*) AS n FROM writes").get() as { n: number }).n;
 }
 
-/** `failOn` makes the rule throw for one owner. */
+/** `failOn` makes the rule meet a SQLite error for one owner, which fails the slice. */
 function failing(projection: ProjectionDefinition, failOn: string): ProjectionDefinition {
   return {
     ...projection,
     derive: (db, owner) => {
-      if (owner.id === failOn) throw new Error("planted failure");
+      if (owner.id === failOn) db.prepare("SELECT * FROM planted_failure");
       return projection.derive(db, owner);
     },
   };
@@ -83,31 +85,8 @@ const revisionsOf = (db: DatabaseSync, id: string) =>
   (db.prepare("SELECT revision FROM record_changes WHERE entity_id = ?").get(id) as { revision: number } | undefined)
     ?.revision;
 
-/** What the reset and the build of the next commit do, stood in for by the test: see the R cases. */
-const registry = {
-  drop(db: DatabaseSync, projection: ProjectionDefinition): void {
-    runImmediateTransaction(db, () => {
-      run(db, "DELETE FROM projection_state WHERE name = ?", projection.name);
-      run(db, "DELETE FROM projection_walks WHERE name = ?", projection.name);
-      for (const table of projection.tables) run(db, `DELETE FROM ${table}`);
-    });
-  },
-  startBuild(db: DatabaseSync, name: string, version = 1): void {
-    runImmediateTransaction(db, () => {
-      run(
-        db,
-        `INSERT INTO projection_state (name, version, last_revision)
-         VALUES (?, ?, (SELECT data_revision FROM change_revisions))`,
-        name,
-        version,
-      );
-    });
-  },
-  enumerateLabels(db: DatabaseSync): void {
-    run(db, "DELETE FROM toy_labels");
-    run(db, "INSERT INTO toy_labels SELECT i.id, g.label FROM toy_items i JOIN toy_groups g ON g.id = i.group_id");
-  },
-};
+const reset = (db: DatabaseSync, projection: ProjectionDefinition) =>
+  runImmediateTransaction(db, () => resetProjection(db, projection));
 
 const labelRowsOf = (db: DatabaseSync, id: string) => all(db, "SELECT * FROM toy_labels WHERE item = ?", id);
 
@@ -214,7 +193,7 @@ describe("owner columns", () => {
     const db = linkedUp();
     const short: ProjectionDefinition = {
       ...P,
-      derive: (source, owner) => ({ toy_ends: P.derive(source, owner).toy_ends! }),
+      derive: (source, owner) => ({ rows: { toy_ends: P.derive(source, owner).rows.toy_ends! } }),
     };
     run(db, "UPDATE toy_links SET label = 'new' WHERE id = 'c'");
     const before = [checkpointOf(db, P), linked(db)];
@@ -248,7 +227,8 @@ describe("one slice", () => {
   it("busy: only a SQLite result code of BUSY or LOCKED, never the words of an error", () => {
     const db = toy(F);
     addItem(db, "p");
-    const parsing: ProjectionDefinition = { ...F, derive: () => JSON.parse("database is locked") as never };
+    addRef(db, "s", "p", "s");
+    const parsing: ProjectionDefinition = { ...F, onDifference: () => JSON.parse("database is locked") as never };
     expect(() => slice(db, parsing)).toThrow(SyntaxError);
     db.exec(
       "CREATE TEMP TRIGGER refuse AFTER INSERT ON toy_cites BEGIN SELECT RAISE(ABORT, 'database is locked'); END",
@@ -264,7 +244,10 @@ describe("key -> owner", () => {
     const wrong: ProjectionDefinition = {
       ...F,
       tables: ["toy_first_cite"],
-      derive: (db, { id }) => ({ toy_first_cite: all(db, "SELECT dst, src, weight FROM toy_refs WHERE src = ?", id) }),
+      aggregates: [],
+      derive: (db, { id }) => ({
+        rows: { toy_first_cite: all(db, "SELECT dst, src, weight FROM toy_refs WHERE src = ?", id) },
+      }),
       onDifference: undefined,
     };
     const db = toy(wrong);
@@ -494,6 +477,271 @@ describe("walk", () => {
   });
 });
 
+describe("build", () => {
+  /** An S whose version 2 derives a label with a mark, so rows of the two versions differ. */
+  const S2: ProjectionDefinition = {
+    ...S,
+    version: 2,
+    derive: (db, owner) => ({
+      rows: { toy_labels: S.derive(db, owner).rows.toy_labels!.map((row) => ({ ...row, label: `${row.label}!` })) },
+    }),
+  };
+
+  /** Facts that no queue row names: only a walk over the owners can find them. */
+  function unqueued(db: DatabaseSync): void {
+    run(db, "DELETE FROM record_changes");
+  }
+
+  /** The owners `derive` is called for, in order. */
+  function derivations(projection: ProjectionDefinition): { projection: ProjectionDefinition; seen: string[] } {
+    const seen: string[] = [];
+    return {
+      seen,
+      projection: {
+        ...projection,
+        derive: (db, owner) => (seen.push(`${owner.type}:${owner.id}`), projection.derive(db, owner)),
+      },
+    };
+  }
+
+  const positionOf = (db: DatabaseSync, name: string) =>
+    (
+      db.prepare("SELECT position FROM projection_walks WHERE name = ? AND entity_type = ''").get(name) as
+        { position: string | null } | undefined
+    )?.position;
+
+  function facts(): DatabaseSync {
+    const db = toy();
+    addGroup(db, "g", "one");
+    for (const id of ["i1", "i2", "i3", "i4", "i5"]) addItem(db, id, "g");
+    addRef(db, "x", "i1", "i2", 2);
+    unqueued(db);
+    return db;
+  }
+
+  it("build: a projection with no state row is emptied, aggregates and all, and built by its slices", () => {
+    const db = facts();
+    run(db, "INSERT INTO toy_cites VALUES ('old', 'gone', 1)");
+    run(db, "INSERT INTO toy_cited VALUES ('gone', 1, 1)");
+    expect(isProjectionCurrent(db, F)).toBe(false);
+    expect(slice(db, F)).toBe(0);
+    expect(positionOf(db, "f")).toBeNull();
+    expect(checkpointOf(db, F)).toBe(revisionOf(db));
+    expect(isProjectionCurrent(db, F)).toBe(false);
+    settle(db, F, 2);
+    expect(stored(db)).toMatchObject({ cites: rebuilt(db).cites, cited: rebuilt(db).cited });
+  });
+
+  it("build: an upgrade halfway starts the walk over, and what was walked is derived again", () => {
+    const db = facts();
+    settle(db, S);
+    reset(db, S);
+    slice(db, S);
+    slice(db, S, "walk", 2);
+    expect(positionOf(db, "s")).toBe("i2");
+    slice(db, S2, "changes");
+    expect(positionOf(db, "s")).toBeNull();
+    settle(db, S2, 2);
+    expect(stored(db).labels).toEqual(rebuilt(db).labels.map((row) => ({ ...row, label: `${row.label}!` })));
+  });
+
+  it("build: a group input changed during the build is walked for the owners already passed", () => {
+    const db = facts();
+    slice(db, S);
+    slice(db, S, "walk", 2);
+    run(db, "UPDATE toy_groups SET label = 'two'");
+    settle(db, S, 2);
+    expect(stored(db).labels).toEqual(rebuilt(db).labels);
+  });
+
+  it("build: a change behind the position is still applied when the walk has ended", () => {
+    const db = facts();
+    slice(db, F);
+    slice(db, F, "walk", 2);
+    run(db, "UPDATE toy_refs SET weight = 7 WHERE id = 'x'");
+    slice(db, F, "walk", 100);
+    expect(isProjectionCurrent(db, F)).toBe(false);
+    settle(db, F);
+    expect(stored(db)).toMatchObject({ cites: rebuilt(db).cites, cited: rebuilt(db).cited });
+  });
+
+  it("build: owners of two types are each derived once, one a batch, with owners leaving on both sides", () => {
+    const db = toy();
+    for (const [id, item, other] of [
+      ["1", "a", "a"],
+      ["2", "b", "b"],
+      ["3", "c", "c"],
+    ] as const)
+      addLink(db, id, item, other);
+    unqueued(db);
+    const { projection, seen } = derivations(P);
+    slice(db, projection);
+    for (let step = 0; step < 20 && positionOf(db, "p") !== undefined; step += 1) {
+      slice(db, projection, "walk", 1);
+      // An owner behind the position leaves; later one joins behind it and one ahead.
+      if (step === 1) run(db, "DELETE FROM toy_links WHERE id = '1'");
+      if (step === 2) addLink(db, "0", "a0", "z");
+    }
+    settle(db, projection, 1);
+    expect(linked(db)).toEqual(relinked(db));
+    expect(new Set(seen)).toEqual(
+      new Set([
+        "toy_item:a",
+        "toy_item:b",
+        "toy_item:c",
+        "toy_item:a0",
+        "toy_other:a",
+        "toy_other:b",
+        "toy_other:c",
+        "toy_other:z",
+      ]),
+    );
+  });
+
+  it("higher version: a projection stored above the code is neither written nor reset, and holds the bound", () => {
+    const db = facts();
+    settle(db, S2);
+    run(db, "DELETE FROM toy_items WHERE id = 'i1'");
+    addItem(db, "i9", "g");
+    run(db, "INSERT INTO projection_walks VALUES ('s', 'toy_group_label', 'g', 'i3')");
+    run(db, "INSERT INTO projection_skips VALUES ('s', 'toy_item', 'i2', 'oversized', NULL)");
+    const held = () => [
+      checkpointOf(db, S),
+      all(db, "SELECT version FROM projection_state WHERE name = 's'"),
+      all(db, "SELECT * FROM projection_walks"),
+      all(db, "SELECT * FROM projection_skips"),
+      stored(db).labels,
+    ];
+    const before = held();
+    expect(slice(db, S)).toBe(0);
+    expect(slice(db, S, "walk")).toBe(0);
+    reset(db, S);
+    expect(held()).toEqual(before);
+    expect(isProjectionCurrent(db, S)).toBe(false);
+    slice(db, F);
+    settle(db, F);
+    expect(queue(db).some((row) => row.startsWith("toy_item:i1@"))).toBe(true);
+  });
+
+  it("current: not while the walk over all owners stands, whatever else is true", () => {
+    const db = facts();
+    slice(db, S);
+    expect(queue(db).filter((row) => row.startsWith("toy_group_label"))).toEqual([]);
+    expect(isProjectionCurrent(db, S)).toBe(false);
+    slice(db, S, "walk");
+    expect(isProjectionCurrent(db, S)).toBe(true);
+    run(db, "INSERT INTO projection_walks VALUES ('s', 'toy_group_label', 'g', NULL)");
+    expect(isProjectionCurrent(db, S)).toBe(false);
+  });
+
+  /** S that reports a skip for an item with a "?" note, and cannot derive one with a "!". */
+  const S_MARKS: ProjectionDefinition = {
+    ...S,
+    derive: (db, owner) => {
+      const note = all<{ note: string }>(db, "SELECT note FROM toy_items WHERE id = ?", owner.id)[0]?.note ?? "";
+      if (note.includes("!")) JSON.parse("database is locked");
+      return {
+        ...S.derive(db, owner),
+        skips: note.includes("?") ? [{ reason: "invalid_path", projectId: "proj" }] : [],
+      };
+    },
+  };
+  const skipRows = (db: DatabaseSync) =>
+    all(db, "SELECT entity_id AS id, reason, project_id AS project FROM projection_skips ORDER BY id");
+  const note = (db: DatabaseSync, id: string, text: string) =>
+    run(db, "UPDATE toy_items SET note = ? WHERE id = ?", text, id);
+
+  it("skips: written with the owner's rows, and gone with the cause, the owner or a reset", () => {
+    const db = facts();
+    settle(db, S_MARKS);
+    note(db, "i1", "?");
+    note(db, "i2", "??");
+    note(db, "i3", "?");
+    settle(db, S_MARKS);
+    expect(skipRows(db)).toEqual(["i1", "i2", "i3"].map((id) => ({ id, reason: "invalid_path", project: "proj" })));
+    expect(stored(db).labels).toHaveLength(5);
+    note(db, "i1", "");
+    run(db, "DELETE FROM toy_items WHERE id = 'i2'");
+    settle(db, S_MARKS);
+    expect(skipRows(db).map((row) => row.id)).toEqual(["i3"]);
+    reset(db, S_MARKS);
+    expect(skipRows(db)).toEqual([]);
+  });
+
+  it("derive throws: that owner has no rows and one skip, the others and the checkpoint go on", () => {
+    const db = facts();
+    settle(db, S_MARKS);
+    note(db, "i1", "!");
+    note(db, "i2", "x");
+    run(db, "UPDATE toy_groups SET label = 'two'");
+    expect(runProjectionSlice(db, S_MARKS, "changes", { maxEntities: 100 })).toEqual({ busy: false, units: 3 });
+    settle(db, S_MARKS);
+    expect(skipRows(db)).toEqual([{ id: "i1", reason: "derive_failed", project: null }]);
+    expect(stored(db).labels).toEqual(rebuilt(db).labels.filter((row) => row.item !== "i1"));
+    note(db, "i1", "");
+    settle(db, S_MARKS);
+    expect(skipRows(db)).toEqual([]);
+    expect(stored(db).labels).toEqual(rebuilt(db).labels);
+  });
+
+  it("derive throws in the build: the build finishes around it", () => {
+    const db = facts();
+    note(db, "i3", "!");
+    unqueued(db);
+    settle(db, S_MARKS, 2);
+    expect(skipRows(db).map((row) => row.id)).toEqual(["i3"]);
+    expect(stored(db).labels.map((row) => row.item)).toEqual(["i1", "i2", "i4", "i5"]);
+  });
+
+  it("derive meets a SQLite error: the slice is rolled back whole and no skip is kept", () => {
+    const db = facts();
+    settle(db, S);
+    note(db, "i1", "a");
+    note(db, "i2", "a");
+    const before = [checkpointOf(db, S), stored(db).labels];
+    expect(() => slice(db, failing(S, "i2"))).toThrow("planted_failure");
+    expect([checkpointOf(db, S), stored(db).labels]).toEqual(before);
+    expect(skipRows(db)).toEqual([]);
+  });
+
+  it("derive wrapping a SQLite error: still SQLite's, and a BUSY one is busy", () => {
+    const db = facts();
+    settle(db, S);
+    note(db, "i1", "a");
+    const locked: ProjectionDefinition = {
+      ...S,
+      derive: () => {
+        throw new Error("wrapped", { cause: Object.assign(new Error("locked"), { errcode: 5 }) });
+      },
+    };
+    expect(runProjectionSlice(db, locked, "changes", { maxEntities: 10 })).toEqual({ busy: true });
+    expect(skipRows(db)).toEqual([]);
+  });
+
+  it("tables: none has a DELETE trigger or is referenced, so a reset empties them without touching rows one by one", () => {
+    const db = toy();
+    const tables = [F, S, P, OTHERS].flatMap((projection) => [...projection.tables, ...projection.aggregates]);
+    for (const table of tables) {
+      const deletes = all(
+        db,
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? AND sql LIKE '%DELETE ON%'",
+        table,
+      );
+      expect(deletes, table).toEqual([]);
+      // The version ledger exempts the rule's writes because no projection table is exported.
+      expect(RANKED_TABLES, table).not.toContain(table);
+      const references = all(
+        db,
+        `SELECT m.name FROM sqlite_master AS m, pragma_foreign_key_list(m.name) AS f
+         WHERE m.type = 'table' AND f."table" = ?`,
+        table,
+      );
+      expect(references, table).toEqual([]);
+    }
+    expect((db.prepare("PRAGMA secure_delete").get() as { secure_delete: number }).secure_delete).toBe(0);
+  });
+});
+
 describe("reclaim", () => {
   /** X is an item of a labelled group, both projections up to date; `old` runs F only. */
   function deleted(): DatabaseSync {
@@ -545,14 +793,12 @@ describe("reclaim", () => {
 
   it("R3: a projection without a state row does not hold the bound", () => {
     const db = deleted();
-    registry.drop(db, S);
+    reset(db, S);
     run(db, "DELETE FROM toy_items WHERE id = 'x'");
     settle(db, F);
     slice(db, F);
     expect(xQueued(db)).toBe(false);
-    // Coming back is a reset and a build (a later commit): no row of x.
-    registry.startBuild(db, "s");
-    registry.enumerateLabels(db);
+    // Coming back is a build from the facts: no row of x.
     settle(db, S);
     expect(labelRowsOf(db, "x")).toEqual([]);
   });
@@ -604,10 +850,12 @@ describe("reclaim", () => {
 
   it("R7: a projection being built holds the bound at the revision its build started", () => {
     const db = deleted();
-    registry.drop(db, S);
-    registry.startBuild(db, "s");
-    registry.enumerateLabels(db);
-    const buildFrom = revisionOf(db);
+    reset(db, S);
+    slice(db, S);
+    const buildFrom = checkpointOf(db, S);
+    // Past x: the walk has already copied it.
+    slice(db, S, "walk", 1);
+    expect(labelRowsOf(db, "x")).toHaveLength(1);
     run(db, "DELETE FROM toy_items WHERE id = 'x'");
     for (let i = 0; i < 3; i += 1) addItem(db, `n${i}`);
     settle(db, F);
@@ -624,7 +872,7 @@ describe("reclaim", () => {
     const db = toy();
     for (const id of ["a", "b"]) addItem(db, id);
     run(db, "DELETE FROM toy_items WHERE id = 'a'");
-    registry.startBuild(db, "s");
+    seed(db, S);
     run(db, "DELETE FROM toy_items WHERE id = 'b'");
     expect(revisionsOf(db, "b")).toBe(revisionsOf(db, "a")! + 1);
     slice(db, F);
@@ -634,13 +882,13 @@ describe("reclaim", () => {
     expect(queue(db)).toEqual([]);
   });
 
-  it("P2-c b: registering a build beside a reclaim on another connection loses no row above its start", () => {
+  it("P2-c b: registering a state row beside a reclaim loses no row above its checkpoint", () => {
     for (const reclaimFirst of [true, false]) {
       const db = toy();
       addItem(db, "a");
       run(db, "DELETE FROM toy_items WHERE id = 'a'");
       if (reclaimFirst) slice(db, F);
-      registry.startBuild(db, "s");
+      seed(db, S);
       const buildFrom = revisionOf(db);
       addItem(db, "b");
       run(db, "DELETE FROM toy_items WHERE id = 'b'");
@@ -673,7 +921,7 @@ describe("reclaim", () => {
     const costs: number[] = [];
     for (const live of [100, 100_000]) {
       const db = toy(F);
-      registry.startBuild(db, "s");
+      seed(db, S);
       runImmediateTransaction(db, () => {
         for (let i = 0; i < live; i += 1) run(db, "INSERT INTO toy_others (id) VALUES (?)", `o${i}`);
         for (let i = 0; i < 2_000; i += 1) {
@@ -748,77 +996,138 @@ describe("seeded histories", () => {
     };
   }
 
+  /** An item whose note has "!" cannot be derived by F; one with "?" is read with a reported skip by S. */
+  const marked = (db: DatabaseSync, id: string, mark: string): boolean =>
+    all<{ note: string }>(db, "SELECT note FROM toy_items WHERE id = ?", id).some((row) => row.note.includes(mark));
+
+  const F_BAD: ProjectionDefinition = {
+    ...F,
+    derive: (db, owner) => {
+      if (marked(db, owner.id, "!")) JSON.parse("database is locked");
+      return F.derive(db, owner);
+    },
+  };
+  const S_ODD: ProjectionDefinition = {
+    ...S,
+    derive: (db, owner) => ({
+      ...S.derive(db, owner),
+      skips: marked(db, owner.id, "?") ? [{ reason: "invalid_path", projectId: "proj" }] : [],
+    }),
+  };
+  const ALL = [F_BAD, S_ODD, P];
+
+  /** What a build from the facts would hold, the bad items left out of F as its derive leaves them out. */
+  function expected(db: DatabaseSync) {
+    const facts = rebuilt(db);
+    const cites = facts.cites.filter((row) => !marked(db, String(row.src), "!"));
+    const counted = new Map<string, { refs: number; total: number }>();
+    for (const row of cites) {
+      const entry = counted.get(String(row.dst)) ?? { refs: 0, total: 0 };
+      counted.set(String(row.dst), { refs: entry.refs + 1, total: entry.total + Number(row.weight) });
+    }
+    const cited = [...counted].map(([dst, entry]) => ({ dst, ...entry })).sort((a, b) => (a.dst < b.dst ? -1 : 1));
+    return { cites, cited, labels: facts.labels };
+  }
+
+  /** The skips a build would record: of the items that exist now. */
+  function expectedSkips(db: DatabaseSync, name: string): string[] {
+    const [mark, reason] = name === "f" ? ["!", "derive_failed"] : ["?", "invalid_path"];
+    return all<{ id: string }>(db, "SELECT id FROM toy_items WHERE instr(note, ?) > 0 ORDER BY id", mark!).map(
+      (row) => `${name}:toy_item:${row.id}:${reason}`,
+    );
+  }
+
+  const skipsOf = (db: DatabaseSync, name: string): string[] =>
+    all(db, "SELECT * FROM projection_skips WHERE name = ? ORDER BY entity_type, entity_id, reason", name).map(
+      (row) => `${row.name}:${row.entity_type}:${row.entity_id}:${row.reason}`,
+    );
+
   /**
-   * After every step, for each projection with a state row and each item: its rows equal `derive`, or a queue row above the
-   * checkpoint, or an unfinished walk, will bring them to it.
+   * After every step, for a projection built at the present code version and each item: its rows and its skips are what a
+   * build would give, or a queue row above the checkpoint or a walk of the item's group will bring them there.
    */
-  function invariant(db: DatabaseSync, at: string, building: boolean): void {
-    for (const projection of [F, S]) {
-      const state = db.prepare("SELECT last_revision FROM projection_state WHERE name = ?").get(projection.name) as
-        { last_revision: number } | undefined;
-      if (!state || (projection === S && building)) continue;
-      const above = new Set(
-        all(
-          db,
-          "SELECT entity_type || ':' || entity_id AS k FROM record_changes WHERE revision > ?",
-          state.last_revision,
-        ).map((row) => row.k),
+  function invariant(db: DatabaseSync, projection: ProjectionDefinition, at: string): void {
+    const state = db
+      .prepare("SELECT version, last_revision FROM projection_state WHERE name = ?")
+      .get(projection.name) as { version: number; last_revision: number } | undefined;
+    const walks = all(
+      db,
+      "SELECT entity_type, entity_id, position FROM projection_walks WHERE name = ?",
+      projection.name,
+    );
+    if (
+      projection.name === "p" ||
+      state?.version !== projection.version ||
+      walks.some((walk) => walk.entity_type === "")
+    )
+      return;
+    const above = new Set(
+      all(
+        db,
+        "SELECT entity_type || ':' || entity_id AS k FROM record_changes WHERE revision > ?",
+        state.last_revision,
+      ).map((row) => row.k),
+    );
+    const wanted = expected(db);
+    const wantedSkips = expectedSkips(db, projection.name);
+    const kept = stored(db);
+    const keptSkips = skipsOf(db, projection.name);
+    for (let n = 0; n < 8; n += 1) {
+      const id = `i${n}`;
+      const owned = (rows: Array<Record<string, unknown>>, column: string) => rows.filter((row) => row[column] === id);
+      const [want, have] =
+        projection.name === "f"
+          ? [owned(wanted.cites, "src"), owned(kept.cites, "src")]
+          : [owned(wanted.labels, "item"), owned(kept.labels, "item")];
+      const skipped = (rows: string[]) => rows.filter((row) => row.includes(`:${id}:`));
+      const same = JSON.stringify([want, skipped(wantedSkips)]) === JSON.stringify([have, skipped(keptSkips)]);
+      if (same || above.has(`toy_item:${id}`)) continue;
+      const group = (
+        db.prepare("SELECT group_id FROM toy_items WHERE id = ?").get(id) as { group_id: string | null } | undefined
+      )?.group_id;
+      const walked =
+        projection.name === "s" &&
+        (above.has(`toy_group_label:${group}`) ||
+          walks.some((walk) => walk.entity_id === group && (walk.position === null || id > String(walk.position))));
+      expect(walked, `${at}: ${projection.name} ${id} has ${JSON.stringify([have, skipped(keptSkips)])}`).toBe(true);
+    }
+    if (projection.name === "f") {
+      const counted = new Map<unknown, { refs: number; total: number }>();
+      for (const row of kept.cites) {
+        const entry = counted.get(row.dst) ?? { refs: 0, total: 0 };
+        counted.set(row.dst, { refs: entry.refs + 1, total: entry.total + Number(row.weight) });
+      }
+      expect(kept.cited, `${at}: counters`).toEqual(
+        [...counted]
+          .map(([dst, entry]) => ({ dst, ...entry }))
+          .sort((a, b) => (String(a.dst) < String(b.dst) ? -1 : 1)),
       );
-      const walks = all(db, "SELECT entity_id, position FROM projection_walks WHERE name = ?", projection.name);
-      const facts = rebuilt(db);
-      const kept = stored(db);
-      for (let n = 0; n < 8; n += 1) {
-        const id = `i${n}`;
-        const [want, have] =
-          projection === F
-            ? [facts.cites.filter((row) => row.src === id), kept.cites.filter((row) => row.src === id)]
-            : [facts.labels.filter((row) => row.item === id), kept.labels.filter((row) => row.item === id)];
-        if (JSON.stringify(want) === JSON.stringify(have) || above.has(`toy_item:${id}`)) continue;
-        const group = (
-          db.prepare("SELECT group_id FROM toy_items WHERE id = ?").get(id) as { group_id: string | null } | undefined
-        )?.group_id;
-        const walked =
-          projection === S &&
-          (above.has(`toy_group_label:${group}`) ||
-            walks.some((walk) => walk.entity_id === group && (walk.position === null || id > String(walk.position))));
-        expect(walked, `${at}: ${projection.name} ${id} has ${JSON.stringify(have)} for ${JSON.stringify(want)}`).toBe(
-          true,
-        );
-      }
-      if (projection === F) {
-        const counted = new Map<unknown, { refs: number; total: number }>();
-        for (const row of kept.cites) {
-          const entry = counted.get(row.dst) ?? { refs: 0, total: 0 };
-          counted.set(row.dst, { refs: entry.refs + 1, total: entry.total + Number(row.weight) });
-        }
-        expect(kept.cited, `${at}: counters`).toEqual(
-          [...counted]
-            .map(([dst, entry]) => ({ dst, ...entry }))
-            .sort((a, b) => (String(a.dst) < String(b.dst) ? -1 : 1)),
-        );
-      }
     }
   }
 
   function history(seedValue: number): void {
     const pick = random(seedValue);
-    const db = toy(F, S, P);
+    const db = toy();
     const item = () => `i${pick(8)}`;
     const group = () => `g${pick(3)}`;
     const other = () => `i${pick(4)}`;
-    let building: "off" | "started" | "ready" = "ready";
+    // The code version each projection is run at; a later step may raise it, as a new build of the program does.
+    const versions = new Map(ALL.map((projection) => [projection.name, 1]));
+    const at = (projection: ProjectionDefinition) => ({ ...projection, version: versions.get(projection.name)! });
     for (let n = 0; n < 3; n += 1) addGroup(db, `g${n}`, "a");
     let time = 0;
     let serial = 0;
     for (let step = 0; step < 220; step += 1) {
-      const at = `seed ${seedValue} step ${step}`;
-      const action = pick(24);
+      const where = `seed ${seedValue} step ${step}`;
+      const action = pick(28);
+      const projection = ALL[pick(ALL.length)]!;
       if (action === 0) {
         const into = group();
         const exists = db.prepare("SELECT 1 FROM toy_groups WHERE id = ?").get(into) !== undefined;
         addItem(db, item(), exists && pick(3) !== 0 ? into : null);
       } else if (action === 1) run(db, "DELETE FROM toy_items WHERE id = ?", item());
-      else if (action === 2) run(db, "UPDATE toy_items SET note = note || '.' WHERE id = ?", item());
+      else if (action === 2)
+        run(db, "UPDATE toy_items SET note = ? WHERE id = ?", ["", "!", "?", "."][pick(4)]!, item());
       else if (action === 3) {
         const src = item();
         addItem(db, src);
@@ -834,10 +1143,10 @@ describe("seeded histories", () => {
         if (pick(3) === 0) run(db, "DELETE FROM toy_groups WHERE id = ?", group());
         else addGroup(db, group(), "a");
       } else if (action === 9) run(db, "UPDATE toy_items SET group_id = ? WHERE id = ?", null, item());
-      else if (action >= 10 && action <= 17) {
-        const projection = pick(2) === 0 ? F : S;
-        const work = projection === S && pick(3) === 0 ? "walk" : "changes";
-        const used = pick(12) === 0 ? failing(projection, item()) : projection;
+      else if (action >= 10 && action <= 19) {
+        const current = at(projection);
+        const work = pick(3) === 0 ? "walk" : "changes";
+        const used = pick(12) === 0 ? failing(current, item()) : current;
         const options = {
           maxEntities: 1 + pick(3),
           ...(pick(4) === 0 ? { budgetMs: 1, now: () => time++ } : {}),
@@ -847,40 +1156,33 @@ describe("seeded histories", () => {
         } catch (error) {
           expect(String(error)).toContain("planted");
         }
-      } else if (action === 18 && pick(3) === 0) {
-        if (building === "ready") {
-          registry.drop(db, S);
-          building = "off";
-        } else if (building === "off") {
-          registry.startBuild(db, "s");
-          building = "started";
-        }
-      } else if (action === 19 && building === "started") {
-        registry.enumerateLabels(db);
-        building = "ready";
       } else if (action === 20) addLink(db, `k${serial++}`, item(), other(), 1 + pick(3), ["a", "b"][pick(2)]!);
-      else if (action === 21) {
-        run(db, "DELETE FROM toy_links WHERE rowid = (SELECT MIN(rowid) FROM toy_links)");
-      } else if (action === 22) {
-        run(
-          db,
-          `UPDATE toy_links SET ${pick(2) === 0 ? "weight = weight + 1" : "label = label || '.'"} WHERE item = ?`,
-          item(),
-        );
+      else if (action === 21) run(db, "DELETE FROM toy_links WHERE rowid = (SELECT MIN(rowid) FROM toy_links)");
+      else if (action === 22) {
+        const change = pick(2) === 0 ? "weight = weight + 1" : "label = label || '.'";
+        run(db, `UPDATE toy_links SET ${change} WHERE item = ?`, item());
       } else if (action === 23) {
         if (pick(2) === 0) run(db, "UPDATE toy_links SET other = ? WHERE item = ?", other(), item());
         else run(db, "UPDATE toy_links SET item = ? WHERE other = ?", item(), other());
-        slice(db, P, "changes", 1 + pick(3));
+      } else if (action === 24 && pick(3) === 0) reset(db, at(projection));
+      else if (action === 25 && pick(3) === 0) versions.set(projection.name, versions.get(projection.name)! + 1);
+      else if (action === 26 && versions.get(projection.name)! > 1) {
+        // A process of the previous build is still sweeping.
+        runProjectionSlice(db, { ...projection, version: versions.get(projection.name)! - 1 }, "changes", {
+          maxEntities: 1,
+        });
       }
-      invariant(db, at, building === "started");
+      for (const each of ALL) invariant(db, at(each), where);
     }
-    if (building === "started") registry.enumerateLabels(db);
-    const live = building === "off" ? [F, P] : [F, S, P];
-    for (const projection of live) settle(db, projection, 3);
-    for (let i = 0; i < 200; i += 1) slice(db, F, "changes", 3);
+    for (const each of ALL) settle(db, at(each), 3);
+    // A current projection may stand before rows of other types, which holds the reclaim bound: push each to the end.
+    for (let i = 0; i < 200; i += 1) for (const each of ALL) slice(db, at(each), "changes", 3);
+    const wanted = expected(db);
+    expect(stored(db), `seed ${seedValue}`).toEqual(wanted);
     expect(linked(db), `seed ${seedValue} links`).toEqual(relinked(db));
-    const facts = rebuilt(db);
-    expect(stored(db), `seed ${seedValue}`).toEqual({ ...facts, labels: building === "off" ? [] : facts.labels });
+    for (const each of ALL) {
+      expect(skipsOf(db, each.name), `seed ${seedValue} skips`).toEqual(each === P ? [] : expectedSkips(db, each.name));
+    }
     expect(
       queue(db).filter((row) => !row.endsWith("upsert")),
       `seed ${seedValue}`,

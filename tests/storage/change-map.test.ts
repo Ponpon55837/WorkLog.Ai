@@ -97,6 +97,10 @@ describe("the change map", () => {
     }
   });
 
+  it("names no entity by the empty type, which is the walk over all owners of a projection", () => {
+    expect(Object.values(CHANGE_MAP).flatMap((list) => list.map((change) => change.type))).not.toContain("");
+  });
+
   it("is what the queue triggers of a new database were made from", () => {
     const made = queueTriggers(db);
     const again = new DatabaseSync(":memory:");
