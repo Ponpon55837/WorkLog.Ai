@@ -4,6 +4,8 @@ import type { DeleteProjectResult, ProjectDeletionAuditRecord, ProjectDeletionCo
 import { nowIso } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
+import { PROJECTIONS } from "./projector/projections.js";
+import { applyDeletions, type ProjectionDefinition } from "./projector/projector.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { SearchRepository } from "./search-repository.js";
@@ -399,6 +401,7 @@ export class ProjectDeletionService {
     private readonly databasePath: string,
     private readonly backupOptions: BackupRetentionOptions,
     private readonly searchIndex: SearchRepository,
+    private readonly projections: readonly ProjectionDefinition[] = PROJECTIONS,
   ) {}
 
   public listProjectDeletionAudits(): ProjectDeletionAuditRecord[] {
@@ -567,6 +570,7 @@ export class ProjectDeletionService {
              VALUES (?, ?, ?, ?)`,
           )
           .run(randomUUID(), deletedAt, projectId, JSON.stringify(counts));
+        applyDeletions(this.db, this.projections);
 
         return {
           outcome: "project_deleted",
