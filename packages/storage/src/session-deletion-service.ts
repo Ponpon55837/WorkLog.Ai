@@ -10,7 +10,6 @@ import { applyDeletions, type ProjectionDefinition } from "./projector/projector
 import { throughIndex } from "./database-schema.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
-import type { SearchRepository } from "./search-repository.js";
 import { openRequestHolding, type ItemRequestKind } from "./request-settlement.js";
 
 export type SessionDeletionErrorCode =
@@ -83,7 +82,6 @@ export class SessionDeletionService {
     private readonly db: DatabaseSync,
     private readonly databasePath: string,
     private readonly backupOptions: BackupRetentionOptions,
-    private readonly searchIndex: SearchRepository,
     private readonly settleRequest: Record<ItemRequestKind, SettleRequest>,
     private readonly projections: readonly ProjectionDefinition[] = PROJECTIONS,
   ) {}
@@ -170,8 +168,6 @@ export class SessionDeletionService {
       throw new SessionDeletionError("session_delete_failed");
     }
 
-    // The delete triggers marked the Session dirty; syncing now drops it from search right away.
-    this.searchIndex.syncIndex();
     return result;
   }
 

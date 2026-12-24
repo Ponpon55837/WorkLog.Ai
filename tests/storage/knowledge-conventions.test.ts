@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -13,7 +14,7 @@ const longTitle = "Fictional crate stacking rule that keeps going well beyond th
 function setup() {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-conventions-"));
   tempDirs.push(root);
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
   const project = store.addProject("Warehouse", root);
   store.updateProject(project.id, { status: "tracked" });

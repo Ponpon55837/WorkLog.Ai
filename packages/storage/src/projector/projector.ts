@@ -10,8 +10,10 @@
  * `sweep.ts` decides when a slice runs.
  */
 import type { DatabaseSync, SQLOutputValue, StatementSync } from "node:sqlite";
+import { PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
 import { compareSqlText } from "../sql-text-order.js";
 import { hasSqliteBusyCode, hasSqliteResultCode } from "../sqlite-errors.js";
+import { emptyDerivedTableSql, resetLastInsertRowid } from "../sqlite-fts.js";
 import { runImmediateTransaction, withoutBusyWait } from "../sqlite-transaction.js";
 
 /** @internal test-only until a product projection is written. */
@@ -402,7 +404,9 @@ function stateOf(db: DatabaseSync, name: string): State | undefined {
  */
 export function resetProjection(db: DatabaseSync, projection: ProjectionDefinition): void {
   if ((stateOf(db, projection.name)?.version ?? 0) > projection.version) return;
-  for (const table of [...projection.tables, ...projection.aggregates]) db.exec(`DELETE FROM ${table}`);
+  for (const table of [...projection.tables, ...projection.aggregates]) db.exec(emptyDerivedTableSql(table));
+  // An aggregate may be a full-text table, whose deletes leave a last insert rowid that `run()` rejects.
+  resetLastInsertRowid(db);
   for (const table of ["projection_walks", "projection_skips", "projection_state"]) {
     db.prepare(`DELETE FROM ${table} WHERE name = ?`).run(projection.name);
   }
@@ -534,6 +538,9 @@ export interface ProjectionStanding {
   readonly skipped: boolean;
 }
 
+/** The projects an answer is about: these, or every tracked one, found from the skips so that no list of them is read. */
+export type ProjectsAsked = readonly string[] | "tracked";
+
 /**
  * Undefined with no state row. One statement: O(log n + the queue rows above the checkpoint before the first of its
  * types), and with projects O(the projection's skips before the first of theirs).
@@ -543,12 +550,16 @@ export interface ProjectionStanding {
 export function projectionStanding(
   db: DatabaseSync,
   projection: ProjectionDefinition,
-  projectIds?: readonly string[],
+  projects?: ProjectsAsked,
 ): ProjectionStanding | undefined {
-  const skipped = projectIds
-    ? `EXISTS (SELECT 1 FROM projection_skips AS k WHERE k.name = s.name
-         AND (k.project_id IS NULL OR k.project_id IN (SELECT value FROM json_each(?))))`
+  const asked =
+    projects === "tracked"
+      ? `${PROJECT_COLUMN_SQL("k", "status")} = 'tracked'`
+      : "k.project_id IN (SELECT value FROM json_each(?))";
+  const skipped = projects
+    ? `EXISTS (SELECT 1 FROM projection_skips AS k WHERE k.name = s.name AND (k.project_id IS NULL OR ${asked}))`
     : "0";
+  const ids = projects && projects !== "tracked" ? [JSON.stringify(projects)] : [];
   const row = db
     .prepare(
       `SELECT s.version,
@@ -558,7 +569,7 @@ export function projectionStanding(
          ${skipped} AS skipped
        FROM projection_state AS s WHERE s.name = ?`,
     )
-    .get(...projection.entityTypes, ...(projectIds ? [JSON.stringify(projectIds)] : []), projection.name) as
+    .get(...projection.entityTypes, ...ids, projection.name) as
     { version: number; building: number; behind: number; skipped: number } | undefined;
   return (
     row && {

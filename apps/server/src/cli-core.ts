@@ -834,8 +834,8 @@ export async function runDatabaseCli(
       if (remap.length) {
         print(CLI_TEXT.remapped[language](result.remapped.projects, result.remapped.handoffSnapshots));
       }
-      // Applies newer migrations and re-indexes the restored documents now, before the server or an Agent opens it.
-      runWithStore((store) => store.syncSearchIndex());
+      // Applies newer migrations now, before the server or an Agent opens it; their sweep rebuilds the indexes.
+      runWithStore(() => {});
       print(CLI_TEXT.restoreDone[language]());
     } else if (command) {
       printError(`${errorLine(CLI_TEXT.unknownCommand[language](command))}\n\n${usage}`);

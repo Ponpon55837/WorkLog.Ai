@@ -93,6 +93,30 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     return;
   }
   if (version === 77) {
+    // Schema 76 has the projection state tables and no projection.
+    db.exec("DELETE FROM projection_walks; DELETE FROM projection_skips; DELETE FROM projection_state;");
+    // The search tables and dirty marks of migrations 1 and 20, with the index of migration 64, then the sessions and
+    // knowledge triggers over them again as the stamped tables made them.
+    const search = schemaMigrationSql(1, db)!;
+    const tables = search.slice(
+      search.indexOf("CREATE TABLE IF NOT EXISTS search_chunks"),
+      search.indexOf("INSERT OR IGNORE INTO search_dirty (doc_type, doc_id) SELECT"),
+    );
+    db.exec(`DROP TABLE search_chunks; DROP TABLE search_paths; DROP TABLE search_fts;
+    ${tables}
+    ALTER TABLE search_chunks ADD COLUMN content_hash TEXT;
+    CREATE INDEX idx_search_chunks_raw_content_hash ON search_chunks(project_id, content_hash, doc_date, doc_id)
+      WHERE field = 'raw' AND content_hash IS NOT NULL;
+    DROP INDEX idx_search_paths_basename;
+    CREATE INDEX idx_search_paths_basename ON search_paths(basename, doc_type);`);
+    db.exec(
+      stampedTableSql(db, {
+        table: "knowledge",
+        stamps: ["walk_seq", "change_seq"],
+        previous: ["walk_seq", "change_seq"],
+        changes: MIGRATION_76_CHANGES.knowledge,
+      }),
+    );
     db.exec(`DROP TABLE session_paths; DROP TABLE path_stats;
     ${stampedTableSql(db, {
       table: "sessions",

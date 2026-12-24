@@ -1,4 +1,5 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
@@ -84,7 +85,7 @@ async function imported(change: (tables: Tables) => void): Promise<Client> {
   change(bundle.tables as unknown as Tables);
 
   const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-imported-row-")));
-  const target = new WorkIntelligenceStore(join(folder, "target.sqlite"));
+  const target = builtBeforeReads(new WorkIntelligenceStore(join(folder, "target.sqlite")));
   target.importProjectData({ bundle, remap: [] });
   keepOpenRequests(target, bundle.tables as unknown as Tables);
   for (const project of target.listProjects()) target.updateProject(project.id, { status: "tracked" });

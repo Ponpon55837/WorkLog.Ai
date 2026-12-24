@@ -221,7 +221,7 @@ async function generateSynthetic(tier, directory, baseRoot) {
   const generate =
     tier === "W" ? (await import("../lib/synthetic-window.mjs")).generateWindowDatabase : generateScaleDatabase;
   const generated = await generate({ tier, directory, repositoryRoot: baseRoot });
-  if (tier !== "W") listTheirOwnRows(generated);
+  if (tier !== "W") await listTheirOwnRows({ ...generated, repositoryRoot: baseRoot });
   pagesWrittenFromARead(generated.databasePath);
   return generated;
 }

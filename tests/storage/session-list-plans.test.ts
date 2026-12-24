@@ -13,7 +13,7 @@ import {
   type NamedReadIndex,
 } from "../../packages/storage/src/database-schema.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { buildProjections } from "../helpers/build-projections.js";
+import { buildProjections, rebuildSearch } from "../helpers/build-projections.js";
 import { capture, expectBoundedPlan, planFacts } from "../helpers/query-plan.js";
 import { copyRows, fixture } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
@@ -365,18 +365,12 @@ describe("Sessions list query plans", () => {
         idx_knowledge_feedback_project_occurred_walk: (opened) =>
           opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
         idx_knowledge_project_superseding: (opened) => opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
-        // A keyword search first removes the paths of the documents a write marked, through this index.
-        idx_search_paths_doc: (opened) => {
-          opened.recordKnowledge({
-            projectRoot,
-            idempotencyKey: `named-indexes-paths-${Math.random()}`,
-            kind: "gotcha",
-            title: "Dirty path gotcha",
-            body: "A Knowledge item the search index has not read.",
-          });
-          return opened.recall({ q: "listed" });
+        idx_search_paths_basename: (opened) => {
+          buildProjections(opened);
+          return opened.getContext(projectRoot, { paths: ["src/a.ts"] });
         },
-        idx_search_paths_basename: (opened) => opened.getContext(projectRoot, { paths: ["src/a.ts"] }),
+        // The search projection walks the Knowledge by this index.
+        ux_knowledge_walk_seq: (opened) => rebuildSearch(opened.databaseHandle),
         // File history reads the path tables, by key or by spelling.
         idx_session_paths_key: (opened) => {
           buildProjections(opened);
@@ -386,18 +380,14 @@ describe("Sessions list query plans", () => {
           buildProjections(opened);
           return opened.getFileHistory({ projectRoot, paths: ["src/a.ts"], match: "exact" });
         },
-        // A write marks a document for the search index; the next search first removes its old rows.
         idx_search_chunks_doc: (opened) => {
-          opened.recordKnowledge({
-            projectRoot,
-            idempotencyKey: `named-indexes-dirty-${Math.random()}`,
-            kind: "gotcha",
-            title: "Dirty gotcha",
-            body: "A Knowledge item the search index has not read.",
-          });
+          buildProjections(opened);
           return opened.recall({ q: "listed" });
         },
-        idx_search_chunks_raw_content_hash: (opened) => opened.recall({ q: "listed" }),
+        idx_search_chunks_raw_content_hash: (opened) => {
+          buildProjections(opened);
+          return opened.recall({ q: "listed" });
+        },
         // A request list seeks its index once per (project, status); a report request's group is looked up by its scope.
         idx_report_synthesis_requests_list: (opened) => opened.listReportSynthesisRequests({ projectId: project.id }),
         // A stale processing request is looked for before every request read.

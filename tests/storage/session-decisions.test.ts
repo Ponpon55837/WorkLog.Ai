@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -19,7 +20,7 @@ describe("Session decision provenance and review", () => {
     tempDirs.push(root);
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-09-26T12:00:00.000Z"));
-    const store = new WorkIntelligenceStore(":memory:");
+    const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     stores.push(store);
     const project = store.addProject("Decision fixture", root);
     store.updateProject(project.id, { status: "tracked" });
@@ -180,7 +181,7 @@ describe("Session decision provenance and review", () => {
   it("hides decisions from paused projects and voided Sessions", () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-hidden-decisions-"));
     tempDirs.push(root);
-    const store = new WorkIntelligenceStore(":memory:");
+    const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     stores.push(store);
     const project = store.addProject("Hidden decision fixture", root);
     store.updateProject(project.id, { status: "tracked" });
@@ -222,7 +223,7 @@ describe("Session decision provenance and review", () => {
   it("keeps recorded origins when a work summary is rewritten with string decisions, and lets an explicit origin overwrite", () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-session-decisions-origin-"));
     tempDirs.push(root);
-    const store = new WorkIntelligenceStore(":memory:");
+    const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     stores.push(store);
     const project = store.addProject("Decision origin fixture", root);
     store.updateProject(project.id, { status: "tracked" });

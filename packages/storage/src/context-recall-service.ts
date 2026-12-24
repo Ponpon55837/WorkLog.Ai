@@ -1,3 +1,4 @@
+import { isIndexUnreadable } from "./projector/read-gate.js";
 import type { DatabaseSync } from "node:sqlite";
 import type {
   ContextOmission,
@@ -768,6 +769,7 @@ export class ContextRecallService {
       hits,
       ...(result.termHits ? { termHits: result.termHits } : {}),
       ...(result.termHitsTruncated ? { termHitsTruncated: true as const } : {}),
+      completeness: result.completeness,
     };
   }
 
@@ -1395,8 +1397,9 @@ export class ContextRecallService {
       projectId && linkedSessionIds.length > 0
         ? this.continuedOutstandingItems(projectId, linkedSessionIds)
         : undefined;
+    // With an unreadable index nothing was looked for, so a hint about what did not match would mislead.
     const knowledgeHint =
-      knowledgeHits.length === 0 && pathKnowledge.length === 0
+      !isIndexUnreadable(recalled.completeness) && knowledgeHits.length === 0 && pathKnowledge.length === 0
         ? paths.length > 0
           ? KNOWLEDGE_HINT_PATHS
           : projectId
