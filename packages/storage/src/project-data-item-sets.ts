@@ -12,6 +12,7 @@ import {
   projectedRows,
   rankListed,
   type MemberRow,
+  type PlacedRow,
   type Placement,
 } from "./outstanding-item-membership.js";
 import { hydrateRow } from "./project-data-spill.js";
@@ -65,7 +66,7 @@ interface PlannedSession {
   category?: string;
 }
 
-const NON_BLOCKING = new Set(["content", "newer_content"]);
+export const NON_BLOCKING = new Set(["content", "newer_content"]);
 const STATUS_RANK: Record<OutstandingItemStatus, number> = { pending: 0, completed: 1, not_needed: 2 };
 
 export function emptyItemSets(): ItemSetPlan {
@@ -320,8 +321,11 @@ export function planItemSets(
   return plan;
 }
 
-/** The local rows a preview's plan would rewrite, for its digest: a change since the preview makes it stale. */
-export function itemSetsDigest(plan: ItemSetPlan): Array<[string, number, string | null, string]> {
+/** The local item or decision rows a preview's plan would rewrite, for its digest: a change since the preview makes it stale. */
+export function itemSetsDigest(plan: {
+  local: ReadonlyArray<readonly PlacedRow[]>;
+  place: ReadonlyMap<string, Placement>;
+}): Array<[string, number, string | null, string]> {
   return plan.local
     .flat()
     .flatMap((row): Array<[string, number, string | null, string]> => {

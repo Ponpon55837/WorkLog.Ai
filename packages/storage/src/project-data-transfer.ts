@@ -53,9 +53,7 @@ import { PageImport, type PageTransfer } from "./knowledge-page-import.js";
 import { writeProjectDataExport } from "./project-data-export-stream.js";
 import {
   applyDecisionSets,
-  decisionSetsWrite,
   emptyDecisionSets,
-  failedDecisionSessions,
   planDecisionSets,
   type DecisionSetPlan,
 } from "./project-data-decision-sets.js";
@@ -81,7 +79,7 @@ import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { NEXT_RECEIPT_REVISION_SQL, receiptRevisionAssignment } from "./session-receipt.js";
 import { deleteLocalFacts, LOCAL_FACT_KEYS } from "./server-facts.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
-import { isLiveDecision, isLiveFeedback, isLiveLink } from "./query/validity.js";
+import { isLiveFeedback, isLiveLink } from "./query/validity.js";
 import { clearFileForeignSessionCitations, KNOWLEDGE_CITATION_RULE_COLUMNS } from "./knowledge-own-session.js";
 import {
   archiveKnowledge,
@@ -2379,19 +2377,6 @@ function planPageVersionNumbers(
   return { localRenumbers, count };
 }
 
-function decisionSessionSources(sessions: readonly PlannedRow[]): Map<string, ProjectDataRow | null> {
-  const sources = new Map<string, ProjectDataRow | null>();
-  for (const { row, disposition, category } of sessions) {
-    const keepsLocalRow =
-      disposition === "skip" ||
-      disposition === "keep" ||
-      (disposition === "conflict" && category !== undefined && NON_BLOCKING_CONFLICTS.has(category));
-    if (disposition === "update") sources.set(String(row.id), row);
-    else if (keepsLocalRow) sources.set(String(row.id), null);
-  }
-  return sources;
-}
-
 /** Schema 43 applies cleanup verdicts directly: an older file's unapplied proposals and review state are closed as the migration does. */
 function normalizeLegacyCleanupRows(tables: ProjectDataExport["tables"]): void {
   tables.outstanding_cleanup_requests = tables.outstanding_cleanup_requests.map((row) =>
@@ -2421,11 +2406,7 @@ function takesCitation(
   return disposition === "update" && emptied.some((column) => local?.[column] != null);
 }
 
-function makePlan(
-  db: DatabaseSync,
-  validated: ValidatedProjectDataImport,
-  abandonedDecisionSessions: ReadonlySet<string> = NO_IDS,
-): TransferPlan {
+function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): TransferPlan {
   const { input } = validated;
   const strategy: ProjectDataImportStrategy = input.strategy ?? "merge";
   const { bundle: selectedBundle, missingParents } = bundleForScope(
@@ -2528,7 +2509,8 @@ function makePlan(
       } else {
         conflictGroups.set(groupKey, { category, table, reason: message, count: 1, sampleIds: [id] });
       }
-    } else {
+    } else if (disposition === "add" || disposition === "update") {
+      // Only a row the import writes takes its keys; the database holds those of the rows it leaves.
       for (const key of plannedUniqueKeysForRow(table, row)) {
         plannedUniqueKeys[table].add(key);
       }
@@ -2855,14 +2837,13 @@ function makePlan(
       decisionSets = planDecisionSets(
         db,
         selectedBundle.tables.session_decisions,
-        decisionSessionSources(rows.sessions),
+        rows.sessions,
         (row) => issueOf(table, row),
         new Set(
           selectedBundle.tables.attention_preferences.flatMap((preference) =>
             preference.kind === "decision" ? [String(preference.source_id)] : [],
           ),
         ),
-        abandonedDecisionSessions,
       );
     }
     if (table === "outstanding_items") {
@@ -2888,8 +2869,9 @@ function makePlan(
     const sourceRows =
       table === "knowledge" ? orderKnowledgeRows(selectedBundle.tables.knowledge) : selectedBundle.tables[table];
     for (const sourceRow of sourceRows) {
-      const placement = table === "outstanding_items" ? itemSets.place.get(String(sourceRow.id)) : undefined;
-      const theirLeft = placement ? itemSets.leftInFile.get(String(sourceRow.id)) : undefined;
+      const sets = table === "session_decisions" ? decisionSets : table === "outstanding_items" ? itemSets : undefined;
+      const placement = sets?.place.get(String(sourceRow.id));
+      const theirLeft = table === "outstanding_items" ? itemSets.leftInFile.get(String(sourceRow.id)) : undefined;
       const row = placement
         ? placedRow(hydrateRow(sourceRow), theirLeft ? { ...placement, retiredAt: theirLeft } : placement)
         : { ...sourceRow };
@@ -2898,6 +2880,12 @@ function makePlan(
       const stored = existingRowsById[table].get(id);
       // Both sides of an item take its place; each copy that left keeps the time it left (`settleShared`).
       const current = stored && placement ? placedRow(stored, placement) : stored;
+      // A local decision that stays listed and moves is written even where the two copies now agree.
+      const moved =
+        table === "session_decisions" &&
+        placement?.retiredAt === null &&
+        stored !== undefined &&
+        (stored.position !== placement.position || stored.retired_at !== null || stored.text !== placement.text);
       // ref' = available(ref) ? ref : (one verdict here and there ? the citation here : NULL)
       const citations = references.get(table) ?? [];
       const columns = citations.map(({ column }) => column);
@@ -2947,7 +2935,7 @@ function makePlan(
         decisionSets.followKeepIds.has(id) &&
         versionRank(table, current) === versionRank(table, row)
       ) {
-        plan(table, row, equalRows(table, current, row, columns) ? "skip" : "keep");
+        plan(table, row, !equalRows(table, current, row, columns) ? "keep" : moved ? "update" : "skip");
         continue;
       }
       const pageId = current ? undefined : knowledgePageIdOf(table, row);
@@ -2967,11 +2955,6 @@ function makePlan(
         }
         continue;
       }
-      if (current && table === "session_decisions" && decisionSets.localStateIds.has(id)) {
-        // The local Session stays, so whether this decision is still in its summary stays local too.
-        row.retired_at = current.retired_at ?? null;
-        if (!isLiveDecision(current)) row.position = current.position ?? null;
-      }
       if (current && table === "knowledge_feedback" && planFeedbackReversal(current, row, addPlan)) continue;
       const linkTie = current && table === "session_links" ? linkTieOrder(current, row) : undefined;
       if (linkTie === "keep") {
@@ -2979,10 +2962,9 @@ function makePlan(
         continue;
       }
       if (current) {
-        const moved = table === "session_decisions" && decisionSets.movedIds.has(id);
         // A copy closed by leaving a list that lost has no say: both sides are read with the other copy's status.
         const overruled = table === "outstanding_items" ? itemSets.overruled.get(id) : undefined;
-        const read: ProjectDataRow = moved ? { ...current, position: row.position ?? null } : { ...current };
+        const read: ProjectDataRow = { ...current };
         if (overruled !== undefined) {
           const [from, to] = overruled ? [row, read] : [read, row];
           to.status = from.status ?? null;
@@ -3010,7 +2992,7 @@ function makePlan(
             const taken = conventionCounts.get(projectId) ?? 0;
             if (taken > 0) conventionCounts.set(projectId, taken - 1);
           },
-          decisionSets.releasedLocalIds,
+          decisionSets.released,
           (table === "session_decisions" && decisionSets.followUpdateIds.has(id)) || linkTie === "update",
           importedPageVersions,
           pages,
@@ -3019,7 +3001,7 @@ function makePlan(
         continue;
       }
 
-      const unique = existingUniqueRow(db, table, row, undefined, decisionSets.releasedLocalIds);
+      const unique = existingUniqueRow(db, table, row, undefined, decisionSets.released);
       if (unique) {
         if (table === "session_links" && unique.relation === hydrateRow(row).relation) {
           addPlan(table, row, "skip");
@@ -3063,11 +3045,6 @@ function makePlan(
       if (table === "knowledge_pages") pages.transfers.push(pages.imports.adopted(row));
       addPlan(table, row, "add");
     }
-  }
-
-  const failedSessions = failedDecisionSessions(decisionSets, rows.session_decisions);
-  if (failedSessions.length > 0) {
-    return makePlan(db, validated, new Set([...abandonedDecisionSessions, ...failedSessions]));
   }
 
   // Before the convention limit: a mark the tail withdraws gives its place back, or takes none.
@@ -3137,7 +3114,7 @@ function makePlan(
       autoRemaps,
       pageVersionRenumbers: renumbering.localRenumbers,
       removedDecisions: [...decisionSets.removeIds].sort(),
-      retiredDecisions: [...decisionSets.retireIds.keys()].sort(),
+      decisionPlacements: itemSetsDigest(decisionSets),
       knowledgeTail: tail.effects.map((e) => [e.id, e.archived, e.conventionWithdrawn, e.localVersion]),
       // Conventions never move a version, so only the names of the withdrawn ones make a preview stale.
       conventionsWithdrawn: [...conventionsWithdrawn].sort(),
@@ -3275,7 +3252,7 @@ function planDigestEntries(
 
 /** Local rows that stop being part of their Session's summary. */
 function replacedLocalCounts(decisionSets: DecisionSetPlan, itemSets: ItemSetPlan): ProjectDataCounts {
-  const decisions = decisionSets.removeIds.length + decisionSets.retireIds.size;
+  const decisions = decisionSets.removeIds.length + decisionSets.retiredIds.length;
   return {
     ...(decisions > 0 ? { session_decisions: decisions } : {}),
     ...(itemSets.retired > 0 ? { outstanding_items: itemSets.retired } : {}),
@@ -3290,7 +3267,7 @@ function planWritesData(plan: TransferPlan): boolean {
   return (
     plan.pageVersionRenumbers.length > 0 ||
     plan.requestEffects.length > 0 ||
-    decisionSetsWrite(plan.decisionSets) ||
+    plan.decisionSets.writes > 0 ||
     plan.itemSets.writes > 0 ||
     TABLE_ORDER.some((table) =>
       plan.rows[table].some((entry) => entry.disposition === "add" || entry.disposition === "update"),
@@ -3513,7 +3490,7 @@ export class ProjectDataTransferService {
       const changed = planWritesData(plan);
       const backupFileName = changed && this.databasePath !== ":memory:" ? backUp() : undefined;
       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);
-      applyDecisionSets(this.db, plan.decisionSets, nowIso());
+      applyDecisionSets(this.db, plan.decisionSets);
       applyItemSets(this.db, plan.itemSets);
       const insertStatements = new Map<ProjectDataTable, InsertStatement>();
       const updateStatements = new Map<ProjectDataTable, InsertStatement>();

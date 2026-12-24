@@ -11,6 +11,7 @@ export function LIVE_DECISION_SQL(alias: string): string {
   return `${alias}.retired_at IS NULL`;
 }
 
+/** `LIVE_DECISION_SQL` for a row in memory; only the test that holds the two together reads it. @internal test-only */
 export function isLiveDecision(row: { retired_at?: StateValue }): boolean {
   return row.retired_at === null || row.retired_at === undefined;
 }
