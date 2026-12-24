@@ -1,13 +1,17 @@
-import { accessSync, constants, lstatSync, readlinkSync } from "node:fs";
+import { accessSync, constants, lstatSync } from "node:fs";
 import * as nodePath from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+  type DatabaseName,
+  databaseName,
   isBackupFileName,
   KEPT_SET_MARK,
   NAME_LOCK_MARK,
   stagingDirectoryOwner,
 } from "@work-intelligence/shared/database-path";
 import { databaseUnavailableReason, isDatabaseBusyError } from "./sqlite-errors.js";
+
+export { type DatabaseName, databaseName };
 
 /*
  * How a SQLite file is opened and how a database's name is locked (#659 M-r2): every `new DatabaseSync` of a file in
@@ -64,16 +68,6 @@ export interface WriteLock {
 
 type UriPaths = Pick<typeof nodePath, "resolve" | "sep">;
 
-declare const databaseNameBrand: unique symbol;
-
-/**
- * A path that has been through T (`databaseName`), the one place that makes one. The name lock (`lockName`), X's
- * scope (`heldNames`, E3) and every open inside X take this type, so a path that skipped T, or was turned into a name
- * twice, does not compile; inside X, files are opened by the name `holdDatabaseName` hands to `run`, the same string
- * `heldNames` keys on, so no other spelling of that path (a linked folder) waits on the X it is under.
- */
-export type DatabaseName = string & { readonly [databaseNameBrand]: true };
-
 /** The names this process holds X on: a file of a held name needs no S (E3), X is stronger. */
 const heldNames = new Set<DatabaseName>();
 
@@ -99,31 +93,6 @@ export function databaseFileUri(path: string, mode: "ro" | "rw" | "rwc", paths: 
 
 function waitMs(ms: number): number {
   return Math.max(0, Math.trunc(ms));
-}
-
-/**
- * T(p), the name a database path stands for: T(p) = p when p is not a symbolic link or nothing is there, else
- * T(resolve(dirname(p), readlink(p))); p is resolved first. A closed form of the last component's link chain that
- * does not need the file to exist, so it answers the same while the database file is away from its name, which is when
- * the lock matters (`realpath` would not). A link seen twice is ELOOP. Aliases in the folder part (a linked folder, a
- * relative path, letter case on a case-insensitive volume) need nothing here: the operating system resolves them to the
- * same lock file. A hard link to the database file is not an alias SQLite supports (each name has its own side files).
- */
-export function databaseName(path: string): DatabaseName {
-  const seen = new Set<string>();
-  let name = nodePath.resolve(path);
-  for (;;) {
-    let link: string;
-    try {
-      if (!lstatSync(name).isSymbolicLink()) return name as DatabaseName;
-      link = readlinkSync(name);
-    } catch {
-      return name as DatabaseName;
-    }
-    if (seen.has(name)) throw Object.assign(new Error(`Too many symbolic links at ${path}`), { code: "ELOOP" });
-    seen.add(name);
-    name = nodePath.resolve(nodePath.dirname(name), link);
-  }
 }
 
 /**
