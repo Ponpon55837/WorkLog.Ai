@@ -35,6 +35,7 @@ export {
   type ProjectionStatus,
 } from "./projector/maintenance.js";
 export { PROJECTIONS } from "./projector/projections.js";
+export { SWEEP_IDLE_MS } from "./projector/sweep.js";
 export type { ProjectionDefinition } from "./projector/projector.js";
 export {
   DatabaseRedactionError,

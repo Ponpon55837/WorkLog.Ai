@@ -456,6 +456,25 @@ describe("walk", () => {
     expect(stored(db).labels).toEqual(rebuilt(db).labels);
   });
 
+  it("walk: a slice ends at the first owner that finds the time budget used, and goes on from there", () => {
+    const db = walking();
+    relabel(db, "y");
+    slice(db, S);
+    let time = 0;
+    const walk = () =>
+      runProjectionSlice(db, S, "walk", { maxEntities: 100, budgetMs: 20, now: () => (time += 10) - 10 });
+    expect(walk()).toEqual({ busy: false, units: 2 });
+    expect(position(db)).toBe("i2");
+    time = 0;
+    expect(runProjectionSlice(db, S, "walk", { maxEntities: 100, budgetMs: 0, now: () => time })).toEqual({
+      busy: false,
+      units: 1,
+    });
+    expect(position(db)).toBe("i3");
+    settle(db, S);
+    expect(stored(db).labels).toEqual(rebuilt(db).labels);
+  });
+
   it("walk: two groups walked at once are each finished", () => {
     const db = walking();
     addGroup(db, "h", "x");
