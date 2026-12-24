@@ -24,7 +24,7 @@ export interface CursorPages<Item> {
 }
 
 export function nextCursorOf(completeness: Completeness | undefined): string | undefined {
-  return completeness?.state === "partial" && "nextCursor" in completeness ? completeness.nextCursor : undefined;
+  return completeness && "nextCursor" in completeness ? completeness.nextCursor : undefined;
 }
 
 /**

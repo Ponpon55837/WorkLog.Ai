@@ -15,7 +15,7 @@ const windowPartial = {
   reason: "scan_window" as const,
   unresumable: { window: "knowledge.appliesTo.scan", examined: 2000, limit: 2000 },
 } satisfies ScanCompleteness;
-const pending: Completeness = { state: "pending", projection: "search" };
+const pending: Completeness = { state: "pending", projection: "search", reason: "behind" };
 
 describe("completeness contract", () => {
   it("treats an absent marker and complete as complete", () => {
@@ -36,8 +36,70 @@ describe("completeness contract", () => {
   });
 
   it("ranks pending above partial above complete", () => {
-    expect(combineCompleteness(pending, [windowPartial])).toBe(pending);
+    expect(combineCompleteness(pending, [windowPartial])).toEqual({
+      ...pending,
+      unresumable: windowPartial.unresumable,
+    });
     expect(combineCompleteness(COMPLETE, [windowPartial])).toBe(windowPartial);
+  });
+
+  it("is complete only when every part is, and keeps every window and the cursor of a pending merge", () => {
+    const reasons = ["newer_version", "rebuilding", "behind", "skipped"] as const;
+    const window = (side: number, index: number) => ({ window: `w${side}.${index}`, examined: 1, limit: 1 });
+    // Every kind a side can be: its own projection name, its own windows and, for the page, a cursor.
+    const kinds = (side: number, paged: boolean): Completeness[] => {
+      const windows = [
+        {},
+        { unresumable: window(side, 1) },
+        { unresumable: window(side, 1), alsoUnresumable: [window(side, 2)] },
+      ];
+      const cursors = paged ? [{}, { nextCursor: "c" }] : [{}];
+      return [
+        COMPLETE,
+        ...windows.slice(1).map((cut) => ({ state: "partial" as const, reason: "scan_window" as const, ...cut })),
+        ...(paged ? windows.map((cut) => ({ ...cursorPartial("c"), ...cut })) : []),
+        ...reasons.flatMap((reason) =>
+          windows.flatMap((cut) =>
+            cursors.map((cursor) => ({
+              state: "pending" as const,
+              projection: `p${side}.${reason}`,
+              reason,
+              ...cursor,
+              ...cut,
+            })),
+          ),
+        ),
+      ] as Completeness[];
+    };
+    const windowsIn = (value: Completeness) =>
+      value.state === "complete" || !("unresumable" in value) || !value.unresumable
+        ? []
+        : [value.unresumable, ...(value.alsoUnresumable ?? [])].map((cut) => cut.window);
+    const cursorIn = (value: Completeness) => ("nextCursor" in value ? value.nextCursor : undefined);
+    const check = (paged: Completeness, scans: Completeness[]) => {
+      const parts = [paged, ...scans];
+      const merged = combineCompleteness(paged, scans as ScanCompleteness[]);
+      const label = JSON.stringify(parts);
+      expect(isComplete(merged), label).toBe(parts.every(isComplete));
+      expect(windowsIn(merged).sort(), label).toEqual([...new Set(parts.flatMap(windowsIn))].sort());
+      expect(cursorIn(merged), label).toBe(cursorIn(paged));
+      const pendingParts = parts.filter((part) => part.state === "pending");
+      expect(merged.state === "pending", label).toBe(pendingParts.length > 0);
+      if (merged.state !== "pending") return;
+      const worst = reasons.find((reason) => pendingParts.some((part) => part.reason === reason));
+      expect(merged.reason, label).toBe(worst);
+      expect(
+        pendingParts.some((part) => part.reason === worst && part.projection === merged.projection),
+        label,
+      ).toBe(true);
+    };
+    for (const paged of kinds(0, true)) {
+      check(paged, []);
+      for (const first of kinds(1, false)) {
+        check(paged, [first]);
+        for (const second of kinds(2, false)) check(paged, [first, second]);
+      }
+    }
   });
 
   it("carries a scan window next to the page cursor instead of throwing", () => {

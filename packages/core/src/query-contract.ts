@@ -10,8 +10,24 @@ export interface UnresumableWindow {
   limit: number;
 }
 
+/** Why an answer may not reflect the facts yet, the most severe first: a merge of several keeps the first of these. */
+const PENDING_REASONS = ["newer_version", "rebuilding", "behind", "skipped"] as const;
+
+export type PendingReason = (typeof PENDING_REASONS)[number];
+
+/** A derived copy of the facts (`projection`) does not provably hold them all; the cuts and cursor of the read stay. */
+export interface PendingCompleteness {
+  state: "pending";
+  projection: string;
+  reason: PendingReason;
+  nextCursor?: string;
+  unresumable?: UnresumableWindow;
+  alsoUnresumable?: readonly UnresumableWindow[];
+}
+
 export type ScanCompleteness =
   | { state: "complete" }
+  | PendingCompleteness
   | {
       state: "partial";
       reason: "scan_window" | "work_budget";
@@ -34,7 +50,7 @@ export type Completeness =
       unresumable: UnresumableWindow;
       alsoUnresumable?: readonly UnresumableWindow[];
     }
-  | { state: "pending"; projection: string };
+  | PendingCompleteness;
 
 /**
  * One shape for every page. A result that is one list carries the list and its `completeness` at the top; a result
@@ -54,8 +70,19 @@ export function isComplete(value: Completeness | undefined): boolean {
 }
 
 function windowsOf(value: Completeness | ScanCompleteness): UnresumableWindow[] {
-  if (value.state !== "partial" || !("unresumable" in value) || value.unresumable === undefined) return [];
+  if (value.state === "complete" || !("unresumable" in value) || value.unresumable === undefined) return [];
   return [value.unresumable, ...(value.alsoUnresumable ?? [])];
+}
+
+/** Each window once, the first cut of it kept. */
+function distinctWindows(parts: readonly (Completeness | ScanCompleteness)[]): UnresumableWindow[] {
+  return parts
+    .flatMap(windowsOf)
+    .filter((window, index, all) => all.findIndex((other) => other.window === window.window) === index);
+}
+
+function windowFields([first, ...rest]: [UnresumableWindow, ...UnresumableWindow[]]) {
+  return rest.length > 0 ? { unresumable: first, alsoUnresumable: rest } : { unresumable: first };
 }
 
 /** The cut of one window in this completeness, or undefined when that window did not cut the read. */
@@ -66,22 +93,41 @@ export function windowCut(
   return value === undefined ? undefined : windowsOf(value).find((cut) => cut.window === window);
 }
 
-/** The page's own completeness plus every scan window hit on the way; at most one cursor exists, so this never throws. */
+function combinePending(
+  parts: readonly (Completeness | ScanCompleteness)[],
+  pending: readonly PendingCompleteness[],
+): PendingCompleteness {
+  const severity = (part: PendingCompleteness): number => PENDING_REASONS.indexOf(part.reason);
+  const [worst] = [...pending].sort((a, b) => severity(a) - severity(b)) as [PendingCompleteness];
+  const [nextCursor] = parts.flatMap((part) => ("nextCursor" in part && part.nextCursor ? [part.nextCursor] : []));
+  const windows = distinctWindows(parts);
+  return {
+    state: "pending",
+    projection: worst.projection,
+    reason: worst.reason,
+    ...(nextCursor ? { nextCursor } : {}),
+    ...(windows.length > 0 ? windowFields(windows as [UnresumableWindow, ...UnresumableWindow[]]) : {}),
+  };
+}
+
+/**
+ * The page's own completeness plus every scan on the way: complete only when every part is, pending when any part is.
+ * At most one cursor exists, so this never throws.
+ */
 export function combineCompleteness(paged: Completeness, scans: readonly ScanCompleteness[]): Completeness {
-  if (paged.state === "pending") return paged;
+  const parts = [paged, ...scans];
+  const pending = parts.filter((part) => part.state === "pending");
+  if (pending.length > 0) return combinePending(parts, pending);
   const hit = scans.filter((part) => part.state === "partial");
   if (hit.length === 0) return paged;
-  const windows = [...windowsOf(paged), ...hit.flatMap(windowsOf)].filter(
-    (window, index, all) => all.findIndex((other) => other.window === window.window) === index,
-  );
-  const [first, ...rest] = windows as [UnresumableWindow, ...UnresumableWindow[]];
-  const unresumable = rest.length > 0 ? { unresumable: first, alsoUnresumable: rest } : { unresumable: first };
+  const windows = distinctWindows([paged, ...hit]);
+  const unresumable = windowFields(windows as [UnresumableWindow, ...UnresumableWindow[]]);
   if (paged.state === "complete") {
     const scan = hit[0] as Extract<ScanCompleteness, { state: "partial" }>;
     return windows.length === 1 ? scan : { state: "partial", reason: scan.reason, ...unresumable };
   }
   if (windows.length === windowsOf(paged).length) return paged;
-  return { ...paged, ...unresumable };
+  return { ...(paged as Extract<Completeness, { state: "partial" }>), ...unresumable };
 }
 
 function isCompleteState(value: unknown): boolean {
