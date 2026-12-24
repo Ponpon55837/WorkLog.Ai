@@ -12,6 +12,8 @@ import { resetProjection } from "../../packages/storage/src/projector/projector.
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { world, type World } from "../helpers/file-history-world.js";
 import { all, run } from "../helpers/projector-toy.js";
@@ -182,6 +184,19 @@ describe("file history over the path tables: the one try to catch up", () => {
     }
   });
 
+  it("catch-up: a read-only store writes nothing and says behind", () => {
+    const t = store();
+    const file = (t.w.db.prepare("PRAGMA database_list").get() as { file: string }).file;
+    t.finalize(["a.ts"]);
+    const reader = new WorkIntelligenceStore(file, { mode: "read-only", expectedSchemaVersion: LATEST_SCHEMA_VERSION });
+    try {
+      const read = reader.getFileHistory({ projectRoot: t.p.root, paths: ["a.ts"] });
+      expect(read).toMatchObject({ completeness: pending("behind") });
+    } finally {
+      reader.close();
+    }
+  });
+
   it("catch-up: does not begin a build", () => {
     const t = store();
     t.finalize(["a.ts"]);
@@ -213,6 +228,71 @@ describe("file history over the path tables: which path an input means", () => {
     expect(ids(answer(`${t.p.root}/b.ts`))).toEqual([b]);
   });
 
+  it("candidates: a line suffix is dropped whole and never takes a folder with it", () => {
+    const { w, p, finalize, read } = setup();
+    const plain = finalize(["a"]);
+    const nested = finalize(["a#l1/b.ts"]);
+    const line = finalize(["src/c.ts"]);
+    w.settle();
+    expect(ids(read(["a#l1/b.ts:3"]).files[0])).toEqual([nested]);
+    expect(ids(read(["a#L1-L4"]).files[0])).toEqual([plain]);
+    expect(ids(read(["src/c.ts:12:3"]).files[0])).toEqual([line]);
+    expect(ids(read([`${p.name.toUpperCase()}/src/c.ts`]).files[0])).toEqual([line]);
+  });
+
+  it("budget: what is dropped is counted, a shortened page goes on, and the mark itself is within the budget", () => {
+    const { w, p, read, page } = setup();
+    const name = `src/${'"'.repeat(480)}.ts`;
+    const written = Array.from({ length: 14 }, (_, index) => {
+      const result = w.store.finalizeSession({
+        projectRoot: p.root,
+        idempotencyKey: `b${index}`,
+        title: '"\\'.repeat(50) + index,
+        summary: "Synthetic.",
+        completedAt: new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
+        changedFiles: [name],
+        changedFileChanges: [{ path: name, previousPath: `old/${'"'.repeat(55)}${index}`, status: "renamed" }],
+        verification: { status: "failed" },
+      });
+      if (result.outcome !== "finalized") throw new Error("Expected finalize");
+      return result.session.id;
+    }).reverse();
+    w.settle();
+    const first = read([name], { limit: 10 });
+    const file = first.files[0]!;
+    expect(first.budgetTrimmed).toBe(true);
+    expect(JSON.stringify(first).length).toBeLessThanOrEqual(4_000);
+    expect(file.recent.items.length).toBeLessThan(10);
+    expect(file.omitted).toEqual({
+      older: 14 - file.recent.items.length,
+      attention: 14 - file.recent.items.length - file.attention.length,
+    });
+    const seen = ids(file);
+    let completeness = file.recent.completeness;
+    let shortened = 0;
+    while (completeness.state !== "complete") {
+      const next = page([name], cursorOf(completeness), { limit: 10 });
+      if (next.budgetTrimmed && next.items.length < 10) shortened += 1;
+      seen.push(...next.items.map((item) => item.id));
+      completeness = next.completeness;
+    }
+    expect(shortened).toBeGreaterThan(0);
+    expect(seen).toEqual(written);
+  });
+
+  it("totals: the first and last dates are in order, and 20 files are no broad change yet", () => {
+    const { w, finalize, read } = setup();
+    const files = (count: number) => ["src/a.ts", ...Array.from({ length: count - 1 }, (_, n) => `src/f${n}.ts`)];
+    finalize(files(20), { at: 1 });
+    finalize(files(21), { at: 5 });
+    w.settle();
+    expect(read(["src/a.ts"]).files[0]!.totals).toMatchObject({
+      firstAt: "2026-01-01T12:00:00.000Z",
+      lastAt: "2026-01-05T12:00:00.000Z",
+      broadChanges: 1,
+    });
+  });
+
   it("candidates: an empty input or the root itself has no record, and one path is answered once", () => {
     const t = setup();
     t.finalize(["a.ts"]);
@@ -222,6 +302,32 @@ describe("file history over the path tables: which path an input means", () => {
     }
     expect(t.read(["a.ts", "A.ts", "a.ts:3"]).files).toHaveLength(1);
     expect(t.read(["a.ts", "A.ts"], { match: "exact" }).files).toHaveLength(2);
+  });
+
+  it("candidates: a stored name that ends in a line, asked with the project's name", () => {
+    const t = setup();
+    const id = t.finalize(["notes:12"]);
+    t.w.settle();
+    expect(ids(t.read(["p1/notes:12"]).files[0])).toEqual([id]);
+  });
+
+  it("knowledge: appliesTo is still matched by the normalized key, not by the path that was answered", () => {
+    const t = setup();
+    const rule = (key: string, appliesTo: string) =>
+      t.w.store.recordKnowledge({
+        projectRoot: t.p.root,
+        idempotencyKey: key,
+        kind: "gotcha",
+        title: key,
+        body: "A rule.",
+        appliesTo: [appliesTo],
+      });
+    rule("decomposed", "src/cafe\u0301.ts");
+    rule("plain", "src/a.ts");
+    t.w.settle();
+    const titles = (path: string) => t.read([path]).knowledge.map((each) => each.title);
+    expect(titles("src/cafe\u0301.ts")).toEqual(["decomposed"]);
+    expect(titles("src/a.ts:12")).toEqual(["plain"]);
   });
 
   it("cursor: the path it was made for goes on, whatever appears or leaves between the pages", () => {
@@ -330,6 +436,77 @@ describe("file history over the path tables: cost", () => {
       expect(large.slice(0, 2)).toEqual(small.slice(0, 2));
     },
   );
+});
+
+describe("file history over the path tables: hints and spellings in a bounded answer", () => {
+  it("hint: a rename list above the bound is told as omitted and not read", () => {
+    const t = setup();
+    const id = t.finalize(["a.ts"]);
+    const long = Array.from({ length: 300 }, (_, i) => ({ path: `${"x".repeat(900)}${i}`, status: "modified" }));
+    run(t.w.db, "UPDATE sessions SET changed_file_changes_json = ? WHERE id = ?", JSON.stringify(long), id);
+    t.w.settle();
+    expect(t.read(["a.ts"]).files[0]!.recent.items[0]!.renamedFrom).toEqual({ omitted: true });
+  });
+
+  it("hint: a long one is whole while the answer has room and omitted in the shortest text", () => {
+    const t = setup();
+    const from = `src/${"deep-".repeat(180)}/old.ts`;
+    const rename = (id: string) =>
+      run(
+        t.w.db,
+        "UPDATE sessions SET changed_file_changes_json = ? WHERE id = ?",
+        JSON.stringify([{ path: "a.ts", previousPath: from, status: "renamed" }]),
+        id,
+      );
+    rename(t.finalize(["a.ts"]));
+    t.w.settle();
+    expect(t.read(["a.ts"]).files[0]!.recent.items[0]!.renamedFrom).toEqual({
+      previousPaths: [from],
+      uncertain: false,
+    });
+    for (let i = 0; i < 4; i += 1) rename(t.finalize(["a.ts"]));
+    t.w.settle();
+    const answer = t.read(["a.ts"]);
+    expect(JSON.stringify(answer).length).toBeLessThanOrEqual(4_000);
+    expect(answer.budgetTrimmed).toBe(true);
+    expect(answer.files[0]!.recent.items[0]!.renamedFrom).toEqual({ omitted: true });
+  });
+
+  it("spellings: the most used five, then only that there are more", () => {
+    const t = setup();
+    for (const path of ["aa.ts", "aA.ts", "Aa.ts", "AA.ts", "aa.Ts", "aa.tS", "aa.TS"]) t.finalize([path]);
+    t.finalize(["aa.ts"]);
+    t.w.settle();
+    const file = t.read(["aa.ts"]).files[0]!;
+    expect([file.totals.sessions, file.spellings!.length, file.moreSpellings]).toEqual([8, 5, true]);
+    expect(file.spellings![0]).toEqual({ path: "aa.ts", sessions: 2 });
+    expect(t.read(["aa.ts"], { match: "exact" }).files[0]!.spellings).toBeUndefined();
+  });
+
+  it("spellings: a Session's second spelling of a key is listed, though it is no member row", () => {
+    const t = setup();
+    t.finalize(["docs/README.md", "docs/readme.md"]);
+    t.w.settle();
+    expect(t.read(["docs/readme.md"]).files[0]).toMatchObject({
+      totals: { sessions: 1 },
+      spellings: [
+        { path: "docs/README.md", sessions: 1 },
+        { path: "docs/readme.md", sessions: 1 },
+      ],
+    });
+  });
+
+  it("spellings: long ones leave the answer within its budget", () => {
+    const t = setup();
+    const long = "d".repeat(990);
+    for (const name of ["aa.ts", "aA.ts", "Aa.ts", "AA.ts", "aa.Ts"]) t.finalize([`${long}/${name}`]);
+    t.w.settle();
+    const answer = t.read([`${"d".repeat(450)}`]);
+    expect(answer.files[0]!.totals.sessions).toBe(0);
+    const full = t.read([`${long}/aa.ts`]);
+    expect(full.files[0]!.moreSpellings).toBe(true);
+    expect(JSON.stringify(full).length).toBeLessThanOrEqual(4_000);
+  });
 });
 
 describe("file history over the path tables: the product store", () => {

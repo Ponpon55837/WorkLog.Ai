@@ -80,7 +80,7 @@ function verificationStatus(text: unknown, skips: Set<SkipReason>): Verification
 }
 
 /** A rename list element's two ends, or undefined when either is no path: then neither is taken. */
-function renameEnds(item: unknown): { to: string; from?: string; renamed: boolean } | undefined {
+export function renameEnds(item: unknown): { to: string; from?: string; renamed: boolean } | undefined {
   const { path, previousPath, status } = (item ?? {}) as { path?: unknown; previousPath?: unknown; status?: unknown };
   if (typeof path !== "string" || (previousPath !== undefined && typeof previousPath !== "string")) return undefined;
   const to = pathExact(path);

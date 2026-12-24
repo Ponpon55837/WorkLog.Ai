@@ -247,12 +247,13 @@ MCP client 的 stdio 設定可使用：
 
 ## `work_get_file_history`
 
-修改檔案前先查它的過去：對 tracked 專案的 1–3 個 repository 相對路徑，列出所有未作廢、且記錄的 `changedFiles` 含有該路徑的 Session。只採用已記錄的關聯（`relation: "changed_files"`），不推論同時修改或相似檔名。路徑比對規則與 changed files 索引相同：接受 `/` 或 `\` 分隔、忽略大小寫、去掉 `./`；絕對路徑、`~`、磁碟代號與 `..` 段落會被拒絕。只讀資料庫中的記錄，不讀 worktree；非「記錄中」的專案安靜略過（`outcome: "skipped"`）。
+修改檔案前先查它的過去：對 tracked 專案的 1–3 個 repository 相對路徑，列出所有未作廢、且記錄的 `changedFiles` 或改名清單（新舊兩端）含有該路徑的 Session。只採用已記錄的關聯（`relation: "changed_files"`），不推論同時修改或相似檔名。接受 `/` 或 `\` 分隔，去掉 `./`；大小寫與 Unicode 組合由 `match` 決定；絕對路徑、`~`、磁碟代號與 `..` 段落會被拒絕。只讀資料庫中的記錄，不讀 worktree；非「記錄中」的專案安靜略過（`outcome: "skipped"`）。
 
 | 參數 | 說明 |
 | --- | --- |
 | `projectRoot` | 必填，先通過 policy gate |
 | `paths` | 1–3 個 repository 相對路徑，每個最多 500 字元 |
+| `match` | `key`（預設）：忽略大小寫與 Unicode 組合；照原字串沒有紀錄時，依序試去掉開頭的專案名、結尾的 `:行號` 或 `#L行號`。`exact`：只比對這一種拼法 |
 | `limit` | 每個路徑回傳的最新 Session 數，1–10，預設 5 |
 | `cursor` | 上一次回應的 `recent.completeness.nextCursor`（或分頁回應的 `completeness.nextCursor`），讀取更早的 Session；只能搭配單一路徑 |
 
@@ -260,15 +261,19 @@ MCP client 的 stdio 設定可使用：
 
 | 欄位 | 內容 |
 | --- | --- |
+| `resolved` | 實際回答的路徑，只在和輸入不同時出現 |
+| `spellings` | `match: "key"` 把不只一種拼法合在一起時，列出各拼法與 Session 數，最多 5 種；還有更多時帶 `moreSpellings: true` |
 | `totals` | 整段歷史：`sessions`、`firstAt`／`lastAt`、依驗證狀態計數的 `verification`、有 decisions 的 Session 數 `withDecisions`、這些 Session 產生且仍 pending 的未結項 `pendingItems`、changed files 超過 20 個的 `broadChanges` |
-| `recent` | 最新的 Session 摘要，是一頁（`items` 與 `completeness`），新到舊（完成時間相同時依寫入順序）：`id`、`completedAt`、`title`、`verificationStatus`、前兩條 decisions 與 pending 未結項（`id`＋縮短的文字），其餘以 `decisionsOmitted`／`pendingItemsOmitted` 計數，有縮短時 `truncated: true` |
+| `recent` | 最新的 Session 摘要，是一頁（`items` 與 `completeness`），新到舊（完成時間相同時依寫入順序）：`id`、`completedAt`、`title`、`verificationStatus`、前兩條 decisions 與 pending 未結項（`id`＋縮短的文字），其餘以 `decisionsOmitted`／`pendingItemsOmitted` 計數，有縮短時 `truncated: true`。這筆 Session 把別的檔案改名成這個路徑時帶 `renamedFrom`：`previousPaths` 是原本的路徑，來源不只一個或和其他改名相連時 `uncertain: true`；清單太長或放不下時是 `omitted: true` |
 | `attention` | 比 `recent` 更早、驗證 `failed` 或 `not_run` 的 Session，最多 3 筆 |
 | `omitted` | `older`：比 `recent` 最後一筆更早的 Session 數；`attention`：未列出的更早失敗／未執行 Session 數 |
 | `recent.completeness` | 還有更早的 Session 時為 `partial`（`reason: "page_limit"`）並帶 `nextCursor`；以相同單一路徑帶回 `cursor` 分頁 |
 
+頂層與各頁的 `completeness` 是 `pending`（`projection: "session_paths"`）時，路徑索引還沒收進全部變更：`behind`（剛寫入的還沒趕上）與 `skipped`（有 Session 的檔案清單太大或讀不出來，沒有收進索引）仍會列出 Session，但計數可能有出入；`rebuilding`（升級後正在建立，稍後再讀）與 `newer_version`（資料庫由較新的版本建立，請更新 App）不列 Session，續頁保留原本的 cursor。
+
 頂層 `knowledge`（要改的檔案在開始之後才知道時，再呼叫一次即可補到）列出 `appliesTo` 涵蓋任一路徑的 active Knowledge（`type`、`id`、`title`，最多 5 筆，其餘以 `knowledgeOmitted` 計數），比對規則與 `work_recall`、`work_get_context`（帶 `paths` 時）及 `work_search_knowledge` 寬鬆備援的 `appliesTo` 比對相同（glob、完全相同、路徑尾段、目錄）；比對預算用完時停止掃描並帶 `completeness`；1.8.0 起，帶 `appliesTo` 的 Knowledge 超過最新的 2,000 筆時也一樣，兩種情況都是（`partial`，`unresumable.window` 為 `knowledge.appliesTo.scan`，視窗截斷時 `reason` 為 `scan_window`，預算用完時是表示工作預算的值），這時 `knowledge` 是空的也不代表沒有涵蓋此檔的 Knowledge。超過寫入上限（30 筆、每筆 1,000 字元）的已存 `appliesTo` 項目（匯入或較舊的資料）也照常比對（1.8.0 起）；只有手動改過資料庫、大於讀入上限的清單不讀，`completeness` 另列視窗 `knowledge.appliesToRowBytes`，換路徑或重試結果相同。沒有 `completeness` 欄位代表最新的 2,000 筆之外沒有其他帶 `appliesTo` 的 Knowledge，而且全部比對過。回應上限為單一路徑 4,000 字元、每多一個路徑再加 3,000 字元；超過時依序縮短文字、只保留 id 與計數，最後才捨棄最舊的摘要，並標示 `budgetTrimmed: true`，計數與 cursor 仍然完整（cursor 接在最後一筆留下的摘要之後）。
 
-帶 `cursor` 的呼叫只回傳該路徑接下來的一頁：`outcome: "file_history_page"`、`path`、`items`（摘要格式同 `recent`）與 `completeness`，不含 `totals`、`attention`、`omitted` 與 `knowledge`（這些屬於第一次讀取）；同樣受單一路徑 4,000 字元上限約束，必要時縮短文字或少回幾筆並標示 `budgetTrimmed: true`。cursor 綁定專案與正規化後的路徑，帶到其他路徑、其他專案或被改動時回傳 `outcome: "invalid_cursor"`。1.8.0 以前的 cursor（`nextCursor`）不再接受。`readWith: "work_get_session"` 搭配 `readArguments: { view: "handoff" }`：以 handoff 精準讀取 Session，每個變更路徑只列一次。
+帶 `cursor` 的呼叫只回傳該路徑接下來的一頁：`outcome: "file_history_page"`、`path`、`items`（摘要格式同 `recent`）與 `completeness`，不含 `totals`、`attention`、`omitted` 與 `knowledge`（這些屬於第一次讀取）；同樣受單一路徑 4,000 字元上限約束，必要時縮短文字或少回幾筆並標示 `budgetTrimmed: true`。cursor 綁定專案、`match` 與比對到的路徑，帶到其他路徑、其他專案、另一種 `match` 或被改動時回傳 `outcome: "invalid_cursor"`。1.8.0 以前的 cursor（`nextCursor`）不再接受。`readWith: "work_get_session"` 搭配 `readArguments: { view: "handoff" }`：以 handoff 精準讀取 Session，每個變更路徑只列一次。
 
 ```json
 { "projectRoot": "C:\\work\\assistant", "paths": ["src/report/range.ts"] }

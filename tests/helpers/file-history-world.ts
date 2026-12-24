@@ -72,8 +72,54 @@ export interface Truth {
   readonly withDecisions: number;
   readonly pendingItems: number;
   readonly broadChanges: number;
+  /** The recorded spellings of the key, the most used first, when there is more than one; `key` mode only. */
+  readonly spellings: Array<{ path: string; sessions: number }>;
+  /** Per member Session, what its renames brought into the path. */
+  readonly hints: Map<string, { previousPaths: string[]; uncertain: boolean }>;
   /** No Session of the project was passed over. */
   readonly complete: boolean;
+}
+
+const bytes = (a: string, b: string): number => Buffer.compare(Buffer.from(a), Buffer.from(b));
+const keyOf = (path: string): string => path.normalize("NFC").toLowerCase().normalize("NFC");
+
+/** Backslashes to `/`, runs of `/` to one, a leading `./` and a trailing `/` off. */
+function spelled(path: string): string {
+  return path
+    .split("\\")
+    .join("/")
+    .split(/\/+/)
+    .join("/")
+    .replace(/^(\.\/)+/, "")
+    .replace(/\/$/, "");
+}
+
+/**
+ * The previous paths of one Session's renames into `match`. Uncertain with several sources, or when a rename into the
+ * path shares a file with another rename of the Session: the record holds no order.
+ */
+function hintOf(changesJson: string, mode: "key" | "exact", match: string) {
+  let list: unknown;
+  try {
+    list = JSON.parse(changesJson);
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(list)) return undefined;
+  const same = mode === "exact" ? (path: string) => path : keyOf;
+  const renames: Array<{ from: string; to: string }> = [];
+  for (const item of list as Array<{ path?: unknown; previousPath?: unknown; status?: unknown } | null>) {
+    if (item?.status !== "renamed" || typeof item.path !== "string" || typeof item.previousPath !== "string") continue;
+    const [from, to] = [spelled(item.previousPath), spelled(item.path)];
+    if (from && to && same(from) !== same(to)) renames.push({ from, to });
+  }
+  const into = renames.filter((rename) => same(rename.to) === match);
+  if (into.length === 0) return undefined;
+  const previousPaths = [...new Set(into.map((rename) => rename.from))].sort(bytes);
+  const chained = into.some((edge) =>
+    renames.some((other) => same(other.to) === same(edge.from) || same(other.from) === same(edge.to)),
+  );
+  return { previousPaths, uncertain: previousPaths.length > 1 || chained };
 }
 
 /** The Sessions of one path (`match`: the key in `key` mode, the spelling in `exact`) as the facts give them. */
@@ -104,8 +150,29 @@ export function truthOf(db: DatabaseSync, projectId: string, mode: "key" | "exac
     db,
     "SELECT source_session_id FROM outstanding_items WHERE status = 'pending'",
   ).filter((row) => ids.has(row.source_session_id));
+  const spellings = new Map<string, number>();
+  for (const row of truth.rows) {
+    if (mode !== "key" || row.project_id !== projectId || row.path_key !== match) continue;
+    spellings.set(row.path_exact as string, (spellings.get(row.path_exact as string) ?? 0) + 1);
+  }
+  const hints: Truth["hints"] = new Map();
+  for (const row of all<{ id: string; changes: string }>(
+    db,
+    "SELECT id, changed_file_changes_json AS changes FROM sessions",
+  )) {
+    const hint = ids.has(row.id) ? hintOf(row.changes, mode, match) : undefined;
+    if (hint) hints.set(row.id, hint);
+  }
   return {
     members,
+    spellings:
+      spellings.size > 1
+        ? [...spellings]
+            .map(([path, sessions]) => ({ path, sessions }))
+            .sort((a, b) => b.sessions - a.sessions || bytes(a.path, b.path))
+            .slice(0, 5)
+        : [],
+    hints,
     verification,
     withDecisions: decided.length,
     pendingItems: pending.length,
