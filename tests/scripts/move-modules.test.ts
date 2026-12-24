@@ -131,6 +131,7 @@ describe("move-modules", () => {
       `src/two/deep/beta.js";`,
       `src/gamma.js";`,
     ],
+    ["a bare file name left as it was", "packages/storage/bench/run.mjs", `"two/deep/beta.js"`, `"beta.js"`],
     ["a listed path that no longer exists", "lists.json", "src/two/deep/beta.ts", "src/two/beta.ts"],
     ["a change that is not a path", `${SRC}/one/alpha.ts`, "export const alpha", "export let alpha"],
   ])("fails the verification on %s", (_name, path, from, to) => {

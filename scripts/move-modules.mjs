@@ -3,7 +3,7 @@
  * Moves flat source files of one package into folders and rewrites every reference to them (#659, phase 5).
  *
  *   node scripts/move-modules.mjs apply  --table <file> [--root <repo>] [--src <dir>]
- *   node scripts/move-modules.mjs verify --base <git ref> [--root <repo>]
+ *   node scripts/move-modules.mjs verify --base <git ref> [--root <repo>] [--src <dir>]
  *
  * The table holds one `<file name><TAB><folder>` row per line. `apply` is idempotent. `verify` shares no code with the
  * rewrite: it finds references with a regular expression over the raw text and resolves them with TypeScript.
@@ -298,7 +298,7 @@ function snapshot(root, ref) {
 }
 
 /** multiset of "importer file name -> target file name" over every relative or `packages/…` path, plus the misses. */
-function referencesOf(tree) {
+function referencesOf(tree, src) {
   const base = "/repository/";
   const files = new Set(tree.files);
   const folders = new Set();
@@ -335,6 +335,13 @@ function referencesOf(tree) {
     if (RECORDS.test(file)) continue;
     // A comment line names a path for a reader; `apply` lists those and leaves them.
     const loaded = CODE.test(file) ? text.replace(/^\s*(?:\*|\/\/|\/\*).*$/gm, "") : text;
+    // Lists also name files relative to the source folder ("x.ts", "dist" + "x.js"), in files that name that folder.
+    const nearSource = file.startsWith(`${posix.dirname(src)}/`) || /storage["'`,\s/]+(?:src|dist)\b/.test(text);
+    if (nearSource)
+      for (const [, , path] of loaded.matchAll(/(["'`])([\w-]+(?:\/[\w-]+)*\.(?:ts|js))\1/g)) {
+        const target = `${src}/${path.replace(/\.js$/, ".ts")}`;
+        if (files.has(target)) count(`${name} -> ${posix.basename(target)}`);
+      }
     for (const [path] of loaded.matchAll(/(?<![\w-])packages\/[\w-]+\/(?:src|dist)\/[\w./-]*?\.(?:ts|js)(?![\w-])/g)) {
       const target = files.has(path) ? path : files.has(built(path)) ? built(path) : undefined;
       if (target) count(`${name} -> ${posix.basename(target)}`);
@@ -379,12 +386,12 @@ function skeleton(file, text) {
   return `${tokens.join(" ")}\n${[...comments.values()].join("\n")}`;
 }
 
-function verify(root, ref) {
+function verify(root, src, ref) {
   const before = snapshot(root, ref);
   const after = snapshot(root);
   const problems = [];
-  const old = referencesOf(before);
-  const now = referencesOf(after);
+  const old = referencesOf(before, src);
+  const now = referencesOf(after, src);
   for (const key of new Set([...old.found.keys(), ...now.found.keys()])) {
     const [was, is] = [old.found.get(key) ?? 0, now.found.get(key) ?? 0];
     if (was !== is) problems.push(`target\t${key}\t${was} -> ${is}`);
@@ -425,9 +432,13 @@ const option = (name, fallback) => {
 };
 try {
   const root = resolve(option("root", process.cwd()));
-  if (command === "apply" && option("table")) apply(root, option("src", "packages/storage/src"), option("table"));
-  else if (command === "verify" && option("base")) verify(root, option("base"));
-  else throw new UsageError("Use: apply --table <file> [--src <dir>] | verify --base <ref>; both take --root <repo>");
+  const src = option("src", "packages/storage/src");
+  if (command === "apply" && option("table")) apply(root, src, option("table"));
+  else if (command === "verify" && option("base")) verify(root, src, option("base"));
+  else
+    throw new UsageError(
+      "Use: apply --table <file> [--src <dir>] | verify --base <ref>; both take --root <repo> and --src <dir>",
+    );
 } catch (error) {
   if (!(error instanceof UsageError)) throw error;
   console.error(error.message);
