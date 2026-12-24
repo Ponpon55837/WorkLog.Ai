@@ -147,7 +147,13 @@ async function seed(databasePath, truthPath, sessionTotal, instances, benignTouc
     // Lifecycle contradiction: the archived predecessor is restored while its successor is active.
     const badOld = record({ kind: "decision", title: title("Lifecycle bad"), body: body() });
     const badNew = record({ kind: "decision", title: title("Lifecycle bad"), body: body(), supersedesId: badOld });
-    later.push(() => store.updateKnowledge({ projectRoot: root, knowledgeId: badOld, status: "active" }));
+    // The product refuses this restore (superseded_by_active), so the row is written as an older release left it.
+    later.push(() => {
+      const db = new DatabaseSync(databasePath);
+      db.exec("DELETE FROM search_dirty");
+      db.prepare("UPDATE knowledge SET status = 'active' WHERE id = ?").run(badOld);
+      db.close();
+    });
     plant("lifecycle_supersede_conflict", badNew, { existingExpected: false });
 
     if (i % 5 === 0) {

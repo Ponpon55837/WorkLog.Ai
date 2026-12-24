@@ -287,8 +287,8 @@ function replay(project, sessions, audits) {
       service.inferredKnowledge = (...args) => {
         for (const id of args[2]) capture.firstRoundIds.add(id);
         const result = servicePrototype.inferredKnowledge.apply(service, args);
-        capture.candidates = result.items;
-        capture.matched = result.matchedIds;
+        capture.candidates = result.matches.items;
+        capture.matched = result.matches.matchedIds;
         return result;
       };
       search.knowledgeForWeightedPaths = (...args) => {

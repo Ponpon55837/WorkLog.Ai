@@ -64,8 +64,12 @@ const SERVICES = {
     create: (m, project) => m.store.requestKnowledgeCandidates(project.root),
     read: (m, requestId) => m.store.getKnowledgeCandidateContext({ requestId }),
     submit(m, requestId) {
-      const { request, sessions } = m.store.getKnowledgeCandidateContext({ requestId });
-      const [sourceSessionId] = request?.sourceSessionIds ?? sessions.map(({ id }) => id);
+      m.store.getKnowledgeCandidateContext({ requestId });
+      // A closed request answers without its sources, so they come from the row.
+      const { ids } = m.db
+        .prepare("SELECT source_session_ids_json AS ids FROM knowledge_candidate_requests WHERE id = ?")
+        .get(requestId);
+      const [sourceSessionId] = JSON.parse(ids);
       const text = { title: FICTIONAL, body: FICTIONAL, rationale: FICTIONAL };
       const candidate = { sourceSessionId, kind: "gotcha", ...text, tags: [], references: [], appliesTo: [] };
       return m.store.submitKnowledgeCandidates({ requestId, candidates: [candidate] });

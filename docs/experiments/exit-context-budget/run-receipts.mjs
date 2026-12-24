@@ -342,7 +342,8 @@ const OPERATIONS = {
           const sessionId = world.finalize("evidence").id;
           const args = { sessionId, kind: "test", reference: "ref" };
           world.store.attachEvidence({ ...args, summary: "short" });
-          return [world.imported(setAll("evidence", "summary", "s".repeat(LONG))), args];
+          // A repeat with other content is refused, so a stored summary this wide is never answered back.
+          return [world.imported(setAll("evidence", "summary", "s".repeat(LONG))), args, "idempotency_conflict"];
         },
         "projects.id": async (world) => {
           const sessionId = world.finalize("evidence").id;
@@ -518,9 +519,9 @@ for (const [operation, shapes] of Object.entries(OPERATIONS))
     for (const [key, prepare] of Object.entries(imports)) {
       at(`${label}, ${key}`);
       const size = await inWorld(async (world) => {
-        const [target, args] = await prepare(world);
+        const [target, args, outcome = answer.json?.outcome] = await prepare(world);
         const { size: characters, json } = await target.call(operation, args);
-        if (json?.outcome !== answer.json?.outcome && !/outstanding/.test(operation))
+        if (json?.outcome !== outcome && !/outstanding/.test(operation))
           throw new Error(`${label}, ${key}: answered ${json?.outcome}, so nothing was measured`);
         return characters;
       });

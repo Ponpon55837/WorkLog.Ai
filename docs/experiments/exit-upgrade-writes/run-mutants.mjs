@@ -7,7 +7,7 @@ const [UPGRADED, KIND, FAILED, RETRIED] = INVARIANTS;
 /** [the patch, the entries it is run on, the invariant that must turn red (none for the control)] */
 const MUTANTS = [
   [undefined, ["mcp", "rest"], undefined],
-  ["empty-print-conflicts", ["mcp", "rest"], KIND],
+  ["finished-without-print-replays", ["mcp", "rest"], KIND],
   ["empty-print-replays", ["mcp", "rest"], KIND],
   ["upgrade-fills-print", ["mcp", "rest"], UPGRADED],
   ["failure-is-committed", ["mcp", "rest"], FAILED],

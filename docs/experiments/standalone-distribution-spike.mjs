@@ -63,7 +63,7 @@ if (!Number.isInteger(port) || port === 3210 || port < 1024 || port > 65535) {
 }
 
 const SERVER_ENTRIES = ["index", "cli", "doctor", "setup-agents", "service-cli"];
-const MCP_ENTRIES = ["index", "finalize-reminder", "codex-finalize-reminder"];
+const MCP_ENTRIES = ["launcher", "index", "finalize-reminder", "codex-finalize-reminder"];
 const AGENT_RESOURCES = [
   ".agents/skills/work-intelligence/SKILL.md",
   "docs/work-record-and-report-format.md",
@@ -190,6 +190,7 @@ function externalImports(metafiles) {
   return [...found].sort();
 }
 
+const ENGINES = JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8")).engines.node;
 async function buildBundle() {
   rmSync(outputRoot, { recursive: true, force: true });
   const version = JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8")).version;
@@ -215,7 +216,7 @@ async function buildBundle() {
   // libexec keeps the repository layout because APP_VERSION, agent resources and the doctor read relative paths.
   writeFileSync(
     join(libexec, "package.json"),
-    `${JSON.stringify({ name: "work-intelligence-libexec", version, private: true, type: "module" }, null, 2)}\n`,
+    `${JSON.stringify({ name: "work-intelligence-libexec", version, private: true, type: "module", engines: { node: ENGINES } }, null, 2)}\n`,
   );
   for (const file of AGENT_RESOURCES) {
     mkdirSync(dirname(join(libexec, file)), { recursive: true });
@@ -300,7 +301,7 @@ async function waitForHealth(portNumber, child, timeoutMs = 20000) {
 function killTree(child) {
   if (child.exitCode !== null || child.pid === undefined) return;
   if (isWindows) spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
-  else child.kill("SIGTERM");
+  else process.kill(-child.pid, "SIGTERM");
 }
 
 function waitForExit(child, timeoutMs = 5000) {
@@ -331,6 +332,7 @@ function runSync(command, commandArgs, options = {}) {
     timeout: 120000,
     shell,
     windowsHide: true,
+    detached: !isWindows,
     ...options,
   });
   return {
@@ -370,6 +372,7 @@ async function startAndCheck(label, command, commandArgs, environment, results, 
     env: environment,
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
+    detached: !isWindows,
     shell,
     ...spawnOptions,
   });
@@ -399,7 +402,7 @@ async function startAndCheck(label, command, commandArgs, environment, results, 
 
 /** One MCP stdio session over newline-delimited JSON-RPC: initialize, tools/list, a read-only tool, a resource read. */
 async function mcpSession(nodeArgs, environment, projectRoot) {
-  const child = spawn(process.execPath, nodeArgs, { env: environment, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  const child = spawn(process.execPath, nodeArgs, { env: environment, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: !isWindows });
   let stderr = "";
   child.stderr.on("data", (chunk) => (stderr += chunk));
   const pending = new Map();
@@ -567,7 +570,7 @@ async function verify(built) {
     const harness = join(temp, "apply-agent-setup.mjs");
     await build({
       stdin: {
-        contents: `import { createAgentSetupPlan, applyAgentSetupPlan } from ${JSON.stringify(join(repositoryRoot, "apps/server/src/agent-setup.ts"))};
+        contents: `import { createAgentSetupPlan, applyAgentSetupPlan } from ${JSON.stringify(join(repositoryRoot, "packages/agent-setup/src/index.ts"))};
 const plan = createAgentSetupPlan({ homeDirectory: ${JSON.stringify(home)}, repositoryRoot: ${JSON.stringify(libexec)}, codexHomeDirectory: ${JSON.stringify(join(home, ".codex"))}, claudeConfigDirectory: ${JSON.stringify(join(home, ".claude"))} });
 console.log(JSON.stringify({ conflicts: plan.conflicts, mutations: plan.mutations.length }));
 const result = applyAgentSetupPlan(plan);
@@ -587,7 +590,7 @@ console.log(JSON.stringify({ applied: result.applied, error: result.error }));`,
     const applied = runSync(process.execPath, [harness], { env: baseEnvironment, cwd: temp });
     const claudeJson = existsSync(join(home, ".claude.json")) ? readFileSync(join(home, ".claude.json"), "utf8") : "";
     const codexToml = existsSync(join(home, ".codex", "config.toml")) ? readFileSync(join(home, ".codex", "config.toml"), "utf8") : "";
-    const registered = /libexec(?:\\\\|\\|\/)+apps(?:\\\\|\\|\/)+mcp(?:\\\\|\\|\/)+dist(?:\\\\|\\|\/)+index\.js/.test(
+    const registered = /libexec(?:\\\\|\\|\/)+apps(?:\\\\|\\|\/)+mcp(?:\\\\|\\|\/)+dist(?:\\\\|\\|\/)+(?:index|launcher)\.js/.test(
       claudeJson + codexToml,
     );
     results.push({

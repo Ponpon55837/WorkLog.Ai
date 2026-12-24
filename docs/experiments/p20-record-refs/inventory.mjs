@@ -47,6 +47,8 @@ export const REFERENCES = [
   ["evidence.reference", "exclude", "自由文字", "store.ts", "Session 詳情", "", "evidence", "檔案、commit 或網址；若要收議題號碼，設計須先寫明"],
   ["knowledge_pages.checked_through_session_id", "exclude", "純 id，刪除時 SET NULL", "knowledge-page-service.ts", "新 Session 數", "", "", CURSOR],
   ["knowledge_pages.covered_through_session_id", "exclude", "純 id，無外鍵", "knowledge-page-service.ts", "新 Session 數", "", "", CURSOR],
+  ["knowledge_page_versions.read_from_session_id", "exclude", "純 id，無外鍵", "knowledge-page-service.ts", "新 Session 數", "", "", CURSOR],
+  ["knowledge_pages.review_basis_json", "exclude", "JSON 內巢狀：cited[]、linked[]", "knowledge-page-progress.ts；knowledge-page-service.ts", "新 Session 數", "", "", CURSOR],
   ["knowledge_page_versions.page_id", "exclude", "純 id", "knowledge-page-service.ts", "版本清單", "", "", "頁面自己的歷史列"],
   ["knowledge_page_versions.sections_json", "exclude", "JSON 內巢狀：[].sourceSessionIds[]", "knowledge-page-service.ts", "版本比對", "", "", HISTORY],
   ["knowledge_audit.knowledge_id", "exclude", "純 id", "knowledge-service.ts", "知識歷史", "", "", AUDIT],
@@ -164,7 +166,7 @@ export const NOT_A_REFERENCE = {
   knowledge_page_deletion_audit:
     "id deleted_at project_id deleted_counts_json",
   knowledge_page_versions:
-    "id project_id version title question author idempotency_key created_at walk_seq",
+    "id project_id version title question author idempotency_key created_at walk_seq read_from_completed_at",
   knowledge_pages:
     "id project_id slug title question version sourced_through update_requested_at last_author created_at updated_at covered_through_completed_at reviewed_through_revision",
   metadata_backfill_requests:
@@ -182,7 +184,7 @@ export const NOT_A_REFERENCE = {
   outstanding_item_events:
     "id project_id from_status to_status source created_at",
   outstanding_items:
-    "id project_id position status created_at updated_at walk_seq",
+    "id project_id position status created_at updated_at walk_seq retired_at",
   project_data_import_audits:
     "id source_digest imported_at additions_json skipped_json conflicts_json remapped_paths_json",
   project_deletion_audit:
@@ -238,7 +240,7 @@ export const NOT_A_REFERENCE = {
   session_work_summary_updates:
     "id idempotency_key mode work_summary_json previous_work_summary_json resulting_work_summary_json created_at",
   sessions:
-    "id project_id external_session_id idempotency_key title summary work_summary_json status execution_status completed_at created_at commit_sha git_branch changed_files_json changed_files_provenance_json changed_file_changes_json verification_json voided_at void_reason started_at updated_at changed_files_confirmed redaction_count agent_client agent_model content_updated_at receipt_revision walk_seq change_seq checkout",
+    "id project_id external_session_id idempotency_key title summary work_summary_json status execution_status completed_at created_at commit_sha git_branch changed_files_json changed_files_provenance_json changed_file_changes_json verification_json voided_at void_reason started_at updated_at changed_files_confirmed redaction_count agent_client agent_model content_updated_at receipt_revision walk_seq change_seq checkout request_fingerprint",
   void_audit:
     "id target_type project_id action reason occurred_at",
   work_events:
