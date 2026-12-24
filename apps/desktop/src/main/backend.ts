@@ -221,6 +221,16 @@ export function createBackendController(options: BackendControllerOptions): Back
     return startOnce(kind, override, randomUUID());
   }
 
+  /** A failure that did not stop the service: it is called stopped, and in need of repair, only where there is none. */
+  function settleUntouched(previousState: ShellState["backend"]): void {
+    if (supervisor.running === undefined) {
+      state.backend = "stopped";
+      state.setOwner("NEEDS_REPAIR");
+    } else {
+      state.backend = previousState;
+    }
+  }
+
   async function startOnce(
     kind: StartKind,
     override: StartOverride | undefined,
@@ -235,15 +245,13 @@ export function createBackendController(options: BackendControllerOptions): Back
     const databasePath = override?.databasePath ?? settings.desired.databasePath;
     if (options.legacyBlocks && (await options.legacyBlocks(databasePath))) {
       log("[shell] start held back: the old login service may use this database");
-      if (supervisor.running === undefined) state.backend = "stopped";
-      state.setOwner(supervisor.running === undefined ? "NEEDS_REPAIR" : state.owner);
+      settleUntouched(state.backend);
       return { ok: false, code: "LEGACY_SERVICE_ACTIVE" };
     }
     // DB_ is a deterministic code: the restart policy schedules no automatic retry for it, so this cannot loop.
     if (await options.storageRefused?.(databasePath)) {
       log("[shell] start refused: the database is on a network share");
-      if (supervisor.running === undefined) state.backend = "stopped";
-      state.setOwner(supervisor.running === undefined ? "NEEDS_REPAIR" : state.owner);
+      settleUntouched(state.backend);
       return { ok: false, code: STORAGE_NETWORK_CODE };
     }
     const port = portChange?.port ?? fallbackPort ?? settings.desired.port;
@@ -256,12 +264,7 @@ export function createBackendController(options: BackendControllerOptions): Back
     } catch (error) {
       runtimeSuspect = true;
       // Nothing was stopped yet: a service that is still running keeps serving, and the window must not say it needs repair.
-      if (supervisor.running === undefined) {
-        state.backend = "stopped";
-        state.setOwner("NEEDS_REPAIR");
-      } else {
-        state.backend = previousState;
-      }
+      settleUntouched(previousState);
       return { ok: false, code: error instanceof RuntimeProvisionError ? error.code : "RUNTIME_INSTALL_FAILED" };
     }
     // The caller's yes is what the user consented to; whether the place takes an update is judged here, after the dialogs
@@ -327,8 +330,8 @@ export function createBackendController(options: BackendControllerOptions): Back
       state.setOwner("MANAGED");
       return { ok: true };
     }
-    state.backend = "stopped";
-    state.setOwner("NEEDS_REPAIR");
+    // The operation may have failed before it reached the service, as when its journal record could not be written.
+    settleUntouched(previousState);
     if (outcome.kind !== "failed") return { ok: false, code: "REPAIR_REQUIRED" };
     return { ok: false, code: outcome.code, ...(outcome.upgrade ? { upgrade: outcome.upgrade } : {}) };
   }
