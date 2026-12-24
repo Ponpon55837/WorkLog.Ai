@@ -1,6 +1,7 @@
 import { RUNTIME_ID_PATTERN } from "@work-intelligence/shared/agent-observations";
 import { RuntimeError } from "./errors.js";
 import { casefoldKey, relativePathProblem, symlinkTargetProblem } from "./paths.js";
+import { localized } from "./runtime-text.js";
 
 export const LAUNCHER_ENTRY_NAME = "launcher.mjs";
 
@@ -192,6 +193,6 @@ export function parseRuntimeManifest(raw: unknown): RuntimeManifest {
     if (!issues.any) checkRelations(raw as unknown as RuntimeManifest, issues);
   }
   if (issues.any)
-    throw new RuntimeError("RUNTIME_MANIFEST_INVALID", "runtime manifest 格式不正確", { actual: issues.toString() });
+    throw new RuntimeError("RUNTIME_MANIFEST_INVALID", localized("manifestFormat"), { actual: issues.toString() });
   return raw as unknown as RuntimeManifest;
 }

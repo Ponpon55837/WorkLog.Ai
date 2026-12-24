@@ -1,8 +1,9 @@
+import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { MCP_LEASE_SCOPE_ENVIRONMENT } from "@work-intelligence/shared/mcp-runtime";
 import { errorCode } from "../internal/error-code.js";
-import { RuntimeError, runtimeErrorCode } from "./errors.js";
+import { errorText, RuntimeError, runtimeErrorCode } from "./errors.js";
 import { DATABASE_ENVIRONMENT_VARIABLE, type DesktopDatabaseResolution } from "./desktop-database.js";
 import { checkLaunchConsistency } from "./launch-consistency.js";
 import { ELECTRON_AS_NODE_ENV, assertAllowedAction, buildLaunchPlan } from "./launch-plan.js";
@@ -10,8 +11,11 @@ import { RUNTIMES_DIRECTORY_NAME } from "./layout.js";
 import { LEASE_HEARTBEAT_MS, type LeaseHandle } from "./lease.js";
 import { HOOK_ACTIONS } from "./manifest.js";
 import { verifyRuntime, type VerifiedRuntime } from "./verify.js";
+import { RUNTIME_TEXT, localized } from "./runtime-text.js";
 
 export interface LauncherHost {
+  /** Decided once by the entry point. */
+  readonly language: DisplayLanguage;
   readonly execPath: string;
   readonly versions: Readonly<Record<string, string | undefined>>;
   readonly platform: string;
@@ -52,10 +56,6 @@ export const PRINT_RUNTIME_INFO_FLAG = "--print-runtime-info";
 const SERVE_ACTION = "serve";
 const LONG_LIVED_ACTIONS: ReadonlySet<string> = new Set(["mcp", SERVE_ACTION]);
 
-function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 export async function probeSqlite(): Promise<SqliteProbe> {
   try {
     const { DatabaseSync } = await import("node:sqlite");
@@ -75,7 +75,7 @@ export async function probeSqlite(): Promise<SqliteProbe> {
       database.close();
     }
   } catch (error) {
-    return { error: describe(error) };
+    return { error: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -92,9 +92,7 @@ function useDesktopDatabase(launcherRoot: string, host: LauncherHost, quiet: boo
   if (resolution.kind === "ok") host.setEnv(DATABASE_ENVIRONMENT_VARIABLE, resolution.databasePath);
   else if (resolution.kind === "invalid") {
     if (!quiet) {
-      host.stderr(
-        `桌面 App 的設定無法使用（${resolution.reason}），為避免寫入另一個資料庫，Agent 未啟動。請在 App 修復設定。\n`,
-      );
+      host.stderr(RUNTIME_TEXT.desktopSettingsUnusable[host.language](resolution.reason));
     }
     return false;
   }
@@ -107,7 +105,7 @@ function startLease(host: LauncherHost, launcherRoot: string, runtimeId: string,
   const warnOnce = (error: unknown): void => {
     if (warned || quiet) return;
     warned = true;
-    host.stderr(`無法記錄這個程序正在使用 runtime（${errorCode(error) ?? "UNKNOWN"}），不影響這次執行。\n`);
+    host.stderr(RUNTIME_TEXT.leaseFailed[host.language](errorCode(error) ?? "UNKNOWN"));
   };
   let lease: LeaseHandle;
   try {
@@ -130,7 +128,7 @@ function startLease(host: LauncherHost, launcherRoot: string, runtimeId: string,
 function locate(runtimeDirectory: string): { root: string; runtimeId: string } {
   const runtimes = path.dirname(runtimeDirectory);
   if (path.basename(runtimes) !== RUNTIMES_DIRECTORY_NAME) {
-    throw new RuntimeError("RUNTIME_POINTER_INVALID", "launcher 不在 <root>/runtimes/<id>/ 之內", {
+    throw new RuntimeError("RUNTIME_POINTER_INVALID", localized("launcherOutsideRoot"), {
       file: runtimeDirectory,
     });
   }
@@ -168,7 +166,7 @@ async function runtimeInfo(verified: VerifiedRuntime, host: LauncherHost): Promi
 export async function runLauncher(input: LauncherInput, host: LauncherHost): Promise<LauncherOutcome> {
   const [action, ...rest] = input.argv;
   if (action === undefined) {
-    host.stderr(`用法：launcher <action> [參數…]，或 launcher ${PRINT_RUNTIME_INFO_FLAG}\n`);
+    host.stderr(RUNTIME_TEXT.launcherUsage[host.language](PRINT_RUNTIME_INFO_FLAG));
     return { kind: "exit", code: LAUNCHER_EXIT_USAGE };
   }
   const diagnosticsOnly = action === PRINT_RUNTIME_INFO_FLAG;
@@ -176,14 +174,14 @@ export async function runLauncher(input: LauncherInput, host: LauncherHost): Pro
     try {
       assertAllowedAction(action);
     } catch (error) {
-      host.stderr(`${describe(error)}\n`);
+      host.stderr(`${errorText(error, host.language)}\n`);
       return { kind: "exit", code: LAUNCHER_EXIT_USAGE };
     }
   }
   const failOpen = HOOK_ACTIONS.has(action);
   const refuse = (error: unknown, code: number): LauncherOutcome => {
-    host.stderr(`${describe(error)}\n`);
-    if (failOpen) host.stderr("hook 已放行，不會阻擋 Agent。\n");
+    host.stderr(`${errorText(error, host.language)}\n`);
+    if (failOpen) host.stderr(RUNTIME_TEXT.hookReleased[host.language]());
     return { kind: "exit", code: failOpen ? 0 : code };
   };
 
@@ -196,6 +194,7 @@ export async function runLauncher(input: LauncherInput, host: LauncherHost): Pro
     if (!diagnosticsOnly) startLease(host, root, runtimeId, action, failOpen);
     verified = await verifyRuntime(root, runtimeId);
     await checkLaunchConsistency({
+      language: host.language,
       root,
       runtimeId,
       runtimeDirectory: verified.runtimeDirectory,

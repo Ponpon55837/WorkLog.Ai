@@ -38,7 +38,7 @@ function options(
   aclReader: WindowsAclReader,
   extra: Partial<EnsureBundledRuntimeOptions> = {},
 ): EnsureBundledRuntimeOptions {
-  return { expectedManifestSha256: bundleSha, verify: { policy: WIN, aclReader }, ...extra };
+  return { language: "zh-TW", expectedManifestSha256: bundleSha, verify: { policy: WIN, aclReader }, ...extra };
 }
 
 function recordingReader(trusted = true, observe: () => string = () => "prewarm") {
@@ -113,6 +113,7 @@ describe("ensureBundledRuntime: ACL reader prewarm", () => {
   it("starts nothing where the policy is not Windows", async () => {
     const { reader, events } = recordingReader();
     const install = ensureBundledRuntime(root, bundleRoot, {
+      language: "zh-TW",
       expectedManifestSha256: bundleSha,
       verify: { policy: { platform: "linux", uid: process.getuid?.() }, aclReader: reader },
     });

@@ -40,6 +40,7 @@ import {
   type OperationCoordinator,
   type SetupAgentId,
 } from "@work-intelligence/desktop-core";
+import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { configDirectory } from "@work-intelligence/shared/database-location";
 import { runAgentOperation } from "./agent-operation.js";
 import type { DesktopPaths } from "./config.js";
@@ -87,7 +88,12 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
   const home = homedir();
   const shimPath = launcherShimPath(options.paths.runtimeRoot, platform);
   const journalPath = agentSetupJournalPath(home);
-  let pending: { readonly id: string; readonly plan: AgentSetupPlan; readonly view: AgentsPreview } | null = null;
+  /** The preview waiting for the user, in the language its words were made in. */
+  let pending: {
+    readonly language: DisplayLanguage;
+    readonly plan: AgentSetupPlan;
+    readonly view: AgentsPreview;
+  } | null = null;
   let result: AgentsResult | null = null;
   let selfTest: AgentsState["selfTest"] = { outcome: "not-run" };
   let busy = false;
@@ -257,6 +263,8 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
   }
 
   function snapshot(): AgentsState {
+    // A preview in another language is dropped rather than made again: the files may have changed since it was agreed to.
+    if (!busy && pending && pending.language !== displayLanguageOf(state.locale)) pending = null;
     return {
       locale: state.locale,
       launcherReady: launcherReady(),
@@ -304,9 +312,10 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
       exclusive(() => {
         if (!launcherReady())
           return { ok: false, reason: "failed", errorCode: "LAUNCHER_NOT_READY", state: snapshot() };
+        const language = displayLanguageOf(state.locale);
         const plan = createAgentSetupPlan(planOptions(adopt, checkoutRegistrations(), selected), "install");
         const view = previewOf(plan, "install", adopt);
-        pending = { id: view.id, plan, view };
+        pending = { language, plan, view };
         result = null;
         log(`[shell] agent setup preview adopt=${adopt} files=${view.files.length} conflicts=${view.conflicts.length}`);
         return { ok: true, state: snapshot() };
@@ -320,14 +329,14 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
           "uninstall",
         );
         const view = previewOf(plan, "uninstall", false);
-        pending = { id: view.id, plan, view };
+        pending = { language, plan, view };
         result = null;
         log(`[shell] agent setup remove preview files=${view.files.length} conflicts=${view.conflicts.length}`);
         return { ok: true, state: snapshot() };
       }),
     apply: (previewId) =>
       exclusive(async () => {
-        if (!pending || pending.id !== previewId) return { ok: false, reason: "invalid", state: snapshot() };
+        if (!pending || pending.view.id !== previewId) return { ok: false, reason: "invalid", state: snapshot() };
         if (pending.plan.conflicts.length > 0) return { ok: false, reason: "invalid", state: snapshot() };
         const { plan, view } = pending;
         const run = await runAgentOperation(options.coordinator, state.owner, () => commitAgentPlan(plan, journalPath));

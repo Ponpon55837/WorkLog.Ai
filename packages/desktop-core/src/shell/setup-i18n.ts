@@ -27,6 +27,8 @@ export interface SetupMessages {
   readonly setupLaunchAtLogin: string;
   readonly setupAdvanced: string;
   readonly setupProjectCount: string;
+  readonly setupListSeparator: string;
+  readonly setupDetailSeparator: string;
   readonly setupFoundBy: string;
   readonly setupMigrationConsent: string;
   readonly setupFailed: string;
@@ -167,6 +169,8 @@ const zhTW: SetupMessages = {
   setupLaunchAtLogin: "登入時在背景執行",
   setupAdvanced: "進階",
   setupProjectCount: "{count} 個專案",
+  setupListSeparator: "、",
+  setupDetailSeparator: "：",
   setupFoundBy: "來源",
   setupMigrationConsent: "這份資料庫需要更新格式；會先備份再更新。",
   setupFailed: "無法開始",
@@ -416,6 +420,8 @@ const en: SetupMessages = {
   setupLaunchAtLogin: "Run in the background at login",
   setupAdvanced: "Advanced",
   setupProjectCount: "{count} projects",
+  setupListSeparator: ", ",
+  setupDetailSeparator: ": ",
   setupFoundBy: "Found in",
   setupMigrationConsent: "This database needs a format update; it is backed up first.",
   setupFailed: "Could not start",
