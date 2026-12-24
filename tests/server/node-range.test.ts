@@ -147,7 +147,7 @@ describe("the gate sites use the one evaluator", () => {
     }
   });
 
-  it("scripts/standalone/node-range.mjs, which storage imports, only re-exports the one evaluator", () => {
+  it("scripts/standalone/node-range.mjs, which the standalone launcher imports, only re-exports the one evaluator", () => {
     const code = read("scripts/standalone/node-range.mjs")
       .replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "")
       .trim();
