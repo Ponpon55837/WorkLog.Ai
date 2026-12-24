@@ -61,7 +61,7 @@ async function makeBundle(runtimeId: string, files = FIXTURE_FILES): Promise<str
 }
 
 function options(extra: Partial<EnsureBundledRuntimeOptions> = {}): EnsureBundledRuntimeOptions {
-  return { expectedManifestSha256: bundleSha, verify: WINDOWS_ACL, ...extra };
+  return { language: "zh-TW", expectedManifestSha256: bundleSha, verify: WINDOWS_ACL, ...extra };
 }
 
 const installedDirectory = (id = "bundle-1"): string => path.join(root, "runtimes", id);

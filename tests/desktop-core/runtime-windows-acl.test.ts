@@ -146,7 +146,7 @@ describe("parseSddl", () => {
 });
 
 describe("aclProblem", () => {
-  const problem = (sddl: string) => aclProblem(parseSddl(sddl), TRUST);
+  const problem = (sddl: string) => aclProblem(parseSddl(sddl), TRUST)?.("zh-TW");
 
   it("accepts the user, SYSTEM, Administrators, CREATOR OWNER and an Administrators owner", () => {
     expect(problem(PROFILE_SDDL)).toBeUndefined();
@@ -209,13 +209,13 @@ describe("aclProblem", () => {
 
   it("compares SIDs, never names, so the Windows display language does not matter", () => {
     expect(aclProblem(parseSddl(PROFILE_SDDL), { currentUserSid: USER.toLowerCase() })).toBeUndefined();
-    expect(aclProblem(parseSddl(PROFILE_SDDL), { currentUserSid: OTHER })).toContain("擁有者");
+    expect(aclProblem(parseSddl(PROFILE_SDDL), { currentUserSid: OTHER })?.("zh-TW")).toContain("擁有者");
   });
 });
 
 describe("rights codes and ACE types", () => {
   const problem = (ace: string, sddl = `O:${USER}G:DUD:PAI(A;;FA;;;${USER})`) =>
-    aclProblem(parseSddl(`${sddl}${ace}`), TRUST);
+    aclProblem(parseSddl(`${sddl}${ace}`), TRUST)?.("zh-TW");
 
   it.each([
     ["DC (FILE_WRITE_DATA)", "(A;;DC;;;BU)"],
@@ -249,13 +249,13 @@ describe("rights codes and ACE types", () => {
   });
 
   it("refuses a null DACL, which grants everyone everything", () => {
-    expect(aclProblem(parseSddl(`O:${USER}G:DUD:NO_ACCESS_CONTROL`), TRUST)).toContain("DACL");
+    expect(aclProblem(parseSddl(`O:${USER}G:DUD:NO_ACCESS_CONTROL`), TRUST)?.("zh-TW")).toContain("DACL");
   });
 
   it.each(["(A;;FA;;;WD)", "(A;;0xffffffff;;;WD)", "(A;OICI;0x1f01ff;;;WD)"])(
     "refuses the Everyone full-access entry %s that a null DACL can render as",
     (ace) => {
-      expect(aclProblem(parseSddl(`O:${USER}G:DUD:${ace}`), TRUST)).toContain("寫入權限");
+      expect(aclProblem(parseSddl(`O:${USER}G:DUD:${ace}`), TRUST)?.("zh-TW")).toContain("寫入權限");
     },
   );
 
@@ -274,10 +274,10 @@ describe("rights codes and ACE types", () => {
   it("trusts the local administrator alias only when the current user is that account", () => {
     const sddl = parseSddl(`O:LAG:DUD:PAI(A;;FA;;;LA)`);
     expect(aclProblem(sddl, { currentUserSid: "S-1-5-21-1-2-3-500" })).toBeUndefined();
-    expect(aclProblem(sddl, TRUST)).toContain("擁有者");
-    expect(aclProblem(parseSddl(`O:BAG:DUD:PAI(A;;FA;;;DA)`), { currentUserSid: "S-1-5-21-1-2-3-500" })).toContain(
-      "DA",
-    );
+    expect(aclProblem(sddl, TRUST)?.("zh-TW")).toContain("擁有者");
+    expect(
+      aclProblem(parseSddl(`O:BAG:DUD:PAI(A;;FA;;;DA)`), { currentUserSid: "S-1-5-21-1-2-3-500" })?.("zh-TW"),
+    ).toContain("DA");
   });
 });
 
@@ -841,7 +841,9 @@ describe.runIf(process.platform === "win32")("the real Windows reader (Windows o
           const snapshot = await reader.read([dir], tier);
           const descriptor = parseSddl(snapshot.sddls[0] as string);
           expect(descriptor.aces.some((ace) => ace.sid === "S-1-5-32-545")).toBe(true);
-          expect(aclProblem(descriptor, { currentUserSid: snapshot.currentUserSid })).toContain("S-1-5-32-545");
+          expect(aclProblem(descriptor, { currentUserSid: snapshot.currentUserSid })?.("zh-TW")).toContain(
+            "S-1-5-32-545",
+          );
         }
       } finally {
         await rm(dir, { recursive: true, force: true });

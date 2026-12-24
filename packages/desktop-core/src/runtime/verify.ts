@@ -26,6 +26,7 @@ import {
   type CachedFile,
 } from "./verified-cache.js";
 import { assertWindowsAcl, createWindowsAclReader, type AclReadReport, type WindowsAclReader } from "./windows-acl.js";
+import { localized } from "./runtime-text.js";
 
 export interface VerifyRuntimeOptions {
   readonly policy?: PermissionPolicy;
@@ -67,12 +68,12 @@ async function readManifest(runtimeDirectory: string, runtimeId: string): Promis
   try {
     const stat = await fs.lstat(manifestPath);
     if (!stat.isFile() || stat.size > MAX_MANIFEST_BYTES) {
-      throw new RuntimeError("RUNTIME_MANIFEST_INVALID", "manifest 不是大小合理的一般檔案", { file: manifestPath });
+      throw new RuntimeError("RUNTIME_MANIFEST_INVALID", localized("manifestNotFile"), { file: manifestPath });
     }
     text = await fs.readFile(manifestPath, "utf8");
   } catch (error) {
     if (error instanceof RuntimeError) throw error;
-    const summary = isMissingError(error) ? "找不到 runtime manifest" : "無法讀取 runtime manifest";
+    const summary = localized(isMissingError(error) ? "manifestMissing" : "manifestUnreadable");
     throw new RuntimeError(
       "RUNTIME_MANIFEST_INVALID",
       summary,
@@ -86,14 +87,14 @@ async function readManifest(runtimeDirectory: string, runtimeId: string): Promis
   } catch (error) {
     throw new RuntimeError(
       "RUNTIME_MANIFEST_INVALID",
-      "runtime manifest 不是合法的 JSON",
+      localized("manifestNotJson"),
       { file: manifestPath, actual: String(error) },
       { cause: error },
     );
   }
   const manifest = parseRuntimeManifest(raw);
   if (manifest.runtimeId !== runtimeId) {
-    throw new RuntimeError("RUNTIME_MANIFEST_INVALID", "manifest 的 runtimeId 與所在目錄不同", {
+    throw new RuntimeError("RUNTIME_MANIFEST_INVALID", localized("manifestDirectoryId"), {
       file: manifestPath,
       expected: runtimeId,
       actual: manifest.runtimeId,
@@ -123,17 +124,13 @@ async function checkRootPermissions(root: string, policy: PermissionPolicy): Pro
       throw error;
     }
     if (stat.isSymbolicLink()) {
-      throw new RuntimeError(
-        "RUNTIME_SYMLINK_REJECTED",
-        "launcher 的 bin、leases、gc-state.json、runtimes 或 current 是符號連結",
-        {
-          file: candidate.path,
-        },
-      );
+      throw new RuntimeError("RUNTIME_SYMLINK_REJECTED", localized("launcherSymlink"), {
+        file: candidate.path,
+      });
     }
     const problem = permissionProblem(stat, policy);
     if (problem !== undefined) {
-      throw new RuntimeError("RUNTIME_UNSAFE_PERMISSIONS", "launcher 目錄的權限不安全", {
+      throw new RuntimeError("RUNTIME_UNSAFE_PERMISSIONS", localized("launcherPermissions"), {
         file: candidate.path,
         actual: problem,
       });
@@ -215,9 +212,15 @@ async function checkRuntimeDirectory(runtimeDirectory: string): Promise<void> {
   try {
     isLink = (await fs.lstat(runtimeDirectory)).isSymbolicLink();
   } catch (error) {
-    throw new RuntimeError("RUNTIME_FILE_MISSING", "找不到 runtime 目錄", { file: runtimeDirectory }, { cause: error });
+    throw new RuntimeError(
+      "RUNTIME_FILE_MISSING",
+      localized("runtimeDirectoryMissing"),
+      { file: runtimeDirectory },
+      { cause: error },
+    );
   }
-  if (isLink) throw new RuntimeError("RUNTIME_SYMLINK_REJECTED", "runtime 目錄是符號連結", { file: runtimeDirectory });
+  if (isLink)
+    throw new RuntimeError("RUNTIME_SYMLINK_REJECTED", localized("runtimeDirectoryLink"), { file: runtimeDirectory });
 }
 
 function checkStructure(
@@ -229,14 +232,14 @@ function checkStructure(
   const listedLinks = new Map(manifest.symlinks.map((entry) => [entry.path, entry.target]));
 
   if (scan.special.length > 0) {
-    throw new RuntimeError("RUNTIME_FILE_UNEXPECTED", "runtime 內有特殊檔案（socket、FIFO 或裝置）", {
+    throw new RuntimeError("RUNTIME_FILE_UNEXPECTED", localized("runtimeSpecialFile"), {
       file: scan.special[0],
     });
   }
   for (const directory of scan.directories) {
     const problem = permissionProblem(directory.stat, policy);
     if (problem !== undefined) {
-      throw new RuntimeError("RUNTIME_UNSAFE_PERMISSIONS", "runtime 目錄的權限不安全", {
+      throw new RuntimeError("RUNTIME_UNSAFE_PERMISSIONS", localized("runtimeDirectoryPermissions"), {
         file: directory.path || ".",
         actual: problem,
       });
@@ -245,13 +248,13 @@ function checkStructure(
   for (const link of scan.symlinks) {
     const expected = listedLinks.get(link.path);
     if (expected === undefined) {
-      throw new RuntimeError("RUNTIME_SYMLINK_REJECTED", "runtime 內有 manifest 未列出的符號連結", {
+      throw new RuntimeError("RUNTIME_SYMLINK_REJECTED", localized("unlistedSymlink"), {
         file: link.path,
         actual: link.target,
       });
     }
     if (expected !== link.target) {
-      throw new RuntimeError("RUNTIME_FILE_TAMPERED", "符號連結的目標與 manifest 不符", {
+      throw new RuntimeError("RUNTIME_FILE_TAMPERED", localized("symlinkTargetDiffers"), {
         file: link.path,
         expected,
         actual: link.target,
@@ -262,11 +265,11 @@ function checkStructure(
   for (const file of scan.files) {
     if (!listedFiles.has(file.path)) {
       if (SYSTEM_JUNK_NAMES.has(file.path.slice(file.path.lastIndexOf("/") + 1))) continue;
-      throw new RuntimeError("RUNTIME_FILE_UNEXPECTED", "runtime 內有 manifest 未列出的檔案", { file: file.path });
+      throw new RuntimeError("RUNTIME_FILE_UNEXPECTED", localized("unlistedFile"), { file: file.path });
     }
     const problem = permissionProblem(file.stat, policy);
     if (problem !== undefined) {
-      throw new RuntimeError("RUNTIME_UNSAFE_PERMISSIONS", "runtime 檔案的權限不安全", {
+      throw new RuntimeError("RUNTIME_UNSAFE_PERMISSIONS", localized("filePermissions"), {
         file: file.path,
         actual: problem,
       });
@@ -276,14 +279,14 @@ function checkStructure(
   const scannedLinks = new Set(scan.symlinks.map((link) => link.path));
   for (const link of manifest.symlinks) {
     if (!scannedLinks.has(link.path))
-      throw new RuntimeError("RUNTIME_FILE_MISSING", "manifest 列出的符號連結不存在", { file: link.path });
+      throw new RuntimeError("RUNTIME_FILE_MISSING", localized("listedSymlinkMissing"), { file: link.path });
   }
   for (const entry of manifest.files) {
     const scanned = scannedFiles.get(entry.path);
     if (scanned === undefined)
-      throw new RuntimeError("RUNTIME_FILE_MISSING", "manifest 列出的檔案不存在", { file: entry.path });
+      throw new RuntimeError("RUNTIME_FILE_MISSING", localized("listedFileMissing"), { file: entry.path });
     if (scanned.stat.size !== entry.size) {
-      throw new RuntimeError("RUNTIME_FILE_TAMPERED", "檔案大小與 manifest 不符", {
+      throw new RuntimeError("RUNTIME_FILE_TAMPERED", localized("fileSizeDiffers"), {
         file: entry.path,
         expected: `${entry.size} bytes`,
         actual: `${scanned.stat.size} bytes`,
@@ -305,7 +308,7 @@ export async function verifyRuntime(
   const manifest = await readManifest(runtimeDirectory, runtimeId);
   const manifestProblem = permissionProblem(await lstatEntry(path.join(runtimeDirectory, MANIFEST_FILE_NAME)), policy);
   if (manifestProblem !== undefined) {
-    throw new RuntimeError("RUNTIME_UNSAFE_PERMISSIONS", "manifest 的權限不安全", {
+    throw new RuntimeError("RUNTIME_UNSAFE_PERMISSIONS", localized("manifestPermissions"), {
       file: path.join(runtimeDirectory, MANIFEST_FILE_NAME),
       actual: manifestProblem,
     });
@@ -349,7 +352,7 @@ export async function verifyRuntime(
   const hashing = forEachLimited(toHash, options.concurrency ?? DEFAULT_CONCURRENCY, async ({ entry, scanned }) => {
     const digest = await hashFile(path.join(runtimeDirectory, entry.path));
     if (digest.bytes !== entry.size || digest.sha256 !== entry.sha256) {
-      throw new RuntimeError("RUNTIME_FILE_TAMPERED", "檔案內容與 manifest 的 SHA-256 不符", {
+      throw new RuntimeError("RUNTIME_FILE_TAMPERED", localized("fileHashDiffers"), {
         file: entry.path,
         expected: entry.sha256,
         actual: digest.sha256,

@@ -42,6 +42,7 @@ function recordingHost(acquire: LauncherHost["acquireLease"] = createLease): Rec
   const exitHandlers: (() => void)[] = [];
   const heartbeats: { tick: () => void; intervalMs: number }[] = [];
   const host: LauncherHost = {
+    language: "zh-TW",
     execPath: path.join(runtimeDirectory, "node/bin/node"),
     versions: { node: "24.0.0" },
     platform: "linux",

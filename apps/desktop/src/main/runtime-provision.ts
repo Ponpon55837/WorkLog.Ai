@@ -9,13 +9,17 @@ import {
   type ShellErrorCode,
 } from "@work-intelligence/desktop-core";
 import type { DesktopPaths } from "./config.js";
+import { displayLanguageOf } from "./language.js";
 import type { Logger } from "./log.js";
+import type { ShellState } from "./state.js";
 
 export interface RuntimeProvisionerOptions {
   readonly packaged: boolean;
   readonly paths: Pick<DesktopPaths, "runtimeRoot">;
   readonly resourcesPath: string;
   readonly log: Logger;
+  /** Its language at the moment of an install is the launcher shim's. */
+  readonly state: Pick<ShellState, "locale">;
 }
 
 export interface RuntimeProvisioner {
@@ -116,6 +120,7 @@ export function createRuntimeProvisioner(options: RuntimeProvisionerOptions): Ru
         options.paths.runtimeRoot,
         join(options.resourcesPath, BUNDLE_DIRECTORY_NAME),
         {
+          language: displayLanguageOf(options.state.locale),
           expectedManifestSha256: __WI_BUNDLED_RUNTIME_SHA256__,
           requiredRuntimeKind: "node",
           verifyInstalled,

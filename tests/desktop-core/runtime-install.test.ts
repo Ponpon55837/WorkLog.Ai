@@ -69,7 +69,7 @@ describe("installRuntime", () => {
       renderLaunchFile("node/bin/node"),
     );
     const bin = runtimeLayout(root).binDirectory;
-    expect(await fs.readFile(path.join(bin, POSIX_SHIM_NAME), "utf8")).toBe(renderPosixShim());
+    expect(await fs.readFile(path.join(bin, POSIX_SHIM_NAME), "utf8")).toBe(renderPosixShim("zh-TW"));
     expect(await fs.readFile(path.join(bin, WINDOWS_SHIM_NAME), "utf8")).toBe(renderWindowsShim());
     expect(installed.verification.hashedCount).toBe(0);
     expect(installed.verification.cachedCount).toBe(8);
@@ -132,7 +132,7 @@ describe("installRuntime", () => {
 
   it("never overwrites an installed runtime", async () => {
     await installFixture(root, "rt-1");
-    await expect(installRuntime(root, fixtureDefinition("rt-1"))).rejects.toMatchObject({
+    await expect(installRuntime(root, fixtureDefinition("rt-1"), { language: "zh-TW" })).rejects.toMatchObject({
       code: "RUNTIME_ALREADY_INSTALLED",
     });
   });
@@ -140,14 +140,14 @@ describe("installRuntime", () => {
   it("refuses to install what its own verification would refuse", async () => {
     await stageFixture(root, "rt-1");
     await expect(
-      installRuntime(root, { ...fixtureDefinition("rt-1"), executable: "node/bin/missing" }),
+      installRuntime(root, { ...fixtureDefinition("rt-1"), executable: "node/bin/missing" }, { language: "zh-TW" }),
     ).rejects.toMatchObject({
       code: "RUNTIME_MANIFEST_INVALID",
     });
   });
 
   it("rejects ids outside the charset", async () => {
-    await expect(installRuntime(root, fixtureDefinition("../escape"))).rejects.toMatchObject({
+    await expect(installRuntime(root, fixtureDefinition("../escape"), { language: "zh-TW" })).rejects.toMatchObject({
       code: "RUNTIME_POINTER_INVALID",
     });
   });
@@ -352,7 +352,11 @@ describe("ACL reads while one runtime is provisioned (Windows policy)", () => {
   async function installed() {
     const aclReader = fixtureReader();
     await stageFixture(root, "rt-1");
-    const { verification } = await installRuntime(root, fixtureDefinition("rt-1"), { policy: WIN, aclReader });
+    const { verification } = await installRuntime(root, fixtureDefinition("rt-1"), {
+      language: "zh-TW",
+      policy: WIN,
+      aclReader,
+    });
     return { aclReader, verification, commit: { policy: WIN, aclReader } };
   }
 

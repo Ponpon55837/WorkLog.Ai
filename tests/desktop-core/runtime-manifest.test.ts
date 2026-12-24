@@ -237,7 +237,7 @@ describe("shim text", () => {
   });
 
   it("builds a POSIX shim that quotes every path, sets the Electron variables, validates nothing and never uses eval", () => {
-    const shim = renderPosixShim();
+    const shim = renderPosixShim("zh-TW");
     expect(shim.startsWith("#!/bin/sh\n")).toBe(true);
     expect(shim).toContain('exec "$runtime/$exe" "$runtime/launcher.mjs" "$@"');
     expect(shim).toContain("export ELECTRON_RUN_AS_NODE ELECTRON_NO_ASAR");

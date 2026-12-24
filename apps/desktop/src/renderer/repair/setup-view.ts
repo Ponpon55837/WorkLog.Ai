@@ -1,10 +1,5 @@
 import type { RepairApi, SetupActionResult, SetupSourceView, SetupState } from "@work-intelligence/desktop-core";
-import {
-  busyReasonText,
-  errorMessageFor,
-  formatMessage,
-  shellMessages,
-} from "@work-intelligence/desktop-core/shell/i18n";
+import { busyReasonText, errorMessageFor, shellMessages } from "@work-intelligence/desktop-core/shell/i18n";
 import { setupMessages, type SetupMessages } from "@work-intelligence/desktop-core/shell/setup-i18n";
 import { databaseTone, label } from "./badge.js";
 import { actions, button, byId, checkbox, element, facts, hint, isChecked, path, section, setLanguage } from "./dom.js";
@@ -13,7 +8,7 @@ import { legacyBlock } from "./legacy-block.js";
 import { legacyDisableControls, legacyDisableOutcome, type LegacyDisableHost } from "./legacy-disable-view.js";
 import { createSetupMemory } from "./setup-memory.js";
 import { storageRiskNote } from "./storage-risk-card.js";
-import { workingText } from "./view-model.js";
+import { listText, projectsText, workingText } from "./view-model.js";
 
 const FAST_REFRESH_MS = 400;
 const REFRESH_MS = 4000;
@@ -134,7 +129,13 @@ export function mountSetup(
     const shell = shellMessages(state.locale);
     const rows: [string, Node | string][] = [
       [text.setupDatabase, path(source.display)],
-      [text.setupFoundBy, source.kinds.map((kind) => text.sourceKinds[kind]).join("、")],
+      [
+        text.setupFoundBy,
+        listText(
+          text,
+          source.kinds.map((kind) => text.sourceKinds[kind]),
+        ),
+      ],
       [
         shell.databaseStatusLabel,
         label(
@@ -144,11 +145,7 @@ export function mountSetup(
       ],
     ];
     if (source.projectCount !== undefined) {
-      const names = source.projectNames.length > 0 ? `：${source.projectNames.join("、")}` : "";
-      rows.push([
-        shell.repairProjectCountLabel,
-        `${formatMessage(text.setupProjectCount, { count: String(source.projectCount) })}${names}`,
-      ]);
+      rows.push([shell.repairProjectCountLabel, projectsText(text, source.projectCount, source.projectNames)]);
     }
     const card = element("div", { className: recommended ? "source recommended" : "source" }, [facts(...rows)]);
     card.dataset.source = source.id;

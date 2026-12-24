@@ -153,8 +153,8 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
   let chosen = false;
   let errorCode: string | undefined;
   let errorUpgrade: UpgradeStop | undefined;
-  /** Why the last browsed file was refused, in the page's language. */
-  let pathProblem: string | undefined;
+  /** The last browsed file when it was refused; why is worded at each read, in the language of that moment. */
+  let refusedPath: string | undefined;
   let busy = false;
   let detection: Promise<void> | undefined;
   let detectionMs: number | undefined;
@@ -238,6 +238,8 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
   }
 
   function snapshot(): SetupState {
+    const pathProblem =
+      refusedPath === undefined ? undefined : chosenPathProblem(refusedPath, process.platform, state.locale);
     return buildSetupState({
       locale: state.locale,
       platform: process.platform,
@@ -470,14 +472,13 @@ export function createFirstRun(options: FirstRunOptions): FirstRun {
       const file = picked.filePaths[0];
       if (picked.canceled || !file) return { ok: false, reason: "cancelled" };
       // A network share or device path is refused before any preview touches it.
-      const problem = chosenPathProblem(file, process.platform, state.locale);
-      if (problem) {
-        pathProblem = problem;
+      if (chosenPathProblem(file, process.platform, state.locale)) {
+        refusedPath = file;
         log("[shell] first-run refused the chosen database path");
         state.touch();
         return { ok: false, reason: "invalid", state: snapshot() };
       }
-      pathProblem = undefined;
+      refusedPath = undefined;
       busy = true;
       state.touch();
       try {
