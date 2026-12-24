@@ -97,6 +97,7 @@ function sessionFacts(row: ProjectDataRow): SessionFacts {
     completedAt: String(full.completed_at),
     // The file holds no revision; `plannedWorld` gives one to each row that will be received here.
     revision: 0,
+    changed: 0,
     visible: columns.voided_at === null && !isInProgress(full.verification_json),
     files: sessionFiles(columns),
     citedFiles: citedSessionFiles(columns),
@@ -122,7 +123,7 @@ function readPage(db: DatabaseSync, pageId: string): StoredPage {
 function storedWorld(db: DatabaseSync, projectId: string): PageWorld & { sessions: Map<string, ProgressSession> } {
   const rows = db
     .prepare(
-      `SELECT id, completed_at, receipt_revision, changed_files_json, changed_files_confirmed, voided_at,
+      `SELECT id, completed_at, receipt_revision, content_seq, changed_files_json, changed_files_confirmed, voided_at,
          voided_at IS NULL AND ${NOT_IN_PROGRESS} AS visible
        FROM ${throughIndex("idx_sessions_project_voided_completed", "sessions")} WHERE project_id = ?`,
     )
@@ -233,15 +234,15 @@ export class PageImport {
       const vouched = this.vouched(page.project_id, transfer.through, sections, basis);
       const stored = pointOf(page.covered_through_completed_at, page.covered_through_session_id);
       // The content is known as far as the last revision, less the cited Sessions the file does not vouch for:
-      // `w′ = V = ∅ ? max e : min e(V) − 1`, over the visible ones (a hidden one is received again when restored).
-      const { sessions, byArrival } = after;
-      const last = byArrival.at(-1)?.revision ?? 0;
+      // `w′ = V = ∅ ? max c : min(e or, when that is known, c)(V) − 1`, over the visible ones (a hidden one is received
+      // again when restored).
+      const { sessions, byKey } = after;
+      const last = byKey.reduce((latest, session) => Math.max(latest, session.changed), 0);
       const knownUpTo = (above: number) =>
         basis.cited.reduce((known, id) => {
           const session = sessions.get(id);
-          return session?.visible && session.revision > above && !vouched(session)
-            ? Math.min(known, session.revision - 1)
-            : known;
+          const since = session && (session.revision > above ? session.revision : session.changed);
+          return session?.visible && since! > above && !vouched(session) ? Math.min(known, since! - 1) : known;
         }, last);
       if (transfer.kind === "same") {
         const revision = advancedRevision(after, basis, stored!, page.reviewed_through_revision, vouched);
