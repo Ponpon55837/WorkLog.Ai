@@ -1,4 +1,5 @@
 import { createServer, type Server } from "node:http";
+import { buildProjections } from "../helpers/build-projections.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -103,6 +104,7 @@ describe("API schema write gate", () => {
         verification: { status: "passed" },
       });
     finalize("first", "Inspected the hive frames");
+    buildProjections(store);
     expect(((await (await fetch(`${baseUrl}/api/search?q=hive`)).json()) as unknown[]).length).toBe(1);
     // This one stays dirty: the lazy index sync would need a write transaction, which the gate now refuses.
     finalize("second", "Inspected the hive roof");

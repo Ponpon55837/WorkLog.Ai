@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -23,7 +24,7 @@ afterEach(() => {
 function createStore(): { store: WorkIntelligenceStore; root: string } {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-test-"));
   tempDirs.push(root);
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
   return { store, root };
 }
@@ -34,7 +35,9 @@ describe("WorkIntelligenceStore", () => {
     expect(store.insightProvider).toBeInstanceOf(NoopInsightProvider);
 
     const injectedProvider = new NoopInsightProvider();
-    const injectedStore = new WorkIntelligenceStore(":memory:", { insightProvider: injectedProvider });
+    const injectedStore = builtBeforeReads(
+      new WorkIntelligenceStore(":memory:", { insightProvider: injectedProvider }),
+    );
     stores.push(injectedStore);
     expect(injectedStore.insightProvider).toBe(injectedProvider);
   });
@@ -292,8 +295,8 @@ describe("WorkIntelligenceStore", () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-shared-db-"));
     tempDirs.push(root);
     const databasePath = join(root, "shared.sqlite");
-    const firstStore = new WorkIntelligenceStore(databasePath);
-    const secondStore = new WorkIntelligenceStore(databasePath);
+    const firstStore = builtBeforeReads(new WorkIntelligenceStore(databasePath));
+    const secondStore = builtBeforeReads(new WorkIntelligenceStore(databasePath));
     stores.push(firstStore, secondStore);
 
     const project = firstStore.addProject("Shared database project", root);
@@ -2894,7 +2897,7 @@ Result: PASSED
       );
     legacyDatabase.close();
 
-    const store = new WorkIntelligenceStore(databasePath);
+    const store = builtBeforeReads(new WorkIntelligenceStore(databasePath));
     stores.push(store);
     expect(store.getSessionById("legacy-session")).toMatchObject({
       id: "legacy-session",

@@ -9,8 +9,11 @@ import { z } from "zod";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import {
   assertNodeSqliteSupported,
+  inspectProjections,
   LATEST_SCHEMA_VERSION,
   openDatabaseConnection,
+  PROJECTIONS,
+  rebuildProjections,
   WorkIntelligenceStore,
 } from "@work-intelligence/storage";
 import { createWorkIntelligenceMcpServer } from "./server.js";
@@ -364,6 +367,12 @@ export async function evaluateRecallQuestions(
   try {
     await createReadOnlySnapshot(sourceDatabasePath, snapshotPath);
     store = new WorkIntelligenceStore(snapshotPath, { backup: { directory: join(temporaryRoot, "backups") } });
+    // The snapshot has no sweep: an index that is not built (a new or upgraded database) is built here, or it would
+    // answer with nothing. A built one that is behind is caught up by the reads.
+    const search = inspectProjections(snapshotPath, PROJECTIONS).find((status) => status.name === "search");
+    if (!search?.state || search.state.version !== search.codeVersion || search.build) {
+      rebuildProjections({ databasePath: snapshotPath, projections: PROJECTIONS, name: "search" });
+    }
     server = createWorkIntelligenceMcpServer(store, APP_VERSION, LATEST_SCHEMA_VERSION);
     client = new Client({ name: "work-intelligence-recall-evaluator", version: APP_VERSION });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();

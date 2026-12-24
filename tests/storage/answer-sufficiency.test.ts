@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterAll, describe, expect, it } from "vitest";
@@ -21,7 +22,7 @@ const temporaryDirectories: string[] = [];
 function withSyntheticStore(assertion: (store: WorkIntelligenceStore, projectRoot: string) => void): void {
   const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-answerability-"));
   temporaryDirectories.push(projectRoot);
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   const project = store.addProject("Fictional Observatory", projectRoot);
   store.updateProject(project.id, { status: "tracked" });
 

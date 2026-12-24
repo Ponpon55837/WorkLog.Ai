@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -27,7 +28,7 @@ function createFileStore(): { store: WorkIntelligenceStore; directory: string; d
   const root = join(directory, "project");
   mkdirSync(root);
   const databasePath = join(directory, "test.sqlite");
-  const store = new WorkIntelligenceStore(databasePath);
+  const store = builtBeforeReads(new WorkIntelligenceStore(databasePath));
   stores.push(store);
   return { store, directory, databasePath, root };
 }

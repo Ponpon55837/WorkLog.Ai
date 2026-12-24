@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -22,7 +23,7 @@ afterEach(() => {
 function setup() {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-void-test-"));
   tempDirs.push(root);
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
   const project = store.addProject("Void project", root);
   store.updateProject(project.id, { status: "tracked" });
@@ -580,7 +581,7 @@ describe("Session start and update times", () => {
     tempDirs.push(dirname(databasePath));
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-times-root-"));
     tempDirs.push(root);
-    const store = new WorkIntelligenceStore(databasePath);
+    const store = builtBeforeReads(new WorkIntelligenceStore(databasePath));
     const project = store.addProject("Times", root);
     store.updateProject(project.id, { status: "tracked" });
     const finalized = store.finalizeSession({
@@ -619,7 +620,7 @@ describe("Session start and update times", () => {
     `);
     database.close();
 
-    const reopened = new WorkIntelligenceStore(databasePath);
+    const reopened = builtBeforeReads(new WorkIntelligenceStore(databasePath));
     stores.push(reopened);
     expect(reopened.getSessionById(finalized.session.id)).toMatchObject({
       startedAt: "2020-01-01T00:00:00.000Z",

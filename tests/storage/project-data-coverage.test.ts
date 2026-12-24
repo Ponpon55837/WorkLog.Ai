@@ -18,17 +18,16 @@ const DERIVED: Record<string, string> = {
   projection_walks: "where a projection's unfinished walk stands",
   session_paths: "the paths each Session changed, read from its own row",
   path_stats: "counts per path, kept from session_paths",
+  search_chunks: "search index and derived raw-content hashes, built from the source rows",
+  search_paths: "search index paths, built from the source rows",
+  search_fts: "full-text index of the chunks",
 };
 
 /** Not project data, and left as a restore brings them. */
 const KEPT_AFTER_RESTORE: Record<string, string> = {
   schema_migrations: "schema version bookkeeping",
-  search_chunks: "search index and derived raw-content hashes, rebuilt from the source rows",
-  search_paths: "search index, rebuilt from the source rows",
-  search_dirty: "search index queue",
   related_work_paths: "derived confirmed Session file postings; rebuilt, FK cascades on permanent deletion",
   related_work_dirty: "id-only file-posting rebuild queue; FK cascades on permanent deletion",
-  search_fts: "full-text index, rebuilt from the source rows",
   project_data_import_audits: "content-free audit of imports on this machine",
   project_deletion_audit: "content-free audit that must outlive the deleted project",
   session_deletion_audit: "content-free audit (ids, time, counts) that must outlive the deleted Session",
@@ -90,6 +89,9 @@ describe("project data coverage", () => {
       "projection_state",
       "projection_walks",
       "record_changes",
+      "search_chunks",
+      "search_fts",
+      "search_paths",
       "session_paths",
     ]);
     // What a restore, redaction or upgrade forgets is exactly the derived side.

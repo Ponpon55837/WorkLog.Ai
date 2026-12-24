@@ -523,7 +523,7 @@ describe("synthetic MCP response-size baseline", () => {
   it("bounds pending context items and points to the complete paged MCP list", async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-response-size-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
-    const store = new WorkIntelligenceStore(":memory:");
+    const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     buildProjections(store);
     cleanups.push(() => store.close());
     const project = store.addProject("Synthetic Pending Project", projectRoot);
@@ -1401,7 +1401,7 @@ describe("synthetic MCP response-size baseline", () => {
   it("bounds the Agent review context page with long decisions, candidates and Session excerpts", async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-response-size-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
-    const store = new WorkIntelligenceStore(":memory:");
+    const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     buildProjections(store);
     cleanups.push(() => store.close());
     const project = store.addProject("Synthetic Agent Review Project", projectRoot);
@@ -1467,7 +1467,7 @@ describe("synthetic MCP response-size baseline", () => {
   it("bounds the Agent review context page with long Knowledge in doubt, many later Sessions and existing Knowledge", async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-knowledge-size-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
-    const store = new WorkIntelligenceStore(":memory:");
+    const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     buildProjections(store);
     cleanups.push(() => store.close());
     const project = store.addProject("Synthetic Knowledge Review Project", projectRoot);
@@ -1544,9 +1544,9 @@ describe("synthetic MCP response-size baseline", () => {
   it("returns an imported item whose source identity is wider than an answer, marking the identity", async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-long-cleanup-identity-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
-    const source = new WorkIntelligenceStore(":memory:");
+    const source = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     buildProjections(source);
-    const imported = new WorkIntelligenceStore(":memory:");
+    const imported = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     buildProjections(imported);
     cleanups.push(
       () => source.close(),
@@ -1636,13 +1636,13 @@ describe("synthetic MCP response-size baseline", () => {
   it("preserves long imported item text while bounding MCP pages", async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-legacy-item-response-size-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
-    const source = new WorkIntelligenceStore(":memory:");
+    const source = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     buildProjections(source);
     cleanups.push(() => source.close());
-    const imported = new WorkIntelligenceStore(":memory:");
+    const imported = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     buildProjections(imported);
     cleanups.push(() => imported.close());
-    const roundTrip = new WorkIntelligenceStore(":memory:");
+    const roundTrip = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     buildProjections(roundTrip);
     cleanups.push(() => roundTrip.close());
 
@@ -1729,7 +1729,7 @@ describe("synthetic MCP response-size baseline", () => {
   it("cuts an item and a frame whose stored metadata exceed the answer, and moves past the item", async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-oversized-item-metadata-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
-    const store = new WorkIntelligenceStore(":memory:");
+    const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     buildProjections(store);
     cleanups.push(() => store.close());
     const project = store.addProject("Synthetic Metadata Project", projectRoot);
@@ -2512,7 +2512,7 @@ describe("Knowledge candidate continuation response budgets", () => {
   it("keeps the submit receipt with its next request and the next context within budget", async () => {
     const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-candidate-response-size-"));
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
-    const store = new WorkIntelligenceStore(":memory:");
+    const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     buildProjections(store);
     cleanups.push(() => store.close());
     const project = store.addProject("Synthetic Candidate Project", projectRoot);

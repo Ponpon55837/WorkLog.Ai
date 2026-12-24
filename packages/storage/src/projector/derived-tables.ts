@@ -3,6 +3,7 @@
  * framework's bookkeeping and every projection's own tables and aggregates.
  */
 import type { DatabaseSync } from "node:sqlite";
+import { resetLastInsertRowid } from "../sqlite-fts.js";
 
 /**
  * A new table of a projection joins here: the coverage test keeps this list equal to the derived tables of the schema.
@@ -16,6 +17,9 @@ export const DERIVED_TABLES = [
   "projection_walks",
   "session_paths",
   "path_stats",
+  "search_chunks",
+  "search_paths",
+  "search_fts",
 ] as const;
 
 /**
@@ -27,4 +31,6 @@ export const DERIVED_TABLES = [
 export function clearDerived(db: DatabaseSync): void {
   const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?");
   for (const table of DERIVED_TABLES) if (exists.get(table)) db.exec(`DELETE FROM ${table}`);
+  // Deleting from `search_fts` can leave a last insert rowid that `run()` rejects.
+  resetLastInsertRowid(db);
 }

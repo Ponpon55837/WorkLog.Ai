@@ -153,13 +153,14 @@ export function rebuildProjections({
     }
     const gate = new SchemaWriteGate(db, LATEST_SCHEMA_VERSION);
     setImmediateTransactionGate(db, () => gate.assertCompatible());
-    return selected.map((projection) => ({ name: projection.name, rebuilt: rebuild(db, projection) }));
+    return selected.map((projection) => ({ name: projection.name, rebuilt: rebuildProjectionOn(db, projection) }));
   } finally {
     db.close();
   }
 }
 
-function rebuild(db: DatabaseSync, projection: ProjectionDefinition): boolean {
+/** Resets one projection on an open database and runs its slices until it is current; false when a newer build holds it. */
+export function rebuildProjectionOn(db: DatabaseSync, projection: ProjectionDefinition): boolean {
   const newer = (): boolean => {
     const row = db.prepare("SELECT version FROM projection_state WHERE name = ?").get(projection.name) as
       { version: number } | undefined;

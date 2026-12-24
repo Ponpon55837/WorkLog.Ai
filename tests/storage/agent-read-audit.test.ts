@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -21,7 +22,7 @@ afterEach(() => {
 function createFixture() {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-read-audit-"));
   tempDirs.push(root);
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
   const project = store.addProject("Audit Fixture", root);
   store.updateProject(project.id, { status: "tracked" });
@@ -329,7 +330,7 @@ describe("agent read audit", () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-read-audit-lock-"));
     tempDirs.push(root);
     const databasePath = join(root, "audit.sqlite");
-    const store = new WorkIntelligenceStore(databasePath);
+    const store = builtBeforeReads(new WorkIntelligenceStore(databasePath));
     stores.push(store);
     const holder = new DatabaseSync(databasePath);
     holder.exec("BEGIN IMMEDIATE");

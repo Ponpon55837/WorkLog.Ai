@@ -73,14 +73,7 @@ const DELETIONS: ReadonlyArray<{
   {
     name: "Session",
     remove: ({ db, path, backups, doomed }, projections) =>
-      void new SessionDeletionService(
-        db,
-        path,
-        backups,
-        new SearchRepository(db),
-        {} as never,
-        projections,
-      ).deleteSession(doomed.sessionId),
+      void new SessionDeletionService(db, path, backups, {} as never, projections).deleteSession(doomed.sessionId),
     gone: ({ doomed }) => [doomed.sessionId],
   },
   {

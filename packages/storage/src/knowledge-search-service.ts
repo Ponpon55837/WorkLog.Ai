@@ -14,6 +14,7 @@ import type {
 import type { KnowledgeCount } from "./knowledge-repository.js";
 import type { KnowledgeRankHit, KnowledgeRankOptions, KnowledgeRanking } from "./search-repository.js";
 import { excerptAround } from "./search-text.js";
+import { isIndexUnreadable } from "./projector/read-gate.js";
 import { staleFlags } from "./stale-flags.js";
 
 type CursorAnswer<Item> =
@@ -136,13 +137,15 @@ export class KnowledgeSearchService {
     const otherStatuses = Object.keys(otherStatusMatches) as KnowledgeStatus[];
     const noWordFound = ranking.termHits.length > 0 && ranking.termHits.every((entry) => entry.count === 0);
     const hints = [
-      relaxedMatches.length > 0
-        ? "No Knowledge contains every word; relaxedMatches are digests sharing only their matchedTerms. Read one in full with work_get_knowledge_history (projectRoot, knowledgeId) before relying on it."
-        : Object.keys(otherStatusFullMatches).length > 0
-          ? `No ${status} Knowledge matched.`
-          : noWordFound
-            ? `No ${status} Knowledge in this scope contains any of these words (see termHits); rephrase or try work_recall.`
-            : "Nothing matched; rephrase or try work_recall.",
+      isIndexUnreadable(ranking.completeness)
+        ? "No Knowledge contains every word. The search index cannot be read yet (see completeness), so no relaxed matches were looked for; try again later."
+        : relaxedMatches.length > 0
+          ? "No Knowledge contains every word; relaxedMatches are digests sharing only their matchedTerms. Read one in full with work_get_knowledge_history (projectRoot, knowledgeId) before relying on it."
+          : Object.keys(otherStatusFullMatches).length > 0
+            ? `No ${status} Knowledge matched.`
+            : noWordFound
+              ? `No ${status} Knowledge in this scope contains any of these words (see termHits); rephrase or try work_recall.`
+              : "Nothing matched; rephrase or try work_recall.",
       ...otherStatuses.map((other) =>
         otherStatusFullMatches[other]
           ? `${otherStatusFullMatches[other]} ${other} contain every word; pass status "${other}" to read them.`

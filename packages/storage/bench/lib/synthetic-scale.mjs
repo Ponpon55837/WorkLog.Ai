@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
+import { projectionSettler } from "./settle-projections.mjs";
 
 /*
  * `files` and `events` are per Session and stay the same at every tier; `wideFiles` and `wideEvents` apply to one wide
@@ -218,7 +219,7 @@ export function addHashHolders(store, database) {
  * with the missing rows (migration 73). Called on a file that will be upgraded; the scale bench reads its file at the
  * schema it was written in and measures it as generated. The data revision is put back, as no reader saw another list.
  */
-export function listTheirOwnRows({ store, databasePath }) {
+export async function listTheirOwnRows({ store, databasePath, repositoryRoot }) {
   const database = new DatabaseSync(databasePath);
   try {
     database.exec(
@@ -240,7 +241,8 @@ export function listTheirOwnRows({ store, databasePath }) {
   } finally {
     database.close();
   }
-  store.syncSearchIndex();
+  store.syncSearchIndex?.();
+  (await projectionSettler(repositoryRoot))(store);
 }
 
 /**
@@ -726,7 +728,9 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
 
   const drainStarted = performance.now();
   const reopened = new WorkIntelligenceStore(databasePath);
-  reopened.syncSearchIndex();
+  // An older build (an equivalence base) indexes search by itself; this build through the projections.
+  reopened.syncSearchIndex?.();
+  (await projectionSettler(repositoryRoot))(reopened);
   const searchDrainMs = performance.now() - drainStarted;
   const relatedStarted = performance.now();
   for (const sessionId of refs.sessionIds) reopened.getRelatedWork(sessionId);

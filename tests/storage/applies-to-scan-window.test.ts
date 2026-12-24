@@ -12,8 +12,8 @@ const CUT = {
 // The seed adds one template record next to `total`, so 1,999 seeds 2,000 Knowledge with appliesTo and 2,000 seeds 2,001.
 function seeded(withAppliesTo: number) {
   const f = fixture();
-  buildProjections(f.store);
   const { owner } = seedKnowledge(f, withAppliesTo - 1, true);
+  buildProjections(f.store);
   return { store: f.store, root: owner.root };
 }
 

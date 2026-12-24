@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
@@ -26,7 +27,7 @@ function trackedProject(store: WorkIntelligenceStore, name: string): string {
 }
 
 function setup() {
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
   const root = trackedProject(store, "Orchard");
   return { store, root };
@@ -267,7 +268,7 @@ describe("Agent Knowledge search fallback", () => {
   });
 
   it("skips a non-tracked scope before searching", () => {
-    const store = new WorkIntelligenceStore(":memory:");
+    const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     stores.push(store);
     expect(store.searchKnowledgeForAgent({ projectRoot: "/nowhere/orchard", q: "apple" })).toMatchObject({
       outcome: "skipped",

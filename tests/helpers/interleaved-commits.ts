@@ -13,7 +13,7 @@ export type Step = { sql: string; place: Place; version: number };
  * A commit lands wherever one can: it is refused only while `db` itself holds the write lock, which is how a statement
  * is known to be in a write transaction. data_version changes exactly when `db` sees another connection's commit, so the
  * statements of one snapshot share one value and any two statements with a commit between their snapshots do not.
- * A statement is the sync's when it runs while `index.syncIndexForRead` is running, which is known by wrapping that
+ * A statement is the sync's when it runs while `index.catchUp` is running, which is known by wrapping that
  * method on this one instance. The sync returns nothing, so nothing it reads reaches the answer except through the
  * database; a statement the wrap does not cover is not "sync", so a sync reached some other way is seen as the answer's.
  * `steps` holds only statements prepared on `db` during the answer: one prepared earlier (a cached statement) or run through
@@ -27,14 +27,14 @@ export type Step = { sql: string; place: Place; version: number };
 export function withInterleavedCommits<T>(
   db: DatabaseSync,
   commit: () => void,
-  index: { syncIndexForRead(...args: never[]): unknown },
+  index: { catchUp(...args: never[]): unknown },
   answer: () => T,
 ): { value: T; steps: Step[]; reads: Set<string> } {
   const steps: Step[] = [];
   const reads = new Set<string>();
   const prepare = db.prepare.bind(db);
   const version = prepare("PRAGMA data_version");
-  const sync = index.syncIndexForRead.bind(index) as (...args: unknown[]) => unknown;
+  const sync = index.catchUp.bind(index) as (...args: unknown[]) => unknown;
   let syncing = 0;
   const before = (sql: string): void => {
     let landed = true;
@@ -62,7 +62,7 @@ export function withInterleavedCommits<T>(
     });
   };
   // The wrap passes its arguments on and returns what the sync returns, so it changes nothing the store sees.
-  index.syncIndexForRead = (...args: unknown[]) => {
+  index.catchUp = (...args: unknown[]) => {
     syncing += 1;
     try {
       return sync(...args);
@@ -81,6 +81,6 @@ export function withInterleavedCommits<T>(
   } finally {
     db.setAuthorizer(null);
     delete (db as { prepare?: unknown }).prepare;
-    delete (index as { syncIndexForRead?: unknown }).syncIndexForRead;
+    delete (index as { catchUp?: unknown }).catchUp;
   }
 }
