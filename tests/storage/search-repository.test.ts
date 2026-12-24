@@ -655,8 +655,6 @@ describe("context focus and search", () => {
       throw new Error("Expected context");
     }
     expect(context.relevant).toMatchObject({
-      task: "irrigation retry",
-      paths: ["src/irrigation/scheduler.ts"],
       knowledge: [expect.objectContaining({ title: "Irrigation valves report late" })],
       decisions: [expect.objectContaining({ sessionId, text: "Use a durable queue for irrigation jobs." })],
       sessions: [

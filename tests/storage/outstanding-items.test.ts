@@ -1104,10 +1104,9 @@ describe("outstanding items", () => {
 
   it("limits related digests to five, filters ineligible scope and statuses, and fits the task budget", () => {
     const { store, root, projectId } = createTrackedProject("Outstanding digest bound fixture");
-    const manyLongItems = Array.from(
-      { length: 9 },
-      (_, index) => `Quartz ledger entry ${index}: ${"supporting detail ".repeat(80)}`,
-    );
+    // The budget counts served JSON, where a quote takes two characters.
+    const quoted = '"" '.repeat(600);
+    const manyLongItems = Array.from({ length: 9 }, (_, index) => `Quartz ledger entry ${index}: ${quoted}`);
     const longTitle = `Quartz ledger maintenance ${"session title ".repeat(15)}`;
     const activeSource = finalize(store, root, "outstanding-digest-long-source", manyLongItems, undefined, undefined, {
       title: longTitle,
@@ -1136,11 +1135,20 @@ describe("outstanding items", () => {
     const pausedItem = findOutstandingItem(store, pausedProject.id, "Quartz ledger paused item");
     store.updateProject(pausedProject.id, { status: "paused" });
 
-    const longPaths = Array.from(
-      { length: 20 },
-      (_, index) => `packages/context-budget/${index}-${"segment".repeat(35)}.ts`,
-    );
-    const context = store.getContext(root, { task: "Quartz ledger", paths: longPaths });
+    // Knowledge about a queried path is kept, so the digest gives way to it.
+    const path = "src/quartz/ledger.ts";
+    for (let index = 0; index < 8; index += 1) {
+      const recorded = store.recordKnowledge({
+        projectRoot: root,
+        idempotencyKey: `outstanding-digest-knowledge-${index}`,
+        kind: "decision",
+        title: `Quartz ledger rule ${index} ${quoted.slice(0, 150)}`,
+        body: `Quartz ledger rule ${index}: ${quoted}`,
+        appliesTo: [path],
+      });
+      expect(recorded.outcome).toBe("knowledge_recorded");
+    }
+    const context = store.getContext(root, { task: "Quartz ledger", paths: [path] });
     expect(context.outcome).toBe("context");
     if (context.outcome !== "context") throw new Error("Expected bounded focused context.");
     const related = context.relevant?.outstandingItems;

@@ -1,4 +1,4 @@
-// A write sent again under its key is a replay only when it asks to keep the same content; otherwise nothing is written.
+// A write sent again under its key is a replay only when it asks to keep the same content; a read sends no request back.
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -174,5 +174,15 @@ describe("work_attach_evidence sent again for the same reference", () => {
       "evidence_attached",
       true,
     ]);
+  });
+});
+
+describe("work_get_context", () => {
+  it("does not send the request's own task and paths back", () => {
+    const { root, store } = world();
+    const context = store.getContext(root, { task: "Replay", paths: ["src/a.ts"] });
+    if (context.outcome !== "context") throw new Error(context.outcome);
+    expect(Object.keys(context.relevant!)).not.toContain("task");
+    expect(Object.keys(context.relevant!)).not.toContain("paths");
   });
 });

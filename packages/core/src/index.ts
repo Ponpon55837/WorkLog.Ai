@@ -4425,8 +4425,6 @@ export interface ContextRelatedOutstandingItems extends Omit<RelatedOutstandingI
 }
 
 export interface RelevantContext {
-  task?: string;
-  paths?: string[];
   confidence: RecallConfidence;
   knowledgeConfidence: RecallConfidence;
   knowledgeHint?: string;

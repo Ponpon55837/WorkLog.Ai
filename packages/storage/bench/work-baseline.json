@@ -2612,6 +2612,13 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "result": "0baed086ae2e0304eb1a738b7d5be53e"
+      },
+      "issue": "#659",
+      "reason": "The answer no longer sends the caller's own task and paths back; the read work has not regressed."
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge)": [
@@ -2707,6 +2714,13 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "result": "d1cc0af91d2ce688a89aad7713a43a3b"
+      },
+      "issue": "#659",
+      "reason": "The answer no longer sends the caller's own task and paths back; the read work has not regressed."
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge, after a write)": [
@@ -2860,6 +2874,13 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "result": "06ae79befaee22ff1f633a9702ccb0dc"
+      },
+      "issue": "#659",
+      "reason": "The answer no longer sends the caller's own task and paths back; the read work has not regressed."
     }
   ],
   "getContext (task only, inferred-path Knowledge)": [
@@ -2970,6 +2991,13 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "result": "16b6259e11e7f38aa2bde86176dad94d"
+      },
+      "issue": "#659",
+      "reason": "The answer no longer sends the caller's own task and paths back; the read work has not regressed."
     }
   ],
   "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": [
@@ -4467,6 +4495,13 @@
       },
       "issue": "#659",
       "reason": "Migrations 74 and 75 add two rows to schema_migrations, which each connection of the evaluator reads, and move the fixture's times; the queries are unchanged"
+    },
+    {
+      "to": {
+        "result": "019452f3f56f29aa0a166bfa7b7543c3"
+      },
+      "issue": "#659",
+      "reason": "The answer no longer sends the caller's own task and paths back; the read work has not regressed."
     }
   ],
   "searchKnowledge (staleness)": [

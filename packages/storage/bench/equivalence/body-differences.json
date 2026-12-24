@@ -253,6 +253,16 @@
     }
   },
   "getContext (task)": {
+    "[].relevant.task": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "work_get_context no longer sends the request's own task back in relevant (#659, Phase 1 exit: twenty long paths could push the answer past 10,000 characters); the base build echoes it.",
+      "digests": {
+        "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
@@ -262,15 +272,19 @@
         "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
       }
-    },
-    "[].omitted[]": {
-      "tiers": ["S"],
-      "issue": "#659",
-      "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
-      "digests": { "S": "077d4695904be5dfa41ea759b2adcfce66c254b425976e6233ab6e3053c2e20b" }
     }
   },
   "getContext (task, a week after the last candidate request)": {
+    "[].relevant.task": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "work_get_context no longer sends the request's own task back in relevant (#659, Phase 1 exit: twenty long paths could push the answer past 10,000 characters); the base build echoes it.",
+      "digests": {
+        "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
@@ -280,24 +294,6 @@
         "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
       }
-    },
-    "[].omitted[]": {
-      "tiers": ["S"],
-      "issue": "#659",
-      "why": "The completeness field takes bytes of the response budget, which moves the oldest pending outstanding item into omitted (expected-differences.json, budget_moved on S).",
-      "digests": { "S": "9ccb4e6387ab27024451818fbc9d6d221b26794b5df191bca1445b101992c7a3" }
-    },
-    "[].pendingOutstandingItemsOmitted": {
-      "tiers": ["S"],
-      "issue": "#659",
-      "why": "The completeness field takes bytes of the response budget, which moves the oldest pending outstanding item into omitted (expected-differences.json, budget_moved on S).",
-      "digests": { "S": "d95fa6d7d563c86f2e033c25c5d4765ad368a7cae2d7c72514b9c1c155047cf4" }
-    },
-    "[].pendingOutstandingItems[]": {
-      "tiers": ["S"],
-      "issue": "#659",
-      "why": "The completeness field takes bytes of the response budget, which moves the oldest pending outstanding item into omitted (expected-differences.json, budget_moved on S).",
-      "digests": { "S": "488fe0895132dbe4c3a86ce1ea34afeb988543589e9960dcb0a9037691a10af9" }
     }
   },
   "getKnowledgePageContext": {
@@ -853,6 +849,16 @@
     }
   },
   "knowledge.appliesTo (getContext)": {
+    "[].relevant.paths": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "work_get_context no longer sends the request's own paths back in relevant (#659, Phase 1 exit: twenty long paths could push the answer past 10,000 characters); the base build echoes it.",
+      "digests": {
+        "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
     "[].completeness": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",
@@ -862,36 +868,6 @@
         "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
       }
-    },
-    "[].omitted[].count": {
-      "tiers": ["S"],
-      "issue": "#659",
-      "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
-      "digests": { "S": "c4b090507258f34a900f1edc3dc2deeffbdc2e6ccbd3ba99545b33b8855f1e54" }
-    },
-    "[].omitted[].ids[]": {
-      "tiers": ["S"],
-      "issue": "#659",
-      "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
-      "digests": { "S": "646112bf1f4faf1e3f98a58ea9a42da270d116cf6f6e15ca6232c2fcd5db562c" }
-    },
-    "[].omitted[].reasons[]": {
-      "tiers": ["S"],
-      "issue": "#659",
-      "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
-      "digests": { "S": "23d106c0ec25d9b24077e717cd0e77626cc1759b6a86b11a218225e8925d7131" }
-    },
-    "[].pendingOutstandingItemsOmitted": {
-      "tiers": ["S"],
-      "issue": "#659",
-      "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
-      "digests": { "S": "429567d9cb5806dbcb00b6792066a82547a96d6691f6cf347172999f377cd6bd" }
-    },
-    "[].pendingOutstandingItems[]": {
-      "tiers": ["S"],
-      "issue": "#659",
-      "why": "Traced (git log -S, then measured on the S fixture): this build's result always carries completeness {\"state\":\"complete\"} (36 chars; made always-present in storage and REST by fcff4a2d, #659 mcp-a, partial form in cd270598, #612). The context size fit counts the whole served JSON (servedLength in context-recall-service.ts), so one pending item fewer fits. Measured: with servedLength reduced by those 36 chars, omitted and pendingOutstandingItems equal the base (base 4 items, 397 omitted, 6 omitted entries; this build 3, 398, 5).",
-      "digests": { "S": "652708454c326c61fa5ca0a811598db4a5965561c1d727aaab6e266789b22529" }
     }
   },
   "knowledge.appliesTo (recall)": {

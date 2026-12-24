@@ -1404,8 +1404,6 @@ export class ContextRecallService {
             : KNOWLEDGE_HINT_TASK_ONLY
         : undefined;
     const relevant: RelevantContext = {
-      ...(task ? { task } : {}),
-      ...(paths.length > 0 ? { paths } : {}),
       confidence: recalled.confidence,
       knowledgeConfidence: recalled.knowledgeConfidence,
       ...(knowledgeHint ? { knowledgeHint } : {}),
