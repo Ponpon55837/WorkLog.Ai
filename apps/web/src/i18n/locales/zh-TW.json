@@ -116,7 +116,11 @@
     "filteredCount": "{shown} / {total}",
     "handoffSayToAgent": "在 Claude Code 或 Codex 對你的 Agent 說",
     "undo": "復原",
-    "partiallyVerified": "部分驗證"
+    "partiallyVerified": "部分驗證",
+    "indexBehind": "更新中：索引正在追上最新紀錄，結果可能還少了剛寫入的內容。",
+    "indexRebuilding": "整理中：索引正在建立，完成後會自動顯示。",
+    "indexSkipped": "有略過：部分紀錄讀不出來，沒有算進結果。",
+    "indexNewerVersion": "版本較新：這份索引由較新版本的 Work Intelligence 建立，請更新程式後再查看。"
   },
   "dashboard": {
     "activityBusiest": "最忙的一天：{date}，{count} 個 Session",
