@@ -164,10 +164,10 @@ const CHILD_PROCESS_IMPORTERS: Readonly<Record<string, string>> = {
   "packages/desktop-core/src/agents/handshake.ts": "starts the Agent client programs of the desktop shell",
   "packages/desktop-core/src/backend/node-dependencies.ts":
     "starts the backend of the desktop shell and kills its process tree",
-  "packages/desktop-core/src/db-source/storage-risk-node.ts":
-    "asks the operating system whether a database folder is on a network drive",
   "packages/desktop-core/src/legacy-service/detect.ts": "asks the service manager for a legacy service",
   "packages/desktop-core/src/runtime/windows-acl.ts": "runs the Windows tools that read and set a folder's access list",
+  "packages/shared/src/storage-risk-node.ts":
+    "asks the operating system whether a database folder is on a network drive",
   [WITNESS_FILE]: "the one place a Git process starts for a fact (S2 names its two functions)",
 };
 

@@ -51,6 +51,18 @@
       "types": "./dist/windows-system-tool.d.ts",
       "import": "./dist/windows-system-tool.js"
     },
+    "./storage-policy": {
+      "types": "./dist/storage-policy.d.ts",
+      "import": "./dist/storage-policy.js"
+    },
+    "./storage-risk": {
+      "types": "./dist/storage-risk.d.ts",
+      "import": "./dist/storage-risk.js"
+    },
+    "./storage-risk-node": {
+      "types": "./dist/storage-risk-node.d.ts",
+      "import": "./dist/storage-risk-node.js"
+    },
     "./loopback-port": {
       "types": "./dist/loopback-port.d.ts",
       "import": "./dist/loopback-port.js"
