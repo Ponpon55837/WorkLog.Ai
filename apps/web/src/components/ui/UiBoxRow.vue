@@ -8,11 +8,14 @@ withDefaults(
     /** The row whose record is open beside the list. */
     selected?: boolean;
     wrapTrailing?: boolean;
+    /** The row button's place in the Tab order, for a list that is one tab stop. */
+    buttonTabindex?: number;
   }>(),
   {
     clickable: false,
     tag: "div",
     wrapTrailing: false,
+    buttonTabindex: undefined,
   },
 );
 
@@ -34,6 +37,7 @@ const emit = defineEmits<{ select: [] }>();
           v-if="clickable"
           type="button"
           class="ui-box-row__link"
+          :tabindex="buttonTabindex"
           :aria-current="selected || undefined"
           @click="emit('select')"
         >

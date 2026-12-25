@@ -21,7 +21,8 @@ const pages: ReadonlyArray<readonly [string, MessageKey]> = [
   ["/reports", "nav.workReports"],
   ["/graph", "nav.workGraph"],
   ["/projects", "common.project"],
-  ["/system-status", "nav.systemStatus"],
+  // Design change: the status page is titled with its conclusion; its first section names the page's content.
+  ["/system-status", "manage.currentState"],
 ];
 
 let root = "";
