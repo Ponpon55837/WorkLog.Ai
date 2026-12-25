@@ -70,6 +70,14 @@ describe("the last eight periods of the trend chapter", () => {
     expect(bars[0]?.counts).toEqual({ passed: 0, partial: 0, failed: 0, none: 0 });
   });
 
+  it("leaves the work still in progress out of every column", () => {
+    const periods = trendPeriods("week", week);
+    const bars = trendBars(periods, trendRequests(periods, "2026-12-25"), [
+      [{ ...day("2026-12-21", 5, 2, 0, 1), inProgress: 2 }],
+    ]);
+    expect(bars.at(-1)?.counts).toEqual({ passed: 2, partial: 0, failed: 1, none: 0 });
+  });
+
   it("leaves the periods of a failed request unread instead of zero", () => {
     const periods = trendPeriods("quarter", { from: "2026-10-01", to: "2026-12-31" });
     const requests = trendRequests(periods, "2026-12-25");
