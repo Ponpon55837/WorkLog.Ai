@@ -65,11 +65,11 @@ test("a language chosen on the Settings tab redraws the App at once and reaches 
   const window = await app.firstWindow({ timeout: 45_000 });
   await expectTabShown(window, "settings");
   await expectShellLanguage(app, window, "en");
-  await expect(window.locator('[data-id="language-system"]')).toBeChecked();
+  await expect(window.locator('[data-id="language"]')).toHaveValue("system");
   expect(savedLanguage(box)).toBeUndefined();
   await expect.poll(() => dashboardLanguage(box.port)).toEqual({ preference: "system", locale: "en" });
 
-  await window.locator('[data-id="language-zh-TW"]').check();
+  await window.locator('[data-id="language"]').selectOption("zh-TW");
   await expectShellLanguage(app, window, "zh-TW");
   await expect(window.locator("#language-section")).toContainText("語言");
   expect(savedLanguage(box)).toBe("zh-TW");
@@ -84,10 +84,10 @@ test("a language chosen on the Settings tab redraws the App at once and reaches 
   });
   expect(answer.status).toBe(202);
   await expectShellLanguage(app, window, "en");
-  await expect(window.locator('[data-id="language-en"]')).toBeChecked();
+  await expect(window.locator('[data-id="language"]')).toHaveValue("en");
   expect(savedLanguage(box)).toBe("en");
 
-  await window.locator('[data-id="language-system"]').check();
+  await window.locator('[data-id="language"]').selectOption("system");
   await expect.poll(() => savedLanguage(box)).toBeUndefined();
   await expect.poll(() => dashboardLanguage(box.port)).toEqual({ preference: "system", locale: "en" });
 });
@@ -103,6 +103,6 @@ test("a damaged language file follows the system language and the App starts as 
   const window = await app.firstWindow({ timeout: 45_000 });
   await expectTabShown(window, "settings");
   await expectShellLanguage(app, window, "en");
-  await expect(window.locator('[data-id="language-system"]')).toBeChecked();
+  await expect(window.locator('[data-id="language"]')).toHaveValue("system");
   await expect.poll(() => dashboardLanguage(box.port)).toEqual({ preference: "system", locale: "en" });
 });

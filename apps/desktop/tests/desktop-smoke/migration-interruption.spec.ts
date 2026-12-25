@@ -22,6 +22,7 @@ import {
   waitForManagedSnapshot,
   waitForSnapshot,
   type Sandbox,
+  chooseFromMenu,
 } from "./helpers.js";
 
 interface JournalRecord {
@@ -99,7 +100,7 @@ test("a backend killed while it is held at the start of an approved update ends 
       })) as typeof dialog.showOpenDialog;
     }, box.databasePath);
     await openTab(window, "data");
-    await window.locator('[data-id="choose-database"]').click();
+    await chooseFromMenu(window, "choose-database");
     const confirm = window.locator('[data-id^="candidate:"]');
     await expect(confirm).toHaveCount(1, { timeout: 30_000 });
     await confirm.click();

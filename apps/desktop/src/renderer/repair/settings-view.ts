@@ -6,12 +6,13 @@ import { backupDirectorySection } from "./backup-directory-view.js";
 import type { ViewContext } from "./context.js";
 import { languageSection } from "./language-view.js";
 import { loginItemSection } from "./login-item-view.js";
+import { pageBar } from "./page-bar.js";
 import { portSection } from "./port-view.js";
 import { updateSection } from "./update-view.js";
 
 export function settingsPanel(ctx: ViewContext): Node[] {
   const { state, act } = ctx;
-  const blocks: Node[] = [];
+  const blocks: Node[] = [pageBar(ctx.messages.tabLabels.settings, ctx.messages.moreActions, [])];
   if (state.language) {
     blocks.push(
       languageSection(

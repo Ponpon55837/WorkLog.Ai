@@ -8,10 +8,8 @@ interface FakeNode {
   className?: string;
   text?: string;
   children: FakeNode[];
-  type?: string;
-  name?: string;
   value?: string;
-  checked?: boolean;
+  selected?: boolean;
   disabled?: boolean;
   dataset: Record<string, string>;
   listeners: Record<string, () => void>;
@@ -39,8 +37,14 @@ vi.mock("../../apps/desktop/src/renderer/repair/dom.js", () => ({
 
 const { languageSection } = await import("../../apps/desktop/src/renderer/repair/language-view.js");
 
-function radios(node: FakeNode): FakeNode[] {
-  return node.children.flatMap((child) => (child.type === "radio" ? [child] : radios(child)));
+function find(node: FakeNode, tag: string): FakeNode[] {
+  return node.children.flatMap((child) => (child.tag === tag ? [child] : find(child, tag)));
+}
+
+function choose(card: FakeNode, value: string): void {
+  const [select] = find(card, "select") as [FakeNode];
+  select.value = value;
+  select.listeners.change?.();
 }
 
 function texts(node: FakeNode): string[] {
@@ -55,12 +59,12 @@ function host(answer: { ok: boolean } = { ok: true }) {
 }
 
 describe("the 語言 card", () => {
-  it("lists 跟隨系統 (naming the system's language), 繁體中文 and English, with the setting ticked", () => {
+  it("lists 跟隨系統 (naming the system's language), 繁體中文 and English, with the setting selected", () => {
     const card = languageSection(host(), { preference: "zh-TW", systemLocale: "en" }) as unknown as FakeNode;
-    expect(radios(card).map((radio) => [radio.dataset.id, radio.checked])).toEqual([
-      ["language-system", false],
-      ["language-zh-TW", true],
-      ["language-en", false],
+    expect(find(card, "option").map((option) => [option.value, option.selected])).toEqual([
+      ["system", false],
+      ["zh-TW", true],
+      ["en", false],
     ]);
     expect(texts(card)).toEqual(
       expect.arrayContaining(["Language", "Display language", "Follow system (English)", "繁體中文", "English"]),
@@ -70,9 +74,7 @@ describe("the 語言 card", () => {
   it("hands the choice to main and reads the state again, which carries the new language", async () => {
     const view = host();
     const card = languageSection(view, { preference: "system", systemLocale: "en" }) as unknown as FakeNode;
-    const choice = radios(card).find((radio) => radio.value === "zh-TW") as FakeNode;
-    choice.checked = true;
-    choice.listeners.change?.();
+    choose(card, "zh-TW");
     await vi.waitFor(() => expect(view.refresh).toHaveBeenCalled());
     expect(view.api.setLanguage).toHaveBeenCalledWith("zh-TW");
   });
@@ -80,9 +82,7 @@ describe("the 語言 card", () => {
   it("says so when the setting could not be saved", async () => {
     const view = host({ ok: false });
     const card = languageSection(view, { preference: "system", systemLocale: "en" }) as unknown as FakeNode;
-    const choice = radios(card).find((radio) => radio.value === "en") as FakeNode;
-    choice.checked = true;
-    choice.listeners.change?.();
+    choose(card, "en");
     await vi.waitFor(() => expect(view.refresh).toHaveBeenCalled());
     const again = languageSection(view, { preference: "system", systemLocale: "en" }) as unknown as FakeNode;
     expect(texts(again)).toContain(languageMessages("en").failed);

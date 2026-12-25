@@ -96,7 +96,7 @@ export function maintenanceSection(host: MaintenanceViewHost): HTMLElement {
         "maintenance-run",
         idle && !host.needsMigration,
         () => void run(host, "maintain"),
-        true,
+        host.maintenance.suggest,
       ),
       button(modeLabels(text, "check", working === "check"), "maintenance-check", idle, () => void run(host, "check")),
     ),

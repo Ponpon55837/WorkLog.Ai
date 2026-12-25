@@ -2,6 +2,8 @@ export interface FocusSnapshot {
   readonly selector: string;
   readonly selectionStart: number | null;
   readonly selectionEnd: number | null;
+  /** The id of the menu that is open. */
+  readonly menu: string | null;
 }
 
 const lastFocused = new WeakMap<HTMLElement, FocusSnapshot>();
@@ -29,6 +31,7 @@ export function captureFocus(root: HTMLElement): FocusSnapshot | null {
     selector,
     selectionStart: text?.selectionStart ?? null,
     selectionEnd: text?.selectionEnd ?? null,
+    menu: root.querySelector(":popover-open")?.id ?? null,
   };
   lastFocused.set(root, snapshot);
   return snapshot;
@@ -36,6 +39,7 @@ export function captureFocus(root: HTMLElement): FocusSnapshot | null {
 
 export function restoreSnapshot(root: HTMLElement, snapshot: FocusSnapshot | null): void {
   if (snapshot === null) return;
+  if (snapshot.menu !== null) root.querySelector<HTMLElement>(`#${CSS.escape(snapshot.menu)}`)?.showPopover();
   const target = root.querySelector<HTMLElement>(snapshot.selector);
   target?.focus();
   if (target === null || document.activeElement !== target) {

@@ -7,6 +7,7 @@ import { captureFocus, restoreSnapshot } from "./focus.js";
 import { legacyBlock } from "./legacy-block.js";
 import { legacyDisableControls, legacyDisableOutcome, type LegacyDisableHost } from "./legacy-disable-view.js";
 import { createSetupMemory } from "./setup-memory.js";
+import { pageBar } from "./page-bar.js";
 import { storageRiskNote } from "./storage-risk-card.js";
 import { listText, projectsText, workingText } from "./view-model.js";
 
@@ -215,11 +216,13 @@ export function mountSetup(
     setLanguage(state.locale);
     const busy = state.busy || working;
     const login = byId(app, LOGIN_ID) ? launchAtLogin() : state.defaults.launchAtLogin;
+    const shell = shellMessages(state.locale);
     const blocks: Node[] = [];
     memory.keepConsentFor(state.sources.flatMap((source) => [source.id, `risk:${source.id}`]));
 
     if (state.phase === "done") {
       blocks.push(
+        pageBar(shell.tabLabels.setup, shell.moreActions, []),
         section(
           text.setupHeading,
           element("p", { className: "intro", text: text.setupDone }),
@@ -250,6 +253,8 @@ export function mountSetup(
                 : text.setupChooseIntro;
     // The intro, the sources, the buttons, the checkbox and the advanced facts are one card (UiBox) with the page title.
     const main: Node[] = [element("p", { className: "intro", text: intro })];
+    if (!state.canUseDefaults) main.push(hint(text.setupDetectingHint));
+    if (state.phase === "starting") main.push(hint(text.setupStarting));
 
     if (state.errorCode) {
       // Neither update button of the Status tab is on this page, so the hint names none (issue 677, round 3).
@@ -279,16 +284,6 @@ export function mountSetup(
       if (outcome) blocks.push(outcome);
     }
 
-    const recommended = state.sources.find((source) => source.id === state.recommendedId);
-    if (state.phase !== "detecting" && recommended && state.screen === "existing") {
-      main.push(sourceCard(state, recommended, text, true));
-    }
-    if (state.phase !== "detecting" && state.screen === "choose") {
-      const list = element("div", { className: "sources" });
-      for (const source of state.sources) list.append(sourceCard(state, source, text, false));
-      main.push(list);
-    }
-
     // The defaults are one click from the first paint; on the "existing" screen they are the second choice.
     const primaryDefaults = state.screen === "new" || state.phase === "detecting";
     const defaults = button(
@@ -308,17 +303,23 @@ export function mountSetup(
     ]);
     advanced.open = memory.advancedOpen();
     advanced.addEventListener("toggle", () => memory.setAdvancedOpen(advanced.open));
-    main.push(
-      actions(
-        defaults,
-        button(text.setupUseExisting, "browse", !busy, () => void act(() => api.setupChooseFile())),
+    blocks.unshift(
+      pageBar(shell.tabLabels.setup, shell.moreActions, [
         button(text.setupLater, "later", !busy, () => void api.setupLater()),
-      ),
-      checkbox(text.setupLaunchAtLogin, LOGIN_ID, login, !busy),
-      advanced,
+        button(text.setupUseExisting, "browse", !busy, () => void act(() => api.setupChooseFile())),
+        defaults,
+      ]),
     );
-    if (!state.canUseDefaults) main.push(hint(text.setupDetectingHint));
-    if (state.phase === "starting") main.push(hint(text.setupStarting));
+    main.push(checkbox(text.setupLaunchAtLogin, LOGIN_ID, login, !busy), advanced);
+    const recommended = state.sources.find((source) => source.id === state.recommendedId);
+    if (state.phase !== "detecting" && recommended && state.screen === "existing") {
+      main.push(sourceCard(state, recommended, text, true));
+    }
+    if (state.phase !== "detecting" && state.screen === "choose") {
+      const list = element("div", { className: "sources" });
+      for (const source of state.sources) list.append(sourceCard(state, source, text, false));
+      main.push(list);
+    }
     blocks.push(section(text.setupHeading, ...main));
 
     app.replaceChildren(...blocks);

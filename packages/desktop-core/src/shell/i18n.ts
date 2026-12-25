@@ -71,6 +71,7 @@ export interface ShellMessages {
   readonly tabListLabel: string;
   readonly tabAttentionLabel: string;
   readonly tabBusyLabel: string;
+  readonly moreActions: string;
   readonly statusOpenData: string;
   readonly recoveryHeading: string;
   readonly recoveryNotices: Readonly<Record<RecoveryNoticeKind, string>>;
@@ -211,6 +212,7 @@ const zhTW: ShellMessages = {
   tabListLabel: "Work Intelligence 分頁",
   tabAttentionLabel: "需要處理",
   tabBusyLabel: "進行中",
+  moreActions: "更多操作",
   statusOpenData: "前往「資料」分頁",
   recoveryHeading: "上次被中斷的操作",
   recoveryNotices: {
@@ -600,6 +602,7 @@ const en: ShellMessages = {
   tabListLabel: "Work Intelligence sections",
   tabAttentionLabel: "Needs attention",
   tabBusyLabel: "In progress",
+  moreActions: "More actions",
   statusOpenData: "Open the Data tab",
   recoveryHeading: "An operation was interrupted last time",
   recoveryNotices: {
