@@ -23,7 +23,7 @@ const CLAUDE_EVENTS = ["Stop", "PreCompact", "PreToolUse", "SessionStart"];
 const powerShellHook = {
   type: "command",
   shell: "powershell",
-  command: `${HEAD}"${WINDOWS_SHIM}" claude-finalize-reminder${TAIL}`,
+  command: `${HEAD}'${WINDOWS_SHIM}' claude-finalize-reminder${TAIL}`,
 };
 const oldHook = { type: "command", command: `"${WINDOWS_SHIM}" claude-finalize-reminder` };
 
