@@ -741,6 +741,10 @@ export const recallQuerySchemaBase = z.object({
   paths: recallPathsSchema.optional(),
   projectRoot: z.string().trim().min(1).max(1_000).optional(),
   limit: z.number().int().min(1).max(30).optional(),
+  types: z
+    .array(z.enum(["session", "knowledge"]))
+    .min(1)
+    .optional(),
   ...recallDateRangeFields,
 });
 

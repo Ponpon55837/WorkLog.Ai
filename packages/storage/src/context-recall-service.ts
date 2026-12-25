@@ -719,10 +719,11 @@ export class ContextRecallService {
       }
       project = decision.project;
     }
-    const { matches: _matches, ...result } = this.searchIndex.recall({
+    const { matches, ...result } = this.searchIndex.recall({
       q: input.q,
       paths: input.paths,
       projectId: project?.id,
+      types: input.types,
       range,
       limit: Math.min(Math.max(input.limit ?? RECALL_DEFAULT_LIMIT, 1), RECALL_MAX_LIMIT),
     });
@@ -732,6 +733,7 @@ export class ContextRecallService {
       ...(range ? { timeZone: range.timeZone } : {}),
       ...result,
       hits: this.withTrust(result.hits).map((hit) => this.compactRecallHit(hit)),
+      ...this.recallOmitted(matches, result),
     };
   }
 
@@ -851,10 +853,34 @@ export class ContextRecallService {
       ...(range ? { timeZone: range.timeZone } : {}),
       confidence: result.confidence,
       hits,
+      ...this.recallOmitted(result.matches, { ...result, hits: hits.map(({ session }) => ({ id: session.id })) }),
       ...(result.termHits ? { termHits: result.termHits } : {}),
       ...(result.termHitsTruncated ? { termHitsTruncated: true as const } : {}),
       completeness: result.completeness,
     };
+  }
+
+  /** What the limit of a recall or search left out, counted as a context counts it. */
+  private recallOmitted(
+    matches: RankedMatches | undefined,
+    read: Pick<RecallComputation, "completeness" | "termHitsTruncated"> & { hits: ReadonlyArray<{ id: string }> },
+  ): { omitted?: ContextOmission[] } {
+    if (!matches) return {};
+    const shown = new Set(read.hits.map((hit) => hit.id));
+    const omitted = MATCHED_LISTS.flatMap(({ type, readWith }): ContextOmission[] => {
+      const left = leftOut(matches, type, shown);
+      if (left.count === 0) return [];
+      return [
+        {
+          section: type === "session" ? "sessions" : "knowledge",
+          count: left.count,
+          high: left.high,
+          ...(isApproximate(read) ? { approximate: true as const } : {}),
+          readWith,
+        },
+      ];
+    });
+    return omitted.length > 0 ? { omitted } : {};
   }
 
   private buildContext(project: ProjectRecord, focus: ContextFocus, decision?: PolicyDecision): ContextResult {

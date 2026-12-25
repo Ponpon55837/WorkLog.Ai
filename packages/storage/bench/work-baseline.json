@@ -4840,6 +4840,13 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "result": "2ee23b421d28525296df9f7170175de3"
+      },
+      "issue": "#659",
+      "reason": "a context, recall and search say what they cut off, and a one-type search reads that type (approved 12-26)"
     }
   ],
   "recall (synonym expansion)": [
@@ -4938,6 +4945,13 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "result": "3971551ab3bc06b65dacf726e16f618d"
+      },
+      "issue": "#659",
+      "reason": "a context, recall and search say what they cut off, and a one-type search reads that type (approved 12-26)"
     }
   ],
   "recall (paths, appliesTo)": [
@@ -5013,6 +5027,13 @@
       },
       "issue": "#659",
       "reason": "Path reads list a project's distinct stored paths once and then read the matched rows by index"
+    },
+    {
+      "to": {
+        "result": "b4c7addbe796cb5df8d53597a67daf2d"
+      },
+      "issue": "#659",
+      "reason": "a context, recall and search say what they cut off, and a one-type search reads that type (approved 12-26)"
     }
   ],
   "recall (paths, appliesTo, after a write)": [
@@ -5478,6 +5499,13 @@
       },
       "issue": "#659",
       "reason": "a context derives what each of its relevant lists leaves out from the reads it already makes (approved 12-26)"
+    },
+    {
+      "to": {
+        "result": "8e1daafdc044826758a696ff7fb2f43b"
+      },
+      "issue": "#659",
+      "reason": "a context, recall and search say what they cut off, and a one-type search reads that type (approved 12-26)"
     }
   ],
   "searchKnowledge (staleness)": [
