@@ -567,6 +567,11 @@ export function registerRepairIpc(options: IpcOptions): void {
   handle(REPAIR_CHANNELS.restoreRun, parser(repairInputSchemas.restoreRun), ({ backupId }, senderId) =>
     restore.run(senderId, backupId),
   );
+  handle(
+    REPAIR_CHANNELS.restoreCancelCompare,
+    parser(repairInputSchemas.restoreCancelCompare),
+    async (_input, senderId) => restore.cancelCompare(senderId),
+  );
   handle(REPAIR_CHANNELS.restoreToLocal, parser(repairInputSchemas.restoreToLocal), ({ backupId }, senderId) =>
     restore.runToLocal(senderId, backupId),
   );

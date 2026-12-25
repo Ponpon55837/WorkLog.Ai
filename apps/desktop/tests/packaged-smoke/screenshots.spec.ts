@@ -10,6 +10,7 @@ import {
   emptyDiagnosticsCounts,
   type AgentsState,
   type AppTab,
+  type RepairApi,
   type RepairState,
   type RepairStateInputs,
   type SetupState,
@@ -25,52 +26,59 @@ const here = dirname(fileURLToPath(import.meta.url));
 const OUTPUT = resolve(here, "..", "..", "screenshots", process.platform);
 const PAGE_FILES = ["index.html", "tokens.css", "repair.css", "repair.js"] as const;
 
-const BRIDGE_METHODS = [
-  "getState",
-  "retryStart",
-  "approveMigration",
-  "chooseDatabase",
-  "confirmDatabase",
-  "copyToLocal",
-  "openFolder",
-  "previewDiagnostics",
-  "saveDiagnostics",
-  "startAnyway",
-  "getTab",
-  "rememberTab",
-  "onSelectTab",
-  "openSystemSettings",
-  "legacyRecheck",
-  "setupGetState",
-  "setupUseDefaults",
-  "setupUseSource",
-  "setupChooseFile",
-  "setupCopyToLocal",
-  "setupLater",
-  "showAgents",
-  "agentsGetState",
-  "agentsPreview",
-  "agentsRemovePreview",
-  "agentsApply",
-  "agentsDiscard",
-  "agentsUndo",
-  "agentsSelfTest",
-  "agentsUseCheckoutDatabase",
-  "legacyDisablePreview",
-  "legacyDisableConfirm",
-  "legacyStartNow",
-  "portChange",
-  "checkForUpdates",
-  "openUpdateLink",
-  "onUpdateChanged",
-] as const;
-type Bridge = import("@work-intelligence/desktop-core").RepairApi;
-const _complete: readonly (keyof Bridge)[] = BRIDGE_METHODS;
-const _exhaustive: Record<keyof Bridge, true> = Object.fromEntries(
-  BRIDGE_METHODS.map((name) => [name, true]),
-) as Record<keyof Bridge, true>;
-void _complete;
-void _exhaustive;
+/** Every method of the bridge: a new one left out fails the type check, not the page at start. */
+const BRIDGE: Record<keyof RepairApi, true> = {
+  getState: true,
+  retryStart: true,
+  approveMigration: true,
+  chooseDatabase: true,
+  confirmDatabase: true,
+  copyToLocal: true,
+  openFolder: true,
+  previewDiagnostics: true,
+  saveDiagnostics: true,
+  startAnyway: true,
+  getTab: true,
+  rememberTab: true,
+  onSelectTab: true,
+  openSystemSettings: true,
+  legacyRecheck: true,
+  setupGetState: true,
+  setupUseDefaults: true,
+  setupUseSource: true,
+  setupChooseFile: true,
+  setupCopyToLocal: true,
+  setupLater: true,
+  showAgents: true,
+  agentsGetState: true,
+  agentsPreview: true,
+  agentsRemovePreview: true,
+  agentsApply: true,
+  agentsDiscard: true,
+  agentsUndo: true,
+  agentsSelfTest: true,
+  agentsUseCheckoutDatabase: true,
+  legacyDisablePreview: true,
+  legacyDisableConfirm: true,
+  legacyStartNow: true,
+  portChange: true,
+  checkForUpdates: true,
+  openUpdateLink: true,
+  onUpdateChanged: true,
+  undoUnfinishedChange: true,
+  acknowledgeRecovery: true,
+  setupUndoUnfinishedChange: true,
+  setLaunchAtLogin: true,
+  setLanguage: true,
+  chooseBackupDirectory: true,
+  runMaintenance: true,
+  restoreList: true,
+  restorePick: true,
+  restoreRun: true,
+  restoreToLocal: true,
+  restoreCancelCompare: true,
+  onRestoreComparing: true,
+};
 
 const STUB_MAIN = `
 const { app, BrowserWindow, ipcMain } = require("electron");
@@ -214,6 +222,7 @@ function lay(scenario: Scenario): string {
     rememberTab: { ok: true },
     agentsGetState: agentsState(scenario.locale),
     setupGetState: setupState(scenario.locale),
+    restoreList: { ok: true, backups: [], directoryReadable: true, agentsRunning: false, noDatabase: false },
     previewDiagnostics: {
       ok: true,
       previewId: randomUUID(),
@@ -222,7 +231,7 @@ function lay(scenario: Scenario): string {
     },
   };
   writeFileSync(join(workDirectory, "fixture.json"), JSON.stringify(fixture));
-  writeFileSync(join(workDirectory, "preload.cjs"), STUB_PRELOAD(BRIDGE_METHODS));
+  writeFileSync(join(workDirectory, "preload.cjs"), STUB_PRELOAD(Object.keys(BRIDGE)));
   writeFileSync(join(workDirectory, "main.cjs"), STUB_MAIN);
   return join(workDirectory, "main.cjs");
 }

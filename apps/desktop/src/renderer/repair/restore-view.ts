@@ -29,6 +29,11 @@ let answer: { readonly text: string; readonly ok: boolean } | null = null;
 /** The backup whose restore was refused for its location: its id still holds, and the answer offers the way out. */
 let blocked: RestoreBackupView | null = null;
 let working = false;
+let comparing = false;
+
+export function setRestoreComparing(active: boolean): void {
+  comparing = active;
+}
 
 export interface RestoreViewHost {
   readonly api: RepairApi;
@@ -151,7 +156,7 @@ function backupItem(host: RestoreViewHost, backup: RestoreBackupView, id: string
     parts.push(
       actions(
         button(
-          working ? text.restoring : text.restore,
+          working && !comparing ? text.restoring : text.restore,
           `${id}-run`,
           !working && !host.pageBusy && backup.backupId !== undefined,
           () => void restore(host, backup),
@@ -194,6 +199,15 @@ export function restoreSection(host: RestoreViewHost): HTMLElement {
         body.push(element("h3", { className: "card-subhead", text: text.listHeading }), list);
       }
     }
+  }
+  if (comparing) {
+    const line = hint(text.comparing);
+    line.dataset.id = "restore-comparing";
+    line.setAttribute("role", "status");
+    body.push(
+      line,
+      actions(button(text.cancelButton, "restore-cancel-compare", true, () => void host.api.restoreCancelCompare())),
+    );
   }
   const noDatabase = ready?.noDatabase === true;
   body.push(

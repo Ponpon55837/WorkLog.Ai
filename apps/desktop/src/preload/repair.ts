@@ -51,6 +51,8 @@ const channels: typeof REPAIR_CHANNELS = {
   restorePick: "restore:pick",
   restoreRun: "restore:run",
   restoreToLocal: "restore:to-local",
+  restoreCancelCompare: "restore:cancel-compare",
+  restoreComparing: "restore:comparing",
   selectTab: "app:select-tab",
 };
 
@@ -132,6 +134,10 @@ const api: RepairApi = {
   restorePick: () => ipcRenderer.invoke(channels.restorePick, {}),
   restoreRun: (backupId) => ipcRenderer.invoke(channels.restoreRun, { backupId }),
   restoreToLocal: (backupId) => ipcRenderer.invoke(channels.restoreToLocal, { backupId }),
+  restoreCancelCompare: () => ipcRenderer.invoke(channels.restoreCancelCompare, {}),
+  onRestoreComparing: (listener) => {
+    ipcRenderer.on(channels.restoreComparing, (_event, active: unknown) => listener(active === true));
+  },
   onSelectTab: (listener) => {
     ipcRenderer.on(channels.selectTab, (_event, tab: unknown) => {
       if (typeof tab === "string") listener(tab as Parameters<typeof listener>[0]);

@@ -41,6 +41,7 @@ const FAILURE_OF_STATUS: Record<
   "same-file": "same-file",
   "target-exists": "failed",
   "upgrade-not-allowed": "migration-blocked-by-storage",
+  "preview-changed": "preview-changed",
   failed: "failed",
 };
 
@@ -64,6 +65,7 @@ const COPY_STATUS_OF_RESTORE: Readonly<Record<Exclude<RestoreStatus, "stopped">,
     "same-file": "failed",
     "target-exists": "target-exists",
     "upgrade-not-allowed": "failed",
+    "preview-changed": "failed",
     failed: "failed",
   };
 
