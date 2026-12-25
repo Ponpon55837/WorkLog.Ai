@@ -13,8 +13,9 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
+type Completeness = Record<string, unknown>;
 /** The search of the running process: the ids it lists and what it says of its completeness. */
-type Search = () => Promise<{ ids: string[]; completeness?: unknown }>;
+type Search = () => Promise<{ ids: string[]; completeness?: Completeness }>;
 
 /** An index that was current, then one Session retitled with no process there to apply it. */
 function behindDatabase() {
@@ -54,7 +55,7 @@ async function startApi(sandbox: BarrierSandbox): Promise<Search> {
   return async () => {
     const response = await fetch(`http://127.0.0.1:${port}/api/search?q=wisteria`);
     expect(response.status).toBe(200);
-    const body = (await response.json()) as { hits: Array<{ session: { id: string } }>; completeness: unknown };
+    const body = (await response.json()) as { hits: Array<{ session: { id: string } }>; completeness?: Completeness };
     return { ids: body.hits.map(({ session }) => session.id), completeness: body.completeness };
   };
 }
@@ -69,7 +70,7 @@ async function startMcp(sandbox: BarrierSandbox): Promise<Search> {
     });
     const result = answer.result as { content: Array<{ text: string }>; isError?: boolean };
     expect(result.isError ?? false, result.content[0]?.text).toBe(false);
-    const body = JSON.parse(result.content[0]!.text) as { hits: Array<{ id: string }>; completeness?: unknown };
+    const body = JSON.parse(result.content[0]!.text) as { hits: Array<{ id: string }>; completeness?: Completeness };
     return { ids: body.hits.map(({ id }) => id), completeness: body.completeness };
   };
 }
