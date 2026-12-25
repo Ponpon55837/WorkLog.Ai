@@ -12,6 +12,7 @@ import {
   type ProjectDataValue,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
+import { citesSessionsSql } from "./cites-sessions.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
 import { exportedPageRow } from "./knowledge-page-export.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
@@ -283,11 +284,6 @@ export interface ExportRowSource {
 
 const JSON_IDS = "(SELECT value FROM json_each(?))";
 
-const CITES_SESSIONS_SQL = `EXISTS (
-  SELECT 1 FROM json_each(CASE WHEN json_valid(source_session_ids_json) THEN source_session_ids_json ELSE '[]' END) AS cited
-  WHERE cited.value IN (SELECT value FROM json_each(?))
-)`;
-
 function orderBy(table: ProjectDataTable): string {
   return table === "outstanding_item_events" ? "created_at, id" : "id";
 }
@@ -333,7 +329,7 @@ export function exportRowSources(
       ? { table, collate: false }
       : {
           table,
-          where: `(scope_type = 'project' AND project_id = ?) OR (scope_type = 'all' AND ${CITES_SESSIONS_SQL})`,
+          where: `(scope_type = 'project' AND project_id = ?) OR (scope_type = 'all' AND ${citesSessionsSql("source_session_ids_json")})`,
           values: [scope.projectId, sessionIdsJson],
           collate: false,
         };

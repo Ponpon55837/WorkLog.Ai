@@ -33,6 +33,7 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
     "Only the newest 2,000 pending items (or what the ranking budget allowed) were ranked; total counts those. List every pending item with work_list_outstanding_items.",
   "report.sessions":
     "Only the newest 200 Sessions of the period are listed; counts still cover the period. Use a shorter period, or work_list_sessions with from, to and a cursor.",
+  "voidImpact.reports": "Only the web preview before a Session void has it; no MCP answer does.",
 };
 
 export function completenessResource(): string {
