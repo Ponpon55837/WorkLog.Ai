@@ -422,6 +422,8 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 知識畫面的 `/knowledge/decisions` 與 `/knowledge/candidates` 開同一個「待確認」分頁；分頁上的數字是待確認決策、可能過時的知識與待審候選三者相加；導覽列的數字不含可能過時。分頁另以 `GET /api/knowledge?status=active&possiblyStale=true&pageSize=50`（可帶 `projectId`）列出可能過時的知識。
 
+報告頁的網址是 `/reports/<章節>`（`overview`、`work`、`trend`、`risks`、`raw`、`evidence`），查詢參數 `period`、`date`、`from`、`to`、`project`；沒有章節時寬畫面顯示總覽、窄畫面顯示章節清單。歷程頁網址另外接受 `verification`（值與 Sessions 清單的 `verification` 參數相同）。
+
 ### 相關工作提示
 
 `GET /api/sessions/:sessionId/related` 為唯讀端點；未知 query 被拒絕。限記錄中專案、未作廢來源、已確認且 1–20 個檔案。缺失／停用／作廢來源回傳 `state: unavailable` 與 `reason: source_unavailable`，不洩漏標題。其他 reason 為 `files_unconfirmed`／`no_files`／`too_many_files`。
