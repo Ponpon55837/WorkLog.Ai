@@ -1,0 +1,278 @@
+{
+ "count": 1000,
+ "hidden": {
+  "knowledge_page": 201,
+  "knowledge": 101,
+  "outstanding": 1,
+  "metadata": 1,
+  "decision": 696
+ },
+ "upgrade": {
+  "ms": 238,
+  "executions": 1638,
+  "rows": 9924,
+  "bytes": 1421319,
+  "vmSteps": 5801387
+ },
+ "before": {
+  "all": {
+   "shown": 50,
+   "suppressedCount": 303
+  },
+  "reads": {
+   "全部": {
+    "executions": 221,
+    "rows": 2414,
+    "bytes": 308440,
+    "vmSteps": 3098870,
+    "ms": 83.5
+   },
+   "knowledge": {
+    "executions": 4,
+    "rows": 104,
+    "bytes": 23513,
+    "vmSteps": 2904,
+    "ms": 0.9
+   },
+   "knowledge_page": {
+    "executions": 211,
+    "rows": 1305,
+    "bytes": 255580,
+    "vmSteps": 2980290,
+    "ms": 71.5
+   },
+   "outstanding": {
+    "executions": 4,
+    "rows": 4,
+    "bytes": 763,
+    "vmSteps": 24259,
+    "ms": 1.2
+   },
+   "metadata": {
+    "executions": 4,
+    "rows": 4,
+    "bytes": 760,
+    "vmSteps": 23231,
+    "ms": 0.7
+   },
+   "decision": {
+    "executions": 4,
+    "rows": 1003,
+    "bytes": 29136,
+    "vmSteps": 68259,
+    "ms": 3.7
+   }
+  }
+ },
+ "after": {
+  "all": {
+   "shown": 50,
+   "suppressedCount": 303
+  },
+  "reads": {
+   "全部": {
+    "executions": 423,
+    "rows": 2816,
+    "bytes": 477741,
+    "vmSteps": 2616427,
+    "ms": 99.9
+   },
+   "knowledge": {
+    "executions": 5,
+    "rows": 205,
+    "bytes": 35904,
+    "vmSteps": 3723,
+    "ms": 2.3
+   },
+   "knowledge_page": {
+    "executions": 412,
+    "rows": 1606,
+    "bytes": 302516,
+    "vmSteps": 2506935,
+    "ms": 90.7
+   },
+   "outstanding": {
+    "executions": 4,
+    "rows": 4,
+    "bytes": 55750,
+    "vmSteps": 19367,
+    "ms": 2.2
+   },
+   "metadata": {
+    "executions": 4,
+    "rows": 4,
+    "bytes": 55747,
+    "vmSteps": 18216,
+    "ms": 1.8
+   },
+   "decision": {
+    "executions": 4,
+    "rows": 1003,
+    "bytes": 29136,
+    "vmSteps": 68259,
+    "ms": 3.7
+   }
+  }
+ },
+ "stored": [
+  {
+   "kind": "decision",
+   "longest": 67
+  },
+  {
+   "kind": "knowledge",
+   "longest": 131
+  },
+  {
+   "kind": "knowledge_page",
+   "longest": 147
+  },
+  {
+   "kind": "metadata",
+   "longest": 16083
+  },
+  {
+   "kind": "outstanding",
+   "longest": 16083
+  }
+ ]
+}
+{
+ "count": 20000,
+ "hidden": {
+  "knowledge_page": 201,
+  "knowledge": 2001,
+  "outstanding": 1,
+  "metadata": 1,
+  "decision": 17796
+ },
+ "upgrade": {
+  "ms": 4089,
+  "executions": 20638,
+  "rows": 186624,
+  "bytes": 22637150,
+  "vmSteps": 113488642
+ },
+ "before": {
+  "all": {
+   "shown": 50,
+   "suppressedCount": 2203
+  },
+  "reads": {
+   "全部": {
+    "executions": 221,
+    "rows": 32814,
+    "bytes": 1305510,
+    "vmSteps": 60400311,
+    "ms": 1131.9
+   },
+   "knowledge": {
+    "executions": 4,
+    "rows": 2004,
+    "bytes": 458613,
+    "vmSteps": 56104,
+    "ms": 16.5
+   },
+   "knowledge_page": {
+    "executions": 211,
+    "rows": 10805,
+    "bytes": 817548,
+    "vmSteps": 58335467,
+    "ms": 948.7
+   },
+   "outstanding": {
+    "executions": 4,
+    "rows": 4,
+    "bytes": 764,
+    "vmSteps": 480259,
+    "ms": 28.1
+   },
+   "metadata": {
+    "executions": 4,
+    "rows": 4,
+    "bytes": 761,
+    "vmSteps": 459469,
+    "ms": 7.6
+   },
+   "decision": {
+    "executions": 4,
+    "rows": 20003,
+    "bytes": 29136,
+    "vmSteps": 1069085,
+    "ms": 57.7
+   }
+  }
+ },
+ "after": {
+  "all": {
+   "shown": 50,
+   "suppressedCount": 2203
+  },
+  "reads": {
+   "全部": {
+    "executions": 423,
+    "rows": 44616,
+    "bytes": 7660653,
+    "vmSteps": 50396329,
+    "ms": 1257.3
+   },
+   "knowledge": {
+    "executions": 5,
+    "rows": 4005,
+    "bytes": 3136704,
+    "vmSteps": 72123,
+    "ms": 145.9
+   },
+   "knowledge_page": {
+    "executions": 412,
+    "rows": 20606,
+    "bytes": 2294628,
+    "vmSteps": 48515435,
+    "ms": 947
+   },
+   "outstanding": {
+    "executions": 4,
+    "rows": 4,
+    "bytes": 1100750,
+    "vmSteps": 380303,
+    "ms": 78.7
+   },
+   "metadata": {
+    "executions": 4,
+    "rows": 4,
+    "bytes": 1100747,
+    "vmSteps": 359456,
+    "ms": 46.2
+   },
+   "decision": {
+    "executions": 4,
+    "rows": 20003,
+    "bytes": 29136,
+    "vmSteps": 1069085,
+    "ms": 80.5
+   }
+  }
+ },
+ "stored": [
+  {
+   "kind": "decision",
+   "longest": 67
+  },
+  {
+   "kind": "knowledge",
+   "longest": 1347
+  },
+  {
+   "kind": "knowledge_page",
+   "longest": 1059
+  },
+  {
+   "kind": "metadata",
+   "longest": 320083
+  },
+  {
+   "kind": "outstanding",
+   "longest": 320083
+  }
+ ]
+}

@@ -1,0 +1,160 @@
+diff --git a/tests/helpers/legacy-attention-revisions.ts b/tests/helpers/legacy-attention-revisions.ts
+new file mode 100644
+index 00000000..3f4fa53d
+--- /dev/null
++++ b/tests/helpers/legacy-attention-revisions.ts
+@@ -0,0 +1,31 @@
++import type { DatabaseSync } from "node:sqlite";
++import type { AttentionKind } from "../../packages/core/src/index.js";
++import { legacyRevisions, type LegacyReaders } from "../../packages/storage/src/attention-legacy-revisions.js";
++import { KnowledgePageService } from "../../packages/storage/src/knowledge-page-service.js";
++import { KnowledgeService } from "../../packages/storage/src/knowledge-service.js";
++import { ProjectRepository } from "../../packages/storage/src/project-repository.js";
++
++/** What a release before 1.8 stored for each hidden or snoozed reminder, in place of the present form. */
++export function putBackLegacyRevisions(db: DatabaseSync): void {
++  const unavailable = (): never => {
++    throw new Error("Not available to the released revision.");
++  };
++  const projects = new ProjectRepository(db);
++  const readers: LegacyReaders = {
++    knowledge: new KnowledgeService(db, {
++      checkProjectRoot: unavailable,
++      checkProjectById: unavailable,
++      getProjectById: (projectId) => projects.getById(projectId),
++      searchKnowledge: unavailable,
++      searchKnowledgeByCursor: unavailable,
++    }),
++    pages: new KnowledgePageService(db, { checkProjectRoot: unavailable, checkProjectById: unavailable }),
++  };
++  const choices = db
++    .prepare("SELECT id, kind, project_id, source_id FROM attention_preferences WHERE source_revision LIKE '2:%'")
++    .all() as Array<{ id: string; kind: AttentionKind; project_id: string; source_id: string }>;
++  for (const { id, kind, project_id: projectId, source_id: sourceId } of choices) {
++    const revision = legacyRevisions(db, readers, kind, projectId, [sourceId]).get(sourceId);
++    if (revision) db.prepare("UPDATE attention_preferences SET source_revision = ? WHERE id = ?").run(revision, id);
++  }
++}
+diff --git a/tests/helpers/schema-migration-fixture.ts b/tests/helpers/schema-migration-fixture.ts
+index ee67f135..5c69cd83 100644
+--- a/tests/helpers/schema-migration-fixture.ts
++++ b/tests/helpers/schema-migration-fixture.ts
+@@ -6,6 +6,7 @@ import {
+   schemaMigrationSql,
+   stampedTableSql,
+ } from "../../packages/storage/src/schema-migrations.js";
++import { putBackLegacyRevisions } from "./legacy-attention-revisions.js";
+ import { migrationsAfter } from "./schema-versions.js";
+ 
+ /** Removes one migration's schema objects; call in descending version order. */
+@@ -92,6 +93,11 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
+     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+     return;
+   }
++  if (version === 78) {
++    putBackLegacyRevisions(db);
++    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
++    return;
++  }
+   if (version === 77) {
+     // Schema 76 has the projection state tables and no projection.
+     db.exec("DELETE FROM projection_walks; DELETE FROM projection_skips; DELETE FROM projection_state;");
+diff --git a/tests/storage/attention.test.ts b/tests/storage/attention.test.ts
+index a5b0bb52..ddc5ab4f 100644
+--- a/tests/storage/attention.test.ts
++++ b/tests/storage/attention.test.ts
+@@ -330,7 +330,10 @@ describe("attention aggregate", () => {
+       const service = new AttentionService(db, {
+         checkProjectById: () => ({ allowed: false, projectStatus: "paused", canonicalRoot: "/fictional" }),
+         refreshRequests: () => {},
+-        pages: () => ({ items: [], total: 0, late: new Map() }),
++        pages: () => ({ items: [], total: 0, examined: 0, facts: new Map(), undetermined: new Map() }),
++        pagesByKey: () => ({ items: [], examined: 0, facts: new Map(), undetermined: new Map() }),
++        knowledgeInDoubtByKey: () => [],
++        knowledgeFacts: () => new Map(),
+         knowledgeInDoubt: () => {
+           throw new Error("private SQL body secret");
+         },
+diff --git a/tests/storage/upgrade-fingerprints.test.ts b/tests/storage/upgrade-fingerprints.test.ts
+index 1b3e38cb..88ae655c 100644
+--- a/tests/storage/upgrade-fingerprints.test.ts
++++ b/tests/storage/upgrade-fingerprints.test.ts
+@@ -20,23 +20,20 @@ import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+ /** A column the Attention revisions also read while set, standing for a later migration's (B32 round 7, M-1). */
+ const hashReads = vi.hoisted(() => ({ column: undefined as string | undefined, failed: 0 }));
+ 
+-vi.mock("../../packages/storage/src/attention-service.js", async (importOriginal) => {
+-  const original = await importOriginal<typeof import("../../packages/storage/src/attention-service.js")>();
+-  class AttentionService extends original.AttentionService {
+-    public override currentRevisions(kind: AttentionKind, projectId: string): Map<string, string> {
+-      if (hashReads.column) {
+-        const db = (this as unknown as { db: DatabaseSync }).db;
+-        try {
+-          db.prepare(`SELECT ${hashReads.column} FROM schema_migrations LIMIT 1`).all();
+-        } catch (error) {
+-          hashReads.failed += 1;
+-          throw error;
+-        }
++vi.mock("../../packages/storage/src/attention-legacy-revisions.js", async (importOriginal) => {
++  const original = await importOriginal<typeof import("../../packages/storage/src/attention-legacy-revisions.js")>();
++  const legacyRevisions: typeof original.legacyRevisions = (db, ...rest) => {
++    if (hashReads.column) {
++      try {
++        db.prepare(`SELECT ${hashReads.column} FROM schema_migrations LIMIT 1`).all();
++      } catch (error) {
++        hashReads.failed += 1;
++        throw error;
+       }
+-      return super.currentRevisions(kind, projectId);
+     }
+-  }
+-  return { ...original, AttentionService };
++    return original.legacyRevisions(db, ...rest);
++  };
++  return { ...original, legacyRevisions };
+ });
+ 
+ const directories: string[] = [];
+diff --git a/tests/storage/upgrade-full-state.test.ts b/tests/storage/upgrade-full-state.test.ts
+index c7a41f69..2a1e2280 100644
+--- a/tests/storage/upgrade-full-state.test.ts
++++ b/tests/storage/upgrade-full-state.test.ts
+@@ -4,7 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+ import { afterEach, describe, expect, it, vi } from "vitest";
+ import { ATTENTION_KINDS } from "../../packages/core/src/index.js";
+ import { AgentReviewService } from "../../packages/storage/src/agent-review-service.js";
+-import { AttentionService } from "../../packages/storage/src/attention-service.js";
++import { legacyRevisions } from "../../packages/storage/src/attention-legacy-revisions.js";
+ import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+ import { openSnapshotFingerprints } from "../../packages/storage/src/outstanding-cleanup-service.js";
+ import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+@@ -17,6 +17,11 @@ vi.mock("../../packages/storage/src/outstanding-cleanup-service.js", async (impo
+   return { ...actual, openSnapshotFingerprints: vi.fn(actual.openSnapshotFingerprints) };
+ });
+ 
++vi.mock("../../packages/storage/src/attention-legacy-revisions.js", async (importOriginal) => {
++  const actual = await importOriginal<typeof import("../../packages/storage/src/attention-legacy-revisions.js")>();
++  return { ...actual, legacyRevisions: vi.fn(actual.legacyRevisions) };
++});
++
+ /*
+  * A migration that calls the product's readers runs them on the schema of its own version (#659). Every old sample is
+  * given a row of each kind and state those readers look at, so that a reader that asks for something a later migration
+@@ -257,7 +262,7 @@ describe("upgrading a database that holds every state", () => {
+     const { superseded, reviews } = fill(raw);
+     raw.close();
+ 
+-    const reminders = vi.spyOn(AttentionService.prototype, "currentRevisions");
++    vi.mocked(legacyRevisions).mockClear();
+     const reviewed = vi.spyOn(AgentReviewService.prototype, "openItemFingerprints");
+     vi.mocked(openSnapshotFingerprints).mockClear();
+     const store = new WorkIntelligenceStore(databasePath, { backup: { directory: join(directory, "backups") } });
+@@ -266,7 +271,7 @@ describe("upgrading a database that holds every state", () => {
+ 
+     expect(schemaVersion).toBeLessThan(LATEST_SCHEMA_VERSION);
+     expect(db.prepare("SELECT MAX(version) AS v FROM schema_migrations").get()!.v).toBe(LATEST_SCHEMA_VERSION);
+-    expect(new Set(reminders.mock.calls.map(([kind]) => kind))).toEqual(new Set(ATTENTION_KINDS));
++    expect(new Set(vi.mocked(legacyRevisions).mock.calls.map(([, , kind]) => kind))).toEqual(new Set(ATTENTION_KINDS));
+     expect(openSnapshotFingerprints).toHaveBeenCalled();
+     expect(reviewed.mock.calls.length > 0).toBe(reviews);
+     expect(superseded).not.toBe("");

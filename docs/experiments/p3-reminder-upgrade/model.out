@@ -1,0 +1,30 @@
+窮舉：先隱藏或延後，再接 3 步；六種提醒，升級可在任一步
+歷史 14502（其中 3172 條有做不到的一步，不算）
+狀態 16458，比對 40982 次，反例 0
+兩台機器 54 例，紅 0
+
+1.7.36 寫的真檔
+綠：decision（hidden）：凍結公式與 1.7.36 一致，存值 2:4f53cda1…，仍隱藏
+綠：knowledge（hidden）：凍結公式與 1.7.36 一致，存值 2:d59a268b…，仍隱藏
+綠：metadata（snoozed）：凍結公式與 1.7.36 一致，存值 2:4f53cda1…，顯示中
+綠：outstanding（hidden）：凍結公式與 1.7.36 一致，存值 2:4f53cda1…，仍隱藏
+
+錯版（深 2 步，找到第一個反例就停）
+- exact-set（集合要完全相同：作廢後集合變小也重新出現）：紅：第一個反例 未結項：hide → hide → void｜真值 hidden(0)，實際 shown(0)
+- ignores-new-records（不看相關紀錄）：紅：第一個反例 未結項：hide → hide → related｜真值 shown(0)，實際 hidden(0)
+- count-only（只比筆數）：紅：第一個反例 未結項：hide → void → related｜真值 shown(0)，實際 hidden(0)
+- any-overlap（有一筆看過就算看過）：紅：第一個反例 未結項：hide → hide → related｜真值 shown(0)，實際 hidden(0)
+- ignores-own（不看提醒自己的內容）：紅：第一個反例 Knowledge 可能過時：hide → hide → rewrite｜真值 shown(0)，實際 hidden(0)
+- max-id-only（未結項與補資料只記最大的 ID）：紅：第一個反例 未結項：hide → hide → related｜真值 shown(0)，實際 hidden(0)
+- time-in-facts（把時間算進辨識值）：紅：第一個反例 未結項：hide → hide → void｜真值 hidden(0)，實際 shown(0)
+- project-count（知識頁把全專案的無法判定筆數算進去）：紅：第一個反例 知識頁 有新資料：hide → hide → unrelated｜真值 hidden(0)，實際 shown(0)
+- undetermined-is-news（無法判定的也算相關）：紅：第一個反例 知識頁 有新資料：hide → hide → undetermined｜真值 hidden(1)，實際 shown(0)
+- breadth-in-facts（Knowledge 把全專案的佔比算進去）：紅：第一個反例 Knowledge 可能過時：hide → hide → unrelated｜真值 hidden(0)，實際 shown(0)
+- reason-in-facts（Knowledge 把提醒原因當成事實）：紅：第一個反例 Knowledge 可能過時：hide → conflict → void｜真值 hidden(0)，實際 shown(0)
+- snooze-never-ends（延後到期不失效）：紅：第一個反例 未結項：hide → snooze → expire｜真值 shown(0)，實際 hidden(0)
+- upgrade-forgets（升級不換算）：紅：第一個反例 未結項：hide → hide → upgrade｜真值 hidden(0)，實際 shown(0)
+- upgrade-keeps-all（升級把早已失效的隱藏也換成新值）：紅：第一個反例 未結項：hide → import → upgrade｜真值 shown(0)，實際 hidden(0)
+- old-value-is-seen（沒有新前綴的舊值也算看過）：紅：第一個反例 未結項：hide → import → upgrade｜真值 shown(0)，實際 hidden(0)
+- import-splits-pair（匯入只留本機狀態，辨識值取檔案的）：紅：第一個反例 未結項：hide → hide → import｜真值 hidden(0)，實際 shown(0)
+- upgrade-skips-paused（升級略過暫停中的專案）：紅：第一個反例 未結項：hide → hide → upgrade-paused｜真值 hidden(0)，實際 shown(0)
+錯版 17 個，變紅 17 個

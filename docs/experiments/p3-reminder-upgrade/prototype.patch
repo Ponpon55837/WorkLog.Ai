@@ -1,0 +1,1449 @@
+diff --git a/packages/core/src/attention.ts b/packages/core/src/attention.ts
+index 738f052b..e42fd909 100644
+--- a/packages/core/src/attention.ts
++++ b/packages/core/src/attention.ts
+@@ -32,6 +32,8 @@ export interface AttentionItem {
+   count?: number;
+   updatedAt: string;
+   sourceRevision: string;
++  /** Records waiting for a page that nobody can tell are about it; they never bring a hidden reminder back. */
++  undetermined?: number;
+   preference?: AttentionPreference;
+   target: {
+     kind: AttentionKind;
+diff --git a/packages/schema/src/index.ts b/packages/schema/src/index.ts
+index dacf842c..cc8cf4ba 100644
+--- a/packages/schema/src/index.ts
++++ b/packages/schema/src/index.ts
+@@ -2838,7 +2838,7 @@ export function createProjectDataRowChecker(
+         !Number.isSafeInteger(row.revision) ||
+         row.revision < 1 ||
+         typeof row.source_revision !== "string" ||
+-        !/^[a-f0-9]{64}$/.test(row.source_revision) ||
++        !/^(?:[a-f0-9]{64}|2:[a-f0-9]{64}:(?:[a-f0-9]{16})*)$/.test(row.source_revision) ||
+         (row.state === "snoozed"
+           ? typeof row.snoozed_until !== "string" || readInstant(row.snoozed_until).kind !== "instant"
+           : row.snoozed_until !== null))
+diff --git a/packages/storage/src/attention-facts.ts b/packages/storage/src/attention-facts.ts
+new file mode 100644
+index 00000000..f1b5b63b
+--- /dev/null
++++ b/packages/storage/src/attention-facts.ts
+@@ -0,0 +1,45 @@
++/**
++ * What a hidden or snoozed reminder is compared by (#725). `own` is the reminder's own content; `related` names each
++ * record it is about, by the part it plays. Neither holds a time or a count of the project.
++ *
++ *   suppressed ⟺ own(now) = own(seen) ∧ related(now) ⊆ related(seen)
++ *
++ * So a record the user has not seen brings the reminder back, and a voided, deleted or settled one does not. The stored
++ * text holds a digest per record: a permanent deletion leaves no id of the deleted record in it.
++ */
++import { createHash, hash } from "node:crypto";
++import { compareSqlText } from "./sql-text-order.js";
++
++export interface ReminderFacts {
++  own: unknown;
++  related: readonly string[];
++}
++
++/** The start of a stored revision of this form; one without it is of a release before 1.8. */
++export const SEEN_PREFIX = "2:";
++const OWN_LENGTH = 64;
++const RECORD_LENGTH = 16;
++const RECORDS_START = SEEN_PREFIX.length + OWN_LENGTH + 1;
++
++const ownDigest = (facts: ReminderFacts) => hash("sha256", JSON.stringify(facts.own));
++const recordDigest = (record: string) => hash("sha256", record).slice(0, RECORD_LENGTH);
++
++/** The exact state a client saw, for the check that nothing changed before its choice arrived. */
++export function sourceRevisionOf(itemId: string, facts: ReminderFacts): string {
++  const digest = createHash("sha256").update(JSON.stringify([itemId, facts.own]));
++  for (const record of [...new Set(facts.related)].sort(compareSqlText)) digest.update("\n").update(record);
++  return digest.digest("hex");
++}
++
++export function seenRevisionOf(facts: ReminderFacts): string {
++  const records = [...new Set(facts.related.map(recordDigest))].sort();
++  return `${SEEN_PREFIX}${ownDigest(facts)}:${records.join("")}`;
++}
++
++/** Whether nothing in `facts` is new to who stored `seen`. */
++export function isSeen(seen: string, facts: ReminderFacts): boolean {
++  if (!seen.startsWith(`${SEEN_PREFIX}${ownDigest(facts)}:`)) return false;
++  const records = new Set<string>();
++  for (let at = RECORDS_START; at < seen.length; at += RECORD_LENGTH) records.add(seen.slice(at, at + RECORD_LENGTH));
++  return facts.related.every((record) => records.has(recordDigest(record)));
++}
+diff --git a/packages/storage/src/attention-legacy-revisions.ts b/packages/storage/src/attention-legacy-revisions.ts
+new file mode 100644
+index 00000000..99cbc11a
+--- /dev/null
++++ b/packages/storage/src/attention-legacy-revisions.ts
+@@ -0,0 +1,162 @@
++/**
++ * The reminder revision of the releases before 1.8, frozen: a stored one of that form is compared with nothing else. It
++ * is computed by key, so neither a paused project nor a list's limit hides a row from it. The rows are read here, from
++ * the columns as those releases stored them; only the comparison of files with patterns and of a page with its Sessions
++ * is shared with the services.
++ */
++import { createHash } from "node:crypto";
++import type { DatabaseSync } from "node:sqlite";
++import type { AttentionKind } from "@work-intelligence/core";
++import { throughIndex } from "./database-schema.js";
++import { type InDoubtRow, KnowledgeService, toInDoubtCandidate } from "./knowledge-service.js";
++import { NOT_IN_PROGRESS } from "./knowledge-page-progress.js";
++import { KnowledgePageService } from "./knowledge-page-service.js";
++import { byIdList, idListJson, PROJECT_NAME_SQL, SESSION_COLUMN_SQL } from "./query/single-candidate.js";
++
++export interface LegacyReaders {
++  knowledge: Pick<KnowledgeService, "inDoubtAmong">;
++  pages: Pick<KnowledgePageService, "recordsWithLate">;
++}
++
++interface LegacyRow {
++  source_id: string;
++  reason: string;
++  count: number;
++  updated_at: string;
++  target?: Record<string, unknown>;
++  fingerprint?: unknown;
++}
++
++type RowKind = Exclude<AttentionKind, "knowledge" | "knowledge_page">;
++
++const REQUEST_COLUMNS = `r.id AS source_id, r.status AS reason, json_array_length(r.source_session_ids_json) AS count,
++  r.requested_at AS updated_at`;
++
++/** Each binds the id list, then the project. */
++const ROWS: Record<RowKind, string> = {
++  synthesis: `SELECT ${REQUEST_COLUMNS}, r.period, r.range_from, r.range_to
++    FROM ${byIdList("sqlite_autoindex_report_synthesis_requests_1", "r")} ON r.id = ids.value WHERE r.project_id = ?`,
++  backfill: `SELECT ${REQUEST_COLUMNS}
++    FROM ${byIdList("sqlite_autoindex_metadata_backfill_requests_1", "r")} ON r.id = ids.value WHERE r.project_id = ?`,
++  decision: `SELECT d.id AS source_id, 'pending' AS reason, 1 AS count,
++      ${SESSION_COLUMN_SQL("d", "completed_at")} AS updated_at
++    FROM ${byIdList("sqlite_autoindex_session_decisions_1", "d")} ON d.id = ids.value WHERE d.project_id = ?`,
++  outstanding: `SELECT ids.value AS source_id, 'open' AS reason, COUNT(*) AS count, MAX(s.completed_at) AS updated_at,
++      json_array(COUNT(*),MAX(o.updated_at),MAX(o.id)) AS fingerprint
++    FROM ${byIdList("idx_outstanding_items_project_status", "o")} ON o.project_id = ids.value AND o.status = 'pending'
++    CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = o.source_session_id
++    WHERE ids.value = ? AND s.voided_at IS NULL GROUP BY ids.value`,
++  metadata: `SELECT ids.value AS source_id, 'missing' AS reason, COUNT(*) AS count, MAX(s.completed_at) AS updated_at,
++      json_array(COUNT(*),MAX(COALESCE(s.content_updated_at,s.updated_at)),MAX(s.id)) AS fingerprint
++    FROM ${byIdList("idx_sessions_project_voided_completed", "s")} ON s.project_id = ids.value
++    WHERE ids.value = ? AND s.voided_at IS NULL AND (s.changed_files_confirmed = 0 OR s.verification_json IS NULL)
++    GROUP BY ids.value`,
++};
++
++function rowsOf(db: DatabaseSync, kind: RowKind, projectId: string, ids: readonly string[]): LegacyRow[] {
++  const rows = db.prepare(ROWS[kind]).all(idListJson(ids), projectId) as unknown as Array<
++    LegacyRow & { period?: string; range_from?: string; range_to?: string }
++  >;
++  return rows.map(({ period, range_from: from, range_to: to, ...row }) => ({
++    ...row,
++    target: period ? { period, from, to } : {},
++  }));
++}
++
++function knowledgeRows(
++  db: DatabaseSync,
++  { knowledge }: LegacyReaders,
++  projectId: string,
++  ids: readonly string[],
++): LegacyRow[] {
++  const rows = db
++    .prepare(
++      `SELECT k.id, k.project_id, ${PROJECT_NAME_SQL("k")} AS project_name, k.session_id, k.title, k.created_at,
++         k.updated_at, k.applies_to_json, k.last_confirmed_at, k.last_confirmed_session_id, k.review_json
++       FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
++       WHERE k.project_id = ? AND k.status = 'active'`,
++    )
++    .all(idListJson(ids), projectId) as unknown as InDoubtRow[];
++  return knowledge.inDoubtAmong(rows.map(toInDoubtCandidate)).map(({ id, updatedAt, review, possiblyStale }) => ({
++    source_id: id,
++    reason: review ? "review" : "stale",
++    count: possiblyStale?.sessionCount ?? 0,
++    updated_at: review?.at ?? possiblyStale?.completedAt ?? updatedAt,
++    fingerprint: [updatedAt, review, possiblyStale],
++  }));
++}
++
++function pageRows(db: DatabaseSync, { pages }: LegacyReaders, projectId: string, ids: readonly string[]): LegacyRow[] {
++  const arrivals = (after: string) =>
++    `(SELECT json_array(COUNT(s.id),MAX(COALESCE(s.content_updated_at,s.updated_at)),MAX(s.id))
++      FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
++      WHERE s.project_id=kp.project_id AND s.voided_at IS NULL AND ${NOT_IN_PROGRESS} AND ${after})`;
++  const waiting = new Map(
++    (
++      db
++        .prepare(
++          `SELECT kp.id,
++             ${arrivals("s.completed_at>COALESCE(kp.covered_through_completed_at,'')")} AS later,
++             ${arrivals("s.completed_at=kp.covered_through_completed_at AND s.id>kp.covered_through_session_id")} AS tied
++           FROM ${byIdList("sqlite_autoindex_knowledge_pages_1", "kp")} ON kp.id = ids.value WHERE kp.project_id = ?`,
++        )
++        .all(idListJson(ids), projectId) as Array<{ id: string; later: string; tied: string }>
++    ).map((row) => [row.id, row]),
++  );
++  const { items, late } = pages.recordsWithLate(projectId, ids);
++  return items
++    .filter((page) => page.needsReview || page.updateRequestedAt || page.newSessionCount >= 3)
++    .map((page) => {
++      const { later, tied } = waiting.get(page.id)!;
++      const passed = late.get(page.id);
++      return {
++        source_id: page.id,
++        reason: page.needsReview ? "review" : page.updateRequestedAt ? "requested" : "new_data",
++        count: page.newSessionCount,
++        updated_at: page.updateRequestedAt ?? page.updatedAt,
++        target: { slug: page.slug },
++        fingerprint: [
++          page.version,
++          page.updatedAt,
++          page.checkedThrough,
++          page.reviewSections,
++          later,
++          ...(tied.startsWith("[0,") ? [] : [tied]),
++          ...(passed ? [[...passed].sort()] : []),
++        ],
++      };
++    });
++}
++
++/** The revision a release before 1.8 would store now for each of `ids` that has a reminder, by source id. */
++export function legacyRevisions(
++  db: DatabaseSync,
++  readers: LegacyReaders,
++  kind: AttentionKind,
++  projectId: string,
++  ids: readonly string[],
++): Map<string, string> {
++  const rows =
++    kind === "knowledge"
++      ? knowledgeRows(db, readers, projectId, ids)
++      : kind === "knowledge_page"
++        ? pageRows(db, readers, projectId, ids)
++        : rowsOf(db, kind, projectId, ids);
++  return new Map(
++    rows.map(({ source_id: sourceId, reason, count, updated_at: updatedAt, target, fingerprint }) => [
++      sourceId,
++      createHash("sha256")
++        .update(
++          JSON.stringify([
++            JSON.stringify([kind, projectId, sourceId]),
++            reason,
++            count,
++            updatedAt,
++            { kind, sourceId, projectId, ...target },
++            fingerprint,
++          ]),
++        )
++        .digest("hex"),
++    ]),
++  );
++}
+diff --git a/packages/storage/src/attention-service.ts b/packages/storage/src/attention-service.ts
+index 296197b7..44c6ba51 100644
+--- a/packages/storage/src/attention-service.ts
++++ b/packages/storage/src/attention-service.ts
+@@ -1,4 +1,4 @@
+-import { createHash, randomUUID } from "node:crypto";
++import { randomUUID } from "node:crypto";
+ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+ import {
+   ATTENTION_KINDS,
+@@ -11,10 +11,11 @@ import {
+   type AttentionPreference,
+   type AttentionPreferenceResult,
+   type UpdateAttentionPreference,
+-  type KnowledgePageRecord,
+   type PolicyDecision,
+ } from "@work-intelligence/core";
+ import { nowIso } from "@work-intelligence/shared";
++import { isSeen, type ReminderFacts, seenRevisionOf, sourceRevisionOf } from "./attention-facts.js";
++import type { PageReminders } from "./knowledge-page-service.js";
+ import { runImmediateTransaction } from "./sqlite-transaction.js";
+ import { createPageInfo } from "./pagination.js";
+ import type { InDoubtKnowledge, InDoubtResult } from "./knowledge-service.js";
+@@ -37,11 +38,10 @@ export interface AttentionDependencies {
+   refreshRequests(kind: "synthesis" | "backfill"): void;
+   knowledgeInDoubt(projectId?: string): InDoubtResult;
+   knowledgeInDoubtOf(projectId: string, id: string): InDoubtKnowledge | undefined;
+-  pages(projectId?: string): {
+-    items: KnowledgePageRecord[];
+-    total: number;
+-    late: ReadonlyMap<string, readonly string[]>;
+-  };
++  knowledgeInDoubtByKey(projectId: string, ids: readonly string[]): InDoubtKnowledge[];
++  knowledgeFacts(items: readonly InDoubtKnowledge[]): ReadonlyMap<string, ReminderFacts>;
++  pages(projectId?: string): PageReminders & { total: number };
++  pagesByKey(projectId: string, ids: readonly string[]): PageReminders;
+ }
+ 
+ type PointerRow = {
+@@ -56,8 +56,14 @@ type PointerRow = {
+   period?: AttentionItem["target"]["period"];
+   range_from?: string;
+   range_to?: string;
+-  fingerprint?: string;
++  /** The records a project's count is over, as a JSON list. */
++  source_ids?: string;
+ };
++/** A reminder with what it is compared by; the revision a client sends back is taken only for those it gets. */
++interface Reminder {
++  item: Omit<AttentionItem, "sourceRevision">;
++  facts: ReminderFacts;
++}
+ type PreferenceRow = {
+   project_id: string;
+   kind: AttentionKind;
+@@ -68,6 +74,23 @@ type PreferenceRow = {
+   revision: number;
+ };
+ const SOURCE_LIMIT = 200;
++const MISSING_DETAILS = "(s.changed_files_confirmed = 0 OR s.verification_json IS NULL)";
++/** The rows of the kinds read from their own table, by key: each binds the id list, then the project. */
++const ROWS_BY_KEY: Record<Exclude<AttentionKind, "knowledge" | "knowledge_page">, string> = {
++  synthesis: `SELECT r.id AS source_id, r.status AS reason
++    FROM ${byIdList("sqlite_autoindex_report_synthesis_requests_1", "r")} ON r.id = ids.value WHERE r.project_id = ?`,
++  backfill: `SELECT r.id AS source_id, r.status AS reason
++    FROM ${byIdList("sqlite_autoindex_metadata_backfill_requests_1", "r")} ON r.id = ids.value WHERE r.project_id = ?`,
++  decision: `SELECT d.id AS source_id, 'pending' AS reason
++    FROM ${byIdList("sqlite_autoindex_session_decisions_1", "d")} ON d.id = ids.value WHERE d.project_id = ?`,
++  outstanding: `SELECT ids.value AS source_id, 'open' AS reason, json_group_array(o.id) AS source_ids
++    FROM ${byIdList("idx_outstanding_items_project_status", "o")} ON o.project_id = ids.value AND o.status = 'pending'
++    CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = o.source_session_id
++    WHERE ids.value = ? AND s.voided_at IS NULL GROUP BY ids.value`,
++  metadata: `SELECT ids.value AS source_id, 'missing' AS reason, json_group_array(s.id) AS source_ids
++    FROM ${byIdList("idx_sessions_project_voided_completed", "s")} ON s.project_id = ids.value
++    WHERE ids.value = ? AND s.voided_at IS NULL AND ${MISSING_DETAILS} GROUP BY ids.value`,
++};
+ const PRIORITY: Record<AttentionReason, number> = {
+   failed: 0,
+   review: 0,
+@@ -83,30 +106,35 @@ const PRIORITY: Record<AttentionReason, number> = {
+ function pointer(
+   kind: AttentionKind,
+   row: Omit<PointerRow, "total">,
++  facts: ReminderFacts,
+   extra: Partial<AttentionItem["target"]> = {},
+-  fingerprint?: unknown,
+-): AttentionItem {
++): Reminder {
+   const project = row.project_id ? { projectId: row.project_id, projectName: row.project_name ?? undefined } : {};
+   const target = { kind, sourceId: row.source_id, ...(row.project_id ? { projectId: row.project_id } : {}), ...extra };
+   const id = JSON.stringify([kind, row.project_id, row.source_id]);
+-  const sourceRevision = createHash("sha256")
+-    .update(JSON.stringify([id, row.reason, row.count, row.updated_at, target, fingerprint ?? row.fingerprint]))
+-    .digest("hex");
+   return {
+-    id,
+-    kind,
+-    sourceId: row.source_id,
+-    ...project,
+-    title: row.title.slice(0, 500),
+-    reason: row.reason,
+-    ...(row.count > 0 ? { count: row.count } : {}),
+-    updatedAt: row.updated_at,
+-    sourceRevision,
+-    target,
++    item: {
++      id,
++      kind,
++      sourceId: row.source_id,
++      ...project,
++      title: row.title.slice(0, 500),
++      reason: row.reason,
++      ...(row.count > 0 ? { count: row.count } : {}),
++      updatedAt: row.updated_at,
++      target,
++    },
++    facts,
+   };
+ }
+ 
+-function knowledgePointer(item: InDoubtKnowledge): AttentionItem {
++/** A request, a decision or a project's count: a request is compared by its status, a count by the records it is over. */
++function rowFacts(kind: AttentionKind, row: Pick<PointerRow, "reason" | "source_ids">): ReminderFacts {
++  if (row.source_ids === undefined) return { own: kind === "decision" ? [] : [row.reason], related: [] };
++  return { own: [], related: JSON.parse(row.source_ids) as string[] };
++}
++
++function knowledgePointer(item: InDoubtKnowledge, facts: ReadonlyMap<string, ReminderFacts>): Reminder {
+   return pointer(
+     "knowledge",
+     {
+@@ -118,8 +146,7 @@ function knowledgePointer(item: InDoubtKnowledge): AttentionItem {
+       count: item.possiblyStale?.sessionCount ?? 0,
+       updated_at: item.review?.at ?? item.possiblyStale?.completedAt ?? item.updatedAt,
+     },
+-    {},
+-    [item.updatedAt, item.review, item.possiblyStale],
++    facts.get(item.id)!,
+   );
+ }
+ 
+@@ -141,22 +168,23 @@ export class AttentionService {
+       const decision = this.dependencies.checkProjectById(query.projectId);
+       if (!decision.allowed) return refusal(decision, { projectId: query.projectId });
+     }
+-    const items: AttentionItem[] = [];
++    const reminders: Reminder[] = [];
+     const groups: AttentionCoverage[] = [];
+     for (const kind of query.kind ? [query.kind] : ATTENTION_KINDS) {
+       try {
+         const result = this.readKind(kind, query.projectId);
+-        items.push(...result.items);
++        reminders.push(...result.reminders);
+         groups.push(result.coverage);
+       } catch {
+         // A failed source shows as unknown coverage, never a healthy empty queue.
+         groups.push({ kind, state: "failed", total: null, examined: 0, available: 0 });
+       }
+     }
+-    items.sort(
+-      (a, b) =>
++    reminders.sort(
++      ({ item: a }, { item: b }) =>
+         PRIORITY[a.reason] - PRIORITY[b.reason] || b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id),
+     );
++    const items = reminders.map(({ item }) => item);
+     const preferences = items.length
+       ? (this.db
+           .prepare(
+@@ -173,13 +201,14 @@ export class AttentionService {
+       : [];
+     const byId = new Map(preferences.map((row) => [JSON.stringify([row.kind, row.project_id, row.source_id]), row]));
+     const currentTime = Date.now();
+-    for (const item of items) {
++    for (const { item, facts } of reminders) {
+       if (!item.projectId) continue;
+       const stored = byId.get(item.id);
+       const applies =
+-        stored?.source_revision === item.sourceRevision &&
++        stored !== undefined &&
+         (stored.state === "hidden" ||
+-          (stored.state === "snoozed" && Date.parse(stored.snoozed_until ?? "") > currentTime));
++          (stored.state === "snoozed" && Date.parse(stored.snoozed_until ?? "") > currentTime)) &&
++        isSeen(stored.source_revision, facts);
+       item.preference = {
+         revision: stored?.revision ?? 0,
+         state: applies ? stored.state : "visible",
+@@ -187,19 +216,21 @@ export class AttentionService {
+       };
+     }
+     const suppressedCount = items.filter((item) => item.preference && item.preference.state !== "visible").length;
+-    const visibleItems = items.filter((item) =>
++    const visible = reminders.filter(({ item }) =>
+       query.view === "suppressed"
+         ? item.preference && item.preference.state !== "visible"
+         : !item.preference || item.preference.state === "visible",
+     );
+-    const pageInfo = createPageInfo(query.page, query.pageSize, visibleItems.length, 50);
++    const pageInfo = createPageInfo(query.page, query.pageSize, visible.length, 50);
+     const minimumTotal = groups.reduce(
+       (sum, group) => sum + (group.total ?? items.filter((item) => item.kind === group.kind).length),
+       0,
+     );
+     return {
+       outcome: "attention",
+-      items: visibleItems.slice((pageInfo.page - 1) * pageInfo.pageSize, pageInfo.page * pageInfo.pageSize),
++      items: visible
++        .slice((pageInfo.page - 1) * pageInfo.pageSize, pageInfo.page * pageInfo.pageSize)
++        .map(({ item, facts }) => ({ ...item, sourceRevision: sourceRevisionOf(item.id, facts) })),
+       suppressedCount,
+       groups,
+       minimumTotal,
+@@ -212,9 +243,10 @@ export class AttentionService {
+     return runImmediateTransaction(this.db, () => {
+       const decision = this.dependencies.checkProjectById(input.projectId);
+       if (!decision.allowed) return refusal(decision, { projectId: input.projectId });
+-      const item = this.sourceItem(input);
+-      if (!item) throw new AttentionPreferenceError("not_found");
+-      if (item.sourceRevision !== input.sourceRevision) throw new AttentionPreferenceError("conflict");
++      const reminder = this.sourceReminder(input);
++      if (!reminder) throw new AttentionPreferenceError("not_found");
++      const { item, facts } = reminder;
++      if (sourceRevisionOf(item.id, facts) !== input.sourceRevision) throw new AttentionPreferenceError("conflict");
+       const stored = this.db
+         .prepare("SELECT revision FROM attention_preferences WHERE project_id=? AND kind=? AND source_id=?")
+         .get(input.projectId, input.kind, input.sourceId) as { revision: number } | undefined;
+@@ -235,7 +267,7 @@ export class AttentionService {
+           input.projectId,
+           input.kind,
+           input.sourceId,
+-          input.sourceRevision,
++          seenRevisionOf(facts),
+           state,
+           until,
+           revision,
+@@ -249,38 +281,47 @@ export class AttentionService {
+   }
+ 
+   /**
+-   * The current revision of each item of one kind in one project, by source id, as `updatePreference` checks it (carried
+-   * across migration 57's respelling, `stored-time-hashes.ts`).
++   * What the choice stored for each of `ids` would hold if it were made now, by source id. Read by key, so neither a
++   * paused project nor the limit of a list leaves one out; one without a reminder is absent.
+    */
+-  public currentRevisions(kind: AttentionKind, projectId: string): Map<string, string> {
+-    const items =
+-      kind === "knowledge"
+-        ? this.dependencies.knowledgeInDoubt(projectId).items.map(knowledgePointer)
+-        : this.readKind(kind, projectId).items;
+-    return new Map(items.map((item) => [item.sourceId, item.sourceRevision]));
++  public seenRevisions(kind: AttentionKind, projectId: string, ids: readonly string[]): Map<string, string> {
++    return new Map([...this.factsByKey(kind, projectId, ids)].map(([id, facts]) => [id, seenRevisionOf(facts)]));
+   }
+ 
+-  private sourceItem(input: UpdateAttentionPreference): AttentionItem | undefined {
++  private factsByKey(
++    kind: AttentionKind,
++    projectId: string,
++    ids: readonly string[],
++  ): ReadonlyMap<string, ReminderFacts> {
++    if (kind === "knowledge")
++      return this.dependencies.knowledgeFacts(this.dependencies.knowledgeInDoubtByKey(projectId, ids));
++    if (kind === "knowledge_page") return this.dependencies.pagesByKey(projectId, ids).facts;
++    const rows = this.db.prepare(ROWS_BY_KEY[kind]).all(idListJson(ids), projectId) as unknown as PointerRow[];
++    return new Map(rows.map((row) => [row.source_id, rowFacts(kind, row)]));
++  }
++
++  private sourceReminder(input: UpdateAttentionPreference): Reminder | undefined {
+     if (input.kind === "knowledge") {
+       const item = this.dependencies.knowledgeInDoubtOf(input.projectId, input.sourceId);
+-      return item && knowledgePointer(item);
++      return item && knowledgePointer(item, this.dependencies.knowledgeFacts([item]));
+     }
+-    return this.readKind(input.kind, input.projectId).items.find(
+-      (candidate) => candidate.sourceId === input.sourceId && candidate.projectId === input.projectId,
++    return this.readKind(input.kind, input.projectId).reminders.find(
++      ({ item }) => item.sourceId === input.sourceId && item.projectId === input.projectId,
+     );
+   }
+ 
+-  private readKind(kind: AttentionKind, projectId?: string): { items: AttentionItem[]; coverage: AttentionCoverage } {
++  private readKind(kind: AttentionKind, projectId?: string): { reminders: Reminder[]; coverage: AttentionCoverage } {
+     if (kind === "knowledge") {
+       const result = this.dependencies.knowledgeInDoubt(projectId);
+-      const items = result.items.map(knowledgePointer);
++      const facts = this.dependencies.knowledgeFacts(result.items);
++      const reminders = result.items.map((item) => knowledgePointer(item, facts));
+       const complete = result.unchecked === 0;
+       return {
+-        items,
++        reminders,
+         coverage: {
+           kind,
+           state: complete ? "complete" : "partial",
+-          total: complete ? items.length : null,
++          total: complete ? reminders.length : null,
+           examined: result.available - result.unchecked,
+           available: result.available,
+         },
+@@ -288,79 +329,49 @@ export class AttentionService {
+     }
+     if (kind === "knowledge_page") {
+       const result = this.dependencies.pages(projectId);
+-      // Each listed page by its key, then its project's live, finished Sessions after the page's checkpoint as one
+-      // aggregate per page: a range seek of the Session index. The checkpoint is a (time, id) position and the index
+-      // holds no id, so the later instants and the later ids of its own instant are two seeks: one comparison of the
+-      // pair would be evaluated again for every Session passed. Without an id only later instants count.
+-      // Joined and grouped instead, the Sessions of every page went through a temporary B-tree for the GROUP BY.
+-      // Cost: the Sessions after each page's checkpoint, and those of its instant.
+-      const arrivals = (after: string) =>
+-        `(SELECT json_array(COUNT(s.id),MAX(COALESCE(s.content_updated_at,s.updated_at)),MAX(s.id))
+-              FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
+-              WHERE s.project_id=kp.project_id AND s.voided_at IS NULL
+-                AND COALESCE(json_extract(s.verification_json,'$.status'),'')<>'in_progress' AND ${after})`;
+-      const revisions = this.db
+-        .prepare(
+-          `SELECT kp.id,
+-             ${arrivals("s.completed_at>COALESCE(kp.covered_through_completed_at,'')")} AS later,
+-             ${arrivals("s.completed_at=kp.covered_through_completed_at AND s.id>kp.covered_through_session_id")} AS same_instant
+-        FROM ${byIdList("sqlite_autoindex_knowledge_pages_1", "kp")} ON kp.id = ids.value
+-        WHERE ${TRACKED_PROJECT_SQL("kp")}`,
+-        )
+-        .all(idListJson(result.items.map((page) => page.id))) as Array<{
+-        id: string;
+-        later: string;
+-        same_instant: string;
+-      }>;
+-      // What waits for the page: the Sessions after its position, then those of its own instant and the late ones, each
+-      // part only when it has any. Without them the text is the one released versions stored, so what a user hid in one
+-      // stays hidden after the upgrade and in an import. No part is a number of this machine alone.
+-      const waiting = new Map(
+-        revisions.map(({ id, later, same_instant: sameInstant }) => {
+-          const late = result.late.get(id);
+-          return [
+-            id,
+-            [later, ...(sameInstant.startsWith("[0,") ? [] : [sameInstant]), ...(late ? [[...late].sort()] : [])],
+-          ];
+-        }),
+-      );
+-      const items = result.items
+-        .filter((page) => page.needsReview || page.updateRequestedAt || page.newSessionCount >= 3)
+-        .map((page) =>
+-          pointer(
+-            kind,
+-            {
+-              source_id: page.id,
+-              project_id: page.projectId,
+-              project_name: null,
+-              title: page.title,
+-              reason: page.needsReview ? "review" : page.updateRequestedAt ? "requested" : "new_data",
+-              count: page.newSessionCount,
+-              updated_at: page.updateRequestedAt ?? page.updatedAt,
+-            },
+-            { slug: page.slug },
+-            [page.version, page.updatedAt, page.checkedThrough, page.reviewSections, ...(waiting.get(page.id) ?? [])],
+-          ),
++      const reminders = result.items.map((page) => {
++        const reminder = pointer(
++          kind,
++          {
++            source_id: page.id,
++            project_id: page.projectId,
++            project_name: null,
++            title: page.title,
++            reason: page.needsReview ? "review" : page.updateRequestedAt ? "requested" : "new_data",
++            count: page.newSessionCount,
++            updated_at: page.updateRequestedAt ?? page.updatedAt,
++          },
++          result.facts.get(page.id)!,
++          { slug: page.slug },
+         );
+-      const complete = result.total <= result.items.length;
++        const undetermined = result.undetermined.get(page.id) ?? 0;
++        if (undetermined > 0) reminder.item.undetermined = undetermined;
++        return reminder;
++      });
++      const complete = result.total <= result.examined;
+       return {
+-        items,
++        reminders,
+         coverage: {
+           kind,
+           state: complete ? "complete" : "partial",
+-          total: complete ? items.length : null,
+-          examined: result.items.length,
++          total: complete ? reminders.length : null,
++          examined: result.examined,
+           available: result.total,
+         },
+       };
+     }
+     const rows = this.readRows(kind, projectId);
+     const total = rows[0]?.total ?? 0;
+-    const items = rows.map((row) =>
+-      pointer(kind, row, row.period ? { period: row.period, from: row.range_from, to: row.range_to } : {}),
++    const reminders = rows.map((row) =>
++      pointer(
++        kind,
++        row,
++        rowFacts(kind, row),
++        row.period ? { period: row.period, from: row.range_from, to: row.range_to } : {},
++      ),
+     );
+     return {
+-      items,
++      reminders,
+       coverage: {
+         kind,
+         state: total > rows.length ? "partial" : "complete",
+@@ -405,9 +416,7 @@ export class AttentionService {
+         ORDER BY updated_at DESC, source_id DESC LIMIT ?`;
+     } else {
+       const pending = kind === "outstanding";
+-      const condition = pending
+-        ? "o.status = 'pending'"
+-        : "(s.changed_files_confirmed = 0 OR s.verification_json IS NULL)";
++      const condition = pending ? "o.status = 'pending'" : MISSING_DETAILS;
+       // Each tracked project's pending items drive, each one's Session by its key; for missing details, each tracked
+       // project's live Sessions (docs/architecture.md, "資料庫沒有規劃器統計").
+       const source = pending
+@@ -415,7 +424,7 @@ export class AttentionService {
+           CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = o.source_session_id`
+         : perTrackedProject("idx_sessions_project_voided_completed", "s", projectId !== undefined);
+       sql = `WITH counts AS (SELECT tracked.value AS project_id, (SELECT name FROM projects WHERE id = tracked.value) AS project_name, COUNT(*) AS count, MAX(s.completed_at) AS updated_at,
+-        ${pending ? "json_array(COUNT(*),MAX(o.updated_at),MAX(o.id))" : "json_array(COUNT(*),MAX(COALESCE(s.content_updated_at,s.updated_at)),MAX(s.id))"} AS fingerprint
++        json_group_array(${pending ? "o.id" : "s.id"}) AS source_ids
+         FROM ${source} WHERE s.voided_at IS NULL AND ${condition}
+         GROUP BY tracked.value) SELECT project_id AS source_id, *, '' AS title, '${pending ? "open" : "missing"}' AS reason, COUNT(*) OVER () AS total FROM counts ORDER BY updated_at DESC, source_id DESC LIMIT ?`;
+     }
+diff --git a/packages/storage/src/database-initialization.ts b/packages/storage/src/database-initialization.ts
+index 038d64be..3bb1bc05 100644
+--- a/packages/storage/src/database-initialization.ts
++++ b/packages/storage/src/database-initialization.ts
+@@ -39,7 +39,7 @@ import { databaseUnavailableMessage, databaseUnavailableReason, isDiskIoError }
+ import { runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
+ import { DatabaseInitializationError, type DatabaseInitializationErrorCode } from "./database-connection.js";
+ import { assertWriteLock } from "./database-open.js";
+-import { STORED_TIME_HASHES } from "./stored-time-hashes.js";
++import { ATTENTION_CHOICES, STORED_TIME_HASHES } from "./stored-time-hashes.js";
+ import {
+   journalBytesOnDisk,
+   planUpgradeSpace,
+@@ -526,7 +526,7 @@ function forUpgrade(error: DatabaseInitializationError, pending: boolean): Datab
+  * How an upgrade runs: how long it waits for the write lock, and the owner's readings of stored texts. The stored hashes
+  * over time text are always carried (`STORED_TIME_HASHES`): no entry chooses to leave them out (B32 round 4, MF-B).
+  */
+-export interface DatabaseInitializationOptions extends Omit<SchemaMigrationContext, "timeHashes"> {
++export interface DatabaseInitializationOptions extends Omit<SchemaMigrationContext, "timeHashes" | "attentionChoices"> {
+   lockTimeoutMs?: number;
+   /**
+    * The stored-time preflight the caller read on this connection under its exclusive lock (the repair), so the entry
+@@ -853,7 +853,12 @@ export function initializeWorkIntelligenceDatabase(
+     upgradeFence,
+     ...readings
+   } = options;
+-  const context: SchemaMigrationContext = { ...readings, timeHashes: STORED_TIME_HASHES, archiveKnowledge };
++  const context: SchemaMigrationContext = {
++    ...readings,
++    timeHashes: STORED_TIME_HASHES,
++    attentionChoices: ATTENTION_CHOICES,
++    archiveKnowledge,
++  };
+   let waitsForMigrationLock: boolean;
+   let pendingBackupVersion: number;
+   let exclusiveLocking: boolean;
+diff --git a/packages/storage/src/knowledge-page-service.ts b/packages/storage/src/knowledge-page-service.ts
+index 0125c99b..b68f686e 100644
+--- a/packages/storage/src/knowledge-page-service.ts
++++ b/packages/storage/src/knowledge-page-service.ts
+@@ -73,6 +73,7 @@ import {
+   readPageBasis,
+   readReadableSessions,
+   idsOf,
++  progressSession,
+   readChangedCitations,
+   returnedAmong,
+   serializeBasis,
+@@ -80,9 +81,12 @@ import {
+   type PageBasis,
+   type PageEvidence,
+   type ProgressSession,
++  type ProgressSessionRow,
+   type ReviewBasis,
+   type SessionFileColumns,
+ } from "./knowledge-page-progress.js";
++import { byPosition, placeUnder, SessionsAfter, type PageWaiting } from "./knowledge-page-waiting.js";
++import type { ReminderFacts } from "./attention-facts.js";
+ import { currentDataRevision } from "./session-receipt.js";
+ import { runImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
+ import { compareSqlText } from "./sql-text-order.js";
+@@ -1131,6 +1135,33 @@ export function renderKnowledgePage(sections: readonly KnowledgePageSection[], i
+     .join("\n\n");
+ }
+ 
++/** The pages that ask for a person, with what each one's reminder is compared by. */
++export interface PageReminders {
++  /** The pages read, listed or not. */
++  examined: number;
++  items: KnowledgePageRecord[];
++  facts: ReadonlyMap<string, ReminderFacts>;
++  /** Waiting Sessions nobody can tell are about the page. */
++  undetermined: ReadonlyMap<string, number>;
++}
++
++/** Which condition listed the page follows from the parts, so a part that goes away is never a change of its own. */
++function pageReminderFacts(page: KnowledgePageRecord, waiting: Iterable<string>): ReminderFacts {
++  return {
++    own: [page.title, page.question, page.sections.map(({ heading, content }) => [heading, content])],
++    related: [
++      ...(page.updateRequestedAt ? ["requested"] : []),
++      ...page.sections.flatMap(({ sourceSessionIds }) => sourceSessionIds.map((id) => `source:${id}`)),
++      ...(page.reviewSections ?? []).flatMap(({ heading, sources }) =>
++        sources.flatMap(({ sourceSessionId, reasons }) =>
++          reasons.map((reason) => `review:${JSON.stringify([heading, sourceSessionId, reason])}`),
++        ),
++      ),
++      ...[...waiting].map((id) => `waiting:${id}`),
++    ],
++  };
++}
++
+ export class KnowledgePageService {
+   private sharedRecords: Map<string, KnowledgePageRecord[]> | undefined;
+ 
+@@ -1152,12 +1183,7 @@ export class KnowledgePageService {
+     }
+   }
+ 
+-  /** `late` are the Sessions each page still waits to have listed before its position. */
+-  public attentionPages(projectId?: string): {
+-    items: KnowledgePageRecord[];
+-    total: number;
+-    late: ReadonlyMap<string, readonly string[]>;
+-  } {
++  public attentionPages(projectId?: string): PageReminders & { total: number } {
+     // Each tracked project's pages through their (project, slug) index; cost the pages of the tracked projects, sorted.
+     const from = `FROM ${perTrackedProject("idx_knowledge_pages_project_slug", "k", projectId !== undefined)}`;
+     const args = projectId ? [projectId] : [];
+@@ -1165,8 +1191,106 @@ export class KnowledgePageService {
+     const rows = this.db
+       .prepare(`SELECT k.* ${from} ORDER BY k.updated_at DESC, k.id DESC LIMIT 200`)
+       .all(...args) as PageRow[];
++    return { ...this.reminders(rows), total };
++  }
++
++  /** The reminders of the named pages of one project, whatever the project's status. */
++  public remindersAmong(projectId: string, pageIds: readonly string[]): PageReminders {
++    return this.reminders(this.pageRows(projectId, pageIds));
++  }
++
++  /** What the reminders of releases before 1.8 were computed from; `late` as `LATE_CANDIDATE_LIMIT` cuts it. */
++  public recordsWithLate(
++    projectId: string,
++    pageIds: readonly string[],
++  ): { items: KnowledgePageRecord[]; late: ReadonlyMap<string, readonly string[]> } {
+     const late = new Map<string, string[]>();
+-    return { items: this.toRecords(rows, undefined, late), total, late };
++    return { items: this.toRecords(this.pageRows(projectId, pageIds), undefined, { late }), late };
++  }
++
++  private pageRows(projectId: string, pageIds: readonly string[]): PageRow[] {
++    return this.db
++      .prepare(
++        `SELECT k.* FROM ${byIdList("sqlite_autoindex_knowledge_pages_1", "k")} ON k.id = ids.value
++         WHERE k.project_id = ?`,
++      )
++      .all(idListJson(pageIds), projectId) as PageRow[];
++  }
++
++  private reminders(rows: readonly PageRow[]): PageReminders {
++    const basis = new Map<string, PageBasis>();
++    const records = this.toRecords(rows, undefined, { basis });
++    const items = records.filter((page) => page.needsReview || page.updateRequestedAt || page.newSessionCount >= 3);
++    const listed = new Set(items.map((page) => page.id));
++    const waiting = this.waitingOf(
++      rows.filter((row) => listed.has(row.id)),
++      basis,
++    );
++    return {
++      examined: rows.length,
++      items,
++      undetermined: new Map([...waiting].map(([id, { undetermined }]) => [id, undetermined])),
++      facts: new Map(items.map((page) => [page.id, pageReminderFacts(page, waiting.get(page.id)?.related ?? [])])),
++    };
++  }
++
++  /**
++   * The Sessions each written page waits for: those after its position, the arrivals before it and those that came back.
++   * No list is cut, so a voided Session never lets one behind a limit in. Cost: the Sessions of each project after its
++   * earliest position once, the arrivals of each page, and the Sessions that share a page's files.
++   */
++  private waitingOf(rows: readonly PageRow[], bases: ReadonlyMap<string, PageBasis>): Map<string, PageWaiting> {
++    const waiting = new Map<string, PageWaiting>();
++    const revision = currentDataRevision(this.db);
++    const readable = new Map<string, ProgressSession[]>();
++    const columns = `s.id, s.completed_at, s.receipt_revision, s.changed_files_json, s.changed_files_confirmed,
++      s.voided_at, 1 AS visible`;
++    const written = rows.flatMap((row) => {
++      const position = sessionCoverage(row);
++      const basis = bases.get(row.id);
++      return position && basis ? [{ row, position, basis }] : [];
++    });
++    for (const projectId of new Set(written.map(({ row }) => row.project_id))) {
++      const pages = written.filter(({ row }) => row.project_id === projectId);
++      const earliest = pages
++        .map(({ position }) => position.completedAt)
++        .reduce((least, at) => (compareSqlText(at, least) < 0 ? at : least));
++      const after = new SessionsAfter(
++        (
++          this.db
++            .prepare(
++              `SELECT ${columns} FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
++               WHERE s.project_id = ? AND s.voided_at IS NULL AND ${NOT_IN_PROGRESS} AND s.completed_at >= ?`,
++            )
++            .all(projectId, earliest) as unknown as ProgressSessionRow[]
++        )
++          .map(progressSession)
++          .sort(byPosition),
++      );
++      for (const { row, position, basis } of pages) {
++        const found = after.waiting(position, basis);
++        const place = placeUnder(basis);
++        const returned = new Set(idsOf(this.returnedSessions(row, basis.basis, readable)));
++        const earlier = returned.size > 0 ? readable.get(projectId)!.filter(({ id }) => returned.has(id)) : [];
++        if (revision > row.reviewed_through_revision) {
++          const { range, rangeValues, related, relatedValues } = this.arrivalsOf(row, position, revision, basis);
++          const arrivals = this.db
++            .prepare(
++              `SELECT ${columns} FROM ${throughIndex("idx_sessions_project_receipt", "s")}
++               WHERE ${range}${related ? ` AND ${related}` : ""}`,
++            )
++            .all(...rangeValues, ...relatedValues) as unknown as ProgressSessionRow[];
++          earlier.push(...arrivals.map(progressSession));
++        }
++        for (const session of earlier) {
++          const at = place(session);
++          if (at === "related") found.related.add(session.id);
++          else if (at === "undetermined") found.undetermined += 1;
++        }
++        waiting.set(row.id, found);
++      }
++    }
++    return waiting;
+   }
+ 
+   public listPages(query: KnowledgePageListQuery = {}): KnowledgePageListResult {
+@@ -1774,7 +1898,7 @@ export class KnowledgePageService {
+   private toRecords(
+     rows: readonly PageRow[],
+     read?: ContextRead,
+-    lateByPage?: Map<string, string[]>,
++    out: { late?: Map<string, string[]>; basis?: Map<string, PageBasis> } = {},
+   ): KnowledgePageRecord[] {
+     const readRevision = read?.revision ?? currentDataRevision(this.db);
+     const coverageByPage = new Map(rows.map((row) => [row.id, sessionCoverage(row)]));
+@@ -1879,13 +2003,15 @@ export class KnowledgePageService {
+             },
+             (id) => linked?.get(id) ?? [],
+           );
++        const basis = read ? read.now : basisNow();
++        out.basis?.set(row.id, basis);
+         const late = read
+           ? this.lateOfRead(row, read)
+-          : this.lateSessions(row, position, readRevision, basisNow(), sessionsByProject);
++          : this.lateSessions(row, position, readRevision, basis, sessionsByProject);
+         const listable = [...late.returned, ...late.rows];
+         lateSessionCount = listable.length;
+         if (listable.length > 0)
+-          lateByPage?.set(
++          out.late?.set(
+             row.id,
+             listable.map((session) => session.id),
+           );
+diff --git a/packages/storage/src/knowledge-page-waiting.ts b/packages/storage/src/knowledge-page-waiting.ts
+new file mode 100644
+index 00000000..c54f650b
+--- /dev/null
++++ b/packages/storage/src/knowledge-page-waiting.ts
+@@ -0,0 +1,101 @@
++/**
++ * Which of the Sessions a page waits for are about it, for the page's reminder (#725). `related` is certain: linked to a
++ * cited Session, or sharing a file with one. `undetermined` cannot be told, because the Session's files or a cited
++ * source's are unknown. The rest are not about the page.
++ */
++import { compareSqlText } from "./sql-text-order.js";
++import {
++  atOrBefore,
++  candidateUnder,
++  type PageBasis,
++  type PagePoint,
++  type ProgressSession,
++} from "./knowledge-page-progress.js";
++
++export interface PageWaiting {
++  related: Set<string>;
++  undetermined: number;
++}
++
++type Place = "related" | "undetermined" | "unrelated";
++
++/** The place of one Session under the page's basis now, its sets built once. */
++export function placeUnder({ basis, evidence }: PageBasis): (session: ProgressSession) => Place | undefined {
++  const cited = new Set(basis.cited);
++  const matters = candidateUnder({ ...basis, lack: false });
++  const none: ReadonlySet<string> = new Set();
++  return ({ id, files }) => {
++    if (cited.has(id)) return undefined;
++    if (matters(id, files ?? none)) return "related";
++    return files && evidence === "full" ? "unrelated" : "undetermined";
++  };
++}
++
++/**
++ * A project's Sessions from the earliest position of its pages on, read once and grouped by file, so a page costs the
++ * Sessions that share its files and not every Session after its position.
++ */
++export class SessionsAfter {
++  private readonly at = new Map<string, number>();
++  private readonly byFile = new Map<string, number[]>();
++  private readonly unknown: number[] = [];
++
++  /** `sessions` in (completion, id) order. */
++  public constructor(private readonly sessions: readonly ProgressSession[]) {
++    sessions.forEach(({ id, files }, index) => {
++      this.at.set(id, index);
++      if (!files) this.unknown.push(index);
++      else
++        for (const file of files) {
++          const holders = this.byFile.get(file);
++          if (holders) holders.push(index);
++          else this.byFile.set(file, [index]);
++        }
++    });
++  }
++
++  /** `placeUnder` of every Session after `position`. */
++  public waiting(position: PagePoint, { basis, evidence }: PageBasis): PageWaiting {
++    const start = firstIndex(this.sessions.length, (index) => !atOrBefore(this.sessions[index]!, position));
++    const cited = new Set(basis.cited);
++    const related = new Set<string>();
++    const add = (index: number) => {
++      const { id } = this.sessions[index]!;
++      if (!cited.has(id)) related.add(id);
++    };
++    for (const id of basis.linked) {
++      const index = this.at.get(id);
++      if (index !== undefined && index >= start) add(index);
++    }
++    for (const file of basis.files) for (const index of from(this.byFile.get(file) ?? [], start)) add(index);
++    if (evidence === "full") {
++      const untold = from(this.unknown, start).filter((index) => {
++        const { id } = this.sessions[index]!;
++        return !cited.has(id) && !related.has(id);
++      });
++      return { related, undetermined: untold.length };
++    }
++    const citedAfter = basis.cited.filter((id) => (this.at.get(id) ?? -1) >= start).length;
++    return { related, undetermined: this.sessions.length - start - citedAfter - related.size };
++  }
++}
++
++/** The first of `count` ascending indexes that `holds`, or `count`. */
++function firstIndex(count: number, holds: (index: number) => boolean): number {
++  let low = 0;
++  let high = count;
++  while (low < high) {
++    const middle = (low + high) >>> 1;
++    if (holds(middle)) high = middle;
++    else low = middle + 1;
++  }
++  return low;
++}
++
++function from(indexes: readonly number[], start: number): readonly number[] {
++  return indexes.slice(firstIndex(indexes.length, (at) => indexes[at]! >= start));
++}
++
++export function byPosition(left: ProgressSession, right: ProgressSession): number {
++  return compareSqlText(left.completedAt, right.completedAt) || compareSqlText(left.id, right.id);
++}
+diff --git a/packages/storage/src/knowledge-service.ts b/packages/storage/src/knowledge-service.ts
+index 8d3410e4..344a7ceb 100644
+--- a/packages/storage/src/knowledge-service.ts
++++ b/packages/storage/src/knowledge-service.ts
+@@ -64,6 +64,8 @@ import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
+ import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeText } from "./knowledge-mentions.js";
+ import { LaterChangeIndex, stalenessUnitLimits, type PatternCoverage } from "./later-change-index.js";
+ import type { PathContext } from "./search-text.js";
++import type { ReminderFacts } from "./attention-facts.js";
++import { compareSqlText } from "./sql-text-order.js";
+ import {
+   runAfterImmediateTransaction,
+   runImmediateTransaction as runImmediateSqlTransaction,
+@@ -116,7 +118,10 @@ type StalenessSubject = Pick<
+ >;
+ 
+ export type InDoubtKnowledge = StalenessSubject &
+-  Pick<KnowledgeRecord, "projectName" | "title" | "updatedAt" | "review" | "possiblyStale">;
++  Pick<KnowledgeRecord, "projectName" | "title" | "updatedAt" | "review" | "possiblyStale"> & {
++    /** Every Session `possiblyStale.sessionCount` counts. */
++    laterSessionIds?: readonly string[];
++  };
+ 
+ export interface InDoubtResult {
+   items: InDoubtKnowledge[];
+@@ -125,7 +130,7 @@ export interface InDoubtResult {
+   unchecked: number;
+ }
+ 
+-type InDoubtRow = Pick<
++export type InDoubtRow = Pick<
+   KnowledgeRow,
+   | "id"
+   | "project_id"
+@@ -145,6 +150,7 @@ interface ItemPatterns {
+ }
+ 
+ interface StalenessSignals {
++  laterSessionIds?: readonly string[];
+   possiblyStale?: KnowledgeStaleness;
+   broadChangesSince?: number;
+ }
+@@ -484,20 +490,20 @@ function knowledgeStaleness(
+   if (!changes) return "unchecked";
+   const { coverage, touched } = changes;
+   let broadSessions = 0;
+-  let focusedTouched = 0;
++  const focused: string[] = [];
+   let firstIndex = Number.POSITIVE_INFINITY;
+   for (const sessionIndex of touched) {
+     if (later.isBroad(sessionIndex)) {
+       broadSessions += 1;
+     } else {
+-      focusedTouched += 1;
++      focused.push(later.sessions[sessionIndex]!.id);
+       if (sessionIndex < firstIndex) {
+         firstIndex = sessionIndex;
+       }
+     }
+   }
+   const broadChangesSince = broadSessions > 0 ? { broadChangesSince: broadSessions } : {};
+-  if (focusedTouched === 0) {
++  if (focused.length === 0) {
+     return broadSessions > 0 ? broadChangesSince : undefined;
+   }
+   const session = later.sessions[firstIndex]!;
+@@ -507,12 +513,13 @@ function knowledgeStaleness(
+   if (windowTouched === undefined) return "unchecked";
+   const appliesToBreadth = appliesToBreadthOf(windowTouched, window.sessions);
+   return {
++    laterSessionIds: focused,
+     possiblyStale: {
+       sessionId: session.id,
+       sessionTitle: session.title,
+       completedAt: session.completedAt,
+       paths: paths.slice(0, 5),
+-      sessionCount: focusedTouched,
++      sessionCount: focused.length,
+       reason: isBroadAppliesTo(windowTouched, window.sessions) ? "broad_applies_to" : "applies_to_changed",
+       ...(appliesToBreadth ? { appliesToBreadth } : {}),
+     },
+@@ -520,7 +527,7 @@ function knowledgeStaleness(
+   };
+ }
+ 
+-function toInDoubtCandidate(row: InDoubtRow): InDoubtKnowledge {
++export function toInDoubtCandidate(row: InDoubtRow): InDoubtKnowledge {
+   return {
+     id: row.id,
+     projectId: row.project_id,
+@@ -552,9 +559,9 @@ function inDoubtWith(
+   candidate: InDoubtKnowledge,
+   staleness: StalenessSignals | "unchecked" | undefined,
+ ): InDoubtKnowledge | undefined {
+-  const possiblyStale = staleness && staleness !== "unchecked" ? staleness.possiblyStale : undefined;
++  const { possiblyStale, laterSessionIds } = staleness && staleness !== "unchecked" ? staleness : {};
+   if (!candidate.review && !possiblyStale) return undefined;
+-  return possiblyStale ? { ...candidate, possiblyStale } : candidate;
++  return possiblyStale ? { ...candidate, possiblyStale, laterSessionIds: laterSessionIds ?? [] } : candidate;
+ }
+ 
+ const STALENESS_CACHE_KEYS = 512;
+@@ -938,9 +945,10 @@ export class KnowledgeService {
+     return items.map((item) => {
+       const result = staleness.get(item.id);
+       const counts = evidence.get(item.id);
++      const { laterSessionIds: _internal, ...signals } = result && result !== "unchecked" ? result : {};
+       return {
+         ...item,
+-        ...(result === "unchecked" ? { stalenessUnchecked: true as const } : (result ?? {})),
++        ...(result === "unchecked" ? { stalenessUnchecked: true as const } : signals),
+         ...(counts ? { evidence: counts } : {}),
+       };
+     });
+@@ -963,11 +971,81 @@ export class KnowledgeService {
+          WHERE k.id = ? AND k.project_id = ? AND k.status = 'active' AND ${TRACKED_PROJECT_SQL("k")}`,
+       )
+       .get(id, projectId) as InDoubtRow | undefined;
+-    if (!row) return undefined;
+-    const candidate = toInDoubtCandidate(row);
+-    const staleness =
+-      candidate.appliesTo.length > 0 ? this.stalenessOf(new Map([[projectId, [candidate]]])).get(id) : undefined;
+-    return inDoubtWith(candidate, staleness);
++    return row && this.inDoubtAmong([toInDoubtCandidate(row)])[0];
++  }
++
++  /** The named active Knowledge of one project that is in doubt, whatever the project's status. */
++  public inDoubtByKey(projectId: string, ids: readonly string[]): InDoubtKnowledge[] {
++    const rows = this.db
++      .prepare(
++        `SELECT ${IN_DOUBT_COLUMNS} FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
++         WHERE k.project_id = ? AND k.status = 'active'`,
++      )
++      .all(idListJson(ids), projectId) as InDoubtRow[];
++    return this.inDoubtAmong(rows.map(toInDoubtCandidate));
++  }
++
++  /** Those of `candidates` that need a person, compared with the later Sessions of their projects. */
++  public inDoubtAmong(candidates: readonly InDoubtKnowledge[]): InDoubtKnowledge[] {
++    const staleness = this.stalenessOf(groupByProject(candidates.filter(({ appliesTo }) => appliesTo.length > 0)));
++    return candidates.flatMap((candidate) => inDoubtWith(candidate, staleness.get(candidate.id)) ?? []);
++  }
++
++  /**
++   * What each reminder is compared by: the record's text and scope, the Sessions whose contradiction stands and the
++   * later ones that changed its files. A review and staleness are one set, so an answered part is never news.
++   */
++  public reminderFacts(items: readonly InDoubtKnowledge[]): Map<string, ReminderFacts> {
++    if (items.length === 0) return new Map();
++    const ids = idListJson(items.map((item) => item.id));
++    const bodies = new Map(
++      (
++        this.db
++          .prepare(`SELECT k.id, k.body FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`)
++          .all(ids) as Array<{ id: string; body: string }>
++      ).map(({ id, body }) => [id, body]),
++    );
++    const reviewed = items.filter((item) => item.review);
++    const conflicts = new Map<string, string[]>();
++    if (reviewed.length > 0)
++      // The mark outlives a void of the Session that set it, so the Sessions still standing are read and not the mark.
++      for (const { id, session_id } of this.db
++        .prepare(
++          `SELECT DISTINCT about.id, s.id AS session_id
++           FROM (
++             SELECT f.knowledge_id AS id, f.session_id
++             FROM ${byIdList("idx_knowledge_feedback_knowledge_occurred_walk", "f")} ON f.knowledge_id = ids.value
++             WHERE f.kind = 'contradicted' AND ${LIVE_FEEDBACK_SQL("f")}
++               AND f.occurred_at > COALESCE((SELECT k.last_confirmed_at FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")}
++                 WHERE k.id = f.knowledge_id), '')
++             UNION ALL
++             SELECT marked.value ->> 0, marked.value ->> 1 FROM json_each(?) AS marked
++           ) AS about
++           CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = about.session_id
++           WHERE s.voided_at IS NULL`,
++        )
++        .all(
++          idListJson(reviewed.map((item) => item.id)),
++          JSON.stringify(reviewed.map(({ id, review }) => [id, review?.sessionId])),
++        ) as Array<{ id: string; session_id: string }>) {
++        const sessions = conflicts.get(id);
++        if (sessions) sessions.push(session_id);
++        else conflicts.set(id, [session_id]);
++      }
++    return new Map(
++      items.map((item) => [
++        item.id,
++        {
++          own: [item.title, bodies.get(item.id) ?? "", [...new Set(item.appliesTo)].sort(compareSqlText)],
++          related: [
++            // A mark that names no Session is a record of its own.
++            ...(item.review && !item.review.sessionId ? ["review"] : []),
++            ...(conflicts.get(item.id) ?? []).map((id) => `conflict:${id}`),
++            ...(item.laterSessionIds ?? []).map((id) => `changed:${id}`),
++          ],
++        },
++      ]),
++    );
+   }
+ 
+   public laterSessionsOf(items: readonly KnowledgeRecord[], limit: number): Map<string, AgentReviewLaterSession[]> {
+diff --git a/packages/storage/src/project-data-transfer.ts b/packages/storage/src/project-data-transfer.ts
+index da361f32..db40ae07 100644
+--- a/packages/storage/src/project-data-transfer.ts
++++ b/packages/storage/src/project-data-transfer.ts
+@@ -191,8 +191,8 @@ const MAX_CONFLICT_ID_LENGTH = 200;
+ export const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
+   // content_updated_at only differs by the backfill; an update still takes the imported value (see keptLocalFields).
+   sessions: ["redaction_count", "content_updated_at"],
+-  // Import always resets hide/snooze, so the local choice is kept.
+-  attention_preferences: ["state", "snoozed_until"],
++  // The choice and what the user saw when making it are one value, and it is this machine's.
++  attention_preferences: ["source_revision", "state", "snoozed_until"],
+   // A copy without one (submitted before schema 33) is the same candidate.
+   knowledge_candidates: ["overlaps_json"],
+   // The convention is the user's choice on this machine; a copy from another machine never changes what Agents are shown.
+diff --git a/packages/storage/src/schema-migrations.ts b/packages/storage/src/schema-migrations.ts
+index 8ac8753e..2a6e8ad4 100644
+--- a/packages/storage/src/schema-migrations.ts
++++ b/packages/storage/src/schema-migrations.ts
+@@ -39,6 +39,8 @@ export interface SchemaMigrationContext {
+    * migrations do not import the services that compute them.
+    */
+   timeHashes: StoredTimeHashCarrier | null;
++  /** The hidden and snoozed reminders whose stored revision takes its present form; passed in and null as `timeHashes`. */
++  attentionChoices?: StoredTimeHashCarrier;
+   /**
+    * Archives Knowledge items with their audit rows (`archiveKnowledge`), passed in for the same reason: this module is
+    * in the import graph of the export worker, which loads no schema package. `initializeWorkIntelligenceDatabase`
+@@ -884,6 +886,8 @@ function archiveBehindSuperseding(db: DatabaseSync, context: SchemaMigrationCont
+   );
+ }
+ 
++const pendingChoices = new WeakMap<DatabaseSync, unknown>();
++
+ const MIGRATIONS: SchemaMigration[] = [
+   {
+     version: 1,
+@@ -2891,6 +2895,20 @@ const MIGRATIONS: SchemaMigration[] = [
+         ON path_stats(project_id, session_count DESC, failed_count DESC, last_changed_at DESC, path_key);
+       ${MIGRATION_77_SEARCH_SQL}`,
+   },
++  {
++    version: 78,
++    name: "attention-seen-records",
++    // Which choices still suppress is read before the SQL, by the released formula over the columns it was made for; what
++    // they store is written after it, by the present one. A column that the present formula derives is emptied between.
++    before: (db, context) => {
++      pendingChoices.set(db, context.attentionChoices?.current(db));
++    },
++    sql: "SELECT 1;",
++    after: (db, context) => {
++      context.attentionChoices?.carry(db, pendingChoices.get(db));
++      pendingChoices.delete(db);
++    },
++  },
+ ];
+ 
+ export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
+diff --git a/packages/storage/src/store.ts b/packages/storage/src/store.ts
+index 04da622b..72ee4d5e 100644
+--- a/packages/storage/src/store.ts
++++ b/packages/storage/src/store.ts
+@@ -983,7 +983,10 @@ export class WorkIntelligenceStore {
+       },
+       knowledgeInDoubt: (projectId) => this.knowledgeService.inDoubt(projectId),
+       knowledgeInDoubtOf: (projectId, id) => this.knowledgeService.inDoubtOf(projectId, id),
++      knowledgeInDoubtByKey: (projectId, ids) => this.knowledgeService.inDoubtByKey(projectId, ids),
++      knowledgeFacts: (items) => this.knowledgeService.reminderFacts(items),
+       pages: (projectId) => this.knowledgePages.attentionPages(projectId),
++      pagesByKey: (projectId, ids) => this.knowledgePages.remindersAmong(projectId, ids),
+     });
+     this.contextRecallService = new ContextRecallService(this.db, this.searchIndex, {
+       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
+diff --git a/packages/storage/src/stored-time-hashes.ts b/packages/storage/src/stored-time-hashes.ts
+index 08e1a5d0..dd6cc2fe 100644
+--- a/packages/storage/src/stored-time-hashes.ts
++++ b/packages/storage/src/stored-time-hashes.ts
+@@ -1,6 +1,8 @@
+ import type { DatabaseSync, StatementSync } from "node:sqlite";
+ import type { AttentionKind, ProjectDataTable } from "@work-intelligence/core";
+ import { AgentReviewService, OPEN_STATUS_LIST } from "./agent-review-service.js";
++import { SEEN_PREFIX } from "./attention-facts.js";
++import { legacyRevisions } from "./attention-legacy-revisions.js";
+ import { AttentionService } from "./attention-service.js";
+ import { KnowledgePageService } from "./knowledge-page-service.js";
+ import { KnowledgeService } from "./knowledge-service.js";
+@@ -53,7 +55,10 @@ function readers(db: DatabaseSync) {
+     refreshRequests: () => undefined,
+     knowledgeInDoubt: (projectId) => knowledge.inDoubt(projectId),
+     knowledgeInDoubtOf: (projectId, id) => knowledge.inDoubtOf(projectId, id),
++    knowledgeInDoubtByKey: (projectId, ids) => knowledge.inDoubtByKey(projectId, ids),
++    knowledgeFacts: (items) => knowledge.reminderFacts(items),
+     pages: (projectId) => pages.attentionPages(projectId),
++    pagesByKey: (projectId, ids) => pages.remindersAmong(projectId, ids),
+   });
+   const reviews = new AgentReviewService(db, {
+     checkProjectRoot: unavailable,
+@@ -67,47 +72,91 @@ function readers(db: DatabaseSync) {
+     laterSessionsOf: unavailable,
+     withdrawConfirmation: unavailable,
+   });
+-  return { attention, reviews };
++  return { attention, knowledge, pages, reviews };
++}
++
++interface StoredChoice {
++  id: string;
++  kind: AttentionKind;
++  project_id: string;
++  source_id: string;
++  source_revision: string;
++}
++
++// A visible preference's revision has no effect, and one of the present form holds no time. `cleanup` has no reminder.
++const LEGACY_CHOICES = `attention_preferences
++  WHERE state <> 'visible' AND kind <> 'cleanup' AND substr(source_revision, 1, ${SEEN_PREFIX.length}) <> '${SEEN_PREFIX}'`;
++
++function writeChoice(db: DatabaseSync, key: string, value: string): void {
++  db.prepare("UPDATE attention_preferences SET source_revision = ? WHERE id = ?").run(value, key);
++}
++
++/** `read` of each (kind, project) group once, by preference id. */
++function byGroup(
++  choices: readonly StoredChoice[],
++  read: (kind: AttentionKind, projectId: string, ids: readonly string[]) => ReadonlyMap<string, string>,
++): Map<string, string> {
++  const groups = new Map<string, StoredChoice[]>();
++  for (const choice of choices) {
++    const key = JSON.stringify([choice.kind, choice.project_id]);
++    const group = groups.get(key);
++    if (group) group.push(choice);
++    else groups.set(key, [choice]);
++  }
++  const values = new Map<string, string>();
++  for (const group of groups.values()) {
++    const { kind, project_id: projectId } = group[0]!;
++    const revisions = read(
++      kind,
++      projectId,
++      group.map((choice) => choice.source_id),
++    );
++    for (const { id, source_id: sourceId } of group) {
++      const value = revisions.get(sourceId);
++      if (value !== undefined) values.set(id, value);
++    }
++  }
++  return values;
++}
++
++function legacyChoices(db: DatabaseSync): StoredChoice[] {
++  return db
++    .prepare(`SELECT id, kind, project_id, source_id, source_revision FROM ${LEGACY_CHOICES}`)
++    .all() as unknown as StoredChoice[];
+ }
+ 
+-// A visible preference's revision has no effect (`AttentionService` applies a preference only while hidden or snoozed).
+ const ATTENTION_PREFERENCES: HashHolder = {
+   table: "attention_preferences",
+-  holds: (db) =>
+-    db
+-      .prepare(
+-        `SELECT 1 FROM attention_preferences a JOIN projects p ON p.id = a.project_id AND p.status = 'tracked'
+-         WHERE a.state <> 'visible' LIMIT 1`,
+-      )
+-      .get() !== undefined,
++  holds: (db) => db.prepare(`SELECT 1 FROM ${LEGACY_CHOICES} LIMIT 1`).get() !== undefined,
+   read(db) {
+-    const preferences = db
+-      .prepare(
+-        `SELECT a.id, a.kind, a.project_id, a.source_id, a.source_revision FROM attention_preferences a
+-         JOIN projects p ON p.id = a.project_id AND p.status = 'tracked' WHERE a.state <> 'visible'`,
+-      )
+-      .all() as Array<{
+-      id: string;
+-      kind: AttentionKind;
+-      project_id: string;
+-      source_id: string;
+-      source_revision: string;
+-    }>;
+-    const hashes: Hashes = new Map();
+-    if (preferences.length === 0) return hashes;
++    const choices = legacyChoices(db);
++    const services = readers(db);
++    const current = byGroup(choices, (kind, projectId, ids) => legacyRevisions(db, services, kind, projectId, ids));
++    return new Map(
++      choices.flatMap(({ id, source_revision: stored }) => {
++        const value = current.get(id);
++        return value === undefined ? [] : [[id, { stored, current: value }] as const];
++      }),
++    );
++  },
++  write: writeChoice,
++};
++
++/**
++ * The migration that gives stored choices their present form (#725). `current`, before anything the frozen formula reads
++ * is emptied: the choices that still suppress their reminder. `carry`, after the last write: each of those stores what
++ * the user would see now. Every other row is left as it is, and a revision of the old form suppresses nothing.
++ */
++export const ATTENTION_CHOICES: StoredTimeHashCarrier = {
++  current: (db) => currentKeys(db, ATTENTION_PREFERENCES),
++  carry(db, current) {
++    const keys = current as ReadonlySet<string>;
++    if (keys.size === 0) return;
+     const { attention } = readers(db);
+-    const revisions = new Map<string, Map<string, string>>();
+-    for (const preference of preferences) {
+-      const group = JSON.stringify([preference.kind, preference.project_id]);
+-      if (!revisions.has(group))
+-        revisions.set(group, attention.currentRevisions(preference.kind, preference.project_id));
+-      const current = revisions.get(group)!.get(preference.source_id);
+-      if (current !== undefined) hashes.set(preference.id, { stored: preference.source_revision, current });
++    const choices = legacyChoices(db).filter(({ id }) => keys.has(id));
++    for (const [id, value] of byGroup(choices, (...group) => attention.seenRevisions(...group))) {
++      writeChoice(db, id, value);
+     }
+-    return hashes;
+-  },
+-  write(db, key, value) {
+-    db.prepare("UPDATE attention_preferences SET source_revision = ? WHERE id = ?").run(value, key);
+   },
+ };
+ 
