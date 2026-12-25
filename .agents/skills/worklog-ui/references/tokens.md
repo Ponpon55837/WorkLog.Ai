@@ -4,7 +4,7 @@ All values live in `packages/ui-tokens/tokens.css`. Components reference tokens 
 
 ## Color
 
-One set, GitHub dark, on `:root`.
+One dark set on `:root`: three surface steps of one ink-blue ramp (`oklch`, hue 258) plus one accent and four state colors. `tests/desktop-core/token-contrast.test.ts` computes the contrast of the pairs the UI draws.
 
 | Token | Use |
 |---|---|
@@ -29,7 +29,7 @@ Diagram tones `--diagram-tone-1` … `--diagram-tone-6` are categorical colors f
 
 Label recipe: text = color token, background = the `-soft` token (color at 10% alpha), transparent border (the 20px pill keeps its box). Neutral Label: `--fg-muted` text on `--bg-muted`. The selected UnderlineNav tab bar and the primary button use `--accent`.
 
-A new color must reach 4.5:1 for 12px text, including Label text on its 10% tint over every surface, in both themes. Compute the ratio from the values in `tokens.css`.
+A new color must reach 4.5:1 for 12px text, including Label text on its 10% tint over every surface. Add the pair to `tests/desktop-core/token-contrast.test.ts`.
 
 ## Status mapping
 
