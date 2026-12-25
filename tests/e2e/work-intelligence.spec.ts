@@ -2526,7 +2526,8 @@ test.describe("Work Intelligence browser regression", () => {
 
     await page.goto(`/sessions?session=${targetId}`);
     const panel = sessionPanelOf(page, tt("session.sessionDetails"));
-    await panel.getByRole("button", { name: tt("session.voidSession") }).click();
+    await panel.getByRole("button", { name: tt("session.moreActions") }).click();
+    await page.getByRole("menuitem", { name: tt("session.voidSession") }).click();
     const dialog = page.getByRole("dialog", { name: tt("session.voidSession") });
     await dialog.getByLabel(tt("session.reasonLabel")).fill("Recorded while testing.");
     await dialog.getByRole("button", { name: tt("common.void"), exact: true }).click();
@@ -2548,7 +2549,7 @@ test.describe("Work Intelligence browser regression", () => {
       .getByRole("button", { name: tt("session.restore") })
       .click();
     await expect(panel).not.toContainText(tt("session.thisSessionIsVoided"));
-    await expect(panel.getByRole("button", { name: tt("session.voidSession") })).toBeVisible();
+    await expect(panel.getByRole("button", { name: tt("session.moreActions") })).toBeVisible();
   });
 
   test("permanently deletes a voided Session from the panel after a danger confirmation", async ({ page, request }) => {

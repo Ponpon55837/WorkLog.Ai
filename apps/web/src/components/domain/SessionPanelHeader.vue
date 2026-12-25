@@ -4,6 +4,7 @@ import {
   PhProhibit,
   PhCaretDown,
   PhCaretUp,
+  PhDotsThreeVertical,
   PhMarkdownLogo,
   PhGitDiff,
   PhFolder,
@@ -15,6 +16,7 @@ import {
 import type { SessionDetail } from "@work-intelligence/core";
 import type { VoidTarget } from "../../composables/useRecordVoid";
 import { sessionVerificationVisual } from "../../utils/status";
+import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import UiSidePanelHeader from "../ui/UiSidePanelHeader.vue";
@@ -47,6 +49,10 @@ const sessionTarget = computed<VoidTarget>(() => ({
   sessionId: session.value.id,
   title: session.value.title,
 }));
+// Rarely used and hard to miss by mistake: voiding sits one click further than the rest of the toolbar.
+const moreItems = computed(() => [
+  { value: "void", label: t("session.voidSession"), icon: PhProhibit, tone: "danger" as const },
+]);
 </script>
 
 <template>
@@ -74,15 +80,19 @@ const sessionTarget = computed<VoidTarget>(() => ({
         @click="emit('next')"
       />
       <UiIconButton :icon="PhPencilSimple" :label="t('session.editSession')" size="sm" @click="emit('edit', session)" />
-      <UiIconButton
-        v-if="!session.voided"
-        :icon="PhProhibit"
-        :label="t('session.voidSession')"
-        size="sm"
-        @click="emit('voidRecord', sessionTarget)"
-      />
       <UiIconButton :icon="PhLinkSimple" :label="t('session.copyLink')" size="sm" @click="emit('copyLink')" />
       <UiIconButton :icon="PhMarkdownLogo" :label="t('session.copyMarkdown')" size="sm" @click="emit('copyMarkdown')" />
+      <UiActionMenu
+        v-if="!session.voided"
+        :label="t('session.moreActions')"
+        :icon="PhDotsThreeVertical"
+        :items="moreItems"
+        icon-only
+        icon-weight="bold"
+        size="sm"
+        align="end"
+        @select="emit('voidRecord', sessionTarget)"
+      />
     </template>
     <div class="session-panel__labels">
       <StatusLabel :status="verification" />
