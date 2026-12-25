@@ -124,6 +124,7 @@ import {
   updateSessionWorkSummaryInputSchema,
   updateSessionWorkSummaryInputSchemaBase,
   flattenInputError,
+  type UnrecognizedKeys,
 } from "@work-intelligence/schema";
 import { truncateAtCodeUnitLimit, truncateText } from "@work-intelligence/shared";
 import type { McpRestartStatus } from "@work-intelligence/shared/mcp-runtime";
@@ -196,7 +197,7 @@ import {
   observeFinalizeChangedFiles,
   type FinalizeInput,
 } from "./finalize-observation.js";
-import { describeUnknownArguments, parseMcpInput, parseReadInput } from "./input.js";
+import { describeUnknownArguments, parseMcpInput, parseReadInput, placeOfKey } from "./input.js";
 import { SegmentObserver, opensSegment, type ObservedSegmentStart } from "./segment-observer.js";
 import type { ReceiptSurroundings } from "./receipt-blocks.js";
 import { scopeProject, withoutProjectFields } from "./project-scope.js";
@@ -798,10 +799,13 @@ export function createWorkIntelligenceMcpServer(
         const readOnly = definition.annotations.readOnlyHint === true;
         // The client name comes from the MCP initialize handshake, never from the Agent's arguments.
         const agentClient = server.server.getClientVersion()?.name;
+        const own = { name, title: definition.title, inputShape: definition.inputShape };
+        const describe = (finding: UnrecognizedKeys) =>
+          describeUnknownArguments(finding, (key) => placeOfKey(key, own, registeredStoreTools.values()));
         const parsed: ReturnType<typeof parseReadInput<S>> =
           readOnly && !definition.pathIsSubject
-            ? parseReadInput(definition.schema, definition.inputShape, input)
-            : parseMcpInput(definition.schema, input);
+            ? parseReadInput(definition.schema, definition.inputShape, input, describe)
+            : parseMcpInput(definition.schema, input, describe);
         if (!parsed.success) {
           const invalidResponse = {
             isError: true,

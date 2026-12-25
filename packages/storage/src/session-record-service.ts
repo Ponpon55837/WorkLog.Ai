@@ -1323,7 +1323,7 @@ export class SessionRecordService {
       throw new Error("At least one workSummary section is required.");
     }
     if (mode === "replace" && !completeWorkSummary(sentPatch)) {
-      throw new Error("replace mode requires all five workSummary sections.");
+      throw new Error('replace mode requires all five workSummary sections; to change only some, send mode="patch".');
     }
     // Each section sent replaces the stored one whole: the text it will hold is the text sent.
     const checked = selectedBlocks(input.privateSelection, workSummaryTexts(sentPatch));
