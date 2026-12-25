@@ -333,7 +333,6 @@ function snapshotIsStale(row: SnapshotRow, source: SessionRow | undefined): bool
     row.current_status !== "pending" ||
     row.current_updated_at !== row.item_updated_at ||
     row.current_text !== row.text ||
-    sessionVersion(source) !== row.source_updated_at ||
     sessionFingerprint(source) !== row.source_fingerprint
   );
 }
