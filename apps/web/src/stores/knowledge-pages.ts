@@ -142,6 +142,7 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
       queryCache.invalidateQueries({ key: queryKeys.attention.list }),
       queryCache.invalidateQueries({ key: queryKeys.knowledge.pages }),
       queryCache.invalidateQueries({ key: queryKeys.knowledge.pageVersions }),
+      queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
     ]);
   }
 
