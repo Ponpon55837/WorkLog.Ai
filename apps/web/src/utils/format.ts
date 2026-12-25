@@ -26,6 +26,21 @@ export function formatDayTime(value: string, now = new Date()): string {
   return `${dayName} ${clock}`;
 }
 
+/** A list row's short time: the clock today, "Yesterday", then the month and day, with the year only for another one. */
+export function formatRowTime(value: string, now = new Date()): string {
+  return dayIndex(now) === dayIndex(new Date(value)) ? formatClock(value) : formatShortDay(value, now);
+}
+
+/** "Today", "Yesterday", "1/10" or "2025/1/10": the day alone, without a clock. */
+export function formatShortDay(value: string, now = new Date()): string {
+  const date = new Date(value);
+  const daysAgo = dayIndex(now) - dayIndex(date);
+  if (daysAgo === 0) return t("common.today");
+  if (daysAgo === 1) return t("common.yesterday");
+  const day = `${date.getMonth() + 1}/${date.getDate()}`;
+  return date.getFullYear() === now.getFullYear() ? day : `${date.getFullYear()}/${day}`;
+}
+
 export function formatTimeOfDay(value: string): string {
   return new Intl.DateTimeFormat(intlLocale(), { hour: "numeric", minute: "2-digit" }).format(new Date(value));
 }

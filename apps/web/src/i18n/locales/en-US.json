@@ -389,6 +389,7 @@
     "areaSessions": "Same-area changes: {count} later Session|Same-area changes: {count} later Sessions",
     "kindLabel": "Kind",
     "staleRowWhy": "Work from {value} changed {paths}; this may no longer hold",
+    "staleRowWhyDated": "Work from {value} changed {paths}; this may no longer hold",
     "stalenessUncheckedReason": "The staleness check did not finish this time, so it is unknown whether later work changed the paths this applies to. Do not treat it as still valid.",
     "stalenessUncheckedNotice": "{count} items on this page were not checked for staleness. No \"Possibly stale\" label does not mean nothing changed.",
     "broadChangesSince": "{count} later broad change (over 20 files) touched these paths|{count} later broad changes (over 20 files) touched these paths",

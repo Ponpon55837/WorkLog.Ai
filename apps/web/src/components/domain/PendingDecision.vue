@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { PhSealQuestion, PhWarning } from "@phosphor-icons/vue";
+import { PhSealQuestion } from "@phosphor-icons/vue";
 import type { SessionDecisionRecord } from "@work-intelligence/core";
 import { useSessionBrief } from "../../composables/useSessionBrief";
 import type { RecordFact } from "../../utils/record-facts";
@@ -10,6 +10,7 @@ import UiSkeleton from "../ui/UiSkeleton.vue";
 import AgentReviewVerdict from "./AgentReviewVerdict.vue";
 import RecordFacts from "./RecordFacts.vue";
 import { t } from "../../i18n";
+import { PhCircleHalfFill } from "../ui/filledIcons";
 
 const props = defineProps<{ decision: SessionDecisionRecord; facts: readonly RecordFact[]; reviewed?: boolean }>();
 const emit = defineEmits<{ source: [] }>();
@@ -50,7 +51,7 @@ const source = useSessionBrief(() => props.decision.sessionId);
       <h3>{{ t("knowledge.stillUnverified") }}</h3>
       <ul class="pending-record__gaps" data-testid="decision-work-gaps">
         <li v-for="(gap, index) in source.session.value.verification.gaps" :key="index">
-          <PhWarning :size="16" aria-hidden="true" /><span>{{ gap }}</span>
+          <PhCircleHalfFill :size="16" aria-hidden="true" /><span>{{ gap }}</span>
         </li>
       </ul>
     </template>
@@ -75,9 +76,8 @@ const source = useSessionBrief(() => props.decision.sessionId);
 
 .pending-record h3 {
   margin-top: var(--space-4);
-  color: var(--fg-muted);
-  font-size: var(--text-md);
-  font-weight: 500;
+  font-size: var(--text-lg);
+  font-weight: 600;
 }
 
 .pending-record__title {
