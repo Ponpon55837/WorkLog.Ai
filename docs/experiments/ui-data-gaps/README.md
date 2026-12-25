@@ -115,6 +115,29 @@
 - 成員列多 `partiallyVerified: true`；`layer`、展開與收起的規則不變。
 - `owed` 的件數會含缺口，前端如果依種類顯示件數，要認得新的 `gap`。
 
+## 部分驗證：還有哪些回應會顯示成「通過」
+
+六值定義在回應裡的寫法沿用時間軸：`verificationStatus: "passed"` 加 `partiallyVerified: true`，讀的人取
+`partiallyVerified ? "partial" : verificationStatus`。q4 的 `HotspotSession` 與 q5 的 `ThreadMember` 都由 `SESSION_VERIFICATION_SQL` 算出這兩個欄位，沒有多查詢。
+
+不把 `verificationStatus` 直接改成會出現 `"partial"`：`HotspotList.vue:77` 與 `HotspotSessionsPanel.vue:77` 用它查
+`verificationStatus[…]` 對照表，表裡沒有 `partial`，舊畫面會拿到 `undefined`；時間軸也已經是分開的兩欄。
+
+以下由讀程式碼得知，沒有逐一實跑。
+
+| 回應 | 現況 | 誰會看到 | 要做的 |
+|---|---|---|---|
+| `HotspotSession`（熱點列、單檔清單） | 只有原始狀態 | 關聯頁 | q4 已補欄位；前端兩處改讀 |
+| `ThreadMember`（脈絡） | 只有原始狀態 | 脈絡 | q5 已補欄位；前端改讀 |
+| 關聯圖的工作節點 `metadata.verification`（`graph-builder.ts:636`、`graph-path-search.ts:380`、`:449`） | 只有原始狀態 | 關聯圖（`useGraph.ts:238`、`:255`）與 MCP | 後端要補；整份 JSON 已經讀進來，不多查詢 |
+| `TimelineSession` | 已有 `partiallyVerified` | 時間軸長條、清單、每日堆疊（`GraphTimelineBox.vue:371`、`:651`、`:709`，`timeline-layout.ts:126`） | 只改前端：現在四處都沒有讀它 |
+| `MetadataBackfillItem` | 同一列已有完整 `verification`（含缺口） | 補資料清單（`MetadataBackfillSection.vue:188`） | 只改前端：改用 `sessionVerificationVisual(item)` |
+| `SessionDigest`、`ReportSourcePreview`、`OutstandingCleanupSession` | 只有原始狀態 | 只有 Agent（MCP），網頁不讀 | 後端可由已讀進來的 JSON 補；會動到 MCP 的回應長度上限，另開一題 |
+| `FileHistorySessionDigest` 與 `FileHistoryTotals.verification` | 取自路徑投影，投影沒有缺口 | 只有 Agent（MCP） | 每筆可從工作紀錄補；總計要多讀每筆的 `verification_json` 或在投影加欄位，另開一題 |
+
+沒有問題的：工作清單、工作詳情、活動紀錄與複製的 Markdown（都用 `sessionVerificationVisual`）；報表總計（有 `passedWithGaps`）；
+時間軸每日合計（有 `partial`）；匯入交接的預覽（解析器不產生缺口）。
+
 ## 量測
 
 `read-paths.bench.mjs 5000 --work --check`。改前 115 個案例全過（exit 0）。套用 q4 與 q5 後 exit 1，下列是全部的變動；`executions` 與 `rows` 在每個案例都沒變。
