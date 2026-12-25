@@ -27,7 +27,14 @@ async function trackedProject(request: APIRequestContext, tag: string) {
 }
 
 /** `Entry 1` is the newest. Every third one failed; the others passed. */
-async function save(request: APIRequestContext, root: string, tag: string, index: number, completedAt?: string) {
+async function save(
+  request: APIRequestContext,
+  root: string,
+  tag: string,
+  index: number,
+  completedAt?: string,
+  nextSteps: string[] = [],
+) {
   const saved = await request.post("/api/work/finalize", {
     data: {
       projectRoot: root,
@@ -37,7 +44,7 @@ async function save(request: APIRequestContext, root: string, tag: string, index
       completedAt: completedAt ?? new Date(Date.UTC(2026, 0, 20, 12, 0) - index * 60_000).toISOString(),
       changedFiles: ["src/a.ts"],
       verification: { status: index % 3 === 0 ? "failed" : "passed" },
-      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps },
     },
   });
   expect(saved.ok()).toBeTruthy();
@@ -187,4 +194,62 @@ test("a narrow screen opens a record only when asked", async ({ page, request })
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(row(page, 1, tag)).toBeFocused();
+});
+
+/** Sessions that each leave one open item behind, `Step 1` the newest. */
+async function openItems(request: APIRequestContext, count: number) {
+  const tag = runTag();
+  const project = await trackedProject(request, tag);
+  for (let index = 1; index <= count; index += 1) {
+    await save(request, project.root, tag, index, undefined, [`Step ${index} ${tag}`]);
+  }
+  return { tag, root: project.root, url: `/sessions/outstanding?itemProject=${project.id}` };
+}
+
+test("an open item is read beside the list, and closing its source Session returns to the link @cross-browser", async ({
+  page,
+  request,
+}) => {
+  const { tag, url } = await openItems(request, 3);
+  await page.goto(url);
+  const reader = page.getByTestId("outstanding-reader");
+  const title = (index: number) => reader.getByRole("heading", { level: 2, name: `Step ${index} ${tag}` });
+  await expect(title(1)).toBeVisible();
+  await page.keyboard.press("j");
+  await expect(title(2)).toBeVisible();
+  await page.keyboard.press("k");
+  await expect(title(1)).toBeVisible();
+
+  const source = reader.getByRole("button", { name: `Entry 1 ${tag}` });
+  await source.focus();
+  await page.keyboard.press("Enter");
+  await expect(panel(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+  await expect(source).toBeFocused();
+});
+
+test("a write from elsewhere keeps the place in the open items", async ({ page, request }) => {
+  const { tag, root, url } = await openItems(request, 30);
+  await page.goto(`${url}&itemSize=50`);
+  const list = page.getByRole("list", { name: textIn("zh-TW", "outstanding.openItemsList") });
+  await expect(list.getByRole("listitem").first()).toBeVisible();
+  await list.evaluate((element) => (element.scrollTop = 600));
+  const titleAtTop = () =>
+    list.evaluate((element) => {
+      const top = element.getBoundingClientRect().top;
+      return [...element.querySelectorAll(".ui-box-row__link")]
+        .find((link) => link.getBoundingClientRect().top >= top)
+        ?.textContent?.trim();
+    });
+  await expect.poll(async () => list.evaluate((element) => element.scrollTop)).toBe(600);
+  // The virtual list draws the rows of the new position a frame later.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const before = await titleAtTop();
+
+  const newer = new Date(Date.UTC(2026, 0, 20, 13)).toISOString();
+  await save(request, root, tag, 31, newer, [`Step 31 ${tag}`]);
+  await expect(page.locator(".ui-pagination")).toContainText("31");
+  await expect.poll(async () => list.evaluate((element) => element.scrollTop)).toBeGreaterThanOrEqual(600);
+  expect(await titleAtTop()).toBe(before);
 });
