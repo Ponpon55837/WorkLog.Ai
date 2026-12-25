@@ -1,0 +1,49 @@
+// The compact excerpt of a search hit is cut at 110 units around the word it matched. Synthetic data.
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { afterEach, describe, expect, it } from "vitest";
+import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
+import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { buildProjections } from "../helpers/build-projections.js";
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+/** The `work_search` hits of a store holding one Session. */
+async function searchOneSession(title: string, summary: string, q: string): Promise<Array<{ excerpt: string }>> {
+  const directory = mkdtempSync(join(tmpdir(), "wi-excerpt-"));
+  const root = join(directory, "project");
+  mkdirSync(root);
+  const store = new WorkIntelligenceStore(":memory:");
+  cleanups.push(
+    () => rmSync(directory, { recursive: true, force: true }),
+    () => store.close(),
+  );
+  store.updateProject(store.addProject("Orchard", root).id, { status: "tracked" });
+  store.finalizeSession({ projectRoot: root, idempotencyKey: "one", title, summary });
+  await buildProjections(store);
+  const server = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION);
+  const client = new Client({ name: "test-client", version: "1.0.0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  cleanups.push(() => client.close());
+
+  const result = await client.callTool({
+    name: "work_read",
+    arguments: { operation: "work_search", arguments: { q } },
+  });
+  const [content] = result.content as Array<{ text: string }>;
+  return (JSON.parse(content!.text) as { hits: Array<{ excerpt: string }> }).hits;
+}
+
+describe("a compact search excerpt", () => {
+  it("is placed around the word when lowercasing lengthens the text before it", async () => {
+    const [hit] = await searchOneSession("needle", `${"İ".repeat(100)} needle ${"y ".repeat(100)}`, "needle");
+    expect(hit!.excerpt).toContain("needle");
+  });
+});

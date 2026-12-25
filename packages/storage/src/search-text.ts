@@ -1,3 +1,5 @@
+import { lowercaseSpans } from "@work-intelligence/core";
+
 const CJK_CLASS = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}";
 const SYMBOL_LANGUAGE_TOKENS: Record<string, string> = { "c++": "cplusplus", "c#": "csharp", "f#": "fsharp" };
 const NON_CJK_LETTER = `(?![${CJK_CLASS}])\\p{L}`;
@@ -173,6 +175,7 @@ export function excerptAround(text: string, terms: string[], maxLength = 220, le
       position = found;
     }
   }
+  if (position >= 0) position = lowercaseSpans(collapsed)(position, position).start;
   if (lead === undefined && collapsed.length <= maxLength) {
     return collapsed;
   }
@@ -238,6 +241,14 @@ function stripLineAnchor(value: string): string {
     if ((letter === 76 || letter === 108) && digit >= 48 && digit <= 57) return value.slice(0, index);
   }
   return value;
+}
+
+/**
+ * `value` after `prefix`, compared ignoring case; undefined when it does not start so. The cut is the prefix's own
+ * length: lowercasing can lengthen a string (`İ`), so a lowercased length would cut too much.
+ */
+export function afterPrefix(value: string, prefix: string): string | undefined {
+  return value.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase() ? value.slice(prefix.length) : undefined;
 }
 
 export function normalizePath(raw: string, projects: PathContext[] = []): string {

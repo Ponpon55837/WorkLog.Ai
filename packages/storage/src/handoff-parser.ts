@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import type { HandoffImportDecision, HandoffImportReason, VerificationSummary } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
+import { afterPrefix } from "./search-text.js";
 
 export type HandoffClassification = {
   decision: HandoffImportDecision;
@@ -594,7 +595,7 @@ function verificationFromSource(source: string): VerificationSummary {
 }
 
 function normalizeFileCandidate(projectRoot: string, value: string): string {
-  let normalized = value.trim().replaceAll("\\", "/").replace(/^\.\//, "");
+  const normalized = value.trim().replaceAll("\\", "/").replace(/^\.\//, "");
   if (
     normalized.startsWith("/") ||
     /^[A-Za-z]:\//.test(normalized) ||
@@ -602,11 +603,7 @@ function normalizeFileCandidate(projectRoot: string, value: string): string {
   ) {
     return "";
   }
-  const projectName = basename(projectRoot).toLowerCase();
-  if (normalized.toLowerCase().startsWith(`${projectName}/`)) {
-    normalized = normalized.slice(projectName.length + 1);
-  }
-  return normalized;
+  return afterPrefix(normalized, `${basename(projectRoot)}/`) ?? normalized;
 }
 
 /** @internal test-only */
