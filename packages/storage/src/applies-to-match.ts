@@ -4,11 +4,12 @@
  * imports, so the weights per operation are measured costs and must not be lowered without re-measuring.
  */
 import {
-  APPLIES_TO_TOKEN_ANY,
+  APPLIES_TO_TOKEN_FOLDERS,
   APPLIES_TO_TOKEN_LITERAL,
   APPLIES_TO_TOKEN_ONE,
   APPLIES_TO_TOKEN_SEGMENT,
   isAppliesToGlob,
+  isAppliesToStarToken,
   MAX_STORED_APPLIES_TO_ENTRIES,
   MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
   tokenizeAppliesToGlobCompact,
@@ -100,15 +101,15 @@ const CACHE_CHARACTERS = 256_000;
 const globCache = createBoundedCache<CompiledGlob>();
 const segmentCache = createBoundedCache<{ word: string; failure: Uint16Array }>();
 
+// A state reached at the start of a segment may skip its wildcard; one inside a folder of `**/` may not.
+const AT_BOUNDARY = 1;
+const IN_FOLDER = 2;
+
 let activeStates = new Uint8Array(64);
 let nextStates = new Uint8Array(64);
 
 let workCounter: AppliesToWorkCounter | undefined;
 let budgetProbe: AppliesToBudget[] | undefined;
-
-function isStarKind(kind: number): boolean {
-  return kind === APPLIES_TO_TOKEN_SEGMENT || kind === APPLIES_TO_TOKEN_ANY;
-}
 
 /** Characters `.` in a RegExp without the `s` flag does not match; `**` has always excluded them. */
 function isLineTerminatorCode(code: number): boolean {
@@ -225,7 +226,7 @@ function compileGlob(pattern: string): CompiledGlob {
   let runStart = -1;
   let minLength = 0;
   for (let index = 0; index < length; index += 1) {
-    if (!isStarKind(kinds[index]!)) minLength += 1;
+    if (!isAppliesToStarToken(kinds[index]!)) minLength += 1;
     if (index < first || index > last) continue;
     if (kinds[index] === APPLIES_TO_TOKEN_LITERAL) {
       if (runStart < 0) runStart = index;
@@ -288,13 +289,14 @@ function simulate(glob: CompiledGlob, path: string, start: number, end: number, 
   let next = nextStates;
   active.fill(0, 0, accept + 1);
   next.fill(0, 0, accept + 1);
-  active[0] = 1;
-  for (let index = 0; index < accept; index += 1) if (active[index] && isStarKind(kinds[index]!)) active[index + 1] = 1;
+  active[0] = AT_BOUNDARY;
+  for (let index = 0; index < accept; index += 1)
+    if (active[index]! & AT_BOUNDARY && isAppliesToStarToken(kinds[index]!)) active[index + 1]! |= AT_BOUNDARY;
   let examined = accept + 1;
   let result = false;
   for (let offset = start; ; offset += 1) {
     if (offset === end) {
-      result = active[accept] === 1;
+      result = active[accept] !== 0;
       break;
     }
     if (!charge(budget, accept + 1)) break;
@@ -306,18 +308,18 @@ function simulate(glob: CompiledGlob, path: string, start: number, end: number, 
         active[index] = 0;
         const kind = kinds[index]!;
         if (kind === APPLIES_TO_TOKEN_LITERAL) {
-          if (codes[index] === code) next[index + 1] = 1;
+          if (codes[index] === code) next[index + 1]! |= AT_BOUNDARY;
         } else if (kind === APPLIES_TO_TOKEN_ONE) {
-          if (code !== 47) next[index + 1] = 1;
+          if (code !== 47) next[index + 1]! |= AT_BOUNDARY;
         } else if (kind === APPLIES_TO_TOKEN_SEGMENT) {
-          if (code !== 47) next[index] = 1;
+          if (code !== 47) next[index]! |= AT_BOUNDARY;
         } else if (!isLineTerminatorCode(code)) {
-          next[index] = 1;
+          next[index]! |= kind === APPLIES_TO_TOKEN_FOLDERS && code !== 47 ? IN_FOLDER : AT_BOUNDARY;
         }
       }
       if (next[index]) {
         alive = true;
-        if (isStarKind(kinds[index]!)) next[index + 1] = 1;
+        if (next[index]! & AT_BOUNDARY && isAppliesToStarToken(kinds[index]!)) next[index + 1]! |= AT_BOUNDARY;
       }
     }
     examined += 1;
