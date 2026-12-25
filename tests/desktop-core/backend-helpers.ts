@@ -41,6 +41,7 @@ export interface ChildScript {
   copy?: Record<string, unknown> | false;
   inspect?: Record<string, unknown> | false;
   restore?: Record<string, unknown> | false | "exit";
+  compare?: Record<string, unknown> | false | "exit";
   roots?: Record<string, unknown> | false | "exit";
   maintain?: Record<string, unknown> | false | "exit";
 }
@@ -136,6 +137,9 @@ export class FakeChild extends EventEmitter {
     } else if (message.type === "restore-database" && this.script.restore !== false) {
       if (this.script.restore === "exit") this.exit(1);
       else this.say({ type: "restore-result", status: "ok", ...this.script.restore });
+    } else if (message.type === "backup-compare" && this.script.compare !== false) {
+      if (this.script.compare === "exit") this.exit(1);
+      else this.say({ type: "backup-compare-result", status: "failed", ...this.script.compare });
     } else if (message.type === "backup-roots" && this.script.roots !== false) {
       if (this.script.roots === "exit") this.exit(1);
       else this.say({ type: "backup-roots-result", status: "ok", roots: [], ...this.script.roots });
