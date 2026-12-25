@@ -12,8 +12,17 @@ const count = (m, table) => get(m, `SELECT count(*) AS n FROM ${table}`).n;
 const session = (m, key) => get(m, "SELECT id FROM sessions WHERE idempotency_key = ?", key)?.id;
 const send = (w, from, to, more) => w.import(to, w.export(from), more);
 const notes = (list) => [...list.keys()].filter((key) => key.startsWith("knowledge ")).length;
-const status = (w, m, id, value) => w.edit(m, (s) => expect(s.updateKnowledge({ projectRoot: w.roots.P, knowledgeId: id, status: value }), "knowledge_updated"));
-const shown = (m, ids) => ids.map((id) => { const row = get(m, "SELECT status FROM knowledge WHERE id = ?", id); return row ? Number(row.status === "active") : "-"; }).join("");
+const status = (w, m, id, value) =>
+  w.edit(m, (s) =>
+    expect(s.updateKnowledge({ projectRoot: w.roots.P, knowledgeId: id, status: value }), "knowledge_updated"),
+  );
+const shown = (m, ids) =>
+  ids
+    .map((id) => {
+      const row = get(m, "SELECT status FROM knowledge WHERE id = ?", id);
+      return row ? Number(row.status === "active") : "-";
+    })
+    .join("");
 /** 每一條回傳 [看到的文字, 嚴重程度的數字]；第二個行程的數字拿來比。 */
 const LIMITS = {
   "同一筆有兩個取代者，兩台各封存一個": {
@@ -21,11 +30,15 @@ const LIMITS = {
     run(w, a, b) {
       const o = w.edit(a, (s) => knowledge(s, w.roots.P, "O")).id;
       send(w, a, b);
-      const [n, m] = [[a, "N"], [b, "M"]].map(([x, name]) => w.edit(x, (s) => knowledge(s, w.roots.P, name, { supersedesId: o })).id);
+      const [n, m] = [
+        [a, "N"],
+        [b, "M"],
+      ].map(([x, name]) => w.edit(x, (s) => knowledge(s, w.roots.P, name, { supersedesId: o })).id);
       const all = [o, n, m];
       let listed = notes(send(w, a, b)) + notes(send(w, b, a));
       const before = [a, b].map((x) => shown(x, all)).join(" ");
-      status(w, a, n, "archived"); status(w, b, m, "archived");
+      status(w, a, n, "archived");
+      status(w, b, m, "archived");
       listed += notes(send(w, a, b)) + notes(send(w, b, a));
       const after = [a, b].map((x) => shown(x, all)).join(" ");
       return [`${before} → ${after}，列出 ${listed}；三筆的內文都在`, Number(!after.includes("1") && listed === 0)];
@@ -39,8 +52,10 @@ const LIMITS = {
       const n = w.edit(a, (s) => knowledge(s, w.roots.P, "N", { supersedesId: o })).id;
       const all = [o, n];
       status(w, a, n, "archived");
-      send(w, a, b); send(w, a, c);
-      status(w, a, o, "active"); status(w, b, n, "active");
+      send(w, a, b);
+      send(w, a, c);
+      status(w, a, o, "active");
+      status(w, b, n, "active");
       const lists = [send(w, a, c)];
       const before = [a, b, c].map((x) => shown(x, all)).join(" ");
       status(w, a, o, "archived");
@@ -50,7 +65,10 @@ const LIMITS = {
       const { rounds } = w.settle();
       const after = [a, b, c].map((x) => shown(x, all)).join(" ");
       const listed = lists.reduce((sum, list) => sum + notes(list), 0);
-      return [`${before} → ${after}，列出 ${listed}，互匯 ${rounds} 輪後不動`, Number(!after.includes("1") && listed === 0)];
+      return [
+        `${before} → ${after}，列出 ${listed}，互匯 ${rounds} 輪後不動`,
+        Number(!after.includes("1") && listed === 0),
+      ];
     },
   },
   "舊的刪除紀錄只有專案 ID（檔案是自己的）": {
@@ -65,7 +83,10 @@ const LIMITS = {
       if (!TODAY) a.store.db.prepare("DELETE FROM deletion_record WHERE tbl <> 'projects'").run();
       w.import(a, file);
       const back = [...rowsOf(a)].filter(([t, n]) => n > left.get(t)).map(([t, n]) => `${t} ${n - left.get(t)}`);
-      return [`刪掉 ${[...before].reduce((s, [t, n]) => s + n - left.get(t), 0)} 列，回來：${back.join("、") || "沒有"}`, back.length];
+      return [
+        `刪掉 ${[...before].reduce((s, [t, n]) => s + n - left.get(t), 0)} 列，回來：${back.join("、") || "沒有"}`,
+        back.length,
+      ];
     },
   },
   "舊的刪除紀錄，對方的專案 ID 不同": {
@@ -92,7 +113,10 @@ const LIMITS = {
       w.edit(a, (s) => s.deleteSession(id), { deletes: "alone" });
       send(w, b, a);
       const one = get(a, "SELECT * FROM report_summaries");
-      return [`報告${one ? "進來" : "沒有進來"}，${JSON.stringify(one ?? {}).includes(id) ? "提到" : "沒提到"}已刪的 Session；Session ${session(a, "Q-session-1") ? "回來" : "沒有回來"}`, Number(JSON.stringify(one ?? {}).includes(id)) + 5 * Number(session(a, "Q-session-1") !== undefined)];
+      return [
+        `報告${one ? "進來" : "沒有進來"}，${JSON.stringify(one ?? {}).includes(id) ? "提到" : "沒提到"}已刪的 Session；Session ${session(a, "Q-session-1") ? "回來" : "沒有回來"}`,
+        Number(JSON.stringify(one ?? {}).includes(id)) + 5 * Number(session(a, "Q-session-1") !== undefined),
+      ];
     },
   },
   "C4′ 升級前清空、沒有紀錄、那一列升級前又改過": {
@@ -108,19 +132,36 @@ const LIMITS = {
       w.edit(b, (x) => x.updateKnowledge({ projectRoot: w.roots.P, knowledgeId: id, body: "Another text." }));
       if (!TODAY) {
         b.store.db.exec("DELETE FROM cleared_refs; DELETE FROM deletion_record");
-        for (const m of [a, b]) m.store.db.prepare("UPDATE row_versions SET vv = json_object((SELECT replica FROM version_local), 1)").run();
+        for (const m of [a, b])
+          m.store.db.prepare("UPDATE row_versions SET vv = json_object((SELECT replica FROM version_local), 1)").run();
       }
       const list = notes(send(w, b, a));
-      const here = get(a, "SELECT session_id AS s, last_confirmed_session_id AS c, body FROM knowledge WHERE id = ?", id);
-      return [`A：來源 Session ${here.s ? "還在" : "掉了"}，最後確認 ${here.c ? "還在" : "掉了"}，列出 ${list}（內文：${here.body === "Another text." ? "B 改的" : "A 原來的"}）`, Number(!here.s) + Number(!here.c)];
+      const here = get(
+        a,
+        "SELECT session_id AS s, last_confirmed_session_id AS c, body FROM knowledge WHERE id = ?",
+        id,
+      );
+      return [
+        `A：來源 Session ${here.s ? "還在" : "掉了"}，最後確認 ${here.c ? "還在" : "掉了"}，列出 ${list}（內文：${here.body === "Another text." ? "B 改的" : "A 原來的"}）`,
+        Number(!here.s) + Number(!here.c),
+      ];
     },
   },
   "同一個 Session 先用過、人確認、又報矛盾": {
     was: 1,
     run() {
       const at = (n) => `2030-01-01T00:00:0${n}.000Z`;
-      const asked = derive([{ id: "1", session: "s", kind: "contradicted", at: at(1), seen: null }, { id: "2", session: null, kind: "manual_confirm", at: at(2), seen: '["s"]' }, { id: "3", session: "s", kind: "contradicted", at: at(3), seen: null }]).review;
-      return [TODAY ? "沒有跑（只用式子檢查；素材記錄現在的產品也不再問）" : `同一個 Session 第二次報矛盾：${asked ? "再問一次" : "不再問"}`, Number(asked === null)];
+      const asked = derive([
+        { id: "1", session: "s", kind: "contradicted", at: at(1), seen: null },
+        { id: "2", session: null, kind: "manual_confirm", at: at(2), seen: '["s"]' },
+        { id: "3", session: "s", kind: "contradicted", at: at(3), seen: null },
+      ]).review;
+      return [
+        TODAY
+          ? "沒有跑（只用式子檢查；素材記錄現在的產品也不再問）"
+          : `同一個 Session 第二次報矛盾：${asked ? "再問一次" : "不再問"}`,
+        Number(asked === null),
+      ];
     },
   },
   "三台接力，每次交接都問": {
@@ -132,7 +173,9 @@ const LIMITS = {
       w.edit(b, (s) => s.updateSessionTitle({ sessionId: id, title: "From B" }));
       const asks = [];
       const relay = (from, to) => asks.push(send(w, from, to).size);
-      relay(a, b); relay(b, c); relay(c, a);
+      relay(a, b);
+      relay(b, c);
+      relay(c, a);
       const settled = w.settle();
       return [`交接各問 ${asks.join("、")} 筆；互匯 ${settled.rounds} 輪後不動`, asks.filter((n) => n > 0).length];
     },
@@ -144,7 +187,10 @@ const LIMITS = {
       const id = session(a, "P-session-1");
       w.edit(a, (s) => s.updateSessionTitle({ sessionId: id, title: "After the upgrade" }));
       const first = send(w, a, b, { choices: new Map() });
-      const again = first.size > 0 ? w.import(b, w.export(a), { choices: new Map([...first.keys()].map((key) => [key, "file"])) }).size : 0;
+      const again =
+        first.size > 0
+          ? w.import(b, w.export(a), { choices: new Map([...first.keys()].map((key) => [key, "file"])) }).size
+          : 0;
       send(w, b, a);
       w.edit(b, (s) => s.updateSessionTitle({ sessionId: id, title: "Second" }));
       const later = send(w, b, a).size;
@@ -160,14 +206,27 @@ const LIMITS = {
       send(w, a, b);
       w.edit(b, (s) => finalize(s, w.roots.P, "against", { contradictedKnowledgeIds: [id] }));
       const hereB = get(b, "SELECT review_json AS r FROM knowledge WHERE id = ?", id).r;
-      send(w, b, a); send(w, a, b);
+      send(w, b, a);
+      send(w, a, b);
       const both = [a, b].map((m) => get(m, "SELECT review_json AS r FROM knowledge WHERE id = ?", id).r !== null);
-      return [`後來的反駁（那台時鐘慢一天）：B 當下${hereB ? "待複查" : "沒有待複查"}，互匯後 A ${both[0] ? "待複查" : "不必"}、B ${both[1] ? "待複查" : "不必"}`, Number(!both[0]) ];
+      return [
+        `後來的反駁（那台時鐘慢一天）：B 當下${hereB ? "待複查" : "沒有待複查"}，互匯後 A ${both[0] ? "待複查" : "不必"}、B ${both[1] ? "待複查" : "不必"}`,
+        Number(!both[0]),
+      ];
     },
   },
 };
 function rowsOf(m) {
-  const tables = m.store.db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all().map(({ name }) => name).filter((name) => !/^(sqlite_|.*(_fts|_trigram).*|.*search.*|import_|backup_|database_|record_|projection|agent_read|project_data_import|related_work|path_stats|deletion_record|cleared_refs|row_versions|version_local|change_|project_history|outstanding_history)/.test(name));
+  const tables = m.store.db
+    .prepare("SELECT name FROM sqlite_schema WHERE type = 'table'")
+    .all()
+    .map(({ name }) => name)
+    .filter(
+      (name) =>
+        !/^(sqlite_|.*(_fts|_trigram).*|.*search.*|import_|backup_|database_|record_|projection|agent_read|project_data_import|related_work|path_stats|deletion_record|cleared_refs|row_versions|version_local|change_|project_history|outstanding_history)/.test(
+          name,
+        ),
+    );
   return new Map(tables.map((name) => [name, count(m, name)]));
 }
 const [part = "", only] = process.argv.slice(2);
@@ -193,7 +252,16 @@ const results = chosen.map((entry, i) => {
 if (only === "--json") console.log(JSON.stringify(results));
 else {
   const env = { ...process.env, WHOLE_TODAY: "1" };
-  const today = JSON.parse(execFileSync(process.execPath, [fileURLToPath(import.meta.url), part, "--json"], { env, encoding: "utf8", maxBuffer: 1 << 26 }).trim().split("\n").at(-1));
+  const today = JSON.parse(
+    execFileSync(process.execPath, [fileURLToPath(import.meta.url), part, "--json"], {
+      env,
+      encoding: "utf8",
+      maxBuffer: 1 << 26,
+    })
+      .trim()
+      .split("\n")
+      .at(-1),
+  );
   let worse = 0;
   results.forEach(({ name, text, bad }, i) => {
     const { was } = LIMITS[name];

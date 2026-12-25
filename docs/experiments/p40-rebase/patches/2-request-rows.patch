@@ -308,22 +308,6 @@ index fec93ee0..b454340a 100644
 +  knowledge_page_update_requests: "a request's state; no projection reads it",
    report_summary_replacements: "the version chain of reports, joined when it is read",
  };
-diff --git a/packages/storage/src/database-schema.ts b/packages/storage/src/database-schema.ts
-index 206fee1d..e717db20 100644
---- a/packages/storage/src/database-schema.ts
-+++ b/packages/storage/src/database-schema.ts
-@@ -273,6 +273,11 @@ export const NAMED_READ_INDEXES = {
-     sql: `CREATE INDEX idx_agent_review_items_project_kind_decided
-       ON agent_review_request_items(project_id, item_kind, decided_at DESC, walk_seq DESC)`,
-   },
-+  idx_knowledge_page_update_requests_page: {
-+    table: "knowledge_page_update_requests",
-+    sql: `CREATE INDEX idx_knowledge_page_update_requests_page
-+      ON knowledge_page_update_requests(page_id, answered_by, requested_at, id)`,
-+  },
-   idx_knowledge_page_versions_list: {
-     table: "knowledge_page_versions",
-     sql: `CREATE INDEX idx_knowledge_page_versions_list
 diff --git a/packages/storage/src/knowledge-page-deletion-service.ts b/packages/storage/src/knowledge-page-deletion-service.ts
 index ebddef5b..2e3ac48e 100644
 --- a/packages/storage/src/knowledge-page-deletion-service.ts
@@ -1163,3 +1147,33 @@ index 08e1a5d0..54926707 100644
    },
    write(db, key, value) {
      db.prepare("UPDATE attention_preferences SET source_revision = ? WHERE id = ?").run(value, key);
+diff --git a/tests/helpers/schema-migration-fixture.ts b/tests/helpers/schema-migration-fixture.ts
+index ee67f135..31f634df 100644
+--- a/tests/helpers/schema-migration-fixture.ts
++++ b/tests/helpers/schema-migration-fixture.ts
+@@ -222,6 +222,25 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
+     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+     return;
+   }
++  if (version === 78) {
++    // As for 72 on the pages table: the cell comes back with the pending request, and the instant triggers as migration 57
++    // generates them.
++    const present = db
++      .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_instant_knowledge_pages_%'")
++      .all() as Array<{ name: string }>;
++    for (const { name } of present) db.exec(`DROP TRIGGER ${name}`);
++    db.exec(`ALTER TABLE knowledge_pages ADD COLUMN update_requested_at TEXT;
++    UPDATE knowledge_pages SET update_requested_at = (
++      SELECT MAX(requested_at) FROM knowledge_page_update_requests r WHERE r.page_id = knowledge_pages.id AND answered_by IS NULL
++    ) WHERE id IN (SELECT page_id FROM knowledge_page_update_requests WHERE answered_by IS NULL);
++    DROP TABLE knowledge_page_update_requests;`);
++    const instants = schemaMigrationSql(57, db)!;
++    for (const [trigger] of instants.matchAll(/CREATE TRIGGER trg_instant_knowledge_pages_[\s\S]*?END;/g)) {
++      if (present.length > 0) db.exec(trigger);
++    }
++    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
++    return;
++  }
+   if (version === 69) {
+     // The column is its own CHECK's only name, so it can be dropped without touching a trigger.
+     db.exec("ALTER TABLE work_events DROP COLUMN origin");

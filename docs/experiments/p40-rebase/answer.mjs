@@ -11,27 +11,38 @@ const VERSION = "JOIN row_versions v ON v.tbl = 'knowledge' AND v.id = k.id";
 /** Every row joined to `ids` by links, O(rows of those chains), one query a level in each direction. The index
  * is named: left to itself SQLite scans the whole table for the later versions. */
 export function chainsOf(db, ids) {
-  const byId = db.prepare(`SELECT ${JOINED} FROM json_each(?) ids CROSS JOIN knowledge k ON k.id = ids.value ${VERSION}`);
-  const later = db.prepare(`SELECT ${JOINED} FROM json_each(?) ids CROSS JOIN knowledge k INDEXED BY idx_knowledge_supersedes ON k.supersedes_id = ids.value ${VERSION}`);
+  const byId = db.prepare(
+    `SELECT ${JOINED} FROM json_each(?) ids CROSS JOIN knowledge k ON k.id = ids.value ${VERSION}`,
+  );
+  const later = db.prepare(
+    `SELECT ${JOINED} FROM json_each(?) ids CROSS JOIN knowledge k INDEXED BY idx_knowledge_supersedes ON k.supersedes_id = ids.value ${VERSION}`,
+  );
   const rows = new Map();
   const add = (found) => found.filter((row) => !rows.has(row.id) && rows.set(row.id, row));
-  for (let level = ids; level.length > 0; ) level = add(byId.all(JSON.stringify(level))).flatMap(({ earlier }) => earlier ?? []);
-  for (let level = [...rows.keys()]; level.length > 0; ) level = add(later.all(JSON.stringify(level)).filter(({ earlier }) => earlier !== null)).map(({ id }) => id);
+  for (let level = ids; level.length > 0;)
+    level = add(byId.all(JSON.stringify(level))).flatMap(({ earlier }) => earlier ?? []);
+  for (let level = [...rows.keys()]; level.length > 0;)
+    level = add(later.all(JSON.stringify(level)).filter(({ earlier }) => earlier !== null)).map(({ id }) => id);
   return rows;
 }
 
 const pathFrom = (rows, id) => {
   const path = [];
-  for (let at = rows.get(id)?.earlier; at && rows.has(at) && !path.includes(at); at = rows.get(at).earlier) path.push(at);
+  for (let at = rows.get(id)?.earlier; at && rows.has(at) && !path.includes(at); at = rows.get(at).earlier)
+    path.push(at);
   return path;
 };
 
 /** The rows of the question `w` belongs to, or none. */
 export function questionOf(rows, w) {
   const reach = new Map([...rows.keys()].map((id) => [id, pathFrom(rows, id)]));
-  const line = [...rows.keys()].filter((id) => id === w || ((reach.get(w).includes(id) || reach.get(id).includes(w)) && !reach.get(id).includes(id)));
+  const line = [...rows.keys()].filter(
+    (id) => id === w || ((reach.get(w).includes(id) || reach.get(id).includes(w)) && !reach.get(id).includes(id)),
+  );
   const held = new Set(line.filter((id) => rows.get(id).flag));
-  const asked = line.filter((id) => rows.get(id).own === "active" && (held.has(id) || reach.get(id).some((each) => held.has(each))));
+  const asked = line.filter(
+    (id) => rows.get(id).own === "active" && (held.has(id) || reach.get(id).some((each) => held.has(each))),
+  );
   return asked.includes(w) ? asked : [];
 }
 
@@ -48,9 +59,9 @@ export function answered(db, before, allocate, wrong) {
     for (const each of questionOf(asked, id)) if (each !== id && now.has(each)) others.add(each);
   }
   if (wrong === "no other row") others.clear();
-  if (wrong === "only the freed row") for (const id of others) if (!(before.get(id).flag && !now.get(id).flag)) others.delete(id);
+  if (wrong === "only the freed row")
+    for (const id of others) if (!(before.get(id).flag && !now.get(id).flag)) others.delete(id);
   const give = db.prepare(`UPDATE row_versions SET vv = ${allocate} WHERE tbl = 'knowledge' AND id = ?`);
   for (const id of others) give.run(id);
   return [...others];
 }
-

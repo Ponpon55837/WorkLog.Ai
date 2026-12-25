@@ -17,13 +17,18 @@ const COLUMNS = `k.id, k.project_id AS project, k.status, k.status_overridden AS
 export function settle(db, ids, wrong) {
   if (wrong === "never" || ids.length === 0) return { changed: [], walked: 0 };
   const byId = db.prepare(`SELECT ${COLUMNS} FROM json_each(?) ids CROSS JOIN knowledge k ON k.id = ids.value`);
-  const later = db.prepare(`SELECT ${COLUMNS} FROM json_each(?) ids CROSS JOIN knowledge k INDEXED BY idx_knowledge_supersedes ON k.supersedes_id = ids.value`);
+  const later = db.prepare(
+    `SELECT ${COLUMNS} FROM json_each(?) ids CROSS JOIN knowledge k INDEXED BY idx_knowledge_supersedes ON k.supersedes_id = ids.value`,
+  );
   const rows = new Map();
   const grow = (statement, from, joins) => {
-    for (let level = from; level.length > 0; ) {
+    for (let level = from; level.length > 0;) {
       const found = statement.all(JSON.stringify(level)).filter((row) => !rows.has(row.id) && joins(row));
       for (const row of found) rows.set(row.id, row);
-      level = statement === byId ? found.flatMap(({ earlier }) => (earlier !== null && !rows.has(earlier) ? [earlier] : [])) : found.map(({ id }) => id);
+      level =
+        statement === byId
+          ? found.flatMap(({ earlier }) => (earlier !== null && !rows.has(earlier) ? [earlier] : []))
+          : found.map(({ id }) => id);
     }
   };
   // A link to another project is no replacement, but its row can be loaded: `previous` below ends there.
@@ -42,13 +47,19 @@ export function settle(db, ids, wrong) {
     const at = new Map();
     let id = start;
     for (; id !== undefined && !done.has(id) && !at.has(id); id = previous(id)) at.set(id, path.push(id) - 1);
-    if (id !== undefined && at.has(id) && wrong !== "cycles count") for (const each of path.slice(at.get(id))) cyclic.add(each);
+    if (id !== undefined && at.has(id) && wrong !== "cycles count")
+      for (const each of path.slice(at.get(id))) cyclic.add(each);
     for (const each of path) done.add(each);
   }
   const behind = new Set();
   for (const { id, own: state } of rows.values()) {
     if (state !== "active" || cyclic.has(id)) continue;
-    for (let each = previous(id); each !== undefined && !behind.has(each); each = wrong === "one step" ? undefined : previous(each)) behind.add(each);
+    for (
+      let each = previous(id);
+      each !== undefined && !behind.has(each);
+      each = wrong === "one step" ? undefined : previous(each)
+    )
+      behind.add(each);
   }
   const write = db.prepare("UPDATE knowledge SET status = ?, status_overridden = ? WHERE id = ?");
   const changed = [];
@@ -71,9 +82,13 @@ const FORMULA = `WITH RECURSIVE
     WHERE ${own("y.")} = 'active' AND r.y NOT IN (SELECT id FROM cyclic))`;
 /** Rows whose stored value is not what the formula gives, over the whole table. */
 export const mismatches = (db) =>
-  db.prepare(`${FORMULA} SELECT k.id, k.title, k.status, k.status_overridden AS flag FROM knowledge k
+  db
+    .prepare(
+      `${FORMULA} SELECT k.id, k.title, k.status, k.status_overridden AS flag FROM knowledge k
     WHERE (${own("k.")} = 'active' AND k.id IN (SELECT id FROM held)) IS NOT (k.status_overridden = 1)
-      OR (k.status_overridden = 1 AND k.status <> 'archived')`).all();
+      OR (k.status_overridden = 1 AND k.status <> 'archived')`,
+    )
+    .all();
 
 /** The list of open questions: every row an active replacement holds, with the rows that hold it. */
 export function pending(db) {

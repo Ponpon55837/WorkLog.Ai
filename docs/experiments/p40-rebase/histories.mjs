@@ -13,7 +13,21 @@ export function history(seedNumber, computers, steps, { settle = true, weights =
   const ownProjects = below(4) === 0;
   const world = new World(`h${seedNumber}`, computers, { skew, ownProjects });
   const { machines } = world;
-  const W = { edit: 46, exchange: 22, stale: 8, reverse: 6, choose: 8, remove: 5, "remove project": 1, back: 2, backup: 2, restore: 1, legacy: 2, project: 2, ...weights };
+  const W = {
+    edit: 46,
+    exchange: 22,
+    stale: 8,
+    reverse: 6,
+    choose: 8,
+    remove: 5,
+    "remove project": 1,
+    back: 2,
+    backup: 2,
+    restore: 1,
+    legacy: 2,
+    project: 2,
+    ...weights,
+  };
   const bag = Object.entries(W).flatMap(([name, n]) => Array(n).fill(name));
   const files = [];
   try {
@@ -25,9 +39,14 @@ export function history(seedNumber, computers, steps, { settle = true, weights =
     files.push(world.export(machines[0]));
     for (let step = 1; step <= steps; step += 1) {
       const m = pick(machines, below);
-      const other = pick(machines.filter((each) => each !== m), below);
+      const other = pick(
+        machines.filter((each) => each !== m),
+        below,
+      );
       let act = pick(bag, below);
-      const roots = Object.fromEntries(["P", "Q"].map((label) => [label, world.project(m, label)?.root]).filter(([, root]) => root));
+      const roots = Object.fromEntries(
+        ["P", "Q"].map((label) => [label, world.project(m, label)?.root]).filter(([, root]) => root),
+      );
       const context = { step, below, name: m.name, roots };
       if (act === "choose" && m.listed.size === 0) act = "exchange";
       let label = act;
@@ -42,10 +61,13 @@ export function history(seedNumber, computers, steps, { settle = true, weights =
       } else if (act === "remove project") {
         const project = world.project(m, "Q");
         world.log.push(`${m.name}: ${label}`);
-        if (project) world.edit(m, (store) => store.deleteProject(project.id, project.name), { deletes: `project ${project.id}` });
+        if (project)
+          world.edit(m, (store) => store.deleteProject(project.id, project.name), { deletes: `project ${project.id}` });
       } else if (act === "back") {
         const project = [...m.truth.gone].find(([, why]) => why.startsWith("project "))?.[1].slice(8);
-        const file = files.findLast((each) => !each.legacy && each.bundle.tables.projects.some(({ id }) => id === project));
+        const file = files.findLast(
+          (each) => !each.legacy && each.bundle.tables.projects.some(({ id }) => id === project),
+        );
         world.log.push(`${m.name}: ${label} ${file?.from}`);
         if (file && !world.project(m, "Q")) {
           world.takeBack(m, file, project);
@@ -69,11 +91,14 @@ export function history(seedNumber, computers, steps, { settle = true, weights =
         world.log.push(`${m.name}: ${label} ${file.from}${strategy === "merge" ? " merge" : ""}`);
         if (act === "choose") {
           const listed = world.import(m, file, { strategy });
-          const choices = new Map([...listed.keys()].filter(() => below(3) > 0).map((key) => [key, pick(["file", "local"], below)]));
+          const choices = new Map(
+            [...listed.keys()].filter(() => below(3) > 0).map((key) => [key, pick(["file", "local"], below)]),
+          );
           if (choices.size > 0) world.import(m, file, { strategy, choices, again: true });
         } else world.import(m, file, { strategy, again: below(4) === 0 });
         if (act === "reverse") world.import(other, world.export(m), { strategy });
-        if (files.length < 12 || below(3) === 0) files.splice(files.length < 12 ? files.length : below(12), files.length < 12 ? 0 : 1, file);
+        if (files.length < 12 || below(3) === 0)
+          files.splice(files.length < 12 ? files.length : below(12), files.length < 12 ? 0 : 1, file);
       }
       count(label);
     }
@@ -98,7 +123,8 @@ function attempt(run) {
     refused.set(outcome, (refused.get(outcome) ?? 0) + 1);
     return result;
   } catch (error) {
-    if (error instanceof TypeError || error instanceof ReferenceError || /constraint|SQL/i.test(error.message)) throw error;
+    if (error instanceof TypeError || error instanceof ReferenceError || /constraint|SQL/i.test(error.message))
+      throw error;
     const text = `refused: ${error.message.slice(0, 60)}`;
     refused.set(text, (refused.get(text) ?? 0) + 1);
     return undefined;

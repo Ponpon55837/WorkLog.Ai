@@ -11,14 +11,24 @@ for (const trial of [false, true]) {
   clock.now = Date.UTC(2030, 0, 1);
   const w = new World(`take-back-${trial}`, 2);
   const [a, b] = w.machines;
-  const drop = () => { const q = w.project(b, "Q"); w.edit(b, (s) => s.deleteProject(q.id, q.name), { deletes: `project ${q.id}` }); return q.id; };
+  const drop = () => {
+    const q = w.project(b, "Q");
+    w.edit(b, (s) => s.deleteProject(q.id, q.name), { deletes: `project ${q.id}` });
+    return q.id;
+  };
   seed(w);
   const old = w.export(a);
   const { id: sessionId } = a.store.db.prepare("SELECT id FROM sessions WHERE idempotency_key = 'Q-session-1'").get();
   w.edit(a, (s) => report(s, undefined, [sessionId]));
-  const { id } = a.store.db.prepare("SELECT id FROM report_summaries WHERE source_session_ids_json LIKE '%' || ? || '%' ORDER BY rowid DESC").get(sessionId);
+  const { id } = a.store.db
+    .prepare("SELECT id FROM report_summaries WHERE source_session_ids_json LIKE '%' || ? || '%' ORDER BY rowid DESC")
+    .get(sessionId);
   const there = () => (b.store.db.prepare("SELECT 1 FROM report_summaries WHERE id = ?").get(id) ? "有" : "沒有");
-  const record = () => JSON.stringify(b.store.db.prepare("SELECT with_project IS NOT NULL AS withProject FROM deletion_record WHERE id = ?").get(id) ?? "沒有紀錄");
+  const record = () =>
+    JSON.stringify(
+      b.store.db.prepare("SELECT with_project IS NOT NULL AS withProject FROM deletion_record WHERE id = ?").get(id) ??
+        "沒有紀錄",
+    );
   w.import(b, w.export(a));
   const steps = [`收到：${there()}`];
   const q = drop();
