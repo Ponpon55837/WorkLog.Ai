@@ -593,7 +593,8 @@ finalize 之後，讓 Agent 把「這次工作直接驗證過」的未結項結�
 
 ## `work_attach_diagram`
 
-為記錄中專案的 Session 附上一張原生架構圖（`sessionId`、`idempotencyKey`、`title` 最多 200 字、明確的 `kind: "architecture"` 和 `formatVersion: 1`、`source` 為上限 100,000 字元的已驗證 JSON，另見下方版本化格式），例如這次改動的流程或資料路徑；只畫這次工作實際做了什麼。finalize 也可以帶 `diagrams`（最多 5 張）。Session 已作廢時回 `skipped`（`cause: "session_voided"`），什麼都不寫入，要先在 Web UI 還原。
+為記錄中專案的 Session 附上一張原生架構圖（`sessionId`、`idempotencyKey`、`title` 最多 200 字、明確的 `kind: "architecture"` 和 `formatVersion: 1`、`source` 為上限 100,000 字元的已驗證 JSON，另見下方版本化格式），例如這次改動的流程或資料路徑；只畫這次工作實際做了什麼。finalize 也可以帶 `diagrams`（最多 5 張）。同一個 `idempotencyKey` 與相同內容重送回 `duplicate: true`；那張圖表已作廢時回 `outcome: "diagram_voided"`（回條的 `diagram` 帶 `voidedAt`），什麼都不寫入：要恢復請在 Web UI 取消作廢，新的圖請用新的 key。Session 已作廢時回 `skipped`（`cause: "session_voided"`），什麼都不寫入，要先在 Web UI 還原。
+
 
 **Agent 何時主動附圖**（不需使用者要求，寫在 finalize 的記錄規則與 work-intelligence skill）：這次工作改了跨模組的流程或資料流（例如 API → store → 資料庫）、狀態機、架構或元件關係、多步驟的處理流程時，附一到兩張；單檔修正、文案、樣式、設定調整、依賴升級與純測試不附。只畫這次實際做的內容（約 3–12 個節點），以原生 architecture JSON 表示（`kind: "architecture"`、`formatVersion: 1`；不收 Mermaid），不放敏感資料。標題與原始碼會先遮蔽敏感資料。同一個 `idempotencyKey` 重試回傳 `duplicate: true`；用已用過的 key 送不同內容會回傳 `idempotency_conflict`。回條只有 `diagram`（`id`、`createdAt`，已作廢時另有 `voidedAt`）、`duplicate` 與遮蔽數量；標題與原始碼用 `work_get_session` 讀。圖表沒有刪除工具，只能在 Web 的 Session 面板作廢（需填原因，可還原）。
 
