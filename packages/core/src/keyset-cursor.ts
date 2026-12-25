@@ -17,6 +17,9 @@ export interface KeysetCursorShape {
 /** The cursor of every keyset list. Storage builds each list's spec on its entry; a test checks they agree. */
 export const KEYSET_CURSOR_SHAPES = {
   sessionLinks: { name: "session.links", version: 2, kinds: ["integer"] },
+  threadsList: { name: "threads.list", version: 1, kinds: ["timestamp", "integer"] },
+  threadOwed: { name: "threads.owed", version: 1, kinds: ["timestamp", "integer", "integer"] },
+  threadSegment: { name: "threads.segment", version: 1, kinds: ["timestamp", "integer"] },
   sessionsWalk: { name: "sessions.walk", version: 2, kinds: ["integer"] },
   knowledgeWalk: { name: "knowledge.walk", version: 2, kinds: ["integer"] },
   outstandingIds: { name: "outstanding.ids", version: 2, kinds: ["integer"] },
