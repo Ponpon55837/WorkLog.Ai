@@ -631,6 +631,11 @@ export async function runDatabaseCli(
       if (scope && namesSummaryWithoutRows(scope)) {
         print(CLI_TEXT.olderItemsKept[language]());
       }
+      if (result.fileRewritten === true) {
+        print(CLI_TEXT.fileRewritten[language]());
+      } else if (result.fileRewritten === false) {
+        print(CLI_TEXT.fileNotRewritten[language](commandText("db:maintain")));
+      }
       if (apply && result.backupFileName) {
         print(CLI_TEXT.cleanupBackup[language](result.backupFileName));
       }

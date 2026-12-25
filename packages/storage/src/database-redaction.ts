@@ -90,6 +90,11 @@ interface RedactedListCounts {
 export interface DatabaseRedactionResult {
   mode: "dry_run" | "applied";
   backupFileName?: string;
+  /**
+   * Present when applied: whether the file was rewritten after the commit. False leaves the rows masked, but space the
+   * file had freed before may still hold earlier content.
+   */
+  fileRewritten?: boolean;
   affectedSessions: number;
   redactions: RedactionSummary;
   /** Present for a private block cleanup: the fields it changes (or would), by Session. */
@@ -995,6 +1000,21 @@ function applyToDatabase(
   };
 }
 
+/**
+ * `VACUUM`, on the connection that still holds the exclusive lock. The commit zeroed what it freed itself; this is for
+ * what was freed before connections did that. It runs after every applied cleanup, also one that masked nothing, so
+ * running the command again finishes one that could not. O(size of the file), up to twice that in free disk space. A
+ * failure is an answer, never thrown: the masking is committed.
+ */
+function rewriteFile(database: DatabaseSync): boolean {
+  try {
+    database.exec("VACUUM");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function redactDatabase(options: {
   databasePath: string;
   apply?: boolean;
@@ -1075,7 +1095,7 @@ export function redactDatabase(options: {
         cause: error,
       });
     }
-    return { ...result, backupFileName };
+    return { ...result, backupFileName, fileRewritten: rewriteFile(database) };
   } finally {
     database.close();
   }

@@ -128,7 +128,10 @@ function settle(f: ReturnType<typeof legacy>, scope: PrivateBlockCleanupScope | 
   const preview = f.run(scope, false);
   expect(f.read()).toEqual(before);
   const applied = f.run(scope);
-  expect({ ...applied, mode: "", backupFileName: "" }).toEqual({ ...preview, mode: "", backupFileName: "" });
+  // Only an applied run has a file to rewrite.
+  const { fileRewritten, ...reported } = applied;
+  expect(fileRewritten).toBe(true);
+  expect({ ...reported, mode: "", backupFileName: "" }).toEqual({ ...preview, mode: "", backupFileName: "" });
   const now = f.read();
   const again = f.run(scope);
   expect(again.redactions.total).toBe(0);
