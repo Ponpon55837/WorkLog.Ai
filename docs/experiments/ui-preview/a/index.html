@@ -110,7 +110,9 @@ button.link { border: 0; background: transparent; }
 
 /* ── 清單欄 ─────────────────────────────────────────────────────── */
 .list-head { padding: var(--s16) var(--s16) var(--s8); }
-.list-head h1 { font-size: var(--t20); font-weight: var(--w-strong); line-height: var(--lh-title); min-height: var(--control); display: flex; align-items: center; }
+.list-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s8); }
+.pick { position: relative; flex: 0 1 144px; min-width: 0; }
+.list-head h1 { white-space: nowrap; font-size: var(--t20); font-weight: var(--w-strong); line-height: var(--lh-title); min-height: var(--control); display: flex; align-items: center; }
 .list-body { flex: 1; overflow-y: auto; padding: 0 var(--s8) var(--s24); }
 .group { position: sticky; top: 0; z-index: 1; display: flex; gap: var(--s8); padding: var(--s12) var(--s8) var(--s4); background: var(--bg-base); font-size: var(--t13); font-weight: var(--w-medium); color: var(--fg-muted); }
 
@@ -143,11 +145,10 @@ mark { border-radius: var(--s2); background: var(--press); color: var(--fg); fon
 .day[aria-pressed="true"] b { color: var(--accent); }
 .day:disabled, .day:disabled b { color: var(--fg-disabled); }
 
-.filters { display: flex; gap: var(--s8); margin-top: var(--s12); }
-.filters label { flex: 1; min-width: 0; position: relative; }
-.filters select { width: 100%; min-height: var(--control); padding: 0 var(--s24) 0 var(--s8); border: 0; border-radius: var(--r-control); background: var(--bg-raised); appearance: none; }
-.filters svg { position: absolute; right: var(--s4); top: 50%; translate: 0 -50%; width: 16px; height: 16px; pointer-events: none; color: var(--fg-muted); }
-.filters option { background: var(--bg-raised); }
+.filters { display: flex; margin-top: var(--s12); }
+.pick select { width: 100%; min-height: var(--control); padding: 0 var(--s24) 0 var(--s8); border: 0; border-radius: var(--r-control); background: var(--bg-raised); appearance: none; }
+.pick svg { position: absolute; right: var(--s4); top: 50%; translate: 0 -50%; width: 16px; height: 16px; pointer-events: none; color: var(--fg-muted); }
+.pick option { background: var(--bg-raised); }
 .tabs { display: flex; gap: var(--s4); margin-top: var(--s8); }
 .tabs a { flex: 1; display: grid; place-items: center; min-height: var(--control); border-radius: var(--r-control); color: var(--fg-muted); }
 .tabs a:hover { background: var(--hover); color: var(--fg); }
@@ -244,16 +245,19 @@ details summary .num { margin-left: auto; font-weight: var(--w-normal); font-siz
 .cite a.link { color: var(--accent); font-size: var(--t14); }
 .cite svg { width: 16px; height: 16px; }
 
-/* 旁註欄：閱讀區夠寬才出現；不夠寬時同樣的資訊排在標題下 */
-.facts { display: none; }
+/* 紀錄資料（專案、時間…）：閱讀區夠寬時在右側，不夠寬時排在文末，不擋在成果前面 */
+.facts { margin-top: var(--s32); }
+.facts dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); column-gap: var(--s16); }
+.facts .toc { display: none; }
 .facts dt { font-size: var(--t13); color: var(--fg-muted); }
 .facts dd { margin-bottom: var(--s16); overflow-wrap: anywhere; }
 .facts button { display: block; width: 100%; min-height: var(--control); margin-left: calc(-1 * var(--s8)); padding: 0 var(--s8); border: 0; border-radius: var(--r-control); background: transparent; text-align: left; }
 .facts button:hover { background: var(--hover); }
 @container reader (min-width: 950px) {
   .doc { grid-template-columns: minmax(0, var(--measure)) 176px; }
-  .has-facts .facts { display: block; position: sticky; top: var(--s64); align-self: start; padding-top: var(--s8); }
-  .has-facts .meta .in-facts { display: none; }
+  .has-facts .facts { margin-top: 0; position: sticky; top: var(--s64); align-self: start; padding-top: var(--s8); }
+  .facts dl { display: block; }
+  .facts .toc { display: block; }
 }
 
 textarea { display: block; width: 100%; min-height: 128px; padding: var(--s12); border: 1px solid var(--line); border-radius: var(--r-row); background: var(--bg-surface); font-size: var(--t16); line-height: var(--lh-read); resize: vertical; }
@@ -571,27 +575,35 @@ function groupBy(items, keyOf, nameOf, toRow) {
   return [...groups].map(([key, rows]) => ({ title: nameOf(key), rows }));
 }
 
+const homeTodo = () => pendingItems().filter(inProject);
+const clearProject = () => (ui.project ? '<button class="btn" data-clear>看全部專案</button>' : "");
+// 每天的小計；這天的內容沒有全部附上時照實寫
+function dayCount(dayRows) {
+  const all = countOn(find(dayRows[0].id).at.slice(0, 10));
+  return ui.project || ui.outcome || all === dayRows.length ? `${dayRows.length} 筆` : `附上 ${dayRows.length} 筆，共 ${all} 筆`;
+}
 const inProject = (x) => !ui.project || x.project === ui.project;
 const OUTCOMES = { passed: "驗證通過", partial: "部分驗證", failed: "驗證失敗", not_run: "沒有驗證", next: "還有下一步" };
 const hasOutcome = (s) => !ui.outcome || (ui.outcome === "next" ? s.next.length > 0 : s.verify === ui.outcome);
 
 const LISTS = {
   home() {
-    const todo = pendingItems(), done = DATA.attention.filter((a) => handled[a.id]);
+    const todo = homeTodo(), done = DATA.attention.filter((a) => handled[a.id] && inProject(a));
     const groups = [];
     // 單欄時第一件已經攤開在上方卡片，清單標題改成「接下來」
     const single = !isWide() && todo.length > 0;
-    if (!single || todo.length > 1) groups.push({ title: single ? "接下來" : "待處理", count: todo.length - (single ? 1 : 0), rows: todo.map(plainAttention), empty: '<div class="empty"><strong>沒有要處理的事</strong>等你確認的決策、可能過時的知識和沒做完的事，會出現在這裡。</div>' });
+    if (!single || todo.length > 1) groups.push({ title: single ? "接下來" : "待處理", count: todo.length - (single ? 1 : 0), rows: todo.map(plainAttention), empty: `<div class="empty"><strong>${ui.project ? `「${esc(projectName(ui.project))}」` : ""}沒有要處理的事</strong>等你確認的決策、可能過時的知識和沒做完的事，會出現在這裡。${clearProject()}</div>` });
     if (done.length) groups.push({ title: "剛處理的", rows: done.map(plainAttention) });
-    groups.push({ title: "今天完成", rows: sessionsOn(TODAY).map((s) => plainSession(s)) });
+    const today = sessionsOn(TODAY).filter(inProject);
+    if (today.length) groups.push({ title: "今天完成", rows: today.map((s) => plainSession(s)) });
     const monday = toMs(TODAY) - ((new Date(toMs(TODAY)).getUTCDay() + 6) % 7) * DAY;
     let total = 0;
     for (let t = monday; t <= toMs(TODAY); t += DAY) total += countOn(toDate(t));
-    return { heading: `今天，${monthDay(TODAY)}`, controls: weekStrip(), groups, foot: `<a class="week-total" href="#report-r1"><span>這週完成 <span class="num">${total}</span> 筆工作，看週報</span>${icon("right")}</a>` };
+    return { heading: `今天，${monthDay(TODAY)}`, controls: weekStrip(), groups, foot: `<a class="week-total" href="#report-r1"><span>${ui.project ? "全部專案" : ""}這週完成 <span class="num">${total}</span> 筆工作，看週報</span>${icon("right")}</a>` };
   },
   log() {
     const items = DATA.sessions.filter((s) => inProject(s) && hasOutcome(s));
-    return { heading: "工作歷程", controls: weekStrip() + filterBar(true), groups: groupBy(items, (s) => s.at.slice(0, 10), dayName, (s) => plainSession(s)), empty: noMatch() };
+    return { heading: "工作歷程", controls: weekStrip() + outcomeBar(), groups: groupBy(items, (s) => s.at.slice(0, 10), dayName, (s) => plainSession(s)).map((g) => ({ ...g, count: dayCount(g.rows) })), empty: noMatch() };
   },
   day() {
     const { day } = route();
@@ -599,17 +611,17 @@ const LISTS = {
     const missing = countOn(day) - all.length;
     const foot = missing > 0 ? `<div class="empty">這天共有 ${countOn(day)} 筆工作，這份虛構資料只附了其中 ${all.length} 筆的內容。</div>` : "";
     const empty = all.length ? noMatch() : missing > 0 ? "" : `<div class="empty"><strong>這天沒有工作記錄</strong>Agent 完成工作並存進來之後，才會出現在這裡。<a class="btn" href="#log">看全部工作</a></div>`;
-    return { heading: "工作歷程", controls: weekStrip(day) + filterBar(true), groups: items.length ? [{ title: dayName(day), rows: items.map((s) => plainSession(s)) }] : [], empty, foot };
+    return { heading: "工作歷程", controls: weekStrip(day) + outcomeBar(), groups: items.length ? [{ title: dayName(day), rows: items.map((s) => plainSession(s)) }] : [], empty, foot };
   },
   know() {
-    return { heading: "知識", controls: knowTabs("know") + filterBar(false), groups: groupBy(knowledgeList().filter(inProject), (k) => k.project, projectName, plainKnowledge), empty: noMatch() };
+    return { heading: "知識", controls: knowTabs("know"), groups: groupBy(knowledgeList().filter(inProject), (k) => k.project, projectName, plainKnowledge), empty: noMatch() };
   },
   pages() {
-    return { heading: "知識", controls: knowTabs("pages") + filterBar(false), groups: groupBy(DATA.pages.filter(inProject), (p) => p.project, projectName, plainPage), empty: noMatch() };
+    return { heading: "知識", controls: knowTabs("pages"), groups: groupBy(DATA.pages.filter(inProject), (p) => p.project, projectName, plainPage), empty: noMatch() };
   },
   pending() {
     const items = pendingItems().filter((a) => a.kind !== "open" && inProject(a));
-    return { heading: "知識", controls: knowTabs("pending") + filterBar(false), groups: groupBy(items, (a) => a.kind, (k) => KINDS[k].label, plainAttention), empty: `<div class="empty"><strong>沒有待確認的內容</strong>${ui.project ? "這個專案" : "目前"}沒有等你決定的決策、候選或過時知識。<a class="btn" href="#know">看知識條目</a></div>` };
+    return { heading: "知識", controls: knowTabs("pending"), groups: groupBy(items, (a) => a.kind, (k) => KINDS[k].label, plainAttention), empty: `<div class="empty"><strong>沒有待確認的內容</strong>${ui.project ? "這個專案" : "目前"}沒有等你決定的決策、候選或過時知識。<a class="btn" href="#know">看知識條目</a></div>` };
   },
   search() {
     const query = ui.query.trim();
@@ -617,14 +629,14 @@ const LISTS = {
     const controls = `<div class="search">${icon("search")}<input id="q" type="search" value="${esc(ui.query)}" placeholder="標題、內容、檔案名稱" aria-label="搜尋工作、知識與檔案" autocomplete="off" spellcheck="false"><button class="icon-btn" data-query="" aria-label="清除搜尋" title="清除搜尋">${icon("close")}</button></div>`;
     const tryThese = `<div class="empty-actions">${["驗證碼", "時區", "src/cart"].map((w) => `<button class="btn" data-query="${w}">${w}</button>`).join("")}</div>`;
     if (!query) return { heading, controls, groups: [], empty: `<div class="empty"><strong>想找哪次工作或哪條知識？</strong>可以搜標題、內容、決策、檔案名稱和知識頁。${tryThese}</div>` };
-    return { heading, controls, groups: searchAll(query), empty: `<div class="empty"><strong>找不到「${esc(query)}」</strong>已經找過所有工作、知識和知識頁的標題、內容與檔案名稱。試試短一點的詞，或換個說法。${tryThese}</div>` };
+    return { heading, controls, groups: searchAll(query), empty: `<div class="empty"><strong>找不到「${esc(query)}」</strong>已經找過${ui.project ? `「${esc(projectName(ui.project))}」的` : "所有"}工作、知識和知識頁的標題、內容與檔案名稱。試試短一點的詞，或換個說法。${tryThese}${clearProject()}</div>` };
   },
   graph: () => placeList("關聯", ["graph"]),
   report: () => placeList("報告", ["report"]),
   manage: () => placeList("管理", ["manage"]),
   more: () => placeList("更多", ["report", "graph", "manage"]),
 };
-const placeList = (heading, views) => ({ heading, controls: "", groups: views.map((v) => ({ title: views.length > 1 ? NAV.find((n) => n.view === v).label : "", rows: PLACES.filter((p) => p.view === v).map(plainPlace) })) });
+const placeList = (heading, views) => ({ heading, plain: true, controls: "", groups: views.map((v) => ({ title: views.length > 1 ? NAV.find((n) => n.view === v).label : "", rows: PLACES.filter((p) => p.view === v).map(plainPlace) })) });
 const noMatch = () => `<div class="empty"><strong>沒有符合的項目</strong>目前只看${[ui.project && projectName(ui.project), ui.outcome && OUTCOMES[ui.outcome]].filter(Boolean).map((x) => `「${x}」`).join("、")}。<button class="btn" data-clear>清除篩選</button></div>`;
 
 function weekStrip(selected) {
@@ -640,17 +652,17 @@ function weekStrip(selected) {
     <button class="icon-btn" data-week="-1" aria-label="後一週" title="後一週" ${ui.weekShift === 0 ? "disabled" : ""}>${icon("right")}</button></span></div>
     <div class="days">${dates.map(day).join("")}</div></div>`;
 }
-function filterBar(withOutcome) {
-  const select = (name, label, options) => `<label><span class="sr">${label}</span><select data-filter="${name}"><option value="">${label}</option>${options.map(([v, t]) => `<option value="${v}" ${ui[name] === v ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>${icon("down")}</label>`;
-  return `<div class="filters">${select("project", "全部專案", DATA.projects.map((p) => [p.id, p.name]))}${withOutcome ? select("outcome", "全部結果", Object.entries(OUTCOMES)) : ""}</div>`;
-}
+const picker = (name, label, options) => `<label class="pick"><span class="sr">${label}</span><select data-filter="${name}"><option value="">${label}</option>${options.map(([v, text]) => `<option value="${v}" ${ui[name] === v ? "selected" : ""}>${esc(text)}</option>`).join("")}</select>${icon("down")}</label>`;
+// 專案篩選在每個清單都放標題右邊；說明用的頁面沒有清單可篩
+const projectPicker = () => picker("project", "全部專案", DATA.projects.map((p) => [p.id, p.name]));
+const outcomeBar = () => `<div class="filters">${picker("outcome", "全部結果", Object.entries(OUTCOMES))}</div>`;
 const knowTabs = (current) => `<div class="tabs">${[["know", "條目"], ["pages", "知識頁"], ["pending", "待確認"]].map(([v, t]) => `<a href="#${v}" ${v === current ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</div>`;
 
 function searchAll(query) {
   const terms = query.toLowerCase().split(/\s+/);
   const hit = (text) => terms.some((t) => text.toLowerCase().includes(t));
   // 每一筆攤成多個欄位；全部詞都要出現，摘要顯示第一個命中的欄位
-  const look = (items, fieldsOf, toRow) => items.map((x) => {
+  const look = (items, fieldsOf, toRow) => items.filter(inProject).map((x) => {
     const fields = [x.title, ...fieldsOf(x)];
     const all = fields.join("\n").toLowerCase();
     if (!terms.every((t) => all.includes(t))) return null;
@@ -677,8 +689,8 @@ function highlight(text, terms) {
 const stateLabel = (name, text, tone) => `<span class="state ${tone}">${icon(name)}${text}</span>`;
 const points = (items, name = "dot", tone = "") => `<ul class="points">${items.map((t) => `<li>${icon(name, tone)}<span>${esc(t)}</span></li>`).join("")}</ul>`;
 const section = (title, html) => (html ? `<section><h2>${title}</h2>${html}</section>` : "");
-const facts = (pairs, extra = "") => `<aside class="facts"><dl>${pairs.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>${extra}</aside>`;
-const metaLine = (state, pairs) => `<div class="meta">${state}${pairs.map(([, v]) => `<span class="in-facts">${v}</span>`).join("")}</div>`;
+const facts = (pairs, extra = "") => `<aside class="facts"><dl>${pairs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>${extra}</aside>`;
+const metaLine = (state) => `<div class="meta">${state}</div>`;
 const actionButtons = (a) => (handled[a.id]
   ? `<div class="actions">${stateLabel("handled", `你處理過了：${handled[a.id].result}`, "")}<button class="btn" data-undo="${a.id}">復原</button></div>`
   : ui.editing === a.id
@@ -699,7 +711,7 @@ const READERS = {
       return `<li>${icon(item && handled[item.id] ? "handled" : "open")}<div>${esc(text)}${item ? actionButtons(item) : ""}</div></li>`;
     }).join("");
     const rest = s.filesTotal - s.files.length;
-    return `<article><h1 tabindex="-1">${esc(s.title)}</h1>${metaLine(stateLabel(s.verify, v.label, v.tone), pairs)}
+    return `<article><h1 tabindex="-1">${esc(s.title)}</h1>${metaLine(stateLabel(s.verify, v.label, v.tone))}
       <p class="lead">${esc(s.summary)}</p>
       ${section("完成的事", points(s.done))}
       ${section("決策", decisions)}
@@ -717,7 +729,7 @@ const READERS = {
       ? `<div class="trust"><div class="pips" aria-hidden="true">${"<i></i>".repeat(k.confirms)}${'<i class="no"></i>'.repeat(k.refutes)}</div><p class="text">之後的工作回報 <span class="num">${k.confirms}</span> 次有用${k.refutes ? `、<span class="num">${k.refutes}</span> 次不成立` : "，沒有人說不成立"}。</p></div>`
       : '<p class="text muted">剛加入，還沒有工作用過它。</p>';
     const warning = stale ? `<div class="panel compare">${stateLabel("stale", "可能過時", "warn")}<p class="text">${esc(k.staleWhy)}。</p>${k.item ? actionButtons(k.item) : ""}</div>` : k.item && handled[k.item.id] ? actionButtons(k.item) : "";
-    return `<article><h1 tabindex="-1">${esc(k.title)}</h1>${metaLine("", pairs)}
+    return `<article><h1 tabindex="-1">${esc(k.title)}</h1>
       <div class="lead">${bodyOrEditor(k.item, k.body)}</div>${warning}
       ${section("可信度", trust)}
       ${section("適用範圍", k.applies.map((x) => `<code>${esc(x)}</code>`).join("、"))}
@@ -726,8 +738,8 @@ const READERS = {
 
   p(p) {
     const pairs = [["專案", esc(projectName(p.project))], ["更新", dayName(p.updated)], ["版本", `第 ${p.version} 版`]];
-    const toc = `<dl><dt>這頁的內容</dt></dl>${p.sections.map((s, i) => `<button data-jump="sec${i}">${esc(s.heading)}</button>`).join("")}`;
-    return `<article><h1 tabindex="-1">${esc(p.title)}</h1>${metaLine(p.unread ? stateLabel("dot", `你上次看過後更新了 ${p.unread} 處`, "") : "", pairs)}
+    const toc = `<div class="toc"><dl><dt>這頁的內容</dt></dl>${p.sections.map((s, i) => `<button data-jump="sec${i}">${esc(s.heading)}</button>`).join("")}</div>`;
+    return `<article><h1 tabindex="-1">${esc(p.title)}</h1>${metaLine(p.unread ? stateLabel("dot", `你上次看過後更新了 ${p.unread} 處`, "") : "")}
       ${p.sections.map((s, i) => `<section class="page-sec" id="sec${i}"><h2>${esc(s.heading)}</h2>${s.text.split("\n\n").map((t) => `<p class="text">${esc(t)}</p>`).join("")}
         <div class="cite">${s.sources.map((id) => `<a href="${linkTo(id)}" data-wander>${icon("log")}<span class="sr">來源：</span><span class="row-sub">${esc(find(id).title)}</span></a>`).join("")}</div></section>`).join("")}</article>${facts(pairs, toc)}`;
   },
@@ -746,7 +758,7 @@ const READERS = {
       },
       open: () => ["", section("當時的狀況", points(s.gaps, "partial", "warn")) + section("從哪次工作留下", seeSession)],
     }[a.kind]();
-    return `<article><div class="kicker">${KINDS[a.kind].label}</div><h1 class="big" tabindex="-1">${esc(a.title)}</h1>${metaLine("", pairs)}
+    return `<article><div class="kicker">${KINDS[a.kind].label}</div><h1 class="big" tabindex="-1">${esc(a.title)}</h1>
       <p class="lead muted">${esc(a.why)}。</p>${parts[0]}${actionButtons(a)}${parts[1]}</article>${facts(pairs)}`;
   },
 
@@ -792,7 +804,7 @@ function render({ focusTitle = false } = {}) {
   const r = route(), spec = LISTS[r.view]();
   rows = spec.groups.flatMap((g) => g.rows);
   // 有常駐閱讀區時自動帶出第一筆；首頁只帶待處理，不拿別的東西頂替
-  const fallback = !isWide() ? "" : r.view === "home" ? pendingItems()[0]?.id || "" : rows[0]?.id || "";
+  const fallback = !isWide() ? "" : r.view === "home" ? homeTodo()[0]?.id || "" : rows[0]?.id || "";
   const shown = r.item || fallback, changed = shown !== currentId;
   currentId = shown;
   const item = find(shown);
@@ -810,11 +822,11 @@ function renderList(r, spec) {
   const listHadFocus = body.contains(document.activeElement);
   const headFocus = head.contains(document.activeElement) && ["day", "week", "filter"].map((k) => document.activeElement.dataset[k] && `[data-${k}="${document.activeElement.dataset[k]}"]`).find(Boolean);
   // 搜尋框不能重畫，否則打字會中斷
-  if (r.view !== "search" || ui.drawnView !== "search") head.innerHTML = `<h1>${spec.heading}</h1>${spec.controls}`;
+  if (r.view !== "search" || ui.drawnView !== "search") head.innerHTML = `<div class="list-top"><h1>${spec.heading}</h1>${spec.plain ? "" : projectPicker()}</div>${spec.controls}`;
   if (headFocus) head.querySelector(headFocus)?.focus();
 
   const keep = ui.drawnView === r.base ? body.scrollTop : 0;
-  const top = r.view === "home" ? pendingItems()[0] : null;
+  const top = r.view === "home" ? homeTodo()[0] : null;
   // 順著來源走到清單以外時，仍標出你出發的那一列
   const marked = rows.some((x) => x.id === currentId) ? currentId : ui.trail[0]?.id;
   const row = (x) => `<li><a class="row ${x.done ? "done" : ""} ${top && x.id === top.id ? "in-top-card" : ""}" href="#${r.base}-${x.id}" data-row="${x.id}" ${x.id === marked ? 'aria-current="true"' : ""}>${icon(x.icon, x.tone)}<span><span class="sr">${x.iconLabel ? x.iconLabel + "：" : ""}</span><div class="row-title">${x.title}</div><div class="row-sub">${x.sub}</div></span><span class="row-side num">${x.side}</span></a></li>`;
@@ -830,8 +842,10 @@ function renderList(r, spec) {
 function renderReader(r, item, changed) {
   const reader = $("reader"), at = rows.findIndex((x) => x.id === currentId), from = ui.trail.at(-1);
   if (!item) {
-    const allDone = r.view === "home";
-    reader.innerHTML = `<div class="doc"><article class="empty" >${allDone ? `<strong>都處理完了</strong>想改變主意，可以在左邊「剛處理的」復原。<a class="btn" href="#home-${sessionsOn(TODAY)[0].id}">看今天完成的工作</a>` : r.view === "search" ? "選中的結果會在這裡打開，清單會留在左邊。" : "左邊沒有項目可以讀。換一天或清除篩選，內容就會在這裡打開。"}</article></div>`;
+    const work = sessionsOn(TODAY).find(inProject), done = DATA.attention.some((a) => handled[a.id] && inProject(a));
+    const message = r.view === "home" ? `<strong>${done ? "都處理完了" : "這個專案沒有要處理的事"}</strong>${done ? "想改變主意，可以在左邊「剛處理的」復原。" : ""}${work ? `<a class="btn" href="#home-${work.id}">看今天完成的工作</a>` : ""}`
+      : r.view === "search" ? "選中的結果會在這裡打開，清單會留在左邊。" : "左邊沒有項目可以讀。換一天或清除篩選，內容就會在這裡打開。";
+    reader.innerHTML = `<div class="doc"><article class="empty">${message}</article></div>`;
     return;
   }
   const scroll = changed ? 0 : reader.scrollTop;
@@ -909,7 +923,7 @@ document.addEventListener("click", (e) => {
   else if (d.undo) undo(d.undo);
   else if (d.day) { leaveEditing(); ui.trail = []; go(route().day === d.day ? "log" : `day-${d.day}`); }
   else if (d.week) { ui.weekShift += +d.week; render(); }
-  else if ("clear" in d) { ui.project = ui.outcome = ""; render(); }
+  else if ("clear" in d) { ui.project = ui.outcome = ""; ui.drawnView = ""; render(); }
   else if ("query" in d) { ui.query = $("q").value = d.query; go("search"); $("q").focus(); }
   else if (d.step) step(+d.step);
   else if ("back" in d) goBack();
