@@ -787,7 +787,7 @@ export interface ThreadMember extends ThreadSessionRef {
   completedAt: string;
   projectId: string;
   projectName: string;
-  verificationStatus: ReportVerificationStatus;
+  verificationStatus: SessionVerificationFilter;
   layer: ThreadLayer;
   openItemCount: number;
   pendingDecisionCount: number;
@@ -827,6 +827,8 @@ export interface ThreadSummary {
   latestSessionId: string;
   latestTitle: string;
   latestAt: string;
+  /** The verification a screen shows for the latest Session. */
+  latestVerificationStatus: SessionVerificationFilter;
   projectId: string;
   projectName: string;
   sessionCount: number;
