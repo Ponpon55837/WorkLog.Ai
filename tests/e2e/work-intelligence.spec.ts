@@ -8,7 +8,7 @@ import type { ProjectDataExport, SystemAgentConnections } from "../../packages/c
 import { canonicalizeProjectRoot, WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
 import { nameStartingWith } from "./helpers/accessible-name.js";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
-import { filterMenu } from "./helpers/filter-menu.js";
+import { filterSelect } from "./helpers/filter-select.js";
 import { dayNameIn, dayNamePattern, LANGUAGE_NAMES, textIn, tt, ttPattern } from "./helpers/i18n.js";
 import { scrollVirtualListToRow } from "./helpers/virtual-list.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
@@ -499,8 +499,7 @@ test.describe("Work Intelligence browser regression", () => {
     const otherText = "Check the other project filter.";
     const primaryItem = () => page.getByTestId("outstanding-item").filter({ hasText: primaryText });
     const selectStatus = async (label: string): Promise<void> => {
-      await filterMenu(page, tt("common.status")).click();
-      await page.getByRole("menuitemradio", { name: label, exact: true }).click();
+      await filterSelect(page, tt("common.status")).selectOption({ label: label });
     };
 
     await page.goto("/sessions");
@@ -510,8 +509,7 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(page.getByTestId("outstanding-item").filter({ hasText: primaryText })).toBeVisible();
     await expect(page.getByTestId("outstanding-item").filter({ hasText: otherText })).toBeVisible();
 
-    await filterMenu(page, tt("common.project")).click();
-    await page.getByRole("menuitemradio", { name: "Browser Regression Fixture", exact: true }).click();
+    await filterSelect(page, tt("common.project")).selectOption({ label: "Browser Regression Fixture" });
     await expect(page).toHaveURL(new RegExp(`itemProject=${projectId}`));
     await expect(primaryItem()).toBeVisible();
     await expect(page.getByTestId("outstanding-item").filter({ hasText: otherText })).toHaveCount(0);
@@ -592,11 +590,9 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(toolbar).toBeHidden();
     await expect(selectCurrentPage).not.toBeChecked();
 
-    await filterMenu(page, tt("common.status")).click();
-    await page.getByRole("menuitemradio", { name: tt("common.completedStatus"), exact: true }).click();
+    await filterSelect(page, tt("common.status")).selectOption({ label: tt("common.completedStatus") });
     await expect(selectCurrentPage).toBeHidden();
-    await filterMenu(page, tt("common.status")).click();
-    await page.getByRole("menuitemradio", { name: tt("common.pending"), exact: true }).click();
+    await filterSelect(page, tt("common.status")).selectOption({ label: tt("common.pending") });
 
     await page.getByLabel(tt("outstanding.openItemsPerPage")).selectOption("10");
     const nextPage = page.getByRole("button", { name: tt("ui.nextPage"), exact: true });
@@ -734,8 +730,7 @@ test.describe("Work Intelligence browser regression", () => {
 
     await itemCheckboxes.first().check();
     await expect(toolbar).toBeVisible();
-    await filterMenu(page, tt("common.project")).click();
-    await page.getByRole("menuitemradio", { name: "Browser Regression Fixture", exact: true }).click();
+    await filterSelect(page, tt("common.project")).selectOption({ label: "Browser Regression Fixture" });
     await expect.poll(() => new URL(page.url()).searchParams.get("itemProject")).toBe(projectId);
     await expect(selectCurrentPage).not.toBeChecked();
     await expect(itemCheckboxes.first()).not.toBeChecked();
@@ -977,8 +972,7 @@ test.describe("Work Intelligence browser regression", () => {
     ).toBeVisible();
     await expect(ask).toHaveCount(0);
 
-    await filterMenu(box, tt("common.project")).click();
-    await page.getByRole("menuitemradio", { name: projectName }).click();
+    await filterSelect(box, tt("common.project")).selectOption({ label: projectName });
     const status = page.getByTestId("agent-review-request-status");
     await expect(status).toContainText(tt("status.agentReviewPending"));
     await expect(status).toContainText(tt("knowledge.agentReviewOpenMessage"));
@@ -1616,8 +1610,7 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(row).toContainText(ttPattern("knowledge.checkedThroughValue"));
     await expect(row.locator("time")).toHaveAttribute("datetime", sourcedThrough);
 
-    await filterMenu(page, tt("common.status")).click();
-    await page.getByRole("menuitemradio", { name: tt("common.newDataAvailable") }).click();
+    await filterSelect(page, tt("common.status")).selectOption({ label: tt("common.newDataAvailable") });
     await expect(row).toBeVisible();
 
     const checked = withAgentStore((store) =>
@@ -1630,11 +1623,9 @@ test.describe("Work Intelligence browser regression", () => {
     );
     expect(checked).toMatchObject({ outcome: "knowledge_page_checked", page: { version: 1, status: "fresh" } });
     await page.reload();
-    await filterMenu(page, tt("common.status")).click();
-    await page.getByRole("menuitemradio", { name: tt("common.newDataAvailable") }).click();
+    await filterSelect(page, tt("common.status")).selectOption({ label: tt("common.newDataAvailable") });
     await expect(page.getByTestId("knowledge-page-row").filter({ hasText: "E2E review checkpoint" })).toHaveCount(0);
-    await filterMenu(page, tt("common.status")).click();
-    await page.getByRole("menuitemradio", { name: tt("knowledge.allStatuses") }).click();
+    await filterSelect(page, tt("common.status")).selectOption({ label: tt("knowledge.allStatuses") });
     const checkedRow = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E review checkpoint" });
     await expect(checkedRow).toContainText(tt("common.upToDate"));
     if (checked.outcome !== "knowledge_page_checked" || !checked.page.checkedThrough) {
@@ -2367,7 +2358,8 @@ test.describe("Work Intelligence browser regression", () => {
       scheme: getComputedStyle(document.documentElement).colorScheme,
       background: getComputedStyle(document.body).backgroundColor,
     }));
-    expect(colours).toEqual({ scheme: "dark", background: "rgb(13, 17, 23)" });
+    // The dark page colour is the ink-blue token now.
+    expect(colours).toEqual({ scheme: "dark", background: "oklch(0.185 0.024 258)" });
     await expect(page.getByTestId("preferences").getByRole("radiogroup")).toHaveCount(1);
   });
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { IconComponent } from "../ui/types";
-import UiActionMenu from "../ui/UiActionMenu.vue";
+import UiSelect from "../ui/UiSelect.vue";
 import { useProjectOptions } from "../../composables/useProjectOptions";
 import { t } from "../../i18n";
 
@@ -9,44 +9,23 @@ import { t } from "../../i18n";
 const props = withDefaults(
   defineProps<{
     label?: string;
-    header?: string;
-    ariaLabel?: string;
     icon?: IconComponent;
-    align?: "start" | "end";
-    variant?: "filter" | "button";
     size?: "md" | "sm";
-    includeAll?: boolean;
     allLabel?: string;
     scope?: "tracked" | "all";
   }>(),
-  { includeAll: true, scope: "tracked" },
+  { size: "sm", scope: "tracked" },
 );
 
-const emit = defineEmits<{ select: [value: string] }>();
-const model = defineModel<string>();
+const model = defineModel<string>({ default: "" });
 
 const items = useProjectOptions({
-  allLabel: () =>
-    props.includeAll
-      ? (props.allLabel ?? t(props.scope === "all" ? "common.allProjects" : "common.allTrackedProjects"))
-      : null,
+  allLabel: () => props.allLabel ?? t(props.scope === "all" ? "common.allProjects" : "common.allTrackedProjects"),
   scope: () => props.scope,
 });
-const menuLabel = computed(() => props.label ?? t("common.project"));
+const selectLabel = computed(() => props.label ?? t("common.project"));
 </script>
 
 <template>
-  <UiActionMenu
-    v-model="model"
-    :label="menuLabel"
-    :header="header"
-    :aria-label="ariaLabel"
-    :icon="icon"
-    :align="align"
-    :variant="variant"
-    :size="size"
-    :items="items"
-    :default-value="includeAll ? '' : undefined"
-    @select="emit('select', $event)"
-  />
+  <UiSelect v-model="model" :options="items" :label="selectLabel" :icon="icon" :size="size" default-value="" />
 </template>

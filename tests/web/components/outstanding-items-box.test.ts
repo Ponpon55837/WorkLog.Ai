@@ -95,7 +95,8 @@ describe("OutstandingItemsBox", () => {
     expect(html).toContain(t("outstanding.openSourceSession", { sourceSessionTitle: "Harvest planning" }));
     expect(html).toContain(`title="${t("outstanding.markDoneAction")}"`);
     expect(html).toContain(`title="${t("outstanding.markNotNeededAction")}"`);
-    expect(html).not.toContain(`>${t("common.pending")}<`);
+    // The status filter offers the same word; only the rows are meant here.
+    expect(html.replace(/<option[\s\S]*?<\/option>/g, "")).not.toContain(`>${t("common.pending")}<`);
   });
 
   it("shows the status label and a reopen action only when the filter is not pending", async () => {

@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import { storeToRefs } from "pinia";
 import { PhEye } from "@phosphor-icons/vue";
-import ProjectFilterMenu from "./ProjectFilterMenu.vue";
+import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
@@ -85,13 +85,7 @@ onBeforeUnmount(() => agentReadsStore.setListActive(false));
         :title="t('systemStatus.agentReadsTitle')"
         :count="loaded ? pageInfo?.total : undefined"
       />
-      <ProjectFilterMenu
-        v-model="projectId"
-        variant="button"
-        size="sm"
-        :all-label="t('systemStatus.agentReadsAllProjects')"
-        :header="t('systemStatus.agentReadsProjectFilter')"
-      />
+      <ProjectFilterSelect v-model="projectId" :all-label="t('systemStatus.agentReadsAllProjects')" />
       <UiSelect
         v-model="agent"
         :options="agentFilterOptions"
