@@ -16,6 +16,8 @@ import UiFlash from "../ui/UiFlash.vue";
 import UiSegmentedControl from "../ui/UiSegmentedControl.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
+import UiTextInput from "../ui/UiTextInput.vue";
+import UiButton from "../ui/UiButton.vue";
 import GraphListHead from "./GraphListHead.vue";
 import HotspotDetail from "./HotspotDetail.vue";
 import HotspotList from "./HotspotList.vue";
@@ -40,8 +42,17 @@ const periodOptions: { value: HotspotPeriod; label: string }[] = [
 
 const { graphProjectId } = storeToRefs(useGraphStore());
 const hotspotsStore = useHotspotsStore();
-const { groupBy, period, hotspots, hotspotsPeriod, hotspotsPending, hotspotsLoading, hotspotsError } =
-  storeToRefs(hotspotsStore);
+const {
+  groupBy,
+  period,
+  searchText,
+  search,
+  hotspots,
+  hotspotsPeriod,
+  hotspotsPending,
+  hotspotsLoading,
+  hotspotsError,
+} = storeToRefs(hotspotsStore);
 const hotspotSessionsStore = useHotspotSessionsStore();
 
 const list = useTemplateRef<HTMLElement>("list");
@@ -117,9 +128,21 @@ onBeforeUnmount(() => {
     <template #head>
       <GraphListHead v-model:tab="tab" :project-label="t('graph.chooseHotspotProjectScope')">
         <div class="hotspots-board__tools">
+          <UiTextInput
+            :model-value="searchText"
+            class="hotspots-board__search"
+            type="search"
+            size="sm"
+            :placeholder="t('graph.findFileName')"
+            :label="t('graph.findFileName')"
+            :maxlength="500"
+            :disabled="period === 'all'"
+            @update:model-value="hotspotsStore.setSearch"
+          />
           <UiSelect v-model="period" :options="periodOptions" size="sm" :label="t('graph.chooseHotspotPeriod')" />
           <UiSegmentedControl v-model="groupBy" size="sm" :options="groupOptions" :label="t('graph.hotspotGrouping')" />
         </div>
+        <p v-if="period === 'all'" class="hotspots-board__count">{{ t("graph.findNeedsAPeriod") }}</p>
         <p class="hotspots-board__count">
           {{ t("graph.mostChanged") }}
           <UiCounter v-if="!unsettled || hotspots.length > 0" :count="hotspots.length" />
@@ -131,6 +154,10 @@ onBeforeUnmount(() => {
 
     <div ref="list">
       <UiSkeleton v-if="hotspotsLoading && hotspots.length === 0" :count="4" :label="t('graph.loadingHotspotFiles')" />
+      <div v-else-if="hotspots.length === 0 && !unsettled && search" class="hotspots-board__none">
+        <p>{{ t("graph.noFileMatches", { text: search }) }}</p>
+        <UiButton size="sm" @click="hotspotsStore.setSearch('')">{{ t("graph.clearSearch") }}</UiButton>
+      </div>
       <UiEmptyState
         v-else-if="hotspots.length === 0 && !unsettled"
         compact
@@ -142,7 +169,6 @@ onBeforeUnmount(() => {
         v-else-if="hotspots.length > 0"
         :items="hotspots"
         :selected-key="selectedKey"
-        :show-project="!graphProjectId"
         :label="t('graph.hotspotFileList')"
         @select="select"
       />
@@ -189,6 +215,18 @@ onBeforeUnmount(() => {
 
 .hotspots-board__tools > :deep(.ui-segmented button) {
   flex: 1;
+}
+
+.hotspots-board__search {
+  flex: 1 1 100%;
+}
+
+.hotspots-board__none {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  overflow-wrap: anywhere;
 }
 
 .hotspots-board__count {

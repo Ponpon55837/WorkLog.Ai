@@ -335,6 +335,10 @@
     "unverifiedNotLoaded": "No verification {count} (work not loaded)",
     "dayStack": "{day}: {total} work {total:item|items}. {breakdown}",
     "dayNotLoaded": "This day’s records are not loaded yet. Load older records from the list.",
+    "findFileName": "Find a file name",
+    "findNeedsAPeriod": "Choose a period to find a file name.",
+    "noFileMatches": "Nothing matches “{text}”",
+    "clearSearch": "Clear search",
     "lastFive": "Last five"
   },
   "knowledge": {

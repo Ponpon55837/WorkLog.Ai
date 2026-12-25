@@ -59,6 +59,11 @@ function notes(member: ThreadMember): Note[] {
     const text = owedText(member, "outstanding", member.openItemCount);
     found.push({ label: t("threads.notDone"), text, tone: "attention" });
   }
+  const gaps = props.owed.filter((item) => item.sessionId === member.sessionId && item.kind === "gap");
+  if (gaps.length > 0) {
+    const text = gaps.map((item) => item.text).join(t("common.listSeparator"));
+    found.push({ label: t("threads.notVerified"), text, tone: "attention" });
+  }
   if (member.knowledgeCount > 0) {
     found.push({ label: t("threads.knowledge"), text: t("threads.knowledgeCount", { count: member.knowledgeCount }) });
   }

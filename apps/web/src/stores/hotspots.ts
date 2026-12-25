@@ -12,6 +12,8 @@ export type HotspotPeriod = "30" | "90" | "365" | "all";
 
 /** How long until an answer the index was not ready for is asked again. */
 const RETRY_MS = 2_000;
+/** How long typing has to pause before the search is asked. */
+const SEARCH_WAIT_MS = 300;
 
 function periodStart(period: HotspotPeriod, today: string): string | undefined {
   if (period === "all") return undefined;
@@ -26,6 +28,9 @@ export const useHotspotsStore = defineStore("hotspots", () => {
   const projectId = ref("");
   const groupBy = ref<HotspotGroup>("file");
   const period = ref<HotspotPeriod>("90");
+  const searchText = ref("");
+  const search = ref("");
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
 
   function scope(): HotspotQuery {
@@ -33,6 +38,7 @@ export const useHotspotsStore = defineStore("hotspots", () => {
       projectId: projectId.value || undefined,
       groupBy: groupBy.value,
       from: periodStart(period.value, todayStore.today),
+      q: search.value || undefined,
       limit: 50,
     };
   }
@@ -68,6 +74,19 @@ export const useHotspotsStore = defineStore("hotspots", () => {
     enabled.value = active;
   }
 
+  /** Asked once typing pauses; emptying the box asks at once. */
+  function setSearch(value: string): void {
+    searchText.value = value;
+    clearTimeout(searchTimer);
+    if (!value.trim()) search.value = "";
+    else searchTimer = setTimeout(() => (search.value = value.trim()), SEARCH_WAIT_MS);
+  }
+
+  // The search needs a start date, which all of time does not have.
+  watch(period, (value) => {
+    if (value === "all") setSearch("");
+  });
+
   // Behind and rebuilding pass by themselves; a skipped record or a newer index does not.
   watch([enabled, () => query.data.value, () => query.asyncStatus.value], ([active, , status]) => {
     clearTimeout(retry);
@@ -79,11 +98,14 @@ export const useHotspotsStore = defineStore("hotspots", () => {
     projectId,
     groupBy,
     period,
+    searchText,
+    search,
     hotspots,
     hotspotsPeriod,
     hotspotsPending,
     hotspotsLoading,
     hotspotsError,
     setActive,
+    setSearch,
   };
 });
