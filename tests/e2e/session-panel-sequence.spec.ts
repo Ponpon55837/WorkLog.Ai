@@ -86,7 +86,11 @@ test("Next from a Session opened in a single-project report stays in that report
     .getByRole("button", { name: `Rollover review beta ${tag}` })
     .click();
   await expect(panelHeading(page, `Rollover review beta ${tag}`)).toBeVisible();
-  await expect(page.locator(".ui-side-panel").getByText(/^[12] \/ 2$/)).toBeVisible();
+  await expect(
+    page
+      .locator(".ui-side-panel")
+      .getByText(new RegExp(`^${textIn("zh-TW", "session.readerPosition", { index: "[12]", total: 2 })}$`)),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/[?&]session=/);
   // 2. In the same tab, open project A's report and one Session from the source evidence.

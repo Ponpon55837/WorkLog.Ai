@@ -83,7 +83,7 @@ describe("SessionPanelSummary next steps", () => {
 });
 
 describe("SessionPanelFacts duration", () => {
-  const label = (): string => t("session.took", { value: "" }).trim();
+  const label = (): string => t("session.duration");
 
   it.each([
     ["wide", false],
