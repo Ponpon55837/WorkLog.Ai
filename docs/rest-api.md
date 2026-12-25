@@ -417,7 +417,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 今天頁（網址 `/dashboard`）的 URL 使用 attentionProject、attentionKind、attentionView、attentionPage、attentionSize；週列的每日筆數取自 `/api/insights/activity`，今天完成取自 `/api/dashboard` 的 `recentSessions`（最多 6 筆），沒有另外的請求。右欄依提醒種類讀一筆或一頁來源（`/api/sessions/:sessionId`、`/api/knowledge/:id/history`、`/api/knowledge-pages`、`/api/outstanding-items`、`/api/reports/synthesis-requests/:requestId`、`/api/backfill/metadata-requests?requestId=`、`/api/backfill/metadata/preview`），右欄只讀選中的那一筆。可能不成立的 Knowledge 另讀讓它存疑的那次工作與它的來源工作（`/api/sessions/:sessionId`，兩者相同只讀一次），專案唯一的未結項另讀留下它的那次工作。清單裡只剩一件未結項的專案列會先讀一次 `/api/outstanding-items`（每個專案一次），好把那件事寫成標題；右欄沿用同一份結果。工具列的確認、修改與標記完成沿用既有寫入（`PATCH /api/knowledge/:id`、`PATCH /api/outstanding-items/batch`）。Knowledge 的來源深連結為 `/knowledge/list?project=<id>&knowledge=<id>`，知識頁使用 knowledgePage，補填頁 `/projects/backfill?project=<id>&backfillRequest=<id>`；整理請求不再出現在提醒中（cleanupRequest 只用於整理側面板）。尚未加入稍後、不顯示或一般解除提醒的寫入 API。
 
-知識畫面的 `/knowledge/decisions` 與 `/knowledge/candidates` 開同一個「待確認」分頁；分頁上的數字是待確認決策加待審候選。分頁另以 `GET /api/knowledge?status=active&possiblyStale=true&pageSize=50`（可帶 `projectId`）列出可能過時的知識，這一組不計入數字。
+知識畫面的 `/knowledge/decisions` 與 `/knowledge/candidates` 開同一個「待確認」分頁；分頁上的數字是待確認決策、可能過時的知識與待審候選三者相加；導覽列的數字不含可能過時。分頁另以 `GET /api/knowledge?status=active&possiblyStale=true&pageSize=50`（可帶 `projectId`）列出可能過時的知識。
 
 ### 相關工作提示
 
