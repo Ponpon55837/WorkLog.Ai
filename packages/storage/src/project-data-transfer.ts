@@ -189,7 +189,7 @@ const MAX_CONFLICT_ID_LENGTH = 200;
 
 /** Columns an import never compares: each side derives or chooses its own. Exported for tests: @internal test-only. */
 export const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
-  // content_updated_at only differs by the backfill; an update still takes the imported value (see keptLocalFields).
+  // Each machine masks and backfills its own; an update still takes the imported values (see keptLocalFields).
   sessions: ["redaction_count", "content_updated_at"],
   // A copy without one (submitted before schema 33) is the same candidate.
   knowledge_candidates: ["overlaps_json"],
@@ -198,10 +198,9 @@ export const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly str
   ...REQUEST_DERIVED_FIELDS,
 };
 
+/** What an update leaves as this machine has it. A Session's derived columns describe its text, so they go with it. */
 function keptLocalFields(table: ProjectDataTable): readonly string[] {
-  return (LOCAL_DERIVED_FIELDS[table] ?? []).filter(
-    (field) => !(table === "sessions" && field === "content_updated_at"),
-  );
+  return table === "sessions" ? [] : (LOCAL_DERIVED_FIELDS[table] ?? []);
 }
 
 /** Local-only columns: never exported, never part of the plan or digest. An added row takes this machine's value. */
