@@ -6,6 +6,7 @@ import type {
   FinalizeSessionInput,
   ListOutstandingItemWalkInput,
   ListOutstandingItemsInput,
+  NextStepStatus,
   OutstandingItem,
   OutstandingItemClosedBy,
   OutstandingItemEventSource,
@@ -876,6 +877,35 @@ export class OutstandingItemService {
         ? { outcome: "outstanding_item_updated", item: toOutstandingItem(updated), duplicate }
         : { outcome: "not_found", itemId };
     });
+  }
+
+  /**
+   * The status now of each item of a Session's `nextSteps`, by position. Which row an item is follows `membership`, as
+   * a write of the list decides it; an item it gives no row is `unknown`. One statement, over the Session's own rows.
+   */
+  public nextStepStatuses(sessionId: string, nextSteps: readonly string[]): NextStepStatus[] {
+    if (nextSteps.length === 0) return [];
+    const rows = this.db
+      .prepare(
+        `SELECT i.id, i.position, i.text, i.status, i.retired_at AS retiredAt, i.updated_at AS updatedAt,
+                ${CLOSED_BY_SQL} AS closedBy
+         FROM ${throughIndex("idx_outstanding_items_session", "i")} WHERE i.source_session_id = ?`,
+      )
+      .all(sessionId) as unknown as Array<MemberRow & { updatedAt: string; closedBy: OutstandingItemClosedBy | null }>;
+    // A read moves no row: `retireAt` only has to mark the rows no item takes.
+    const { place } = membership(listItems(nextSteps), rows, rankListed, { retireAt: (row) => row.updatedAt });
+    const statusAt = new Map<number, NextStepStatus>();
+    for (const row of rows) {
+      const { position, retiredAt } = place.get(row.id)!;
+      if (retiredAt !== null) continue;
+      const superseded = row.status === "not_needed" && row.closedBy === "later_session";
+      statusAt.set(position, superseded ? "superseded" : row.status);
+    }
+    // `listItems` leaves blank items out, so they take no place.
+    let listed = 0;
+    return nextSteps.map((item) =>
+      listItems([item]).length === 0 ? "unknown" : (statusAt.get(listed++) ?? "unknown"),
+    );
   }
 
   /** Call inside the caller's transaction. */

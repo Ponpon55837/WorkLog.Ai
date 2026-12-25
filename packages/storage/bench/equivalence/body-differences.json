@@ -531,6 +531,16 @@
     }
   },
   "getSessionDetail": {
+    "[].nextStepStatuses": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#627",
+      "why": "This build answers a status for each next step of the Session; the base build has no such field.",
+      "digests": {
+        "W": "acb7a30d6b5fe7321636e2c4c3746a7cce818072096e2bf0e27305207db4190b",
+        "S": "acb7a30d6b5fe7321636e2c4c3746a7cce818072096e2bf0e27305207db4190b",
+        "M": "acb7a30d6b5fe7321636e2c4c3746a7cce818072096e2bf0e27305207db4190b"
+      }
+    },
     "[].links": {
       "tiers": ["W", "S", "M"],
       "issue": "#659",

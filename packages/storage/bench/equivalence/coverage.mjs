@@ -218,6 +218,9 @@ export const READ_PATHS_COVERAGE = {
   "summarizeAgentReads (5,000 rows)": { case: "summarizeAgentReads" },
   createBackup: { outside: "a backup file, not a read of the store" },
   "exportTo (whole database)": { outside: "an export of the whole database through the API, not a read of the store" },
+  "getSessionDetail (next steps)": {
+    gap: "the status of each next step, which the base version of this endpoint comparison does not have",
+  },
   "listSessionsPage (verification)": {
     gap: "the list filters, which the base version of this endpoint comparison does not have",
   },

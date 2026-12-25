@@ -884,7 +884,7 @@ export class WorkIntelligenceStore {
       listDiagrams: (sessionId) => this.diagrams.listForSession(sessionId),
       getSessionLinks: (sessionId) => this.sessionRecords.getSessionLinks(sessionId),
       agentSessionDetail: (sessionId) => {
-        const detail = this.getSessionDetail(sessionId);
+        const detail = this.sessionRecords.getSessionDetail(sessionId);
         return detail ? toAgentSessionDetail(detail) : undefined;
       },
     });
@@ -2028,8 +2028,12 @@ export class WorkIntelligenceStore {
     return this.sessionRecords.updateSessionWorkSummary(input, source);
   }
 
+  /** The detail the Web reads. The Agent reads build on `sessionRecords`, so they carry no item status. */
   public getSessionDetail(sessionId: string): SessionDetail | undefined {
-    return this.sessionRecords.getSessionDetail(sessionId);
+    const detail = this.sessionRecords.getSessionDetail(sessionId);
+    if (!detail) return undefined;
+    const nextSteps = detail.session.workSummary?.nextSteps ?? [];
+    return { ...detail, nextStepStatuses: this.outstandingItems.nextStepStatuses(sessionId, nextSteps) };
   }
 
   public listSessionDecisions(input: ListSessionDecisionsInput = {}): SessionDecisionListQueryResult {
@@ -3507,7 +3511,7 @@ export class WorkIntelligenceStore {
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { sessionId: query.sessionId });
     }
-    const detail = this.getSessionDetail(query.sessionId);
+    const detail = this.sessionRecords.getSessionDetail(query.sessionId);
     if (!detail) {
       return notFound;
     }

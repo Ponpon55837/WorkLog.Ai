@@ -3156,6 +3156,14 @@
             },
             "issue": "#706",
             "reason": "The reads of projects name their columns (#706 A4): session.detail no longer reads follow_worktrees, one 8-byte integer of its project row"
+          },
+          {
+            "to": {
+              "rows": 109,
+              "bytes": 16991
+            },
+            "issue": "#659",
+            "reason": "the Session detail reads a status for each next step (#627): one execution and the Session's own pending items, the same at every tier"
           }
         ],
         "L": [
@@ -3216,6 +3224,14 @@
             },
             "issue": "#706",
             "reason": "The reads of projects name their columns (#706 A4): session.detail no longer reads follow_worktrees, one 8-byte integer of its project row"
+          },
+          {
+            "to": {
+              "rows": 1009,
+              "bytes": 112173
+            },
+            "issue": "#659",
+            "reason": "the Session detail reads a status for each next step (#627): one execution and the Session's own pending items, the same at every tier"
           }
         ]
       }
@@ -3247,6 +3263,13 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "executions": 14
+            },
+            "issue": "#659",
+            "reason": "the Session detail reads a status for each next step (#627): one execution and the Session's own pending items, the same at every tier"
           }
         ],
         "L": [
@@ -3264,6 +3287,13 @@
             },
             "issue": "#659",
             "reason": "量測定義改冷值後重量（#659 帳本卡），CI run 49553947703／49553994545"
+          },
+          {
+            "to": {
+              "executions": 14
+            },
+            "issue": "#659",
+            "reason": "the Session detail reads a status for each next step (#627): one execution and the Session's own pending items, the same at every tier"
           }
         ]
       }
