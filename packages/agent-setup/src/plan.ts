@@ -709,7 +709,7 @@ function planUnitRemoval(
         remaining,
         entry,
         spec.path,
-        blocksRemoval(spec),
+        blocksRemoval(spec, entry),
         conflictAs(spec.label(language)),
       ) || targetFile.changed;
   }

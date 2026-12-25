@@ -110,7 +110,7 @@ function undoJson(item: EntryUndoItem, entries: ManagedEntry[], options: AgentSe
     if (!spec) return "unsafe";
     let conflicted = false;
     changed =
-      removeJsonSpec(root, [...entries], entry, spec.path, blocksRemoval(spec), () => {
+      removeJsonSpec(root, [...entries], entry, spec.path, blocksRemoval(spec, entry), () => {
         conflicted = true;
       }) || changed;
     if (conflicted) return "unsafe";

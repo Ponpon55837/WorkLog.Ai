@@ -148,11 +148,6 @@ export function serializeJson(root: Record<string, unknown>, source: Buffer | nu
   return Buffer.from(JSON.stringify(root, null, jsonIndent(source)).replaceAll("\n", newline) + ending, "utf8");
 }
 
-/** Removal and undo are blocked only by a reminder at this run's target; one at another place is not setup's to judge. */
-export function blocksRemoval(spec: JsonMutationSpec): ((value: unknown) => boolean) | undefined {
-  return spec.place ? (value) => spec.place?.(value)?.here === true : undefined;
-}
-
 function samePointer(
   left: Record<string, unknown>,
   right: Record<string, unknown>,
@@ -176,6 +171,15 @@ function setPointer(
 function pointerHolder(expected: unknown): Record<string, unknown> | undefined {
   const holder: unknown = JSON_OBJECT(expected) && Array.isArray(expected.hooks) ? expected.hooks[0] : expected;
   return JSON_OBJECT(holder) ? holder : undefined;
+}
+
+/**
+ * Removal and undo are blocked only by a reminder that runs the program setup recorded, whatever this run would write;
+ * one that runs another program is not setup's to judge.
+ */
+export function blocksRemoval(spec: JsonMutationSpec, entry: ManagedEntry): ((value: unknown) => boolean) | undefined {
+  const at = spec.place?.(pointerHolder(entry.expected))?.location;
+  return at === undefined ? undefined : (value) => spec.place?.(value, at)?.here === true;
 }
 
 function hooksIn(array: readonly unknown[]): Record<string, unknown>[] {

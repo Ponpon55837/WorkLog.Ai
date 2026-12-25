@@ -398,7 +398,7 @@ function removeServer(world: World, agent: Agent): Step {
   return "write";
 }
 
-function removeHook(world: World, root: Json, agent: Agent, [id, event]: Event, run: Run): Step {
+function removeHook(world: World, root: Json, agent: Agent, [id, event]: Event): Step {
   const mine = world.record.find((entry) => entry.id === id);
   if (!mine) return "keep";
   const groups = groupsOf(root, event) ?? [];
@@ -425,9 +425,12 @@ function removeHook(world: World, root: Json, agent: Agent, [id, event]: Event, 
         groups.splice(groups.indexOf(owner), 1);
       }
     } else {
-      const blocked = groups.some(
-        (group) => looksLike(group, expected) || hooksIn(group).some((item) => isHere(item, agent, run)),
-      );
+      const recorded = reminderOf(wroteHook(mine), agent);
+      const runsRecorded = (item: Json): boolean => {
+        const found = reminderOf(item, agent);
+        return !!found && found.kind === recorded?.kind && found.from === recorded.from;
+      };
+      const blocked = groups.some((group) => looksLike(group, expected) || hooksIn(group).some(runsRecorded));
       if (blocked) return "conflict";
     }
   }
@@ -435,9 +438,9 @@ function removeHook(world: World, root: Json, agent: Agent, [id, event]: Event, 
   return "write";
 }
 
-export function removed(before: World, run: Run): Verdict {
+export function removed(before: World): Verdict {
   return perAgent(before, (draft, root, agent) => [
     removeServer(draft, agent),
-    ...EVENTS[agent].map((event) => removeHook(draft, root, agent, event, run)),
+    ...EVENTS[agent].map((event) => removeHook(draft, root, agent, event)),
   ]);
 }

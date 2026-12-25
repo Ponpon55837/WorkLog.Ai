@@ -118,6 +118,12 @@ function optionsFor(home: Home, run: Run): AgentSetupPlanOptions {
   };
 }
 
+/** The options of the two real ways to remove: the App's and the command line's, neither with a target. */
+function removalFor(home: Home, run: Run, random: Random): AgentSetupPlanOptions {
+  const { target: _target, appDatabasePath: _database, ...base } = optionsFor(home, run);
+  return { ...base, repositoryRoot: random.chance(0.5) ? home.home : home.checkout };
+}
+
 function apply(options: AgentSetupPlanOptions, mode: "install" | "uninstall" = "install"): AgentSetupPlan {
   const plan = createAgentSetupPlan(options, mode);
   const result = applyAgentSetupPlan(plan);
@@ -380,8 +386,8 @@ describe("random histories of taking over, moving, editing and removing", () => 
           log.push(`${removing ? "remove" : "apply"} ${place.at}`);
           const before = worldOf(home);
           const bytes = AGENTS.map((agent) => text(hooksFile(home, agent)));
-          const want = removing ? removed(before, run) : applied(before, run);
-          const plan = apply(optionsFor(home, run), removing ? "uninstall" : "install");
+          const want = removing ? removed(before) : applied(before, run);
+          const plan = removing ? apply(removalFor(home, run, random), "uninstall") : apply(optionsFor(home, run));
           const after = worldOf(home);
           const where = `history ${index} ${system}: ${log.join(" > ")}`;
           const kept = plan.units.filter((unit) => unit.conflicts.length > 0).map((unit) => unit.id);

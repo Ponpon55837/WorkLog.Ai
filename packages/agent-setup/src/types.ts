@@ -173,8 +173,8 @@ export interface JsonMutationSpec {
   path: string[];
   expected: unknown;
   label: (language: DisplayLanguage) => string;
-  /** Hooks only: whether a hook or group runs this Agent's reminder, and from where. */
-  place?: (value: unknown) => ReminderPlace | undefined;
+  /** Hooks only: whether a hook or group runs this Agent's reminder, and from where; `at` replaces this run's target. */
+  place?: (value: unknown, at?: string) => ReminderPlace | undefined;
   /** Hooks only: whether a group with this matcher fires when the reminder is needed. */
   fires?: (matcher: unknown) => boolean;
   /** Whether the server or hook is what this run writes, so the record of a taken-over entry may follow it. */

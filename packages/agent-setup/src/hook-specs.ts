@@ -38,7 +38,7 @@ type AgentSetupLocation = Omit<AgentSetupPlanOptions, "language">;
 
 interface HookInvocation {
   hook: LauncherHook;
-  place: (value: unknown) => ReminderPlace | undefined;
+  place: (value: unknown, at?: string) => ReminderPlace | undefined;
   invokes: (value: unknown) => boolean;
 }
 
@@ -71,21 +71,22 @@ function reminderProgram(hook: Record<string, unknown>, target: ReminderTarget):
 }
 
 /**
- * The one judgement of whose a reminder is: at this run's target, ours at another place, or undefined for anything
- * else. A group counts as here when any hook in it is.
+ * The one judgement of whose a reminder is: here, ours at another place, or undefined for anything else. "Here" is this
+ * run's target, or with `at` only that program. A group counts as here when any hook in it is.
  */
-function reminderPlace(value: unknown, target: ReminderTarget): ReminderPlace | undefined {
+function reminderPlace(value: unknown, target: ReminderTarget, at?: string): ReminderPlace | undefined {
   if (!JSON_OBJECT(value) && !Array.isArray(value)) return undefined;
   let elsewhere: ReminderPlace | undefined;
   if (JSON_OBJECT(value)) {
     const program = reminderProgram(value, target);
-    if (target.here(value) || (program && normalizeConfigPath(program) === normalizeConfigPath(target.path))) {
+    const isAt = (path: string): boolean => !!program && normalizeConfigPath(program) === normalizeConfigPath(path);
+    if (at === undefined ? target.here(value) || isAt(target.path) : isAt(at)) {
       return { here: true, location: program ?? target.path };
     }
     if (program) elsewhere = { here: false, location: program };
   }
   for (const item of Object.values(value)) {
-    const found = reminderPlace(item, target);
+    const found = reminderPlace(item, target, at);
     if (found?.here) return found;
     elsewhere ??= found;
   }
@@ -102,7 +103,7 @@ function hookInvocation(
   const scriptPath = resolve(options.repositoryRoot, "apps/mcp/dist", checkoutScript);
   const toTarget = (path: string, here: ReminderTarget["here"]) => {
     const target: ReminderTarget = { action: launcherAction, script: checkoutScript, path, platform, here };
-    return { place: (value: unknown) => reminderPlace(value, target) };
+    return { place: (value: unknown, at?: string) => reminderPlace(value, target, at) };
   };
   if (options.target?.kind !== "launcher") {
     return {
