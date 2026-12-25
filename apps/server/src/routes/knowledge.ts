@@ -55,6 +55,12 @@ async function deleteKnowledgePage({ store, request, response, params }: RouteCo
   }
 }
 
+/** A value that is not `true` reaches the schema as text and is refused, not read as "no filter". */
+function flagParam(url: URL, name: string): true | string | undefined {
+  const value = url.searchParams.get(name) || undefined;
+  return value === "true" ? true : value;
+}
+
 export const knowledgeRoutes: Route[] = [
   {
     method: "GET",
@@ -69,6 +75,8 @@ export const knowledgeRoutes: Route[] = [
         kind: url.searchParams.get("kind") || undefined,
         status: url.searchParams.get("status") || undefined,
         convention: url.searchParams.get("convention") === "true" ? true : undefined,
+        possiblyStale: flagParam(url, "possiblyStale"),
+        unreported: flagParam(url, "unreported"),
         limit: numberParam(url, "limit"),
         page: numberParam(url, "page"),
         pageSize: numberParam(url, "pageSize"),

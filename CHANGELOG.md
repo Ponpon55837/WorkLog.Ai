@@ -10,6 +10,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Added
 
+- The REST Sessions list and its previous/next filter by the verification shown (`verification`), and the Knowledge list filters to Knowledge that needs attention (`possiblyStale`) or has no usage report (`unreported`). The screens do not use these yet.
 - The report page shows the applied evidence filters on every tab, and the export menu and the report preview say when the source evidence is filtered and how many items are listed, with a button to clear the filters and prepare the preview again (#631). A filtered Markdown export states it under its source evidence, and the JSON carries `evidenceFilter`.
 - The Verification history of a Session shows which unverified gaps each update added and which it removed from the record, and tells "not declared" from "none" (#587).
 - A Knowledge page version, current or older, downloads as Markdown from its panel (#586): version details, the sections in order and each section's source Session ids, with the titles visible at export time. The file contains Session identifiers.

@@ -37,6 +37,20 @@ describe("domain API factories", () => {
     expect(calls[1]?.url.pathname).toBe("/api/sessions/agents");
   });
 
+  it("sends the verification and Knowledge upkeep filters only when chosen", async () => {
+    const calls = recordRequests();
+    const api = createApiClient("http://api.test");
+
+    await api.listSessions({ verification: "partial" });
+    await api.searchKnowledge({ possiblyStale: true, unreported: true });
+    await api.searchKnowledge({ possiblyStale: false });
+    expect(calls.map(({ url }) => `${url.pathname}${url.search}`)).toEqual([
+      "/api/sessions?verification=partial",
+      "/api/knowledge?possiblyStale=true&unreported=true",
+      "/api/knowledge",
+    ]);
+  });
+
   it("routes Agent review requests and overturns by item kind", async () => {
     const calls = recordRequests();
     const api = createApiClient("http://api.test");

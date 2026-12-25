@@ -883,6 +883,7 @@ export class WorkIntelligenceStore {
       listTrackedProjects: () => this.projects.listTracked(),
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
+      inDoubt: (projectId) => this.knowledgeService.inDoubt(projectId),
     });
     this.knowledgeService = new KnowledgeService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),

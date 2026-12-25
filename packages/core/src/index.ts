@@ -91,6 +91,17 @@ export type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
 export const VERIFICATION_GAPS_MAX_ITEMS = 10;
 export const VERIFICATION_GAP_MAX_LENGTH = 300;
 export type ReportVerificationStatus = VerificationStatus | "not_supplied";
+
+/** What a Session list filters by: the verification a screen shows. `partial` is `passed` with gaps. */
+export const SESSION_VERIFICATION_FILTERS = [
+  "passed",
+  "partial",
+  "failed",
+  "in_progress",
+  "not_run",
+  "not_supplied",
+] as const;
+export type SessionVerificationFilter = (typeof SESSION_VERIFICATION_FILTERS)[number];
 export const CHANGED_FILE_SOURCES = ["agent", "handoff", "git", "worktree"] as const;
 export type ChangedFileSource = (typeof CHANGED_FILE_SOURCES)[number];
 export const CHANGED_FILES_MODES = ["replace", "merge"] as const;
@@ -1126,6 +1137,10 @@ export interface KnowledgeQuery {
   pageSize?: number;
   view?: "full" | "compact";
   convention?: boolean;
+  /** Only the Knowledge the attention list holds: a pending review, or later Sessions that changed its appliesTo. */
+  possiblyStale?: boolean;
+  /** Only active Knowledge with no live usage report or confirmation (no `evidence`). */
+  unreported?: boolean;
 }
 
 export interface PageInfo {
@@ -1214,6 +1229,8 @@ export interface KnowledgeQueryResult<Item = KnowledgeRecord> {
   pageInfo: PageInfo;
   warnings?: string[];
   searchSkippedRecords?: number;
+  /** With `possiblyStale`: Knowledge of the asked projects whose staleness was not computed, so it may be missing. */
+  stalenessUnchecked?: number;
 }
 
 export type KnowledgeSearchResult = KnowledgeQueryResult | KnowledgeSkippedResult;

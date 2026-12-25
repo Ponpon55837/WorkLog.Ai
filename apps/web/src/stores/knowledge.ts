@@ -63,6 +63,8 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   const knowledgeProjectId = ref("");
   const knowledgeStatus = ref<KnowledgeStatus>("active");
   const knowledgeConvention = ref<"" | "only">("");
+  const knowledgePossiblyStale = ref<"" | "only">("");
+  const knowledgeUnreported = ref<"" | "only">("");
   const historyKnowledgeId = ref("");
   const historyProjectRoot = ref("");
   const historyEnabled = ref(false);
@@ -79,7 +81,12 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   const candidatesQuietRefresh = ref(false);
   const knowledgeNarrowed = computed(() =>
     Boolean(
-      knowledgeQuery.value || knowledgeKind.value || knowledgeProjectId.value || knowledgeConvention.value === "only",
+      knowledgeQuery.value ||
+      knowledgeKind.value ||
+      knowledgeProjectId.value ||
+      knowledgeConvention.value === "only" ||
+      knowledgePossiblyStale.value === "only" ||
+      knowledgeUnreported.value === "only",
     ),
   );
 
@@ -90,6 +97,8 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
       projectId: knowledgeProjectId.value || undefined,
       status: knowledgeStatus.value,
       convention: knowledgeConvention.value === "only" ? true : undefined,
+      possiblyStale: knowledgePossiblyStale.value === "only" ? true : undefined,
+      unreported: knowledgeUnreported.value === "only" ? true : undefined,
       page: knowledgePage.value,
       pageSize: knowledgePageSize.value,
     };
@@ -500,6 +509,8 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     knowledgeProjectId,
     knowledgeStatus,
     knowledgeConvention,
+    knowledgePossiblyStale,
+    knowledgeUnreported,
     conventionCounts,
     knowledgeBaselineTotal,
     knowledgeLoading,
