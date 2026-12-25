@@ -50,7 +50,7 @@ export function transcript(language: DisplayLanguage): string {
   const planLines = (title: string, plan: AgentSetupPlan): AgentSetupPlan => {
     record(title, [
       ...plan.actions.map((line) => `action ${line}`),
-      ...plan.conflicts.map((line) => `conflict ${line}`),
+      ...[...plan.conflicts, ...plan.units.flatMap((unit) => unit.conflicts)].map((line) => `conflict ${line}`),
       ...plan.mutations.map((mutation) => `mutation ${mutation.label}`),
     ]);
     return plan;

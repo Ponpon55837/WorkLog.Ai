@@ -117,7 +117,13 @@ export interface SetupMessages {
   readonly agentsSelfTestNotRun: string;
   readonly agentsNoChanges: string;
   readonly agentsConflicts: string;
+  readonly agentsKept: string;
+  readonly agentsCardKept: string;
+  readonly agentsUnitSeparator: string;
+  readonly agentsNothingToWrite: string;
   readonly agentsApplied: string;
+  readonly agentsAppliedPartly: string;
+  readonly agentsChangedSincePreview: string;
   readonly agentsUndone: string;
   readonly agentsNothingToUndo: string;
   readonly agentsFailed: string;
@@ -307,7 +313,7 @@ const zhTW: SetupMessages = {
   agentsNotAdoptable:
     "App 不會改動這個設定，因為它不是 App 能安全改寫的形式，保留原樣仍可使用。要改由桌面 App 管理，請先在 Agent 自己的設定裡移除這個手寫的項目，再回來按「預覽變更」。原因：",
   agentsAdoptInstead:
-    "這個 Agent 有手寫的 Work Intelligence 註冊，所以一般的「預覽變更」不會寫入。請改按「改由桌面 App 管理…」，App 會把它換成桌面 App 的啟動方式，其他自訂設定保留，並可以還原。",
+    "這個 Agent 有手寫的 Work Intelligence 註冊，所以一般的「預覽變更」會保留它、不寫入。請改按「改由桌面 App 管理…」，App 會把它換成桌面 App 的啟動方式，其他自訂設定保留，並可以還原。",
   agentsDuplicateOldHook:
     "有一個指向原始碼目錄的舊 hook 和 App 的 hook 在同一個事件，所以會提醒兩次。按「改由桌面 App 管理…」會預覽並移除這個舊的，App 的 hook 與你其他的 hook 都保留，也可以還原。",
   agentsProjectHooksNote:
@@ -333,8 +339,14 @@ const zhTW: SetupMessages = {
   agentsSelfTestFailed: "測試失敗（{code}）",
   agentsSelfTestNotRun: "尚未測試",
   agentsNoChanges: "設定已是最新，不需要變更。",
-  agentsConflicts: "有衝突，沒有寫入任何檔案：",
-  agentsApplied: "已更新 {count} 個檔案。請重新開啟 Agent。",
+  agentsConflicts: "整批衝突，沒有寫入任何檔案：",
+  agentsKept: "因衝突保留未動的項目：",
+  agentsCardKept: "因衝突保留未動：{units}。按「預覽變更」查看原因。",
+  agentsUnitSeparator: "、",
+  agentsNothingToWrite: "沒有可以寫入的變更。",
+  agentsApplied: "已寫入 {count} 項。請重新開啟 Agent。",
+  agentsAppliedPartly: "已寫入 {count} 項；{kept} 項保留未動。請重新開啟 Agent。",
+  agentsChangedSincePreview: "設定檔在預覽後已變更，沒有寫入任何檔案。請重新預覽。",
   agentsUndone: "已復原上次的變更。",
   agentsNothingToUndo: "沒有可以復原的變更。",
   agentsFailed: "沒有完成（{code}），已寫入的部分已還原。",
@@ -573,7 +585,7 @@ const en: SetupMessages = {
   agentsNotAdoptable:
     "The App leaves these settings alone because it cannot rewrite them safely; they keep working as they are. To let the desktop App manage them, first remove this hand-written entry in the Agent's own settings, then come back and choose “Preview changes”. Reason: ",
   agentsAdoptInstead:
-    "This Agent has a hand-written Work Intelligence registration, so a plain “Preview changes” writes nothing. Choose “Let the desktop App manage it…” instead: the App switches it to the desktop App's launcher, keeps your other custom settings, and you can undo it.",
+    "This Agent has a hand-written Work Intelligence registration, so a plain “Preview changes” leaves it untouched. Choose “Let the desktop App manage it…” instead: the App switches it to the desktop App's launcher, keeps your other custom settings, and you can undo it.",
   agentsDuplicateOldHook:
     "An old hook that runs the source checkout sits beside the App's hook for the same event, so the reminder fires twice. “Let the desktop App manage it…” previews and removes the old one; the App's hook and your other hooks stay, and you can undo it.",
   agentsProjectHooksNote:
@@ -600,8 +612,14 @@ const en: SetupMessages = {
   agentsSelfTestFailed: "Test failed ({code})",
   agentsSelfTestNotRun: "Not tested yet",
   agentsNoChanges: "The settings are up to date; nothing to change.",
-  agentsConflicts: "Conflicts; no file was written:",
-  agentsApplied: "{count} files updated. Restart the Agents.",
+  agentsConflicts: "A conflict stops the whole run; no file is written:",
+  agentsKept: "Left untouched because of conflicts:",
+  agentsCardKept: "Left untouched because of conflicts: {units}. Select “Preview changes” to see why.",
+  agentsUnitSeparator: ", ",
+  agentsNothingToWrite: "There is no change that can be written.",
+  agentsApplied: "Wrote {count} item(s). Restart the Agents.",
+  agentsAppliedPartly: "Wrote {count} item(s); {kept} item(s) left untouched. Restart the Agents.",
+  agentsChangedSincePreview: "The settings changed after the preview, so no file was written. Preview again.",
   agentsUndone: "The last change was undone.",
   agentsNothingToUndo: "There is no change to undo.",
   agentsFailed: "Not finished ({code}); what was written has been restored.",

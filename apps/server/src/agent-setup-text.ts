@@ -6,11 +6,14 @@ interface AgentSetupCliTextParams {
   previewHeading: { mode: "install" | "uninstall" };
   conflictLine: { conflict: string };
   conflictsFound: NoParams;
+  keptLine: { label: string; reason: string };
+  keptNotice: { kept: number };
+  changedSincePreview: NoParams;
   unsupportedArgument: { argument: string };
   confirmQuestion: NoParams;
   cancelled: NoParams;
   errorLine: { message: string };
-  completed: { mode: "install" | "uninstall" };
+  completed: { mode: "install" | "uninstall"; written: number; kept: number };
   snippetHeading: NoParams;
   snippetRules: NoParams;
   nonInteractive: NoParams;
@@ -29,9 +32,22 @@ export const AGENT_SETUP_CLI_TEXT: {
     "en-US": ({ conflict }) => `- Conflict: ${conflict}`,
   },
   conflictsFound: {
-    "zh-TW": () => "發現設定衝突，沒有任何項目會寫入；請先手動處理衝突後重試。",
+    "zh-TW": () => "發現整批衝突，沒有任何項目會寫入；請先手動處理衝突後重試。",
     "en-US": () =>
-      "Setup conflicts were found, so nothing will be written; resolve the conflicts by hand, then try again.",
+      "A conflict stops the whole run, so nothing will be written; resolve the conflicts by hand, then try again.",
+  },
+  keptLine: {
+    "zh-TW": ({ label, reason }) => `- 保留未動：${label}：${reason}`,
+    "en-US": ({ label, reason }) => `- Left untouched: ${label}: ${reason}`,
+  },
+  keptNotice: {
+    "zh-TW": ({ kept }) => `有 ${kept} 項因衝突保留未動；處理上列原因後重新執行。`,
+    "en-US": ({ kept }) =>
+      `${kept} item(s) are left untouched because of conflicts; resolve the reasons above, then run this again.`,
+  },
+  changedSincePreview: {
+    "zh-TW": () => "設定檔在預覽後已變更，沒有寫入任何檔案；請重新執行。",
+    "en-US": () => "The settings changed after the preview, so nothing was written; run this again.",
   },
   unsupportedArgument: {
     "zh-TW": ({ argument }) => `不支援的參數：${argument}`,
@@ -50,9 +66,21 @@ export const AGENT_SETUP_CLI_TEXT: {
     "en-US": ({ message }) => `Error: ${message}`,
   },
   completed: {
-    "zh-TW": ({ mode }) => (mode === "install" ? "Agent 設定完成。" : "Work Intelligence 設定已解除安裝。"),
-    "en-US": ({ mode }) =>
-      mode === "install" ? "Agent setup is complete." : "The Work Intelligence settings were uninstalled.",
+    "zh-TW": ({ mode, written, kept }) => {
+      if (kept) return `${mode === "install" ? "已寫入" : "已移除"} ${written} 項；${kept} 項保留未動：`;
+      if (mode === "uninstall" && !written) return "沒有需要移除的檔案；已清除安裝紀錄。";
+      return mode === "install"
+        ? `Agent 設定完成：已寫入 ${written} 項。`
+        : `Work Intelligence 設定已解除安裝：已移除 ${written} 項。`;
+    },
+    "en-US": ({ mode, written, kept }) => {
+      if (kept)
+        return `${mode === "install" ? "Written" : "Removed"}: ${written} item(s); left untouched: ${kept} item(s):`;
+      if (mode === "uninstall" && !written) return "No file needed removing; the install record was cleared.";
+      return mode === "install"
+        ? `Agent setup is complete: ${written} item(s) written.`
+        : `The Work Intelligence settings were uninstalled: ${written} item(s) removed.`;
+    },
   },
   snippetHeading: {
     "zh-TW": () => "可貼入其他專案的 AGENTS.md 或 CLAUDE.md：",

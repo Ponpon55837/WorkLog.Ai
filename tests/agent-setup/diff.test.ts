@@ -7,6 +7,7 @@ function planOf(...changes: [before: string | null, after: string | null][]): Ag
     language: "zh-TW",
     actions: [],
     conflicts: [],
+    units: [],
     findings: [],
     mutations: changes.map(([before, after], index) => ({
       path: `/home/synthetic/file-${index}.txt`,

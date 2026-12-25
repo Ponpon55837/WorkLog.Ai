@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  applyAgentSetupPlan,
   applyAgentSetupTransaction,
   commandForAgentHook,
   createAgentSetupPlan,
@@ -14,6 +15,7 @@ import {
 } from "@work-intelligence/agent-setup";
 import { writeAgentSetupJournal } from "../../packages/agent-setup/src/journal.js";
 import { createFixture, removeFixtures, writeJson, type SetupFixture } from "./fixture.js";
+import { allConflicts } from "./conflicts.js";
 
 const SHIM = "/opt/Work Intelligence/bin/work-intelligence-launcher";
 const WINDOWS_SHIM = "C:\\Users\\測試 使用者\\AppData\\Local\\Work Intelligence\\bin\\work-intelligence-launcher.cmd";
@@ -351,7 +353,7 @@ describe("undoAgentSetupOperation", () => {
     });
     const before = snapshot(fixture);
     const plan = createAgentSetupPlan(launcherOptions(fixture, [root]));
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     commit(fixture, plan);
     expect(readFileSync(fixture.paths.claudeSettings, "utf8")).toContain("my-notify.sh");
 
@@ -399,7 +401,7 @@ describe("undoAgentSetupOperation", () => {
     const before = snapshot(fixture);
     const options = launcherOptions(fixture, [root]);
     const plan = createAgentSetupPlan(options);
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(plan.adopted?.length).toBe(3);
     commit(fixture, plan);
     expect(readFileSync(fixture.paths.claudeJson, "utf8")).toContain(JSON.stringify(HOST_SHIM).slice(1, -1));
@@ -499,5 +501,32 @@ describe("undoAgentSetupOperation after an Agent rewrote its config", () => {
     expect(result.status).toBe("needs-manual-repair");
     expect(result.manualRepairPath).toBe(fixture.paths.claudeJson);
     expect(readFileSync(fixture.paths.claudeJson)).toEqual(edited);
+  });
+});
+
+describe("undo after another run has added to the install record", () => {
+  it("keeps the record of what it did not restore", () => {
+    const fixture = createFixture();
+    writeJson(fixture.paths.claudeJson, { mine: 1, mcpServers: { "work-intelligence": { command: "someone-else" } } });
+    commit(fixture);
+    writeJson(fixture.paths.claudeJson, { mine: 1 });
+    const later = createAgentSetupPlan(fixture.options);
+    expect(applyAgentSetupPlan(later).applied).toBe(true);
+
+    expect(undoAt(fixture).status).toBe("undone");
+
+    const record = JSON.parse(readFileSync(fixture.paths.manifest, "utf8")) as { components: { id: string }[] };
+    expect(record.components.map((entry) => entry.id).sort()).toEqual([
+      "claudeMcp",
+      "claudePreCompactHook",
+      "claudePreToolUseHook",
+      "claudeSessionStartHook",
+      "claudeStopHook",
+    ]);
+    const removal = createAgentSetupPlan(fixture.options, "uninstall");
+    expect(applyAgentSetupPlan(removal).applied).toBe(true);
+    expect(readFileSync(fixture.paths.claudeJson, "utf8")).not.toContain("launcher");
+    expect(readFileSync(fixture.paths.claudeSettings, "utf8")).not.toContain("finalize-reminder");
+    expect(existsSync(fixture.paths.manifest)).toBe(false);
   });
 });

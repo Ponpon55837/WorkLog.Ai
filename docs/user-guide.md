@@ -18,7 +18,7 @@ pnpm start
 
 預設在 <http://127.0.0.1:3210> 開啟 Web UI；REST API 也在同一個連接埠，例如 <http://127.0.0.1:3210/api/health>。終端機保持執行，按 `Ctrl+C` 停止。開發時才使用 `pnpm dev`；開發模式的 Web 使用 5966，API 使用 3210。
 
-第一次從 checkout 設定時，也可以執行 `pnpm bootstrap`，由它安裝相依套件、建置，並預覽 Agent 與登入自動啟動的設定。確認後才會寫入全域設定，完成後用 `pnpm start` 啟動。
+第一次從 checkout 設定時，也可以執行 `pnpm bootstrap`，由它安裝相依套件、建置，並預覽 Agent 與登入自動啟動的設定。確認後才會寫入全域設定，完成後用 `pnpm start` 啟動。Agent 設定有項目因衝突保留未動時，`pnpm bootstrap` 會說明並繼續後面的步驟；處理上方列出的原因後執行 `pnpm setup:agents`。
 
 第一次檢查環境可執行：
 
