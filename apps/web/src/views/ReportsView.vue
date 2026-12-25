@@ -2,8 +2,6 @@
 import { storeToRefs } from "pinia";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import {
-  PhArrowsIn,
-  PhArrowsOut,
   PhCaretDown,
   PhCaretLeft,
   PhCaretRight,
@@ -15,6 +13,7 @@ import {
   PhMagnifyingGlass,
 } from "@phosphor-icons/vue";
 import PageHeader from "../components/layout/PageHeader.vue";
+import ReaderFullButton from "../components/layout/ReaderFullButton.vue";
 import Workbench from "../components/layout/Workbench.vue";
 import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
 import ReportTruncationNotice from "../components/domain/ReportTruncationNotice.vue";
@@ -37,7 +36,7 @@ import UiSkeleton from "../components/ui/UiSkeleton.vue";
 import UiTextInput from "../components/ui/UiTextInput.vue";
 import { useMediaQuery } from "../composables/useMediaQuery";
 import { useReportsView } from "../composables/useReportsView";
-import { useReaderFull } from "../composables/useReaderDock";
+import { watchKeyHints } from "../composables/useShellKeys";
 import { useReportPresentationStore } from "../stores/report-presentation";
 import { useReportsStore } from "../stores/reports";
 import { useSessionsStore } from "../stores/sessions";
@@ -90,7 +89,6 @@ const { reportSynthesisSummary: summary } = storeToRefs(reportsStore);
 const { data: presentation, saving: presentationSaving } = storeToRefs(useReportPresentationStore());
 const { selectedDetail } = storeToRefs(useSessionsStore());
 const wide = useMediaQuery("(min-width: 768px)");
-const full = useReaderFull();
 const article = useTemplateRef<HTMLElement>("article");
 /** Held here, so changing chapters keeps the version the reader picked. */
 const reportVersion = ref<"agent" | "raw">("agent");
@@ -125,7 +123,7 @@ function stepChapter(step: -1 | 1): void {
   if (item) selectChapter(item.value);
 }
 
-/** J and K move between chapters, F reads full page, Esc leaves a chapter on a narrow screen. An open Session keeps them. */
+/** J and K move between chapters, Esc leaves a chapter on a narrow screen. An open Session keeps them. */
 function onKeydown(event: KeyboardEvent): void {
   const target = event.target as HTMLElement | null;
   if (
@@ -140,7 +138,6 @@ function onKeydown(event: KeyboardEvent): void {
   const key = event.key.toLowerCase();
   if (key === "j") stepChapter(1);
   else if (key === "k") stepChapter(-1);
-  else if (key === "f" && wide.value) full.value = !full.value;
   else if (key === "escape" && !wide.value && reading.value) closeChapter();
 }
 
@@ -184,15 +181,14 @@ watch(
   { flush: "post" },
 );
 
+watchKeyHints(() => ["step"]);
+
 onMounted(() => window.addEventListener("keydown", onKeydown));
-onBeforeUnmount(() => {
-  window.removeEventListener("keydown", onKeydown);
-  full.value = false;
-});
+onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 </script>
 
 <template>
-  <Workbench :reading="reading">
+  <Workbench :reading="reading" :fullable="Boolean(report)">
     <template #head>
       <PageHeader class="reports__header" :title="t('nav.reports')">
         <template #actions>
@@ -292,12 +288,7 @@ onBeforeUnmount(() => {
             :disabled="chapterIndex >= tabs.length - 1"
             @click="stepChapter(1)"
           />
-          <UiIconButton
-            v-if="wide"
-            :icon="full ? PhArrowsIn : PhArrowsOut"
-            :label="full ? t('session.exitFullPage') : t('session.fullPage')"
-            @click="full = !full"
-          />
+          <ReaderFullButton />
         </div>
         <div ref="article" class="reports__article">
           <p class="reports__kicker">{{ kicker }}</p>

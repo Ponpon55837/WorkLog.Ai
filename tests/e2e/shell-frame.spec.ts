@@ -110,8 +110,8 @@ test("F gives an open item the page and returns to the row, Esc included @cross-
 
 test("F works on a record opened over a page without columns, and Esc leaves it first", async ({ page, request }) => {
   const { tag, sessionIds } = await seed(request);
-  // Design change: Today has columns now, so it is not one of these pages; its docked record is covered below.
-  for (const path of ["/reports"]) {
+  // Design change: Today and the report have columns now, so Projects stands for the pages a record opens over.
+  for (const path of ["/projects"]) {
     await page.goto(`${path}?session=${sessionIds[0]}`);
     const panel = page.getByRole("dialog", { name: textIn("zh-TW", "session.sessionDetails") });
     await expect(panel).toContainText(tag);
