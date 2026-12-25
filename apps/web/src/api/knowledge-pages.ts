@@ -1,6 +1,7 @@
 import type {
   DeleteKnowledgePageResult,
   KnowledgePageListResult,
+  KnowledgePageSearchResult,
   KnowledgePageVersionCountResult,
   KnowledgePageVersionListResult,
   KnowledgePageVersionResult,
@@ -13,6 +14,7 @@ import { appendQuery, type ApiTransport } from "./transport";
 
 export interface KnowledgePagesApi {
   listKnowledgePages(projectRoot?: string, signal?: AbortSignal): Promise<KnowledgePageListResult>;
+  searchKnowledgePages(q: string, signal?: AbortSignal): Promise<KnowledgePageSearchResult>;
   requestKnowledgePageUpdate(
     input: RequestKnowledgePageUpdateInput,
     signal?: AbortSignal,
@@ -37,6 +39,10 @@ export function createKnowledgePagesApi(client: ApiTransport): KnowledgePagesApi
   return {
     listKnowledgePages(projectRoot?: string, signal?: AbortSignal) {
       return client.request<KnowledgePageListResult>(appendQuery("/api/knowledge-pages", { projectRoot }), { signal });
+    },
+
+    searchKnowledgePages(q: string, signal?: AbortSignal) {
+      return client.request<KnowledgePageSearchResult>(appendQuery("/api/knowledge-pages/search", { q }), { signal });
     },
 
     requestKnowledgePageUpdate(input: RequestKnowledgePageUpdateInput, signal?: AbortSignal) {

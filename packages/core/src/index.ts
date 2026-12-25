@@ -3308,6 +3308,10 @@ export interface KnowledgePageVersionRecord {
   createdAt: string;
 }
 
+export interface KnowledgePageSearchQuery {
+  q: string;
+}
+
 export interface KnowledgePageListQuery {
   projectRoot?: string;
   projectId?: string;
@@ -3513,6 +3517,32 @@ export type KnowledgePageSkippedResult = Refused & {
 
 export type KnowledgePageListResult =
   { outcome: "knowledge_pages"; items: KnowledgePageRecord[] } | KnowledgePageSkippedResult;
+
+export interface KnowledgePageSearchSection {
+  /** Position in the page at `version`. */
+  index: number;
+  heading: string;
+  headingUnique: boolean;
+  excerpt: string;
+}
+
+export interface KnowledgePageSearchItem {
+  pageId: string;
+  projectId: string;
+  projectName: string;
+  title: string;
+  version: number;
+  /** Every word of the query is in the title. */
+  titleMatched: boolean;
+  /** The best matching sections; empty only when `titleMatched`. */
+  sections: KnowledgePageSearchSection[];
+}
+
+export interface KnowledgePageSearchResult {
+  outcome: "knowledge_page_search";
+  items: KnowledgePageSearchItem[];
+  completeness: ScanCompleteness;
+}
 
 export type RequestKnowledgePageUpdateResult =
   | { outcome: "knowledge_page_update_requested"; page: KnowledgePageRecord; redactions?: RedactionSummary }

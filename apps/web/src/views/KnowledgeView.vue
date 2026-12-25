@@ -123,7 +123,7 @@ const { pendingCount, decisionsLoaded, decisionsError } = storeToRefs(decisionSt
 const { candidates, candidatesLoaded, knowledgeLoaded } = storeToRefs(knowledgeStore);
 const editorStore = useKnowledgeEditorStore();
 const projectsStore = useProjectsStore();
-const { trackedProjects } = storeToRefs(projectsStore);
+const { trackedProjects, projectsLoaded } = storeToRefs(projectsStore);
 const pagesStore = useKnowledgePagesStore();
 const { pages, pagesLoaded, openPageId } = storeToRefs(pagesStore);
 useRouteQuery("knowledgePage", openPageId, {
@@ -351,6 +351,12 @@ watch(
 watch([tab, isAgentView], ([value, agentView]) => agentReviewStore.setKnowledgeActive(value === "list" && agentView), {
   immediate: true,
 });
+
+watch(
+  () => !knowledgeProjectId.value || projectsLoaded.value,
+  (ready) => pagesStore.setScopeReady(ready),
+  { immediate: true },
+);
 
 watch(
   () => selectedProjectRoot.value,

@@ -26,6 +26,11 @@ export const KNOWLEDGE_PAGE_SPLIT_GUIDANCE =
   "Hint; keep saving. If a save is refused for size and dropping outdated text (done, overturned) is not enough, ask the user before a custom page (work_request_knowledge_page_update). Never trim true text.";
 const SPLIT_CANDIDATE_LIMIT = 3;
 
+/** A section keeps its identity across versions while its heading, compared this way, is there exactly once. */
+export function knowledgePageHeadingKey(heading: string): string {
+  return heading.trim().toLowerCase();
+}
+
 export function knowledgePageLimits(
   sections: ReadonlyArray<{ heading: string; content: string }>,
 ): KnowledgePageLimits {
