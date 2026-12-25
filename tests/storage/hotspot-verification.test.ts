@@ -42,7 +42,7 @@ const at = (milliseconds: number) => new Date(Date.UTC(2026, 0, 10) + millisecon
 const lower = (text: string) => text.normalize("NFC").toLowerCase();
 
 /** `passed`, `partial`, `failed` or `none`, as the page draws a Session. */
-function kindOf(json: string | null): "passed" | "partial" | "failed" | "none" {
+function kindOf(json: string | null): "passed" | "partial" | "failed" | "notRun" | "none" {
   let value: { status?: string; gaps?: unknown[] };
   try {
     value = JSON.parse(json ?? "null") ?? {};
@@ -50,6 +50,7 @@ function kindOf(json: string | null): "passed" | "partial" | "failed" | "none" {
     value = {};
   }
   if (value.status === "failed") return "failed";
+  if (value.status === "not_run") return "notRun";
   if (value.status !== "passed") return "none";
   return (value.gaps ?? []).length > 0 ? "partial" : "passed";
 }
@@ -135,6 +136,7 @@ describe("the verification of a hotspot's Sessions", () => {
        FROM sessions WHERE voided_at IS NULL`,
     ).map((row) => ({ ...row, files: JSON.parse(row.files) as string[] }));
     let partial = 0;
+    let notRun = 0;
     for (const groupBy of ["file", "directory"] as const) {
       for (const q of [undefined, "A.TS", "src", "a_b", "%", "Cafe\u0301", "src\\deep", "nowhere"]) {
         for (const from of [FROM, "2026-01-08"]) {
@@ -152,6 +154,7 @@ describe("the verification of a hotspot's Sessions", () => {
           const count = (kinds: string[], kind: string) => kinds.filter((each) => each === kind).length;
           const got = answer({ groupBy, from, limit: 100, ...(q === undefined ? {} : { q }) }).items;
           partial += got.reduce((sum, item) => sum + item.partialCount!, 0);
+          notRun += got.reduce((sum, item) => sum + item.notRunCount, 0);
           expect(
             new Map(
               got.map((item) => [
@@ -160,7 +163,9 @@ describe("the verification of a hotspot's Sessions", () => {
                   passed: item.passedCount,
                   partial: item.partialCount,
                   failed: item.failedCount,
-                  none: item.sessionCount - item.passedCount! - item.partialCount! - item.failedCount,
+                  notRun: item.notRunCount,
+                  none:
+                    item.sessionCount - item.passedCount! - item.partialCount! - item.failedCount - item.notRunCount,
                 },
               ]),
             ),
@@ -173,6 +178,7 @@ describe("the verification of a hotspot's Sessions", () => {
                   passed: count(kinds, "passed"),
                   partial: count(kinds, "partial"),
                   failed: count(kinds, "failed"),
+                  notRun: count(kinds, "notRun"),
                   none: count(kinds, "none"),
                 },
               ]),
@@ -182,6 +188,7 @@ describe("the verification of a hotspot's Sessions", () => {
       }
     }
     expect(partial).toBeGreaterThan(5);
+    expect(notRun).toBeGreaterThan(5);
   });
 
   it("is told of each listed Session, a pass with gaps apart from a pass", () => {
@@ -265,6 +272,20 @@ describe("what was done to a hotspot's file", () => {
     ],
   ])("tells %s", (_, files, changes, expected) => {
     expect(changeIn(files, changes)).toBe(expected);
+  });
+
+  // The limit is on the stored bytes: a list of exactly that many is read, one more is not.
+  it.each([
+    [65_536, "added"],
+    [65_537, undefined],
+  ])("reads a change list of %i bytes as %s", (bytes, expected) => {
+    const list = (padding: number) => [
+      { path: "a.ts", status: "added" },
+      { path: "x".repeat(padding), status: "added" },
+    ];
+    const changes = list(bytes - Buffer.byteLength(JSON.stringify(list(0))));
+    expect(Buffer.byteLength(JSON.stringify(changes))).toBe(bytes);
+    expect(changeIn(["a.ts"], changes)).toBe(expected);
   });
 
   it("is not told of a folder", () => {
