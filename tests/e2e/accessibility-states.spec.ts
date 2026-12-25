@@ -122,6 +122,7 @@ test("searches Sessions from a palette that mounts already open", async ({ page 
     await route.continue();
   });
   await page.goto("/dashboard");
+  await expect(page.locator(".workbench__find")).toBeVisible();
   await page.getByRole("button", { name: textIn("zh-TW", "layout.searchSessionsKnowledgeOrJump") }).click();
   releaseOverlays();
   const palette = page.getByRole("dialog", { name: textIn("zh-TW", "common.searchOrJumpToA") });
@@ -145,6 +146,7 @@ for (const locale of locales) {
       // state made this test four whole-page scans long.
       const paletteScope = ".palette__backdrop";
       await page.goto("/dashboard");
+      await expect(page.locator(".workbench__find")).toBeVisible();
       const searchName = textIn(locale, "layout.searchSessionsKnowledgeOrJump");
       await page.getByRole("button", { name: searchName }).click();
       // Scoped to the palette dialog: the Sessions "per page" select is a combobox too.
@@ -279,6 +281,7 @@ for (const locale of locales) {
     // Never answered, so the palette stays in the searching state for the scan.
     await page.route("**/api/sessions?*q=*", () => undefined);
     await page.goto("/dashboard");
+    await expect(page.locator(".workbench__find")).toBeVisible();
     await page.getByRole("button", { name: textIn(locale, "layout.searchSessionsKnowledgeOrJump") }).click();
     const palette = page.getByRole("dialog", { name: textIn(locale, "common.searchOrJumpToA") });
     await palette.getByRole("combobox").fill("orchard");
