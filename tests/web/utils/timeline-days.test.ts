@@ -24,7 +24,7 @@ const timeline: Timeline = {
   links: [],
   completeness: { state: "complete" },
   totals: {
-    days: [{ date: "2031-03-02", sessions: 9, passed: 4, failed: 2, partial: 3 }],
+    days: [{ date: "2031-03-02", sessions: 9, passed: 4, failed: 2, partial: 3, inProgress: 1 }],
     completedAfterRange: { sessions: 0, passed: 0, failed: 0, partial: 0 },
     knowledgeEvents: { created: 2, confirmed: 0, contradicted: 0, superseded: 0 },
   },
@@ -41,17 +41,22 @@ describe("timelineDayStacks", () => {
   });
 
   it("counts a pass with gaps once, as partly verified, from the totals of the whole range", () => {
-    expect(timelineDayStacks(timeline)[1]).toMatchObject({ passed: 1, partial: 3, failed: 2, unverified: 3 });
+    const day = timelineDayStacks(timeline)[1]!;
+    expect(day).toMatchObject({ passed: 1, partial: 3, failed: 2, unverified: 2, inProgress: 1 });
+    expect(day.passed + day.partial + day.failed + day.unverified + day.inProgress).toBe(day.total);
   });
 
   it("names what was not verified from the loaded rows and says how many are not loaded", () => {
     expect(timelineDayStacks(timeline)[1]).toMatchObject({
-      unverifiedStatuses: [
-        { status: "in_progress", count: 1 },
-        { status: "not_run", count: 1 },
-      ],
+      unverifiedStatuses: [{ status: "not_run", count: 1 }],
       unverifiedUnread: 1,
     });
+  });
+
+  it("does not call work in progress unverified, also when its page is not loaded", () => {
+    const days = [{ date: "2031-03-01", sessions: 2, passed: 0, failed: 0, partial: 0, inProgress: 2 }];
+    const [first] = timelineDayStacks({ ...timeline, totals: { ...timeline.totals!, days } });
+    expect(first).toMatchObject({ inProgress: 2, unverified: 0, unverifiedStatuses: [], unverifiedUnread: 0 });
   });
 
   it("marks each kind of Knowledge event once, on its own day", () => {

@@ -13,7 +13,9 @@ export interface TimelineDayStack {
   passed: number;
   partial: number;
   failed: number;
-  /** In progress, not run and not supplied: nothing was verified. */
+  /** Still in progress: it has no result yet, so it is not counted as unverified. */
+  inProgress: number;
+  /** Not run and not supplied: finished with nothing verified. */
   unverified: number;
   /** The actual status of the unverified Sessions read so far. */
   unverifiedStatuses: { status: ReportVerificationStatus; count: number }[];
@@ -22,7 +24,7 @@ export interface TimelineDayStack {
   eventKinds: TimelineKnowledgeEventKind[];
 }
 
-const unverifiedOrder: ReportVerificationStatus[] = ["in_progress", "not_run", "not_supplied"];
+const unverifiedOrder: ReportVerificationStatus[] = ["not_run", "not_supplied"];
 
 /** The local day of a record. */
 export function timelineDate(at: string): string {
@@ -57,7 +59,8 @@ export function timelineDayStacks(
     const date = toDateInputValue(cursor);
     const counts = totals.get(date);
     const total = counts?.sessions ?? 0;
-    const unverified = total - (counts?.passed ?? 0) - (counts?.failed ?? 0);
+    const inProgress = counts?.inProgress ?? 0;
+    const unverified = total - (counts?.passed ?? 0) - (counts?.failed ?? 0) - inProgress;
     const loaded = sessions.get(date) ?? [];
     const unverifiedStatuses = unverifiedOrder.flatMap((status) => {
       const count = loaded.filter((session) => session.verificationStatus === status).length;
@@ -69,6 +72,7 @@ export function timelineDayStacks(
       passed: (counts?.passed ?? 0) - (counts?.partial ?? 0),
       partial: counts?.partial ?? 0,
       failed: counts?.failed ?? 0,
+      inProgress,
       unverified,
       unverifiedStatuses,
       unverifiedUnread: Math.max(0, unverified - unverifiedStatuses.reduce((sum, entry) => sum + entry.count, 0)),
