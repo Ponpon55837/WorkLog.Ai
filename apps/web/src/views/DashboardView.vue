@@ -1,356 +1,468 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
+import { useRoute } from "vue-router";
 import { storeToRefs } from "pinia";
-import {
-  PhArrowRight,
-  PhChartBar,
-  PhCheckCircle,
-  PhFolder,
-  PhTray,
-  PhShieldCheck,
-  PhClockCounterClockwise,
-} from "@phosphor-icons/vue";
-import type { WorkSessionRecord } from "@work-intelligence/core";
-import PageHeader from "../components/layout/PageHeader.vue";
+import { PhArrowRight, PhChartBar, PhCheckCircle, PhMagnifyingGlass } from "@phosphor-icons/vue";
+import type { AttentionItem, UpdateAttentionPreference, WorkSessionRecord } from "@work-intelligence/core";
+import { ATTENTION_KINDS } from "@work-intelligence/core";
+import Workbench from "../components/layout/Workbench.vue";
+import { openSearchKey } from "../components/layout/navigation";
 import AttentionBox from "../components/domain/AttentionBox.vue";
-import ActivityHeatmap from "../components/domain/ActivityHeatmap.vue";
-import DashboardCycle from "../components/domain/DashboardCycle.vue";
-import DashboardInsights from "../components/domain/DashboardInsights.vue";
+import AttentionReader from "../components/domain/AttentionReader.vue";
 import FirstRunChecklist from "../components/domain/FirstRunChecklist.vue";
-import SessionRow from "../components/domain/SessionRow.vue";
-import StatusLabel from "../components/domain/StatusLabel.vue";
-import VerificationBreakdown from "../components/domain/VerificationBreakdown.vue";
-import UiBox from "../components/ui/UiBox.vue";
-import UiBoxRow from "../components/ui/UiBoxRow.vue";
-import UiBoxTitle from "../components/ui/UiBoxTitle.vue";
+import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
+import TodayOverview from "../components/domain/TodayOverview.vue";
+import TodayRow from "../components/domain/TodayRow.vue";
+import TodayWeek from "../components/domain/TodayWeek.vue";
 import UiButton from "../components/ui/UiButton.vue";
 import UiEmptyState from "../components/ui/UiEmptyState.vue";
 import UiFlash from "../components/ui/UiFlash.vue";
-import UiSkeleton from "../components/ui/UiSkeleton.vue";
-import UiSparkline from "../components/ui/UiSparkline.vue";
-import UiSplitLayout from "../components/ui/UiSplitLayout.vue";
-import UiStatCard from "../components/ui/UiStatCard.vue";
-import UiStatGrid from "../components/ui/UiStatGrid.vue";
-import VirtualList from "../components/VirtualList.vue";
+import UiIconButton from "../components/ui/UiIconButton.vue";
+import UiPagination from "../components/ui/UiPagination.vue";
+import { useDecisionReview } from "../composables/useDecisionReview";
+import { useMediaQuery } from "../composables/useMediaQuery";
+import { enumQuery, pageQuery, stringQuery, useRouteQuery } from "../composables/useRouteQuery";
+import { useToast } from "../composables/useToast";
 import { router } from "../router";
 import { useActivityStore } from "../stores/activity";
-import { useDashboardStore } from "../stores/dashboard";
+import { useAttentionStore } from "../stores/attention";
 import { useProjectsStore } from "../stores/projects";
 import { useSessionsStore } from "../stores/sessions";
 import { useSystemStatusStore } from "../stores/system-status";
 import { useTodayStore } from "../stores/today";
-import { formatRelative, localDate } from "../utils/format";
-import { trackingStatus } from "../utils/status";
-import { weeklySessionTotals } from "../utils/week-trend";
+import { isWaitingForAgent } from "../utils/attention";
+import { errorMessage, formatClock, formatReadableSummary, localDate } from "../utils/format";
+import type { ListPageSize } from "../utils/labels";
+import { sessionVerificationVisual } from "../utils/status";
+import { completedToday, weekTotal } from "../utils/today";
 import { intlLocale, t } from "../i18n";
 
+// The overview read returns this many of the newest records.
+const RECENT_LIMIT = 6;
+const sizeOptions: readonly { value: ListPageSize; label: string }[] = [
+  { value: 10, label: "10" },
+  { value: 20, label: "20" },
+  { value: 50, label: "50" },
+];
+
+const route = useRoute();
+const openSearch = inject(openSearchKey, null);
 const projectsStore = useProjectsStore();
-const { dashboard, dashboardLoaded, projects, projectsLoaded, recentSessions, initialDataReady } =
-  storeToRefs(projectsStore);
-const dashboardStore = useDashboardStore();
-const {
-  weekReport,
-  weekReportLoaded,
-  weekReportFailed,
-  weekVerification,
-  attentionCount,
-  attentionComplete,
-  attentionFailed,
-  attentionLoaded,
-} = storeToRefs(dashboardStore);
+const { dashboard, projects, recentSessions, initialDataReady } = storeToRefs(projectsStore);
 const activityStore = useActivityStore();
 const { days: activityDays, activityLoaded, activityError } = storeToRefs(activityStore);
+const attentionStore = useAttentionStore();
+const { projectId, kind, view, page, pageSize, result, items, loaded, saving, openDecisionRequestAt } =
+  storeToRefs(attentionStore);
 const sessionsStore = useSessionsStore();
-const { openSessionDetail } = sessionsStore;
+const { selectedDetail } = storeToRefs(sessionsStore);
 const systemStatusStore = useSystemStatusStore();
-const { today } = storeToRefs(useTodayStore());
 const { systemStatus, systemStatusLoading, systemStatusError } = storeToRefs(systemStatusStore);
+const { today } = storeToRefs(useTodayStore());
+const { showToast } = useToast();
+const { isReviewing, review } = useDecisionReview();
+const wide = useMediaQuery("(min-width: 768px)");
+useRouteQuery("attentionView", view, enumQuery(["visible", "suppressed"], "visible"));
+useRouteQuery("attentionProject", projectId, stringQuery());
+useRouteQuery("attentionKind", kind, enumQuery(["", ...ATTENTION_KINDS], ""));
+useRouteQuery("attentionPage", page, pageQuery());
+useRouteQuery("attentionSize", pageSize, enumQuery<ListPageSize>([10, 20, 50], 10));
 
-const attentionBox = ref<InstanceType<typeof AttentionBox> | null>(null);
+const attentionBox = useTemplateRef<InstanceType<typeof AttentionBox>>("attentionBox");
+const openGroupIds = ref<string[]>([]);
+const rows = ref<AttentionItem[]>([]);
+const selectedId = ref<string | null>(null);
+// The record stays on screen when the list moves it off the page; it goes only when the reader acts on it.
+const lastSelected = ref<AttentionItem | null>(null);
+const dismissed = ref(false);
+const overview = ref(false);
+const reading = ref(false);
+const actionError = ref("");
 
-// Where the box sits is decided once, when the first count arrives, so it is never remounted afterwards.
-const attentionPlaced = ref(false);
-const attentionFirst = ref(false);
-
-const pausedCount = computed(() => projects.value.filter((project) => project.status === "paused").length);
-const visibleProjects = computed(() =>
-  [...projects.value].sort((a, b) => Number(b.status === "tracked") - Number(a.status === "tracked")).slice(0, 6),
-);
-const todayText = computed(() =>
-  new Intl.DateTimeFormat(intlLocale(), { dateStyle: "full" }).format(localDate(today.value)),
-);
-const TREND_WEEKS = 8;
-const weekTrend = computed(() => weeklySessionTotals(activityDays.value, localDate(today.value), TREND_WEEKS));
-const weekTrendLabel = computed(() =>
-  t("dashboard.sessionsCompletedPerWeek", { values: weekTrend.value.join(t("session.comma")) }),
-);
-const weekDelta = computed(() => {
-  const comparison = weekReport.value?.comparison.sessions;
-  if (!comparison) {
-    return undefined;
-  }
-  const text =
-    comparison.direction === "flat"
-      ? t("dashboard.sameAsLastWeek")
-      : t("dashboard.vsLastWeek", { value: Math.abs(comparison.delta) });
-  return { direction: comparison.direction, text };
-});
-
-const attentionFoot = computed(() =>
-  attentionComplete.value
-    ? t("attention.waitingForYou", { count: attentionCount.value ?? 0 })
-    : t("attention.waitingForYouAtLeast", { count: attentionCount.value ?? 0 }),
+const todayHeading = computed(() =>
+  t("dashboard.todayHeading", {
+    date: new Intl.DateTimeFormat(intlLocale(), { month: "long", day: "numeric" }).format(localDate(today.value)),
+  }),
 );
 const showFirstRunChecklist = computed(
   () => initialDataReady.value && (dashboard.value.trackedProjects === 0 || dashboard.value.finalizedSessions === 0),
 );
+const done = computed(() => completedToday(recentSessions.value, today.value, projectId.value, RECENT_LIMIT));
+const weekSessions = computed(() => weekTotal(activityDays.value, localDate(today.value)));
+const weekLink = computed(() => ({ name: "reports", query: { period: "week" } }));
+const selectedItem = computed(() => items.value.find((item) => item.id === selectedId.value) ?? lastSelected.value);
+const position = computed(() => rows.value.findIndex((item) => item.id === selectedId.value) + 1);
+const openSessionId = computed(() => selectedDetail.value?.session.id);
+
+function select(item: AttentionItem): void {
+  if (openSessionId.value) sessionsStore.dismissSessionDetail();
+  selectedId.value = item.id;
+  lastSelected.value = item;
+  dismissed.value = false;
+  overview.value = false;
+  reading.value = true;
+}
 
 function openSession(session: WorkSessionRecord): void {
-  void openSessionDetail(session.id, {
-    origin: { kind: "list", ids: recentSessions.value.map((item) => item.id) },
+  overview.value = false;
+  void sessionsStore.openSessionDetail(session.id, {
+    origin: { kind: "list", ids: done.value.sessions.map((item) => item.id) },
   });
 }
 
-async function openDayReport(date: string): Promise<void> {
-  await router.push({ name: "reports", query: { period: "day", date } });
+function showOverview(): void {
+  if (openSessionId.value) sessionsStore.dismissSessionDetail();
+  overview.value = true;
+  reading.value = true;
 }
 
+async function focusRow(id: string | null): Promise<void> {
+  await nextTick();
+  if (!id) return;
+  document.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"] button`)?.focus();
+}
+
+async function backToList(): Promise<void> {
+  const id = selectedId.value;
+  overview.value = false;
+  reading.value = false;
+  await focusRow(id);
+}
+
+async function revealAttention(): Promise<void> {
+  overview.value = false;
+  reading.value = false;
+  await nextTick();
+  attentionBox.value?.reveal();
+}
+
+function step(delta: number): void {
+  const next = rows.value[position.value - 1 + delta];
+  if (next && position.value) select(next);
+}
+
+/** The row that takes over from the one about to leave the list. */
+function neighbor(): AttentionItem | undefined {
+  return position.value ? (rows.value[position.value] ?? rows.value[position.value - 2]) : undefined;
+}
+
+function moveTo(next: AttentionItem | undefined): void {
+  selectedId.value = next?.id ?? null;
+  lastSelected.value = next ?? null;
+  if (!next) reading.value = false;
+}
+
+async function reviewItem(item: AttentionItem, reviewStatus: "confirmed" | "rejected"): Promise<void> {
+  const next = item.id === selectedId.value ? neighbor() : undefined;
+  const applied = await review({ id: item.sourceId, projectId: item.projectId }, reviewStatus);
+  if (applied && item.id === selectedId.value) moveTo(next);
+}
+
+async function changePreference(item: AttentionItem, action: UpdateAttentionPreference["action"]): Promise<void> {
+  if (!item.projectId || !item.preference || saving.value) return;
+  const next = neighbor();
+  actionError.value = "";
+  try {
+    await attentionStore.setPreference({
+      projectId: item.projectId,
+      kind: item.kind,
+      sourceId: item.sourceId,
+      sourceRevision: item.sourceRevision,
+      expectedRevision: item.preference.revision,
+      action,
+    });
+    showToast(t("attention.preferenceSaved"), "success");
+    // The only pointer stays on screen: nothing takes its place, and the reader says when it has left the list.
+    if (next) moveTo(next);
+  } catch (error) {
+    actionError.value = errorMessage(error, t("attention.preferenceFailed"));
+  }
+}
+
+function retryPreference(): void {
+  void attentionStore.reload();
+  actionError.value = "";
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || openSessionId.value) return;
+  const target = event.target as HTMLElement | null;
+  if (
+    target?.closest("input, textarea, select, [contenteditable='true'], [role='menu']") ||
+    document.body.classList.contains("modal-open")
+  )
+    return;
+  if (event.key === "j" || event.key === "k") {
+    step(event.key === "j" ? 1 : -1);
+    void focusRow(selectedId.value);
+  } else if (event.key === "Escape" && overview.value) {
+    void backToList();
+  } else if (event.key === "Escape" && selectedId.value) {
+    const id = selectedId.value;
+    moveTo(undefined);
+    dismissed.value = true;
+    void focusRow(id);
+  }
+}
+
+// A wide screen opens the first pointer without putting it in the address. A first run keeps the reader for its steps.
 watch(
-  [attentionLoaded, attentionFailed],
-  ([loaded, failed]) => {
-    if (attentionPlaced.value || !(loaded || failed)) return;
-    attentionPlaced.value = true;
-    attentionFirst.value = (attentionCount.value ?? 0) > 0;
+  [rows, wide, loaded, initialDataReady, showFirstRunChecklist],
+  () => {
+    if (selectedId.value || dismissed.value || !wide.value || !rows.value[0]) return;
+    if (!initialDataReady.value || showFirstRunChecklist.value) return;
+    selectedId.value = rows.value[0].id;
+    lastSelected.value = rows.value[0];
   },
   { immediate: true },
 );
+watch(items, () => {
+  const current = items.value.find((item) => item.id === selectedId.value);
+  if (current) lastSelected.value = current;
+});
+// Back/forward restores the complete URL, while a user filter change starts at page one.
+watch([projectId, kind, view, pageSize], () => {
+  if (
+    (route.query.attentionProject ?? "") !== projectId.value ||
+    (route.query.attentionKind ?? "") !== kind.value ||
+    (route.query.attentionView ?? "visible") !== view.value ||
+    Number(route.query.attentionSize ?? 10) !== Number(pageSize.value)
+  )
+    page.value = 1;
+});
+watch([projectId, kind, view, page, pageSize], () => {
+  openGroupIds.value = [];
+  moveTo(undefined);
+  dismissed.value = false;
+});
 watch(showFirstRunChecklist, (visible) => systemStatusStore.setSystemStatusActive(visible), { immediate: true });
 
-onMounted(() => activityStore.setActive(true));
+onMounted(() => {
+  activityStore.setActive(true);
+  attentionStore.setActive(true);
+  window.addEventListener("keydown", onKeydown);
+});
 onBeforeUnmount(() => {
   activityStore.setActive(false);
+  attentionStore.setActive(false);
   systemStatusStore.setSystemStatusActive(false);
+  window.removeEventListener("keydown", onKeydown);
 });
 </script>
 
 <template>
-  <PageHeader
-    :description="t('dashboard.projectsTracked', { today: todayText, trackedProjects: dashboard.trackedProjects })"
-  >
-    <template #actions>
-      <UiButton :icon="PhChartBar" :to="{ name: 'reports' }">{{ t("dashboard.thisWeekSReport") }}</UiButton>
-      <UiButton :icon="PhClockCounterClockwise" :to="{ name: 'sessions' }">{{ t("dashboard.allSessions") }}</UiButton>
-    </template>
-  </PageHeader>
-
-  <FirstRunChecklist
-    v-if="showFirstRunChecklist"
-    class="dashboard__first-run"
-    :has-project="projects.length > 0"
-    :has-tracked-project="dashboard.trackedProjects > 0"
-    :has-session="dashboard.finalizedSessions > 0"
-    :agent-connections="systemStatus?.agents ?? null"
-    :agent-status-loading="systemStatusLoading"
-    :agent-status-error="systemStatusError"
-    :desktop-managed="systemStatus?.desktop?.managed === true"
-  />
-
-  <UiBox class="dashboard__activity" data-testid="dashboard-activity">
-    <template #header>
-      <UiBoxTitle :title="t('dashboard.activityTitle')" />
-    </template>
-    <UiFlash v-if="activityError" tone="danger">
-      {{ activityError }}
-      <template #actions
-        ><UiButton size="sm" @click="activityStore.reloadActivity()">{{ t("common.retry") }}</UiButton></template
-      >
-    </UiFlash>
-    <UiSkeleton v-else-if="!activityLoaded" variant="text" :count="3" :label="t('dashboard.activityLoading')" />
-    <ActivityHeatmap v-else :days="activityDays" @select="openDayReport" />
-  </UiBox>
-
-  <AttentionBox v-if="attentionPlaced && attentionFirst" ref="attentionBox" class="dashboard__attention" />
-
-  <DashboardCycle class="dashboard__cycle" />
-
-  <UiStatGrid class="dashboard__stats">
-    <UiStatCard
-      featured
-      :label="t('dashboard.sessionsCompletedThisWeek')"
-      :icon="PhCheckCircle"
-      :value="
-        weekReportFailed
-          ? t('attention.unavailable')
-          : weekReportLoaded
-            ? (weekReport?.totals.sessions ?? 0)
-            : t('attention.loadingShort')
-      "
-      :delta="weekDelta"
-      :foot="t('dashboard.notTheSameAsGit', { finalizedSessions: dashboard.finalizedSessions })"
-    >
-      <UiSparkline v-if="activityLoaded && !activityError" size="lg" :values="weekTrend" :label="weekTrendLabel" />
-    </UiStatCard>
-    <UiStatCard
-      :label="t('dashboard.verificationThisWeek')"
-      :icon="PhShieldCheck"
-      :value="
-        weekReportFailed
-          ? t('attention.unavailable')
-          : weekReportLoaded
-            ? weekVerification.passed
-            : t('attention.loadingShort')
-      "
-      :suffix="weekReportLoaded ? t('dashboard.passed', { total: weekVerification.total }) : undefined"
-    >
-      <VerificationBreakdown v-if="weekReportLoaded" :counts="weekVerification" />
-    </UiStatCard>
-    <UiStatCard
-      :label="t('common.trackedProjects')"
-      :icon="PhFolder"
-      :value="dashboard.trackedProjects"
-      :foot="`${t('dashboard.explicitOptIn')}${pausedCount ? t('dashboard.paused', { pausedCount }) : ''}`"
-    />
-    <UiStatCard
-      :label="t('common.pending')"
-      :icon="PhTray"
-      :value="
-        attentionFailed
-          ? t('attention.unavailable')
-          : attentionLoaded
-            ? (attentionCount ?? t('attention.unavailable'))
-            : t('attention.loadingShort')
-      "
-      :value-tone="attentionCount ? 'attention' : undefined"
-      :foot="attentionFoot"
-      :action-title="t('attention.jumpToNeedsAttention')"
-      @select="attentionBox?.reveal()"
-    />
-  </UiStatGrid>
-
-  <DashboardInsights class="dashboard__insights" />
-
-  <UiSplitLayout>
-    <template #main>
-      <AttentionBox v-if="attentionPlaced && !attentionFirst" ref="attentionBox" />
-
-      <UiBox>
-        <template #header>
-          <UiBoxTitle :title="t('dashboard.recentlyCompletedWork')" />
-          <UiButton size="sm" variant="invisible" :trailing-icon="PhArrowRight" :to="{ name: 'sessions' }">{{
-            t("dashboard.viewAll")
-          }}</UiButton>
-        </template>
-        <UiEmptyState
-          v-if="dashboardLoaded && recentSessions.length === 0"
-          compact
-          :icon="PhClockCounterClockwise"
-          :title="t('common.noWorkRecordsYet')"
-          :description="t('dashboard.addAProjectOnThe')"
-        >
-          <template #action
-            ><UiButton :to="{ name: 'projects' }">{{ t("dashboard.goToProjects") }}</UiButton></template
-          >
-        </UiEmptyState>
-        <VirtualList
-          v-else-if="recentSessions.length > 0"
-          :items="recentSessions"
-          :item-key="(item) => item.id"
-          :enabled="recentSessions.length > 5"
-          :estimate-item-height="112"
-          max-height="min(40vh, 360px)"
-          grow-to-viewport
-          :label="t('dashboard.recentlyCompletedWorkList')"
-        >
-          <template #default="{ item: session }">
-            <SessionRow :session="session" @open="openSession" />
-          </template>
-        </VirtualList>
-      </UiBox>
-    </template>
-
-    <template #aside>
-      <UiBox>
-        <template #header>
-          <UiBoxTitle :title="t('dashboard.projectStatus')" />
-          <UiButton size="sm" variant="invisible" :to="{ name: 'projects' }">{{ t("dashboard.manage") }}</UiButton>
-        </template>
-        <UiEmptyState
-          v-if="projectsLoaded && projects.length === 0"
-          compact
-          :icon="PhFolder"
-          :title="t('dashboard.noProjectsYet')"
+  <Workbench :reading="reading" :reader-label="t('dashboard.readerLabel')">
+    <template #head>
+      <div class="today__heading">
+        <h1>{{ todayHeading }}</h1>
+        <ProjectFilterSelect v-model="projectId" />
+        <UiIconButton
+          v-if="openSearch && !wide"
+          :icon="PhMagnifyingGlass"
+          :label="t('layout.searchSessionsKnowledgeOrJump')"
+          @click="openSearch"
         />
-        <VirtualList
-          v-else-if="projects.length > 0"
-          :items="visibleProjects"
-          :item-key="(item) => item.id"
-          :enabled="visibleProjects.length > 5"
-          :estimate-item-height="96"
-          max-height="min(48vh, 520px)"
-          grow-to-viewport
-          :label="t('dashboard.projectStatusList')"
+      </div>
+      <UiFlash v-if="activityError" tone="danger">
+        {{ activityError }}
+        <template #actions
+          ><UiButton size="sm" @click="activityStore.reloadActivity()">{{ t("common.retry") }}</UiButton></template
         >
-          <template #default="{ item: project }">
-            <UiBoxRow :title="project.name">
-              <template #leading
-                ><component :is="trackingStatus[project.status].icon" :size="18" aria-hidden="true"
-              /></template>
-              <template #meta
-                ><code class="dashboard__path">{{ project.rootPath }}</code></template
-              >
-              <div class="dashboard__project-meta">
-                {{
-                  project.lastIngestedAt
-                    ? t("dashboard.lastWritten", { value: formatRelative(project.lastIngestedAt) })
-                    : t("common.updated", { value: formatRelative(project.updatedAt) })
-                }}
-              </div>
-              <template #trailing><StatusLabel :status="trackingStatus[project.status]" :show-icon="false" /></template>
-            </UiBoxRow>
-          </template>
-        </VirtualList>
-      </UiBox>
+      </UiFlash>
+      <TodayWeek
+        :days="activityDays"
+        :today="today"
+        :known="activityLoaded && !activityError"
+        @select="router.push({ name: 'reports', query: { period: 'day', date: $event } })"
+      />
     </template>
-  </UiSplitLayout>
+
+    <FirstRunChecklist
+      v-if="showFirstRunChecklist && !wide"
+      :has-project="projects.length > 0"
+      :has-tracked-project="dashboard.trackedProjects > 0"
+      :has-session="dashboard.finalizedSessions > 0"
+      :agent-connections="systemStatus?.agents ?? null"
+      :agent-status-loading="systemStatusLoading"
+      :agent-status-error="systemStatusError"
+      :desktop-managed="systemStatus?.desktop?.managed === true"
+    />
+    <AttentionBox
+      ref="attentionBox"
+      v-model:open-group-ids="openGroupIds"
+      :selected-id="openSessionId || overview ? null : selectedId"
+      :card="!wide"
+      :reviewing="isReviewing"
+      @select="select"
+      @review="reviewItem"
+      @rows="rows = $event"
+    />
+
+    <section v-if="done.sessions.length || done.truncated" class="today__done">
+      <div class="today__group">
+        <h2>{{ t("dashboard.completedToday") }}</h2>
+        <UiButton size="sm" variant="invisible" :trailing-icon="PhArrowRight" :to="{ name: 'sessions' }">{{
+          t("dashboard.viewAll")
+        }}</UiButton>
+      </div>
+      <ul v-if="done.sessions.length" :aria-label="t('dashboard.completedTodayList')">
+        <li v-for="session in done.sessions" :key="session.id" :data-row="session.id" data-testid="session-row">
+          <TodayRow
+            :icon="sessionVerificationVisual(session).icon ?? PhCheckCircle"
+            :icon-label="`Verification ${sessionVerificationVisual(session).label}`"
+            :icon-tone="sessionVerificationVisual(session).tone"
+            :title="session.title"
+            :sub="
+              [
+                session.projectName,
+                session.workSummary?.outcomes[0] ?? formatReadableSummary(session.summary).split('\n')[0],
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            "
+            :side="formatClock(session.completedAt)"
+            :selected="openSessionId === session.id"
+            @select="openSession(session)"
+          />
+        </li>
+      </ul>
+      <p v-if="done.truncated" class="today__note">
+        {{ t("dashboard.completedTodayPartial", { count: RECENT_LIMIT }) }}
+      </p>
+    </section>
+
+    <template #foot>
+      <UiPagination
+        v-if="loaded && result && result.pageInfo.totalPages > 1"
+        v-model:page-size="pageSize"
+        :page-info="result.pageInfo"
+        :size-label="t('attention.perPage')"
+        :page-size-options="sizeOptions"
+        @page="page = $event"
+      />
+      <div class="today__foot">
+        <RouterLink v-if="activityLoaded && !activityError" class="today__week-link" :to="weekLink">
+          <span>{{
+            t(projectId ? "dashboard.weekTotalAllProjects" : "dashboard.weekTotal", { count: weekSessions })
+          }}</span>
+          <component :is="PhArrowRight" :size="18" aria-hidden="true" />
+        </RouterLink>
+        <UiIconButton
+          class="today__overview"
+          :icon="PhChartBar"
+          :label="t('dashboard.openOverview')"
+          size="sm"
+          :aria-expanded="overview"
+          @click="showOverview"
+        />
+      </div>
+    </template>
+
+    <template #reader>
+      <template v-if="overview">
+        <UiButton v-if="!wide" variant="invisible" @click="backToList">{{ t("attention.backToList") }}</UiButton>
+        <TodayOverview @close="backToList" @attention="revealAttention" />
+      </template>
+      <AttentionReader
+        v-else-if="selectedItem && selectedId"
+        :item="selectedItem"
+        :view="view"
+        :waiting="isWaitingForAgent(selectedItem, openDecisionRequestAt)"
+        :saving="saving"
+        :reviewing="isReviewing(selectedItem.sourceId)"
+        :position="position"
+        :total="rows.length"
+        :back="!wide"
+        :error="actionError"
+        @retry="retryPreference"
+        @review="reviewItem(selectedItem, $event)"
+        @preference="changePreference(selectedItem, $event)"
+        @step="step"
+        @back="backToList"
+      />
+      <FirstRunChecklist
+        v-else-if="showFirstRunChecklist"
+        :has-project="projects.length > 0"
+        :has-tracked-project="dashboard.trackedProjects > 0"
+        :has-session="dashboard.finalizedSessions > 0"
+        :agent-connections="systemStatus?.agents ?? null"
+        :agent-status-loading="systemStatusLoading"
+        :agent-status-error="systemStatusError"
+        :desktop-managed="systemStatus?.desktop?.managed === true"
+      />
+      <UiEmptyState
+        v-else
+        :icon="PhCheckCircle"
+        :title="t('dashboard.nothingSelected')"
+        :description="t('dashboard.nothingSelectedDescription')"
+      />
+    </template>
+  </Workbench>
 </template>
 
 <style scoped>
-.dashboard__activity,
-.dashboard__attention,
-.dashboard__cycle,
-.dashboard__insights {
-  margin-bottom: var(--space-4);
-}
-.dashboard__stats {
-  margin-bottom: var(--space-4);
+.today__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
-/* One large chart card and three small ones; the large card takes a full row once the grid drops to two columns. */
-.dashboard__stats.ui-stat-grid {
-  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+.today__heading h1 {
+  margin: 0;
+  font-size: var(--text-xl);
+  white-space: nowrap;
 }
 
-@media (max-width: 959px) {
-  .dashboard__stats.ui-stat-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .dashboard__stats > :first-child {
-    grid-column: 1 / -1;
-  }
+.today__done ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.dashboard__first-run {
-  margin-bottom: var(--space-4);
+.today__group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-2) var(--space-1);
 }
 
-.dashboard__path {
-  color: var(--fg-muted);
-}
-
-.dashboard__project-meta {
-  margin-top: 2px;
+.today__group h2 {
+  margin: 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.today__note {
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.today__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.today__week-link {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  color: var(--fg-muted);
+}
+
+.today__week-link:hover {
+  color: var(--fg);
+}
+
+.today__overview {
+  margin-left: auto;
 }
 </style>

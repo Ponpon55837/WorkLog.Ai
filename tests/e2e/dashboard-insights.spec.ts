@@ -41,6 +41,8 @@ for (const locale of ["zh-TW", "en-US"] as const)
         });
       });
       await page.goto("/");
+      // Design change: the week's numbers are read in the overview, opened from the foot of the list.
+      await page.getByRole("button", { name: textIn(locale, "dashboard.openOverview") }).click();
       const box = page.getByTestId("dashboard-insights");
       await expect(box).toContainText("500");
       await expect(box).toContainText("60%");
@@ -72,6 +74,7 @@ test("weekly insights distinguish loading, failure and empty @cross-browser", as
     }
   });
   await page.goto("/");
+  await page.getByRole("button", { name: textIn("zh-TW", "dashboard.openOverview") }).click();
   const box = page.getByTestId("dashboard-insights");
   await expect(box).toContainText(textIn("zh-TW", "insights.loading"));
   await expect(box).toContainText(textIn("zh-TW", "insights.failedToLoad"));

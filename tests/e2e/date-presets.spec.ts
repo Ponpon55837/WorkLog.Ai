@@ -21,8 +21,10 @@ const presets: ReadonlyArray<readonly [MessageKey, string, string]> = [
 ];
 
 // As the overview header writes it, in the zone the page runs in.
-const fullDay = (at: Date) =>
-  new Intl.DateTimeFormat("zh-TW", { dateStyle: "full", timeZone: "Asia/Taipei" }).format(at);
+const monthDay = (at: Date) =>
+  tt("dashboard.todayHeading", {
+    date: new Intl.DateTimeFormat("zh-TW", { month: "long", day: "numeric", timeZone: "Asia/Taipei" }).format(at),
+  });
 
 let projectId = "";
 
@@ -159,14 +161,16 @@ test("a report date chosen as yesterday stays in the address after midnight", as
 test("the overview moves to the new day at midnight", async ({ page }) => {
   await page.clock.install({ time: eve });
   await page.goto("/dashboard");
+  // Design change: the calendar is in the overview, and the date is in the page's heading.
+  await page.getByRole("button", { name: tt("dashboard.openOverview") }).click();
   const today = page.locator(".activity__cell--today");
   await expect(today).toHaveAttribute("data-date", "2026-11-30");
-  await expect(page.getByText(fullDay(eve))).toBeVisible();
+  await expect(page.getByRole("heading", { name: monthDay(eve), exact: true })).toBeVisible();
   // The new day's counts never arrive, so the calendar has to move on the date alone.
   await page.route("**/api/insights/activity*", () => undefined);
 
   await page.clock.runFor("15:00");
 
   await expect(today).toHaveAttribute("data-date", "2026-12-01");
-  await expect(page.getByText(fullDay(morning))).toBeVisible();
+  await expect(page.getByRole("heading", { name: monthDay(morning), exact: true })).toBeVisible();
 });

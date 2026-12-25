@@ -189,7 +189,10 @@ test("Back to the address of a Session deleted since puts the address back on th
     .getByRole("option", { name: new RegExp(`Back shown ${tag}`) })
     .first()
     .click();
-  await expect(panelHeading(page, `Back shown ${tag}`)).toBeVisible();
+  // Design change: on the first page an opened Session stands in the reader column, not in a dialog over the page.
+  await expect(
+    page.locator(".ui-side-panel").getByRole("heading", { name: `Back shown ${tag}`, exact: true, level: 2 }),
+  ).toBeVisible();
   await deleteSession(request, gone);
 
   await page.goBack();
