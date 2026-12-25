@@ -63,8 +63,15 @@ test("lists every Session of a file hotspot and opens one", async ({ page }) => 
 });
 
 test("splits a file's changes into failed, never run and everything else @cross-browser", async ({ page, request }) => {
-  const statuses = ["passed", "in_progress", "failed", "not_run", "not_run"] as const;
-  for (const [i, status] of statuses.entries()) {
+  const results = [
+    { status: "passed" },
+    { status: "passed", gaps: ["Not tried on a phone."] },
+    { status: "in_progress" },
+    { status: "failed" },
+    { status: "not_run" },
+    { status: "not_run" },
+  ] as const;
+  for (const [i, verification] of results.entries()) {
     const response = await request.post("/api/work/finalize", {
       data: {
         projectRoot: root,
@@ -72,7 +79,7 @@ test("splits a file's changes into failed, never run and everything else @cross-
         title: `Split fictional work ${i}`,
         summary: "Fictional evidence.",
         changedFiles: ["src/split.ts"],
-        verification: { status },
+        verification,
       },
     });
     expect(response.ok()).toBeTruthy();
@@ -81,12 +88,14 @@ test("splits a file's changes into failed, never run and everything else @cross-
   const board = page.getByTestId("graph-hotspots");
   await board.getByTestId("hotspot").filter({ hasText: "src/split.ts" }).getByRole("button").click();
   const detail = board.getByTestId("hotspot-detail");
-  await expect(detail).toContainText(tt("graph.changedWithFailures", { total: 5, failed: 1 }));
+  await expect(detail).toContainText(tt("graph.changedWithFailures", { total: 6, failed: 1 }));
   for (const [label, count] of [
     ["graph.verificationPassed", 1],
-    ["common.partiallyVerified", 0],
+    ["common.partiallyVerified", 1],
     ["graph.failedSegment", 1],
-    ["graph.noVerification", 3],
+    // Only never run is "no verification", as over all time; the one in progress is told apart.
+    ["graph.noVerification", 2],
+    ["graph.restSegment", 1],
   ] as const) {
     await expect(detail).toContainText(`${tt(label)} ${count}`);
   }
@@ -97,7 +106,7 @@ test("splits a file's changes into failed, never run and everything else @cross-
   await board.getByRole("combobox", { name: tt("graph.chooseHotspotPeriod") }).selectOption("all");
   await board.getByTestId("hotspot").filter({ hasText: "src/split.ts" }).getByRole("button").click();
   for (const [label, count] of [
-    ["graph.otherSegment", 2],
+    ["graph.otherSegment", 3],
     ["graph.failedSegment", 1],
     ["graph.noVerification", 2],
   ] as const) {
