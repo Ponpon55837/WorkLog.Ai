@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { ExternalLink, FolderGit2, GitCompare, History, Pencil, Sparkles, Trash2 } from "lucide-vue-next";
 import { isDefaultKnowledgePageSlug, KNOWLEDGE_PAGE_INSUFFICIENT, type ProjectRecord } from "@work-intelligence/core";
+import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
 import { useSessionsStore } from "../../stores/sessions";
@@ -30,6 +31,8 @@ const authorLabels = { agent: "Agent", web: t("knowledge.editedByHand") } as con
 const pagesStore = useKnowledgePagesStore();
 const {
   openPage,
+  openPageId,
+  sectionTarget,
   versions,
   versionsLoading,
   versionsError,
@@ -48,10 +51,13 @@ const {
 } = storeToRefs(pagesStore);
 const sessionsStore = useSessionsStore();
 const { showToast } = useToast();
+const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 
 const editorOpen = ref(false);
 const requesting = ref(false);
 const deleting = ref(false);
+/** Sits above the panel's content: where "the top" is, and the way to the section headings. */
+const topMark = ref<HTMLElement | null>(null);
 
 const project = computed(() => props.projects.find((item) => item.id === openPage.value?.projectId));
 const deletable = computed(() => Boolean(openPage.value && !isDefaultKnowledgePageSlug(openPage.value.slug)));
@@ -110,6 +116,17 @@ async function requestUpdate(): Promise<void> {
   }
 }
 
+async function openAt(index: number | null): Promise<void> {
+  await nextTick();
+  if (index === null) {
+    topMark.value?.scrollIntoView({ block: "start" });
+    return;
+  }
+  const heading = topMark.value?.parentElement?.querySelector<HTMLElement>(`[data-section-index="${index}"]`);
+  heading?.focus({ preventScroll: true });
+  heading?.scrollIntoView({ block: "start", behavior: reducedMotion.value ? "auto" : "smooth" });
+}
+
 async function deletePage(): Promise<void> {
   deleting.value = true;
   try {
@@ -118,6 +135,18 @@ async function deletePage(): Promise<void> {
     deleting.value = false;
   }
 }
+
+// The editor saves to the page on show, so a draft must not stay open when another page takes its place.
+watch(openPageId, () => (editorOpen.value = false));
+
+watch(
+  sectionTarget,
+  (target) => {
+    // Under the editor the panel must not take the focus.
+    if (target && !editorOpen.value) void openAt(target.index);
+  },
+  { flush: "post" },
+);
 </script>
 
 <template>
@@ -182,6 +211,8 @@ async function deletePage(): Promise<void> {
       </UiSidePanelHeader>
     </template>
 
+    <div ref="topMark"></div>
+
     <UiFlash v-if="viewingOlder" :tone="shownVersionUnavailable ? 'danger' : 'accent'">
       {{
         shownVersionUnavailable
@@ -213,7 +244,10 @@ async function deletePage(): Promise<void> {
       :key="`${index}-${section.heading}`"
       class="page-panel__section"
     >
-      <h3>{{ section.heading }}</h3>
+      <!-- Focusable only by script: where a search result opens. -->
+      <h3 tabindex="-1" :data-section-index="index" :data-autofocus="sectionTarget?.index === index || undefined">
+        {{ section.heading }}
+      </h3>
       <div v-if="blocks.length > 0" class="page-panel__text">
         <template v-for="(block, blockIndex) in blocks" :key="blockIndex">
           <component :is="block.ordered ? 'ol' : 'ul'" v-if="block.kind === 'list'" :start="block.start">
