@@ -1,0 +1,139 @@
+seeded 5000 sessions in 26388 ms
+Heavy database (createBackup, exportTo): 18759680 bytes, limit 33554432.
+(fixture) 95eb9fba0010f3fa638e1f3c811864ad
+getContext (large report source request): executions 58, rows 7595, bytes 933036, vmSteps 852523, changes 0, appliesToUnits 6467648, ftsSegments -, lockTransactions 2, lockExecutions 5, lockVmSteps 85
+report fixed-source context page: executions 11, rows 54, bytes 97919, vmSteps 3735 (ledger 3790), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions 1, lockExecutions 11, lockVmSteps 3735 (ledger 3734)
+report Agent context budget: executions 41, rows 3222, bytes 385328 (ledger 385278), vmSteps 848545 (ledger 805338), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions 1, lockExecutions 41, lockVmSteps 848545 (ledger 805338)
+report Agent context later page: executions 11, rows 54, bytes 97915, vmSteps 3735 (ledger 3790), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions 1, lockExecutions 11, lockVmSteps 3735 (ledger 3734)
+getAttention (suppressed preferences): executions 4, rows 4, bytes 918, vmSteps 9047 (ledger 9045), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+exportReportPresentation (snapshot and Markdown): executions 8, rows 7, bytes 888, vmSteps 230 (ledger 209), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getReportPresentation (version and source gate): executions 8, rows 7, bytes 888, vmSteps 230 (ledger 209), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getRelatedWork (file overlap): executions 5, rows 347, bytes 32114, vmSteps 15990, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getAttention (mixed sources): executions 32, rows 5599, bytes 544703, vmSteps 483917 (ledger 483319), changes 0, appliesToUnits 6653032, ftsSegments -, lockTransactions 2, lockExecutions 5, lockVmSteps 85
+getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write): executions 12, rows 6209, bytes 2000018, vmSteps 108823 (ledger 108800), changes 0, appliesToUnits 84821999, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getSessionDetail (200 architecture nodes): executions 11, rows 4, bytes 24172, vmSteps 264 (ledger 286), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getSessionDetailForAgent (full + revision, 200 nodes): executions 14, rows 7, bytes 24970, vmSteps 354, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getSessionDetailForAgent (unchanged knownRevision, 200 nodes): executions 14, rows 7, bytes 24970, vmSteps 354, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getSessionProjection (completion, 200 nodes omitted): executions 17, rows 8, bytes 24927, vmSteps 444 (ledger 443), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getSessionProjection (handoff, 200 nodes omitted): executions 18, rows 8, bytes 24941, vmSteps 473 (ledger 472), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getSessionProjection (selected native source): executions 16, rows 9, bytes 48389, vmSteps 366 (ledger 365), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listSessionsPage (default): executions 3, rows 23, bytes 11424, vmSteps 15746 (ledger 15786), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listSessionsPage (page 50): executions 3, rows 23, bytes 11848, vmSteps 20646 (ledger 20686), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listSessionsPage (date range): executions 3, rows 23, bytes 11842, vmSteps 2054 (ledger 2094), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listSessionsPage (project + range): executions 3, rows 22, bytes 11754, vmSteps 1339 (ledger 1379), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listSessionsPage (query): executions 3, rows 737, bytes 37571, vmSteps 878703 (ledger 878783), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listSessionsPage (query, no match): executions 1, rows 0, bytes 0, vmSteps 997882, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listSessionDigests (page 100 + pending items): executions 4, rows 102, bytes 58709, vmSteps 11292 (ledger 11192), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listSessionsForAgent (all projects, Agent budget): executions 4, rows 74, bytes 40168, vmSteps 3368 (ledger 3303), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listSessionsForAgent (commitSha prefix): executions 2, rows 0, bytes 0, vmSteps 61, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getDashboardSummary: executions 5, rows 11, bytes 3204, vmSteps 90412 (ledger 90424), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getReport week: executions 27, rows 663, bytes 113394 (ledger 113364), vmSteps 164865 (ledger 162357), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getReport (in-progress verification): executions 30, rows 355, bytes 59434 (ledger 59404), vmSteps 88510 (ledger 87094), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getReport month: executions 27, rows 1466, bytes 242566 (ledger 242516), vmSteps 339436 (ledger 329214), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getReport year: executions 27, rows 5108, bytes 347599 (ledger 347549), vmSteps 1580290 (ledger 1494448), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getContext: executions 54, rows 6025, bytes 593814, vmSteps 942994, changes 0, appliesToUnits 6467648, ftsSegments -, lockTransactions 2, lockExecutions 5, lockVmSteps 85
+metadata follow-up counts: executions 2, rows 2, bytes 88, vmSteps 712521, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+first read after 5,000 dirty documents: executions 75380, rows 96100, bytes 13454895, vmSteps 2446110, changes 35975, appliesToUnits 0, ftsSegments 6, lockTransactions 40, lockExecutions 75231, lockVmSteps 2444188 (ledger 2439188)
+requestKnowledgeCandidates selection: executions 8, rows 2507, bytes 341201, vmSteps 285013 (ledger 279990), changes 2, appliesToUnits 0, ftsSegments 0, lockTransactions 1, lockExecutions 6, lockVmSteps 284983
+getContext with knowledge backlog (cold token): executions 58, rows 7596, bytes 933108, vmSteps 851371, changes 0, appliesToUnits 6467648, ftsSegments -, lockTransactions 2, lockExecutions 5, lockVmSteps 85
+getContext with knowledge backlog (warm token): executions 58, rows 7596, bytes 933108, vmSteps 851371, changes 0, appliesToUnits 6467648, ftsSegments -, lockTransactions 2, lockExecutions 5, lockVmSteps 85
+getContext (project with pages): executions 58, rows 7595, bytes 933036, vmSteps 852523, changes 0, appliesToUnits 6467648, ftsSegments -, lockTransactions 2, lockExecutions 5, lockVmSteps 85
+getContext (related pending items): executions 153, rows 30449, bytes 2325265, vmSteps 1222907, changes 0, appliesToUnits 12631048, ftsSegments -, lockTransactions 2, lockExecutions 5, lockVmSteps 85
+getContext (paths, appliesTo-matched Knowledge): executions 130, rows 16054, bytes 2205436, vmSteps 1186336, changes 0, appliesToUnits 6685212, ftsSegments -, lockTransactions 2, lockExecutions 5, lockVmSteps 85
+getContext (task only, no inference): executions 133, rows 24826, bytes 1970464, vmSteps 1168178 (ledger 1168100), changes 0, appliesToUnits 6467648, ftsSegments -, lockTransactions 2, lockExecutions 5, lockVmSteps 85
+getContext (task only, inferred-path Knowledge): executions 146, rows 27392, bytes 2314752, vmSteps 1208372 (ledger 1208214), changes 0, appliesToUnits 12853143, ftsSegments -, lockTransactions 2, lockExecutions 5, lockVmSteps 85
+weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files): executions 6, rows 2018, bytes 577359, vmSteps 32273, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+finalizeSession (related pending reminder): executions 29, rows 2901, bytes 309275, vmSteps 165285 (ledger 165340), changes 10, appliesToUnits 0, ftsSegments 8, lockTransactions 1, lockExecutions 11, lockVmSteps 1721 (ledger 1740)
+finalizeSession (changed files, Knowledge review): executions 34, rows 5815, bytes 609673, vmSteps 249007 (ledger 249049), changes 10, appliesToUnits 3921688, ftsSegments 8, lockTransactions 1, lockExecutions 12, lockVmSteps 1734 (ledger 1740)
+listKnowledgePages (staleness): executions 12, rows 2545, bytes 165882, vmSteps 149145, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+finalizeSession (knowledge page reminder): executions 29, rows 2905, bytes 308826, vmSteps 165521 (ledger 165576), changes 10, appliesToUnits 0, ftsSegments 10, lockTransactions 1, lockExecutions 11, lockVmSteps 1721 (ledger 1740)
+MCP guarded finalize (schema check): executions 29, rows 2907, bytes 308946, vmSteps 165639 (ledger 165694), changes 10, appliesToUnits 0, ftsSegments 12, lockTransactions 1, lockExecutions 13, lockVmSteps 1753 (ledger 1772)
+getMcpRuntimeStatus (cached identity): executions 0, rows 0, bytes 0, vmSteps 0, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getMcpRuntimeStatus (286 expired leases): executions 0, rows 0, bytes 0, vmSteps 0, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+registerMcpProcess (286 expired leases): executions 0, rows 0, bytes 0, vmSteps 0, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getKnowledgePageContext (review): executions 14, rows 2639, bytes 181417, vmSteps 97228, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getKnowledgePageContext (review-only): executions 18, rows 2762, bytes 199601, vmSteps 100144, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getKnowledgePageContext (not_found diagnostics): executions 4, rows 5, bytes 409, vmSteps 70 (ledger 68), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getKnowledgePageContext (review, cursor near newest): executions 16, rows 117, bytes 15994, vmSteps 3156, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listSessionDecisions (pending): executions 2, rows 501, bytes 11001, vmSteps 17584, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listOutstandingItems (pending): executions 4, rows 23, bytes 5573, vmSteps 20200 (ledger 20470), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listOutstandingItems (source date range): executions 4, rows 23, bytes 5575, vmSteps 6801 (ledger 6799), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listOutstandingCleanupRequests (page 5): executions 4, rows 8, bytes 1296, vmSteps 3442 (ledger 3440), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getOutstandingCleanupContext (first page): executions 6, rows 92, bytes 79226, vmSteps 7329 (ledger 7256), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listOutstandingCleanupProposals (page 100): executions 7, rows 304, bytes 103222, vmSteps 12267 (ledger 12265), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+search: executions 68, rows 803, bytes 114644, vmSteps 34176 (ledger 34121), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+recall (month range): executions 26, rows 8965, bytes 120568, vmSteps 83216 (ledger 83137), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+recall (synonym expansion): executions 11, rows 10, bytes 630, vmSteps 255, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+recall (20 Knowledge hits with staleness): executions 82, rows 11316, bytes 834765, vmSteps 205276 (ledger 205240), changes 0, appliesToUnits 6719203, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+recall (paths, appliesTo): executions 33, rows 5172, bytes 685437, vmSteps 107286, changes 0, appliesToUnits 6418798, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+recall evaluator (snapshot + MCP recall/context): executions 316, rows 32835, bytes 2371852, vmSteps 3822169 (ledger 3818811), changes 10039, appliesToUnits 12951561, ftsSegments -, lockTransactions 4, lockExecutions 45, lockVmSteps 361905
+searchKnowledge (staleness): executions 12, rows 2560, bytes 345591, vmSteps 40213 (ledger 40249), changes 0, appliesToUnits 6671916, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+searchKnowledgeForAgent (relaxed fallback): executions 34, rows 38215, bytes 636368, vmSteps 300700 (ledger 300669), changes 0, appliesToUnits 6347821, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+matchingProjects (unregistered subfolder): executions 1, rows 2, bytes 290, vmSteps 22, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+previewMetadataBackfill: executions 5, rows 56, bytes 39443, vmSteps 732909, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getGraph: executions 48, rows 109, bytes 13084, vmSteps 196023 (ledger 196031), changes 100, appliesToUnits 0, ftsSegments 13, lockTransactions -, lockExecutions -, lockVmSteps -
+getGraph (default first page): executions 48, rows 109, bytes 13084, vmSteps 196023 (ledger 196031), changes 100, appliesToUnits 0, ftsSegments 13, lockTransactions -, lockExecutions -, lockVmSteps -
+getGraph (with derived): executions 48, rows 109, bytes 13084, vmSteps 196023 (ledger 196031), changes 100, appliesToUnits 0, ftsSegments 13, lockTransactions -, lockExecutions -, lockVmSteps -
+getGraph (10-Knowledge project beside 30,000 Knowledge, first page): executions 21, rows 20, bytes 2617, vmSteps 666 (ledger 664), changes 2, appliesToUnits 0, ftsSegments 0, lockTransactions -, lockExecutions -, lockVmSteps -
+getGraph (200 tracked projects, 600 Knowledge citing no Session, first page): executions 616, rows 705, bytes 108443, vmSteps 27800 (ledger 27808), changes 2, appliesToUnits 0, ftsSegments 0, lockTransactions -, lockExecutions -, lockVmSteps -
+getGraph (200 tracked projects, 600 Knowledge citing no Session, next page): executions 201, rows 503, bytes 85048, vmSteps 12163 (ledger 12171), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getGraphPath (500 nodes): executions 12, rows 64, bytes 3404, vmSteps 60973 (ledger 60971), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getTimeline (month): executions 21, rows 463, bytes 67918, vmSteps 84516, changes 852, appliesToUnits 0, ftsSegments 13, lockTransactions -, lockExecutions -, lockVmSteps -
+getTimeline (year): executions 21, rows 873, bytes 93722, vmSteps 272356 (ledger 272364), changes 1000, appliesToUnits 0, ftsSegments 13, lockTransactions -, lockExecutions -, lockVmSteps -
+getActivity (year): executions 2, rows 367, bytes 7076, vmSteps 63653, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getHotspots (files): executions 26, rows 236, bytes 19377 (ledger 19241), vmSteps 4954 (ledger 3206), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getHotspots (directories, month): executions 25, rows 214, bytes 23983 (ledger 24045), vmSteps 114140 (ledger 104635), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getHotspotSessions (busiest file, second page): executions 6, rows 45, bytes 4644 (ledger 4611), vmSteps 1174 (ledger 787), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getSessionDetail (next steps): executions 12, rows 6, bytes 1347, vmSteps 301, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listSessionsPage (verification): executions 3, rows 23, bytes 14247, vmSteps 85233, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+searchKnowledge (possibly stale only): executions 16, rows 2587, bytes 349856, vmSteps 41640, changes 0, appliesToUnits 6719203, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+searchKnowledge (no feedback yet): executions 11, rows 2559, bytes 345329, vmSteps 40729, changes 0, appliesToUnits 6671916, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listThreads (first page): executions 508, rows 458, bytes 59142, vmSteps 25471 (ledger 24428), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getThread (30 Sessions): executions 65, rows 94, bytes 11679, vmSteps 4944 (ledger 4661), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listThreadOwed (30 Sessions): executions 65, rows 94, bytes 11679, vmSteps 4944 (ledger 4661), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listThreadSegment (30 Sessions): executions 65, rows 94, bytes 11679, vmSteps 4944 (ledger 4661), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+compareBackup (5,000 Sessions): executions 20, rows 10180, bytes 504150, vmSteps 191906, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+getFileHistory (3 paths): executions 20, rows 77, bytes 8851, vmSteps 31327, changes 0, appliesToUnits 35144, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+appliesTo glob (star-heavy pattern, 500-char paths): executions 0, rows 0, bytes 0, vmSteps 0, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+appliesTo glob (30 x 500-star patterns, 20 x 1,000-char paths, until the match budget runs out): executions 0, rows 0, bytes 0, vmSteps 0, changes 0, appliesToUnits 19999168, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+appliesTo scan (16-star patterns until the match budget runs out): executions 0, rows 0, bytes 0, vmSteps 0, changes 0, appliesToUnits 19999506, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+appliesTo scan (near-miss literal runs, 2,000 rows x 30 x 20 paths): executions 0, rows 0, bytes 0, vmSteps 0, changes 0, appliesToUnits 19999748, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+appliesTo stored entries (2 MB entry, distinct 1,000-char entries): executions 0, rows 0, bytes 0, vmSteps 0, changes 0, appliesToUnits 19999068, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+knowledgeCandidateOverlaps (30 candidates, 500 Knowledge): executions 2, rows 500, bytes 208060, vmSteps 14554, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+agentReview (500 pending decisions: snapshot, first context page): executions 568, rows 899, bytes 154043, vmSteps 296932 (ledger 297081), changes 1506, appliesToUnits 0, ftsSegments 0, lockTransactions 3, lockExecutions 523, lockVmSteps 259915
+agentReview (200 possibly stale Knowledge: snapshot, first context page): executions 298, rows 3174, bytes 385429, vmSteps 200892 (ledger 201724), changes 606, appliesToUnits 10741348, ftsSegments 0, lockTransactions 3, lockExecutions 228, lockVmSteps 118891
+listAgentReviewPending (10 projects, 1,400 pending decisions: counts only): executions 4, rows 12, bytes 708, vmSteps 16572, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listAgentReviewPending (200 possibly stale Knowledge: one trust batch): executions 10, rows 806, bytes 135980, vmSteps 29091 (ledger 29070), changes 0, appliesToUnits 1248830, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+listAgentReviewedKnowledge (200 standing verdicts): executions 10, rows 805, bytes 135168, vmSteps 35578 (ledger 35784), changes 0, appliesToUnits 1248830, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+searchKnowledge (200 x 30 x 1,000-char appliesTo, 8 near-miss words): executions 11, rows 257, bytes 1517198, vmSteps 74577 (ledger 74773), changes 0, appliesToUnits 7021026, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+searchKnowledgeCompactForAgent (200 x 30 x 1,000-char appliesTo, page of 100): executions 4, rows 104, bytes 15481, vmSteps 2609 (ledger 2613), changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+knowledgeToReview (200 candidates, 5,000 later Sessions): executions 2, rows 203, bytes 28842, vmSteps 150462, changes 0, appliesToUnits 167355, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+unreportedKnowledge (5,000 reads x 50 Knowledge, one client): executions 1, rows 3, bytes 239, vmSteps 4354924, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+scanAppliesToBreadth (write-time, newest 200 of 5,000 Sessions): executions 1, rows 201, bytes 426461, vmSteps 4841, changes 0, appliesToUnits 12805216, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+searchKnowledge (staleness over 5,000 Sessions of 20 x 100-char files): executions 11, rows 5014, bytes 10689005, vmSteps 76154 (ledger 76152), changes 0, appliesToUnits 300773803, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth): executions 12, rows 211, bytes 426348, vmSteps 25710, changes 0, appliesToUnits 11953258, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+searchKnowledge (staleness, 2,000 Sessions of 50 distinct files, page 20): executions 11, rows 2029, bytes 10347154, vmSteps 65480 (ledger 65516), changes 0, appliesToUnits 290199526, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+searchKnowledge (15-star glob over long paths, decided or stopped at the match ceiling): executions 11, rows 39, bytes 2003834, vmSteps 1259 (ledger 1295), changes 0, appliesToUnits 138136034, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+summarizeAgentReads (5,000 rows): executions 1, rows 5000, bytes 105432, vmSteps 81277, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+searchKnowledgePages (words in page text): executions 1, rows 4, bytes 12237, vmSteps 99, changes 0, appliesToUnits 0, ftsSegments -, lockTransactions -, lockExecutions -, lockVmSteps -
+FAIL regression: report Agent context budget: bytes 385328 against the ledger 385278 (allowed 385278..385278)
+FAIL regression: report Agent context budget: vmSteps 848545 against the ledger 805338 (allowed 800288..810388)
+FAIL regression: report Agent context budget: lockVmSteps 848545 against the ledger 805338 (allowed 800288..810388)
+FAIL regression: getReport week: bytes 113394 against the ledger 113364 (allowed 113364..113364)
+FAIL regression: getReport (in-progress verification): bytes 59434 against the ledger 59404 (allowed 59404..59404)
+FAIL regression: getReport month: bytes 242566 against the ledger 242516 (allowed 242516..242516)
+FAIL regression: getReport month: vmSteps 339436 against the ledger 329214 (allowed 324164..334264)
+FAIL regression: getReport year: bytes 347599 against the ledger 347549 (allowed 347549..347549)
+FAIL regression: getReport year: vmSteps 1580290 against the ledger 1494448 (allowed 1489398..1499498)
+FAIL regression: getHotspots (files): bytes 19377 against the ledger 19241 (allowed 19241..19241)
+FAIL regression: getHotspots (files): vmSteps 4954 against the ledger 3206 (allowed 3091..3321)
+FAIL regression: getHotspots (directories, month): vmSteps 114140 against the ledger 104635 (allowed 102492..106778)
+FAIL regression: getHotspots (directories, month): result c43135a9bcb07fa9a2b0b85fe61fc35a against the ledger 4ccc96e8945ce4ec46fdb52236d98a01 (the answer changed)
+FAIL regression: getHotspotSessions (busiest file, second page): bytes 4644 against the ledger 4611 (allowed 4611..4611)
+FAIL regression: getHotspotSessions (busiest file, second page): vmSteps 1174 against the ledger 787 (allowed 721..853)
+FAIL regression: listThreads (first page): vmSteps 25471 against the ledger 24428 (allowed 23889..24967)
+FAIL regression: getThread (30 Sessions): vmSteps 4944 against the ledger 4661 (allowed 4517..4805)
+FAIL regression: listThreadOwed (30 Sessions): vmSteps 4944 against the ledger 4661 (allowed 4517..4805)
+FAIL regression: listThreadSegment (30 Sessions): vmSteps 4944 against the ledger 4661 (allowed 4517..4805)
+FAIL stale record: getHotspots (directories, month): bytes 23983 against the ledger 24045 (allowed 24045..24045); record it in this commit (--update-baseline) so it guards again
+exit 1

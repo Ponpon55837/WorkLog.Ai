@@ -1,0 +1,30 @@
+紅 | q4 缺口不分開（partial 當 passed） | 5 | equals the facts for files and folders, searched or not, in random history 1
+紅 | q4 拆數字取錯位置 | 5 | equals the facts for files and folders, searched or not, in random history 1
+紅 | q4 沒執行不計 | 1 | equals the facts whenever it says complete, and never previews a Session that is not there
+紅 | q4 搜尋不轉小寫 | 4 | equals the facts for files and folders, searched or not, in random history 1
+紅 | q4 搜尋不換反斜線 | 4 | equals the facts for files and folders, searched or not, in random history 1
+紅 | q4 搜尋用 LIKE（% 與 _ 變萬用字元） | 4 | equals the facts for files and folders, searched or not, in random history 1
+紅 | q4 REST 不要求 from | 1 | needs a start date over REST
+紅 | q4 變更不比改名前的名字 | 1 | tells the old name
+紅 | q4 變更不先比同一個拼法 | 1 | tells its own spelling before another
+紅 | q4 太長的清單也讀 | 1 | tells a list too long to read
+紅 | q4 每筆不標部分驗證 | 1 | is told of each listed Session, a pass with gaps apart from a pass
+紅 | q4 每個路徑各算一次驗證（拿掉 LIMIT -1） | 2 | stays within its bound at 200 Sessions
+紅 | q5 每一筆的缺口都列 | 3 | is listed one by one, after a failure and before the items, page by page and in the counts
+紅 | q5 不列缺口 | 3 | is listed one by one, after a failure and before the items, page by page and in the counts
+紅 | q5 缺口取自最舊一筆 | 3 | is listed one by one, after a failure and before the items, page by page and in the counts
+紅 | q5 沒讀完也列缺口 | 1 | is not listed while the thread is longer than one request reads: its counts stay lower bounds
+紅 | q5 每一筆的缺口都讀出來 | 6 | is listed one by one, after a failure and before the items, page by page and in the counts
+紅 | q5 成員列不標部分驗證 | 1 | shows a pass with gaps on its row and leaves the row's layer as it was
+紅 | q1 今天數字不減已延後 | 1 | lists what waits in the rows once each, and its three numbers agree through every decision
+紅 | q1 今天數字不加候選 | 1 | lists what waits in the rows once each, and its three numbers agree through every decision
+紅 | q1 待確認不加候選 | 1 | lists what waits in the rows once each, and its three numbers agree through every decision
+紅 | q1 候選排在最後而非決策的位置 | 1 | lists what waits in the rows once each, and its three numbers agree through every decision
+紅 | q2 用清單的標題當內文（被截斷） | 1 | carries the whole text and the Session, and the decision stops waiting
+紅 | q2 不帶來源工作 | 2 | carries the whole text and the Session, and the decision stops waiting
+紅 | q2 每次按都換 key | 1 | makes one Knowledge item when the form is sent twice
+紅 | q2 不標記為已升級 | 3 | carries the whole text and the Session, and the decision stops waiting
+紅 | q3 通過不扣掉有缺口的 | 3 | equal the Sessions of the rows up to 2026-03-10 in America/New_York
+紅 | q3 沒驗證不扣失敗 | 3 | equal the Sessions of the rows up to 2026-03-10 in America/New_York
+紅 | q3 期間少一天 | 3 | equal the Sessions of the rows up to 2026-03-10 in America/New_York
+紅 | q3 產品：timeline 不排除作廢 | 3 | equal the Sessions of the rows up to 2026-03-10 in America/New_York

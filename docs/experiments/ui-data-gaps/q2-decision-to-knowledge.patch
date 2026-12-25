@@ -1,0 +1,105 @@
+diff --git a/tests/storage/ui-decision-to-knowledge.test.ts b/tests/storage/ui-decision-to-knowledge.test.ts
+new file mode 100644
+index 00000000..0e9b3646
+--- /dev/null
++++ b/tests/storage/ui-decision-to-knowledge.test.ts
+@@ -0,0 +1,99 @@
++// "Save as Knowledge" while reading a decision of the Today list, by the calls the Knowledge page already makes:
++// the decision's whole text from its Session, `recordKnowledge` with that Session, then the review as `promoted`.
++import { describe, expect, it } from "vitest";
++import type { AttentionItem } from "../../packages/core/src/index.js";
++import { at, fixture } from "../helpers/repro-fixture.js";
++
++function world() {
++  const f = fixture();
++  const project = f.project("one");
++  const text = `Keep the lease in one file. ${"Because of the meadow. ".repeat(60)}`.trim();
++  const result = f.store.finalizeSession({
++    projectRoot: project.root,
++    idempotencyKey: "k",
++    title: "Session",
++    summary: "Synthetic.",
++    completedAt: at(1),
++    workSummary: {
++      outcomes: ["Outcome"],
++      scope: [],
++      decisions: [{ text, origin: "agent_autonomous" }],
++      verification: [],
++      nextSteps: [],
++    },
++    changedFiles: [],
++    verification: { status: "passed" },
++  });
++  if (result.outcome !== "finalized") throw new Error("Expected finalize");
++  const items = () => {
++    const list = f.store.getAttention({ kind: "decision" });
++    if (list.outcome !== "attention") throw new Error(list.outcome);
++    return list.items;
++  };
++  /** The two writes; `key` is made when the form opens, so a second press repeats the first. */
++  const save = (item: AttentionItem, body: string, key = "form-1") => {
++    const recorded = f.store.recordKnowledge({
++      projectRoot: project.root,
++      idempotencyKey: key,
++      sessionId: item.sessionId!,
++      kind: "decision",
++      title: "The lease is one file",
++      body,
++    });
++    if (recorded.outcome !== "knowledge_recorded") return { recorded };
++    const reviewed = f.store.reviewSessionDecision({
++      decisionId: item.sourceId,
++      projectRoot: project.root,
++      reviewStatus: "promoted",
++      knowledgeId: recorded.knowledge.id,
++    });
++    return { recorded, reviewed };
++  };
++  return { ...f, project, text, sessionId: result.session.id, items, save };
++}
++
++describe("saving a decision as Knowledge from the Today list", () => {
++  it("carries the whole text and the Session, and the decision stops waiting", () => {
++    const { store, text, sessionId, items, save } = world();
++    const [item] = items() as [AttentionItem];
++    expect(item).toMatchObject({ sessionId, title: text.slice(0, 500) });
++    // The list's title is cut: the text comes from the Session it names.
++    const whole = store.getSessionDetail(item.sessionId!)!.decisions!.find(({ id }) => id === item.sourceId)!.text;
++    expect(whole).toBe(text);
++    const { recorded, reviewed } = save(item, whole);
++    expect(recorded).toMatchObject({ knowledge: { body: text, sessionId } });
++    expect(reviewed).toMatchObject({ outcome: "session_decision_reviewed", decision: { reviewStatus: "promoted" } });
++    expect(items()).toEqual([]);
++  });
++
++  it("makes one Knowledge item when the form is sent twice", () => {
++    const { db, text, items, save } = world();
++    const [item] = items() as [AttentionItem];
++    const first = save(item, text);
++    const again = save(item, text);
++    expect(again.recorded).toMatchObject({
++      knowledge: { id: (first.recorded as { knowledge: { id: string } }).knowledge.id },
++    });
++    expect(db.prepare("SELECT COUNT(*) AS n FROM knowledge").get()).toEqual({ n: 1 });
++  });
++
++  it("writes nothing when the project was paused meanwhile", () => {
++    const { store, db, project, text, items, save } = world();
++    const [item] = items() as [AttentionItem];
++    store.updateProject(project.id, { status: "paused" });
++    expect(save(item, text).recorded.outcome).toBe("skipped");
++    expect(db.prepare("SELECT COUNT(*) AS n FROM knowledge").get()).toEqual({ n: 0 });
++  });
++
++  it("has to look at the Session itself: a voided one is accepted by both writes, unlike a candidate's", () => {
++    const { store, text, sessionId, items, save } = world();
++    const [item] = items() as [AttentionItem];
++    store.setSessionVoid({ sessionId, voided: true, reason: "Synthetic." });
++    expect(items()).toEqual([]);
++    expect(store.getSessionDetail(sessionId)!.session.voided).toBeTruthy();
++    expect(save(item, text)).toMatchObject({
++      recorded: { outcome: "knowledge_recorded" },
++      reviewed: { outcome: "session_decision_reviewed" },
++    });
++  });
++});

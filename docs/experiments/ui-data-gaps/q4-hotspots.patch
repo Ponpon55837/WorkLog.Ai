@@ -1,0 +1,804 @@
+diff --git a/apps/server/src/routes/insights.ts b/apps/server/src/routes/insights.ts
+index a2f5f467..cacec946 100644
+--- a/apps/server/src/routes/insights.ts
++++ b/apps/server/src/routes/insights.ts
+@@ -89,6 +89,7 @@ export const insightRoutes: Route[] = [
+         from: url.searchParams.get("from") || undefined,
+         to: url.searchParams.get("to") || undefined,
+         groupBy: url.searchParams.get("groupBy") || undefined,
++        q: textParam(url, "q"),
+         limit: numberParam(url, "limit"),
+         timeZone: textParam(url, "timeZone"),
+       }),
+diff --git a/docs/rest-api.md b/docs/rest-api.md
+index 235c3a71..305c9a3a 100644
+--- a/docs/rest-api.md
++++ b/docs/rest-api.md
+@@ -176,8 +176,8 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
+ | PATCH    | `/api/diagrams/:id/void`                         | 作廢（`voided: true` 需 `reason`）或還原 Session 圖表；圖表不能刪除                     |
+ | GET      | `/api/insights/timeline`                         | 時間軸：期間內（預設最近 30 天，最長 366 天）的 Session（開始～完成）、Knowledge 事件與 Session 關聯；可帶 `projectId`、`from`、`to`。1.8.0 起 Session（依完成時間）、Knowledge 事件（依發生時間）與關聯列是同一條新到舊的串流，以游標分頁：`limit`（1–2,000，預設 500，三種合計）與 `cursor`；回應的 `sessions`、`knowledgeEvents`、`links` 是這一頁依種類拆開的內容，頂層 `completeness` 帶下一頁的 `nextCursor`（1.8.0 起不再有 `truncated`）。兩端都是串流中 Session（未作廢、在範圍內、屬於讀取的專案）的關聯，是緊接在較舊一端（串流中較後面的那一個）之後的一列，所以每條關聯只出現一次，讀者不必去重。每一頁都讀資料庫當下的內容（live paging，和其他游標列表相同）：一列關聯的兩個 Session 是**讀這一頁時**串流中的 Session，兩者都排在這一列之前。邊分頁邊有寫入時，讀者可能沒有拿到較新的那一端：它在讀者經過那個位置之後才進入串流（新增、恢復作廢，或更正了完成時間）。關聯的某一端不在讀者手上，表示讀者的副本已過期，從第一頁重讀即可（Web 收到 server 的變更事件時就從第一頁重讀）。一頁最多讀 `limit` 筆關聯候選（包含被略過的：另一端已作廢、在範圍外或屬於其他專案）；候選讀完前頁面就停在目前位置，`reason: "work_budget"` 並帶 cursor，所以一頁可能很短甚至是空的，照 cursor 讀下去即可；Web 每按一次「載入更多」只送一個請求，空的一頁會顯示「這次檢查的資料列沒有可列出的項目」並提供同一個繼續載入。第一頁（不帶 cursor）另帶 `totals`：`days`（範圍內每天的 `sessions`、`passed`、`failed`、`partial`）、`completedAfterRange`（期間內開始、期間後才完成的 Session，同樣四個數字）與 `knowledgeEvents`（四種事件各自的數量），都在 SQL 中對整個期間計算，與分頁無關；`days` 依 `timeZone` 分日，只含範圍內的日子（Session 算在它完成的那天），`days` 加上 `completedAfterRange` 就是串流中的全部 Session；回應頂層 `timeZone` 標出使用的時區。依來源 Session 計的 Knowledge 數改由 `GET /api/sessions` 的 `createdKnowledge` 提供。`totals` 只在第一頁出現，之後的頁只有該頁的列。cursor 綁定 `projectId` 與範圍的起訖時刻（由 `from`、`to`、`timeZone` 算出），換範圍或亂寫的 cursor 回 200 `{ outcome: "invalid_cursor", reason }`。帶 `cursor` 時必須同時送回第一頁回應的 `from`、`to`（不再補今天的預設值，換日後續頁仍讀同一段期間），缺少時回 400；只帶一端時，另一端由預設補上後再檢查順序與長度，例如只帶未來的 `from` 回 400（不再是 500） |
+ | GET      | `/api/insights/activity`                         | 工作熱度日曆：`from`、`to`（必填，含頭尾，最長 400 天）期間內 `timeZone`（不帶時為伺服器時區）每一天完成的 Session 數，每天是兩個日界之間的範圍讀取，回傳 `{ outcome: "activity", from, to, timeZone, days: [{ date, sessions }] }`，只列有工作的日期；僅 tracked 專案、排除作廢；可帶 `projectId` |
+-| GET      | `/api/insights/hotspots`                         | 熱點檔案：被最多 Session 修改的檔案（`groupBy=directory` 依目錄），附失敗／未執行次數與最近 5 筆 Session；可帶 `projectId`、`from`、`to`、`limit`（1–100，預設 20）。排除作廢與改動超過 20 個檔案的 Session。同一路徑在兩個專案的 Session 數、失敗數與最後修改時間都相同時，依專案 ID 排序，每個（專案、路徑）只列一筆，`items` 不超過 `limit` |
+-| GET      | `/api/insights/hotspots/sessions`                | 一個檔案熱點計入的全部 Session（1.8.0 起；只有檔案，沒有目錄）：`projectId`、`path`（必填；熱點列顯示的路徑，只差大小寫或 Unicode 組合方式的拼法讀同一份清單），可帶 `from`、`to`、`timeZone`（送熱點回應的同一組值）、`limit`（1–100，預設 20）與上一頁的 `cursor`。回應 `{ outcome: "hotspot_sessions", items, completeness }`，每筆為 `id`、`title`、`completedAt`、`verificationStatus`，依完成時間新到舊；計入條件與熱點列相同（未作廢、這個專案、改動不超過 20 個檔案，改名的舊路徑不計），不另回總數。還有下一頁時 `completeness` 為 `partial` 並帶 `nextCursor`。cursor 綁定專案、路徑與期間的起訖時刻，換任何一項或亂寫回 200 `{ outcome: "invalid_cursor", reason }`。路徑索引整理中時 `completeness` 為 `pending`：落後時照常列出並可帶 `nextCursor`，核對時剔除的 Session 不列，一頁可能是空的；索引不可讀時 `items` 為空、`nextCursor` 是請求帶來的同一個 cursor。專案未追蹤時回 200 `skipped` |
++| GET      | `/api/insights/hotspots`                         | 熱點檔案：被最多 Session 修改的檔案（`groupBy=directory` 依目錄），附失敗／未執行次數與最近 5 筆 Session；可帶 `projectId`、`from`、`to`、`limit`（1–100，預設 20）與 `q`（路徑的子字串，不分大小寫，`%`、`_` 照字面；要同時帶 `from`）。帶了日期或 `q` 時每列另有 `passedCount`（通過且沒有缺口）與 `partialCount`（通過但有缺口），其餘沒有驗證的是 `sessionCount` 減去這兩個與 `failedCount`。每筆 Session 通過但有缺口時帶 `partiallyVerified: true`；檔案列的 Session 另帶 `change`（`added`、`modified`、`deleted`、`renamed`），沒有記錄時不帶。排除作廢與改動超過 20 個檔案的 Session。同一路徑在兩個專案的 Session 數、失敗數與最後修改時間都相同時，依專案 ID 排序，每個（專案、路徑）只列一筆，`items` 不超過 `limit` |
++| GET      | `/api/insights/hotspots/sessions`                | 一個檔案熱點計入的全部 Session（1.8.0 起；只有檔案，沒有目錄）：`projectId`、`path`（必填；熱點列顯示的路徑，只差大小寫或 Unicode 組合方式的拼法讀同一份清單），可帶 `from`、`to`、`timeZone`（送熱點回應的同一組值）、`limit`（1–100，預設 20）與上一頁的 `cursor`。回應 `{ outcome: "hotspot_sessions", items, completeness }`，每筆為 `id`、`title`、`completedAt`、`verificationStatus`、選填的 `partiallyVerified` 與 `change`（同熱點列），依完成時間新到舊；計入條件與熱點列相同（未作廢、這個專案、改動不超過 20 個檔案，改名的舊路徑不計），不另回總數。還有下一頁時 `completeness` 為 `partial` 並帶 `nextCursor`。cursor 綁定專案、路徑與期間的起訖時刻，換任何一項或亂寫回 200 `{ outcome: "invalid_cursor", reason }`。路徑索引整理中時 `completeness` 為 `pending`：落後時照常列出並可帶 `nextCursor`，核對時剔除的 Session 不列，一頁可能是空的；索引不可讀時 `items` 為空、`nextCursor` 是請求帶來的同一個 cursor。專案未追蹤時回 200 `skipped` |
+ | GET      | `/api/context`                                   | Agent context query（含 `pendingRequests`：等待 Agent 的報告整理與 metadata 回補請求）；形狀與 MCP `work_get_context` 相同，帶 `projectRoot` 時專案只在頂層 `project` 出現、`projects` 為空，`omitted` 是精簡指標；頂層 `completeness` 一律存在（1.8.0 起；MCP 只在不完整時帶）：`appliesTo` 掃描讀不完最新 2,000 筆之外的 Knowledge 時為 `partial`（`knowledge.appliesTo.scan`）；只帶 `task` 時，推論路徑的 Knowledge 也會比對 `appliesTo`：同一個視窗截斷時為 `scan_window`、比對預算用完時為 `work_budget`；推論路徑只比對權重最高的 100 條（超過時為 `search.weightedPaths`），只讀最新 2,000 筆路徑參考（讀不完時為 `search.weightedReferences`）。寫入或匯入能存下的 `appliesTo` 清單都會比對，包括超過寫入上限（30 筆、每筆 1,000 字元）的項目；只有手動改過資料庫、大於讀入上限的清單不讀，`completeness` 另列 `knowledge.appliesToRowBytes`（`examined` 為這類筆數；檔案歷史與召回相同）。`relevant.outstandingItems` 自帶 `completeness`：相關未結項只排序最新 2,000 筆（或排序預算允許的筆數），超過時為 `partial`（`outstanding.relatedPending`，取代原本的 `truncated`；完整時不出現，和頂層 `completeness` 一樣不佔 context 預算）。1.8.0 起不再有 `relevant.appliesToScanTruncated` |
+ | GET      | `/api/outstanding-items`                         | 分頁列出 tracked 專案的未結項；可帶 `projectId`、`status`、`sourceSessionId`、`page`、`pageSize` |
+ | GET      | `/api/outstanding-items/ids`                     | 依項目 ID 順序列出符合篩選的項目 ID（「全選」用）；可帶同一組篩選、`cursor`、`limit`（至多 5,000） |
+diff --git a/packages/core/src/index.ts b/packages/core/src/index.ts
+index e680c5f0..22262a1e 100644
+--- a/packages/core/src/index.ts
++++ b/packages/core/src/index.ts
+@@ -4811,6 +4811,8 @@ export interface HotspotQuery extends DateRange {
+   limit?: number;
+   /** Aggregate by file (default) or by the directory that contains it. */
+   groupBy?: HotspotGroup;
++  /** Only files (or folders) whose path contains this text, in any case. REST asks for `from` with it. */
++  q?: string;
+ }
+ 
+ export interface HotspotSession {
+@@ -4818,6 +4820,10 @@ export interface HotspotSession {
+   title: string;
+   completedAt: string;
+   verificationStatus: ReportVerificationStatus;
++  /** Passed with at least one verification gap. */
++  partiallyVerified?: true;
++  /** What this Session did to the file; missing for a folder, or when the Session did not record it. */
++  change?: ChangedFileChangeStatus;
+ }
+ 
+ export interface Hotspot {
+@@ -4827,6 +4833,9 @@ export interface Hotspot {
+   sessionCount: number;
+   failedCount: number;
+   notRunCount: number;
++  /** Passed without gaps, and passed with some; only with a date or `q`. */
++  passedCount?: number;
++  partialCount?: number;
+   lastChangedAt: string;
+   recentSessions: HotspotSession[];
+ }
+diff --git a/packages/schema/src/index.ts b/packages/schema/src/index.ts
+index 8d60810e..a4a7b3b8 100644
+--- a/packages/schema/src/index.ts
++++ b/packages/schema/src/index.ts
+@@ -793,11 +793,17 @@ export const hotspotQuerySchema = z
+     projectId: z.string().trim().min(1).max(200).optional(),
+     limit: z.number().int().min(1).max(100).optional(),
+     groupBy: z.enum(HOTSPOT_GROUPS).optional(),
++    q: z.string().trim().min(1).max(500).optional(),
+     ...recallDateRangeFields,
+     timeZone: timeZoneSchema.optional(),
+   })
+   .strict()
+-  .superRefine(checkCalendarRange(CALENDAR_RANGE_RULES.open));
++  .superRefine(checkCalendarRange(CALENDAR_RANGE_RULES.open))
++  // Without a start the search would read every Session ever recorded.
++  .refine((value) => value.q === undefined || value.from !== undefined, {
++    path: ["from"],
++    message: "q needs from.",
++  });
+ export const hotspotSessionsQuerySchema = z
+   .object({
+     projectId: z.string().trim().min(1).max(200),
+diff --git a/packages/storage/src/hotspot-repository.ts b/packages/storage/src/hotspot-repository.ts
+index f3e10edb..ce729e48 100644
+--- a/packages/storage/src/hotspot-repository.ts
++++ b/packages/storage/src/hotspot-repository.ts
+@@ -1,17 +1,19 @@
+ import type { DatabaseSync } from "node:sqlite";
+ import {
++  CHANGED_FILE_CHANGE_STATUSES,
+   COMPLETE,
+   combineCompleteness,
+   KEYSET_CURSOR_SHAPES,
+   pathExact,
+   pathKey,
++  type ChangedFileChangeStatus,
+   type Completeness,
+   type Hotspot,
+   HotspotGroup,
+   HotspotHint,
+   HotspotSession,
+-  ReportVerificationStatus,
+   type CalendarRange,
++  type SessionVerificationFilter,
+ } from "@work-intelligence/core";
+ import { rangeClauses } from "./query/calendar-range.js";
+ import type { CursorValue } from "./query/cursor-codec.js";
+@@ -26,10 +28,11 @@ import {
+   type KeysetSpec,
+ } from "./query/keyset.js";
+ import { byIdList, idListJson, perTrackedProject } from "./query/single-candidate.js";
++import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
+ import { throughIndex } from "./database-schema.js";
+ import type { ProjectionDefinition } from "./projector/projector.js";
+ import { catchUpForRead, projectionReadState, type BesideRead } from "./projector/read-gate.js";
+-import { pathHash, SESSION_PATHS } from "./projector/session-paths.js";
++import { pathHash, renameEnds, SESSION_PATHS } from "./projector/session-paths.js";
+ import { compareSqlText } from "./sql-text-order.js";
+ import { normalizePath } from "./search-text.js";
+ 
+@@ -39,6 +42,8 @@ export interface HotspotOptions {
+   range?: CalendarRange;
+   limit: number;
+   groupBy: HotspotGroup;
++  /** Only paths (or folders) that contain this text, in any case. */
++  q?: string;
+ }
+ 
+ export interface HotspotAnswer {
+@@ -79,6 +84,16 @@ interface CountRow {
+   last_changed_at: number;
+ }
+ 
++/** A row of `TOP_SQL`, read with BigInts. */
++interface TalliedRow {
++  project_id: string;
++  path_key: string;
++  session_count: bigint;
++  failed_count: bigint;
++  tally: bigint;
++  last_changed_at: bigint;
++}
++
+ /** A ranked path: its counts as the projection holds them, and the rows of its newest Sessions. */
+ interface RankedPath {
+   project: Project;
+@@ -86,6 +101,8 @@ interface RankedPath {
+   sessionCount: number;
+   failedCount: number;
+   notRunCount: number;
++  /** Counted from the Sessions of the range; `path_stats` holds neither, so all of time has none. */
++  rangeCounts?: { passedCount: number; partialCount: number };
+   lastChangedAt: number;
+   preview: PreviewRow[];
+ }
+@@ -94,7 +111,6 @@ interface PreviewRow {
+   session_id: string;
+   /** A file's; a folder is spelled from its newest listed Session. */
+   path_exact?: string;
+-  verification_status: ReportVerificationStatus;
+ }
+ 
+ /** A counted row of one file: a preview row with its place in the newest-first order. */
+@@ -108,9 +124,14 @@ interface Fact {
+   project_id: string;
+   title: string;
+   completed_at: string;
++  verification: SessionVerificationFilter;
++  /** What the Session recorded of its files; only read for a file's rows. */
++  changes: unknown[];
+ }
+ 
+ const RECENT_SESSIONS = 5;
++/** A longer stored change list is not read: its files are listed without the kind of change. */
++const CHANGES_BYTES = 65_536;
+ 
+ /**
+  * The counted Sessions of one file, newest completion first, `walk_seq` within one instant: the order and the key of
+@@ -130,9 +151,15 @@ const HOTSPOT_SESSIONS: KeysetSpec<MemberRow> = {
+ const COUNTED = "key_head = 1 AND role = 'changed' AND file_count <= 20";
+ /** The counts of the rows of `touched` per (project, path), the first `?` of them in `RANK_SQL`'s order. */
+ const RANK_SQL = "session_count DESC, failed_count DESC, last_changed_at DESC, path_key ASC, project_id ASC";
+-const TOP_SQL = `SELECT project_id, path_key, COUNT(*) AS session_count,
+-    SUM(verification_status = 'failed') AS failed_count, SUM(verification_status = 'not_run') AS not_run_count,
+-    MAX(completed_at) AS last_changed_at
++/**
++ * Three counts in one sum, `TALLY_BITS` each, so a row costs the two sums it always had. Exact below 2^21 Sessions of
++ * one path, all a sum of 63 bits has room for; read as a BigInt (`tallied`).
++ */
++const TALLY_BITS = 21;
++const TALLY_SQL = `CASE verification WHEN 'passed' THEN 1 WHEN 'partial' THEN 1 << ${TALLY_BITS}
++  WHEN 'not_run' THEN 1 << ${2 * TALLY_BITS} ELSE 0 END AS tally, verification = 'failed' AS failed`;
++const TOP_SQL = `SELECT project_id, path_key, COUNT(*) AS session_count, SUM(failed) AS failed_count,
++    SUM(tally) AS tally, MAX(completed_at) AS last_changed_at
+   FROM touched GROUP BY project_id, path_key`;
+ const HINT_MIN_SESSIONS = 3;
+ const HINT_DAYS = 30;
+@@ -179,6 +206,20 @@ function rankedPath(project: Project, row: CountRow): RankedPath {
+   };
+ }
+ 
++function tallied(project: Project, row: TalliedRow): RankedPath {
++  const count = (place: bigint) => Number(BigInt.asUintN(TALLY_BITS, row.tally >> (place * BigInt(TALLY_BITS))));
++  return {
++    project,
++    key: row.path_key,
++    sessionCount: Number(row.session_count),
++    failedCount: Number(row.failed_count),
++    notRunCount: count(2n),
++    rangeCounts: { passedCount: count(0n), partialCount: count(1n) },
++    lastChangedAt: Number(row.last_changed_at),
++    preview: [],
++  };
++}
++
+ /** The period's instants as the path index holds them: milliseconds, `[from, before)`. */
+ function instants(range: CalendarRange | undefined): { from?: number; before?: number } {
+   return {
+@@ -196,24 +237,36 @@ function stillListed<Row extends PreviewRow>(
+   return rows.filter((row) => facts.get(row.session_id)?.project_id === projectId);
+ }
+ 
++/** The kind of change recorded for a stored spelling: its own entry, one of another case, then a rename away from it. */
++function changeOf(changes: readonly unknown[], path: string): ChangedFileChangeStatus | undefined {
++  const key = pathKey(path);
++  let sameKey: ChangedFileChangeStatus | undefined;
++  let movedAway: ChangedFileChangeStatus | undefined;
++  for (const item of changes) {
++    const ends = renameEnds(item);
++    if (!ends) continue;
++    const status = CHANGED_FILE_CHANGE_STATUSES.find((known) => known === (item as { status?: unknown }).status);
++    if (ends.to === path && status) return status;
++    if (pathKey(ends.to) === key) sameKey ??= status;
++    else if (ends.renamed && pathKey(ends.from!) === key) movedAway = "renamed";
++  }
++  return sameKey ?? movedAway;
++}
++
+ function sessionOf(row: PreviewRow, facts: ReadonlyMap<string, Fact>): HotspotSession {
+   const fact = facts.get(row.session_id)!;
++  const partial = fact.verification === "partial";
++  const change = row.path_exact === undefined ? undefined : changeOf(fact.changes, row.path_exact);
+   return {
+     id: fact.id,
+     title: fact.title,
+     completedAt: fact.completed_at,
+-    verificationStatus: row.verification_status,
++    verificationStatus: partial ? "passed" : (fact.verification as Exclude<typeof fact.verification, "partial">),
++    ...(partial ? { partiallyVerified: true } : {}),
++    ...(change === undefined ? {} : { change }),
+   };
+ }
+ 
+-function ofProjects(
+-  projects: readonly Project[],
+-  rows: ReadonlyArray<CountRow & { project_id: string }>,
+-): RankedPath[] {
+-  const byId = new Map(projects.map((project) => [project.id, project]));
+-  return rows.map((row) => rankedPath(byId.get(row.project_id)!, row));
+-}
+-
+ export class HotspotRepository {
+   public constructor(
+     private readonly db: DatabaseSync,
+@@ -236,6 +289,8 @@ export class HotspotRepository {
+    *   files, a range       about 60 per R, then the same seek inside the range;
+    *   folders, any range   about 120 per R (all of them without a range: a Session counts once per folder, which the
+    *                        counts per file cannot give).
++   * A range also reads the verification of each of its Sessions once. `q` is checked on each of the R rows before they
++   * are counted, so it never reads more than the same range without it; over all time it reads every Session.
+    */
+   public hotspots(options: HotspotOptions): HotspotAnswer {
+     const projects = this.trackedProjects(options.projectId);
+@@ -246,7 +301,7 @@ export class HotspotRepository {
+     );
+     if (!state.readable) return { items: [], completeness: state.completeness };
+     const { range, groupBy } = options;
+-    const allTime = range?.start === undefined && range?.end === undefined;
++    const allTime = range?.start === undefined && range?.end === undefined && options.q === undefined;
+     let ranked: RankedPath[];
+     if (groupBy === "directory") ranked = this.folders(projects, options);
+     else {
+@@ -296,7 +351,10 @@ export class HotspotRepository {
+             reason: "page_limit",
+             nextCursor: resumeCursor(HOTSPOT_SESSIONS, page.at(-1)!, after, query, scope),
+           };
+-    const facts = this.facts(page.map((row) => row.session_id));
++    const facts = this.facts(
++      page.map((row) => row.session_id),
++      "file",
++    );
+     return {
+       items: stillListed(page, projectId, facts).map((row) => sessionOf(row, facts)),
+       completeness: combineCompleteness(paged, state.completeness.state === "pending" ? [state.completeness] : []),
+@@ -321,44 +379,47 @@ export class HotspotRepository {
+   /** The Sessions of the range drive, each through its own rows by their primary key. */
+   private rangeFiles(projects: readonly Project[], options: HotspotOptions): RankedPath[] {
+     const source = this.sessionRows(options, "sp.path_key");
+-    const rows = this.db
+-      .prepare(`WITH touched AS NOT MATERIALIZED (${source.sql}) ${TOP_SQL} ORDER BY ${RANK_SQL} LIMIT ?`)
+-      .all(...source.parameters, options.limit) as unknown as Array<CountRow & { project_id: string }>;
+-    return ofProjects(projects, rows);
++    const statement = this.db.prepare(
++      `WITH touched AS NOT MATERIALIZED (${source.sql}) ${TOP_SQL} ORDER BY ${RANK_SQL} LIMIT ?`,
++    );
++    statement.setReadBigInts(true);
++    const rows = statement.all(...source.parameters, options.limit) as unknown as TalliedRow[];
++    const byId = new Map(projects.map((project) => [project.id, project]));
++    return rows.map((row) => tallied(byId.get(row.project_id)!, row));
+   }
+ 
+   /** As `rangeFiles`, a Session once per folder, and the newest Sessions of each listed folder from the same rows. */
+   private folders(projects: readonly Project[], options: HotspotOptions): RankedPath[] {
+     const source = this.sessionRows(options, DIRECTORY_KEY);
+-    const rows = this.db
+-      .prepare(
+-        `WITH touched AS (${source.sql.replace("SELECT", "SELECT DISTINCT")}),
++    const statement = this.db.prepare(
++      `WITH touched AS (${source.sql.replace("SELECT", "SELECT DISTINCT")}),
+          top AS (${TOP_SQL} ORDER BY ${RANK_SQL} LIMIT ?),
+          recent AS (
+-           SELECT t.project_id, t.path_key, t.session_id, t.verification_status,
++           SELECT t.project_id, t.path_key, t.session_id,
+                   ROW_NUMBER() OVER (PARTITION BY t.project_id, t.path_key
+                     ORDER BY t.completed_at DESC, t.session_walk_seq DESC) AS position
+            FROM touched t WHERE (t.project_id, t.path_key) IN (SELECT project_id, path_key FROM top)
+          ),
+          latest AS (SELECT * FROM recent WHERE position <= ?)
+-         SELECT top.project_id, top.path_key, top.session_count, top.failed_count, top.not_run_count,
+-                top.last_changed_at, latest.session_id, latest.verification_status
++         SELECT top.project_id, top.path_key, top.session_count, top.failed_count, top.tally, top.last_changed_at,
++                latest.session_id
+          FROM latest CROSS JOIN top ON +top.path_key = latest.path_key AND +top.project_id = latest.project_id
+          ORDER BY top.session_count DESC, top.failed_count DESC, top.last_changed_at DESC, top.path_key ASC,
+                   top.project_id ASC, latest.position ASC`,
+-      )
+-      .all(...source.parameters, options.limit, RECENT_SESSIONS) as unknown as Array<
+-      CountRow & { project_id: string; session_id: string; verification_status: ReportVerificationStatus }
++    );
++    statement.setReadBigInts(true);
++    const rows = statement.all(...source.parameters, options.limit, RECENT_SESSIONS) as unknown as Array<
++      TalliedRow & { session_id: string }
+     >;
+     const byProject = new Map(projects.map((project) => [project.id, project]));
+     const ranked: RankedPath[] = [];
+     let current: RankedPath | undefined;
+     for (const row of rows) {
+       if (!current || current.project.id !== row.project_id || current.key !== row.path_key) {
+-        current = rankedPath(byProject.get(row.project_id)!, row);
++        current = tallied(byProject.get(row.project_id)!, row);
+         ranked.push(current);
+       }
+-      current.preview.push({ session_id: row.session_id, verification_status: row.verification_status });
++      current.preview.push({ session_id: row.session_id });
+     }
+     return ranked;
+   }
+@@ -366,19 +427,25 @@ export class HotspotRepository {
+   /**
+    * The counted rows of the live Sessions completed in the range, the Sessions driving (`perTrackedProject`; a
+    * project's scope is a check on the listed project, so the other projects' Sessions are never sought), so the range
+-   * is part of each project's seek. `sp.path_key` or a folder of it is `key`; the project is the Session's own.
++   * is part of each project's seek. `sp.path_key` or a folder of it is `key`; the project is the Session's own. The
++   * tally is the Session's, worked out once per Session: `LIMIT -1` keeps SQLite from moving it to each path.
+    */
+   private sessionRows(options: HotspotOptions, key: string): { sql: string; parameters: string[] } {
++    const q = options.q === undefined ? undefined : pathKey(options.q.replace(/\\/g, "/"));
+     const period = rangeClauses("s.completed_at", options.range);
+     const given = options.projectId !== undefined;
+     return {
+-      sql: `SELECT s.project_id, ${key} AS path_key, sp.session_id, sp.completed_at, sp.session_walk_seq,
+-              sp.verification_status
+-            FROM ${perTrackedProject("idx_sessions_project_voided_completed", "s", given)}
+-            CROSS JOIN ${throughIndex("sqlite_autoindex_session_paths_1", "sp")} ON sp.session_id = s.id
+-            WHERE s.voided_at IS NULL ${period.clauses.map((clause) => `AND ${clause}`).join(" ")}
+-              AND ${counted("sp")}`,
+-      parameters: [...(given ? [options.projectId!] : []), ...period.parameters],
++      sql: `SELECT live.project_id, ${key} AS path_key, sp.session_id, sp.completed_at, sp.session_walk_seq,
++              live.tally, live.failed
++            FROM (SELECT id, project_id, ${TALLY_SQL}
++                  FROM (SELECT s.id, s.project_id, ${SESSION_VERIFICATION_SQL("s")} AS verification
++                        FROM ${perTrackedProject("idx_sessions_project_voided_completed", "s", given)}
++                        WHERE s.voided_at IS NULL ${period.clauses.map((clause) => `AND ${clause}`).join(" ")}
++                        LIMIT -1)
++                  LIMIT -1) live
++            CROSS JOIN ${throughIndex("sqlite_autoindex_session_paths_1", "sp")} ON sp.session_id = live.id
++            WHERE ${counted("sp")}${q === undefined ? "" : ` AND instr(${key}, ?) > 0`}`,
++      parameters: [...(given ? [options.projectId!] : []), ...period.parameters, ...(q === undefined ? [] : [q])],
+     };
+   }
+ 
+@@ -399,7 +466,7 @@ export class HotspotRepository {
+   ): (projectId: string, key: string, limit: number) => Row[] {
+     const bounds = keyBoundsSql(HOTSPOT_SESSIONS.columns, instants(range), after);
+     const statement = this.db.prepare(
+-      `SELECT s.session_id, s.path_exact, s.verification_status${position}
++      `SELECT s.session_id, s.path_exact${position}
+        FROM ${throughIndex("idx_session_paths_narrow", "s")}
+        WHERE s.key_hash = ? AND ${counted("s")} AND s.project_id = ? AND s.path_key = ? ${bounds.sql}
+        ORDER BY s.completed_at DESC, s.session_walk_seq DESC LIMIT ?`,
+@@ -408,15 +475,26 @@ export class HotspotRepository {
+       statement.all(this.hash(projectId, key), projectId, key, ...bounds.parameters, limit) as unknown as Row[];
+   }
+ 
+-  /** The row of each of the Sessions that is live, in one statement. */
+-  private facts(sessionIds: readonly string[]): Map<string, Fact> {
++  /** The row of each of the Sessions that is live, in one statement; a file's rows also need what was done to it. */
++  private facts(sessionIds: readonly string[], groupBy: HotspotGroup): Map<string, Fact> {
++    const json = "s.changed_file_changes_json";
++    const changes =
++      groupBy === "file"
++        ? `CASE WHEN octet_length(${json}) <= ${CHANGES_BYTES} AND json_valid(${json}) THEN ${json} END`
++        : "NULL";
+     const rows = this.db
+       .prepare(
+-        `SELECT s.id, s.project_id, s.title, s.completed_at
++        `SELECT s.id, s.project_id, s.title, s.completed_at, ${SESSION_VERIFICATION_SQL("s")} AS verification,
++           ${changes} AS changes_json
+          FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value WHERE s.voided_at IS NULL`,
+       )
+-      .all(idListJson(sessionIds)) as unknown as Fact[];
+-    return new Map(rows.map((fact) => [fact.id, fact]));
++      .all(idListJson(sessionIds)) as unknown as Array<Omit<Fact, "changes"> & { changes_json: unknown }>;
++    return new Map(
++      rows.map(({ changes_json, ...fact }) => {
++        const listed: unknown = typeof changes_json === "string" ? JSON.parse(changes_json) : [];
++        return [fact.id, { ...fact, changes: Array.isArray(listed) ? listed : [] }];
++      }),
++    );
+   }
+ 
+   private trackedProjects(projectId: string | undefined): Project[] {
+@@ -431,7 +509,10 @@ export class HotspotRepository {
+    * listed Session spelled it, or as its key when none is listed (the index behind).
+    */
+   private listed(ranked: readonly RankedPath[], groupBy: HotspotGroup): Hotspot[] {
+-    const facts = this.facts(ranked.flatMap((path) => path.preview.map((row) => row.session_id)));
++    const facts = this.facts(
++      ranked.flatMap((path) => path.preview.map((row) => row.session_id)),
++      groupBy,
++    );
+     // Of the folder's spellings in that Session, the first in byte order.
+     const folderSpelling = this.db.prepare(
+       `SELECT sp.path_exact FROM ${throughIndex("sqlite_autoindex_session_paths_1", "sp")}
+@@ -451,6 +532,7 @@ export class HotspotRepository {
+         sessionCount: path.sessionCount,
+         failedCount: path.failedCount,
+         notRunCount: path.notRunCount,
++        ...path.rangeCounts,
+         lastChangedAt: new Date(path.lastChangedAt).toISOString(),
+         recentSessions: shown.map((row) => sessionOf(row, facts)),
+       };
+diff --git a/packages/storage/src/store.ts b/packages/storage/src/store.ts
+index aa650653..38811549 100644
+--- a/packages/storage/src/store.ts
++++ b/packages/storage/src/store.ts
+@@ -2348,9 +2348,10 @@ export class WorkIntelligenceStore {
+     const range = resolveCalendarRange(query, readingZone(query.timeZone), CALENDAR_RANGE_RULES.open);
+     if (isCalendarRangeIssue(range)) return range;
+     const groupBy = query.groupBy ?? "file";
++    const q = query.q?.trim() || undefined;
+     const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
+     this.hotspots.catchUp(this.readOnly);
+-    const answer = runReadTransaction(this.db, () => this.hotspots.hotspots({ projectId, range, limit, groupBy }));
++    const answer = runReadTransaction(this.db, () => this.hotspots.hotspots({ projectId, range, limit, groupBy, q }));
+     return {
+       outcome: "hotspots",
+       groupBy,
+diff --git a/tests/storage/answer-snapshot.test.ts b/tests/storage/answer-snapshot.test.ts
+index ec54da55..258d1d44 100644
+--- a/tests/storage/answer-snapshot.test.ts
++++ b/tests/storage/answer-snapshot.test.ts
+@@ -213,8 +213,10 @@ const NOT_INJECTIVE: Record<string, string> = Object.fromEntries(
+       [
+         "adjacent",
+         `.items[].verification.status .report.completedWork[].verification.status
+-         .report.sessions[].verification.status`,
++         .report.sessions[].verification.status .items[].verificationStatus`,
+       ],
++      // `true` or missing by sessions.verification_json$.gaps
++      ["fixed", `.items[].partiallyVerified`],
+       // the three changed_files columns, the index's input (NOT_EACH: fixed, r11 L5)
+       [
+         "fixed",
+@@ -265,9 +267,9 @@ const NOT_INJECTIVE: Record<string, string> = Object.fromEntries(
+       ],
+       // the path index's standing: behind at every version of this world
+       ["fixed", `.completeness.projection .report.completeness.projection .report.completeness.reason`],
+-      // the hotspot's Sessions: the page's rows, their order, the position after them and the verification status a
+-      // hotspot row shows are read from the path index, which is behind at every version
+-      ["fixed", `.items[#] .items[].verificationStatus .completeness.nextCursor`],
++      // the hotspot's Sessions: the page's rows, their order, and the position after them are read from the path
++      // index, which is behind at every version
++      ["fixed", `.items[#] .completeness.nextCursor`],
+       // the period report where this world has no row: no decision, no Session in progress or without a verification,
+       // nothing before the period, no time slot, no truncation; follow-up card (report reader)
+       [
+diff --git a/tests/storage/hotspot-verification.test.ts b/tests/storage/hotspot-verification.test.ts
+new file mode 100644
+index 00000000..063c6970
+--- /dev/null
++++ b/tests/storage/hotspot-verification.test.ts
+@@ -0,0 +1,299 @@
++// What a file hotspot says beyond its count: the four kinds of verification, what was done to the file, and the search
++// by name. The truth is plain loops over the `sessions` rows, sharing no SQL with the reader.
++import { mkdirSync } from "node:fs";
++import { join } from "node:path";
++import { afterEach, describe, expect, it } from "vitest";
++import { hotspotQuerySchema } from "../../packages/schema/src/index.js";
++import type { HotspotQuery, HotspotResult } from "../../packages/core/src/index.js";
++import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
++import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
++import { observeReads } from "../helpers/observe-reads.js";
++import { all, run } from "../helpers/projector-toy.js";
++import { closeStore, openStore, settle, type Opened } from "../helpers/session-paths-world.js";
++
++type Answer = Extract<HotspotResult, { outcome: "hotspots" }>;
++interface Change {
++  path: string;
++  status: string;
++  previousPath?: string;
++}
++
++const DAY = 86_400_000;
++const FROM = "2026-01-01";
++const VERIFICATIONS: Array<string | null> = [
++  '{"status":"passed"}',
++  '{"status":"passed","gaps":[]}',
++  '{"status":"passed","gaps":["Not run on Windows."]}',
++  '{"status":"failed"}',
++  '{"status":"failed","gaps":["The rest was not reached."]}',
++  '{"status":"in_progress"}',
++  '{"status":"not_run"}',
++  '{"status":"something else"}',
++  "{",
++  null,
++];
++
++const open: Opened[] = [];
++afterEach(() => {
++  for (const opened of open.splice(0)) closeStore(opened);
++});
++
++const at = (milliseconds: number) => new Date(Date.UTC(2026, 0, 10) + milliseconds).toISOString();
++const lower = (text: string) => text.normalize("NFC").toLowerCase();
++
++/** `passed`, `partial`, `failed` or `none`, as the page draws a Session. */
++function kindOf(json: string | null): "passed" | "partial" | "failed" | "none" {
++  let value: { status?: string; gaps?: unknown[] };
++  try {
++    value = JSON.parse(json ?? "null") ?? {};
++  } catch {
++    value = {};
++  }
++  if (value.status === "failed") return "failed";
++  if (value.status !== "passed") return "none";
++  return (value.gaps ?? []).length > 0 ? "partial" : "passed";
++}
++
++function world() {
++  const opened = openStore();
++  open.push(opened);
++  const { store, db, directory } = opened;
++  const [one, two] = ["one", "two"].map((name) => {
++    const root = join(directory, name);
++    mkdirSync(root);
++    const { id } = store.addProject(name, root);
++    store.updateProject(id, { status: "tracked" });
++    return { id, root };
++  }) as [{ id: string; root: string }, { id: string; root: string }];
++  let serial = 0;
++  /** A Session as stored, so spellings and statuses the write path would not keep exist. */
++  const session = (
++    files: string[],
++    { verification = VERIFICATIONS[0]!, changes = [] as Change[], when = serial * 1_000, project = one } = {} as {
++      verification?: string | null;
++      changes?: Change[];
++      when?: number;
++      project?: typeof one;
++    },
++  ): string => {
++    serial += 1;
++    const result = store.finalizeSession({
++      projectRoot: project.root,
++      idempotencyKey: `k${serial}`,
++      title: `Session ${serial}`,
++      summary: "Synthetic.",
++      changedFiles: ["seed.ts"],
++      completedAt: at(when),
++      verification: { status: "passed" },
++    });
++    if (result.outcome !== "finalized") throw new Error("Expected finalize");
++    run(
++      db,
++      `UPDATE sessions SET changed_files_json = ?, changed_file_changes_json = ?, verification_json = ? WHERE id = ?`,
++      JSON.stringify(files),
++      JSON.stringify(changes),
++      verification,
++      result.session.id,
++    );
++    return result.session.id;
++  };
++  const answer = (query: HotspotQuery = {}): Answer => {
++    const result = store.getHotspots({ timeZone: "UTC", ...query });
++    if (result.outcome !== "hotspots") throw new Error(result.outcome);
++    return result;
++  };
++  return { store, db, one, two, session, answer, current: () => settle(db, SESSION_PATHS) };
++}
++
++describe("the verification of a hotspot's Sessions", () => {
++  it.each([1, 2, 3, 4])("equals the facts for files and folders, searched or not, in random history %i", (seed) => {
++    let state = seed * 7_919;
++    const next = (n: number) => (state = (state * 48_271) % 2_147_483_647) % n;
++    const FILES = [
++      "src/a.ts",
++      "SRC/A.ts",
++      "src/b.ts",
++      "src/deep/a_b.ts",
++      "docs/100%.md",
++      "README.md",
++      "caf\u00e9/x.ts",
++    ];
++    const { store, db, one, two, session, answer, current } = world();
++    for (let i = 0; i < 60; i += 1) {
++      const files = [...new Set(Array.from({ length: 1 + next(4) }, () => FILES[next(FILES.length)]!))];
++      const id = session(next(12) === 0 ? [...files, ...Array.from({ length: 20 }, (_, n) => `wide/${n}`)] : files, {
++        verification: VERIFICATIONS[next(VERIFICATIONS.length)]!,
++        when: (next(40) - 20) * DAY + i,
++        project: next(3) ? one : two,
++      });
++      if (next(8) === 0) store.setSessionVoid({ sessionId: id, voided: true, reason: "Synthetic." });
++    }
++    current();
++    const rows = all<{ project_id: string; completed_at: string; files: string; verification: string | null }>(
++      db,
++      `SELECT project_id, completed_at, changed_files_json AS files, verification_json AS verification
++       FROM sessions WHERE voided_at IS NULL`,
++    ).map((row) => ({ ...row, files: JSON.parse(row.files) as string[] }));
++    let partial = 0;
++    for (const groupBy of ["file", "directory"] as const) {
++      for (const q of [undefined, "A.TS", "src", "a_b", "%", "Cafe\u0301", "src\\deep", "nowhere"]) {
++        for (const from of [FROM, "2026-01-08"]) {
++          const groups = new Map<string, string[]>();
++          for (const row of rows) {
++            if (row.files.length > 20 || row.completed_at < `${from}T00:00:00.000Z`) continue;
++            const keys = row.files.map(lower);
++            const names = groupBy === "file" ? keys : keys.map((key) => key.split("/").slice(0, -1).join("/") || ".");
++            for (const name of new Set(names)) {
++              if (q !== undefined && !name.includes(lower(q.replaceAll("\\", "/")))) continue;
++              const id = `${row.project_id} ${name}`;
++              groups.set(id, [...(groups.get(id) ?? []), kindOf(row.verification)]);
++            }
++          }
++          const count = (kinds: string[], kind: string) => kinds.filter((each) => each === kind).length;
++          const got = answer({ groupBy, from, limit: 100, ...(q === undefined ? {} : { q }) }).items;
++          partial += got.reduce((sum, item) => sum + item.partialCount!, 0);
++          expect(
++            new Map(
++              got.map((item) => [
++                `${item.projectId} ${lower(item.path)}`,
++                {
++                  passed: item.passedCount,
++                  partial: item.partialCount,
++                  failed: item.failedCount,
++                  none: item.sessionCount - item.passedCount! - item.partialCount! - item.failedCount,
++                },
++              ]),
++            ),
++            `${groupBy} ${q} ${from}`,
++          ).toEqual(
++            new Map(
++              [...groups].map(([id, kinds]) => [
++                id,
++                {
++                  passed: count(kinds, "passed"),
++                  partial: count(kinds, "partial"),
++                  failed: count(kinds, "failed"),
++                  none: count(kinds, "none"),
++                },
++              ]),
++            ),
++          );
++        }
++      }
++    }
++    expect(partial).toBeGreaterThan(5);
++  });
++
++  it("is told of each listed Session, a pass with gaps apart from a pass", () => {
++    const { store, one, session, answer, current } = world();
++    for (const verification of VERIFICATIONS.slice(0, 5)) session(["src/a.ts"], { verification });
++    current();
++    const expected = [
++      { verificationStatus: "failed" },
++      { verificationStatus: "failed" },
++      { verificationStatus: "passed", partiallyVerified: true },
++      { verificationStatus: "passed" },
++      { verificationStatus: "passed" },
++    ];
++    const picked = (items: ReadonlyArray<{ verificationStatus: string; partiallyVerified?: true }>) =>
++      items.map(({ verificationStatus, partiallyVerified }) => ({
++        verificationStatus,
++        ...(partiallyVerified ? { partiallyVerified } : {}),
++      }));
++    for (const query of [{}, { from: FROM }, { from: FROM, groupBy: "directory" }] as HotspotQuery[]) {
++      expect(picked(answer(query).items[0]!.recentSessions)).toEqual(expected);
++    }
++    const page = store.getHotspotSessions({ projectId: one.id, path: "src/a.ts" });
++    expect(page.outcome === "hotspot_sessions" && picked(page.items)).toEqual(expected);
++  });
++
++  it("is not counted over all time, which the path index cannot tell", () => {
++    const { session, answer, current } = world();
++    session(["src/a.ts"], { verification: VERIFICATIONS[2]! });
++    current();
++    expect(answer().items[0]).not.toHaveProperty("passedCount");
++    expect(answer().items[0]).not.toHaveProperty("partialCount");
++    expect(answer({ from: FROM }).items[0]).toMatchObject({ passedCount: 0, partialCount: 1 });
++  });
++});
++
++describe("what was done to a hotspot's file", () => {
++  const changeIn = (files: string[], changes: unknown) => {
++    const { store, db, one, session, answer, current } = world();
++    const id = session(files);
++    run(db, "UPDATE sessions SET changed_file_changes_json = ? WHERE id = ?", JSON.stringify(changes), id);
++    current();
++    const listed = answer({ from: FROM }).items.find((item) => lower(item.path) === lower(files[0]!));
++    const page = store.getHotspotSessions({ projectId: one.id, path: files[0]! });
++    if (page.outcome !== "hotspot_sessions") throw new Error(page.outcome);
++    expect(page.items[0]!.change).toBe(listed!.recentSessions[0]!.change);
++    return listed!.recentSessions[0]!.change;
++  };
++
++  it.each([
++    ["added", ["a.ts"], [{ path: "a.ts", status: "added" }], "added"],
++    ["modified", ["a.ts"], [{ path: "a.ts", status: "modified" }], "modified"],
++    ["deleted", ["a.ts"], [{ path: "a.ts", status: "deleted" }], "deleted"],
++    ["the new name", ["b.ts"], [{ path: "b.ts", previousPath: "a.ts", status: "renamed" }], "renamed"],
++    ["the old name", ["a.ts", "b.ts"], [{ path: "b.ts", previousPath: "a.ts", status: "renamed" }], "renamed"],
++    [
++      "an old name used again",
++      ["a.ts"],
++      [
++        { path: "b.ts", previousPath: "a.ts", status: "renamed" },
++        { path: "A.ts", status: "added" },
++      ],
++      "added",
++    ],
++    [
++      "its own spelling before another",
++      ["a.ts"],
++      [
++        { path: "A.ts", status: "deleted" },
++        { path: "a.ts", status: "added" },
++      ],
++      "added",
++    ],
++    ["another file only", ["a.ts"], [{ path: "b.ts", status: "added" }], undefined],
++    ["an unknown kind", ["a.ts"], [{ path: "a.ts", status: "copied" }], undefined],
++    ["no list", ["a.ts"], { path: "a.ts", status: "added" }, undefined],
++    [
++      "a list too long to read",
++      ["a.ts"],
++      [
++        { path: "a.ts", status: "added" },
++        { path: "x".repeat(70_000), status: "added" },
++      ],
++      undefined,
++    ],
++  ])("tells %s", (_, files, changes, expected) => {
++    expect(changeIn(files, changes)).toBe(expected);
++  });
++
++  it("is not told of a folder", () => {
++    const { session, answer, current } = world();
++    session(["src/a.ts"], { changes: [{ path: "src/a.ts", status: "added" }] });
++    current();
++    expect(answer({ from: FROM, groupBy: "directory" }).items[0]!.recentSessions[0]).not.toHaveProperty("change");
++  });
++});
++
++describe("the search by file name", () => {
++  it("needs a start date over REST", () => {
++    expect(hotspotQuerySchema.safeParse({ q: "a" }).success).toBe(false);
++    expect(hotspotQuerySchema.safeParse({ q: "a", from: FROM }).success).toBe(true);
++    expect(hotspotQuerySchema.safeParse({ q: " " }).success).toBe(false);
++  });
++
++  it.skipIf(!vmStepsAvailable())("reads no more than the same period without it", () => {
++    const { db, session, answer, current } = world();
++    for (let i = 0; i < 200; i += 1) session([`src/f${i % 50}.ts`, `docs/g${i % 30}.md`], { when: i * 1_000 });
++    current();
++    const steps = (query: HotspotQuery) =>
++      observeReads(db, () => answer(query)).reads.reduce((sum, read) => sum + read.vmSteps!, 0);
++    for (const groupBy of ["file", "directory"] as const) {
++      const whole = steps({ from: FROM, groupBy });
++      for (const q of ["f7", "nowhere"]) expect(steps({ from: FROM, groupBy, q }), q).toBeLessThan(whole);
++    }
++  });
++});

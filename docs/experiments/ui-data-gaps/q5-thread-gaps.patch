@@ -1,0 +1,427 @@
+diff --git a/docs/rest-api.md b/docs/rest-api.md
+index 305c9a3a..a86f3e22 100644
+--- a/docs/rest-api.md
++++ b/docs/rest-api.md
+@@ -246,7 +246,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
+ - **列**（`thread.rows`，依完成時間由舊到新，最多 23 列）：23 筆以內全部展開；超過時展開起點、最新一筆，以及依 `layer`、完成時間新到舊選出的 10 筆。`layer`：0 起點與最新；1 還欠事情（驗證 `failed`、`not_run`、`in_progress`，有待確認的決定，或有開著的未結項）；2 有被推翻的決定；3 有兩筆以上接在後面；4 留下使用中的知識；9 其他（不展開）。沒有提供驗證狀態不算還欠。
+ - **收起的段**（`kind: "fold"`）：兩個展開列之間的兩筆以上（只隔一筆時直接列出）。`count`、`owedCount`（其中幾筆還有事）、`setbackCount`（驗證失敗或有被推翻決定的筆數）、`lastAt`、`allSmooth`（全部是第 9 層）。
+ - **工作資料夾**（`workspace`）：`{ kind: "main" }`、`{ kind: "worktree", name }`、`{ kind: "unrecorded" }`；不回路徑。
+-- **還欠的事**：`owed` 是逐件的清單（`kind`：`verification`、`decision`、`outstanding`），依所屬 Session 由新到舊，不受列數限制；`thread_owed_page` 帶 `total`。
++- **還欠的事**：`owed` 是逐件的清單，依所屬 Session 由新到舊，不受列數限制。`kind`：`verification`（驗證 `failed`、`not_run`、`in_progress`，`text` 是這個狀態）、`gap`（最新一筆說自己沒驗的一件事，`text` 是那件事；較早的筆可能已由後來的人接著驗，不列；`atLeast` 時不知道誰是最新一筆，也不列）、`decision`、`outstanding`（`text` 是決定或未結項的文字）。通過但有缺口的成員列帶 `partiallyVerified: true`。`thread_owed_page` 帶 `total`。
+ - **上限**：一個請求最多讀 2,000 筆關聯（清單另含走過的 Session）。清單讀不完時回 `partial`、`work_budget` 與 `nextCursor`，一頁可能少於 `limit` 或沒有任何一列。單一脈絡長到一個請求讀不完時，`atLeast: true`，各筆數是下限，owed 與 segment 的最後一頁為 `partial`、`work_budget`（不可續讀）。這種脈絡在清單中由每個「讀到的部分沒有更新成員」的 Session 列出：直線的脈絡只列一次，有分支的可能列出多次。
+ - **結果**：`GET /api/threads/:id` 回 `thread` 或 `no_thread`（只有一筆）；Session 不存在或專案未追蹤回 404，`segment` 的 `after`／`before` 不是成員時也是 404。cursor 不適用回 200 `{ outcome: "invalid_cursor", reason }`。
+ 
+diff --git a/packages/core/src/index.ts b/packages/core/src/index.ts
+index 22262a1e..377ec443 100644
+--- a/packages/core/src/index.ts
++++ b/packages/core/src/index.ts
+@@ -782,6 +782,8 @@ export interface ThreadMember extends ThreadSessionRef {
+   projectId: string;
+   projectName: string;
+   verificationStatus: ReportVerificationStatus;
++  /** Passed with at least one verification gap. */
++  partiallyVerified?: true;
+   layer: ThreadLayer;
+   openItemCount: number;
+   pendingDecisionCount: number;
+@@ -809,8 +811,9 @@ export type ThreadRow = ({ kind: "session" } & ThreadMember) | ({ kind: "fold" }
+ 
+ export interface ThreadOwedThing extends ThreadSessionRef {
+   completedAt: string;
+-  kind: "verification" | "decision" | "outstanding";
+-  /** The verification status, or the decision's or the item's text. */
++  /** `gap`: one thing the thread's latest Session said it left unverified. */
++  kind: "verification" | "gap" | "decision" | "outstanding";
++  /** The verification status, or the gap's, the decision's or the item's text. */
+   text: string;
+ }
+ 
+diff --git a/packages/storage/src/query/thread-reads.ts b/packages/storage/src/query/thread-reads.ts
+index c39e3c60..58135acc 100644
+--- a/packages/storage/src/query/thread-reads.ts
++++ b/packages/storage/src/query/thread-reads.ts
+@@ -1,6 +1,7 @@
+ import type { DatabaseSync } from "node:sqlite";
++import type { SessionVerificationFilter } from "@work-intelligence/core";
+ import { throughIndex } from "../database-schema.js";
+-import { LIVE_DECISION_SQL } from "./validity.js";
++import { LIVE_DECISION_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
+ import { byIdList, PROJECT_COLUMN_SQL, TRACKED_PROJECT_IDS_SQL, idListJson } from "./single-candidate.js";
+ 
+ /** A Session as a thread's walk holds it, with its project as it is now. */
+@@ -17,7 +18,9 @@ export interface ThreadSessionRow {
+ 
+ /** What a thread shows of its members and the list does not need for the walk itself. */
+ export interface ThreadMemberFacts {
+-  verification: Map<string, string>;
++  verification: Map<string, SessionVerificationFilter>;
++  /** What the latest member left unverified; empty while it is not known which member is the latest. */
++  latestGaps: string[];
+   checkout: Map<string, string>;
+   openItems: Map<string, Array<{ position: number; text: string }>>;
+   pendingDecisions: Map<string, Array<{ position: number; text: string }>>;
+@@ -72,14 +75,24 @@ function grouped(
+ }
+ 
+ /** One statement per kind of fact, each driven by the members' ids: no query per member. */
+-export function readThreadMemberFacts(db: DatabaseSync, sessionIds: readonly string[]): ThreadMemberFacts {
++export function readThreadMemberFacts(
++  db: DatabaseSync,
++  sessionIds: readonly string[],
++  latestId: string | undefined,
++): ThreadMemberFacts {
+   const list = idListJson(sessionIds);
+   const sessions = db
+     .prepare(
+-      `SELECT s.id, CASE WHEN json_valid(s.verification_json) THEN json_extract(s.verification_json, '$.status') END AS status, s.checkout
++      `SELECT s.id, ${SESSION_VERIFICATION_SQL("s")} AS status, s.checkout,
++         CASE WHEN s.id = ? AND json_valid(s.verification_json) THEN json_extract(s.verification_json, '$.gaps') END AS gaps
+        FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
+     )
+-    .all(list) as Array<{ id: string; status: string | null; checkout: string | null }>;
++    .all(latestId ?? null, list) as Array<{
++    id: string;
++    status: SessionVerificationFilter;
++    checkout: string | null;
++    gaps: string | null;
++  }>;
+   const items = db
+     .prepare(
+       `SELECT i.source_session_id AS session_id, i.position, i.text
+@@ -112,7 +125,8 @@ export function readThreadMemberFacts(db: DatabaseSync, sessionIds: readonly str
+     if (row.review_status === "rejected") rejected.set(row.session_id, (rejected.get(row.session_id) ?? 0) + 1);
+   }
+   return {
+-    verification: new Map(sessions.flatMap((row) => (row.status === null ? [] : [[row.id, row.status]]))),
++    verification: new Map(sessions.map((row) => [row.id, row.status])),
++    latestGaps: sessions.flatMap((row) => (row.gaps?.startsWith("[") ? (JSON.parse(row.gaps) as string[]) : [])),
+     checkout: new Map(sessions.flatMap((row) => (row.checkout === null ? [] : [[row.id, row.checkout]]))),
+     openItems: grouped(items),
+     pendingDecisions: grouped(
+diff --git a/packages/storage/src/session-threads.ts b/packages/storage/src/session-threads.ts
+index ac8d5bc2..3da00feb 100644
+--- a/packages/storage/src/session-threads.ts
++++ b/packages/storage/src/session-threads.ts
+@@ -3,7 +3,7 @@ import {
+   COMPLETE,
+   type Completeness,
+   type Page,
+-  type ReportVerificationStatus,
++  type SessionVerificationFilter,
+   type ThreadFold,
+   type ThreadListResult,
+   type ThreadMember,
+@@ -221,14 +221,16 @@ function visibleMembers(explored: Explored): Node[] {
+   return [...explored.members.values()].filter((member) => !member.voided).sort(byTime);
+ }
+ 
+-const OWED_VERIFICATION: ReadonlySet<string> = new Set(["failed", "not_run", "in_progress"]);
++const OWED_VERIFICATION: ReadonlySet<string | undefined> = new Set(["failed", "not_run", "in_progress"]);
+ 
+-function owedThings(member: Node, facts: ThreadMemberFacts): Array<ThreadOwedThing & ThreadKeyRow> {
++/** What a member still owes; of what was left unverified only the latest's, as a later member may have seen to it. */
++function owedThings(member: Node, facts: ThreadMemberFacts, isLatest: boolean): Array<ThreadOwedThing & ThreadKeyRow> {
+   const at = { sessionId: member.id, title: member.title, completedAt: member.completedAt };
+   const key = { completed_at: member.completedAt, walk_seq: member.walkSeq };
+   const status = facts.verification.get(member.id);
+   const listed = [
+     ...(status !== undefined && OWED_VERIFICATION.has(status) ? [{ kind: "verification" as const, text: status }] : []),
++    ...(isLatest ? facts.latestGaps : []).map((gap) => ({ kind: "gap" as const, text: gap })),
+     ...[...(facts.pendingDecisions.get(member.id) ?? [])]
+       .sort((a, b) => a.position - b.position)
+       .map((decision) => ({ kind: "decision" as const, text: decision.text })),
+@@ -244,6 +246,14 @@ function workspaceOf(checkout: string | undefined): ThreadWorkspace {
+   return checkout === "main" ? { kind: "main" } : { kind: "worktree", name: checkout.slice("linked:".length) };
+ }
+ 
++function shownVerification(
++  status: SessionVerificationFilter,
++): Pick<ThreadMember, "verificationStatus" | "partiallyVerified"> {
++  return status === "partial"
++    ? { verificationStatus: "passed", partiallyVerified: true }
++    : { verificationStatus: status };
++}
++
+ /** A visible member with its facts and layer; `isEnd`: the thread's first or latest. */
+ function memberOf(
+   walk: ThreadWalk,
+@@ -252,13 +262,13 @@ function memberOf(
+   facts: ThreadMemberFacts,
+   isEnd: boolean,
+ ): ThreadMember {
+-  const status = facts.verification.get(node.id);
++  const status = facts.verification.get(node.id) ?? "not_supplied";
+   const openItemCount = facts.openItems.get(node.id)?.length ?? 0;
+   const pendingDecisionCount = facts.pendingDecisions.get(node.id)?.length ?? 0;
+   const rejectedDecisionCount = facts.rejectedDecisions.get(node.id) ?? 0;
+   const continuedByCount = explored.continuedBy.get(node.id) ?? 0;
+   const knowledgeCount = facts.knowledge.get(node.id) ?? 0;
+-  const owes = OWED_VERIFICATION.has(status ?? "") || pendingDecisionCount > 0 || openItemCount > 0;
++  const owes = OWED_VERIFICATION.has(status) || pendingDecisionCount > 0 || openItemCount > 0;
+   const layer = isEnd
+     ? 0
+     : owes
+@@ -278,7 +288,7 @@ function memberOf(
+     completedAt: node.completedAt,
+     projectId: node.projectId,
+     projectName: node.projectName,
+-    verificationStatus: (status ?? "not_supplied") as ReportVerificationStatus,
++    ...shownVerification(status),
+     layer,
+     openItemCount,
+     pendingDecisionCount,
+@@ -357,16 +367,18 @@ function summaryOf(explored: Explored, visible: readonly Node[], owedCount: numb
+   };
+ }
+ 
+-function factsOf(db: DatabaseSync, visible: readonly Node[]): ThreadMemberFacts {
++/** A walk cut short may not have read the thread's latest, and its counts are lower bounds: then no gaps are read. */
++function factsOf(db: DatabaseSync, explored: Explored, visible: readonly Node[]): ThreadMemberFacts {
+   return readThreadMemberFacts(
+     db,
+     visible.map((member) => member.id),
++    explored.complete ? visible.at(-1)?.id : undefined,
+   );
+ }
+ 
+ /** What the thread still owes, newest member first. */
+ function owedOfThread(visible: readonly Node[], facts: ThreadMemberFacts): Array<ThreadOwedThing & ThreadKeyRow> {
+-  return [...visible].reverse().flatMap((member) => owedThings(member, facts));
++  return [...visible].reverse().flatMap((member, place) => owedThings(member, facts, place === 0));
+ }
+ 
+ /** The members of a thread with their facts, oldest completion first. */
+@@ -449,7 +461,7 @@ export function readThread(db: DatabaseSync, sessionId: string): ThreadResult {
+     const opened = openThread(db, sessionId);
+     if (typeof opened === "string") return { outcome: opened, sessionId };
+     const { walk, explored, visible } = opened;
+-    const facts = factsOf(db, visible);
++    const facts = factsOf(db, explored, visible);
+     const things = owedOfThread(visible, facts);
+     const owed = owedPage(db, sessionId, things, explored, {});
+     if (owed.outcome !== undefined) throw new Error("A first page has no cursor to refuse.");
+@@ -474,7 +486,7 @@ export function readThreadOwed(
+     const { sessionId, ...paging } = request;
+     const opened = openThread(db, sessionId);
+     if (typeof opened === "string") return { outcome: "not_found", sessionId };
+-    const things = owedOfThread(opened.visible, factsOf(db, opened.visible));
++    const things = owedOfThread(opened.visible, factsOf(db, opened.explored, opened.visible));
+     const page = owedPage(db, sessionId, things, opened.explored, paging);
+     if (page.outcome !== undefined) return page;
+     return {
+@@ -500,7 +512,7 @@ export function readThreadSegment(
+     const lower = visible.findIndex((member) => member.id === request.after);
+     const upper = visible.findIndex((member) => member.id === request.before);
+     if (lower < 0 || upper < 0) return { outcome: "not_found", sessionId };
+-    const members = membersOf(walk, explored, visible, factsOf(db, visible))
++    const members = membersOf(walk, explored, visible, factsOf(db, explored, visible))
+       .map((member, place) => ({ ...member, completed_at: member.completedAt, walk_seq: visible[place]!.walkSeq }))
+       .slice(lower + 1, upper);
+     const filter: KeysetFilter = { sessionId, after: request.after, before: request.before };
+@@ -607,7 +619,7 @@ export function readThreads(
+       const { explored, visible } = verdict;
+       const titles = [visible[0]!.title, visible[visible.length - 1]!.title];
+       if (words && !titles.some((title) => title.toLowerCase().includes(words))) continue;
+-      const owed = owedOfThread(visible, factsOf(db, visible));
++      const owed = owedOfThread(visible, factsOf(db, explored, visible));
+       items.push(summaryOf(explored, visible, owed.length));
+     }
+     const completeness: Completeness =
+diff --git a/tests/storage/thread-gaps.test.ts b/tests/storage/thread-gaps.test.ts
+new file mode 100644
+index 00000000..c1db683e
+--- /dev/null
++++ b/tests/storage/thread-gaps.test.ts
+@@ -0,0 +1,192 @@
++// What a thread says is still not verified: the gaps of its latest Session, each by its own words, against the stored
++// rows read in memory.
++import { describe, expect, it } from "vitest";
++import type { ThreadMember, ThreadOwedThing } from "../../packages/core/src/index.js";
++import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
++import { at, copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
++
++interface Spec {
++  verification: string | null;
++  voided?: boolean;
++  items?: number;
++  paused?: boolean;
++}
++
++const idOf = (index: number) => `c-${String(index).padStart(5, "0")}`;
++const PASSED = '{"status":"passed"}';
++const gapsOf = (status: string, ...gaps: string[]) => JSON.stringify({ status, gaps });
++
++/** A chain of Sessions, the first the oldest, each continuing the one before. */
++function chain(specs: readonly Spec[]) {
++  const f = fixture();
++  const project = f.project("a");
++  const paused = f.project("paused");
++  const seed = f.finalize(project, "seed", { completedAt: at(0), files: ["src/seed.ts"] });
++  const template = f.db.prepare("SELECT * FROM sessions WHERE id = ?").get(seed) as Record<string, unknown>;
++  f.store.setSessionVoid({ sessionId: seed, voided: true, reason: "Template only." });
++  const addSession = copyRows(f.db, "sessions", template);
++  const addLink = copyRows(f.db, "session_links", {
++    id: "",
++    session_id: "",
++    related_session_id: "",
++    relation: "continues",
++    source: "agent",
++    created_at: at(0),
++    removed_at: null,
++    changed_at: null,
++  });
++  const addItem = copyRows(f.db, "outstanding_items", {
++    id: "",
++    source_session_id: "",
++    project_id: project.id,
++    position: 0,
++    text: "",
++    status: "pending",
++    created_at: at(0),
++    updated_at: at(0),
++  });
++  f.db.exec("BEGIN");
++  specs.forEach((spec, index) => {
++    const id = idOf(index);
++    addSession({
++      id,
++      idempotency_key: id,
++      project_id: spec.paused ? paused.id : project.id,
++      title: `Title ${id}`,
++      completed_at: at(1, index),
++      voided_at: spec.voided ? at(2) : null,
++      verification_json: spec.verification,
++    });
++    for (let item = 0; item < (spec.items ?? 0); item += 1) {
++      addItem({ id: `${id}-i${item}`, source_session_id: id, position: item, text: `Item ${id}` });
++    }
++    if (index > 0) addLink({ id: `l-${index}`, session_id: id, related_session_id: idOf(index - 1) });
++  });
++  f.db.exec("COMMIT");
++  f.store.updateProject(paused.id, { status: "paused" });
++  return f;
++}
++
++function read(f: Fixture, sessionId: string) {
++  const result = f.store.getThread(sessionId);
++  if (result.outcome !== "thread") throw new Error(result.outcome);
++  return result;
++}
++
++/** Every page, one thing at a time. */
++function owed(f: Fixture, sessionId: string): ThreadOwedThing[] {
++  const things: ThreadOwedThing[] = [];
++  let cursor: string | undefined;
++  do {
++    const page = f.store.listThreadOwed({ sessionId, limit: 1, ...(cursor ? { cursor } : {}) });
++    if (page.outcome !== "thread_owed_page") throw new Error(page.outcome);
++    things.push(...page.items);
++    cursor = "nextCursor" in page.completeness ? page.completeness.nextCursor : undefined;
++  } while (cursor);
++  return things;
++}
++
++const brief = (things: readonly ThreadOwedThing[]) => things.map((thing) => [thing.sessionId, thing.kind, thing.text]);
++
++describe("what a thread's latest Session left unverified", () => {
++  it("is listed one by one, after a failure and before the items, page by page and in the counts", () => {
++    const f = chain([
++      { verification: gapsOf("passed", "Older gap.") },
++      { verification: gapsOf("failed", "Another older gap.") },
++      { verification: gapsOf("failed", "Not run on Windows.", "No large history."), items: 1 },
++    ]);
++    const expected = [
++      [idOf(2), "verification", "failed"],
++      [idOf(2), "gap", "Not run on Windows."],
++      [idOf(2), "gap", "No large history."],
++      [idOf(2), "outstanding", `Item ${idOf(2)}`],
++      [idOf(1), "verification", "failed"],
++    ];
++    const got = read(f, idOf(0));
++    expect(brief(got.owed.items)).toEqual(expected);
++    expect(brief(owed(f, idOf(1)))).toEqual(expected);
++    expect(got.thread.owedCount).toBe(expected.length);
++    const list = f.store.listThreads();
++    expect(list.outcome === "threads_page" && list.items.map((item) => item.owedCount)).toEqual([expected.length]);
++  });
++
++  it("is of the latest that shows: not one voided, nor one of a paused project", () => {
++    const f = chain([
++      { verification: PASSED },
++      { verification: gapsOf("passed", "Mine.") },
++      { verification: gapsOf("passed", "Voided."), voided: true },
++      { verification: gapsOf("passed", "Paused."), paused: true },
++    ]);
++    expect(brief(owed(f, idOf(0)))).toEqual([[idOf(1), "gap", "Mine."]]);
++  });
++
++  it("shows a pass with gaps on its row and leaves the row's layer as it was", () => {
++    const f = chain([
++      { verification: PASSED },
++      { verification: gapsOf("passed", "Older gap.") },
++      { verification: "{" },
++      { verification: null },
++      { verification: gapsOf("passed") },
++    ]);
++    const rows = read(f, idOf(0)).thread.rows as ThreadMember[];
++    expect(rows.map((row) => [row.verificationStatus, row.partiallyVerified, row.layer])).toEqual([
++      ["passed", undefined, 0],
++      ["passed", true, 9],
++      ["not_supplied", undefined, 9],
++      ["not_supplied", undefined, 9],
++      ["passed", undefined, 0],
++    ]);
++    expect(owed(f, idOf(0))).toEqual([]);
++  });
++
++  it("equals the stored rows in random chains", () => {
++    let state = 97;
++    const next = (n: number) => (state = (state * 48_271) % 2_147_483_647) % n;
++    let gaps = 0;
++    for (let round = 0; round < 12; round += 1) {
++      const specs = Array.from({ length: 2 + next(9) }, (_, index): Spec => {
++        const status = ["passed", "passed", "failed", "in_progress", "not_run"][next(5)]!;
++        const listed = Array.from({ length: next(4) }, (_, gap) => `Gap ${index}-${gap}`);
++        const canHold = status === "passed" || status === "failed";
++        return {
++          verification: next(8) ? gapsOf(status, ...(canHold ? listed : [])) : null,
++          voided: index > 1 && next(4) === 0,
++          items: next(3) ? 0 : 1,
++        };
++      });
++      const visible = specs.map((spec, index) => ({ ...spec, id: idOf(index) })).filter((spec) => !spec.voided);
++      const expected = visible.reverse().flatMap(({ id, verification, items }, place) => {
++        const value = JSON.parse(verification ?? "{}") as { status?: string; gaps?: string[] };
++        const open = value.status !== undefined && value.status !== "passed";
++        const left = place === 0 ? (value.gaps ?? []) : [];
++        gaps += left.length;
++        return [
++          ...(open ? [[id, "verification", value.status]] : []),
++          ...left.map((gap) => [id, "gap", gap]),
++          ...(items ? [[id, "outstanding", `Item ${id}`]] : []),
++        ];
++      });
++      const f = chain(specs);
++      expect(brief(owed(f, idOf(next(specs.length)))), `round ${round}`).toEqual(expected);
++      expect(read(f, idOf(0)).thread.owedCount).toBe(expected.length);
++    }
++    expect(gaps).toBeGreaterThan(5);
++  });
++
++  it("is not listed while the thread is longer than one request reads: its counts stay lower bounds", () => {
++    const f = chain(Array.from({ length: 2_100 }, () => ({ verification: gapsOf("passed", "Maybe seen to later.") })));
++    const got = read(f, idOf(0));
++    expect(got.thread).toMatchObject({ atLeast: true, owedCount: 0 });
++  }, 60_000);
++
++  it("costs the text of one Session however many have gaps", () => {
++    const gap = "x".repeat(300);
++    const cost = (length: number) => {
++      const f = chain(Array.from({ length }, () => ({ verification: gapsOf("passed", gap) })));
++      const { totals } = withReadProbe(f.db, () => f.store.getThread(idOf(0)));
++      const [facts] = [...totals.bySql].filter(([sql]) => sql.includes("AS gaps")).map(([, each]) => each);
++      return facts!.bytes;
++    };
++    expect(cost(40) - cost(20)).toBeLessThan(20 * 100);
++  });
++});

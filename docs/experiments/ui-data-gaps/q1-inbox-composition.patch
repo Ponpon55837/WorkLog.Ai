@@ -1,0 +1,206 @@
+diff --git a/tests/storage/ui-inbox-composition.test.ts b/tests/storage/ui-inbox-composition.test.ts
+new file mode 100644
+index 00000000..4683d473
+--- /dev/null
++++ b/tests/storage/ui-inbox-composition.test.ts
+@@ -0,0 +1,200 @@
++// The to-do list of the Today page from two reads that exist: `getAttention` and the first page of the proposed
++// Knowledge candidates. `inbox` is what the page does with the two answers; the truth is read from the rows.
++import { describe, expect, it } from "vitest";
++import type { AttentionItem, KnowledgeCandidate } from "../../packages/core/src/index.js";
++import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
++import { all } from "../helpers/projector-toy.js";
++import { at, fixture } from "../helpers/repro-fixture.js";
++
++type Row = { source: "attention"; item: AttentionItem } | { source: "candidate"; item: KnowledgeCandidate };
++
++/** `reason: "pending"` is the place of a decision, which a candidate is one of. */
++const PLACE: Record<AttentionItem["reason"], number> = {
++  failed: 0,
++  review: 0,
++  pending: 1,
++  stale: 2,
++  requested: 3,
++  new_data: 4,
++  missing: 4,
++  open: 5,
++  processing: 6,
++};
++const placeOf = (row: Row) => (row.source === "candidate" ? PLACE.pending : PLACE[row.item.reason]);
++const timeOf = (row: Row) => (row.source === "candidate" ? row.item.createdAt : row.item.updatedAt);
++
++function inbox(store: WorkIntelligenceStore, projectId?: string, projectRoot?: string) {
++  const attention = store.getAttention({ pageSize: 100, ...(projectId ? { projectId } : {}) });
++  const candidates = store.listKnowledgeCandidates({ limit: 200, ...(projectRoot ? { projectRoot } : {}) });
++  if (attention.outcome !== "attention" || candidates.outcome !== "knowledge_candidates") throw new Error("Refused.");
++  const group = (kind: string) => attention.groups.find((each) => each.kind === kind)?.total ?? undefined;
++  const waiting = candidates.total!;
++  const rows: Row[] = [
++    ...attention.items.map((item): Row => ({ source: "attention", item })),
++    ...candidates.items.map((item): Row => ({ source: "candidate", item })),
++  ].sort((a, b) => placeOf(a) - placeOf(b) || timeOf(b).localeCompare(timeOf(a)));
++  const decisions = group("decision");
++  const stale = group("knowledge");
++  return {
++    rows,
++    /** The Today page and its place in the navigation. */
++    today: (attention.total ?? attention.minimumTotal) - attention.suppressedCount + waiting,
++    /** The "to confirm" tab and Knowledge in the navigation; undefined while some Knowledge is not checked. */
++    toConfirm: decisions === undefined || stale === undefined ? undefined : decisions + stale + waiting,
++    suppressed: attention.suppressedCount,
++  };
++}
++
++function world() {
++  const f = fixture();
++  const one = f.project("one");
++  const two = f.project("two");
++  let serial = 0;
++  const session = (project: { root: string }, decisions: string[], nextSteps: string[] = []) => {
++    serial += 1;
++    const result = f.store.finalizeSession({
++      projectRoot: project.root,
++      idempotencyKey: `k${serial}`,
++      title: `Session ${serial}`,
++      summary: "Synthetic.",
++      completedAt: at(1, serial),
++      workSummary: {
++        outcomes: ["Outcome"],
++        scope: [],
++        decisions: decisions.map((text) => ({ text, origin: "agent_autonomous" as const })),
++        verification: [],
++        nextSteps,
++      },
++      changedFiles: [],
++      verification: { status: "passed" },
++    });
++    if (result.outcome !== "finalized") throw new Error("Expected finalize");
++    return result.session.id;
++  };
++  const propose = (project: { root: string }, sourceSessionId: string, titles: string[]) => {
++    const request = f.store.requestKnowledgeCandidates(project.root);
++    if (request.outcome !== "knowledge_candidate_request") throw new Error(request.outcome);
++    const submitted = f.store.submitKnowledgeCandidates({
++      requestId: request.request.id,
++      candidates: titles.map((title) => ({
++        sourceSessionId,
++        kind: "gotcha",
++        title,
++        body: `${title} body.`,
++        appliesTo: ["src/meadow/**"],
++        rationale: "The handoff describes it.",
++      })),
++    });
++    if (submitted.outcome !== "knowledge_candidates_submitted") throw new Error(submitted.outcome);
++    return submitted.candidates.map((candidate) => candidate.id);
++  };
++  /** Ids that wait for the user, from the rows alone. */
++  const truth = (projectIds: string[]) => {
++    const scope = `(${projectIds.map((id) => `'${id}'`).join(",")})`;
++    const ids = (sql: string) => all<{ id: string }>(f.db, sql).map((row) => row.id);
++    return {
++      decisions: ids(
++        `SELECT d.id FROM session_decisions d JOIN sessions s ON s.id = d.session_id WHERE s.voided_at IS NULL
++         AND d.review_status = 'pending' AND d.retired_at IS NULL AND d.origin = 'agent_autonomous'
++         AND d.project_id IN ${scope}`,
++      ),
++      candidates: ids(`SELECT id FROM knowledge_candidates WHERE status = 'proposed' AND project_id IN ${scope}`),
++      outstanding: ids(
++        `SELECT DISTINCT o.project_id AS id FROM outstanding_items o JOIN sessions s ON s.id = o.source_session_id
++         WHERE o.status = 'pending' AND s.voided_at IS NULL AND o.project_id IN ${scope}`,
++      ),
++    };
++  };
++  return { ...f, one, two, session, propose, truth };
++}
++
++const idsOf = (rows: readonly Row[], kind: string) =>
++  rows
++    .filter((row) => (row.source === "candidate" ? "candidate" : row.item.kind) === kind)
++    .map((row) => (row.source === "candidate" ? row.item.id : row.item.sourceId))
++    .sort();
++
++describe("the Today list composed of two reads", () => {
++  it("lists what waits in the rows once each, and its three numbers agree through every decision", () => {
++    const { store, one, two, session, propose, truth } = world();
++    const first = session(one, ["Use a lease.", "Keep both files."], ["Water the meadow."]);
++    const second = session(two, ["Fold the tent."]);
++    const mine = propose(one, first, ["Lease lost", "Lease renewed", "Lease shared"]);
++    propose(two, second, ["Tent fold"]);
++    const ids = [one.id, two.id];
++
++    const check = (projectIds = ids, scope?: { id: string; root: string }) => {
++      const got = inbox(store, scope?.id, scope?.root);
++      const real = truth(projectIds);
++      expect(idsOf(got.rows, "candidate")).toEqual(real.candidates.sort());
++      expect(idsOf(got.rows, "outstanding")).toEqual(real.outstanding.sort());
++      expect(got.today).toBe(got.rows.length);
++      expect(got.toConfirm).toBe(real.decisions.length + real.candidates.length);
++      const places = got.rows.map((row) => [placeOf(row), timeOf(row)] as const);
++      expect(places).toEqual([...places].sort((a, b) => a[0] - b[0] || b[1].localeCompare(a[1])));
++      return got;
++    };
++    const start = check();
++    expect(idsOf(start.rows, "decision")).toHaveLength(3);
++    // A candidate stands among the decisions, newest first, and before the work left over.
++    const kinds = start.rows.map((row) => (row.source === "candidate" ? "candidate" : row.item.kind));
++    expect(kinds.lastIndexOf("candidate")).toBeLessThan(kinds.indexOf("outstanding"));
++    check([one.id], one);
++
++    // Put off: gone from Today, still to be decided.
++    const decision = start.rows.find((row) => row.source === "attention" && row.item.kind === "decision")!
++      .item as AttentionItem;
++    store.updateAttentionPreference({
++      projectId: decision.projectId!,
++      kind: "decision",
++      sourceId: decision.sourceId,
++      sourceRevision: decision.sourceRevision,
++      expectedRevision: 0,
++      action: "snooze",
++    });
++    const later = check();
++    expect([later.today, later.toConfirm, later.suppressed]).toEqual([start.today - 1, start.toConfirm, 1]);
++
++    // Accepted and refused from the list: gone from both numbers, and what was put off stays put off.
++    expect(store.decideKnowledgeCandidate({ candidateId: mine[0]!, decision: "accept" }).outcome).toBe(
++      "knowledge_candidate_decided",
++    );
++    expect(store.decideKnowledgeCandidate({ candidateId: mine[1]!, decision: "reject" }).outcome).toBe(
++      "knowledge_candidate_decided",
++    );
++    const decided = check();
++    expect([decided.today, decided.toConfirm, decided.suppressed]).toEqual([later.today - 2, later.toConfirm! - 2, 1]);
++
++    // The source voided: the candidate still waits and cannot be accepted, only refused.
++    store.setSessionVoid({ sessionId: first, voided: true, reason: "Synthetic." });
++    check();
++    expect(store.decideKnowledgeCandidate({ candidateId: mine[2]!, decision: "accept" }).outcome).toBe(
++      "skipped_source_voided",
++    );
++    expect(store.decideKnowledgeCandidate({ candidateId: mine[2]!, decision: "reject" }).outcome).toBe(
++      "knowledge_candidate_decided",
++    );
++    check();
++
++    // A paused project leaves both reads.
++    store.updateProject(two.id, { status: "paused" });
++    expect(check([one.id]).rows.filter((row) => row.item.projectId === two.id)).toEqual([]);
++  });
++
++  it("cannot keep a candidate put off: the stored preferences name the kinds they accept", () => {
++    const { db, one } = world();
++    const [{ sql }] = all<{ sql: string }>(
++      db,
++      "SELECT sql FROM sqlite_master WHERE name = 'attention_preferences'",
++    ) as [{ sql: string }];
++    expect(sql).toContain("CHECK");
++    expect(() =>
++      db
++        .prepare(
++          `INSERT INTO attention_preferences (id, project_id, kind, source_id, source_revision, state, revision, updated_at)
++           VALUES ('p', ?, 'candidate', 'c', 'r', 'hidden', 1, ?)`,
++        )
++        .run(one.id, at(1)),
++    ).toThrow(/CHECK constraint failed: kind/);
++  });
++});

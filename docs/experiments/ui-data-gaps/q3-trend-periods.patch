@@ -1,0 +1,145 @@
+diff --git a/tests/storage/ui-trend-periods.test.ts b/tests/storage/ui-trend-periods.test.ts
+new file mode 100644
+index 00000000..5e9f0af2
+--- /dev/null
++++ b/tests/storage/ui-trend-periods.test.ts
+@@ -0,0 +1,139 @@
++// The last eight periods of the Trend tab, each stacked by verification, added up from the day counts `getTimeline`
++// already gives on a first page. `trend` is what the page does; the truth asks the rows with the one definition of a
++// Session's verification.
++import { describe, expect, it } from "vitest";
++import { SESSION_VERIFICATION_SQL } from "../../packages/storage/src/query/validity.js";
++import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
++import { all } from "../helpers/projector-toy.js";
++import { copyRows, fixture } from "../helpers/repro-fixture.js";
++
++const KINDS = ["day", "week", "month", "quarter", "year"] as const;
++type Kind = (typeof KINDS)[number];
++interface Bar {
++  from: string;
++  to: string;
++  passed: number;
++  partial: number;
++  failed: number;
++  none: number;
++}
++
++const DAY = 86_400_000;
++const TIMELINE_DAYS = 366;
++const dayOf = (time: number) => new Date(time).toISOString().slice(0, 10);
++const timeOf = (day: string) => Date.parse(`${day}T00:00:00.000Z`);
++
++/** The eight periods that end with the one `today` is in, oldest first; calendar days, no zone. */
++function periods(kind: Kind, today: string): Array<{ from: string; to: string }> {
++  const [year, month] = [Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1];
++  const starts = (back: number): number => {
++    if (kind === "day") return timeOf(today) - back * DAY;
++    if (kind === "week") return timeOf(today) - ((new Date(timeOf(today)).getUTCDay() + 6) % 7) * DAY - back * 7 * DAY;
++    if (kind === "month") return Date.UTC(year, month - back, 1);
++    if (kind === "quarter") return Date.UTC(year, Math.floor(month / 3) * 3 - back * 3, 1);
++    return Date.UTC(year - back, 0, 1);
++  };
++  return Array.from({ length: 8 }, (_, place) => ({
++    from: dayOf(starts(7 - place)),
++    to: place === 7 ? today : dayOf(starts(6 - place) - DAY),
++  }));
++}
++
++function trend(store: WorkIntelligenceStore, kind: Kind, today: string, timeZone: string, projectId?: string) {
++  const bars: Bar[] = periods(kind, today).map((period) => ({ ...period, passed: 0, partial: 0, failed: 0, none: 0 }));
++  let requests = 0;
++  for (let from = timeOf(bars[0]!.from); from <= timeOf(today); from += TIMELINE_DAYS * DAY) {
++    const to = Math.min(from + (TIMELINE_DAYS - 1) * DAY, timeOf(today));
++    const scope = projectId === undefined ? {} : { projectId };
++    const page = store.getTimeline({ from: dayOf(from), to: dayOf(to), timeZone, limit: 1, ...scope });
++    if (page.outcome !== "timeline") throw new Error(page.outcome);
++    requests += 1;
++    for (const day of page.totals!.days) {
++      const bar = bars.find((each) => each.from <= day.date && day.date <= each.to)!;
++      bar.passed += day.passed - day.partial;
++      bar.partial += day.partial;
++      bar.failed += day.failed;
++      bar.none += day.sessions - day.passed - day.failed;
++    }
++  }
++  return { bars, requests };
++}
++
++describe("eight periods from the day counts", () => {
++  it.each([
++    ["2026-03-10", "America/New_York"],
++    ["2026-01-01", "Asia/Taipei"],
++    ["2024-02-29", "UTC"],
++  ])("equal the Sessions of the rows up to %s in %s", (today, timeZone) => {
++    const f = fixture();
++    const projects = ["one", "two", "paused"].map((name) => f.project(name));
++    const seed = f.finalize(projects[0]!, "seed", { completedAt: "2020-01-01T00:00:00.000Z", files: ["a.ts"] });
++    const add = copyRows(
++      f.db,
++      "sessions",
++      f.db.prepare("SELECT * FROM sessions WHERE id = ?").get(seed) as Record<string, unknown>,
++    );
++    f.store.setSessionVoid({ sessionId: seed, voided: true, reason: "Template only." });
++    const VERIFICATIONS = [
++      '{"status":"passed"}',
++      '{"status":"passed","gaps":["One."]}',
++      '{"status":"passed","gaps":[]}',
++      '{"status":"failed","gaps":["One."]}',
++      '{"status":"in_progress"}',
++      '{"status":"not_run"}',
++      '{"status":"unknown"}',
++      null,
++    ];
++    let state = 11;
++    const next = (n: number) => (state = (state * 48_271) % 2_147_483_647) % n;
++    f.db.exec("BEGIN");
++    for (let i = 0; i < 1_500; i += 1) {
++      // Denser towards today, so days and years both have some.
++      const back = next(3) ? next(12 * 24) / 24 : next(2_900 * 24) / 24;
++      add({
++        id: `s${i}`,
++        idempotency_key: `s${i}`,
++        project_id: projects[next(3)]!.id,
++        completed_at: new Date(timeOf(today) + DAY - 1 - back * DAY).toISOString(),
++        started_at: null,
++        voided_at: next(9) ? null : "2026-01-01T00:00:00.000Z",
++        verification_json: VERIFICATIONS[next(VERIFICATIONS.length)]!,
++      });
++    }
++    f.db.exec("COMMIT");
++    f.store.updateProject(projects[2]!.id, { status: "paused" });
++    const local = new Intl.DateTimeFormat("en-CA", { timeZone, dateStyle: "short" });
++    const rows = all<{ project_id: string; completed_at: string; verification: string }>(
++      f.db,
++      `SELECT s.project_id, s.completed_at, ${SESSION_VERIFICATION_SQL("s")} AS verification
++       FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.voided_at IS NULL AND p.status = 'tracked'`,
++    ).map((row) => ({ ...row, day: local.format(new Date(row.completed_at)) }));
++    const requests: number[] = [];
++    for (const kind of KINDS) {
++      for (const projectId of [undefined, projects[1]!.id]) {
++        const got = trend(f.store, kind, today, timeZone, projectId);
++        const expected = periods(kind, today).map((period) => {
++          const held = rows.filter(
++            (row) =>
++              period.from <= row.day &&
++              row.day <= period.to &&
++              (projectId === undefined || row.project_id === projectId),
++          );
++          const count = (...kinds: string[]) => held.filter((row) => kinds.includes(row.verification)).length;
++          return {
++            ...period,
++            passed: count("passed"),
++            partial: count("partial"),
++            failed: count("failed"),
++            none: count("in_progress", "not_run", "not_supplied"),
++          };
++        });
++        expect(got.bars, kind).toEqual(expected);
++        if (projectId === undefined) requests.push(got.requests);
++      }
++    }
++    expect(requests.slice(0, 3)).toEqual([1, 1, 1]);
++    expect(requests[3]).toBeLessThanOrEqual(2);
++    expect(requests[4]).toBeLessThanOrEqual(8);
++  });
++});
