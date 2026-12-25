@@ -4,7 +4,6 @@ import type { ListPageSize } from "../../utils/labels";
 import SessionRow from "./SessionRow.vue";
 import UiPagination from "../ui/UiPagination.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
-import ReportSection from "./ReportSection.vue";
 import { t } from "../../i18n";
 
 const { items, loading, pageInfo } = defineProps<{
@@ -24,25 +23,30 @@ function openSession(session: WorkSessionRecord): void {
 
 <template>
   <section id="report-panel-raw" class="reports__panel" role="tabpanel" aria-labelledby="report-tab-raw">
-    <ReportSection :title="t('common.rawWorkRecords')" :count="pageInfo.total">
-      <UiSkeleton v-if="loading && items.length === 0" />
-      <p v-else-if="items.length === 0" class="reports__muted">{{ t("reports.noRawSessionsInThis") }}</p>
-      <div v-else role="list" :aria-label="t('reports.rawReportRecordsList')">
-        <div v-for="item in items" :key="item.id" role="listitem">
-          <SessionRow :session="item" @open="openSession" />
-        </div>
+    <UiSkeleton v-if="loading && items.length === 0" />
+    <p v-else-if="items.length === 0" class="reports__muted">{{ t("reports.noRawSessionsInThis") }}</p>
+    <div v-else role="list" :aria-label="t('reports.rawReportRecordsList')">
+      <div v-for="item in items" :key="item.id" role="listitem">
+        <SessionRow :session="item" aside="agent" @open="openSession" />
       </div>
-      <UiPagination
-        v-model:page-size="pageSize"
-        :page-info="pageInfo"
-        :size-label="t('reports.rawReportRecordsPerPage')"
-        @page="emit('page', $event)"
-      />
-    </ReportSection>
+    </div>
+    <UiPagination
+      v-model:page-size="pageSize"
+      :page-info="pageInfo"
+      :size-label="t('reports.rawReportRecordsPerPage')"
+      @page="emit('page', $event)"
+    />
   </section>
 </template>
 
 <style scoped>
+/* Rows start where the text does; the hover background reaches a little past it. */
+.reports__panel :deep(.ui-box-row) {
+  margin-inline: calc(-1 * var(--space-2));
+  padding-inline: var(--space-2);
+  border-radius: var(--radius);
+}
+
 .reports__muted {
   margin: 0;
   color: var(--fg-muted);

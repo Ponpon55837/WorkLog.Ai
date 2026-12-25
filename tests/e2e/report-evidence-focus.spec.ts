@@ -6,6 +6,9 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { filterSelect } from "./helpers/filter-select.js";
 import { textIn } from "./helpers/i18n.js";
 
+// Design change: the page names the generated verification evidence with its result.
+const verificationPassed = `${textIn("zh-TW", "common.verification")}：${textIn("zh-TW", "common.passed")}`;
+
 const roots: string[] = [];
 test.afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
@@ -107,7 +110,7 @@ test("an attachment chosen in a report opens its Session at that attachment, fro
   // Other source evidence still opens its Session, with no attachment marked and none in the address.
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/[?&](?:session|evidence)=/);
-  await page.getByRole("tabpanel").getByText("Verification Passed").first().click();
+  await page.getByRole("tabpanel").getByText(verificationPassed).first().click();
   await expect(page).toHaveURL(/[?&]session=/);
   await expect(page).not.toHaveURL(/[?&]evidence=/);
   await expect(sessionPanel(page).getByRole("heading", { level: 2, name: `Boundary check ${tag}` })).toBeVisible();

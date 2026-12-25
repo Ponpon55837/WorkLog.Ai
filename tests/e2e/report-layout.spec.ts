@@ -131,7 +131,7 @@ test("the actions on the report and the reader's top stay put with 200 records @
     await expect(page.getByRole("tabpanel")).toBeVisible();
     await expect.poll(() => places(page)).toBe([...seen][0]);
     if (key === "common.overview") {
-      await expect(toolbar(page).getByRole("button", { name: tt("reportCopy.presentation") })).toBeVisible();
+      await expect(toolbar(page).getByRole("button", { name: tt("reports.moreActions") })).toBeVisible();
       await expect.poll(() => places(page)).toBe([...seen][0]);
     }
     await scrollToEnd(page);
