@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="ink">
+<head>
+<meta charset="utf-8">
+<title>關聯圖預覽</title>
+<meta name="claude:search" content="工作記錄與知識庫的三張圖表預覽：一件事從頭到尾的脈絡、每條知識被用過幾次、還沒有人確認過的決定。頁面裡的專案、工作與知識全是虛構資料。">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600&display=swap">
+<style>
+/* ── 設計變數：與工作台第二輪（墨藍）相同，圖表專用的放在最後一段 ───────────── */
+:root {
+  color-scheme: dark;
+  --hue: 258; --tint: .024;
+  --bg-base: oklch(.185 var(--tint) var(--hue));     /* 導覽與清單 */
+  --bg-surface: oklch(.23 var(--tint) var(--hue));   /* 閱讀區 */
+  --bg-raised: oklch(.285 var(--tint) var(--hue));   /* 旁邊的內容、輸入框 */
+  --fg: oklch(.94 calc(var(--tint) / 3) var(--hue));
+  --fg-muted: oklch(.77 calc(var(--tint) * .8) var(--hue));
+  --line: oklch(.63 var(--tint) var(--hue));         /* 必須看得見的線與形狀，對底至少 3:1 */
+  --thread: oklch(.43 var(--tint) var(--hue));       /* 裝飾線：月份格線、捲軸 */
+  --accent: oklch(.79 .115 238); --on-accent: oklch(.2 .04 250);
+  --warn: oklch(.83 .14 82); --bad: oklch(.7 .17 25);
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --link-line: color-mix(in srgb, var(--accent) 48%, transparent);
+  --hover: color-mix(in srgb, var(--fg) 8%, transparent);
+  --press: color-mix(in srgb, var(--fg) 12%, transparent);
+
+  --font: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", "WenQuanYi Zen Hei", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  --t13: 13px; --t14: 14px; --t16: 16px; --t20: 20px; --t24: 24px;
+  --lh-scan: 1.5; --lh-read: 1.8; --lh-title: 1.3;
+  --w-normal: 400; --w-medium: 500; --w-strong: 600;
+  --s2: 2px; --s4: 4px; --s8: 8px; --s12: 12px; --s16: 16px; --s24: 24px; --s32: 32px; --s48: 48px; --s64: 64px;
+  --r-control: 6px; --r-row: 8px; --r-card: 12px;
+  --d-button: 90ms; --d-open: 150ms;
+  --ease: cubic-bezier(.2, 0, .2, 1);
+  --control: 32px; --action: 40px;
+  --nav-size: 72px; --list-size: 400px; --measure: 640px;
+  --icon: 18px; --icon-nav: 24px;
+
+  /* 圖表 */
+  --lane: 20px;        /* 脈絡圖每條線的寬度 */
+  --dot-y: 20px;       /* 點在一列裡的高度，對齊標題那一行的中線 */
+  --mark: 16px;        /* 工作與事件的圖形 */
+  --chosen: color-mix(in srgb, var(--accent) 16%, var(--bg-surface)); /* 選中的底色，不透明 */
+  --stroke: 2px;
+  --aside: 272px;      /* 旁邊的內容 */
+  --when: 40px;        /* 日期欄 */
+}
+
+/* ── 基礎 ───────────────────────────────────────────────────────── */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body { background: var(--bg-base); color: var(--fg); font: var(--w-normal) var(--t14)/var(--lh-scan) var(--font); overflow: hidden; -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration: none; }
+ul, ol { list-style: none; }
+button, select { font: inherit; color: inherit; }
+button, select, summary { cursor: pointer; }
+svg { display: block; flex: none; width: var(--icon); height: var(--icon); fill: currentColor; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: var(--s2); }
+h1:focus { outline: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--fg-muted); }
+.warn { color: var(--warn); }
+.bad { color: var(--bad); }
+* { scrollbar-width: thin; scrollbar-color: var(--thread) transparent; }
+
+/* ── 骨架：導覽｜清單｜閱讀區（沿用工作台） ─────────────────────────── */
+.app { display: grid; height: 100dvh; grid-template: "nav list reader" minmax(0, 1fr) "note note note" auto / var(--nav-size) var(--list-size) minmax(0, 1fr); }
+.nav { grid-area: nav; display: flex; flex-direction: column; gap: var(--s4); padding: var(--s12) var(--s8); }
+.nav > * { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s4); min-height: 56px; border-radius: var(--r-row); font-size: var(--t13); color: var(--fg-muted); }
+.nav svg { width: var(--icon-nav); height: var(--icon-nav); }
+.nav [aria-current] { color: var(--accent); background: var(--accent-soft); }
+.nav .push { margin-top: auto; }
+.list { grid-area: list; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.list-head { padding: var(--s12) var(--s16) var(--s8); }
+.list-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s8); }
+.list-top h2 { font-size: var(--t20); font-weight: var(--w-strong); line-height: var(--lh-title); }
+.tabs { display: flex; gap: var(--s4); margin-top: var(--s12); }
+.tabs a { flex: 1; display: grid; place-items: center; min-height: var(--control); border-radius: var(--r-control); color: var(--fg-muted); transition: background-color var(--d-button) var(--ease); }
+.tabs a:hover { background: var(--hover); color: var(--fg); }
+.tabs a[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: var(--w-medium); }
+.pick { position: relative; flex: 0 1 144px; }
+.pick select { width: 100%; min-height: var(--control); padding: 0 var(--s24) 0 var(--s8); border: 0; border-radius: var(--r-control); background: var(--bg-raised); appearance: none; }
+.pick svg { position: absolute; right: var(--s4); top: 50%; translate: 0 -50%; width: var(--mark); height: var(--mark); pointer-events: none; color: var(--fg-muted); }
+.list-body { flex: 1; overflow-y: auto; padding: 0 var(--s8) var(--s24); }
+.group { position: sticky; top: 0; z-index: 1; padding: var(--s12) var(--s8) var(--s4); background: var(--bg-base); font-size: var(--t13); font-weight: var(--w-medium); color: var(--fg-muted); }
+.row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; column-gap: var(--s12); align-items: start; min-height: 64px; padding: var(--s8); border-radius: var(--r-row); outline-offset: calc(-1 * var(--s2)); transition: background-color var(--d-button) var(--ease); }
+.row:hover { background: var(--hover); }
+.row:active { background: var(--press); }
+.row[aria-current] { background: var(--accent-soft); }
+.row > svg { justify-self: center; margin-top: var(--s2); color: var(--fg-muted); }
+.row > svg.bad { color: var(--bad); }
+.row > b { font-weight: var(--w-medium); text-align: right; }
+.row strong { display: block; font-weight: var(--w-medium); }
+.row p { font-size: var(--t13); color: var(--fg-muted); }
+.row strong, .row .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .left { color: var(--fg); }
+.row .side { font-size: var(--t13); color: var(--fg-muted); text-align: right; }
+.reader { grid-area: reader; overflow-y: auto; min-width: 0; background: var(--bg-surface); border-radius: var(--r-card) 0 0 var(--r-card); outline-offset: calc(-1 * var(--s2)); }
+.note { grid-area: note; display: flex; align-items: center; justify-content: space-between; gap: var(--s16); min-height: var(--control); padding: var(--s4) var(--s16); font-size: var(--t13); color: var(--fg-muted); }
+.link { border: 0; background: transparent; color: var(--accent); font-weight: var(--w-medium); text-align: left; text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: var(--s4); border-radius: var(--r-control); }
+.link:hover { text-decoration-color: currentColor; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s8); min-height: var(--control); padding: 0 var(--s12); border: 1px solid var(--line); border-radius: var(--r-control); background: transparent; font-weight: var(--w-medium); transition: background-color var(--d-button) var(--ease); }
+.btn:hover { background: var(--hover); }
+.btn:active { background: var(--press); }
+.btn svg { width: var(--mark); height: var(--mark); }
+.back { border-color: transparent; padding-inline: var(--s8); margin-left: calc(-1 * var(--s8)); color: var(--fg-muted); }
+
+/* ── 一張圖：標題（問題）→ 結論 → 圖，旁邊是選中那一點的內容 ─────────────── */
+.doc { padding: var(--s24) var(--s32) var(--s64); }
+.kicker { color: var(--fg-muted); font-size: var(--t13); margin-bottom: var(--s4); }
+.doc h1 { font-size: var(--t24); font-weight: var(--w-strong); line-height: var(--lh-title); text-wrap: balance; }
+.answer { max-width: var(--measure); margin-top: var(--s12); font-size: var(--t16); line-height: var(--lh-read); }
+.owed { max-width: var(--measure); margin-top: var(--s12); }
+.owed button { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: var(--s8); width: calc(100% + 2 * var(--s8)); min-height: var(--control); align-items: center; margin-inline: calc(-1 * var(--s8)); padding: var(--s4) var(--s8); border: 0; border-radius: var(--r-control); background: transparent; text-align: left; }
+.owed button:hover { background: var(--hover); }
+.owed span { color: var(--fg-muted); font-size: var(--t13); }
+.owed .bad { color: var(--bad); }
+.caveat { max-width: var(--measure); margin-top: var(--s4); color: var(--fg-muted); }
+.rule { max-width: var(--measure); margin-top: var(--s8); color: var(--fg-muted); font-size: var(--t13); }
+.rule summary { display: inline-flex; align-items: center; gap: var(--s4); min-height: var(--control); list-style: none; border-radius: var(--r-control); }
+.rule summary::-webkit-details-marker { display: none; }
+.rule summary svg { width: var(--mark); height: var(--mark); transition: rotate var(--d-open) var(--ease); }
+.rule[open] summary svg { rotate: 90deg; }
+.rule li { padding: var(--s2) 0 var(--s2) var(--s24); }
+.split { display: grid; column-gap: var(--s24); align-items: start; }
+.split.wide { grid-template-columns: minmax(0, 1fr) var(--aside); }
+.split > * { min-width: 0; }
+.aside { padding: var(--s16); border-radius: var(--r-card); background: var(--bg-raised); }
+[data-chart] { margin-top: var(--s16); }
+.wide > .aside { position: sticky; top: var(--s24); max-height: calc(100dvh - var(--s64) - var(--s24)); overflow-y: auto; }
+.inline { margin: var(--s4) 0 var(--s12); }
+
+.aside h3 { font-size: var(--t16); font-weight: var(--w-strong); line-height: var(--lh-scan); }
+.aside h4 { margin-top: var(--s16); font-size: var(--t13); font-weight: var(--w-medium); color: var(--fg-muted); }
+.aside .state { display: flex; align-items: center; gap: var(--s8); margin-bottom: var(--s4); font-size: var(--t13); color: var(--fg-muted); }
+.aside .state svg { width: var(--mark); height: var(--mark); }
+.aside .state .bad, .aside .state .warn { font-weight: var(--w-medium); }
+.aside p { margin-top: var(--s4); }
+.aside .btn { margin-top: var(--s16); }
+.plain-list li { margin-top: var(--s4); }
+.plain-list .sub { display: block; font-size: var(--t13); color: var(--fg-muted); }
+.events li { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: var(--s8); padding: var(--s4) var(--s8); margin: 0 calc(-1 * var(--s8)); border-radius: var(--r-control); }
+.events li.on { background: var(--press); }
+.events .link { font-weight: var(--w-normal); }
+.files li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: var(--s8); margin-top: var(--s4); font: var(--t13)/var(--lh-scan) var(--mono), var(--font); overflow-wrap: anywhere; }
+.files b { font-weight: var(--w-strong); color: var(--fg-muted); }
+code { font: var(--t13)/var(--lh-scan) var(--mono), var(--font); overflow-wrap: anywhere; }
+
+/* ── 圖一：脈絡。每列是 日期｜線｜一句話 ─────────────────────────────── */
+.step { display: grid; grid-template-columns: var(--when) calc(var(--lanes) * var(--lane)) minmax(0, 1fr); column-gap: var(--s8); position: relative; width: 100%; min-height: var(--action); padding: 0 var(--s8); border: 0; border-radius: var(--r-row); background: transparent; text-align: left; outline-offset: calc(-1 * var(--s2)); transition: background-color var(--d-button) var(--ease); }
+button.step:hover { background: var(--hover); }
+button.step:active { background: var(--press); }
+.step[aria-pressed="true"] { background: var(--accent-soft); }
+.step .when { padding-top: calc(var(--dot-y) - .75 * var(--t13)); font-size: var(--t13); color: var(--fg-muted); text-align: right; }
+.step .say { padding: calc(var(--dot-y) - .75 * var(--t14)) 0 var(--s8); min-width: 0; }
+.turn .say { padding-bottom: var(--s12); }
+.turn .say > strong { font-weight: var(--w-strong); }
+.say .smooth { color: var(--fg-muted); }
+.say dl { display: grid; grid-template-columns: 56px minmax(0, 1fr); column-gap: var(--s8); row-gap: var(--s2); margin-top: var(--s2); }
+.say dt { font-size: var(--t13); line-height: calc(var(--t14) * var(--lh-scan)); color: var(--fg-muted); }
+.say dt.warn { color: var(--warn); font-weight: var(--w-medium); }
+.say dt.bad { color: var(--bad); font-weight: var(--w-medium); }
+.lanes { position: relative; color: var(--fg-muted); }
+.lanes i { position: absolute; background: var(--line); width: var(--stroke); left: calc(var(--x) * var(--lane) + var(--lane) / 2 - var(--stroke) / 2); top: 0; bottom: 0; }
+.lanes i.top { bottom: auto; height: var(--dot-y); }
+.lanes i.bottom { top: var(--dot-y); }
+.lanes i.bend { bottom: auto; width: calc(var(--span) * var(--lane) + var(--stroke) / 2); height: calc(var(--dot-y) + var(--stroke) / 2); background: none; border: solid var(--line); border-width: 0 0 var(--stroke) var(--stroke); border-bottom-left-radius: var(--r-row); }
+/* 圖形底下墊一塊跟那一列相同的底色，線才不會從半圓與虛線圓中間穿過去 */
+.dot { position: absolute; left: calc(var(--x) * var(--lane) + var(--lane) / 2); top: var(--dot-y); translate: -50% -50%; background: var(--bg-surface); border-radius: 50%; }
+.dot svg { width: var(--mark); height: var(--mark); }
+[aria-pressed="true"] .dot { color: var(--fg); background: var(--chosen); }
+
+/* ── 圖二、圖三：每列一條時間線 ─────────────────────────────────── */
+.section { margin-top: var(--s24); }
+.months + .section { margin-top: 0; }
+.section h2 { font-size: var(--t16); font-weight: var(--w-strong); }
+.section > p { margin-bottom: var(--s4); color: var(--fg-muted); font-size: var(--t13); }
+.life { display: grid; grid-template-columns: minmax(0, 176px) minmax(0, 1fr) 72px; column-gap: var(--s12); align-items: center; }
+.life .track { position: relative; align-self: stretch; }
+.months { position: sticky; top: 0; z-index: 2; height: var(--control); padding: 0 var(--s8); background: var(--bg-surface); font-size: var(--t13); color: var(--fg-muted); }
+.months .track span { position: absolute; left: var(--at); top: 50%; translate: 0 -50%; white-space: nowrap; padding-left: var(--s4); }
+.item { position: relative; min-height: 64px; padding: 0 var(--s8); border-radius: var(--r-row); transition: background-color var(--d-button) var(--ease); }
+.item:hover { background: var(--hover); }
+.item.on { background: var(--accent-soft); }
+.item .name { min-height: 64px; padding-block: var(--s8); display: grid; align-content: center; border: 0; background: transparent; text-align: left; border-radius: var(--r-control); outline-offset: calc(-1 * var(--s2)); }
+.item .name strong { font-weight: var(--w-medium); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.item .name span { font-size: var(--t13); color: var(--fg-muted); }
+.item .sum { text-align: right; }
+.item .sum span { display: block; font-size: var(--t13); color: var(--fg-muted); }
+.track .grid { position: absolute; left: var(--at); top: 0; bottom: 0; width: 1px; background: var(--thread); opacity: .5; }
+.track .span { position: absolute; left: var(--at); right: calc(100% - var(--to)); top: calc(50% - var(--stroke) / 2); height: var(--stroke); background: var(--line); }
+/* 虛線：最後一次回報之後的安靜時間 */
+.track .span.quiet { background: none; border-top: var(--stroke) dotted var(--line); }
+.hit { position: absolute; left: var(--at); top: 50%; translate: -50% -50%; display: grid; place-items: center; width: var(--mark); height: var(--control); border: 0; border-radius: var(--r-control); background: transparent; color: var(--fg-muted); }
+.hit svg { width: var(--mark); height: var(--mark); }
+.item.on .hit:not(.bad) { color: var(--fg); }
+.hit:hover, .hit[aria-pressed="true"] { color: var(--accent); z-index: 1; }
+.hit.bad { color: var(--bad); }
+/* 失敗與不成立疊在最上面，墊底色讓叉看得清楚 */
+.hit:has(.cross) { z-index: 1; }
+.hit .cross { border-radius: 50%; background: var(--bg-surface); }
+.item.on .cross { background: var(--chosen); }
+.word { position: absolute; left: var(--at); top: calc(50% + var(--s8)); translate: -50% 0; font-size: var(--t13); color: var(--fg-muted); white-space: nowrap; pointer-events: none; }
+.word.end { translate: -100% 0; }
+.story { display: none; }
+
+/* ── 整次工作 ───────────────────────────────────────────────────── */
+.work { max-width: calc(var(--measure) + 2 * var(--s32)); margin: 0 auto; }
+.work h1 { margin-top: var(--s16); }
+.work .lead { margin-top: var(--s16); font-size: var(--t16); line-height: var(--lh-read); }
+.work .meta { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s16); margin-top: var(--s8); color: var(--fg-muted); }
+.work section { margin-top: var(--s32); }
+.work h2 { font-size: var(--t16); font-weight: var(--w-strong); }
+
+/* ── 1280 以下：導覽移到上方（沿用工作台） ──────────────────────────── */
+@media (max-width: 1279px) {
+  :root { --list-size: 336px; }
+  .app { grid-template: "nav nav" auto "list reader" minmax(0, 1fr) "note note" auto / var(--list-size) minmax(0, 1fr); }
+  .nav { flex-direction: row; padding: var(--s8); }
+  .nav > * { flex-direction: row; gap: var(--s8); min-height: var(--action); padding: 0 var(--s12); font-size: var(--t14); }
+  .nav .push { margin: 0 0 0 auto; }
+  .doc { padding-inline: var(--s24); }
+}
+/* ── 768 以下：單欄。時間線換成直式的一句話經過，不縮小 ───────────────────── */
+@media (max-width: 767px) {
+  :root { --control: 44px; --action: 48px; --when: 40px; --lane: 16px; --dot-y: 24px; }
+  .app { grid-template: "main" minmax(0, 1fr) "note" auto "nav" auto / minmax(0, 1fr); }
+  .list, .reader { grid-area: main; border-radius: 0; }
+  .reader, .is-reading .list, .is-reading .nav, .note .keys { display: none; }
+  .is-reading .reader { display: block; }
+  .nav { gap: 0; padding: var(--s4) var(--s8); }
+  .nav > * { flex: 1; flex-direction: column; gap: var(--s2); min-height: 56px; padding: 0; font-size: var(--t13); }
+  .note { min-height: 0; }
+  .doc { padding: var(--s8) var(--s16) var(--s48); }
+  .doc h1 { font-size: var(--t20); }
+  .owed button { grid-template-columns: 72px minmax(0, 1fr); }
+  .owed button span:last-child { display: none; }
+  .step { padding-inline: 0 var(--s4); }
+  .months, .item .track { display: none; }
+  .life { grid-template-columns: minmax(0, 1fr) auto; }
+  .item { padding-block: var(--s8); }
+  .item .name { min-height: var(--control); }
+  .story { display: block; grid-column: 1 / -1; color: var(--fg-muted); font-size: var(--t13); }
+}
+@media (min-width: 768px) { .only-narrow { display: none; } }
+@media (pointer: coarse) { :root { --control: 44px; --action: 48px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" id="nav" aria-label="主要導覽"></nav>
+  <aside class="list" aria-label="清單">
+    <div class="list-head" id="listHead"></div>
+    <div class="list-body" id="listBody"></div>
+  </aside>
+  <main class="reader" id="reader" tabindex="-1"></main>
+  <footer class="note"><span>虛構資料，僅供比較設計</span><span class="keys">↑↓ 換一列　←→ 換同一列的點　Enter 打開那次工作　Esc 返回</span></footer>
+</div>
+<div class="sr" id="live" role="status"></div>
+
+<script>
+"use strict";
+/* 整頁的流程：資料 → 算出衍生值（脈絡、知識的分類、決定後面接了幾筆）→ 網址決定畫哪一張 → render()。
+   所有判斷規則都寫成函式，畫面上「怎麼算的」說的就是同一套規則。 */
+
+// ── 虛構資料 ─────────────────────────────────────────────────────────
+// 「現在」固定是 2026-12-25 14:30；日期省略年份的都是 2026 年。全部是編的，不含任何真實專案。
+const NOW = "2026-12-25 14:30";
+const PROJECTS = { b: "海灣書店", l: "雲雀行事曆", t: "潮汐命令列" };
+
+/* 一條脈絡 = 一棵「延續」樹。工作的編號是「脈絡-第幾筆」，預設接在上一筆後面，分岔才寫 from。
+   一筆工作：[完成時間, 分鐘, 結果, 標題, 摘要, 其他]
+     結果  p 通過、h 部分、f 失敗、n 沒驗
+     from  接著哪一筆　　files 改動的檔案（前面補上 dir）　　gaps 還沒驗的
+     dec   決策 [內容, 來源 u 使用者 a Agent, 狀態 p 待確認 c 已確認 r 已推翻, 審閱時間, 理由]
+     open  沒做完的 [內容, 後來在同一條的第幾筆做完] */
+const THREADS = [
+  { id: "b1", project: "b", dir: "src/checkout/", agent: "Claude Code", works: [
+    ["08-12 16:20", 95, "p", "把結帳三步驟併成一頁", "地址、運送、付款放在同一頁，填到哪裡都看得到總額。舊的三步驟頁面先留著，用開關切換。", { files: "A OnePage.vue|M routes.ts|M Address.vue", dec: [["結帳改成單頁，不再分三步", "u", "c", "08-12 16:40", "一半的人在第二步離開。"]] }],
+    ["08-14 11:05", 40, "p", "運費改成即時計算", "選好縣市就算出運費，不用等到最後一步。", { files: "M shipping.ts|M Summary.vue" }],
+    ["08-18 17:42", 70, "f", "折扣碼與運費同時套用會算錯", "免運門檻用折扣前的金額判斷，滿千折百的訂單少收了運費。先寫了會失敗的測試。", { files: "A shipping.test.ts" }],
+    ["08-19 10:30", 35, "p", "先算折扣再判斷免運，總額對上了", "計算順序固定成「小計、折扣、運費」，四種組合都有測試。", { files: "M shipping.ts|M discount.ts|M shipping.test.ts" }],
+    ["08-21 15:10", 30, "p", "自動帶入上次的收件地址", "登入過的人打開結帳頁就有上次的地址，可以直接改。", { files: "M Address.vue" }],
+    ["08-25 14:00", 45, "p", "郵遞區號與縣市對不上時提醒", "只提醒不擋下，離島與新設的區號仍然可以送出。", { files: "M Address.vue|A postcode.ts" }],
+    ["08-27 18:15", 110, "h", "結帳頁加上超商取貨", "可以選四家超商，選好的門市帶回結帳頁。", { files: "A StorePicker.vue|M shipping.ts", gaps: ["沒有實際跑過超商的選店頁"], dec: [["選店用彈出視窗，選完自動關閉", "a", "r", "09-03 09:20", "不離開結帳頁，已填的資料不會掉。"]] }],
+    ["09-01 11:40", 25, "p", "門市代碼存進訂單", "出貨單可以直接印門市名稱與代碼。", { files: "M order.ts" }],
+    ["09-03 16:05", 60, "p", "選店改成整頁跳轉，手機不再擋掉", "手機瀏覽器會擋彈出視窗，三成的人選不了門市。改成跳過去再跳回來。", { files: "M StorePicker.vue|A return.ts", dec: [["選店用整頁跳轉，回來時還原已填的內容", "u", "c", "09-03 16:10"]] }],
+    ["09-05 17:30", 120, "p", "接上新的金流沙箱", "信用卡與行動支付走同一個入口，舊金流保留到月底。", { from: 6, files: "A pay/gateway.ts|A pay/callback.ts|M routes.ts", open: [["舊金流還開著，退款要走回去", 13]], dec: [["付款結果一律由伺服器查詢，不相信網頁帶回來的參數", "a", "c", "09-09 10:00", "網頁參數可以被改。"]] }],
+    ["09-08 19:20", 50, "f", "金流重送通知時，訂單被記成兩筆", "金流方在逾時後會重送同一則通知，我們每收到一次就建一筆訂單。", { files: "A pay/callback.test.ts" }],
+    ["09-09 11:55", 40, "p", "用交易編號擋掉重複通知", "同一個交易編號只處理一次，後來的直接回成功。", { files: "M pay/callback.ts|M order.ts|M pay/callback.test.ts" }],
+    ["09-15 15:30", 65, "p", "退款走同一個金流入口", "後台按退款會直接送出，不用再登入金流網站。", { files: "A pay/refund.ts|M pay/gateway.ts" }],
+    ["09-18 16:45", 35, "p", "金流錯誤代碼換成看得懂的話", "二十三種代碼整理成六種說法，每種都寫下一步可以做什麼。", { files: "M pay/errors.ts", open: [["分期付款還沒接"]] }],
+    ["09-22 14:20", 55, "p", "訂單摘要固定在右側", "捲到哪裡都看得到總額與付款按鈕。", { from: 9, files: "M Summary.vue|M OnePage.vue" }],
+    ["09-25 11:10", 40, "p", "在摘要裡直接改數量", "不用回購物車就能增減。", { files: "M Summary.vue" }],
+    ["09-29 18:30", 30, "f", "改了數量，運費沒有跟著變", "摘要改的是自己的副本，運費還看著舊的購物車。", { files: "A summary.test.ts" }],
+    ["09-30 10:50", 45, "p", "摘要與運費共用同一份購物車", "拿掉副本，所有地方都讀同一份資料。", { files: "M Summary.vue|M shipping.ts|D summaryState.ts" }],
+    ["10-02 15:00", 50, "p", "手機版把摘要收成底部一條", "點一下展開明細，付款按鈕一直看得到。", { from: 15, files: "A SummaryBar.vue" }],
+    ["10-06 17:25", 45, "h", "手機鍵盤會蓋住付款按鈕", "鍵盤出現時把底部那條收起來，先避開。", { files: "M SummaryBar.vue", gaps: ["只在模擬器試過，沒有拿真的手機"] }],
+    ["10-08 14:40", 30, "p", "鍵盤打開時讓出高度，按鈕保持可按", "拿兩支手機試過，按鈕留在鍵盤上方。", { files: "M SummaryBar.vue" }],
+    ["10-13 16:10", 80, "p", "填到一半離開，回來可以接著填", "每次改欄位就存一份草稿。", { from: 18, files: "A draft.ts|M OnePage.vue", dec: [["結帳草稿只存在瀏覽器，不存伺服器", "a", "p", null, "不用處理個資保存期限。"]] }],
+    ["10-20 11:30", 20, "p", "草稿放七天就清掉", "過期的草稿打開時直接丟掉，不再詢問。", { files: "M draft.ts" }],
+    ["10-27 15:45", 35, "p", "回來時先問要不要接著填", "不再默默帶入，避免共用電腦看到別人的地址。", { files: "M draft.ts|A ResumePrompt.vue" }],
+    ["11-03 14:05", 30, "p", "記住上次用的發票載具", "載具號碼跟著帳號走，換裝置也在。", { files: "M Invoice.vue" }],
+    ["11-05 10:20", 25, "p", "統一編號打錯當場提醒", "用檢查碼判斷，不用等到送出。", { files: "M Invoice.vue|A taxId.ts" }],
+    ["11-12 18:10", 40, "f", "兩個分頁同時結帳，草稿互相蓋掉", "後開的分頁把先開的地址蓋掉，送出去的是錯的地址。", { files: "A draft.test.ts" }],
+    ["11-13 11:15", 45, "p", "每個分頁有自己的草稿", "草稿加上分頁編號，恢復時列出來讓人選。", { files: "M draft.ts|M ResumePrompt.vue|M draft.test.ts" }],
+    ["12-01 15:20", 25, "p", "付款按鈕上直接寫最後總額", "按下去之前就知道會扣多少。", { files: "M Summary.vue|M SummaryBar.vue" }],
+    ["12-23 17:50", 90, "h", "結帳頁一秒內可以開始填", "超商地圖改成點了才載入，第一次打開少傳六成。", { files: "M OnePage.vue|M StorePicker.vue", gaps: ["還沒在慢速網路量過"], open: [["刪掉舊的三步驟頁面與切換開關"]] }],
+  ] },
+  { id: "b2", project: "b", dir: "src/account/", agent: "Claude Code", works: [
+    ["10-19 15:30", 85, "p", "登入加上電子郵件驗證碼", "輸入信箱收六位數字，十分鐘內有效。密碼登入還在。", { files: "A code.ts|M Login.vue", dec: [["驗證碼六位數，十分鐘過期", "u", "c", "10-19 15:40"]] }],
+    ["10-21 11:20", 40, "p", "同一個信箱一小時最多寄五次", "超過就請對方稍後再試，畫面寫明還要等多久。", { files: "M code.ts" }],
+    ["10-26 17:00", 55, "f", "公司信箱收不到驗證碼", "幾家公司的郵件閘道把信判成垃圾信，測試信箱全數退回。", { files: "M mail.ts" }],
+    ["10-29 16:30", 70, "p", "換寄件網域後，公司信箱收得到了", "補上寄件驗證記錄，重測的六家都收到。", { files: "M mail.ts|A mail-records.md" }],
+    ["11-06 14:15", 35, "p", "剪貼簿有驗證碼就自動填", "貼上整段信件文字也抓得到數字。", { files: "M Login.vue" }],
+    ["11-18 10:40", 60, "p", "舊帳號第一次登入時自動轉換", "不用重新註冊，訂單與收藏都留著。", { files: "A migrate.ts|M code.ts" }],
+    ["12-10 16:00", 45, "p", "後台可以幫客人重寄驗證碼", "客服看得到寄送結果與時間。", { files: "A admin/Resend.vue" }],
+    ["12-25 11:52", 75, "h", "登入只留驗證碼，拿掉密碼", "密碼欄位與忘記密碼流程移除。", { files: "M Login.vue|D Password.vue|D reset.ts", gaps: ["還沒在 iPhone 上試過自動帶入驗證碼"], dec: [["登入只用驗證碼，不再支援密碼", "a", "p", null, "客服信有四成是忘記密碼。"]] }],
+  ] },
+  { id: "b3", project: "b", dir: "src/search/", agent: "Codex", works: [
+    ["09-02 14:00", 90, "p", "書名搜尋支援中文斷詞", "「海邊的卡夫卡」打「卡夫卡」也找得到。", { files: "A tokenize.ts|M query.ts" }],
+    ["09-04 16:30", 30, "p", "作者與譯者一起搜", "譯者的結果排在作者後面。", { files: "M query.ts" }],
+    ["09-10 11:45", 55, "f", "斷詞後 ISBN 搜不到", "破折號被當成分隔，十三碼拆成五段。", { files: "A query.test.ts" }],
+    ["09-10 17:20", 25, "p", "ISBN 先去掉破折號再整串比對", "十碼與十三碼都通過。", { files: "M tokenize.ts|M query.test.ts" }],
+    ["09-24 15:50", 65, "p", "結果改用銷量加新書分數排序", "同分時新書在前。", { files: "A rank.ts", dec: [["搜尋排序看近九十天銷量，不看總銷量", "a", "r", "10-15 09:30", "總銷量會讓舊書永遠在前面。"]] }],
+    ["10-07 14:35", 30, "p", "打錯字時建議相近的書名", "只在沒有結果時出現。", { files: "A suggest.ts" }],
+    ["10-14 16:10", 40, "p", "搜尋結果可以只看有庫存", "記住上次的選擇。", { files: "M query.ts|M Filters.vue" }],
+    ["10-16 13:30", 50, "p", "排序改回書名符合程度優先", "暢銷書把書名完全相同的冷門書擠到第二頁，客人以為沒有賣。", { files: "M rank.ts|M query.test.ts", dec: [["書名完全相同的永遠排第一，其他才看銷量", "u", "c", "10-16 13:35"]] }],
+    ["11-24 15:15", 35, "p", "搜尋紀錄可以一次清空", "清空後建議也重新開始。", { files: "M History.vue" }],
+  ] },
+  { id: "b4", project: "b", dir: "src/stock/", agent: "Codex", works: [
+    ["09-16 10:30", 100, "p", "每十五分鐘跟倉庫對一次庫存", "只抓有變動的品項。", { files: "A sync.ts|A warehouse.ts", dec: [["庫存以倉庫系統為準，網站只存副本", "a", "p", null, "兩邊都能改就一定會不一致。"]] }],
+    ["09-21 15:00", 45, "p", "庫存剩三本以下寫「快賣完」", "不寫確切數字，避免對不上時被誤會。", { files: "M StockLabel.vue" }],
+    ["10-12 18:20", 60, "f", "倉庫系統維護時，全部商品變成缺貨", "對方回空清單，我們照單全收。首頁空了四十分鐘。", { files: "M sync.ts" }],
+    ["10-13 11:00", 50, "p", "收到空清單就保留上一次的庫存", "變動超過三成會停下來通知人。", { files: "M sync.ts|A sync.test.ts" }],
+    ["10-30 14:45", 40, "p", "預購書不扣庫存", "到貨日當天才開始扣。", { files: "M order-hold.ts" }],
+    ["11-19 16:35", 55, "p", "門市可以查彼此的庫存", "只給店員看，網站上不顯示。", { files: "A StoreStock.vue" }],
+    ["12-16 17:10", 65, "p", "退貨入庫後自動恢復販售", "破損的另外放，不會重新上架。", { files: "M sync.ts|A returns.ts", open: [["倉庫系統改版後的新欄位還沒對"]] }],
+  ] },
+  { id: "b5", project: "b", dir: "src/newsletter/", agent: "Claude Code", works: [
+    ["11-09 14:30", 70, "p", "電子報改用同一份版型", "每週選書與活動通知共用頁首與頁尾。", { files: "A Layout.html|M weekly.ts" }],
+    ["11-16 15:40", 35, "p", "退訂一鍵完成，不用登入", "按下去就停，頁面上可以反悔。", { files: "A unsubscribe.ts" }],
+    ["11-23 11:25", 40, "p", "寄出前先寄一封給自己看", "連結失效會列出來。", { files: "M weekly.ts|A preview.ts" }],
+  ] },
+  { id: "l1", project: "l", dir: "src/recurrence/", agent: "Claude Code", works: [
+    ["08-20 15:30", 110, "p", "重複事件可以只改其中一次", "改過的那次記成例外，其他不動。", { files: "A exception.ts|M expand.ts" }],
+    ["08-26 11:10", 40, "p", "刪除時問只刪這次還是全部", "預設只刪這次。", { files: "M DeleteDialog.vue" }],
+    ["09-07 16:40", 65, "p", "重複規則存成世界時間", "資料庫只留一種時間，比較好排序。", { files: "M store.ts|M expand.ts", dec: [["重複事件一律用世界時間儲存", "a", "r", "11-02 10:15", "只留一種時間，排序與比較都簡單。"]] }],
+    ["09-14 14:20", 30, "p", "每月最後一天的事件不再跳過二月", "沒有三十一號的月份改用最後一天。", { files: "M expand.ts|M expand.test.ts" }],
+    ["09-23 17:15", 50, "p", "重複事件一次展開兩年", "往後捲再補，不會一次算到底。", { files: "M expand.ts" }],
+    ["10-05 15:35", 35, "p", "隔週與每三週的規則", "從第一次發生的那週起算。", { files: "M rule.ts|M expand.test.ts" }],
+    ["10-19 13:50", 45, "p", "重複規則用一句話寫出來", "例如「每兩週的週二與週四，到明年三月」。", { files: "A describe.ts" }],
+    ["10-28 18:05", 55, "f", "換季後每週會議差一小時", "倫敦的使用者回報，日光節約結束後會議提早一小時。原因是只存了世界時間。", { files: "A dst.test.ts" }],
+    ["11-02 17:30", 130, "p", "改存當地時間加時區，展開時才換算", "所有規則重存一次，舊資料用建立者的時區補上。", { files: "M store.ts|M expand.ts|A migrate-tz.ts|M dst.test.ts", dec: [["重複事件存當地時間與時區名稱", "u", "c", "11-02 17:40", "人說的「每週二早上九點」本來就是當地時間。"]] }],
+    ["11-10 14:10", 40, "p", "跨時區的與會者各自看到當地時間", "邀請信也寫兩邊的時間。", { files: "M invite.ts" }],
+    ["11-25 16:20", 60, "f", "摩洛哥的齋戒月時間沒有對上", "當地一年會換四次時間，系統內建的時區資料是舊的。", { files: "M dst.test.ts", open: [["時區資料要能自己更新"]] }],
+    ["12-25 09:40", 50, "p", "時區資料更新到今年的版本", "摩洛哥與埃及的測試通過，更新仍要手動做。", { files: "M tzdata.json|M dst.test.ts" }],
+  ] },
+  { id: "l2", project: "l", dir: "src/reminders/", agent: "Codex", works: [
+    ["09-11 15:20", 60, "p", "提醒可以設好幾個時間", "例如一天前與十分鐘前。", { files: "M reminder.ts|M Editor.vue" }],
+    ["09-17 11:30", 45, "f", "電腦睡眠後提醒全部一起跳出來", "醒來時補發了十七則過期的提醒。", { files: "A wake.test.ts" }],
+    ["09-18 14:50", 40, "p", "過期的提醒合成一則摘要", "列出錯過了哪些，不再逐則跳。", { files: "M reminder.ts|M wake.test.ts" }],
+    ["10-01 16:15", 55, "p", "提醒改由背景服務發送", "關掉視窗也會提醒。", { files: "A worker.ts|M reminder.ts", open: [["還沒量過閒置很久時準不準", 5]], dec: [["提醒由背景服務發送，不靠開著的分頁", "a", "c", "10-02 09:10"]] }],
+    ["10-09 10:45", 40, "f", "背景服務被瀏覽器停掉，提醒沒有跳", "閒置三十秒後就停了，排好的時間跟著消失。", { files: "M worker.test.ts" }],
+    ["10-15 17:40", 75, "f", "改用定時叫醒，仍然漏掉三成", "省電模式下叫醒間隔會被拉長到十五分鐘。", { files: "M worker.ts" }],
+    ["10-22 15:25", 95, "p", "提醒改由系統排程，不再自己計時", "交給作業系統的排程，十分鐘以上的提醒全數準時。", { files: "M worker.ts|A schedule.ts|D wake.ts" }],
+    ["11-11 14:30", 35, "p", "勿擾時段內不跳提醒", "時段結束後給一則摘要。", { files: "M reminder.ts" }],
+    ["12-04 16:50", 30, "p", "提醒可以延後五分鐘", "鍵盤按 S 也可以。", { files: "M Toast.vue" }],
+  ] },
+  { id: "l3", project: "l", dir: "src/offline/", agent: "Claude Code", works: [
+    ["09-28 14:00", 120, "p", "沒有網路也能新增與修改", "改動先記在本機，連上線再送出。", { files: "A queue.ts|A store.ts", dec: [["離線改動依時間先後重播，後到的蓋掉先到的", "a", "p", null, "規則簡單，多數人一次只用一台裝置。"]] }],
+    ["10-02 11:20", 35, "p", "還沒送出的改動標出來", "事件旁邊寫「等待同步」。", { files: "M EventCard.vue" }],
+    ["10-08 16:45", 45, "p", "同步失敗會自動重試", "間隔越拉越長，最多一小時一次。", { files: "M queue.ts" }],
+    ["10-14 15:10", 50, "p", "附件離線時先存在本機", "超過二十 MB 的不存，畫面會說明。", { files: "M store.ts" }],
+    ["10-21 17:55", 60, "f", "兩台裝置改同一個事件，先改的不見了", "手機改地點、電腦改時間，最後只留下電腦的。", { files: "A conflict.test.ts" }],
+    ["10-23 15:30", 85, "p", "不同欄位的改動可以合併", "同一欄位才算衝突，其他自動併在一起。", { files: "A merge.ts|M queue.ts|M conflict.test.ts" }],
+    ["10-26 14:15", 40, "p", "手機版先只做離線閱讀", "看得到未來三個月，改動要等連線。", { from: 3, files: "A mobile/cache.ts" }],
+    ["11-04 16:30", 55, "f", "手機空間不足時快取整個被清掉", "系統會不通知就清除，打開是空白的。", { files: "M mobile/cache.ts" }],
+    ["11-06 11:50", 45, "h", "手機快取縮到只留兩週", "空間不足時仍可能被清，先降低機會。", { files: "M mobile/cache.ts", gaps: ["沒有試過空間真的用完的手機"], open: [["快取被清掉時要告訴使用者"]] }],
+    ["11-09 15:05", 70, "p", "真的衝突時並排讓人選", "兩邊的內容放一起，選一邊或都留。", { from: 6, files: "A ConflictDialog.vue|M merge.ts" }],
+    ["11-17 14:40", 35, "p", "刪除與修改衝突時保留修改", "被刪掉的事件會回來，旁邊寫原因。", { files: "M merge.ts|M conflict.test.ts", dec: [["刪除遇到修改時，以修改為準", "a", "p", null]] }],
+    ["11-26 16:00", 40, "p", "離線超過三十天要重新下載", "舊的改動仍會先送出。", { files: "M queue.ts" }],
+    ["12-08 11:35", 45, "p", "同步進度看得到還剩幾筆", "超過一百筆才顯示進度。", { files: "M SyncStatus.vue" }],
+    ["12-22 17:15", 60, "p", "同步紀錄可以查最近七天", "哪台裝置改了什麼都有。", { files: "A SyncLog.vue|M queue.ts" }],
+  ] },
+  { id: "l4", project: "l", dir: "src/import/", agent: "Codex", works: [
+    ["10-06 14:25", 75, "p", "可以匯入別的行事曆的檔案", "拖進來先預覽，再決定匯入哪些。", { files: "A ics.ts|A ImportPreview.vue" }],
+    ["10-13 11:40", 30, "p", "重複匯入不會變成兩份", "用原本的事件編號比對。", { files: "M ics.ts", dec: [["匯入以事件編號判斷重複，不看標題與時間", "a", "p", null]] }],
+    ["10-29 15:55", 45, "f", "某些檔案的中文標題變成亂碼", "舊版軟體匯出時沒有寫編碼。", { files: "A ics.test.ts" }],
+    ["11-03 16:20", 35, "p", "沒寫編碼的檔案先猜再讓人確認", "預覽畫面可以換編碼。", { files: "M ics.ts|M ImportPreview.vue" }],
+    ["12-14 14:45", 40, "p", "匯入一千筆不再卡住畫面", "改成分批處理，隨時可以取消。", { files: "M ics.ts" }],
+  ] },
+  { id: "l5", project: "l", dir: "src/week/", agent: "Claude Code", works: [
+    ["12-03 15:10", 80, "p", "週檢視可以拖出一段新事件", "放開後直接打標題。", { files: "M WeekGrid.vue" }],
+    ["12-09 11:15", 45, "p", "重疊的事件並排顯示", "最多三欄，再多就收起來。", { files: "M WeekGrid.vue|A overlap.ts", dec: [["重疊事件最多並排三欄", "a", "p", null, "再窄就讀不到標題。"]] }],
+    ["12-17 16:25", 50, "n", "週檢視加上目前時間的線", "每分鐘移動一次，只在今天那一欄。", { files: "M WeekGrid.vue" }],
+  ] },
+  { id: "t1", project: "t", dir: "src/transfer/", agent: "Codex", works: [
+    ["09-03 14:30", 100, "p", "大檔案切成小塊上傳", "每塊八 MB，同時送四塊。", { files: "A chunk.ts|M upload.ts", dec: [["每塊固定八 MB，不隨網速調整", "a", "p", null, "固定大小才能用位置算出缺哪一塊。"]] }],
+    ["09-09 16:10", 45, "p", "每一塊都核對內容", "對不上就只重送那一塊。", { files: "A checksum.ts|M chunk.ts" }],
+    ["09-21 11:35", 40, "p", "上傳速度可以設上限", "用 --limit 指定，例如 2MB。", { files: "M upload.ts|M args.ts" }],
+    ["10-05 17:20", 90, "f", "中斷後續傳，檔案變大一倍", "從頭送了一次又接在後面，伺服器沒有檢查。", { files: "A resume.test.ts" }],
+    ["10-07 15:45", 60, "f", "記錄送到哪一塊，換電腦就失效", "進度存在本機，另一台不知道送過什麼。", { files: "A progress.ts" }],
+    ["10-12 14:55", 85, "p", "續傳前先問伺服器收到哪些塊", "不再相信本機記錄，換電腦也能接。", { files: "M resume.ts|D progress.ts|M resume.test.ts", dec: [["續傳以伺服器回報為準，本機不留進度", "u", "c", "10-12 15:00"]] }],
+    ["10-26 11:05", 35, "p", "斷線時寫清楚下一步", "告訴人再執行一次同樣的指令就會接續。", { files: "M errors.ts" }],
+    ["11-05 16:40", 50, "p", "一次續傳整個資料夾", "已完成的檔案直接略過。", { files: "M resume.ts|M walk.ts" }],
+    ["11-20 15:15", 45, "p", "下載也能從斷點接續", "用同一套分塊與核對。", { files: "A download.ts|M chunk.ts" }],
+    ["12-07 14:00", 30, "p", "進度列顯示預估剩餘時間", "用最近三十秒的速度估。", { files: "M Progress.ts" }],
+    ["12-25 10:18", 55, "p", "筆電闔上再打開，傳輸自己接續", "不用重新執行指令。", { files: "M resume.ts|M upload.ts" }],
+  ] },
+  { id: "t2", project: "t", dir: "src/config/", agent: "Claude Code", works: [
+    ["08-24 15:40", 70, "p", "設定檔從 JSON 換成 YAML", "可以寫註解，舊檔會自動轉換。", { files: "A yaml.ts|M load.ts", dec: [["設定檔用 YAML", "a", "r", "09-28 14:20", "人比較好讀，也能寫註解。"]] }],
+    ["09-01 14:05", 35, "p", "設定錯誤時指出第幾行", "連欄位名稱打錯也會提示相近的。", { files: "M load.ts|M errors.ts" }],
+    ["09-08 11:25", 40, "p", "專案設定可以蓋過個人設定", "合併順序寫在說明裡。", { files: "M merge.ts" }],
+    ["09-25 17:35", 55, "f", "地區代碼 no 被讀成「否」", "挪威的伺服器全部連不上，YAML 把 no 當成布林值。", { files: "A load.test.ts" }],
+    ["09-28 16:50", 90, "p", "設定檔改用 TOML", "字串一定要加引號，不會再被猜成別的型別。", { files: "D yaml.ts|A toml.ts|M load.ts|M load.test.ts", dec: [["設定檔改用 TOML", "u", "c", "09-28 17:00", "型別明確，也能寫註解。"]] }],
+    ["10-08 10:30", 30, "p", "舊的 YAML 設定可以一鍵轉換", "轉換前先備份。", { files: "A convert.ts" }],
+    ["11-16 14:20", 25, "p", "用指令改設定，不用開編輯器", "tide config set 會保留原本的註解。", { files: "A set.ts|M toml.ts" }],
+  ] },
+  { id: "t3", project: "t", dir: "src/platform/", agent: "Codex", works: [
+    ["10-14 14:10", 95, "p", "Windows 可以安裝與執行", "基本指令都跑得動。", { files: "A win32.ts|M paths.ts", dec: [["路徑在程式裡一律用斜線，只在讀寫時轉換", "a", "p", null]] }],
+    ["10-20 16:05", 50, "f", "檔名大小寫不同時互相蓋掉", "Windows 把 A.txt 與 a.txt 當成同一個。", { files: "A case.test.ts" }],
+    ["10-22 11:30", 45, "p", "同步前先列出大小寫衝突", "有衝突就停下來讓人改名。", { files: "M paths.ts|M case.test.ts" }],
+    ["11-02 15:20", 60, "f", "路徑超過 260 字就失敗", "深一點的資料夾全部無法同步。", { files: "M win32.ts" }],
+    ["11-10 17:45", 80, "f", "加上長路徑前綴後，網路磁碟壞了", "公司共用磁碟不吃這個前綴。", { files: "M win32.ts" }],
+    ["11-18 14:35", 65, "p", "只有本機磁碟才加長路徑前綴", "本機與網路磁碟各自處理，兩邊都通。", { files: "M win32.ts|M paths.ts" }],
+    ["12-02 16:15", 40, "p", "安裝時自動加進系統路徑", "重開終端機就能用。", { files: "A install.ps1" }],
+    ["12-19 15:50", 45, "h", "Windows 終端機的顏色正常了", "舊版終端機改用純文字。", { files: "M color.ts", gaps: ["沒有在 Windows 10 試過"], open: [["補上路徑過長的自動測試"]] }],
+  ] },
+  { id: "t4", project: "t", dir: "src/errors/", agent: "Claude Code", works: [
+    ["11-30 14:50", 55, "p", "錯誤訊息先寫怎麼辦，再寫原因", "三十種常見錯誤重寫。", { files: "M messages.ts" }],
+    ["12-11 11:20", 30, "p", "加上 --verbose 才顯示完整紀錄", "平常只有兩行。", { files: "M print.ts|M args.ts" }],
+  ] },
+  { id: "t5", project: "t", dir: "src/ignore/", agent: "Codex", works: [
+    ["11-12 15:00", 60, "p", "可以指定哪些檔案不要同步", "寫在 .tideignore，寫法跟 .gitignore 一樣。", { files: "A ignore.ts" }],
+    ["11-17 16:55", 40, "f", "資料夾裡的例外規則沒有生效", "上層已經忽略，下層寫了例外也不會再看。", { files: "A ignore.test.ts" }],
+    ["11-23 14:25", 50, "p", "進到資料夾裡再讀一次規則", "只有規則檔存在時才多讀，速度沒有變慢。", { files: "M ignore.ts|M ignore.test.ts" }],
+    ["12-15 11:10", 30, "p", "用指令問某個檔案為什麼被忽略", "會寫出是哪一行規則。", { files: "A why.ts" }],
+  ] },
+];
+
+// 不屬於任何脈絡的單筆工作
+const SINGLES = [
+  ["b", "08-28 14:20", 30, "p", "頁尾補上營業時間", "三家門市各自的時間都有。", "src/layout/Footer.vue"],
+  ["b", "09-14 11:00", 45, "p", "商品照片改用較小的格式", "首頁少傳一半。", "src/media/image.ts"],
+  ["b", "10-01 10:15", 25, "p", "隱私權說明更新", "加上驗證碼與寄信服務。", "docs/privacy.md"],
+  ["b", "10-22 16:40", 60, "p", "書評可以附照片", "上傳前先去掉位置資訊。", "src/review/Upload.vue"],
+  ["b", "11-10 15:30", 35, "h", "禮物包裝選項", "可以加卡片文字。", "src/gift/Wrap.vue"],
+  ["b", "12-02 14:10", 50, "p", "年末書展頁面", "結束後會自動下架。", "src/campaign/winter.ts"],
+  ["l", "08-31 16:20", 40, "p", "月檢視顯示農曆", "可以關掉。", "src/month/lunar.ts"],
+  ["l", "09-15 10:50", 35, "p", "快速鍵一覽", "按問號就出現。", "src/help/Keys.vue"],
+  ["l", "10-12 11:30", 30, "p", "列印版面不再切掉週日", "A4 橫式可以放完整一週。", "src/print/page.css"],
+  ["l", "11-13 15:00", 55, "p", "顏色標籤可以自己命名", "舊的六種顏色保留。", "src/labels/Label.vue"],
+  ["l", "11-30 10:20", 25, "p", "生日預設每年重複", "不用再手動選。", "src/editor/Birthday.vue"],
+  ["l", "12-18 14:40", 45, "n", "側欄可以收起來", "記住上次的狀態。", "src/layout/Sidebar.vue"],
+  ["t", "08-27 11:15", 30, "p", "說明文件加上安裝步驟", "三種系統各一段。", "docs/install.md"],
+  ["t", "09-16 15:45", 40, "p", "自動補全支援 fish", "指令與選項都能補。", "completions/tide.fish"],
+  ["t", "10-01 16:30", 50, "p", "啟動時間減半", "用不到的模組晚點再載入。", "src/main.ts"],
+  ["t", "10-28 14:00", 35, "p", "發佈時自動產生變更紀錄", "從提交訊息整理。", "scripts/changelog.ts"],
+  ["t", "11-25 11:45", 45, "p", "憑證過期前七天提醒", "也可以用指令直接更新。", "src/auth/token.ts"],
+  ["t", "12-21 16:10", 30, "p", "結束代碼寫進說明", "腳本可以判斷是哪一種失敗。", "docs/exit-codes.md"],
+];
+
+/* 壓力測試：一個起點直接接兩百筆。20 家出版社 × 10 個書系，照固定順序與間隔產生，不用亂數。
+   真實資料裡這條更長，讀取有上限，所以另外記「沒有載入的筆數」。 */
+const BULK = { project: "b", missing: 36, publishers: "海風、青石、南窗、拾光、木桅、遠橋、白鷺、晴川、北斗、禾田、夜航、松果、三槳、月台、紙帆、藍鯨、朝露、舊港、星圖、麥浪".split("、"), series: "文學小說、童書繪本、生活食譜、旅行地圖、人文歷史、自然科普、漫畫、藝術設計、語言學習、商業理財".split("、") };
+const BULK_TROUBLE = { // 第幾筆：[結果, 標題補充, 摘要, 其他]
+  23: ["f", "同一本書出現兩個售價", "平裝與精裝共用一個 ISBN，後搬的蓋掉先搬的。", { fix: ["售價改用 ISBN 加裝訂方式對應", "平裝與精裝分開存，前面搬過的重跑一次。"] }],
+  58: ["f", "作者欄混進譯者", "來源檔把兩個欄位併在一起，四十一本對不上。", { fix: ["作者與譯者拆成兩欄", "四十一本人工核對過。"] }],
+  71: ["f", "沒有 ISBN 的地圖搬不進來", "摺頁地圖本來就沒有 ISBN，整批被擋下。", {}],
+  97: ["h", "封面有六張抓不到", "其餘資料都對，封面先用預設圖。", { gaps: ["六張封面要跟出版社要"], open: [["補六張封面"]] }],
+  131: ["h", "漫畫集數排序錯", "第 10 集排在第 2 集前面，先不影響販售。", { gaps: ["集數排序還沒修"], open: [["漫畫集數改用數字排序"]] }],
+};
+
+/* 知識：[種類, 標題, 內容, 適用路徑, 來自哪筆工作, 之後的回報, 退場]
+   回報用空白隔開，依時間先後：「b1-7」那次工作說有用、「!b1-9」那次說不成立、「@11-02」人工確認。
+   退場：["by", 取代它的那條的序號] 或 ["archived", 時間] */
+const KNOWLEDGE_ROWS = [
+  ["做法", "總額的計算順序是小計、折扣、運費", "免運門檻看折扣後的金額。改動任何一段都要跑四種組合的測試。", "src/checkout/**", "b1-4", "b1-7 b1-13 b1-15 b1-18 b1-23 b1-29 b1-30"],
+  ["踩雷", "手機瀏覽器會擋彈出視窗", "不是由點擊直接觸發的視窗都會被擋。要離開頁面就整頁跳轉。", "src/checkout/**", "b1-9", "b1-10 b1-19"],
+  ["踩雷", "金流會重送同一則通知", "逾時就重送，最多五次。用交易編號判斷有沒有處理過。", "src/checkout/pay/**", "b1-12", "b1-13 b1-14"],
+  ["決策", "付款結果以伺服器查詢為準", "網頁帶回來的參數可以被改，只當成提示。", "src/checkout/pay/**", "b1-10", "b1-12 b1-13 b1-14 @10-30"],
+  ["做法", "同一份資料不要在畫面上留副本", "摘要、運費、按鈕都直接讀購物車。", "src/checkout/**", "b1-18", "b1-22 b1-25 b1-29"],
+  ["做法", "手機鍵盤高度用可視範圍算", "不要用固定數值，每支手機都不同。", "src/checkout/**", "b1-21", ""],
+  ["決策", "草稿只存在瀏覽器", "不用處理個資保存期限，換裝置就看不到。", "src/checkout/draft.ts", "b1-22", "b1-23 b1-24 !b1-27"],
+  ["做法", "庫存同步遇到空清單就停手", "變動超過三成也停，先通知人再決定。", "src/stock/**", "b4-4", "b4-5 b4-6 b4-7"],
+  ["決策", "庫存以倉庫系統為準", "網站只存副本，不能在網站上直接改。", "src/stock/**", "b4-1", "b4-2 b4-4 !b4-7"],
+  ["踩雷", "破折號會讓 ISBN 被拆開", "進斷詞之前先去掉破折號。", "src/search/**", "b3-4", "b3-7 b6-12 b6-59"],
+  ["做法", "公司信箱需要寄件驗證記錄", "三筆記錄缺一筆就會進垃圾信。", "src/account/mail.ts", "b2-4", "b5-1 b2-7"],
+  ["決策", "搜尋排序看近九十天銷量", "總銷量會讓舊書永遠在前面。", "src/search/rank.ts", "b3-5", "b3-6 !b3-8", ["by", 12]],
+  ["決策", "書名完全相同的永遠排第一", "符合程度優先，之後才看銷量與新書。", "src/search/rank.ts", "b3-8", ""],
+  ["做法", "搬書目時先用 ISBN 找，再用書名", "一個 ISBN 可能有平裝與精裝兩種售價。", "src/catalog/**", "b6-1", "b6-27 b6-60 b6-80 b6-110 b6-150 b6-180 b6-201"],
+  ["做法", "照片上傳前去掉位置資訊", "手機照片會帶座標。", "src/media/**", "s-4", ""],
+  ["步驟", "書展頁面上下架的步驟", "先建頁面、設結束時間、最後才加首頁連結。", "src/campaign/**", "s-6", ""],
+
+  ["踩雷", "世界時間存不住重複事件", "換季後會差一小時，要存當地時間與時區名稱。", "src/recurrence/**", "l1-9", "l1-10 l1-11 l1-12"],
+  ["決策", "重複規則存成世界時間", "只留一種時間，排序與比較都簡單。", "src/recurrence/**", "l1-3", "l1-4 l1-5 l1-6 !l1-8", ["by", 16]],
+  ["做法", "每月最後一天要另外處理", "沒有三十一號的月份改用最後一天。", "src/recurrence/expand.ts", "l1-4", "l1-6 l1-9"],
+  ["做法", "重複事件一次最多展開兩年", "超過就等捲動再補。", "src/recurrence/expand.ts", "l1-5", "l1-9"],
+  ["踩雷", "系統內建的時區資料會過期", "摩洛哥每年換四次時間，要跟著更新資料。", "src/recurrence/tzdata.json", "l1-12", ""],
+  ["踩雷", "背景服務閒置三十秒就會停", "計時器會跟著消失，不能靠它準時。", "src/reminders/**", "l2-5", "l2-6 l2-7 l2-8 l2-9"],
+  ["決策", "提醒用定時叫醒發送", "每分鐘叫醒一次檢查。", "src/reminders/worker.ts", "l2-6", "", ["by", 23]],
+  ["決策", "提醒交給系統排程", "十分鐘以上的提醒才準時，更短的用畫面提醒。", "src/reminders/schedule.ts", "l2-7", "l2-8 l2-9"],
+  ["做法", "過期的提醒合成一則", "電腦睡醒時不要逐則補發。", "src/reminders/**", "l2-3", "l2-4 l2-8"],
+  ["決策", "離線改動後到的蓋掉先到的", "依時間先後重播，規則簡單。", "src/offline/**", "l3-1", "l3-3 !l3-5 !l3-10"],
+  ["做法", "不同欄位的改動自動合併", "同一欄位才算衝突。", "src/offline/merge.ts", "l3-6", "l3-10 l3-11 l3-12 l3-14"],
+  ["踩雷", "手機會不通知就清掉快取", "重要的東西不能只放在快取。", "src/offline/mobile/**", "l3-8", "l3-9"],
+  ["踩雷", "舊版匯出檔沒有寫編碼", "先猜，再讓人在預覽裡確認。", "src/import/**", "l4-4", "l4-5"],
+  ["步驟", "列印版面要用 A4 橫式檢查", "直式會切掉週日。", "src/print/**", "s-9", ""],
+  ["做法", "重疊事件超過三欄就收起來", "再窄就讀不到標題。", "src/week/**", "l5-2", ""],
+
+  ["踩雷", "YAML 會把 no 當成「否」", "字串一定要加引號，或改用型別明確的格式。", "src/config/**", "t2-4", "t2-5", ["by", 32]],
+  ["決策", "設定檔用 TOML", "型別明確，也能寫註解。", "src/config/**", "t2-5", "t2-6 t2-7 t5-1 @12-01"],
+  ["做法", "續傳以伺服器回報的進度為準", "本機的記錄會過期，換電腦就失效。", "src/transfer/**", "t1-6", "t1-7 t1-8 t1-9 t1-11"],
+  ["做法", "每一塊固定八 MB", "固定大小才能用位置算出缺哪一塊。", "src/transfer/chunk.ts", "t1-1", "t1-2 t1-6 t1-9 !t1-11"],
+  ["做法", "本機記錄送到哪一塊", "每送完一塊就寫一次。", "src/transfer/**", "t1-5", "", ["archived", "10-12 15:05"]],
+  ["踩雷", "長路徑前綴會弄壞網路磁碟", "只有本機磁碟才能加。", "src/platform/win32.ts", "t3-6", "t3-7 t3-8"],
+  ["踩雷", "Windows 不分檔名大小寫", "同步前先找出只差大小寫的檔案。", "src/platform/paths.ts", "t3-3", "t3-4"],
+  ["步驟", "發佈新版的步驟", "先跑三個平台的測試，再產生變更紀錄。", "scripts/**", "s-16", ""],
+  ["做法", "錯誤訊息先寫怎麼辦", "一句做法、一句原因，細節放 --verbose。", "src/errors/**", "t4-1", "t4-2 t5-4"],
+  ["步驟", "產生 fish 自動補全檔", "改完指令後要重新產生一次。", "completions/**", "s-14", ""],
+];
+
+// ── 工具 ──────────────────────────────────────────────────────────
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const DAY = 86400000;
+const ms = (at) => Date.parse(at.replace(" ", "T") + "Z"); // 一律當 UTC 算，不受所在時區影響
+const full = (at) => (at ? `2026-${at}` : null);
+const md = (at) => `${+at.slice(5, 7)}/${+at.slice(8, 10)}`;
+const days = (from, to = NOW) => Math.round((ms(to.slice(0, 10) + " 00:00") - ms(from.slice(0, 10) + " 00:00")) / DAY);
+const span = (from, to) => (days(from, to) ? `${days(from, to)} 天` : "當天");
+const sum = (list, of) => list.reduce((total, x) => total + of(x), 0);
+const byTime = (a, b) => ms(a.at) - ms(b.at) || a.seq - b.seq;
+const median = (values) => { const v = [...values].sort((a, b) => a - b), m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+
+// ── 圖示：Phosphor Icons 2.1.1，MIT License，Copyright (c) 2023 Phosphor Icons ─────────
+const ICONS = {
+  "partial": '<path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24ZM40,128a88.1,88.1,0,0,1,88-88V216A88.1,88.1,0,0,1,40,128Z"/>',
+  "failed": '<path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm37.66,130.34a8,8,0,0,1-11.32,11.32L128,139.31l-26.34,26.35a8,8,0,0,1-11.32-11.32L116.69,128,90.34,101.66a8,8,0,0,1,11.32-11.32L128,116.69l26.34-26.35a8,8,0,0,1,11.32,11.32L139.31,128Z"/>',
+  "not_run": '<path d="M92.38,38.05A12,12,0,0,1,101,23.42a108,108,0,0,1,54,0,12,12,0,1,1-6,23.23,84.11,84.11,0,0,0-42,0A12,12,0,0,1,92.38,38.05ZM50.94,52.34a108.1,108.1,0,0,0-27,46.76,12,12,0,0,0,8.37,14.77,12.2,12.2,0,0,0,3.2.43,12,12,0,0,0,11.56-8.8,84,84,0,0,1,21-36.35A12,12,0,1,0,50.94,52.34Zm-3.88,98.14a12,12,0,0,0-23.12,6.42,108,108,0,0,0,27,46.78A12,12,0,0,0,68,186.85,84,84,0,0,1,47.06,150.48ZM149,209.35a84,84,0,0,1-42,0,12,12,0,1,0-6,23.23,108,108,0,0,0,54,0,12,12,0,1,0-6-23.23Zm74.72-67.22A12,12,0,0,0,209,150.5a84,84,0,0,1-21,36.35,12,12,0,0,0,17.12,16.82,108.19,108.19,0,0,0,27-46.77A12,12,0,0,0,223.71,142.13Zm-14.77-36.61a12,12,0,0,0,23.12-6.42,108,108,0,0,0-27-46.78A12,12,0,1,0,188,69.15,84,84,0,0,1,208.94,105.52Z"/>',
+  "passed": '<path d="M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z"/>',
+  "right": '<path d="M184.49,136.49l-80,80a12,12,0,0,1-17-17L159,128,87.51,56.49a12,12,0,1,1,17-17l80,80A12,12,0,0,1,184.49,136.49Z"/>',
+  "left": '<path d="M168.49,199.51a12,12,0,0,1-17,17l-80-80a12,12,0,0,1,0-17l80-80a12,12,0,0,1,17,17L97,128Z"/>',
+  "down": '<path d="M216.49,104.49l-80,80a12,12,0,0,1-17,0l-80-80a12,12,0,0,1,17-17L128,159l71.51-71.52a12,12,0,0,1,17,17Z"/>',
+  "go": '<path d="M224.49,136.49l-72,72a12,12,0,0,1-17-17L187,140H40a12,12,0,0,1,0-24H187L135.51,64.48a12,12,0,0,1,17-17l72,72A12,12,0,0,1,224.49,136.49Z"/>',
+  "nav-today": '<path d="M208,32H184V24a8,8,0,0,0-16,0v8H88V24a8,8,0,0,0-16,0v8H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM72,48v8a8,8,0,0,0,16,0V48h80v8a8,8,0,0,0,16,0V48h24V80H48V48ZM208,208H48V96H208V208Zm-38.34-85.66a8,8,0,0,1,0,11.32l-48,48a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L116,164.69l42.34-42.35A8,8,0,0,1,169.66,122.34Z"/>',
+  "nav-log": '<path d="M136,80v43.47l36.12,21.67a8,8,0,0,1-8.24,13.72l-40-24A8,8,0,0,1,120,128V80a8,8,0,0,1,16,0Zm-8-48A95.44,95.44,0,0,0,60.08,60.15C52.81,67.51,46.35,74.59,40,82V64a8,8,0,0,0-16,0v40a8,8,0,0,0,8,8H72a8,8,0,0,0,0-16H49c7.15-8.42,14.27-16.35,22.39-24.57a80,80,0,1,1,1.66,114.75,8,8,0,1,0-11,11.64A96,96,0,1,0,128,32Z"/>',
+  "nav-know": '<path d="M232,48H160a40,40,0,0,0-32,16A40,40,0,0,0,96,48H24a8,8,0,0,0-8,8V200a8,8,0,0,0,8,8H96a24,24,0,0,1,24,24,8,8,0,0,0,16,0,24,24,0,0,1,24-24h72a8,8,0,0,0,8-8V56A8,8,0,0,0,232,48ZM96,192H32V64H96a24,24,0,0,1,24,24V200A39.81,39.81,0,0,0,96,192Zm128,0H160a39.81,39.81,0,0,0-24,8V88a24,24,0,0,1,24-24h64Z"/>',
+  "nav-graph-on": '<path d="M144,96V80H128a8,8,0,0,0-8,8v80a8,8,0,0,0,8,8h16V160a16,16,0,0,1,16-16h48a16,16,0,0,1,16,16v48a16,16,0,0,1-16,16H160a16,16,0,0,1-16-16V192H128a24,24,0,0,1-24-24V136H72v8a16,16,0,0,1-16,16H24A16,16,0,0,1,8,144V112A16,16,0,0,1,24,96H56a16,16,0,0,1,16,16v8h32V88a24,24,0,0,1,24-24h16V48a16,16,0,0,1,16-16h48a16,16,0,0,1,16,16V96a16,16,0,0,1-16,16H160A16,16,0,0,1,144,96Z"/>',
+  "nav-report": '<path d="M224,200h-8V40a8,8,0,0,0-8-8H152a8,8,0,0,0-8,8V80H96a8,8,0,0,0-8,8v40H48a8,8,0,0,0-8,8v64H32a8,8,0,0,0,0,16H224a8,8,0,0,0,0-16ZM160,48h40V200H160ZM104,96h40V200H104ZM56,144H88v56H56Z"/>',
+  "nav-manage": '<path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z"/>',
+  // 圖表的基本形狀，不是圖示：圓、菱形、方形、終點線、三個點
+  "work": '<circle cx="128" cy="128" r="72"/>',
+  "diamond": '<path d="M128,32,224,128,128,224,32,128Z"/>',
+  "knowledge": '<path d="M56,56H200V200H56Z"/>',
+  "stop": '<path d="M112,40h32V216H112Z"/>',
+  "more": '<circle cx="128" cy="48" r="24"/><circle cx="128" cy="128" r="24"/><circle cx="128" cy="208" r="24"/>',
+};
+const icon = (name, cls = "") => `<svg viewBox="0 0 256 256" class="${cls}" aria-hidden="true">${ICONS[name]}</svg>`;
+
+/* 三張圖共用的說法：
+   圓形是一次工作（實心通過、半圓部分、叉失敗、虛線圓沒驗），菱形是一個決定，方形是一條知識。
+   灰色是已經過去的；只有「現在還欠著」的才有顏色。 */
+const RESULT = { p: ["驗證通過", "work"], h: ["部分驗證", "partial"], f: ["驗證失敗", "failed"], n: ["沒有驗證", "not_run"] };
+const DECISION = { p: "還沒人確認", c: "已確認", r: "後來推翻" };
+const ORIGIN = { u: "你要求的", a: "Agent 自己決定的" };
+const FILE = { A: "新增", M: "修改", D: "刪除", R: "改名" };
+
+// ── 把資料接起來 ─────────────────────────────────────────────────────
+const works = new Map();
+function addWork(thread, no, row, parent) {
+  const [at, minutes, result, title, summary, more = {}] = row;
+  const work = {
+    id: `${thread.id}-${no}`, seq: no, thread: thread.id, project: thread.project, agent: thread.agent, parent, children: [], knowledge: [],
+    at: full(at), minutes, result, title, summary, gaps: more.gaps || [],
+    files: (more.files || "").split("|").filter(Boolean).map((f) => ({ status: f[0], path: thread.dir + f.slice(2) })),
+    open: (more.open || []).map(([text, doneIn]) => ({ text, doneIn: doneIn && `${thread.id}-${doneIn}` })),
+    decisions: (more.dec || []).map(([text, origin, status, reviewed, why]) => ({ text, origin, status, reviewedAt: full(reviewed), why })),
+  };
+  works.set(work.id, work);
+  if (parent) works.get(parent).children.push(work);
+  return work;
+}
+function bulkThread() {
+  const thread = { id: "b6", project: BULK.project, dir: "src/catalog/", agent: "Codex", missing: BULK.missing, works: [
+    ["10-02 09:30", 140, "p", "把舊系統的商品資料搬過來", "先寫好搬移的步驟與核對表，之後照出版社與書系一批一批搬。", { files: "A import.ts|A verify.ts", dec: [["搬移時以 ISBN 當唯一鍵", "a", "p", null, "每本書都有，不用另外編號。"]] }],
+  ] };
+  const clock = ["09:20", "11:05", "14:30", "16:45"], fixes = [];
+  let day = ms("2026-10-05 00:00");
+  for (let i = 1; i <= 200; i++) {
+    const publisher = BULK.publishers[(i - 1) % 20], series = BULK.series[Math.floor((i - 1) / 20)];
+    const at = `${new Date(day).toISOString().slice(5, 10)} ${clock[(i - 1) % 4]}`;
+    const [result = "p", note, summary, more = {}] = BULK_TROUBLE[i] || [];
+    const title = `搬進${publisher}出版的${series}`;
+    thread.works.push([at, 12 + (i % 7) * 3, result, note ? `${title}：${note}` : title, summary || `${40 + ((i * 37) % 160)} 本全部對上，價格與庫存沿用舊資料。`, { from: 1, files: `A data/batch-${String(i).padStart(3, "0")}.csv`, ...more }]);
+    if (more.fix) fixes.push([at.slice(0, 6) + "18:10", 35, "p", more.fix[0], more.fix[1], { from: i + 1, files: "M import.ts|M verify.ts" }]);
+    if (i % 4 === 0) do day += DAY; while ([0, 6].includes(new Date(day).getUTCDay()));
+  }
+  thread.works.push(...fixes);
+  return thread;
+}
+const threads = [...THREADS, bulkThread()].map((t) => {
+  const own = t.works.map((row, i) => addWork(t, i + 1, row, i ? `${t.id}-${row[5]?.from || i}` : null));
+  return { ...t, works: own.sort(byTime) };
+});
+SINGLES.forEach(([project, at, minutes, result, title, summary, path], i) =>
+  addWork({ id: "s", project, dir: "", agent: i % 2 ? "Codex" : "Claude Code" }, i + 1, [at, minutes, result, title, summary, { files: `M ${path}` }], null));
+
+const knowledge = KNOWLEDGE_ROWS.map(([kind, title, body, path, from, reports], i) => {
+  const source = works.get(from);
+  const k = { id: `k${i + 1}`, kind, title, body, path, source, project: source.project, at: source.at };
+  k.events = reports.split(" ").filter(Boolean).map((r) => {
+    if (r[0] === "@") return { kind: "manual", at: full(r.slice(1)) + " 09:00" };
+    const work = works.get(r.replace("!", ""));
+    return { kind: r[0] === "!" ? "against" : "useful", at: work.at, work };
+  }).sort((a, b) => ms(a.at) - ms(b.at));
+  source.knowledge.push(k);
+  return k;
+});
+KNOWLEDGE_ROWS.forEach((row, i) => {
+  if (!row[6]) return;
+  const [how, value] = row[6], by = how === "by" ? knowledge[value] : null;
+  knowledge[i].end = { at: by ? by.at : full(value), by };
+});
+
+// ── 規則：脈絡 ──────────────────────────────────────────────────────
+function descendants(work) { // 直接或間接接在後面的工作，依時間排
+  const found = [], queue = [...work.children];
+  while (queue.length) { const w = queue.pop(); found.push(w); queue.push(...w.children); }
+  return found.sort(byTime);
+}
+// 失敗之後，接在後面第一個通過的，就當作修好它的那次
+const fixOf = (work) => (work.result === "f" ? descendants(work).find((w) => w.result === "p") : null);
+function owedBy(work) {
+  const owed = [];
+  if (work.result === "f" && !fixOf(work)) owed.push(["沒修好", work.title, "bad"]);
+  work.decisions.filter((d) => d.status === "p").forEach((d) => owed.push(["等確認", d.text, "warn"]));
+  work.open.filter((o) => !o.doneIn).forEach((o) => owed.push(["沒做完", o.text, "warn"]));
+  if (!work.children.length) work.gaps.forEach((g) => owed.push(["還沒驗", g, "warn"]));
+  return owed.map(([label, text, tone]) => ({ label, text, tone, work }));
+}
+for (const t of threads) {
+  t.root = t.works[0];
+  t.last = t.works.at(-1);
+  t.owed = t.works.flatMap(owedBy);
+  t.failed = t.works.filter((w) => w.result === "f");
+  t.total = t.works.length + (t.missing || 0);
+}
+threads.sort((a, b) => ms(b.last.at) - ms(a.last.at));
+
+// 排線：最長的那條是主線；旁線放到當時空著的最左邊。一個起點直接接很多筆時，它們共用一條旁線
+const FAN = 6;
+function lanesOf(thread) {
+  const depth = new Map(), lane = new Map();
+  [...thread.works].reverse().forEach((w) => depth.set(w.id, 1 + Math.max(0, ...w.children.map((c) => depth.get(c.id)))));
+  const deepest = (list) => [...list].sort((a, b) => depth.get(b.id) - depth.get(a.id) || ms(b.at) - ms(a.at))[0];
+  const busy = []; // 每條旁線用到什麼時候
+  const place = (start, forced) => {
+    const chain = [start];
+    while (chain.at(-1).children.length && chain.at(-1).children.length < FAN) chain.push(deepest(chain.at(-1).children));
+    let x = forced ?? 1;
+    if (forced === undefined) while (busy[x] >= ms(start.at)) x++;
+    busy[x] = Math.max(busy[x] || 0, ms(chain.at(-1).at));
+    chain.forEach((w) => lane.set(w.id, x));
+    const forks = chain.flatMap((w) => w.children.filter((c) => !chain.includes(c))).sort(byTime);
+    if (chain.at(-1).children.length >= FAN) {
+      // 後面還有人接的另外放一條，不然看起來會像接到隔壁那筆
+      busy[1] = Infinity;
+      forks.forEach((c) => (c.children.length ? place(c) : lane.set(c.id, 1)));
+    } else forks.forEach((c) => place(c));
+  };
+  place(thread.root, 0);
+  return lane;
+}
+// 這一筆為什麼值得展開：每個理由是 [短標籤, 內容, 顏色]
+// side：這一筆是旁線的頭（start）或尾（end）
+function turnsOf(work, side) {
+  const turns = [], fix = fixOf(work);
+  if (side === "start") turns.push(["分岔", `接著 ${md(works.get(work.parent).at)} 的「${works.get(work.parent).title}」`, ""]);
+  if (work.result === "f") turns.push(["失敗", work.summary + (fix ? `${md(fix.at)} 修好。` : "還沒修好。"), fix ? "" : "bad"]);
+  const fixed = threads.find((t) => t.id === work.thread)?.failed.filter((f) => fixOf(f) === work) || [];
+  if (fixed.length) turns.push(["修好", `${fixed.map((f) => md(f.at)).join("、")} 的失敗，${days(fixed[0].at, work.at) ? `隔了 ${days(fixed[0].at, work.at)} 天` : "當天處理完"}`, ""]);
+  work.decisions.forEach((d) => turns.push(d.status === "p" ? ["等確認", `${d.text}（${ORIGIN[d.origin]}）`, "warn"] : ["決定", `${d.text}（${ORIGIN[d.origin]}，${DECISION[d.status]}）`, ""]));
+  work.knowledge.forEach((k) => turns.push(["留下知識", k.title, ""]));
+  work.open.forEach((o) => turns.push(["沒做完", o.text + (o.doneIn ? `（${md(works.get(o.doneIn).at)} 做完了）` : ""), o.doneIn ? "" : "warn"]));
+  work.gaps.forEach((g) => turns.push([work.children.length ? "當時沒驗" : "還沒驗", g, work.children.length ? "" : "warn"]));
+  if (side === "end") turns.push(["到這裡", "旁線之後沒有再接", ""]);
+  return turns;
+}
+// 把工作排成一列一列：轉折展開，連續兩次以上平順的收成一行，停了兩週以上寫出來
+function stepsOf(thread, opened) {
+  const lane = lanesOf(thread), steps = [];
+  const isFan = (w) => w.parent && works.get(w.parent).children.length >= FAN;
+  const sideOf = (w) => (!lane.get(w.id) || isFan(w) || isFan(works.get(w.parent)) ? "" : lane.get(w.parent) !== lane.get(w.id) ? "start" : w.children.length ? "" : "end");
+  const events = [
+    ...thread.works.map((work) => ({ at: work.at, seq: work.seq, work })),
+    ...thread.works.flatMap((work) => work.decisions.filter((d) => d.status === "r").map((decision) => ({ at: decision.reviewedAt, seq: 0, work, decision }))),
+  ].sort(byTime);
+  let run = [];
+  const flush = () => {
+    if (run.length > 1) {
+      const key = `f${run[0].seq}`;
+      steps.push({ type: "fold", key, works: run, at: run[0].at, open: opened.has(key) });
+      if (opened.has(key)) run.forEach((w) => steps.push({ type: "plain", key: String(w.seq), works: [w], at: w.at }));
+    } else run.forEach((w) => steps.push({ type: "plain", key: String(w.seq), works: [w], at: w.at }));
+    run = [];
+  };
+  for (const { at, seq, work, decision } of events) {
+    if (decision) { flush(); steps.push({ type: "overturn", key: `r${work.seq}`, works: [], work, decision, at }); continue; }
+    const turns = turnsOf(work, sideOf(work));
+    if (!turns.length && work !== thread.root && work !== thread.last) { run.push(work); continue; }
+    flush();
+    steps.push({ type: "turn", key: String(seq), works: [work], at, turns });
+  }
+  flush();
+  // 停頓
+  const spaced = [];
+  steps.forEach((s, i) => {
+    const before = steps[i - 1];
+    const from = before && (before.works.at(-1)?.at || before.at);
+    if (before && !before.open && days(from, s.at) >= 14) spaced.push({ type: "gap", works: [], days: days(from, s.at) });
+    spaced.push(s);
+  });
+  // 線：每條「延續」從前一筆往下走到下一筆，換線時在下一筆那列轉彎
+  const rowOf = new Map();
+  spaced.forEach((s, i) => { s.lines = new Map(); s.dots = new Map(); if (!(s.type === "fold" && s.open)) s.works.forEach((w) => { rowOf.set(w.id, i); s.dots.set(lane.get(w.id), w); }); });
+  for (const w of thread.works) {
+    if (!w.parent) continue;
+    const from = rowOf.get(w.parent), to = rowOf.get(w.id), x = lane.get(w.parent), end = lane.get(w.id);
+    if (from === to && x === end) continue;
+    const draw = (i, kind, extra = "") => spaced[i].lines.set(`${kind}${x}${extra}`, { kind, x, span: end - x });
+    if (from !== to) draw(from, "bottom");
+    for (let i = from + 1; i < to; i++) draw(i, "whole");
+    if (x === end) draw(to, "top"); else draw(to, "bend", end);
+  }
+  return { steps: spaced, lane, lanes: 1 + Math.max(...lane.values()) };
+}
+
+// ── 規則：知識 ──────────────────────────────────────────────────────
+const NEW_DAYS = 30, QUIET_DAYS = 45;
+const KNOW_GROUPS = [
+  ["against", "有人說不成立", "被回報不成立之後，還沒有人確認過。", "被說最多次的在前，次數一樣看最近的。"],
+  ["unused", "寫了沒人用", `寫下超過 ${NEW_DAYS} 天，一次回報都沒有。`, "放最久的在前。"],
+  ["quiet", "用過，後來安靜了", `最後一次回報超過 ${QUIET_DAYS} 天。`, "最久沒用的在前。"],
+  ["alive", "一直有用", `最近 ${QUIET_DAYS} 天內有人說有用或確認過。`, "用最多次的在前。"],
+  ["young", "還太新，看不出來", `寫下不到 ${NEW_DAYS} 天，還沒有回報。`, "最新的在前。"],
+  ["gone", "已經退場", "被取代或封存，留著看當時為什麼退場。", "最近退場的在前。"],
+];
+const useful = (k) => k.events.filter((e) => e.kind === "useful");
+const against = (k) => k.events.filter((e) => e.kind === "against");
+function knowGroup(k) {
+  const last = k.events.at(-1), lastAgainst = against(k).at(-1);
+  if (k.end) return "gone";
+  if (lastAgainst && !k.events.some((e) => e.kind === "manual" && ms(e.at) > ms(lastAgainst.at))) return "against";
+  if (!last) return days(k.at) >= NEW_DAYS ? "unused" : "young";
+  return days(last.at) > QUIET_DAYS ? "quiet" : "alive";
+}
+const KNOW_ORDER = {
+  against: (a, b) => against(b).length - against(a).length || ms(against(b).at(-1).at) - ms(against(a).at(-1).at),
+  unused: (a, b) => ms(a.at) - ms(b.at),
+  quiet: (a, b) => ms(a.events.at(-1).at) - ms(b.events.at(-1).at),
+  alive: (a, b) => useful(b).length - useful(a).length || ms(b.events.at(-1).at) - ms(a.events.at(-1).at),
+  young: (a, b) => ms(b.at) - ms(a.at),
+  gone: (a, b) => ms(b.end.at) - ms(a.end.at),
+};
+knowledge.forEach((k) => (k.group = knowGroup(k)));
+
+// ── 規則：Agent 自己做的決定 ─────────────────────────────────────────────
+const DECIDE_GROUPS = [
+  ["p", "還沒人確認", "線一直畫到今天。", "後面接最多筆的在前：越晚看，要回頭改的越多。"],
+  ["r", "後來推翻", "線停在推翻那天。", "點是推翻前已經接上去的工作，接最多筆的在前。"],
+  ["c", "確認過", "線停在確認那天。", "接最多筆的在前。"],
+];
+const decisions = [...works.values()].flatMap((work) => work.decisions.filter((d) => d.origin === "a").map((d, i) => {
+  const stop = d.reviewedAt || NOW;
+  const after = descendants(work);
+  return { ...d, id: `d${work.id.replace("-", "x")}x${i}`, work, project: work.project, at: work.at, stop, after: after.filter((w) => ms(w.at) <= ms(stop)), some: !!threads.find((t) => t.id === work.thread)?.missing };
+})).sort((a, b) => b.after.length - a.after.length || ms(a.at) - ms(b.at));
+
+const builtOn = (d) => `${d.some ? "至少" : ""} ${d.after.length}`; // 那條脈絡只載入一部分時，寫「至少」
+
+// ── 會變的狀態與網址 ─────────────────────────────────────────────────────
+/* #thread-b1-30 脈絡 b1、選中第 30 筆；#know-all-k3-1 知識、全部、k3 的第 1 個點；
+   #decide-p-…  決定；#work-b1-30 整次工作。只用英文數字與連字號。 */
+const ui = { project: "", opened: new Set(), back: "" };
+const TABS = [["thread", "脈絡"], ["know", "知識"], ["decide", "決定"]];
+const isWide = () => matchMedia("(min-width: 768px)").matches;
+let here = "";
+function route() {
+  const [tab, group, item, at] = here.split("-");
+  if (tab === "work" && works.has(`${group}-${item}`)) return { tab, id: `${group}-${item}` };
+  if (tab === "know" || tab === "decide") return { tab, group: group || "", item: item || "", at: at === undefined ? -1 : +at };
+  return { tab: "thread", group: threads.some((t) => t.id === group) ? group : "", item: item || "" };
+}
+function setHere(name, replace) { // 用完整網址：在內嵌框裡「#名稱」會被當成外層網頁的網址
+  here = name;
+  try { history[replace ? "replaceState" : "pushState"](null, "", location.href.split("#")[0] + "#" + name); } catch { /* 沙箱不給改網址時，畫面照常 */ }
+}
+const go = (name) => { setHere(name); render({ top: true }); };
+const select = (name) => { setHere(name, true); render({}); };
+const inProject = (x) => !ui.project || x.project === ui.project;
+
+// ── 清單欄 ─────────────────────────────────────────────────────────
+function listRow({ href, on, mark, tone = "", count, title, lines, side = "" }) {
+  return `<a class="row" href="#${href}" data-go="${href}"${on ? ' aria-current="true"' : ""}>${count === undefined ? icon(mark, tone) : `<b class="num">${count}</b>`}<div><strong>${esc(title)}</strong>${lines.map((l) => `<p class="${l.cls || ""}">${esc(l.text)}</p>`).join("")}</div><span class="side num">${esc(side)}</span></a>`;
+}
+function threadRow(t, r) {
+  const lines = [{ cls: "cut num", text: `${PROJECTS[t.project]}・${t.total} 筆・${md(t.root.at)} 到 ${md(t.last.at)}` }];
+  if (t.owed.length) lines.push({ cls: "cut left", text: `剩 ${t.owed.length} 件：${t.owed.at(-1).text}` });
+  return listRow({ href: `thread-${t.id}`, on: r.group === t.id, mark: RESULT[t.last.result][1], title: t.root.title, lines, side: md(t.last.at) === md(NOW) ? "今天" : `${days(t.last.at)} 天前` });
+}
+function groupRows(tab, groups, items, groupOf, allText, r) {
+  const rows = [listRow({ href: `${tab}-all`, on: (r.group || "all") === "all", count: items.length, title: "全部", lines: [{ text: allText }] })];
+  for (const [id, name, rule] of groups) {
+    rows.push(listRow({ href: `${tab}-${id}`, on: r.group === id, count: items.filter((x) => groupOf(x) === id).length, title: name, lines: [{ text: rule }] }));
+  }
+  return rows.join("");
+}
+function renderList(r) {
+  $("listHead").innerHTML = `<div class="list-top"><h2>關聯</h2><label class="pick"><span class="sr">專案</span><select id="project"><option value="">全部專案</option>${Object.entries(PROJECTS).map(([id, name]) => `<option value="${id}"${ui.project === id ? " selected" : ""}>${name}</option>`).join("")}</select>${icon("down")}</label></div>
+    <div class="tabs">${TABS.map(([id, name]) => `<a href="#${id}" data-go="${id}"${r.tab === id ? ' aria-current="page"' : ""}>${name}</a>`).join("")}</div>`;
+  if (r.tab === "know") return groupRows("know", KNOW_GROUPS, knowledge.filter(inProject), (k) => k.group, "最需要你處理的分類排最上面。", r);
+  if (r.tab === "decide") return groupRows("decide", DECIDE_GROUPS, decisions.filter(inProject), (d) => d.status, "只看 Agent 自己做的，你要求的不算。", r);
+  const mine = threads.filter(inProject), owing = mine.filter((t) => t.owed.length), clear = mine.filter((t) => !t.owed.length);
+  const block = (name, list) => (list.length ? `<h3 class="group">${name}　${list.length}</h3>${list.map((t) => threadRow(t, r)).join("")}` : "");
+  return block("還有事沒完", owing) + block("沒有欠的", clear);
+}
+
+// ── 旁邊的內容 ────────────────────────────────────────────────────────
+const stateLine = (w) => { const [name, mark] = RESULT[w.result], open = w.result === "f" && !fixOf(w); return `<p class="state num">${icon(mark, open ? "bad" : "")}<span class="${open ? "bad" : ""}">${name}</span><span>${md(w.at)} ${w.at.slice(11)}</span></p>`; };
+const fileList = (files, max = 99) => `<ul class="files">${files.slice(0, max).map((f) => `<li><b title="${FILE[f.status]}" aria-label="${FILE[f.status]}">${f.status}</b><span>${esc(f.path)}</span></li>`).join("")}</ul>${files.length > max ? `<p class="muted">還有 ${files.length - max} 個檔案</p>` : ""}`;
+const workLink = (w, text = w.title) => `<a class="link" href="#work-${w.id}" data-go="work-${w.id}">${esc(text)}</a>`;
+const openButton = (w) => `<a class="btn" href="#work-${w.id}" data-go="work-${w.id}">打開這次工作${icon("go")}</a>`;
+const bits = (title, items) => (items.length ? `<h4>${title}</h4><ul class="plain-list">${items.map(([text, sub]) => `<li>${esc(text)}${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</li>`).join("")}</ul>` : "");
+const decisionBits = (list) => list.map((d) => [d.text, `${ORIGIN[d.origin]}，${DECISION[d.status]}${d.reviewedAt && d.status !== "p" ? ` ${md(d.reviewedAt)}` : ""}。${d.why ? `理由：${d.why}` : "沒有寫理由。"}`]);
+function workDetail(w) {
+  return `${stateLine(w)}<h3>${esc(w.title)}</h3><p>${esc(w.summary)}</p>
+    ${bits("決定", decisionBits(w.decisions))}${bits("還沒驗", w.gaps.map((g) => [g]))}${bits("沒做完", w.open.map((o) => [o.text, o.doneIn ? `${md(works.get(o.doneIn).at)} 做完了` : ""]))}
+    <h4>改動的檔案</h4>${fileList(w.files, 4)}${openButton(w)}`;
+}
+const EVENT = { made: "寫下", useful: "有用", against: "不成立", manual: "你確認", gone: "退場" };
+const lifeOf = (k) => [{ kind: "made", at: k.at, work: k.source }, ...k.events, ...(k.end ? [{ kind: "gone", at: k.end.at, work: k.end.by?.source, by: k.end.by }] : [])];
+const eventText = (e) => (e.kind === "manual" ? "你在知識頁按了確認" : e.kind === "gone" ? (e.by ? `被「${e.by.title}」取代` : "封存") : "");
+function knowDetail(k, at) {
+  const life = lifeOf(k), picked = life[at];
+  return `<p class="state">${icon("knowledge")}${k.kind}・${PROJECTS[k.project]}</p><h3>${esc(k.title)}</h3><p>${esc(k.body)}</p><p><code>${esc(k.path)}</code></p>
+    <h4>經過</h4><ul class="events">${life.map((e, i) => `<li class="${i === at ? "on" : ""}"><span class="muted num">${md(e.at)}</span><span>${EVENT[e.kind]}${e.work && e.kind !== "gone" ? `：${workLink(e.work)}` : eventText(e) ? `：${esc(eventText(e))}` : ""}</span></li>`).join("")}</ul>
+    ${picked?.work ? openButton(picked.work) : ""}`;
+}
+function decideDetail(d, at) {
+  const w = at > 0 ? d.after[at - 1] : null;
+  if (w) return `<p class="state">這個決定之後的第 ${at} 筆，共${builtOn(d)} 筆</p>${workDetail(w)}`;
+  return `<p class="state">${icon("diamond")}<span class="${d.status === "p" ? "warn" : ""}">${DECISION[d.status]}</span></p><h3>${esc(d.text)}</h3>
+    <p>${d.why ? `理由：${esc(d.why)}` : `<span class="muted">當時沒有寫理由。</span>`}</p>
+    <h4>來自哪次工作</h4><p>${workLink(d.work)}</p><p class="muted num">${md(d.at)}・${PROJECTS[d.project]}</p>
+    <h4>${d.status === "p" ? "後面接了" : `${d.status === "r" ? "推翻" : "確認"}前接了`}${builtOn(d)} 筆</h4>
+    <ul class="events">${d.after.slice(-5).reverse().map((x) => `<li><span class="muted num">${md(x.at)}</span>${workLink(x)}</li>`).join("")}</ul>${d.after.length > 5 ? `<p class="muted">只列最近 5 筆</p>` : ""}${openButton(d.work)}`;
+}
+
+// ── 圖一 ───────────────────────────────────────────────────────────
+const ruleBox = (lines) => `<details class="rule"><summary>${icon("right")}怎麼算的</summary><ul>${lines.map((l) => `<li>${l}</li>`).join("")}</ul></details>`;
+function threadAnswer(t) {
+  const { last, owed, failed } = t, unfixed = failed.filter((f) => !fixOf(f)).length;
+  const overturned = sum(t.works, (w) => w.decisions.filter((d) => d.status === "r").length);
+  const stop = `停在${md(last.at) === md(NOW) ? "今天" : ` ${md(last.at)} `}的「${last.title}」，${RESULT[last.result][0]}。`;
+  const rest = owed.length ? `還欠 ${owed.length} 件。` : "沒有欠著的事。";
+  const rough = failed.length ? `一路失敗過 ${failed.length} 次，${unfixed ? `${unfixed} 次還沒修好` : "都修好了"}` : "一路沒有失敗過";
+  return stop + rest + rough + (overturned ? `；推翻過 ${overturned} 個決定。` : "。");
+}
+const laneCell = (s, dot) => `<span class="lanes" aria-hidden="true">${[...s.lines.values()].map((l) => `<i class="${l.kind}" style="--x:${l.x};--span:${l.span}"></i>`).join("")}${dot}</span>`;
+function stepHtml(s, picked, lane) {
+  const at = (x, name, tone = "") => `<span class="dot" style="--x:${x}">${icon(name, tone)}</span>`;
+  if (s.type === "gap") return `<div class="step"><span></span>${laneCell(s, "")}<span class="say muted">停了 ${s.days} 天</span></div>`;
+  const on = s.key === picked;
+  const open = (cls, extra = "") => `<button class="step ${cls}" data-point="${s.key}" data-key="${s.key}" aria-pressed="${on}" tabindex="${on ? 0 : -1}"${extra}><span class="when num">${md(s.at)}</span>`;
+  if (s.type === "fold") {
+    const n = s.works.length, last = s.works.at(-1);
+    const all = s.works.every((w) => w.result === "p") ? "都順利" : "沒有轉折";
+    return `${open("", ` data-fold="${s.key}" aria-expanded="${s.open}"`)}${laneCell(s, s.open ? "" : [...s.dots.keys()].map((x) => at(x, "more")).join(""))}<span class="say"><span class="smooth num">${s.open ? `收起這 ${n} 次` : `中間 ${n} 次${all}，到 ${md(last.at)}`}</span></span></button>`;
+  }
+  if (s.type === "overturn") return `${open("turn")}${laneCell(s, at(lane.get(s.work.id), "diamond"))}<span class="say"><strong>推翻了 ${md(s.work.at)} 的決定</strong><dl><dt>原本</dt><dd>${esc(s.decision.text)}</dd></dl></span></button>`;
+  const w = s.works[0], [name, mark] = RESULT[w.result];
+  return `${open(s.type)}${laneCell(s, at(lane.get(w.id), mark, w.result === "f" && !fixOf(w) ? "bad" : ""))}<span class="say"><${s.type === "turn" ? "strong" : "span"}>${esc(w.title)}</${s.type === "turn" ? "strong" : "span"}><span class="sr">，${name}</span>${s.turns?.length ? `<dl>${s.turns.map(([label, text, tone]) => `<dt class="${tone}">${label}</dt><dd>${esc(text)}</dd>`).join("")}</dl>` : ""}</span></button>`;
+}
+function threadView(r, wide) {
+  const t = threads.find((x) => x.id === r.group);
+  const { steps, lane, lanes } = stepsOf(t, ui.opened);
+  const points = steps.filter((s) => s.key), picked = points.find((s) => s.key === r.item) || (isWide() ? points.at(-1) : null);
+  const detail = !picked ? "" : picked.type === "fold"
+    ? `<p class="state num">${md(picked.works[0].at)} 到 ${md(picked.works.at(-1).at)}</p><h3>${picked.works.length} 次平順的工作</h3><p class="muted">沒有失敗、決定、知識或留下的事。按 Enter 在圖上${picked.open ? "收起" : "展開"}。</p><ul class="events">${picked.works.slice(0, 8).map((w) => `<li><span class="muted num">${md(w.at)}</span>${workLink(w)}</li>`).join("")}</ul>${picked.works.length > 8 ? `<p class="muted">還有 ${picked.works.length - 8} 次，展開後逐筆看</p>` : ""}`
+    : picked.type === "overturn" ? `<p class="state">${icon("diamond")}${md(picked.at)} 推翻</p><h3>${esc(picked.decision.text)}</h3><p>${picked.decision.why ? `當時的理由：${esc(picked.decision.why)}` : "當時沒有寫理由。"}</p><p class="muted">紀錄裡沒有推翻的原因，要看接下來的工作。</p><h4>這個決定來自</h4><p>${workLink(picked.work)}</p>${openButton(picked.work)}`
+    : workDetail(picked.works[0]);
+  const fan = t.works.find((w) => w.children.length >= FAN);
+  const count = `${PROJECTS[t.project]}・${t.total} 筆・${md(t.root.at)} 到 ${md(t.last.at)}${t.missing ? `・只載入起點與最近 ${t.works.length - 1} 筆，更早的 ${t.missing} 筆沒有算進來` : ""}`;
+  const chart = steps.map((s) => stepHtml(s, picked?.key, lane) + (!wide && s === picked ? `<div class="aside inline">${detail}</div>` : "")).join("");
+  return page({ kicker: count, title: `「${t.root.title}」走到哪了？`, answer: threadAnswer(t) + (fan ? `有 ${fan.children.length} 筆直接接在${fan === t.root ? "起點" : ` ${md(fan.at)} 那筆`}後面，彼此沒有先後關係。` : ""), wide, detail,
+    extra: `<ul class="owed">${[...t.owed].reverse().map((o) => `<li><button data-point="${o.work.seq}"><span class="${o.tone === "bad" ? "bad" : ""}">${o.label}</span>${esc(o.text)}<span class="num">${md(o.work.at)}</span></button></li>`).join("")}</ul>`,
+    rules: ["直的主線是接最多次的那條，分出去的畫在旁邊。", "欠的事：沒修好的失敗、等確認的決定、沒做完的事，加上最後一筆還沒驗的。前面幾筆當時沒驗的寫在圖上，不算進來。", "失敗之後，接在後面第一個通過的，就當作修好它的那次。", "有失敗、決定、知識、分岔或留下事情的才展開；其餘連續兩次以上收成一行。", "日期之間的距離不按比例；停了 14 天以上會寫出來。"],
+    chart: `<div data-chart style="--lanes:${lanes}">${chart}</div>` });
+}
+
+// ── 圖二、圖三共用的時間線 ─────────────────────────────────────────────
+const START = ms("2026-08-10 00:00"), END = ms(NOW);
+const where = (at) => `${(100 * (ms(at) - START) / (END - START)).toFixed(2)}%`;
+const monthMarks = [9, 10, 11, 12].map((m) => [`2026-${String(m).padStart(2, "0")}-01 00:00`, `${m} 月`]);
+const monthsHead = `<div class="life months" aria-hidden="true"><span></span><div class="track">${monthMarks.map(([at, name]) => `<span style="--at:${where(at)}">${name}</span>`).join("")}</div></div>`;
+const grid = monthMarks.map(([at]) => `<i class="grid" style="--at:${where(at)}"></i>`).join("");
+// marks：[{ at, icon, name, tone, word }]；word 是直接寫在圖形下面的字，太擠就只留後面那個
+function lifeRow({ id, base, on, picked, title, sub, number, unit, marks, solid, quiet, story }) {
+  let lastAt = Infinity;
+  const words = [...marks].reverse().filter((m) => { if (!m.word || (lastAt - ms(m.at)) / (END - START) < .16) return false; lastAt = ms(m.at); return true; });
+  return `<div class="life item${on ? " on" : ""}" data-item="${id}">
+    <button class="name" data-point="${id}" data-key="${id}" aria-pressed="${on && picked < 0}" tabindex="${on && picked < 0 ? 0 : -1}"><strong>${esc(title)}</strong><span>${esc(sub)}</span></button>
+    <div class="track">${grid}<i class="span" style="--at:${where(solid[0])};--to:${where(solid[1])}"></i>${quiet ? `<i class="span quiet" style="--at:${where(quiet[0])};--to:${where(quiet[1])}"></i>` : ""}
+      ${marks.map((m, i) => `<button class="hit ${m.tone || ""}" style="--at:${where(m.at)}" data-point="${id}-${i}" data-key="${id}-${i}" aria-pressed="${on && picked === i}" tabindex="${on && picked === i ? 0 : -1}" aria-label="${esc(`${md(m.at)} ${m.name}`)}" title="${esc(`${md(m.at)} ${m.name}`)}">${icon(m.icon, m.icon === "failed" ? "cross" : "")}</button>`).join("")}
+      ${words.map((m) => `<span class="word ${(ms(m.at) - START) / (END - START) > .93 ? "end" : ""}" style="--at:${where(m.at)}" aria-hidden="true">${m.word}</span>`).join("")}</div>
+    <div class="sum num">${number}<span>${unit}</span></div>
+    <p class="story num">${esc(story)}</p>
+  </div>`;
+}
+function page({ kicker = "", caveat = "", title, answer, extra = "", rules, chart, detail, wide }) {
+  return `<article class="doc split${wide ? " wide" : ""}"><div><button class="btn back only-narrow" data-back>${icon("left")}回到清單</button>${kicker ? `<p class="kicker num">${esc(kicker)}</p>` : ""}<h1 tabindex="-1">${esc(title)}</h1><p class="answer num">${esc(answer)}</p>${caveat ? `<p class="caveat">${esc(caveat)}</p>` : ""}${extra}${ruleBox(rules)}${chart}</div>
+    ${wide && detail ? `<section class="aside" aria-label="選中的內容">${detail}</section>` : ""}</article>`;
+}
+// 分組畫時間線；選中的那列在寬畫面顯示在旁邊，窄畫面接在那列下面
+function sections(r, wide, groups, items, groupOf, order, toRow, toDetail) {
+  const shown = groups.filter(([id]) => !r.group || r.group === "all" || r.group === id)
+    .map(([id, name, , rule]) => ({ name, rule, list: items.filter((x) => groupOf(x) === id).sort(order[id] || (() => 0)) })).filter((g) => g.list.length);
+  const all = shown.flatMap((g) => g.list), picked = all.find((x) => x.id === r.item) || (isWide() ? all[0] : null);
+  const detail = picked ? toDetail(picked, r.at) : "";
+  const chart = shown.map((g) => `<section class="section"><h2>${g.name}　<span class="muted num">${g.list.length}</span></h2><p>${g.rule}</p>${g.list.map((x) => toRow(x, x === picked, x === picked ? r.at : -1) + (!wide && x === picked ? `<div class="aside inline">${detail}</div>` : "")).join("")}</section>`).join("");
+  return { detail, chart: `<div data-chart>${all.length ? monthsHead + chart : `<p class="muted">這個專案沒有這一類。</p>`}</div>` };
+}
+
+// ── 圖二 ───────────────────────────────────────────────────────────
+function knowRow(k, on, picked) {
+  const life = lifeOf(k), n = useful(k).length, no = against(k).length, last = k.events.at(-1), stop = k.end?.at || NOW;
+  const marks = life.map((e) => ({ at: e.at, icon: { made: "knowledge", useful: "work", against: "failed", manual: "passed", gone: "stop" }[e.kind], name: `${EVENT[e.kind]}${e.work && e.kind !== "gone" ? `：${e.work.title}` : ""}`,
+    tone: e.kind === "against" && k.group === "against" ? "bad" : "", word: e.kind === "gone" ? (e.by ? "被取代" : "封存") : e.kind === "useful" ? "" : EVENT[e.kind] }));
+  const story = [`${md(k.at)} 寫下`, n ? `有用 ${n} 次` : "", no ? `${against(k).map((e) => md(e.at)).join("、")} 說不成立` : "", k.end ? `${md(k.end.at)} ${k.end.by ? "被取代" : "封存"}` : last ? (last.kind === "against" ? "" : `最近一次 ${md(last.at)}`) : `${days(k.at)} 天沒有回報`].filter(Boolean).join(" → ");
+  const lastSeen = last?.at || k.at;
+  return lifeRow({ id: k.id, on, picked, title: k.title, sub: `${PROJECTS[k.project]}・${k.kind}`, marks, story, solid: [k.at, lastSeen], quiet: ms(stop) > ms(lastSeen) ? [lastSeen, stop] : null,
+    number: n ? `有用 ${n} 次` : "沒人用過", unit: no ? `不成立 ${no} 次` : k.end ? "" : last ? `${days(last.at)} 天前` : `${days(k.at)} 天了` });
+}
+function knowView(r, wide) {
+  const items = knowledge.filter(inProject), count = (g) => items.filter((k) => k.group === g).length;
+  const first = items.filter((k) => k.group === "against").sort(KNOW_ORDER.against)[0];
+  const answer = `${items.length} 條裡，${count("alive")} 條最近還有人用；${count("unused")} 條寫了超過 ${NEW_DAYS} 天沒有人回報用過。` + (first ? `${count("against")} 條有人說不成立，先看「${first.title}」：被說了 ${against(first).length} 次，還沒有人處理。` : "沒有等著處理的「不成立」。");
+  const { chart, detail } = sections(r, wide, KNOW_GROUPS, items, (k) => k.group, KNOW_ORDER, knowRow, knowDetail);
+  return page({ caveat: "沒有回報不等於沒讀過：只有工作結束時有回報的才算。", title: "哪些知識一直有用，哪些寫了沒人用？", answer, chart, detail, wide,
+    rules: ["分類照「要不要你動手」排：不成立的先看，再來是沒人用的，退場的放最後。", `實線到最後一次回報為止，之後的虛線是安靜的時間；${QUIET_DAYS} 天內有回報算最近。`, "被說不成立之後，只有人工確認才算處理過；後來又有人說有用不算。", `寫下不到 ${NEW_DAYS} 天又沒有回報的，不下結論。`] });
+}
+
+// ── 圖三 ───────────────────────────────────────────────────────────
+function decideRow(d, on, picked) {
+  const wait = days(d.at, d.stop), word = { p: "", r: "推翻", c: "確認" }[d.status];
+  const marks = [{ at: d.at, icon: "diamond", name: "做了這個決定" }, ...d.after.map((w) => ({ at: w.at, icon: w.result === "f" ? "failed" : "work", name: w.title })), ...(word ? [{ at: d.stop, icon: "stop", name: word, word }] : [])];
+  // 最後一個圖形（推翻、確認）不是工作，選到它時顯示決定本身
+  return lifeRow({ id: d.id, on, picked, title: d.text, sub: `${PROJECTS[d.project]}・${md(d.at)}`, marks, solid: [d.at, d.stop], number: `${builtOn(d)} 筆`, unit: `${d.status === "p" ? "等了 " : ""}${span(d.at, d.stop)}`,
+    story: `${md(d.at)} 決定 → 後面接了${builtOn(d)} 筆 → ${d.status === "p" ? `等了 ${wait} 天，還沒人看` : `${md(d.stop)} ${word}`}` });
+}
+function decideView(r, wide) {
+  const items = decisions.filter(inProject), waiting = items.filter((d) => d.status === "p"), reversed = items.filter((d) => d.status === "r"), seen = items.filter((d) => d.status !== "p");
+  const top = waiting[0];
+  const answer = (top ? `${waiting.length} 個決定還沒人看過。先看「${top.text}」：等了 ${days(top.at)} 天，後面已經接了${builtOn(top)} 筆工作。` : "每個決定都有人看過了。")
+    + (seen.length >= 5 ? `看過的 ${seen.length} 個，一半等了 ${Math.round(median(seen.map((d) => days(d.at, d.stop))))} 天以上；其中 ${reversed.length} 個被推翻，推翻前一共已經接了 ${sum(reversed, (d) => d.after.length)} 筆。` : `看過的只有 ${seen.length} 個，太少，不算平常要等多久。`);
+  const { chart, detail } = sections(r, wide, DECIDE_GROUPS, items, (d) => d.status, {}, decideRow, (d, at) => decideDetail(d, at > d.after.length ? -1 : at));
+  return page({ caveat: "接在後面的工作不一定都用到這個決定，只是推翻時要回頭看的範圍。", title: "哪些沒人確認過的決定，後面已經接了很多工作？", answer, chart, detail, wide,
+    rules: ["只算 Agent 自己做的決定；你要求的不列。", "「接了幾筆」是從那次工作往後延續、直接或間接接上的全部工作，算到今天、推翻或確認那天為止。", "看過的不到 5 個時，不說平常要等多久。", "寫「至少」的，是那條脈絡只載入了一部分。"] });
+}
+
+// ── 整次工作 ─────────────────────────────────────────────────────────
+function workView(r) {
+  const w = works.get(r.id), before = w.parent && works.get(w.parent), next = w.children;
+  const part = (title, html) => (html ? `<section><h2>${title}</h2>${html}</section>` : "");
+  const items = (list) => (list.length ? `<ul class="plain-list">${list.map(([text, sub]) => `<li>${esc(text)}${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</li>`).join("")}</ul>` : "");
+  const links = (list) => (list.length ? `<ul class="events">${list.slice(0, 8).map((x) => `<li><span class="muted num">${md(x.at)}</span>${workLink(x)}</li>`).join("")}</ul>${list.length > 8 ? `<p class="muted">還有 ${list.length - 8} 筆，回到脈絡看全部</p>` : ""}` : "");
+  return `<article class="doc work"><button class="btn back" data-back>${icon("left")}回到圖表</button><h1 tabindex="-1">${esc(w.title)}</h1>
+    <p class="meta num"><span>${RESULT[w.result][0]}</span><span>${md(w.at)} ${w.at.slice(11)}</span><span>${w.minutes} 分鐘</span><span>${PROJECTS[w.project]}</span><span>${w.agent}</span></p><p class="lead">${esc(w.summary)}</p>
+    ${part("決定", items(decisionBits(w.decisions)))}${part("還沒驗", items(w.gaps.map((g) => [g])))}${part("沒做完", items(w.open.map((o) => [o.text, o.doneIn ? `${md(works.get(o.doneIn).at)} 做完了` : ""])))}
+    ${part("留下的知識", items(w.knowledge.map((k) => [k.title, k.body])))}${part("改動的檔案", fileList(w.files))}${part("接著哪一次", before ? links([before]) : "")}${part("之後接上的", links(next))}</article>`;
+}
+
+// ── 畫面 ───────────────────────────────────────────────────────────
+const NAV = [["today", "今天"], ["log", "歷程"], ["know", "知識"], ["graph", "關聯"], ["report", "報告"], ["manage", "管理"]];
+$("nav").innerHTML = NAV.map(([id, name]) => `<span class="${id === "manage" ? "push" : ""}"${id === "graph" ? ' aria-current="page"' : ""}>${icon(`nav-${id}${id === "graph" ? "-on" : ""}`)}${name}</span>`).join("");
+
+// 旁邊放不放得下：圖至少要留 540
+const hasRoom = () => $("reader").clientWidth >= 900;
+let roomy = true;
+function render({ top = false, focus = "" }) {
+  const r = route(), reader = $("reader"), keep = reader.scrollTop, listKeep = $("listBody").scrollTop;
+  const active = focus || document.activeElement?.dataset?.key;
+  if (r.tab !== "work") ui.back = here;
+  document.body.classList.toggle("is-reading", !!(r.tab === "work" || r.group));
+  if (r.tab === "thread" && !r.group) r.group = isWide() ? threads.filter(inProject)[0].id : "";
+  if (r.tab !== "work") { $("listBody").innerHTML = renderList(r); $("listBody").scrollTop = listKeep; }
+  else if (!$("listBody").innerHTML) $("listBody").innerHTML = renderList({ tab: "thread" });
+  roomy = hasRoom();
+  const views = { know: knowView, decide: decideView, thread: threadView, work: workView };
+  reader.innerHTML = r.tab === "thread" && !r.group ? "" : views[r.tab](r, roomy);
+  const first = reader.querySelector("[data-chart] [data-key]");
+  if (first && !reader.querySelector('[data-chart] [tabindex="0"]')) first.tabIndex = 0; // 沒有選中時，Tab 也要進得了圖
+  reader.scrollTop = top ? 0 : keep;
+  if (top) reader.querySelector("h1")?.focus({ preventScroll: true });
+  else if (active) reader.querySelector(`[data-key="${active}"]`)?.focus({ preventScroll: !focus });
+}
+// 選一個點。key 是「項目」或「項目-第幾個」；脈絡圖的 key 是第幾筆
+function pick(key, focus = "") {
+  const r = route(), group = r.group || (r.tab === "thread" ? threads.filter(inProject)[0].id : "all");
+  setHere(`${r.tab}-${group}-${key}`, true);
+  render({ focus });
+}
+function toggleFold(key) { if (!ui.opened.delete(key)) ui.opened.add(key); pick(key, key); }
+function openPicked() { $("reader").querySelector(".aside a.btn")?.click(); }
+function goBack() {
+  const r = route();
+  if (r.tab === "work") { here = ui.back; setHere(ui.back || "thread"); render({}); $("reader").querySelector('[aria-pressed="true"]')?.focus(); $("reader").querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "center" }); }
+  else if (!isWide()) go(r.tab);
+}
+
+document.addEventListener("click", (e) => {
+  const link = e.target.closest("[data-go]"), point = e.target.closest("[data-point]");
+  if (e.target.closest("[data-back]")) return goBack();
+  if (link) { e.preventDefault(); if (!link.dataset.go.startsWith("work")) ui.opened.clear(); return go(link.dataset.go); }
+  if (!point) return;
+  if (point.dataset.fold) return toggleFold(point.dataset.fold);
+  const inChart = point.closest("[data-chart]");
+  pick(point.dataset.point, inChart ? point.dataset.point : "");
+  if (!inChart) { const target = $("reader").querySelector(`[data-key="${point.dataset.point}"]`); target?.focus({ preventScroll: true }); target?.scrollIntoView({ block: "center" }); }
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id !== "project") return;
+  ui.project = e.target.value;
+  setHere(route().tab === "work" ? "thread" : route().tab);
+  render({ top: true });
+  $("project").focus();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === "SELECT") return;
+  if (e.key === "Escape") return goBack();
+  const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key], side = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  const row = e.target.closest(".row");
+  if (row && step) { // 清單：只移動焦點，Enter 才打開
+    const rows = [...$("listBody").querySelectorAll(".row")];
+    e.preventDefault();
+    return rows[rows.indexOf(row) + step]?.focus();
+  }
+  const key = e.target.dataset?.key;
+  if (!key || !e.target.closest("[data-chart]")) return;
+  if (step) {
+    const rows = [...$("reader").querySelectorAll("[data-chart] .step[data-key], [data-chart] .name")];
+    const now = rows.findIndex((x) => x.dataset.key === key.split("-")[0]);
+    e.preventDefault();
+    if (rows[now + step]) pick(rows[now + step].dataset.key, rows[now + step].dataset.key);
+  } else if (side && e.target.closest(".item")) {
+    const points = [...e.target.closest(".item").querySelectorAll("[data-key]")], next = points[points.indexOf(e.target) + side];
+    e.preventDefault();
+    if (next) pick(next.dataset.key, next.dataset.key);
+  } else if (e.key === "Enter" && !e.target.dataset.fold) {
+    e.preventDefault();
+    if (e.target.getAttribute("aria-pressed") === "true") openPicked(); else pick(key, key);
+  }
+});
+addEventListener("popstate", () => { here = decodeURIComponent(location.hash.slice(1)); render({ top: true }); });
+let wasWide = isWide();
+addEventListener("resize", () => { if (hasRoom() !== roomy || isWide() !== wasWide) { wasWide = isWide(); render({}); } });
+here = decodeURIComponent(location.hash.slice(1));
+render({ top: true });
+</script>
+</body>
+</html>
