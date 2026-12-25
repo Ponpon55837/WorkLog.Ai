@@ -216,6 +216,22 @@ export function formatDayGroup(value: string, now: Date): string {
   ).format(date);
 }
 
+/** The Connections page's day: 今天 / 昨天 / 12 月 23 日 週三, with the year only when it is another one. */
+export function formatShortDay(value: string, now = new Date()): string {
+  const date = new Date(value);
+  const dayDiff = dayIndex(now) - dayIndex(date);
+  if (dayDiff === 0) return t("common.today");
+  if (dayDiff === 1) return t("common.yesterday");
+  const parts = { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
+  return date.getFullYear() === now.getFullYear()
+    ? t("format.monthDayWeekday", { ...parts, weekday: weekdayLabel(date) })
+    : t("format.fullDay", parts);
+}
+
+export function formatShortDayTime(value: string, now = new Date()): string {
+  return `${formatShortDay(value, now)} ${formatClock(value)}`;
+}
+
 /** Elapsed time between two ISO instants, e.g. 「1 天 3 小時」「45 分鐘」; empty when the order is reversed. */
 export function formatDuration(from: string, to: string): string {
   const minutes = Math.round((Date.parse(to) - Date.parse(from)) / 60_000);

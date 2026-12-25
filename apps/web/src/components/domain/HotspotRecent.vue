@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Hotspot } from "@work-intelligence/core";
-import { formatDate, formatRelative } from "../../utils/format";
+import { formatDate, formatShortDay } from "../../utils/format";
 import { verificationStatus } from "../../utils/status";
 import UiButton from "../ui/UiButton.vue";
 import { t } from "../../i18n";
@@ -26,7 +26,7 @@ const emit = defineEmits<{ "open-session": [sessionId: string]; "all-sessions": 
           <span class="hotspot-recent__meta">{{ verificationStatus[session.verificationStatus].label }}</span>
         </span>
         <time class="hotspot-recent__meta" :datetime="session.completedAt" :title="formatDate(session.completedAt)">{{
-          formatRelative(session.completedAt)
+          formatShortDay(session.completedAt)
         }}</time>
       </li>
     </ul>

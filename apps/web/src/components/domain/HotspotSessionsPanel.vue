@@ -3,7 +3,7 @@ import { computed } from "vue";
 import { storeToRefs } from "pinia";
 import { PhClockCounterClockwise } from "@phosphor-icons/vue";
 import { useHotspotSessionsStore } from "../../stores/hotspot-sessions";
-import { formatDate, formatRelative } from "../../utils/format";
+import { formatDate, formatShortDay } from "../../utils/format";
 import { verificationStatus } from "../../utils/status";
 import UiButton from "../ui/UiButton.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
@@ -76,7 +76,7 @@ function openSession(sessionId: string): void {
           <UiButton variant="link" @click="openSession(session.id)">{{ session.title }}</UiButton>
           <StatusLabel :status="verificationStatus[session.verificationStatus]" :show-icon="false" />
           <time :datetime="session.completedAt" :title="formatDate(session.completedAt)">{{
-            formatRelative(session.completedAt)
+            formatShortDay(session.completedAt)
           }}</time>
         </li>
       </ul>
