@@ -14,7 +14,7 @@ import { PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
 import { compareSqlText } from "../sql-text-order.js";
 import { hasSqliteBusyCode, hasSqliteResultCode } from "../sqlite-errors.js";
 import { emptyDerivedTableSql, withFtsWrites } from "../sqlite-fts.js";
-import { runImmediateTransaction, withoutBusyWait } from "../sqlite-transaction.js";
+import { runAfterImmediateTransaction, runImmediateTransaction, withoutBusyWait } from "../sqlite-transaction.js";
 
 /** @internal test-only until a product projection is written. */
 export interface EntityRef {
@@ -99,6 +99,11 @@ export interface ProjectionDefinition {
     removed: readonly ProjectionRow[],
     added: readonly ProjectionRow[],
   ): void;
+  /**
+   * After a permanent deletion has applied deletion rows of the projection's types, in the same transaction: what the
+   * projection does so that nothing of the deleted is left in its storage.
+   */
+  afterDeletions?(db: DatabaseSync): void;
 }
 
 interface QueueRow extends EntityRef {
@@ -516,6 +521,22 @@ export function applyDeletions(db: DatabaseSync, projections: readonly Projectio
       )
       .all(state.last_revision) as unknown as QueueRow[];
     for (const row of rows) cover(slice, projection, row);
+    // By the rows' types, not by what differed: an earlier slice may have taken the entity's rows out already.
+    if (rows.some((row) => projection.entityTypes.includes(row.type))) projection.afterDeletions?.(db);
+  }
+  runAfterImmediateTransaction(db, () => emptyWal(db));
+}
+
+/**
+ * Copies the committed pages over the old ones in the file and empties the WAL: until then both still hold what was
+ * deleted. At once or not at all: a reader in another process keeps them, and the last connection to close, or a later
+ * checkpoint, does it instead. The deletion is committed, so a failure here is not one of the deletion.
+ */
+function emptyWal(db: DatabaseSync): void {
+  try {
+    withoutBusyWait(db, () => db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").all());
+  } catch {
+    // Left to a later checkpoint.
   }
 }
 
