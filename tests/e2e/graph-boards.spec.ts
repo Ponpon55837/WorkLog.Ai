@@ -91,3 +91,32 @@ test("keeps the tab focus while the keyboard moves between the three lists", asy
   await expect(page).toHaveURL(/\/graph\/hotspots/);
   await expect(tab(tt("threads.hotspotsTab"))).toBeFocused();
 });
+
+test("keeps a manual zoom when a write brings another project onto the timeline", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/graph/timeline?project=all");
+  const board = page.getByTestId("graph-timeline");
+  await board.getByRole("button", { name: tt("graph.zoomTimeline"), exact: true }).click();
+  const chart = board.locator(".timeline__chart");
+  const zoomed = (await chart.getAttribute("width"))!;
+
+  const other = mkdtempSync(join(tmpdir(), "boards-late-fictional-"));
+  const project = await request.post("/api/projects", { data: { name: "Board Late Arrival", rootPath: other } });
+  const otherId = ((await project.json()) as { id: string }).id;
+  expect((await request.patch(`/api/projects/${otherId}`, { data: { status: "tracked" } })).ok()).toBeTruthy();
+  const response = await request.post("/api/work/finalize", {
+    data: {
+      projectRoot: other,
+      idempotencyKey: `graph-boards-late-${other}`,
+      title: "Late arrival work",
+      summary: "Fictional evidence.",
+      changedFiles: [],
+      verification: { status: "passed" },
+    },
+  });
+  expect(response.ok()).toBeTruthy();
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(board.getByTestId("timeline-rows")).toContainText("Late arrival work");
+  await expect(chart).toHaveAttribute("width", zoomed);
+  rmSync(other, { recursive: true, force: true });
+});
