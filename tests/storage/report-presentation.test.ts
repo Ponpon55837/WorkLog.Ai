@@ -3,13 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { emptyReportPresentation, projectReportSummary } from "../../packages/core/src/index.js";
+import { emptyReportPresentation, projectReportSummary, reportMarkdownText } from "../../packages/core/src/index.js";
 import { projectDataExportSchema } from "../../packages/schema/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import {
-  reportMarkdownText,
-  reportPresentationMarkdown,
-} from "../../packages/storage/src/report-presentation-export.js";
+import { reportPresentationMarkdown } from "../../packages/storage/src/report-presentation-export.js";
 import { ReportPresentationError } from "../../packages/storage/src/report-presentation-service.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
