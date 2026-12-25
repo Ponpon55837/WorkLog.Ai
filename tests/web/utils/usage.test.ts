@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type {
   UsageAllocation,
   UsageBlockItem,
@@ -19,11 +19,36 @@ import {
   withRatio,
   withShare,
 } from "../../../apps/web/src/utils/usage.js";
-import { t } from "../../../apps/web/src/i18n/index.js";
+import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 
 const ZERO = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 };
 
 describe("formatTokens", () => {
+  beforeAll(async () => {
+    await loadCatalog("en-US");
+  });
+
+  afterEach(() => {
+    locale.value = "zh-TW";
+  });
+
+  it.each([
+    [0, "0"],
+    [9_999, "9,999"],
+    [12_345, "1.2 萬"],
+    [2_100_000, "210 萬"],
+    [38_400_000, "3,840 萬"],
+    [1_020_000_000, "10.2 億"],
+  ])("writes %d in Chinese units as %s", (value, text) => {
+    locale.value = "zh-TW";
+    expect(formatTokens(value)).toBe(text);
+  });
+
+  it("moves a Chinese value that rounds up to 10,000 萬 into 億", () => {
+    locale.value = "zh-TW";
+    expect(formatTokens(99_999_960)).toBe("1 億");
+  });
+
   it.each([
     [0, "0"],
     [999, "999"],
@@ -33,10 +58,12 @@ describe("formatTokens", () => {
     [1_020_000_000, "1.02B"],
     [12_300_000_000, "12.3B"],
   ])("formats %d as %s", (value, text) => {
+    locale.value = "en-US";
     expect(formatTokens(value)).toBe(text);
   });
 
   it("moves a value that rounds up to 1000 into the next unit", () => {
+    locale.value = "en-US";
     expect(formatTokens(999_960)).toBe("1M");
     expect(formatTokens(999_960_000)).toBe("1B");
   });

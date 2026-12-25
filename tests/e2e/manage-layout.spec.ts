@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import type { SystemStatus } from "../../packages/core/src/index.js";
 import { tt } from "./helpers/i18n.js";
-import { USAGE_PROJECTS, usageScanFixture } from "./helpers/usage-fixture.js";
+import { TEN_THOUSANDS, USAGE_PROJECTS, usageScanFixture } from "./helpers/usage-fixture.js";
 
 /** The right column of the management pages. Everything read here is synthetic, so the shared database is untouched. */
 const createdAt = "2031-01-01T00:00:00.000Z";
@@ -191,7 +191,7 @@ test("usage says the number may be low whenever something could not be read", as
   );
   const note = page.getByText(tt("manage.usageMayBeLow"));
   await page.goto("/usage");
-  await expect(heading(page)).toContainText("2.1M");
+  await expect(heading(page)).toContainText(`210 ${TEN_THOUSANDS}`);
   await expect(note).toHaveCount(0);
 
   for (const missing of [
@@ -201,7 +201,7 @@ test("usage says the number may be low whenever something could not be read", as
   ]) {
     unread = missing as typeof unread;
     await page.reload();
-    await expect(heading(page)).toContainText("2.1M");
+    await expect(heading(page)).toContainText(`210 ${TEN_THOUSANDS}`);
     await expect(note, JSON.stringify(missing)).toBeVisible();
   }
 });
@@ -339,4 +339,27 @@ test("Tab reaches a skip link, and the arrow keys walk the projects", async ({ p
   await expect(skip).toBeInViewport();
   await skip.press("Enter");
   await expect(page.locator(".workbench__main")).toBeFocused();
+});
+
+/** The item sits wholly on screen, inside whatever scrolls it. */
+const onScreen = (page: Page, key: string) =>
+  expect(page.locator(`[data-manage-item="${key}"]`)).toBeInViewport({ ratio: 1 });
+
+test("the list scrolls to the chosen item however it was chosen", async ({ page }) => {
+  await serveStatus(page, () => healthyStatus());
+  await page.setViewportSize({ width: 1280, height: 420 });
+  for (const [path, key] of [
+    ["/system-status?section=agents", "agents"],
+    ["/system-status?section=reads", "reads"],
+    ["/system-status?section=preferences", "preferences"],
+  ] as const) {
+    await page.goto(path);
+    await onScreen(page, key);
+  }
+
+  // Keys walk up the list from its end, then back down.
+  await page.keyboard.press("k");
+  await onScreen(page, "reads");
+  await page.keyboard.press("j");
+  await onScreen(page, "preferences");
 });
