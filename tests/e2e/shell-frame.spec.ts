@@ -124,3 +124,19 @@ for (const path of ["/dashboard", "/projects"]) {
     await expect(panel).toHaveCount(0);
   });
 }
+
+test("stops resizing a record when the system takes the pointer over @cross-browser", async ({ page }) => {
+  const { tag, sessionIds } = await seed(page.request);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/projects?session=${sessionIds[0]}`);
+  const panel = page.getByRole("region", { name: textIn("zh-TW", "session.sessionDetails") });
+  await expect(panel).toContainText(tag);
+  const handle = panel.getByRole("separator");
+  const width = (await panel.boundingBox())!.width;
+  await handle.dispatchEvent("pointerdown", { bubbles: true, button: 0 });
+  await page.evaluate(() => window.dispatchEvent(new PointerEvent("pointercancel")));
+  await page.mouse.move(100, 300);
+  await page.mouse.move(200, 300);
+  expect((await panel.boundingBox())!.width).toBe(width);
+  await expect(page.locator("body")).not.toHaveClass(/is-resizing-panel/);
+});
