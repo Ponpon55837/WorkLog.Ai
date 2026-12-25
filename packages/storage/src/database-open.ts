@@ -105,8 +105,8 @@ function waitMs(ms: number): number {
 /**
  * The settings every connection gets, and its first read of the file (`attach`): the wait and foreign keys are
  * constructor options, so the wait is in place before anything touches the file; a writable connection then gets the WAL
- * limit, which touches nothing, its page cache, which reads the schema, and the zeroing of what it frees; a read-only connection gets only what the
- * caller names and then reads the header page (`PRAGMA schema_version`, 0.1 ms; a read of sqlite_master parses every
+ * limit, which touches nothing, its page cache, which reads the schema, and the zeroing of what it frees; a read-only connection
+ * gets only what the caller names and then reads the header page (`PRAGMA schema_version`, 0.1 ms; a read of sqlite_master parses every
  * table and trigger, about 7 ms). A failure closes the connection and goes up unchanged.
  */
 function connect(path: string, options: DatabaseConnectionOptions): DatabaseSync {
