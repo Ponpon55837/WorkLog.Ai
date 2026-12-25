@@ -73,7 +73,8 @@ const LEDGER: Record<string, Classification[]> = {
   "knowledge-page-import.ts knowledge_pages reviewed_through_revision": [IMPORT],
   "knowledge-page-progress.ts knowledge_pages review_basis_json": [DELETION],
   "knowledge-page-import.ts knowledge_pages source_marks_json": [LOCAL],
-  "knowledge-page-source-marks.ts knowledge_pages source_marks_json": [DELETION, LOCAL],
+  "knowledge-page-source-landing.ts knowledge_pages source_marks_json": [LOCAL],
+  "knowledge-page-source-marks.ts knowledge_pages source_marks_json": [DELETION],
   "knowledge-page-service.ts knowledge_pages covered_through_completed_at": [CURSOR],
   "knowledge-service.ts knowledge status": [advances("supersede")],
   "knowledge-service.ts knowledge updated_at": [
