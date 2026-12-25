@@ -17,7 +17,7 @@ import UiIconButton from "../components/ui/UiIconButton.vue";
 import UiSegmentedControl from "../components/ui/UiSegmentedControl.vue";
 import UiSelect from "../components/ui/UiSelect.vue";
 import UiSkeleton from "../components/ui/UiSkeleton.vue";
-import { navItems } from "../components/layout/navigation";
+import { navItems, type NavItem } from "../components/layout/navigation";
 import { useDesktopLanguageStore } from "../stores/desktop-language";
 import { usePreferencesStore } from "../stores/preferences";
 import { useProjectsStore } from "../stores/projects";
@@ -45,10 +45,18 @@ import {
   type StatusVisual,
 } from "../utils/status";
 import { manageEntries, type SystemSection } from "../utils/manage";
-import { LOCALE_OPTIONS, t } from "../i18n";
+import { LOCALE_OPTIONS, t, type MessageKey } from "../i18n";
 
 /** The reader for /system-status: the status itself, or one of the sections chosen in the management list. */
 const props = defineProps<{ section: SystemSection }>();
+
+const RAIL_NAMES: Partial<Record<string, MessageKey>> = {
+  dashboard: "nav.today",
+  sessions: "nav.history",
+  knowledge: "nav.knowledge",
+  graph: "nav.graph",
+  reports: "nav.reports",
+};
 
 const SETUP_COMMAND = "pnpm setup:agents";
 const editorOptions = EDITOR_PROTOCOLS.map((value) => ({ value, label: editorProtocolLabels[value] }));
@@ -145,11 +153,17 @@ const keyboardKeys = computed(() => [
   { keys: "/", text: t("manage.keySearch") },
   {
     keys: t("manage.keyGo", { keys: navItems.map((item) => item.shortcut.slice(2).toUpperCase()).join(" ") }),
-    text: navItems.map((item) => item.label).join(t("common.listSeparator")),
+    text: navItems.map(pageName).join(t("common.listSeparator")),
   },
 ]);
 
 const desktopAddress = computed(() => `http://127.0.0.1:${status.value?.desktop?.activePort ?? window.location.port}`);
+
+/** The page's name as the navigation rail writes it, where the rail has a shorter one. */
+function pageName(item: NavItem): string {
+  const key = RAIL_NAMES[item.name];
+  return key ? t(key) : item.label;
+}
 
 /** Hands the App the current page path only: the query and hash stay behind. */
 function changePortInDesktopApp(): void {
@@ -165,6 +179,7 @@ watch(
 );
 
 systemStatusStore.setSystemStatusActive(true);
+
 onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
 </script>
 
@@ -557,7 +572,7 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
         </div>
       </section>
 
-      <section class="manage-section" data-testid="keyboard-keys">
+      <section class="manage-section system-status__keys" data-testid="keyboard-keys">
         <h2>{{ t("manage.keyboard") }}</h2>
         <dl class="manage-kv">
           <template v-for="entry in keyboardKeys" :key="entry.keys">
@@ -644,6 +659,20 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
 .system-status__preference {
   display: grid;
   gap: var(--space-4);
+}
+
+/* Plain text here, as approved; the "G then …" entry names every page letter and wraps in its column. */
+.system-status__keys kbd {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  white-space: normal;
+}
+
+.system-status__preference :deep(.ui-segmented) {
+  align-self: flex-start;
+  justify-self: start;
 }
 
 .system-status__maintenance-meta {

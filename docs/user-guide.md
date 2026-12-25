@@ -57,7 +57,7 @@ pnpm check
 接著：
 
 1. 在左側選單開啟「專案」，選「加入專案」，選擇或輸入 workspace 路徑。
-2. 新增專案預設為「未註冊」。只有你明確將狀態切換為「記錄中」，Work Intelligence 才會讀取該專案允許範圍內的 handoff、Git 或來源檔案並保存工作記錄。
+2. 新增專案預設為「未加入」。只有你明確將狀態切換為「記錄中」，Work Intelligence 才會讀取該專案允許範圍內的 handoff、Git 或來源檔案並保存工作記錄。
 3. 依[連接 Agent](agent-setup.md)註冊本機 MCP，並在 Agent 對話中確認可連線。
 4. 開工前可請 Agent 查詢 Work Intelligence 的相關工作與 Knowledge；完成後請它保存本次工作。
 
