@@ -85,7 +85,7 @@ test("the skip link shows only once Tab reaches it @cross-browser", async ({ pag
 
 test("F gives an open item the page and returns to the row, Esc included @cross-browser", async ({ page, request }) => {
   const { tag, id } = await seed(request);
-  await page.goto(`/sessions/outstanding?project=${id}`);
+  await page.goto(`/sessions/outstanding?itemProject=${id}`);
   const reader = page.getByTestId("outstanding-reader");
   await expect(reader).toContainText(`Step`);
   const row = page.getByTestId("outstanding-item").filter({ hasText: `Step 2 ${tag}` });

@@ -200,6 +200,17 @@ function dayIndex(date: Date): number {
 }
 
 /** Group label for date-grouped lists: 今天 / 昨天 / 9月20日（週六）. */
+/** A day without its time, the year only when it is not this one. */
+export function formatDay(value: string, now: Date): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return new Intl.DateTimeFormat(
+    intlLocale(),
+    sameYear ? { month: "short", day: "numeric" } : { dateStyle: "medium" },
+  ).format(date);
+}
+
 export function formatDayGroup(value: string, now: Date): string {
   const date = new Date(value);
   const dayDiff = dayIndex(now) - dayIndex(date);

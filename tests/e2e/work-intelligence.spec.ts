@@ -2719,6 +2719,7 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("highlights the matched words in Session search and hides the footer on empty results", async ({ page }) => {
     await page.goto("/sessions");
+    await page.getByRole("button", { name: tt("sessions.moreFilters") }).click();
     await expect(page.getByPlaceholder(tt("common.searchTitleSummaryOrEvent"))).toBeVisible();
 
     await page.getByLabel(tt("sessions.searchWorkHistory")).fill("regression");

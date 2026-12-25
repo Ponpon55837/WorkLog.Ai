@@ -11,7 +11,6 @@ import OutstandingReader from "./OutstandingReader.vue";
 import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import StatusLabel from "./StatusLabel.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiCheckbox from "../ui/UiCheckbox.vue";
 import UiDateRangeMenu from "../ui/UiDateRangeMenu.vue";
@@ -32,7 +31,8 @@ import { useRowSelection } from "../../composables/useRowSelection";
 import { useToast } from "../../composables/useToast";
 import { useOutstandingItemsStore, type OutstandingClosedFilter } from "../../stores/outstanding-items";
 import { useSessionsStore } from "../../stores/sessions";
-import { errorMessage, formatDate, formatDateRangeText, formatRelative } from "../../utils/format";
+import { useTodayStore } from "../../stores/today";
+import { errorMessage, formatDate, formatDateRangeText, formatDay, localDate } from "../../utils/format";
 import { outstandingItemStatusLabels, type ListPageSize } from "../../utils/labels";
 import { outstandingItemStatusVisual } from "../../utils/status";
 import { filterChip } from "../../utils/filter-chips";
@@ -60,6 +60,7 @@ const narrow = useMediaQuery("(max-width: 639px)");
 // Below this the workbench shows one column, and the list keeps it.
 const wide = useMediaQuery("(min-width: 768px)");
 const { selectedDetail } = storeToRefs(useSessionsStore());
+const { today } = storeToRefs(useTodayStore());
 const { selectedIds, allSelected, clearSelection, selectItem, dropFromSelection } = useRowSelection(
   () => props.items.filter((item) => item.status === "pending").map((item) => item.id),
   { onClear: resetSelectionScope },
@@ -350,8 +351,6 @@ onBeforeUnmount(() => {
         <template #actions><ProjectFilterSelect v-model="projectId" scope="all" /></template>
       </PageHeader>
       <slot name="tabs" />
-      <!-- The tab counts every pending item; this one counts what the filters leave. -->
-      <UiBoxTitle :icon="PhSquare" :title="t('common.openItems')" :count="loaded ? pageInfo.total : undefined" />
       <div class="outstanding-items__filters">
         <UiSelect
           v-model="status"
@@ -482,12 +481,14 @@ onBeforeUnmount(() => {
               >
                 {{ item.sourceSessionTitle }}
               </UiButton>
-              ·
-              <time :datetime="item.sourceSessionCompletedAt" :title="formatDate(item.sourceSessionCompletedAt)">{{
-                formatRelative(item.sourceSessionCompletedAt)
-              }}</time>
             </template>
             <template #trailing>
+              <time
+                class="outstanding-items__date"
+                :datetime="item.sourceSessionCompletedAt"
+                :title="formatDate(item.sourceSessionCompletedAt)"
+                >{{ formatDay(item.sourceSessionCompletedAt, localDate(today)) }}</time
+              >
               <div class="outstanding-items__actions">
                 <template v-if="item.status === 'pending'">
                   <UiButton
@@ -533,6 +534,7 @@ onBeforeUnmount(() => {
       <UiPagination
         v-model:page-size="pageSize"
         :page-info="pageInfo"
+        compact
         :size-label="t('outstanding.openItemsPerPage')"
         @page="page = $event"
       />
@@ -607,9 +609,41 @@ section :deep(.ui-box-row) {
   vertical-align: bottom;
 }
 
+.outstanding-items__date {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 .outstanding-items__actions {
   display: flex;
   gap: var(--space-1);
+}
+
+/* With a mouse the two buttons appear on the row in use, over its date; they stay in the Tab order either way. */
+@media (hover: hover) and (min-width: 640px) {
+  .outstanding-items__row :deep(.ui-box-row__trailing) {
+    position: relative;
+  }
+
+  .outstanding-items__actions {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    z-index: 1;
+    transform: translateY(-50%);
+    border-radius: var(--radius);
+    background: var(--bg-surface);
+    opacity: 0;
+  }
+
+  .outstanding-items__row:is(:hover, :focus-within) .outstanding-items__actions {
+    opacity: 1;
+  }
+
+  .outstanding-items__row:is(:hover, :focus-within) .outstanding-items__date {
+    visibility: hidden;
+  }
 }
 
 /* Beside the reader, which shows the whole item, a row is one line of text over one line of where it came from. */
@@ -634,10 +668,6 @@ section :deep(.ui-box-row) {
 
   .outstanding-items__source {
     min-width: 0;
-  }
-
-  .outstanding-items__row time {
-    flex: none;
   }
 }
 

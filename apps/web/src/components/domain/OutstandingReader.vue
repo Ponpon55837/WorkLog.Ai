@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, watch } from "vue";
+import { storeToRefs } from "pinia";
 import { PhCaretDown, PhCaretUp } from "@phosphor-icons/vue";
 import type { OutstandingItem, OutstandingItemStatus } from "@work-intelligence/core";
-import { formatDate, formatRelative } from "../../utils/format";
+import { useSourceSessionStore } from "../../stores/source-session";
+import { formatDate, formatReadableSummary, formatRelative } from "../../utils/format";
 import { outstandingItemStatusVisual } from "../../utils/status";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiButton from "../ui/UiButton.vue";
@@ -26,11 +28,21 @@ const emit = defineEmits<{
   step: [offset: number];
 }>();
 
+const sourceStore = useSourceSessionStore();
+const { session: source } = storeToRefs(sourceStore);
+
+const summary = computed(() => (source.value ? formatReadableSummary(source.value.summary).split("\n")[0] : ""));
 const place = computed(() =>
   t("outstanding.readerPosition", {
     index: props.position.from + props.position.index,
     total: props.position.total,
   }),
+);
+
+watch(
+  () => props.item.sourceSessionId,
+  (id) => sourceStore.setSource(id),
+  { immediate: true },
 );
 </script>
 
@@ -74,8 +86,9 @@ const place = computed(() =>
         }}</time>
       </p>
       <h3 class="outstanding-reader__heading">{{ t("outstanding.readerSource") }}</h3>
+      <p v-if="summary" class="outstanding-reader__summary" data-testid="outstanding-source-summary">{{ summary }}</p>
       <UiButton variant="link" class="outstanding-reader__source" @click="emit('openSession', item.sourceSessionId)">{{
-        item.sourceSessionTitle
+        t("outstanding.readWholeSession", { title: item.sourceSessionTitle })
       }}</UiButton>
     </div>
   </div>
@@ -120,7 +133,19 @@ const place = computed(() =>
   font-weight: 600;
 }
 
+.outstanding-reader__summary {
+  display: -webkit-box;
+  margin: 0 0 var(--space-2);
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow-wrap: anywhere;
+}
+
 .outstanding-reader__source {
+  height: auto;
+  white-space: normal;
   text-align: left;
   overflow-wrap: anywhere;
 }

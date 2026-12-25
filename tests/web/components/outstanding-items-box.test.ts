@@ -127,8 +127,9 @@ describe("OutstandingItemsBox", () => {
   });
 
   it("hides the count until the first answer arrives", async () => {
-    expect(await render([], "pending", false)).not.toContain("ui-box-title__count");
-    expect(await render([item("a", "pending")])).toMatch(/ui-box-title__count[^>]*>50</);
+    expect(await render([], "pending", false)).not.toContain("ui-pagination");
+    // The list has no title of its own: the count of what the filters leave is the footer's.
+    expect(await render([item("a", "pending")])).toMatch(/ui-pagination__summary[^>]*>[^<]*50/);
   });
 
   it("names each icon action after its item and gives truncated text a title", async () => {

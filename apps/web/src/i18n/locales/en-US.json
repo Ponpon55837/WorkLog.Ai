@@ -181,7 +181,11 @@
     "viewProject": "View project",
     "viewWorkHistory": "View work history",
     "vsLastWeek": "{value} vs last week",
-    "workRecordInstructionCopied": "Work record instruction copied."
+    "workRecordInstructionCopied": "Work record instruction copied.",
+    "weekRange": "{from} to {to}",
+    "previousWeek": "Previous week",
+    "nextWeek": "Next week",
+    "weekDays": "Work on each day of this week"
   },
   "format": {
     "backupsAreUnavailableRightNow": "Backups are unavailable right now.",
@@ -1088,7 +1092,8 @@
     "readerPosition": "{index} of {total}",
     "readerSource": "Left by this Session",
     "previousItem": "Previous open item (K)",
-    "nextItem": "Next open item (J)"
+    "nextItem": "Next open item (J)",
+    "readWholeSession": "Read the whole session: {title}"
   },
   "palette": {
     "language": "Language: {language}",
@@ -1828,7 +1833,8 @@
     "sessionsCompletedInTrackedProjects": "Sessions completed in tracked projects appear here in time order.",
     "workHistoryList": "Work history list",
     "workHistoryPerPage": "Work history per page",
-    "workHistoryTabs": "Work history tabs"
+    "workHistoryTabs": "Work history tabs",
+    "work": "Work"
   },
   "showcase": {
     "all": "All",

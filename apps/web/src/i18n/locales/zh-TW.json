@@ -181,7 +181,11 @@
     "viewProject": "查看專案",
     "viewWorkHistory": "查看工作歷程",
     "vsLastWeek": "{value} vs 上週",
-    "workRecordInstructionCopied": "已複製工作記錄指令。"
+    "workRecordInstructionCopied": "已複製工作記錄指令。",
+    "weekRange": "{from}至 {to}",
+    "previousWeek": "前一週",
+    "nextWeek": "後一週",
+    "weekDays": "這週每天的工作"
   },
   "format": {
     "backupsAreUnavailableRightNow": "目前無法使用備份功能。",
@@ -1088,7 +1092,8 @@
     "readerPosition": "第 {index} 筆，共 {total} 筆",
     "readerSource": "從哪次工作留下",
     "previousItem": "上一個未結項（K）",
-    "nextItem": "下一個未結項（J）"
+    "nextItem": "下一個未結項（J）",
+    "readWholeSession": "讀整次工作：{title}"
   },
   "palette": {
     "language": "介面語言：{language}",
@@ -1828,7 +1833,8 @@
     "sessionsCompletedInTrackedProjects": "記錄中的專案完成 Session 後，會依時間出現在這裡。",
     "workHistoryList": "工作歷程清單",
     "workHistoryPerPage": "工作歷程每頁筆數",
-    "workHistoryTabs": "工作歷程分頁"
+    "workHistoryTabs": "工作歷程分頁",
+    "work": "工作"
   },
   "showcase": {
     "all": "全部",

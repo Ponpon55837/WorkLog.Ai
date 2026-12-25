@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import UiSelect from "../components/ui/UiSelect.vue";
-import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useRoute } from "vue-router";
 import { PhMagnifyingGlass, PhClockCounterClockwise, PhSquare, PhSlidersHorizontal } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
@@ -14,6 +14,7 @@ import PageHeader from "../components/layout/PageHeader.vue";
 import Workbench from "../components/layout/Workbench.vue";
 import OutstandingItemsBox from "../components/domain/OutstandingItemsBox.vue";
 import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
+import TodayWeek from "../components/domain/TodayWeek.vue";
 import SessionRow from "../components/domain/SessionRow.vue";
 import type { FilterChip } from "../components/ui/types";
 import UiButton from "../components/ui/UiButton.vue";
@@ -35,6 +36,7 @@ import { useProjectChip } from "../composables/useProjectChip";
 import { useListReload } from "../composables/useListReload";
 import { enumQuery, pageQuery, stringQuery, useRouteQuery } from "../composables/useRouteQuery";
 import { router } from "../router";
+import { useActivityStore } from "../stores/activity";
 import { useOutstandingItemsStore, type OutstandingClosedFilter } from "../stores/outstanding-items";
 import { useProjectsStore } from "../stores/projects";
 import { useSessionDayInsightsStore } from "../stores/session-day-insights";
@@ -59,6 +61,8 @@ const route = useRoute();
 const narrow = useMediaQuery("(max-width: 639px)");
 const sessionsStore = useSessionsStore();
 const { today } = storeToRefs(useTodayStore());
+const activityStore = useActivityStore();
+const { days: activityDays, activityLoaded, activityError } = storeToRefs(activityStore);
 const {
   sessions,
   sessionsCreatedKnowledge,
@@ -214,8 +218,12 @@ const verificationItems = computed(() => [
   })),
 ]);
 const moreShown = computed(
-  () => moreFilters.value || Boolean(dateFrom.value || dateTo.value) || voidedFilter.value !== "exclude",
+  () =>
+    moreFilters.value ||
+    Boolean(searchTerm.value || dateFrom.value || dateTo.value) ||
+    voidedFilter.value !== "exclude",
 );
+const selectedDay = computed(() => (dateFrom.value && dateFrom.value === dateTo.value ? dateFrom.value : ""));
 const dateRange = computed({
   get: () => ({ from: dateFrom.value, to: dateTo.value }),
   set: (range) => {
@@ -262,7 +270,7 @@ const sessionTabCount = computed(() => {
 const tabs = computed(() => [
   {
     value: "sessions" as const,
-    label: t("common.workHistory"),
+    label: t("sessions.work"),
     icon: PhClockCounterClockwise,
     count: sessionTabCount.value,
   },
@@ -281,6 +289,10 @@ function removeSessionFilter(key: string): void {
   else if (key === "verification") verificationFilter.value = "";
   else if (key === "date") dateRange.value = { from: "", to: "" };
   else voidedFilter.value = "exclude";
+}
+
+function selectDay(date: string): void {
+  dateRange.value = { from: date, to: date };
 }
 
 function openSession(session: WorkSessionRecord): void {
@@ -351,7 +363,9 @@ watchListPreview({
   firstId: () => sessions.value[0]?.id,
 });
 
+onMounted(() => activityStore.setActive(true));
 onBeforeUnmount(() => {
+  activityStore.setActive(false);
   dayInsightsStore.scope = null;
   setSessionsListActive(false);
   setOutstandingItemsListActive(false);
@@ -366,17 +380,14 @@ onBeforeUnmount(() => {
       </PageHeader>
       <PageToolbar>
         <UiUnderlineNav v-model="tab" :items="tabs" :label="t('sessions.workHistoryTabs')" id-prefix="sessions" />
-        <form class="sessions-search" role="search" @submit.prevent="reloadNow">
-          <UiTextInput
-            v-model="searchTerm"
-            class="sessions-search__input"
-            type="search"
-            :icon="PhMagnifyingGlass"
-            :label="t('sessions.searchWorkHistory')"
-            :placeholder="t('common.searchTitleSummaryOrEvent')"
-          />
-        </form>
       </PageToolbar>
+      <TodayWeek
+        :days="activityDays"
+        :today="today"
+        :known="activityLoaded && !activityError"
+        :selected="selectedDay"
+        @select="selectDay"
+      />
       <div class="sessions__filters">
         <UiSelect
           v-model="verificationFilter"
@@ -401,6 +412,16 @@ onBeforeUnmount(() => {
           @click="moreFilters = !moreShown"
         />
         <template v-if="moreShown">
+          <form class="sessions-search" role="search" @submit.prevent="reloadNow">
+            <UiTextInput
+              v-model="searchTerm"
+              class="sessions-search__input"
+              type="search"
+              :icon="PhMagnifyingGlass"
+              :label="t('sessions.searchWorkHistory')"
+              :placeholder="t('common.searchTitleSummaryOrEvent')"
+            />
+          </form>
           <UiDateRangeMenu v-model="dateRange" />
           <UiSelect
             v-model="voidedFilter"
@@ -465,6 +486,7 @@ onBeforeUnmount(() => {
       <UiPagination
         v-model:page-size="sessionPageSize"
         :page-info="sessionPageInfo"
+        compact
         :size-label="t('sessions.workHistoryPerPage')"
         @page="sessionPage = $event"
       />
@@ -498,7 +520,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .sessions-search {
   display: flex;
-  flex: 1;
+  flex-basis: 100%;
   gap: var(--space-2);
 }
 

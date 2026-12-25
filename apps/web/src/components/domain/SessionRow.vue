@@ -74,31 +74,35 @@ function fieldLabel(field: MatchedField): string {
     <template #title><UiHighlightedText :text="session.title" :query="highlight" /></template>
     <template #meta>
       <span>{{ session.projectName }}</span>
-      <template v-if="!timeline">
+      <template v-if="timeline">
+        <template v-if="createdKnowledge > 0">
+          ·
+          <span class="session-row__knowledge">{{ t("sessions.newKnowledge", { count: createdKnowledge }) }}</span>
+        </template>
+        <template v-if="firstOutcome">
+          · <span :title="firstOutcome"><UiHighlightedText :text="firstOutcome" :query="highlight" /></span
+        ></template>
+      </template>
+      <template v-else>
         ·
         <time :datetime="session.completedAt" :title="formatDate(session.completedAt)">{{
           formatRelative(session.completedAt)
         }}</time>
+        <template v-if="wasUpdatedAfterFinalize(session)">
+          ·
+          <time
+            :datetime="session.updatedAt"
+            :title="t('session.lastUpdatedAt', { value: formatDate(session.updatedAt) })"
+            >{{ t("common.updated", { value: formatRelative(session.updatedAt) }) }}</time
+          ></template
+        >
+        <template v-if="session.gitBranch">
+          · <span :title="sessionGitSource(session)">{{ session.gitBranch }}</span></template
+        >
+        <template v-if="showSummary && firstOutcome">
+          · <span :title="firstOutcome"><UiHighlightedText :text="firstOutcome" :query="highlight" /></span
+        ></template>
       </template>
-      <template v-if="wasUpdatedAfterFinalize(session)">
-        ·
-        <time
-          :datetime="session.updatedAt"
-          :title="t('session.lastUpdatedAt', { value: formatDate(session.updatedAt) })"
-          >{{ t("common.updated", { value: formatRelative(session.updatedAt) }) }}</time
-        ></template
-      >
-      <template v-if="session.gitBranch">
-        · <span :title="sessionGitSource(session)">{{ session.gitBranch }}</span></template
-      >
-      <template v-if="timeline && createdKnowledge > 0">
-        ·
-        <span class="session-row__knowledge">{{ t("sessions.newKnowledge", { count: createdKnowledge }) }}</span>
-      </template>
-      <template v-if="showSummary && firstOutcome">
-        · <span :title="firstOutcome"><UiHighlightedText :text="firstOutcome" :query="highlight" /></span
-      ></template>
-      <template v-if="timeline && session.agentClient"> · {{ session.agentClient }}</template>
     </template>
     <p v-if="match" class="session-row__match" data-testid="session-match">
       <template v-if="match.kind === 'excerpt'"
@@ -110,14 +114,13 @@ function fieldLabel(field: MatchedField): string {
     <template #trailing>
       <UiLabel v-if="session.voided" tone="danger" :icon="PhProhibit">{{ t("session.voidedLabel") }}</UiLabel>
       <StatusLabel v-if="!timeline" :status="verification" :show-icon="false" />
-      <span v-if="timeline" class="session-row__when">
-        <time :datetime="session.completedAt" :title="formatDate(session.completedAt)">{{
-          formatClock(session.completedAt)
-        }}</time>
-        <span class="session-row__files" :title="t('common.files', { value: session.changedFiles.length })">
-          <PhGitDiff :size="14" aria-hidden="true" />{{ session.changedFiles.length }}
-        </span>
-      </span>
+      <time
+        v-if="timeline"
+        class="session-row__when"
+        :datetime="session.completedAt"
+        :title="formatDate(session.completedAt)"
+        >{{ formatClock(session.completedAt) }}</time
+      >
       <UiLabel v-else class="hide-sm" :icon="PhGitDiff">{{ session.changedFiles.length }}</UiLabel>
     </template>
   </UiBoxRow>
@@ -137,23 +140,23 @@ function fieldLabel(field: MatchedField): string {
   color: var(--fg-muted);
 }
 
+/* A fixed width keeps every title on one left edge, whatever the icon's own width. */
 .session-row__verification {
   display: inline-flex;
+  flex: none;
+  justify-content: center;
+  width: 18px;
 }
 
 .session-row__when {
-  display: grid;
-  justify-items: end;
-  gap: 2px;
   color: var(--fg-muted);
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
-.session-row__files {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
+.session-row__knowledge {
+  color: var(--accent);
+  font-weight: 500;
 }
 
 .session-row__match {
@@ -163,11 +166,6 @@ function fieldLabel(field: MatchedField): string {
   font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.session-row__knowledge {
-  color: var(--accent);
-  font-weight: 500;
 }
 
 @media (max-width: 639px) {
