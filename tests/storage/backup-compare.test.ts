@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { compareBackup } from "../../packages/storage/src/backup-compare.js";
-import { CompareWorld, issueWorld, olderBackup, raw, truthOf } from "../helpers/compare-world.js";
+import { CompareWorld, issueWorld, olderBackup, raw, truthOf, dropRevisionTable } from "../helpers/compare-world.js";
 
 const roots: string[] = [];
 const FIXTURE = fileURLToPath(new URL("../fixtures/upgrade/schema-46.sqlite", import.meta.url));
@@ -181,6 +181,17 @@ describe("compareBackup reasons", () => {
       ...notComparable("current-unreadable"),
       expected: { current: "unreadable" },
     });
+  });
+
+  it.each([
+    ["no revision table", dropRevisionTable],
+    ["no revision row", (path: string) => raw(path, (db) => db.exec("DELETE FROM change_revisions"))],
+  ])("gives no key to a current database with %s, and still keys the backup", (_name, strip) => {
+    const { world, source } = issueWorld(roots);
+    strip(world.path);
+    const { expected } = compareBackup(source, world.path);
+    expect(expected).not.toHaveProperty("current");
+    expect(expected.source).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it("says a backup of an older schema cannot be compared", () => {

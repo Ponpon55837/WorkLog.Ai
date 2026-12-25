@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { compareBackupForApp, restoreFromBackup } from "../../apps/server/src/backup-restore.js";
 import { DesktopChild, type DesktopChildHost } from "../../apps/server/src/desktop-child.js";
 import { parseDesktopChildMessage, parseDesktopParentMessage } from "../../packages/schema/src/index.js";
-import { issueWorld } from "../helpers/compare-world.js";
+import { dropRevisionTable, issueWorld } from "../helpers/compare-world.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -64,6 +64,23 @@ describe("backup-compare in the preview child", () => {
       expected: compared.expected,
     });
     expect(restored).toMatchObject({ status: "preview-changed" });
+  });
+
+  it("answers no key for a current database that does not count its writes, and restores bound to the backup", async () => {
+    const { world, source } = issueWorld(roots);
+    dropRevisionTable(world.path);
+    const { ask } = previewChild();
+    const compared = await ask({ type: "backup-compare", source, databasePath: world.path });
+    expect(compared.expected).not.toHaveProperty("current");
+    const restored = await ask({
+      type: "restore-database",
+      source,
+      databasePath: world.path,
+      upgradeAllowedAt: world.path,
+      backupDirectory: join(world.root, "safety"),
+      expected: compared.expected,
+    });
+    expect(restored).toMatchObject({ status: "ok" });
   });
 
   it("answers failed, with no counts, for a backup it cannot read", async () => {

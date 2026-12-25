@@ -54,7 +54,7 @@ export function compareBackup(source: string, databasePath: string): BackupCompa
     const backupVersion = versionOf(backup);
     const backupLineage = readDatabaseLineageId(backup);
     const present = statSync(databasePath, { throwIfNoEntry: false })?.isFile() === true;
-    let currentKey = present ? "unreadable" : "absent";
+    let currentKey: string | undefined = present ? "unreadable" : "absent";
     let states: Map<string, string> | undefined;
     let reason: BackupNotComparableReason = present ? "current-unreadable" : "no-current";
     if (present) {
@@ -77,7 +77,7 @@ export function compareBackup(source: string, databasePath: string): BackupCompa
         current?.close();
       }
     }
-    const expected = { source: key, current: currentKey };
+    const expected: RestoreExpectation = { source: key, ...(currentKey === undefined ? {} : { current: currentKey }) };
     if (!states) return { status: "not-comparable", reason, expected };
     let onlyBackup = 0;
     let stateChanged = 0;
