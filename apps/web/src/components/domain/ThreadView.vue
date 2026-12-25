@@ -4,7 +4,7 @@ import { PhCaretDown, PhDotsThree, PhGitBranch } from "@phosphor-icons/vue";
 import type { ThreadFold, ThreadMember, ThreadOwedThing, ThreadRow } from "@work-intelligence/core";
 import type { FoldMembers } from "../../stores/threads";
 import { formatClock, formatDayGroup, formatFullDate } from "../../utils/format";
-import { verificationStatus } from "../../utils/status";
+import { shownVerificationStatus } from "../../utils/status";
 import { threadTimeline } from "../../utils/thread-timeline";
 import UiButton from "../ui/UiButton.vue";
 import { t } from "../../i18n";
@@ -132,12 +132,16 @@ function foldText(fold: ThreadFold): string {
           <span
             :class="[
               'thread-line__dot',
-              `thread-line__dot--${verificationStatus[entry.member.verificationStatus].tone}`,
+              `thread-line__dot--${shownVerificationStatus[entry.member.verificationStatus].tone}`,
             ]"
-            :title="verificationStatus[entry.member.verificationStatus].label"
+            :title="shownVerificationStatus[entry.member.verificationStatus].label"
           >
-            <component :is="verificationStatus[entry.member.verificationStatus].icon" :size="16" aria-hidden="true" />
-            <span class="sr-only">{{ verificationStatus[entry.member.verificationStatus].label }}</span>
+            <component
+              :is="shownVerificationStatus[entry.member.verificationStatus].icon"
+              :size="16"
+              aria-hidden="true"
+            />
+            <span class="sr-only">{{ shownVerificationStatus[entry.member.verificationStatus].label }}</span>
           </span>
           <div class="thread-line__body">
             <button
