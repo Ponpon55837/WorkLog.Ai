@@ -199,8 +199,10 @@ describe("lifecycle entries and what is derived", () => {
       "database-maintenance.ts": 3, // db:maintain (VACUUM and search) and repair-instants (the open's upgrade)
       "database-redaction.ts": 3, // db:redact --apply, which clears
       "schema-migrations.ts": 25, // up to 76, the search triggers of 77, the related-work ones of 79 (both only derived) and the respelling
-      "stored-time-hashes.ts": 1, // inside a savepoint that is rolled back: no fact changes
       "stored-times.ts": 1, // TEMP triggers of the respelling
+      // Rolled back with its savepoint (`stored-time-hashes.ts`), or put back after migration 81 wrote local columns
+      // alone: no fact changes.
+      "table-triggers.ts": 1,
     };
     const root = resolve(import.meta.dirname, "../../packages/storage/src");
     const found = Object.fromEntries(

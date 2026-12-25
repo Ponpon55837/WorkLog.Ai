@@ -407,7 +407,8 @@ export const PROJECT_DATA_LOCAL_ONLY_COLUMNS: Partial<Record<ProjectDataTable, r
   knowledge: ["change_seq", "walk_seq"],
   evidence: ["walk_seq"],
   session_links: ["walk_seq"],
-  knowledge_pages: ["reviewed_through_revision", "review_basis_json"],
+  // `source_marks_json` is what this database's write order says of each section's sources.
+  knowledge_pages: ["reviewed_through_revision", "review_basis_json", "source_marks_json"],
   knowledge_candidates: ["walk_seq"],
   agent_review_request_items: ["walk_seq"],
   knowledge_audit: ["walk_seq"],

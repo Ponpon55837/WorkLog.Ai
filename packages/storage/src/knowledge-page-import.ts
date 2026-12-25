@@ -3,7 +3,7 @@
  * what each page needs is decided while the import is planned, and written after the planned rows are.
  */
 import type { DatabaseSync } from "node:sqlite";
-import type { ProjectDataRow } from "@work-intelligence/core";
+import type { KnowledgePageSection, ProjectDataRow } from "@work-intelligence/core";
 import {
   CHANGED_REVISION_SQL,
   atOrBefore,
@@ -35,6 +35,7 @@ import {
 import { throughIndex } from "./database-schema.js";
 import { hydrateRow } from "./project-data-spill.js";
 import { LIVE_LINK_SQL } from "./query/validity.js";
+import { baselineOf, parseMarks, type SectionMark } from "./knowledge-page-source-marks.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { parseJson } from "./stored-json.js";
@@ -50,7 +51,14 @@ export interface PlannedEntry {
 /** A page whose progress the tail settles: the same content as here, or content taken from the file. */
 export type PageTransfer =
   | { kind: "same"; pageId: string; moved: boolean; through: PagePoint }
-  | { kind: "adopted"; pageId: string; through: PagePoint | undefined; label: string | null };
+  | {
+      kind: "adopted";
+      pageId: string;
+      through: PagePoint | undefined;
+      label: string | null;
+      /** The marks of the sections held here before the write, by `sectionKey`. */
+      held: ReadonlyMap<string, SectionMark>;
+    };
 
 export interface TransferCounts {
   knowledgePagesConfirmedUnrelated: number;
@@ -61,6 +69,12 @@ const isWritten = ({ disposition }: PlannedEntry) => disposition === "add" || di
 
 type SessionFacts = ProgressSession & { projectId: string };
 
+type LandedSection = KnowledgePageSection & { sourcedThrough?: string | null };
+
+/** A section is the one held here when its heading, text, sources and baseline are. */
+const sectionKey = (section: LandedSection, pageSourcedThrough: string | null) =>
+  JSON.stringify([section.heading, section.content, section.sourceSessionIds, baselineOf(section, pageSourcedThrough)]);
+
 /** A stored Session with the revision of its last change (`CHANGED_REVISION_SQL`), which only `settle` asks for. */
 type StoredSession = ProgressSession & { changed: number };
 
@@ -68,6 +82,8 @@ interface StoredPage {
   project_id: string;
   version: number;
   sections_json: string;
+  sourced_through: string | null;
+  source_marks_json: string | null;
   reviewed_through_revision: number;
   review_basis_json: string | null;
   covered_through_completed_at: string | null;
@@ -115,8 +131,8 @@ const sameFiles = (first: ReadonlySet<string> | undefined, second: ReadonlySet<s
 function readPage(db: DatabaseSync, pageId: string): StoredPage {
   return db
     .prepare(
-      `SELECT project_id, version, sections_json, reviewed_through_revision, review_basis_json,
-         covered_through_completed_at, covered_through_session_id
+      `SELECT project_id, version, sections_json, sourced_through, source_marks_json, reviewed_through_revision,
+         review_basis_json, covered_through_completed_at, covered_through_session_id
        FROM knowledge_pages WHERE id = ?`,
     )
     .get(pageId) as unknown as StoredPage;
@@ -158,12 +174,15 @@ export class PageImport {
   private carried: Set<string> | undefined;
   private readonly files = new Map<string, PageWorld>();
   private readonly planned = new Map<string, OrderedWorld>();
+  private rows: Map<string, ProjectDataRow> | undefined;
 
   public constructor(
     private readonly db: DatabaseSync,
     private readonly sessions: readonly PlannedEntry[],
     private readonly sessionLinks: readonly PlannedEntry[],
     private readonly schemaVersion: number,
+    /** Whether the Session stored here says something else than the file's copy of it (content, not times). */
+    private readonly differsHere: (row: ProjectDataRow) => boolean,
   ) {}
 
   /**
@@ -214,7 +233,7 @@ export class PageImport {
       const checked = this.fileFacts().get(label);
       if (checked && !atOrBefore(checked, through)) through = { completedAt: checked.completedAt, id: label };
     }
-    return { kind: "adopted", pageId: String(imported.id), through, label };
+    return { kind: "adopted", pageId: String(imported.id), through, label, held: this.heldMarks(String(imported.id)) };
   }
 
   /** After the planned rows are written, in the same transaction. */
@@ -232,6 +251,7 @@ export class PageImport {
     );
     for (const transfer of transfers) {
       const page = readPage(this.db, transfer.pageId);
+      if (transfer.kind === "adopted") this.land(transfer, page);
       if (!transfer.through) continue;
       let after = worlds.get(page.project_id);
       if (!after) worlds.set(page.project_id, (after = orderedWorld(storedWorld(this.db, page.project_id))));
@@ -273,6 +293,47 @@ export class PageImport {
       );
     }
     return { knowledgePagesConfirmedUnrelated: unrelated.size, knowledgePagesPartialEvidence: partial.size };
+  }
+
+  private heldMarks(pageId: string): Map<string, SectionMark> {
+    const page = this.db
+      .prepare("SELECT sections_json, sourced_through, source_marks_json FROM knowledge_pages WHERE id = ?")
+      .get(pageId) as Pick<StoredPage, "sections_json" | "sourced_through" | "source_marks_json"> | undefined;
+    if (!page) return new Map();
+    const marks = parseMarks(page.source_marks_json);
+    return new Map(
+      parseJson<LandedSection[]>(page.sections_json, []).flatMap((section, index) =>
+        marks[index] ? [[sectionKey(section, page.sourced_through), marks[index]] as const] : [],
+      ),
+    );
+  }
+
+  /**
+   * Marks for a page taken from the file, after the planned rows are written. A section held here unchanged keeps its
+   * mark. Any other starts from `k` = the revision now and
+   * `P = { s : the copy here differs from the file's ∨ the file has no copy ∨ T(file's copy) ≥ C }`, with `T` and the
+   * section's baseline `C` as the file wrote them: the one time a clock of another computer is read.
+   */
+  private land(transfer: Extract<PageTransfer, { kind: "adopted" }>, page: StoredPage): void {
+    this.rows ??= new Map(this.sessions.map(({ row }) => [String(row.id), row]));
+    const k = currentDataRevision(this.db);
+    const marks = parseJson<LandedSection[]>(page.sections_json, []).map(
+      (section): SectionMark =>
+        transfer.held.get(sectionKey(section, page.sourced_through)) ?? {
+          k,
+          stale: [...new Set(section.sourceSessionIds)].filter((id) => {
+            const row = this.rows!.get(id);
+            const baseline = baselineOf(section, page.sourced_through);
+            if (!row) return true;
+            const full = hydrateRow(row);
+            const at = String(full.content_updated_at ?? full.updated_at);
+            return (baseline !== null && at >= baseline) || this.differsHere(full);
+          }),
+        },
+    );
+    this.db
+      .prepare("UPDATE knowledge_pages SET source_marks_json = ? WHERE id = ?")
+      .run(JSON.stringify(marks), transfer.pageId);
   }
 
   private vouched(

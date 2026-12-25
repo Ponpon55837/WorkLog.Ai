@@ -39,7 +39,9 @@ function schema67(): DatabaseSync {
     -- Migration 79 makes another and drops the related-work marks an older schema has.
     (79, 'session-text', 'fixture'),
     -- Migration 80 makes a table of the path projection, which an older schema has not.
-    (80, 'knowledge-applies', 'fixture')`);
+    (80, 'knowledge-applies', 'fixture'),
+    -- Migration 81 adds a column to knowledge_pages, which this file does not test.
+    (81, 'attention-seen-records', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
   restoreStoredTimeTriggers(db, { timeHashes: null, attentionChoices: null });
   db.exec("DELETE FROM schema_migrations WHERE name LIKE 'held back%'");
