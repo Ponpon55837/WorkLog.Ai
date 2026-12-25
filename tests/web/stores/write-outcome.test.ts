@@ -58,7 +58,7 @@ function respond({ url, method }: StoreRequest): unknown {
   if (path === "/api/projects/project-1/git-source")
     return { ...project, folderStatus: undefined, gitSource: followed };
   if (path.startsWith("/api/projects/project-1") && method === "DELETE") {
-    return { outcome: "project_deleted", projectId: "project-1", backupFileName: "backup.sqlite" };
+    return { outcome: "project_deleted", projectId: "project-1", backupFileName: "backup.sqlite", fileRewritten: true };
   }
   if (path.startsWith("/api/projects")) return project;
   if (path === "/api/reports/synthesis-requests") return { outcome: "report_synthesis_request" };

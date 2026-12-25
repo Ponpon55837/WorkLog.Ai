@@ -16,7 +16,7 @@ import { useCursorPages, type CursorPage } from "../composables/useCursorPages";
 import { confirmAction } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
-import { errorMessage } from "../utils/format";
+import { errorMessage, withRewriteNote } from "../utils/format";
 import { newest, placeAnswer } from "./cached-records";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
@@ -243,7 +243,8 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
           return;
         }
         closePage();
-        showToast(t("knowledge.knowledgePageDeleted", { title: page.title }), "success");
+        const message = t("knowledge.knowledgePageDeleted", { title: page.title });
+        showToast(withRewriteNote(message, result.fileRewritten), "success");
         return;
       } catch (error) {
         const code = error instanceof ApiError ? error.code : undefined;

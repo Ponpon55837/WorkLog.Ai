@@ -140,6 +140,7 @@ beforeEach(() => {
         deletedAt,
         backupFileName: "backup-before-delete.sqlite",
         deletedCounts: deletionCounts,
+        fileRewritten: true,
       });
     }
     return respond({ error: `Unexpected request: ${method} ${url.pathname}` });
@@ -187,7 +188,11 @@ describe("projects Pinia store", () => {
       throw new Error("Expected the newly created Beta project.");
     }
     const notice = await store.deleteProject(betaProject, "Beta");
-    expect(notice).toEqual({ projectName: "Beta", backupFileName: "backup-before-delete.sqlite" });
+    expect(notice).toEqual({
+      projectName: "Beta",
+      backupFileName: "backup-before-delete.sqlite",
+      fileRewritten: true,
+    });
     expect(store.projects.map((project) => project.name)).toEqual(["Alpha"]);
     expect(store.projectDeletionAudits).toHaveLength(1);
     expect(requestCount("/api/projects/project-2", "DELETE")).toBe(1);

@@ -11,6 +11,7 @@
     "thisPageReloadsItsData": "This page reloads its data automatically once the API is back."
   },
   "common": {
+    "databaseFileNotRewritten": "The database file was not rewritten, so removed content may remain in it. Close other programs that use the database, make sure there is enough disk space, then run \"Maintain the database\" in the desktop App or pnpm db:maintain.",
     "checkedRowsHeldNothing": "The rows checked held nothing to list. Load more to continue.",
     "addProject": "Add project",
     "added": "Added",

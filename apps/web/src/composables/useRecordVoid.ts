@@ -1,6 +1,6 @@
 import { storeToRefs } from "pinia";
 import { useRecordVoidStore, type VoidTarget } from "../stores/record-void";
-import { errorMessage } from "../utils/format";
+import { errorMessage, withRewriteNote } from "../utils/format";
 import { useSessionsStore } from "../stores/sessions";
 import { confirmAction } from "./useConfirm";
 import { useToast } from "./useToast";
@@ -115,7 +115,8 @@ async function deleteVoidedSession(target: VoidTarget): Promise<void> {
   }
   try {
     const result = await useSessionsStore().deleteSession(target.id);
-    useToast().showToast(t("session.sessionDeleted", { backupFileName: result.backupFileName }), "success");
+    const message = t("session.sessionDeleted", { backupFileName: result.backupFileName });
+    useToast().showToast(withRewriteNote(message, result.fileRewritten), "success");
   } catch (error) {
     useToast().showToast(errorMessage(error, t("session.couldNotDeleteSession")), "danger");
   }
