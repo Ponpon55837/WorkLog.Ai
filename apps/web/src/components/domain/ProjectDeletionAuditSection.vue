@@ -1,11 +1,9 @@
 <script setup lang="ts">
 import type { ProjectDeletionAuditRecord, ProjectDeletionCounts } from "@work-intelligence/core";
-import { PhClockCounterClockwise, PhArrowsClockwise } from "@phosphor-icons/vue";
+import { PhArrowsClockwise } from "@phosphor-icons/vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiButton from "../ui/UiButton.vue";
-import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import VirtualList from "../VirtualList.vue";
@@ -33,11 +31,7 @@ function countEntries(
 </script>
 
 <template>
-  <UiBox sticky-header data-testid="project-deletion-audit">
-    <template #header>
-      <UiBoxTitle :title="t('projects.deletedProjectRecords')" :icon="PhClockCounterClockwise" :count="items.length" />
-    </template>
-
+  <UiBox data-testid="project-deletion-audit">
     <UiFlash v-if="error" tone="danger" :title="t('projects.couldNotLoadDeletionHistory')">
       {{ error }}
       <template #actions>
@@ -45,13 +39,7 @@ function countEntries(
       </template>
     </UiFlash>
     <UiSkeleton v-if="loading && items.length === 0" variant="row" :count="2" />
-    <UiEmptyState
-      v-else-if="items.length === 0 && !error"
-      compact
-      :icon="PhClockCounterClockwise"
-      :title="t('projects.noDeletionHistory')"
-      :description="t('projects.afterAProjectIsPermanently')"
-    />
+    <p v-else-if="items.length === 0 && !error" class="manage-note">{{ t("projects.noDeletionHistory") }}</p>
     <VirtualList
       v-else-if="items.length > 0"
       :items="items"
@@ -64,14 +52,12 @@ function countEntries(
     >
       <template #default="{ item }">
         <UiBoxRow>
-          <template #title
+          <template #title>
+            <time :datetime="item.deletedAt" :title="item.deletedAt">{{ formatDayTime(item.deletedAt) }}</time>
+          </template>
+          <template #meta
             ><code>{{ item.projectId }}</code></template
           >
-          <template #meta>
-            <time :datetime="item.deletedAt" :title="item.deletedAt">
-              {{ formatDayTime(item.deletedAt) }}
-            </time>
-          </template>
           <dl class="project-deletion-audit__counts">
             <div
               v-for="entry in countEntries(item.deletedCounts)"
