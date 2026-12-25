@@ -170,6 +170,12 @@ onBeforeUnmount(() => resizeObserver?.disconnect());
     color var(--duration-instant) ease-out;
 }
 
+/* Tabs have no frame of their own: only the chosen one carries a fill. A segmented choice keeps its track. */
+.ui-segmented--tabs .ui-segmented__track {
+  padding: 0;
+  background: none;
+}
+
 .ui-segmented--tabs button {
   flex: 1 0 auto;
   height: 32px;
