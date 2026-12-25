@@ -38,9 +38,12 @@ function createReportsViewModel() {
     reportSessionPageInfo,
     reportSessionLoading,
     reportComparisons,
+    appliedEvidenceFilter,
+    evidenceFilterChips,
+    evidenceExportNote,
   } = storeToRefs(reportsStore);
 
-  const { loadReport, loadReportEvidence, exportReport } = reportsStore;
+  const { loadReport, loadReportEvidence, clearEvidenceFilter, exportReport } = reportsStore;
 
   const sessionsStore = useSessionsStore();
   const { openSessionDetail } = sessionsStore;
@@ -258,6 +261,10 @@ function createReportsViewModel() {
     openReportEvidence,
     changeRawPage,
     changeEvidencePage,
+    appliedEvidenceFilter,
+    evidenceFilterChips,
+    evidenceExportNote,
+    clearEvidenceFilter,
   };
 }
 

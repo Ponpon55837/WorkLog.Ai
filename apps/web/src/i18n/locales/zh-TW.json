@@ -1548,7 +1548,13 @@
     "partiallyVerifiedCount": "{count} 部分驗證",
     "synthesisOfOtherZone": "這段日期已有一份以 {zone} 的日期整理的版本。你的日期依 {viewerZone} 計算，涵蓋的 Session 可能不同。",
     "showSynthesisOfOtherZone": "顯示 {zone} 版本",
-    "synthesisWrittenForZone": "這份整理依 {zone} 的日期撰寫；這份報告顯示的是 {viewerZone} 的日期，兩者涵蓋的 Session 可能不同，請重新產生你所在時區的整理。"
+    "synthesisWrittenForZone": "這份整理依 {zone} 的日期撰寫；這份報告顯示的是 {viewerZone} 的日期，兩者涵蓋的 Session 可能不同，請重新產生你所在時區的整理。",
+    "evidenceQueryChip": "證據關鍵字：{value}",
+    "evidenceKindChip": "證據類型：{value}",
+    "evidenceFilterSeparator": "、",
+    "evidenceExportCounted": "來源證據已篩選（{filters}），列出 {count} 筆",
+    "evidenceExportFiltered": "來源證據已篩選（{filters}）",
+    "clearEvidenceFilterAndPrepare": "清除篩選並重新產生"
   },
   "session": {
     "addLink": "新增關聯",

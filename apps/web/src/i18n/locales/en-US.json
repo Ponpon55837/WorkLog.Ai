@@ -1548,7 +1548,13 @@
     "partiallyVerifiedCount": "{count} partially verified",
     "synthesisOfOtherZone": "A synthesis of these dates exists, written for the days of {zone}. Your days are in {viewerZone}, so it may cover other Sessions.",
     "showSynthesisOfOtherZone": "Show the {zone} version",
-    "synthesisWrittenForZone": "This synthesis was written for the days of {zone}; this report shows the days of {viewerZone}. Its Sessions may differ from the report's: re-synthesize for your days."
+    "synthesisWrittenForZone": "This synthesis was written for the days of {zone}; this report shows the days of {viewerZone}. Its Sessions may differ from the report's: re-synthesize for your days.",
+    "evidenceQueryChip": "Evidence keyword: {value}",
+    "evidenceKindChip": "Evidence kind: {value}",
+    "evidenceFilterSeparator": ", ",
+    "evidenceExportCounted": "{count} source evidence item listed, filtered by {filters}|{count} source evidence items listed, filtered by {filters}",
+    "evidenceExportFiltered": "Source evidence is filtered by {filters}",
+    "clearEvidenceFilterAndPrepare": "Clear filters and prepare again"
   },
   "session": {
     "addLink": "Add link",

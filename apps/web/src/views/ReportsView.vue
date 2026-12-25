@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nextTick } from "vue";
 import { ChartColumn, Download, FolderGit2, Search } from "lucide-vue-next";
 import PageHeader from "../components/layout/PageHeader.vue";
 import PageToolbar from "../components/layout/PageToolbar.vue";
@@ -13,6 +14,7 @@ import ReportWorkPanel from "../components/domain/ReportWorkPanel.vue";
 import UiActionMenu from "../components/ui/UiActionMenu.vue";
 import UiDateRangeMenu from "../components/ui/UiDateRangeMenu.vue";
 import UiEmptyState from "../components/ui/UiEmptyState.vue";
+import UiFilterChips from "../components/ui/UiFilterChips.vue";
 import UiFlash from "../components/ui/UiFlash.vue";
 import UiSegmentedControl from "../components/ui/UiSegmentedControl.vue";
 import UiSkeleton from "../components/ui/UiSkeleton.vue";
@@ -50,7 +52,18 @@ const {
   openReportEvidence,
   changeRawPage,
   changeEvidencePage,
+  appliedEvidenceFilter,
+  evidenceFilterChips,
+  evidenceExportNote,
+  clearEvidenceFilter,
 } = useReportsView();
+
+async function removeEvidenceFilter(key?: string): Promise<void> {
+  clearEvidenceFilter(key);
+  await nextTick();
+  // With the last chip the whole row goes, and UiFilterChips has nothing left to focus.
+  if (!evidenceFilterChips.value.length) document.getElementById(`report-tab-${tab.value}`)?.focus();
+}
 </script>
 
 <template>
@@ -88,6 +101,7 @@ const {
         variant="button"
         align="end"
         :items="exportItems"
+        :header="evidenceExportNote || undefined"
         :loading="Boolean(reportExportLoading)"
         @select="exportReport"
       />
@@ -130,6 +144,12 @@ const {
         />
       </div>
     </PageToolbar>
+    <UiFilterChips
+      :chips="evidenceFilterChips"
+      clearable
+      @remove="removeEvidenceFilter"
+      @clear="removeEvidenceFilter()"
+    />
 
     <ReportOverviewPanel
       v-if="tab === 'overview'"
@@ -161,7 +181,7 @@ const {
       v-model:kind="reportEvidenceKind"
       :report="report"
       :loading="reportEvidenceLoading"
-      :query="reportEvidenceQuery"
+      :query="appliedEvidenceFilter.evidenceQuery"
       @page="changeEvidencePage"
       @open="openReportEvidence"
     />

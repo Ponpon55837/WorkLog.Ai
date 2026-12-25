@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { Check, Copy, Download } from "lucide-vue-next";
 import UiButton from "../ui/UiButton.vue";
@@ -20,7 +20,8 @@ const props = withDefaults(
 );
 const presentation = useReportPresentationStore();
 const reports = useReportsStore();
-const { report, reportPeriod, reportDate, reportRange, reportProjectId } = storeToRefs(reports);
+const { report, reportPeriod, reportDate, reportRange, reportProjectId, appliedEvidenceFilter, evidenceExportNote } =
+  storeToRefs(reports);
 const { copyWithToast } = useToast();
 const open = ref(false);
 const loading = ref(false);
@@ -65,6 +66,12 @@ async function prepare(): Promise<void> {
     if (token === generation) loading.value = false;
   }
 }
+async function clearFilterAndPrepare(): Promise<void> {
+  reports.clearEvidenceFilter();
+  // The filter watcher closes the old preview first; prepared before that, the new one would be closed instead.
+  await nextTick();
+  await prepare();
+}
 async function copy(): Promise<void> {
   if (copying.value || !content.value) return;
   copying.value = true;
@@ -87,6 +94,8 @@ watch(
     () => reportRange.value.from,
     () => reportRange.value.to,
     reportProjectId,
+    () => appliedEvidenceFilter.value.evidenceKind,
+    () => appliedEvidenceFilter.value.evidenceQuery,
     locale,
   ],
   close,
@@ -104,6 +113,13 @@ onBeforeUnmount(close);
       ></UiFlash
     >
     <template v-else-if="content">
+      <UiFlash v-if="!summaryId && evidenceExportNote" tone="attention">
+        {{ evidenceExportNote }}
+        <!-- Under the sentence: the actions column does not wrap, and at 375px this label would crush the text. -->
+        <UiButton class="report-copy__clear" size="sm" @click="clearFilterAndPrepare">{{
+          t("reports.clearEvidenceFilterAndPrepare")
+        }}</UiButton>
+      </UiFlash>
       <UiFlash v-if="failed" tone="attention">{{ t("reportCopy.fallback") }}</UiFlash>
       <UiTextarea v-model="content" :rows="16" mono readonly :aria-label="t('reportCopy.preview')" />
     </template>
@@ -118,3 +134,9 @@ onBeforeUnmount(close);
     </template>
   </UiDialog>
 </template>
+<style scoped>
+.report-copy__clear {
+  justify-self: start;
+  margin-top: var(--space-1);
+}
+</style>
