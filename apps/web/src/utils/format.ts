@@ -1,5 +1,5 @@
 import type { ApiErrorCode, WorkReport } from "@work-intelligence/core";
-import { intlLocale, t, translatedRecord, type MessageKey } from "../i18n";
+import { intlLocale, t, translatedRecord, type MessageKey, locale } from "../i18n";
 
 /** A deletion's completion message, saying so when the database file was not rewritten after it. */
 export function withRewriteNote(message: string, fileRewritten: boolean): string {
@@ -350,31 +350,53 @@ export function formatCount(value: number): string {
   return new Intl.NumberFormat(intlLocale()).format(Math.round(value));
 }
 
-const TOKEN_UNITS = [
-  { suffix: "K", size: 1e3, digits: 1 },
-  { suffix: "M", size: 1e6, digits: 1 },
-  { suffix: "B", size: 1e9, digits: 2 },
-] as const;
+interface TokenUnit {
+  size: number;
+  digits: number;
+}
+
+// English steps by thousands (K, M, B), Chinese by ten thousands. The unit's name comes from `Intl`, so it is not
+// written here.
+const TOKEN_UNITS: Record<"en-US" | "zh-TW", { gap: string; units: readonly TokenUnit[] }> = {
+  "en-US": {
+    gap: "",
+    units: [
+      { size: 1e3, digits: 1 },
+      { size: 1e6, digits: 1 },
+      { size: 1e9, digits: 2 },
+    ],
+  },
+  "zh-TW": {
+    gap: " ",
+    units: [
+      { size: 1e4, digits: 1 },
+      { size: 1e8, digits: 2 },
+    ],
+  },
+};
+
+function compactSuffix(size: number): string {
+  const parts = new Intl.NumberFormat(intlLocale(), { notation: "compact" }).formatToParts(size);
+  return parts.find((part) => part.type === "compact")?.value ?? "";
+}
 
 /**
- * A token count in one compact style everywhere: 999, 1.2K, 34.5M, 1.02B (trailing zeros dropped). A value that
- * rounds up to 1000 of its unit moves to the next unit, so 999,960 reads 1M, never 1000K. The exact value belongs in
- * a `title` or a table through `formatCount`.
+ * A token count in one compact style per language: 999, 1.2K, 34.5M, 1.02B, or 9,999, 210 萬, 1.02 億 (trailing zeros
+ * dropped). A value that rounds up to the next unit moves to it, so 999,960 reads 1M, never 1000K. The exact value
+ * belongs in a `title` or a table through `formatCount`.
  */
 export function formatTokens(value: number): string {
+  const { gap, units } = TOKEN_UNITS[locale.value];
   const abs = Math.abs(value);
-  if (abs < 1_000) return formatCount(value);
-  let index = TOKEN_UNITS.length - 1;
-  while (index > 0 && abs < (TOKEN_UNITS[index]?.size ?? 0)) index -= 1;
-  const scale = (position: number): number => {
-    const unit = TOKEN_UNITS[position];
-    return unit ? Number((abs / unit.size).toFixed(unit.digits)) : 0;
-  };
-  if (index < TOKEN_UNITS.length - 1 && scale(index) >= 1_000) index += 1;
-  const unit = TOKEN_UNITS[index];
-  if (!unit) return formatCount(value);
+  // The list is short and ascending: the last unit the value reaches is the count of units it reaches, less one.
+  let index = units.filter((unit) => abs >= unit.size).length - 1;
+  if (index < 0) return formatCount(value);
+  const scale = (position: number): number => Number((abs / units[position]!.size).toFixed(units[position]!.digits));
+  const next = units[index + 1];
+  if (next && scale(index) >= next.size / units[index]!.size) index += 1;
+  const unit = units[index]!;
   const number = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: unit.digits }).format(scale(index));
-  return `${value < 0 ? "-" : ""}${number}${unit.suffix}`;
+  return `${value < 0 ? "-" : ""}${number}${gap}${compactSuffix(unit.size)}`;
 }
 
 /** A ratio as a multiple with one decimal under 100 (12.4) and none above, without the × sign. */
