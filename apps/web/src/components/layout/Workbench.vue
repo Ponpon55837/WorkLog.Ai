@@ -91,6 +91,7 @@ onBeforeUnmount(release);
 <style scoped>
 .workbench {
   --workbench-list: 320px;
+  --reader-gutter: var(--space-12);
   --dock-panel-width: calc(100% - var(--workbench-list));
 
   display: flex;
@@ -138,7 +139,7 @@ onBeforeUnmount(release);
   height: 40px;
   margin: var(--space-3) var(--space-4) 0;
   padding: 0 var(--space-3);
-  border: 1px solid var(--border-muted);
+  border: 1px solid transparent;
   border-radius: var(--radius);
   background: var(--bg-muted);
   color: var(--fg-muted);
@@ -170,6 +171,25 @@ onBeforeUnmount(release);
   padding-right: 0;
 }
 
+/* Phones: a one-line header carries the search button itself, so the box above it goes. */
+@media (max-width: 767px) {
+  .workbench__list:has(.page-header--one-line) > .workbench__find {
+    display: none;
+  }
+
+  .workbench__head :deep(.page-header--one-line .page-header__search) {
+    display: block;
+  }
+}
+
+/* What scrolls is also what its content is positioned against; see UiSidePanel. */
+.workbench__body,
+.workbench__reader,
+.workbench__main,
+.workbench__side {
+  position: relative;
+}
+
 .workbench__body {
   flex: 1;
   min-height: 0;
@@ -182,9 +202,19 @@ onBeforeUnmount(release);
   padding-bottom: 0;
 }
 
+/* A row's content, a group's name and the filters above them share one left edge. */
+.workbench__body :deep(.ui-box-row) {
+  padding-inline: var(--space-2);
+}
+
+.workbench__body :deep(.ui-group-label) {
+  padding: var(--space-3) var(--space-2) var(--space-1);
+  border-top: 0;
+  color: var(--fg-muted);
+}
+
 .workbench__foot {
-  padding: var(--space-2) var(--space-4);
-  border-top: 1px solid var(--border-muted);
+  padding: var(--space-2);
 }
 
 .workbench__reader {
@@ -209,6 +239,8 @@ onBeforeUnmount(release);
 .workbench__side {
   min-width: 0;
   padding: var(--space-4) var(--space-6) var(--space-8);
+  /* The reading area's gutter and measure; UiSidePanel has the same rule for a docked record. */
+  padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 640px)) / 2);
 }
 
 .workbench__side {
@@ -217,6 +249,15 @@ onBeforeUnmount(release);
 
 /* The width where a docked UiSidePanel splits too. */
 @container workbench-reader (min-width: 900px) {
+  .workbench__main,
+  .workbench__side {
+    padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 864px)) / 2);
+  }
+
+  .workbench__reader--split > .workbench__columns > .workbench__side {
+    padding-left: 0;
+  }
+
   .workbench__reader--split > .workbench__columns {
     display: grid;
     grid-template-rows: minmax(0, 1fr);
@@ -228,6 +269,20 @@ onBeforeUnmount(release);
     padding-top: var(--space-4);
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+}
+
+/* Wide enough for the design's full column, the text stops moving in towards the middle. */
+@container workbench-reader (min-width: 1100px) {
+  .workbench__main,
+  .workbench__side {
+    padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 1312px)) / 2);
+  }
+}
+
+@media (max-width: 1279px) {
+  .workbench {
+    --reader-gutter: var(--space-8);
   }
 }
 
@@ -250,6 +305,10 @@ onBeforeUnmount(release);
 }
 
 @media (max-width: 767px) {
+  .workbench {
+    --reader-gutter: var(--space-4);
+  }
+
   .workbench__reader {
     flex: 1 1 0;
     border-radius: 0;

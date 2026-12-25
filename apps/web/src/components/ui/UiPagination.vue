@@ -10,14 +10,18 @@ import { t } from "../../i18n";
 const props = defineProps<{
   pageInfo: PageInfo;
   sizeLabel: string;
-  pageSizeOptions?: readonly { value: ListPageSize; label: string }[];
+  /** The sizes offered, when not the usual ones. */
+  pageSizes?: readonly ListPageSize[];
 }>();
 const emit = defineEmits<{ page: [page: number] }>();
 const pageSize = defineModel<ListPageSize>("pageSize", { required: true });
 const root = ref<HTMLElement | null>(null);
 
-const sizeOptions = computed(
-  () => props.pageSizeOptions ?? listPageSizeOptions.map((option) => ({ value: option.value, label: option.label })),
+const sizeOptions = computed(() =>
+  (props.pageSizes ?? listPageSizeOptions.map((option) => option.value)).map((value) => ({
+    value,
+    label: value === "all" ? t("ui.perPageAll") : t("ui.perPageOption", { size: value }),
+  })),
 );
 
 function goTo(page: number): void {
@@ -32,26 +36,30 @@ function goTo(page: number): void {
 
 <template>
   <div ref="root" class="ui-pagination">
-    <span class="ui-pagination__summary">
-      {{ t("ui.showingOf", { from: pageInfo.from, to: pageInfo.to, total: pageInfo.total }) }}
-      <span v-if="pageInfo.truncated"> {{ t("ui.allIsCappedAtPer", { pageSize: pageInfo.pageSize }) }}</span>
-    </span>
-    <span class="ui-pagination__size">
-      {{ t("ui.perPage") }}
-      <UiSelect v-model="pageSize" :options="sizeOptions" :label="sizeLabel" size="sm" />
-    </span>
-    <span v-if="pageInfo.totalPages > 1" class="ui-pagination__pages">
-      <UiButton size="sm" :icon="PhCaretLeft" :disabled="!pageInfo.hasPrevious" @click="goTo(pageInfo.page - 1)">{{
-        t("ui.previousPage")
-      }}</UiButton>
-      <span>{{ t("ui.page", { page: pageInfo.page, totalPages: pageInfo.totalPages }) }}</span>
-      <UiButton
-        size="sm"
-        :trailing-icon="PhCaretRight"
-        :disabled="!pageInfo.hasNext"
-        @click="goTo(pageInfo.page + 1)"
-        >{{ t("ui.nextPage") }}</UiButton
-      >
+    <UiSelect v-model="pageSize" :options="sizeOptions" :label="sizeLabel" size="sm" />
+    <span class="ui-pagination__end">
+      <span class="ui-pagination__summary">
+        {{ t("ui.showingOf", { from: pageInfo.from, to: pageInfo.to, total: pageInfo.total }) }}
+        <span v-if="pageInfo.truncated"> {{ t("ui.allIsCappedAtPer", { pageSize: pageInfo.pageSize }) }}</span>
+      </span>
+      <span v-if="pageInfo.totalPages > 1" class="ui-pagination__pages">
+        <UiButton
+          size="sm"
+          :icon="PhCaretLeft"
+          icon-only
+          :label="t('ui.previousPage')"
+          :disabled="!pageInfo.hasPrevious"
+          @click="goTo(pageInfo.page - 1)"
+        />
+        <UiButton
+          size="sm"
+          :icon="PhCaretRight"
+          icon-only
+          :label="t('ui.nextPage')"
+          :disabled="!pageInfo.hasNext"
+          @click="goTo(pageInfo.page + 1)"
+        />
+      </span>
     </span>
   </div>
 </template>
@@ -62,20 +70,24 @@ function goTo(page: number): void {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-2);
   width: 100%;
+  padding: 0 var(--space-2);
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
 
-.ui-pagination__size,
-.ui-pagination__pages {
+.ui-pagination__end {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-2);
+  margin-left: auto;
 }
 
-.ui-pagination__summary {
-  flex: 1 1 auto;
+.ui-pagination__pages {
+  display: inline-flex;
+  gap: var(--space-1);
 }
 </style>

@@ -39,11 +39,17 @@ export function textIn(locale: Locale, key: MessageKey, params?: Params): string
   return text.replace(/\{(\w+)\}/g, (match, name: string) => (name in params ? String(params[name]) : match));
 }
 
+/** The App spaces the numbers of a Chinese date from the words around them. */
+export function spacedDate(text: string): string {
+  return text
+    .replace(/(\d)(?=[年月日])/g, "$1 ")
+    .replace(/([年月])(?=\d)/g, "$1 ")
+    .replace(/(日)(?=[週星])/g, "$1 ");
+}
+
 export function dayNameIn(locale: Locale, isoDate: string): string {
   const [year = 0, month = 1, day = 1] = isoDate.split("-").map(Number);
-  const text = new Intl.DateTimeFormat(locale, { dateStyle: "long" }).format(new Date(year, month - 1, day));
-  // The app sets numbers off from 年月日 in Chinese.
-  return text.replace(/(\d) ?([年月日]) ?/g, "$1 $2 ").trim();
+  return spacedDate(new Intl.DateTimeFormat(locale, { dateStyle: "long" }).format(new Date(year, month - 1, day)));
 }
 
 export function dayNamePattern(locale: Locale): RegExp {

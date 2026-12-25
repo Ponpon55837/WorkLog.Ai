@@ -51,12 +51,12 @@ const applied = computed(() => props.defaultValue !== undefined && model.value !
   width: 100%;
   height: var(--control-height);
   padding: 0 28px 0 var(--space-3);
-  border: 1px solid var(--border);
+  /* Filled, not outlined; the clear border is what forced colours draw. */
+  border: 1px solid transparent;
   border-radius: var(--radius);
-  background: var(--bg-surface);
+  background: var(--bg-muted);
   color: var(--fg);
   font-size: var(--text-md);
-  font-weight: 500;
   appearance: none;
   color-scheme: dark;
   cursor: pointer;
@@ -73,8 +73,7 @@ const applied = computed(() => props.defaultValue !== undefined && model.value !
 }
 
 .ui-select select:hover:not(:disabled) {
-  border-color: var(--border-strong);
-  background: var(--bg-muted);
+  background: color-mix(in srgb, var(--fg) 8%, var(--bg-muted));
 }
 
 .ui-select select:focus-visible {
@@ -93,10 +92,8 @@ const applied = computed(() => props.defaultValue !== undefined && model.value !
 }
 
 .ui-select.is-applied select {
-  border-color: var(--accent-border);
   background: var(--accent-soft);
   color: var(--accent);
-  font-weight: 600;
 }
 
 .ui-select option {
