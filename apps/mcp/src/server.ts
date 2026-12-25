@@ -22,6 +22,7 @@ import {
   type CompactKnowledgeItem,
   type Completeness,
   type CountedSources,
+  lowercaseSpans,
   type KnowledgeListFrame,
   type KnowledgeRecord,
   type ListFrame,
@@ -661,11 +662,12 @@ function compactSearchExcerpt(
   maxLength: number,
 ): { text: string; truncated: boolean } {
   if (value.length <= maxLength) return { text: value, truncated: false };
-  const lower = value.toLocaleLowerCase();
-  const position = terms.reduce((best, term) => {
+  const lower = value.toLowerCase();
+  const found = terms.reduce((best, term) => {
     const found = lower.indexOf(term);
     return found >= 0 && (best < 0 || found < best) ? found : best;
   }, -1);
+  const position = found < 0 ? found : lowercaseSpans(value)(found, found).start;
   const leadingMarker = position > Math.floor(maxLength / 3);
   const contentLength = maxLength - (leadingMarker ? 2 : 1);
   const start = Math.max(

@@ -4,7 +4,7 @@
 import { pathExact, pathKey, type FileRenameHint } from "@work-intelligence/core";
 import { renameEnds } from "./projector/session-paths.js";
 import { compareSqlText } from "./sql-text-order.js";
-import type { PathContext } from "./search-text.js";
+import { afterPrefix, type PathContext } from "./search-text.js";
 
 export type PathMatch = "key" | "exact";
 
@@ -20,19 +20,20 @@ const LINE_SUFFIX = /(?:#[Ll]\d[^/]*|:\d+(?::\d+)?)$/;
 /** The path below a project root or followed worktree, "" for a root itself; anything else stays as written. */
 function relativeToRoot(raw: string, contexts: readonly PathContext[]): string {
   const value = raw.replace(/\\/g, "/");
-  const lower = value.toLowerCase();
   for (const { rootPath } of contexts) {
-    const root = rootPath.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-    if (root && lower === root) return "";
-    if (root && lower.startsWith(`${root}/`)) return value.slice(root.length + 1);
+    const root = rootPath.replace(/\\/g, "/").replace(/\/+$/, "");
+    const rest = root ? afterPrefix(value, root) : undefined;
+    if (rest === "" || rest?.startsWith("/")) return rest.slice(1);
   }
   return value;
 }
 
 function withoutProjectName(path: string, contexts: readonly PathContext[]): string {
-  const lower = path.toLowerCase();
-  const found = contexts.find((each) => each.name && lower.startsWith(`${each.name.toLowerCase()}/`));
-  return found ? path.slice(found.name.length + 1) : path;
+  for (const { name } of contexts) {
+    const rest = name ? afterPrefix(path, `${name}/`) : undefined;
+    if (rest !== undefined) return rest;
+  }
+  return path;
 }
 
 /**
