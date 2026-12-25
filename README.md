@@ -86,7 +86,7 @@ When a later Session changes the files an entry applies to, or reports that it n
 | **Work graph** | **Graph** links Sessions, Knowledge and files. **Timeline** shows each project over time. **Hotspots** lists the files changed by the most Sessions. |
 | **Projects** | Add a project and set its status. **Data backup** holds backups, exports and imports. |
 | **Usage** | Token and tool-call totals read from the Claude Code and Codex logs on this computer. |
-| **System status** | MCP connections, reclaimable database space, and your preferences for theme, language and editor. |
+| **System status** | MCP connections, reclaimable database space, and your preferences for language and editor. |
 
 ### Dashboard walkthroughs
 
