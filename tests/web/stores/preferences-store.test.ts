@@ -54,22 +54,6 @@ describe("preferences store", () => {
     expect(() => (store.editor = "vscode")).not.toThrow();
   });
 
-  it("keeps the theme choice and resolves the system theme from the OS setting", async () => {
-    const store = usePreferencesStore();
-    expect(store.theme).toBe("system");
-    store.systemPrefersDark = false;
-    expect(store.resolvedTheme).toBe("light");
-    store.theme = "dark";
-    await nextTick();
-    expect(store.resolvedTheme).toBe("dark");
-    expect(storage.get("work-intelligence:theme")).toBe("dark");
-  });
-
-  it("ignores an unknown stored theme", () => {
-    storage.set("work-intelligence:theme", "sepia");
-    expect(usePreferencesStore().theme).toBe("system");
-  });
-
   it("restores the saved language and switches every translation with it", async () => {
     storage.set("work-intelligence:locale", "en-US");
     const store = usePreferencesStore();

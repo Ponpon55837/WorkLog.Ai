@@ -23,7 +23,6 @@ describe("sanitizeBrowserPreferences", () => {
   it("keeps whitelisted valid values", () => {
     const input = {
       locale: "en-US",
-      theme: "dark",
       editor: "vscode",
       projectsPolicyDismissed: true,
       sidePanelWidths: { session: 480, "graph-node": 300 },
@@ -35,18 +34,28 @@ describe("sanitizeBrowserPreferences", () => {
     expect(
       sanitizeBrowserPreferences({
         locale: "fr-FR",
-        theme: "blue",
         editor: 5,
         projectsPolicyDismissed: false,
         token: "secret",
         sidePanelWidths: { session: 10, "unknown-panel": 400, "graph-node": 1.5, "diagram-reader": 5000 },
       }),
     ).toEqual({});
-    expect(sanitizeBrowserPreferences({ theme: "light", extra: 1, sidePanelWidths: { session: 200, x: 1 } })).toEqual({
-      theme: "light",
+    expect(sanitizeBrowserPreferences({ locale: "en-US", extra: 1, sidePanelWidths: { session: 200, x: 1 } })).toEqual({
+      locale: "en-US",
       sidePanelWidths: { session: 200 },
     });
   });
+
+  it.each(["light", "dark", "system"])(
+    "ignores theme %s from an earlier App and keeps the rest of the handoff",
+    (theme) => {
+      const preferences = { theme, locale: "en-US", editor: "cursor" };
+      const kept = { locale: "en-US", editor: "cursor" };
+      expect(sanitizeBrowserPreferences(preferences)).toEqual(kept);
+      const fragment = fragmentOf(JSON.stringify({ v: 1, preferences, route: "/sessions" }));
+      expect(decodePortHandoffFragment(fragment)).toEqual({ preferences: kept, route: "/sessions" });
+    },
+  );
 
   it("never throws on non-objects", () => {
     for (const value of [undefined, null, 1, "x", [], [1], true, Symbol.for("x")]) {
@@ -54,7 +63,7 @@ describe("sanitizeBrowserPreferences", () => {
     }
     expect(sanitizeBrowserPreferences({ sidePanelWidths: "wide" })).toEqual({});
     expect(sanitizeBrowserPreferences({ sidePanelWidths: [400] })).toEqual({});
-    expect(sanitizeBrowserPreferences(JSON.parse('{"__proto__":{"theme":"dark"}}'))).toEqual({});
+    expect(sanitizeBrowserPreferences(JSON.parse('{"__proto__":{"locale":"en-US"}}'))).toEqual({});
   });
 });
 
@@ -105,7 +114,7 @@ describe("openPortSettingsInputSchema", () => {
 describe("port handoff fragment", () => {
   it("round-trips a handoff", () => {
     const handoff = {
-      preferences: { locale: "zh-TW" as const, theme: "system" as const, sidePanelWidths: { session: 512 } },
+      preferences: { locale: "zh-TW" as const, editor: "none" as const, sidePanelWidths: { session: 512 } },
       route: "/sessions/abc",
     };
     const fragment = encodePortHandoffFragment(handoff);
@@ -116,10 +125,10 @@ describe("port handoff fragment", () => {
 
   it("encodes only sanitized content", () => {
     const fragment = encodePortHandoffFragment({
-      preferences: { theme: "dark", token: "secret" } as never,
+      preferences: { editor: "vscode", token: "secret" } as never,
       route: "//evil",
     });
-    expect(decodePortHandoffFragment(fragment)).toEqual({ preferences: { theme: "dark" }, route: "/" });
+    expect(decodePortHandoffFragment(fragment)).toEqual({ preferences: { editor: "vscode" }, route: "/" });
   });
 
   it("rejects a wrong key", () => {
@@ -156,10 +165,10 @@ describe("port handoff fragment", () => {
   it("re-sanitizes what it decodes", () => {
     const text = JSON.stringify({
       v: 1,
-      preferences: { theme: "dark", locale: "xx", token: "secret", sidePanelWidths: { session: 1 } },
+      preferences: { editor: "cursor", locale: "xx", token: "secret", sidePanelWidths: { session: 1 } },
       route: "//evil",
     });
-    expect(decodePortHandoffFragment(fragmentOf(text))).toEqual({ preferences: { theme: "dark" }, route: "/" });
+    expect(decodePortHandoffFragment(fragmentOf(text))).toEqual({ preferences: { editor: "cursor" }, route: "/" });
     expect(decodePortHandoffFragment(fragmentOf('{"v":1}'))).toEqual({ preferences: {}, route: "/" });
   });
 });

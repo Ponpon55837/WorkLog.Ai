@@ -10,7 +10,6 @@ import { mountAgents } from "./agents-view.js";
 import { buildPanel, drawsFromRepairState } from "./panels.js";
 import { mountSetup } from "./setup-view.js";
 import { createTabStrip, tabButtonId, tabPanelId, type TabStripModel } from "./tabs.js";
-import { followSystemTheme, LIGHT_SCHEME_QUERY } from "./theme.js";
 import { restoreNotesScroll, saveNotesScroll } from "./update-view.js";
 import { panelInputs } from "./view-model.js";
 
@@ -27,9 +26,6 @@ interface MountedView {
 }
 
 const REFRESH_MS = 4000;
-
-// Before anything is drawn, so the first paint has the right colours.
-followSystemTheme(document.documentElement, window.matchMedia(LIGHT_SCHEME_QUERY));
 
 const riskTicked = new Set<string>();
 const changes = createChangeTracker();

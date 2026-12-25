@@ -46,10 +46,7 @@ async function expectNoSeriousViolations(page: Page, label: string, scope?: stri
 }
 
 async function useLocale(page: Page, locale: Locale): Promise<void> {
-  await page.addInitScript((value) => {
-    window.localStorage.setItem("work-intelligence:locale", value);
-    window.localStorage.setItem("work-intelligence:theme", "dark");
-  }, locale);
+  await page.addInitScript((value) => window.localStorage.setItem("work-intelligence:locale", value), locale);
 }
 
 test.beforeAll(async ({ request }) => {
