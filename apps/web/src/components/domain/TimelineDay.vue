@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { knowledgeEventLabels, type TimelineDayGroup } from "../../utils/timeline-entries";
+import { PhBookOpen } from "@phosphor-icons/vue";
+import { formatDate, formatTimeOfDay } from "../../utils/format";
 import { verificationStatus } from "../../utils/status";
+import { knowledgeEventLabels, type TimelineDayGroup } from "../../utils/timeline-entries";
 import UiButton from "../ui/UiButton.vue";
-import UiCounter from "../ui/UiCounter.vue";
-import StatusLabel from "./StatusLabel.vue";
 import { t } from "../../i18n";
 
 /** The day of the chosen record: its Sessions, which open whole, and what changed in Knowledge. */
@@ -17,26 +17,40 @@ const events = computed(() => props.group.entries.filter((entry) => entry.event)
 
 <template>
   <div class="timeline-day" data-testid="timeline-detail">
-    <h2 class="timeline-day__title">{{ group.day }}</h2>
     <section v-if="sessions.length > 0">
-      <h3>{{ t("graph.daySessions") }} <UiCounter :count="sessions.length" /></h3>
+      <h3>{{ group.day }}</h3>
       <ul>
         <li v-for="entry in sessions" :key="entry.key" :aria-current="entry.key === selectedKey || undefined">
-          <UiButton variant="link" @click="emit('open-session', entry.session!.id)">{{
-            entry.session!.title
-          }}</UiButton>
-          <StatusLabel :status="verificationStatus[entry.session!.verificationStatus]" :show-icon="false" />
-          <span class="timeline-day__meta">{{ entry.projectName }}</span>
+          <component
+            :is="verificationStatus[entry.session!.verificationStatus].icon"
+            :size="16"
+            :class="`timeline-day__tone--${verificationStatus[entry.session!.verificationStatus].tone}`"
+            role="img"
+            :aria-label="verificationStatus[entry.session!.verificationStatus].label"
+          />
+          <span class="timeline-day__body">
+            <UiButton variant="link" @click="emit('open-session', entry.session!.id)">{{
+              entry.session!.title
+            }}</UiButton>
+            <span class="timeline-day__meta">{{ entry.projectName }}</span>
+          </span>
+          <time class="timeline-day__meta" :datetime="entry.at" :title="formatDate(entry.at)">{{
+            formatTimeOfDay(entry.at)
+          }}</time>
         </li>
       </ul>
     </section>
     <section v-if="events.length > 0">
-      <h3>{{ t("graph.dayKnowledge") }} <UiCounter :count="events.length" /></h3>
+      <h3>{{ t("graph.dayKnowledge") }}</h3>
       <ul>
         <li v-for="entry in events" :key="entry.key" :aria-current="entry.key === selectedKey || undefined">
-          <span class="timeline-day__meta">{{ knowledgeEventLabels[entry.event!.kind] }}</span>
-          <span>{{ entry.event!.title }}</span>
-          <span class="timeline-day__meta">{{ entry.projectName }}</span>
+          <PhBookOpen :size="16" class="timeline-day__meta" aria-hidden="true" />
+          <span class="timeline-day__body">
+            <span>{{ entry.event!.title }}</span>
+            <span class="timeline-day__meta"
+              >{{ knowledgeEventLabels[entry.event!.kind] }} · {{ entry.projectName }}</span
+            >
+          </span>
         </li>
       </ul>
     </section>
@@ -50,12 +64,8 @@ const events = computed(() => props.group.entries.filter((entry) => entry.event)
   overflow-wrap: anywhere;
 }
 
-.timeline-day__title {
-  font-size: var(--text-lg);
-}
-
 .timeline-day h3 {
-  font-size: var(--text-md);
+  font-size: var(--text-lg);
 }
 
 .timeline-day ul {
@@ -65,20 +75,38 @@ const events = computed(() => props.group.entries.filter((entry) => entry.event)
 }
 
 .timeline-day li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: start;
+  padding: var(--space-2);
   border-radius: var(--radius);
-  font-size: var(--text-sm);
 }
 
 .timeline-day li[aria-current="true"] {
   background: var(--accent-soft);
 }
 
+.timeline-day__body {
+  display: grid;
+  justify-items: start;
+}
+
 .timeline-day__meta {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.timeline-day__tone--success {
+  color: var(--success);
+}
+.timeline-day__tone--attention {
+  color: var(--attention);
+}
+.timeline-day__tone--danger {
+  color: var(--danger);
+}
+.timeline-day__tone--neutral {
   color: var(--fg-muted);
 }
 </style>

@@ -4,6 +4,7 @@ import { storeToRefs } from "pinia";
 import { PhBookOpen, PhCalendarBlank } from "@phosphor-icons/vue";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useReaderBoard } from "../../composables/useReaderBoard";
+import { useProjectsStore } from "../../stores/projects";
 import { useGraphStore } from "../../stores/graph";
 import { useTimelineStore, type TimelineRange } from "../../stores/timeline";
 import { useTodayStore } from "../../stores/today";
@@ -17,7 +18,6 @@ import {
   type TimelineView,
 } from "../../utils/timeline-entries";
 import Workbench from "../layout/Workbench.vue";
-import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiCounter from "../ui/UiCounter.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
@@ -27,6 +27,7 @@ import UiSegmentedControl from "../ui/UiSegmentedControl.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import GraphListHead from "./GraphListHead.vue";
+import GraphRow from "./GraphRow.vue";
 import GraphTimelineBox from "./GraphTimelineBox.vue";
 import ReaderBar from "./ReaderBar.vue";
 import TimelineDay from "./TimelineDay.vue";
@@ -41,11 +42,12 @@ const rangeOptions: { value: TimelineRange; label: string }[] = [
   { value: "365", label: t("graph.lastYear") },
 ];
 const viewOptions: { value: TimelineView; label: string }[] = [
-  { value: "chart", label: t("common.diagram") },
-  { value: "list", label: t("common.list") },
+  { value: "chart", label: t("graph.chartView") },
+  { value: "list", label: t("graph.tableView") },
 ];
 
 const { graphProjectId } = storeToRefs(useGraphStore());
+const { projects } = storeToRefs(useProjectsStore());
 const timelineStore = useTimelineStore();
 const {
   range,
@@ -64,7 +66,12 @@ const narrow = useMediaQuery("(max-width: 639px)");
 
 const list = useTemplateRef<HTMLElement>("list");
 const content = useTemplateRef<HTMLElement>("content");
-const { reading, beside, back, toTop, openSession } = useReaderBoard({ content, list, step });
+const { reading, back, toTop, enter, openSession } = useReaderBoard({
+  content,
+  list,
+  step,
+  readable: () => Boolean(timeline.value?.sessions.length || timeline.value?.knowledgeEvents.length),
+});
 const chosenView = ref<TimelineView>("chart");
 const chosenKey = ref("");
 
@@ -80,12 +87,17 @@ const positionText = computed(() => {
   const counted = { index: position.value + 1, total: entries.value.length };
   return timelineHasMore.value ? t("threads.positionAtLeast", counted) : t("threads.position", counted);
 });
+const scopeName = computed(
+  () => projects.value.find((project) => project.id === graphProjectId.value)?.name ?? t("common.allProjects"),
+);
+const rangeLabel = computed(() => rangeOptions.find((option) => option.value === range.value)?.label ?? "");
 const isEmpty = computed(() => Boolean(timeline.value) && entries.value.length === 0);
 
-function select(entry: TimelineEntry): void {
+function select(entry: TimelineEntry, event: MouseEvent): void {
   chosenKey.value = entry.key;
   reading.value = true;
   toTop();
+  void enter(event);
 }
 
 function step(by: number): void {
@@ -114,7 +126,12 @@ onBeforeUnmount(() => timelineStore.setActive(false));
 </script>
 
 <template>
-  <Workbench :reading="reading" :reader-label="t('graph.timelineReader')" data-testid="graph-timeline">
+  <Workbench
+    :reading="reading"
+    :reader-label="t('graph.timelineReader')"
+    :fullable="Boolean(timeline)"
+    data-testid="graph-timeline"
+  >
     <template #head>
       <GraphListHead v-model:tab="tab" :project-label="t('graph.chooseTimelineProjectScope')">
         <div class="timeline-board__tools">
@@ -128,7 +145,7 @@ onBeforeUnmount(() => timelineStore.setActive(false));
           />
         </div>
         <p class="timeline-board__count">
-          {{ t("graph.timeline") }}
+          {{ t("graph.work") }}
           <UiCounter :count="timeline ? timelineSessionTotal : 0" />
         </p>
         <UiFlash v-if="timelineError" tone="danger">{{ timelineError }}</UiFlash>
@@ -157,32 +174,33 @@ onBeforeUnmount(() => timelineStore.setActive(false));
       />
       <template v-for="group in groups" :key="group.day">
         <UiGroupLabel>{{ group.day }}</UiGroupLabel>
-        <UiBoxRow
+        <GraphRow
           v-for="entry in group.entries"
           :key="entry.key"
-          clickable
           :selected="entry.key === selected?.key"
           data-testid="timeline-row"
-          @select="select(entry)"
+          @select="select(entry, $event)"
         >
-          <template #leading>
+          <template #icon>
             <component
               :is="verificationStatus[entry.session.verificationStatus].icon"
               v-if="entry.session"
               :size="18"
               :class="`tone-${verificationStatus[entry.session.verificationStatus].tone}`"
               role="img"
-              :aria-label="`Verification ${verificationStatus[entry.session.verificationStatus].label}`"
+              :aria-label="verificationStatus[entry.session.verificationStatus].label"
             />
             <PhBookOpen v-else :size="18" aria-hidden="true" />
           </template>
           <template #title>{{ entry.session?.title ?? entry.event!.title }}</template>
           <template #meta>
-            <span>{{ entry.projectName }}</span> ·
-            <time :datetime="entry.at" :title="formatDate(entry.at)">{{ formatTimeOfDay(entry.at) }}</time>
+            {{ entry.projectName }}
             <template v-if="entry.event"> · {{ knowledgeEventLabels[entry.event.kind] }}</template>
           </template>
-        </UiBoxRow>
+          <template #side>
+            <time :datetime="entry.at" :title="formatDate(entry.at)">{{ formatTimeOfDay(entry.at) }}</time>
+          </template>
+        </GraphRow>
       </template>
     </div>
 
@@ -195,6 +213,10 @@ onBeforeUnmount(() => timelineStore.setActive(false));
           @back="back"
           @step="step"
         />
+        <header v-if="timeline" class="timeline-board__heading">
+          <p>{{ scopeName }}</p>
+          <h2>{{ rangeLabel }}</h2>
+        </header>
         <GraphTimelineBox
           v-if="!narrow && timeline && !isEmpty"
           :view="chosenView"
@@ -202,17 +224,13 @@ onBeforeUnmount(() => timelineStore.setActive(false));
           @open-session="readSession"
         />
         <TimelineDay
-          v-if="!beside && selectedGroup && selected"
+          v-if="selectedGroup && selected"
           class="timeline-board__day"
           :group="selectedGroup"
           :selected-key="selected.key"
           @open-session="readSession"
         />
       </div>
-    </template>
-
-    <template v-if="beside && selectedGroup && selected" #side>
-      <TimelineDay :group="selectedGroup" :selected-key="selected.key" @open-session="readSession" />
     </template>
   </Workbench>
 </template>
@@ -233,8 +251,26 @@ onBeforeUnmount(() => timelineStore.setActive(false));
   font-size: var(--text-sm);
 }
 
+.timeline-board__heading {
+  margin-bottom: var(--space-3);
+}
+
+.timeline-board__heading p {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.timeline-board__heading h2 {
+  font-size: var(--text-2xl);
+}
+
 .timeline-board__day {
   margin-top: var(--space-4);
+}
+
+[data-testid="timeline-rows"] :deep(.ui-group-label) {
+  border: 0;
+  background: none;
 }
 
 .tone-success {

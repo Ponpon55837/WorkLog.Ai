@@ -590,7 +590,6 @@ onBeforeUnmount(() => {
 .timeline__tools {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
   align-items: center;
   gap: var(--space-2);
 }
