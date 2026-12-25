@@ -66,6 +66,7 @@ node docs/experiments/p3-session-version/cost.mjs 20000
 | `version-rank`：建表的輔助函式 | 多一欄 `updated_at` | 規則會讀它；斷言不變 |
 | `project-data-transfer`：只被連結過的預覽 | `sessions` 更新數由 1 改為 0 | 同上，本次要的行為；內容與內容時間的斷言不變 |
 | `project-data-transfer`、`import-visibility`、`plan-digest`、`project-data-decision-sets`、`staged-import`、`cli`：直接寫 SQL 或改檔案模擬「另一台編輯過」的地方 | 同時設定 `content_updated_at` | 產品的編輯兩欄都會寫；只設 `updated_at` 現在代表「只被碰過」。斷言不變 |
+| `report-source-states`：匯入把較舊的內容放回來 | 換成 A 真的改過又改回原文；原本的步驟留下，另成一個情境，預期改為「沒變」 | 原情境靠的正是這次修掉的錯誤：A 只加連結，舊內容就蓋掉 B 較晚的編輯。「內容被放回時要標成已變」的斷言不變 |
 | `version-rank-scan`（第二份） | `sessions` 的語句由 `now` 改為 `advances` | 分類變嚴 |
 
 ## 提交切法

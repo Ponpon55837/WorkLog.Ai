@@ -1,17 +1,17 @@
 start 6132d54dc06164c3b3de9e9937503ad32c00eedb
 
-version clean     writes every, depth 2: 346 states, 524 histories sent both ways and again, 0 counterexamples (expected: none)
-version clean     writes kinds, depth 3: 1782 states, 2480 histories sent both ways and again, 0 counterexamples (expected: none)
-version unstored  writes every, depth 2: 242 states, 339 histories sent both ways and again, 0 counterexamples (expected: none)
-version unstored  writes title,void, depth 3: 246 states, 406 histories sent both ways and again, 0 counterexamples (expected: none)
-advance clean     writes every, depth 2: 346 states, 524 histories sent both ways and again, 0 counterexamples (expected: none)
-advance behind    writes every, depth 2: 156 states, 194 histories sent both ways and again, 0 counterexamples (expected: none)
-advance behind    writes title,void, depth 3: 244 states, 406 histories sent both ways and again, 0 counterexamples (expected: none)
-version behind    writes every, depth 2: 151 states, 189 histories sent both ways and again, 63 counterexamples (expected: some: the limit the second patch closes)
+version clean     writes every, depth 2: 346 states, 458 histories sent both ways and again, 0 counterexamples (expected: none)
+version clean     writes kinds, depth 3: 1782 states, 2270 histories sent both ways and again, 0 counterexamples (expected: none)
+version unstored  writes every, depth 2: 242 states, 303 histories sent both ways and again, 0 counterexamples (expected: none)
+version unstored  writes title,void, depth 3: 246 states, 382 histories sent both ways and again, 0 counterexamples (expected: none)
+advance clean     writes every, depth 2: 346 states, 458 histories sent both ways and again, 0 counterexamples (expected: none)
+advance behind    writes every, depth 2: 156 states, 180 histories sent both ways and again, 0 counterexamples (expected: none)
+advance behind    writes title,void, depth 3: 244 states, 382 histories sent both ways and again, 0 counterexamples (expected: none)
+version behind    writes every, depth 2: 151 states, 175 histories sent both ways and again, 58 counterexamples (expected: some: the limit the second patch closes)
     a:send b:files | both ways, into a
       expected {"title":"Title 0","files":"src/2.ts","sources":"agent","decisions":"Decision 0","voided":false,"review":"pending","link":true,"evidence":"none"}
       got      {"title":"Title 0","files":"src/0.ts","sources":"agent","decisions":"Decision 0","voided":false,"review":"pending","link":true,"evidence":"none"}
-start   clean     writes title,link, depth 3: 280 states, 442 histories sent both ways and again, 30 counterexamples (expected: some: the fault this change is for)
+start   clean     writes title,link, depth 3: 280 states, 418 histories sent both ways and again, 30 counterexamples (expected: some: the fault this change is for)
     a:title a:title b:link | both ways, into b
       expected {"title":"Title 2","files":"src/0.ts","sources":"agent","decisions":"Decision 0","voided":false,"review":"pending","link":false,"evidence":"none"}
       got      {"title":"Title 0","files":"src/0.ts","sources":"agent","decisions":"Decision 0","voided":false,"review":"pending","link":false,"evidence":"none"}

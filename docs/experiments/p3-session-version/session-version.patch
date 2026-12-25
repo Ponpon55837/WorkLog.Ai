@@ -372,6 +372,37 @@ index 6d3b13f3..46814799 100644
      target.importProjectData(read(linkOnly, "newer-wins", source.root));
      expect(contentTime(target, id)).toBe(localContent);
      expect(needsReview()).toBe(false);
+diff --git a/tests/storage/report-source-states.test.ts b/tests/storage/report-source-states.test.ts
+index eaafdbbb..277516c9 100644
+--- a/tests/storage/report-source-states.test.ts
++++ b/tests/storage/report-source-states.test.ts
+@@ -140,13 +140,25 @@ const STORIES: Story[] = [
+     name: "an import puts an older content back",
+     steps: [
+       ["B", -60, ...SUMMARY],
+-      ["A", -40, "link", "s1", "s2"],
++      ["A", -45, "edit", "s1", "summary", "First."],
++      ["A", -40, "edit", "s1", "summary", "Summary s1."],
+       ["A", -30, "export", "f"],
+       ...READ,
+       ["B", 60, "import", "f"],
+     ],
+     expected: changed,
+   },
++  {
++    name: "an older content that was only linked later does not replace the edit here",
++    steps: [
++      ["B", -60, ...SUMMARY],
++      ["A", -40, "link", "s1", "s2"],
++      ["A", -30, "export", "f"],
++      ...READ,
++      ["B", 60, "import", "f"],
++    ],
++    expected: {},
++  },
+   {
+     name: "edited after the start and before the page was read",
+     steps: [
 diff --git a/tests/storage/version-rank-writes.test.ts b/tests/storage/version-rank-writes.test.ts
 index 11a9107e..5514bb16 100644
 --- a/tests/storage/version-rank-writes.test.ts
