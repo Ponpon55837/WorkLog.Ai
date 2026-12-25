@@ -488,6 +488,14 @@ a.gnode:hover { outline: 1px solid var(--line); }
 .doc .find + .pick, .doc .ctl + .lines, .doc .pick + .lines { margin-top: var(--s12); }
 .doc .pager { padding-inline: 0; }
 .doc .ctl + .bars, .doc .caution + .lines, .doc .lead + .lines, .doc .lead + .check { margin-top: var(--s16); }
+
+/* 檔案變更：字母在固定寬度的欄位裡，不靠顏色也分得出來 */
+.change { position: relative; display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; margin-right: var(--s8); border: 1px solid var(--line); border-radius: var(--r-control); font: var(--w-strong) var(--t13)/1 var(--mono); color: var(--fg-muted); vertical-align: middle; }
+.change.is-A { border-color: var(--accent); color: var(--accent); }
+.change.is-D { border-color: var(--bad); color: var(--bad); }
+.files.with-change { padding-left: 0; }
+.files.with-change li { display: flex; align-items: center; }
+.files.with-change li > span:nth-child(2) { flex: 1; min-width: 0; }
 </style>
 </head>
 <body>
@@ -1185,6 +1193,20 @@ const X = {
     ["o9", "shop", "運費區塊在窄螢幕換行", "s4", "2026-12-24"], ["o10", "shop", "量一次行動網路的載入時間", "s4", "2026-12-24"],
     ["o11", "cal", "刪掉舊的展開函式", "s3", "2026-12-25", "done", "使用者標記完成"], ["o12", "shop", "替信件範本加上預覽頁", "s6", "2026-12-24", "not_needed", "範本已合併成一份，直接看信件即可", "agent"],
   ].map(([id, project, title, session, date, status = "pending", reason = "", by = ""]) => ({ id, project, title, session, date, status, reason, by })),
+  // 每次工作怎麼動到檔案：A 新增、M 修改、D 刪除、R 改名；沒寫的就是 Agent 沒提供
+  change: {
+    s1: { "src/auth/code.ts": "A", "src/auth/login-page.tsx": "M", "src/mail/templates/code.html": "A", "db/migrations/031_login_codes.sql": "A" },
+    s2: { "src/sync/resume.ts": "M", "src/sync/chunk.ts": "A", "tests/sync/resume.test.ts": "A" },
+    s3: { "src/recurrence/expand.ts": "M", "tests/recurrence/dst.test.ts": "A" },
+    s4: { "src/checkout/page.tsx": "M", "src/checkout/shipping.ts": "A" },
+    s5: { "src/cart/store.ts": "M", "src/cart/merge.ts": "M", "tests/cart/merge.test.ts": "A" },
+    s6: { "src/mail/layout.html": "A" },
+    s7: { "src/import/ics.ts": "M" },
+    s10: { "src/week/drag.ts": "M" },
+    s11: { "src/auth/login-page.tsx": "M" },
+  },
+  // 原資料只附一部分檔案，這裡補上刪除與改名的例子：[路徑, 狀態, 原本的路徑]
+  moreFiles: { s1: [["src/auth/password.ts", "D"], ["src/auth/session.ts", "R", "src/auth/login-session.ts"]] },
   // Agent 已經替你看過的
   reviews: [
     { id: "v1", project: "shop", what: "決策", title: "運費改成畫面出來後才算", verdict: "確認", why: "和量測結果一致，之後兩次工作都沿用。", session: "s4" },
@@ -1261,6 +1283,9 @@ const st = {
   lang: "zh", editor: "", port: "4317", tip: true, scan: false, imported: "", strategy: "keep", readProject: "", readAgent: "",
   demo: { offline: false, partial: false, conflict: false, trouble: "" }, startDone: new Set(), kextra: {}, pageVersion: {},
 };
+// 檔案怎麼變的：沿用現有的 Git 字母，沒提供時是一個點
+const CHANGE = { A: "新增", M: "修改", D: "刪除", R: "改名" };
+const changeMark = (how) => `<span class="change ${how ? "is-" + how : ""}" title="${CHANGE[how] || "沒有提供變更類型"}"><span aria-hidden="true">${how || "·"}</span><span class="sr">${CHANGE[how] || "沒有提供變更類型"}</span></span>`;
 const isVoid = (id) => !!st.voids[id];
 const kx = (id) => ({ ...(X.know[id] || {}), ...(st.kextra[id] || {}) });
 
@@ -1382,12 +1407,15 @@ renderReader = function (r, item, changed) {
   const heat = $("heat");
   if (heat) heat.scrollLeft = heat.scrollWidth;
   // 原本的檔案清單補上「開啟」，並說明它的來源
-  const files = reader.querySelector(".files");
+  const files = reader.querySelector("ul.files");
   if (files && item.type === "s") {
     files.closest("details").dataset.fold = `files-${item.id}`;
     if (st.folds.has(`files-${item.id}`)) files.closest("details").open = true;
+    const more = X.moreFiles[item.id] || [], rest = item.filesTotal - item.files.length - more.length, note = reader.querySelector("p.files");
+    files.classList.add("with-change");
+    files.innerHTML = [...item.files.map((f) => [f, X.change[item.id]?.[f]]), ...more].map(([path, how, before]) => `<li>${changeMark(how)}<span>${esc(path)}${before ? `<span class="muted"> ← ${esc(before)}</span>` : ""}</span>${st.editor && how !== "D" ? mini("在編輯器開啟", "open-file:" + esc(path)) : ""}</li>`).join("");
+    if (note) rest ? (note.textContent = `其餘 ${rest} 個沒有附在這份虛構資料裡。`) : note.remove();
     files.insertAdjacentHTML("beforebegin", caution("這是 Agent 工作時回報的檔案，不等於 Git 提交的內容。"));
-    if (st.editor) files.querySelectorAll("li").forEach((li) => li.insertAdjacentHTML("beforeend", ` ${mini("在編輯器開啟", "open-file:" + li.textContent)}`));
   }
 };
 
@@ -1535,7 +1563,7 @@ const hotRows = () => {
 LISTS.hot = () => {
   const items = hotRows().filter((f) => f.path.toLowerCase().includes(st.hotText.trim().toLowerCase())).sort((a, b) => b.n - a.n), most = Math.max(1, ...items.map((f) => f.n));
   return { heading: "關聯", controls: graphTabs("hot") + `<div class="ctl">${findBox("hotText", "找檔名")}${choose("hotSpan", "期間", [["30", "最近 30 天"], ["90", "最近 90 天"], ["365", "最近一年"]])}${seg("hotBy", "依檔案或資料夾", [["file", "檔案"], ["dir", "資料夾"]])}</div>`,
-    groups: items.length ? [{ title: "改最多次的在上面", rows: items.map((f) => ({ id: f.id, icon: f.bad ? "failed" : "page", iconLabel: f.bad ? "有驗證失敗" : "", title: `<code>${esc(f.path)}</code>`, sub: `${esc(projectName(f.project))}${f.bad ? ` · ${f.bad} 次沒通過` : ""}<div class="meter"><i style="width:${(f.n / most) * 100}%"></i></div>`, side: `${f.n} 次` })) }] : [],
+    groups: items.length ? [{ title: "改最多次的在上面", rows: items.map((f) => ({ id: f.id, icon: f.bad ? "failed" : "page", iconLabel: f.bad ? "有驗證失敗" : "", title: `${st.hotBy === "file" ? changeMark(X.change[f.last]?.[f.path]) : ""}<code>${esc(f.path)}</code>`, sub: `${esc(projectName(f.project))}${f.bad ? ` · ${f.bad} 次沒通過` : ""}<div class="meter"><i style="width:${(f.n / most) * 100}%"></i></div>`, side: `${f.n} 次` })) }] : [],
     empty: `<div class="empty"><strong>找不到「${esc(st.hotText)}」</strong>${act("清除搜尋", "unset:hotText")}</div>` };
 };
 const projectState = (p) => (X.projects[p.id].state === "on" ? "記錄中" : X.projects[p.id].state === "paused" ? "已暫停" : "未註冊");
@@ -1722,14 +1750,14 @@ function timeReader(s) {
 READERS.file = (f) => {
   const row = hotRows().find((x) => x.id === f.id) || { n: f.recent.length + f.old, bad: 0, path: f.path }, dir = st.hotBy === "dir", name = dir ? row.path : f.path;
   const recents = dir ? [...new Set(X.hot.filter((h) => h[0].startsWith(name)).flatMap((h) => h[2]))] : f.recent;
-  const older = Array.from({ length: Math.max(0, row.n - recents.length) }, (_, i) => ({ title: X.oldTitles[i % X.oldTitles.length], date: toDate(toMs("2026-12-14") - (i * 8 + mix(f.path) % 6) * DAY), agent: mix(f.path + i) % 2 ? "Claude" : "Codex", verify: "passed" }));
+  const older = Array.from({ length: Math.max(0, row.n - recents.length) }, (_, i) => ({ title: X.oldTitles[i % X.oldTitles.length], date: toDate(toMs("2026-12-14") - (i * 8 + mix(f.path) % 6) * DAY), agent: mix(f.path + i) % 2 ? "Claude" : "Codex", verify: "passed", how: i === row.n - recents.length - 1 ? "A" : "M" }));
   // 更早沒通過的幾次平均分散，不集中在最近
   const bad = Math.min(older.length, Math.max(0, row.bad - recents.filter((s) => find(s)?.verify === "failed").length));
   for (let i = 0; i < bad; i++) older[Math.floor(((i + .5) * older.length) / bad)].verify = "failed";
   const all = [...recents.map(find).filter(Boolean), ...older], shown = st.hotAll ? all : all.slice(0, 5);
   return page(`${esc(projectName(f.project))} · ${{ 30: "最近 30 天", 90: "最近 90 天", 365: "最近一年" }[st.hotSpan]}`, `<code style="font-size:inherit">${esc(name)}</code>`, `<p class="lead">改了 <span class="num">${row.n}</span> 次${row.bad ? `，其中 <span class="num">${row.bad}</span> 次沒通過驗證` : "，沒有失敗過"}。</p>
     ${section("驗證結果", verifyBar(all))}
-    ${section(st.hotAll ? "全部的工作" : "最近五次", lines(shown.map((s) => line(s.verify, s.id ? openWork(s.id) : esc(s.title), `${s.agent} · ${VERIFY[s.verify].label}`, `<span class="muted num">${monthDay(s.date || s.at.slice(0, 10))}</span>`, "", VERIFY[s.verify].tone))) + (all.length > 5 ? act(st.hotAll ? "只看最近五次" : `看全部 ${all.length} 次`, `set:hotAll=${!st.hotAll}`) : ""))}
+    ${section(st.hotAll ? "全部的工作" : "最近五次", lines(shown.map((s) => line(s.verify, s.id ? openWork(s.id) : esc(s.title), `${dir ? "" : changeMark(s.id ? X.change[s.id]?.[f.path] : s.how)}${s.agent} · ${VERIFY[s.verify].label}`, `<span class="muted num">${monthDay(s.date || s.at.slice(0, 10))}</span>`, "", VERIFY[s.verify].tone))) + (all.length > 5 ? act(st.hotAll ? "只看最近五次" : `看全部 ${all.length} 次`, `set:hotAll=${!st.hotAll}`) : ""))}
     <p class="muted" style="margin-top:var(--s16)">較早的幾次只附標題，沒有內容可以打開。</p>`);
 };
 
