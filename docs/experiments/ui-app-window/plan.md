@@ -60,10 +60,7 @@
 實跑結果（Linux，套上兩個 patch）：
 
 - `pnpm vitest run --config packages/desktop-core/vitest.config.ts`：130 個檔，3,370 筆通過，9 筆略過。
-- 桌面煙霧測試整套：104 筆通過、2 筆略過、2 筆失敗。
-  - `desktop.spec.ts:138`：基準上同一個斷言也失敗，原因是清單漏了 `restoreToLocal`，和這次無關。
-  - `shell-window.spec.ts:478`：當時還沒改的主題測試；改寫後單獨重跑通過。
-- 整套跑完後又修了兩條 CSS（選單寬度、對話框焦點框）。之後重跑的是 Agent、語言、主題、更新中斷 9 筆，全過；沒有再重跑整套。
+- 桌面煙霧測試整套（最終版）：105 筆通過、2 筆略過、1 筆失敗。失敗的是 `desktop.spec.ts` 的「a missing database opens the repair window…」；基準上同一個斷言也失敗，原因是清單漏了 `restoreToLocal`，和這次無關。
 - 合併前要在 PR 的 CI 再跑一次整套。
 
 ## 要在 CI 或實機看的
