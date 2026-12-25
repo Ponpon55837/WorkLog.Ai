@@ -197,6 +197,7 @@ async function claudeCases() {
     await claudeSees(claude, pulled.home, pulled.project),
   );
   report("claude | card", pulled.card("claude-code"));
+  report("claude | pnpm check", pulled.check("Claude"));
   report("claude | plugin list", pulled.cli(claude, "plugin", "list"));
   report("claude | uninstall", pulled.cli(claude, "plugin", "uninstall", PLUGIN), { status: 0 });
   report("claude | marketplace remove", pulled.cli(claude, "plugin", "marketplace", "remove", "worklog-ai"), {
