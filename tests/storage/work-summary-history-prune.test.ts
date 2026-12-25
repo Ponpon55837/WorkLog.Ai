@@ -99,6 +99,22 @@ describe("work summary update history prune", () => {
     expect(store.pruneWorkSummaryUpdateHistory(new Date("2030-01-10T00:00:00.000Z"))).toBe(0);
   });
 
+  it("gives up at once while another connection holds the write lock", () => {
+    const { store, databasePath } = setup();
+    const holder = new DatabaseSync(databasePath);
+    holder.exec("BEGIN IMMEDIATE");
+    try {
+      const started = performance.now();
+      expect(() => store.pruneWorkSummaryUpdateHistory()).toThrow("locked");
+      // The connection's own wait is five seconds.
+      expect(performance.now() - started).toBeLessThan(2_500);
+    } finally {
+      holder.exec("ROLLBACK");
+      holder.close();
+    }
+    expect(store.pruneWorkSummaryUpdateHistory()).toBe(0);
+  });
+
   it("replays a pruned key from the current work summary and still detects conflicts", () => {
     const { store, input, ageRow } = setup();
     store.updateSessionWorkSummary(input("old-key", "舊更新"));
