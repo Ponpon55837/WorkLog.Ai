@@ -264,7 +264,7 @@ function edit(home: Home, random: Random, system: System, places: readonly Place
   const kind = random.pick(EDITS);
   if (kind === "timeout" && hook) hook.timeout = random.pick([5, 60]);
   if (kind === "sibling" && group) (group.hooks as Json[]).push({ type: "command", command: "beside" });
-  if (kind === "matcher" && group) group.matcher = "changed";
+  if (kind === "matcher" && group) group.matcher = random.pick(["changed", ".*"]);
   if (kind === "copy" && group) groups.push(structuredClone(group));
   if (kind === "stray") {
     const stray = hookFor(random.pick(places), agent, system, random.chance(0.3));

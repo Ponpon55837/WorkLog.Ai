@@ -1,6 +1,6 @@
 import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { JSON_OBJECT, displayPath, readRegularFile } from "./files.js";
-import type { JsonMutationSpec, ManagedEntry, ReminderPlace } from "./types.js";
+import type { JsonMutationSpec, ManagedEntry } from "./types.js";
 import { entryIndex, removeEntry, setEntry } from "./manifest.js";
 import { SETUP_TEXT } from "./setup-text.js";
 
@@ -148,14 +148,9 @@ export function serializeJson(root: Record<string, unknown>, source: Buffer | nu
   return Buffer.from(JSON.stringify(root, null, jsonIndent(source)).replaceAll("\n", newline) + ending, "utf8");
 }
 
-function reminderOf(spec: JsonMutationSpec, item: unknown): ReminderPlace | undefined {
-  if (spec.similarMatcher && !(JSON_OBJECT(item) && spec.similarMatcher(item.matcher))) return undefined;
-  return spec.place?.(item);
-}
-
 /** Removal and undo are blocked only by a reminder at this run's target; one at another place is not setup's to judge. */
 export function blocksRemoval(spec: JsonMutationSpec): ((value: unknown) => boolean) | undefined {
-  return spec.place ? (value) => reminderOf(spec, value)?.here === true : undefined;
+  return spec.place ? (value) => spec.place?.(value)?.here === true : undefined;
 }
 
 function samePointer(
@@ -360,7 +355,6 @@ export function addJsonSpec(
     return changed;
   }
 
-  const arrayKey = spec.path.at(-1);
   if (getPathValue(root, spec.path) === undefined) {
     if (!setPathValue(root, spec.path, [])) {
       conflicts.push(SETUP_TEXT.settingUnsupported[language]({ label }));
@@ -420,7 +414,7 @@ export function addJsonSpec(
     actions.push(SETUP_TEXT.upgradedMatcher[language]({ label }));
     return true;
   }
-  const reminders = arrayKey ? array.flatMap((item) => reminderOf(spec, item) ?? []) : [];
+  const reminders = array.flatMap((item) => spec.place?.(item) ?? []);
   const [reminder] = reminders;
   if (reminder) {
     const elsewhere = !previous && !reminders.some((found) => found.here);

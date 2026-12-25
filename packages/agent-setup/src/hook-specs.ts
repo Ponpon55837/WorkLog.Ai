@@ -185,7 +185,6 @@ export function compactSessionStartSpec(
     expected: { matcher, hooks: [invocation.hook] },
     label,
     place: invocation.place,
-    equivalent: (value) => JSON_OBJECT(value) && value.matcher === matcher && invocation.invokes(value),
   };
 }
 
@@ -202,7 +201,6 @@ export function preToolUseSpec(
     expected: { matcher, hooks: [invocation.hook] },
     label,
     place: invocation.place,
-    equivalent: (value) => JSON_OBJECT(value) && value.matcher === matcher && invocation.invokes(value),
   };
 }
 
@@ -213,9 +211,12 @@ function withRules(
   invocation: HookInvocation,
 ): JsonMutationSpec {
   const event = spec.path[spec.path.length - 1]!;
+  const fires = (matcher: unknown): boolean => hookMatcherFires(agent, event, matcher);
   return {
     ...spec,
-    fires: (matcher) => hookMatcherFires(agent, event, matcher),
+    fires,
+    // Our reminder under a matcher that runs it is the user's own way of writing it: kept, not doubled.
+    equivalent: (value) => JSON_OBJECT(value) && fires(value.matcher) && invocation.invokes(value),
     recordable: (hook) => sameCall(hook, { ...invocation.hook }, "array-item", platform),
   };
 }
@@ -231,7 +232,6 @@ export function getClaudeHookSpecs(options: AgentSetupLocation, platform: NodeJS
       expected: simpleHook,
       label: () => "Claude Stop hook",
       place: invocation.place,
-      equivalent: invocation.invokes,
     },
     {
       // No matcher: manual and automatic compactions both get the summary instructions.
@@ -241,7 +241,6 @@ export function getClaudeHookSpecs(options: AgentSetupLocation, platform: NodeJS
       expected: simpleHook,
       label: () => "Claude PreCompact hook",
       place: invocation.place,
-      equivalent: invocation.invokes,
     },
     preToolUseSpec("claudePreToolUseHook", () => "Claude PreToolUse hook", CLAUDE_PRE_TOOL_USE_MATCHER, invocation),
     compactSessionStartSpec(
@@ -257,7 +256,6 @@ export function getCodexHookSpecs(options: AgentSetupLocation, platform: NodeJS.
   const invocation = hookInvocation(options, platform, "codex-finalize-reminder.js", CODEX_HOOK_ACTION, "codex");
   const simpleHook = { hooks: [invocation.hook] };
   const matcher = CODEX_POST_TOOL_USE_MATCHER;
-  const compatibleMatchers = new Set([matcher, LEGACY_CODEX_POST_TOOL_USE_MATCHER]);
   const specs: JsonMutationSpec[] = [
     {
       id: "codexPostToolUseHook",
@@ -266,8 +264,6 @@ export function getCodexHookSpecs(options: AgentSetupLocation, platform: NodeJS.
       expected: { matcher, hooks: [invocation.hook] },
       label: () => "Codex PostToolUse hook",
       place: invocation.place,
-      similarMatcher: (value) => typeof value === "string" && compatibleMatchers.has(value),
-      equivalent: (value) => JSON_OBJECT(value) && value.matcher === matcher && invocation.invokes(value),
       upgrade: (value) =>
         JSON_OBJECT(value) && value.matcher === LEGACY_CODEX_POST_TOOL_USE_MATCHER && invocation.invokes(value)
           ? { ...value, matcher }
@@ -280,7 +276,6 @@ export function getCodexHookSpecs(options: AgentSetupLocation, platform: NodeJS.
       expected: simpleHook,
       label: () => "Codex Stop hook",
       place: invocation.place,
-      equivalent: invocation.invokes,
     },
     {
       id: "codexUserPromptSubmitHook",
@@ -289,7 +284,6 @@ export function getCodexHookSpecs(options: AgentSetupLocation, platform: NodeJS.
       expected: simpleHook,
       label: () => "Codex UserPromptSubmit hook",
       place: invocation.place,
-      equivalent: invocation.invokes,
     },
     preToolUseSpec("codexPreToolUseHook", () => "Codex PreToolUse hook", CODEX_PRE_TOOL_USE_MATCHER, invocation),
     compactSessionStartSpec(

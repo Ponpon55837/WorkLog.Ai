@@ -170,6 +170,25 @@ function startsTarget(hook: Json, agent: Agent, run: Run): boolean {
   return run.system === "win32" && agent === "claude" ? found.called && hook.shell === "powershell" : !found.called;
 }
 
+/** Whether a matcher of these histories selects what the event's reminder has to see. */
+function selectsAll(matcher: unknown, agent: Agent, event: string): boolean {
+  const server = agent === "claude" ? "work-intelligence" : "work_intelligence";
+  const write = `mcp__${server}__work_write_idempotent`;
+  const needed: Record<string, string[]> = {
+    PreToolUse: [write],
+    PostToolUse: ["apply_patch", write],
+    SessionStart: ["compact"],
+  };
+  return (needed[event] ?? []).every(
+    (name) => matcher === undefined || matcher === ".*" || (typeof matcher === "string" && matches(matcher, name)),
+  );
+}
+
+/** The histories write no other kinds of matcher than a plain name and the product's own expressions. */
+function matches(matcher: string, name: string): boolean {
+  return /^\w+$/.test(matcher) ? matcher === name : new RegExp(matcher).test(name);
+}
+
 function hooksIn(group: Json): Json[] {
   return Array.isArray(group.hooks) ? (group.hooks as Json[]) : [group];
 }
@@ -314,14 +333,9 @@ function applyHook(world: World, root: Json, agent: Agent, [id, event, matcher]:
   }
   if (mine && groups.some((group) => looksLike(group, mine.expected as Json))) return "conflict";
   const inPlace = (group: Json): boolean =>
-    (matcher === undefined || group.matcher === matcher) &&
-    hooksIn(group).some((item) => startsTarget(item, agent, run));
+    selectsAll(group.matcher, agent, event) && hooksIn(group).some((item) => startsTarget(item, agent, run));
   if (groups.some(inPlace)) return "keep";
-  const reminders = groups.filter(
-    (group) =>
-      (event !== "PostToolUse" || group.matcher === matcher) &&
-      hooksIn(group).some((item) => reminderOf(item, agent) !== undefined),
-  );
+  const reminders = groups.filter((group) => hooksIn(group).some((item) => reminderOf(item, agent) !== undefined));
   if (reminders.length > 0) return "conflict";
   groups.push(wanted);
   put(world.record, { id, kind: "json-array-item", expected: wanted });
@@ -384,7 +398,7 @@ function removeServer(world: World, agent: Agent): Step {
   return "write";
 }
 
-function removeHook(world: World, root: Json, agent: Agent, [id, event, matcher]: Event, run: Run): Step {
+function removeHook(world: World, root: Json, agent: Agent, [id, event]: Event, run: Run): Step {
   const mine = world.record.find((entry) => entry.id === id);
   if (!mine) return "keep";
   const groups = groupsOf(root, event) ?? [];
@@ -412,10 +426,7 @@ function removeHook(world: World, root: Json, agent: Agent, [id, event, matcher]
       }
     } else {
       const blocked = groups.some(
-        (group) =>
-          looksLike(group, expected) ||
-          ((event !== "PostToolUse" || group.matcher === matcher) &&
-            hooksIn(group).some((item) => isHere(item, agent, run))),
+        (group) => looksLike(group, expected) || hooksIn(group).some((item) => isHere(item, agent, run)),
       );
       if (blocked) return "conflict";
     }
