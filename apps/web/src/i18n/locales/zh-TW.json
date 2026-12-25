@@ -2368,6 +2368,8 @@
     "sourcesMissing": "{count} 個來源不在這台電腦",
     "sourcesUntracked": "{count} 個來源的專案目前不在追蹤中",
     "sourcesUnknown": "無法確認 {count} 個來源在報告開始後有沒有變動",
+    "reviewBlock": "來源有異動，請複查",
+    "unmarkedUnknown": "沒有標記的段落也無法確認。",
     "openSources": "查看來源"
   },
   "insights": {
