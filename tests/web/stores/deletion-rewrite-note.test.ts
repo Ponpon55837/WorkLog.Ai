@@ -43,6 +43,7 @@ beforeEach(() => {
 afterEach(async () => harness.cleanup());
 
 const toast = () => mocks.showToast.mock.calls.at(-1)?.[0] as string;
+const persisted = () => (mocks.showToast.mock.calls.at(-1)?.[3] as { persist?: boolean } | undefined)?.persist;
 
 describe.each([false, true])("a permanent deletion whose fileRewritten is %s", (rewritten) => {
   const note = () => t("common.databaseFileNotRewritten");
@@ -56,6 +57,10 @@ describe.each([false, true])("a permanent deletion whose fileRewritten is %s", (
 
     expect(notice?.fileRewritten).toBe(rewritten);
     expect(toast().includes(note())).toBe(!rewritten);
+    expect(persisted()).toBe(!rewritten);
+    expect(useProjectsStore().deletionNotice).toEqual(notice);
+    useProjectsStore().dismissDeletionNotice();
+    expect(useProjectsStore().deletionNotice).toBeNull();
     expect(withRewriteNote("Done.", rewritten)).toBe(rewritten ? "Done." : `Done. ${note()}`);
   });
 
@@ -69,5 +74,6 @@ describe.each([false, true])("a permanent deletion whose fileRewritten is %s", (
 
     expect(toast().startsWith(t("session.sessionDeleted", { backupFileName: "backup.sqlite" }))).toBe(true);
     expect(toast().includes(note())).toBe(!rewritten);
+    expect(persisted()).toBe(!rewritten);
   });
 });
