@@ -1,0 +1,268 @@
+diff --git a/packages/agent-setup/src/apply.ts b/packages/agent-setup/src/apply.ts
+index d36f1920..df11a8ce 100644
+--- a/packages/agent-setup/src/apply.ts
++++ b/packages/agent-setup/src/apply.ts
+@@ -284,7 +284,8 @@ function restoreManifest(
+     removeAtomically(item.path, current);
+     return "not-attempted";
+   }
+-  const next = Buffer.from(JSON.stringify({ ...currentManifest.manifest, components }, null, 2) + "\n", "utf8");
++  const manifest = { ...beforeManifest.manifest, ...currentManifest.manifest, components };
++  const next = Buffer.from(JSON.stringify(manifest, null, 2) + "\n", "utf8");
+   if (fingerprintOf(next) !== current) writeAtomically(item.path, next, item.mode, current);
+   return "not-attempted";
+ }
+diff --git a/packages/agent-setup/src/hook-specs.ts b/packages/agent-setup/src/hook-specs.ts
+index 92a35dc8..7ee70b82 100644
+--- a/packages/agent-setup/src/hook-specs.ts
++++ b/packages/agent-setup/src/hook-specs.ts
+@@ -22,7 +22,7 @@ import {
+   LEGACY_CODEX_POST_TOOL_USE_MATCHER,
+   MCP_LAUNCHER_RELATIVE_PATH,
+ } from "./constants.js";
+-import type { HookAgent } from "./hook-command.js";
++import { classifyHookCommand, type HookAgent } from "./hook-command.js";
+ import { SETUP_TEXT } from "./setup-text.js";
+ import type { AgentSetupPlanOptions, JsonMutationSpec } from "./types.js";
+ 
+@@ -33,6 +33,22 @@ interface HookInvocation {
+   hook: LauncherHook;
+   references: (value: unknown) => boolean;
+   invokes: (value: unknown) => boolean;
++  atTarget: (hook: unknown) => boolean;
++}
++
++/**
++ * Runs this Agent's reminder from any place: another launcher, or another checkout's script. Without a record nothing
++ * says whose it is, so it is only a reason not to add a second one.
++ */
++function runsReminder(value: unknown, action: string): boolean {
++  if (invokesLauncherAction(value, action)) return true;
++  if (Array.isArray(value)) return value.some((item) => runsReminder(item, action));
++  if (!JSON_OBJECT(value)) return false;
++  if (typeof value.command === "string") {
++    const args = Array.isArray(value.args) ? value.args.filter((part): part is string => typeof part === "string") : [];
++    if (classifyHookCommand(value.command, { args }).action === action) return true;
++  }
++  return Object.values(value).some((item) => runsReminder(item, action));
+ }
+ 
+ function hookInvocation(
+@@ -47,8 +63,9 @@ function hookInvocation(
+     return {
+       hook: { type: "command", command: commandForAgentHook(scriptPath, platform) },
+       // A desktop-managed shim hook is the same job: a second hook beside it would run twice.
+-      references: (value) => referencesScriptPath(value, scriptPath) || invokesLauncherAction(value, launcherAction),
++      references: (value) => referencesScriptPath(value, scriptPath) || runsReminder(value, launcherAction),
+       invokes: (value) => invokesNodeScript(value, scriptPath),
++      atTarget: (hook) => invokesNodeScript(hook, scriptPath),
+     };
+   }
+   const shimPath = options.target.shimPath;
+@@ -59,8 +76,9 @@ function hookInvocation(
+     references: (value) =>
+       referencesScriptPath(value, shimPath) ||
+       referencesScriptPath(value, scriptPath) ||
+-      invokesLauncherAction(value, launcherAction, shimPath),
++      runsReminder(value, launcherAction),
+     invokes: (value) => invokesLauncherAction(value, launcherAction, shimPath, { agent, platform }),
++    atTarget: (hook) => invokesLauncherAction(hook, launcherAction, shimPath),
+   };
+ }
+ 
+@@ -102,6 +120,7 @@ export function compactSessionStartSpec(
+     expected: { matcher, hooks: [invocation.hook] },
+     label,
+     similar: invocation.references,
++    atTarget: invocation.atTarget,
+     equivalent: (value) => JSON_OBJECT(value) && value.matcher === matcher && invocation.invokes(value),
+   };
+ }
+@@ -119,6 +138,7 @@ export function preToolUseSpec(
+     expected: { matcher, hooks: [invocation.hook] },
+     label,
+     similar: invocation.references,
++    atTarget: invocation.atTarget,
+     equivalent: (value) => JSON_OBJECT(value) && value.matcher === matcher && invocation.invokes(value),
+   };
+ }
+@@ -134,6 +154,7 @@ export function getClaudeHookSpecs(options: AgentSetupLocation, platform: NodeJS
+       expected: simpleHook,
+       label: () => "Claude Stop hook",
+       similar: invocation.references,
++      atTarget: invocation.atTarget,
+       equivalent: invocation.invokes,
+     },
+     {
+@@ -144,6 +165,7 @@ export function getClaudeHookSpecs(options: AgentSetupLocation, platform: NodeJS
+       expected: simpleHook,
+       label: () => "Claude PreCompact hook",
+       similar: invocation.references,
++      atTarget: invocation.atTarget,
+       equivalent: invocation.invokes,
+     },
+     preToolUseSpec("claudePreToolUseHook", () => "Claude PreToolUse hook", CLAUDE_PRE_TOOL_USE_MATCHER, invocation),
+@@ -173,6 +195,7 @@ export function getCodexHookSpecs(options: AgentSetupLocation, platform: NodeJS.
+         compatibleMatchers.has(value.matcher) &&
+         invocation.references(value),
+       equivalent: (value) => JSON_OBJECT(value) && value.matcher === matcher && invocation.invokes(value),
++      atTarget: invocation.atTarget,
+       upgrade: (value) =>
+         JSON_OBJECT(value) && value.matcher === LEGACY_CODEX_POST_TOOL_USE_MATCHER && invocation.invokes(value)
+           ? { ...value, matcher }
+@@ -185,6 +208,7 @@ export function getCodexHookSpecs(options: AgentSetupLocation, platform: NodeJS.
+       expected: simpleHook,
+       label: () => "Codex Stop hook",
+       similar: invocation.references,
++      atTarget: invocation.atTarget,
+       equivalent: invocation.invokes,
+     },
+     {
+@@ -194,6 +218,7 @@ export function getCodexHookSpecs(options: AgentSetupLocation, platform: NodeJS.
+       expected: simpleHook,
+       label: () => "Codex UserPromptSubmit hook",
+       similar: invocation.references,
++      atTarget: invocation.atTarget,
+       equivalent: invocation.invokes,
+     },
+     preToolUseSpec("codexPreToolUseHook", () => "Codex PreToolUse hook", CODEX_PRE_TOOL_USE_MATCHER, invocation),
+diff --git a/packages/agent-setup/src/json-config.ts b/packages/agent-setup/src/json-config.ts
+index c7700371..27bee8c9 100644
+--- a/packages/agent-setup/src/json-config.ts
++++ b/packages/agent-setup/src/json-config.ts
+@@ -142,6 +142,73 @@ export function serializeJson(root: Record<string, unknown>, source: Buffer | nu
+   return Buffer.from(JSON.stringify(root, null, jsonIndent(source)).replaceAll("\n", newline) + ending, "utf8");
+ }
+ 
++type JsonEntryKind = JsonMutationSpec["kind"];
++
++/** The fields that point an adopted entry at Work Intelligence. Setup wrote these; every other field is the user's. */
++const POINTER_FIELDS: Record<JsonEntryKind, readonly string[]> = {
++  property: ["command", "args"],
++  "array-item": ["command", "shell"],
++};
++
++function samePointer(left: Record<string, unknown>, right: Record<string, unknown>, kind: JsonEntryKind): boolean {
++  return POINTER_FIELDS[kind].every((field) => equalValue(left[field], right[field]));
++}
++
++function setPointer(entry: Record<string, unknown>, from: Record<string, unknown>, kind: JsonEntryKind): void {
++  for (const field of POINTER_FIELDS[kind]) {
++    if (from[field] === undefined) delete entry[field];
++    else entry[field] = structuredClone(from[field]);
++  }
++}
++
++/** The entry itself for a property; for a hook group, the one hook the record holds. */
++function pointerHolder(expected: unknown): Record<string, unknown> | undefined {
++  const holder: unknown = JSON_OBJECT(expected) && Array.isArray(expected.hooks) ? expected.hooks[0] : expected;
++  return JSON_OBJECT(holder) ? holder : undefined;
++}
++
++function hooksIn(array: readonly unknown[]): Record<string, unknown>[] {
++  return array
++    .flatMap((item): unknown[] => (JSON_OBJECT(item) && Array.isArray(item.hooks) ? item.hooks : [item]))
++    .filter(JSON_OBJECT);
++}
++
++/**
++ * An adopted entry stays the user's: setup owns its pointer fields only. With E the record, F the file and D what this
++ * plan wants, all read on those fields: F = D is done, F = E is ours to point at D, and anything else is undecided here
++ * (undefined) and left to the ordinary rules.
++ */
++function planAdoptedEntry(
++  candidates: readonly Record<string, unknown>[],
++  entries: ManagedEntry[],
++  previous: ManagedEntry,
++  spec: JsonMutationSpec,
++): "settled" | "changed" | "ambiguous" | undefined {
++  const desired = pointerHolder(spec.expected);
++  const recorded = pointerHolder(previous.expected);
++  if (!desired || !recorded) return undefined;
++  const atTarget = spec.kind === "property" ? spec.equivalent : spec.atTarget;
++  const ours = candidates.filter((entry) => samePointer(entry, recorded, spec.kind));
++  const there = candidates.filter((entry) => samePointer(entry, desired, spec.kind) || atTarget?.(entry));
++  const away = ours.filter((entry) => !there.includes(entry));
++  const follow = (): void => {
++    const expected = structuredClone(previous.expected);
++    setPointer(pointerHolder(expected)!, desired, spec.kind);
++    if (!equalValue(expected, previous.expected)) setEntry(entries, { ...previous, expected } as ManagedEntry);
++  };
++  if (!away.length) {
++    if (ours.length) return "settled";
++    if (!there.some((entry) => samePointer(entry, desired, spec.kind))) return undefined;
++    follow();
++    return "settled";
++  }
++  const [only] = away;
++  if (!only || away.length > 1 || there.length > 0) return "ambiguous";
++  setPointer(only, desired, spec.kind);
++  follow();
++  return "changed";
++}
++
+ export function addJsonSpec(
+   root: Record<string, unknown>,
+   entries: ManagedEntry[],
+@@ -164,6 +231,10 @@ export function addJsonSpec(
+       setEntry(entries, { id: spec.id as "claudeMcp", kind: "json-property", expected: spec.expected });
+       return true;
+     }
++    if (previous?.adopted && JSON_OBJECT(current)) {
++      const step = planAdoptedEntry([current], entries, previous, spec);
++      if (step) return step === "changed";
++    }
+     if (equalValue(current, spec.expected)) {
+       if (previous?.kind === "json-property" && !equalValue(previous.expected, spec.expected)) {
+         setEntry(entries, { ...previous, expected: spec.expected });
+@@ -171,8 +242,6 @@ export function addJsonSpec(
+       return false;
+     }
+     if (previous?.kind === "json-property" && equalValue(current, previous.expected)) {
+-      // An adopted hand-written entry already points at the target and keeps its own extra keys.
+-      if (previous.adopted && spec.equivalent?.(current)) return false;
+       setPathValue(root, spec.path, spec.expected);
+       setEntry(entries, { id: spec.id as "claudeMcp", kind: "json-property", expected: spec.expected });
+       return true;
+@@ -203,6 +272,14 @@ export function addJsonSpec(
+     conflicts.push(SETUP_TEXT.notArray[language]({ label }));
+     return false;
+   }
++  if (previous?.adopted) {
++    const step = planAdoptedEntry(hooksIn(array), entries, previous, spec);
++    if (step === "ambiguous") {
++      conflicts.push(SETUP_TEXT.hookModifiedNoDuplicate[language]({ label }));
++      return false;
++    }
++    if (step) return step === "changed";
++  }
+   const exact = array.findIndex((item) => equalValue(item, spec.expected));
+   if (exact >= 0) {
+     if (previous?.kind === "json-array-item" && !equalValue(previous.expected, spec.expected)) {
+@@ -211,13 +288,8 @@ export function addJsonSpec(
+     return false;
+   }
+   if (previous?.kind === "json-array-item") {
+-    // An adopted hook that shares its group with the user's own hooks stays exactly as it is.
+-    if (previous.adopted && !array.some((item) => equalValue(item, previous.expected))) {
+-      if (findOwnedHook(array, previous.expected)) return false;
+-    }
+     const ownedIndex = array.findIndex((item) => equalValue(item, previous.expected));
+     if (ownedIndex >= 0) {
+-      if (previous.adopted && spec.similar?.(array[ownedIndex])) return false;
+       array.splice(ownedIndex, 1, spec.expected);
+       setEntry(entries, {
+         id: spec.id as ManagedEntry["id"],
+diff --git a/packages/agent-setup/src/types.ts b/packages/agent-setup/src/types.ts
+index 9bfe8e0b..fd8941a6 100644
+--- a/packages/agent-setup/src/types.ts
++++ b/packages/agent-setup/src/types.ts
+@@ -165,6 +165,8 @@ export interface JsonMutationSpec {
+   similar?: (value: unknown) => boolean;
+   // Kept as is and not recorded as setup-owned.
+   equivalent?: (value: unknown) => boolean;
++  /** Hooks only: runs this very target, in whatever form. */
++  atTarget?: (hook: unknown) => boolean;
+   upgrade?: (value: unknown) => unknown;
+ }
+ 
