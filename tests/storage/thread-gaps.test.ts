@@ -190,3 +190,48 @@ describe("what a thread's latest Session left unverified", () => {
     expect(cost(40) - cost(20)).toBeLessThan(20 * 100);
   });
 });
+
+describe("gaps of every stored shape, through a real export, edit and import", () => {
+  const SHAPES: Array<[string, unknown, string[]]> = [
+    ["a number", { status: "passed", gaps: 5 }, []],
+    ["a boolean", { status: "failed", gaps: true }, []],
+    ["a string", { status: "passed", gaps: "Not an array." }, []],
+    ["an array with other elements", { status: "passed", gaps: [1, "Read me.", null, "  ", { a: 1 }] }, ["Read me."]],
+    ["gaps without a status", { gaps: ["Nobody said."] }, []],
+    ["gaps of a state that cannot carry them", { status: "not_run", gaps: ["Ignored."] }, []],
+    ["gaps of work in progress", { status: "in_progress", gaps: ["Ignored."] }, []],
+    ["a failure with gaps", { status: "failed", gaps: ["Kept."] }, ["Kept."]],
+  ];
+
+  it.each(SHAPES)("answers every thread when the latest Session holds %s", (_, verification, expected) => {
+    const f = fixture({ onDisk: true });
+    const project = f.project("a");
+    const first = f.finalize(project, "one", { completedAt: at(0), files: ["a.ts"] });
+    const second = f.finalize(project, "two", { completedAt: at(1), files: ["a.ts"] });
+    f.store.linkSessions({ sessionId: second, relatedSessionId: first, relation: "continues", linked: true });
+    const other = f.finalize(project, "three", { completedAt: at(2), files: ["b.ts"] });
+    const fourth = f.finalize(project, "four", { completedAt: at(3), files: ["b.ts"] });
+    f.store.linkSessions({ sessionId: fourth, relatedSessionId: other, relation: "continues", linked: true });
+
+    const bundle = f.store.exportProjectData({ type: "project", projectId: project.id });
+    const edited = bundle.tables.sessions.find((row) => row.id === second)!;
+    edited.verification_json = JSON.stringify(verification);
+    const target = fixture({ onDisk: true });
+    const imported = target.store.importProjectData({
+      bundle,
+      remap: [{ from: project.root, to: target.project("a").root }],
+    });
+    target.store.updateProject(project.id, { status: "tracked" });
+    expect(imported.additions.sessions).toBe(4);
+
+    const list = target.store.listThreads();
+    if (list.outcome !== "threads_page") throw new Error(list.outcome);
+    expect(list.items).toHaveLength(2);
+    const thread = read(target, first);
+    expect(brief(thread.owed.items).filter(([, kind]) => kind === "gap")).toEqual(
+      expected.map((gap) => [second, "gap", gap]),
+    );
+    expect(brief(owed(target, first))).toEqual(brief(thread.owed.items));
+    expect(thread.thread.owedCount).toBe(thread.owed.items.length);
+  });
+});

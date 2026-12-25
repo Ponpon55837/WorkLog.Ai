@@ -180,9 +180,11 @@ const owes = (spec: Spec) => {
   return (status !== null && status !== "passed" ? 1 : 0) + (spec.pending ?? 0) + (spec.items ?? 0);
 };
 
-/** What the latest also owes: each thing its verification left unverified. */
-const gapsOwed = (thread: TruthThread, spec: Spec) =>
-  spec === thread.visible.at(-1) && spec.verification !== null ? (spec.gaps ?? 0) : 0;
+/** What the latest also owes: each thing a pass or a failure left unverified; no other state carries gaps. */
+const gapsOwed = (thread: TruthThread, spec: Spec) => {
+  const carries = spec.verification === undefined || spec.verification === "passed" || spec.verification === "failed";
+  return spec === thread.visible.at(-1) && carries ? (spec.gaps ?? 0) : 0;
+};
 
 function truthLayer(specs: readonly Spec[], links: readonly Link[], thread: TruthThread, spec: Spec): number {
   if (spec === thread.visible[0] || spec === thread.visible.at(-1)) return 0;
