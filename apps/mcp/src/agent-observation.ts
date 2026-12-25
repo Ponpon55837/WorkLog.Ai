@@ -9,6 +9,7 @@ import {
   mcpContractFingerprint,
   SELFTEST_CLIENT_NAME,
 } from "@work-intelligence/shared/mcp-contract-fingerprint";
+import { sliceWholeCharacters } from "@work-intelligence/shared";
 
 export interface AgentObservation {
   clientName: string;
@@ -43,7 +44,7 @@ const MAX_FIELD_LENGTH = 100;
 const MAX_CLIENTS = 16;
 
 function boundedText(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value.slice(0, MAX_FIELD_LENGTH) : undefined;
+  return typeof value === "string" && value.length > 0 ? sliceWholeCharacters(value, 0, MAX_FIELD_LENGTH) : undefined;
 }
 
 function resultOf(message: JSONRPCMessage): Record<string, unknown> | undefined {

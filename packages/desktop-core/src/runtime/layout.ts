@@ -5,6 +5,7 @@ import { isMissingError } from "../internal/error-code.js";
 import { RuntimeError } from "./errors.js";
 import { isRuntimeId } from "./manifest.js";
 import { RUNTIME_TEXT, localized } from "./runtime-text.js";
+import { sliceWholeCharacters } from "@work-intelligence/shared";
 
 export const CURRENT_FILE_NAME = RUNTIME_CURRENT_FILE_NAME;
 export const BIN_DIRECTORY_NAME = "bin";
@@ -109,7 +110,7 @@ export async function readCurrentRuntimeId(root: string): Promise<string> {
     throw new RuntimeError("RUNTIME_POINTER_INVALID", localized("pointerContent"), {
       file: pointer,
       expected: localized("pointerExpected"),
-      actual: JSON.stringify(text.slice(0, 80)),
+      actual: JSON.stringify(sliceWholeCharacters(text, 0, 80)),
     });
   }
   return id;

@@ -1,3 +1,5 @@
+import { sliceWholeCharacters } from "@work-intelligence/shared";
+
 export class LineRingBuffer {
   private readonly slots: string[];
   private readonly maxLineLength: number;
@@ -11,7 +13,8 @@ export class LineRingBuffer {
   }
 
   push(line: string): void {
-    this.slots[this.next] = line.length > this.maxLineLength ? `${line.slice(0, this.maxLineLength)}…` : line;
+    this.slots[this.next] =
+      line.length > this.maxLineLength ? `${sliceWholeCharacters(line, 0, this.maxLineLength)}…` : line;
     this.next = (this.next + 1) % this.slots.length;
     this.size = Math.min(this.size + 1, this.slots.length);
   }

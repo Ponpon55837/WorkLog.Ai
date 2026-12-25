@@ -6,6 +6,7 @@ import { RuntimeError } from "./errors.js";
 import { CURRENT_FILE_NAME, LAUNCH_FILE_NAME } from "./layout.js";
 import { isRuntimeId, type RuntimeManifest } from "./manifest.js";
 import { RUNTIME_TEXT, localized } from "./runtime-text.js";
+import { sliceWholeCharacters } from "@work-intelligence/shared";
 
 export interface LaunchConsistencyInput {
   readonly language: DisplayLanguage;
@@ -28,7 +29,7 @@ export function parseLaunchFile(text: string): string {
       (language) => RUNTIME_TEXT.launchFileLines[language](LAUNCH_FILE_NAME),
       {
         file: LAUNCH_FILE_NAME,
-        actual: JSON.stringify(text.slice(0, 80)),
+        actual: JSON.stringify(sliceWholeCharacters(text, 0, 80)),
       },
     );
   }
@@ -41,7 +42,7 @@ export function parsePointerText(text: string): string {
     throw new RuntimeError("RUNTIME_POINTER_INVALID", localized("pointerContent"), {
       file: CURRENT_FILE_NAME,
       expected: localized("pointerExpected"),
-      actual: JSON.stringify(text.slice(0, 80)),
+      actual: JSON.stringify(sliceWholeCharacters(text, 0, 80)),
     });
   }
   return id;

@@ -15,6 +15,7 @@ import {
   type KeysetSpec,
 } from "./query/keyset.js";
 import { PROJECT_NAME_SQL } from "./query/single-candidate.js";
+import { sliceWholeCharacters } from "@work-intelligence/shared";
 
 export type RequestRow = {
   id: string;
@@ -95,7 +96,7 @@ export function toRequest(row: RequestRow): OutstandingCleanupRequest {
   return {
     id: row.id,
     projectId: row.project_id,
-    projectName: row.project_name.slice(0, 160),
+    projectName: sliceWholeCharacters(row.project_name, 0, 160),
     ...(row.project_name.length > 160 ? { projectNameTruncated: true } : {}),
     status: row.status,
     requestedAt: row.requested_at,

@@ -48,7 +48,7 @@ import type {
   ReportSynthesisContextFrame,
   WorkSessionRecord,
 } from "@work-intelligence/core";
-import { nowIso } from "@work-intelligence/shared";
+import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
 import { advancedAtSql } from "./version-rank.js";
 import { reportPeriods, reportPeriodsFromCalendar, type StoredReportCalendar } from "./report-service.js";
 import { reportSources } from "./report-source-evidence.js";
@@ -1141,7 +1141,7 @@ export class ReportSynthesisService {
         if (remainingCharacters <= 0) {
           return [];
         }
-        const content = snapshot.content.slice(0, remainingCharacters);
+        const content = sliceWholeCharacters(snapshot.content, 0, remainingCharacters);
         remainingCharacters -= content.length;
         return [
           {

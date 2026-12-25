@@ -14,6 +14,7 @@ import {
   type FileIdentity,
 } from "@work-intelligence/shared/file-identity";
 import { readOnlyTableExists, readSchemaVersion, type ReadOnlySqliteDatabase } from "./database-inspection.js";
+import { sliceWholeCharacters } from "@work-intelligence/shared";
 
 export interface DatabaseIdentity {
   realPath: string;
@@ -179,7 +180,7 @@ function readProjectNames(database: ReadOnlySqliteDatabase): string[] | undefine
     return undefined;
   }
   return rows
-    .map((row) => (typeof row.name === "string" ? row.name.slice(0, PREVIEW_PROJECT_NAME_LENGTH) : ""))
+    .map((row) => (typeof row.name === "string" ? sliceWholeCharacters(row.name, 0, PREVIEW_PROJECT_NAME_LENGTH) : ""))
     .filter((name) => name.length > 0);
 }
 

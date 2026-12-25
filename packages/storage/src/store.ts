@@ -261,7 +261,7 @@ import type {
   AnswerBudget,
   SessionNotFoundResult,
 } from "@work-intelligence/core";
-import { nowIso, serverClock, truncateText } from "@work-intelligence/shared";
+import { nowIso, serverClock, truncateText, sliceWholeCharacters } from "@work-intelligence/shared";
 import {
   canonicalizeProjectRoot,
   createProjectPathResolver,
@@ -3774,7 +3774,7 @@ export class WorkIntelligenceStore {
       }
       const masked = redactText(file.text);
       return {
-        content: masked.value.slice(0, 200_000),
+        content: sliceWholeCharacters(masked.value, 0, 200_000),
         sourcePath: input.handoffPath,
         redactions: masked.redactions,
       };

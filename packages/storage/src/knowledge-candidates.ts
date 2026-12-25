@@ -47,7 +47,7 @@ import {
   SERVER_STATUS_RESERVE,
   WIDEST_INTEGER,
 } from "@work-intelligence/core";
-import { nowIso, truncateAtCodeUnitLimit } from "@work-intelligence/shared";
+import { nowIso, truncateAtCodeUnitLimit, sliceWholeCharacters } from "@work-intelligence/shared";
 import { DataRevisionCache } from "./data-revision-cache.js";
 import { readCandidatePage } from "./knowledge-candidate-pages.js";
 import {
@@ -466,9 +466,7 @@ function toEntry(status: ExistingKnowledgeStatus, row: TitleRow): ExistingKnowle
 }
 
 function shortenTitle(title: string): string {
-  const cut = title.slice(0, EXISTING_TITLE_LIMIT);
-  const last = cut.charCodeAt(cut.length - 1);
-  return title.length > EXISTING_TITLE_LIMIT && last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
+  return sliceWholeCharacters(title, 0, EXISTING_TITLE_LIMIT);
 }
 
 /**
