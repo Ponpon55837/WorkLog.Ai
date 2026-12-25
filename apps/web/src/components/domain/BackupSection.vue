@@ -749,14 +749,14 @@ onBeforeUnmount(() => {
 
 .backup-section__time {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
 .backup-section__folder-status {
   max-width: 14rem;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   text-align: right;
 }
 
@@ -807,7 +807,7 @@ onBeforeUnmount(() => {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg-inset);
+  background: var(--bg-canvas);
 }
 
 .backup-section__command code {
@@ -856,7 +856,7 @@ onBeforeUnmount(() => {
   padding: var(--space-4);
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius);
-  background: var(--bg-subtle);
+  background: var(--bg-canvas);
 }
 
 .transfer-drop.is-dragging {

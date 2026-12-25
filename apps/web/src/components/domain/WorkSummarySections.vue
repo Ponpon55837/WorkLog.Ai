@@ -68,7 +68,7 @@ function statusOf(section: keyof WorkSummarySections, index: number): NextStepSt
 
 .work-summary__key {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 
@@ -87,7 +87,7 @@ function statusOf(section: keyof WorkSummarySections, index: number): NextStepSt
 }
 
 .work-summary__section li::marker {
-  color: var(--fg-subtle);
+  color: var(--fg-muted);
 }
 
 .work-summary__empty {

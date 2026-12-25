@@ -200,7 +200,7 @@ function openFeedbackSession(sessionId: string): void {
 
 .history__feedback-list time {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .history__feedback-list li > time:last-child {
@@ -230,7 +230,7 @@ function openFeedbackSession(sessionId: string): void {
   align-items: center;
   gap: var(--space-2);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .history__fields {
@@ -258,7 +258,7 @@ function openFeedbackSession(sessionId: string): void {
 
 .history__snapshot-label {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .history__snapshot p {

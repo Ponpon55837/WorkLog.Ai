@@ -525,12 +525,12 @@ onBeforeUnmount(() => cleanupStore.setActive(false));
 }
 .outstanding-cleanup__hint {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .outstanding-cleanup__summary {
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 p.outstanding-cleanup__hint {
   margin: 0 0 var(--space-3);
@@ -561,7 +561,7 @@ p.outstanding-cleanup__hint {
   min-width: 0;
 }
 .outstanding-cleanup__body .is-selected {
-  background: var(--bg-subtle);
+  background: var(--bg-canvas);
 }
 .outstanding-cleanup__proposal {
   align-items: center;

@@ -319,7 +319,7 @@ watch(decisions, settleFocus, { flush: "post" });
 
 .agent-decisions__meta {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .agent-decisions__text {

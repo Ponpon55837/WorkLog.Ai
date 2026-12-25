@@ -393,7 +393,7 @@ defineExpose({ reveal });
   padding: var(--space-2) var(--space-4);
   margin: 0;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
@@ -436,9 +436,9 @@ defineExpose({ reveal });
 .attention__more {
   padding: var(--space-2) var(--space-4) var(--space-2) var(--space-6);
   border-top: 1px solid var(--border-muted);
-  background: var(--bg-subtle);
+  background: var(--bg-canvas);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 @media (max-width: 639px) {

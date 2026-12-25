@@ -36,7 +36,7 @@ const emit = defineEmits<{ overturn: [] }>();
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border-muted);
   border-radius: var(--radius);
-  background: var(--bg-subtle);
+  background: var(--bg-canvas);
 }
 
 .agent-review-verdict__head {
@@ -45,7 +45,7 @@ const emit = defineEmits<{ overturn: [] }>();
   align-items: center;
   gap: var(--space-2);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .agent-review-verdict__overturn {

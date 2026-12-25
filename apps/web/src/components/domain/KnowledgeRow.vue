@@ -241,7 +241,7 @@ const actions = computed(() => [
 .knowledge-row__meta {
   margin-top: var(--space-2);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 /* Elements carrying a tooltip (e.g. <time title>) sit above the stretched link so hover still works. */
@@ -260,7 +260,7 @@ const actions = computed(() => [
 .knowledge-row__note {
   margin-top: var(--space-1);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   line-height: 1.6;
 }
 
@@ -317,7 +317,7 @@ const actions = computed(() => [
   margin-top: var(--space-1);
   padding: 0;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   line-height: 1.6;
   list-style: none;
 }
@@ -328,12 +328,12 @@ const actions = computed(() => [
   gap: 0 var(--space-3);
   margin-top: var(--space-1);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .knowledge-row__ref {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 

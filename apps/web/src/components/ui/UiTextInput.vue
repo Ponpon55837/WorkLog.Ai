@@ -80,8 +80,8 @@ defineExpose({ focus: () => input.value?.focus() });
 }
 
 .ui-text-input:focus-within {
-  border-color: var(--accent-emphasis);
-  box-shadow: inset 0 0 0 1px var(--accent-emphasis);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .ui-text-input input {
@@ -98,7 +98,7 @@ defineExpose({ focus: () => input.value?.focus() });
 }
 
 .ui-text-input input::placeholder {
-  color: var(--fg-subtle);
+  color: var(--fg-muted);
 }
 
 .ui-text-input input.mono {

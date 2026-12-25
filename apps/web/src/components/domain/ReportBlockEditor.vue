@@ -220,7 +220,7 @@ defineExpose({ open });
 }
 .report-editor__original {
   padding: var(--space-3);
-  background: var(--bg-inset);
+  background: var(--bg-canvas);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }

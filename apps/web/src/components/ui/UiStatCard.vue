@@ -87,7 +87,7 @@ const emit = defineEmits<{ select: [] }>();
 
 .ui-stat--action:hover {
   border-color: var(--border-strong);
-  background: color-mix(in srgb, var(--bg-hover) 55%, var(--bg-surface));
+  background: color-mix(in srgb, var(--bg-muted) 55%, var(--bg-surface));
 }
 
 /* The button's hit area covers the whole card, so the value and foot are clickable too. */
@@ -149,7 +149,7 @@ const emit = defineEmits<{ select: [] }>();
 }
 
 .ui-stat__delta {
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 
@@ -166,7 +166,7 @@ const emit = defineEmits<{ select: [] }>();
 .ui-stat__foot {
   margin-top: var(--space-1);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 /* Chart card: text on the left, the slotted chart bottom-aligned on the right. */

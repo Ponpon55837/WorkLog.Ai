@@ -127,7 +127,7 @@ const cacheMultiple = computed(() =>
 .usage-composition__note {
   margin: var(--space-4) 0 0;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 /* Contains the sr-only header so it cannot reach past <main> and scroll the whole document. */
