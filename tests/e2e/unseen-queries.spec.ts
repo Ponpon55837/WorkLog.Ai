@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { goToPage } from "./helpers/nav.js";
 
 type AppRoot = Element & {
   __vue_app__: { config: { globalProperties: { $pinia: { _s: Map<string, unknown> } } } };
@@ -35,7 +36,7 @@ test("reads the Knowledge candidates only while the Knowledge page is open", asy
   await expect(page.locator('[data-page="knowledge"]')).toBeVisible();
   expect((await readsOfOneRefresh(page)).filter(isCandidateList)).not.toEqual([]);
 
-  await page.getByTestId("nav-usage").click();
+  await goToPage(page, "zh-TW", "usage");
   await expect(page.locator('[data-page="usage"]')).toBeVisible();
   expect((await readsOfOneRefresh(page)).filter(isCandidateList)).toEqual([]);
 });
@@ -52,7 +53,7 @@ test("reads a graph path only while the graph page is open", async ({ page }) =>
   await asked;
   expect((await readsOfOneRefresh(page)).filter(isGraphPath)).toHaveLength(1);
 
-  await page.getByTestId("nav-usage").click();
+  await goToPage(page, "zh-TW", "usage");
   await expect(page.locator('[data-page="usage"]')).toBeVisible();
   expect((await readsOfOneRefresh(page)).filter(isGraphPath)).toEqual([]);
 });

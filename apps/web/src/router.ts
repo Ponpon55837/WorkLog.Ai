@@ -1,12 +1,9 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
 import type { MessageKey } from "./i18n";
 
-export type NavGroup = "work" | "knowledge" | "manage";
-
 declare module "vue-router" {
   interface RouteMeta {
     title?: MessageKey;
-    group?: NavGroup;
     navLabel?: MessageKey;
   }
 }
@@ -17,20 +14,20 @@ const routes: RouteRecordRaw[] = [
     path: "/dashboard",
     name: "dashboard",
     component: () => import("./views/DashboardView.vue"),
-    meta: { title: "nav.workOverview", navLabel: "common.overview", group: "work" },
+    meta: { title: "nav.workOverview", navLabel: "common.overview" },
   },
   {
     path: "/sessions/:tab?",
     name: "sessions",
     component: () => import("./views/SessionsView.vue"),
-    meta: { title: "common.workHistory", navLabel: "common.workHistory", group: "work" },
+    meta: { title: "common.workHistory", navLabel: "common.workHistory" },
   },
   { path: "/worklog", redirect: (to) => ({ path: "/sessions", query: to.query }) },
   {
     path: "/reports/:tab?",
     name: "reports",
     component: () => import("./views/ReportsView.vue"),
-    meta: { title: "nav.workReports", navLabel: "nav.workReports", group: "work" },
+    meta: { title: "nav.workReports", navLabel: "nav.workReports" },
   },
   {
     path: "/knowledge/:tab?",
@@ -39,7 +36,6 @@ const routes: RouteRecordRaw[] = [
     meta: {
       title: "common.workKnowledge",
       navLabel: "common.workKnowledge",
-      group: "knowledge",
     },
   },
   {
@@ -49,7 +45,6 @@ const routes: RouteRecordRaw[] = [
     meta: {
       title: "nav.workGraph",
       navLabel: "nav.workGraph",
-      group: "knowledge",
     },
   },
   { path: "/projects/backups", redirect: (to) => ({ path: "/projects/backup", query: to.query, hash: to.hash }) },
@@ -61,19 +56,19 @@ const routes: RouteRecordRaw[] = [
     path: "/projects/:tab?",
     name: "projects",
     component: () => import("./views/ProjectsView.vue"),
-    meta: { title: "nav.projects", navLabel: "nav.projects", group: "manage" },
+    meta: { title: "nav.projects", navLabel: "nav.projects" },
   },
   {
     path: "/system-status",
     name: "system-status",
     component: () => import("./views/SystemStatusView.vue"),
-    meta: { title: "nav.systemStatus", navLabel: "nav.systemStatus", group: "manage" },
+    meta: { title: "nav.systemStatus", navLabel: "nav.systemStatus" },
   },
   {
     path: "/usage",
     name: "usage",
     component: () => import("./views/UsageView.vue"),
-    meta: { title: "nav.usage", navLabel: "nav.usage", group: "manage" },
+    meta: { title: "nav.usage", navLabel: "nav.usage" },
   },
   { path: "/:pathMatch(.*)*", redirect: "/dashboard" },
 ];

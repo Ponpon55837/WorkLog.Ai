@@ -227,7 +227,8 @@ onBeforeUnmount(stopResize);
 }
 
 .ui-side-panel--docked {
-  top: var(--header-height);
+  top: var(--shell-top-height);
+  bottom: var(--shell-bottom-height);
   z-index: 30;
 }
 

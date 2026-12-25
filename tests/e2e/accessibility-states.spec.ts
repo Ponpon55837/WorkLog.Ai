@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { navMenu } from "./helpers/nav.js";
 import { filterSelect } from "./helpers/filter-select.js";
-import { LANGUAGE_NAMES, textIn, type Locale, type MessageKey } from "./helpers/i18n.js";
+import { textIn, type Locale, type MessageKey } from "./helpers/i18n.js";
 
 // Unique per module load: a failed test restarts the worker and re-runs beforeAll against the same server, so fixed names would be seeded twice.
 const runId = randomUUID().slice(0, 8);
@@ -224,11 +225,12 @@ for (const locale of locales) {
       const actionMenuScope = '.ui-action-menu__panel, .ui-action-menu__trigger[aria-expanded="true"]';
       const dateMenuScope = '.ui-date-range__panel, .ui-date-range__trigger[aria-expanded="true"]';
       await page.goto("/dashboard");
-      await page.getByRole("banner").getByRole("button", { name: LANGUAGE_NAMES[locale] }).click();
-      await expect(page.getByRole("menuitemradio").first()).toBeVisible();
-      await expectNoSeriousViolations(page, `${locale} language menu`, actionMenuScope);
+      // The language menu left with the top bar; the Manage menu of the navigation is the one every page has.
+      await navMenu(page, locale, "nav.manage").click();
+      await expect(page.getByRole("menuitem").first()).toBeVisible();
+      await expectNoSeriousViolations(page, `${locale} manage menu`, actionMenuScope);
       await page.keyboard.press("Escape");
-      await expect(page.getByRole("menuitemradio").first()).toBeHidden();
+      await expect(page.getByRole("menuitem").first()).toBeHidden();
 
       await page.goto("/sessions");
       const filters = page.getByRole("main");
@@ -252,15 +254,16 @@ for (const locale of locales) {
       await expectNoSeriousViolations(page, `${locale} Reports date menu`, dateMenuScope);
     });
 
-    test(`has no critical or serious axe violations in the mobile sidebar drawer ${locale} @accessibility`, async ({
+    test(`has no critical or serious axe violations in the mobile bottom navigation ${locale} @accessibility`, async ({
       page,
     }) => {
       await page.setViewportSize({ width: 375, height: 812 });
       await page.goto("/dashboard");
-      await page.getByRole("button", { name: textIn(locale, "layout.openMainMenu") }).click();
       const navigation = page.getByRole("navigation", { name: textIn(locale, "layout.mainMenu") });
       await expect(navigation).toBeVisible();
-      await expectNoSeriousViolations(page, `${locale} mobile sidebar drawer`);
+      await navMenu(page, locale, "nav.more").click();
+      await expect(page.getByRole("menuitem").first()).toBeVisible();
+      await expectNoSeriousViolations(page, `${locale} mobile bottom navigation`);
     });
   });
 }
