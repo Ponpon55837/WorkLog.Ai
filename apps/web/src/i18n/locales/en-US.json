@@ -226,6 +226,9 @@
     "couldNotBackUpBeforeSessionDeletion": "Could not create and verify the pre-deletion backup, so the Session was not deleted. Make sure the database is writable and try again.",
     "sessionDeletionDidNotFinish": "The deletion did not finish; the Session is kept and the pre-deletion backup still exists.",
     "knowledgePageNotFoundRefresh": "This Knowledge page was not found. Refresh and try again.",
+    "knowledgePageSectionMoved": "The page changed after your search and the section could not be found. It opened at the top.",
+    "knowledgePageGone": "This Knowledge page was deleted, or its project is no longer tracked.",
+    "knowledgePageNotListed": "This Knowledge page is not in the current list. It may be deleted, in a project that is no longer tracked, or outside the current project filter.",
     "defaultKnowledgePagesCannotBeDeleted": "Default Knowledge pages cannot be deleted.",
     "gitSourceNotCheckout": "The chosen folder is not a Git checkout that can be read.",
     "gitSourceNotContaining": "The project folder is not inside the chosen Git checkout.",
@@ -1089,8 +1092,12 @@
     "open": "open ·",
     "pages": "Pages",
     "preferences": "Preferences",
-    "searchSessionsKnowledgeOrPages": "Search Sessions, Knowledge or pages…",
+    "searchSessionsKnowledgeOrPages": "Search Sessions, Knowledge, Knowledge pages or app pages…",
     "searching": "Searching Sessions and Knowledge…",
+    "searchingKnowledgePages": "Searching Knowledge pages…",
+    "knowledgePagesPartial": "Too many Knowledge pages to check them all. A less common word checks more of them.",
+    "sourceFailed": "The {source} search failed. Other results are not affected. Change the words to try again.",
+    "sourceNotice": "{source}: {notice}",
     "select": "select ·"
   },
   "projects": {

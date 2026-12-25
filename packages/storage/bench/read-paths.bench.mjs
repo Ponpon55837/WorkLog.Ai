@@ -2254,6 +2254,13 @@ try {
         throw new Error("Agent read stats must cover the seeded tools");
       return result;
     },
+    // Last: a case between others moves the logical clock of those after it, and their results with it.
+    "searchKnowledgePages (words in page text)": () => {
+      const result = benchStore.searchKnowledgePages({ q: "synthetic digest" });
+      if (!result.items.length || result.completeness.state !== "complete")
+        throw new Error("The page search benchmark must find the seeded pages completely.");
+      return result;
+    },
   };
 
   const projectDataBundle = benchStore.exportProjectData({ type: "all" });

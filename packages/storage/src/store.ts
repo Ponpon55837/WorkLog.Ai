@@ -204,6 +204,8 @@ import type {
   KnowledgePageContextResult,
   KnowledgePageListQuery,
   KnowledgePageListResult,
+  KnowledgePageSearchQuery,
+  KnowledgePageSearchResult,
   KnowledgePageVersionCountResult,
   KnowledgePageVersionListResult,
   KnowledgePageVersionResult,
@@ -369,6 +371,7 @@ import { ReportPresentationService } from "./report-presentation-service.js";
 import { RelatedWorkService } from "./related-work-service.js";
 import type { FileHistoryQuery, FileHistoryQueryResult, RelatedWorkResult } from "@work-intelligence/core";
 import { AttentionService } from "./attention-service.js";
+import { searchKnowledgePages } from "./knowledge-page-search.js";
 import { KnowledgePageService } from "./knowledge-page-service.js";
 import { KnowledgePageDeletionService } from "./knowledge-page-deletion-service.js";
 import { findKnowledgeToReview } from "./knowledge-review-hint.js";
@@ -2076,6 +2079,11 @@ export class WorkIntelligenceStore {
     source: Exclude<OutstandingItemEventSource, "migration"> = "web",
   ): UpdateOutstandingItemStatusResult {
     return this.outstandingItems.updateStatus(itemId, status, source);
+  }
+
+  /** Text search over the current version of every tracked project's Knowledge pages. */
+  public searchKnowledgePages(query: KnowledgePageSearchQuery): KnowledgePageSearchResult {
+    return searchKnowledgePages(this.db, query.q);
   }
 
   public listKnowledgePages(query: KnowledgePageListQuery = {}): KnowledgePageListResult {

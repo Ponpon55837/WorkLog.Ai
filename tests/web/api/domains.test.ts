@@ -171,6 +171,7 @@ describe("domain API factories", () => {
       reviewStatus: "confirmed",
     });
     await api.listKnowledgePages("/projects/a");
+    await api.searchKnowledgePages("harbour ropes");
     await api.requestKnowledgePageUpdate({ projectRoot: "/projects/a", slug: "pitfalls" });
     await api.updateKnowledgePage({
       pageId: "page/1",
@@ -197,7 +198,10 @@ describe("domain API factories", () => {
     await api.getSystemStatus();
     await api.pickFolder();
 
-    expect(calls).toHaveLength(64);
+    expect(calls).toHaveLength(65);
+    expect(calls.find((call) => call.url.pathname === "/api/knowledge-pages/search")?.url.searchParams.get("q")).toBe(
+      "harbour ropes",
+    );
     const state = calls.find((call) => call.url.pathname === "/api/reports/synthesis-state");
     expect(state?.url.searchParams.get("timeZone")).toBeTruthy();
     expect(state?.url.searchParams.get("projectId")).toBe("project/1");
