@@ -206,6 +206,8 @@ interface DocAccumulator {
   structuredTerms: Set<number>;
   pathScore: number;
   matchedPaths: Set<string>;
+  /** Set once the record is ranked as a match: whether it is a "high" one. */
+  high?: boolean;
 }
 
 interface RankedDoc {
@@ -228,7 +230,43 @@ export interface RecallOptions {
   limit: number;
   extraPathKnowledge?: number;
   knowledgeConfidenceLimit?: number;
+  /** The best this many of each type are among the hits, past the limit when the other type fills it. */
+  floorPerType?: number;
 }
+
+/**
+ * What matched a read, without a list of it: the counts, and lookups into the ranking itself. The ranking is private,
+ * so two reads of the same data compare equal although their scores age with the clock.
+ */
+class RankedMatches {
+  /** Every record the read reached, by `docKey`; `high` is set on the ones that matched. */
+  readonly #docs: ReadonlyMap<string, DocAccumulator>;
+  /** The matches, best first. */
+  readonly #ordered: RankedDoc[];
+
+  public constructor(
+    public readonly totals: MatchTotals,
+    /** The hits that are there only for `floorPerType`. */
+    public readonly floor: Set<string>,
+    docs: ReadonlyMap<string, DocAccumulator>,
+    ordered: RankedDoc[],
+  ) {
+    this.#docs = docs;
+    this.#ordered = ordered;
+  }
+
+  /** Whether this record matched, and if so whether it counts as a "high" confidence hit; undefined when it did not. */
+  public strength(type: DocType, id: string): boolean | undefined {
+    return this.#docs.get(docKey(type, id))?.high;
+  }
+
+  /** The matches of a type, best first. */
+  public *ids(type: DocType): Iterable<string> {
+    for (const { doc } of this.#ordered) if (doc.type === type) yield doc.id;
+  }
+}
+
+type MatchTotals = Record<DocType, { count: number; high: number }>;
 
 export interface ExtraPathKnowledge {
   id: string;
@@ -244,6 +282,8 @@ export interface WeightedPathKnowledge extends ExtraPathKnowledge {
 
 export interface RecallComputation {
   hits: RecallHit[];
+  /** Absent while the index cannot be read. */
+  matches?: RankedMatches;
   extraPathKnowledge?: ExtraPathKnowledge[];
   confidence: RecallConfidence;
   knowledgeConfidence: RecallConfidence;
@@ -423,7 +463,7 @@ export class SearchRepository {
   }
 
   private recallRows(options: RecallOptions, index: Completeness, behind: boolean): RecallComputation {
-    const { words, terms, termsTruncated, idf, docs, ranked, pathScanSkipped, appliesToScan } = this.rank(
+    const { words, terms, termsTruncated, idf, docs, ranked, pathScanSkipped, appliesToScan, totals } = this.rank(
       options,
       behind,
     );
@@ -431,9 +471,12 @@ export class SearchRepository {
       .map((term, index) => ({ term, idf: idf[index] ?? 0 }))
       .sort((left, right) => right.idf - left.idf)
       .map((entry) => entry.term);
-    const selected = this.preferKnowledgeOverSource(
-      this.reserveKnowledgeSlots(this.preferContinuations(ranked), options.limit),
-    );
+    const ordered = this.preferContinuations(ranked);
+    const page = this.reserveKnowledgeSlots(ordered, options.limit);
+    const floor = this.belowFloor(ordered, page, options.floorPerType ?? 0);
+    // Floor records stay behind the page, so none outranks a page record of its type and each gives way first.
+    const selected = [...this.preferKnowledgeOverSource(page), ...floor];
+    const matches = new RankedMatches(totals, new Set(floor.map((entry) => entry.doc.id)), docs, ordered);
     const returned = selected.flatMap((entry) => {
       const hit = this.toHit(entry.doc, entry.score, excerptTerms);
       return hit ? [{ entry, hit }] : [];
@@ -454,6 +497,7 @@ export class SearchRepository {
     const termHits = countTermHits(words, terms, docs.values());
     return {
       hits,
+      matches,
       ...(extraPathKnowledge.length > 0 ? { extraPathKnowledge } : {}),
       confidence,
       knowledgeConfidence,
@@ -731,6 +775,7 @@ export class SearchRepository {
     idf: number[];
     docs: Map<string, DocAccumulator>;
     ranked: RankedDoc[];
+    totals: MatchTotals;
     appliesToScan: ScanCompleteness;
     pathScanSkipped: number;
   } {
@@ -760,6 +805,7 @@ export class SearchRepository {
           structuredTerms: new Set(),
           pathScore: 0,
           matchedPaths: new Set(),
+          high: undefined,
         };
         docs.set(key, doc);
       }
@@ -821,9 +867,15 @@ export class SearchRepository {
           entry.score > 0 &&
           (entry.doc.matchedPaths.size > 0 || entry.coverage >= MIN_QUERY_COVERAGE || bestSynonymScore(entry.doc) > 0),
       )
-      .filter((entry) => !behind || this.isCurrentDocument(entry.doc.type, entry.doc.id, entry.doc.projectId))
-      .sort(compareRanked);
-    return { words, terms, termsTruncated, idf, docs, ranked, appliesToScan, pathScanSkipped };
+      .filter((entry) => !behind || this.isCurrentDocument(entry.doc.type, entry.doc.id, entry.doc.projectId));
+    const totals: MatchTotals = { session: { count: 0, high: 0 }, knowledge: { count: 0, high: 0 } };
+    for (const entry of ranked) {
+      entry.doc.high = isConfidentEntry(entry);
+      totals[entry.doc.type].count += 1;
+      if (entry.doc.high) totals[entry.doc.type].high += 1;
+    }
+    ranked.sort(compareRanked);
+    return { words, terms, termsTruncated, idf, docs, ranked, totals, appliesToScan, pathScanSkipped };
   }
 
   /** Present, not voided and still of the project its indexed rows say. */
@@ -904,6 +956,29 @@ export class SearchRepository {
       }
     }
     return [...kept, ...promoted];
+  }
+
+  private belowFloor(ordered: RankedDoc[], page: RankedDoc[], floor: number): RankedDoc[] {
+    if (floor === 0) return [];
+    const onPage = new Set(page);
+    return (["session", "knowledge"] as const).flatMap((type) =>
+      ordered
+        .filter((entry) => entry.doc.type === type)
+        .slice(0, floor)
+        .filter((entry) => !onPage.has(entry)),
+    );
+  }
+
+  /** The titles of these records, for the pointers to matches an answer left out. */
+  public titlesOf(type: DocType, ids: string[]): Map<string, string> {
+    if (type === "knowledge") return this.knowledgeTitles(ids);
+    return new Map(
+      (
+        this.db
+          .prepare(`SELECT s.id, s.title FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`)
+          .all(idListJson(ids)) as Array<{ id: string; title: string }>
+      ).map((row) => [row.id, row.title]),
+    );
   }
 
   private preferKnowledgeOverSource<T extends { doc: { type: DocType; id: string } }>(selected: T[]): T[] {
