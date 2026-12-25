@@ -6,23 +6,30 @@ export function withRewriteNote(message: string, fileRewritten: boolean): string
   return fileRewritten ? message : `${message} ${t("common.databaseFileNotRewritten")}`;
 }
 
+export function formatTimeOfDay(value: string): string {
+  return new Intl.DateTimeFormat(intlLocale(), { hour: "numeric", minute: "2-digit" }).format(new Date(value));
+}
+
 /**
- * A date with its year, month or day in words. In Chinese the numbers are set off from those words (「12 月 25 日」),
- * which `Intl` does not do; every such date goes through here.
+ * A date with its year, month or day in words. In Chinese the day comes from `common.monthDay` and its siblings, which
+ * set the numbers off from the words (「12 月 25 日」) as `Intl` does not; every such date goes through here.
  */
 export function formatCalendar(value: Date, options: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat(intlLocale(), options)
-    .format(value)
-    .replace(/(\d) ?([年月日]) ?/g, "$1 $2 ")
-    .replace(/ (?=[（(]|$)/g, "");
+  if (intlLocale() !== "zh-TW") return new Intl.DateTimeFormat(intlLocale(), options).format(value);
+  const parts = { year: value.getFullYear(), month: value.getMonth() + 1, day: value.getDate() };
+  if (!options.dateStyle && !options.day) return t("common.yearMonth", parts);
+  const withYear = Boolean(options.dateStyle || options.year);
+  return [
+    t(withYear ? "common.yearMonthDay" : "common.monthDay", parts),
+    options.weekday ? weekdayLabel(value) : "",
+    options.timeStyle ? formatTimeOfDay(value.toISOString()) : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 export function formatDate(value: string): string {
   return formatCalendar(new Date(value), { dateStyle: "medium", timeStyle: "short" });
-}
-
-export function formatTimeOfDay(value: string): string {
-  return new Intl.DateTimeFormat(intlLocale(), { hour: "numeric", minute: "2-digit" }).format(new Date(value));
 }
 
 export function formatWeekdayTime(value: string): string {
@@ -39,6 +46,19 @@ export function formatClock(value: string): string {
   return new Intl.DateTimeFormat(intlLocale(), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(
     new Date(value),
   );
+}
+
+/** "Today 03:00", "Yesterday 03:00", then the date: how the management pages name a recent moment. */
+export function formatDayTime(value: string, now = new Date()): string {
+  const date = new Date(value);
+  const clock = formatClock(value);
+  const day = (moment: Date) => new Date(moment.getFullYear(), moment.getMonth(), moment.getDate()).getTime();
+  const daysAgo = Math.round((day(now) - day(date)) / 86_400_000);
+  if (daysAgo === 0) return `${t("common.today")} ${clock}`;
+  if (daysAgo === 1) return `${t("common.yesterday")} ${clock}`;
+  const parts = { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
+  const dayName = t(parts.year === now.getFullYear() ? "common.monthDay" : "common.yearMonthDay", parts);
+  return `${dayName} ${clock}`;
 }
 
 /**

@@ -4,7 +4,7 @@ import { storeToRefs } from "pinia";
 import type { AttentionItem } from "@work-intelligence/core";
 import { useAttentionDetailStore } from "../../stores/attention-detail";
 import { useProjectsStore } from "../../stores/projects";
-import { formatDate, formatPointerTime } from "../../utils/format";
+import { formatDate, formatDayTime } from "../../utils/format";
 import { t } from "../../i18n";
 
 /** Where a pointer comes from and when it last changed; known from the pointer alone. */
@@ -43,9 +43,7 @@ const timeLabel = computed(() =>
     <div>
       <dt>{{ timeLabel }}</dt>
       <dd>
-        <time :datetime="item.updatedAt" :title="formatDate(item.updatedAt)">{{
-          formatPointerTime(item.updatedAt, true)
-        }}</time>
+        <time :datetime="item.updatedAt" :title="formatDate(item.updatedAt)">{{ formatDayTime(item.updatedAt) }}</time>
       </dd>
     </div>
     <div v-if="(item.count ?? 1) > 1">
