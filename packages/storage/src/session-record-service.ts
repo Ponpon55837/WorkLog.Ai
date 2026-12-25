@@ -105,6 +105,7 @@ import {
   type SentGit,
   type StoredGit,
 } from "./git-facts.js";
+import { advancedAtSql } from "./version-rank.js";
 import { atWrite } from "./observation-stamp.js";
 import { confirmedScope, type HeadObservation, type ConfirmedScope } from "./git-witness.js";
 import {
@@ -1816,16 +1817,27 @@ export class SessionRecordService {
       }
       const duplicate = Boolean(current.voided_at) === input.voided;
       if (!duplicate) {
-        const occurredAt = nowIso();
-        this.db
-          .prepare("UPDATE evidence SET voided_at = ?, void_reason = ?, state_changed_at = ? WHERE id = ?")
-          .run(input.voided ? occurredAt : null, input.voided ? (reason ?? null) : null, occurredAt, input.evidenceId);
+        // The row and its audit record take the time of this version; the work was written now.
+        const now = nowIso();
+        const changedAt = advancedAtSql("evidence", "@now");
+        const { state_changed_at: occurredAt } = this.db
+          .prepare(
+            `UPDATE evidence SET voided_at = CASE WHEN @voided THEN ${changedAt} END, void_reason = @reason,
+               state_changed_at = ${changedAt}
+             WHERE id = @id RETURNING state_changed_at`,
+          )
+          .get({
+            now,
+            voided: input.voided ? 1 : 0,
+            reason: input.voided ? (reason ?? null) : null,
+            id: input.evidenceId,
+          }) as { state_changed_at: string };
         this.db
           .prepare("UPDATE sessions SET redaction_count = redaction_count + ? WHERE id = ?")
           .run(reasonResult.redactions.total, row.session_id);
         this.insertVoidAudit("evidence", input.evidenceId, row.session_id, projectId, input.voided, reason, occurredAt);
-        this.touchSession(row.session_id, occurredAt, { content: false });
-        this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(occurredAt, projectId);
+        this.touchSession(row.session_id, now, { content: false });
+        this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(now, projectId);
       }
       const updated = this.db.prepare("SELECT * FROM evidence WHERE id = ?").get(input.evidenceId) as EvidenceRow;
       return {
