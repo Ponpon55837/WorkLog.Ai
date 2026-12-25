@@ -10,6 +10,7 @@ import {
   verificationStatus,
 } from "../../../apps/web/src/utils/status.js";
 import { sessionMarkdown } from "../../../apps/web/src/utils/session-markdown.js";
+import { verificationGapChange } from "../../../apps/web/src/utils/verification-history.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 
 const baseSession = {
@@ -41,6 +42,39 @@ describe("partial verification display", () => {
     expect(sessionVerificationVisual(sessionWith({ status: "passed" }))).toBe(verificationStatus.passed);
     expect(sessionVerificationVisual(sessionWith({ status: "failed", gaps: ["x"] }))).toBe(verificationStatus.failed);
     expect(sessionVerificationVisual(baseSession)).toBe(verificationStatus.not_supplied);
+  });
+});
+
+describe("gap changes of one Verification update", () => {
+  type Side = WorkSessionRecord["verification"];
+  const passed = (gaps?: string[]): Side => ({ status: "passed", ...(gaps ? { gaps } : {}) });
+  const cases: Array<[string, Side, Side, object]> = [
+    ["adds and removes", passed(["Safari"]), passed(["Windows"]), { added: ["Windows"], removed: ["Safari"] }],
+    ["only adds", passed(["A"]), passed(["A", "B"]), { added: ["B"], removed: [] }],
+    ["only removes", passed(["A", "B"]), passed(["B"]), { added: [], removed: ["A"] }],
+    ["counts each copy of a repeated gap", passed(["A"]), passed(["A", "A"]), { added: ["A"], removed: [] }],
+    ["ignores order and outer spaces", passed([" A ", "B"]), passed(["B", "A"]), { changed: false }],
+    ["keeps undeclared on both sides quiet", passed(), passed(), { changed: false }],
+    ["keeps an empty list on both sides quiet", passed([]), passed([]), { changed: false }],
+    ["tells undeclared from none", passed(), passed([]), { before: "undeclared", after: "none", changed: true }],
+    ["tells none from undeclared", passed([]), passed(), { before: "none", after: "undeclared", changed: true }],
+    ["reads a missing previous value as undeclared", undefined, passed(["A"]), { before: "undeclared", added: ["A"] }],
+    [
+      "lists the gaps a status change dropped",
+      passed(["A"]),
+      { status: "in_progress" },
+      { removed: ["A"], after: "undeclared", changed: true },
+    ],
+    [
+      "treats failed like passed",
+      { status: "failed", gaps: ["A"] },
+      { status: "failed", gaps: ["B"] },
+      { added: ["B"] },
+    ],
+  ];
+
+  it.each(cases)("%s", (_name, previous, resulting, expected) => {
+    expect(verificationGapChange({ previous, resulting: resulting! })).toMatchObject(expected);
   });
 });
 
