@@ -213,7 +213,7 @@ const NOT_INJECTIVE: Record<string, string> = Object.fromEntries(
       [
         "adjacent",
         `.items[].verification.status .report.completedWork[].verification.status
-         .report.sessions[].verification.status`,
+         .report.sessions[].verification.status .items[].verificationStatus`,
       ],
       // the three changed_files columns, the index's input (NOT_EACH: fixed, r11 L5)
       [
@@ -265,9 +265,9 @@ const NOT_INJECTIVE: Record<string, string> = Object.fromEntries(
       ],
       // the path index's standing: behind at every version of this world
       ["fixed", `.completeness.projection .report.completeness.projection .report.completeness.reason`],
-      // the hotspot's Sessions: the page's rows, their order, the position after them and the verification status a
-      // hotspot row shows are read from the path index, which is behind at every version
-      ["fixed", `.items[#] .items[].verificationStatus .completeness.nextCursor`],
+      // the hotspot's Sessions: the page's rows, their order, and the position after them are read from the path
+      // index, which is behind at every version
+      ["fixed", `.items[#] .completeness.nextCursor`],
       // the period report where this world has no row: no decision, no Session in progress or without a verification,
       // nothing before the period, no time slot, no truncation; follow-up card (report reader)
       [
