@@ -4,7 +4,7 @@ import type {
   TimelineResult,
   TimelineSession,
 } from "@work-intelligence/core";
-import { formatDayGroup } from "./format";
+import { formatShortDay } from "./format";
 import { t } from "../i18n";
 
 export type TimelineView = "chart" | "list";
@@ -51,7 +51,7 @@ export function timelineDayGroups(
   ].sort((left, right) => right.at.localeCompare(left.at));
   const groups: TimelineDayGroup[] = [];
   for (const entry of entries) {
-    const day = formatDayGroup(entry.at, today);
+    const day = formatShortDay(entry.at, today);
     if (groups.at(-1)?.day !== day) groups.push({ day, entries: [] });
     groups.at(-1)!.entries.push(entry);
   }

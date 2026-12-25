@@ -231,7 +231,9 @@
     "gitSourceNotCheckout": "選擇的位置不是可辨識的 Git checkout。",
     "gitSourceNotContaining": "專案資料夾不在選擇的 Git checkout 之內。",
     "gitSourceNotWitnessed": "Git 在專案資料夾回報的不是選擇的 checkout，設定沒有變更。請確認專案資料夾沒有自己的 repository。",
-    "followRequiresOwnCheckout": "要跟隨其他 worktree，專案資料夾必須是有自己 git 目錄的 Git checkout，不能是 submodule 或把 git 目錄放在別處。"
+    "followRequiresOwnCheckout": "要跟隨其他 worktree，專案資料夾必須是有自己 git 目錄的 Git checkout，不能是 submodule 或把 git 目錄放在別處。",
+    "monthDayWeekday": "{month} 月 {day} 日 {weekday}",
+    "fullDay": "{year} 年 {month} 月 {day} 日"
   },
   "graph": {
     "allTime": "全部期間",
@@ -1555,7 +1557,7 @@
     "addSessionLink": "新增 Session 關聯",
     "agentSOwnChoice": "Agent 自主選擇",
     "changeTypeNotProvided": "未提供變更類型",
-    "changedFilesAreNotGit": "列出改動的檔案，不代表已提交到 Git",
+    "changedFilesAreNotGit": "changed files 不代表 Git commit",
     "chooseASessionToLink": "請先選擇要關聯的 Session。",
     "chooseAVerificationStatusPassed": "請選擇 Verification 狀態（通過、失敗、進行中或未執行）才能填寫說明。",
     "chooseSession": "選擇 Session",
@@ -2418,7 +2420,6 @@
     "decisions": "{count} 個決定",
     "toConfirm": "等確認",
     "notDone": "沒做完",
-    "verificationOwed": "驗證",
     "sentences": "{first}{next}",
     "notVerified": "還沒驗",
     "knowledge": "知識",
@@ -2438,6 +2439,8 @@
     "copyLink": "複製這條脈絡的連結",
     "linkCopied": "已複製脈絡連結",
     "moreActions": "更多操作",
-    "elsewhere": "沒接著別的工作的紀錄，在歷程看"
+    "elsewhere": "沒接著別的工作的紀錄，在歷程看",
+    "unrecordedFolder": "沒有記錄",
+    "notVerifiedHeading": "還沒驗的"
   }
 }
