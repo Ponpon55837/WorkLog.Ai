@@ -84,7 +84,7 @@ When a later Session changes the files an entry applies to, or reports that it n
 | **Work reports** | Build a report for a day, week, month, quarter, year or custom range from saved Sessions. Download it as Markdown or JSON. |
 | **Work knowledge** | Work through **Decisions to confirm** and **Candidates**, and read accepted **Knowledge** and **Knowledge pages**. |
 | **Work graph** | **Graph** links Sessions, Knowledge and files. **Timeline** shows each project over time. **Hotspots** lists the files changed by the most Sessions. |
-| **Projects** | Add a project and set its status. **Data backup** holds backups, exports and imports. |
+| **Manage** | Add a project and set its status. **Backup and restore** holds backups, exports and imports. |
 | **Usage** | Token and tool-call totals read from the Claude Code and Codex logs on this computer. |
 | **System status** | MCP connections, reclaimable database space, and your preferences for language and editor. |
 
@@ -151,9 +151,9 @@ Search for a node by keyword and select it to see its recorded relationships.
 <details>
 <summary>Projects · Check tracking and find backups</summary>
 
-Check a project's tracking status, then open **Data backup** to find backup, export, and import options.
+Check a project's tracking status, then open **Backup and restore** to find backup, export, and import options.
 
-![Finding a project's tracking status and opening the Data backup tab](docs/images/en-US/walkthroughs/projects.gif)
+![Finding a project's tracking status and opening Backup and restore](docs/images/en-US/walkthroughs/projects.gif)
 
 </details>
 
@@ -197,7 +197,7 @@ Your Agent host may send tool results to a remote model under its own policy. Ba
 
 | When you want to… | Do this |
 | --- | --- |
-| Back up now | In the Dashboard, open **Projects → Data backup** and select **Back up now**. An automatic backup also runs once a day, and the latest 3 are kept by default. |
+| Back up now | In the Dashboard, open **Manage → Backup and restore** and select **Back up now**. An automatic backup also runs once a day, and the latest 3 are kept by default. |
 | Restore a backup | In the App window, open the **Data** tab and select **Restore from backup**. The App backs up the current data first. An older backup cannot be restored over a database in a synced folder, on a network or removable drive, or with other hard links; the App then offers **Copy to a local folder and update**, which restores it to a new local database. |
 | Upgrade with a database that is not on a local disk | Move the database to a local disk first. The desktop App does not update it in place in a synced folder, on a network or external drive, or when the file has other hard links, but an Agent or a command that opens it with the new version first updates it where it is. |
 | A start fails after copying to a local disk | The copied file is kept, one more for each try. Delete it yourself once you are sure you do not need it. |
