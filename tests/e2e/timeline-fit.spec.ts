@@ -70,9 +70,9 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       const manualWidth = await viewport.locator("svg").getAttribute("width");
       await page.setViewportSize({ width: 1280, height: 900 });
       await expect(viewport.locator("svg")).toHaveAttribute("width", manualWidth ?? "");
-      await timeline.getByRole("radio", { name: textIn(locale, "common.list"), exact: true }).click();
+      await timeline.getByRole("radio", { name: textIn(locale, "graph.tableView"), exact: true }).click();
       await expect(timeline.getByTestId("timeline-list")).toBeVisible();
-      await timeline.getByRole("radio", { name: textIn(locale, "common.diagram"), exact: true }).click();
+      await timeline.getByRole("radio", { name: textIn(locale, "graph.chartView"), exact: true }).click();
       await expectFitted(viewport);
       await period.selectOption("7");
       await expectFitted(viewport);

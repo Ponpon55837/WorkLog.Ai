@@ -1,15 +1,15 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue";
 import { useSessionsStore } from "../stores/sessions";
 import { useMediaQuery } from "./useMediaQuery";
-import { useReaderFull } from "./useReaderDock";
+import { watchKeyHints } from "./useShellKeys";
 
 /** The reader width where the Workbench puts the side column beside the record. */
 const SIDE_COLUMN_WIDTH = 900;
 
 /**
- * A list-and-reader page on the Workbench: J and K move through the list, F reads full page, Esc leaves it (or goes
- * back to the list on a narrow screen), the side column follows the reader's width, and the control that opened a
- * whole Session gets the focus back.
+ * A list-and-reader page on the Workbench: J and K move through the list, Enter reads, Esc goes back to the list, the
+ * side column follows the reader's width, and the control that opened a whole Session gets the focus back. F and the
+ * full page belong to the shell.
  */
 export function useReaderBoard(options: {
   /** An element inside the reader; it comes and goes with the columns. */
@@ -17,10 +17,11 @@ export function useReaderBoard(options: {
   /** An element inside the list, to return the focus to its chosen row. */
   list: Readonly<Ref<HTMLElement | null>>;
   step: (by: number) => void;
+  /** Whether the list holds anything to read. */
+  readable: () => boolean;
 }) {
   const sessionsStore = useSessionsStore();
   const wide = useMediaQuery("(min-width: 768px)");
-  const full = useReaderFull();
   /** A narrow screen shows the list until a row is opened. */
   const reading = ref(false);
   /** The reader is wide enough for the right column. */
@@ -41,6 +42,13 @@ export function useReaderBoard(options: {
     options.content.value?.closest(".workbench__reader")?.scrollTo(0, 0);
   }
 
+  /** A row opened by keyboard moves the focus on to what it opened; a click leaves it on the row. */
+  async function enter(event: MouseEvent): Promise<void> {
+    if (event.detail !== 0) return;
+    await nextTick();
+    options.content.value?.closest<HTMLElement>(".workbench__main")?.focus({ preventScroll: true });
+  }
+
   function openSession(sessionId: string, failureMessage: string, returnTo?: HTMLElement | null): void {
     opener = returnTo ?? (document.activeElement as HTMLElement | null);
     void sessionsStore.openSessionDetail(sessionId, { failureMessage });
@@ -53,9 +61,8 @@ export function useReaderBoard(options: {
     if (document.body.classList.contains("modal-open") || document.querySelector(".ui-side-panel")) return;
     if (event.key === "j") options.step(1);
     else if (event.key === "k") options.step(-1);
-    else if (event.key === "f" && wide.value) full.value = !full.value;
-    else if (event.key === "Escape" && full.value) full.value = false;
-    else if (event.key === "Escape" && !wide.value && reading.value) void back();
+    else if (event.key === "Escape" && (wide.value ? target?.closest(".workbench__reader") : reading.value))
+      void back();
     else return;
     event.preventDefault();
   }
@@ -88,12 +95,12 @@ export function useReaderBoard(options: {
     },
   );
 
+  watchKeyHints(() => (options.readable() ? ["step", "read", "back"] : []));
   onMounted(() => window.addEventListener("keydown", onKeydown));
   onBeforeUnmount(() => {
     window.removeEventListener("keydown", onKeydown);
     observer?.disconnect();
-    full.value = false;
   });
 
-  return { wide, reading, beside, back, toTop, openSession };
+  return { wide, reading, beside, back, toTop, enter, openSession };
 }
