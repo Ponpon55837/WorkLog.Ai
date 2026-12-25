@@ -11,9 +11,7 @@ defineProps<{ summary?: WorkSummarySections }>();
   <div class="work-summary" data-testid="session-work-summary">
     <p v-if="!summary" class="work-summary__legacy">{{ t("session.thisSessionHasNoFive") }}</p>
     <section v-for="section in workSummarySectionLabels" :key="section.key" class="work-summary__section">
-      <h3>
-        {{ section.label }} <span class="work-summary__key">{{ section.key }}</span>
-      </h3>
+      <h3>{{ section.label }}</h3>
       <VirtualList
         v-if="(summary?.[section.key]?.length ?? 0) > 4"
         :items="summary?.[section.key] ?? []"
@@ -53,12 +51,6 @@ defineProps<{ summary?: WorkSummarySections }>();
   color: var(--fg);
   font-size: var(--text-md);
   font-weight: 600;
-}
-
-.work-summary__key {
-  color: var(--fg-muted);
-  font-size: var(--text-xs);
-  font-weight: 500;
 }
 
 .work-summary__section ul {

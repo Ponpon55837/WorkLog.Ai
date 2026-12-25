@@ -77,6 +77,25 @@ const sessionTarget = computed<VoidTarget>(() => ({
   </p>
 
   <dl class="session-panel__meta">
+    <dt>{{ t("common.verification") }}</dt>
+    <dd>
+      <StatusLabel :status="verification" />
+      <span v-if="session.verification?.summary" class="session-panel__muted">{{ session.verification.summary }}</span>
+      <div v-if="session.verification?.gaps?.length" class="session-panel__gaps" data-testid="verification-gaps">
+        <strong>{{ t("session.verificationGaps") }}</strong>
+        <ul>
+          <li v-for="(gap, index) in session.verification.gaps" :key="index">{{ gap }}</li>
+        </ul>
+        <span v-if="hasVerificationGaps(session)" class="session-panel__muted">{{
+          t("session.partiallyVerifiedNote")
+        }}</span>
+      </div>
+    </dd>
+  </dl>
+
+  <WorkSummarySections :summary="session.workSummary" />
+
+  <dl class="session-panel__meta session-panel__meta--record">
     <dt>{{ t("common.project") }}</dt>
     <dd>
       <span>{{ detail.project.name }}</span>
@@ -131,23 +150,7 @@ const sessionTarget = computed<VoidTarget>(() => ({
     </template>
     <dt>{{ t("session.executionStatus") }}</dt>
     <dd><StatusLabel :status="executionStatusVisual" /></dd>
-    <dt>{{ t("common.verification") }}</dt>
-    <dd>
-      <StatusLabel :status="verification" />
-      <span v-if="session.verification?.summary" class="session-panel__muted">{{ session.verification.summary }}</span>
-      <div v-if="session.verification?.gaps?.length" class="session-panel__gaps" data-testid="verification-gaps">
-        <strong>{{ t("session.verificationGaps") }}</strong>
-        <ul>
-          <li v-for="(gap, index) in session.verification.gaps" :key="index">{{ gap }}</li>
-        </ul>
-        <span v-if="hasVerificationGaps(session)" class="session-panel__muted">{{
-          t("session.partiallyVerifiedNote")
-        }}</span>
-      </div>
-    </dd>
   </dl>
-
-  <WorkSummarySections :summary="session.workSummary" />
 </template>
 
 <style scoped>
@@ -174,6 +177,11 @@ const sessionTarget = computed<VoidTarget>(() => ({
   gap: var(--space-2) var(--space-4);
   margin: 0;
   font-size: var(--text-sm);
+}
+
+.session-panel__meta--record {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-muted);
 }
 
 .session-panel__meta dt {
