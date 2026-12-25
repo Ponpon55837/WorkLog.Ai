@@ -623,7 +623,13 @@ test.describe("Work Intelligence browser regression", () => {
     const nextPage = page.getByRole("button", { name: tt("ui.nextPage"), exact: true });
     const toastBox = await page.locator(".ui-toast-host").boundingBox();
     const nextPageBox = await nextPage.boundingBox();
-    expect(toastBox!.y + toastBox!.height).toBeLessThanOrEqual(nextPageBox!.y);
+    // The pager ends the list column and toasts sit at the other side: they share height, never an area.
+    expect(
+      toastBox!.y + toastBox!.height <= nextPageBox!.y ||
+        toastBox!.x >= nextPageBox!.x + nextPageBox!.width ||
+        toastBox!.x + toastBox!.width <= nextPageBox!.x,
+      JSON.stringify({ toastBox, nextPageBox }),
+    ).toBe(true);
     await nextPage.click({ timeout: 2_000 });
     await expect.poll(() => new URL(page.url()).searchParams.get("itemPage")).toBe("2");
     await undo.click();

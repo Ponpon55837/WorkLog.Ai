@@ -133,10 +133,12 @@ export function useFocusTrap(
     removeKeyLayer(trap);
     trap = null;
     setLocked(false);
-    if (previousFocus?.isConnected) {
-      previousFocus.focus();
-    }
+    const opener = previousFocus;
     previousFocus = null;
+    if (!opener?.isConnected) return;
+    opener.focus();
+    // A docked panel hides what it replaced until it is out of the page, and a hidden element takes no focus.
+    if (document.activeElement !== opener) void nextTick(() => opener.focus());
   }
 
   watch(

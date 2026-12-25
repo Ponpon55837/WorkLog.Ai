@@ -1079,7 +1079,11 @@
     "cleanupPendingCount": "{count} pending",
     "cleanupChoose": "Choose",
     "cleanupChooseLabel": "Tidy open items of {project}",
-    "cleanupChangeProject": "Choose another project"
+    "cleanupChangeProject": "Choose another project",
+    "readerPosition": "{index} of {total}",
+    "readerSource": "Left by this Session",
+    "previousItem": "Previous open item (K)",
+    "nextItem": "Next open item (J)"
   },
   "palette": {
     "language": "Language: {language}",

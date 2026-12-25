@@ -58,8 +58,8 @@ test.beforeAll(async ({ request }) => {
 });
 
 async function expectDays(page: Page, from: string, to: string, textOf: (day: string) => string): Promise<void> {
-  // A work history title is counted among the rows: the reader beside the list repeats it.
-  const listed = textOf === titleOf ? page.getByTestId("session-row") : page;
+  // Counted among the rows: the reader beside either list repeats the one it shows.
+  const listed = page.getByTestId(textOf === titleOf ? "session-row" : "outstanding-item");
   for (const day of days) {
     await expect(listed.getByText(textOf(day))).toHaveCount(day >= from && day <= to ? 1 : 0);
   }

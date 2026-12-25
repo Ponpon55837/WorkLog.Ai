@@ -29,7 +29,9 @@ const viewportMargin = 160;
 const dockListWidth = 320;
 
 const storedWidth = readStoredWidth();
-const currentWidth = ref(clampWidth(storedWidth ?? props.width));
+// The width asked for; the one shown is this clamped to the room there is now.
+let wantedWidth = storedWidth ?? props.width;
+const currentWidth = ref(clampWidth(wantedWidth));
 // Until someone picks a width, a docked panel takes what its row gives it.
 const sized = ref(storedWidth !== undefined);
 const shownWidth = ref(0);
@@ -109,8 +111,14 @@ function setWidth(value: number, persist: boolean): void {
   currentWidth.value = clampWidth(value);
   emit("resize", currentWidth.value);
   if (persist) {
+    wantedWidth = currentWidth.value;
     writeStoredWidth(currentWidth.value);
   }
+}
+
+/** Again after the room changed: the row can still be settling when the panel opens in it. */
+function fitWidth(): void {
+  if (!resizing.value) currentWidth.value = clampWidth(wantedWidth);
 }
 
 function onPointerMove(event: PointerEvent): void {
@@ -128,6 +136,7 @@ function stopResize(): void {
   document.body.classList.remove("is-resizing-panel");
   window.removeEventListener("pointermove", onPointerMove);
   window.removeEventListener("pointerup", stopResize);
+  wantedWidth = currentWidth.value;
   writeStoredWidth(currentWidth.value);
 }
 
@@ -146,7 +155,8 @@ function resetWidth(): void {
     return;
   }
   sized.value = false;
-  currentWidth.value = clampWidth(props.width);
+  wantedWidth = props.width;
+  currentWidth.value = clampWidth(wantedWidth);
   forgetWidth();
 }
 
@@ -168,20 +178,24 @@ watch(
   () => props.open,
   (open) => {
     if (open) {
-      setWidth(currentWidth.value, false);
+      setWidth(wantedWidth, false);
     }
   },
   { immediate: true },
 );
 
-// The width a panel that follows its row has on screen, for the separator to report.
+// The width on screen, for the separator to report, and the room in the row for a width someone chose.
 watch(
-  panel,
-  (element) => {
+  [panel, () => props.dock],
+  ([element, dock]) => {
     observer?.disconnect();
     if (!element || typeof ResizeObserver === "undefined") return;
-    observer = new ResizeObserver(() => (shownWidth.value = element.offsetWidth));
+    observer = new ResizeObserver(() => {
+      shownWidth.value = element.offsetWidth;
+      fitWidth();
+    });
     observer.observe(element);
+    if (dock) observer.observe(dock);
   },
   { flush: "post" },
 );

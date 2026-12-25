@@ -11,7 +11,6 @@ import {
   type WorkSessionRecord,
 } from "@work-intelligence/core";
 import PageHeader from "../components/layout/PageHeader.vue";
-import PageToolbar from "../components/layout/PageToolbar.vue";
 import Workbench from "../components/layout/Workbench.vue";
 import OutstandingItemsBox from "../components/domain/OutstandingItemsBox.vue";
 import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
@@ -470,31 +469,28 @@ onBeforeUnmount(() => {
     </template>
   </Workbench>
 
-  <template v-else>
-    <PageHeader />
-    <PageToolbar>
+  <OutstandingItemsBox
+    v-else
+    v-model:project-id="outstandingProjectId"
+    v-model:status="outstandingStatus"
+    v-model:page="outstandingPage"
+    v-model:page-size="outstandingPageSize"
+    v-model:from="outstandingFrom"
+    v-model:to="outstandingTo"
+    v-model:closed-filter="outstandingClosedFilter"
+    :items="outstandingItems"
+    :page-info="outstandingPageInfo"
+    :loading="outstandingLoading"
+    :loaded="outstandingLoaded"
+    :error="outstandingError"
+    @retry="reloadOutstandingItems"
+    @open-session="openSessionDetail"
+    @show-sessions="tab = 'sessions'"
+  >
+    <template #tabs>
       <UiUnderlineNav v-model="tab" :items="tabs" :label="t('sessions.workHistoryTabs')" id-prefix="sessions" />
-    </PageToolbar>
-    <section id="sessions-panel-outstanding" role="tabpanel" aria-labelledby="sessions-tab-outstanding">
-      <OutstandingItemsBox
-        v-model:project-id="outstandingProjectId"
-        v-model:status="outstandingStatus"
-        v-model:page="outstandingPage"
-        v-model:page-size="outstandingPageSize"
-        v-model:from="outstandingFrom"
-        v-model:to="outstandingTo"
-        v-model:closed-filter="outstandingClosedFilter"
-        :items="outstandingItems"
-        :page-info="outstandingPageInfo"
-        :loading="outstandingLoading"
-        :loaded="outstandingLoaded"
-        :error="outstandingError"
-        @retry="reloadOutstandingItems"
-        @open-session="openSessionDetail"
-        @show-sessions="tab = 'sessions'"
-      />
-    </section>
-  </template>
+    </template>
+  </OutstandingItemsBox>
 </template>
 
 <style scoped>
