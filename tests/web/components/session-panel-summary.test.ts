@@ -27,6 +27,9 @@ function withNextSteps(nextSteps: string[], statuses: NextStepStatus[]): Session
   return detail({ workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps } }, statuses);
 }
 
+/** The execution status above the list reads "Completed" too, so the labels are counted by their own element. */
+const statusLabels = (html: string): number => html.split('class="next-step-status"').length - 1;
+
 async function render(value: SessionDetail, narrow = false): Promise<string> {
   vi.stubGlobal("window", {
     matchMedia: () => ({ matches: narrow, addEventListener: () => {}, removeEventListener: () => {} }),
@@ -60,6 +63,7 @@ describe("SessionPanelSummary next steps", () => {
     ]) {
       expect(html).toContain(text);
     }
+    expect(statusLabels(html)).toBe(3);
     expect(html).not.toContain(t("common.pending"));
   });
 
@@ -73,7 +77,7 @@ describe("SessionPanelSummary next steps", () => {
     );
 
     expect(html).toContain("Step 1");
-    expect(html).toContain(t("common.completedStatus"));
+    expect(statusLabels(html)).toBeGreaterThan(0);
   });
 });
 
