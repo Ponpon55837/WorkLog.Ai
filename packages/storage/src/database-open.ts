@@ -43,9 +43,9 @@ export const DEFAULT_BUSY_TIMEOUT_MS = 5_000;
 export const WAL_SIZE_LIMIT_BYTES = 16 * 1024 * 1024;
 
 /*
- * Every connection that can write zeroes what it frees, so what is deleted does not stay in the file. It is a setting of
- * the connection, not of the file, and reads nothing. `FAST` is not enough: it leaves whole pages that are put on the
- * free list as they were.
+ * Every connection that can write zeroes what it frees, which narrows what deleted content stays until the file is
+ * rewritten (`rewriteFile`). It is a setting of the connection, not of the file, and reads nothing. `FAST` is not enough:
+ * it leaves whole pages that are put on the free list as they were.
  */
 const ZERO_FREED_CONTENT = "PRAGMA secure_delete = ON";
 
