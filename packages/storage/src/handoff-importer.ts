@@ -11,6 +11,7 @@ import { createProjectPathResolver, safeProjectPath } from "@work-intelligence/p
 import { MAX_HANDOFF_CONTENT_LENGTH, parseHandoffContent } from "./handoff-parser.js";
 import { readRegularFileUtf8 } from "./regular-file-read.js";
 import { redactText } from "./secret-redaction.js";
+import { sliceWholeCharacters } from "@work-intelligence/shared";
 
 export const DEFAULT_HANDOFF_DIRECTORY = ".openspec/handoffs";
 // Private blocks are removed before the content cut, so the whole file is read; reading only its head could end
@@ -148,7 +149,7 @@ function parseCandidate(registeredRoot: string, filePath: string, sourcePath: st
         ? { ...unreadableCandidate(sourcePath), detail: "The handoff file is too large to read." }
         : notRegularFileCandidate(sourcePath);
     }
-    const content = redactText(file.text).value.slice(0, MAX_HANDOFF_CONTENT_LENGTH);
+    const content = sliceWholeCharacters(redactText(file.text).value, 0, MAX_HANDOFF_CONTENT_LENGTH);
     const parsed = parseHandoffContent(content, registeredRoot, sourcePath);
     const time = handoffCompletedAt(file.modifiedAt, parsed.recordedDate);
     const dated = "completedAt" in time;

@@ -1,4 +1,4 @@
-import { localTimeZone } from "@work-intelligence/core";
+import { localTimeZone, sliceWholeCharacters } from "@work-intelligence/core";
 import { readEnginesNode } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
 export * from "./backup-name.js";
 export { boundedEditDistance } from "./edit-distance.js";
@@ -24,26 +24,16 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
-export function truncateText(value: string, maxLength = 240): string {
-  return value.length <= maxLength ? value : `${value.slice(0, maxLength - 1)}…`;
-}
+export { sliceWholeCharacters };
 
 export function truncateAtCodeUnitLimit(value: string, limit: number): { text: string; truncated: boolean } {
   if (value.length <= limit) return { text: value, truncated: false };
   if (limit <= 0) return { text: "", truncated: true };
+  return { text: `${sliceWholeCharacters(value, 0, limit - 1)}…`, truncated: true };
+}
 
-  let prefixLength = limit - 1;
-  const lastPrefixCodeUnit = value.charCodeAt(prefixLength - 1);
-  const nextCodeUnit = value.charCodeAt(prefixLength);
-  if (
-    lastPrefixCodeUnit >= 0xd800 &&
-    lastPrefixCodeUnit <= 0xdbff &&
-    nextCodeUnit >= 0xdc00 &&
-    nextCodeUnit <= 0xdfff
-  ) {
-    prefixLength -= 1;
-  }
-  return { text: `${value.slice(0, prefixLength)}…`, truncated: true };
+export function truncateText(value: string, maxLength = 240): string {
+  return truncateAtCodeUnitLimit(value, maxLength).text;
 }
 
 /** Calendar dates use the host local time zone (the server runs on the user's machine); timestamps stay UTC ISO. */

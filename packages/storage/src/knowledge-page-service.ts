@@ -53,7 +53,7 @@ import {
   type UpdateKnowledgePageResult,
   type WorkSummarySections,
 } from "@work-intelligence/core";
-import { boundedEditDistance, nowIso, truncateAtCodeUnitLimit } from "@work-intelligence/shared";
+import { boundedEditDistance, nowIso, truncateAtCodeUnitLimit, sliceWholeCharacters } from "@work-intelligence/shared";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
 import { readPreviousVersionId, readVersionSummaries } from "./knowledge-page-versions.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
@@ -1087,7 +1087,7 @@ export function limitKnowledgePageReviewSections(
 
 function truncateAtSentenceBoundary(text: string, limit: number): { text: string; truncated: boolean } {
   if (text.length <= limit) return { text, truncated: false };
-  const prefix = text.slice(0, Math.max(0, limit - 1));
+  const prefix = sliceWholeCharacters(text, 0, Math.max(0, limit - 1));
   const sentenceEnds = /(?:[。！？!?]+|\.(?=\s|$)|\n{2,})/gu;
   let boundary = 0;
   for (const match of prefix.matchAll(sentenceEnds)) {

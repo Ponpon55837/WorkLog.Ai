@@ -1,4 +1,5 @@
 import { lowercaseSpans } from "@work-intelligence/core";
+import { sliceWholeCharacters } from "@work-intelligence/shared";
 
 const CJK_CLASS = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}";
 const SYMBOL_LANGUAGE_TOKENS: Record<string, string> = { "c++": "cplusplus", "c#": "csharp", "f#": "fsharp" };
@@ -197,7 +198,7 @@ export function excerptAround(text: string, terms: string[], maxLength = 220, le
     lead === undefined
       ? Math.max(0, Math.min(position < 0 ? 0 : position - Math.floor(maxLength / 3), collapsed.length - maxLength))
       : Math.max(0, position - lead);
-  const slice = collapsed.slice(start, start + maxLength);
+  const slice = sliceWholeCharacters(collapsed, start, start + maxLength);
   return `${start > 0 ? "…" : ""}${slice}${start + maxLength < collapsed.length ? "…" : ""}`;
 }
 

@@ -29,7 +29,7 @@ import {
   projectDataExportTableColumns,
   validationIssueMessage,
 } from "@work-intelligence/schema";
-import { nowIso } from "@work-intelligence/shared";
+import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
 import {
@@ -2617,7 +2617,7 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
       onProposalStored(row);
     }
     if (disposition === "conflict") {
-      const id = String(row.id).slice(0, MAX_CONFLICT_ID_LENGTH);
+      const id = sliceWholeCharacters(String(row.id), 0, MAX_CONFLICT_ID_LENGTH);
       const message = reason ?? "資料衝突。";
       // A page whose content conflicts keeps blocking its versions, so history never runs ahead of the page.
       if (!NON_BLOCKING_CONFLICTS.has(category) || table === "knowledge_pages") {

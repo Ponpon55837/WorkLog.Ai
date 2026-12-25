@@ -126,7 +126,7 @@ import {
   updateSessionWorkSummaryInputSchemaBase,
   flattenInputError,
 } from "@work-intelligence/schema";
-import { truncateAtCodeUnitLimit, truncateText } from "@work-intelligence/shared";
+import { truncateAtCodeUnitLimit, truncateText, sliceWholeCharacters } from "@work-intelligence/shared";
 import type { McpRestartStatus } from "@work-intelligence/shared/mcp-runtime";
 import {
   DIGEST_ITEM_LENGTH,
@@ -675,7 +675,7 @@ function compactSearchExcerpt(
     Math.min(position < 0 ? 0 : position - Math.floor(contentLength / 3), value.length - contentLength),
   );
   return {
-    text: `${start > 0 ? "…" : ""}${value.slice(start, start + contentLength).trimEnd()}…`,
+    text: `${start > 0 ? "…" : ""}${sliceWholeCharacters(value, start, start + contentLength).trimEnd()}…`,
     truncated: true,
   };
 }

@@ -24,6 +24,7 @@ import {
   type DesktopRestoreResultMessage,
 } from "@work-intelligence/schema";
 import { publishedIdentity, type DatabaseIdentity } from "./database-preflight.js";
+import { sliceWholeCharacters } from "@work-intelligence/shared";
 
 export interface InspectBackupsResult {
   readonly items: readonly DesktopInspectedBackup[];
@@ -248,7 +249,10 @@ export function listBackupProjectRoots(source: string): Omit<DesktopBackupRootsR
     const roots = rows
       .filter((row) => typeof row.path === "string" && row.path.length > 0 && row.path.length <= 4096)
       .slice(0, DESKTOP_MAX_BACKUP_ROOTS)
-      .map((row) => ({ path: row.path as string, name: typeof row.name === "string" ? row.name.slice(0, 512) : "" }));
+      .map((row) => ({
+        path: row.path as string,
+        name: typeof row.name === "string" ? sliceWholeCharacters(row.name, 0, 512) : "",
+      }));
     return { status: "ok", roots, ...(rows.length > DESKTOP_MAX_BACKUP_ROOTS ? { truncated: true } : {}) };
   } catch {
     return { status: "failed", roots: [] };

@@ -60,3 +60,11 @@ describe("search highlighting", () => {
     expect(matchExcerpt("nothing here", ["needle"])).toBeUndefined();
   });
 });
+
+describe("matchExcerpt at an emoji", () => {
+  it("leaves out a pair the cut would halve, at either end", () => {
+    const after = matchExcerpt(`needlex${"🍊".repeat(40)}`, ["needle"]);
+    const before = matchExcerpt(`${"🍊".repeat(8)}xneedle`, ["needle"]);
+    for (const excerpt of [after!, before!]) expect(excerpt).not.toMatch(/\p{Surrogate}/u);
+  });
+});
