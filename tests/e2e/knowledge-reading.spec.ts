@@ -129,7 +129,7 @@ test.describe("Knowledge reading", () => {
     const panel = page.getByTestId("knowledge-page-reader");
     await expect(panel).toContainText(SECTION_TEXT[0]!);
     // Design change: the project is named beside the page, and the reader stays; Escape returns to the row.
-    await expect(page.locator(".pages__facts")).toContainText(harbor.name);
+    await expect(page.locator(".record-facts:visible")).toContainText(harbor.name);
     await page.keyboard.press("Escape");
     await expect(title).toBeFocused();
 
@@ -154,12 +154,11 @@ test.describe("Knowledge reading", () => {
     await page.goto(`/knowledge/pages?project=${harbor.id}`);
     await pageRow(page, "").getByRole("button", { name: PAGE_TITLE, exact: true }).click();
     const panel = page.getByTestId("knowledge-page-reader");
-    const summary = panel.getByText(tt("knowledge.sourcesCount", { count: SOURCE_COUNT }), { exact: true });
-    const sources = panel.locator("details").filter({ hasText: tt("knowledge.sourcesCount", { count: SOURCE_COUNT }) });
+    // The citations are listed under their section, with nothing to open first.
+    const sources = panel.getByRole("list", { name: tt("knowledge.sourcesCount", { count: SOURCE_COUNT }) });
     const source = (index: number) => sources.getByRole("button", { name: harbor.sourceTitles[index]! });
     const toggle = panel.getByRole("button", { name: tt("knowledge.showAllSources", { count: SOURCE_COUNT }) });
 
-    await expect(summary).toBeVisible();
     await expect(source(2)).toBeVisible();
     await expect(source(3)).toHaveCount(0);
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -169,10 +168,6 @@ test.describe("Knowledge reading", () => {
     const fewer = panel.getByRole("button", { name: tt("knowledge.showFewerSources", { count: 3 }) });
     await expect(fewer).toHaveAttribute("aria-expanded", "true");
 
-    await summary.click();
-    await expect(source(0)).toBeHidden();
-    await summary.click();
-    await expect(source(0)).toBeVisible();
     await source(0).click();
     // Design change: on a wide screen the Session docks beside the reader as a region.
     await expect(page.getByRole("region", { name: tt("session.sessionDetails") })).toContainText(
@@ -199,13 +194,12 @@ test.describe("Knowledge reading", () => {
     const row = page.getByTestId("knowledge-row").filter({ hasText: title });
     // Design change: there is no row to expand; tags and paths show in the record beside the list.
     await expect(row).toBeVisible();
-    await expect(row).not.toContainText("#mooring");
     await expect(row).not.toContainText("docks/pier-*.md");
 
     await row.getByRole("button").focus();
     await page.keyboard.press("Enter");
     const reader = page.getByTestId("knowledge-reader");
-    await expect(reader).toContainText("#mooring");
+    await expect(reader.getByText("mooring", { exact: true })).toBeVisible();
     await expect(reader).toContainText("docks/pier-*.md");
     await expect(row.getByRole("button")).toHaveAttribute("aria-current", "true");
   });

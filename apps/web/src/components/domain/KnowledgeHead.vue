@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T extends string">
 import PageHeader from "../layout/PageHeader.vue";
-import UiUnderlineNav from "../ui/UiUnderlineNav.vue";
+import UiSegmentedControl from "../ui/UiSegmentedControl.vue";
 import type { SelectOption } from "../ui/types";
 import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import { t } from "../../i18n";
@@ -12,10 +12,10 @@ const projectId = defineModel<string>("projectId", { required: true });
 </script>
 
 <template>
-  <PageHeader class="knowledge-head">
+  <PageHeader class="knowledge-head" :title="t('nav.knowledge')">
     <template #actions><ProjectFilterSelect v-model="projectId" /></template>
   </PageHeader>
-  <UiUnderlineNav v-model="tab" :items="tabs" :label="t('knowledge.workKnowledgeTabs')" id-prefix="knowledge" />
+  <UiSegmentedControl v-model="tab" :options="tabs" :label="t('knowledge.workKnowledgeTabs')" id-prefix="knowledge" />
 </template>
 
 <style scoped>
@@ -28,12 +28,14 @@ const projectId = defineModel<string>("projectId", { required: true });
   flex: 0 1 auto;
 }
 
-/* The three tabs and their counts fit the list column without scrolling. */
-.knowledge-head ~ :deep(.ui-underline-nav .ui-underline-nav__track) {
-  gap: var(--space-1);
+.knowledge-head ~ :deep(.ui-segmented--tabs) {
+  margin-bottom: var(--space-2);
 }
 
-.knowledge-head ~ :deep(.ui-underline-nav button) {
+/* Three tabs of one width, with their counts, inside the list column. */
+.knowledge-head ~ :deep(.ui-segmented--tabs button) {
+  flex: 1 1 0;
+  min-width: 0;
   padding: 0 var(--space-1);
 }
 </style>
