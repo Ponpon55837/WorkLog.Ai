@@ -1,0 +1,328 @@
+import { createSSRApp, h, reactive, ref } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  AgentReviewedKnowledge,
+  KnowledgeCandidate,
+  KnowledgeRecord,
+  ProjectRecord,
+  SessionDecisionRecord,
+} from "@work-intelligence/core";
+import KnowledgePending from "../../../apps/web/src/components/domain/KnowledgePending.vue";
+import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
+
+const decisions = ref<SessionDecisionRecord[]>([]);
+const decisionsLoaded = ref(true);
+const candidates = ref<KnowledgeCandidate[]>([]);
+const candidateTotal = ref(0);
+const candidatesHasMore = ref(false);
+const reviewedKnowledge = ref<AgentReviewedKnowledge[]>([]);
+const staleKnowledge = ref<KnowledgeRecord[]>([]);
+const staleKnowledgeTotal = ref(0);
+const reviewedKnowledgeLoaded = ref(true);
+const reviewedKnowledgeError = ref("");
+const filter = ref("pending");
+const overturn = vi.fn();
+/** SSR cannot click, so the button stub hands each listener to the test under its label. */
+const clicks = vi.hoisted(() => new Map<string, () => void>());
+
+vi.mock("vue-router", async () => {
+  const { defineComponent: component, h: render } = await import("vue");
+  return {
+    RouterLink: component({
+      props: { to: { type: Object, required: true } },
+      setup:
+        (props, { slots }) =>
+        () =>
+          render("a", { "data-query": JSON.stringify(props.to.query) }, slots.default?.()),
+    }),
+  };
+});
+vi.mock("../../../apps/web/src/stores/session-decisions", () => ({
+  useSessionDecisionsStore: () => reactive({ decisions, decisionsLoaded, decisionsError: ref("") }),
+}));
+vi.mock("../../../apps/web/src/stores/knowledge", () => ({
+  useKnowledgeStore: () =>
+    reactive({
+      candidates,
+      candidatesLoaded: ref(true),
+      candidatesError: ref(""),
+      candidateTotal,
+      candidatesHasMore,
+      candidatesLoadingMore: ref(false),
+      candidatesMoreError: ref(""),
+      candidatesCheckedNothing: ref(false),
+      candidateBacklog: ref([]),
+      staleKnowledge,
+      staleKnowledgeTotal,
+      staleKnowledgeSettled: ref(true),
+      staleKnowledgeError: ref(""),
+      conventionCounts: ref({}),
+      setStaleKnowledgeActive: vi.fn(),
+      setConventionsActive: vi.fn(),
+      closeKnowledgeHistory: vi.fn(),
+      loadKnowledgeHistory: vi.fn(),
+    }),
+}));
+vi.mock("../../../apps/web/src/stores/agent-review", () => ({
+  useAgentReviewStore: () =>
+    reactive({
+      filter,
+      openRequests: ref([]),
+      reviewedCandidates: ref([]),
+      reviewedCandidatesLoaded: ref(true),
+      reviewedCandidatesError: ref(""),
+      reviewedCandidatesHasMore: ref(false),
+      reviewedCandidatesLoadingMore: ref(false),
+      reviewedCandidatesMoreError: ref(""),
+      reviewedCandidatesCheckedNothing: ref(false),
+      reviewedKnowledge,
+      reviewedKnowledgeLoaded,
+      reviewedKnowledgeError,
+      reviewedKnowledgeHasMore: ref(false),
+      reviewedKnowledgeLoadingMore: ref(false),
+      reviewedKnowledgeMoreError: ref(""),
+      reviewedKnowledgeCheckedNothing: ref(false),
+    }),
+}));
+vi.mock("../../../apps/web/src/stores/sessions", () => ({ useSessionsStore: () => ({ openSessionDetail: vi.fn() }) }));
+vi.mock("../../../apps/web/src/composables/useMediaQuery", () => ({ useMediaQuery: () => ref(true) }));
+vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+vi.mock("../../../apps/web/src/composables/useDecisionReview", () => ({
+  useDecisionReview: () => ({ isReviewing: () => false, review: vi.fn(), reviewMany: vi.fn() }),
+}));
+vi.mock("../../../apps/web/src/composables/useKnowledge", () => ({
+  useKnowledgeActions: () => ({ openAgentDecisionEditor: vi.fn() }),
+}));
+vi.mock("../../../apps/web/src/composables/useKnowledgeRecordAction", () => ({
+  useKnowledgeRecordAction: () => vi.fn(),
+}));
+vi.mock("../../../apps/web/src/composables/useKnowledgeCandidates", () => ({
+  useKnowledgeCandidates: () => ({
+    openCandidateRequests: ref([]),
+    candidatesError: ref(""),
+    refreshCandidates: vi.fn(),
+    wasStoppedByUser: vi.fn(() => false),
+    acceptCandidate: vi.fn(),
+    rejectCandidate: vi.fn(),
+    openCandidateEditor: vi.fn(),
+  }),
+}));
+vi.mock("../../../apps/web/src/composables/useActiveRequestWatch", () => ({ useActiveRequestWatch: vi.fn() }));
+vi.mock("../../../apps/web/src/composables/useAgentReviewActions", () => ({
+  useAgentReviewActions: () => ({ overturn }),
+}));
+vi.mock("../../../apps/web/src/components/ui/UiButton.vue", async () => {
+  const { defineComponent: component, h: render } = await import("vue");
+  return {
+    default: component({
+      inheritAttrs: false,
+      props: { variant: { type: String, default: "default" } },
+      setup(props, { attrs, slots }) {
+        return () => {
+          const children = slots.default?.() ?? [];
+          const label = children.map((node) => String(node.children)).join("");
+          if (attrs.onClick) clicks.set(label, attrs.onClick as () => void);
+          return render("button", { ...attrs, onClick: undefined, "data-variant": props.variant }, label);
+        };
+      },
+    }),
+  };
+});
+
+vi.mock("../../../apps/web/src/components/domain/AgentReviewRequestBox.vue", () => ({
+  default: { render: () => null },
+}));
+
+const project = { id: "project-1", name: "Orchard", rootPath: "/work/orchard" } as ProjectRecord;
+
+function decision(id: string, text: string, extra: Partial<SessionDecisionRecord> = {}): SessionDecisionRecord {
+  return {
+    id,
+    sessionId: "session-1",
+    projectId: "project-1",
+    position: 0,
+    text,
+    origin: "agent_autonomous",
+    reviewStatus: "pending",
+    ...extra,
+  };
+}
+
+function candidate(index: number): KnowledgeCandidate {
+  return {
+    id: `candidate-${index}`,
+    requestId: "request-1",
+    projectId: "project-1",
+    kind: "gotcha",
+    title: `Candidate ${index}`,
+    body: "Body",
+    tags: [],
+    references: [],
+    appliesTo: [],
+    rationale: "Rationale",
+    status: "proposed",
+    createdAt: "2030-01-01T00:00:00.000Z",
+  };
+}
+
+function reviewed(id: string, title: string): AgentReviewedKnowledge {
+  return {
+    knowledge: { id, title, kind: "decision", projectId: "project-1", status: "active" },
+    verdict: "archive",
+    reason: "Still matches the <b>latest</b> mooring layout.",
+    reviewedAt: "2030-01-02T00:00:00.000Z",
+    requestId: "review-1",
+    knowledgeRevision: "41",
+  } as unknown as AgentReviewedKnowledge;
+}
+
+async function render(props: Record<string, unknown> = {}): Promise<string> {
+  const app = createSSRApp({
+    render: () => h(KnowledgePending, { projects: [project], projectId: "", ...props }),
+  });
+  return renderToString(app);
+}
+
+function rows(html: string): string[] {
+  return [...html.matchAll(/data-pending-key="([^"]+)"/g)].map((match) => match[1]!);
+}
+
+beforeAll(async () => {
+  await loadCatalog("en-US");
+  locale.value = "en-US";
+});
+
+beforeEach(() => {
+  decisions.value = [decision("d1", "Use the registry"), decision("d2", "Keep SQLite")];
+  decisionsLoaded.value = true;
+  candidates.value = [candidate(1)];
+  candidateTotal.value = 1;
+  candidatesHasMore.value = false;
+  reviewedKnowledge.value = [];
+  staleKnowledge.value = [];
+  staleKnowledgeTotal.value = 0;
+  reviewedKnowledgeLoaded.value = true;
+  reviewedKnowledgeError.value = "";
+  filter.value = "pending";
+  overturn.mockReset();
+  clicks.clear();
+});
+
+describe("KnowledgePending", () => {
+  it("lists decisions, candidates and the two requests to the Agent in one column", async () => {
+    expect(rows(await render())).toEqual([
+      "decision:d1",
+      "decision:d2",
+      "candidate:candidate-1",
+      "ask-review",
+      "ask-candidates",
+    ]);
+    expect(rows(await render({ candidatesFirst: true }))[0]).toBe("candidate:candidate-1");
+  });
+
+  it("reads the first decision, with Confirm the only primary action and Reject a default button", async () => {
+    const html = await render();
+    const reader = html.slice(html.indexOf('data-testid="agent-decision-reader"'));
+
+    expect(reader).toMatch(new RegExp(`data-variant="primary"[^>]*>${t("common.confirm")}<`));
+    expect(reader).toMatch(new RegExp(`data-variant="default"[^>]*>${t("knowledge.reject")}<`));
+    expect(reader.match(/data-variant="primary"/g)).toHaveLength(1);
+    expect(reader).not.toContain(t("knowledge.turnIntoKnowledge"));
+  });
+
+  it("offers no checkbox until selecting several is turned on", async () => {
+    const html = await render();
+
+    expect(html).toContain(t("knowledge.batchSelect"));
+    expect(html).not.toContain(t("knowledge.selectDecision", { text: "Use the registry" }));
+    expect(html).not.toContain("decision-batch-toolbar");
+  });
+
+  it("says so under each heading when nothing waits, and keeps the requests to the Agent", async () => {
+    decisions.value = [];
+    candidates.value = [];
+
+    const html = await render();
+
+    expect(html).toContain(t("knowledge.noDecisionsToConfirm"));
+    expect(html).toContain(t("knowledge.noCandidatesToReviewPress"));
+    expect(rows(html)).toEqual(["ask-review", "ask-candidates"]);
+  });
+
+  it("shows no empty text before the first answer", async () => {
+    decisions.value = [];
+    decisionsLoaded.value = false;
+
+    expect(await render()).not.toContain(t("knowledge.noDecisionsToConfirm"));
+  });
+
+  it("offers the next page of candidates while one remains", async () => {
+    candidatesHasMore.value = true;
+    expect(await render()).toContain(t("knowledge.loadMoreCandidates"));
+    candidatesHasMore.value = false;
+    expect(await render()).not.toContain(t("knowledge.loadMoreCandidates"));
+  });
+
+  it("has no review actions on the Agent-processed list, and marks a retired decision", async () => {
+    filter.value = "agent";
+    decisions.value = [
+      decision("d1", "Dropped from the summary", {
+        reviewStatus: "confirmed",
+        reviewedBy: "agent",
+        retiredAt: "2030-01-02T00:00:00.000Z",
+      }),
+    ];
+    candidates.value = [];
+
+    const html = await render();
+
+    expect(rows(html)).toEqual(["decision:d1"]);
+    expect(html).not.toContain(`>${t("common.confirm")}</button>`);
+    expect(html).toContain(t("knowledge.decisionNoLongerInSummary"));
+  });
+
+  it("shows an Agent verdict on Knowledge with its reason as text, and overturns it", async () => {
+    filter.value = "agent";
+    decisions.value = [];
+    reviewedKnowledge.value = [reviewed("k1", "Pier lights")];
+
+    for (const [projectRoot, root] of [
+      [undefined, "/work/orchard"],
+      ["/work/selected", "/work/selected"],
+    ]) {
+      const html = await render({ projectRoot });
+      expect(html).toContain("Still matches the &lt;b&gt;latest&lt;/b&gt; mooring layout.");
+      overturn.mockClear();
+      clicks.get(t("knowledge.overturn"))?.();
+      expect(overturn).toHaveBeenCalledWith(
+        "knowledge",
+        "k1",
+        root,
+        { requestId: "review-1", knowledgeRevision: "41" },
+        "archive",
+      );
+    }
+  });
+
+  it("lists possibly stale Knowledge, with a link to all of it when more exists than is listed", async () => {
+    staleKnowledge.value = [
+      { id: "k1", title: "Old mooring note", projectId: "project-1", kind: "gotcha" } as unknown as KnowledgeRecord,
+    ];
+    staleKnowledgeTotal.value = 60;
+
+    const html = await render();
+
+    expect(rows(html)).toContain("stale:k1");
+    expect(html).toContain("Old mooring note");
+    expect(html).toContain(t("knowledge.seeAllMayBeStale", { count: 60 }));
+    expect(html).toContain("possiblyStale");
+  });
+
+  it("shows a load error even without items", async () => {
+    filter.value = "agent";
+    reviewedKnowledgeError.value = "Could not load it.";
+
+    expect(await render()).toContain("Could not load it.");
+  });
+});
