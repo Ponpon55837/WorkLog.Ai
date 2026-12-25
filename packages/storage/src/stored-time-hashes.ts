@@ -1,7 +1,7 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import type { AttentionKind, ProjectDataTable } from "@work-intelligence/core";
 import { AgentReviewService, OPEN_STATUS_LIST } from "./agent-review-service.js";
-import { AttentionService } from "./attention-service.js";
+import { legacyRevisions } from "./attention-legacy-revisions.js";
 import { KnowledgePageService } from "./knowledge-page-service.js";
 import { KnowledgeService } from "./knowledge-service.js";
 import { openSnapshotFingerprints } from "./outstanding-cleanup-service.js";
@@ -48,13 +48,6 @@ function readers(db: DatabaseSync) {
     searchKnowledgeByCursor: unavailable,
   });
   const pages = new KnowledgePageService(db, { checkProjectRoot: unavailable, checkProjectById: unavailable });
-  const attention = new AttentionService(db, {
-    checkProjectById: unavailable,
-    refreshRequests: () => undefined,
-    knowledgeInDoubt: (projectId) => knowledge.inDoubt(projectId),
-    knowledgeInDoubtOf: (projectId, id) => knowledge.inDoubtOf(projectId, id),
-    pages: (projectId) => pages.attentionPages(projectId),
-  });
   const reviews = new AgentReviewService(db, {
     checkProjectRoot: unavailable,
     checkProjectById: unavailable,
@@ -67,44 +60,94 @@ function readers(db: DatabaseSync) {
     laterSessionsOf: unavailable,
     withdrawConfirmation: unavailable,
   });
-  return { attention, reviews };
+  return { knowledge, pages, reviews };
 }
 
-// A visible preference's revision has no effect (`AttentionService` applies a preference only while hidden or snoozed).
+interface StoredChoice {
+  id: string;
+  kind: AttentionKind;
+  project_id: string;
+  source_id: string;
+  source_revision: string;
+}
+
+// A visible preference's revision has no effect (`AttentionService` applies one only while hidden or snoozed);
+// `cleanup` has no reminder. Every project counts: a paused one keeps what its user hid.
+const LEGACY_CHOICES = `attention_preferences WHERE state <> 'visible' AND kind <> 'cleanup'`;
+
+/** An error of the stored data itself: a column that should hold JSON and does not. */
+const unreadableData = (error: unknown): boolean =>
+  error instanceof SyntaxError || (error as { message?: unknown } | null)?.message === "malformed JSON";
+
+/**
+ * `read` of each (kind, project) group, by preference id. A group with unreadable data is read one choice at a time, so
+ * only that choice is left out. Every other error ends the upgrade: SQL written for another schema, or a failure that has
+ * already rolled the transaction back.
+ */
+function byGroup(
+  db: DatabaseSync,
+  choices: readonly StoredChoice[],
+  read: (kind: AttentionKind, projectId: string, ids: readonly string[]) => ReadonlyMap<string, string>,
+): Map<string, string> {
+  const groups = new Map<string, StoredChoice[]>();
+  for (const choice of choices) {
+    const key = JSON.stringify([choice.kind, choice.project_id]);
+    const group = groups.get(key);
+    if (group) group.push(choice);
+    else groups.set(key, [choice]);
+  }
+  const values = new Map<string, string>();
+  const readInto = (group: readonly StoredChoice[]): void => {
+    const { kind, project_id: projectId } = group[0]!;
+    const revisions = read(
+      kind,
+      projectId,
+      group.map((choice) => choice.source_id),
+    );
+    for (const { id, source_id: sourceId } of group) {
+      const value = revisions.get(sourceId);
+      if (value !== undefined) values.set(id, value);
+    }
+  };
+  const tolerate = (error: unknown): void => {
+    if (!unreadableData(error) || !db.isTransaction) throw error;
+  };
+  for (const group of groups.values()) {
+    try {
+      readInto(group);
+    } catch (error) {
+      tolerate(error);
+      for (const choice of group) {
+        try {
+          readInto([choice]);
+        } catch (single) {
+          tolerate(single);
+        }
+      }
+    }
+  }
+  return values;
+}
+
+function legacyChoices(db: DatabaseSync): StoredChoice[] {
+  return db
+    .prepare(`SELECT id, kind, project_id, source_id, source_revision FROM ${LEGACY_CHOICES}`)
+    .all() as unknown as StoredChoice[];
+}
+
 const ATTENTION_PREFERENCES: HashHolder = {
   table: "attention_preferences",
-  holds: (db) =>
-    db
-      .prepare(
-        `SELECT 1 FROM attention_preferences a JOIN projects p ON p.id = a.project_id AND p.status = 'tracked'
-         WHERE a.state <> 'visible' LIMIT 1`,
-      )
-      .get() !== undefined,
+  holds: (db) => db.prepare(`SELECT 1 FROM ${LEGACY_CHOICES} LIMIT 1`).get() !== undefined,
   read(db) {
-    const preferences = db
-      .prepare(
-        `SELECT a.id, a.kind, a.project_id, a.source_id, a.source_revision FROM attention_preferences a
-         JOIN projects p ON p.id = a.project_id AND p.status = 'tracked' WHERE a.state <> 'visible'`,
-      )
-      .all() as Array<{
-      id: string;
-      kind: AttentionKind;
-      project_id: string;
-      source_id: string;
-      source_revision: string;
-    }>;
-    const hashes: Hashes = new Map();
-    if (preferences.length === 0) return hashes;
-    const { attention } = readers(db);
-    const revisions = new Map<string, Map<string, string>>();
-    for (const preference of preferences) {
-      const group = JSON.stringify([preference.kind, preference.project_id]);
-      if (!revisions.has(group))
-        revisions.set(group, attention.currentRevisions(preference.kind, preference.project_id));
-      const current = revisions.get(group)!.get(preference.source_id);
-      if (current !== undefined) hashes.set(preference.id, { stored: preference.source_revision, current });
-    }
-    return hashes;
+    const choices = legacyChoices(db);
+    const services = readers(db);
+    const current = byGroup(db, choices, (kind, projectId, ids) => legacyRevisions(db, services, kind, projectId, ids));
+    return new Map(
+      choices.flatMap(({ id, source_revision: stored }) => {
+        const value = current.get(id);
+        return value === undefined ? [] : [[id, { stored, current: value }] as const];
+      }),
+    );
   },
   write(db, key, value) {
     db.prepare("UPDATE attention_preferences SET source_revision = ? WHERE id = ?").run(value, key);
