@@ -2417,6 +2417,14 @@
       },
       "issue": "#659",
       "reason": "setting busy_timeout is read with all(), which returns its row: one row and 8 bytes per setting, no more work"
+    },
+    {
+      "to": {
+        "bytes": 13454895,
+        "vmSteps": 2446110
+      },
+      "issue": "#659",
+      "reason": "the search projection reads verification_json, so text only in the verification gaps is found: one more column per Session"
     }
   ],
   "requestKnowledgeCandidates selection": [

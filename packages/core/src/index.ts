@@ -3814,6 +3814,7 @@ export type RecallField =
   | "title"
   | "summary"
   | "workSummary"
+  | "verificationGaps"
   | "changedFiles"
   | "branch"
   | "event"

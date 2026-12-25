@@ -136,6 +136,11 @@ function workSummarySections([value]: Array<string | null>): Piece[] {
   );
 }
 
+/** The stored verification's `gaps`, read as a work summary section is; nothing else of it is searched (#527). */
+function verificationGaps(values: Array<string | null>): Piece[] {
+  return workSummarySections(values).flatMap(({ heading, content }) => (heading === "gaps" ? [{ content }] : []));
+}
+
 /** A Session listing more than `CHANGED_FILES_NORMAL` files shares that many files' weight among them. */
 function changedFilesScale(files: string[]): number {
   return Math.min(1, CHANGED_FILES_NORMAL / Math.max(files.length, 1));
@@ -172,6 +177,14 @@ export const SEARCH_INDEXED_COLUMNS: Record<DocType, readonly IndexedColumn[]> =
     { table: "sessions", column: "title", field: "title", weight: 3, pieces: wholeText },
     { table: "sessions", column: "summary", field: "summary", weight: 1.5, pieces: wholeText },
     { table: "sessions", column: "work_summary_json", field: "workSummary", weight: 1.5, pieces: workSummarySections },
+    {
+      table: "sessions",
+      column: "verification_json",
+      field: "verificationGaps",
+      // Below what a Session did or decided; the ranking also counts a word found only here half (#527).
+      weight: 1,
+      pieces: verificationGaps,
+    },
     { table: "sessions", column: "changed_files_json", field: "changedFiles", weight: 1, pieces: changedFilesList },
     { table: "sessions", column: "git_branch", field: "branch", weight: 1, pieces: wholeText },
     { table: "work_events", column: "summary", field: "event", weight: 1, pieces: joinedRows },
@@ -243,7 +256,6 @@ export const SEARCH_UNINDEXED_COLUMNS: Readonly<Record<string, readonly string[]
     "sessions.changed_file_changes_json",
     "work_events.details_json",
   ],
-  "verification is not indexed; #527 adds its gaps": ["sessions.verification_json"],
   "why a record was voided, reviewed or withdrawn, not what it says": [
     "sessions.void_reason",
     "knowledge.review_json",
