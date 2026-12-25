@@ -4,8 +4,10 @@ import { useRoute } from "vue-router";
 import UiConfirmHost from "../ui/UiConfirmHost.vue";
 import UiToastHost from "../ui/UiToastHost.vue";
 import AppSidebar from "./AppSidebar.vue";
+import ShellKeyHints from "./ShellKeyHints.vue";
 import { openSearchKey } from "./navigation";
 import { useNavigationProgress } from "../../composables/useNavigationProgress";
+import { useReaderFullKeys } from "../../composables/useShellKeys";
 import { t } from "../../i18n";
 
 defineProps<{
@@ -16,6 +18,7 @@ const emit = defineEmits<{ refresh: []; search: [] }>();
 
 const route = useRoute();
 const navigating = useNavigationProgress();
+useReaderFullKeys();
 
 const main = ref<HTMLElement | null>(null);
 
@@ -41,12 +44,15 @@ watch(
     >
       <span></span>
     </div>
-    <AppSidebar :counts="counts" :refreshing="refreshing" @search="emit('search')" @refresh="emit('refresh')" />
-    <main id="main" ref="main" class="app-shell__main" tabindex="-1">
-      <div class="app-shell__content">
-        <slot />
-      </div>
-    </main>
+    <div class="app-shell__frame">
+      <AppSidebar :counts="counts" :refreshing="refreshing" @search="emit('search')" @refresh="emit('refresh')" />
+      <main id="main" ref="main" class="app-shell__main" tabindex="-1">
+        <div class="app-shell__content">
+          <slot />
+        </div>
+      </main>
+    </div>
+    <ShellKeyHints />
     <slot name="overlays" />
     <UiConfirmHost />
     <UiToastHost />
@@ -59,6 +65,13 @@ watch(
   flex-direction: column;
   height: 100vh;
   height: 100dvh;
+}
+
+.app-shell__frame {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .app-shell__progress {
@@ -103,7 +116,7 @@ watch(
 }
 
 @media (min-width: 1280px) {
-  .app-shell {
+  .app-shell__frame {
     flex-direction: row;
   }
 }
@@ -118,6 +131,11 @@ watch(
   .app-shell__content {
     padding: var(--space-4) var(--space-4) var(--space-12);
   }
+}
+
+/* A page whose list column has the search box does not offer it in the navigation as well. */
+.app-shell:has(.workbench__find) :deep(.app-sidebar__search) {
+  display: none;
 }
 
 /* A Workbench page fills the window and its columns scroll, not the page. */

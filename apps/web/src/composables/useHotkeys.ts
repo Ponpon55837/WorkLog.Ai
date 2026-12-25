@@ -29,11 +29,8 @@ export function useHotkeys(options: { openPalette: () => void }): void {
       return;
     }
     if (event.key === "/") {
-      const search = document.querySelector<HTMLInputElement>("main input[type='search']");
-      if (search) {
-        event.preventDefault();
-        search.focus();
-      }
+      event.preventDefault();
+      options.openPalette();
       return;
     }
     if (pendingG) {

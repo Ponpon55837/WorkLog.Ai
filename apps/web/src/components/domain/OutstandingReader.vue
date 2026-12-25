@@ -4,6 +4,7 @@ import { PhCaretDown, PhCaretUp } from "@phosphor-icons/vue";
 import type { OutstandingItem, OutstandingItemStatus } from "@work-intelligence/core";
 import { formatDate, formatRelative } from "../../utils/format";
 import { outstandingItemStatusVisual } from "../../utils/status";
+import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import StatusLabel from "./StatusLabel.vue";
@@ -60,6 +61,7 @@ const place = computed(() =>
         :disabled="position.index >= position.count - 1"
         @click="emit('step', 1)"
       />
+      <ReaderFullButton />
     </div>
     <div class="outstanding-reader__body">
       <StatusLabel :status="outstandingItemStatusVisual[item.status]" />

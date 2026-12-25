@@ -962,8 +962,13 @@
     "mainMenu": "Main menu",
     "policyGateEnabled": "Policy gate enabled",
     "projectsYouHaveNotExplicitly": "Projects you have not explicitly added are never read or saved.",
-    "searchSessionsKnowledgeOrJump": "Search Sessions, Knowledge or jump to a page…",
-    "skipToMainContent": "Skip to main content"
+    "searchSessionsKnowledgeOrJump": "Search work, knowledge, or pages",
+    "skipToMainContent": "Skip to content",
+    "hintStep": "Previous or next",
+    "hintRead": "Read",
+    "hintBack": "Back",
+    "hintSearch": "Search",
+    "hintFull": "Full page"
   },
   "nav": {
     "today": "Today",
