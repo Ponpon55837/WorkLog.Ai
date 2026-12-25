@@ -39,7 +39,7 @@ Work Intelligence 的 MCP 伺服器是本機 stdio 程序，由 Codex 或 Claude
 
 > **給開發者與命令列使用者**：在設有 `CLAUDE_CONFIG_DIR` 的終端機裡，於 checkout 執行 `pnpm setup:agents`，會寫進那個資料夾。
 
-安裝紀錄記著每個 Agent 上次寫在哪個資料夾。安裝後才改了 `CLAUDE_CONFIG_DIR`（命令列的 `CODEX_HOME` 同理）時，只有位置不同的那個 Agent 不寫入，另一個 Agent 照常。卡片、預覽與 `pnpm check` 會寫出上次寫在哪裡、現在讀的是哪裡；先「移除 Agent 設定」，再按一次預覽。
+安裝紀錄記著每個 Agent 上次寫在哪個資料夾。安裝後才改了 `CLAUDE_CONFIG_DIR`（命令列的 `CODEX_HOME` 同理）時，只有位置不同的那個 Agent 不寫入，另一個 Agent 照常。卡片、預覽與 `pnpm check` 會寫出上次寫在哪裡、這裡看到的是哪裡。從桌面開啟的 App 通常看不到終端機裡設的變數：那個 Agent 仍使用上次的資料夾時，不用處理；確定已改用另一個資料夾時，才「移除 Agent 設定」，再按一次預覽。
 
 - 「移除 Agent 設定」依安裝紀錄移除，不看目前的變數。
 - 上次變更之後設定換到另一個資料夾時，「復原上次變更」會拒絕；要拿掉設定請用「移除 Agent 設定」。

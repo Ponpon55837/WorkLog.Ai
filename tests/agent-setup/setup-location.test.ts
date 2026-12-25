@@ -74,6 +74,24 @@ describe("one location per Agent", () => {
     expect(codexHasOurs(join(fixture.options.homeDirectory, ".codex"))).toBe(true);
   });
 
+  // The App opened from the desktop cannot see a variable set in a shell, so the sentence must not send them to remove.
+  it.each([
+    ["claude-code", "claudeConfigDirectory", "Claude Code", "~/.claude"],
+    ["codex", "codexHomeDirectory", "Codex", "~/.codex"],
+  ] as const)(
+    "says what was seen, and asks to remove %s only once it is known to have moved",
+    (id, key, name, from) => {
+      const fixture = createFixture();
+      apply(fixture.options);
+      const to = join(fixture.temporaryRoot, "elsewhere");
+
+      expect(inspectMovedAgents({ ...fixture.options, [key]: to })[id]).toBe(
+        `上次設定 ${name} 時寫在 ${from}，這裡看到的是 ${to}，所以這次不寫入。如果 ${name} 仍使用 ${from}，不用處理；` +
+          `確定已改用 ${to} 時，才按「移除 Agent 設定」（或執行 pnpm setup:agents --uninstall），再按一次預覽。`,
+      );
+    },
+  );
+
   it("removes from the recorded places whatever the variables say", () => {
     const { fixture, custom, moved } = folders();
     apply(moved);

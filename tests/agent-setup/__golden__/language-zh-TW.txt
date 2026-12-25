@@ -607,9 +607,9 @@ mutation Codex MCP 註冊
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # changed directories
-conflict 上次設定 Codex 時寫在 ~/.codex，Codex 現在讀的是 <TMP>/elsewhere，所以這次不寫入 Codex 的設定。請先按「移除 Agent 設定」（或執行 pnpm setup:agents --uninstall），再按一次預覽。
-conflict 上次設定 Codex 時寫在 ~/.codex，Codex 現在讀的是 <TMP>/elsewhere，所以這次不寫入 Codex 的設定。請先按「移除 Agent 設定」（或執行 pnpm setup:agents --uninstall），再按一次預覽。
-conflict 上次設定 Codex 時寫在 ~/.codex，Codex 現在讀的是 <TMP>/elsewhere，所以這次不寫入 Codex 的設定。請先按「移除 Agent 設定」（或執行 pnpm setup:agents --uninstall），再按一次預覽。
+conflict 上次設定 Codex 時寫在 ~/.codex，這裡看到的是 <TMP>/elsewhere，所以這次不寫入。如果 Codex 仍使用 ~/.codex，不用處理；確定已改用 <TMP>/elsewhere 時，才按「移除 Agent 設定」（或執行 pnpm setup:agents --uninstall），再按一次預覽。
+conflict 上次設定 Codex 時寫在 ~/.codex，這裡看到的是 <TMP>/elsewhere，所以這次不寫入。如果 Codex 仍使用 ~/.codex，不用處理；確定已改用 <TMP>/elsewhere 時，才按「移除 Agent 設定」（或執行 pnpm setup:agents --uninstall），再按一次預覽。
+conflict 上次設定 Codex 時寫在 ~/.codex，這裡看到的是 <TMP>/elsewhere，所以這次不寫入。如果 Codex 仍使用 ~/.codex，不用處理；確定已改用 <TMP>/elsewhere 時，才按「移除 Agent 設定」（或執行 pnpm setup:agents --uninstall），再按一次預覽。
 conflict Claude MCP 註冊 已有不同設定，保留且拒絕覆寫。
 conflict Claude Stop hook 不是陣列，保留且拒絕修改。
 conflict Claude PreCompact hook 已在安裝後修改；保留現有 hook 並拒絕新增重複項目。
