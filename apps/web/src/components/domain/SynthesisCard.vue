@@ -211,7 +211,7 @@ function versionMeta(version: ReportSummary): string {
 
     <template v-if="summary">
       <UiDisclosure
-        plain
+        flat
         :title="t('reports.pastVersions')"
         :count="history.length"
         data-testid="report-synthesis-history"
@@ -251,7 +251,7 @@ function versionMeta(version: ReportSummary): string {
         @open-sources="openSources"
       >
         <template #between>
-          <UiDisclosure plain :title="t('reports.regenerateSection')" data-testid="report-regenerate">
+          <UiDisclosure flat :title="t('reports.regenerateSection')" data-testid="report-regenerate">
             <div class="synthesis__regenerate">
               <p class="synthesis__note">
                 {{ t("reports.regenerateKeeps") }}

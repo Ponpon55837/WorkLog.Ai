@@ -34,7 +34,7 @@ watch(
 onBeforeUnmount(() => related.setSource(""));
 </script>
 <template>
-  <UiDisclosure v-if="error || !empty" :title="t('related.title')" open plain data-testid="related-work">
+  <UiDisclosure v-if="error || !empty" :title="t('related.title')" open flat heading data-testid="related-work">
     <div class="related-work__content" data-testid="related-work-content">
       <p>{{ t("related.hint") }}</p>
       <UiFlash v-if="error" tone="danger"

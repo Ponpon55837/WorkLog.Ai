@@ -124,7 +124,7 @@ function openBucket(index: number): void {
           @select="openBucket"
         />
         <p class="report-breakdown__muted">{{ t("reports.busiestColumn", { label: bucketName(busiest) }) }}</p>
-        <UiDisclosure plain :title="t('reports.asTable')">
+        <UiDisclosure flat :title="t('reports.asTable')">
           <div class="report-breakdown__table" role="region" :aria-label="unit.title" tabindex="0">
             <table>
               <thead>

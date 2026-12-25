@@ -166,7 +166,8 @@ onBeforeUnmount(() => presentation.setSummary(""));
     >
     <UiDisclosure
       v-if="data"
-      plain
+      flat
+      heading
       :title="t('presentation.history')"
       :count="history.length"
       data-testid="presentation-history"
