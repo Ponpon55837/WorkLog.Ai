@@ -262,7 +262,7 @@ MCP client 的 stdio 設定可使用：
 | 欄位 | 內容 |
 | --- | --- |
 | `resolved` | 實際回答的路徑，只在和輸入不同時出現 |
-| `spellings` | `match: "key"` 把不只一種拼法合在一起時，列出各拼法與 Session 數，最多 5 種；還有更多時帶 `moreSpellings: true` |
+| `spellings` | 未作廢紀錄裡，和所查路徑只差大小寫或 Unicode 組合的各種拼法與 Session 數，最多 5 種；還有更多時帶 `moreSpellings: true`。`match: "key"` 在有兩種以上時給（回應合併計算）；`exact` 在這些拼法加上所查拼法超過一種時給（回應只計算所查拼法，清單裡的其他拼法不在內）。要查證某一種，用清單裡的原字串帶 `match: "exact"`。拼法只代表紀錄的寫法，可能是兩個檔案、只改大小寫的改名或記錄差異 |
 | `totals` | 整段歷史：`sessions`、`firstAt`／`lastAt`、依驗證狀態計數的 `verification`、有 decisions 的 Session 數 `withDecisions`、這些 Session 產生且仍 pending 的未結項 `pendingItems`、changed files 超過 20 個的 `broadChanges` |
 | `recent` | 最新的 Session 摘要，是一頁（`items` 與 `completeness`），新到舊（完成時間相同時依寫入順序）：`id`、`completedAt`、`title`、`verificationStatus`、前兩條 decisions 與 pending 未結項（`id`＋縮短的文字），其餘以 `decisionsOmitted`／`pendingItemsOmitted` 計數，有縮短時 `truncated: true`。這筆 Session 把別的檔案改名成這個路徑時帶 `renamedFrom`：`previousPaths` 是原本的路徑，來源不只一個或和其他改名相連時 `uncertain: true`；清單太長或放不下時是 `omitted: true` |
 | `attention` | 比 `recent` 更早、驗證 `failed` 或 `not_run` 的 Session，最多 3 筆 |

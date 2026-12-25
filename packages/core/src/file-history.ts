@@ -51,7 +51,10 @@ export interface FileHistoryEntry {
   /** The path the answer is about, when it is not `path` as written. */
   resolved?: string;
   totals: FileHistoryTotals;
-  /** `key` mode only, when the path's records spell it more than one way: the most used first, at most 5. */
+  /**
+   * How the records spell this path's key, the most used first, at most 5: when they and, in `exact`, the asked
+   * spelling are more than one. An `exact` answer counts the asked spelling alone.
+   */
   spellings?: Array<{ path: string; sessions: number }>;
   /** There are spellings the list does not show. */
   moreSpellings?: true;
