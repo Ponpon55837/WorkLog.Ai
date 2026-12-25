@@ -160,7 +160,7 @@ const SCENARIOS = {
         publishedAt: at(2880),
         notes: NOTES(),
         notesTruncated: false,
-        asset: { platform: "linux" },
+        asset: { platform: "windows" },
       },
     };
   },
@@ -177,7 +177,7 @@ const SCENARIOS = {
       owner: "NEEDS_REPAIR",
       backend: "stopped",
       databaseStatus: "needs-migration",
-      recentErrors: [{ code: "SCHEMA_MIGRATION_REQUIRED", at: at(1) }],
+      recentErrors: [{ code: "SCHEMA_UPDATE_NOT_APPROVED", at: at(1) }],
     }),
   recovery: () =>
     Object.assign(world, {
@@ -195,7 +195,7 @@ const SCENARIOS = {
       databaseMigrationBlocked: true,
       databaseStorageRisk: risk("cloud-sync", true),
       databasePath: `${HOME}/CloudFolder/work-intelligence.sqlite`,
-      recentErrors: [{ code: "SCHEMA_MIGRATION_REQUIRED", at: at(1) }],
+      recentErrors: [{ code: "SCHEMA_UPDATE_NOT_APPROVED", at: at(1) }],
       candidates: () => [
         candidate(1, { path: "/media/usb/work-intelligence.sqlite", storageRisk: risk("removable") }),
       ],
@@ -205,7 +205,8 @@ const SCENARIOS = {
       owner: "NEEDS_REPAIR",
       backend: "stopped",
       recentErrors: [{ code: "PORT_OCCUPIED_BY_OTHER", at: at(1) }],
-      port: { port: 3210, activePort: null, focus: false, handoffHeld: false },
+      port: { port: 4310, activePort: null, focus: false, handoffHeld: false },
+      fallback: { kind: "port-failed", wantedPort: 4310, triedPort: 3210, code: "PORT_OCCUPIED_BY_OTHER" },
     }),
   legacy: () =>
     Object.assign(world, {
@@ -248,6 +249,10 @@ const SCENARIOS = {
       source(3, { canUse: false, status: "needs-recovery", unfinishedChange: "allowed", projectCount: undefined }),
       source(4, { display: "/mnt/shared/work-intelligence.sqlite", canUse: false, storageRisk: risk("network") }),
     ]);
+  },
+  setupKeep: () => {
+    Object.assign(world, unset, { needsSetup: true });
+    setup = { ...newSetup([source(1)]), screen: "existing", reason: undefined, recommendedId: "s1" };
   },
   setup200: () => {
     Object.assign(world, unset, { needsSetup: true });
