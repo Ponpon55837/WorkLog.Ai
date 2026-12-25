@@ -7,6 +7,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
 import { tt } from "./helpers/i18n.js";
 
 const roots: string[] = [];
+const projectIds: string[] = [];
 let sequence = 0;
 
 /** A stream that never speaks, so that only the page's own reads are counted. */
@@ -30,6 +31,7 @@ async function project(request: APIRequestContext, name: string): Promise<{ id: 
   roots.push(root);
   const { id } = await post<{ id: string }>(request, "/api/projects", { name, rootPath: root });
   expect((await request.patch(`/api/projects/${id}`, { data: { status: "tracked" } })).ok()).toBeTruthy();
+  projectIds.push(id);
   return { id, root };
 }
 
@@ -100,7 +102,10 @@ const reader = (page: Page): Locator => page.getByTestId("attention-reader");
 const detail = (page: Page): Locator => page.getByTestId("attention-detail");
 const confirm = (page: Page): Locator => reader(page).getByRole("button", { name: tt("common.confirm"), exact: true });
 
-test.afterAll(() => {
+// The server is shared by the run: these records must not fill the lists the other files count.
+test.afterAll(async ({ request }) => {
+  for (const id of projectIds.splice(0))
+    expect((await request.patch(`/api/projects/${id}`, { data: { status: "ignored" } })).ok()).toBeTruthy();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
