@@ -118,7 +118,7 @@ watch(
 
 .outstanding-reader__title {
   margin: var(--space-2) 0;
-  font-size: var(--text-xl);
+  font-size: var(--text-2xl);
   font-weight: 600;
   line-height: 1.3;
   overflow-wrap: anywhere;

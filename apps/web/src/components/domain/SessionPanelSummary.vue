@@ -35,6 +35,7 @@ const sessionTarget = computed<VoidTarget>(() => ({
       <UiLabel v-if="session.voided" tone="danger" :icon="PhProhibit">{{ t("session.voidedLabel") }}</UiLabel>
     </div>
   </header>
+  <slot />
   <UiFlash v-if="session.voided" tone="attention" :title="t('session.thisSessionIsVoided')">
     {{
       t("session.hiddenFromTheWorkHistory", {
@@ -58,11 +59,11 @@ const sessionTarget = computed<VoidTarget>(() => ({
 
   <WorkSummarySections :summary="session.workSummary" :verification="session.verification?.summary">
     <section v-if="gaps.length" class="session-panel__gaps" data-testid="verification-gaps">
-      <h3>{{ t("session.verificationGaps") }}</h3>
+      <h3>{{ t("session.verificationGapsAtFinish") }}</h3>
       <ul>
         <li v-for="(gap, index) in gaps" :key="index">{{ gap }}</li>
       </ul>
-      <p v-if="hasVerificationGaps(session)" class="session-panel__redaction">
+      <p v-if="hasVerificationGaps(session)" class="session-panel__gaps-note">
         {{ t("session.partiallyVerifiedNote") }}
       </p>
     </section>
@@ -77,7 +78,7 @@ const sessionTarget = computed<VoidTarget>(() => ({
 
 .session-panel__title {
   color: var(--fg);
-  font-size: var(--text-xl);
+  font-size: var(--text-2xl);
   font-weight: 600;
   line-height: 1.3;
   overflow-wrap: anywhere;
@@ -105,6 +106,12 @@ const sessionTarget = computed<VoidTarget>(() => ({
   font-size: var(--text-lg);
   line-height: 1.6;
   white-space: pre-line;
+}
+
+.session-panel__gaps-note {
+  margin-top: var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
 }
 
 .session-panel__redaction {

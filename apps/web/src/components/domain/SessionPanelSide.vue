@@ -8,8 +8,8 @@ import SessionPanelHistory from "./SessionPanelHistory.vue";
 import SessionPanelLinks from "./SessionPanelLinks.vue";
 import SessionPanelTiming from "./SessionPanelTiming.vue";
 
-/** The column beside a record: its facts, then everything behind it, folded. */
-defineProps<{ detail: SessionDetail }>();
+/** Everything behind a record, folded; the facts head it when it stands beside the text. */
+defineProps<{ detail: SessionDetail; showFacts?: boolean }>();
 const emit = defineEmits<{
   addLink: [session: WorkSessionRecord];
   removeLink: [sessionId: string, relatedSessionId: string, title: string];
@@ -20,7 +20,7 @@ const emit = defineEmits<{
 
 <template>
   <div class="session-side">
-    <SessionPanelFacts :detail="detail" />
+    <SessionPanelFacts v-if="showFacts" :detail="detail" />
     <div>
       <SessionPanelActivity
         :detail="detail"

@@ -24,6 +24,8 @@ const props = withDefaults(
     allowAllDates?: boolean;
     selectionMode?: "range" | "single";
     dialogLabel?: string;
+    /** Only the calendar until a range is applied; the label stays the button's name. */
+    iconOnly?: boolean;
   }>(),
   {
     variant: "filter",
@@ -158,12 +160,12 @@ watch(open, (value) => {
     ]"
     aria-haspopup="dialog"
     :aria-expanded="open"
-    :title="applied ? triggerText : undefined"
+    :title="applied || iconOnly ? triggerText : undefined"
     @click="toggle"
   >
     <PhCalendarBlank v-if="variant === 'button'" :size="18" aria-hidden="true" />
-    <span>{{ triggerText }}</span>
-    <PhCaretDown :size="16" aria-hidden="true" />
+    <span :class="{ 'sr-only': iconOnly && !applied }">{{ triggerText }}</span>
+    <PhCaretDown v-if="!iconOnly || applied" :size="16" aria-hidden="true" />
   </button>
   <Teleport to="body">
     <div v-if="open" ref="panel" class="ui-date-range__panel" :style="style" role="dialog" :aria-label="dialogLabel">

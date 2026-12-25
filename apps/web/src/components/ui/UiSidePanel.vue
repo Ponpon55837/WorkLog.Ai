@@ -31,6 +31,9 @@ const resizeStep = 32;
 const viewportMargin = 160;
 // Docked, the list beside the panel keeps at least this much; the stylesheet below holds the same number.
 const dockListWidth = 320;
+// The panel's width from which each `split` puts the side column beside the body; the container queries below hold the
+// same numbers.
+const splitWidths = { medium: 900, wide: 1100 };
 
 const storedWidth = readStoredWidth();
 // The width asked for; the one shown is this clamped to the room there is now.
@@ -39,6 +42,8 @@ const currentWidth = ref(clampWidth(wantedWidth));
 // Until someone picks a width, a docked panel takes what its row gives it.
 const sized = ref(storedWidth !== undefined);
 const shownWidth = ref(0);
+// Whether the side column stands beside the body now, for a caller that places something in one or the other.
+const beside = ref(false);
 let observer: ResizeObserver | undefined;
 const resizing = ref(false);
 
@@ -196,6 +201,7 @@ watch(
     if (!element || typeof ResizeObserver === "undefined") return;
     observer = new ResizeObserver(() => {
       shownWidth.value = element.offsetWidth;
+      beside.value = element.clientWidth >= splitWidths[props.split];
       fitWidth();
     });
     observer.observe(element);
@@ -244,7 +250,7 @@ onBeforeUnmount(() => {
             :aria-label="$slots.side ? label : undefined"
             :tabindex="$slots.side ? 0 : undefined"
           >
-            <slot />
+            <slot :beside="beside" />
           </div>
           <div
             v-if="$slots.side"
@@ -253,7 +259,7 @@ onBeforeUnmount(() => {
             :aria-label="t('ui.sidePanelAside', { label })"
             tabindex="0"
           >
-            <slot name="side" />
+            <slot name="side" :beside="beside" />
           </div>
         </div>
         <div v-if="$slots.footer" class="ui-side-panel__footer"><slot name="footer" /></div>

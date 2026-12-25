@@ -12,6 +12,7 @@ import { useToast } from "../../composables/useToast";
 import { useSessionsStore } from "../../stores/sessions";
 import { sessionMarkdown } from "../../utils/session-markdown";
 import UiSidePanel from "../ui/UiSidePanel.vue";
+import SessionPanelFacts from "./SessionPanelFacts.vue";
 import SessionPanelHeader from "./SessionPanelHeader.vue";
 import SessionPanelSide from "./SessionPanelSide.vue";
 import SessionPanelSummary from "./SessionPanelSummary.vue";
@@ -134,24 +135,30 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       />
     </template>
 
-    <div
-      v-if="selectedDetail && session"
-      ref="body"
-      class="session-panel"
-      @pointerdown="commitPreview"
-      @focusin="commitPreview"
-    >
-      <SessionPanelSummary
-        :detail="selectedDetail"
-        @restore-record="restoreRecord"
-        @delete-record="deleteVoidedSession"
-      />
-    </div>
+    <template #default="{ beside }">
+      <div
+        v-if="selectedDetail && session"
+        ref="body"
+        class="session-panel"
+        @pointerdown="commitPreview"
+        @focusin="commitPreview"
+      >
+        <SessionPanelSummary
+          :detail="selectedDetail"
+          @restore-record="restoreRecord"
+          @delete-record="deleteVoidedSession"
+        >
+          <!-- Without a column beside the text, the facts stand under the title. -->
+          <SessionPanelFacts v-if="!beside" :detail="selectedDetail" />
+        </SessionPanelSummary>
+      </div>
+    </template>
 
-    <template v-if="selectedDetail && session" #side>
+    <template v-if="selectedDetail && session" #side="{ beside }">
       <div @pointerdown="commitPreview" @focusin="commitPreview">
         <SessionPanelSide
           :detail="selectedDetail"
+          :show-facts="beside"
           @add-link="openLinkDialog"
           @remove-link="removeLink"
           @void-record="openVoidDialog"

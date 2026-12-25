@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
 
 const projectRoot = fileURLToPath(new URL("../../e2e-session-reader-fixture", import.meta.url));
@@ -65,4 +65,26 @@ test("leaves empty sections out and opens the others from the keyboard", async (
   await timing.locator("summary").focus();
   await page.keyboard.press("Enter");
   await expect(timing.getByText(sessionId)).toBeVisible();
+});
+
+test("puts the facts under the title until there is a column beside the text @cross-browser", async ({
+  page,
+  request,
+}, info) => {
+  const sessionId = await seed(request, `place-${info.project.name}`);
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await page.goto(`/sessions?session=${sessionId}`);
+  const panel = page.locator(".ui-side-panel");
+  const facts = panel.getByTestId("session-facts");
+  const beside = panel.locator(".ui-side-panel__side").getByTestId("session-facts");
+  await expect(beside).toBeVisible();
+  await expect(facts).toHaveCount(1);
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await expect(beside).toHaveCount(0);
+  await expect(facts).toHaveCount(1);
+  const top = async (locator: Locator) => (await locator.boundingBox())!.y;
+  const title = await top(panel.getByRole("heading", { level: 2 }));
+  const card = await top(facts);
+  expect(card).toBeGreaterThan(title);
+  expect(card).toBeLessThan(await top(panel.getByTestId("session-work-summary")));
 });

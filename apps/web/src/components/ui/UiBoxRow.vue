@@ -76,7 +76,6 @@ const emit = defineEmits<{ select: [] }>();
 }
 
 .ui-box-row.is-selected {
-  box-shadow: inset 2px 0 0 var(--accent);
   background: var(--accent-soft);
 }
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { SessionDetail } from "@work-intelligence/core";
-import { formatDate, formatDuration, formatRelative } from "../../utils/format";
+import { formatClock, formatDate, formatDayGroup, formatDuration } from "../../utils/format";
 import UiCounter from "../ui/UiCounter.vue";
 import ChangedFileList from "./ChangedFileList.vue";
 import { t } from "../../i18n";
@@ -13,11 +13,8 @@ const session = computed(() => props.detail.session);
 const agentLabel = computed(() =>
   [session.value.agentClient, session.value.agentModel].filter((part): part is string => Boolean(part)).join(" · "),
 );
-const completedText = computed(() =>
-  t("session.dateWithRelative", {
-    value: formatDate(session.value.completedAt),
-    value2: formatRelative(session.value.completedAt),
-  }),
+const completedText = computed(
+  () => `${formatDayGroup(session.value.completedAt, new Date())} ${formatClock(session.value.completedAt)}`,
 );
 </script>
 
@@ -31,7 +28,7 @@ const completedText = computed(() =>
       <div>
         <dt>{{ t("session.completedShort") }}</dt>
         <dd>
-          <time :datetime="session.completedAt">{{ completedText }}</time>
+          <time :datetime="session.completedAt" :title="formatDate(session.completedAt)">{{ completedText }}</time>
         </dd>
       </div>
       <div v-if="session.startedAt">

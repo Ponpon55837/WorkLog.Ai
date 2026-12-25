@@ -2,7 +2,7 @@
 import UiSelect from "../components/ui/UiSelect.vue";
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useRoute } from "vue-router";
-import { PhMagnifyingGlass, PhClockCounterClockwise, PhSquare, PhSlidersHorizontal } from "@phosphor-icons/vue";
+import { PhMagnifyingGlass, PhClockCounterClockwise, PhSlidersHorizontal } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import {
   SESSION_VERIFICATION_FILTERS,
@@ -271,13 +271,11 @@ const tabs = computed(() => [
   {
     value: "sessions" as const,
     label: t("sessions.work"),
-    icon: PhClockCounterClockwise,
     count: sessionTabCount.value,
   },
   {
     value: "outstanding" as const,
     label: t("common.openItems"),
-    icon: PhSquare,
     count: pendingOutstandingTotal.value,
   },
 ]);
@@ -316,7 +314,8 @@ function daySummaryOf(session: WorkSessionRecord): string | undefined {
     return undefined;
   }
   if (summary.failed > 0) {
-    return t("sessions.daySummaryFailed", { total: summary.total, failed: summary.failed });
+    const passed = summary.passed - summary.partial;
+    return t("sessions.daySummaryFailed", { total: summary.total, passed, failed: summary.failed });
   }
   if (summary.passed === summary.total && summary.partial === 0) {
     return t("sessions.daySummaryAllPassed", { total: summary.total });

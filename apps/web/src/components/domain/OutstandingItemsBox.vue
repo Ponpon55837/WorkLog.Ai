@@ -367,7 +367,7 @@ onBeforeUnmount(() => {
           :options="closedFilterOptions"
           size="sm"
         />
-        <UiDateRangeMenu v-model="dateRange" :label="t('outstanding.sourceSessionDate')" />
+        <UiDateRangeMenu v-model="dateRange" variant="button" icon-only :label="t('outstanding.sourceSessionDate')" />
         <OutstandingCleanupPanel @open-session="emit('openSession', $event)" />
       </div>
       <UiFilterChips :chips="filterChips" clearable @remove="removeFilter" @clear="clearFilters" />
