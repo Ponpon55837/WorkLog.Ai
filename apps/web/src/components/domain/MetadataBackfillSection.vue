@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { CircleCheckBig, FolderGit2, ScanSearch } from "lucide-vue-next";
+import { PhCheckCircle, PhFolder, PhScan } from "@phosphor-icons/vue";
 import { useActiveRequestWatch } from "../../composables/useActiveRequestWatch";
 import { useToast } from "../../composables/useToast";
 import { metadataBackfillInstruction, useMetadataBackfillStore } from "../../stores/metadata-backfill";
@@ -77,7 +77,7 @@ const requestMessage = computed(() => {
   <UiStack class="backfill">
     <ProjectFilterMenu
       v-model="projectId"
-      :icon="FolderGit2"
+      :icon="PhFolder"
       variant="button"
       :header="t('common.project')"
       @update:model-value="requestId = ''"
@@ -118,14 +118,14 @@ const requestMessage = computed(() => {
     <UiBox sticky-header>
       <template #header>
         <UiBoxTitle :title="t('projects.sessionsThatNeedBackfill')" :count="preview?.items.length" />
-        <UiButton size="sm" :icon="ScanSearch" :loading="metadataBackfillLoading" @click="previewMetadataBackfill">{{
+        <UiButton size="sm" :icon="PhScan" :loading="metadataBackfillLoading" @click="previewMetadataBackfill">{{
           preview ? t("projects.rescan") : t("projects.scanMetadataGaps")
         }}</UiButton>
       </template>
       <UiEmptyState
         v-if="!preview"
         compact
-        :icon="ScanSearch"
+        :icon="PhScan"
         :title="t('projects.notScannedYet')"
         :description="t('projects.theScanReadsOnlySession')"
       />
@@ -155,7 +155,7 @@ const requestMessage = computed(() => {
         <UiEmptyState
           v-if="!preview.items.length"
           compact
-          :icon="CircleCheckBig"
+          :icon="PhCheckCircle"
           :title="t('projects.nothingAwaitingBackfill')"
           :description="t('projects.everyTrackedSessionHasThe')"
         />

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRoute } from "vue-router";
-import { ShieldCheck } from "lucide-vue-next";
+import { PhShieldCheck } from "@phosphor-icons/vue";
 import type { ApiHealth } from "../../api/client";
 import UiCounter from "../ui/UiCounter.vue";
 import { isNavItemActive, navGroups, navItems, navTarget } from "./navigation";
@@ -38,7 +38,7 @@ const route = useRoute();
           :aria-current="isNavItemActive(item, route) ? 'page' : undefined"
           @click="emit('close')"
         >
-          <component :is="item.icon" :size="16" :stroke-width="1.75" aria-hidden="true" />
+          <component :is="item.icon" :size="18" aria-hidden="true" />
           <span class="app-sidebar__label">{{ item.label }}</span>
           <UiCounter
             v-if="counts[item.name]?.value"
@@ -50,7 +50,7 @@ const route = useRoute();
       </div>
     </nav>
     <div class="app-sidebar__policy" :title="t('layout.everyHandoffGitOrSource')">
-      <ShieldCheck :size="16" :stroke-width="1.75" aria-hidden="true" />
+      <PhShieldCheck :size="18" aria-hidden="true" />
       <div class="app-sidebar__policy-copy">
         <strong>{{ t("layout.policyGateEnabled") }}</strong>
         <span>{{ t("layout.projectsYouHaveNotExplicitly") }}</span>
@@ -98,7 +98,7 @@ const route = useRoute();
   text-decoration: none;
 }
 
-.app-sidebar__item :deep(.lucide) {
+.app-sidebar__item :deep(svg) {
   color: var(--fg-muted);
 }
 
@@ -121,17 +121,17 @@ const route = useRoute();
   font-weight: 500;
 }
 
-.app-sidebar__item.is-active :deep(.lucide) {
+.app-sidebar__item.is-active :deep(svg) {
   color: var(--fg);
 }
 
-.app-sidebar__item :deep(.lucide) {
+.app-sidebar__item :deep(svg) {
   transition:
     color var(--duration-instant) ease-out,
     transform var(--duration-fast) var(--ease-out);
 }
 
-.app-sidebar__item:hover :deep(.lucide) {
+.app-sidebar__item:hover :deep(svg) {
   color: var(--fg);
   transform: translateX(1px);
 }
@@ -168,7 +168,7 @@ const route = useRoute();
   font-size: var(--text-sm);
 }
 
-.app-sidebar__policy :deep(.lucide) {
+.app-sidebar__policy :deep(svg) {
   margin-top: 2px;
   color: var(--success);
 }

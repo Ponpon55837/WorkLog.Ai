@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { Check, CircleSlash, ListChecks, RotateCcw } from "lucide-vue-next";
+import { PhCheck, PhProhibit, PhArrowCounterClockwise, PhSquare } from "@phosphor-icons/vue";
 import type { OutstandingItem, OutstandingItemStatus, PageInfo } from "@work-intelligence/core";
 import OutstandingCleanupPanel from "./OutstandingCleanupPanel.vue";
 import ProjectFilterMenu from "./ProjectFilterMenu.vue";
@@ -296,7 +296,7 @@ onBeforeUnmount(() => selectAbort?.abort());
 <template>
   <UiBox ref="boxRef" sticky-header data-testid="outstanding-items-box">
     <template #header>
-      <UiBoxTitle :icon="ListChecks" :title="t('common.openItems')" :count="loaded ? pageInfo.total : undefined" />
+      <UiBoxTitle :icon="PhSquare" :title="t('common.openItems')" :count="loaded ? pageInfo.total : undefined" />
       <div class="outstanding-items__filters">
         <ProjectFilterMenu v-model="projectId" :header="t('common.filterProject')" align="end" scope="all" />
         <UiActionMenu
@@ -370,7 +370,7 @@ onBeforeUnmount(() => selectAbort?.abort());
     />
     <UiEmptyState
       v-else-if="loaded && !error && items.length === 0"
-      :icon="ListChecks"
+      :icon="PhSquare"
       :title="emptyTitle"
       :description="t('outstanding.nextstepsReportedByCompletedSessions')"
       data-testid="outstanding-items-empty"
@@ -434,7 +434,7 @@ onBeforeUnmount(() => selectAbort?.abort());
               <template v-if="item.status === 'pending'">
                 <UiButton
                   size="sm"
-                  :icon="Check"
+                  :icon="PhCheck"
                   :icon-only="!narrow"
                   :label="t('outstanding.markDoneAction')"
                   :aria-label="t('outstanding.markDoneItem', { text: item.text })"
@@ -444,7 +444,7 @@ onBeforeUnmount(() => selectAbort?.abort());
                 />
                 <UiButton
                   size="sm"
-                  :icon="CircleSlash"
+                  :icon="PhProhibit"
                   :icon-only="!narrow"
                   :label="t('outstanding.markNotNeededAction')"
                   :aria-label="t('outstanding.markNotNeededItem', { text: item.text })"
@@ -456,7 +456,7 @@ onBeforeUnmount(() => selectAbort?.abort());
               <UiButton
                 v-else
                 size="sm"
-                :icon="RotateCcw"
+                :icon="PhArrowCounterClockwise"
                 :icon-only="!narrow"
                 :label="t('outstanding.reopen')"
                 :aria-label="t('outstanding.reopenItem', { text: item.text })"

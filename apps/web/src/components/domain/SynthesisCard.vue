@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
 import { computed } from "vue";
-import { History, RotateCcw, Sparkles, Trash2 } from "lucide-vue-next";
+import { PhClockCounterClockwise, PhArrowCounterClockwise, PhSparkle, PhTrash } from "@phosphor-icons/vue";
 import type { WorkReportPeriod, ReportSummary } from "@work-intelligence/core";
 import { useActiveRequestWatch } from "../../composables/useActiveRequestWatch";
 import { useToast } from "../../composables/useToast";
@@ -120,7 +120,7 @@ function versionMeta(version: ReportSummary): string {
 
 <template>
   <div v-if="showBanner" class="synthesis__pending synthesis__banner" data-testid="report-synthesis">
-    <Sparkles :size="16" :stroke-width="1.75" aria-hidden="true" />
+    <PhSparkle :size="18" aria-hidden="true" />
     <p>{{ pendingMessage }}</p>
     <p v-if="otherZoneSummary" class="synthesis__note" data-testid="report-synthesis-other-zone">
       {{ t("reports.synthesisOfOtherZone", { zone: otherZoneSummary.timeZone, viewerZone: viewerTimeZone() }) }}
@@ -130,7 +130,7 @@ function versionMeta(version: ReportSummary): string {
     </p>
     <UiButton
       variant="primary"
-      :icon="Sparkles"
+      :icon="PhSparkle"
       :loading="reportSynthesisCreating"
       :disabled="!report || reportSynthesisLoading"
       @click="createReportSynthesisRequest"
@@ -140,7 +140,7 @@ function versionMeta(version: ReportSummary): string {
   </div>
   <UiBox v-else data-testid="report-synthesis">
     <template #header>
-      <UiBoxTitle :icon="Sparkles" :title="summary?.title ?? t('reports.aiReportSynthesis')">
+      <UiBoxTitle :icon="PhSparkle" :title="summary?.title ?? t('reports.aiReportSynthesis')">
         <StatusLabel v-if="request" :status="requestStatus[request.status]" />
       </UiBoxTitle>
     </template>
@@ -169,7 +169,7 @@ function versionMeta(version: ReportSummary): string {
           <UiButton
             v-if="canRetry"
             variant="primary"
-            :icon="RotateCcw"
+            :icon="PhArrowCounterClockwise"
             :loading="reportSynthesisRetrying"
             :disabled="reportSynthesisLoading || !reportSynthesisLoaded || !!reportSynthesisError"
             @click="retryReportSynthesisRequest"
@@ -178,7 +178,7 @@ function versionMeta(version: ReportSummary): string {
           <UiButton
             v-else-if="!isActive"
             variant="primary"
-            :icon="Sparkles"
+            :icon="PhSparkle"
             :loading="reportSynthesisCreating"
             :disabled="!report || reportSynthesisLoading || !reportSynthesisLoaded || !!reportSynthesisError"
             @click="createReportSynthesisRequest"
@@ -221,7 +221,7 @@ function versionMeta(version: ReportSummary): string {
             class="synthesis__rerun"
             :disabled="!report || reportSynthesisLoading || !reportSynthesisLoaded || !!reportSynthesisError"
             size="sm"
-            :icon="Sparkles"
+            :icon="PhSparkle"
             :loading="reportSynthesisCreating"
             @click="createReportSynthesisRequest"
             >{{ t("reports.regenerateSynthesis") }}</UiButton
@@ -229,7 +229,7 @@ function versionMeta(version: ReportSummary): string {
         </div>
         <UiDisclosure
           v-if="history.length > 1"
-          :icon="History"
+          :icon="PhClockCounterClockwise"
           :title="t('reports.pastVersions')"
           :count="history.length"
           data-testid="report-synthesis-history"
@@ -258,7 +258,7 @@ function versionMeta(version: ReportSummary): string {
                   <small>{{ versionMeta(version) }}</small>
                 </button>
                 <UiIconButton
-                  :icon="Trash2"
+                  :icon="PhTrash"
                   :label="t('reports.removeVersion', { title: version.title })"
                   size="sm"
                   variant="danger"

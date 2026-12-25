@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { TriangleAlert } from "lucide-vue-next";
+import { PhWarning } from "@phosphor-icons/vue";
 import type { WorkReport } from "@work-intelligence/core";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
@@ -27,7 +27,7 @@ const emit = defineEmits<{
         <UiEmptyState
           v-if="report.risks.length === 0"
           compact
-          :icon="TriangleAlert"
+          :icon="PhWarning"
           :title="t('reports.noDataRisksDetected')"
         />
         <VirtualList

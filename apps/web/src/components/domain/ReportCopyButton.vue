@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { Check, Copy, Download } from "lucide-vue-next";
+import { PhCheck, PhCopy, PhDownloadSimple } from "@phosphor-icons/vue";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiFlash from "../ui/UiFlash.vue";
@@ -103,7 +103,7 @@ watch(
 onBeforeUnmount(close);
 </script>
 <template>
-  <UiButton :size="size" :icon="Copy" :disabled="unavailable" @click="prepare">{{ title }}</UiButton>
+  <UiButton :size="size" :icon="PhCopy" :disabled="unavailable" @click="prepare">{{ title }}</UiButton>
   <UiDialog :open="open" :title="title" :description="t('reportCopy.description')" size="lg" @close="close">
     <UiSkeleton v-if="loading" variant="text" :count="3" :label="t('reportCopy.loading')" />
     <UiFlash v-else-if="error" tone="danger"
@@ -125,10 +125,10 @@ onBeforeUnmount(close);
     </template>
     <template #footer>
       <UiButton @click="close">{{ t("common.cancel") }}</UiButton>
-      <UiButton v-if="content" :icon="Download" @click="downloadText(content, filename)">{{
+      <UiButton v-if="content" :icon="PhDownloadSimple" @click="downloadText(content, filename)">{{
         t("reports.downloadMarkdown")
       }}</UiButton>
-      <UiButton v-if="content" variant="primary" :icon="copied ? Check : Copy" :disabled="copying" @click="copy">{{
+      <UiButton v-if="content" variant="primary" :icon="copied ? PhCheck : PhCopy" :disabled="copying" @click="copy">{{
         t(copied ? "reportCopy.copied" : "ui.copy")
       }}</UiButton>
     </template>

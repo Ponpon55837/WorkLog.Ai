@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { History } from "lucide-vue-next";
+import { PhClockCounterClockwise } from "@phosphor-icons/vue";
 import { useHotspotSessionsStore } from "../../stores/hotspot-sessions";
 import { formatDate, formatRelative } from "../../utils/format";
 import { verificationStatus } from "../../utils/status";
@@ -67,7 +67,7 @@ function openSession(sessionId: string): void {
       <UiEmptyState
         v-else-if="sessions.length === 0 && !hasMore && !unsettled"
         compact
-        :icon="History"
+        :icon="PhClockCounterClockwise"
         :title="t('graph.noHotspotWorkRecords')"
         :description="t('graph.onceSessionsRecordChangedFiles')"
       />

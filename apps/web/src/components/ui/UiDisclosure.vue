@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronRight } from "lucide-vue-next";
+import { PhCaretRight } from "@phosphor-icons/vue";
 import type { IconComponent } from "./types";
 import UiCounter from "./UiCounter.vue";
 
@@ -11,15 +11,8 @@ withDefaults(defineProps<{ title: string; icon?: IconComponent; count?: number; 
 <template>
   <details class="ui-disclosure" :open="open">
     <summary>
-      <ChevronRight :size="16" :stroke-width="1.75" class="ui-disclosure__chevron" aria-hidden="true" />
-      <component
-        :is="icon"
-        v-if="icon"
-        :size="16"
-        :stroke-width="1.75"
-        class="ui-disclosure__icon"
-        aria-hidden="true"
-      />
+      <PhCaretRight :size="18" class="ui-disclosure__chevron" aria-hidden="true" />
+      <component :is="icon" v-if="icon" :size="18" class="ui-disclosure__icon" aria-hidden="true" />
       <span class="ui-disclosure__title">{{ title }}</span>
       <UiCounter v-if="count !== undefined" :count="count" />
       <span v-if="hint" class="ui-disclosure__hint">{{ hint }}</span>

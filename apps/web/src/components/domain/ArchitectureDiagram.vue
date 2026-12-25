@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
-import { ArrowRight, FileCode2, Layers, Maximize2, Minus, Plus, Route, X } from "lucide-vue-next";
+import { PhArrowRight, PhFileCode, PhStack, PhCornersOut, PhMinus, PhPlus, PhPath, PhX } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import { parseArchitectureDiagram } from "@work-intelligence/schema/architecture-diagram";
 import UiButton from "../ui/UiButton.vue";
@@ -259,7 +259,7 @@ onBeforeUnmount(() => {
 <template>
   <figure class="architecture" data-testid="session-diagram">
     <figcaption>
-      <strong>{{ title }}</strong><UiButton v-if="!interactive" size="sm" :icon="Maximize2" @click="expand">{{
+      <strong>{{ title }}</strong><UiButton v-if="!interactive" size="sm" :icon="PhCornersOut" @click="expand">{{
         t("session.expandDiagram")
       }}</UiButton>
     </figcaption>
@@ -269,7 +269,7 @@ onBeforeUnmount(() => {
           v-model="groupId"
           :options="groupOptions"
           :label="t('session.architectureGroups')"
-          :icon="Layers"
+          :icon="PhStack"
           size="sm"
         />
         <UiSelect
@@ -277,7 +277,7 @@ onBeforeUnmount(() => {
           v-model="pathId"
           :options="pathOptions"
           :label="t('session.authoredPath')"
-          :icon="Route"
+          :icon="PhPath"
           size="sm"
         />
         <UiButton v-if="!inspectorOpen" size="sm" @click="inspectorOpen = true">{{
@@ -285,16 +285,16 @@ onBeforeUnmount(() => {
         }}</UiButton>
         <UiButton v-if="focusId" size="sm" @click="overview">{{ t("session.architectureOverview") }}</UiButton>
         <div class="architecture__zoom" role="group" :aria-label="t('session.diagramControls')">
-          <UiIconButton :icon="Minus" :label="t('session.zoomOut')" @click="zoom(1 / 1.25)" /><output>{{
+          <UiIconButton :icon="PhMinus" :label="t('session.zoomOut')" @click="zoom(1 / 1.25)" /><output>{{
             zoomLabel
           }}</output
           ><UiIconButton
-            :icon="Plus"
+            :icon="PhPlus"
             :label="t('session.zoomIn')"
             :disabled="scale >= 4"
             @click="zoom(1.25)"
           /><UiButton size="sm" @click="zoom(1 / scale)">{{ t("session.actualDiagramSize") }}</UiButton
-          ><UiButton size="sm" :icon="Maximize2" @click="fit">{{ t("session.fitDiagram") }}</UiButton>
+          ><UiButton size="sm" :icon="PhCornersOut" @click="fit">{{ t("session.fitDiagram") }}</UiButton>
         </div>
       </div>
       <div :class="['architecture__workspace', { 'architecture__workspace--interactive': interactive }]">
@@ -439,7 +439,7 @@ onBeforeUnmount(() => {
                     item.node.description || groupLabels.get(item.node.groupId ?? "")
                   }}</span
                   ><small v-if="item.node.source"
-                    ><FileCode2 :size="12" aria-hidden="true" />{{ item.node.source.path.split("/").pop() }}</small
+                    ><PhFileCode :size="14" aria-hidden="true" />{{ item.node.source.path.split("/").pop() }}</small
                   >
                 </button>
               </div>
@@ -450,9 +450,9 @@ onBeforeUnmount(() => {
             <strong>{{ path.label }}</strong><span>{{ t("session.authoredPathNote") }}</span>
             <ol>
               <li v-for="(node, index) in pathNodes" :key="`${node.id}-${index}`">
-                <UiButton variant="link" @click="selectNode(node.id)">{{ node.label }}</UiButton><ArrowRight
+                <UiButton variant="link" @click="selectNode(node.id)">{{ node.label }}</UiButton><PhArrowRight
                   v-if="index < pathNodes.length - 1"
-                  :size="14"
+                  :size="16"
                   aria-hidden="true"
                 />
               </li>
@@ -467,7 +467,7 @@ onBeforeUnmount(() => {
           <header>
             <h3>{{ t("session.architectureNodeDetails") }}</h3>
             <UiIconButton
-              :icon="X"
+              :icon="PhX"
               :label="t('session.closeArchitectureInspector')"
               size="sm"
               @click="inspectorOpen = false"
@@ -486,7 +486,7 @@ onBeforeUnmount(() => {
                 t("session.architectureSourceLine", { line: selected.source.line })
               }}</span>
             </div>
-            <UiButton size="sm" :icon="Layers" @click="focusNeighbors">{{
+            <UiButton size="sm" :icon="PhStack" @click="focusNeighbors">{{
               t("session.architectureLocalView")
             }}</UiButton>
             <h4>{{ t("session.architectureRelations") }}</h4>

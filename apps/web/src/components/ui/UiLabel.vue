@@ -6,7 +6,7 @@ withDefaults(defineProps<{ tone?: Tone; icon?: IconComponent }>(), { tone: "neut
 
 <template>
   <span :class="['ui-label', `ui-label--${tone}`]">
-    <component :is="icon" v-if="icon" :size="12" :stroke-width="2" aria-hidden="true" />
+    <component :is="icon" v-if="icon" :size="14" aria-hidden="true" />
     <slot />
   </span>
 </template>

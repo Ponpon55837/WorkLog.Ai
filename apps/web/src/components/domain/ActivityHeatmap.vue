@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
 import { storeToRefs } from "pinia";
-import { ListChecks } from "lucide-vue-next";
+import { PhClockCounterClockwise } from "@phosphor-icons/vue";
 import type { ActivityDay } from "@work-intelligence/core";
 import { useTodayStore } from "../../stores/today";
 import { buildActivityCalendar } from "../../utils/activity-calendar";
@@ -69,7 +69,7 @@ function onKeydown(event: KeyboardEvent, date: string): void {
   <UiEmptyState
     v-if="calendar.total === 0"
     compact
-    :icon="ListChecks"
+    :icon="PhClockCounterClockwise"
     :title="t('dashboard.activityEmptyTitle')"
     :description="t('dashboard.activityEmptyDescription')"
   />

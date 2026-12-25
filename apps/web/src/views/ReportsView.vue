@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick } from "vue";
-import { ChartColumn, Download, FolderGit2, Search } from "lucide-vue-next";
+import { PhChartBar, PhDownloadSimple, PhFolder, PhMagnifyingGlass } from "@phosphor-icons/vue";
 import PageHeader from "../components/layout/PageHeader.vue";
 import PageToolbar from "../components/layout/PageToolbar.vue";
 import ProjectFilterMenu from "../components/domain/ProjectFilterMenu.vue";
@@ -89,7 +89,7 @@ async function removeEvidenceFilter(key?: string): Promise<void> {
       </div>
       <ProjectFilterMenu
         v-model="reportProjectId"
-        :icon="FolderGit2"
+        :icon="PhFolder"
         variant="button"
         :header="t('reports.projectScope')"
         align="end"
@@ -97,7 +97,7 @@ async function removeEvidenceFilter(key?: string): Promise<void> {
       <ReportCopyButton />
       <UiActionMenu
         :label="t('common.export')"
-        :icon="Download"
+        :icon="PhDownloadSimple"
         variant="button"
         align="end"
         :items="exportItems"
@@ -112,7 +112,7 @@ async function removeEvidenceFilter(key?: string): Promise<void> {
   <UiSkeleton v-if="reportLoading && !report" variant="card" :count="4" :label="t('reports.loadingTheWorkReport')" />
   <UiEmptyState
     v-else-if="!report && !reportError"
-    :icon="ChartColumn"
+    :icon="PhChartBar"
     :title="t('reports.noReportYet')"
     :description="t('reports.afterYouChooseAPeriod')"
   />
@@ -138,7 +138,7 @@ async function removeEvidenceFilter(key?: string): Promise<void> {
         <UiTextInput
           v-model="reportEvidenceQuery"
           type="search"
-          :icon="Search"
+          :icon="PhMagnifyingGlass"
           :label="t('reports.searchSourceEvidence')"
           :placeholder="t('reports.searchSessionsSourcesOrEvidence')"
         />

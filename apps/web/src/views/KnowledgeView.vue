@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { useRoute } from "vue-router";
-import { BookMarked, BookOpen, ListChecks, Search, Sparkles, X } from "lucide-vue-next";
+import { PhArticle, PhBookOpen, PhMagnifyingGlass, PhX, PhSealQuestion, PhLightbulb } from "@phosphor-icons/vue";
 import {
   KNOWLEDGE_CONVENTION_LIMIT,
   type KnowledgeKind,
@@ -206,25 +206,25 @@ const tabs = computed(() => [
   {
     value: "decisions" as const,
     label: t("knowledge.decisionsToConfirm"),
-    icon: ListChecks,
+    icon: PhSealQuestion,
     count: decisionsLoaded.value ? pendingCount.value : undefined,
   },
   {
     value: "candidates" as const,
     label: t("knowledge.candidates"),
-    icon: Sparkles,
+    icon: PhLightbulb,
     count: candidatesLoaded.value ? candidates.value.length : undefined,
   },
   {
     value: "list" as const,
     label: "Knowledge",
-    icon: BookOpen,
+    icon: PhBookOpen,
     count: knowledgeLoaded.value ? knowledgeTabCount.value : undefined,
   },
   {
     value: "pages" as const,
     label: t("common.knowledgePages"),
-    icon: BookMarked,
+    icon: PhArticle,
     count: pagesLoaded.value ? pages.value.length : undefined,
   },
 ]);
@@ -403,11 +403,11 @@ onBeforeUnmount(() => {
         v-model="knowledgeQuery"
         class="knowledge-search__input"
         type="search"
-        :icon="Search"
+        :icon="PhMagnifyingGlass"
         :label="t('knowledge.searchKnowledge')"
         :placeholder="t('knowledge.searchTitleBodyTagsOr')"
       />
-      <UiButton v-if="hasFilters" :icon="X" @click="clearFilters">{{ t("common.clearFilters") }}</UiButton>
+      <UiButton v-if="hasFilters" :icon="PhX" @click="clearFilters">{{ t("common.clearFilters") }}</UiButton>
     </form>
   </PageToolbar>
 
@@ -478,7 +478,7 @@ onBeforeUnmount(() => {
       <UiBox v-else id="knowledge-panel-list" role="tabpanel" aria-labelledby="knowledge-tab-list" sticky-header>
         <template #header>
           <UiBoxTitle
-            :icon="BookOpen"
+            :icon="PhBookOpen"
             :title="
               knowledgeStatus === 'active'
                 ? t('knowledge.activeKnowledge', { total: knowledgePageInfo.total })
@@ -523,7 +523,7 @@ onBeforeUnmount(() => {
         />
         <UiEmptyState
           v-else-if="knowledgeLoaded && knowledgeItems.length === 0"
-          :icon="BookOpen"
+          :icon="PhBookOpen"
           :title="hasFilters ? t('knowledge.noKnowledgeMatchesTheFilters') : t('knowledge.noConfirmedKnowledgeYet')"
           :description="hasFilters ? t('common.adjustTheSearchOrFilters') : t('knowledge.itemsAppearHereOnceThe')"
         >

@@ -1,7 +1,15 @@
 import { storeToRefs } from "pinia";
 import { computed, onBeforeUnmount, watch } from "vue";
 import { useRoute } from "vue-router";
-import { CircleCheckBig, Download, FileText, LayoutDashboard, Link, TrendingUp, TriangleAlert } from "lucide-vue-next";
+import {
+  PhCheckCircle,
+  PhDownloadSimple,
+  PhFileText,
+  PhCalendarCheck,
+  PhLinkSimple,
+  PhChartLineUp,
+  PhWarning,
+} from "@phosphor-icons/vue";
 import type { ReportEvidence, ReportExportFormat, WorkSessionRecord } from "@work-intelligence/core";
 import { useProjectOptions } from "../composables/useProjectOptions";
 import { enumQuery, stringQuery, useRouteQuery } from "../composables/useRouteQuery";
@@ -121,12 +129,12 @@ function createReportsViewModel() {
   });
 
   const tabIcons = {
-    overview: LayoutDashboard,
-    work: CircleCheckBig,
-    trend: TrendingUp,
-    risks: TriangleAlert,
-    raw: FileText,
-    evidence: Link,
+    overview: PhCalendarCheck,
+    work: PhCheckCircle,
+    trend: PhChartLineUp,
+    risks: PhWarning,
+    raw: PhFileText,
+    evidence: PhLinkSimple,
   } as const;
 
   const tabs = computed(() =>
@@ -173,8 +181,8 @@ function createReportsViewModel() {
   );
 
   const exportItems = [
-    { value: "markdown" as ReportExportFormat, label: t("reports.downloadMarkdown"), icon: Download },
-    { value: "json" as ReportExportFormat, label: t("common.exportJson"), icon: Download },
+    { value: "markdown" as ReportExportFormat, label: t("reports.downloadMarkdown"), icon: PhDownloadSimple },
+    { value: "json" as ReportExportFormat, label: t("common.exportJson"), icon: PhDownloadSimple },
   ];
 
   const description = computed(() => {

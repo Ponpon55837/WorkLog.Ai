@@ -1,28 +1,29 @@
 import {
-  Archive,
-  BookOpen,
-  BookmarkCheck,
-  Check,
-  CircleAlert,
-  CircleCheck,
-  CircleDashed,
-  CircleMinus,
-  CircleSlash,
-  CircleX,
-  Clock3,
-  FileQuestion,
-  Folder,
-  FolderGit2,
-  FolderX,
-  GraduationCap,
-  Info,
-  ListOrdered,
-  LoaderCircle,
-  Replace,
-  Scale,
-  Shapes,
-  TriangleAlert,
-} from "lucide-vue-next";
+  PhArchive,
+  PhBookOpen,
+  PhPushPinSimple,
+  PhCheck,
+  PhWarningCircle,
+  PhCheckCircle,
+  PhCircleDashed,
+  PhMinusCircle,
+  PhProhibit,
+  PhXCircle,
+  PhClock,
+  PhFileDashed,
+  PhFolder,
+  PhFolderMinus,
+  PhGraduationCap,
+  PhInfo,
+  PhListNumbers,
+  PhCircleNotch,
+  PhSwap,
+  PhScales,
+  PhShapes,
+  PhWarning,
+  PhQuestion,
+} from "@phosphor-icons/vue";
+import { PhCircleHalfFill, PhXCircleFill } from "../components/ui/filledIcons";
 import type {
   AgentObservationState,
   AgentReviewPageState,
@@ -66,21 +67,21 @@ export type RequestStatus = ReportSynthesisRequest["status"] | MetadataBackfillR
 export type MetadataGapKind = "changed_files" | "verification_missing" | "verification_not_run";
 
 export const databaseInspectionStatus: Record<DatabaseInspectionState, StatusVisual> = {
-  ok: visual("success", CircleCheck, "status.healthy"),
-  missing: visual("attention", CircleAlert, "status.missing"),
-  unhealthy: visual("danger", CircleX, "status.unhealthy"),
-  unreadable: visual("danger", CircleAlert, "status.unreadable"),
+  ok: visual("success", PhCheckCircle, "status.healthy"),
+  missing: visual("attention", PhWarningCircle, "status.missing"),
+  unhealthy: visual("danger", PhXCircle, "status.unhealthy"),
+  unreadable: visual("danger", PhWarningCircle, "status.unreadable"),
 };
 
 export function mcpRuntimeStatusVisual(status: SystemStatus["mcp"]): StatusVisual {
-  if (status.restartRequired) return visual("attention", TriangleAlert, "status.reconnectNeeded");
-  if (!status.monitoringAvailable) return visual("attention", CircleAlert, "status.cannotConfirm");
-  if (status.updateAvailable) return visual("accent", CircleAlert, "status.updateAvailable");
+  if (status.restartRequired) return visual("attention", PhWarning, "status.reconnectNeeded");
+  if (!status.monitoringAvailable) return visual("attention", PhWarningCircle, "status.cannotConfirm");
+  if (status.updateAvailable) return visual("accent", PhWarningCircle, "status.updateAvailable");
   if (status.activeProcesses === 0 && status.agentObservedWithoutLease) {
-    return visual("attention", CircleAlert, "status.agentSeenButNoConnectionRecord");
+    return visual("attention", PhWarningCircle, "status.agentSeenButNoConnectionRecord");
   }
-  if (status.activeProcesses === 0) return visual("neutral", CircleDashed, "status.noConnectionsToMonitorYet");
-  return visual("success", CircleCheck, "status.currentVersion");
+  if (status.activeProcesses === 0) return visual("neutral", PhCircleDashed, "status.noConnectionsToMonitorYet");
+  return visual("success", PhCheckCircle, "status.currentVersion");
 }
 
 const LEASE_CAUSE_NOTE_KEYS = {
@@ -99,18 +100,18 @@ export function agentSeenLeaseNoteKey(
 
 export function userServiceStatusVisual(status: SystemStatus["userService"]): StatusVisual {
   if (status.state === "running" && status.enabled !== false) {
-    return visual("success", CircleCheck, "status.running");
+    return visual("success", PhCheckCircle, "status.running");
   }
   if (status.state === "not_installed") {
-    return visual("neutral", CircleDashed, "status.notInstalled");
+    return visual("neutral", PhCircleDashed, "status.notInstalled");
   }
   if (status.state === "unsupported") {
-    return visual("neutral", CircleMinus, "status.notSupported");
+    return visual("neutral", PhMinusCircle, "status.notSupported");
   }
   if (status.state === "stopped" && status.enabled === false) {
-    return visual("neutral", CircleMinus, "status.disabled");
+    return visual("neutral", PhMinusCircle, "status.disabled");
   }
-  return visual("attention", CircleAlert, "status.needsChecking");
+  return visual("attention", PhWarningCircle, "status.needsChecking");
 }
 
 type DesktopLoginItem = NonNullable<NonNullable<SystemStatus["desktop"]>["loginItem"]>;
@@ -123,42 +124,42 @@ export function desktopLoginItemMismatch(item: DesktopLoginItem): boolean {
 
 export function reclaimVisual(suggested: boolean | undefined): StatusVisual {
   return suggested
-    ? visual("attention", CircleAlert, "systemStatus.reclaimWorthIt")
-    : visual("neutral", CircleMinus, "systemStatus.reclaimNotNeeded");
+    ? visual("attention", PhWarningCircle, "systemStatus.reclaimWorthIt")
+    : visual("neutral", PhMinusCircle, "systemStatus.reclaimNotNeeded");
 }
 
 export function desktopLoginItemStatusVisual(item: DesktopLoginItem | undefined): StatusVisual {
-  if (!item) return visual("attention", CircleAlert, "status.cannotConfirm");
-  if (!item.supported) return visual("neutral", CircleMinus, "status.notSupported");
-  if (item.system === "unknown") return visual("attention", CircleAlert, "status.cannotConfirm");
-  if (desktopLoginItemMismatch(item)) return visual("attention", CircleAlert, "status.needsChecking");
+  if (!item) return visual("attention", PhWarningCircle, "status.cannotConfirm");
+  if (!item.supported) return visual("neutral", PhMinusCircle, "status.notSupported");
+  if (item.system === "unknown") return visual("attention", PhWarningCircle, "status.cannotConfirm");
+  if (desktopLoginItemMismatch(item)) return visual("attention", PhWarningCircle, "status.needsChecking");
   return item.system === "enabled"
-    ? visual("success", CircleCheck, "systemStatus.appLoginItemOn")
-    : visual("neutral", CircleMinus, "systemStatus.appLoginItemOff");
+    ? visual("success", PhCheckCircle, "systemStatus.appLoginItemOn")
+    : visual("neutral", PhMinusCircle, "systemStatus.appLoginItemOff");
 }
 
 export function agentMcpRegistrationVisual(state: AgentMcpRegistrationState): StatusVisual {
-  if (state === "registered") return visual("success", CircleCheck, "status.registered");
-  if (state === "direct") return visual("attention", Clock3, "status.directRegistration");
-  if (state === "other") return visual("attention", CircleAlert, "status.registeredOther");
-  if (state === "unknown") return visual("attention", CircleAlert, "status.cannotConfirm");
-  return visual("attention", CircleDashed, "status.unregistered");
+  if (state === "registered") return visual("success", PhCheckCircle, "status.registered");
+  if (state === "direct") return visual("attention", PhClock, "status.directRegistration");
+  if (state === "other") return visual("attention", PhWarningCircle, "status.registeredOther");
+  if (state === "unknown") return visual("attention", PhWarningCircle, "status.cannotConfirm");
+  return visual("attention", PhCircleDashed, "status.unregistered");
 }
 
 export const agentSkillCopyStatus: Record<AgentSkillCopyState, StatusVisual> = {
-  current: visual("success", CircleCheck, "common.upToDate"),
-  missing: visual("attention", CircleDashed, "status.notInstalled"),
-  stale: visual("attention", Clock3, "status.updateNeeded"),
-  unreadable: visual("attention", CircleAlert, "status.cannotConfirm"),
+  current: visual("success", PhCheckCircle, "common.upToDate"),
+  missing: visual("attention", PhCircleDashed, "status.notInstalled"),
+  stale: visual("attention", PhClock, "status.updateNeeded"),
+  unreadable: visual("attention", PhWarningCircle, "status.cannotConfirm"),
 };
 
 /** @internal test-only */
 export const agentHookInstallStatus: Record<AgentHookInstallState, StatusVisual> = {
-  installed: visual("success", CircleCheck, "status.installed"),
-  stale: visual("attention", Clock3, "status.updateNeeded"),
-  missing: visual("attention", CircleDashed, "status.notInstalled"),
-  disabled: visual("neutral", CircleMinus, "status.disabled"),
-  unknown: visual("attention", CircleAlert, "status.cannotConfirm"),
+  installed: visual("success", PhCheckCircle, "status.installed"),
+  stale: visual("attention", PhClock, "status.updateNeeded"),
+  missing: visual("attention", PhCircleDashed, "status.notInstalled"),
+  disabled: visual("neutral", PhMinusCircle, "status.disabled"),
+  unknown: visual("attention", PhWarningCircle, "status.cannotConfirm"),
 };
 
 export interface AgentConnectionRow {
@@ -188,9 +189,9 @@ function skillRow(title: string, location: string, state: AgentSkillCopyState): 
 }
 
 const hookInstalledBySource: Record<AgentRegistrationSource, StatusVisual> = {
-  app: visual("success", CircleCheck, "status.installedByApp"),
-  checkout: visual("success", CircleCheck, "status.installedByCheckout"),
-  plugin: visual("success", CircleCheck, "status.installedByPlugin"),
+  app: visual("success", PhCheckCircle, "status.installedByApp"),
+  checkout: visual("success", PhCheckCircle, "status.installedByCheckout"),
+  plugin: visual("success", PhCheckCircle, "status.installedByPlugin"),
 };
 
 function hookRow(
@@ -212,10 +213,10 @@ function observationRow(state: AgentObservationState | undefined): AgentConnecti
   if (state === undefined) return [];
   const status =
     state === "current"
-      ? visual("success", CircleCheck, "status.agentObservedCurrent")
+      ? visual("success", PhCheckCircle, "status.agentObservedCurrent")
       : state === "stale"
-        ? visual("attention", Clock3, "status.agentObservedStale")
-        : visual("neutral", CircleDashed, "status.agentObservedNone");
+        ? visual("attention", PhClock, "status.agentObservedStale")
+        : visual("neutral", PhCircleDashed, "status.agentObservedNone");
   return [
     {
       title: t("status.agentObservation"),
@@ -267,56 +268,56 @@ export function agentConnectionStepState(
 }
 
 export function onboardingStepStatusVisual(state: OnboardingStepState): StatusVisual {
-  if (state === "complete") return visual("success", CircleCheck, "common.completedStatus");
-  if (state === "other") return visual("attention", CircleAlert, "status.registeredOther");
-  if (state === "checking") return visual("accent", LoaderCircle, "status.checking");
-  if (state === "unknown") return visual("attention", CircleAlert, "status.cannotConfirm");
-  return visual("attention", CircleDashed, "status.toDo");
+  if (state === "complete") return visual("success", PhCheckCircle, "common.completedStatus");
+  if (state === "other") return visual("attention", PhWarningCircle, "status.registeredOther");
+  if (state === "checking") return visual("accent", PhCircleNotch, "status.checking");
+  if (state === "unknown") return visual("attention", PhWarningCircle, "status.cannotConfirm");
+  return visual("attention", PhCircleDashed, "status.toDo");
 }
 
 export function mcpReconnectStatusVisual(status: SystemStatus["mcp"]): StatusVisual {
-  if (status.restartRequired) return visual("attention", TriangleAlert, "status.reconnectNeeded");
-  if (!status.monitoringAvailable) return visual("attention", CircleAlert, "status.cannotConfirm");
-  if (status.updateAvailable) return visual("accent", CircleAlert, "status.updateAvailable");
-  if (status.activeProcesses === 0) return visual("attention", CircleAlert, "status.noConnectionsToConfirmYet");
-  return visual("success", CircleCheck, "status.noReconnectNeeded");
+  if (status.restartRequired) return visual("attention", PhWarning, "status.reconnectNeeded");
+  if (!status.monitoringAvailable) return visual("attention", PhWarningCircle, "status.cannotConfirm");
+  if (status.updateAvailable) return visual("accent", PhWarningCircle, "status.updateAvailable");
+  if (status.activeProcesses === 0) return visual("attention", PhWarningCircle, "status.noConnectionsToConfirmYet");
+  return visual("success", PhCheckCircle, "status.noReconnectNeeded");
 }
 
 export const databaseMaintenanceStatus: Record<DatabaseMaintenanceStatus, StatusVisual> = {
-  running: visual("accent", LoaderCircle, "status.running"),
-  completed: visual("success", CircleCheck, "status.succeeded"),
-  failed: visual("danger", CircleX, "common.failed"),
+  running: visual("accent", PhCircleNotch, "status.running"),
+  completed: visual("success", PhCheckCircle, "status.succeeded"),
+  failed: visual("danger", PhXCircle, "common.failed"),
 };
 
 export const verificationStatus: Record<ReportVerificationStatus, StatusVisual> = {
-  passed: visual("success", CircleCheck, "common.passed"),
-  failed: visual("danger", CircleX, "common.failed"),
-  in_progress: visual("accent", Clock3, "common.inProgress"),
-  not_run: visual("neutral", CircleMinus, "common.notRun"),
-  not_supplied: visual("attention", CircleDashed, "common.notReported"),
+  passed: visual("success", PhCheck, "common.passed"),
+  failed: visual("danger", PhXCircleFill, "common.failed"),
+  in_progress: visual("accent", PhClock, "common.inProgress"),
+  not_run: visual("neutral", PhCircleDashed, "common.notRun"),
+  not_supplied: visual("attention", PhQuestion, "common.notReported"),
 };
 
-const partiallyVerifiedStatus: StatusVisual = visual("attention", CircleAlert, "common.partiallyVerified");
+const partiallyVerifiedStatus: StatusVisual = visual("attention", PhCircleHalfFill, "common.partiallyVerified");
 
 export const trackingStatus: Record<ProjectStatus, StatusVisual> = {
-  tracked: visual("success", FolderGit2, "status.tracked"),
-  paused: visual("attention", Folder, "status.paused"),
-  ignored: visual("neutral", FolderX, "status.ignored"),
-  unregistered: visual("neutral", Folder, "status.unregistered"),
+  tracked: visual("success", PhFolder, "status.tracked"),
+  paused: visual("attention", PhFolder, "status.paused"),
+  ignored: visual("neutral", PhFolderMinus, "status.ignored"),
+  unregistered: visual("neutral", PhFolder, "status.unregistered"),
 };
 
 export const requestStatus: Record<RequestStatus, StatusVisual> = {
-  pending: visual("attention", CircleDashed, "common.pending"),
-  processing: visual("accent", LoaderCircle, "status.processing"),
-  completed: visual("done", Check, "common.completedStatus"),
-  failed: visual("danger", CircleX, "common.failed"),
-  cancelled: visual("neutral", CircleSlash, "common.cancelled"),
+  pending: visual("attention", PhCircleDashed, "common.pending"),
+  processing: visual("accent", PhCircleNotch, "status.processing"),
+  completed: visual("done", PhCheck, "common.completedStatus"),
+  failed: visual("danger", PhXCircle, "common.failed"),
+  cancelled: visual("neutral", PhProhibit, "common.cancelled"),
 };
 
 export const metadataGapStatus: Record<MetadataGapKind, StatusVisual> = {
-  changed_files: visual("attention", FileQuestion, "status.fileMetadataMissing"),
-  verification_missing: visual("attention", CircleDashed, "status.verificationNotReported"),
-  verification_not_run: visual("neutral", CircleMinus, "status.explicitlyNotRun"),
+  changed_files: visual("attention", PhFileDashed, "status.fileMetadataMissing"),
+  verification_missing: visual("attention", PhCircleDashed, "status.verificationNotReported"),
+  verification_not_run: visual("neutral", PhMinusCircle, "status.explicitlyNotRun"),
 };
 
 export const knowledgeStatusVisual: Record<KnowledgeStatus, StatusVisual> = {
@@ -325,64 +326,64 @@ export const knowledgeStatusVisual: Record<KnowledgeStatus, StatusVisual> = {
 };
 
 export const knowledgeKindVisual: Record<KnowledgeKind, StatusVisual> = {
-  decision: visual("accent", Scale, "status.technicalDecision"),
-  pattern: visual("done", Shapes, "status.reusablePattern"),
-  gotcha: visual("attention", TriangleAlert, "status.gotcha"),
-  procedure: visual("success", ListOrdered, "status.procedure"),
-  skill: visual("neutral", GraduationCap, "status.skill"),
+  decision: visual("accent", PhScales, "status.technicalDecision"),
+  pattern: visual("done", PhShapes, "status.reusablePattern"),
+  gotcha: visual("attention", PhWarning, "status.gotcha"),
+  procedure: visual("success", PhListNumbers, "status.procedure"),
+  skill: visual("neutral", PhGraduationCap, "status.skill"),
 };
 
 export const agentReviewPageStateVisual: Record<AgentReviewPageState, StatusVisual> = {
-  updated: visual("success", CircleCheck, "status.agentReviewPageUpdated"),
-  checked: visual("done", Check, "status.agentReviewPageChecked"),
-  pending: visual("attention", Clock3, "status.agentReviewPagePending"),
-  unchanged: visual("neutral", CircleMinus, "status.agentReviewPageUnchanged"),
+  updated: visual("success", PhCheckCircle, "status.agentReviewPageUpdated"),
+  checked: visual("done", PhCheck, "status.agentReviewPageChecked"),
+  pending: visual("attention", PhClock, "status.agentReviewPagePending"),
+  unchanged: visual("neutral", PhMinusCircle, "status.agentReviewPageUnchanged"),
 };
 
 export const outstandingCleanupRequestVisual: Record<OutstandingCleanupRequestStatus, StatusVisual> = {
-  pending: visual("attention", CircleDashed, "status.awaitingAgent"),
-  awaiting_review: visual("done", CircleAlert, "status.awaitingReview"),
-  completed: visual("done", Check, "status.cleanupFinished"),
-  cancelled: visual("neutral", CircleSlash, "common.cancelled"),
+  pending: visual("attention", PhCircleDashed, "status.awaitingAgent"),
+  awaiting_review: visual("done", PhWarningCircle, "status.awaitingReview"),
+  completed: visual("done", PhCheck, "status.cleanupFinished"),
+  cancelled: visual("neutral", PhProhibit, "common.cancelled"),
 };
 
 export const agentReviewRequestVisual: Record<AgentReviewRequestStatus, StatusVisual> = {
-  pending: visual("attention", CircleDashed, "status.agentReviewPending"),
-  processing: visual("accent", LoaderCircle, "status.processing"),
-  completed: visual("success", Check, "status.agentReviewCompleted"),
-  failed: visual("danger", CircleX, "common.failed"),
-  cancelled: visual("neutral", CircleSlash, "common.cancelled"),
+  pending: visual("attention", PhCircleDashed, "status.agentReviewPending"),
+  processing: visual("accent", PhCircleNotch, "status.processing"),
+  completed: visual("success", PhCheck, "status.agentReviewCompleted"),
+  failed: visual("danger", PhXCircle, "common.failed"),
+  cancelled: visual("neutral", PhProhibit, "common.cancelled"),
 };
 
 export type AgentVerdictKind = "confirmed" | "rejected" | "promoted" | "accepted" | "confirm" | "archive" | "supersede";
 
 export const agentVerdictVisual: Record<AgentVerdictKind, StatusVisual> = {
-  confirmed: visual("success", Check, "common.confirmed"),
-  rejected: visual("neutral", CircleSlash, "common.rejected"),
-  promoted: visual("success", BookOpen, "status.promotedToKnowledge"),
-  accepted: visual("success", Check, "status.accepted"),
-  confirm: visual("success", Check, "common.confirmed"),
-  archive: visual("neutral", Archive, "status.archived"),
-  supersede: visual("accent", Replace, "status.supersededByAgent"),
+  confirmed: visual("success", PhCheck, "common.confirmed"),
+  rejected: visual("neutral", PhProhibit, "common.rejected"),
+  promoted: visual("success", PhBookOpen, "status.promotedToKnowledge"),
+  accepted: visual("success", PhCheck, "status.accepted"),
+  confirm: visual("success", PhCheck, "common.confirmed"),
+  archive: visual("neutral", PhArchive, "status.archived"),
+  supersede: visual("accent", PhSwap, "status.supersededByAgent"),
 };
 
 export const outstandingItemStatusVisual: Record<OutstandingItemStatus, StatusVisual> = {
-  pending: visual("attention", CircleDashed, "common.pending"),
-  completed: visual("success", CircleCheck, "common.completedStatus"),
-  not_needed: visual("neutral", CircleMinus, "common.noLongerNeeded"),
+  pending: visual("attention", PhCircleDashed, "common.pending"),
+  completed: visual("success", PhCheckCircle, "common.completedStatus"),
+  not_needed: visual("neutral", PhMinusCircle, "common.noLongerNeeded"),
 };
 
 export const outstandingCleanupVerdictVisual: Record<"completed" | "not_needed" | "acknowledged", StatusVisual> = {
   completed: outstandingItemStatusVisual.completed,
   not_needed: outstandingItemStatusVisual.not_needed,
-  acknowledged: visual("neutral", Info, "status.acknowledgedLimitation"),
+  acknowledged: visual("neutral", PhInfo, "status.acknowledgedLimitation"),
 };
 
 export const knowledgePageStatusVisual: Record<KnowledgePageStatus | "missing", StatusVisual> = {
-  missing: visual("neutral", CircleDashed, "common.notCreatedYet"),
-  empty: visual("accent", LoaderCircle, "common.waitingForTheAgentTo"),
-  fresh: visual("success", CircleCheck, "common.upToDate"),
-  has_new_data: visual("accent", Clock3, "common.newDataAvailable"),
+  missing: visual("neutral", PhCircleDashed, "common.notCreatedYet"),
+  empty: visual("accent", PhCircleNotch, "common.waitingForTheAgentTo"),
+  fresh: visual("success", PhCheckCircle, "common.upToDate"),
+  has_new_data: visual("accent", PhClock, "common.newDataAvailable"),
 };
 
 export const knowledgePageReviewReasonLabels: Record<KnowledgePageReviewReason, string> = translatedRecord({
@@ -397,17 +398,17 @@ export const HOTSPOT_HIGH_FAILURE_RATE = 0.3;
 
 export function hotspotRiskVisual(hotspot: { sessionCount: number; failedCount: number }): StatusVisual {
   const rate = hotspot.sessionCount > 0 ? hotspot.failedCount / hotspot.sessionCount : 0;
-  if (rate >= HOTSPOT_HIGH_FAILURE_RATE) return visual("danger", CircleX, "status.highFailureRate");
-  if (rate > 0) return visual("attention", TriangleAlert, "status.hasFailedVerification");
-  return visual("success", CircleCheck, "status.neverFailed");
+  if (rate >= HOTSPOT_HIGH_FAILURE_RATE) return visual("danger", PhXCircle, "status.highFailureRate");
+  if (rate > 0) return visual("attention", PhWarning, "status.hasFailedVerification");
+  return visual("success", PhCheckCircle, "status.neverFailed");
 }
 
-export const knowledgeConventionVisual = visual("accent", BookmarkCheck, "knowledge.convention");
+export const knowledgeConventionVisual = visual("accent", PhPushPinSimple, "knowledge.convention");
 
 export const knowledgeTrustVisual = {
-  possiblyStale: visual("attention", Clock3, "status.possiblyStale"),
-  stalenessUnchecked: visual("attention", CircleDashed, "status.stalenessUnchecked"),
-  needsReview: visual("danger", CircleAlert, "status.needsReview"),
+  possiblyStale: visual("attention", PhClock, "status.possiblyStale"),
+  stalenessUnchecked: visual("attention", PhCircleDashed, "status.stalenessUnchecked"),
+  needsReview: visual("danger", PhWarningCircle, "status.needsReview"),
 } satisfies Record<string, StatusVisual>;
 
 export const executionStatusVisual: StatusVisual = visual("neutral", undefined, "common.completedStatus");

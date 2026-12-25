@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { BookOpen, CornerDownLeft, Languages, ListChecks, Search } from "lucide-vue-next";
+import {
+  PhBookOpen,
+  PhArrowElbowDownLeft,
+  PhTranslate,
+  PhMagnifyingGlass,
+  PhClockCounterClockwise,
+} from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import { navItems, navTarget } from "../layout/navigation";
 import type { IconComponent } from "../ui/types";
@@ -56,7 +62,7 @@ const items = computed<PaletteItem[]>(() => {
       id: `pref-locale-${option.value}`,
       label: t("palette.language", { language: option.label }),
       keywords: "language locale english chinese",
-      icon: Languages,
+      icon: PhTranslate,
       run: () => void changeLocale(option.value),
     })),
   ]
@@ -67,7 +73,7 @@ const items = computed<PaletteItem[]>(() => {
     group: "Sessions",
     label: session.title,
     hint: `${session.projectName ?? ""} · ${formatRelative(session.completedAt)}`,
-    icon: ListChecks,
+    icon: PhClockCounterClockwise,
     run: () => void useSessionsStore().openSessionDetail(session.id),
   }));
   const knowledgeItems = (remoteReady.value ? knowledge.value : []).map((item) => ({
@@ -75,7 +81,7 @@ const items = computed<PaletteItem[]>(() => {
     group: "Knowledge",
     label: item.title,
     hint: item.projectName,
-    icon: BookOpen,
+    icon: PhBookOpen,
     run: () => void router.push(knowledgeRoute(item.projectId, item.id)),
   }));
   return [...pages, ...preferences, ...sessionItems, ...knowledgeItems];
@@ -150,7 +156,7 @@ watch(
     <div v-if="open" class="palette__backdrop" v-on="backdropListeners">
       <div ref="dialog" class="palette" role="dialog" aria-modal="true" :aria-label="t('common.searchOrJumpToA')">
         <label class="palette__search">
-          <Search :size="16" :stroke-width="1.75" aria-hidden="true" />
+          <PhMagnifyingGlass :size="18" aria-hidden="true" />
           <input
             ref="input"
             v-model="query"
@@ -175,16 +181,10 @@ watch(
               @mousemove="activeId = item.id"
               @click="choose(item)"
             >
-              <component :is="item.icon" :size="16" :stroke-width="1.75" aria-hidden="true" />
+              <component :is="item.icon" :size="18" aria-hidden="true" />
               <span class="palette__label">{{ item.label }}</span>
               <span v-if="item.hint" class="palette__hint">{{ item.hint }}</span>
-              <CornerDownLeft
-                v-if="index === activeIndex"
-                :size="14"
-                :stroke-width="1.75"
-                class="palette__enter"
-                aria-hidden="true"
-              />
+              <PhArrowElbowDownLeft v-if="index === activeIndex" :size="16" class="palette__enter" aria-hidden="true" />
             </li>
           </template>
         </ul>
@@ -271,7 +271,7 @@ watch(
   cursor: pointer;
 }
 
-.palette__item :deep(.lucide) {
+.palette__item :deep(svg) {
   color: var(--fg-muted);
 }
 

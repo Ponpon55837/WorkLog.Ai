@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { Flame, FolderGit2 } from "lucide-vue-next";
+import { PhFire, PhFolder } from "@phosphor-icons/vue";
 import type { Hotspot, HotspotGroup } from "@work-intelligence/core";
 import { useHotspotsStore, type HotspotPeriod } from "../../stores/hotspots";
 import { useHotspotSessionsStore } from "../../stores/hotspot-sessions";
@@ -69,14 +69,14 @@ onBeforeUnmount(() => {
   <UiBox class="graph-hotspots" sticky-header data-testid="graph-hotspots">
     <template #header>
       <UiBoxTitle
-        :icon="Flame"
+        :icon="PhFire"
         :title="t('graph.hotspotFiles')"
         :count="unsettled && hotspots.length === 0 ? undefined : hotspots.length"
       />
       <div class="graph-hotspots__tools">
         <ProjectFilterMenu
           v-model="projectId"
-          :icon="FolderGit2"
+          :icon="PhFolder"
           variant="button"
           size="sm"
           :header="t('graph.chooseHotspotProjectScope')"
@@ -91,7 +91,7 @@ onBeforeUnmount(() => {
     <UiSkeleton v-if="hotspotsLoading && hotspots.length === 0" :count="4" :label="t('graph.loadingHotspotFiles')" />
     <UiEmptyState
       v-else-if="hotspots.length === 0 && !unsettled"
-      :icon="Flame"
+      :icon="PhFire"
       :title="t('graph.noHotspotsInThisPeriod')"
       :description="t('graph.onceSessionsRecordChangedFiles')"
     />
