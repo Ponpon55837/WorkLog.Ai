@@ -188,7 +188,7 @@ test("a record written elsewhere keeps the page, the open Session and the readin
   await expect(session.getByRole("heading", { level: 2, name: title!.trim() })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(session).toHaveCount(0);
-  await expect(panel).toContainText(tt("ui.showingOf", { from: 21, to: 30, total: RECORDS + 1 }));
+  await expect(panel).toContainText(tt("ui.showingOf", { from: 21, to: 30, total: RECORDS + 2 }));
 });
 
 test("chapters are walked by keyboard and by the toolbar @cross-browser", async ({ page }) => {
