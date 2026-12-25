@@ -6,6 +6,7 @@ import type { VerificationSummary } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { normalizeVerification, sameVerification } from "../../packages/storage/src/session-record-codecs.js";
 import { findVerificationGapsHint } from "../../packages/storage/src/verification-gaps-hint.js";
+import { GAP_CASES, type GapCase } from "./verification-gaps-cases.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -245,5 +246,31 @@ describe("verification gaps storage", () => {
     if (report.outcome !== "report") throw new Error("Expected report");
     expect(report.totals.passedWithGaps).toBe(0);
     expect(report.risks.some((entry) => entry.label === "Verification 部分驗證")).toBe(false);
+  });
+});
+
+describe("verification gaps hint on the recorded sentences (#528)", () => {
+  function hintFor(text: string, placement: "summary" | "workSummary"): boolean {
+    const session = {
+      verification: { status: "passed", ...(placement === "summary" ? { summary: text } : {}) },
+      ...(placement === "workSummary" ? { workSummary: { verification: [text], nextSteps: [] } } : {}),
+    } as unknown as Parameters<typeof findVerificationGapsHint>[0]; // the hint reads only these two fields
+    return findVerificationGapsHint(session) !== undefined;
+  }
+
+  function tally(set: GapCase["set"], placement: "summary" | "workSummary") {
+    const total = { correct: 0, falseHints: 0, missed: 0 };
+    for (const item of GAP_CASES.filter((entry) => entry.set === set)) {
+      const hinted = hintFor(item.text, placement);
+      if (hinted && item.expectHint) total.correct += 1;
+      if (hinted && !item.expectHint) total.falseHints += 1;
+      if (!hinted && item.expectHint) total.missed += 1;
+    }
+    return total;
+  }
+
+  it.each(["summary", "workSummary"] as const)("keeps the measured v1.7.0 counts for text in %s", (placement) => {
+    expect(tally("dev", placement)).toEqual({ correct: 20, falseHints: 20, missed: 23 });
+    expect(tally("holdout", placement)).toEqual({ correct: 10, falseHints: 19, missed: 10 });
   });
 });
