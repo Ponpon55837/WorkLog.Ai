@@ -6,6 +6,7 @@ import {
   dayBoundaries,
   dayStartIn,
   isCalendarDate,
+  localTimeZone,
   type DayBoundaries,
 } from "./day-boundaries.js";
 
@@ -178,5 +179,5 @@ export function calendarRangeDays(range: ClosedCalendarRange): DayBoundaries {
  * of the machine running Work Intelligence (Agents read in it).
  */
 export function readingZone(timeZone: string | undefined): string {
-  return canonicalTimeZone(timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  return canonicalTimeZone(timeZone ?? localTimeZone());
 }

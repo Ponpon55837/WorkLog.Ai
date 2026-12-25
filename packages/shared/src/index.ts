@@ -1,3 +1,4 @@
+import { localTimeZone } from "@work-intelligence/core";
 import { readEnginesNode } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
 export * from "./backup-name.js";
 export { boundedEditDistance } from "./edit-distance.js";
@@ -46,10 +47,7 @@ export function truncateAtCodeUnitLimit(value: string, limit: number): { text: s
 }
 
 /** Calendar dates use the host local time zone (the server runs on the user's machine); timestamps stay UTC ISO. */
-
-export function localTimeZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-}
+export { localTimeZone };
 
 export function serverClock(now: Date = new Date()): { serverTime: string; timeZone: string; utcOffset: string } {
   const offsetMinutes = -now.getTimezoneOffset();
