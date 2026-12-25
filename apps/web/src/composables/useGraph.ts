@@ -1,12 +1,12 @@
 import { storeToRefs } from "pinia";
-import type { GraphNode, ProjectStatus, ReportVerificationStatus } from "@work-intelligence/core";
+import type { GraphNode, ProjectStatus, SessionVerificationFilter } from "@work-intelligence/core";
 import { router } from "../router";
 import { useGraphStore } from "../stores/graph";
 import { useSessionsStore } from "../stores/sessions";
 import { useKnowledgeActions } from "./useKnowledge";
 import { graphNodeLabel, graphNodeLabelTail } from "../utils/format";
 import { statusLabels } from "../utils/labels";
-import { verificationStatus } from "../utils/status";
+import { shownVerificationStatus } from "../utils/status";
 import { t } from "../i18n";
 
 function splitFilePath(path: string): { name: string; folder: string } {
@@ -31,7 +31,7 @@ export function useGraph() {
       // Missing verification is historical not_supplied (未回報), never not_run.
       const status = String(node.metadata.verification ?? "not_supplied");
       const label =
-        status in verificationStatus ? verificationStatus[status as ReportVerificationStatus].label : status;
+        status in shownVerificationStatus ? shownVerificationStatus[status as SessionVerificationFilter].label : status;
       return t("graph.files", { label, value: String(node.metadata.changedFilesCount ?? 0) });
     }
     if (node.kind === "knowledge") return String(node.metadata.kind ?? "knowledge");

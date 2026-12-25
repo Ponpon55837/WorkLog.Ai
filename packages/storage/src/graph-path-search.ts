@@ -10,11 +10,12 @@ import type {
   PolicyDecision,
   ProjectRecord,
   UnresumableWindow,
-  VerificationSummary,
+  SessionVerificationFilter,
 } from "@work-intelligence/core";
 import { COMPLETE } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
 import { stepReason } from "./graph-derivation.js";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { parseJson } from "./session-record-codecs.js";
 import {
   changedFileEdge,
@@ -377,7 +378,7 @@ export class GraphPathSearch {
           metadata: {
             completedAt: session.completedAt,
             changedFilesCount: session.changedFiles.length,
-            verification: session.verificationStatus,
+            verification: session.verification,
           },
         };
       }
@@ -435,7 +436,8 @@ export class GraphPathSearch {
   private session(id: string) {
     const row = this.db
       .prepare(
-        `SELECT s.id, s.project_id, s.title, s.completed_at, s.changed_files_json, s.verification_json
+        `SELECT s.id, s.project_id, s.title, s.completed_at, s.changed_files_json,
+           ${SESSION_VERIFICATION_SQL("s")} AS verification
          FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ? AND s.voided_at IS NULL`,
       )
       .get(id) as SessionNodeRow | undefined;
@@ -446,8 +448,7 @@ export class GraphPathSearch {
           title: row.title,
           completedAt: row.completed_at,
           changedFiles: sessionFiles(row),
-          verificationStatus:
-            parseJson<VerificationSummary | undefined>(row.verification_json, undefined)?.status ?? "not_supplied",
+          verification: row.verification,
         }
       : undefined;
   }
@@ -682,5 +683,5 @@ interface SessionNodeRow {
   title: string;
   completed_at: string;
   changed_files_json: string;
-  verification_json: string | null;
+  verification: SessionVerificationFilter;
 }
