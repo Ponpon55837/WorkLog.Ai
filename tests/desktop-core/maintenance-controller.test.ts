@@ -38,6 +38,9 @@ interface Setup {
   /** A real file, fingerprinted as the product does. */
   readonly database?: string;
   readonly onChild?: () => void;
+  readonly onConfirm?: () => void;
+  /** The App's database path, read at each use. */
+  readonly databasePath?: () => string;
   readonly onRestart?: () => void;
 }
 
@@ -75,7 +78,7 @@ function setup(options: Setup = {}) {
     busy: false,
     busyAction: null as string | null,
     locale: "en" as const,
-    databasePath: () => (options.noDatabase ? null : (options.database ?? DATABASE)),
+    databasePath: () => (options.noDatabase ? null : (options.databasePath?.() ?? options.database ?? DATABASE)),
     backupDirectory: () => null,
     touch: () => events.push("touch"),
   };
@@ -140,6 +143,7 @@ function setup(options: Setup = {}) {
     agentsRunning: async () => options.agents === true,
     confirm: async () => {
       events.push("confirm");
+      options.onConfirm?.();
       return options.confirm !== false;
     },
     backupsChanged: () => events.push("backups"),
@@ -193,6 +197,14 @@ describe("maintenance controller: refusals stop nothing", () => {
 });
 
 describe("maintenance controller: a run", () => {
+  it("does not maintain the old database when the App changed to another while the confirmation was open", async () => {
+    let path = DATABASE;
+    const run = setup({ databasePath: () => path, onConfirm: () => (path = "/synthetic/data/other.sqlite") });
+    expect(await run.controller.run("maintain")).toMatchObject({ ok: false, reason: "cancelled", dataIntact: true });
+    expect(run.requests).toEqual([]);
+    expect(run.events).not.toContain("stop");
+  });
+
   it("stops, maintains (which backs up first), starts again and reports the backup and the saved space", async () => {
     const run = setup();
     expect(await run.controller.run("maintain")).toEqual({
