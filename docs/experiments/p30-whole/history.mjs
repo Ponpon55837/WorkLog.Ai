@@ -8,8 +8,9 @@ const whole = await wired("p30-whole.js");
 const { SESSION_PATHS, pathHash } = await wired("projector/session-paths.js");
 const projector = await wired("projector/projector.js");
 const gate = await wired("projector/read-gate.js");
+const { LIVE_FEEDBACK_SQL } = await wired("query/validity.js");
 const { runReadTransaction } = await wired("sqlite-transaction.js");
-export const PROJECTIONS = [SESSION_PATHS, whole.PAGE_SOURCES];
+export const PROJECTIONS = [SESSION_PATHS];
 const FILES = [[FRAME], [FRAME, OTHER], [QUEEN], [OTHER], [OTHER], null];
 const MINUTE = 60_000;
 const iso = (ms) => new Date(ms).toISOString();
@@ -129,6 +130,10 @@ export class World {
   }
 
   step() {
+    this.act();
+    for (const { model } of [this.a, this.b]) model.unmark();
+  }
+  act() {
     const side = this.chance(0.6) ? this.a : this.b;
     const other = side === this.a ? this.b : this.a;
     const { m, model, db } = side;
@@ -138,7 +143,7 @@ export class World {
     const rule = pick(this.rules);
     const kind = pick(
       ("add add report report report report confirm withdraw void void restore restore files files retime delete send send send " +
-        "link unlink close reopen edit tags hide hide hide show save project").split(" "),
+        "link unlink close reopen edit tags mark mark hide hide hide show save project").split(" "),
     );
     this.log.push(`${side.name}:${kind}:${[...model.sessions.keys()].indexOf(id)}:${this.rules.indexOf(rule)}`);
     // The page's own Session stays, and only its owner changes it: what a file says of a cited one is `run-pairs`.
@@ -221,7 +226,16 @@ export class World {
     } else if (kind === "edit") {
       const change = this.chance(0.5) ? { title: `Fictional ${pick([1, 2])}` } : { appliesTo: pick([[FRAME], [QUEEN], [FRAME, QUEEN]]) };
       m.editRule(rule, change);
-      Object.assign(model.rules.get(rule), change, { modified: iso(now()) });
+      const known = model.rules.get(rule);
+      // An Agent's new text takes the mark along: the person marked another one.
+      if (change.title !== undefined && change.title !== known.title) known.mark = false;
+      Object.assign(known, change, { modified: iso(now()) });
+    } else if (kind === "mark") {
+      tick();
+      const confirmed = this.chance(0.8);
+      const marked = m.store.setKnowledgeConvention({ projectRoot: m.root, knowledgeId: rule, confirmed });
+      if (marked.outcome === "knowledge_updated") model.rules.get(rule).mark = confirmed;
+      else if (!model.state(rule).doubts.length) this.differ(side, "a mark is refused", JSON.stringify(marked));
     } else if (kind === "tags") {
       m.editRule(rule, { tags: [pick(["one", "two"])] });
       model.rules.get(rule).modified = iso(now());
@@ -253,10 +267,11 @@ export class World {
     m.store.updateProject(gone, { status: "paused" });
     must(m.store.deleteProject(gone, name), "project_deleted");
     [m.root, m.projectId] = first;
-    for (const table of ["knowledge_feedback", "page_sources", "session_paths", "attention_preferences", "sessions"])
+    for (const table of ["knowledge_feedback", "session_paths", "attention_preferences", "sessions"])
       if (db.prepare(`SELECT 1 FROM ${table} WHERE project_id = ?`).get(gone)) this.differ(side, `project left in ${table}`, gone);
   }
   leftovers({ db, name }, id) {
+    if (db.prepare("SELECT 1 FROM knowledge_feedback WHERE instr(seen_json, ?)").get(id)) this.differ({ name }, "Session left in seen_json", id);
     for (const table of ["session_paths", "knowledge_feedback"])
       if (db.prepare(`SELECT 1 FROM ${table} WHERE session_id = ?`).get(id)) this.differ({ name }, `Session left in ${table}`, id);
   }
@@ -304,6 +319,15 @@ export class World {
       same("2 counts", [counts.confirmed ?? counts.confirmedCount ?? 0, counts.contradicted ?? counts.contradictedCount ?? 0], [want.confirmed, want.contradicted]);
     }
     // 3, 5: the reminders, shown or hidden.
+    // Every reader of a mark, and of "still counts", from the same facts.
+    same("1 marks", this.rules.filter((id) => db.prepare("SELECT convention_confirmed_at AS at FROM knowledge WHERE id = ?").get(id).at), this.rules.filter((id) => model.rules.get(id).mark));
+    const live = this.rules.map((id) => [...model.said.get(id).values()].filter((one) => model.counts(one)).length);
+    same("2 live to every reader", this.rules.map((id) => db.prepare(`SELECT COUNT(*) AS n FROM knowledge_feedback f WHERE f.knowledge_id = ? AND ${LIVE_FEEDBACK_SQL("f")}`).get(id).n), live);
+    const factors = m.store.searchIndex.evidenceFactors(this.rules);
+    same("2 search factor", this.rules.map((id) => Number((factors.get(id) ?? 1).toFixed(6))), this.rules.map((id) => {
+      const { doubts, confirmed } = model.state(id);
+      return Number((doubts.length ? 0.7 : 1 + 0.04 * Math.min(confirmed, 5)).toFixed(6));
+    }));
     const want = model.reminders();
     const got = {};
     for (const view of [undefined, "suppressed"])
@@ -314,24 +338,18 @@ export class World {
       if (!item || !want[name]) continue;
       if (want[name].count !== undefined) same(name === "outstanding" ? "3 open items" : "5 missing details", item.count, want[name].count);
       const stored = model.hidden.get(name);
-      const byFacts = stored?.text === want[name].text;
-      const timed = byFacts && stored.timed === want[name].timed;
-      const what = name === "page" ? "4 page reminder hidden" : "5 reminder hidden";
-      if (byFacts && !timed && !item.hidden) this.differ(side, "disputed: only the time in the fingerprint moved", name);
-      else same(what, item.hidden, byFacts);
+      same(name === "page" ? "4 page reminder hidden" : "5 reminder hidden", item.hidden, stored?.text === want[name].text);
     }
-    // 4: pages about a file, from the two projections, complete or said not to be.
+    // 4: pages about a file, from the path projection and the pages, complete or said not to be.
     for (const file of [FRAME, QUEEN]) {
-      const [stored, read] = pagesByFile(db, m.projectId, [file]);
+      const { complete, ids } = pagesByFile(db, m.projectId, [file]);
       const truth = side === this.a ? this.pagesAbout(model, file) : undefined;
       if (!truth) continue;
-      for (const [what, { complete, ids }] of Object.entries({ stored, read })) {
-        const key = `4 pages by file, ${what}`;
-        if (complete) same(key, ids, truth);
-        else {
-          seen[`${key}: said incomplete`] = (seen[`${key}: said incomplete`] ?? 0) + 1;
-          if (JSON.stringify(ids) !== JSON.stringify(truth)) seen[`${key}: and it was wrong`] = (seen[`${key}: and it was wrong`] ?? 0) + 1;
-        }
+      const key = "4 pages by file";
+      if (complete) same(key, ids, truth);
+      else {
+        seen[`${key}: said incomplete`] = (seen[`${key}: said incomplete`] ?? 0) + 1;
+        if (JSON.stringify(ids) !== JSON.stringify(truth)) seen[`${key}: and it was wrong`] = (seen[`${key}: and it was wrong`] ?? 0) + 1;
       }
     }
     // 6: time.
@@ -367,19 +385,14 @@ export class World {
   }
 }
 
-/** The pages about these files from both projections, and with the page side read from the pages themselves. */
+/** The pages about these files: the path projection, then the pages themselves. */
 export function pagesByFile(db, projectId, files, { ignoreGate = globalThis.p30Mutant === "the gate is ignored" } = {}) {
   return runReadTransaction(db, () => {
     const words = JSON.stringify(files.map((file) => [pathHash(projectId, file), file]));
-    return [
-      [PROJECTIONS, whole.PAGES_BY_FILE_STORED],
-      [[SESSION_PATHS], whole.PAGES_BY_FILE_READ],
-    ].map(([projections, sql]) => {
-      const { readable, completeness } = gate.projectionReadState(db, projections, [projectId]);
-      return {
-        complete: ignoreGate || (readable && completeness.state === "complete"),
-        ids: db.prepare(sql).all(projectId, words).map(({ id }) => id),
-      };
-    });
+    const { readable, completeness } = gate.projectionReadState(db, PROJECTIONS, [projectId]);
+    return {
+      complete: ignoreGate || (readable && completeness.state === "complete"),
+      ids: db.prepare(whole.PAGES_BY_FILE()).all(projectId, words).map(({ id }) => id),
+    };
   });
 }

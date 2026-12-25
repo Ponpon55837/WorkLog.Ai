@@ -1,60 +1,80 @@
-# 第三階段六項接在一起（p30-whole，#659）
+# 第三階段整體原型（p30-whole，#659）
 
-設計紅隊用的實驗，不是產品程式。基準 `44a4c76b6e56c7cff0b4747dd83d446219821fb8`，只用合成資料。
+設計紅隊用的實驗，不是產品程式。只用合成資料。起點是 `fa06c42e581a0d450e2b005762accfffce2521d6`；原本的起點是 `44a4c76b6e56c7cff0b4747dd83d446219821fb8`。
 
-它把六項裁定接到同一份產品副本（編譯在系統暫存資料夾，不碰工作目錄的產品檔）：Knowledge 的確認狀態、用過次數、未結項、知識頁與檔案的對應、提醒指紋、時間統計。
+它把裁定接到同一份編譯後的產品副本（放在系統暫存資料夾，不碰工作目錄的產品檔）：Knowledge 的確認狀態、用過次數、未結項、知識頁與檔案的對應、提醒指紋、時間統計。
+
+最終裁定是預設行為。開關的名稱都是錯版：每一個把一條公式改壞，對應的檢查必須變 RED。
 
 ## 先備
 
-Node 26.15.1；在儲存庫根目錄先跑 `pnpm install --frozen-lockfile` 與 `pnpm build`。每個指令都用 `timeout 120` 包起來。
+Node 26.15.1；在儲存庫根目錄先跑 `pnpm install --frozen-lockfile` 與 `pnpm build`。
 
 ## 指令
 
 ```
 cd docs/experiments/p30-whole
-timeout 120 node --no-warnings run-history.mjs 7200 1000          # 裁定原文，隨機歷史
-timeout 120 node --no-warnings run-history.mjs 7200 1000 "$ALL"   # 四項修法全開
-timeout 120 node --no-warnings run-pairs.mjs                      # 成對歷史，接合版與起點各跑一次
-timeout 120 node --no-warnings run-pairs.mjs "seen_json"          # 只列出答案因這個開關而變的歷史
-timeout 120 node run-seen.mjs                                     # seen_json 與「最後一次」的窮舉
-timeout 120 node fixture.mjs 20000                                # 20,000 筆的資料，重跑到結束碼 0 為止
-timeout 120 node --no-warnings run-upgrade.mjs 1000               # 升級前後答案；20000 要先建好上面那份
-timeout 120 node --no-warnings run-cost.mjs 1000                  # 讀寫步數，同上；也核對頁 → 檔案的答案
-timeout 120 node --no-warnings run-wrong.mjs 0                    # 錯版，第 0、1、2 份
-timeout 120 node --no-warnings run-cost.mjs 20000 "the reviewed revision first"  # 任何開關都可以接在筆數後面
-timeout 120 node seek.mjs                                         # 同一句的兩種條件順序
+timeout 120 node --no-warnings run-pairs.mjs                 # 成對情境，接合版與起點各跑一次
+timeout 120 node --no-warnings run-history.mjs 7200 1000     # 兩台電腦的隨機歷史；再跑一次 7200 50000
+timeout 120 node --no-warnings run-seen.mjs                  # 小歷史窮舉
+timeout 120 node --no-warnings run-prepare.mjs               # 原型的每一句在空的起點資料庫上 prepare
+timeout 120 node --no-warnings run-one-item.mjs              # 一筆 Knowledge 的回報變多時，讀它的步數要是線性
+timeout 120 node --no-warnings run-upgrade.mjs 1000          # 升級前後的答案
+timeout 120 node --no-warnings run-cost.mjs 1000             # 讀寫步數；也核對頁 → 檔案的答案
+timeout 120 node fixture.mjs 20000                           # 20,000 筆的資料，重跑到結束碼 0，之後上面兩項可以改用 20000
+timeout 120 node --no-warnings run-wrong.mjs 0               # 錯版，第 0 到 3 份，一次跑一份
+timeout 120 node --no-warnings run-pairs.mjs "no conflict rule"   # 任何錯版都可以單獨接在後面
 ```
 
-`ALL="no times in the fingerprint + seen_json + a report's time is its Session's + a Session's version is its content's"`
-
-| 開關 | 內容 |
-|---|---|
-| `no times in the fingerprint` | 指紋只留整個集合，刪掉 `review.at`、`review.sessionId`、`since` |
-| `seen_json` | 本人確認記下看過的反駁，確認時間就是現在 |
-| `a report's time is its Session's` | Session 回報的時間讀 Session 的完成時間 |
-| `a Session's version is its content's` | 匯入比新舊時，Session 只看 `content_updated_at` |
-| `the revision names the answer` | Agent 決定看的 Knowledge 版本加上三個推導答案的雜湊（只影響第 9 段歷史） |
-| `the reviewed revision first` | 頁面找遲到紀錄時，索引從已看過的版本開始讀；只影響成本，`seek.mjs` 是單句的對照 |
-
-其他名稱是錯版，列在 `run-wrong.mjs`。
+`run-wrong.mjs` 只承認說出差異、或產品拒絕寫入的檢查；時間用完算沒有抓到。
 
 ## 檔案
 
 | 檔案 | 內容 |
 |---|---|
-| `wired.patch` | p27-content-seq 的欄位、共用頁面版本與新指紋，搬到這個基準（migration 78） |
-| `feedback.mjs` | 回報規則，取自 p30-feedback-backfill ff497a90，加上裁定 1 與兩個候選修法（migration 79） |
-| `whole.mjs` | 頁 → Session 的投影、時間統計的兩個索引（migration 80） |
+| `wired.patch` | 新指紋與共用頁面版本，只剩起點還沒有的部分 |
+| `feedback.mjs` | 回報規則（裁定 1、4）與匯入的合併 |
+| `whole.mjs` | 時間統計的兩個索引與查詢、檔案對頁面的讀法 |
 | `edits.mjs`、`copy.mjs` | 把上面三份放進編譯後的副本；每段文字出現次數不符就停 |
 | `model.mjs` | 獨立真值：一般物件，逐筆聽取，不用 SQL |
-| `history.mjs` | 兩台電腦的隨機歷史與逐步比對 |
+| `history.mjs`、`machine.mjs` | 隨機歷史、逐步比對；匯入有任何沒料到的拒絕就停 |
 | `pairs.json` | `run-pairs.mjs` 的固定答案 |
+| `session-version.patch` | 提交 ②：Session 比新舊看內容時間。可單獨套在起點上 |
+| `session-time.patch`、`session-time.sql.md` | 提交 ③：時間統計。可單獨套在起點上；migration 號碼是暫時的 |
+| `registries.md` | 提交 ⑤ 的欄位會動到哪些登記 |
+
+## 成本：原 → 現在
+
+SQLite 虛擬機步數。「原」是舊起點上的原型，「現在」是新起點上照最終裁定的原型；括號內是沒有原型的產品。
+
+| 讀 | 1,000 筆 原 | 1,000 筆 現在 | 20,000 筆 原 | 20,000 筆 現在 |
+|---|---|---|---|---|
+| 一筆的狀態與次數 | 1,013（469） | 2,535（469） | 1,874（952） | 5,635（952） |
+| 待複查清單 | 3,646（115） | 26,539（115） | 68,761（2,157） | 545,698（2,157） |
+| 一筆的最後確認 | 107 | 529 | 138 | 1,178 |
+| 未結項一頁 | 6,668（6,668） | 6,668（6,668） | 42,844（42,844） | 42,844（42,844） |
+| 五個檔案的頁面 | 14,512 | 14,512 | 21,774 | 21,774 |
+| 全部提醒 | 130,715（73,850） | 52,996（25,350） | 40,611,909（20,475,250） | 1,053,260（505,250） |
+| 每天的統計 | 23,358（19,865） | 23,358（19,865） | 467,704（397,601） | 467,704（397,601） |
+| 某時進行中 | 1,151（2,328） | 1,151（2,328） | 1,163（45,214） | 1,163（45,214） |
+
+| 寫 | 1,000 筆 原 | 1,000 筆 現在 | 20,000 筆 原 | 20,000 筆 現在 |
+|---|---|---|---|---|
+| 存一筆 Session | 73,066（67,204） | 49,292（17,791） | 20,401,131（20,292,635） | 1,001,189（303,961） |
+| 存一筆並回報五條 | 80,418（75,368） | 77,623（25,735） | 20,399,027（20,291,332） | 1,023,530（301,268） |
+| 已存的 Session 回報 | 3,564（3,111） | 8,133（3,105） | 3,297（3,141） | 9,506（3,135） |
+| 本人確認 | 14,037（13,171） | 16,793（13,139） | 14,158（13,303） | 17,786（13,271） |
+| 作廢 | 3,330（3,103） | 3,274（3,169） | 3,332（3,105） | 3,276（3,171） |
+| 復原 | 3,256（3,031） | 3,200（3,095） | 3,258（3,033） | 3,202（3,097） |
+| 改完成時間 | 4,609（4,231） | 4,450（4,290） | 4,609（4,243） | 4,450（4,302） |
+
+一筆 Knowledge 有 50、100、200、400 筆回報時，讀它的狀態是 5,420、10,770、21,470、42,870 步。照裁定逐筆問「這筆反駁有沒有被解決」的寫法是 57,729、226,679、898,329、3,576,629 步：回報加倍，步數變四倍。
 
 ## 限制
 
 - 頁面只在寫它的那台比對；頁面引用的那筆 Session 不永久刪除，也只由那台修改。
 - 專案永久刪除是另建一個專案再刪，檢查沒有殘留。
 - 1.7 匯出檔、`db:redact`、備份還原、報告的來源異動沒有進隨機歷史。
-- 指紋的升級換算沒有實作，只量了換算的先後。
-- 候選修法只改了編譯後的副本，沒有跑產品測試。
+- 指紋的升級換算（裁定 2）沒有實作；`run-upgrade.mjs` 只量了沒有換算時會失去幾筆隱藏。
+- 接合版只改了編譯後的副本，沒有跑產品測試；②、③ 的產品測試結果見回報。
 - 成本的時間是單機中位數，判斷以步數為準。

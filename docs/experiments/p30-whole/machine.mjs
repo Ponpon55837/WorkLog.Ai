@@ -213,8 +213,18 @@ export class Machine {
   import(bundle, strategy = "newer-wins") {
     tick();
     const result = this.store.importProjectData({ bundle, strategy });
-    const conflicts = result.conflicts ?? result.preview?.conflicts;
-    if (conflicts?.length) throw new Error(`Import conflicts: ${JSON.stringify(conflicts).slice(0, 400)}`);
+    // `conflicts` is a count by table; the rows are the details. A refused row is a difference nobody would see.
+    const conflicts = result.conflictDetails;
+    if (!Array.isArray(conflicts)) throw new Error("The import does not say what it refused.");
+    // Only what this computer deleted for good may be refused, and the rows that name it, an item's events through the item.
+    const gone = new Set(conflicts.filter(({ category }) => category === "deleted").map(({ id }) => id));
+    for (const { id } of bundle.tables.sessions) if (!this.db.prepare("SELECT 1 FROM sessions WHERE id = ?").get(id)) gone.add(id);
+    const names = (row) => Object.values(row).some((value) => gone.has(value));
+    for (const row of bundle.tables.outstanding_items) if (names(row)) gone.add(row.id);
+    const refused = conflicts.filter(
+      ({ table, id, category }) => category !== "deleted" && !(category === "dependency" && bundle.tables[table].some((row) => row.id === id && names(row))),
+    );
+    if (refused.length) throw new Error(`Import conflicts: ${JSON.stringify(refused).slice(0, 400)}`);
     return result;
   }
 

@@ -34,9 +34,9 @@ settle();
     .filter(({ text }) => JSON.parse(text).some(({ sourceSessionIds }) => sourceSessionIds.some((id) => wide.has(id))))
     .map(({ id }) => id)
     .sort();
-  for (const { complete, ids } of pagesByFile(db, m.projectId, [...five]))
-    if (!complete || JSON.stringify(ids) !== JSON.stringify(truth)) throw new Error(`RED: ${ids.length} pages, not ${truth.length}`);
-  console.log(`pages of five files: ${truth.length}, the same three ways`);
+  const { complete, ids } = pagesByFile(db, m.projectId, [...five]);
+  if (!complete || JSON.stringify(ids) !== JSON.stringify(truth)) throw new Error(`RED: ${ids.length} pages, not ${truth.length}`);
+  console.log(`pages of five files: ${truth.length}, the same by plain objects`);
 }
 /** Median time of seven runs; steps of one more, all after the first. */
 const read = (side, run) => {
@@ -65,11 +65,7 @@ const reads = {
   },
   "1 last confirmation of one item": only(sqlRead(`SELECT ${derivedColumn("k", "last_confirmed_at")} FROM knowledge k WHERE id = ?`, rule)),
   "3 open items, one page": both((x) => x.store.listOutstandingItems({ projectId: P })),
-  "4 pages by five files, both ways": {
-    wired: read("wired", (x) => pagesByFile(x.db, P, m.files.slice(0, 5))),
-  },
-  "4 page side stored": only(sqlRead(parts.PAGES_BY_FILE_STORED, P, words(5))),
-  "4 page side read from the pages": only(sqlRead(parts.PAGES_BY_FILE_READ, P, words(5))),
+  "4 pages by five files": only(sqlRead(parts.PAGES_BY_FILE(), P, words(5))),
   "5 reminders, all kinds, shown": both((x) => x.store.getAttention({ projectId: P, pageSize: 50 })),
   "6 per day": {
     start: read("start", sqlRead(`SELECT substr(completed_at, 1, 10) AS day, COUNT(*), SUM(json_extract(verification_json, '$.status') = 'passed') FROM sessions WHERE project_id = ? AND voided_at IS NULL GROUP BY 1`, P)),

@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, URL } from "node:url";
 import { base, wired } from "./copy.mjs";
 
 const minutes = (at, n) => new Date(Date.parse(at) + n * 60_000).toISOString();
@@ -218,7 +218,7 @@ const PAIRS = {
     const rule = m.rule();
     const s = say(m, rule, "contradicted");
     voided(m, s, true);
-    return [review(m, rule), timeline(m)];
+    return [review(m, rule), timeline(m), factor(m, rule)];
   },
   "13 a hidden doubt is settled, its confirmation is voided: the doubt is back and still hidden": (m) => {
     const rule = m.rule();
@@ -287,6 +287,89 @@ const PAIRS = {
     voided(m, old, true);
     return [...seen, shown(m, rule)];
   },
+  "21 two confirmations in one millisecond, a contradiction between them": (m) => {
+    const rule = m.rule();
+    const s = m.session();
+    confirm(m, rule);
+    must(m.store.updateSessionMetadata({ sessionId: s, contradictedKnowledgeIds: [rule] }), "updated");
+    const seen = [review(m, rule)];
+    must(m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: rule, confirm: true }), "knowledge_updated");
+    return [...seen, review(m, rule), lines(m, rule)];
+  },
+  "22 each of two computers confirms in the same millisecond what only it had seen": (m) => {
+    const rule = m.rule();
+    const [a, b] = [m.session(), m.session()];
+    const other = m.copy();
+    report(m, a, rule, "contradicted");
+    report(other, b, rule, "contradicted");
+    tick();
+    for (const x of [m, other]) must(x.store.updateKnowledge({ projectRoot: x.root, knowledgeId: rule, confirm: true }), "knowledge_updated");
+    m.import(other.file());
+    other.import(m.file());
+    const both = [review(m, rule), review(other, rule), lines(m, rule)];
+    other.close();
+    return both;
+  },
+  "23 a mark given while the contradicting Session is void, then the Session is restored, then void again": (m) => {
+    const rule = m.rule();
+    const s = say(m, rule, "contradicted");
+    voided(m, s, true);
+    const seen = [mark(m, rule)];
+    voided(m, s, false);
+    seen.push(marked(m, rule));
+    voided(m, s, true);
+    return [...seen, marked(m, rule)];
+  },
+  "24 a mark beside a settled doubt, then the settling Session is deleted for good": (m) => {
+    const rule = m.rule();
+    say(m, rule, "contradicted");
+    const s = say(m, rule, "applied", { files: ["docs/other.md"] });
+    const seen = [mark(m, rule)];
+    voided(m, s, true);
+    tick();
+    must(m.store.deleteSession(s), "session_deleted");
+    return [...seen, review(m, rule), marked(m, rule)];
+  },
+  "25 a conflict in the search order and in the list of what a Session used": (m) => {
+    const rule = m.rule();
+    const s = m.session();
+    const other = m.copy();
+    report(m, s, rule, "applied");
+    report(other, s, rule, "contradicted");
+    m.import(other.file());
+    other.close();
+    return [review(m, rule), factor(m, rule), `${m.store.knowledgeService.appliedKnowledgeIdsBySessions([s]).size} used`];
+  },
+  "26 one confirmation on two computers, the Session it saw is deleted for good on one": (m) => {
+    const rule = m.rule();
+    const s = say(m, rule, "contradicted");
+    confirm(m, rule);
+    const other = m.copy();
+    voided(m, s, true);
+    must(m.store.deleteSession(s), "session_deleted");
+    const seen = (x) => (seenColumn(x) ? `${x.db.prepare("SELECT seen_json AS seen FROM knowledge_feedback WHERE knowledge_id = ? AND session_id IS NULL").get(rule).seen === "[]" ? 0 : 1} seen` : "no column");
+    m.import(other.file());
+    const all = [review(m, rule), seen(m)];
+    other.import(m.file());
+    all.push(review(other, rule), seen(other));
+    other.close();
+    return all;
+  },
+  "27 one report at two times on two computers is stored at one time": (m) => {
+    const rule = m.rule();
+    const s = m.session();
+    const other = m.copy();
+    report(other, s, rule, "contradicted");
+    tick();
+    must(m.store.updateSessionMetadata({ sessionId: s, completedAt: minutes(tick(), -1) }), "updated");
+    report(m, s, rule, "contradicted");
+    m.import(other.file());
+    other.import(m.file());
+    const at = (x) => x.db.prepare("SELECT group_concat(occurred_at) AS at FROM knowledge_feedback WHERE knowledge_id = ? AND session_id = ?").get(rule, s).at;
+    const same = at(m) === at(other) ? "one time" : "two times";
+    other.close();
+    return [same];
+  },
 };
 
 let must, tick;
@@ -314,17 +397,25 @@ const shown = (m, rule) => {
   const item = m.item("knowledge", rule);
   return item ? `${item.reason ?? ""} ${item.hidden ? "hidden" : "shown"}`.trim() : "none";
 };
+const seenColumn = (m) => m.db.prepare("SELECT 1 FROM pragma_table_info('knowledge_feedback') WHERE name = 'seen_json'").get();
 const lines = (m, rule) =>
   m.db.prepare("SELECT COUNT(*) AS n FROM knowledge_feedback WHERE knowledge_id = ? AND reversed_at IS NULL").get(rule).n + " live reports";
 const timeline = (m) =>
-  `${m.db.prepare("SELECT COUNT(*) AS n FROM knowledge_feedback f WHERE f.reversed_at IS NULL AND f.project_id = ?").get(m.projectId).n} by LIVE_FEEDBACK_SQL`;
+  `${m.db.prepare(`SELECT COUNT(*) AS n FROM knowledge_feedback f WHERE ${liveSql("f")} AND f.project_id = ?`).get(m.projectId).n} by LIVE_FEEDBACK_SQL`;
+const factor = (m, rule) => `search factor ${m.store.searchIndex.evidenceFactors([rule]).get(rule) ?? 1}`;
+const mark = (m, rule) => {
+  tick();
+  return m.store.setKnowledgeConvention({ projectRoot: m.root, knowledgeId: rule, confirmed: true }).outcome === "knowledge_updated" ? "marked" : "refused";
+};
+const marked = (m, rule) => (m.db.prepare("SELECT convention_confirmed_at AS at FROM knowledge WHERE id = ?").get(rule).at ? "marked" : "none");
 
-let readKnowledgeRevision;
+let readKnowledgeRevision, liveSql;
 if (process.env.P30_SHARD) {
   if (process.argv[2]) globalThis.p30Mutant = process.argv[2];
   const machine = await import("./machine.mjs");
   ({ must, tick } = machine);
   ({ readKnowledgeRevision } = await (process.env.P30_BASE ? base : wired)("agent-decision-order.js"));
+  ({ LIVE_FEEDBACK_SQL: liveSql } = await (process.env.P30_BASE ? base : wired)("query/validity.js"));
   const answers = {};
   for (const [name, run] of Object.entries(PAIRS)) {
     const m = new machine.Machine().addProject();
@@ -355,7 +446,7 @@ if (process.env.P30_SHARD) {
     const same = JSON.stringify(wired[name]) === JSON.stringify(kept.wired[name]) && (named || JSON.stringify(start[name]) === JSON.stringify(kept.start[name]));
     if (!same) changed += 1;
     if (named && same) continue;
-    console.log(`${name}\n    wired: ${wired[name].join(" | ")}${same ? "" : `   (kept: ${kept.wired[name].join(" | ")})`}${named ? "" : `\n    start: ${start[name].join(" | ")}`}`);
+    console.log(`${name}\n    wired: ${wired[name].join(" | ")}${same ? "" : `   (kept: ${kept.wired[name]?.join(" | ")})`}${named ? "" : `\n    start: ${start[name].join(" | ")}`}`);
   }
   console.log(changed ? `RED: ${changed} histories answer otherwise` : "GREEN");
   process.exitCode = changed ? 1 : 0;

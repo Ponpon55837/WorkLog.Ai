@@ -1,16 +1,12 @@
 // The independent answer for one computer: plain objects changed only by what a write or an import says. No SQL, no
 // product call, no stored column. Knowledge state is what a reader ends with after hearing the statements that count one
 // by one in the order of their times; every other answer is one pass over the Sessions.
-const is = (name) => globalThis.p30Mutant !== undefined && globalThis.p30Mutant.split(" + ").includes(name);
-const SEEN = is("seen_json");
-const SESSION_TIME = is("a report's time is its Session's");
-const CONTENT_TIME = is("a Session's version is its content's");
 
 export const FRAME = "src/hive/frame.ts";
 export const QUEEN = "src/hive/queen.ts";
 export const OTHER = "docs/other.md";
 
-const clone = (value) => structuredClone(value);
+const clone = (value) => globalThis.structuredClone(value);
 const earliest = (a, b) => (a && b ? (a < b ? a : b) : (a ?? b ?? null));
 
 export class Model {
@@ -18,7 +14,7 @@ export class Model {
     /** id -> { files, verified, live, completed, started, modified, open:Set, items: Map(text -> {status, modified}), passed } */
     this.sessions = new Map();
     this.deleted = new Set();
-    /** id -> { title, appliesTo, created, modified } */
+    /** id -> { title, appliesTo, created, modified, mark } ; `mark` is this computer's own. */
     this.rules = new Map();
     /** rule -> Map(natural key -> { session, kind, at, reversed }) */
     this.said = new Map();
@@ -33,7 +29,7 @@ export class Model {
   /** `content: false` is a write beside the content (a report, a link). */
   touch(id, at, { content = true } = {}) {
     const session = this.sessions.get(id);
-    if (content || !CONTENT_TIME) session.modified = at;
+    if (content) session.modified = at;
     if (content) session.content = at;
   }
 
@@ -57,7 +53,7 @@ export class Model {
   heard(rule) {
     const said = [...this.said.get(rule).values()]
       .filter((one) => this.counts(one))
-      .map((one) => (SESSION_TIME && one.session !== null ? { ...one, at: this.sessions.get(one.session).completed } : one));
+      .map((one) => (one.session !== null ? { ...one, at: this.sessions.get(one.session).completed } : one));
     const both = (one) => one.session !== null && said.some((o) => o.session === one.session && o.kind !== one.kind);
     return said
       .map((one) => ({ ...one, conflict: both(one) }))
@@ -66,30 +62,20 @@ export class Model {
   state(rule) {
     let confirmedAt = null;
     let by = [];
-    let doubts = [];
-    let doubtAt = null;
     const counts = { confirmed: 0, contradicted: 0 };
     for (const one of this.heard(rule)) {
       if (!one.conflict) counts[one.kind === "contradicted" ? "contradicted" : "confirmed"] += 1;
-      if (one.kind === "contradicted") {
-        doubts.push(one.session);
-        doubtAt = one.at;
-      } else if (!one.conflict) {
+      if (one.kind !== "contradicted" && !one.conflict) {
         by = one.at === confirmedAt ? [...by, one.session] : [one.session];
         confirmedAt = one.at;
-        doubts = [];
-        doubtAt = null;
       }
     }
-    if (SEEN) {
-      const heard = this.heard(rule);
-      const settles = (doubt) => (one) =>
-        !one.conflict && (one.session === null ? one.seen.includes(doubt.session) : one.kind === "applied" && one.at >= doubt.at);
-      const left = heard.filter((one) => one.kind === "contradicted" && !heard.some(settles(one)));
-      doubts = left.map(({ session }) => session);
-      doubtAt = left.at(-1)?.at ?? null;
-    }
-    return { confirmedAt, by, doubts: doubts.sort(), doubtAt, ...counts };
+    // A doubt is left when no person saw it and no other Session used the item at its time or later.
+    const heard = this.heard(rule);
+    const settles = (doubt) => (one) =>
+      !one.conflict && (one.session === null ? one.seen.includes(doubt.session) : one.kind === "applied" && one.at >= doubt.at);
+    const doubts = heard.filter((one) => one.kind === "contradicted" && !heard.some(settles(one))).map(({ session }) => session);
+    return { confirmedAt, by, doubts: doubts.sort(), ...counts };
   }
   hits(id) {
     const rule = this.rules.get(id);
@@ -139,15 +125,15 @@ export class Model {
       .sort();
   }
 
-  /** What each reminder is about: `text` holds facts only, `timed` also the times the decided fingerprint holds. */
+  /** What each reminder is about, as facts only: no time is one. */
   reminders() {
     const found = {};
     for (const [id, rule] of this.rules) {
-      const { doubts, doubtAt } = this.state(id);
-      const { since, ids } = this.hits(id);
+      const { doubts } = this.state(id);
+      const { ids } = this.hits(id);
       const content = [rule.title, [...rule.appliesTo].sort()];
-      if (doubts.length) found[id] = { text: JSON.stringify(["review", content, doubts]), timed: doubtAt };
-      else if (ids.length) found[id] = { text: JSON.stringify(["stale", content, ids]), timed: since };
+      if (doubts.length) found[id] = { text: JSON.stringify(["review", content, doubts]) };
+      else if (ids.length) found[id] = { text: JSON.stringify(["stale", content, ids]) };
     }
     const [open, missing] = [this.open(), this.missing()];
     if (open.length) found.outstanding = { text: JSON.stringify(open), count: open.length };
@@ -210,7 +196,10 @@ export class Model {
       }
     }
     for (const [id, theirs] of file.rules)
-      if (!(this.rules.get(id)?.modified >= theirs.modified)) this.rules.set(id, theirs);
+      if (!(this.rules.get(id)?.modified >= theirs.modified)) {
+        const mine = this.rules.get(id);
+        this.rules.set(id, { ...theirs, mark: mine ? mine.mark && mine.title === theirs.title : theirs.mark });
+      }
     for (const [key, theirs] of file.links)
       if (key.split("|").every(kept) && !(this.links.get(key)?.modified >= theirs.modified)) this.links.set(key, theirs);
     for (const [rule, theirs] of file.said) {
@@ -224,6 +213,10 @@ export class Model {
         if (own) Object.assign(own, { at: earliest(own.at, one.at), reversed: earliest(own.reversed, one.reversed) });
       }
     }
+  }
+  /** After every write: a mark does not stand beside a doubt, and does not come back with its end. */
+  unmark() {
+    for (const [id, rule] of this.rules) if (rule.mark && this.state(id).doubts.length) rule.mark = false;
   }
   remove(id) {
     this.sessions.delete(id);

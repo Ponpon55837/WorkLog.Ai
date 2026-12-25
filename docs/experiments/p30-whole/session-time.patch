@@ -1,0 +1,255 @@
+diff --git a/packages/storage/src/database-schema.ts b/packages/storage/src/database-schema.ts
+index 206fee1d..d3bdb796 100644
+--- a/packages/storage/src/database-schema.ts
++++ b/packages/storage/src/database-schema.ts
+@@ -183,6 +183,12 @@ CREATE INDEX IF NOT EXISTS idx_session_summary_updates_session ON session_summar
+ CREATE INDEX IF NOT EXISTS idx_session_work_summary_updates_session ON session_work_summary_updates(session_id, created_at DESC);
+ `;
+ 
++/** The expressions two indexes of `sessions` hold (`query/session-time.ts`). A query repeats them word for word, or SQLite computes them from the row. */
++export const VERIFICATION_STATUS_SQL = `COALESCE(CASE WHEN json_valid(verification_json) THEN json_extract(verification_json, '$.status') END, 'not_supplied')`;
++/** Every stored time is an instant (`instantTriggersSql`), so both sides are readable. */
++export const SESSION_LENGTH_SQL = `CASE WHEN started_at IS NULL OR started_at >= completed_at THEN 0
++          ELSE CAST(ROUND((julianday(completed_at) - julianday(started_at)) * 86400000) AS INTEGER) END`;
++
+ /**
+  * The indexes a read names with `INDEXED BY`, each with its table and either its form after the last migration or, for
+  * the index SQLite makes for a table's PRIMARY KEY or UNIQUE constraint, its origin (`"pk"` or `"u"`). A statement that
+@@ -285,7 +291,13 @@ export const NAMED_READ_INDEXES = {
+   },
+   idx_sessions_project_voided_completed: {
+     table: "sessions",
+-    sql: "CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC)",
++    // The last two columns answer the time statistics without the row (`query/session-time.ts`).
++    sql: `CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC,
++        started_at, ${VERIFICATION_STATUS_SQL})`,
++  },
++  idx_sessions_project_voided_length: {
++    table: "sessions",
++    sql: `CREATE INDEX idx_sessions_project_voided_length ON sessions(project_id, voided_at, ${SESSION_LENGTH_SQL} DESC)`,
+   },
+   idx_sessions_id_project: {
+     table: "sessions",
+diff --git a/packages/storage/src/query/session-time.ts b/packages/storage/src/query/session-time.ts
+new file mode 100644
+index 00000000..24a7472d
+--- /dev/null
++++ b/packages/storage/src/query/session-time.ts
+@@ -0,0 +1,52 @@
++/**
++ * Time statistics of a project's live Sessions, read from two indexes of `sessions` with nothing stored beside them.
++ * A Session is in progress at an instant when it started before it and completed at or after it. The index is by
++ * completion, so the longest Session of the project bounds how far after the instant such a completion can lie.
++ */
++import type { DatabaseSync } from "node:sqlite";
++import { SESSION_LENGTH_SQL, throughIndex, VERIFICATION_STATUS_SQL } from "../database-schema.js";
++
++const LAST_INSTANT = "9999-12-31T23:59:59.999Z";
++
++const BY_COMPLETION = throughIndex("idx_sessions_project_voided_completed", "s");
++const BY_LENGTH = throughIndex("idx_sessions_project_voided_length", "s");
++
++export interface SessionDay {
++  day: string;
++  sessions: number;
++  passed: number;
++  failed: number;
++}
++
++/** Cost: one walk of the project's live entries of the index; no Session row is read. */
++export function sessionsPerDay(db: DatabaseSync, projectId: string): SessionDay[] {
++  const rows = db
++    .prepare(
++      `SELECT substr(completed_at, 1, 10) AS day, COUNT(*) AS sessions,
++              SUM(${VERIFICATION_STATUS_SQL} = 'passed') AS passed, SUM(${VERIFICATION_STATUS_SQL} = 'failed') AS failed
++       FROM ${BY_COMPLETION}
++       WHERE project_id = ? AND voided_at IS NULL GROUP BY 1 ORDER BY 1`,
++    )
++    .all(projectId) as unknown as SessionDay[];
++  return rows.map((row) => ({ ...row }));
++}
++
++/** Cost: one seek for the longest Session, then the completions between the instant and that much later. */
++export function sessionsInProgressAt(db: DatabaseSync, projectId: string, at: string): number {
++  const longest = db
++    .prepare(
++      `SELECT ${SESSION_LENGTH_SQL} AS ms FROM ${BY_LENGTH}
++       WHERE project_id = ? AND voided_at IS NULL ORDER BY ${SESSION_LENGTH_SQL} DESC LIMIT 1`,
++    )
++    .get(projectId) as { ms: number } | undefined;
++  const last = Date.parse(at) + (longest?.ms ?? 0);
++  const until = last > Date.parse(LAST_INSTANT) ? LAST_INSTANT : new Date(last).toISOString();
++  const { total } = db
++    .prepare(
++      `SELECT COUNT(*) AS total FROM ${BY_COMPLETION}
++       WHERE project_id = ? AND voided_at IS NULL AND completed_at >= ? AND completed_at <= ?
++         AND started_at < ? AND started_at <= completed_at`,
++    )
++    .get(projectId, at, until, at) as { total: number };
++  return total;
++}
+diff --git a/packages/storage/src/schema-migrations.ts b/packages/storage/src/schema-migrations.ts
+index 8b0a1dd9..def7caf6 100644
+--- a/packages/storage/src/schema-migrations.ts
++++ b/packages/storage/src/schema-migrations.ts
+@@ -2890,6 +2890,17 @@ const MIGRATIONS: SchemaMigration[] = [
+         ON path_stats(project_id, session_count DESC, failed_count DESC, last_changed_at DESC, path_key);
+       ${MIGRATION_77_SEARCH_SQL}`,
+   },
++  {
++    version: 78, // MIGRATION NUMBER: assigned by the main session
++    name: "session-time-statistics",
++    // Two indexes over stored columns, no new column or row. The texts are frozen here; `NAMED_READ_INDEXES` has today's.
++    sql: `
++      DROP INDEX idx_sessions_project_voided_completed;
++      CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC,
++        started_at, COALESCE(CASE WHEN json_valid(verification_json) THEN json_extract(verification_json, '$.status') END, 'not_supplied'));
++      CREATE INDEX idx_sessions_project_voided_length ON sessions(project_id, voided_at, CASE WHEN started_at IS NULL OR started_at >= completed_at THEN 0
++          ELSE CAST(ROUND((julianday(completed_at) - julianday(started_at)) * 86400000) AS INTEGER) END DESC);`,
++  },
+ ];
+ 
+ export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
+diff --git a/tests/storage/schema-migration-67.test.ts b/tests/storage/schema-migration-67.test.ts
+index e96359df..c1ef6e90 100644
+--- a/tests/storage/schema-migration-67.test.ts
++++ b/tests/storage/schema-migration-67.test.ts
+@@ -42,7 +42,9 @@ function schema66({ before72 = false } = {}): DatabaseSync {
+   -- Migration 76 makes the counting triggers again, from the columns the ones above add.
+   INSERT INTO schema_migrations VALUES (76, 'record-changes', 'fixture'),
+     -- Migration 77 makes the tables of a projection, which an older schema has not.
+-    (77, 'session-paths', 'fixture')`);
++    (77, 'session-paths', 'fixture'),
++    -- The next one adds an index, which an older schema has not.
++    (78, 'session-time-statistics', 'fixture')`);
+   if (before72)
+     db.exec(`INSERT INTO schema_migrations VALUES (72, 'knowledge-page-review-basis', 'fixture'),
+       (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture')`);
+diff --git a/tests/storage/schema-migrations.test.ts b/tests/storage/schema-migrations.test.ts
+index c0f55870..87862f53 100644
+--- a/tests/storage/schema-migrations.test.ts
++++ b/tests/storage/schema-migrations.test.ts
+@@ -244,6 +244,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
+   db.prepare(
+     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (77, 'session-paths', 'fixture')",
+   ).run();
++  // The next one widens an index these stubs lack; session-time.test.ts and upgrade-samples.test.ts cover it.
++  db.prepare(
++    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (78, 'session-time-statistics', 'fixture')",
++  ).run();
+   applyRuntimeMigrations(db, { timeHashes: null });
+ }
+ 
+diff --git a/tests/storage/session-time.test.ts b/tests/storage/session-time.test.ts
+new file mode 100644
+index 00000000..0f72b50d
+--- /dev/null
++++ b/tests/storage/session-time.test.ts
+@@ -0,0 +1,107 @@
++import { DatabaseSync } from "node:sqlite";
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++import { sessionsInProgressAt, sessionsPerDay } from "../../packages/storage/src/query/session-time.js";
++import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
++
++interface Row {
++  completed: string;
++  started: string | null;
++  voided: boolean;
++  verification: string | null;
++}
++
++const MINUTE = 60_000;
++const START = Date.UTC(2030, 0, 1);
++const iso = (ms: number) => new Date(ms).toISOString();
++
++/** Repeatable numbers in [0, 1). */
++function numbers(seed: number): () => number {
++  let state = seed;
++  return () => (state = (state * 48_271) % 2_147_483_647) / 2_147_483_647;
++}
++
++let store: WorkIntelligenceStore;
++let db: DatabaseSync;
++
++beforeEach(() => {
++  store = new WorkIntelligenceStore(":memory:");
++  db = (store as unknown as { db: DatabaseSync }).db;
++  for (const id of ["one", "two"])
++    db.prepare(
++      "INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES (?1, ?1, ?1, 'tracked', ?2, ?2)",
++    ).run(id, iso(START));
++});
++
++afterEach(() => store.close());
++
++function add(projectId: string, rows: readonly Row[]): void {
++  const insert = db.prepare(`INSERT INTO sessions
++    (id, project_id, idempotency_key, title, summary, status, completed_at, created_at, updated_at, started_at, voided_at, verification_json)
++    VALUES (?1, ?2, ?1, 'Fictional', 'Fictional.', 'finalized', ?3, ?3, ?3, ?4, ?5, ?6)`);
++  rows.forEach((row, n) =>
++    insert.run(
++      `${projectId}-${n}`,
++      projectId,
++      row.completed,
++      row.started,
++      row.voided ? row.completed : null,
++      row.verification,
++    ),
++  );
++}
++
++describe("time statistics", () => {
++  it("count what plain objects count, over random Sessions", () => {
++    const next = numbers(77);
++    const rows = Array.from({ length: 400 }, (): Row => {
++      const completed = START + Math.floor(next() * 20 * 24 * 60) * MINUTE;
++      const status = ["passed", "failed", "partial"][Math.floor(next() * 3)]!;
++      return {
++        completed: iso(completed),
++        // Some have no start, some a start at or after the completion, some last for days.
++        started: next() < 0.2 ? null : iso(completed - Math.floor((next() * 1.1 - 0.1) * 4 * 24 * 60) * MINUTE),
++        voided: next() < 0.2,
++        verification: next() < 0.1 ? "{not json" : next() < 0.1 ? null : JSON.stringify({ status }),
++      };
++    });
++    add("one", rows);
++    add("two", [
++      { completed: iso(START), started: iso(START - 400 * 24 * 60 * MINUTE), voided: false, verification: null },
++    ]);
++    const live = rows.filter(({ voided }) => !voided);
++    const statusOf = ({ verification }: Row) =>
++      verification?.startsWith('{"') ? (JSON.parse(verification) as { status: string }).status : "not_supplied";
++    const days = [...new Set(live.map(({ completed }) => completed.slice(0, 10)))].sort();
++    expect(sessionsPerDay(db, "one")).toEqual(
++      days.map((day) => {
++        const of = live.filter(({ completed }) => completed.startsWith(day));
++        const count = (status: string) => of.filter((row) => statusOf(row) === status).length;
++        return { day, sessions: of.length, passed: count("passed"), failed: count("failed") };
++      }),
++    );
++    for (let n = 0; n < 200; n += 1) {
++      const at = iso(START + Math.floor(next() * 22 * 24 * 60 - 24 * 60) * MINUTE);
++      const expected = live.filter(({ started, completed }) => started !== null && started < at && completed >= at);
++      expect(sessionsInProgressAt(db, "one", at)).toBe(expected.length);
++    }
++  });
++
++  it("are read from the indexes alone, and follow a changed row", () => {
++    const row = { completed: iso(START + 60 * MINUTE), started: iso(START), voided: false, verification: null };
++    add("one", [row]);
++    const middle = iso(START + 30 * MINUTE);
++    expect(sessionsInProgressAt(db, "one", middle)).toBe(1);
++    db.prepare("UPDATE sessions SET started_at = ? WHERE id = 'one-0'").run(iso(START + 45 * MINUTE));
++    expect(sessionsInProgressAt(db, "one", middle)).toBe(0);
++    const read: string[] = [];
++    const prepare = db.prepare.bind(db);
++    vi.spyOn(db, "prepare").mockImplementation((sql) => (read.push(sql), prepare(sql)));
++    sessionsPerDay(db, "one");
++    sessionsInProgressAt(db, "one", middle);
++    expect(read).toHaveLength(3);
++    for (const sql of read) {
++      const plan = prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as Array<{ detail: string }>;
++      expect(plan[0]!.detail).toMatch(/^SEARCH s USING COVERING INDEX/);
++    }
++  });
++});

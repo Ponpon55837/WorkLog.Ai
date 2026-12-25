@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-const [, , steps = "20000", first = "1", mutant = "", shard] = process.argv;
+const [steps = "20000", first = "1", mutant = "", shard] = process.argv.slice(2);
 const LENGTH = 60;
 if (shard === undefined) {
   const { wiredFolder } = await import("./copy.mjs");

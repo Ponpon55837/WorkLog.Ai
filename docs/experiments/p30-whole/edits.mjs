@@ -1,5 +1,5 @@
 // The report rule put into the compiled copy (from docs/experiments/p30-feedback-backfill/replica.mjs at ff497a90), and
-// what joins it to the reminders, the projections and the indexes. Each text must occur exactly as often as stated, so a
+// what joins it to the reminders, the import and the indexes. Each text must occur exactly as often as stated, so a
 // changed product fails here, not silently.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,13 +19,13 @@ const IMPORT_RULE = (names) => `import { ${names} } from "./p30-feedback.js";\n`
 
 /** file -> [text, replacement, occurrences = 1][]; `head` is put before the file. */
 const EDITS = {
-  // The proposed revision of a decision: the row's counter and the answer the person saw, which a report moves alone.
+  // The revision of a decision: the row's counter and the answer the person saw, which a report moves alone.
   "agent-decision-order.js": {
     head: IMPORT_RULE("derivedColumn, DERIVED_COLUMNS") + `import { createHash } from "node:crypto";\n`,
     edits: [
       [
         "return `${hashDatabase(databaseId)}.${changeSeq}`;",
-        "const seen = typeof changeSeq === 'number' ? { change_seq: changeSeq } : changeSeq;\n    return `${hashDatabase(databaseId)}.${seen.change_seq}${globalThis.p30Mutant?.includes('the revision names the answer') ? '.' + createHash('sha256').update(JSON.stringify(DERIVED_COLUMNS.map((column) => seen[column] ?? null))).digest('hex').slice(0, 16) : ''}`;",
+        "const seen = typeof changeSeq === 'number' ? { change_seq: changeSeq } : changeSeq;\n    return `${hashDatabase(databaseId)}.${seen.change_seq}${!globalThis.p30Mutant?.includes('the revision is the counter alone') ? '.' + createHash('sha256').update(JSON.stringify(DERIVED_COLUMNS.map((column) => seen[column] ?? null))).digest('hex').slice(0, 16) : ''}`;",
       ],
       [
         '"SELECT change_seq FROM knowledge WHERE id = ?"',
@@ -66,7 +66,7 @@ const EDITS = {
     edits: [
       [
         "const MIGRATIONS = [",
-        `const MIGRATIONS_AFTER = [{ version: 78, name: "p30-reports", sql: "", after: migrateReports },
+        `const MIGRATIONS_AFTER = [{ version: 78, name: "p30-reports", sql: "", after: (db) => migrateReports(db, (db) => stampedTableSql(db, { table: "knowledge_feedback", stamps: ["walk_seq"], previous: ["walk_seq"], changes: MIGRATION_76_CHANGES.knowledge_feedback })) },
     { version: 79, name: "p30-whole", sql: (db) => wholeSql(db) }];\nconst MIGRATIONS = [`,
       ],
       [
@@ -78,25 +78,69 @@ const EDITS = {
   "version-rank.js": {
     edits: [
       [`knowledge: ["created_at", "updated_at", "last_confirmed_at"]`, `knowledge: ["created_at", "updated_at"]`],
-      // The proposed rule for a Session: only a write of its content is a version of it.
+      // Only a write of its content is a version of it.
       [
         `sessions: ["created_at", "updated_at", "voided_at"]`,
-        `sessions: globalThis.p30Mutant?.includes("a Session's version is its content's") ? ["created_at", "content_updated_at", "voided_at"] : ["created_at", "updated_at", "voided_at"]`,
+        `sessions: globalThis.p30Mutant?.includes("a Session's version is any write") ? ["created_at", "updated_at", "voided_at"] : ["created_at", "content_updated_at", "voided_at"]`,
       ],
+      // NULL there means "read updated_at" (migration 42).
+      ["const value = row[field];", 'const value = row[field] ?? (field === "content_updated_at" ? row.updated_at : undefined);'],
+      ["`COALESCE(${field}, '')`", "field === \"content_updated_at\" ? `COALESCE(${field}, updated_at, '')` : `COALESCE(${field}, '')`"],
     ],
   },
   "search-repository.js": {
-    head: IMPORT_RULE("validSql, conflictedSql"),
+    head: IMPORT_RULE("inDoubtSql, conflictedSql"),
+    edits: [
+      // The doubt is the one derived answer, not a second comparison of times; a conflict alone is a doubt too.
+      [
+        /SELECT knowledge_id,\n +SUM\(kind <> 'contradicted'\) AS confirmed,[\s\S]*?GROUP BY f\.knowledge_id/,
+        `SELECT k.id AS knowledge_id, \${inDoubtSql("k")} AS disputed,
+                (SELECT COUNT(*) FROM knowledge_feedback f INDEXED BY idx_knowledge_feedback_knowledge_occurred_walk
+                 WHERE f.knowledge_id = k.id AND f.kind <> 'contradicted' AND \${LIVE_FEEDBACK_SQL("f")} AND NOT \${conflictedSql("f")}) AS confirmed
+         FROM json_each(?) ids CROSS JOIN knowledge k INDEXED BY sqlite_autoindex_knowledge_1 ON k.id = ids.value`,
+      ],
+      [
+        /const disputed = row\.last_contradicted_at[\s\S]*?;\n/,
+        "const disputed = Boolean(row.disputed);\n",
+      ],
+    ],
+  },
+  // "Still counts" for every reader at once: not withdrawn, and its Session is stored and not voided (L1).
+  "query/validity.js": {
+    head: `import { validSql } from "../p30-feedback.js";\n`,
+    edits: [["return `${alias}.reversed_at IS NULL`;", 'return globalThis.p30Mutant?.includes("a voided report is live to other readers") ? `${alias}.reversed_at IS NULL` : `(${validSql(alias)})`;']],
+  },
+  "session-record-service.js": {
+    head: IMPORT_RULE("reportedItems, withdrawConventionsInDoubt"),
     edits: [
       [
-        'WHERE f.knowledge_id IN (SELECT value FROM json_each(?)) AND ${LIVE_FEEDBACK_SQL("f")}',
-        'WHERE f.knowledge_id IN (SELECT value FROM json_each(?)) AND ${validSql("f")} AND NOT ${conflictedSql("f")}',
+        "                this.touchSession(input.sessionId, occurredAt, { content: true });\n                this.db.prepare(\"UPDATE projects",
+        '                this.touchSession(input.sessionId, occurredAt, { content: true });\n                withdrawConventionsInDoubt(this.db, reportedItems(this.db, [input.sessionId]), occurredAt, "void");\n                this.db.prepare("UPDATE projects',
+      ],
+      [
+        "                    .run(nextCompletedAt, nextCompletedAt, input.sessionId);\n",
+        '                    .run(nextCompletedAt, nextCompletedAt, input.sessionId);\n                withdrawConventionsInDoubt(this.db, reportedItems(this.db, [input.sessionId]), updatedAt, "retime");\n',
+      ],
+    ],
+  },
+  "session-deletion-service.js": {
+    head: IMPORT_RULE("reportedItems, withdrawConventionsInDoubt"),
+    edits: [
+      [
+        'this.db.prepare("DELETE FROM sessions WHERE id = ?").run(sessionId);\n                const deletedAt = nowIso();\n',
+        `const reported = reportedItems(this.db, [sessionId]);
+                this.db.prepare("DELETE FROM sessions WHERE id = ?").run(sessionId);
+                const deletedAt = nowIso();
+                withdrawConventionsInDoubt(this.db, reported, deletedAt, "delete");
+                this.db.prepare(\`UPDATE knowledge_feedback SET seen_json = (SELECT json_group_array(value) FROM json_each(seen_json) WHERE value <> ?1)
+                  WHERE seen_json IS NOT NULL AND knowledge_id IN (SELECT value FROM json_each(?2)) AND EXISTS (SELECT 1 FROM json_each(seen_json) WHERE value = ?1)\`)
+                  .run(sessionId, JSON.stringify(reported));\n`,
       ],
     ],
   },
   "knowledge-service.js": {
     head: IMPORT_RULE(
-      "derivedColumn, inDoubtSql, validSql, conflictedSql, personsTime, rememberSeen, reportOfSession, USED_SENTENCE, CORRECTED_SENTENCE",
+      "derivedColumn, inDoubtSql, validSql, conflictedSql, atSql, personsTime, confirmByPerson, withdrawConventionsInDoubt, reportOfSession, USED_SENTENCE, CORRECTED_SENTENCE",
     ),
     edits: [
       [
@@ -109,6 +153,10 @@ const EDITS = {
         '         WHERE ${LIVE_FEEDBACK_SQL("f")}\n         GROUP BY',
         '         WHERE ${validSql("f")} AND NOT ${conflictedSql("f")}\n         GROUP BY',
       ],
+      // The times shown beside the counts are the reports' own (ruling 4).
+      ["MAX(CASE WHEN kind <> 'contradicted' THEN occurred_at END)", 'MAX(CASE WHEN kind <> \'contradicted\' THEN ${atSql("f")} END)'],
+      ["MAX(CASE WHEN kind = 'contradicted' THEN occurred_at END)", 'MAX(CASE WHEN kind = \'contradicted\' THEN ${atSql("f")} END)'],
+      ["AND f.kind = 'applied' AND ${LIVE_FEEDBACK_SQL(\"f\")}", "AND f.kind = 'applied' AND ${LIVE_FEEDBACK_SQL(\"f\")} AND NOT ${conflictedSql(\"f\")}"],
       ["const audit = {\n        id: randomUUID(),", "const audit = {\n        id: input.id ?? randomUUID(),"],
       // A person's confirmation: its report is written, no column is.
       [
@@ -125,7 +173,7 @@ const EDITS = {
       ],
       [
         'this.insertFeedback(auditId, next, "manual_confirm", updatedAt);',
-        'this.insertFeedback(auditId, next, "manual_confirm", next.lastConfirmedAt);\n                rememberSeen(this.db, auditId, next.id);',
+        "confirmByPerson(this.db, { id: auditId, knowledge: next.id, project: next.projectId, at: next.lastConfirmedAt });",
       ],
       // A Session's report: the fact is written, and what it changed is read back.
       ["if (applied ? row.reported_applied : row.reported_contradicted)\n                continue;\n", ""],
@@ -143,11 +191,9 @@ const EDITS = {
             counts[applied ? "applied" : "contradicted"] += 1;
             if (said === "repeated") continue;
             if (said === "corrected") warn(id, "opposite_report_withdrawn", CORRECTED_SENTENCE);
+            withdrawConventionsInDoubt(this.db, [id], completedAt, "report");
             const after = toKnowledge(knowledgeRowById(this.db, id));
-            const conventionWithdrawn = !before.review && after.review && withdrawConvention(after, "needs_review", "system", completedAt);
-            if (conventionWithdrawn)
-                this.db.prepare("UPDATE knowledge SET convention_confirmed_at = ?, convention_withdrawal_json = ? WHERE id = ?")
-                    .run(after.conventionConfirmedAt ?? null, JSON.stringify(after.conventionWithdrawal), id);
+            const conventionWithdrawn = Boolean(before.conventionConfirmedAt) && !after.conventionConfirmedAt;
             this.insertKnowledgeAudit({ id: auditId, knowledge: after, before, action: "updated", occurredAt: completedAt,
                 changedFields: [
                     ...(before.lastConfirmedAt !== after.lastConfirmedAt ? ["lastConfirmedAt"] : []),
@@ -166,6 +212,7 @@ const EDITS = {
       [
         /const next = revertConfirmation\(this\.db, current, before, updatedAt\);\n[^\n]*\n([^\n]*)\n/,
         `$1
+            withdrawConventionsInDoubt(this.db, [knowledgeId], updatedAt, "withdraw");
             const next = toKnowledge(knowledgeRowById(this.db, knowledgeId));
             this.insertKnowledgeAudit({ knowledge: next, before: current, action: "updated", changedFields: ["lastConfirmedAt",
                 ...(JSON.stringify(current.review) !== JSON.stringify(next.review) ? ["review"] : [])], occurredAt: updatedAt });\n`,
@@ -173,11 +220,29 @@ const EDITS = {
     ],
   },
   "project-data-transfer.js": {
-    head: IMPORT_RULE("convertFile, sameReport, planSameReport, derivedColumn"),
+    head: IMPORT_RULE("convertFile, dropDeletedSeen, sameReport, planSameReport, isSameReport, inDoubtSql, plannedDoubts, withdrawConventionsInDoubt"),
     edits: [
+      // A report, a link or evidence moves `updated_at` alone and travels as its own row, so a copy that differs only there
+      // is the same version; compared, it is refused as "the same id with other content" for good.
+      [
+        'sessions: ["redaction_count", "content_updated_at"],',
+        `sessions: ["redaction_count", ...(globalThis.p30Mutant?.includes("a Session's other time is compared") || globalThis.p30Mutant?.includes("a Session's version is any write") ? ["content_updated_at"] : ["updated_at"])],`,
+      ],
+      ['!(table === "sessions" && field === "content_updated_at")', '!(table === "sessions" && (field === "content_updated_at" || field === "updated_at"))'],
+      // The content time is a difference of its own, except to a copy from before the column.
+      [
+        "if (derived?.includes(column) || sameColumnValue(table, column, leftValue, rightValue))",
+        'if (derived?.includes(column) || sameColumnValue(table, column, leftValue, rightValue) || (table === "sessions" && column === "content_updated_at" && !(leftValue && rightValue)))',
+      ],
       [
         "    const deletedSessions = applyDeletedSessions(db, selectedBundle.tables);\n",
-        "    convertFile(selectedBundle.tables, hydrateRow);\n    const deletedSessions = applyDeletedSessions(db, selectedBundle.tables);\n",
+        "    convertFile(selectedBundle.tables, hydrateRow);\n    dropDeletedSeen(db, selectedBundle.tables.knowledge_feedback);\n    const deletedSessions = applyDeletedSessions(db, selectedBundle.tables);\n",
+      ],
+      // The same row on both computers is joined like the same report under two ids: what a confirmation saw differs once
+      // one of them deleted a Session for good.
+      [
+        "if (current && table === \"knowledge_feedback\" && planFeedbackReversal(current, row, addPlan))",
+        'if (current && table === "knowledge_feedback" && (isSameReport(current, row) ? (planSameReport(current, row, addPlan), true) : planFeedbackReversal(current, row, addPlan)))',
       ],
       [
         "            const unique = existingUniqueRow(db, table, row, undefined, decisionSets.released);\n",
@@ -188,17 +253,41 @@ const EDITS = {
             }
             const unique = existingUniqueRow(db, table, row, undefined, decisionSets.released);\n`,
       ],
-      // The state is derived, so no row can show a confirmation its report withdrew.
-      [/const reversed = reversedConfirmations\([\s\S]*?\}\);\n/, "const reversed = [];\n"],
+      // The state is derived, so no row can show a confirmation its report withdrew. What the tail still owes is the
+      // marks of the items the reports and Sessions of the file put in doubt.
       [
-        "AND status = 'active' AND review_json IS NULL GROUP BY project_id\"",
-        "AND status = 'active' GROUP BY project_id\"",
+        /const reversed = reversedConfirmations\([\s\S]*?\}\);\n/,
+        'const doubts = globalThis.p30Mutant?.includes("the tail reads the empty column") ? new Set() : plannedDoubts(db, { knowledge: written, feedback, sessions: hydrated("sessions") });\n',
+      ],
+      ["const reversedIds = new Map(reversed.map((entry) => [entry.id, entry]));", ""],
+      ["[...superseded, ...reversedIds.keys()]", "[...superseded, ...doubts]"],
+      ["const revert = reversedIds.get(id);", ""],
+      ["after.review_json === null && revert?.before.review !== undefined", "doubts.has(id)"],
+      [
+        'current.status === "active" && current.review_json === null;',
+        'current.status === "active" && !db.prepare(`SELECT ${inDoubtSql("k")} AS doubt FROM knowledge k WHERE id = ?`).get(id).doubt;',
+      ],
+      [
+        "    });\n    return { superseded, reversed, effects };",
+        "    }).filter((effect) => effect.archived || effect.conventionWithdrawn);\n    const reversed = effects.filter((effect) => !effect.archived).map(({ id }) => ({ id }));\n    return { superseded, reversed, effects };",
+      ],
+      [
+        "revertConfirmations(this.db, plan.reversedConfirmations);",
+        `{
+                const doubted = plan.reversedConfirmations.map(({ id }) => id);
+                const withdrawn = withdrawConventionsInDoubt(this.db, doubted, nowIso(), "import");
+                if (withdrawn.length !== doubted.length) throw new Error("The plan of the marks is not what the import wrote.");
+            }`,
+      ],
+      [
+        "\"SELECT project_id, COUNT(*) AS total FROM knowledge WHERE convention_confirmed_at IS NOT NULL AND convention_confirmed_at <> '' AND status = 'active' AND review_json IS NULL GROUP BY project_id\"",
+        "`SELECT project_id, COUNT(*) AS total FROM knowledge k WHERE convention_confirmed_at IS NOT NULL AND convention_confirmed_at <> '' AND status = 'active' AND NOT ${inDoubtSql(\"k\")} GROUP BY project_id`",
       ],
     ],
   },
   // The settled contradictions are left out of the fingerprint by the derived time; the column is empty now.
   "attention-service.js": {
-    head: `import { standingSql as p30Standing } from "./p30-feedback.js";\n`,
+    head: `import { standingFrom as p30Standing } from "./p30-feedback.js";\n`,
     edits: [
       [
         /SELECT f\.knowledge_id AS id, json_group_array\(f\.session_id\) AS sessions FROM json_each\(\?\) ids[\s\S]*?GROUP BY f\.knowledge_id/,
@@ -208,9 +297,8 @@ const EDITS = {
                  WHERE f.kind = 'contradicted' AND f.reversed_at IS NULL
                    AND f.occurred_at > COALESCE((SELECT last_confirmed_at FROM knowledge WHERE id = f.knowledge_id), '')
                  GROUP BY f.knowledge_id\`
-            : \`SELECT k.id, json_group_array(x.session_id) AS sessions FROM json_each(?) ids
-                 CROSS JOIN knowledge k ON k.id = ids.value CROSS JOIN knowledge_feedback x ON x.knowledge_id = k.id
-                 WHERE \${p30Standing("k")} GROUP BY k.id\`}`,
+            : \`SELECT k.id, (SELECT json_group_array(x.session_id) \${p30Standing("k")}) AS sessions
+                 FROM json_each(?) ids CROSS JOIN knowledge k ON k.id = ids.value\`}`,
       ],
       [
         "WHERE s.voided_at IS NULL AND ${condition}",
@@ -218,16 +306,16 @@ const EDITS = {
       ],
     ],
   },
-  // The proposed fingerprint: the whole sets already say what the times and the one shown Session said.
+  // The fingerprint: the whole sets already say what the times and the one shown Session said.
   "attention-facts.js": {
     edits: [
       [
         "item.review.at, item.review.sessionId ?? null, setOf(item.conflicts)",
-        '...(globalThis.p30Mutant?.includes("no times in the fingerprint") ? [] : [item.review.at, item.review.sessionId ?? null]), ...(globalThis.p30Mutant?.includes("the fingerprint leaves the set out") ? [] : [setOf(item.conflicts)])',
+        '...(globalThis.p30Mutant?.includes("times in the fingerprint") ? [item.review.at, item.review.sessionId ?? null] : []), ...(globalThis.p30Mutant?.includes("the fingerprint leaves the set out") ? [] : [setOf(item.conflicts)])',
       ],
       [
         "item.since, setOf(item.hits)",
-        '...(globalThis.p30Mutant?.includes("no times in the fingerprint") ? [] : [item.since]), setOf(item.hits)',
+        '...(globalThis.p30Mutant?.includes("times in the fingerprint") ? [item.since] : []), setOf(item.hits)',
       ],
     ],
   },
@@ -239,11 +327,6 @@ const EDITS = {
       ],
     ],
   },
-  "projector/projections.js": {
-    head: `import { PAGE_SOURCES } from "../p30-whole.js";\n`,
-    edits: [["[SESSION_PATHS, SEARCH]", "[SESSION_PATHS, SEARCH, PAGE_SOURCES]"]],
-  },
-  "projector/derived-tables.js": { edits: [['"session_paths",', '"session_paths",\n    "page_sources",']] },
   "database-schema.js": {
     head: `import { WIDE_SQL, LENGTH_INDEX_SQL } from "./p30-whole.js";\n`,
     edits: [

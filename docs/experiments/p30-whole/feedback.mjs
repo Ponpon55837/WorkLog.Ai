@@ -28,46 +28,45 @@ export const conflictedSql = (f) =>
 const reportsOf = (k, f) =>
   `knowledge_feedback ${f} INDEXED BY idx_knowledge_feedback_knowledge_occurred_walk WHERE ${f}.knowledge_id = ${k}.id`;
 
-/** The proposed time of a Session's report: its Session's completion, read where it is kept, so no copy has to agree. */
+/** The time of a Session's report: its Session's completion, read where it is kept, so no copy has to agree. */
 export const atSql = (f) =>
-  is("a report's time is its Session's")
-    ? `COALESCE((SELECT done.completed_at FROM sessions done INDEXED BY sqlite_autoindex_sessions_1 WHERE done.id = ${f}.session_id), ${f}.occurred_at)`
-    : `${f}.occurred_at`;
+  is("a report keeps its own time")
+    ? `${f}.occurred_at`
+    : `COALESCE((SELECT done.completed_at FROM sessions done INDEXED BY sqlite_autoindex_sessions_1 WHERE done.id = ${f}.session_id), ${f}.occurred_at)`;
 
 const lastConfirmation = (k, column) => `(SELECT ${column === "occurred_at" ? atSql("c") : `c.${column}`} FROM ${reportsOf(k, "c")}
   AND c.kind <> 'contradicted' AND ${validSql("c")} AND NOT ${conflictedSql("c")}
   ORDER BY ${atSql("c")} DESC, c.session_id IS NOT NULL, c.session_id LIMIT 1)`;
 
 /**
- * The proposed rule (`seen_json`): a contradiction is settled by a person who saw it, or by another Session that used
+ * The rule: a contradiction is settled by a person who saw it, or by another Session that used
  * the item at its time or later. A confirmation from before the column saw what is not later than it.
+ * So one time and one set, each read once for the item, decide every contradiction of it. Asking for each
+ * contradiction whether something settles it, or joining it to the set, costs the square of the reports (`run-one-item.mjs`).
  */
-const settledSql = (k) => `(EXISTS (SELECT 1 FROM ${reportsOf(k, "p")} AND p.session_id IS NULL AND ${validSql("p")}
-      AND CASE WHEN p.seen_json IS NULL THEN p.occurred_at >= ${atSql("x")}
-        ELSE EXISTS (SELECT 1 FROM json_each(p.seen_json) WHERE value = x.session_id) END)
-    OR EXISTS (SELECT 1 FROM ${reportsOf(k, "a")} AND a.kind = 'applied' AND ${validSql("a")} AND NOT ${conflictedSql("a")}
-      AND ${atSql("a")} >= ${atSql("x")}))`;
-/** Kept with a person's confirmation, in its transaction: the Sessions whose contradictions counted then. */
-export function rememberSeen(db, id, knowledgeId) {
-  if (!is("seen_json")) return;
-  db.prepare(`UPDATE knowledge_feedback SET seen_json = (SELECT json_group_array(x.session_id) FROM knowledge_feedback x
-      WHERE x.knowledge_id = ? AND x.kind = 'contradicted' AND ${validSql("x")}) WHERE id = ?`).run(knowledgeId, id);
+const fence = (k) => `(SELECT COALESCE(MAX(CASE WHEN a.session_id IS NULL THEN CASE WHEN a.seen_json IS NULL THEN a.occurred_at END ELSE ${atSql("a")} END), '') AS at
+  FROM ${reportsOf(k, "a")} AND ${validSql("a")} AND (a.session_id IS NULL OR (a.kind = 'applied' AND NOT ${conflictedSql("a")}))) fence`;
+/** A person's confirmation in one insert: the Sessions whose contradictions counted then are what the person saw. */
+export function confirmByPerson(db, { id, knowledge, project, at }) {
+  db.prepare(`INSERT INTO knowledge_feedback (id, knowledge_id, project_id, session_id, kind, occurred_at, seen_json)
+    SELECT ?, ?, ?, NULL, 'manual_confirm', ?, json_group_array(x.session_id) FROM (SELECT x.session_id FROM knowledge_feedback x
+      WHERE x.knowledge_id = ? AND x.kind = 'contradicted' AND ${validSql("x")} ORDER BY x.session_id) x`).run(
+    id, knowledge, project, at, knowledge);
 }
 
-/**
- * review(k): the latest valid contradiction, one of a conflict too, that is later than the last valid confirmation
- * (ruling-p3-feedback-merge, 1).
- */
-const standing = (k) =>
-  is("seen_json")
-    ? `NOT ${settledSql(k)}`
-    : `(${is("a conflict is never settled") ? conflictedSql("x") : "0"}
-      OR ${atSql("x")} ${is("a tie is a doubt") ? ">=" : ">"} COALESCE(${lastConfirmation(k, "occurred_at")}, ''))`;
-const review = (k) => `(SELECT json_object('reason', 'contradicted', 'sessionId', x.session_id, 'at', ${atSql("x")})
-  FROM ${reportsOf(k, "x")} AND x.kind = 'contradicted' AND ${validSql("x")} AND ${standing(k)}
-  ORDER BY ${atSql("x")} DESC, x.session_id LIMIT 1)`;
-/** Every contradiction that stands, for the fingerprint; `x` is its row and `k` the item. */
-export const standingSql = (k) => `x.kind = 'contradicted' AND ${validSql("x")} AND ${standing(k)}`;
+/** Every contradiction of `k` that stands, one of a conflict too: the row `x` with its Session and time. */
+export const standingFrom = (k) => `FROM ${fence(k)} CROSS JOIN (SELECT session_id, MAX(at) AS at, MAX(conflicted) AS conflicted, MAX(seen) AS seen FROM (
+    SELECT d.session_id, ${atSql("d")} AS at, ${is("a conflict is never settled") ? conflictedSql("d") : "0"} AS conflicted, 0 AS seen
+      FROM ${reportsOf(k, "d")} AND d.kind = 'contradicted' AND ${validSql("d")}
+    UNION ALL SELECT value, NULL, 0, 1 FROM ${reportsOf(k, "p").replace(" WHERE", " CROSS JOIN json_each(p.seen_json) WHERE")} AND p.session_id IS NULL AND ${validSql("p")}
+  ) GROUP BY session_id) x WHERE x.at IS NOT NULL AND ${
+    is("the last time decides")
+      ? `x.at > COALESCE(${lastConfirmation(k, "occurred_at")}, '')`
+      : `(x.conflicted OR (x.seen = 0 AND x.at ${is("a tie is a doubt") ? ">=" : ">"} fence.at))`
+  }`;
+/** review(k): the latest of them. */
+const review = (k) => `(SELECT json_object('reason', 'contradicted', 'sessionId', x.session_id, 'at', x.at) ${standingFrom(k)}
+  ORDER BY x.at DESC, x.session_id LIMIT 1)`;
 
 /** The expression that stands for a stored column of the Knowledge row `k`. */
 export const derivedColumn = (k, column) =>
@@ -114,6 +113,7 @@ export const mergedReversal = (left, right) =>
 
 /** Two copies of a person's confirmation saw what either saw; one from before the column says nothing itself. */
 const mergedSeen = (left, right) =>
+  is("a seen set is not joined") ? (left ?? null) :
   left && right ? JSON.stringify([...new Set([...JSON.parse(left), ...JSON.parse(right)])].sort()) : (left ?? right ?? null);
 
 /** UUIDv8 of the fact's own words: no clock, machine or project. */
@@ -234,7 +234,7 @@ export const PERSON_INDEX = `CREATE UNIQUE INDEX idx_knowledge_feedback_person O
   WHERE session_id IS NULL`;
 
 /** Migration body: convert every item, then the unique index, then the columns say nothing. One item in memory. */
-export function migrateReports(db) {
+export function migrateReports(db, stamped) {
   const report = { added: 0, merged: 0, lost: {} };
   if (is("the index before the merge")) db.exec(PERSON_INDEX);
   const items = db.prepare(`SELECT id, project_id, last_confirmed_at, last_confirmed_session_id, review_json
@@ -283,6 +283,8 @@ export function migrateReports(db) {
   }
   if (!is("the index before the merge")) db.exec(PERSON_INDEX);
   db.exec("ALTER TABLE knowledge_feedback ADD COLUMN seen_json TEXT");
+  // The guard of a stamp names every column, so the table's triggers are written again with the new one.
+  db.exec(stamped(db));
   db.exec(
     "UPDATE knowledge SET last_confirmed_at = NULL, last_confirmed_session_id = NULL, review_json = NULL WHERE last_confirmed_at IS NOT NULL OR last_confirmed_session_id IS NOT NULL OR review_json IS NOT NULL",
   );
@@ -322,9 +324,27 @@ export function convertFile(tables, hydrate) {
   tables.knowledge_feedback = [...converted, ...[...reports.values()].flat()];
 }
 
+/** A file does not bring back the id of a Session this computer deleted for good in what a confirmation saw. */
+export function dropDeletedSeen(db, rows) {
+  if (is("a deleted Session comes back in a seen set")) return;
+  const deleted = db.prepare(`SELECT json_group_array(value) AS ids FROM json_each(?) WHERE value IN (SELECT session_id FROM session_deletion_audit)
+    AND value NOT IN (SELECT id FROM sessions)`);
+  for (const row of rows) {
+    if (!row.seen_json) continue;
+    const gone = JSON.parse(deleted.get(row.seen_json).ids);
+    if (gone.length) row.seen_json = JSON.stringify(JSON.parse(row.seen_json).filter((id) => !gone.includes(id)));
+  }
+}
+
+const REPORT_COLUMNS = ["id", "knowledge_id", "project_id", "session_id", "kind", "occurred_at", "reversed_at", "seen_json"];
+/** Two rows of one id are one report when they say the same thing; anything else stays for the planner to refuse. */
+export const isSameReport = (local, row) =>
+  !is("a copy's seen set is compared") &&
+  ["knowledge_id", "project_id", "session_id", "kind"].every((column) => (local[column] ?? null) === (row[column] ?? null));
+
 /** The local row that is the same report as an imported row with another id. */
 export function sameReport(db, row) {
-  const columns = "id, knowledge_id, project_id, session_id, kind, occurred_at, reversed_at, seen_json";
+  const columns = REPORT_COLUMNS.join(", ");
   if (row.session_id)
     return db
       .prepare(`SELECT ${columns} FROM knowledge_feedback WHERE knowledge_id = ? AND session_id = ? AND kind = ?`)
@@ -343,10 +363,11 @@ export function sameReport(db, row) {
  * and without a common choice both keep their own for good.
  */
 export function planSameReport(local, row, addPlan) {
+  const own = Object.fromEntries(REPORT_COLUMNS.map((column) => [column, local[column] ?? null]));
   const joined = is("a second id is skipped")
-    ? local
+    ? own
     : {
-        ...local,
+        ...own,
         reversed_at: mergedReversal(local.reversed_at, row.reversed_at),
         seen_json: mergedSeen(local.seen_json, row.seen_json),
         occurred_at: is("the time is not joined") ? local.occurred_at : earliest(local.occurred_at, row.occurred_at),
@@ -359,13 +380,52 @@ export function planSameReport(local, row, addPlan) {
 
 /* --------------------------------------------------------------- the writers */
 
-/** max(now, 1 ms after every report of the item): a person answers all that is shown, and no two answers share a time. */
+/** Now, or the first free millisecond after it: the time is a person's natural key, so two of one item never share it. */
 export function personsTime(db, knowledgeId, now) {
-  if (is("a person's time is the clock") || is("seen_json")) return now;
-  const { last } = db
-    .prepare("SELECT MAX(occurred_at) AS last FROM knowledge_feedback WHERE knowledge_id = ?")
-    .get(knowledgeId);
-  return last !== null && last >= now ? new Date(Date.parse(last) + 1).toISOString() : now;
+  if (is("two confirmations share a time")) return now;
+  const taken = db.prepare("SELECT 1 FROM knowledge_feedback WHERE knowledge_id = ? AND occurred_at = ? AND session_id IS NULL");
+  let at = now;
+  while (taken.get(knowledgeId, at)) at = new Date(Date.parse(at) + 1).toISOString();
+  return at;
+}
+
+/**
+ * The marks of the items a write put in doubt are withdrawn, by the one derived answer. Every writer that can add or
+ * bring back a contradiction, or take a settling answer away, calls it. A mark is this computer's own, so no version moves.
+ */
+export function withdrawConventionsInDoubt(db, ids, at, write) {
+  if (is("only a report withdraws a mark") && write !== "report") return [];
+  const rows = db.prepare(`SELECT k.id FROM json_each(?) ids CROSS JOIN knowledge k ON k.id = ids.value
+    WHERE k.convention_confirmed_at IS NOT NULL AND k.convention_confirmed_at <> '' AND ${inDoubtSql("k")}`).all(JSON.stringify([...new Set(ids)]));
+  const mark = db.prepare(`UPDATE knowledge SET convention_confirmed_at = NULL, convention_withdrawal_json = ? WHERE id = ?`);
+  for (const { id } of rows) mark.run(JSON.stringify({ at, by: "system", reason: "needs_review" }), id);
+  return rows.map(({ id }) => id);
+}
+export const reportedItems = (db, sessionIds) =>
+  db.prepare(`SELECT DISTINCT f.knowledge_id AS id FROM json_each(?) s CROSS JOIN knowledge_feedback f
+    INDEXED BY idx_knowledge_feedback_session_occurred ON f.session_id = s.value`).all(JSON.stringify(sessionIds)).map(({ id }) => id);
+
+/**
+ * The same answer in memory, for the plan of an import: the reports and Sessions as they will be. The items are those
+ * written, those a written report names and those a written Session reported.
+ */
+export function plannedDoubts(db, { knowledge, feedback, sessions }) {
+  const ids = [...new Set([...knowledge.keys(), ...[...feedback.values()].map((row) => String(row.knowledge_id)), ...reportedItems(db, [...sessions.keys()])])].sort();
+  const reports = new Map(db.prepare("SELECT f.* FROM json_each(?) ids CROSS JOIN knowledge_feedback f ON f.knowledge_id = ids.value").all(JSON.stringify(ids)).map((row) => [row.id, row]));
+  for (const [id, row] of feedback) reports.set(id, row);
+  const stored = db.prepare("SELECT voided_at, completed_at FROM sessions WHERE id = ?");
+  const byItem = Map.groupBy(reports.values(), (row) => String(row.knowledge_id));
+  return new Set(ids.filter((id) => {
+    const valid = (byItem.get(id) ?? []).flatMap((row) => {
+      const session = row.session_id ? (sessions.get(String(row.session_id)) ?? stored.get(row.session_id)) : undefined;
+      if (row.reversed_at || (row.session_id && (!session || session.voided_at))) return [];
+      return [{ ...row, at: session?.completed_at ?? row.occurred_at }];
+    });
+    const clean = valid.filter((row) => !row.session_id || !valid.some((o) => o.session_id === row.session_id && o.kind !== row.kind));
+    return valid.some((x) => x.kind === "contradicted" && !clean.some((c) =>
+      c.session_id ? c.kind === "applied" && c.at >= x.at
+        : c.seen_json ? JSON.parse(c.seen_json).includes(x.session_id) : c.kind !== "contradicted" && c.occurred_at >= x.at));
+  }));
 }
 
 /**
