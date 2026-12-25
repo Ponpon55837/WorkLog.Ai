@@ -194,9 +194,31 @@ describe("compareBackup reasons", () => {
     expect(expected.source).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it("says a backup of an older schema cannot be compared", () => {
+  it.each([
+    [
+      "an older backup",
+      "source",
+      "DELETE FROM schema_migrations WHERE version = (SELECT max(version) FROM schema_migrations)",
+    ],
+    [
+      "a newer current database",
+      "current",
+      "INSERT INTO schema_migrations (version, name, applied_at) SELECT max(version) + 1, 'future', '2027-01-01T00:00:00.000Z' FROM schema_migrations",
+    ],
+    [
+      "an older current database",
+      "current",
+      "DELETE FROM schema_migrations WHERE version = (SELECT max(version) FROM schema_migrations)",
+    ],
+  ])("says %s of the same database is not in this version's format", (_name, side, sql) => {
+    const { world, source } = issueWorld(roots);
+    raw(side === "source" ? source : world.path, (db) => db.exec(sql));
+    expect(compareBackup(source, world.path)).toMatchObject(notComparable("other-schema"));
+  });
+
+  it("says a backup of another database is one before it says anything about its format", () => {
     const { world } = issueWorld(roots);
-    expect(compareBackup(olderBackup(world, FIXTURE), world.path)).toMatchObject(notComparable("older-schema"));
+    expect(compareBackup(olderBackup(world, FIXTURE), world.path)).toMatchObject(notComparable("different-lineage"));
   });
 
   it("says a backup of another database cannot be compared", () => {

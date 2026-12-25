@@ -5,7 +5,7 @@ import { readDatabaseLineageId } from "./database-lineage.js";
 import { currentKeyOf, sourceKey, type RestoreExpectation } from "./restore-keys.js";
 import { getAppliedSchemaVersions, LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 
-export type BackupNotComparableReason = "no-current" | "current-unreadable" | "older-schema" | "different-lineage";
+export type BackupNotComparableReason = "no-current" | "current-unreadable" | "other-schema" | "different-lineage";
 
 /** `expected` is what `restoreDatabase` checks; it stays with the caller and is never shown or logged. */
 export type BackupComparison = { readonly expected: RestoreExpectation } & (
@@ -64,10 +64,11 @@ export function compareBackup(source: string, databasePath: string): BackupCompa
         current.exec("BEGIN");
         currentKey = currentKeyOf(current);
         const lineage = readDatabaseLineageId(current);
-        if (versionOf(current) !== LATEST_SCHEMA_VERSION || backupVersion !== LATEST_SCHEMA_VERSION) {
-          reason = "older-schema";
-        } else if (lineage === null || lineage !== backupLineage) {
+        // Lineage first: another database is the graver news, whatever format either side has.
+        if (lineage === null || lineage !== backupLineage) {
           reason = "different-lineage";
+        } else if (versionOf(current) !== LATEST_SCHEMA_VERSION || backupVersion !== LATEST_SCHEMA_VERSION) {
+          reason = "other-schema";
         } else {
           states = new Map(statesOf(current));
         }

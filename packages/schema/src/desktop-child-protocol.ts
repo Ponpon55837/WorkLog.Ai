@@ -412,7 +412,7 @@ const backupCompareResultSchema = z.discriminatedUnion("status", [
   z.strictObject({
     ...backupCompareResultShape,
     status: z.literal("not-comparable"),
-    reason: z.enum(["no-current", "current-unreadable", "older-schema", "different-lineage"]),
+    reason: z.enum(["no-current", "current-unreadable", "other-schema", "different-lineage"]),
     expected: restoreExpectationSchema,
   }),
   z.strictObject({ ...backupCompareResultShape, status: z.literal("failed") }),

@@ -321,7 +321,7 @@ migrate(x) 放到 d ∧ U(x)  ⟹  P(d)，P 在動手當下計算
 ```
 σ(s) = (驗證狀態, 是否作廢)；C、B = 目前與備份的 Session id
 只在目前 = |C \ B|；只在備份 = |B \ C|；狀態改變 = |{ id ∈ C ∩ B : σ_C ≠ σ_B }|
-可比較 ⟺ 兩邊都讀得出 ∧ schema 都是目前版本 ∧ 血統相同且非空
+可比較 ⟺ 兩邊都讀得出 ∧ 血統相同且非空 ∧ schema 都是目前版本（原因依此順序：先血統，再版本）
 key(備份) = SHA-256(檔案內容 ‖ 非空的 -wal)
 key(目前) = absent | unreadable | database_id:data_revision | ⊥（沒有修訂表或修訂列）
 換檔 ⟹ key(複製後的備份) = key(比較前) ∧ (比較時 key(目前) ≠ ⊥ ⟹ 持有 X 時的 key(目前) = 比較快照的 key)
