@@ -17,7 +17,7 @@ const project = (index: number, updatedAt = "2031-01-01T00:00:00.000Z") => ({
 
 async function serveProjects(page: Page, current: () => unknown[]): Promise<void> {
   // Server events would reread other lists in the middle of a measurement.
-  await page.route("**/api/events", (route: Route) => route.abort());
+  await page.route("**/api/events", () => undefined);
   await page.route("**/api/projects", (route: Route) =>
     route.request().method() === "GET" ? route.fulfill({ json: current() }) : route.continue(),
   );
