@@ -1607,6 +1607,7 @@
     "markdownCopied": "已複製 Session 的 Markdown 摘要。",
     "markdownMoreFiles": "…還有 {count} 個檔案",
     "nextJ": "下一筆 (J)",
+    "nextStepStatusUnknown": "狀態未知",
     "noFailuresOrGaps": "沒有失敗或缺漏",
     "noFileMetadataProvidedYet": "尚未提供檔案 metadata",
     "noLongerInTheFilter": "這筆已不在開啟時的篩選結果中，無法切換上下筆。",

@@ -1607,6 +1607,7 @@
     "markdownCopied": "Session Markdown copied.",
     "markdownMoreFiles": "…and {count} more file|…and {count} more files",
     "nextJ": "Next (J)",
+    "nextStepStatusUnknown": "Status unknown",
     "noFailuresOrGaps": "No failures or gaps",
     "noFileMetadataProvidedYet": "No file metadata provided yet",
     "noLongerInTheFilter": "No longer in the filtered list, so there is no previous or next.",
