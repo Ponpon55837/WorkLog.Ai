@@ -324,7 +324,8 @@ const MIGRATION_77_SEARCH_SQL = `
         doc_date TEXT NOT NULL,
         PRIMARY KEY (doc_type, doc_id, path)
       ) WITHOUT ROWID;
-      CREATE INDEX idx_search_paths_basename ON search_paths(basename, doc_type);`;
+      CREATE INDEX idx_search_paths_basename ON search_paths(basename, doc_type);
+      CREATE INDEX idx_search_paths_path ON search_paths(path, doc_type);`;
 
 /**
  * The local stamps a table can carry, each with its column definition and the value an insert leaves in it before its

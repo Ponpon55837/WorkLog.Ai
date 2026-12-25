@@ -369,6 +369,10 @@ describe("Sessions list query plans", () => {
           buildProjections(opened);
           return opened.getContext(projectRoot, { paths: ["src/a.ts"] });
         },
+        idx_search_paths_path: (opened) => {
+          buildProjections(opened);
+          return opened.recall({ paths: ["src/a.ts"] });
+        },
         // The search projection walks the Knowledge by this index.
         ux_knowledge_walk_seq: (opened) => rebuildSearch(opened.databaseHandle),
         // File history reads the path tables, by key or by spelling.

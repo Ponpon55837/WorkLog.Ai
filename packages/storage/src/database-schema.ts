@@ -475,6 +475,10 @@ export const NAMED_READ_INDEXES = {
     table: "search_paths",
     sql: "CREATE INDEX idx_search_paths_basename ON search_paths(basename, doc_type)",
   },
+  idx_search_paths_path: {
+    table: "search_paths",
+    sql: "CREATE INDEX idx_search_paths_path ON search_paths(path, doc_type)",
+  },
   idx_search_chunks_doc: {
     table: "search_chunks",
     sql: "CREATE INDEX idx_search_chunks_doc ON search_chunks(doc_type, doc_id)",
