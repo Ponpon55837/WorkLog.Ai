@@ -753,7 +753,7 @@ describe("pnpm doctor read-only checks", () => {
     const claudeHook = resolve(repositoryRoot, "apps/mcp/dist/finalize-reminder.js");
     const codexHook = resolve(repositoryRoot, "apps/mcp/dist/codex-finalize-reminder.js");
     const configPaths = [
-      join(homeDirectory, ".claude.json"),
+      join(claudeConfigDirectory, ".claude.json"),
       join(codexHomeDirectory, "config.toml"),
       join(codexHomeDirectory, "hooks.json"),
       join(claudeConfigDirectory, "settings.json"),
@@ -772,7 +772,7 @@ describe("pnpm doctor read-only checks", () => {
     const launcherPath = join(repositoryRoot, "apps/mcp/dist/launcher.js");
     writeFileSync(launcherPath, "// fixture\n");
     writeFileSync(
-      join(homeDirectory, ".claude.json"),
+      join(claudeConfigDirectory, ".claude.json"),
       JSON.stringify({ mcpServers: { "work-intelligence": { command: "node", args: [launcherPath] } } }),
     );
     writeFileSync(
@@ -883,6 +883,26 @@ describe("pnpm doctor read-only checks", () => {
     ).toBe("missing");
   });
 
+  it("reads the Claude MCP entry from the file Claude Code reads with CLAUDE_CONFIG_DIR set", () => {
+    const directory = temporaryDirectory();
+    const homeDirectory = join(directory, "home");
+    const custom = join(directory, "claude-config");
+    mkdirSync(homeDirectory, { recursive: true });
+    mkdirSync(custom, { recursive: true });
+    const entry = JSON.stringify({ mcpServers: { "work-intelligence": { command: "foo" } } });
+    const registered = () =>
+      inspectAgentConnections({
+        homeDirectory,
+        repositoryRoot: directory,
+        environment: { HOME: homeDirectory, CLAUDE_CONFIG_DIR: custom },
+      }).claudeCode.mcpRegistered;
+
+    writeFileSync(join(homeDirectory, ".claude.json"), entry);
+    expect(registered()).toBe("missing");
+    writeFileSync(join(custom, ".claude.json"), entry);
+    expect(registered()).toBe("other");
+  });
+
   it("reports a registration that runs the server entry point directly, which needs a reconnect after builds", async () => {
     const directory = temporaryDirectory();
     const homeDirectory = join(directory, "home");
@@ -895,7 +915,7 @@ describe("pnpm doctor read-only checks", () => {
     const serverPath = join(repositoryRoot, "apps/mcp/dist/index.js");
     const launcherPath = join(repositoryRoot, "apps/mcp/dist/launcher.js");
     writeFileSync(
-      join(homeDirectory, ".claude.json"),
+      join(claudeConfigDirectory, ".claude.json"),
       JSON.stringify({ mcpServers: { "work-intelligence": { command: "node", args: [serverPath] } } }),
     );
     writeFileSync(launcherPath, "// fixture\n");
@@ -1191,7 +1211,7 @@ describe("pnpm doctor read-only checks", () => {
     const codexHomeDirectory = join(homeDirectory, ".codex");
     const claudeConfigDirectory = join(homeDirectory, ".claude");
     const codexConfigPath = join(codexHomeDirectory, "config.toml");
-    const claudeMcpPath = join(homeDirectory, ".claude.json");
+    const claudeMcpPath = join(claudeConfigDirectory, ".claude.json");
     const codexHooksPath = join(codexHomeDirectory, "hooks.json");
     const claudeSettingsPath = join(claudeConfigDirectory, "settings.json");
     mkdirSync(join(repositoryRoot, "apps/mcp/dist"), { recursive: true });
@@ -1502,7 +1522,7 @@ describe("pnpm doctor read-only checks", () => {
       const launcherPath = join(home.repositoryRoot, "apps/mcp/dist/launcher.js");
       writeFileSync(launcherPath, "// fixture\n");
       writeFileSync(
-        join(home.homeDirectory, ".claude.json"),
+        join(home.homeDirectory, ".claude", ".claude.json"),
         JSON.stringify({ mcpServers: { "work-intelligence": { type: "stdio", command: home.shim, args: ["mcp"] } } }),
       );
       writeFileSync(
@@ -1514,7 +1534,7 @@ describe("pnpm doctor read-only checks", () => {
       expect(connections.codex).toMatchObject({ mcpRegistered: "registered", mcpSource: "checkout" });
 
       writeFileSync(
-        join(home.homeDirectory, ".claude.json"),
+        join(home.homeDirectory, ".claude", ".claude.json"),
         JSON.stringify({ mcpServers: { "work-intelligence": { command: "foo" } } }),
       );
       writeFileSync(join(home.codexHomeDirectory, "config.toml"), "[mcp_servers.work-intelligence]\ncommand = 'foo'\n");

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { dialog } from "electron";
-import { findCheckoutRegistrations } from "@work-intelligence/agent-setup";
+import { claudeLocation, findCheckoutRegistrations } from "@work-intelligence/agent-setup";
 import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { leftoversWithoutDatabase } from "@work-intelligence/shared/database-path";
 import type { UpgradeStop } from "@work-intelligence/schema";
@@ -130,7 +130,12 @@ function legacySources(detection: LegacyServiceDetection): EnvironmentSource[] {
 
 function agentSources(language: DisplayLanguage, log: Logger): EnvironmentSource[] {
   try {
-    return findCheckoutRegistrations({ homeDirectory: homedir(), repositoryRoot: homedir(), language })
+    return findCheckoutRegistrations({
+      homeDirectory: homedir(),
+      ...claudeLocation(process.env),
+      repositoryRoot: homedir(),
+      language,
+    })
       .filter((entry) => entry.kind === "mcp" && entry.effectiveDatabase)
       .map((entry) => ({
         label: entry.location,
