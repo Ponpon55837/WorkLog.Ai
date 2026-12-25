@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
+import { runReadUpkeep } from "./read-upkeep.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { throughIndex } from "./database-schema.js";
 import { TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
@@ -10,12 +10,7 @@ export class MetadataBackfillRepository {
   public constructor(private readonly db: DatabaseSync) {}
 
   public recoverStale(now = Date.now()): void {
-    try {
-      this.recover(now);
-    } catch (error) {
-      // Lazy cleanup on read paths: once another process migrated the database, reads go on without it.
-      if (!isDatabaseSchemaChangedError(error)) throw error;
-    }
+    runReadUpkeep(() => this.recover(now));
   }
 
   private recover(now: number): void {

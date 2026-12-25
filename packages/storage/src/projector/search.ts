@@ -11,7 +11,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "../database-schema.js";
 import { prepareSearchFactReads, searchDocument, type DocType, type SearchDocument } from "../search-documents.js";
 import { tokenize } from "../search-text.js";
-import { resetLastInsertRowid, runFtsWrite } from "../sqlite-fts.js";
+import { runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
 import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow } from "./projector.js";
 
 const ORDINAL_BITS = 12;
@@ -115,12 +115,13 @@ function indexChunks(
   for (const { id, content } of added) contents.set(id as number, content as string);
   const remove = db.prepare("DELETE FROM search_fts WHERE rowid = ?");
   const insert = db.prepare("INSERT INTO search_fts (rowid, tokens) VALUES (?, ?)");
-  for (const id of [...contents.keys()].sort((left, right) => left - right)) {
-    if (gone.has(id)) runFtsWrite(remove, id);
-    const content = contents.get(id);
-    if (content !== undefined) runFtsWrite(insert, id, tokenize(content).join(" "));
-  }
-  resetLastInsertRowid(db);
+  withFtsWrites(db, () => {
+    for (const id of [...contents.keys()].sort((left, right) => left - right)) {
+      if (gone.has(id)) runFtsWrite(remove, id);
+      const content = contents.get(id);
+      if (content !== undefined) runFtsWrite(insert, id, tokenize(content).join(" "));
+    }
+  });
 }
 
 export const SEARCH: ProjectionDefinition = {

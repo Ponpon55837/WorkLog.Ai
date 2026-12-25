@@ -80,7 +80,7 @@ import { createPageInfo } from "./pagination.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored, redactStoredCopy } from "./stored-json-shapes.js";
 import { CONVENTION_WITHDRAWN_WARNING, type WithdrawnConfirmation } from "./knowledge-service.js";
-import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
+import { runReadUpkeep } from "./read-upkeep.js";
 import { readReviewStatus, toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { knowledgeColumns, toKnowledge, type KnowledgeRow } from "./session-record-codecs.js";
 import { readReviewedKnowledgePage } from "./agent-reviewed-knowledge-pages.js";
@@ -1927,7 +1927,7 @@ export class AgentReviewService {
       )
       .get(cutoff);
     if (!stale) return;
-    try {
+    runReadUpkeep(() => {
       runImmediateTransaction(this.db, () =>
         this.db
           .prepare(
@@ -1937,10 +1937,7 @@ export class AgentReviewService {
           )
           .run(cutoff),
       );
-    } catch (error) {
-      // Lazy cleanup on read paths: once another process migrated the database, reads go on without it.
-      if (!isDatabaseSchemaChangedError(error)) throw error;
-    }
+    });
   }
 }
 
