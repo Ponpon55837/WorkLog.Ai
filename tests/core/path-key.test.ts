@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pathExact, pathKey } from "../../packages/core/src/path-key.js";
+import { pathExact, pathKey, pathNeedle } from "../../packages/core/src/path-key.js";
 
 const NONE = undefined;
 
@@ -94,5 +94,17 @@ describe("pathExact and pathKey", () => {
     }
     expect(broken).toEqual([]);
     expect(paths).toBeGreaterThan(100_000);
+  });
+});
+
+describe("pathNeedle", () => {
+  it.each([
+    ["./Src\\Deep//A.ts", "src/deep/a.ts"],
+    ["/.//src/", "src/"],
+    ["../src", "../src"],
+    ["ΟΔΟΣ", "οδοσ"],
+    ["Cafe\u0301", "café"],
+  ])("seeks %s as %s", (typed, sought) => {
+    expect(pathNeedle(typed)).toBe(sought);
   });
 });

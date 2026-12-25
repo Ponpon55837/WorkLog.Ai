@@ -6,6 +6,7 @@ import {
   KEYSET_CURSOR_SHAPES,
   pathExact,
   pathKey,
+  pathNeedle,
   type ChangedFileChangeStatus,
   type Completeness,
   type Hotspot,
@@ -432,14 +433,16 @@ export class HotspotRepository {
    * `LIMIT -1` keeps SQLite from moving it to each path.
    */
   private sessionRows(options: HotspotOptions, key: string): { sql: string; parameters: string[] } {
-    const q = options.q === undefined ? undefined : pathKey(options.q.replace(/\\/g, "/"));
+    const q = options.q === undefined ? undefined : pathNeedle(options.q);
     const period = rangeClauses("s.completed_at", options.range);
     const given = options.projectId !== undefined;
     const outcomes = options.outcomes !== false;
     const sessions = perTrackedProject("idx_sessions_project_voided_completed", "s", given);
     const live = `s.voided_at IS NULL ${period.clauses.map((clause) => `AND ${clause}`).join(" ")}`;
     const paths = throughIndex("sqlite_autoindex_session_paths_1", "sp");
-    const matching = q === undefined ? "" : ` AND instr(${key}, ?) > 0`;
+    // Only a sigma can be sought in the wrong form, so other filters read the key as it is.
+    const sought = q?.includes("\u03c3") ? `replace(${key}, char(962), char(963))` : key;
+    const matching = q === undefined ? "" : ` AND instr(${sought}, ?) > 0`;
     const project = outcomes ? "live.project_id" : "s.project_id";
     const status = outcomes ? "live.verification" : "sp.verification_status AS verification";
     const from = outcomes
