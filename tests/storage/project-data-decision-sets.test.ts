@@ -171,7 +171,7 @@ function setDecisions(
   });
   run(
     store,
-    "UPDATE sessions SET work_summary_json = ?, updated_at = ? WHERE id = ?",
+    "UPDATE sessions SET work_summary_json = ?1, updated_at = ?2, content_updated_at = ?2 WHERE id = ?3",
     JSON.stringify({ outcomes: [], scope: [], decisions: summary, verification: [], nextSteps: [] }),
     updatedAt,
     sessionId,

@@ -140,12 +140,24 @@ const STORIES: Story[] = [
     name: "an import puts an older content back",
     steps: [
       ["B", -60, ...SUMMARY],
-      ["A", -40, "link", "s1", "s2"],
+      ["A", -45, "edit", "s1", "summary", "First."],
+      ["A", -40, "edit", "s1", "summary", "Summary s1."],
       ["A", -30, "export", "f"],
       ...READ,
       ["B", 60, "import", "f"],
     ],
     expected: changed,
+  },
+  {
+    name: "an older content that was only linked later does not replace the edit here",
+    steps: [
+      ["B", -60, ...SUMMARY],
+      ["A", -40, "link", "s1", "s2"],
+      ["A", -30, "export", "f"],
+      ...READ,
+      ["B", 60, "import", "f"],
+    ],
+    expected: {},
   },
   {
     name: "edited after the start and before the page was read",

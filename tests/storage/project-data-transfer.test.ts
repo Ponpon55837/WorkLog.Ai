@@ -1964,7 +1964,7 @@ function createTwoMachines() {
 
   runSql(
     machineA.store,
-    "UPDATE sessions SET summary = ?, updated_at = ? WHERE id = ?",
+    "UPDATE sessions SET summary = ?1, updated_at = ?2, content_updated_at = ?2 WHERE id = ?3",
     "A 機器更新第一筆。",
     later(1),
     firstSessionId,
@@ -2003,7 +2003,7 @@ function createTwoMachines() {
 
   runSql(
     machineB,
-    "UPDATE sessions SET summary = ?, updated_at = ? WHERE id = ?",
+    "UPDATE sessions SET summary = ?1, updated_at = ?2, content_updated_at = ?2 WHERE id = ?3",
     "B 機器更新第二筆。",
     later(5),
     secondSessionId,
@@ -2538,6 +2538,7 @@ describe("newer-wins never moves a row to another project", () => {
     if (!session) throw new Error("Expected the Session.");
     session.summary = "來自另一個專案的覆寫。";
     session.updated_at = FUTURE;
+    session.content_updated_at = FUTURE;
     const before = readRows(source.store, "SELECT * FROM sessions WHERE id = ?", sessionId);
 
     const preview = source.store.previewProjectDataImport({ bundle, strategy: "newer-wins" });
@@ -2556,6 +2557,7 @@ describe("newer-wins never moves a row to another project", () => {
     const session = bundle.tables.sessions.find((item) => item.id === sessionId);
     if (!session) throw new Error("Expected the Session.");
     session.updated_at = FUTURE;
+    session.content_updated_at = FUTURE;
     const before = readRows(source.store, "SELECT * FROM sessions WHERE id = ?", sessionId);
 
     const preview = source.store.previewProjectDataImport({ bundle });
@@ -2673,6 +2675,7 @@ describe("newer-wins never moves a row to another project", () => {
     if (!session) throw new Error("Expected the Session.");
     session.summary = "同一專案的較新摘要。";
     session.updated_at = FUTURE;
+    session.content_updated_at = FUTURE;
 
     source.store.importProjectData({ bundle, strategy: "newer-wins" });
     expect(readRows(source.store, "SELECT summary, project_id FROM sessions WHERE id = ?", sessionId)).toEqual([
@@ -2688,6 +2691,7 @@ describe("newer-wins never moves a row to another project", () => {
     if (!session) throw new Error("Expected the Session.");
     session.summary = "以路徑對應到本機專案的更新。";
     session.updated_at = FUTURE;
+    session.content_updated_at = FUTURE;
 
     source.store.importProjectData({ bundle, strategy: "newer-wins" });
     expect(readRows(source.store, "SELECT summary, project_id FROM sessions WHERE id = ?", sessionId)).toEqual([
@@ -3218,6 +3222,19 @@ describe("session content_updated_at transfer", () => {
     expect(contentTime(fresh, id)).toBeNull();
   });
 
+  it.each(imports)("takes an edit over a local copy that was only linked to later, from %s", (_, read) => {
+    const { source, id, target } = pair();
+    const later = (years: number) => new Date(Date.UTC(new Date().getUTCFullYear() + years, 0, 1)).toISOString();
+    runSql(source.store, "UPDATE sessions SET summary = 'Edited there.' WHERE id = ?", id);
+    setTimes(source.store, id, later(1), later(1));
+    setTimes(target, id, later(2), contentTime(target, id));
+    target.importProjectData(
+      read(source.store.exportProjectData({ type: "project", projectId: source.projectId }), "newer-wins", source.root),
+    );
+    expect(target.getSessionById(id)?.summary).toBe("Edited there.");
+    expect(contentTime(target, id)).toBe(later(1));
+  });
+
   it.each(imports)("flags a newer remote content edit but not a newer remote link-only touch from %s", (_, read) => {
     const { source, id, target } = pair();
     // Remote stamps newer than the local ones, written today.
@@ -3244,7 +3261,8 @@ describe("session content_updated_at transfer", () => {
     setTimes(source.store, id, nextYear, localContent);
     const linkOnly = source.store.exportProjectData({ type: "project", projectId: source.projectId });
     const linkPreview = target.previewProjectDataImport(read(linkOnly, "newer-wins", source.root));
-    expect(linkPreview.updates.sessions).toBe(1);
+    // The touch is no version of the Session: the row stays as it is here.
+    expect(linkPreview.updates.sessions ?? 0).toBe(0);
     target.importProjectData(read(linkOnly, "newer-wins", source.root));
     expect(contentTime(target, id)).toBe(localContent);
     expect(needsReview()).toBe(false);

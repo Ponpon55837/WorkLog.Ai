@@ -92,6 +92,9 @@ function comparable(bundle: ProjectDataExport): Rows {
   const tables = structuredClone(rowsOf(bundle));
   for (const project of tables.projects!) delete project.status;
   for (const audit of tables.knowledge_audit!) delete audit.sequence;
+  // The version time of a Session: the upgrade keeps a content time that is not before `updated_at`, an import of an
+  // older file takes none.
+  for (const session of tables.sessions!) session.content_updated_at ??= session.updated_at;
   return tables;
 }
 

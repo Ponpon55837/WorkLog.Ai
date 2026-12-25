@@ -137,12 +137,14 @@ describe("an import that changes what a Session shows", () => {
     importIntoTarget();
     const before = stored(done).receipt_revision;
 
-    handle(source).prepare("UPDATE sessions SET title = 'Renamed', updated_at = ? WHERE id = ?").run(day(21), done);
+    handle(source)
+      .prepare("UPDATE sessions SET title = 'Renamed', updated_at = ?1, content_updated_at = ?1 WHERE id = ?2")
+      .run(day(21), done);
     expect(importIntoTarget().updates.sessions).toBe(1);
     expect(stored(done).receipt_revision).toBe(before);
 
     handle(source)
-      .prepare("UPDATE sessions SET completed_at = ?, updated_at = ? WHERE id = ?")
+      .prepare("UPDATE sessions SET completed_at = ?1, updated_at = ?2, content_updated_at = ?2 WHERE id = ?3")
       .run(day(2), day(22), done);
     expect(importIntoTarget().updates.sessions).toBe(1);
     expect(stored(done)).toEqual({ completed_at: day(2), receipt_revision: expect.any(Number) });
