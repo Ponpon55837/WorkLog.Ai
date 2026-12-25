@@ -71,7 +71,7 @@ test("choosing a Knowledge record in the palette opens that record, not every re
   const title = `Same fictional title ${tag}`;
   const alpha = await seedSameTitle(request, `Palette Alpha ${tag}`, title);
   await seedSameTitle(request, `Palette Beta ${tag}`, title);
-  const history = page.getByRole("dialog", { name: textIn("zh-TW", "knowledge.knowledgeChangeHistory") });
+  const history = page.getByTestId("knowledge-reader");
 
   await page.goto("/dashboard");
   // Today lays out as columns: its search box is in the list, and the navigation's own goes once the page is up.
@@ -97,14 +97,13 @@ test("choosing a Knowledge record in the palette opens that record, not every re
     secondBody,
   );
   const opened = new Set<string>();
+  // Design change: the reader stays on screen, so the next choice replaces it instead of following a closed panel.
+  let previousId = new URL(page.url()).searchParams.get("knowledge");
   for (const index of [0, 1]) {
-    await page.keyboard.press("Escape");
-    await expect(history).toBeHidden();
-    // Closing the panel drops knowledge= from the address; let that land before the next choice writes its own.
-    await expect(page).not.toHaveURL(/[?&]knowledge=/);
     await choosePaletteOption(page, `Twin fictional title ${tag}`, `Palette Twin ${tag}`, index);
-    await expect(page).toHaveURL(/[?&]knowledge=/);
+    await expect.poll(() => new URL(page.url()).searchParams.get("knowledge")).not.toBe(previousId);
     const id = new URL(page.url()).searchParams.get("knowledge") ?? "";
+    previousId = id;
     const body = bodies.get(id);
     expect(body, `opened ${id}`).toBeDefined();
     await expect(history).toBeVisible();
@@ -131,7 +130,7 @@ test("a link to an archived Knowledge says it is archived and opens only that re
   expect(archived.ok()).toBeTruthy();
 
   await page.goto(`/knowledge/list?project=${alpha.id}&knowledge=${alpha.knowledgeId}`);
-  const history = page.getByRole("dialog", { name: textIn("zh-TW", "knowledge.knowledgeChangeHistory") });
+  const history = page.getByTestId("knowledge-reader");
   await expect(history.getByText(textIn("zh-TW", "knowledge.knowledgeIsArchived"))).toBeVisible();
   await expect(history).toContainText(`Body of Archive Alpha ${tag}`);
   await expect(page.locator("main")).not.toContainText(`Body of Archive Beta ${tag}`);
@@ -190,7 +189,7 @@ test("a write event while the project list reloads does not turn a palette link 
   await projects.release();
 
   // The link stays whole and opens; an aborted reload read as "no such project" would clear both and say so.
-  const history = page.getByRole("dialog", { name: textIn("zh-TW", "knowledge.knowledgeChangeHistory") });
+  const history = page.getByTestId("knowledge-reader");
   await expect(history).toContainText(`Body of Reload Alpha ${tag}`);
   const url = new URL(page.url());
   expect(url.searchParams.get("knowledge")).toBe(alpha.knowledgeId);
