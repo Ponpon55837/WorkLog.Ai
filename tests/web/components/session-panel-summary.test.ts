@@ -76,3 +76,25 @@ describe("SessionPanelSummary next steps", () => {
     expect(html).toContain(t("common.completedStatus"));
   });
 });
+
+describe("SessionPanelSummary duration", () => {
+  const label = (): string => t("session.took", { value: "" }).trim();
+
+  it.each([
+    ["wide", false],
+    ["narrow", true],
+  ])("has no duration label in the %s panel when the start is after the completion", async (_name, narrow) => {
+    const html = await render(detail({ startedAt: "2026-03-06T09:30:00.000Z" }), narrow);
+
+    expect(html).not.toContain(label());
+  });
+
+  it.each([
+    ["wide", false],
+    ["narrow", true],
+  ])("labels a duration it can work out in the %s panel", async (_name, narrow) => {
+    const html = await render(detail({ startedAt: "2026-03-04T08:30:00.000Z" }), narrow);
+
+    expect(html).toContain(label());
+  });
+});

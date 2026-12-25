@@ -40,11 +40,12 @@ const updatedText = computed(() =>
     value2: formatRelative(session.value.updatedAt),
   }),
 );
-const tookText = computed(() =>
-  session.value.startedAt
-    ? t("session.took", { value: formatDuration(session.value.startedAt, session.value.completedAt) })
-    : "",
-);
+/** Empty without a start, and for an old record whose start is after its completion. */
+const tookText = computed(() => {
+  const { startedAt, completedAt } = session.value;
+  const duration = startedAt ? formatDuration(startedAt, completedAt) : "";
+  return duration ? t("session.took", { value: duration }) : "";
+});
 const verification = computed(() => sessionVerificationVisual(session.value));
 const sessionTarget = computed<VoidTarget>(() => ({
   type: "session",
@@ -115,7 +116,7 @@ const sessionTarget = computed<VoidTarget>(() => ({
       <dd>
         <template v-if="session.startedAt">
           <time :datetime="session.startedAt">{{ formatDate(session.startedAt) }}</time>
-          <span class="session-panel__muted">{{ tookText }}</span>
+          <span v-if="tookText" class="session-panel__muted">{{ tookText }}</span>
         </template>
         <span v-else class="session-panel__muted">{{ t("common.notReported") }}</span>
       </dd>
