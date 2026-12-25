@@ -118,6 +118,8 @@ export interface SetupMessages {
   readonly agentsNoChanges: string;
   readonly agentsConflicts: string;
   readonly agentsKept: string;
+  readonly agentsCardKept: string;
+  readonly agentsUnitSeparator: string;
   readonly agentsNothingToWrite: string;
   readonly agentsApplied: string;
   readonly agentsAppliedPartly: string;
@@ -339,6 +341,8 @@ const zhTW: SetupMessages = {
   agentsNoChanges: "設定已是最新，不需要變更。",
   agentsConflicts: "整批衝突，沒有寫入任何檔案：",
   agentsKept: "因衝突保留未動的項目：",
+  agentsCardKept: "因衝突保留未動：{units}。按「預覽變更」查看原因。",
+  agentsUnitSeparator: "、",
   agentsNothingToWrite: "沒有可以寫入的變更。",
   agentsApplied: "已寫入 {count} 項。請重新開啟 Agent。",
   agentsAppliedPartly: "已寫入 {count} 項；{kept} 項保留未動。請重新開啟 Agent。",
@@ -610,6 +614,8 @@ const en: SetupMessages = {
   agentsNoChanges: "The settings are up to date; nothing to change.",
   agentsConflicts: "A conflict stops the whole run; no file is written:",
   agentsKept: "Left untouched because of conflicts:",
+  agentsCardKept: "Left untouched because of conflicts: {units}. Select “Preview changes” to see why.",
+  agentsUnitSeparator: ", ",
   agentsNothingToWrite: "There is no change that can be written.",
   agentsApplied: "Wrote {count} item(s). Restart the Agents.",
   agentsAppliedPartly: "Wrote {count} item(s); {kept} item(s) left untouched. Restart the Agents.",

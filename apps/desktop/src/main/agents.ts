@@ -158,23 +158,28 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     units.map((unit) => ({ label: unit.label, reasons: unit.conflicts.map(show) }));
 
   /**
-   * The Agents setup has written something for here and would now leave something of alone. It is planned again for every
-   * snapshot, so nothing about it is stored; an Agent never set up is not one, whatever its files hold.
+   * The Agents setup has written something for here and would now leave something of alone, with the names of those
+   * units. A unit left only for the user's hand-written entry is theirs to keep, not a conflict. It is planned again for
+   * every snapshot, so nothing about it is stored; an Agent never set up is not one, whatever its files hold.
    */
-  function agentsWithKeptUnits(registrations: readonly CheckoutRegistration[]): ReadonlySet<SetupAgentId> {
-    if (!launcherReady()) return new Set();
+  function agentsWithKeptUnits(
+    registrations: readonly CheckoutRegistration[],
+  ): ReadonlyMap<SetupAgentId, readonly string[]> {
+    if (!launcherReady()) return new Map();
     try {
       const plan = createAgentSetupPlan(planOptions(false, registrations), "install");
       // A batch conflict (a missing shipped skill, an unreadable record) says nothing about one Agent's units.
-      if (plan.conflicts.length > 0) return new Set();
+      if (plan.conflicts.length > 0) return new Map();
       const configured = new Set(plan.units.filter((unit) => unit.recorded).map((unit) => UNIT_AGENT[unit.id]));
-      return new Set(
-        keptUnits(plan)
-          .map((unit) => UNIT_AGENT[unit.id])
-          .filter((agent) => configured.has(agent)),
-      );
+      const kept = new Map<SetupAgentId, string[]>();
+      for (const unit of keptUnits(plan)) {
+        const agent = UNIT_AGENT[unit.id];
+        if (unit.keptForHandWritten || !configured.has(agent)) continue;
+        kept.set(agent, [...(kept.get(agent) ?? []), unit.label]);
+      }
+      return kept;
     } catch {
-      return new Set();
+      return new Map();
     }
   }
 
@@ -226,11 +231,12 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
       const firstRoot = handWritten.find((entry) => entry.repositoryRoot)?.repositoryRoot;
       const notRecognised = handWritten.find((entry) => !entry.recognised);
       const other = otherDatabaseOf(handWritten);
+      const kept = keptAgents.get(id);
       const status = classifyAgentStatus({
         source: mcp?.source ?? "unknown",
         configWritten: mcp !== undefined,
         configMatches: mcp?.source === "desktop-managed",
-        conflict: keptAgents.has(id) || inspection.duplicates.some((entry) => entry.agent === id),
+        conflict: kept !== undefined || inspection.duplicates.some((entry) => entry.agent === id),
         hookTrust: "not-applicable",
         runtime: launcherReady() ? "compatible" : "unknown",
         selfTest: selfTest.outcome,
@@ -264,6 +270,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
         adoptable:
           state.databasePath() !== null && handWritten.length > 0 && notRecognised === undefined && other === undefined,
         ...(notRecognised?.reason ? { notAdoptableReason: notRecognised.reason } : {}),
+        ...(kept ? { keptUnits: kept } : {}),
         ...(other?.effectiveDatabase
           ? {
               otherDatabase: {

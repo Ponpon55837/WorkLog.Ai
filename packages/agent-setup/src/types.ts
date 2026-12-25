@@ -104,6 +104,8 @@ export interface AgentSetupUnit {
   changed: boolean;
   /** Why the unit is left exactly as it is, its install record included. Empty when nothing stops it. */
   conflicts: string[];
+  /** Every one of those reasons is an entry the user wrote where setup has never recorded one of its own. */
+  keptForHandWritten: boolean;
 }
 
 export interface AgentSetupPlan {

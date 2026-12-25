@@ -34,7 +34,7 @@ import { entryIndex, manifestPath, parseManifest, removeEntry, setEntry } from "
 import { normalizePlanOptions, targetPath } from "./paths.js";
 import { readClaudePluginEnabled, readCodexPluginEnabled } from "./plugins.js";
 import { SETUP_TEXT } from "./setup-text.js";
-import { codexHooksFeatureFromToml } from "./toml.js";
+import { codexHooksFeatureFromToml, codexWorkIntelligenceServer } from "./toml.js";
 import type {
   AgentSetupComponentId,
   AgentSetupFileMutation,
@@ -234,7 +234,7 @@ function planUnit(
   plan: AgentSetupPlan,
   components: ManagedEntry[],
   id: AgentSetupUnitId,
-  build: (draft: AgentSetupPlan, components: ManagedEntry[]) => void,
+  build: (draft: AgentSetupPlan, components: ManagedEntry[], byHand: string[]) => void,
 ): void {
   const draft: AgentSetupPlan = {
     ...plan,
@@ -245,10 +245,18 @@ function planUnit(
   };
   const draftComponents = [...components];
   const recorded = components.some((entry) => unitOf(entry.id) === id);
-  build(draft, draftComponents);
+  const byHand: string[] = [];
+  build(draft, draftComponents, byHand);
   const { conflicts } = draft;
   const label = SETUP_TEXT.unitLabel[plan.language]({ unit: id });
-  plan.units.push({ id, label, recorded, changed: conflicts.length === 0 && draft.mutations.length > 0, conflicts });
+  plan.units.push({
+    id,
+    label,
+    recorded,
+    changed: conflicts.length === 0 && draft.mutations.length > 0,
+    conflicts,
+    keptForHandWritten: conflicts.length > 0 && conflicts.every((conflict) => byHand.includes(conflict)),
+  });
   if (conflicts.length) return;
   plan.actions.push(...draft.actions);
   plan.mutations.push(...draft.mutations);
@@ -284,13 +292,14 @@ function planJsonFile(
   options: AgentSetupPlanOptions,
   path: string,
   specs: JsonMutationSpec[],
+  byHand: string[],
   adopt?: (root: Record<string, unknown>) => boolean,
 ): void {
   const { language } = plan;
   const { root, before, mode } = parseJsonFile(path, options.homeDirectory, plan.conflicts, language);
   let changed = adopt?.(root) ?? false;
   for (const spec of specs) {
-    changed = addJsonSpec(root, components, spec, plan.conflicts, plan.actions, language) || changed;
+    changed = addJsonSpec(root, components, spec, plan.conflicts, plan.actions, language, byHand) || changed;
   }
   if (!changed) return;
   stageRewrite(
@@ -311,6 +320,7 @@ function planCodexUnit(
   options: AgentSetupPlanOptions,
   platform: NodeJS.Platform,
   adoptContext: AdoptContext | undefined,
+  byHand: string[],
 ): void {
   const { language } = plan;
   const tomlPath = targetPath("codexMcp", options);
@@ -347,7 +357,10 @@ function planCodexUnit(
       followsApp,
       language,
     );
-    if (step.kind === "conflict") addConflict(plan, step.message);
+    if (step.kind === "conflict") {
+      addConflict(plan, step.message);
+      if (!recordedEntry && codexWorkIntelligenceServer(tomlText) !== undefined) byHand.push(step.message);
+    }
     if (step.kind === "write") {
       stageRewrite(
         plan,
@@ -390,6 +403,7 @@ function planCodexUnit(
     options,
     codexHooksPath,
     getCodexHookSpecs(options, platform),
+    byHand,
     adoptContext && ((root) => adoptHooks(root, "codex", adoptContext, codexHooksPath)),
   );
 }
@@ -519,12 +533,13 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
   }
 
   if (!skipCodex) {
-    planUnit(plan, components, "codex", (draft, components) =>
-      planCodexUnit(draft, components, options, platform, adoptContext && { ...adoptContext, plan: draft, components }),
-    );
+    planUnit(plan, components, "codex", (draft, components, byHand) => {
+      const adopt = adoptContext && { ...adoptContext, plan: draft, components };
+      planCodexUnit(draft, components, options, platform, adopt, byHand);
+    });
   }
   if (!skipClaude) {
-    planUnit(plan, components, "claude-code", (draft, components) => {
+    planUnit(plan, components, "claude-code", (draft, components, byHand) => {
       const adopt = adoptContext && { ...adoptContext, plan: draft, components };
       const claudeJsonPath = targetPath("claudeMcp", options);
       const claudeSettingsPath = targetPath("claudeStopHook", options);
@@ -534,6 +549,7 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
         options,
         claudeJsonPath,
         [getClaudeMcpSpec(options)],
+        byHand,
         adopt && ((root) => adoptClaudeMcp(root, adopt, claudeJsonPath)),
       );
       planJsonFile(
@@ -542,6 +558,7 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
         options,
         claudeSettingsPath,
         getClaudeHookSpecs(options, platform),
+        byHand,
         adopt && ((root) => adoptHooks(root, "claude-code", adopt, claudeSettingsPath)),
       );
     });
