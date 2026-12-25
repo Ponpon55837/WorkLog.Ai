@@ -144,6 +144,12 @@ async function run() {
   await Promise.all(children.map(({ closed }) => closed));
   const events = readFileSync(probeFile, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
   const slices = events.filter((e) => e.kind === "slice").map((e) => e.ms);
+  const first = events[0]?.t ?? 0;
+  const longest = events
+    .filter((e) => e.kind === "slice")
+    .sort((a, b) => b.ms - a.ms)
+    .slice(0, 5)
+    .map((e) => ({ atSeconds: round((e.t - first) / 1000), ms: round(e.ms) }));
   const checkpoints = events.map((e) => e.checkpointMs);
   const busy = events.filter((e) => e.kind === "busy").length;
   const summary = (values) => ({ medianMs: round(median(values)), p95Ms: round(quantile(values, 0.95)), maxMs: round(Math.max(...values)) });
@@ -153,7 +159,7 @@ async function run() {
       cores: CORES, tier, sessions: TIER_SESSIONS[tier], how, writer, done, seconds: round(seconds),
       ...(builtAt === undefined ? {} : { builtSeconds: round(builtAt / 1000) }),
       ...(how !== "sweep" ? { exitCode: main.child.exitCode, output: main.out.text.trim().slice(-120) } : {}),
-      hold: slices.length ? { n: slices.length, ...summary(slices), over100: slices.filter((ms) => ms > 100).length } : null, busy, checkpointMaxMs: round(Math.max(...checkpoints)),
+      hold: slices.length ? { n: slices.length, ...summary(slices), over100: slices.filter((ms) => ms > 100).length } : null, longest, busy, checkpointMaxMs: round(Math.max(...checkpoints)),
       walPeakMiB: round(walPeak / 2 ** 20),
       quietSearch: summary(quiet.search), search: summary(reads.search), quietList: summary(quiet.list), list: summary(reads.list),
       ...(writer === "none" ? {} : { writes: writes.length, writeFailures: writes.filter((w) => !w.ok).length, write: summary(writes.map((w) => w.ms)) }),

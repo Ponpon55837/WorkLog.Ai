@@ -1,7 +1,7 @@
 // Question 5: one import through the product's API, with the triggers and the sweep on.
 //   node import.mjs bundle <workDir> <S|M>             exports the prepared database once to <workDir>/<tier>.bundle.json
 //   node import.mjs run <workDir> <S|M> <builtRepo>    imports it into a new database with the build of that checkout
-// M holds 310 work_events more than one import may (200,000), so its bundle leaves the newest ones out.
+// One import may hold 200,000 rows in all and M exports 277,743, so its bundle leaves the newest work_events out.
 // `importMs` is the request; `settledMs` runs on until no projection of that build has anything left, which is when the
 // two builds have done the same work. Memory is the server's resident set, sampled every 25 ms.
 import { Buffer } from "node:buffer";
@@ -60,17 +60,28 @@ const rssMiB = (pid) => Number(/^VmRSS:\s+(\d+) kB/m.exec(readFileSync(`/proc/${
 
 if (mode === "bundle") {
   const path = copyOf(work, tier);
-  const db = new DatabaseSync(path);
-  const extra = db.prepare("SELECT COUNT(*) AS n FROM work_events").get().n - (MAX_ROWS - 1_000);
-  if (extra > 0) db.prepare("DELETE FROM work_events WHERE rowid IN (SELECT rowid FROM work_events ORDER BY rowid DESC LIMIT ?)").run(extra);
-  db.close();
-  const { child, base } = await serve(path);
-  try {
-    writeFileSync(bundlePath, await post(base, "/api/export", JSON.stringify({ scope: "all" })));
-  } finally {
-    child.kill("SIGKILL");
+  let leftOut = 0;
+  for (;;) {
+    const { child, base } = await serve(path);
+    let bundle;
+    try {
+      bundle = await post(base, "/api/export", JSON.stringify({ scope: "all" }));
+    } finally {
+      child.kill("SIGKILL");
+      await new Promise((done) => child.once("exit", done));
+    }
+    const rows = Object.values(JSON.parse(bundle).tables).reduce((n, table) => n + table.length, 0);
+    if (rows <= MAX_ROWS) {
+      writeFileSync(bundlePath, bundle);
+      console.log(JSON.stringify({ tier, bundleMiB: round(bundle.length / 2 ** 20), rows, leftOut }));
+      break;
+    }
+    const extra = rows - MAX_ROWS;
+    leftOut += extra;
+    const db = new DatabaseSync(path);
+    db.prepare("DELETE FROM work_events WHERE rowid IN (SELECT rowid FROM work_events ORDER BY rowid DESC LIMIT ?)").run(extra);
+    db.close();
   }
-  console.log(JSON.stringify({ tier, bundleMiB: round(statSync(bundlePath).size / 2 ** 20), leftOut: Math.max(0, extra) }));
 } else {
   const dist = (file) => import(pathToFileURL(join(repo, "packages/storage/dist", file)).href);
   const { PROJECTIONS } = await dist("projector/projections.js");
