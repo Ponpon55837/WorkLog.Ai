@@ -53,7 +53,8 @@ for (const locale of ["zh-TW", "en-US"] as const) {
         name: textIn(locale, "graph.timelineChartScrollsHorizontallyThe"),
       });
       if (width === 375) {
-        await expect(timeline.getByTestId("timeline-list")).toBeVisible();
+        // A phone has no chart: the list column is the timeline there.
+        await expect(timeline.getByTestId("timeline-rows").getByTestId("timeline-row").first()).toBeVisible();
         await page.setViewportSize({ width: 960, height: 900 });
       }
       await expectFitted(viewport);

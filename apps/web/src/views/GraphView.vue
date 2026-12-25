@@ -1,59 +1,41 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, watch } from "vue";
 import { useRoute } from "vue-router";
-import { PhCalendarBlank, PhFire, PhTreeStructure } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
-import PageHeader from "../components/layout/PageHeader.vue";
-import PageToolbar from "../components/layout/PageToolbar.vue";
-import GraphHotspotsBox from "../components/domain/GraphHotspotsBox.vue";
-import GraphTimelineBox from "../components/domain/GraphTimelineBox.vue";
 import GraphNodePanel from "../components/domain/GraphNodePanel.vue";
+import HotspotsBoard from "../components/domain/HotspotsBoard.vue";
 import ThreadsBoard from "../components/domain/ThreadsBoard.vue";
-import UiButton from "../components/ui/UiButton.vue";
-import UiFlash from "../components/ui/UiFlash.vue";
-import UiUnderlineNav from "../components/ui/UiUnderlineNav.vue";
+import TimelineBoard from "../components/domain/TimelineBoard.vue";
 import { stringQuery, useRouteQuery } from "../composables/useRouteQuery";
 import { router } from "../router";
 import { useGraphStore } from "../stores/graph";
 import { useProjectsStore } from "../stores/projects";
 import { latestTrackedProjectId } from "../utils/graph-default-project";
-import { t } from "../i18n";
-
-type GraphTab = "graph" | "timeline" | "hotspots";
-const graphTabs: readonly GraphTab[] = ["graph", "timeline", "hotspots"];
+import { GRAPH_TABS, type GraphTab } from "../utils/graph-tabs";
 
 const route = useRoute();
 const graphStore = useGraphStore();
-const { graphProjectId, graphProjectResolved, graphProjectParam, graphSearch, pathFinderOpen } =
-  storeToRefs(graphStore);
-const projectsStore = useProjectsStore();
-const { dashboard, dashboardLoaded, projectsLoaded, initialDataFailed, trackedProjects } = storeToRefs(projectsStore);
+const { graphProjectResolved, graphProjectParam, graphSearch, pathFinderOpen } = storeToRefs(graphStore);
+const { dashboard, dashboardLoaded, projectsLoaded, initialDataFailed, trackedProjects } =
+  storeToRefs(useProjectsStore());
 
 useRouteQuery("project", graphProjectParam, stringQuery());
 useRouteQuery("q", graphSearch, stringQuery());
 
 const tab = computed<GraphTab>({
-  get: () => {
-    const value = String(route.params.tab ?? "");
-    return (graphTabs as readonly string[]).includes(value) ? (value as GraphTab) : "graph";
-  },
-  set: (value) =>
-    void router.replace({ name: "graph", params: { tab: value === "graph" ? undefined : value }, query: route.query }),
+  get: () => GRAPH_TABS.find((value) => value === route.params.tab) ?? "graph",
+  set: (value) => void openTab(value),
 });
-const tabItems = [
-  { value: "graph" as const, label: t("threads.tab"), icon: PhTreeStructure },
-  { value: "timeline" as const, label: t("graph.timeline"), icon: PhCalendarBlank },
-  { value: "hotspots" as const, label: t("threads.hotspotsTab"), icon: PhFire },
-];
 
 const latestProjectId = computed(() => latestTrackedProjectId(dashboard.value.recentSessions, trackedProjects.value));
 
-function chooseProject(projectId: string | undefined): void {
-  graphStore.chooseGraphProject(projectId ?? "");
-}
-
-function retryProjectData(): void {
-  void Promise.allSettled([projectsStore.loadDashboard(), projectsStore.loadProjects()]);
+/** Each tab draws its own list column, tabs included: the focused tab is found again in the new one. */
+async function openTab(value: GraphTab): Promise<void> {
+  const fromTab = document.activeElement?.getAttribute("role") === "tab";
+  const params = { tab: value === "graph" ? undefined : value };
+  await router.replace({ name: "graph", params, query: route.query });
+  await nextTick();
+  if (fromTab) document.getElementById(`graph-tab-${value}`)?.focus();
 }
 
 watch(
@@ -78,38 +60,16 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <PageHeader :description="t('graph.usesOnlySavedStructuredData')" />
-
-  <PageToolbar>
-    <UiUnderlineNav v-model="tab" :items="tabItems" :label="t('graph.workGraphTabs')" id-prefix="graph" />
-  </PageToolbar>
-
-  <section v-if="tab === 'timeline'" id="graph-panel-timeline" role="tabpanel" aria-labelledby="graph-tab-timeline">
-    <GraphTimelineBox :project-id="graphProjectId" @update:project-id="chooseProject" />
-  </section>
-  <section
-    v-else-if="tab === 'hotspots'"
-    id="graph-panel-hotspots"
-    role="tabpanel"
-    aria-labelledby="graph-tab-hotspots"
-  >
-    <GraphHotspotsBox :project-id="graphProjectId" @update:project-id="chooseProject" />
-  </section>
-
-  <section v-else id="graph-panel-graph" class="graph-threads" role="tabpanel" aria-labelledby="graph-tab-graph">
-    <UiFlash v-if="initialDataFailed" tone="danger" data-testid="graph-project-data-error">
-      {{ t("graph.couldNotLoadProjectData") }}
-      <template #actions
-        ><UiButton size="sm" @click="retryProjectData">{{ t("common.retry") }}</UiButton></template
-      >
-    </UiFlash>
-    <ThreadsBoard />
+  <section :id="`graph-panel-${tab}`" class="graph-page" role="tabpanel" :aria-labelledby="`graph-tab-${tab}`">
+    <TimelineBoard v-if="tab === 'timeline'" v-model:tab="tab" />
+    <HotspotsBoard v-else-if="tab === 'hotspots'" v-model:tab="tab" />
+    <ThreadsBoard v-else v-model:tab="tab" />
   </section>
   <GraphNodePanel />
 </template>
 
 <style scoped>
-.graph-threads {
+.graph-page {
   display: flex;
   flex: 1;
   flex-direction: column;

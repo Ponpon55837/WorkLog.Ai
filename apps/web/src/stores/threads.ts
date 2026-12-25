@@ -41,10 +41,15 @@ export function foldKey(fold: { after: string; before: string }): string {
 export const useThreadsStore = defineStore("threads", () => {
   const graphStore = useGraphStore();
   const active = ref(false);
-  const search = ref("");
+  // A search already in the address is the list's from the start: it is not a new search that drops the thread.
+  const search = ref(graphStore.graphSearch.trim());
   /** The thread the person opened, by its first Session: the one member a later link rarely moves. */
   const openedId = ref("");
   const memberId = ref("");
+  /** The person chose the thread or the record: the address then names them. */
+  const chosen = ref(false);
+  /** A record named by the address that may be inside a fold, to be opened up to it. */
+  let wanted = "";
   const owedPages = ref(1);
   const openFolds = ref<OpenFold[]>([]);
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -76,6 +81,20 @@ export const useThreadsStore = defineStore("threads", () => {
   });
 
   const threads = computed(() => [...(listQuery.data.value?.items ?? []), ...listPages.more.value]);
+  const linkedThread = computed({
+    get: () => (chosen.value ? openedId.value : ""),
+    set: (sessionId: string) => {
+      if (sessionId) openThread(sessionId);
+    },
+  });
+  const linkedMember = computed({
+    get: () => (chosen.value ? memberId.value : ""),
+    set: (sessionId: string) => {
+      if (!sessionId) return;
+      wanted = sessionId;
+      selectMember(sessionId);
+    },
+  });
   /** The opened thread, else the newest one, which a wide screen reads beside the list. */
   const selectedId = computed(() => openedId.value || threads.value[0]?.startSessionId || "");
 
@@ -104,7 +123,10 @@ export const useThreadsStore = defineStore("threads", () => {
   /** The answer for the selected thread; while another is on its way, the previous one is not shown as this one. */
   const answer = computed(() => {
     const data = threadQuery.data.value;
-    return data && data.result.sessionId === selectedId.value ? data : undefined;
+    if (!data) return undefined;
+    // A link to an earlier record moves the start: the answer read by the old one is still this thread.
+    const start = data.result.outcome === "thread" ? data.result.thread.startSessionId : undefined;
+    return data.result.sessionId === selectedId.value || start === selectedId.value ? data : undefined;
   });
   const thread = computed<Extract<ThreadResult, { outcome: "thread" }>["thread"] | undefined>(() =>
     answer.value?.result.outcome === "thread" ? answer.value.result.thread : undefined,
@@ -197,12 +219,44 @@ export const useThreadsStore = defineStore("threads", () => {
     active.value = value;
   }
 
+  function resetThreadView(): void {
+    memberId.value = "";
+    owedPages.value = 1;
+    openFolds.value = [];
+  }
+
   function openThread(sessionId: string): void {
+    if (sessionId !== openedId.value) resetThreadView();
     openedId.value = sessionId;
+    chosen.value = true;
   }
 
   function selectMember(sessionId: string): void {
     memberId.value = sessionId;
+    chosen.value = true;
+  }
+
+  /** Reads the folds of the thread until the record is found, and leaves that one open. */
+  async function reveal(sessionId: string, rows: NonNullable<typeof thread.value>["rows"]): Promise<void> {
+    if (rows.some((row) => row.kind === "session" && row.sessionId === sessionId)) return;
+    const threadId = selectedId.value;
+    const client = useApi().client;
+    for (const row of rows) {
+      if (row.kind !== "fold") continue;
+      const bounds = { after: row.afterSessionId, before: row.beforeSessionId };
+      let cursor: string | undefined;
+      let pages = 0;
+      do {
+        const result = await client.getThreadSegment(threadId, { ...bounds, cursor });
+        if (result.outcome !== "thread_segment_page" || selectedId.value !== threadId) return;
+        pages += 1;
+        if (result.items.some((item) => item.sessionId === sessionId)) {
+          openFolds.value = [...openFolds.value, { ...bounds, pages }];
+          return;
+        }
+        cursor = nextCursorOf(result.completeness);
+      } while (cursor);
+    }
   }
 
   function loadMoreOwed(): void {
@@ -238,15 +292,22 @@ export const useThreadsStore = defineStore("threads", () => {
     },
     { immediate: true },
   );
-  // Another filter or search lists other threads: the newest of them is read, not the one opened before.
-  watch([() => graphStore.graphProjectId, search], () => {
-    openedId.value = "";
-  });
+  // Another filter or search lists other threads: the newest of them is read, not the one opened before. The default
+  // project arriving is not the person changing it.
+  watch(
+    [() => (graphStore.graphProjectResolved ? graphStore.graphProjectId : undefined), search],
+    ([project], [previous]) => {
+      if (previous === undefined && project !== undefined) return;
+      openedId.value = "";
+      chosen.value = false;
+      resetThreadView();
+    },
+  );
   // What is on screen stays chosen: a write elsewhere reorders the list and moves where a thread stopped.
   watch(
-    () => threads.value[0]?.startSessionId,
+    () => (openedId.value ? "" : threads.value[0]?.startSessionId),
     (newest) => {
-      if (newest && !openedId.value) openedId.value = newest;
+      if (newest) openedId.value = newest;
     },
     { immediate: true },
   );
@@ -256,16 +317,29 @@ export const useThreadsStore = defineStore("threads", () => {
       if (id && !memberId.value) memberId.value = id;
     },
   );
-  watch(selectedId, () => {
-    memberId.value = "";
-    owedPages.value = 1;
-    openFolds.value = [];
+  // The thread's start moved: the list row and the position are found by the new one, and nothing else changes.
+  watch(
+    () => thread.value?.startSessionId,
+    (start) => {
+      if (start && openedId.value && start !== openedId.value) openedId.value = start;
+    },
+  );
+  // The opened start is in no thread any more: the chosen record finds the one it is in now.
+  watch(missing, (gone) => {
+    if (gone && memberId.value && memberId.value !== openedId.value) openedId.value = memberId.value;
+  });
+  watch(thread, (current) => {
+    if (!current || !wanted) return;
+    const sessionId = wanted;
+    wanted = "";
+    void reveal(sessionId, current.rows).catch(() => undefined);
   });
 
   return {
     threads,
     selectedId,
-    openedId,
+    linkedThread,
+    linkedMember,
     selectedMember,
     selectedMemberId,
     thread,

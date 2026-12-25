@@ -36,7 +36,8 @@ test("lists every Session of a file hotspot and opens one", async ({ page }) => 
   await page.route("**/api/events", () => undefined);
   await page.goto(`/graph/hotspots?project=${projectId}`);
   const row = page.getByTestId("graph-hotspots").getByTestId("hotspot").filter({ hasText: "src/orchard.ts" });
-  const all = row.getByTestId("hotspot-all-sessions");
+  await row.getByRole("button").click();
+  const all = page.getByTestId("hotspot-all-sessions");
   await all.focus();
   await page.keyboard.press("Enter");
   const panel = page.getByRole("dialog", { name: tt("graph.hotspotWorkRecords") });
@@ -51,7 +52,8 @@ test("lists every Session of a file hotspot and opens one", async ({ page }) => 
   await expect(panel.getByTestId("hotspot-session")).toHaveCount(21);
   await expect(panel.getByTestId("hotspot-sessions-more")).toBeHidden();
   await panel.getByRole("button", { name: "Hotspot fictional work 0", exact: true }).click();
-  const detail = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+  // The Session stands beside the list, in the reader's place.
+  const detail = page.getByRole("region", { name: tt("session.sessionDetails") });
   await expect(detail).toContainText("Hotspot fictional work 0");
   await expect(panel).toBeHidden();
   await page.keyboard.press("Escape");

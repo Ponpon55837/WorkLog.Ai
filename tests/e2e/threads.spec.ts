@@ -64,6 +64,8 @@ test.beforeEach(async ({ page }) => {
 
 const listRows = (page: Page) => page.getByTestId("thread-list-row");
 const lineRows = (page: Page) => page.getByTestId("thread-row");
+/** The title on the line: the chosen row's detail, read under it, can link the same Session by name. */
+const onLine = (page: Page, title: string) => page.locator(".thread-line__title", { hasText: title });
 const top = (page: Page, selector: string) =>
   page.locator(selector).evaluate((element) => element.getBoundingClientRect().top);
 
@@ -155,6 +157,8 @@ test("moves between threads by keyboard and returns focus on a narrow screen", a
 });
 
 test("opens the whole Session from the chosen row and returns", async ({ page }) => {
+  // With the side column: the button that opened it stands there.
+  await page.setViewportSize({ width: 1440, height: 900 });
   await openLongThread(page);
   const read = page.getByTestId("thread-detail").getByRole("button", { name: tt("threads.readWholeSession") });
   await read.click();
@@ -179,7 +183,70 @@ test("has no axe violations in the thread view @accessibility", async ({ page })
   }
 });
 
-// These two come last: they add records, and the tests above count the threads.
+test("keeps the chosen thread and record in the address across a reload and a copied link", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  await openLongThread(page);
+  await expect(page).not.toHaveURL(/thread=/);
+  await listRows(page).nth(1).click();
+  await expect(page.getByTestId("thread")).toContainText("Lantern wiring");
+  await onLine(page, "Lantern sketch").click();
+  await expect(page).toHaveURL(/thread=[^&]+&member=[^&]+|member=[^&]+&thread=[^&]+/);
+
+  await page.reload();
+  await expect(page.getByTestId("thread-detail")).toContainText("Fictional summary of Lantern sketch.");
+  await expect(listRows(page).nth(1)).toHaveAttribute("aria-current", "true");
+
+  if (browserName === "chromium") {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.getByRole("button", { name: tt("threads.copyLink") }).click();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toBe(page.url());
+  }
+});
+
+test("opens the fold up to the record an address names inside it", async ({ page }) => {
+  await openLongThread(page);
+  await page.getByTestId("thread-fold").click();
+  await page
+    .getByTestId("thread")
+    .getByRole("button", { name: tt("threads.loadMore") })
+    .click();
+  await page.getByRole("button", { name: "Pier step 30", exact: true }).click();
+  await expect(page).toHaveURL(/member=/);
+
+  await page.reload();
+  await expect(page.getByTestId("thread-detail")).toContainText("Fictional summary of Pier step 30.");
+  await expect(page.getByRole("button", { name: "Pier step 30", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("reads a thread on the full page and finds connections at any width, with or without threads", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openLongThread(page);
+  const full = page.getByRole("button", { name: tt("session.fullPage") });
+  await full.click();
+  await expect(listRows(page).first()).toBeHidden();
+  const reader = await page.locator(".workbench__reader").boundingBox();
+  const row = await page.locator(".workbench").boundingBox();
+  expect(reader!.width).toBe(row!.width);
+  await page.keyboard.press("Escape");
+  await expect(listRows(page).first()).toBeVisible();
+  await page.keyboard.press("f");
+  await expect(listRows(page).first()).toBeHidden();
+  await page.keyboard.press("f");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByLabel(tt("threads.search")).fill("zz-no-such-thread");
+  await expect(listRows(page)).toHaveCount(0);
+  await page.getByRole("button", { name: tt("threads.findConnection") }).click();
+  await expect(page.getByTestId("graph-path")).toBeVisible();
+});
+
+// These come last: they add records, and the tests above count the threads.
 test("keeps the loaded rows, the chosen record and the scroll position across a write elsewhere", async ({
   page,
   request,
@@ -248,5 +315,29 @@ test("keeps every loaded page of the thread list across a write elsewhere", asyn
   await expect(page.getByTestId("thread")).toContainText("Kite 3 end");
   // Not sent back to the top; a browser that anchors the scroll moves it by the row added above.
   expect(await body.evaluate((element) => element.scrollTop)).toBeGreaterThanOrEqual(scrolled);
+  rmSync(harbour, { recursive: true, force: true });
+});
+
+test("keeps the chosen record when an earlier one becomes the thread's start", async ({ page, request }) => {
+  const harbour = mkdtempSync(join(tmpdir(), "threads-start-fictional-"));
+  const project = await request.post("/api/projects", { data: { name: "Reed Marsh", rootPath: harbour } });
+  const startProjectId = ((await project.json()) as { id: string }).id;
+  expect((await request.patch(`/api/projects/${startProjectId}`, { data: { status: "tracked" } })).ok()).toBeTruthy();
+  const start = await record(request, "Reed middle", 50, "passed", harbour);
+  await continues(request, await record(request, "Reed end", 40, "passed", harbour), start);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/graph?project=${startProjectId}`);
+  await listRows(page).first().click();
+  await onLine(page, "Reed middle").click();
+  await expect(page.getByTestId("thread-detail")).toContainText("Fictional summary of Reed middle.");
+
+  await continues(request, start, await record(request, "Reed beginning", 90, "passed", harbour));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(listRows(page).first()).toContainText("Reed beginning");
+  await expect(listRows(page).first()).toHaveAttribute("aria-current", "true");
+  await expect(page.getByTestId("thread-detail")).toContainText("Fictional summary of Reed middle.");
+  await expect(page.getByTestId("reader-toolbar")).toContainText(tt("threads.position", { index: 1, total: 1 }));
+  await expect(page).not.toHaveURL(new RegExp(`thread=${start}`));
   rmSync(harbour, { recursive: true, force: true });
 });

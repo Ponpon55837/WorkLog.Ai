@@ -1778,8 +1778,11 @@ test.describe("Work Intelligence browser regression", () => {
     const readme = hotspots.getByTestId("hotspot").filter({ hasText: "README.md" });
     await expect(readme).toContainText(ttPattern("graph.sessions"));
     await expect(hotspots).toContainText(tt("graph.barSessionsThatChangedIt"));
-    await readme.getByText(ttPattern("graph.lastSessions")).click();
-    await readme.getByRole("button", { name: "Browser regression fixture session" }).click();
+    await readme.getByRole("button").click();
+    const read = hotspots
+      .getByTestId("hotspot-recent")
+      .getByRole("button", { name: "Browser regression fixture session" });
+    await read.click();
     await expect(sessionPanelOf(page, tt("session.sessionDetails"))).toBeVisible();
     await page.keyboard.press("Escape");
 
@@ -2045,8 +2048,7 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto(`/graph?project=${projectId}`);
     await expect(page.getByRole("heading", { name: tt("nav.workGraph") }).first()).toBeVisible();
 
-    await page.getByRole("button", { name: tt("threads.moreActions") }).click();
-    await page.getByRole("menuitem", { name: tt("threads.findConnection") }).click();
+    await page.getByRole("button", { name: tt("threads.findConnection") }).click();
     const finder = page.getByTestId("graph-path");
     await finder.getByLabel(tt("threads.pathFrom")).selectOption({
       label: tt("graph.nodeKindAndLabel", {
@@ -2641,8 +2643,7 @@ test.describe("Work Intelligence browser regression", () => {
   // Node search and the derived relationships went with the canvas; threads.spec.ts searches the thread list.
   test("explains the relation between two records", async ({ page }) => {
     await page.goto(`/graph?project=${projectId}`);
-    await page.getByRole("button", { name: tt("threads.moreActions") }).click();
-    await page.getByRole("menuitem", { name: tt("threads.findConnection") }).click();
+    await page.getByRole("button", { name: tt("threads.findConnection") }).click();
     const pathSection = page.getByTestId("graph-path");
     await pathSection.getByLabel(tt("threads.pathFrom")).selectOption({
       label: tt("graph.nodeKindAndLabel", {
@@ -2670,7 +2671,10 @@ test.describe("Work Intelligence browser regression", () => {
       .last()
       .click();
     await expect(timeline.getByTestId("timeline-day")).toHaveCount(0);
-    const bar = timeline.getByRole("button", { name: /Browser regression fixture session/ }).first();
+    const bar = timeline
+      .getByTestId("timeline-bar")
+      .and(page.getByRole("button", { name: /Browser regression fixture session/ }))
+      .first();
     await expect(bar).toBeVisible();
     await bar.click();
     const detail = sessionPanelOf(page, tt("session.sessionDetails"));
