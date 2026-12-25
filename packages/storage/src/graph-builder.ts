@@ -14,7 +14,7 @@ import type {
   PartialReason,
   PolicyDecision,
   ProjectRecord,
-  VerificationSummary,
+  SessionVerificationFilter,
 } from "@work-intelligence/core";
 import { COMPLETE, KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
@@ -48,6 +48,7 @@ import {
 } from "./query/link-candidates.js";
 import { PAGE_ANCHORS, withPageAnchors, type PageAnchors } from "./query/page-anchors.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { parseJson } from "./session-record-codecs.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
@@ -94,7 +95,12 @@ interface GraphPosition {
 }
 
 type SessionKey = { id: string; project_id: string; completed_at: string; walk_seq: number };
-type SessionBody = { anchor: number; title: string; changed_files_json: string; verification_json: string | null };
+type SessionBody = {
+  anchor: number;
+  title: string;
+  changed_files_json: string;
+  verification: SessionVerificationFilter;
+};
 type KnowledgeRow = {
   anchor: number;
   id: string;
@@ -200,7 +206,7 @@ const SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
  * resume point; the Knowledge and Evidence after-keys are pairs, bound as parameters for every anchor, so a non-sentinel
  * key goes with one anchor only.
  */
-const SESSION_BODIES_SQL = `SELECT a.pos AS anchor, s.title, s.changed_files_json, s.verification_json
+const SESSION_BODIES_SQL = `SELECT a.pos AS anchor, s.title, s.changed_files_json, ${SESSION_VERIFICATION_SQL("s")} AS verification
   FROM ${PAGE_ANCHORS} a CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = a.id ORDER BY a.pos`;
 const SESSION_KNOWLEDGE_SQL = `SELECT a.pos AS anchor, k.id, k.project_id, k.session_id, k.kind, k.title, k.status,
     k.tags_json, k.updated_at, k.walk_seq
@@ -283,10 +289,6 @@ interface SessionBatch {
   knowledge: AnchoredRows<KnowledgeRow>;
   evidence: AnchoredRows<EvidenceRow>;
   links: AnchoredLinks;
-}
-
-function verificationStatus(json: string | null): string {
-  return parseJson<VerificationSummary | undefined>(json, undefined)?.status ?? "not_supplied";
 }
 
 function projectNode(project: ProjectRecord): GraphNode {
@@ -633,7 +635,7 @@ export class GraphBuilder {
           metadata: {
             completedAt: key.completed_at,
             changedFilesCount: files.length,
-            verification: verificationStatus(body.verification_json),
+            verification: body.verification,
           },
         })
       )
