@@ -97,3 +97,26 @@ export function advancedAtSql(table: ProjectDataTable, now = "?1"): string {
   const rank = rankSql(table);
   return `(SELECT CASE WHEN ${now} > r THEN ${now} ELSE COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', r, '+0.001 seconds'), abs(-9223372036854775808)) END FROM (SELECT ${rank} AS r))`;
 }
+
+/**
+ * A content time at the last instant that can be written has no successor (only a file can bring one), so the edit is
+ * refused and nothing is written.
+ */
+export class SessionContentTimeError extends Error {
+  public readonly code = "conflict";
+
+  public constructor() {
+    super("這筆工作紀錄的內容時間已經是可記錄的最後一刻（來自匯入的檔案），無法再修改；沒有保存任何內容。");
+    this.name = "SessionContentTimeError";
+  }
+}
+
+/** Runs a statement that uses `advancedAtSql` on `sessions`, naming the one failure it has of its own. */
+export function writeContentTime<T>(write: () => T): T {
+  try {
+    return write();
+  } catch (error) {
+    if (error instanceof Error && error.message === "integer overflow") throw new SessionContentTimeError();
+    throw error;
+  }
+}
