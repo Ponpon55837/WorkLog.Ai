@@ -1,6 +1,5 @@
 import type { AgentDisplayState, AgentNextStep, AgentSelfTestOutcome } from "../agents/status.js";
-import { formatMessage, type ShellLocale } from "./i18n.js";
-import type { SetupMessages } from "./setup-i18n.js";
+import { type ShellLocale } from "./i18n.js";
 
 export const SETUP_AGENT_IDS = ["codex", "claude-code"] as const;
 export type SetupAgentId = (typeof SETUP_AGENT_IDS)[number];
@@ -23,8 +22,8 @@ export interface AgentCardView {
   readonly projectHooksNote?: true;
   /** The Agent now reads another folder than the one the last setup wrote; the preview says the same. */
   readonly movedNotice?: string;
-  /** Present while a discontinued plugin is enabled; `configured` = the Agent also has the App's or setup's entries. */
-  readonly plugin?: { readonly commands: string[]; readonly configured: boolean };
+  /** What an enabled plugin needs from the person, as the setup preview says it. */
+  readonly pluginNotice?: readonly string[];
   readonly checkoutDisplay?: string;
   readonly checkoutMissing: boolean;
   readonly detected: boolean;
@@ -108,16 +107,6 @@ export function maskHome(text: string, homeDirectory: string, platform: NodeJS.P
     masked = masked.replace(pattern, "~");
   }
   return masked;
-}
-
-/** The lines a card shows about an enabled plugin. */
-export function agentPluginNotice(card: Pick<AgentCardView, "id" | "plugin">, text: SetupMessages): string[] {
-  if (!card.plugin) return [];
-  const { commands, configured } = card.plugin;
-  // The same layout as setup's preview: a command inside the sentence, several on lines of their own.
-  const listed = commands.length === 1 ? commands[0]! : `\n${commands.join("\n")}\n`;
-  const message = configured ? text.agentsPluginBoth : text.agentsPluginOnly;
-  return [formatMessage(message, { commands: listed }), ...(card.id === "codex" ? [text.agentsPluginCodexTrust] : [])];
 }
 
 export function hasUndiffableFile(preview: Pick<AgentsPreview, "files">): boolean {

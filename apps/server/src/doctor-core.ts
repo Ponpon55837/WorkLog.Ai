@@ -49,9 +49,10 @@ import {
   unknownHookInstallation,
   claudeLocation,
   targetPath,
-  commandList,
   inspectAgentPlugins,
+  inspectAgentRegistrations,
   inspectMovedAgents,
+  sentenceWithCommands,
   type AgentPlugin,
 } from "@work-intelligence/agent-setup";
 import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
@@ -390,24 +391,20 @@ function addMcpRegistrationFinding(
 function addPluginFinding(
   findings: DoctorFinding[],
   title: string,
-  { commands, configured }: AgentPlugin,
+  { enabled, remove, configured, followUps }: AgentPlugin,
   setup: string,
   language: DisplayLanguage,
-  trust = false,
 ): void {
-  if (!commands.length) return;
-  const listed = commandList(commands);
-  const recommendation = configured
-    ? DOCTOR_TEXT.pluginBesideSetupFix[language](listed)
-    : DOCTOR_TEXT.pluginOnlyFix[language](listed, setup);
+  if (!enabled) return;
+  const fix = remove.length
+    ? [sentenceWithCommands(remove, (listed) => DOCTOR_TEXT.pluginFix[language](listed, setup))]
+    : [];
   addFinding(
     findings,
     "warning",
     title,
     configured ? DOCTOR_TEXT.pluginBesideSetup[language]() : DOCTOR_TEXT.pluginOnly[language](),
-    trust
-      ? DOCTOR_TEXT.sentences[language]([recommendation, DOCTOR_TEXT.codexTrustAfterSwitch[language]()])
-      : recommendation,
+    DOCTOR_TEXT.sentences[language]([...fix, ...followUps]),
   );
 }
 
@@ -444,6 +441,18 @@ function inspectAgentConnectionDetails(options: AgentConnectionInspectionOptions
     componentId: AgentSetupFinding["componentId"],
   ): SystemAgentConnections["codex"]["canonicalSkill"] =>
     skillFindings.find((finding) => finding.componentId === componentId)?.state ?? "unreadable";
+  // A working hook is not the App's alone while the discontinued plugin also supplies one.
+  const { registrations } = inspectAgentRegistrations({
+    homeDirectory,
+    repositoryRoot,
+    codexHomeDirectory,
+    claudeConfigDirectory,
+  });
+  const hookSource = (agent: "codex" | "claude-code", hook: HookInstallation): AgentRegistrationSource | null => {
+    if (hook.state !== "installed") return null;
+    const plugin = registrations.some((entry) => entry.agent === agent && entry.source === "plugin");
+    return plugin ? "plugin" : hook.source;
+  };
   return {
     connections: {
       codex: {
@@ -452,7 +461,7 @@ function inspectAgentConnectionDetails(options: AgentConnectionInspectionOptions
         canonicalSkill: skillState("codexSkill"),
         legacySkill: skillState("codexLegacySkill"),
         hook: codexHooks.state,
-        hookSource: codexHooks.state === "installed" ? codexHooks.source : null,
+        hookSource: hookSource("codex", codexHooks),
         hookEvents: hookStatusEvents(codexHooks),
       },
       claudeCode: {
@@ -460,7 +469,7 @@ function inspectAgentConnectionDetails(options: AgentConnectionInspectionOptions
         mcpSource: claudeMcp.source,
         skill: skillState("claudeSkill"),
         hook: claudeHooks.state,
-        hookSource: claudeHooks.source,
+        hookSource: hookSource("claude-code", claudeHooks),
         hookEvents: hookStatusEvents(claudeHooks),
       },
     },
@@ -1194,6 +1203,7 @@ export async function collectDoctorFindings(
     repositoryRoot,
     ...claude,
     ...(codexHome ? { codexHomeDirectory: codexHome } : {}),
+    language,
   });
   const moved = inspectMovedAgents({
     homeDirectory,
@@ -1209,7 +1219,7 @@ export async function collectDoctorFindings(
     const notice = moved[agent];
     if (notice) addFinding(findings, "warning", DOCTOR_TEXT.movedTitle[language](name), notice);
   }
-  const claudePlugin = plugins["claude-code"].commands.length > 0;
+  const claudePlugin = plugins["claude-code"].enabled;
   addPluginFinding(findings, "Claude Code plugin", plugins["claude-code"], cmd("setup:agents"), language);
   if (!(claudePlugin && claudeMcp === "missing")) {
     addMcpRegistrationFinding(
@@ -1222,8 +1232,8 @@ export async function collectDoctorFindings(
       language,
     );
   }
-  const codexPlugin = plugins.codex.commands.length > 0;
-  addPluginFinding(findings, "Codex plugin", plugins.codex, cmd("setup:agents"), language, true);
+  const codexPlugin = plugins.codex.enabled;
+  addPluginFinding(findings, "Codex plugin", plugins.codex, cmd("setup:agents"), language);
   if (!(codexPlugin && codexMcp === "missing")) {
     addMcpRegistrationFinding(
       findings,

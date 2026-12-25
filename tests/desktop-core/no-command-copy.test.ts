@@ -1,8 +1,10 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { inspectAgentPlugins } from "../../packages/agent-setup/dist/index.js";
 import * as desktopCore from "../../packages/desktop-core/src/index.js";
 import {
   describeLegacyDisableSteps,
@@ -29,13 +31,6 @@ const FORBIDDEN: readonly { readonly name: string; readonly pattern: RegExp }[] 
   { name: "run-a-command instruction", pattern: TYPE_A_COMMAND },
   { name: "shell command shape", pattern: SHELL_SHAPE },
 ];
-
-// Removing the discontinued plugin can only be done in the Agent's own command line, and the App never does it itself.
-const PLUGIN_REMOVAL = "plugin removal: the person removes their own plugin, the App does not change it";
-const ALLOWED: ReadonlyMap<string, string> = new Map([
-  [setupMessages("zh-TW").agentsPluginOnly, PLUGIN_REMOVAL],
-  [setupMessages("en").agentsPluginOnly, PLUGIN_REMOVAL],
-]);
 
 interface Found {
   readonly where: string;
@@ -199,7 +194,6 @@ function rendererStrings(): { found: Found[]; files: number } {
 function violations(strings: readonly Found[]): string[] {
   const hits: string[] = [];
   for (const { where, text } of strings) {
-    if (ALLOWED.has(text)) continue;
     for (const { name, pattern } of FORBIDDEN) {
       if (pattern.test(text)) hits.push(`${where} [${name}]: ${text}`);
     }
@@ -282,6 +276,38 @@ describe("no command copy in the desktop App (M-15)", () => {
       expect(text, where).not.toMatch(/schtasks|launchctl|systemctl|taskkill|Remove-Item|\/(?:TN|PID|F)\b/i);
     }
   });
+
+  // Removing the discontinued plugin can only be done in the Agent's own command line, and the App never does it
+  // itself. These sentences are not dictionary strings, so they are checked as the card shows them, commands filled in.
+  it.each(["zh-TW", "en-US"] as const)(
+    "the plugin notice gives only the plugin's own removal commands (%s)",
+    (language) => {
+      const home = mkdtempSync(path.join(tmpdir(), "wi-no-command-"));
+      try {
+        mkdirSync(path.join(home, ".claude"));
+        mkdirSync(path.join(home, ".codex"));
+        for (const keys of [["a"], ["a", "b"]]) {
+          const named = keys.map((market) => `work-intelligence@${market}`);
+          writeFileSync(
+            path.join(home, ".claude", "settings.json"),
+            JSON.stringify({ enabledPlugins: Object.fromEntries(named.map((key) => [key, true])) }),
+          );
+          writeFileSync(path.join(home, ".codex", "config.toml"), named.map((key) => `[plugins."${key}"]\n`).join(""));
+          const plugins = inspectAgentPlugins({ homeDirectory: home, repositoryRoot: home, language });
+          const shown = [...plugins["claude-code"].notice, ...plugins.codex.notice].join("\n");
+          const command = /(?:claude plugin (?:uninstall|disable)|codex plugin remove) work-intelligence@[ab]|\/hooks/g;
+
+          expect(shown.match(command)).toHaveLength(keys.length * 3 + 1);
+          expect(shown).not.toContain("{");
+          const prose = shown.replace(command, "");
+          expect(PACKAGE_RUNNER.test(prose) || /\bnode\b|--[a-z]/.test(prose)).toBe(false);
+          for (const line of shown.split("\n")) expect(line).not.toMatch(/^[，。,.]/);
+        }
+      } finally {
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("the patterns do recognise the copy this guard exists for", () => {
     const bad = [

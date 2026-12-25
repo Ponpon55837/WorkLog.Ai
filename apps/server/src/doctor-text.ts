@@ -508,21 +508,13 @@ export const DOCTOR_TEXT = {
     "en-US": () =>
       "The enabled work-intelligence plugin is discontinued. Whether its MCP, skill and hooks still load cannot be confirmed.",
   },
-  pluginOnlyFix: {
+  pluginFix: {
     "zh-TW": (commands: string, setup: string) => `執行 ${commands}，再用桌面 App 或 ${setup} 設定。`,
     "en-US": (commands: string, setup: string) => `Run ${commands}, then set up with the desktop App or ${setup}.`,
   },
   pluginBesideSetup: {
     "zh-TW": () => "plugin 與全域設定重複。",
     "en-US": () => "The plugin duplicates the global configuration.",
-  },
-  pluginBesideSetupFix: {
-    "zh-TW": (commands: string) => `請移除 plugin（${commands}），保留全域設定。`,
-    "en-US": (commands: string) => `Remove the plugin (${commands}) and keep the global configuration.`,
-  },
-  codexTrustAfterSwitch: {
-    "zh-TW": () => "換過去後，請在 Codex 執行 /hooks 信任一次。",
-    "en-US": () => "After switching, run /hooks in Codex and trust the hooks once.",
   },
   claudeMcpFix: {
     "zh-TW": () => "依 docs/agent-setup.md 以 user scope 註冊 work-intelligence。",

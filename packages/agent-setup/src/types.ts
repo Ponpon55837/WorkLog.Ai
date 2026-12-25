@@ -93,6 +93,8 @@ export interface AgentSetupAdoptedRegistration {
   effectiveDatabase?: string;
 }
 
+export const AGENT_NAMES = { "claude-code": "Claude Code", codex: "Codex" } as const;
+
 /** What is written or left as one: a skill file each, and an Agent's MCP registration together with its hooks. */
 export type AgentSetupUnitId = "codexSkill" | "codexLegacySkill" | "claudeSkill" | "codex" | "claude-code";
 

@@ -3,7 +3,14 @@ import { isAbsolute, join } from "node:path";
 import { JSON_OBJECT, comparablePath, displayPath } from "./files.js";
 import { MANIFEST_FILENAME } from "./constants.js";
 import { codexOwnedValuesOf, codexServer, parseTomlDocument } from "./toml.js";
-import type { AgentSetupComponentId, CodexMcpRecord, HookComponentId, ManagedEntry, SetupManifest } from "./types.js";
+import {
+  AGENT_NAMES,
+  type AgentSetupComponentId,
+  type CodexMcpRecord,
+  type HookComponentId,
+  type ManagedEntry,
+  type SetupManifest,
+} from "./types.js";
 import { SETUP_TEXT } from "./setup-text.js";
 
 const HOOK_COMPONENT_IDS: ReadonlySet<AgentSetupComponentId> = new Set<HookComponentId>([
@@ -144,7 +151,7 @@ export function movedAgentNotices(
     movedAgents(recordLocation(record, homeDirectory), locationsOf(now)).map(({ agent, from, to }) => [
       agent,
       SETUP_TEXT.locationMoved[language]({
-        agent: agent === "codex" ? "Codex" : "Claude Code",
+        agent: AGENT_NAMES[agent],
         from: displayPath(from, homeDirectory),
         to: displayPath(to, homeDirectory),
       }),

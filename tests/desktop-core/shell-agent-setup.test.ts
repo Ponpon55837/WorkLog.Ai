@@ -237,16 +237,12 @@ describe("Agent hook texts", () => {
       for (const text of [
         setup.agentsAdoptInstead,
         setup.agentsNotAdoptable,
-        setup.agentsPluginOnly,
-        setup.agentsPluginBoth,
         setup.agentsDuplicateOldHook,
         setup.agentsProjectHooksNote,
       ]) {
         expect(text).not.toMatch(/pnpm|\bnode\b|`|--dir/);
       }
     }
-    expect(zhSetup.agentsPluginBoth).toContain("plugin");
-    expect(enSetup.agentsPluginBoth).toContain("plugin");
   });
 
   it("defines the same hook keys in both setup locales", () => {

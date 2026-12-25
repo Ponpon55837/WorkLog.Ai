@@ -207,8 +207,8 @@ describe("Agent setup", () => {
     const plan = createAgentSetupPlan(fixture.options);
 
     expect(allConflicts(plan)).toEqual([]);
-    expect(plan.actions.join("\n")).toContain("Claude Code 仍啟用已停止提供的 plugin，這次不寫入它的設定");
-    expect(plan.actions.join("\n")).not.toContain("Codex 仍啟用");
+    expect(plan.actions.join("\n")).toContain("claude plugin uninstall work-intelligence@synthetic-market");
+    expect(plan.actions.join("\n")).not.toContain("codex plugin");
     const touched = plan.mutations.map((mutation) => mutation.path);
     expect(touched).not.toContain(fixture.paths.claudeSkill);
     expect(touched).not.toContain(fixture.paths.claudeJson);
@@ -225,8 +225,8 @@ describe("Agent setup", () => {
     const plan = createAgentSetupPlan(fixture.options);
 
     expect(allConflicts(plan)).toEqual([]);
-    expect(plan.actions.join("\n")).toContain("Codex 仍啟用已停止提供的 plugin，這次不寫入它的設定");
-    expect(plan.actions.join("\n")).not.toContain("Claude Code 仍啟用");
+    expect(plan.actions.join("\n")).toContain("codex plugin remove work-intelligence@synthetic-market");
+    expect(plan.actions.join("\n")).not.toContain("claude plugin");
     const touched = plan.mutations.map((mutation) => mutation.path);
     expect(touched).not.toContain(fixture.paths.codexSkill);
     expect(touched).not.toContain(fixture.paths.codexLegacySkill);

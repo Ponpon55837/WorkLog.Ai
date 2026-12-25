@@ -8,12 +8,7 @@ import type {
   SetupAgentId,
 } from "@work-intelligence/desktop-core";
 // The renderer bundle may only take values from browser-safe subpaths; the package root pulls in Node modules.
-import {
-  agentPluginNotice,
-  canApplyPreview,
-  hasUndiffableFile,
-  isFileOpen,
-} from "@work-intelligence/desktop-core/shell/agents-state";
+import { canApplyPreview, hasUndiffableFile, isFileOpen } from "@work-intelligence/desktop-core/shell/agents-state";
 import { agentRemoveMessages, agentsResultMessage } from "@work-intelligence/desktop-core/shell/agent-remove-i18n";
 import { formatMessage, shellMessages } from "@work-intelligence/desktop-core/shell/i18n";
 import { setupMessages, type SetupMessages } from "@work-intelligence/desktop-core/shell/setup-i18n";
@@ -91,7 +86,7 @@ function agentCard(
   if (card.duplicateOldHook) body.append(hint(text.agentsDuplicateOldHook));
   if (card.projectHooksNote) body.append(hint(text.agentsProjectHooksNote));
   if (card.movedNotice) body.append(hint(card.movedNotice));
-  for (const line of agentPluginNotice(card, text)) {
+  for (const line of card.pluginNotice ?? []) {
     const notice = hint(line);
     notice.classList.add("commands");
     body.append(notice);

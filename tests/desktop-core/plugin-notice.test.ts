@@ -3,17 +3,19 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  agentPluginNotice,
   agentsResultMessage,
   InMemoryOperationJournalStore,
   launcherShimPath,
   OperationCoordinator,
   OperationJournal,
-  setupMessages,
   type SetupAgentId,
   type ShellLocale,
 } from "../../packages/desktop-core/dist/index.js";
-import { applyAgentSetupPlan, createAgentSetupPlan } from "../../packages/agent-setup/dist/index.js";
+import {
+  applyAgentSetupPlan,
+  createAgentSetupPlan,
+  inspectAgentRegistrations,
+} from "../../packages/agent-setup/dist/index.js";
 import { createAgentsPage, type AgentsPage } from "../../apps/desktop/src/main/agents.js";
 import { collectDoctorFindings } from "../../apps/server/src/doctor-core.js";
 import type { UserServiceStatus } from "../../packages/core/src/index.js";
@@ -24,6 +26,11 @@ import type { UserServiceStatus } from "../../packages/core/src/index.js";
  */
 const KEY = "work-intelligence@worklog-ai";
 const SECOND_KEY = "work-intelligence@another";
+const TWICE = "plugin 和 App 的設定同時存在，工具或提醒會重複。";
+const stopped = (commands: string) =>
+  `Work Intelligence 已停止提供 plugin，舊 plugin 不會再更新。請在終端機執行 ${commands}，再回到這裡按一次「預覽變更」，照預覽的內容套用。App 不會改動你的 plugin。`;
+const notFound = (commands: string) => `如果終端機說找不到這個 plugin，改執行 ${commands}。`;
+
 const AGENTS = {
   "claude-code": { name: "Claude Code", remove: "claude plugin uninstall", trust: "" },
   codex: { name: "Codex", remove: "codex plugin remove", trust: "換過去後，請在 Codex 執行 /hooks 信任一次。" },
@@ -93,13 +100,46 @@ function setPlugins(agent: SetupAgentId, keys: readonly string[], enabled = true
   mkdirSync(dirname(file), { recursive: true });
   const existing = existsSync(file) ? readFileSync(file, "utf8") : "";
   if (agent === "codex") {
+    removePlugins(agent);
     const tables = keys.map((key) => `\n[plugins."${key}"]\nenabled = ${enabled}\n`).join("");
-    writeFileSync(file, existing + tables);
+    writeFileSync(file, (existsSync(file) ? readFileSync(file, "utf8") : "") + tables);
     return;
   }
   const settings = JSON.parse(existing || "{}") as Record<string, unknown>;
   settings.enabledPlugins = Object.fromEntries(keys.map((key) => [key, enabled]));
   writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
+}
+
+function removePlugins(agent: SetupAgentId): void {
+  const file = pluginFile(agent);
+  if (!existsSync(file)) return;
+  const text = readFileSync(file, "utf8");
+  if (agent === "codex") {
+    writeFileSync(file, text.replace(/\n\[plugins\.[^\n]*\n[^\n]*\n/g, ""));
+    return;
+  }
+  const settings = JSON.parse(text) as Record<string, unknown>;
+  delete settings.enabledPlugins;
+  writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
+}
+
+function writeHandWrittenMcp(agent: SetupAgentId): void {
+  const server = { command: launcherShimPath(runtimeRoot, process.platform), args: ["mcp"] };
+  if (agent === "codex") {
+    writeFileSync(
+      pluginFile(agent),
+      `[mcp_servers.work-intelligence]\ncommand = ${JSON.stringify(server.command)}\nargs = ["mcp"]\n`,
+    );
+    return;
+  }
+  writeFileSync(join(home, ".claude.json"), `${JSON.stringify({ mcpServers: { "work-intelligence": server } })}\n`);
+}
+
+/** What the Agent would see: registered servers and finalize Stop hooks, a plugin's own included. */
+function toolAndReminderCounts(agent: SetupAgentId): { tools: number; reminders: number } {
+  const { registrations } = inspectAgentRegistrations({ homeDirectory: home, repositoryRoot: home });
+  const count = (kind: string) => registrations.filter((entry) => entry.agent === agent && entry.kind === kind).length;
+  return { tools: count("mcp"), reminders: count("hook") };
 }
 
 /** The plugin's own part of the file, whatever else is written around it. */
@@ -136,7 +176,7 @@ async function surfaces(agent: SetupAgentId) {
   await page.preview(false, [agent]);
   const preview = page.snapshot().preview!;
   return {
-    card: agentPluginNotice(card, setupMessages("zh-TW")),
+    card: card.pluginNotice ?? [],
     preview: preview.notes ?? [],
     files: preview.files.map((file) => file.display),
     doctor: await doctor(agent),
@@ -147,47 +187,45 @@ async function surfaces(agent: SetupAgentId) {
 describe.each(["claude-code", "codex"] as const)("the discontinued plugin of %s", (agent) => {
   const { name, remove, trust } = AGENTS[agent];
   const command = `${remove} ${KEY}`;
-  const extra = trust ? [trust] : [];
+  const disable = agent === "claude-code" ? [notFound(`claude plugin disable ${KEY}`)] : [];
+  const extra = [...disable, ...(trust ? [trust] : [])];
 
   it("plugin only: says to remove it and writes nothing for that Agent", async () => {
     setPlugins(agent, [KEY]);
     const before = readFileSync(pluginFile(agent));
     const seen = await surfaces(agent);
 
-    expect(seen.card).toEqual([
-      `Work Intelligence 已停止提供 plugin，舊 plugin 不會再更新。請在終端機執行 ${command}，再回到這裡按「預覽變更」與「套用變更」。App 不會改動你的 plugin。`,
-      ...extra,
-    ]);
-    expect(seen.preview).toEqual([
-      `${name} 仍啟用已停止提供的 plugin，這次不寫入它的設定。請先執行 ${command}，再重新預覽。`,
-      ...extra,
-    ]);
+    expect(seen.card).toEqual([stopped(command), ...extra]);
+    expect(seen.preview).toEqual(seen.card);
     expect(seen.files).toEqual([]);
     expect(seen.doctor).toMatchObject({
       severity: "warning",
       detail: "已啟用的 work-intelligence plugin 已停止提供。無法確認它的 MCP、skill 與 hook 是否還能載入。",
-      recommendation: `執行 ${command}，再用桌面 App 或 pnpm setup:agents 設定。${trust}`,
+      recommendation: `執行 ${command}，再用桌面 App 或 pnpm setup:agents 設定。${disable.join("")}${trust}`,
     });
     await seen.apply();
     expect(readFileSync(pluginFile(agent))).toEqual(before);
   });
 
-  it("plugin and the App's settings: says to remove the plugin and keep the settings", async () => {
+  it("plugin and the App's settings: also says that both are in place", async () => {
     await setUpWithTheApp(agent);
     setPlugins(agent, [KEY]);
     const before = readFileSync(pluginFile(agent));
     const seen = await surfaces(agent);
 
-    expect(seen.card).toEqual([
-      `plugin 與 App 的設定同時存在，工具或提醒會重複。plugin 已停止提供，請執行 ${command}；App 的設定保留，不必重做。`,
-      ...extra,
-    ]);
-    expect(seen.preview).toEqual([`不需要變更 App 的設定；只要移除 plugin：${command}`, ...extra]);
+    expect(seen.card).toEqual([TWICE + stopped(command), ...extra]);
+    // Both Agents name the same owner of the tools when the App's entry and the plugin are both there.
+    expect(
+      newPage()
+        .snapshot()
+        .cards.find((entry) => entry.id === agent)!.mcp,
+    ).toBe("desktop-managed");
+    expect(seen.preview).toEqual(seen.card);
     expect(seen.files).toEqual([]);
     expect(seen.doctor).toMatchObject({
       severity: "warning",
       detail: "plugin 與全域設定重複。",
-      recommendation: `請移除 plugin（${command}），保留全域設定。${trust}`,
+      recommendation: `執行 ${command}，再用桌面 App 或 pnpm setup:agents 設定。${disable.join("")}${trust}`,
     });
     await seen.apply();
     expect(readFileSync(pluginFile(agent))).toEqual(before);
@@ -209,14 +247,57 @@ describe.each(["claude-code", "codex"] as const)("the discontinued plugin of %s"
     expect(pluginState(agent)).toBe(before);
   });
 
-  it("gives one command for each enabled key, taken from the configuration", async () => {
+  it("gives one command for each enabled key, and starts no line with the sentence's comma", async () => {
     setPlugins(agent, [KEY, SECOND_KEY]);
     const seen = await surfaces(agent);
     const commands = `\n${remove} ${KEY}\n${remove} ${SECOND_KEY}\n`;
 
-    expect(seen.card[0]).toContain(`請在終端機執行 ${commands}，`);
-    expect(seen.preview[0]).toContain(commands);
-    expect(seen.doctor?.recommendation).toContain(commands);
+    expect(seen.card[0]).toContain(`請在終端機執行 ${commands}再回到這裡`);
+    expect(seen.preview).toEqual(seen.card);
+    expect(seen.doctor?.recommendation).toContain(`執行 ${commands}再用桌面 App`);
+    for (const line of [...seen.card, seen.doctor!.recommendation!].join("\n").split("\n")) {
+      expect(line).not.toMatch(/^[，。,.]/);
+    }
+  });
+
+  it("gives no command for a key that cannot be pasted into a terminal, and says where to turn it off", async () => {
+    setPlugins(agent, ["work-intelligence@a; rm -rf x"]);
+    const seen = await surfaces(agent);
+    const file = agent === "codex" ? "~/.codex/config.toml" : "~/.claude/settings.json";
+
+    expect(seen.card).toEqual([
+      `${name} 仍啟用已停止提供的 plugin，名稱含有不能直接貼到終端機的字元。請打開 ${file}，把它停用，再按一次預覽。`,
+      ...(trust ? [trust] : []),
+    ]);
+    expect(seen.preview).toEqual(seen.card);
+    expect(seen.files).toEqual([]);
+    expect(seen.doctor?.recommendation).not.toContain("rm -rf");
+  });
+
+  it("leaves one set of tools and reminders after doing what the card says, beside a hand-written entry", async () => {
+    // Only the MCP entry is there, written by hand: the plugin was providing the reminders.
+    writeHandWrittenMcp(agent);
+    setPlugins(agent, [KEY]);
+    expect((await surfaces(agent)).card[0]).toContain("再回到這裡按一次「預覽變更」");
+
+    removePlugins(agent);
+    const page = newPage();
+    await page.preview(false, [agent]);
+    await page.apply(page.snapshot().preview!.id);
+
+    expect(toolAndReminderCounts(agent)).toEqual({ tools: 1, reminders: 1 });
+  });
+
+  it("leaves one set after the plugin is disabled instead, when it cannot be uninstalled", async () => {
+    await setUpWithTheApp(agent);
+    setPlugins(agent, [KEY]);
+    setPlugins(agent, [KEY], false);
+    const page = newPage();
+    await page.preview(false, [agent]);
+    if (page.snapshot().preview!.files.length > 0) await page.apply(page.snapshot().preview!.id);
+
+    expect(toolAndReminderCounts(agent)).toEqual({ tools: 1, reminders: 1 });
+    expect((await surfaces(agent)).card).toEqual([]);
   });
 });
 

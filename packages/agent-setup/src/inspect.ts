@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { JSON_OBJECT, readRegularFile } from "./files.js";
+import { JSON_OBJECT, displayPath, readRegularFile } from "./files.js";
 import {
   classifyHookCommand,
   classifyMcpRegistration,
@@ -12,13 +12,16 @@ import { manifestPath, movedAgentNotices, parseManifest } from "./manifest.js";
 import { normalizePlanOptions, resolvedFolders, targetPath } from "./paths.js";
 import { inspectCodexHooksFeature } from "./plan.js";
 import {
+  claudePluginCommands,
   claudePluginEnabled,
-  claudePluginRemoveCommands,
+  codexPluginCommands,
   codexPluginEnabled,
-  codexPluginRemoveCommands,
+  sentenceWithCommands,
+  type PluginCommands,
 } from "./plugins.js";
+import { SETUP_TEXT } from "./setup-text.js";
 import { codexServer, parseTomlDocument } from "./toml.js";
-import type { AgentSetupPlanOptions } from "./types.js";
+import { AGENT_NAMES, type AgentSetupPlanOptions } from "./types.js";
 
 export type AgentId = "codex" | "claude-code" | "claude-desktop";
 
@@ -151,12 +154,13 @@ export function inspectAgentRegistrations(options: AgentInspectOptions): AgentRe
   const codexToml = codexConfig.bytes ? parseTomlDocument(codexConfig.bytes.toString("utf8")) : undefined;
   if (codexConfig.bytes && !codexToml) unreadable.push(codexConfigPath);
   if (codexToml) {
+    const server = codexServer(codexToml);
+    if (server !== undefined) add("codex", "mcp", classifyMcpEntry(server, options), codexConfigPath);
+    // After the Agent's own entry, as for Claude Code, so both name the same owner when there are two.
     if (codexPluginEnabled(codexToml)) {
       add("codex", "mcp", "plugin", codexConfigPath);
       add("codex", "hook", "plugin", codexConfigPath);
     }
-    const server = codexServer(codexToml);
-    if (server !== undefined) add("codex", "mcp", classifyMcpEntry(server, options), codexConfigPath);
   }
   const codexHooksPath = targetPath("codexStopHook", normalized);
   addHooks("codex", codexHooksPath, readJsonObject(codexHooksPath));
@@ -190,23 +194,55 @@ export function inspectAgentRegistrations(options: AgentInspectOptions): AgentRe
 }
 
 export interface AgentPlugin {
-  /** The commands that remove the enabled plugin; none when there is no enabled plugin. */
-  commands: string[];
+  enabled: boolean;
+  /** The commands that remove it; none when no enabled key can be typed. */
+  remove: string[];
   /** The Agent's own files also register Work Intelligence, as the App or setup does. */
   configured: boolean;
+  /** The sentences that go after how to remove it. */
+  followUps: string[];
+  /** What the card and the setup preview say; empty without an enabled plugin. */
+  notice: string[];
 }
 
-/** The two facts the card, the setup preview and doctor word their plugin notice from. */
-export function inspectAgentPlugins(options: AgentInspectOptions): Record<"claude-code" | "codex", AgentPlugin> {
+/** What the card, the setup preview and doctor word their plugin notice from. */
+export function inspectAgentPlugins(options: AgentSetupPlanOptions): Record<"claude-code" | "codex", AgentPlugin> {
   const normalized = normalizePlanOptions(options);
+  const { homeDirectory } = normalized;
+  const language = options.language ?? "zh-TW";
   const { registrations } = inspectAgentRegistrations(options);
-  const plugin = (agent: AgentId, commands: string[]): AgentPlugin => ({
-    commands,
-    configured: registrations.some((entry) => entry.agent === agent && entry.source !== "plugin"),
-  });
+  const plugin = (agent: "claude-code" | "codex", commands: PluginCommands): AgentPlugin => {
+    const configured = registrations.some((entry) => entry.agent === agent && entry.source !== "plugin");
+    const enabled = commands.remove.length > 0 || commands.turnOffIn !== undefined;
+    const followUps: string[] = [];
+    if (commands.remove.length && commands.disable.length) {
+      followUps.push(
+        sentenceWithCommands(commands.disable, (listed) => SETUP_TEXT.pluginNotFound[language]({ commands: listed })),
+      );
+    }
+    if (commands.turnOffIn !== undefined) {
+      const path = displayPath(commands.turnOffIn, homeDirectory);
+      followUps.push(SETUP_TEXT.pluginTurnOff[language]({ agent: AGENT_NAMES[agent], path }));
+    }
+    if (enabled && agent === "codex") followUps.push(SETUP_TEXT.codexTrustAfterSwitch[language]());
+    const stopped = commands.remove.length
+      ? [
+          sentenceWithCommands(commands.remove, (listed) =>
+            SETUP_TEXT.pluginStopped[language]({ commands: listed, both: configured }),
+          ),
+        ]
+      : [];
+    return {
+      enabled,
+      remove: commands.remove,
+      configured,
+      followUps,
+      notice: [...stopped, ...followUps],
+    };
+  };
   return {
-    "claude-code": plugin("claude-code", claudePluginRemoveCommands(normalized.claudeConfigDirectory!)),
-    codex: plugin("codex", codexPluginRemoveCommands(normalized.codexHomeDirectory!)),
+    "claude-code": plugin("claude-code", claudePluginCommands(normalized.claudeConfigDirectory!)),
+    codex: plugin("codex", codexPluginCommands(normalized.codexHomeDirectory!)),
   };
 }
 

@@ -27,8 +27,9 @@ interface Params {
   manifestLabel: void;
   claudeCompactHookLabel: void;
   codexCompactHookLabel: void;
-  pluginOnly: { agent: string; commands: string };
-  pluginBesideSetup: { commands: string };
+  pluginStopped: { commands: string; both: boolean };
+  pluginNotFound: { commands: string };
+  pluginTurnOff: { agent: string; path: string };
   codexTrustAfterSwitch: void;
   skillSourceMissing: { path: string };
   skillDiffers: { path: string };
@@ -246,15 +247,21 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
     "zh-TW": () => "Codex SessionStart（compact）hook",
     "en-US": () => "Codex SessionStart (compact) hook",
   },
-  pluginOnly: {
-    "zh-TW": ({ agent, commands }) =>
-      `${agent} 仍啟用已停止提供的 plugin，這次不寫入它的設定。請先執行 ${commands}，再重新預覽。`,
-    "en-US": ({ agent, commands }) =>
-      `${agent} still has the discontinued plugin enabled, so nothing is written for it this time. Run ${commands} first, then preview again.`,
+  pluginStopped: {
+    "zh-TW": ({ commands, both }) =>
+      `${both ? "plugin 和 App 的設定同時存在，工具或提醒會重複。" : ""}Work Intelligence 已停止提供 plugin，舊 plugin 不會再更新。請在終端機執行 ${commands}，再回到這裡按一次「預覽變更」，照預覽的內容套用。App 不會改動你的 plugin。`,
+    "en-US": ({ commands, both }) =>
+      `${both ? "Both the plugin and the App's settings are in place, so tools or reminders appear twice. " : ""}Work Intelligence no longer provides the plugin, and the old one gets no updates. Run ${commands} in a terminal, then come back and press "Preview changes" once more and apply what it shows. The App does not change your plugin.`,
   },
-  pluginBesideSetup: {
-    "zh-TW": ({ commands }) => `不需要變更 App 的設定；只要移除 plugin：${commands}`,
-    "en-US": ({ commands }) => `The App's settings need no change; just remove the plugin: ${commands}`,
+  pluginNotFound: {
+    "zh-TW": ({ commands }) => `如果終端機說找不到這個 plugin，改執行 ${commands}。`,
+    "en-US": ({ commands }) => `If the terminal says the plugin is not found, run ${commands} instead.`,
+  },
+  pluginTurnOff: {
+    "zh-TW": ({ agent, path }) =>
+      `${agent} 仍啟用已停止提供的 plugin，名稱含有不能直接貼到終端機的字元。請打開 ${path}，把它停用，再按一次預覽。`,
+    "en-US": ({ agent, path }) =>
+      `${agent} still has the discontinued plugin enabled, and its name has characters that cannot be pasted into a terminal as they are. Open ${path}, turn it off there, then preview again.`,
   },
   codexTrustAfterSwitch: {
     "zh-TW": () => "換過去後，請在 Codex 執行 /hooks 信任一次。",

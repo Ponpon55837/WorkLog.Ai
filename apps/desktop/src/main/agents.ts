@@ -227,7 +227,8 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     })();
     const plugins = (() => {
       try {
-        return inspectAgentPlugins({ homeDirectory: home, ...claude, repositoryRoot: home, platform });
+        const language = displayLanguageOf(state.locale);
+        return inspectAgentPlugins({ homeDirectory: home, ...claude, repositoryRoot: home, platform, language });
       } catch {
         return undefined;
       }
@@ -279,7 +280,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
           ? { projectHooksNote: true as const }
           : {}),
         ...(hookInstallation ? { hookState: hookInstallation.state, hookSource: hookInstallation.source } : {}),
-        ...(plugin?.commands.length ? { plugin } : {}),
+        ...(plugin?.notice.length ? { pluginNotice: plugin.notice.map(show) } : {}),
         ...(movedNotice ? { movedNotice: show(movedNotice) } : {}),
         ...(firstRoot ? { checkoutDisplay: show(firstRoot) } : {}),
         detected: isDetected(id),

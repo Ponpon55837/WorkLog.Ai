@@ -1168,7 +1168,7 @@ describe("pnpm doctor read-only checks", () => {
       });
     });
 
-    it("asks to remove the plugin and keep the global hooks, wherever they point", async () => {
+    it("asks to remove the plugin and set up again, never to edit the global hooks", async () => {
       const home = agentHome();
       const shim = join(home.directory, "app", "bin", "work-intelligence-launcher");
       const script = resolve(home.repositoryRoot, "apps/mcp/dist/codex-finalize-reminder.js");
@@ -1200,7 +1200,8 @@ describe("pnpm doctor read-only checks", () => {
         const recommendation = await recommendationFor(command);
         expect(recommendation).toContain("codex plugin remove work-intelligence@fixture");
         expect(recommendation).not.toContain("codex-finalize-reminder.js");
-        expect(recommendation).not.toContain("setup:agents");
+        // What the plugin was the only one to provide still has to be set up, so the fix says so here too.
+        expect(recommendation).toContain("setup:agents");
       }
     });
   });
@@ -1442,6 +1443,25 @@ describe("pnpm doctor read-only checks", () => {
       });
       expect(findings.find((finding) => finding.title === "Codex 全域 hook")).toMatchObject({ severity: "ok" });
     });
+
+    it.each(["codex", "claudeCode"] as const)(
+      "never shows %s's hooks as the App's while the discontinued plugin is still enabled",
+      (agent) => {
+        const home = agentHome();
+        const claudeHooks = launcherHooks(home.shim, "claude-finalize-reminder", false);
+        home.writeClaude(claudeHooks);
+        home.writeCodexHooks(launcherHooks(home.shim, "codex-finalize-reminder", true));
+        const before = inspectAgentConnections(home.options)[agent];
+        expect([before.hook, before.hookSource]).toEqual(["installed", "app"]);
+
+        if (agent === "codex") {
+          writeFileSync(join(home.codexHomeDirectory, "config.toml"), '[plugins."work-intelligence@fixture"]\n');
+        } else {
+          home.writeClaude({ ...claudeHooks, enabledPlugins: { "work-intelligence@fixture": true } });
+        }
+        expect(inspectAgentConnections(home.options)[agent].hookSource).toBe("plugin");
+      },
+    );
 
     it("keeps a checkout hook that works installed when the App's resources are another checkout", async () => {
       const home = agentHome();

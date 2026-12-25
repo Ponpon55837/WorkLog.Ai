@@ -44,7 +44,6 @@ import {
   setEntry,
 } from "./manifest.js";
 import { normalizePlanOptions, resolvedFolders, targetPath } from "./paths.js";
-import { commandList } from "./plugins.js";
 import { SETUP_TEXT } from "./setup-text.js";
 import { codexHooksFeatureFromToml, codexWorkIntelligenceServer } from "./toml.js";
 import type {
@@ -441,8 +440,6 @@ function planCodexUnit(
   );
 }
 
-const AGENT_NAMES = { "claude-code": "Claude Code", codex: "Codex" } as const;
-
 /** @internal test-only */
 export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
   const { language } = options;
@@ -518,8 +515,8 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
   }
   // An enabled plugin already provides MCP, skill and hooks for that Agent; registering them again would duplicate them.
   const plugins = inspectAgentPlugins(options);
-  const claudePlugin = plugins["claude-code"].commands.length > 0;
-  const codexPlugin = plugins.codex.commands.length > 0;
+  const claudePlugin = plugins["claude-code"].enabled;
+  const codexPlugin = plugins.codex.enabled;
   // An unselected Agent's files are not even read, so a conflict there never blocks the other Agent.
   const selected = new Set(options.agents ?? ["codex", "claude-code"]);
   const skipClaude = !selected.has("claude-code") || (claudePlugin && !moved["claude-code"]);
@@ -529,17 +526,9 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     planUnit(plan, homeDirectory, components, id, reason ? (draft) => addConflict(draft, reason) : build);
   };
   for (const agent of ["claude-code", "codex"] as const) {
-    const { commands, configured } = plugins[agent];
-    if (!commands.length || !selected.has(agent)) continue;
-    const listed = commandList(commands);
-    const said = [
-      configured
-        ? SETUP_TEXT.pluginBesideSetup[language]({ commands: listed })
-        : SETUP_TEXT.pluginOnly[language]({ agent: AGENT_NAMES[agent], commands: listed }),
-      ...(agent === "codex" ? [SETUP_TEXT.codexTrustAfterSwitch[language]()] : []),
-    ];
-    plan.actions.push(...said);
-    plan.notes.push(...said);
+    if (!selected.has(agent)) continue;
+    plan.actions.push(...plugins[agent].notice);
+    plan.notes.push(...plugins[agent].notice);
   }
   const sourcePath = launcherTarget?.skillSourcePath ?? join(repositoryRoot, SKILL_SOURCE_RELATIVE_PATH);
   const sourceFile = readRegularFile(sourcePath);

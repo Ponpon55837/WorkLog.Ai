@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -181,8 +181,20 @@ describe("Codex trust state left behind by a removed plugin", () => {
       fixture.paths.codexConfig,
       '[hooks.state."work-intelligence@market:hooks/codex-hooks.json:stop:0:0"]\ntrusted_hash = "sha256:synthetic"\n',
     );
-    expect(inspectAgentPlugins(fixture.options).codex.commands).toEqual([]);
+    const before = readFileSync(fixture.paths.codexConfig);
+    expect(inspectAgentPlugins(fixture.options).codex.enabled).toBe(false);
     expect(inspectAgentRegistrations(fixture.options).registrations).toEqual([]);
+    expect(readFileSync(fixture.paths.codexConfig)).toEqual(before);
+    writeFileSync(fixture.paths.codexConfig, "[broken");
+    expect(inspectAgentPlugins(fixture.options).codex.enabled).toBe(false);
+    rmSync(fixture.paths.codexConfig);
+    expect(inspectAgentPlugins(fixture.options).codex.enabled).toBe(false);
+  });
+
+  it("counts a plugin table without `enabled` as on, the way Codex does", () => {
+    const fixture = createFixture();
+    writeFileSync(fixture.paths.codexConfig, '[plugins."work-intelligence@market"]\n');
+    expect(inspectAgentPlugins(fixture.options).codex.remove).toEqual(["codex plugin remove work-intelligence@market"]);
   });
 });
 

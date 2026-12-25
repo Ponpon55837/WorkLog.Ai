@@ -84,7 +84,7 @@ export {
   keptUnits,
 } from "./plan.js";
 export { agentSkillFindingText } from "./setup-text.js";
-export { claudePluginEnabled, codexPluginEnabled, commandList } from "./plugins.js";
+export { claudePluginEnabled, codexPluginEnabled, sentenceWithCommands } from "./plugins.js";
 export type {
   AgentSetupAdoptedRegistration,
   AgentSetupAdoptOptions,

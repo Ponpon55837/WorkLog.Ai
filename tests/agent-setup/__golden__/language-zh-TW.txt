@@ -253,8 +253,9 @@ mutation Work Intelligence 安裝紀錄
 hook-script-not-drive-path：hook 指令稿路徑必須是 X:\ 磁碟路徑，不接受 UNC 或裝置路徑（\\server\a.js）；保留且拒絕修改。
 hook-script-unsafe-characters：hook 指令稿路徑含有 $、反引號、%、雙引號（" 或 “ ” „）或控制字元，執行 hook 的 shell 會改寫路徑（C:\$x\a.js）；請把 WorkLog.Ai 移到名稱不含這些字元的資料夾，或改用桌面 App 安裝 Agent 連線；保留且拒絕修改。
 # plugins
-action Claude Code 仍啟用已停止提供的 plugin，這次不寫入它的設定。請先執行 claude plugin uninstall work-intelligence@fixture，再重新預覽。
-action Codex 仍啟用已停止提供的 plugin，這次不寫入它的設定。請先執行 codex plugin remove work-intelligence@fixture，再重新預覽。
+action Work Intelligence 已停止提供 plugin，舊 plugin 不會再更新。請在終端機執行 claude plugin uninstall work-intelligence@fixture，再回到這裡按一次「預覽變更」，照預覽的內容套用。App 不會改動你的 plugin。
+action 如果終端機說找不到這個 plugin，改執行 claude plugin disable work-intelligence@fixture。
+action Work Intelligence 已停止提供 plugin，舊 plugin 不會再更新。請在終端機執行 codex plugin remove work-intelligence@fixture，再回到這裡按一次「預覽變更」，照預覽的內容套用。App 不會改動你的 plugin。
 action 換過去後，請在 Codex 執行 /hooks 信任一次。
 # codex hooks disabled
 action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intelligence/SKILL.md

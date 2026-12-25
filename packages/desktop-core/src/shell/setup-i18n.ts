@@ -98,9 +98,6 @@ export interface SetupMessages {
   readonly agentsAdoptInstead: string;
   readonly agentsDuplicateOldHook: string;
   readonly agentsProjectHooksNote: string;
-  readonly agentsPluginOnly: string;
-  readonly agentsPluginBoth: string;
-  readonly agentsPluginCodexTrust: string;
   readonly agentsClaudeFolder: string;
   readonly agentsClaudeFolderFromEnvironment: string;
   readonly agentsOtherDatabase: string;
@@ -326,11 +323,6 @@ const zhTW: SetupMessages = {
   agentsClaudeFolder:
     "Claude Code 的設定資料夾：{path}。桌面 App 從桌面開啟時，通常讀不到你另外設定的環境變數 CLAUDE_CONFIG_DIR；如果你有設，請看使用說明「註冊到 Codex 與 Claude」。",
   agentsClaudeFolderFromEnvironment: "Claude Code 的設定資料夾（依 CLAUDE_CONFIG_DIR）：{path}。",
-  agentsPluginOnly:
-    "Work Intelligence 已停止提供 plugin，舊 plugin 不會再更新。請在終端機執行 {commands}，再回到這裡按「預覽變更」與「套用變更」。App 不會改動你的 plugin。",
-  agentsPluginBoth:
-    "plugin 與 App 的設定同時存在，工具或提醒會重複。plugin 已停止提供，請執行 {commands}；App 的設定保留，不必重做。",
-  agentsPluginCodexTrust: "換過去後，請在 Codex 執行 /hooks 信任一次。",
   agentsOtherDatabase:
     "這個原始碼目錄使用另一份資料庫：{path}。App 只接管使用同一份資料庫的設定，否則這個 Agent 的工作記錄會分散在兩個地方。",
   agentsOtherDatabaseDefault:
@@ -605,11 +597,6 @@ const en: SetupMessages = {
   agentsClaudeFolder:
     "Claude Code settings folder: {path}. Opened from the desktop, the App usually cannot see a CLAUDE_CONFIG_DIR you set yourself; if you set one, see “Register with Codex and Claude” in the documentation.",
   agentsClaudeFolderFromEnvironment: "Claude Code settings folder (from CLAUDE_CONFIG_DIR): {path}.",
-  agentsPluginOnly:
-    "Work Intelligence no longer provides the plugin, and the old one gets no more updates. Run {commands} in a terminal, then come back and choose “Preview changes” and “Apply changes”. The App does not change your plugin.",
-  agentsPluginBoth:
-    "Both the plugin and the App's settings are in place, so tools or reminders appear twice. The plugin is discontinued: run {commands}. Keep the App's settings; you do not need to redo them.",
-  agentsPluginCodexTrust: "After switching, run /hooks in Codex and trust the hooks once.",
   agentsOtherDatabase:
     "This source checkout uses another database: {path}. The App only takes over settings on the same database; otherwise this Agent's work would be recorded in two places.",
   agentsOtherDatabaseDefault:
