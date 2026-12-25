@@ -251,7 +251,7 @@ R4 的補充用法：
 - 修復視窗開啟時間（缺少資料庫，中位數，三次取中位數，CI runner，門檻未變更）：數字未驗證，以 CI 取樣為準。此指標現在結束於 DB_MISSING 狀態在分頁視窗中可見的時間點。
 - 閒置主程序記憶體：Linux 約 180 → 約 173 MiB；Windows 約 96 → 約 95 MiB；macOS 約 163 MiB（基準 163）。
 
-**本版的非 CI 項目**：Windows 11 與 macOS 實機的分頁與鍵盤操作（B-1 至 B-3、B-8 至 B-12：分頁順序、方向鍵與 Home／End、深淺色即時切換、最小視窗、125%／150% 顯示比例、單一視窗與單例）；工作列選單（C-1 至 C-7）；Windows 無選單列與 macOS 的 Cmd+W 行為；修復視窗開啟時間的數字（見上方量測，未驗證）。步驟見[審查報告](desktop-v1-review-1.6.55.md) §4 的 B、C 節。
+**本版的非 CI 項目**：Windows 11 與 macOS 實機的分頁與鍵盤操作（B-1 至 B-3、B-9 至 B-12：分頁順序、方向鍵與 Home／End、最小視窗、125%／150% 顯示比例、單一視窗與單例）；工作列選單（C-1 至 C-7）；Windows 無選單列與 macOS 的 Cmd+W 行為；修復視窗開啟時間的數字（見上方量測，未驗證）。步驟見[審查報告](desktop-v1-review-1.6.55.md) §4 的 B、C 節。
 
 沒有 schema 變更（33），沒有 migration。NEEDS_REPAIR、首次執行與舊服務保留的修復流程不變；CSP、IPC allowlist 與 OperationCoordinator BUSY 規則不變；沒有新的特權 IPC。
 

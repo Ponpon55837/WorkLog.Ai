@@ -35,15 +35,15 @@ pnpm test:e2e     # 使用隔離資料庫的 Playwright 瀏覽器回歸測試
 - **破壞性與維護操作的錯誤路徑**：`tests/storage/project-deletion.test.ts` 涵蓋找不到專案、名稱不符、備份目錄不可用、寫入鎖被占用與唯讀資料庫，每種都確認專案與 Session 仍在；`tests/storage/database-maintenance.test.ts` 涵蓋缺少資料庫、非 SQLite 檔案、外來資料庫、完整性檢查失敗（以 `writable_schema` 讓索引指向錯誤頁面，各平台一致）、備份失敗與 schema 過新，並確認檔案未被修改；`tests/storage/handoff-importer.test.ts` 涵蓋排除不讀取、`maxFiles` 上限、超出專案根目錄的路徑與符號連結。
 - **鎖定下開啟**：`tests/storage/database-initialization.test.ts` 與 `tests/mcp/server.test.ts` 以第二條連線明確持有、再釋放寫入鎖，確認目前 schema 的資料庫在鎖定時仍可讀取、待 migration 時回傳 `DATABASE_BUSY` 且不寫出備份，釋放後下一次呼叫即恢復；`tests/mcp/store-access.test.ts` 以手動時鐘確認重試次數有上限，不依賴實際時間。
 
-## 介面語言與主題
+## 介面語言
 
 - **訊息目錄**：`tests/web/i18n/catalog.test.ts` 確認 `zh-TW.json` 與 `en-US.json` 的 key 與 `{placeholder}` 完全一致、沒有空字串、沒有已不再使用的 key，且 `apps/web/src` 裡沒有寫死的中文字串（只允許 `資料不足` 這類資料標記）。不存在的 key 由型別檢查擋下（`t()` 只接受 `MessageKey`）。同一檔案也測試插值、單複數與常數標籤表隨語系切換。
 - **測試也不寫死介面文字**：單元測試以 `t("key", 參數)` 取得預期文字；E2E 以 `tests/e2e/helpers/i18n.ts` 的 `tt()`、`ttPattern()`、`textIn()` 從同一份 JSON 取字。`tests/web/i18n/e2e-copy.test.ts` 會在 spec 把中文直接傳給 locator 或文字斷言時失敗（伺服器與 fixture 寫入的資料除外）。
 - **時序問題用攔截固定順序**：要測「請求還在進行時又發生寫入事件」、「面板程式碼還沒載入就先選了一列」這類時序時，用 `page.route` 把那個請求擋住，等觸發條件發生後再放行，不要靠固定的等待時間碰運氣。例如 `tests/e2e/knowledge-palette-identity.spec.ts` 擋住每個專案清單請求，`tests/e2e/session-panel-sequence.spec.ts` 擋住 `AppOverlays` 的程式碼。這樣舊版每次都會失敗，修好後每次都會通過。
 - **virtual list 的列不一定在 DOM**：多個 spec 共用同一個資料庫，目標列可能在可視範圍外而未被渲染。依文字找 virtual list 的列時，使用 `tests/e2e/helpers/virtual-list.ts` 的 `scrollVirtualListToRow()`，不要直接對列做 `filter({ hasText })`。
 - **指令面板與選單的 axe 只掃開啟的元件**：整頁 axe 由主要頁面的測試負責。`accessibility-states.spec.ts` 的指令面板與「open menus」測試以 `seriousViolations(page, label, scope)`（`AxeBuilder.include()`）限定在開啟時加入或改變的部分：指令面板是背景遮罩與其中的 dialog；選單與日期選擇是 Teleport 到 `<body>` 的面板，加上變成 `aria-expanded="true"` 的觸發按鈕。這兩項測試原本在每個狀態都掃描整頁。總覽頁有約 370 個工作熱度日期按鈕，axe 檢查的節點約為指令面板的 20 倍，所以指令面板測試的四次整頁掃描占了大部分時間（Firefox 約 17 秒，慢的 runner 會逾時）。axe 解析 `aria-controls`、`aria-activedescendant` 等 ID 參照與色彩對比時仍查整份文件，在面板、選單與觸發按鈕注入的缺陷，限定範圍與整頁掃描抓到的項目相同。同檔其他對話框測試仍掃整頁，因為所在頁面較輕，每項只要 2–4 秒。
-- **偏好設定**：`tests/web/stores/preferences-store.test.ts` 涵蓋主題（含跟隨系統）、語言的保存與還原，以及無法使用 localStorage 時的退回行為。
-- **E2E 預設**：Playwright 以 `locale: "zh-TW"`、`colorScheme: "dark"` 執行，所以既有測試維持以繁體中文文案與深色主題斷言。淺色主題由「light theme @accessibility」axe 測試覆蓋；「switches the interface language and theme」測試從頁首切換英文與主題並確認重新整理後保留；另有英文版在 640／390px 的水平溢位檢查，因為英文文案較長。
+- **偏好設定**：`tests/web/stores/preferences-store.test.ts` 涵蓋編輯器與語言的保存與還原，以及無法使用 localStorage 時的退回行為。
+- **E2E 預設**：Playwright 以 `locale: "zh-TW"`、`colorScheme: "dark"` 執行，所以既有測試維持以繁體中文文案斷言。介面只有深色：「stays dark when the system and an earlier saved preference ask for light」測試在系統設成淺色、瀏覽器存著舊的淺色偏好時確認畫面仍是深色，桌面修復頁由 `tests/desktop-core/renderer-tokens.test.ts` 確認；「switches the interface language」測試從頁首切換英文並確認重新整理後保留；另有英文版在 640／390px 的水平溢位檢查，因為英文文案較長。
 
 ## CI
 
@@ -60,7 +60,7 @@ pnpm test:e2e     # 使用隔離資料庫的 Playwright 瀏覽器回歸測試
 - **Recall evaluator CI smoke**：Quality 的 Ubuntu、Windows、macOS 三個 rest 腿都執行 `pnpm run test:recall-eval:example`，在暫存目錄建立合成 SQLite，結構化代入臨時 project root 與本次 seed 的 Session／Knowledge ids，再直接用目前 Node 執行 evaluator，避免 shell 路徑與 `pnpm` shim 差異。recall 與 context 正例必須都達 hit@1、hit@5、MRR = 1；負例預期為 `confidence: "none"`，任何不符都以非零結束。CI 明確傳入暫存 `--db`，不讀取 `data/`。
 - **檢索品質門檻**：`pnpm test` 在三個 OS 都包含虛構合成資料的 storage 評估；Ubuntu 另以 `pnpm test:retrieval-quality` 明確顯示 hit@5／MRR 門檻結果。
 - **MCP 回應大小門檻**：`pnpm test` 在三個 OS 都執行合成資料的回應大小測試；Ubuntu 另以 `pnpm test:response-size` 顯示各工具序列化字元數並檢查上限。
-- **E2E**（`ubuntu-latest`，與 Quality 同時開始）：每個瀏覽器一個 job，在 Playwright 官方映像裡以 `E2E_PROJECTS=<瀏覽器>` 執行 `pnpm test:e2e`；必要檢查 `E2E (Chromium + Firefox + WebKit)` 會等三個瀏覽器 job 全部通過。本機不設 `E2E_PROJECTS` 時依序跑三個瀏覽器。Chromium 執行完整回歸，Firefox 執行 `@cross-browser` 與 `@accessibility` 流程，WebKit 執行 `@cross-browser` 核心流程。Chromium 與 Firefox 會在六個主要頁面、系統狀態與備份管理頁執行 axe，深色與淺色主題各跑一次，critical／serious impact 的違規（包含色彩對比）會使測試失敗；第一次使用清單另在無專案狀態執行 axe，並在 1440／960／375px 檢查水平溢位。備份刪除確認也有鍵盤操作 E2E。三個瀏覽器分開執行，使用各自的暫存 SQLite 與隔離的 Agent home/config 路徑；失敗的測試由 Playwright 原地重試（CI 上 `retries: 2`），不再把整個瀏覽器專案從頭重跑：過去整個重跑沒有救回過任何一次，只把真正的失敗延後 5–10 分鐘才變紅。失敗，或原地重試後才通過時，以 `playwright-results-<瀏覽器>` 上傳 `test-results/`（含失敗那次的 trace）供除錯。測試伺服器載入正式建置的 Web 與 API，並共用一個 port；登入服務與 Agent 診斷使用注入的虛構狀態，不查詢主機設定或排程器。正式啟動程序不由此 E2E 涵蓋。CI 上的 WebKit 是 Ubuntu Playwright 執行環境，不等於 macOS Safari 實機驗證。
+- **E2E**（`ubuntu-latest`，與 Quality 同時開始）：每個瀏覽器一個 job，在 Playwright 官方映像裡以 `E2E_PROJECTS=<瀏覽器>` 執行 `pnpm test:e2e`；必要檢查 `E2E (Chromium + Firefox + WebKit)` 會等三個瀏覽器 job 全部通過。本機不設 `E2E_PROJECTS` 時依序跑三個瀏覽器。Chromium 執行完整回歸，Firefox 執行 `@cross-browser` 與 `@accessibility` 流程，WebKit 執行 `@cross-browser` 核心流程。Chromium 與 Firefox 會在六個主要頁面、系統狀態與備份管理頁執行 axe，critical／serious impact 的違規（包含色彩對比）會使測試失敗；第一次使用清單另在無專案狀態執行 axe，並在 1440／960／375px 檢查水平溢位。備份刪除確認也有鍵盤操作 E2E。三個瀏覽器分開執行，使用各自的暫存 SQLite 與隔離的 Agent home/config 路徑；失敗的測試由 Playwright 原地重試（CI 上 `retries: 2`），不再把整個瀏覽器專案從頭重跑：過去整個重跑沒有救回過任何一次，只把真正的失敗延後 5–10 分鐘才變紅。失敗，或原地重試後才通過時，以 `playwright-results-<瀏覽器>` 上傳 `test-results/`（含失敗那次的 trace）供除錯。測試伺服器載入正式建置的 Web 與 API，並共用一個 port；登入服務與 Agent 診斷使用注入的虛構狀態，不查詢主機設定或排程器。正式啟動程序不由此 E2E 涵蓋。CI 上的 WebKit 是 Ubuntu Playwright 執行環境，不等於 macOS Safari 實機驗證。
 
 `.github/workflows/release.yml`（推送 `v*` tag，或在 `main` 手動觸發並輸入版本時執行）使用相同結構：Quality 矩陣與三個瀏覽器的 E2E job 同時開始，每個 OS 的測試只跑一次，`Publish GitHub Release` 需等全部成功；發行 workflow 的 E2E 失敗時改以 `release-playwright-results-<瀏覽器>` 上傳 `test-results/`。
 
@@ -946,7 +946,7 @@ node docs/experiments/knowledge-reuse-attribution.mjs --self-check
 
 `tests/storage/attention.test.ts` 使用隔離合成 SQLite 驗證混合來源、原狀態不變、全域請求來源再閘門、paused／unknown／void 排除、最新請求優先、220 個決策與 200 列窗口分開、未知可信度範圍及來源失敗不洩漏正文。REST 測試涵蓋成功、400 參數上限／未知欄位、policy skip、Origin 與固定 500 遮蔽。前端 store 驗證完整 query keys、全域快取共用、報告 server date 及獨立錯誤。
 
-`tests/e2e/attention.spec.ts` 在兩語系、明暗主題及 1440／960／375px 檢查框內鍵盤捲動、URL／reload、axe、無水平溢出，同名 Knowledge 的精確來源歷史與 Esc，以及部分／失敗來源不呈現健康空清單。這些案例標記 cross-browser，三個 Playwright 引擎都執行；不等於 macOS Safari 實機驗收。正式數量及 p90 測量結果待本階段完成後記錄。
+`tests/e2e/attention.spec.ts` 在兩語系及 1440／960／375px 檢查框內鍵盤捲動、URL／reload、axe、無水平溢出，同名 Knowledge 的精確來源歷史與 Esc，以及部分／失敗來源不呈現健康空清單。這些案例標記 cross-browser，三個 Playwright 引擎都執行；不等於 macOS Safari 實機驗收。正式數量及 p90 測量結果待本階段完成後記錄。
 
 ## 五項整合 B1 相關工作提示
 
@@ -957,32 +957,32 @@ node docs/experiments/knowledge-reuse-attribution.mjs --self-check
 
 ## 報告段落呈現回歸
 
-`report-presentation` 的 core／schema／storage／server／store／E2E 測試涵蓋群組呈現與引用保留、版本 CAS／冪等、來源失效拒讀寫、遮蔽及匯入／刪除生命週期。瀏覽器驗證使用純合成資料，涵蓋 375／960／1440px、繁中／英文、明暗主題，包含隱藏／恢復、改稿、axe、頁面溢出與 409 保留草稿及明確比較；取消再開啟編輯後，前一次較慢的比較回應不改動新草稿（元件測試與三瀏覽器 E2E），以及有未保存改稿時的放棄確認顯示在編輯框上方、「繼續編輯」與「放棄改稿」都能點按。此處描述驗證範圍；本機與 CI 結果另記於整合研究文件。
+`report-presentation` 的 core／schema／storage／server／store／E2E 測試涵蓋群組呈現與引用保留、版本 CAS／冪等、來源失效拒讀寫、遮蔽及匯入／刪除生命週期。瀏覽器驗證使用純合成資料，涵蓋 375／960／1440px、繁中／英文，包含隱藏／恢復、改稿、axe、頁面溢出與 409 保留草稿及明確比較；取消再開啟編輯後，前一次較慢的比較回應不改動新草稿（元件測試與三瀏覽器 E2E），以及有未保存改稿時的放棄確認顯示在編輯框上方、「繼續編輯」與「放棄改稿」都能點按。此處描述驗證範圍；本機與 CI 結果另記於整合研究文件。
 
-首頁洞察回歸使用超過 200 筆的完整 totals、空前期、同筆數專案及五種 verification 狀態驗證推導；UI 涵蓋雙語、明暗、1440／960／375px、axe、範圍／專案 URL 及載入／錯誤／空結果。沒有新增 API 或 SQL read path。
+首頁洞察回歸使用超過 200 筆的完整 totals、空前期、同筆數專案及五種 verification 狀態驗證推導；UI 涵蓋雙語、1440／960／375px、axe、範圍／專案 URL 及載入／錯誤／空結果。沒有新增 API 或 SQL read path。
 
 
 報告複製測試涵蓋來源拒讀、修訂 409、strict query、SQLite snapshot rollback、投影與引用一致、HTML／Markdown 逸出及基本報告安全輸出。新增 `exportReportPresentation (snapshot and Markdown)` 合成 read benchmark（p90 ≤ 250 ms）。瀏覽器測試在 12 組語言／主題／尺寸中模擬剪貼簿成功與拒絕、檢查預覽／複製一致、手動選取與下載、axe 對話框及來源失效。剪貼簿 stub 不代表 OS 剪貼簿或實機 Safari 已驗證。
 
 ### 提醒顯示偏好 A2
 
-儲存層回歸覆蓋隱藏／restore、七天稍後期限與到期、來源同計數／同最新時間替換、source/preference CAS、停用／跨專案／全域來源、可攜式 roundtrip 與舊備份、來源及專案永久刪除、29→30 migration 與 tuple 唯一索引。REST 覆蓋 strict schema、origin、404／409、遮罩內部錯誤與 policy skip。瀏覽器涵蓋雙語／明暗／1440、960、375px 的隱藏、reload、restore、snooze、URL、總數不結案、axe 與 409；Playwright WebKit 不代表實機 Safari。5,000 Session 新增 suppressed preferences 的 p90 上限 500ms，偏好為已檢查來源的批次 lookup。
+儲存層回歸覆蓋隱藏／restore、七天稍後期限與到期、來源同計數／同最新時間替換、source/preference CAS、停用／跨專案／全域來源、可攜式 roundtrip 與舊備份、來源及專案永久刪除、29→30 migration 與 tuple 唯一索引。REST 覆蓋 strict schema、origin、404／409、遮罩內部錯誤與 policy skip。瀏覽器涵蓋雙語／1440、960、375px 的隱藏、reload、restore、snooze、URL、總數不結案、axe 與 409；Playwright WebKit 不代表實機 Safari。5,000 Session 新增 suppressed preferences 的 p90 上限 500ms，偏好為已檢查來源的批次 lookup。
 
 報告複製收尾同時補上完整匯入只使用指定 fixture 專案、移除 route 前等待已送出請求、來源批次 undo 後重新載入已恢復清單，以及知識頁成功寫入不受背景刷新 AbortError 影響的回歸。完整 E2E 保留三瀏覽器與所有案例；本機以單一 worker 排除跨測試背景寫入競態。
 
-報表複製預覽的三瀏覽器回歸會在「已複製」主按鈕上明確停留滑鼠再跑 axe，涵蓋深色／淺色與繁中／英文，防止標籤寬度改變讓低對比 hover 狀態偶然避開檢查。深色沿用既有合格背景 token，hover 以邊框呈現。
+報表複製預覽的三瀏覽器回歸會在「已複製」主按鈕上明確停留滑鼠再跑 axe，涵蓋繁中／英文，防止標籤寬度改變讓低對比 hover 狀態偶然避開檢查。沿用既有合格背景 token，hover 以邊框呈現。
 
-總覽工作熱度版面驗證包含兩語系／明暗／1440、960、375px：熱度完整寬度、位於 KPI／洞察／提醒之前且首屏可見，日期入口導向報告、axe 與實際 scroller 水平邊界。
+總覽工作熱度版面驗證包含兩語系／1440、960、375px：熱度完整寬度、位於 KPI／洞察／提醒之前且首屏可見，日期入口導向報告、axe 與實際 scroller 水平邊界。
 
 ## 時間軸自動符合區間（2026-10-10）
 
-`tests/e2e/timeline-fit.spec.ts` 的 36 項三瀏覽器案例覆蓋繁中／英文、明暗與 1440／960／375px：首次掛載、手機清單轉桌面、全年期間、resize、手動縮放保留、清單切回圖表、期間切換及 reload。斷言實際 scrollWidth／clientWidth，不先點顯示整個期間按鈕，並執行 axe。
+`tests/e2e/timeline-fit.spec.ts` 的 18 項三瀏覽器案例覆蓋繁中／英文與 1440／960／375px：首次掛載、手機清單轉桌面、全年期間、resize、手動縮放保留、清單切回圖表、期間切換及 reload。斷言實際 scrollWidth／clientWidth，不先點顯示整個期間按鈕，並執行 axe。
 
 Agent 決策回歸以模擬 SSE 取代背景刷新驗證 Knowledge 建立與來源提升仍回傳成功，並核對兩個寫入只執行一次。
 
-工作熱度的 dashboard-layout E2E 同時核對 53 週 grid 初開／resize 的容器滿寬、無橫向溢位、正方形日期格、最末週可見及鍵盤日期移動，涵蓋雙語／明暗／三尺寸／三瀏覽器。
+工作熱度的 dashboard-layout E2E 同時核對 53 週 grid 初開／resize 的容器滿寬、無橫向溢位、正方形日期格、最末週可見及鍵盤日期移動，涵蓋雙語／三尺寸／三瀏覽器。
 
-- Session「可能相關」：`related-work.spec.ts` 在中英文、明暗主題與 1440／960／375px 下檢查說明、日期、標題及長路徑距外框至少 12px，並保留五筆來源、鍵盤跳轉與無障礙檢查。
+- Session「可能相關」：`related-work.spec.ts` 在中英文與 1440／960／375px 下檢查說明、日期、標題及長路徑距外框至少 12px，並保留五筆來源、鍵盤跳轉與無障礙檢查。
 
 - 整理未結項：保留本專案已載入資料時，延遲背景清單刷新不會停用建立請求；第一次載入及跨專案資料未知時仍禁止建立，單元與三瀏覽器延遲回應案例檢查此區別。
 
@@ -1002,7 +1002,7 @@ MCP 精準讀取前後成本：三組獨立程序的全部任務參考文字 tok
 
 架構圖未支援格式的攔截回歸在所有斷言後以 `page.unrouteAll({ behavior: "wait" })` 等待背景 handler，避免 WebKit teardown 先銷毀 `route.fetch()` 回應而誤報 `Response has been disposed`；原 timeout 與 UI／CSP 斷言保留。
 
-`tests/e2e/page-width.spec.ts` 使用側欄實際切換圖譜與其他六個主要頁面，對繁中／英文、明暗及 1920／1440／960／375px 比較內容左右邊界、可用寬度與水平溢位；三瀏覽器各執行16種組合。1920px 舊版可重現切出圖譜後縮窄400px；修正保留響應內距及穩定捲軸預留，不改頁面高度。
+`tests/e2e/page-width.spec.ts` 使用側欄實際切換圖譜與其他六個主要頁面，對繁中／英文及 1920／1440／960／375px 比較內容左右邊界、可用寬度與水平溢位；三瀏覽器各執行8種組合。1920px 舊版可重現切出圖譜後縮窄400px；修正保留響應內距及穩定捲軸預留，不改頁面高度。
 
 架構圖閱讀器在 reload 後的鍵盤 resize 回歸改由 separator locator 發送 Home／ArrowRight，防止面板啟用時的焦點移動讓全域鍵盤輸入落到其他控制項；保留640px響應斷言、22次方向鍵與原timeout。PR #238 CI首輪Chromium此處失敗後完整重跑成功，證據保留，不稱首輪全綠。
 

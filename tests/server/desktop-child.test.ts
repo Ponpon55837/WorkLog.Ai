@@ -180,8 +180,11 @@ describe("DesktopChild", () => {
     const options = startApi.mock.calls[0]?.[0] as {
       desktop: { onOpenPortSettings: (handoff: { preferences?: unknown; route?: string }) => void };
     };
-    options.desktop.onOpenPortSettings({ preferences: { theme: "dark", token: "secret" }, route: "//evil" });
-    expect(sent.at(-1)).toEqual({ type: "open-port-settings", preferences: { theme: "dark" }, route: "/" });
+    options.desktop.onOpenPortSettings({
+      preferences: { theme: "dark", locale: "en-US", token: "secret" },
+      route: "//evil",
+    });
+    expect(sent.at(-1)).toEqual({ type: "open-port-settings", preferences: { locale: "en-US" }, route: "/" });
   });
 
   it("relays a set-language request to the parent", async () => {

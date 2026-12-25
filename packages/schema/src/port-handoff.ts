@@ -22,7 +22,6 @@ const panelWidthSchema = z.number().int().min(160).max(4000);
  */
 export const browserPreferencesSchema = z.strictObject({
   locale: z.enum(["zh-TW", "en-US"]).optional(),
-  theme: z.enum(["system", "light", "dark"]).optional(),
   editor: z.enum(["none", "vscode", "cursor"]).optional(),
   projectsPolicyDismissed: z.literal(true).optional(),
   sidePanelWidths: z.partialRecord(z.enum(SIDE_PANEL_WIDTH_KEYS), panelWidthSchema).optional(),
@@ -53,8 +52,6 @@ export function sanitizeBrowserPreferences(value: unknown): BrowserPreferences {
   const result: BrowserPreferences = {};
   const locale = shape.locale.safeParse(input.locale);
   if (locale.success && locale.data !== undefined) result.locale = locale.data;
-  const theme = shape.theme.safeParse(input.theme);
-  if (theme.success && theme.data !== undefined) result.theme = theme.data;
   const editor = shape.editor.safeParse(input.editor);
   if (editor.success && editor.data !== undefined) result.editor = editor.data;
   if (input.projectsPolicyDismissed === true) result.projectsPolicyDismissed = true;

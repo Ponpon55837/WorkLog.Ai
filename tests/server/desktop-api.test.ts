@@ -283,13 +283,19 @@ describe("POST /api/desktop/open-port-settings", () => {
     const onOpenPortSettings = vi.fn();
     const baseUrl = await listen({ desktop: { onOpenAgentSetup: vi.fn(), onOpenPortSettings } });
     const response = await postPort(baseUrl, {
-      preferences: { theme: "dark", locale: "xx", token: "secret", sidePanelWidths: { session: 480, other: 9 } },
+      preferences: {
+        theme: "dark",
+        editor: "vscode",
+        locale: "xx",
+        token: "secret",
+        sidePanelWidths: { session: 480, other: 9 },
+      },
       route: "/sessions/abc",
     });
     expect(response.status).toBe(202);
     expect(await response.json()).toEqual({ ok: true });
     expect(onOpenPortSettings).toHaveBeenCalledWith({
-      preferences: { theme: "dark", sidePanelWidths: { session: 480 } },
+      preferences: { editor: "vscode", sidePanelWidths: { session: 480 } },
       route: "/sessions/abc",
     });
   });

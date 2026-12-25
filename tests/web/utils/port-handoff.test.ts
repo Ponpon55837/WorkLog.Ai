@@ -31,7 +31,6 @@ describe("consumePortHandoff", () => {
     const fragment = encodePortHandoffFragment({
       preferences: {
         locale: "en-US",
-        theme: "dark",
         editor: "cursor",
         projectsPolicyDismissed: true,
         sidePanelWidths: { session: 480, "graph-node": 320 },
@@ -43,7 +42,6 @@ describe("consumePortHandoff", () => {
     expect(consumePortHandoff(host)).toBe("/sessions/abc");
     expect(Object.fromEntries(store)).toEqual({
       "work-intelligence:locale": "en-US",
-      "work-intelligence:theme": "dark",
       "work-intelligence:editor": "cursor",
       "wi.projects.policyDismissed": "1",
       "wi.side-panel-width.session": "480",
@@ -51,6 +49,16 @@ describe("consumePortHandoff", () => {
     });
     expect(replaceUrl).toHaveBeenCalledWith("/system-status?tab=a");
   });
+
+  it.each(["light", "dark", "system"])(
+    "applies the other preferences of a handoff whose sender still passes theme %s",
+    (theme) => {
+      const text = JSON.stringify({ v: 1, preferences: { theme, locale: "en-US" }, route: "/x" });
+      const { host, store } = createHost(`#wi-handoff=${toBase64Url(text)}`);
+      expect(consumePortHandoff(host)).toBe("/x");
+      expect(Object.fromEntries(store)).toEqual({ "work-intelligence:locale": "en-US" });
+    },
+  );
 
   it("writes nothing for a hash that is not a handoff and leaves the URL alone", () => {
     for (const hash of ["", "#section-2", "#other=abc"]) {
@@ -88,7 +96,7 @@ describe("consumePortHandoff", () => {
     const text = JSON.stringify({
       v: 1,
       preferences: {
-        theme: "light",
+        editor: "vscode",
         locale: "xx",
         token: "secret",
         "wi.evil": "1",
@@ -98,7 +106,7 @@ describe("consumePortHandoff", () => {
     });
     const { host, store } = createHost(`#wi-handoff=${toBase64Url(text)}`);
     expect(consumePortHandoff(host)).toBe("/");
-    expect(Object.fromEntries(store)).toEqual({ "work-intelligence:theme": "light" });
+    expect(Object.fromEntries(store)).toEqual({ "work-intelligence:editor": "vscode" });
   });
 
   it("survives a storage that throws", () => {
@@ -106,7 +114,7 @@ describe("consumePortHandoff", () => {
     const throwing = () => {
       throw new Error("blocked");
     };
-    const fragment = encodePortHandoffFragment({ preferences: { theme: "dark" }, route: "/x" });
+    const fragment = encodePortHandoffFragment({ preferences: { locale: "en-US" }, route: "/x" });
     const host: PortHandoffHost = {
       hash: `#${fragment}`,
       pathname: "/",
@@ -148,7 +156,6 @@ describe("readBrowserPreferences", () => {
   it("builds the snapshot from the existing keys and ignores everything else", () => {
     const { host } = createHost("", {
       "work-intelligence:locale": "zh-TW",
-      "work-intelligence:theme": "system",
       "work-intelligence:editor": "vscode",
       "wi.projects.policyDismissed": "1",
       "wi.side-panel-width.session": "512",
@@ -158,7 +165,6 @@ describe("readBrowserPreferences", () => {
     });
     expect(readBrowserPreferences(host.storage)).toEqual({
       locale: "zh-TW",
-      theme: "system",
       editor: "vscode",
       projectsPolicyDismissed: true,
       sidePanelWidths: { session: 512 },
@@ -169,45 +175,5 @@ describe("readBrowserPreferences", () => {
     expect(readBrowserPreferences(undefined)).toEqual({});
     const { host } = createHost("", { "work-intelligence:locale": "en", "wi.projects.policyDismissed": "0" });
     expect(readBrowserPreferences(host.storage)).toEqual({});
-  });
-});
-
-describe("theme-init.js", () => {
-  const sources = import.meta.glob("../../../apps/web/public/theme-init.js", {
-    query: "?raw",
-    import: "default",
-    eager: true,
-  }) as Record<string, string>;
-  const source = Object.values(sources)[0] ?? "";
-
-  function run(hash: string, stored?: string, prefersDark = false): string | undefined {
-    const documentElement = { dataset: {} as Record<string, string> };
-    // The script is a plain browser file, so it is run against fake `window` and `document` objects.
-    new Function("window", "document", source)(
-      {
-        localStorage: { getItem: () => stored ?? null },
-        location: { hash },
-        matchMedia: () => ({ matches: prefersDark }),
-        atob,
-      },
-      { documentElement },
-    );
-    return documentElement.dataset.theme;
-  }
-
-  it("uses the theme from a handoff fragment for the first paint", () => {
-    const fragment = encodePortHandoffFragment({ preferences: { theme: "dark" }, route: "/" });
-    expect(run(`#${fragment}`)).toBe("dark");
-    const light = encodePortHandoffFragment({ preferences: { theme: "light" }, route: "/" });
-    expect(run(`#${light}`, undefined, true)).toBe("light");
-    const system = encodePortHandoffFragment({ preferences: { theme: "system" }, route: "/" });
-    expect(run(`#${system}`, "light", true)).toBe("dark");
-  });
-
-  it("ignores malformed fragments and keeps the saved theme", () => {
-    expect(run("#wi-handoff=@@@", "dark")).toBe("dark");
-    expect(run(`#wi-handoff=${toBase64Url('{"v":2,"preferences":{"theme":"dark"}}')}`, "light")).toBe("light");
-    expect(run(`#wi-handoff=${toBase64Url('{"v":1,"preferences":{"theme":"purple"}}')}`, "light")).toBe("light");
-    expect(run("#other", undefined, true)).toBe("dark");
   });
 });

@@ -83,7 +83,7 @@ The UI ships in 繁體中文 and English. Every interface string lives in one JS
 - **Do not translate data**: Session text, report content, Agent output, API `reason` strings and data markers (`資料不足`, `KNOWLEDGE_PAGE_INSUFFICIENT`) are compared and shown as stored.
 - **Dates and numbers** go through `utils/format.ts`, which uses `intlLocale()`; do not hard-code `"zh-TW"` in `Intl` calls. Locales are BCP 47 tags (`zh-TW`, `en-US`) used as-is for `Intl` and `<html lang>`.
 - **Tests read copy from the catalogs too**: unit tests call `t("key", params)`; browser specs use `tt()`, `ttPattern()` and `textIn()` from `tests/e2e/helpers/i18n.ts`.
-- The locale is a module-level ref in `src/i18n` (utils translate outside components); `stores/preferences.ts` persists it and the theme. `App.vue` keys the page and overlays by locale, so setup-time strings refresh on a language switch.
+- The locale is a module-level ref in `src/i18n` (utils translate outside components); `stores/preferences.ts` persists it. `App.vue` keys the page and overlays by locale, so setup-time strings refresh on a language switch.
 
 ## 7. TypeScript
 

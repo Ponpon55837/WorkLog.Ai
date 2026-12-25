@@ -3,7 +3,7 @@ import { lstat, readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import { probeLoopbackPort } from "@work-intelligence/shared/loopback-port";
-import { app, dialog } from "electron";
+import { app, dialog, nativeTheme } from "electron";
 import {
   upgradeAllowedAt,
   BackendSupervisor,
@@ -907,6 +907,8 @@ const forbiddenSwitch = app.isPackaged
 if (forbiddenSwitch !== undefined) {
   refuseDebugging(forbiddenSwitch);
 } else {
+  // The pages are dark only; title bars, menus and dialogs match them whatever the system uses.
+  nativeTheme.themeSource = "dark";
   registerRepairScheme();
   const userData = resolveUserDataDirectory(overrideFromEnvironment(environmentInputs, "dataDirectory"), {
     read: () => {

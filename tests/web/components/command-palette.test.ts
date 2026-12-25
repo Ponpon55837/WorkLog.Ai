@@ -1,9 +1,9 @@
-import { PiniaColada } from "@pinia/colada";
+import { PiniaColada, useQueryCache } from "@pinia/colada";
 import { createPinia } from "pinia";
 import { createRenderer, h, nextTick, ref, type RendererOptions } from "vue";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import CommandPalette from "../../../apps/web/src/components/domain/CommandPalette.vue";
-import { usePreferencesStore } from "../../../apps/web/src/stores/preferences";
+import { queryKeys } from "../../../apps/web/src/stores/query-keys";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 
 const app = vi.hoisted(() => ({ push: vi.fn(), openSessionDetail: vi.fn() }));
@@ -22,8 +22,6 @@ vi.mock("../../../apps/web/src/stores/preferences", async () => {
   return {
     usePreferencesStore: defineStore("preferences", () => ({
       locale: createRef("en-US"),
-      theme: createRef("dark"),
-      resolvedTheme: createRef("dark"),
     })),
   };
 });
@@ -102,6 +100,7 @@ function textOf(element: HostNode): string {
 }
 
 const answers = new Map<string, () => void>();
+let positions = [1, 2];
 
 /** Session search answers only when the test lets it; Knowledge search finds nothing at once. */
 function respond(input: RequestInfo | URL): Promise<Response> {
@@ -114,7 +113,7 @@ function respond(input: RequestInfo | URL): Promise<Response> {
     answers.set(term, () =>
       resolve(
         Response.json({
-          items: [1, 2].map((n) => ({
+          items: positions.map((n) => ({
             id: `${term}-${n}`,
             title: `Result ${n} for ${term}`,
             completedAt: "2026-11-30T00:00:00.000Z",
@@ -147,7 +146,10 @@ async function mountPalette() {
   };
   return {
     wait,
-    preferences: () => usePreferencesStore(pinia),
+    refetch: async () => {
+      void useQueryCache(pinia).invalidateQueries({ key: queryKeys.commandPalette.search });
+      await wait();
+    },
     options: () => options().map((element) => textOf(element)),
     selected: () => textOf(options().find((element) => element.props["aria-selected"] === true) ?? node("none")),
     active: () => input().props["aria-activedescendant"],
@@ -179,6 +181,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   answers.clear();
+  positions = [1, 2];
   app.push.mockReset();
   app.openSessionDetail.mockReset();
   vi.useFakeTimers();
@@ -270,31 +273,30 @@ describe("CommandPalette while the term changes", () => {
 
   it("stays on the item chosen before the results arrived", async () => {
     const palette = await mountPalette();
-    // Matches both preference entries' keywords, so there is something to move between.
-    await palette.type("th");
+    // Matches several pages, so there is something to move between before the search answers.
+    await palette.type("wo");
     await palette.press("ArrowDown");
     const chosen = palette.selected();
     expect(chosen).not.toBe(palette.options()[0]);
 
     await palette.wait(200);
-    await palette.answer("th");
+    await palette.answer("wo");
 
     expect(palette.selected()).toBe(chosen);
   });
 
   it("keeps the selected item when an entry appears above it", async () => {
-    const palette = await mountPalette();
-    palette.preferences().theme = "system";
-    await palette.wait();
-    // The last entry is the language one; "follow the system theme" is inserted before it.
-    const count = palette.options().length;
-    for (let step = 0; step < count; step += 1) await palette.press("ArrowDown");
+    const palette = await showingAlpha();
+    await palette.press("ArrowDown");
     const chosen = palette.selected();
+    const count = palette.options().length;
 
-    palette.preferences().theme = "dark";
-    await palette.wait();
+    positions = [0, 1, 2];
+    await palette.refetch();
+    await palette.answer("alpha");
 
     expect(palette.options()).toHaveLength(count + 1);
+    expect(palette.options()[0]).toContain("Result 0 for alpha");
     expect(palette.selected()).toBe(chosen);
   });
 

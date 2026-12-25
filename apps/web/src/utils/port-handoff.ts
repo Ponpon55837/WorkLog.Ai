@@ -8,7 +8,6 @@ import {
 
 /** The storage keys the preference owners already use; the handoff only writes under these. */
 const LOCALE_KEY = "work-intelligence:locale";
-const THEME_KEY = "work-intelligence:theme";
 const EDITOR_KEY = "work-intelligence:editor";
 const PROJECTS_POLICY_DISMISSED_KEY = "wi.projects.policyDismissed";
 const SIDE_PANEL_WIDTH_KEY_PREFIX = "wi.side-panel-width.";
@@ -54,7 +53,6 @@ export function readBrowserPreferences(storage: HandoffStorage | undefined): Bro
   }
   return sanitizeBrowserPreferences({
     locale: readItem(storage, LOCALE_KEY) ?? undefined,
-    theme: readItem(storage, THEME_KEY) ?? undefined,
     editor: readItem(storage, EDITOR_KEY) ?? undefined,
     projectsPolicyDismissed: readItem(storage, PROJECTS_POLICY_DISMISSED_KEY) === "1" ? true : undefined,
     sidePanelWidths: widths,
@@ -64,7 +62,6 @@ export function readBrowserPreferences(storage: HandoffStorage | undefined): Bro
 /** Writes each whitelisted preference under its existing key; the values were validated by the schema. */
 export function writeBrowserPreferences(storage: HandoffStorage, preferences: BrowserPreferences): void {
   if (preferences.locale) writeItem(storage, LOCALE_KEY, preferences.locale);
-  if (preferences.theme) writeItem(storage, THEME_KEY, preferences.theme);
   if (preferences.editor) writeItem(storage, EDITOR_KEY, preferences.editor);
   if (preferences.projectsPolicyDismissed) writeItem(storage, PROJECTS_POLICY_DISMISSED_KEY, "1");
   for (const key of SIDE_PANEL_WIDTH_KEYS) {
