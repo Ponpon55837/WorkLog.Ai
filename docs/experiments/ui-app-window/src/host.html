@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>App 視窗新介面預覽</title>
+    <style>
+      /* Everything here is the preview's own frame. The App window is the document inside the frame. */
+      html { height: 100%; color-scheme: dark; background: oklch(0.14 0.018 258); color: oklch(0.94 0.008 258); font: 14px/1.5 -apple-system, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+      body { margin: 0; min-height: 100%; }
+      form { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 10px 16px; border-bottom: 1px solid oklch(0.34 0.024 258); }
+      form strong { margin-right: auto; }
+      form label { display: inline-flex; gap: 8px; align-items: center; }
+      form select { height: 32px; padding: 0 8px; border: 1px solid oklch(0.63 0.024 258); border-radius: 6px; background: oklch(0.23 0.024 258); color: inherit; font: inherit; }
+      main { padding: 24px; overflow: auto; }
+      figure { margin: 0 auto; border: 1px solid oklch(0.43 0.024 258); border-radius: 10px; overflow: hidden; box-shadow: 0 16px 48px rgba(1, 4, 9, 0.6); }
+      figcaption { height: 32px; padding: 0 12px; background: oklch(0.285 0.024 258); font-size: 13px; line-height: 32px; text-align: center; }
+      iframe { display: block; border: 0; }
+      dialog { max-width: 520px; padding: 20px; border: 1px solid oklch(0.63 0.024 258); border-radius: 12px; background: oklch(0.285 0.024 258); color: inherit; box-shadow: 0 16px 48px rgba(1, 4, 9, 0.8); }
+      dialog::backdrop { background: rgba(1, 4, 9, 0.5); }
+      dialog small { display: block; margin-bottom: 12px; color: oklch(0.77 0.019 258); font-size: 13px; }
+      dialog p { margin: 0 0 12px; white-space: pre-line; overflow-wrap: anywhere; }
+      dialog p:first-of-type { font-weight: 600; }
+      dialog div { display: flex; justify-content: flex-end; gap: 8px; }
+      dialog button { min-height: 32px; padding: 0 14px; border: 1px solid oklch(0.63 0.024 258); border-radius: 6px; background: none; color: inherit; font: inherit; }
+    </style>
+  </head>
+  <body>
+    <form id="controls" autocomplete="off">
+      <strong>只給預覽用的切換，不是 App 的一部分</strong>
+      <label>狀態
+        <select name="scenario">
+          <optgroup label="任務書的五種">
+            <option value="normal">正常</option>
+            <option value="starting">啟動中</option>
+            <option value="failed">失敗（資料庫不見）</option>
+            <option value="update">要更新（App 有新版）</option>
+            <option value="list200">清單 200 筆（備份）</option>
+          </optgroup>
+          <optgroup label="其他狀態">
+            <option value="failed200">失敗，各清單 200 筆</option>
+            <option value="migrate">資料庫要更新</option>
+            <option value="recovery">資料庫有沒完成的變更</option>
+            <option value="risk">資料庫位置有風險</option>
+            <option value="port">連接埠被占用</option>
+            <option value="legacy">舊版登入服務還在</option>
+            <option value="notices">退回設定與中斷通知</option>
+            <option value="recovered">已恢復</option>
+            <option value="agents">Agent 有手動設定與衝突</option>
+            <option value="empty">沒有備份</option>
+            <option value="setup">首次設定</option>
+            <option value="setupChoose">首次設定，找到多份資料庫</option>
+            <option value="setup200">首次設定，找到 200 份</option>
+          </optgroup>
+        </select>
+      </label>
+      <label>語言 <select name="locale"><option value="zh-TW">繁體中文</option><option value="en">English</option></select></label>
+      <label>視窗 <select name="size"><option value="920x760">預設 920×760</option><option value="720x560">最小 720×560</option><option value="1600x1000">放大 1600×1000</option></select></label>
+      <label>版本 <select name="version"><option value="new">新版</option><option value="current">現況</option></select></label>
+      <label><input type="checkbox" name="compare" /> 示範還原前比較（#568）</label>
+    </form>
+    <main>
+      <figure><figcaption>Work Intelligence</figcaption><iframe title="App 視窗"></iframe></figure>
+    </main>
+    <dialog id="system"><small></small><p></p><p></p><div></div></dialog>
+    <script type="application/json" id="pages">__PAGES__</script>
+    <script>
+      const pages = JSON.parse(document.getElementById("pages").textContent);
+      const controls = document.getElementById("controls").elements;
+      const frame = document.querySelector("iframe");
+      const dialog = document.getElementById("system");
+      const query = new URLSearchParams(location.hash.slice(1));
+      let tab = query.get("tab") ?? undefined;
+      for (const [name, value] of query) if (controls[name]) controls[name].type === "checkbox" ? (controls[name].checked = true) : (controls[name].value = value);
+
+      window.previewHost = {
+        tab: (next) => (tab = next),
+        ask: ({ locale, title, message, detail = "", ok, cancel }) =>
+          new Promise((done) => {
+            const [first, second] = dialog.querySelectorAll("p");
+            dialog.querySelector("small").textContent = `${title} · ${locale === "zh-TW" ? "系統視窗，由預覽模擬" : "System window, simulated"}`;
+            first.textContent = message;
+            second.textContent = detail;
+            second.hidden = detail === "";
+            const answer = (text, value) => {
+              const button = document.createElement("button");
+              button.textContent = text;
+              button.dataset.answer = String(value);
+              button.addEventListener("click", () => dialog.close(value ? "yes" : ""));
+              return button;
+            };
+            dialog.querySelector("div").replaceChildren(...(cancel ? [answer(cancel, false)] : []), answer(ok, true));
+            dialog.returnValue = "";
+            dialog.addEventListener("close", () => (frame.focus(), done(dialog.returnValue === "yes")), { once: true });
+            dialog.showModal();
+          }),
+      };
+      function load() {
+        const [width, height] = controls.size.value.split("x");
+        Object.assign(frame, { width, height });
+        document.querySelector("figure").style.width = `${width}px`;
+        const options = { scenario: controls.scenario.value, locale: controls.locale.value, compare: controls.compare.checked, quick: query.has("quick"), tab };
+        frame.srcdoc = pages[controls.version.value].replace("__OPTIONS__", () => JSON.stringify(options));
+      }
+      document.getElementById("controls").addEventListener("change", (event) => {
+        // Another state starts on the tab the App itself would open.
+        if (event.target.name === "scenario") tab = undefined;
+        load();
+      });
+      load();
+    </script>
+  </body>
+</html>
