@@ -49,8 +49,6 @@ const props = defineProps<{
   editing?: boolean;
   /** The list is out of sight, so the toolbar offers the way back. */
   backable?: boolean;
-  /** The place in the side column for the right end of the toolbar. */
-  toolsTarget?: HTMLElement | null;
 }>();
 const emit = defineEmits<{ previous: []; next: []; back: []; edit: [] }>();
 
@@ -209,7 +207,7 @@ defineExpose({ openAt });
         @click="requestUpdate"
         >{{ openPage?.updateRequestedAt ? t("knowledge.pageRequested") : t("knowledge.askAgentToUpdate") }}</UiButton
       >
-      <ReaderTools :target="toolsTarget" :label="t('knowledge.recordActions')">
+      <ReaderTools>
         <span class="page-reader__position">
           <template v-if="position > 0">{{ t("knowledge.recordPosition", { position, total }) }}</template>
         </span>
@@ -248,7 +246,7 @@ defineExpose({ openAt });
       </ReaderTools>
     </div>
 
-    <h2 class="page-reader__title">{{ shown?.title }}</h2>
+    <h2 class="reader-title">{{ shown?.title }}</h2>
     <div v-if="openPage" class="page-reader__meta">
       <StatusLabel
         v-if="openPage.status !== 'has_new_data' && openPage.status !== 'fresh'"
@@ -306,7 +304,7 @@ defineExpose({ openAt });
       <h3 tabindex="-1" :data-section-index="index">
         {{ section.heading }}
       </h3>
-      <div v-if="blocks.length > 0" class="page-reader__text">
+      <div v-if="blocks.length > 0" class="reader-text page-reader__text">
         <template v-for="(block, blockIndex) in blocks" :key="blockIndex">
           <component :is="block.ordered ? 'ol' : 'ul'" v-if="block.kind === 'list'" :start="block.start">
             <li v-for="(entry, entryIndex) in block.items" :key="entryIndex">{{ entry }}</li>
@@ -362,22 +360,13 @@ defineExpose({ openAt });
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
-  min-height: calc(var(--space-8) + 2 * var(--space-2));
-  margin: calc(-1 * var(--space-4)) 0 0;
-  padding: var(--space-2) 0;
+  margin: calc(-1 * var(--space-4)) 0 var(--space-1);
   background: var(--bg-surface);
 }
 
 .page-reader__position {
   color: var(--fg-muted);
   font-size: var(--text-sm);
-}
-
-.page-reader__title {
-  font-size: var(--text-2xl);
-  font-weight: 600;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
 }
 
 .page-reader__question {
@@ -402,7 +391,7 @@ defineExpose({ openAt });
 }
 
 .page-reader__section h3 {
-  font-size: var(--text-lg);
+  font-size: var(--text-xl);
   font-weight: 600;
 }
 
@@ -411,8 +400,6 @@ defineExpose({ openAt });
   gap: var(--space-2);
   max-width: 72ch;
   margin-top: var(--space-1);
-  font-size: var(--text-sm);
-  line-height: 1.7;
 }
 
 .page-reader__text p,

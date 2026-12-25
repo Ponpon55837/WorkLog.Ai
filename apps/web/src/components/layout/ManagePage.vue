@@ -3,12 +3,20 @@
  * The reader of a management page: a conclusion, one line about it, the usual actions, then the content.
  * Content groups are `<section class="manage-section">` with an `h2`.
  */
-defineProps<{ title: string; titleHint?: string; lead?: string }>();
+defineProps<{
+  title: string;
+  titleHint?: string;
+  lead?: string;
+  /** Says what kind of thing the title names. */ kicker?: string;
+}>();
 </script>
 
 <template>
   <article class="manage-page">
-    <h1 :title="titleHint">{{ title }}</h1>
+    <div class="reader-head">
+      <p v-if="kicker" class="reader-kicker">{{ kicker }}</p>
+      <h1 class="reader-title" :title="titleHint">{{ title }}</h1>
+    </div>
     <p v-if="lead" class="manage-page__lead">{{ lead }}</p>
     <div v-if="$slots.actions" class="manage-page__actions"><slot name="actions" /></div>
     <slot />
@@ -19,12 +27,6 @@ defineProps<{ title: string; titleHint?: string; lead?: string }>();
 .manage-page {
   max-width: 40rem;
   overflow-wrap: anywhere;
-}
-
-.manage-page > h1 {
-  font-size: var(--text-2xl);
-  font-weight: 600;
-  line-height: 1.3;
 }
 
 .manage-page__lead {

@@ -47,7 +47,7 @@ const wide = useMediaQuery("(min-width: 768px)");
 <style scoped>
 .reader-bar {
   position: sticky;
-  top: 0;
+  top: calc(-1 * var(--space-4));
   z-index: 2;
   display: flex;
   flex-wrap: wrap;
@@ -55,7 +55,6 @@ const wide = useMediaQuery("(min-width: 768px)");
   justify-content: flex-end;
   gap: var(--space-1);
   margin: calc(-1 * var(--space-4)) 0 var(--space-3);
-  padding: var(--space-2) 0;
   background: var(--bg-surface);
 }
 

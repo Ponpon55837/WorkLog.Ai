@@ -9,15 +9,11 @@ import TimelineBoard from "../components/domain/TimelineBoard.vue";
 import { stringQuery, useRouteQuery } from "../composables/useRouteQuery";
 import { router } from "../router";
 import { useGraphStore } from "../stores/graph";
-import { useProjectsStore } from "../stores/projects";
-import { latestTrackedProjectId } from "../utils/graph-default-project";
 import { GRAPH_TABS, type GraphTab } from "../utils/graph-tabs";
 
 const route = useRoute();
 const graphStore = useGraphStore();
-const { graphProjectResolved, graphProjectParam, graphSearch, pathFinderOpen } = storeToRefs(graphStore);
-const { dashboard, dashboardLoaded, projectsLoaded, initialDataFailed, trackedProjects } =
-  storeToRefs(useProjectsStore());
+const { graphProjectParam, graphLastChoice, graphSearch, pathFinderOpen } = storeToRefs(graphStore);
 
 useRouteQuery("project", graphProjectParam, stringQuery());
 useRouteQuery("q", graphSearch, stringQuery());
@@ -26,8 +22,6 @@ const tab = computed<GraphTab>({
   get: () => GRAPH_TABS.find((value) => value === route.params.tab) ?? "graph",
   set: (value) => void openTab(value),
 });
-
-const latestProjectId = computed(() => latestTrackedProjectId(dashboard.value.recentSessions, trackedProjects.value));
 
 /** Each tab draws its own list column, tabs included: the focused tab is found again in the new one. */
 async function openTab(value: GraphTab): Promise<void> {
@@ -38,13 +32,12 @@ async function openTab(value: GraphTab): Promise<void> {
   if (fromTab) document.getElementById(`graph-tab-${value}`)?.focus();
 }
 
+// The page opens on every project; coming back to an address that names none returns to the project chosen last.
 watch(
-  [dashboardLoaded, projectsLoaded, initialDataFailed, graphProjectResolved, latestProjectId],
-  () => {
-    if (graphProjectResolved.value) return;
-    if (initialDataFailed.value) graphStore.resolveDefaultGraphProject(undefined);
-    else if (dashboardLoaded.value && projectsLoaded.value)
-      graphStore.resolveDefaultGraphProject(latestProjectId.value);
+  () => route.query.project,
+  (project) => {
+    if (route.name !== "graph" || project !== undefined || graphLastChoice.value === undefined) return;
+    void router.replace({ query: { ...route.query, project: graphLastChoice.value || "all" } });
   },
   { immediate: true },
 );

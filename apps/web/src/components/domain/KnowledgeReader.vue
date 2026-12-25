@@ -48,8 +48,6 @@ const props = defineProps<{
   hasNext: boolean;
   /** Shows the way back to the list, for a screen that holds one column. */
   backable?: boolean;
-  /** The place in the side column for the right end of the toolbar. */
-  toolsTarget?: HTMLElement | null;
 }>();
 const emit = defineEmits<{
   action: [action: KnowledgeAction, item: KnowledgeRecord];
@@ -154,7 +152,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
   <article class="knowledge-reader" data-testid="knowledge-reader">
     <div class="knowledge-reader__toolbar" data-reader-bar role="toolbar" :aria-label="t('knowledge.recordActions')">
       <UiIconButton v-if="backable" :icon="PhArrowLeft" :label="t('knowledge.backToList')" @click="emit('back')" />
-      <ReaderTools :target="toolsTarget" :label="t('knowledge.recordActions')">
+      <ReaderTools>
         <span class="knowledge-reader__position">
           <template v-if="position > 0">{{ t("knowledge.recordPosition", { position, total }) }}</template>
         </span>
@@ -182,9 +180,9 @@ function onMenu(value: KnowledgeAction | "history"): void {
       </ReaderTools>
     </div>
 
-    <h2 class="knowledge-reader__title">{{ item.title }}</h2>
+    <h2 class="reader-title">{{ item.title }}</h2>
     <RecordFacts :facts="facts" placement="under" />
-    <p class="knowledge-reader__body">{{ item.body }}</p>
+    <p class="reader-text knowledge-reader__body">{{ item.body }}</p>
 
     <UiFlash v-if="item.status === 'archived'">
       {{ t("knowledge.knowledgeIsArchived") }}
@@ -335,9 +333,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  min-height: calc(var(--space-8) + 2 * var(--space-2));
   margin: calc(-1 * var(--space-4)) 0 0;
-  padding: var(--space-2) 0;
   background: var(--bg-surface);
 }
 
@@ -411,13 +407,6 @@ function onMenu(value: KnowledgeAction | "history"): void {
   color: var(--fg-muted);
 }
 
-.knowledge-reader__title {
-  font-size: var(--text-2xl);
-  font-weight: 600;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
 .knowledge-reader__card-actions,
 .knowledge-reader__codes {
   display: flex;
@@ -436,7 +425,6 @@ function onMenu(value: KnowledgeAction | "history"): void {
 }
 
 .knowledge-reader__body {
-  line-height: 1.8;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }

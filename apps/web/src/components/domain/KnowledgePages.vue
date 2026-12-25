@@ -22,7 +22,6 @@ import {
   type PageRow,
 } from "../../composables/useKnowledgePageRows";
 import { useProjectGroups } from "../../composables/useProjectGroups";
-import { useReaderBeside } from "../../composables/useReaderBeside";
 import { useSelectedRecord } from "../../composables/useSelectedRecord";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
@@ -63,7 +62,6 @@ const {
   rowAttribute: "data-page-key",
   dropMissing: true,
 });
-const toolsTarget = useReaderBeside(useTemplateRef<HTMLElement>("tools"));
 
 const reader = useTemplateRef<InstanceType<typeof KnowledgePageReader>>("reader");
 const requestDialogOpen = ref(false);
@@ -119,17 +117,16 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
 </script>
 
 <template>
-  <Workbench :reading="Boolean(chosenId)" :reader-label="t('knowledge.recordContent')" :fullable="Boolean(openPage)">
+  <Workbench
+    facts
+    :reading="Boolean(chosenId)"
+    :reader-label="t('knowledge.recordContent')"
+    :fullable="Boolean(openPage)"
+  >
     <template #head>
       <slot name="head" />
       <div class="pages__filters">
-        <UiSelect
-          v-model="statusFilter"
-          :label="t('common.status')"
-          default-value="all"
-          :options="statusItems"
-          size="sm"
-        />
+        <UiSelect v-model="statusFilter" :label="t('common.status')" default-value="all" :options="statusItems" />
       </div>
     </template>
 
@@ -233,7 +230,6 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
         :has-next="hasNext"
         :editing="editorOpen"
         :backable="!wide"
-        :tools-target="toolsTarget"
         @edit="editorOpen = true"
         @previous="step(-1)"
         @next="step(1)"
@@ -244,7 +240,6 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
     </template>
 
     <template v-if="openPage" #side>
-      <div ref="tools" class="reader-tools-target"></div>
       <RecordFacts
         :facts="
           knowledgePageFacts(
@@ -282,6 +277,11 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
 .pages__filters {
   display: grid;
   margin-bottom: var(--space-2);
+}
+
+/* The one filter of this list takes the whole column, past the cap a row of filters needs. */
+.pages__filters > .ui-select {
+  max-width: 100%;
 }
 
 .pages__handoff {

@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { PhBookOpen, PhCircleDashed, PhDotOutline, PhMagnifyingGlass, PhWarning, PhX } from "@phosphor-icons/vue";
+import {
+  PhBookOpen,
+  PhCircleDashed,
+  PhDotOutline,
+  PhMagnifyingGlass,
+  PhSlidersHorizontal,
+  PhWarning,
+  PhX,
+} from "@phosphor-icons/vue";
 import {
   KNOWLEDGE_CONVENTION_LIMIT,
   type KnowledgeKind,
@@ -23,7 +31,6 @@ import KnowledgeReader from "./KnowledgeReader.vue";
 import { useKnowledgeRecordAction } from "../../composables/useKnowledgeRecordAction";
 import { useListReload } from "../../composables/useListReload";
 import { useProjectGroups } from "../../composables/useProjectGroups";
-import { useReaderBeside } from "../../composables/useReaderBeside";
 import { useSelectedRecord } from "../../composables/useSelectedRecord";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgeStore } from "../../stores/knowledge";
@@ -70,7 +77,6 @@ const { projectsLoaded } = storeToRefs(projectsStore);
 const onAction = useKnowledgeRecordAction();
 
 const kinds = Object.keys(knowledgeKindLabels) as KnowledgeKind[];
-const toolsTarget = useReaderBeside(useTemplateRef<HTMLElement>("tools"));
 
 const { reloadNow } = useListReload({
   load: loadKnowledge,
@@ -287,23 +293,23 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Workbench :reading="Boolean(chosenId)" :reader-label="t('knowledge.recordContent')" :fullable="Boolean(shown)">
+  <Workbench facts :reading="Boolean(chosenId)" :reader-label="t('knowledge.recordContent')" :fullable="Boolean(shown)">
     <template #head>
       <slot name="head" />
       <div class="entries__filters">
-        <UiSelect v-model="knowledgeKind" :label="t('common.kind')" default-value="" :options="kindItems" size="sm" />
-        <UiSelect v-model="view" :label="t('common.status')" default-value="active" :options="viewItems" size="sm" />
+        <UiSelect v-model="knowledgeKind" :label="t('common.kind')" default-value="" :options="kindItems" />
+        <UiSelect v-model="view" :label="t('common.status')" default-value="active" :options="viewItems" />
         <UiSelect
           v-model="knowledgeConvention"
           :label="t('knowledge.convention')"
           default-value=""
           :options="conventionItems"
-          size="sm"
         />
+        <!-- Narrowing this list by text is a filter: searching everything is the box above the column. -->
         <UiIconButton
           class="entries__tool"
-          :icon="PhMagnifyingGlass"
-          :label="t('knowledge.searchKnowledge')"
+          :icon="PhSlidersHorizontal"
+          :label="t('sessions.moreFilters')"
           :aria-expanded="searchShown"
           @click="toggleSearch"
         />
@@ -422,7 +428,6 @@ onBeforeUnmount(() => {
         :has-previous="hasPrevious"
         :has-next="hasNext"
         :backable="!wide"
-        :tools-target="toolsTarget"
         @action="onAction"
         @previous="step(-1)"
         @next="step(1)"
@@ -433,7 +438,6 @@ onBeforeUnmount(() => {
     </template>
 
     <template v-if="shown" #side>
-      <div ref="tools" class="reader-tools-target"></div>
       <RecordFacts :facts="knowledgeFacts(shown)" placement="beside" />
     </template>
   </Workbench>

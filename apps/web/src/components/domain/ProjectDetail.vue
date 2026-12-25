@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, watch } from "vue";
 import { RouterLink } from "vue-router";
-import { PhArchive, PhFolder, PhGitBranch, PhGitCommit, PhPuzzlePiece, PhTrash } from "@phosphor-icons/vue";
+import { storeToRefs } from "pinia";
+import { PhArrowRight, PhFolder, PhPencilSimple, PhTrash } from "@phosphor-icons/vue";
 import type { ProjectListRecord, ProjectStatus } from "@work-intelligence/core";
 import ManagePage from "../layout/ManagePage.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
-import UiSelect from "../ui/UiSelect.vue";
+import UiSegmentedControl from "../ui/UiSegmentedControl.vue";
 import { useProjectsStore } from "../../stores/projects";
 import { formatDate, formatDayTime } from "../../utils/format";
-import { statusDescriptions, statusLabels } from "../../utils/labels";
 import { projectGitFollowText, projectGitSourceText } from "../../utils/session-git";
 import { t } from "../../i18n";
 
@@ -18,15 +18,24 @@ import { t } from "../../i18n";
 const props = defineProps<{ project: ProjectListRecord; deleting: boolean }>();
 const emit = defineEmits<{ gitSource: []; repository: []; delete: [] }>();
 
-const { updateProjectStatus, updateProjectLocation } = useProjectsStore();
+const projectsStore = useProjectsStore();
+const { projectSessionCount } = storeToRefs(projectsStore);
+const { updateProjectStatus, updateProjectLocation } = projectsStore;
 
-/** Bumped after every status change so a cancelled confirm re-renders the select to the saved value. */
-const statusRevision = ref(0);
+/** The three the agreed screen offers, and the fourth a project can already be in. */
+const statusOptions: { value: ProjectStatus; label: string }[] = [
+  { value: "tracked", label: t("manage.recordOn") },
+  { value: "paused", label: t("manage.recordPaused") },
+  { value: "unregistered", label: t("manage.recordUnregistered") },
+  { value: "ignored", label: t("manage.recordIgnored") },
+];
+const statusSentences: Record<ProjectStatus, string> = {
+  tracked: t("manage.recordOnHint"),
+  paused: t("manage.recordPausedHint"),
+  unregistered: t("manage.recordUnregisteredHint"),
+  ignored: t("manage.recordIgnoredHint"),
+};
 
-const statusOptions = (Object.keys(statusLabels) as ProjectStatus[]).map((status) => ({
-  value: status,
-  label: statusLabels[status],
-}));
 const gitSourceText = computed(() => {
   const source = props.project.gitSource;
   if (source.state === undefined || (source.state === "own" && !source.followWorktrees)) return "";
@@ -34,14 +43,22 @@ const gitSourceText = computed(() => {
   return source.followWorktrees ? `${text} · ${projectGitFollowText(source)}` : text;
 });
 
-async function changeStatus(status: ProjectStatus): Promise<void> {
-  await updateProjectStatus(props.project, status);
-  statusRevision.value += 1;
-}
+// The choice shows the saved status, so a change that is turned down or cancelled leaves it where it was.
+const status = computed({
+  get: () => props.project.status,
+  set: (value) => void updateProjectStatus(props.project, value),
+});
+
+watch(
+  () => props.project.id,
+  (id) => (projectsStore.countedProjectId = id),
+  { immediate: true },
+);
+onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
 </script>
 
 <template>
-  <ManagePage class="project-detail" :title="project.name" data-testid="project-detail">
+  <ManagePage class="project-detail" :title="project.name" :kicker="t('common.project')" data-testid="project-detail">
     <p class="project-detail__path">
       <code>{{ project.rootPath }}</code>
     </p>
@@ -65,42 +82,29 @@ async function changeStatus(status: ProjectStatus): Promise<void> {
 
     <section class="manage-section">
       <h2>{{ t("manage.recording") }}</h2>
-      <div class="project-detail__row">
-        <UiSelect
-          :key="`${project.id}-${project.status}-${statusRevision}`"
-          :model-value="project.status"
-          :options="statusOptions"
-          size="sm"
-          :label="t('projects.updateTheTrackingStatusOf', { name: project.name })"
-          @update:model-value="changeStatus"
-        />
-      </div>
-      <p class="project-detail__muted">
-        {{ statusDescriptions[project.status] }}
-        <template v-if="project.lastIngestedAt"
-          >{{ t("projects.lastWritten") }}
-          <time :title="formatDate(project.lastIngestedAt)">{{ formatDayTime(project.lastIngestedAt) }}</time></template
-        >
-      </p>
+      <UiSegmentedControl
+        v-model="status"
+        :options="statusOptions"
+        :label="t('projects.updateTheTrackingStatusOf', { name: project.name })"
+      />
+      <p class="project-detail__sentence">{{ statusSentences[project.status] }}</p>
     </section>
 
     <section class="manage-section">
       <h2>{{ t("manage.settings") }}</h2>
       <div class="project-detail__row">
         <div class="project-detail__copy">
-          <strong>{{ t("manage.gitSource") }}</strong>
+          <span>{{ t("manage.gitSource") }}</span>
           <span
             v-if="gitSourceText"
-            :class="[
-              'project-detail__muted',
-              { 'project-detail__git--invalid': project.gitSource.state === 'invalid' },
-            ]"
+            :class="['project-detail__sub', { 'project-detail__git--invalid': project.gitSource.state === 'invalid' }]"
             data-testid="project-git-source"
             >{{ gitSourceText }}</span
           >
+          <code v-else class="project-detail__sub">{{ project.rootPath }}</code>
         </div>
         <UiIconButton
-          :icon="PhGitBranch"
+          :icon="PhPencilSimple"
           :label="t('projects.setGitSourceLabel', { name: project.name })"
           :data-git-source="project.id"
           @click="emit('gitSource')"
@@ -108,38 +112,64 @@ async function changeStatus(status: ProjectStatus): Promise<void> {
       </div>
       <div class="project-detail__row">
         <div class="project-detail__copy">
-          <strong>{{ t("manage.repositoryUrl") }}</strong>
+          <span>{{ t("manage.repositoryUrl") }}</span>
           <a
             v-if="project.repositoryUrl"
-            class="project-detail__repository"
+            class="project-detail__sub project-detail__repository"
             :href="project.repositoryUrl"
             target="_blank"
             rel="noopener noreferrer"
             >{{ project.repositoryUrl }}</a
           >
+          <span v-else class="project-detail__sub">{{ t("manage.repositoryUrlUnset") }}</span>
         </div>
         <UiIconButton
-          :icon="PhGitCommit"
+          :icon="PhPencilSimple"
           :label="t('projects.setRepositoryUrlLabel', { name: project.name })"
           @click="emit('repository')"
         />
+      </div>
+      <div class="project-detail__row" data-testid="project-work">
+        <div class="project-detail__copy">
+          <span v-if="projectSessionCount !== undefined">{{ t("manage.workCount", { n: projectSessionCount }) }}</span>
+          <span v-if="project.lastIngestedAt" class="project-detail__sub"
+            >{{ t("manage.lastStored") }}
+            <time :title="formatDate(project.lastIngestedAt)">{{ formatDayTime(project.lastIngestedAt) }}</time></span
+          >
+        </div>
+        <UiButton size="sm" :to="{ name: 'sessions', query: { project: project.id } }">{{
+          t("manage.seeWork")
+        }}</UiButton>
       </div>
     </section>
 
     <section class="manage-section">
       <h2>{{ t("manage.dataGroup") }}</h2>
-      <p class="project-detail__links">
-        <RouterLink :to="{ name: 'projects', params: { tab: 'backfill' }, query: { project: project.id } }">
-          <PhPuzzlePiece :size="16" aria-hidden="true" /> {{ t("projects.metadataBackfill") }}
-        </RouterLink>
-        <RouterLink :to="{ name: 'projects', params: { tab: 'backup' } }">
-          <PhArchive :size="16" aria-hidden="true" /> {{ t("projects.dataBackup") }}
-        </RouterLink>
-      </p>
+      <RouterLink
+        class="project-detail__row project-detail__link"
+        :to="{ name: 'projects', params: { tab: 'backfill' }, query: { project: project.id } }"
+      >
+        {{ t("projects.metadataBackfill") }}
+        <PhArrowRight :size="16" aria-hidden="true" />
+      </RouterLink>
+      <RouterLink
+        class="project-detail__row project-detail__link"
+        :to="{ name: 'projects', params: { tab: 'backup' } }"
+      >
+        {{ t("manage.backupAndExport") }}
+        <PhArrowRight :size="16" aria-hidden="true" />
+      </RouterLink>
     </section>
 
-    <section class="manage-section">
-      <h2>{{ t("manage.dangerZone") }}</h2>
+    <section class="manage-section project-detail__danger">
+      <h2>{{ t("manage.deleteThisProject") }}</h2>
+      <p class="project-detail__sentence">
+        {{
+          projectSessionCount === undefined
+            ? t("manage.deleteThisProjectHint")
+            : t("manage.deleteThisProjectCountHint", { n: projectSessionCount })
+        }}
+      </p>
       <UiButton
         variant="danger"
         :icon="PhTrash"
@@ -159,13 +189,20 @@ async function changeStatus(status: ProjectStatus): Promise<void> {
   overflow-wrap: anywhere;
 }
 
+.project-detail__sentence {
+  margin: var(--space-2) 0 0;
+  color: var(--fg-muted);
+  line-height: 1.8;
+}
+
 .project-detail__row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
-  min-height: 40px;
+  gap: var(--space-1) var(--space-3);
+  min-height: 56px;
+  padding: var(--space-2) 0;
 }
 
 .project-detail__copy {
@@ -174,9 +211,10 @@ async function changeStatus(status: ProjectStatus): Promise<void> {
   min-width: 0;
 }
 
-.project-detail__muted {
+.project-detail__sub {
   color: var(--fg-muted);
   font-size: var(--text-sm);
+  overflow-wrap: anywhere;
 }
 
 .project-detail__git--invalid {
@@ -184,20 +222,20 @@ async function changeStatus(status: ProjectStatus): Promise<void> {
 }
 
 .project-detail__repository {
-  overflow-wrap: anywhere;
+  color: var(--accent);
   text-decoration: underline;
 }
 
-.project-detail__links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-  margin: 0;
+.project-detail__link {
+  color: var(--fg);
 }
 
-.project-detail__links a {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
+.project-detail__danger {
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--border-muted);
+}
+
+.project-detail__danger p {
+  margin-bottom: var(--space-3);
 }
 </style>

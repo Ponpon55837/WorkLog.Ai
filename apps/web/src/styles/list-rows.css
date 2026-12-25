@@ -1,0 +1,31 @@
+/*
+ * One row shape for every list column: a 20px icon column, 12px to the text, 8px inside, at least 64px tall, the icon
+ * centered and the right-hand note level with the title. The three classes outrank the components' own scoped rules.
+ */
+.workbench .workbench__list :is(.ui-box-row, .today-row, .manage-list__link, .report-chapters__item) {
+  gap: var(--space-3);
+  padding: var(--space-2);
+  border-top: 0;
+  border-radius: var(--radius);
+}
+
+.workbench .workbench__list :is(.ui-box-row:has(.ui-box-row__leading), .manage-list__link, .report-chapters__item) {
+  align-items: center;
+  min-height: 64px;
+}
+
+.workbench .workbench__list :is(.ui-box-row__leading, .today-row__icon) {
+  justify-content: center;
+  width: 20px;
+  padding-top: 0;
+}
+
+.workbench .workbench__list :is(.manage-list__link, .report-chapters__item) > svg {
+  flex: none;
+  margin: 0 1px;
+}
+
+.workbench .workbench__list .ui-box-row__trailing {
+  align-self: flex-start;
+  padding-top: 2px;
+}

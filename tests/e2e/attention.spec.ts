@@ -6,6 +6,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from "@
 import type { AttentionList } from "../../packages/core/src/index.js";
 import { filterSelect } from "./helpers/filter-select.js";
 import { textIn, tt, type Locale } from "./helpers/i18n.js";
+import { openOverview } from "./helpers/overview.js";
 
 let fixture: { projectId: string; knowledgeId: string; root: string };
 
@@ -144,7 +145,7 @@ test("jumps from the pending stat card to the needs-attention box @cross-browser
   const box = page.getByTestId("attention-box");
   await expect(box).toContainText("40");
   // Design change: the number cards are in the week's overview, opened from the foot of the list.
-  await page.getByRole("button", { name: tt("dashboard.openOverview") }).click();
+  await openOverview(page);
   await page.getByTitle(tt("attention.jumpToNeedsAttention")).click();
   await expect(box).toBeFocused();
 });

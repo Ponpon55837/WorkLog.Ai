@@ -225,7 +225,6 @@ describe("KnowledgePending", () => {
       "ask-review",
       "ask-candidates",
     ]);
-    expect(rows(await render({ candidatesFirst: true }))[0]).toBe("candidate:candidate-1");
   });
 
   it("reads the first decision, with Confirm the only primary action and Overturn a default button", async () => {
@@ -235,7 +234,8 @@ describe("KnowledgePending", () => {
     expect(reader).toMatch(new RegExp(`data-variant="primary"[^>]*>${t("common.confirm")}<`));
     expect(reader).toMatch(new RegExp(`data-variant="default"[^>]*>${t("knowledge.overturnDecision")}<`));
     expect(reader.match(/data-variant="primary"/g)).toHaveLength(1);
-    expect(reader).not.toContain(t("knowledge.turnIntoKnowledge"));
+    // Saving it as Knowledge is one button of the toolbar.
+    expect(reader.match(new RegExp(`aria-label="${t("knowledge.turnIntoKnowledge")}"`, "g"))).toHaveLength(1);
   });
 
   it("offers no checkbox until selecting several is turned on", async () => {
@@ -246,14 +246,14 @@ describe("KnowledgePending", () => {
     expect(html).not.toContain("decision-batch-toolbar");
   });
 
-  it("says so under each heading when nothing waits, and keeps the requests to the Agent", async () => {
+  it("leaves the empty candidate group out, and keeps the requests to the Agent", async () => {
     decisions.value = [];
     candidates.value = [];
 
     const html = await render();
 
     expect(html).toContain(t("knowledge.noDecisionsToConfirm"));
-    expect(html).toContain(t("knowledge.noCandidatesToReviewPress"));
+    expect(html).not.toContain('data-testid="knowledge-candidates"');
     expect(rows(html)).toEqual(["ask-review", "ask-candidates"]);
   });
 

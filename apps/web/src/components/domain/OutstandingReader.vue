@@ -100,7 +100,7 @@ watch(
     <div class="outstanding-reader__body">
       <p class="outstanding-reader__muted">{{ status.label }}</p>
       <span v-if="closedBy" class="outstanding-reader__muted">{{ closedBy }}</span>
-      <h2 class="outstanding-reader__title">{{ item.text }}</h2>
+      <h2 class="reader-title outstanding-reader__title">{{ item.text }}</h2>
       <p class="outstanding-reader__muted">
         {{ item.projectName }} ·
         <time :datetime="item.sourceSessionCompletedAt" :title="formatDayTime(item.sourceSessionCompletedAt)">{{
@@ -108,7 +108,9 @@ watch(
         }}</time>
       </p>
       <h3 class="outstanding-reader__heading">{{ t("outstanding.readerSource") }}</h3>
-      <p v-if="summary" class="outstanding-reader__summary" data-testid="outstanding-source-summary">{{ summary }}</p>
+      <p v-if="summary" class="reader-text outstanding-reader__summary" data-testid="outstanding-source-summary">
+        {{ summary }}
+      </p>
       <UiButton variant="link" class="outstanding-reader__source" @click="emit('openSession', item.sourceSessionId)">{{
         t("outstanding.readWholeSession", { title: item.sourceSessionTitle })
       }}</UiButton>
@@ -146,10 +148,6 @@ watch(
 
 .outstanding-reader__title {
   margin: var(--space-2) 0;
-  font-size: var(--text-2xl);
-  font-weight: 600;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
 }
 
 .outstanding-reader__muted {

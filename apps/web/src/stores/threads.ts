@@ -62,7 +62,7 @@ export const useThreadsStore = defineStore("threads", () => {
   });
   const listQuery = useQuery({
     key: listKey,
-    enabled: () => active.value && graphStore.graphProjectResolved,
+    enabled: () => active.value,
     refetchOnMount: "always",
     query: async ({ signal }): Promise<CursorPage<ThreadSummary>> => {
       const result = await useApi().client.getThreads(listInput(), signal);
@@ -294,15 +294,12 @@ export const useThreadsStore = defineStore("threads", () => {
   );
   // Another filter or search lists other threads: the newest of them is read, not the one opened before. The default
   // project arriving is not the person changing it.
-  watch(
-    [() => (graphStore.graphProjectResolved ? graphStore.graphProjectId : undefined), search],
-    ([project], [previous]) => {
-      if (previous === undefined && project !== undefined) return;
-      openedId.value = "";
-      chosen.value = false;
-      resetThreadView();
-    },
-  );
+  watch([() => graphStore.graphProjectId, search], ([project], [previous]) => {
+    if (previous === undefined && project !== undefined) return;
+    openedId.value = "";
+    chosen.value = false;
+    resetThreadView();
+  });
   // What is on screen stays chosen: a write elsewhere reorders the list and moves where a thread stopped.
   watch(
     () => (openedId.value ? "" : threads.value[0]?.startSessionId),

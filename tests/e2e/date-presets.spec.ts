@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { textIn, tt, type MessageKey } from "./helpers/i18n.js";
+import { openOverview } from "./helpers/overview.js";
 
 const runId = randomUUID().slice(0, 8);
 // Midday in Taipei is the same calendar day for a server in any zone from UTC-4 to UTC+8.
@@ -166,7 +167,7 @@ test("the overview moves to the new day at midnight", async ({ page }) => {
   await page.clock.install({ time: eve });
   await page.goto("/dashboard");
   // Design change: the calendar is in the overview, and the date is in the page's heading.
-  await page.getByRole("button", { name: tt("dashboard.openOverview") }).click();
+  await openOverview(page);
   const today = page.locator(".activity__cell--today");
   await expect(today).toHaveAttribute("data-date", "2026-11-30");
   await expect(page.getByRole("heading", { name: monthDay(eve), exact: true })).toBeVisible();

@@ -380,20 +380,11 @@ onBeforeUnmount(() => {
           :label="t('common.verification')"
           default-value=""
           :options="verificationItems"
-          size="sm"
         />
-        <UiSelect
-          v-if="agentOptions.length > 0"
-          v-model="selectedAgent"
-          :label="t('common.agent')"
-          default-value=""
-          :options="agentItems"
-          size="sm"
-        />
+        <UiSelect v-model="selectedAgent" :label="t('common.agent')" default-value="" :options="agentItems" />
         <UiIconButton
           :icon="PhSlidersHorizontal"
           :label="t('sessions.moreFilters')"
-          size="sm"
           :aria-expanded="moreShown"
           @click="moreFilters = !moreShown"
         />
@@ -414,7 +405,6 @@ onBeforeUnmount(() => {
             :label="t('common.void')"
             default-value="exclude"
             :options="voidedFilterOptions"
-            size="sm"
           />
         </template>
       </div>
@@ -525,6 +515,7 @@ onBeforeUnmount(() => {
 
 .sessions__filters {
   display: flex;
+  margin-top: var(--space-3);
   flex-wrap: wrap;
   gap: var(--space-1);
 }

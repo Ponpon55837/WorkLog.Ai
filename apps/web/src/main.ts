@@ -12,6 +12,8 @@ import { gateHandoffRoute } from "./utils/port-handoff";
 import { localeReady } from "./i18n";
 import "@work-intelligence/ui-tokens/tokens.css";
 import "./styles/base.css";
+import "./styles/reader.css";
+import "./styles/list-rows.css";
 
 z.config({ jitless: true });
 

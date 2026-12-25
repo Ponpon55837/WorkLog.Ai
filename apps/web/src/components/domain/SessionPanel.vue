@@ -205,7 +205,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
   .session-panel > :deep(.session-facts) {
     position: absolute;
-    top: 0;
+    top: var(--space-2);
     right: 0;
     width: 176px;
   }

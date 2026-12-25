@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { AxeBuilder } from "@axe-core/playwright";
 import { textIn } from "./helpers/i18n.js";
+import { openOverview } from "./helpers/overview.js";
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: "wait" });
@@ -42,7 +43,7 @@ for (const locale of ["zh-TW", "en-US"] as const)
       });
       await page.goto("/");
       // Design change: the week's numbers are read in the overview, opened from the foot of the list.
-      await page.getByRole("button", { name: textIn(locale, "dashboard.openOverview") }).click();
+      await openOverview(page, locale);
       const box = page.getByTestId("dashboard-insights");
       await expect(box).toContainText("500");
       await expect(box).toContainText("60%");
@@ -74,7 +75,7 @@ test("weekly insights distinguish loading, failure and empty @cross-browser", as
     }
   });
   await page.goto("/");
-  await page.getByRole("button", { name: textIn("zh-TW", "dashboard.openOverview") }).click();
+  await openOverview(page);
   const box = page.getByTestId("dashboard-insights");
   await expect(box).toContainText(textIn("zh-TW", "insights.loading"));
   await expect(box).toContainText(textIn("zh-TW", "insights.failedToLoad"));

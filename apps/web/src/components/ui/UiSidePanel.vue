@@ -251,7 +251,9 @@ onBeforeUnmount(() => {
         :aria-label="label"
         tabindex="-1"
       >
-        <div v-if="$slots.header" class="ui-side-panel__header"><slot name="header" /></div>
+        <div v-if="$slots.header" class="ui-side-panel__header" :data-reader-bar="plainHeader || undefined">
+          <slot name="header" />
+        </div>
         <!-- Two scroll containers when there is room: scrolling the text cannot move the column beside it. -->
         <div :class="['ui-side-panel__content', $slots.side && `ui-side-panel__content--split-${split}`]">
           <!-- WebKit does not put a scroll container in the Tab order by itself. -->
@@ -347,6 +349,7 @@ onBeforeUnmount(() => {
 /* A toolbar that reads as part of the page: no line sets it apart. */
 .ui-side-panel--plain-header > .ui-side-panel__header {
   border-bottom: 0;
+  padding-block: var(--space-3);
   background: inherit;
 }
 
@@ -403,6 +406,11 @@ onBeforeUnmount(() => {
     overflow-y: auto;
     overscroll-behavior: contain;
   }
+
+  /* The facts' first name stands where it does on every page. */
+  .ui-side-panel__content--split-wide > .ui-side-panel__side {
+    padding-top: calc(var(--space-4) + var(--space-1));
+  }
 }
 
 /*
@@ -412,6 +420,11 @@ onBeforeUnmount(() => {
  */
 .ui-side-panel--in-page {
   --reader-gutter: var(--space-12);
+}
+
+/* The text starts 12px under the toolbar, where every reading area's does. */
+.ui-side-panel--in-page.ui-side-panel--plain-header .ui-side-panel__body {
+  padding-top: var(--space-3);
 }
 
 .ui-side-panel--in-page .ui-side-panel__header {

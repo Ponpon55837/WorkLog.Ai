@@ -1,5 +1,5 @@
 <script setup lang="ts">
-withDefaults(
+const props = withDefaults(
   defineProps<{
     clickable?: boolean;
     title?: string;
@@ -20,6 +20,11 @@ withDefaults(
 );
 
 const emit = defineEmits<{ select: [] }>();
+
+/** A meta element with a tooltip stands above the stretched link, so a click on it has to choose the row itself. */
+function selectFromMeta(event: MouseEvent): void {
+  if (props.clickable && !(event.target as Element).closest("a, button")) emit("select");
+}
 </script>
 
 <template>
@@ -48,7 +53,7 @@ const emit = defineEmits<{ select: [] }>();
         >
         <slot name="labels" />
       </div>
-      <div v-if="meta || $slots.meta" class="ui-box-row__meta">
+      <div v-if="meta || $slots.meta" class="ui-box-row__meta" @click="selectFromMeta">
         <slot name="meta">{{ meta }}</slot>
       </div>
       <slot />
@@ -136,7 +141,6 @@ const emit = defineEmits<{ select: [] }>();
 }
 
 .ui-box-row__meta {
-  margin-top: 2px;
   overflow: hidden;
   color: var(--fg-muted);
   font-size: var(--text-sm);

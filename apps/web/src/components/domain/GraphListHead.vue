@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { PhFolder } from "@phosphor-icons/vue";
 import { useGraphStore } from "../../stores/graph";
 import { useProjectsStore } from "../../stores/projects";
 import type { GraphTab } from "../../utils/graph-tabs";
@@ -27,6 +26,7 @@ const tabItems = [
   { value: "timeline" as const, label: t("graph.timeline") },
   { value: "hotspots" as const, label: t("threads.hotspotsTab") },
 ];
+
 const projectChoice = computed({
   get: () => graphProjectId.value,
   set: (value: string) => graphStore.chooseGraphProject(value),
@@ -41,7 +41,7 @@ function retryProjectData(): void {
   <div class="graph-head">
     <PageHeader>
       <template #actions>
-        <ProjectFilterSelect v-model="projectChoice" :label="projectLabel" :icon="PhFolder" />
+        <ProjectFilterSelect v-model="projectChoice" :label="projectLabel" />
       </template>
     </PageHeader>
     <PageToolbar>

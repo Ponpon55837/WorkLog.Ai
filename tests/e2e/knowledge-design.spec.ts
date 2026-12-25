@@ -301,7 +301,7 @@ test.describe("Knowledge design", () => {
     });
     await page.goto(`/knowledge/list?project=${id}`);
     const box = page.getByRole("searchbox", { name: tt("knowledge.searchKnowledge") });
-    const icon = page.getByRole("button", { name: tt("knowledge.searchKnowledge"), exact: true });
+    const icon = page.getByRole("button", { name: tt("sessions.moreFilters"), exact: true });
     const row = page.getByTestId("knowledge-row");
     await expect(row).toHaveCount(1);
     await expect(box).toHaveCount(0);
@@ -343,9 +343,9 @@ test.describe("Knowledge design", () => {
       const heading = reader.getByRole("heading", { level: 2 });
       const facts = page.locator(".record-facts:visible");
       await expect(facts).toHaveCount(1);
-      // With a side column the tools stand above it, at the page's right end; without one they stay in the toolbar.
+      // The tools stay at the toolbar's right end at every width, above the facts column where there is one.
       const tools = page.getByTestId("reader-tools");
-      await expect(reader.getByTestId("reader-tools")).toHaveCount(width >= 1440 ? 0 : 1);
+      await expect(reader.getByTestId("reader-tools")).toHaveCount(1);
       // Both places end where the agreed screens put the last button; below 768px the toolbar keeps its column.
       if (width >= 768) {
         await expect.poll(async () => Math.abs((await toolsInset(page)) - TOOLS_INSET)).toBeLessThanOrEqual(1);

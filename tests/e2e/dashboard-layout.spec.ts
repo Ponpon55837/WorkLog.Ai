@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { AxeBuilder } from "@axe-core/playwright";
 import { textIn } from "./helpers/i18n.js";
+import { openOverview } from "./helpers/overview.js";
 
 let root = "";
 test.beforeAll(async ({ request }) => {
@@ -46,7 +47,7 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       // Design change: the year of activity leads the overview, which opens beside the list from its foot; the
       // attention list is no longer stacked between the activity and the numbers.
       const listed = (await page.getByTestId("attention-box").boundingBox())!;
-      await page.getByRole("button", { name: textIn(locale, "dashboard.openOverview") }).click();
+      await openOverview(page, locale);
       const activity = page.getByTestId("dashboard-activity");
       const calendar = activity.getByRole("group", { name: textIn(locale, "dashboard.activityCalendarLabel") });
       await expect(calendar).toBeVisible();
