@@ -52,7 +52,7 @@
   },
   "packages/storage/src/knowledge-page-service.ts": {
     "selectStar": {
-      "count": 3,
+      "count": 4,
       "reason": "Knowledge page rows by id, slug or project"
     },
     "windows": {

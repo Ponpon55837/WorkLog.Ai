@@ -34,6 +34,8 @@ export interface AttentionItem {
   count?: number;
   updatedAt: string;
   sourceRevision: string;
+  /** Records waiting for a page or a Knowledge item that nobody can tell are about it; they never bring a hidden reminder back. */
+  undetermined?: number;
   preference?: AttentionPreference;
   target: {
     kind: AttentionKind;

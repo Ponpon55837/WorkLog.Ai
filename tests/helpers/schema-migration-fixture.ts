@@ -6,6 +6,7 @@ import {
   schemaMigrationSql,
   stampedTableSql,
 } from "../../packages/storage/src/schema-migrations.js";
+import { putBackLegacyRevisions } from "./legacy-attention-revisions.js";
 import { migrationsAfter } from "./schema-versions.js";
 
 /** Removes one migration's schema objects; call in descending version order. */
@@ -109,6 +110,11 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
         INSERT INTO related_work_dirty VALUES (NEW.id,NEW.project_id) ON CONFLICT(session_id) DO UPDATE SET project_id=excluded.project_id;
       END;
     ${schemaMigrationSql(60, db)!.replace("DROP TRIGGER trg_related_work_project_update;", "")}`);
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
+  if (version === 81) {
+    putBackLegacyRevisions(db);
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }
@@ -325,7 +331,7 @@ export function applyMigrationsThrough(db: DatabaseSync, version: number): void 
   const later = migrationsAfter(version);
   const hold = db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, 'held back', '')");
   for (const pending of later) hold.run(pending);
-  applySchemaMigrations(db, { timeHashes: null });
+  applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
   db.prepare(`DELETE FROM schema_migrations WHERE name = 'held back'`).run();
   db.exec("COMMIT");
 }

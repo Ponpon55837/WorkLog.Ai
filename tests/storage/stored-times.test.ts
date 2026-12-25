@@ -452,7 +452,7 @@ describe("migration 57 on a database holding only stored instants (B28)", () => 
       )
       .run();
     here.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(here.db, { timeHashes: null });
+    applySchemaMigrations(here.db, { timeHashes: null, attentionChoices: null });
     here.db.exec("COMMIT");
     expect(
       JSON.parse(
@@ -604,7 +604,7 @@ describe("import and export of stored times (B20)", () => {
   it("refuses a file holding a time outside the range or not a time, with the upgrade's lines, streamed or not", () => {
     const here = seeded(["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]);
     here.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(here.db, { timeHashes: null });
+    applySchemaMigrations(here.db, { timeHashes: null, attentionChoices: null });
     here.db.exec("COMMIT");
     const bundle = here.store.exportProjectData({ type: "all" });
     const edited = structuredClone(bundle);
@@ -644,7 +644,7 @@ describe("import and export of stored times (B20)", () => {
   it("stores the truncated instant of a longer fraction and an offset, and a re-export holds the same values", () => {
     const here = seeded(["2026-01-01T00:00:00.000Z"]);
     here.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(here.db, { timeHashes: null });
+    applySchemaMigrations(here.db, { timeHashes: null, attentionChoices: null });
     here.db.exec("COMMIT");
     const bundle = here.store.exportProjectData({ type: "all" });
     bundle.tables.sessions[0]!.completed_at = "2026-12-31T23:59:59.9999Z";
@@ -769,7 +769,7 @@ describe("Knowledge page coverage across the upgrade (B31)", () => {
   function written() {
     const here = seeded(["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]);
     here.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(here.db, { timeHashes: null });
+    applySchemaMigrations(here.db, { timeHashes: null, attentionChoices: null });
     here.db.exec("COMMIT");
     const { store, root } = here;
     store.requestKnowledgePageUpdate({ projectRoot: root, slug: "architecture" });
@@ -883,7 +883,7 @@ describe("Knowledge page coverage across the upgrade (B31)", () => {
         )
         .run(time, id, id, page.id);
       raw.exec("BEGIN IMMEDIATE");
-      applySchemaMigrations(raw, { timeHashes: null });
+      applySchemaMigrations(raw, { timeHashes: null, attentionChoices: null });
       raw.exec("COMMIT");
       kept.push(
         raw
@@ -907,7 +907,7 @@ describe("Knowledge page coverage across the upgrade (B31)", () => {
 function seededWithPage() {
   const here = seeded(["2026-01-01T00:00:00.000Z", "2026-01-02T00:00:00.000Z"]);
   here.db.exec("BEGIN IMMEDIATE");
-  applySchemaMigrations(here.db, { timeHashes: null });
+  applySchemaMigrations(here.db, { timeHashes: null, attentionChoices: null });
   here.db.exec("COMMIT");
   here.store.requestKnowledgePageUpdate({ projectRoot: here.root, slug: "architecture" });
   const read = here.store.getKnowledgePageContext({ projectRoot: here.root, slug: "architecture" }) as {
@@ -1270,7 +1270,7 @@ describe("a section's baseline time inside the page JSON (T1)", () => {
   it("is respelled by import and refused with the upgrade's line when it is not a time", () => {
     const here = seededWithPage();
     here.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(here.db, { timeHashes: null });
+    applySchemaMigrations(here.db, { timeHashes: null, attentionChoices: null });
     here.db.exec("COMMIT");
     const bundle = here.store.exportProjectData({ type: "all" });
     const withBaselines = (values: string[]) => {
@@ -1302,7 +1302,7 @@ describe("a section's baseline time inside the page JSON (T1)", () => {
   it("refuses a page its respelled baselines lengthen past 2,000,000 characters, changing nothing (R-1)", () => {
     const here = seededWithPage();
     here.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(here.db, { timeHashes: null });
+    applySchemaMigrations(here.db, { timeHashes: null, attentionChoices: null });
     here.db.exec("COMMIT");
     const bundle = here.store.exportProjectData({ type: "all" });
     const edited = structuredClone(bundle);

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { KnowledgePageContext } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { putBackLegacyRevisions } from "../helpers/legacy-attention-revisions.js";
 
 const SLUG = "architecture";
 const PAST = "2026-01-01T10:00:00.000Z";
@@ -103,12 +104,12 @@ function hiddenPage() {
 }
 
 describe("the attention revision of a Knowledge page", () => {
-  it("brings a hidden page back when a Session at the position's instant, after it by id, is rewritten", () => {
+  it("keeps a hidden page hidden when a waiting Session it showed is rewritten", () => {
     const { store, item, after } = hiddenPage();
 
     store.updateSessionMetadata({ sessionId: after, changedFiles: ["src/smoker.ts"], changedFilesMode: "replace" });
 
-    expect(item()).toBeDefined();
+    expect(item()).toBeUndefined();
   });
 
   it("brings it back when a Session at that instant with a smaller id is recorded late", () => {
@@ -135,8 +136,8 @@ describe("the attention revision of a Knowledge page", () => {
     expect(item()).toMatchObject({ reason: "new_data", count: 3 });
   });
 
-  it("is the text released versions stored when nothing waits late or at the position's instant", () => {
-    const { store, finalize, item, markAll } = hiddenPage();
+  it("freezes the text released versions stored when nothing waits late or at the position's instant", () => {
+    const { store, finalize, hide, markAll } = hiddenPage();
     markAll();
     const later = ["2026-02-01T10:00:00.000Z", "2026-02-02T10:00:00.000Z", "2026-02-03T10:00:00.000Z"].map(finalize);
     const db = (store as unknown as { db: DatabaseSync }).db;
@@ -169,6 +170,10 @@ describe("the attention revision of a Knowledge page", () => {
       ],
     ];
 
-    expect(item()!.sourceRevision).toBe(createHash("sha256").update(JSON.stringify(released)).digest("hex"));
+    hide();
+    putBackLegacyRevisions(db);
+    expect(db.prepare("SELECT source_revision AS r FROM attention_preferences").get()).toEqual({
+      r: createHash("sha256").update(JSON.stringify(released)).digest("hex"),
+    });
   });
 });
