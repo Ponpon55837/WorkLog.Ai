@@ -3932,6 +3932,10 @@ export interface ContextResult {
 export interface ContextOmission {
   section: string;
   count: number;
+  /** The matched lists only: how many of `count` count as a "high" confidence hit. */
+  high?: number;
+  /** The matched lists only: not every record or query word was read, so `count` may be off. */
+  approximate?: true;
   duplicates?: number;
   ids?: string[];
   moreIds?: number;

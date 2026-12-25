@@ -3069,6 +3069,17 @@
       },
       "issue": "#659",
       "reason": "Path reads list a project's distinct stored paths once and then read the matched rows by index"
+    },
+    {
+      "to": {
+        "executions": 162,
+        "rows": 30464,
+        "bytes": 2327057,
+        "appliesToUnits": 12757287,
+        "result": "616d7f99822a07a98b6a22aae412f430"
+      },
+      "issue": "#659",
+      "reason": "a context derives what each of its relevant lists leaves out from the reads it already makes (approved 12-26)"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge)": [
@@ -3223,6 +3234,13 @@
       },
       "issue": "#659",
       "reason": "Path reads list a project's distinct stored paths once and then read the matched rows by index"
+    },
+    {
+      "to": {
+        "result": "26f3d5c4afa27959e44c98d430920cbb"
+      },
+      "issue": "#659",
+      "reason": "a context derives what each of its relevant lists leaves out from the reads it already makes (approved 12-26)"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge, after a write)": [
@@ -3415,6 +3433,16 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "executions": 134,
+        "rows": 24829,
+        "bytes": 1970653,
+        "result": "e362c7bed613bd5fba58325aff65d71e"
+      },
+      "issue": "#659",
+      "reason": "a context derives what each of its relevant lists leaves out from the reads it already makes (approved 12-26)"
     }
   ],
   "getContext (task only, inferred-path Knowledge)": [
@@ -3564,6 +3592,16 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "executions": 147,
+        "rows": 27395,
+        "bytes": 2314941,
+        "result": "c052027419d17916fb82c7f556116f68"
+      },
+      "issue": "#659",
+      "reason": "a context derives what each of its relevant lists leaves out from the reads it already makes (approved 12-26)"
     }
   ],
   "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": [
@@ -5430,6 +5468,16 @@
       },
       "issue": "#659",
       "reason": "Path reads list a project's distinct stored paths once and then read the matched rows by index"
+    },
+    {
+      "to": {
+        "executions": 317,
+        "rows": 32838,
+        "bytes": 2372044,
+        "result": "12cfb14ae0a9544c9107660c0b41b860"
+      },
+      "issue": "#659",
+      "reason": "a context derives what each of its relevant lists leaves out from the reads it already makes (approved 12-26)"
     }
   ],
   "searchKnowledge (staleness)": [
