@@ -480,7 +480,8 @@ describe("file history over the path tables: hints and spellings in a bounded an
     const file = t.read(["aa.ts"]).files[0]!;
     expect([file.totals.sessions, file.spellings!.length, file.moreSpellings]).toEqual([8, 5, true]);
     expect(file.spellings![0]).toEqual({ path: "aa.ts", sessions: 2 });
-    expect(t.read(["aa.ts"], { match: "exact" }).files[0]!.spellings).toBeUndefined();
+    const exact = t.read(["aa.ts"], { match: "exact" }).files[0]!;
+    expect([exact.totals.sessions, exact.spellings, exact.moreSpellings]).toEqual([2, file.spellings, true]);
   });
 
   it("spellings: a Session's second spelling of a key is listed, though it is no member row", () => {
@@ -505,9 +506,11 @@ describe("file history over the path tables: hints and spellings in a bounded an
     t.w.settle();
     const answer = t.read([`${"d".repeat(450)}`]);
     expect(answer.files[0]!.totals.sessions).toBe(0);
-    const full = t.read([`${long}/aa.ts`]);
-    expect(full.files[0]!.moreSpellings).toBe(true);
-    expect(JSON.stringify(full).length).toBeLessThanOrEqual(4_000);
+    for (const match of ["key", "exact"] as const) {
+      const full = t.read([`${long}/aa.ts`], { match });
+      expect(full.files[0]!.moreSpellings).toBe(true);
+      expect(JSON.stringify(full).length).toBeLessThanOrEqual(4_000);
+    }
   });
 });
 
