@@ -8,7 +8,7 @@ export const queryKeys = {
   },
   attention: {
     list: ["attention", "list"] as const,
-    /** The sidebar count's own entry under the list prefix: one entry keeps one `enabled`, so no two queries share a key. */
+    /** The unnarrowed first page, for the sidebar count and the list alike. One entry keeps one `enabled`, so only the attention store defines it. */
     overview: ["attention", "list", "overview"] as const,
   },
   dashboard: {
@@ -99,6 +99,5 @@ export const queryKeys = {
     reports: reportsViewKey,
     sessions: ["view", "sessions"] as const,
     systemStatus: ["view", "system-status"] as const,
-    desktopLanguage: ["view", "system-status", "desktop-language"] as const,
   },
 };

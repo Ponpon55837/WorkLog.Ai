@@ -23,7 +23,22 @@ export const useAttentionStore = defineStore("attention", () => {
   const view = ref<"visible" | "suppressed">("visible");
   const page = ref(1);
   const pageSize = ref<ListPageSize>(10);
-  const query = useQuery<AttentionResult>({
+  const narrowed = computed(
+    () =>
+      projectId.value !== "" ||
+      kind.value !== "" ||
+      view.value !== "visible" ||
+      page.value !== 1 ||
+      Number(pageSize.value) !== 10,
+  );
+  /** The sidebar and the overview page count from this; it is also this list's answer while nothing narrows the list. */
+  const overviewWanted = ref(false);
+  const overviewQuery = useQuery<AttentionResult>({
+    key: queryKeys.attention.overview,
+    enabled: () => overviewWanted.value || (active.value && !narrowed.value),
+    query: ({ signal }) => useApi().client.getAttention({ page: 1, pageSize: 10 }, signal),
+  });
+  const listQuery = useQuery<AttentionResult>({
     key: () => [
       ...queryKeys.attention.list,
       {
@@ -34,7 +49,7 @@ export const useAttentionStore = defineStore("attention", () => {
         ...(view.value === "suppressed" ? { view: view.value } : {}),
       },
     ],
-    enabled: active,
+    enabled: () => active.value && narrowed.value,
     query: ({ signal }) =>
       useApi().client.getAttention(
         {
@@ -46,6 +61,10 @@ export const useAttentionStore = defineStore("attention", () => {
         },
         signal,
       ),
+  });
+  const shown = computed(() => {
+    const query = narrowed.value ? listQuery : overviewQuery;
+    return { data: query.data.value, error: query.error.value, isLoading: query.isLoading.value };
   });
   const openRequestsQuery = useQuery<AgentReviewRequest[]>({
     key: () => [...queryKeys.agentReview.requests, "open"],
@@ -60,7 +79,7 @@ export const useAttentionStore = defineStore("attention", () => {
       return results.flatMap((list) => (list.outcome === "agent_review_requests" ? list.requests : []));
     },
   });
-  const result = computed(() => (query.data.value?.outcome === "attention" ? query.data.value : null));
+  const result = computed(() => (shown.value.data?.outcome === "attention" ? shown.value.data : null));
   /** When the newest open Agent review request that carries decisions was made, per project. */
   const openDecisionRequestAt = computed(() => {
     const requestedAt = new Map<string, string>();
@@ -74,10 +93,10 @@ export const useAttentionStore = defineStore("attention", () => {
   });
   const items = computed(() => result.value?.items ?? []);
   const groups = computed(() => result.value?.groups ?? []);
-  const loaded = computed(() => query.data.value !== undefined);
-  const loading = computed(() => query.isLoading.value);
-  const error = computed(() => (query.error.value ? errorMessage(query.error.value, t("attention.loadFailed")) : ""));
-  const skipped = computed(() => query.data.value?.outcome === "skipped");
+  const loaded = computed(() => shown.value.data !== undefined);
+  const loading = computed(() => shown.value.isLoading);
+  const error = computed(() => (shown.value.error ? errorMessage(shown.value.error, t("attention.loadFailed")) : ""));
+  const skipped = computed(() => shown.value.data?.outcome === "skipped");
   const hasIncomplete = computed(
     () => Boolean(error.value) || groups.value.some((group) => group.state !== "complete"),
   );
@@ -114,14 +133,17 @@ export const useAttentionStore = defineStore("attention", () => {
   }
   function setActive(value: boolean): void {
     active.value = value;
+    // Read for the sidebar already, so showing the page asks again only for an answer that has grown old.
+    if (value && overviewWanted.value && !narrowed.value) void overviewQuery.refresh();
   }
-  /** Reads the sidebar count too: it asks the same question through its own entry, and this is the only retry on the page. */
+  /** Asks for the sidebar count, which every page shows. */
+  async function loadOverview(): Promise<void> {
+    overviewWanted.value = true;
+    await overviewQuery.refresh();
+  }
+  /** Reads the sidebar count too: this is the only retry on the page. Each query keeps its error for the view. */
   async function reload(): Promise<void> {
-    try {
-      await Promise.all([query.refetch(true), cache.invalidateQueries({ key: queryKeys.attention.overview })]);
-    } catch {
-      // The query keeps the error and the view renders it.
-    }
+    await Promise.allSettled([overviewQuery.refetch(true), ...(narrowed.value ? [listQuery.refetch(true)] : [])]);
   }
   return {
     projectId,
@@ -140,7 +162,11 @@ export const useAttentionStore = defineStore("attention", () => {
     skipped,
     hasIncomplete,
     openDecisionRequestAt,
+    overview: overviewQuery.data,
+    overviewError: overviewQuery.error,
+    overviewLoading: overviewQuery.isLoading,
     setActive,
+    loadOverview,
     reload,
   };
 });
