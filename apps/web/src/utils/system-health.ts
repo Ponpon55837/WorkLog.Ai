@@ -170,5 +170,8 @@ export function systemProblems(status: SystemStatus, firstDay = false): HealthPr
  * The status does not say when the database was made, so the oldest project stands in for it.
  */
 export function isFirstDay(projects: readonly { createdAt: string }[], now = Date.now()): boolean {
-  return projects.every((project) => now - new Date(project.createdAt).getTime() < 86_400_000);
+  return projects.every((project) => {
+    const age = now - new Date(project.createdAt).getTime();
+    return age >= 0 && age < 86_400_000;
+  });
 }
