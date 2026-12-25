@@ -996,7 +996,10 @@ export class WorkIntelligenceStore {
       },
       knowledgeInDoubt: (projectId) => this.knowledgeService.inDoubt(projectId),
       knowledgeInDoubtOf: (projectId, id) => this.knowledgeService.inDoubtOf(projectId, id),
+      knowledgeInDoubtByKey: (projectId, ids) => this.knowledgeService.inDoubtByKey(projectId, ids),
+      knowledgeFacts: (items) => this.knowledgeService.reminderFacts(items),
       pages: (projectId) => this.knowledgePages.attentionPages(projectId),
+      pagesByKey: (projectId, ids) => this.knowledgePages.remindersAmong(projectId, ids).factsOf(ids),
     });
     this.contextRecallService = new ContextRecallService(this.db, this.searchIndex, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),

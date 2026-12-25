@@ -287,7 +287,7 @@ describe("the walk_seq backfill (migration 55)", () => {
     db.exec("BEGIN IMMEDIATE");
     db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL);
       INSERT INTO schema_migrations VALUES (${LATEST_SCHEMA_VERSION}, 'held back', '')`);
-    applySchemaMigrations(db, { timeHashes: null });
+    applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
     db.exec(`DELETE FROM schema_migrations WHERE version = ${LATEST_SCHEMA_VERSION}`);
     db.exec("COMMIT");
     const read = () => ({
@@ -296,7 +296,7 @@ describe("the walk_seq backfill (migration 55)", () => {
     });
     const before = read();
     db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(db, { timeHashes: null });
+    applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
     db.exec("COMMIT");
     return { db, before, after: read() };
   }

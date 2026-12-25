@@ -12,6 +12,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { copyOf17Database } from "../helpers/time-hash-fixture.js";
+import { putBackLegacyRevisions } from "../helpers/legacy-attention-revisions.js";
 
 const SAMPLE_46 = join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
 const stores: WorkIntelligenceStore[] = [];
@@ -288,6 +289,19 @@ function storedHashes(db: DatabaseSync): typeof STANDARD {
   } as typeof STANDARD;
 }
 
+function expectStillHidden(store: WorkIntelligenceStore): void {
+  const attention = store.getAttention();
+  if (attention.outcome !== "attention") throw new Error(attention.outcome);
+  expect(attention.items.map((item) => item.kind).filter((kind) => kind !== "metadata")).toEqual([]);
+}
+
+/** The stored hashes with each reminder choice, all in the present form, put back as the released formula gives it. */
+function releasedHashes(db: DatabaseSync): typeof STANDARD {
+  expect(Object.values(storedHashes(db).attention).map((value) => value.slice(0, 2))).toEqual(["2:", "2:", "2:", "2:"]);
+  putBackLegacyRevisions(db);
+  return storedHashes(db);
+}
+
 describe("the three hashes 1.7 stored over times (B30)", () => {
   /** The rewrites per column the upgrade reported on migration 57's row. */
   const reported = (db: DatabaseSync) =>
@@ -315,12 +329,10 @@ describe("the three hashes 1.7 stored over times (B30)", () => {
       raw.prepare("UPDATE agent_review_request_items SET fingerprint = ? WHERE item_kind = ?").run(hash, kind);
     raw.close();
     const store = open(copy.databasePath, join(copy.directory, "backups"));
-    expect(storedHashes(handle(store))).toEqual(STANDARD);
     expect(reported(handle(store))).toEqual({});
     // Current, not only unchanged: the items stay hidden.
-    const attention = store.getAttention();
-    if (attention.outcome !== "attention") throw new Error(attention.outcome);
-    expect(attention.items.map((item) => item.kind).filter((kind) => kind !== "metadata")).toEqual([]);
+    expectStillHidden(store);
+    expect(releasedHashes(handle(store))).toEqual(STANDARD);
   });
 
   it("changes one over an offset time once, to the standard value, and reports the rewritten times", () => {
@@ -329,10 +341,13 @@ describe("the three hashes 1.7 stored over times (B30)", () => {
     expect(storedHashes(raw)).not.toEqual(STANDARD);
     raw.close();
     const store = open(copy.databasePath, join(copy.directory, "backups"));
-    expect(storedHashes(handle(store))).toEqual(STANDARD);
     expect(reported(handle(store))).toMatchObject({ "sessions.completed_at": 1, "knowledge.last_confirmed_at": 1 });
+    expectStillHidden(store);
+    const upgraded = storedHashes(handle(store));
     stores.splice(stores.indexOf(store), 1);
     store.close();
-    expect(storedHashes(handle(open(copy.databasePath, join(copy.directory, "backups"))))).toEqual(STANDARD);
+    const reopened = open(copy.databasePath, join(copy.directory, "backups"));
+    expect(storedHashes(handle(reopened))).toEqual(upgraded);
+    expect(releasedHashes(handle(reopened))).toEqual(STANDARD);
   });
 });

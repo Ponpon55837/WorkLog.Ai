@@ -119,8 +119,10 @@ type StalenessSubject = Pick<
 
 export type InDoubtKnowledge = StalenessSubject &
   Pick<KnowledgeRecord, "projectName" | "title" | "updatedAt" | "review" | "possiblyStale"> & {
-    /** Every Session `possiblyStale.sessionCount` counts. */
-    laterSessionIds?: readonly string[];
+    /** Every Session `possiblyStale.sessionCount` counts, each as `<id>@<completed>`. */
+    laterSessions?: readonly string[];
+    /** The comparison with later Sessions ran out of budget even for this record alone. */
+    stalenessUnchecked?: true;
   };
 
 export interface InDoubtResult {
@@ -150,7 +152,7 @@ interface ItemPatterns {
 }
 
 interface StalenessSignals {
-  laterSessionIds?: readonly string[];
+  laterSessions?: readonly string[];
   possiblyStale?: KnowledgeStaleness;
   broadChangesSince?: number;
 }
@@ -496,7 +498,8 @@ function knowledgeStaleness(
     if (later.isBroad(sessionIndex)) {
       broadSessions += 1;
     } else {
-      focused.push(later.sessions[sessionIndex]!.id);
+      const { id, completedAt } = later.sessions[sessionIndex]!;
+      focused.push(`${id}@${completedAt}`);
       if (sessionIndex < firstIndex) {
         firstIndex = sessionIndex;
       }
@@ -513,7 +516,7 @@ function knowledgeStaleness(
   if (windowTouched === undefined) return "unchecked";
   const appliesToBreadth = appliesToBreadthOf(windowTouched, window.sessions);
   return {
-    laterSessionIds: focused,
+    laterSessions: focused,
     possiblyStale: {
       sessionId: session.id,
       sessionTitle: session.title,
@@ -559,9 +562,10 @@ function inDoubtWith(
   candidate: InDoubtKnowledge,
   staleness: StalenessSignals | "unchecked" | undefined,
 ): InDoubtKnowledge | undefined {
-  const { possiblyStale, laterSessionIds } = staleness && staleness !== "unchecked" ? staleness : {};
+  const { possiblyStale, laterSessions } = staleness && staleness !== "unchecked" ? staleness : {};
   if (!candidate.review && !possiblyStale) return undefined;
-  return possiblyStale ? { ...candidate, possiblyStale, laterSessionIds: laterSessionIds ?? [] } : candidate;
+  if (staleness === "unchecked") return { ...candidate, stalenessUnchecked: true };
+  return possiblyStale ? { ...candidate, possiblyStale, laterSessions: laterSessions ?? [] } : candidate;
 }
 
 const STALENESS_CACHE_KEYS = 512;
@@ -945,7 +949,7 @@ export class KnowledgeService {
     return items.map((item) => {
       const result = staleness.get(item.id);
       const counts = evidence.get(item.id);
-      const { laterSessionIds: _internal, ...signals } = result && result !== "unchecked" ? result : {};
+      const { laterSessions: _internal, ...signals } = result && result !== "unchecked" ? result : {};
       return {
         ...item,
         ...(result === "unchecked" ? { stalenessUnchecked: true as const } : signals),
@@ -987,8 +991,40 @@ export class KnowledgeService {
 
   /** Those of `candidates` that need a person, compared with the later Sessions of their projects. */
   public inDoubtAmong(candidates: readonly InDoubtKnowledge[]): InDoubtKnowledge[] {
-    const staleness = this.stalenessOf(groupByProject(candidates.filter(({ appliesTo }) => appliesTo.length > 0)));
+    const compared = candidates.filter(({ appliesTo }) => appliesTo.length > 0);
+    const staleness = this.stalenessOf(groupByProject(compared));
+    this.compareLeftOut(compared, staleness);
     return candidates.flatMap((candidate) => inDoubtWith(candidate, staleness.get(candidate.id)) ?? []);
+  }
+
+  /**
+   * One call has one budget, so what it left out is compared again until each record has had one to itself: the rest
+   * together, or the first of them alone when a pass gets none through. At most two passes a record left out.
+   */
+  private compareLeftOut(
+    compared: readonly InDoubtKnowledge[],
+    staleness: Map<string, StalenessSignals | "unchecked">,
+  ): void {
+    if (compared.length < 2) return;
+    const compare = (items: readonly InDoubtKnowledge[]): InDoubtKnowledge[] => {
+      const again = this.stalenessOf(groupByProject(items));
+      for (const { id } of items) {
+        const result = again.get(id);
+        if (result) staleness.set(id, result);
+        else staleness.delete(id);
+      }
+      return items.filter(({ id }) => staleness.get(id) === "unchecked");
+    };
+    let left = compared.filter(({ id }) => staleness.get(id) === "unchecked");
+    while (left.length > 0) {
+      const still = compare(left);
+      if (still.length === left.length) {
+        compare(still.slice(0, 1));
+        left = still.slice(1);
+      } else {
+        left = still;
+      }
+    }
   }
 
   /**
@@ -1036,12 +1072,13 @@ export class KnowledgeService {
       items.map((item) => [
         item.id,
         {
+          ...(item.stalenessUnchecked ? { undetermined: 1 } : {}),
           own: [item.title, bodies.get(item.id) ?? "", [...new Set(item.appliesTo)].sort(compareSqlText)],
           related: [
             // A mark that names no Session is a record of its own.
             ...(item.review && !item.review.sessionId ? ["review"] : []),
             ...(conflicts.get(item.id) ?? []).map((id) => `conflict:${id}`),
-            ...(item.laterSessionIds ?? []).map((id) => `changed:${id}`),
+            ...(item.laterSessions ?? []).map((session) => `changed:${session}`),
           ],
         },
       ]),

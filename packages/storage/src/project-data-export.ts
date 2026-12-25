@@ -441,9 +441,21 @@ export function rowsByIds(
   return [...exportRows(db, byIds(table, column, ids, viaSessions))];
 }
 
-/** The rows of one table as a file carries them: a Knowledge page leaves with its position stopped (`exportedPageRow`). */
+/**
+ * What a file carries in place of what a reminder's choice stored: an import takes no choice from a file, and a release
+ * before 1.8 accepts only this shape.
+ */
+const EXPORTED_SEEN_REVISION = "0".repeat(64);
+
+/**
+ * The rows of one table as a file carries them: a Knowledge page leaves with its position stopped (`exportedPageRow`), a
+ * reminder preference without what was seen on this computer.
+ */
 export function* fileRows(db: DatabaseSync, source: ExportRowSource): Generator<ProjectDataRow> {
-  for (const row of exportRows(db, source)) yield source.table === "knowledge_pages" ? exportedPageRow(db, row) : row;
+  for (const row of exportRows(db, source))
+    if (source.table === "knowledge_pages") yield exportedPageRow(db, row);
+    else if (source.table === "attention_preferences") yield { ...row, source_revision: EXPORTED_SEEN_REVISION };
+    else yield row;
 }
 
 export function runReadTransaction<T>(db: DatabaseSync, operation: () => T): T {

@@ -244,7 +244,7 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (77, 'session-paths', 'fixture')",
   ).run();
-  applyRuntimeMigrations(db, { timeHashes: null });
+  applyRuntimeMigrations(db, { timeHashes: null, attentionChoices: null });
 }
 
 describe("the migration list", () => {
@@ -1072,7 +1072,7 @@ describe("database change revision migration", () => {
         undefined,
       );
 
-      applyRuntimeMigrations(db, { timeHashes: null });
+      applyRuntimeMigrations(db, { timeHashes: null, attentionChoices: null });
 
       expect(db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({
         version: LATEST_SCHEMA_VERSION,
@@ -1176,7 +1176,7 @@ describe("agent read audit timing migration", () => {
         audit_revision: number;
       };
 
-      applyRuntimeMigrations(db, { timeHashes: null });
+      applyRuntimeMigrations(db, { timeHashes: null, attentionChoices: null });
 
       expect(db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({
         version: LATEST_SCHEMA_VERSION,
@@ -1259,7 +1259,7 @@ describe("knowledge page Session coverage migration", () => {
           '2026-11-02T00:00:00.000Z', '2026-11-01T00:00:00.000Z', '2026-11-02T00:00:00.000Z');`);
       const revisions = db.prepare("SELECT data_revision, audit_revision FROM change_revisions").get();
 
-      applyRuntimeMigrations(db, { timeHashes: null });
+      applyRuntimeMigrations(db, { timeHashes: null, attentionChoices: null });
 
       expect(db.prepare("SELECT version FROM schema_migrations WHERE version = 34").get()).toEqual({ version: 34 });
       const columns = db.prepare("PRAGMA table_info(knowledge_pages)").all() as Array<Record<string, unknown>>;
@@ -1302,7 +1302,7 @@ describe("agent read audit response size migration", () => {
         VALUES ('old-read', '2026-11-01T00:00:00.000Z', 'work_recall', 'recall', 12)`);
       const revisions = db.prepare("SELECT data_revision FROM change_revisions").get();
 
-      applyRuntimeMigrations(db, { timeHashes: null });
+      applyRuntimeMigrations(db, { timeHashes: null, attentionChoices: null });
 
       expect(db.prepare("SELECT version FROM schema_migrations WHERE version = 35").get()).toEqual({ version: 35 });
       const columns = db.prepare("PRAGMA table_info(agent_read_audit)").all() as Array<Record<string, unknown>>;
@@ -1344,7 +1344,7 @@ describe("agent review requests migration", () => {
         VALUES ('old-decision', 's', 'p', 0, 'Reviewed before agent review', 'agent_autonomous', 'confirmed', '2026-11-01T00:00:00.000Z')`);
       db.exec("PRAGMA foreign_keys=ON");
 
-      applyRuntimeMigrations(db, { timeHashes: null });
+      applyRuntimeMigrations(db, { timeHashes: null, attentionChoices: null });
 
       expect(db.prepare("SELECT name FROM schema_migrations WHERE version = 36").get()).toEqual({
         name: "agent-review-requests",
@@ -1423,7 +1423,7 @@ describe("knowledge page deletion audit migration", () => {
         VALUES ('page-1', 'project-1', 'release-process', 'Release', 'How do we release?', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')`);
       db.exec("PRAGMA foreign_keys=ON");
 
-      applyRuntimeMigrations(db, { timeHashes: null });
+      applyRuntimeMigrations(db, { timeHashes: null, attentionChoices: null });
 
       expect(db.prepare("SELECT name FROM schema_migrations WHERE version = 37").get()).toEqual({
         name: "knowledge-page-deletion-audit",
@@ -1505,7 +1505,7 @@ describe("agent review knowledge items migration", () => {
           .run(),
       ).toThrow(/CHECK/);
 
-      applyRuntimeMigrations(db, { timeHashes: null });
+      applyRuntimeMigrations(db, { timeHashes: null, attentionChoices: null });
 
       expect(db.prepare("SELECT name FROM schema_migrations WHERE version = 38").get()).toEqual({
         name: "agent-review-knowledge-items",
@@ -1574,7 +1574,7 @@ describe("agent review knowledge items migration", () => {
          VALUES ('audit-1', '2030-01-01T00:00:00.000Z', 'work_recall', 'recall', 0, '[]', '[]', 0, 0)`,
       ).run();
 
-      applyRuntimeMigrations(db, { timeHashes: null });
+      applyRuntimeMigrations(db, { timeHashes: null, attentionChoices: null });
 
       expect(db.prepare("SELECT name FROM schema_migrations WHERE version = 39").get()).toEqual({
         name: "agent-read-audit-connection-id",
@@ -1604,7 +1604,7 @@ describe("agent review knowledge items migration", () => {
         (id, project_id, idempotency_key, status, requested_at, completed_at, item_count, omitted_count)
         VALUES ('request-1', 'project-1', 'key-1', 'completed', '2030-01-01T00:00:00.000Z', '2030-01-01T01:00:00.000Z', 1, 0)`);
 
-      applyRuntimeMigrations(db, { timeHashes: null });
+      applyRuntimeMigrations(db, { timeHashes: null, attentionChoices: null });
 
       expect(db.prepare("SELECT name FROM schema_migrations WHERE version = 40").get()).toEqual({
         name: "agent-review-completion-pages",
@@ -1634,7 +1634,7 @@ describe("agent review knowledge items migration", () => {
         VALUES ('knowledge-1', 'project-1', 'key-1', 'pattern', 'Rule', 'Body.', '[]', '[]', 'active',
           '2030-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z')`);
 
-      applyRuntimeMigrations(db, { timeHashes: null });
+      applyRuntimeMigrations(db, { timeHashes: null, attentionChoices: null });
 
       expect(db.prepare("SELECT name FROM schema_migrations WHERE version = 41").get()).toEqual({
         name: "knowledge-conventions",
@@ -1698,7 +1698,7 @@ describe("agent review knowledge items migration", () => {
       db.exec(`INSERT INTO evidence (id, session_id, project_id, kind, reference, captured_at)
         VALUES ('evidence-1', 'evidenced', 'project-1', 'test', 'ref', '2030-01-01T07:00:00.000Z')`);
 
-      applyRuntimeMigrations(db, { timeHashes: null });
+      applyRuntimeMigrations(db, { timeHashes: null, attentionChoices: null });
 
       const contentTimes = Object.fromEntries(
         (
@@ -1751,7 +1751,7 @@ describe("agent review knowledge items migration", () => {
       proposal.run("accepted", "r-review", "i2", "not_needed", "accepted", "2030-01-01T02:00:00.000Z");
       proposal.run("rejected", "r-done", "i3", "completed", "rejected", "2030-01-02T02:00:00.000Z");
 
-      applyRuntimeMigrations(db, { timeHashes: null });
+      applyRuntimeMigrations(db, { timeHashes: null, attentionChoices: null });
 
       expect(
         db
@@ -1819,7 +1819,7 @@ describe("knowledge page version list index migration", () => {
         ).run(`version-${version}`, version);
       }
 
-      applyRuntimeMigrations(db, { timeHashes: null });
+      applyRuntimeMigrations(db, { timeHashes: null, attentionChoices: null });
 
       expect(listIndex()).toEqual({ name: "idx_knowledge_page_versions_list" });
       expect(
@@ -1875,7 +1875,7 @@ describe("sessions prefix indexes and actor events index migration", () => {
       expect(indexNames()).toEqual(["idx_sessions_live_project", "idx_sessions_project_completed"]);
       const revisions = db.prepare("SELECT data_revision, audit_revision FROM change_revisions").get();
 
-      applyRuntimeMigrations(db, { timeHashes: null });
+      applyRuntimeMigrations(db, { timeHashes: null, attentionChoices: null });
 
       expect(indexNames()).toEqual(["idx_outstanding_item_events_actor"]);
       expect(db.prepare("SELECT data_revision, audit_revision FROM change_revisions").get()).toEqual(revisions);

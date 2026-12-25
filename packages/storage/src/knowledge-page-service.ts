@@ -1128,29 +1128,37 @@ export function renderKnowledgePage(sections: readonly KnowledgePageSection[], i
     .join("\n\n");
 }
 
-/** The pages that ask for a person, with what each one's reminder is compared by. */
+/** The pages that ask for a person. */
 export interface PageReminders {
   /** The pages read, listed or not. */
   examined: number;
   items: KnowledgePageRecord[];
-  facts: ReadonlyMap<string, ReminderFacts>;
-  /** Waiting Sessions nobody can tell are about the page. */
-  undetermined: ReadonlyMap<string, number>;
+  /** What the reminder of each listed page among `pageIds` is compared by; the Sessions are read only for those. */
+  factsOf(pageIds: readonly string[]): ReadonlyMap<string, ReminderFacts>;
 }
 
 /** Which condition listed the page follows from the parts, so a part that goes away is never a change of its own. */
-function pageReminderFacts(page: KnowledgePageRecord, waiting: Iterable<string>): ReminderFacts {
+function pageReminderFacts(
+  page: KnowledgePageRecord,
+  waiting: PageWaiting | undefined,
+  completedAt: ReadonlyMap<string, string>,
+): ReminderFacts {
   return {
+    ...(waiting?.undetermined ? { undetermined: waiting.undetermined } : {}),
     own: [page.title, page.question, page.sections.map(({ heading, content }) => [heading, content])],
     related: [
-      ...(page.updateRequestedAt ? ["requested"] : []),
+      ...(page.updateRequestedAt ? [`requested:${page.updateRequestedAt}`] : []),
       ...page.sections.flatMap(({ sourceSessionIds }) => sourceSessionIds.map((id) => `source:${id}`)),
       ...(page.reviewSections ?? []).flatMap(({ heading, sources }) =>
         sources.flatMap(({ sourceSessionId, reasons }) =>
-          reasons.map((reason) => `review:${JSON.stringify([heading, sourceSessionId, reason])}`),
+          // A source that finishes further work needs its check anew, so its completion is part of the record.
+          reasons.map(
+            (reason) =>
+              `review:${JSON.stringify([heading, sourceSessionId, completedAt.get(sourceSessionId), reason])}`,
+          ),
         ),
       ),
-      ...[...waiting].map((id) => `waiting:${id}`),
+      ...[...(waiting?.related ?? [])].map((session) => `waiting:${session}`),
     ],
   };
 }
@@ -1176,12 +1184,7 @@ export class KnowledgePageService {
     }
   }
 
-  /** `late` are the Sessions each page still waits to have listed before its position. */
-  public attentionPages(projectId?: string): {
-    items: KnowledgePageRecord[];
-    total: number;
-    late: ReadonlyMap<string, readonly string[]>;
-  } {
+  public attentionPages(projectId?: string): PageReminders & { total: number } {
     // Each tracked project's pages through their (project, slug) index; cost the pages of the tracked projects, sorted.
     const from = `FROM ${perTrackedProject("idx_knowledge_pages_project_slug", "k", projectId !== undefined)}`;
     const args = projectId ? [projectId] : [];
@@ -1189,8 +1192,7 @@ export class KnowledgePageService {
     const rows = this.db
       .prepare(`SELECT k.* ${from} ORDER BY k.updated_at DESC, k.id DESC LIMIT 200`)
       .all(...args) as PageRow[];
-    const late = new Map<string, string[]>();
-    return { items: this.toRecords(rows, undefined, { late }), total, late };
+    return { ...this.reminders(rows), total };
   }
 
   /** The reminders of the named pages of one project, whatever the project's status. */
@@ -1220,17 +1222,32 @@ export class KnowledgePageService {
     const basis = new Map<string, PageBasis>();
     const records = this.toRecords(rows, undefined, { basis });
     const items = records.filter((page) => page.needsReview || page.updateRequestedAt || page.newSessionCount >= 3);
-    const listed = new Set(items.map((page) => page.id));
-    const waiting = this.waitingOf(
-      rows.filter((row) => listed.has(row.id)),
-      basis,
-    );
     return {
       examined: rows.length,
       items,
-      undetermined: new Map([...waiting].map(([id, { undetermined }]) => [id, undetermined])),
-      facts: new Map(items.map((page) => [page.id, pageReminderFacts(page, waiting.get(page.id)?.related ?? [])])),
+      factsOf: (pageIds) => {
+        const wanted = new Set(pageIds);
+        const asked = items.filter((page) => wanted.has(page.id));
+        const waiting = this.waitingOf(
+          rows.filter((row) => wanted.has(row.id)),
+          basis,
+        );
+        const completedAt = this.completionTimes(
+          asked.flatMap((page) =>
+            (page.reviewSections ?? []).flatMap(({ sources }) => sources.map((source) => source.sourceSessionId)),
+          ),
+        );
+        return new Map(asked.map((page) => [page.id, pageReminderFacts(page, waiting.get(page.id), completedAt)]));
+      },
     };
+  }
+
+  private completionTimes(sessionIds: readonly string[]): Map<string, string> {
+    if (sessionIds.length === 0) return new Map();
+    const rows = this.db
+      .prepare(`SELECT s.id, s.completed_at FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`)
+      .all(idListJson([...new Set(sessionIds)])) as Array<{ id: string; completed_at: string }>;
+    return new Map(rows.map((row) => [row.id, row.completed_at]));
   }
 
   /**
@@ -1273,17 +1290,20 @@ export class KnowledgePageService {
         const earlier = returned.size > 0 ? readable.get(projectId)!.filter(({ id }) => returned.has(id)) : [];
         if (revision > row.reviewed_through_revision) {
           const { range, rangeValues, related, relatedValues } = this.arrivalsOf(row, position, revision, basis);
+          // With evidence in part an arrival of other files cannot be told apart, so every arrival is judged here, as
+          // the Sessions after the position are.
+          const narrowed = basis.evidence === "full" ? related : undefined;
           const arrivals = this.db
             .prepare(
               `SELECT ${columns} FROM ${throughIndex("idx_sessions_project_receipt", "s")}
-               WHERE ${range}${related ? ` AND ${related}` : ""}`,
+               WHERE ${range}${narrowed ? ` AND ${narrowed}` : ""}`,
             )
-            .all(...rangeValues, ...relatedValues) as unknown as ProgressSessionRow[];
+            .all(...rangeValues, ...(narrowed ? relatedValues : [])) as unknown as ProgressSessionRow[];
           earlier.push(...arrivals.map(progressSession));
         }
         for (const session of earlier) {
           const at = place(session);
-          if (at === "related") found.related.add(session.id);
+          if (at === "related") found.related.add(`${session.id}@${session.completedAt}`);
           else if (at === "undetermined") found.undetermined += 1;
         }
         waiting.set(row.id, found);

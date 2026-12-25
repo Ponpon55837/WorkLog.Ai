@@ -1,7 +1,9 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import type { AttentionKind, ProjectDataTable } from "@work-intelligence/core";
 import { AgentReviewService, OPEN_STATUS_LIST } from "./agent-review-service.js";
+import { SEEN_PREFIX } from "./attention-facts.js";
 import { legacyRevisions } from "./attention-legacy-revisions.js";
+import { AttentionService } from "./attention-service.js";
 import { KnowledgePageService } from "./knowledge-page-service.js";
 import { KnowledgeService } from "./knowledge-service.js";
 import { openSnapshotFingerprints } from "./outstanding-cleanup-service.js";
@@ -48,6 +50,16 @@ function readers(db: DatabaseSync) {
     searchKnowledgeByCursor: unavailable,
   });
   const pages = new KnowledgePageService(db, { checkProjectRoot: unavailable, checkProjectById: unavailable });
+  const attention = new AttentionService(db, {
+    checkProjectById: unavailable,
+    refreshRequests: () => undefined,
+    knowledgeInDoubt: (projectId) => knowledge.inDoubt(projectId),
+    knowledgeInDoubtOf: (projectId, id) => knowledge.inDoubtOf(projectId, id),
+    knowledgeInDoubtByKey: (projectId, ids) => knowledge.inDoubtByKey(projectId, ids),
+    knowledgeFacts: (items) => knowledge.reminderFacts(items),
+    pages: (projectId) => pages.attentionPages(projectId),
+    pagesByKey: (projectId, ids) => pages.remindersAmong(projectId, ids).factsOf(ids),
+  });
   const reviews = new AgentReviewService(db, {
     checkProjectRoot: unavailable,
     checkProjectById: unavailable,
@@ -60,7 +72,7 @@ function readers(db: DatabaseSync) {
     laterSessionsOf: unavailable,
     withdrawConfirmation: unavailable,
   });
-  return { knowledge, pages, reviews };
+  return { attention, knowledge, pages, reviews };
 }
 
 interface StoredChoice {
@@ -71,9 +83,15 @@ interface StoredChoice {
   source_revision: string;
 }
 
-// A visible preference's revision has no effect (`AttentionService` applies one only while hidden or snoozed);
-// `cleanup` has no reminder. Every project counts: a paused one keeps what its user hid.
-const LEGACY_CHOICES = `attention_preferences WHERE state <> 'visible' AND kind <> 'cleanup'`;
+// A visible preference's revision has no effect (`AttentionService` applies one only while hidden or snoozed), one of
+// the present form holds no time, and `cleanup` has no reminder. Every project counts: a paused one keeps what its user
+// hid.
+const LEGACY_CHOICES = `attention_preferences
+  WHERE state <> 'visible' AND kind <> 'cleanup' AND substr(source_revision, 1, ${SEEN_PREFIX.length}) <> '${SEEN_PREFIX}'`;
+
+function writeChoice(db: DatabaseSync, key: string, value: string): void {
+  db.prepare("UPDATE attention_preferences SET source_revision = ? WHERE id = ?").run(value, key);
+}
 
 /** An error of the stored data itself: a column that should hold JSON and does not. */
 const unreadableData = (error: unknown): boolean =>
@@ -149,8 +167,25 @@ const ATTENTION_PREFERENCES: HashHolder = {
       }),
     );
   },
-  write(db, key, value) {
-    db.prepare("UPDATE attention_preferences SET source_revision = ? WHERE id = ?").run(value, key);
+  write: writeChoice,
+};
+
+/**
+ * The migration that gives stored choices their present form (#725). `current`, before anything the frozen formula reads
+ * is emptied: the choices that still suppress their reminder. `carry`, after the last write: each of those stores what
+ * the user would see now. Every other row is left as it is, and a revision of the old form suppresses nothing; so does
+ * one whose facts cannot be read now.
+ */
+export const ATTENTION_CHOICES: StoredTimeHashCarrier = {
+  current: (db) => currentKeys(db, ATTENTION_PREFERENCES),
+  carry(db, current) {
+    const keys = current as ReadonlySet<string>;
+    if (keys.size === 0) return;
+    const { attention } = readers(db);
+    const choices = legacyChoices(db).filter(({ id }) => keys.has(id));
+    for (const [id, value] of byGroup(db, choices, (...group) => attention.seenRevisions(...group))) {
+      writeChoice(db, id, value);
+    }
   },
 };
 
