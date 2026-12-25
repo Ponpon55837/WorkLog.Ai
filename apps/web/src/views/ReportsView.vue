@@ -192,12 +192,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     <template #head>
       <PageHeader class="reports__header" :title="t('nav.reports')">
         <template #actions>
-          <ProjectFilterSelect
-            v-model="reportProjectId"
-            :all-label="t('reports.allProjects')"
-            :icon="PhFolder"
-            size="md"
-          />
+          <ProjectFilterSelect v-model="reportProjectId" :icon="PhFolder" size="md" />
         </template>
       </PageHeader>
       <UiSegmentedControl

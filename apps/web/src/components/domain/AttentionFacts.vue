@@ -24,7 +24,7 @@ const projectName = computed(
   () =>
     props.item.projectName ||
     projects.value.find((project) => project.id === props.item.projectId)?.name ||
-    t("common.allTrackedProjects"),
+    t("common.allProjects"),
 );
 // What a person is asked about was raised at a time; a record that already existed was updated.
 const timeLabel = computed(() =>

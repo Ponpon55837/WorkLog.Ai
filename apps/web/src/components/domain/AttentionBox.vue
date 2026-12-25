@@ -185,9 +185,7 @@ function toggleGroup(group: AttentionGroup): void {
 
 function projectName(item: AttentionItem): string {
   return (
-    item.projectName ||
-    projects.value.find((project) => project.id === item.projectId)?.name ||
-    t("common.allTrackedProjects")
+    item.projectName || projects.value.find((project) => project.id === item.projectId)?.name || t("common.allProjects")
   );
 }
 
