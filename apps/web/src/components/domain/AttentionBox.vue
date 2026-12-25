@@ -10,13 +10,14 @@ import {
   PhSlidersHorizontal,
   PhX,
 } from "@phosphor-icons/vue";
-import { ATTENTION_KINDS, type AttentionItem } from "@work-intelligence/core";
+import { ATTENTION_KINDS, type AttentionItem, type OutstandingItem } from "@work-intelligence/core";
 import UiButton from "../ui/UiButton.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import TodayRow from "./TodayRow.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFlash from "../ui/UiFlash.vue";
+import AttentionPointer from "./AttentionPointer.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import { useAttentionStore } from "../../stores/attention";
 import { useProjectsStore } from "../../stores/projects";
@@ -28,6 +29,8 @@ import {
   attentionKindKeys,
   groupAttentionItems,
   isWaitingForAgent,
+  outstandingSince,
+  outstandingTitle,
   sharedAttentionReason,
   type AttentionGroup,
   type GroupedAttentionKind,
@@ -136,10 +139,10 @@ const cardItem = computed(() => {
   return props.card && first?.type === "item" ? first.item : undefined;
 });
 const listEntries = computed(() => (cardItem.value ? entries.value.slice(1) : entries.value));
+// What the card above already shows is not counted again.
+const listCount = computed(() => (result.value?.minimumTotal ?? 0) - (cardItem.value ? 1 : 0));
 const countLabel = computed(() =>
-  result.value?.total === null
-    ? t("attention.atLeast", { count: result.value.minimumTotal })
-    : String(result.value?.total ?? ""),
+  result.value?.total === null ? t("attention.atLeast", { count: listCount.value }) : String(listCount.value),
 );
 
 function isWaiting(item: AttentionItem): boolean {
@@ -196,20 +199,28 @@ function projectName(item: AttentionItem): string {
   );
 }
 
-function itemTitle(item: AttentionItem): string {
+function itemTitle(item: AttentionItem, only?: OutstandingItem): string {
+  if (item.kind === "outstanding") return outstandingTitle(item, only);
   return item.title || t(attentionKindKeys[item.kind]);
 }
 
-function itemSub(item: AttentionItem): string {
+function itemSub(item: AttentionItem, only?: OutstandingItem): string {
   const parts = [
     projectName(item),
     isWaiting(item)
       ? t("attention.waitingForAgent")
-      : t(attentionReasonKey(item, item.reason), { count: item.count ?? 1 }),
+      : item.kind === "outstanding"
+        ? outstandingSince(item, only)
+        : t(attentionReasonKey(item, item.reason), { count: item.count ?? 1 }),
   ];
   if (item.preference?.snoozedUntil)
     parts.push(t("attention.until", { date: formatDate(item.preference.snoozedUntil) }));
-  return parts.join(" · ");
+  return parts.filter(Boolean).join(" · ");
+}
+
+/** Open items say their time in the second line, so the right column would say it twice. */
+function itemSide(item: AttentionItem): string | undefined {
+  return item.kind === "outstanding" ? undefined : formatPointerTime(item.updatedAt);
 }
 
 function itemTone(item: AttentionItem): string | undefined {
@@ -245,8 +256,10 @@ defineExpose({ reveal });
           t(attentionKindKeys[cardItem.kind])
         }}
       </div>
-      <div class="attention__card-title">{{ itemTitle(cardItem) }}</div>
-      <div class="attention__card-sub">{{ itemSub(cardItem) }}</div>
+      <AttentionPointer v-slot="{ only }" :item="cardItem">
+        <div class="attention__card-title">{{ itemTitle(cardItem, only) }}</div>
+        <div class="attention__card-sub">{{ itemSub(cardItem, only) }}</div>
+      </AttentionPointer>
       <div class="attention__card-actions">
         <template v-if="canReview(cardItem)">
           <UiButton
@@ -269,7 +282,7 @@ defineExpose({ reveal });
     </div>
     <div class="attention__head">
       <h2 class="attention__title">{{ cardItem ? t("attention.upNext") : t("dashboard.needsAttention") }}</h2>
-      <span v-if="loaded && result?.minimumTotal" class="attention__count">{{ countLabel }}</span>
+      <span v-if="loaded && listCount > 0" class="attention__count">{{ countLabel }}</span>
       <UiIconButton
         :class="['attention__toggle', { 'is-filtered': filtered }]"
         :icon="PhSlidersHorizontal"
@@ -343,16 +356,18 @@ defineExpose({ reveal });
     <ul v-else-if="listEntries.length" class="attention__list" :aria-label="t('attention.list')">
       <template v-for="entry in listEntries" :key="entry.type === 'item' ? entry.item.id : entry.group.id">
         <li v-if="entry.type === 'item'" :data-row="entry.item.id">
-          <TodayRow
-            :icon="attentionKindIcons[entry.item.kind]"
-            :icon-label="t(attentionKindKeys[entry.item.kind])"
-            :icon-tone="itemTone(entry.item)"
-            :title="itemTitle(entry.item)"
-            :sub="itemSub(entry.item)"
-            :side="formatPointerTime(entry.item.updatedAt)"
-            :selected="selectedId === entry.item.id"
-            @select="emit('select', entry.item)"
-          />
+          <AttentionPointer v-slot="{ only }" :item="entry.item">
+            <TodayRow
+              :icon="attentionKindIcons[entry.item.kind]"
+              :icon-label="t(attentionKindKeys[entry.item.kind])"
+              :icon-tone="itemTone(entry.item)"
+              :title="itemTitle(entry.item, only)"
+              :sub="itemSub(entry.item, only)"
+              :side="itemSide(entry.item)"
+              :selected="selectedId === entry.item.id"
+              @select="emit('select', entry.item)"
+            />
+          </AttentionPointer>
         </li>
         <li v-else class="attention__group" data-testid="attention-group">
           <TodayRow
@@ -393,7 +408,7 @@ defineExpose({ reveal });
                 :icon-tone="itemTone(child)"
                 :title="itemTitle(child)"
                 :sub="itemSub(child)"
-                :side="formatPointerTime(child.updatedAt)"
+                :side="itemSide(child)"
                 :selected="selectedId === child.id"
                 @select="emit('select', child)"
               />
