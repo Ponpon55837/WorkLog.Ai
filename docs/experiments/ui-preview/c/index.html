@@ -242,7 +242,7 @@ p { text-wrap: pretty; }
 .shelf-head { display: flex; align-items: baseline; gap: var(--s-12); margin-bottom: var(--s-8); }
 .shelf-head .h2 { margin: 0; }
 .shelf-head .link { margin-left: auto; color: var(--ink-2); }
-.item { display: block; padding: var(--s-12) var(--s-8); margin: 0 calc(-1 * var(--s-8)); border-radius: var(--r-s); transition: background var(--quick); }
+.item { display: block; padding: var(--s-8) var(--s-8); margin: 0 calc(-1 * var(--s-8)); border-radius: var(--r-s); transition: background var(--quick); }
 .item:hover { background: var(--hover); }
 .item-top { display: flex; align-items: baseline; gap: var(--s-12); }
 .item-top b { font-weight: 500; font-size: var(--t-16); min-width: 0; }
@@ -271,7 +271,7 @@ p { text-wrap: pretty; }
 .picks { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-8); margin-top: var(--s-8); }
 .pick { width: 100%; min-width: 0; height: var(--control); padding: 0 var(--s-8); border: 0; border-radius: var(--r-s); background: var(--bg-2); }
 .pick option { background: var(--bg-2); }
-.list-day { padding: var(--s-16) var(--s-8) var(--s-4); color: var(--ink-2); font-size: var(--t-13); }
+.list-day { display: flex; justify-content: space-between; padding: var(--s-16) var(--s-8) var(--s-4); color: var(--ink-2); font-size: var(--t-13); }
 .rec { display: grid; grid-template-columns: 40px minmax(0, 1fr) 16px; column-gap: var(--s-8); align-items: baseline; align-content: center; height: 60px; padding: 0 var(--s-8); border-radius: var(--r-s); transition: background var(--quick); }
 .rec:hover { background: var(--hover); }
 .rec[aria-current] { background: var(--press); }
@@ -867,8 +867,8 @@ function sessionView(id) {
   return h("article", { class: "doc" },
     topBar([["工作歷程", "history"], [`${dayName(s.at)}`, "day-" + s.at.slice(0, 10)]], stepper(historyRows().map((x) => x.id), id, "work", "筆")),
     h("section", { class: "row head" }, h("div", { class: "text" }, h("h1", { class: "title mid", tabindex: "-1" }, phrases(s.title)),
-      h("p", { class: "by" }, h("a", { class: "link", href: "#project-" + s.project }, project(s.project).name), h("span", { class: "num" }, `${dayName(s.at)} ${timeOf(s.at)}`), h("span", {}, `${s.agent} 做了 ${s.minutes} 分鐘`), verifyMark(s, true)),
-      h("p", { class: "prose", style: "margin-top: var(--s-24)" }, s.summary)),
+      h("p", { class: "prose", style: "margin-top: var(--s-16)" }, s.summary),
+      h("p", { class: "by" }, h("a", { class: "link", href: "#project-" + s.project }, project(s.project).name), h("span", { class: "num" }, `${dayName(s.at)} ${timeOf(s.at)}`), h("span", {}, `${s.agent} 做了 ${s.minutes} 分鐘`), verifyMark(s, true))),
     h("div", { class: "margin" }, toc(base, parts.map(([key, label]) => [key, label])))),
     parts.map(([key, label, body], i) => row(key, label, body, i === 0 && backlinks)),
     kin(s.related.map((r) => asSession(session(r))), [...pagesCiting(id).map(asPage), ...knowledgeFrom(id).map(asNote)], { noFrom: "沒有相關工作", noTo: "還沒留下知識" }));
@@ -1011,6 +1011,12 @@ const filter = { project: "", verify: "" };
 let weekEnd = TODAY;
 const historyRows = () => D.sessions.filter((s) => (!filter.project || s.project === filter.project) && (!filter.verify || (filter.verify === "passed") === (s.verify === "passed")));
 
+/** 每天的小計；這份預覽沒準備齊的日子直接說明，不讓人以為只有這幾筆。 */
+function dayTotal(day, rows) {
+  const shown = rows.filter((s) => s.at.startsWith(day)).length;
+  const filtered = filter.project || filter.verify;
+  return !filtered && countOn(day) > shown ? `共 ${countOn(day)} 筆，列出 ${shown} 筆` : `${shown} 筆`;
+}
 function historyList() {
   const chosen = route.name === "day" ? route.id : route.name === "work" ? session(route.id).at.slice(0, 10) : TODAY;
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekEnd, i - 6));
@@ -1031,7 +1037,7 @@ function historyList() {
         h("span", { class: "small" }, weekday(day)), h("b", { class: "num" }, String(+day.slice(8))), h("i", { style: `width: ${countOn(day) * 4}px` })))),
       h("div", { class: "picks" }, pick("project", "專案", [["", "全部專案"], ...D.projects.map((p) => [p.id, p.name])]), pick("verify", "驗證", [["", "不分驗證"], ["passed", "驗證通過"], ["open", "還沒驗完"]]))),
     rows.length === 0 && h("div", { class: "search-empty" }, h("h3", {}, "沒有符合的紀錄"), h("p", {}, "這個專案沒有這種驗證結果的工作。"), btn("清除篩選", () => { filter.project = filter.verify = ""; render({ keep: true }); })),
-    [...new Set(rows.map((s) => s.at.slice(0, 10)))].map((day) => h("section", {}, h("h3", { class: "list-day" }, daysAgo(day) < 2 ? `${dayName(day)}，${monthDay(day)}` : `${monthDay(day)}，星期${weekday(day)}`),
+    [...new Set(rows.map((s) => s.at.slice(0, 10)))].map((day) => h("section", {}, h("h3", { class: "list-day" }, daysAgo(day) < 2 ? `${dayName(day)}，${monthDay(day)}` : `${monthDay(day)}，星期${weekday(day)}`, h("span", { class: "num" }, dayTotal(day, rows))),
       rows.filter((s) => s.at.startsWith(day)).map((s) => h("a", { class: "rec", href: "#work-" + s.id, "data-item": "", "aria-current": current("work-" + s.id) },
         h("span", { class: "at num" }, timeOf(s.at)), h("span", { class: "body" }, h("b", {}, s.title), h("span", {}, `${project(s.project).name}，${s.summary}`)), verifyMark(s))))),
   ];
