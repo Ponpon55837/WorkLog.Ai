@@ -43,23 +43,24 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       await page.addInitScript((locale) => localStorage.setItem("work-intelligence:locale", locale), locale);
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/dashboard");
+      // Design change: the year of activity leads the overview, which opens beside the list from its foot; the
+      // attention list is no longer stacked between the activity and the numbers.
+      const listed = (await page.getByTestId("attention-box").boundingBox())!;
+      await page.getByRole("button", { name: textIn(locale, "dashboard.openOverview") }).click();
       const activity = page.getByTestId("dashboard-activity");
       const calendar = activity.getByRole("group", { name: textIn(locale, "dashboard.activityCalendarLabel") });
       await expect(calendar).toBeVisible();
       const bounds = await activity.boundingBox();
       const stats = await page.locator(".dashboard__stats").boundingBox();
       const insights = await page.getByTestId("dashboard-insights").boundingBox();
-      const attention = await page.getByTestId("attention-box").boundingBox();
-      expect(
-        bounds &&
-          stats &&
-          insights &&
-          attention &&
-          bounds.y + bounds.height <= stats.y &&
-          stats.y < insights.y &&
-          bounds.y + bounds.height <= attention.y &&
-          attention.y + attention.height <= stats.y,
-      ).toBe(true);
+      // Under 768px the list is not on the page while the overview is read.
+      const beside = page.getByTestId("attention-box");
+      const attention = (await beside.count()) ? await beside.boundingBox() : null;
+      expect(bounds && stats && insights && bounds.y + bounds.height <= stats.y && stats.y < insights.y).toBe(true);
+      // Beside the list from 768px up; under that the overview takes the list's place.
+      if (width < 768) expect(attention).toBeNull();
+      else
+        expect(attention && bounds && attention.x + attention.width <= bounds.x && attention.x === listed.x).toBe(true);
       expect(
         bounds &&
           bounds.y >= 0 &&
@@ -93,6 +94,8 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       expect(Math.abs(initial.lastRight - initial.gridRight)).toBeLessThanOrEqual(1);
       const resizedWidth = width === 375 ? 960 : 375;
       await page.setViewportSize({ width: resizedWidth, height: 900 });
+      // Design change: crossing 768px adds or removes the list beside the overview; measure once that has happened.
+      await expect(page.getByTestId("attention-box")).toHaveCount(resizedWidth < 768 ? 0 : 1);
       await expect
         .poll(async () => {
           const value = await metrics();

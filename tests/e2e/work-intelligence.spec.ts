@@ -25,8 +25,11 @@ type ProjectRecord = { id: string };
 type SessionRecord = { id: string; completedAt: string };
 type ApiResult<T> = T & { outcome?: string; reason?: string };
 
-const pageRoutes: ReadonlyArray<readonly [string, string]> = [
-  ["/dashboard", tt("nav.workOverview")],
+// Design change: the first page is headed by today's date ("今天，…"), not "工作總覽".
+const todayHeading = ttPattern("dashboard.todayHeading");
+const todayHeadingEnglish = new RegExp(`^${textIn("en-US", "dashboard.todayHeading").split("{date}")[0]!}`);
+const pageRoutes: ReadonlyArray<readonly [string, string | RegExp]> = [
+  ["/dashboard", todayHeading],
   ["/sessions", tt("common.workHistory")],
   ["/sessions/outstanding", tt("common.workHistory")],
   ["/reports", tt("nav.workReports")],
@@ -34,7 +37,7 @@ const pageRoutes: ReadonlyArray<readonly [string, string]> = [
   ["/graph", tt("nav.workGraph")],
   ["/projects", tt("common.project")],
 ];
-const accessibilityRoutes: ReadonlyArray<readonly [string, string]> = [
+const accessibilityRoutes: ReadonlyArray<readonly [string, string | RegExp]> = [
   ...pageRoutes,
   ["/system-status", tt("nav.systemStatus")],
   ["/projects/backup", tt("common.project")],
@@ -1790,7 +1793,7 @@ test.describe("Work Intelligence browser regression", () => {
   test("serves the production Web UI and API from one origin @cross-browser", async ({ page }) => {
     const response = await page.goto("/dashboard");
     expect(response?.status()).toBe(200);
-    await expect(page.getByRole("heading", { name: tt("nav.workOverview") })).toBeVisible();
+    await expect(page.getByRole("heading", { name: todayHeading })).toBeVisible();
 
     const policy = response?.headers()["content-security-policy"] ?? "";
     expect(policy).toContain("script-src 'self'");
@@ -1846,7 +1849,7 @@ test.describe("Work Intelligence browser regression", () => {
     await page.unroute("**/api/**");
     await expect.poll(() => dashboardRequestCount, { timeout: 15_000 }).toBeGreaterThan(failedRequestCount);
     await expect(offlineBanner).toBeHidden({ timeout: 15_000 });
-    await expect(page.getByRole("heading", { name: tt("nav.workOverview") })).toBeVisible();
+    await expect(page.getByRole("heading", { name: todayHeading })).toBeVisible();
   });
 
   test("keeps the report synthesis card readable with sourced sections and versions", async ({ page, request }) => {
@@ -2260,9 +2263,15 @@ test.describe("Work Intelligence browser regression", () => {
 
     mode = "complete";
     await page.reload();
-    // The checklist is also absent before the answer; the count in the heading shows the answer has been drawn.
+    // The checklist is also absent before the answer; the count of tracked projects shows the answer has been drawn.
+    // Design change: that count is in the overview, opened from the foot of the list and closed again here.
+    await page.getByRole("button", { name: tt("dashboard.openOverview") }).click();
     await expect(
-      page.getByText(ttPattern("dashboard.projectsTracked", { trackedProjects: real.trackedProjects })),
+      page.getByText(ttPattern("dashboard.projectsTrackedCount", { trackedProjects: real.trackedProjects })),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByText(tt("dashboard.nothingSelected")).or(page.getByTestId("attention-reader")),
     ).toBeVisible();
     await expect(page.getByTestId("first-run-checklist")).toHaveCount(0);
     expect(mutatingRequests).toEqual([]);
@@ -2399,18 +2408,18 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("switches the interface language in System status and remembers it", async ({ page }) => {
     await page.goto("/dashboard");
-    await expect(page.getByRole("heading", { name: tt("nav.workOverview") }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: todayHeading }).first()).toBeVisible();
 
     await page.goto("/system-status");
     await page.getByTestId("preferences").getByRole("radio", { name: LANGUAGE_NAMES["en-US"] }).click();
     await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
     await page.goto("/dashboard");
-    await expect(page.getByRole("heading", { name: textIn("en-US", "nav.workOverview") }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: todayHeadingEnglish }).first()).toBeVisible();
     await expect(page.getByRole("link", { name: textIn("en-US", "nav.history") }).first()).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
 
     await page.reload();
-    await expect(page.getByRole("heading", { name: textIn("en-US", "nav.workOverview") }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: todayHeadingEnglish }).first()).toBeVisible();
 
     await page.goto("/system-status");
     const preferences = page.getByTestId("preferences");
@@ -3797,7 +3806,7 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("jumps to a page from the command palette", async ({ page }) => {
     await page.goto("/dashboard");
-    await expect(page.getByRole("heading", { name: tt("nav.workOverview") }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: todayHeading }).first()).toBeVisible();
     await page.keyboard.press("Control+KeyK");
     const palette = page.getByRole("dialog", { name: tt("common.searchOrJumpToA") });
     await expect(palette).toBeVisible();
@@ -4560,18 +4569,17 @@ test.describe("Work Intelligence browser regression", () => {
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/dashboard");
-      const recentWork = page.getByRole("list", { name: tt("dashboard.recentlyCompletedWorkList") });
-      await expect(recentWork).toBeVisible();
-      await expect(recentWork).toHaveCSS("overflow-y", "auto");
-      const recentWorkFit = await recentWork.evaluate((element) => {
-        const main = element.closest("#main");
-        return {
-          scrolls: element.scrollHeight > element.clientHeight,
-          bottom: element.getBoundingClientRect().bottom,
-          mainBottom: main?.getBoundingClientRect().bottom ?? window.innerHeight,
-        };
-      });
-      if (!recentWorkFit.scrolls) expect(recentWorkFit.bottom).toBeLessThanOrEqual(recentWorkFit.mainBottom);
+      // Design change: today's finished work is part of the list column, which is what scrolls; it stays inside the page.
+      // An import above left records dated after today, which fill the newest ones the overview read returns, so the
+      // page says that today's list is not all of them.
+      await expect(page.getByText(ttPattern("dashboard.completedTodayPartial", { count: 6 }))).toBeVisible();
+      const listColumn = page.locator(".workbench__body");
+      await expect(listColumn).toHaveCSS("overflow-y", "auto");
+      const columnFit = await listColumn.evaluate((element) => ({
+        bottom: element.getBoundingClientRect().bottom,
+        mainBottom: element.closest("#main")?.getBoundingClientRect().bottom ?? window.innerHeight,
+      }));
+      expect(columnFit.bottom).toBeLessThanOrEqual(columnFit.mainBottom);
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/graph");
