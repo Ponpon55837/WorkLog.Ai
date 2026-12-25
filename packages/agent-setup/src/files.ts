@@ -14,6 +14,7 @@ import {
   renameSync,
   rmSync,
   rmdirSync,
+  statSync,
   unlinkSync,
   writeSync,
 } from "node:fs";
@@ -228,11 +229,22 @@ function probeCreate(folder: string, asFolder: boolean): void {
   }
 }
 
-/** Whether a file can be written in `folder`, or `folder` itself created under its closest existing ancestor. */
+/** A link that leads nowhere is something that is there, which `existsSync` denies. */
+function isPresent(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether the closest thing that exists on the way to `folder`, `folder` included, is a folder that can be written. */
 export function isFolderWritable(folder: string): boolean {
   let existing = folder;
-  while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
+  while (!isPresent(existing) && dirname(existing) !== existing) existing = dirname(existing);
   try {
+    if (!statSync(existing).isDirectory()) return false;
     if (process.platform === "win32") probeCreate(existing, existing !== folder);
     else accessSync(existing, constants.W_OK | constants.X_OK);
     return true;
