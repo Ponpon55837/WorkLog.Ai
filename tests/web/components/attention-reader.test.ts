@@ -2,7 +2,7 @@ import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionItem } from "../../../packages/core/src/index.js";
-import AttentionItemRow from "../../../apps/web/src/components/domain/AttentionItemRow.vue";
+import AttentionReader from "../../../apps/web/src/components/domain/AttentionReader.vue";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
@@ -32,11 +32,19 @@ const decision: AttentionItem = {
   target: { kind: "decision", sourceId: "d1", projectId: "p1" },
 };
 
-type RowProps = InstanceType<typeof AttentionItemRow>["$props"];
+type RowProps = InstanceType<typeof AttentionReader>["$props"];
 
 async function render(props: Partial<RowProps>): Promise<string> {
-  const base: RowProps = { item: decision, view: "visible", waiting: false, saving: false, reviewing: false };
-  const app = createSSRApp({ render: () => h(AttentionItemRow, { ...base, ...props }) });
+  const base: RowProps = {
+    item: decision,
+    view: "visible",
+    waiting: false,
+    saving: false,
+    reviewing: false,
+    position: 1,
+    total: 2,
+  };
+  const app = createSSRApp({ render: () => h(AttentionReader, { ...base, ...props }) });
   app.component("RouterLink", RouterLinkStub);
   return renderToString(app);
 }
@@ -56,7 +64,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-describe("AttentionItemRow", () => {
+describe("AttentionReader", () => {
   it("offers Confirm and Reject for a pending decision", async () => {
     const html = await render({});
     expect(html).toContain(t("common.confirm"));
@@ -80,6 +88,23 @@ describe("AttentionItemRow", () => {
       target: { ...decision.target, kind: "knowledge" as const },
     };
     expect(await render({ item: knowledge })).not.toContain(t("knowledge.reject"));
+  });
+
+  it("offers snooze as an icon and keeps restore for the suppressed view", async () => {
+    const visible = await render({});
+    expect(visible).toContain(`aria-label="${t("attention.snooze")}"`);
+    expect(visible).not.toContain(t("attention.restore"));
+    const hidden = await render({
+      view: "suppressed",
+      item: { ...decision, preference: { revision: 1, state: "hidden" } },
+    });
+    expect(hidden).toContain(t("attention.restore"));
+    expect(hidden).not.toContain(`aria-label="${t("attention.snooze")}"`);
+  });
+
+  it("says so when the pointer it shows is no longer listed", async () => {
+    expect(await render({ position: 0 })).toContain(t("attention.leftTheList"));
+    expect(await render({})).not.toContain(t("attention.leftTheList"));
   });
 
   it("counts a project's open items in the reason label", async () => {
