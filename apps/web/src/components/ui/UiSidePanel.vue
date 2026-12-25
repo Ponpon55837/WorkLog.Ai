@@ -15,8 +15,10 @@ const props = withDefaults(
     dock?: HTMLElement | null;
     /** False for a record shown beside a list before anyone chose it. */
     takeFocus?: boolean;
+    /** Over the page, take all of it; docked, the row decides. */
+    full?: boolean;
   }>(),
-  { modal: true, width: 640, minWidth: 360, dock: null, takeFocus: true },
+  { modal: true, width: 640, minWidth: 360, dock: null, takeFocus: true, full: false },
 );
 
 const emit = defineEmits<{ close: []; resize: [width: number] }>();
@@ -217,7 +219,12 @@ onBeforeUnmount(() => {
         ref="panel"
         :class="[
           'ui-side-panel',
-          { 'ui-side-panel--docked': !modal, 'ui-side-panel--in-page': dock, 'is-resizing': resizing },
+          {
+            'ui-side-panel--docked': !modal,
+            'ui-side-panel--in-page': dock,
+            'ui-side-panel--full': full && !dock,
+            'is-resizing': resizing,
+          },
         ]"
         :style="panelStyle"
         :role="dock ? 'region' : 'dialog'"
@@ -290,6 +297,10 @@ onBeforeUnmount(() => {
   box-shadow: var(--shadow-panel);
   outline: none;
   container: side-panel / inline-size;
+}
+
+.ui-side-panel--full {
+  width: 100%;
 }
 
 .ui-side-panel--docked {
