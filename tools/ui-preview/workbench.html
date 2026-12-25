@@ -2720,14 +2720,17 @@ function rowsOf(t, opened) {
 // ── 畫面 ──
 const day = (at) => dayName(at.slice(0, 10)), hour = (at) => at.slice(11), opened = {}, picked = {};
 const openOf = (t) => (opened[t.id] ||= new Set()), pickOf = (t) => t.works.find((w) => w.no === picked[t.id]) || t.last;
+const TREES = { "大檔案切成小塊上傳": { 4: "resume-upload", 5: "resume-upload", 6: "resume-upload", 8: "folder-sync" }, "Windows 可以安裝與執行": "windows-port" };
+const treeOf = (t, w) => { const x = TREES[t.title]; return typeof x === "string" ? x : x?.[w.no] || ""; };
+const treeTag = (name) => `<span class="tree" title="在 worktree ${name} 做的">${icon("x-branch")}${name}</span>`;
 const small = (title, items) => (items.length ? `<h4>${title}</h4><ul>${items.map(([x, sub]) => `<li>${esc(x)}${sub ? `<small>${esc(sub)}</small>` : ""}</li>`).join("")}</ul>` : "");
 function detail(t, w) {
   const v = VERIFY[w.verify], up = w.up && t.works.find((x) => x.no === w.up), state = { p: "等你確認", c: "已確認", r: "後來推翻" };
   return `<div class="t-detail"><div class="state num">${icon(w.verify, w.verify === "failed" ? "bad" : w.verify === "partial" ? "warn" : "")}<span class="${v.tone}">${v.label}</span><span>${day(w.at)} ${hour(w.at)} · ${w.minutes} 分鐘</span></div>
-    <h3>${esc(w.title)}</h3><p>${esc(w.summary)}</p>${small("決定", w.decisions.map((d) => [d.text, `${d.by === "u" ? "你要求的" : "Agent 自己決定的"}，${state[d.state]}。${d.why || ""}`]))}
+    <div class="list-top"><h3>${esc(w.title)}</h3><button class="icon-btn" data-do="th-read" title="讀整次工作" aria-label="讀整次工作">${icon("x-go")}</button></div><p>${esc(w.summary)}</p>${treeOf(t, w) ? small("在哪裡做的", [[`worktree ${treeOf(t, w)}`]]) : ""}${small("決定", w.decisions.map((d) => [d.text, `${d.by === "u" ? "你要求的" : "Agent 自己決定的"}，${state[d.state]}。${d.why || ""}`]))}
     ${small("沒做完", w.open.map((x) => [x]))}${small("還沒驗的", w.gaps.map((x) => [x]))}${small("留下的知識", w.knows.map((x) => [x]))}
     <h4>改動的檔案</h4><ul class="files with-change">${w.files.map(([how, path]) => `<li>${changeMark(how)}<span>${esc(path)}</span></li>`).join("")}</ul>
-    ${up ? `<h4>接著哪一筆</h4><button class="link" data-do="th-pick:${t.id}=${up.no}">${esc(up.title)}</button>` : ""}${buttons(act("讀整次工作", "th-read"))}</div>`;
+    ${up ? `<h4>接著哪一筆</h4><button class="link" data-do="th-pick:${t.id}=${up.no}">${esc(up.title)}</button>` : ""}</div>`;
 }
 function notes(t, w, before) {
   const list = [], owed = owedOf(t, w), up = t.works.find((x) => x.no === w.up);
@@ -2750,14 +2753,14 @@ function timeline(t) {
       const what = owe || back ? `：${[owe && `${owe} 筆還有事`, back && `${back} 筆失敗或推翻過`].filter(Boolean).join("、")}` : "都順利";
       return `${head}<button class="t-row fold ${edge}" data-do="th-fold:${t.id}=${r.fold}" aria-expanded="${on}"><time class="num">${hour(w.at)}</time><span class="t-dot">${icon(on ? "down" : "x-more")}</span><span class="num">${on ? `收起這 ${r.works.length} 筆` : `中間 ${r.works.length} 筆${what}，到${day(end.at) === day(w.at) ? "" : " " + day(end.at)} ${hour(end.at)}`}</span></button>`;
     }
-    return `${head}<button class="t-row ${edge}" data-do="th-pick:${t.id}=${w.no}" aria-pressed="${w === now}"><time class="num">${hour(w.at)}</time><span class="t-dot ${w.verify === "failed" && w === t.last ? "bad" : ""}">${icon(w.verify)}</span><span><strong>${esc(w.title)}</strong><span class="sr">，${VERIFY[w.verify].label}</span>${notes(t, w, t.works[t.works.indexOf(w) - 1])}</span></button>${w === now ? `<div class="t-inline">${detail(t, w)}</div>` : ""}`;
+    return `${head}<button class="t-row ${edge}" data-do="th-pick:${t.id}=${w.no}" aria-pressed="${w === now}"><time class="num">${hour(w.at)}</time><span class="t-dot ${w.verify === "failed" && w === t.last ? "bad" : ""}">${icon(w.verify)}</span><span><strong>${esc(w.title)}</strong>${typeof TREES[t.title] !== "string" && treeOf(t, w) ? treeTag(treeOf(t, w)) : ""}<span class="sr">，${VERIFY[w.verify].label}</span>${notes(t, w, t.works[t.works.indexOf(w) - 1])}</span></button>${w === now ? `<div class="t-inline">${detail(t, w)}</div>` : ""}`;
   }).join("");
 }
 READERS.w = (t) => {
   const owed = t.works.flatMap((w) => owedOf(t, w).map(([a, b]) => ({ a, b, w }))).reverse(), all = st.owedAll === t.id, back = t.works.flatMap((w) => w.decisions).filter((d) => d.state === "r").length, star = t.root.below;
   const failed = t.works.filter((w) => w.verify === "failed").length;
   const say = `${t.works.length} 筆工作，停在 ${day(t.last.at)} ${hour(t.last.at)} 的「${esc(t.last.title)}」，${VERIFY[t.last.verify].label}。${owed.length ? `還欠 ${owed.length} 件。` : "沒有欠著的事。"}${failed ? `一路失敗過 ${failed} 次。` : ""}${back ? `推翻過 ${back} 個決定。` : ""}${star > 5 ? `其中 ${star} 筆都直接接在起點後面，彼此沒有先後。` : ""}`;
-  return `${page(`${esc(projectName(t.project))} · ${day(t.root.at) === day(t.last.at) ? day(t.last.at) : `${day(t.root.at)} 到 ${day(t.last.at)}`}`, esc(t.title), `<p class="lead num">${say}</p>
+  return `${page(`${esc(projectName(t.project))} · ${day(t.root.at) === day(t.last.at) ? day(t.last.at) : `${day(t.root.at)} 到 ${day(t.last.at)}`}`, esc(t.title), `<p class="lead num">${say}</p>${typeof TREES[t.title] === "string" ? `<p class="muted">都在 worktree ${treeTag(TREES[t.title])} 做的</p>` : ""}
     ${owed.length ? `<div class="t-owed">${(all ? owed : owed.slice(0, 5)).map(({ a, b, w }) => `<button data-do="th-pick:${t.id}=${w.no}"><span>${a}</span><span>${esc(b)}</span><time class="num">${day(w.at)} ${hour(w.at)}</time></button>`).join("")}${owed.length > 5 && !all ? mini(`看全部 ${owed.length} 件`, `set:owedAll=${t.id}`) : ""}</div>` : ""}
     <div class="thread">${timeline(t)}</div>`)}<aside class="thread-side" aria-label="選中的工作">${detail(t, pickOf(t))}</aside>`;
 };
@@ -2825,6 +2828,15 @@ ITEM_MENU.k = (k) => noGraph(baseK(k)); ITEM_MENU.p = (p) => noGraph(baseP(p));
 summary > .badge { margin-right: auto; margin-left: 0; } h2.group > .badge { margin-left: var(--s8); }
 .tabs a { display: flex; align-items: center; justify-content: center; }
 [aria-current] > .badge { background: color-mix(in srgb, var(--accent) 24%, transparent); color: var(--accent); }
+.tree { display: inline-flex; align-items: center; gap: var(--s4); margin-left: var(--s8); padding: 0 var(--s8); border: 1px solid var(--line); border-radius: 999px; font: var(--w-normal) var(--t13)/20px var(--mono); color: var(--fg-muted); vertical-align: middle; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.tree svg { flex: none; width: 14px; height: 14px; }
+p > .tree { margin-left: var(--s4); }
+/* 整頁的動作 --bar-acts：左邊對齊文章，內容多長都不會動 */
+.bar { flex-wrap: wrap; }
+.bar-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8); margin: 0; }
+.bar-acts .btn { min-height: var(--control); padding: 0 var(--s12); }
+@media (min-width: 768px) { .bar-acts { margin-left: var(--s32); } }
+@media (max-width: 767px) { .bar-acts { order: 9; flex-basis: 100%; } }
 /* ⋮ 選單和下拉選單同一種外框 */
 .menu > div { border: 1px solid var(--line); outline: 0; box-shadow: 0 12px 32px -8px rgb(0 0 0 / .56), 0 2px 6px rgb(0 0 0 / .32); opacity: 1; translate: 0; transition: opacity var(--d-button) var(--ease), translate var(--d-button) var(--ease); }
 @starting-style { .menu[open] > div { opacity: 0; translate: 0 calc(-1 * var(--s4)); } }
@@ -2895,6 +2907,7 @@ Object.assign(ICONS, {
   "x-again": '<path d="M228,48V96a12,12,0,0,1-12,12H168a12,12,0,0,1,0-24h19l-7.8-7.8a75.55,75.55,0,0,0-53.32-22.26h-.43A75.49,75.49,0,0,0,72.39,75.57,12,12,0,1,1,55.61,58.41a99.38,99.38,0,0,1,69.87-28.47H126A99.42,99.42,0,0,1,196.2,59.23L204,67V48a12,12,0,0,1,24,0ZM183.61,180.43a75.49,75.49,0,0,1-53.09,21.63h-.43A75.55,75.55,0,0,1,76.77,179.8L69,172H88a12,12,0,0,0,0-24H40a12,12,0,0,0-12,12v48a12,12,0,0,0,24,0V189l7.8,7.8A99.42,99.42,0,0,0,130,226.06h.56a99.38,99.38,0,0,0,69.87-28.47,12,12,0,0,0-16.78-17.16Z"/>',
   "x-close": '<path d="M208.49,191.51a12,12,0,0,1-17,17L128,145,64.49,208.49a12,12,0,0,1-17-17L111,128,47.51,64.49a12,12,0,0,1,17-17L128,111l63.51-63.52a12,12,0,0,1,17,17L145,128Z"/>',
   "x-go": '<path d="M224.49,136.49l-72,72a12,12,0,0,1-17-17L187,140H40a12,12,0,0,1,0-24H187L135.51,64.48a12,12,0,0,1,17-17l72,72A12,12,0,0,1,224.49,136.49Z"/>',
+  "x-branch": '<path d="M236,64a36,36,0,1,0-48,33.94V112a4,4,0,0,1-4,4H96a27.8,27.8,0,0,0-4,.29V97.94a36,36,0,1,0-24,0v60.12a36,36,0,1,0,24,0V144a4,4,0,0,1,4-4h88a28,28,0,0,0,28-28V97.94A36.07,36.07,0,0,0,236,64ZM80,52A12,12,0,1,1,68,64,12,12,0,0,1,80,52Zm0,152a12,12,0,1,1,12-12A12,12,0,0,1,80,204ZM200,76a12,12,0,1,1,12-12A12,12,0,0,1,200,76Z"/>',
   "x-filter": '<path d="M40,92H70.06a36,36,0,0,0,67.88,0H216a12,12,0,0,0,0-24H137.94a36,36,0,0,0-67.88,0H40a12,12,0,0,0,0,24Zm64-24A12,12,0,1,1,92,80,12,12,0,0,1,104,68Zm112,96H201.94a36,36,0,0,0-67.88,0H40a12,12,0,0,0,0,24h94.06a36,36,0,0,0,67.88,0H216a12,12,0,0,0,0-24Zm-48,24a12,12,0,1,1,12-12A12,12,0,0,1,168,188Z"/>'
 });
 /* 圖示一看就懂的動作只留圖示，名稱放在提示裡 --only-icon */
@@ -2919,17 +2932,37 @@ function dressActions() {
         menu.before(el);
       } else el.innerHTML = `${icon(name)}<span>${esc(text)}</span>`;
     });
-    if (label === "匯出") { summary.innerHTML = `${icon("x-out")}匯出`; return; }
+    if (label === "匯出") { summary.classList.add("dots"); summary.title = label; summary.setAttribute("aria-label", label); summary.innerHTML = icon("x-out"); return; }
     summary.classList.add("dots"); summary.title = label; summary.setAttribute("aria-label", label); summary.innerHTML = icon("x-more");
     if (!menu.querySelector(":scope > div > *")) menu.remove();
   });
+}
+/* 這幾頁的內容長度會變，整頁的動作一律移到工具列。設定和第一次使用前面是固定的短文字，留在原位 */
+const LONG = ["home", "log", "todo", "know", "pages", "pending", "checked", "report"];
+function liftActions(r) {
+  const reader = $("reader"), bar = reader.querySelector(".bar"), article = reader.querySelector("article");
+  if (!bar || !article || !LONG.includes(r.view)) return;
+  const groups = [...article.querySelectorAll(":scope > .actions")].filter((el) => !el.querySelector("[role=radiogroup], .seg"));
+  if (groups.length) {
+    const box = document.createElement("div"); box.className = "bar-acts"; box.setAttribute("role", "group"); box.setAttribute("aria-label", "這一頁的動作");
+    groups.forEach((el) => { box.append(...el.children); el.remove(); });
+    const copies = [...box.querySelectorAll('.btn[data-do^="task:copy"]')], out = box.querySelector(".menu > div");
+    copies.slice(1).forEach((el) => { el.className = ""; out?.prepend(el); });
+    if (copies[0]) { const el = copies[0], text = el.textContent.trim(); el.className = "icon-btn"; el.title = text; el.setAttribute("aria-label", text); el.innerHTML = icon("x-copy"); }
+    const gap = bar.querySelector(".gap"), steps = bar.querySelector(".steps");
+    [...box.children].filter((el) => el.matches(".icon-btn, .menu")).forEach((el) => steps.before(el));
+    if (box.children.length) gap.before(box);
+  }
+  // 帶按鈕的提示放在正文之前
+  const head = article.querySelector(":scope > .meta") || article.querySelector(":scope > h1");
+  if (head) [...article.children].filter((el) => el.matches("div:not(.actions, .side)") && el.querySelector(".actions") && !el.querySelector("section") && head.compareDocumentPosition(el) & 4).reverse().forEach((el) => head.after(el));
 }
 const fit = () => { const el = $("reader"); el.style.setProperty("--reader-h", `${el.clientHeight}px`); el.style.setProperty("--bar-h", `${el.querySelector(".bar")?.offsetHeight || 0}px`); };
 new ResizeObserver(fit).observe($("reader"));
 renderReader = function (r, item, changed) {
   const sideAt = $("reader").querySelector(".side")?.scrollTop;
   drawReader(r, item, changed);
-  if (item && !st.task) dressActions();
+  if (item && !st.task) { liftActions(r); dressActions(); }
   fit();
   const doc = $("reader").querySelector(".doc"), article = doc?.querySelector("article:not(.empty)");
   if (!item || !article || st.task) return;
