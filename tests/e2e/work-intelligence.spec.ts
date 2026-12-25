@@ -1116,10 +1116,12 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(editor).toBeHidden();
     await expect(restoredPanel).toContainText("Build the shared packages first, then the apps.");
     await expect(
-      restoredPanel.getByRole("button", { name: ttPattern("knowledge.version", { version: 2 }) }),
+      restoredPanel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 2 })) }),
     ).toBeVisible();
     await expect(restoredPanel.getByText(tt("knowledge.citedSourcesNeedChecking"))).toHaveCount(0);
-    await restoredPanel.getByRole("button", { name: ttPattern("knowledge.version", { version: 1 }) }).click();
+    await restoredPanel
+      .getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) })
+      .click();
     await expect(restoredPanel).toContainText(tt("knowledge.viewingVersion", { shownVersion: 1 }));
     await expect(restoredPanel).toContainText("Build the shared packages first.");
   });
@@ -1395,7 +1397,7 @@ test.describe("Work Intelligence browser regression", () => {
 
     // #655: the first page lists the newest 50; the oldest come from the cursor.
     await panel.getByRole("button", { name: tt("knowledge.loadOlderVersions") }).click();
-    await panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 1 }) }).click();
+    await panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) }).click();
     await expect(panel).toContainText("Body of version 1.");
     await expect(panel).toContainText(tt("knowledge.viewingVersion", { shownVersion: 1 }));
 
@@ -1427,7 +1429,9 @@ test.describe("Work Intelligence browser regression", () => {
       await page.waitForTimeout(100);
     }
     releaseList();
-    await expect(panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 56 }) })).toBeVisible();
+    await expect(
+      panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 56 })) }),
+    ).toBeVisible();
     await expect(panel).toContainText("Body of version 1.");
     await expect(panel).not.toContainText("Body of version 56.");
     await page.unroute((url) => url.pathname === "/api/knowledge-pages");
@@ -1471,7 +1475,7 @@ test.describe("Work Intelligence browser regression", () => {
     const compare = panel.getByRole("button", { name: tt("knowledge.compareWithPrevious") });
 
     // The first page lists versions 51 to 2: version 2 is its last, and version 1 is not loaded.
-    await panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 2 }) }).click();
+    await panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 2 })) }).click();
     await expect(panel).toContainText("Body of version 2.");
     await compare.click();
     await expect(panel.getByRole("button", { name: tt("knowledge.closeComparison") })).toBeVisible();
@@ -1480,10 +1484,10 @@ test.describe("Work Intelligence browser regression", () => {
 
     // A version from "load older", then another client saves: the first page refetches and drops the older pages.
     await panel.getByRole("button", { name: tt("knowledge.loadOlderVersions") }).click();
-    await panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 1 }) }).click();
+    await panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) }).click();
     await expect(panel).toContainText("Body of version 1.");
     await expect(compare).toHaveCount(0);
-    await panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 2 }) }).click();
+    await panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 2 })) }).click();
     await expect(panel).toContainText("Body of version 2.");
     await update(52);
     await page.waitForTimeout(5_200);
@@ -1491,8 +1495,12 @@ test.describe("Work Intelligence browser regression", () => {
       window.dispatchEvent(new Event("focus"));
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    await expect(panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 52 }) })).toBeVisible();
-    await expect(panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 2 }) })).toHaveCount(0);
+    await expect(
+      panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 52 })) }),
+    ).toBeVisible();
+    await expect(
+      panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 2 })) }),
+    ).toHaveCount(0);
     await expect(panel).toContainText("Body of version 2.");
     await compare.click();
     await expect(panel).toContainText("Body of version 1.");
@@ -1530,7 +1538,9 @@ test.describe("Work Intelligence browser regression", () => {
 
     const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E retired page" });
     await row.getByRole("button", { name: tt("knowledge.view") }).click();
-    await expect(panel.getByRole("button", { name: ttPattern("knowledge.version", { version: 1 }) })).toBeVisible();
+    await expect(
+      panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) }),
+    ).toBeVisible();
     await panel.getByRole("button", { name: tt("knowledge.deleteKnowledgePage") }).click();
     const confirmation = page.getByRole("dialog", { name: tt("knowledge.deleteThisKnowledgePage") });
     await expect(confirmation).toContainText(

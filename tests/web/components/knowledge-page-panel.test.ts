@@ -28,6 +28,7 @@ vi.mock("../../../apps/web/src/stores/knowledge-pages", () => ({
     reactive({
       openPage,
       versions: ref([]),
+      currentVersionId: ref(undefined),
       versionsLoading,
       versionsError: ref(""),
       sources: ref([]),

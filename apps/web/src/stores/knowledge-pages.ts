@@ -190,6 +190,10 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     return read.outcome === "knowledge_page_version" ? read.version : null;
   }
 
+  function readVersion(pageId: string, versionId: string): Promise<KnowledgePageVersionResult> {
+    return useApi().client.getKnowledgePageVersion(pageId, versionId);
+  }
+
   function requestUpdate(input: RequestKnowledgePageUpdateInput) {
     return requestMutation.mutateAsync(input);
   }
@@ -292,6 +296,7 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     newDataCount,
     openPage,
     versions,
+    currentVersionId,
     hasOlderVersions: olderVersions.hasMore,
     olderVersionsLoading: olderVersions.loading,
     olderVersionsError: olderVersions.error,
@@ -312,6 +317,7 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     showVersion,
     requestUpdate,
     loadLatestPage,
+    readVersion,
     updatePage,
     deleteOpenPage,
   };

@@ -1,7 +1,5 @@
 import type { ReportMetricComparison, WorkReport } from "@work-intelligence/core";
-import { calendarDateIn } from "@work-intelligence/core";
-
-import { reportMarkdownText } from "./report-presentation-export.js";
+import { calendarDateIn, reportMarkdownText } from "@work-intelligence/core";
 
 function markdownInline(value: string | number | undefined): string {
   return reportMarkdownText(
@@ -26,15 +24,6 @@ const reportPeriodNames: Record<string, string> = {
 };
 
 export class ReportBuilder {
-  public filenamePart(value: string): string {
-    const normalized = value
-      .normalize("NFKC")
-      .replace(/[^a-zA-Z0-9\u4e00-\u9fff]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 60);
-    return normalized || "all-projects";
-  }
-
   public toMarkdown(report: WorkReport, evidenceNote?: string): string {
     const projectLabel = report.project?.name ?? "所有 tracked projects";
     const lines: string[] = [
