@@ -85,7 +85,7 @@ onBeforeUnmount(() => window.removeEventListener("resize", placeAbovePagers));
 .ui-toast-host {
   position: fixed;
   right: var(--space-4);
-  bottom: var(--space-4);
+  bottom: calc(var(--shell-bottom-height) + var(--space-4));
   z-index: 80;
   display: grid;
   gap: var(--space-2);

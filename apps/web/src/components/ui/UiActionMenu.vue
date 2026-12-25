@@ -16,11 +16,19 @@ const props = withDefaults(
     icon?: IconComponent;
     align?: "start" | "end";
     defaultValue?: T;
-    variant?: "filter" | "button";
+    /** "nav" is an entry of the main navigation: a large icon over its label, without a caret. */
+    variant?: "filter" | "button" | "nav";
     size?: "md" | "sm";
     hideLabelOnMobile?: boolean;
     /** Only the icon: no text and no caret; the label names the button and its tooltip. */
     iconOnly?: boolean;
+    iconWeight?: "bold" | "regular" | "fill";
+    /** The page on screen is one this menu leads to. */
+    current?: boolean;
+    /** A lasting condition shown as a dot on the icon; the text is its name and tooltip. */
+    status?: string;
+    /** A sentence under the header that explains the menu's place, not an entry of it. */
+    note?: string;
     loading?: boolean;
   }>(),
   { align: "start", variant: "filter", size: "md" },
@@ -90,18 +98,30 @@ watch(open, async (value) => {
       'ui-action-menu__trigger',
       `ui-action-menu__trigger--${variant}`,
       `ui-action-menu__trigger--${size}`,
-      { 'is-applied': applied, 'is-open': open, 'ui-action-menu__trigger--icon': iconOnly },
+      {
+        'is-applied': applied,
+        'is-open': open,
+        'is-current': current,
+        'ui-action-menu__trigger--icon': iconOnly,
+      },
     ]"
     aria-haspopup="menu"
     :aria-expanded="open"
     :aria-busy="loading || undefined"
+    :aria-current="current || undefined"
     :disabled="loading"
     :title="iconOnly ? (accessibleName ?? label) : appliedText"
     :aria-label="iconOnly ? (accessibleName ?? label) : accessibleName"
     @click="toggle"
   >
     <UiSpinner v-if="loading" :size="14" />
-    <component :is="icon" v-else-if="icon" :size="18" aria-hidden="true" />
+    <component
+      :is="icon"
+      v-else-if="icon"
+      :size="variant === 'nav' ? 24 : 18"
+      :weight="iconWeight"
+      aria-hidden="true"
+    />
     <span
       v-if="!iconOnly"
       :class="[
@@ -111,7 +131,10 @@ watch(open, async (value) => {
       >{{ appliedText ?? label }}</span
     >
     <span v-if="applied && hideLabelOnMobile" class="ui-action-menu__dot" aria-hidden="true"></span>
-    <PhCaretDown v-if="!iconOnly" :size="16" aria-hidden="true" />
+    <PhCaretDown v-if="!iconOnly && variant !== 'nav'" :size="16" aria-hidden="true" />
+    <span v-if="status" class="ui-action-menu__status" :title="status"
+      ><span class="sr-only">{{ status }}</span></span
+    >
   </button>
   <Teleport to="body">
     <div
@@ -124,6 +147,7 @@ watch(open, async (value) => {
       @keydown="moveFocus"
     >
       <div v-if="header" class="ui-action-menu__header">{{ header }}</div>
+      <p v-if="note" class="ui-action-menu__note">{{ note }}</p>
       <button
         v-for="item in items"
         :key="String(item.value)"
@@ -167,6 +191,23 @@ watch(open, async (value) => {
   color: var(--fg-muted);
   font-size: var(--text-sm);
   white-space: nowrap;
+}
+
+.ui-action-menu__status {
+  position: absolute;
+  top: 8px;
+  left: calc(50% + 8px);
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--success);
+}
+
+.ui-action-menu__note {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-muted);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
 }
 
 .ui-action-menu__trigger--icon {

@@ -6,6 +6,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { devices, expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import type { ProjectDataExport, SystemAgentConnections } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot, WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
+import { goToPage } from "./helpers/nav.js";
 import { nameStartingWith } from "./helpers/accessible-name.js";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
 import { filterSelect } from "./helpers/filter-select.js";
@@ -745,15 +746,14 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto("/sessions");
 
     await expect(page.getByRole("tab", { name: ttPattern("common.openItems") })).toContainText(wholeNumber(total));
-    const entry = page.getByTestId("nav-outstanding");
-    await expect(entry).toContainText(tt("common.openItems"));
+    // Open items is a tab of History in the navigation: its count is History's badge, and History stays current.
+    const entry = page.getByTestId("nav-sessions");
     await expect(entry).toContainText(wholeNumber(total));
-    await expect(page.getByTestId("nav-sessions")).toHaveClass(/is-active/);
-    await expect(entry).not.toHaveClass(/is-active/);
-    await entry.click();
+    await expect(entry).toHaveClass(/is-active/);
+    await page.getByRole("tab", { name: ttPattern("common.openItems") }).click();
     await expect(page).toHaveURL(/\/sessions\/outstanding$/);
     await expect(entry).toHaveClass(/is-active/);
-    await expect(page.getByTestId("nav-sessions")).not.toHaveClass(/is-active/);
+    await expect(page.getByTestId("nav-outstanding")).toHaveCount(0);
   });
 
   test("syncs outstanding source Session date filters to the URL and API across reloads", async ({ page }) => {
@@ -1773,8 +1773,11 @@ test.describe("Work Intelligence browser regression", () => {
       version: expect.stringMatching(/^\d+\.\d+\.\d+/),
       schemaVersion: expect.any(Number),
     });
-    await expect(page.getByTestId("app-version")).toHaveText(`v${healthBody.version}`);
-    await expect(page.getByTestId("schema-version")).toHaveText(`Schema v${healthBody.schemaVersion}`);
+    // The version and schema left the sidebar; System status states both.
+    await page.goto("/system-status");
+    const stats = page.locator(".system-status__stats");
+    await expect(stats.getByText(`v${healthBody.version}`, { exact: true })).toBeVisible();
+    await expect(stats).toContainText(tt("systemStatus.supportsSchemaV", { schemaVersion: healthBody.schemaVersion }));
   });
 
   test("shows an empty state when there are no project deletion audits", async ({ page }) => {
@@ -2050,9 +2053,9 @@ test.describe("Work Intelligence browser regression", () => {
   test("keeps Session detail usable on a narrow viewport", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
-    await page.getByRole("button", { name: tt("layout.openMainMenu") }).click();
     await page.getByTestId("nav-sessions").click();
-    await expect(page.getByTestId("nav-sessions")).not.toBeInViewport();
+    // A bottom bar stays on screen; there is no drawer to close.
+    await expect(page.getByTestId("nav-sessions")).toBeInViewport();
     const firstRow = page.getByTestId("session-row").filter({ hasText: "Browser regression fixture session" }).first();
     await expect(firstRow).toBeVisible();
     await firstRow.click();
@@ -2113,10 +2116,8 @@ test.describe("Work Intelligence browser regression", () => {
 
     await page.goto("/system-status");
     await expect(page.getByRole("heading", { name: tt("nav.systemStatus") }).first()).toBeVisible();
-    await page
-      .getByRole("link", { name: tt("common.workHistory") })
-      .first()
-      .click();
+    // The navigation entry is labelled "History" and carries a count; the page keeps its own title.
+    await page.getByTestId("nav-sessions").click();
     await expect(page).toHaveURL(/\/sessions$/);
     await expect(page.getByRole("heading", { name: tt("common.workHistory") }).first()).toBeVisible();
 
@@ -2363,14 +2364,16 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(page.getByTestId("preferences").getByRole("radiogroup")).toHaveCount(1);
   });
 
-  test("switches the interface language from the header and remembers it", async ({ page }) => {
+  test("switches the interface language in System status and remembers it", async ({ page }) => {
     await page.goto("/dashboard");
     await expect(page.getByRole("heading", { name: tt("nav.workOverview") }).first()).toBeVisible();
 
-    await page.getByRole("button", { name: LANGUAGE_NAMES["zh-TW"] }).click();
-    await page.getByRole("menuitemradio", { name: LANGUAGE_NAMES["en-US"] }).click();
+    await page.goto("/system-status");
+    await page.getByTestId("preferences").getByRole("radio", { name: LANGUAGE_NAMES["en-US"] }).click();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
+    await page.goto("/dashboard");
     await expect(page.getByRole("heading", { name: textIn("en-US", "nav.workOverview") }).first()).toBeVisible();
-    await expect(page.getByRole("link", { name: textIn("en-US", "common.workHistory") }).first()).toBeVisible();
+    await expect(page.getByRole("link", { name: textIn("en-US", "nav.history") }).first()).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
 
     await page.reload();
@@ -2797,19 +2800,20 @@ test.describe("Work Intelligence browser regression", () => {
   });
 
   test("keeps the project chosen on the work graph after leaving the page and coming back", async ({ page }) => {
-    const toProjects = page.getByRole("link", { name: tt("nav.projects") }).first();
-    const toGraph = page.getByRole("link", { name: tt("nav.workGraph") }).first();
+    // Projects is in the navigation's Manage menu; the graph entry has a shorter label than the page title.
+    const toProjects = () => goToPage(page, "zh-TW", "projects");
+    const toGraph = page.getByTestId("nav-graph");
 
     await page.goto(`/graph?project=${otherProjectId}`);
     await expect(page.getByTestId("graph-visible-count")).toBeVisible();
-    await toProjects.click();
+    await toProjects();
     await expect(page).toHaveURL(/\/projects/);
     await toGraph.click();
     await expect(page).toHaveURL(new RegExp(`/graph\\?project=${otherProjectId}$`));
 
     await page.goto("/graph?project=all");
     await expect(page.getByTestId("graph-visible-count")).toBeVisible();
-    await toProjects.click();
+    await toProjects();
     await toGraph.click();
     await expect(page).toHaveURL(/\/graph\?project=all$/);
     await page.reload();

@@ -258,7 +258,7 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
   .usage__controls {
     position: sticky;
     top: var(--space-4);
-    height: calc(100vh - var(--header-height) - var(--space-16) - var(--space-6));
+    height: calc(100vh - var(--shell-top-height) - var(--shell-bottom-height) - var(--space-16) - var(--space-6));
     overflow-y: auto;
   }
 }
