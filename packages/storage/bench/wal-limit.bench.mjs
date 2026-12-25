@@ -1,8 +1,9 @@
 // The WAL size limit (#672, docs/architecture.md): the routine transactions' WAL use that the limit is derived from,
 // truncation counts over routine workloads, and the two-process acceptance after a transaction of 1 GiB or more.
-// Synthetic data only. `--check` exits non-zero when routine writes truncate or the WAL ends above the limit.
+// Synthetic data only. `--check` exits non-zero when a routine write other than a deletion shrinks the WAL, a deletion
+// does not leave it empty, or it ends above the limit.
 import console from "node:console";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
@@ -104,16 +105,24 @@ function distribution(name, store, databasePath, runs, operation) {
   return { ...summarize(name, measured), msPerRun: round((performance.now() - started) / runs, 0) };
 }
 
-/** Tracks the WAL file after every step: a drop in size is a truncation. */
+/**
+ * Tracks the WAL file after every step. A deletion rewrites the database file, so the WAL grows to its size and must be
+ * empty when the step ends; after any other step a drop in size is a truncation by the limit, and counts.
+ */
 function walTracker(databasePath) {
   let previous = walBytes(databasePath);
-  const tracker = { steps: 0, truncations: 0, largestMiB: round(previous / MIB) };
-  tracker.after = () => {
+  const tracker = { steps: 0, truncations: 0, largestMiB: round(previous / MIB), deletions: 0, deletionsNotEmptied: 0 };
+  tracker.after = ({ deletion = false } = {}) => {
     const size = walBytes(databasePath);
     tracker.steps += 1;
-    if (size < previous) tracker.truncations += 1;
+    if (deletion) {
+      tracker.deletions += 1;
+      if (size > 0) tracker.deletionsNotEmptied += 1;
+    } else {
+      if (size < previous) tracker.truncations += 1;
+      tracker.largestMiB = Math.max(tracker.largestMiB, round(size / MIB));
+    }
     previous = size;
-    tracker.largestMiB = Math.max(tracker.largestMiB, round(size / MIB));
   };
   return tracker;
 }
@@ -181,7 +190,7 @@ function routineWrites(store, refs, settle) {
   const deleteSession = () => {
     const sessionId = deletable[deleted++];
     store.setSessionVoid({ sessionId, voided: true, reason: "Synthetic deletion." });
-    store.deleteSession(sessionId);
+    return store.deleteSession(sessionId);
   };
   // A finalize is followed by what indexes it: the search projection's catch-up and the related-work read.
   const finalizeAndIndex = () => {
@@ -225,8 +234,21 @@ async function routinePart(workspace) {
     ["finalize Session with its index and related-work syncs", RUNS.finalize, () => writes.finalizeAndIndex()],
     ["Knowledge page update (12 sections × 8,000 chars)", RUNS.page, () => writes.updatePage()],
     ["outstanding items, one batch of 100", RUNS.outstanding, () => writes.resolveOutstanding()],
-    ["delete one Session", RUNS.deletion, () => writes.deleteSession()],
   ].map(([name, runs, operation]) => distribution(name, store, databasePath, runs, operation));
+  // Not a routine write for the limit: its WAL use follows the size of the file, and it empties the WAL itself.
+  let walAfterDeletionBytes = 0;
+  const deletionsStarted = performance.now();
+  for (let run = 0; run < RUNS.deletion; run += 1) {
+    writes.deleteSession();
+    walAfterDeletionBytes = Math.max(walAfterDeletionBytes, walBytes(databasePath));
+  }
+  const deletion = {
+    name: "delete one Session",
+    runs: RUNS.deletion,
+    databaseMiB: round(statSync(databasePath).size / MIB, 3),
+    walAfterMaxMiB: round(walAfterDeletionBytes / MIB, 3),
+    msPerRun: round((performance.now() - deletionsStarted) / RUNS.deletion, 0),
+  };
   let importRun = 0;
   const importOnce = (bundle) => () => {
     const target = freshStore(`import-measure-${(importRun += 1)}`);
@@ -283,6 +305,7 @@ async function routinePart(workspace) {
   // 2. Routine workloads with the production settings, another process reading between writes.
   const peer = startPeer();
   const workloads = [];
+  let deletionWithReader;
   try {
     await peer.call("open", { path: databasePath });
     // The large transactions above leave their WAL behind; the workload starts from an empty one.
@@ -295,7 +318,7 @@ async function routinePart(workspace) {
       if (round_ % EVERY === EVERY - 1) {
         for (const step of [writes.updatePage, writes.resolveOutstanding, writes.deleteSession]) {
           step();
-          onScale.after();
+          onScale.after({ deletion: step === writes.deleteSession });
           await peer.call("read");
         }
       }
@@ -304,6 +327,14 @@ async function routinePart(workspace) {
       name: `tier ${tier}: ${ROUTINE_ROUNDS} finalizes with index syncs, page updates, batches, deletions`,
       ...onScale,
     });
+    // A reader across a deletion keeps the rewritten file in the WAL; the second write after it lets go bounds it.
+    await peer.call("hold");
+    const { fileRewritten } = writes.deleteSession();
+    const walWithReaderMiB = round(walBytes(databasePath) / MIB);
+    await peer.call("release");
+    writes.finalize();
+    writes.finalize();
+    deletionWithReader = { fileRewritten, walWithReaderMiB, walAfterMiB: round(walBytes(databasePath) / MIB) };
     await peer.call("close");
   } finally {
     peer.stop();
@@ -346,6 +377,8 @@ async function routinePart(workspace) {
     pageSize,
     autocheckpointThresholdMiB: thresholdMiB,
     measured,
+    deletion,
+    deletionWithReader,
     largestRoutineMiB,
     neededMiB,
     limitMiB: WAL_SIZE_LIMIT_BYTES / MIB,
@@ -377,12 +410,18 @@ async function largePart(workspace) {
 function failures(report) {
   const problems = [];
   if (report.routine) {
-    const { neededMiB, limitMiB, workloads } = report.routine;
+    const { neededMiB, limitMiB, workloads, deletionWithReader } = report.routine;
     if (neededMiB > limitMiB) problems.push(`routine WAL use ${neededMiB} MiB exceeds the limit ${limitMiB} MiB`);
     for (const workload of workloads) {
       if (workload.truncations > 0) problems.push(`${workload.name}: ${workload.truncations} truncations`);
       if (workload.largestMiB > limitMiB) problems.push(`${workload.name}: WAL reached ${workload.largestMiB} MiB`);
+      if (workload.deletionsNotEmptied > 0)
+        problems.push(`${workload.name}: ${workload.deletionsNotEmptied} deletions left a WAL`);
     }
+    // Without the reader holding the deletion back there is nothing to bound.
+    if (deletionWithReader.fileRewritten !== false) problems.push("deletion with a reader: the file was rewritten");
+    if (deletionWithReader.walAfterMiB > limitMiB)
+      problems.push(`deletion with a reader: WAL ${deletionWithReader.walAfterMiB} MiB after the reader left`);
   }
   for (const scenario of report.large ?? []) {
     if (!scenario.withinLimit)
