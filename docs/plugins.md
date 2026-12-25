@@ -4,6 +4,30 @@
 
 > 回到 [README](../README.zh-TW.md)（[English](../README.md)）｜手動註冊與 `pnpm setup:agents` 見 [註冊到 Codex 與 Claude](agent-setup.md)
 
+## 已停止提供
+
+Work Intelligence 已停止提供 Claude Code 與 Codex 的 plugin，1.8.0 起不再更新。已經裝著的人請移除它，改用桌面 App 的「Agent」分頁設定。App 不會改動你的 plugin，移除要你自己做：
+
+1. 打開桌面 App 的「Agent」分頁。啟用 plugin 的 Agent，卡片會寫出移除指令；指令裡 `@` 後面的名稱來自你的設定檔。
+2. 在終端機執行那個指令（plugin 只能用 Agent 自己的命令列移除）。一般的形式是 `claude plugin uninstall work-intelligence@worklog-ai` 或 `codex plugin remove work-intelligence@worklog-ai`；裝了不只一個時，卡片會一行列一個。
+3. 回到分頁按「預覽變更」，再按「套用變更」。App 的設定原本就在時，不必重做。
+4. 用 Codex 時，在 Codex 執行 `/hooks` 信任一次。
+
+> **給開發者與命令列使用者**：`pnpm check` 會列出同樣的指令；沒有桌面 App 時，移除後在 checkout 執行 `pnpm setup:agents`。
+
+只有 plugin 才有的能力，停止提供後的替代做法：
+
+| plugin 提供的能力 | 改用什麼 |
+|---|---|
+| 一次安裝 MCP、`work-intelligence` skill 與保存提醒 hook | 桌面 App 的「Agent」分頁，或 `pnpm setup:agents` |
+| `dashboard` skill（`/work-intelligence:dashboard`，請 Agent 開啟網頁） | 不再提供 skill。桌面 App 的工作列「開啟 Dashboard」，或在 checkout 執行 `pnpm dashboard` |
+| `worklog-report-writing` skill（隨 plugin 安裝成 skill 檔） | 不再安裝成 skill 檔；MCP 仍以 `work-intelligence://agent/worklog-report-writing/SKILL.md` 提供同一份指南 |
+| 不需要 clone 也不需要 App 的內附 MCP server（release 附件） | 桌面 App（Windows、macOS），或[獨立套件](standalone.md) |
+| `.mcpb`（Claude Desktop 一般聊天的擴充） | 不再提供；手動改 Claude Desktop 的設定檔，見[「Claude Desktop（進階，手動設定）」](agent-setup.md#claude-desktop進階手動設定) |
+| 不下載 checkout，直接從 git marketplace 安裝（Codex） | 不再提供；安裝桌面 App 或使用獨立套件 |
+
+下面的內容描述停止提供前的 plugin，供還裝著它的人查閱。
+
 ## 它是什麼、不是什麼
 
 `plugins/work-intelligence/` 是一個同時給 Claude Code 與 Codex 用的本機 plugin。它**不內含** Work Intelligence 本身，只帶一支啟動器 `scripts/launch.mjs`：啟動器找到你本機的 WorkLog.Ai checkout，執行和 `pnpm setup:agents` 註冊的同一支 `apps/mcp/dist/index.js`。因此：

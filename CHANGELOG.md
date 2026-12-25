@@ -19,6 +19,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Changed
 
+- The Claude Code and Codex plugins are discontinued (#728). The App card, the setup preview and `pnpm check` say so and give the removal command for each enabled key; the status page shows a plugin hook as something to act on. The App does not change the plugin's settings. `pnpm check` no longer claims what an enabled plugin provides.
 - A permanent deletion of a project, Session or Knowledge page rewrites the database file afterwards and answers `fileRewritten`; the web app says so when it could not. The time it takes now grows with the size of the database (#659)
 - The paths of a recall or `work_get_context` are now looked up project by project: searching one project costs the same however many paths other projects hold. Answers are unchanged. A search that reads only Knowledge (`work_search_knowledge`) is read as before (#659).
 - The usage scan reports the older parent conversations it reads to remove replayed fork history (`cache.parentProbes`, and `parentProbeBytes` in the script's JSON); the usage page shows their number (#580).
@@ -95,6 +96,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A removed Codex plugin's leftover hook trust state is no longer read as an installed plugin, and `CLAUDE_CONFIG_DIR` decides where setup, the App and `pnpm check` find Claude Code's `.claude.json`, `settings.json` and skills (#728).
 - An export of a report now uses the evidence search the list shows. Pressed right after typing, it could use words the list had not applied yet (#631).
 - A compressed Codex rollout that cannot be read (damaged at its start, or without read permission), so its project cannot be told, is now counted in a notice on the usage page and in `usage:report`, instead of dropping out of a per-project scan without a word (#561).
 - Usage from a forked Codex conversation whose parent is missing, cut off or damaged is now flagged as possibly counted twice, on the usage page, in the CLI and in the copy-for-Agent text; before, a parent older than the date range that could not be read raised no warning (#562).

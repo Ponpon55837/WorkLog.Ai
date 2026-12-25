@@ -26,10 +26,20 @@ Work Intelligence 的 MCP 伺服器是本機 stdio 程序，由 Codex 或 Claude
 | 已設定，待確認 | 設定已寫入，但 Agent 還沒有使用過工具 | 在 Agent 對話中，對一個記錄中的專案問一句話，例如「這個專案有在 Work Intelligence 記錄嗎？」 |
 | 需要重新連線 | Agent 載入的是舊版伺服器 | 關閉該 Agent 的對話，再重新開啟 |
 | 設定衝突 | App 無法安全地改寫其中某個項目；卡片列出項目名稱 | 按「預覽變更」看原因，依原因手動整理那段設定或檔案 |
-| 由其他方式管理 | 設定來自 plugin 或其他安裝方式 | 依卡片說明；App 不會改動你的 plugin |
+| 由其他方式管理 | 設定來自已停止提供的 plugin 或其他安裝方式 | 依卡片說明；仍啟用 plugin 時，卡片寫出移除指令。App 不會改動你的 plugin |
 | 需要信任／授權 | Agent 還需要你先信任或授權 Work Intelligence | 依 Agent 的提示完成信任或授權 |
 | 執行環境不相容 | 本機的執行環境版本不符合要求 | 依卡片說明更新執行環境，再預覽並套用 |
 | 尚未設定 | 還沒有寫入 | 按「預覽變更」再「套用變更」 |
+
+### Claude Code 的設定資料夾
+
+沒有設定環境變數 `CLAUDE_CONFIG_DIR` 時，Claude Code 讀 `~/.claude/`（`settings.json`、`skills/`）和 `~/.claude.json`。設定了它（絕對路徑）時，三者都改在那個資料夾裡：`settings.json`、`skills/`、`.claude.json`。App、命令列與 `pnpm check` 照同一條規則決定位置；不是絕對路徑的值當作沒有設定。指向 `~/.claude` 本身也算有設定，這時 MCP 註冊在 `~/.claude/.claude.json`，不是 `~/.claude.json`。（以 Claude Code 2.1.358 在 Linux 上實測。）
+
+從桌面開啟的 App 通常讀不到你在終端機設定檔裡設的變數。Claude Code 卡片會顯示 App 實際使用的資料夾；如果不是你用的那一個，App 寫的設定 Claude Code 讀不到。
+
+> **給開發者與命令列使用者**：在設有 `CLAUDE_CONFIG_DIR` 的終端機裡，於 checkout 執行 `pnpm setup:agents`，會寫進那個資料夾。
+
+安裝後才改了這個變數時，Claude Code 的項目列為衝突：之前寫的 MCP 註冊還在舊位置。先移除設定（「移除 Agent 設定」），再設定一次。Codex 的項目不受影響。
 
 ### App 在 Codex 設定檔裡管理的內容
 
@@ -120,9 +130,9 @@ hook 指令是一行文字，意思由解析它的 shell 決定。App 在 Window
 
 ## Plugin 與命令列（進階）
 
-- **Claude Code 與 Codex plugin**：一次安裝 MCP、skill 與提醒 hook。詳見 [plugin 指南](plugins.md)。plugin 與 App 的設定方式二選一；兩者同時存在時，Agent 會看到重複的工具與提醒。
+- **Claude Code 與 Codex plugin**：已停止提供。還裝著的人依 [plugin 指南的移除步驟](plugins.md#已停止提供)移除；plugin 和 App 的設定同時存在時，Agent 會看到重複的工具與提醒。
 - **命令列**：在 checkout 目錄執行 `pnpm setup:agents` 會預覽同樣的設定；互動終端輸入 `yes` 才會寫入，並會先備份。`pnpm setup:agents --uninstall` 會預覽並移除它記錄的安裝。有項目因衝突保留未動時，輸出會列出寫了幾項、留了幾項與原因。結束碼：`1` 失敗、整批衝突，或預覽後檔案被改動；否則有項目保留未動時是 `2`，沒有時是 `0`。沒有回答 `yes` 或在非互動終端執行不算失敗，這時什麼都沒有寫入，結束碼同樣是 `2` 或 `0`。`pnpm bootstrap` 遇到 `2` 會繼續設定服務與診斷。詳見[使用手冊](user-guide.md#給開發者與命令列使用者安裝與正式模式)。
-- **Codex 的使用者 skill** 位於 `$HOME/.agents/skills/`；**Claude Code 的使用者 skill** 位於 `${CLAUDE_CONFIG_DIR:-~/.claude}/skills/`。App 與 `pnpm check` 會檢查它們是否缺少或過期。
+- **Codex 的使用者 skill** 位於 `$HOME/.agents/skills/`；**Claude Code 的使用者 skill** 位於 `${CLAUDE_CONFIG_DIR:-~/.claude}/skills/`（見[設定資料夾](#claude-code-的設定資料夾)）。App 與 `pnpm check` 會檢查它們是否缺少或過期。
 
 ### Claude Desktop（進階，手動設定）
 
