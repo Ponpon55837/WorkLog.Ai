@@ -582,7 +582,7 @@ finalize 之後，讓 Agent 把「這次工作直接驗證過」的未結項結�
 作廢誤記錄或測試用的 Session（`sessionId`、`voided`、`reason`），或把錯誤的 Evidence 標示為錯誤（`evidenceId`、`voided`、`reason`）。`voided` 預設 `true`，作廢時必須提供 `reason`；傳 `voided: false` 則還原。兩者都是可還原的 soft-delete，每次變更都寫入作廢紀錄（Session 詳情的 `voidHistory`）。只在使用者要求或確認時作廢，不能用來隱藏真實但不想要的工作。
 
 - 作廢的 Session 不會出現在 Session 列表（`work_list_sessions` 可用 `voided: "include"`／`"only"` 找回）、Dashboard、報告、圖譜、metadata 缺口、`work_get_context` 與 `work_recall`／`work_search`；`work_get_session` 仍可讀取，並帶 `session.voided`（時間與原因）。
-- 標示錯誤的 Evidence 保留在 Session 詳情並附原因，但不再出現在報告與圖譜。正確的 Evidence 請另外用 `work_attach_evidence` 掛上。
+- 標示錯誤的 Evidence 保留在 Session 詳情並附原因，但不再出現在報告與圖譜。要更正同一個 reference，用 `work_attach_evidence` 帶 `correctsVoidedAt`。
 - `work_void_evidence` 的回條只有 `evidence`（`id`、`capturedAt`，標示錯誤時另有 `voidedAt`）、`duplicate` 與遮蔽數量；參考、摘要與原因用 `work_get_session` 讀。`id` 太寬與不合格式的時間，標記方式同下一項。
 - `work_void_session` 的回條不回顯紀錄與原因：`session` 是固定欄位（`id`、時間、`writeRevision`、`verificationStatus`、`changedFilesCount`，作廢中另有 `voidedAt`），有遮蔽時附 `redactions` 的各類數量；`duplicate: true` 表示早已是這個狀態、沒有寫入。原因與作廢紀錄用 `work_get_session` 讀 `session.voided` 與 `voidHistory`。`id` 超過 64 字元時改為 `idOmitted: "too_wide"`；存下的時間若不是標準格式顯示為 `other`。
 - MCP 沒有永久刪除 Session 的工具。已作廢的 Session 只能由使用者在 Web 的 Session 面板永久刪除（`DELETE /api/sessions/:id`，會先備份）；Agent 不應建議或代為操作。
@@ -601,7 +601,7 @@ Web 在 Session 面板渲染原生架構圖。歷史 Mermaid 與未知格式直�
 
 ## `work_attach_evidence`
 
-將 Agent 已確認的測試結果、命令輸出、文件或 review 參考掛到既有 Session。這個工具只保存呼叫端提供的 `kind`、`reference` 與可選 `summary`，不會自行讀取或推測參考內容；Session 所屬專案仍必須是 `tracked`。相同 Session、kind 與 reference 重試時會回傳 `duplicate: true`，不會建立重複證據；`summary` 不同（包含一次有帶、一次沒帶）時回 `outcome: "idempotency_conflict"`，什麼都不寫入，若是新的觀察請用不同的 `reference`。比較的是去掉前後空白、遮蔽後的文字。已標示錯誤的證據回 `outcome: "evidence_voided"`，什麼都不寫入：要恢復原內容用 `work_void_evidence`，新的觀察請用不同的 `reference`。回條只有 `evidence`（`id`、`capturedAt`，已標示錯誤時另有 `voidedAt`）、`duplicate` 與遮蔽數量；內容用 `work_get_session` 讀。
+將 Agent 已確認的測試結果、命令輸出、文件或 review 參考掛到既有 Session。這個工具只保存呼叫端提供的 `kind`、`reference` 與可選 `summary`，不會自行讀取或推測參考內容；Session 所屬專案仍必須是 `tracked`。相同 Session、kind 與 reference 重試時會回傳 `duplicate: true`，不會建立重複證據；`summary` 不同（包含一次有帶、一次沒帶）時回 `outcome: "idempotency_conflict"`，什麼都不寫入，若是新的觀察請用不同的 `reference`。比較的是去掉前後空白、遮蔽後的文字。已標示錯誤的證據回 `outcome: "evidence_voided"`，什麼都不寫入：要更正就用同一個呼叫帶正確的 `summary` 與 `correctsVoidedAt`（回條的 `voidedAt`），原摘要與作廢原因留在 Session 的事件。只有 `correctsVoidedAt` 等於現在的 `voidedAt`、而且遮蔽後的 `summary` 與原本不同時才更正；否則回 `evidence_voided`。同一個更正重送回 `duplicate: true`。要恢復原內容用 `work_void_evidence`，新的觀察請用不同的 `reference`。回條只有 `evidence`（`id`、`capturedAt`，已標示錯誤時另有 `voidedAt`）、`duplicate` 與遮蔽數量；內容用 `work_get_session` 讀。
 
 ```json
 {

@@ -30,6 +30,9 @@ export const LOCAL_FACT_KEYS: ReadonlyMap<unknown, string> = new Map([
   ["baselineFingerprint", "worktree"],
 ]);
 
+/** The note a correction of voided evidence leaves; a start record completed in place keeps it. */
+export const EVIDENCE_SUMMARY_FIELD = "evidence.summary";
+
 export type ServerEvent = {
   type: "note";
   summary: string;

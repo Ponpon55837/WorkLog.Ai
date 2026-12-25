@@ -101,6 +101,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Voided evidence can be corrected under its own reference: `work_attach_evidence` (and the REST attach) accept `correctsVoidedAt`; the earlier summary and void reason stay in the Session's events (#615). / 已作廢的證據可以用同一個參照更正（`correctsVoidedAt`），原摘要與作廢原因留在 Session 事件。
 - Attaching evidence under a reference that was marked wrong now answers `evidence_voided` and writes nothing, instead of `evidence_attached` with `duplicate: true` (#615). / 用已作廢證據的 reference 再附加時，回答 `evidence_voided`、什麼都不寫入，不再回「已附加」。
 - A void or restore of evidence or a diagram always moves the item's time forward, so importing an older file no longer undoes a void made on a computer whose clock runs behind (#615). / 作廢或還原證據、圖表時，時間一定往後走；時鐘慢的電腦作廢之後，匯入舊檔不會再讓它復活。
 - The command menu says when the Session or Knowledge search failed or left out records too large to search, instead of "No matching items" (#582).

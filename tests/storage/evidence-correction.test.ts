@@ -1,0 +1,154 @@
+// Voided evidence is corrected under its own reference: the same record takes the right summary and the Session keeps
+// the text it had and why that was voided.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { IMPORT_PATHS } from "../helpers/import-paths.js";
+import { machine, send, type Machine } from "../helpers/two-machine-evidence.js";
+
+const RIGHT = "2 FAILED after the retry";
+const WRONG = "12 passed on the first run";
+const SECRET = ["ghp", "Ab1".repeat(12)].join("_");
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.UTC(2030, 0, 1, 12));
+});
+
+afterEach(() => vi.useRealTimers());
+
+const tick = () => vi.setSystemTime(Date.now() + 60_000);
+
+function voidedWorld(status: "passed" | "in_progress" = "passed") {
+  const m = machine();
+  const work = { projectRoot: m.root, idempotencyKey: "correction", title: "Run the suite", changedFiles: [] };
+  const finalized = m.store.finalizeSession({ ...work, summary: "Ran it.", verification: { status } });
+  if (finalized.outcome !== "finalized") throw new Error(finalized.outcome);
+  const request = { sessionId: finalized.session.id, kind: "test", reference: "vitest:orchard" };
+  tick();
+  const attached = m.store.attachEvidence({ ...request, summary: WRONG });
+  if (attached.outcome !== "evidence_attached") throw new Error(attached.outcome);
+  tick();
+  const voided = m.store.setEvidenceVoid({ evidenceId: attached.evidence.id, voided: true, reason: "Misread." });
+  if (voided.outcome !== "evidence_void_updated") throw new Error(voided.outcome);
+  tick();
+  return { m, work, request, id: attached.evidence.id, voidedAt: voided.evidence.voided!.at };
+}
+
+const shown = (m: Machine, sessionId: string) =>
+  m.store.getSessionDetail(sessionId)!.evidence.map((e) => [e.summary, Boolean(e.voided)]);
+const notes = (m: Machine, sessionId: string) =>
+  m.store.getSessionDetail(sessionId)!.events.filter((event) => event.details?.field === "evidence.summary");
+const rows = (m: Machine) =>
+  JSON.stringify(
+    ["evidence", "void_audit", "work_events", "sessions"].map((t) => m.db.prepare(`SELECT * FROM ${t}`).all()),
+  );
+const graphed = (m: Machine, id: string) =>
+  JSON.stringify(m.store.getGraph({ projectId: m.projectId, includeDerived: true })).includes(id);
+const reported = (m: Machine) =>
+  JSON.stringify(m.store.getReport({ language: "zh-TW", period: "day", date: "2030-01-01" }));
+
+describe("correcting voided evidence", () => {
+  it("keeps the reference and the record, and the history of both texts", () => {
+    const { m, request, id, voidedAt } = voidedWorld();
+    expect(graphed(m, id)).toBe(false);
+    expect(reported(m)).not.toContain(WRONG);
+    expect(m.store.attachEvidence({ ...request, summary: RIGHT, correctsVoidedAt: voidedAt })).toMatchObject({
+      outcome: "evidence_attached",
+      duplicate: false,
+      evidence: { id, reference: request.reference, summary: RIGHT },
+    });
+    expect(shown(m, request.sessionId)).toEqual([[RIGHT, false]]);
+    expect(notes(m, request.sessionId)).toMatchObject([
+      { type: "note", details: { evidenceId: id, previous: WRONG, next: RIGHT, voidReason: "Misread." } },
+    ]);
+    expect(graphed(m, id)).toBe(true);
+    expect(reported(m)).toContain(RIGHT);
+    expect(reported(m)).not.toContain(WRONG);
+  });
+
+  it("answers every resend without reviving the voided text", () => {
+    const { m, request, id, voidedAt } = voidedWorld();
+    const correction = { ...request, summary: RIGHT, correctsVoidedAt: voidedAt };
+    const other = "2020-01-01T00:00:00.000Z";
+    const outcome = (sent: Parameters<typeof m.store.attachEvidence>[0]) => m.store.attachEvidence(sent).outcome;
+    let before = rows(m);
+    expect(outcome({ ...request, summary: WRONG, correctsVoidedAt: voidedAt })).toBe("evidence_voided");
+    expect(outcome({ ...correction, correctsVoidedAt: other })).toBe("evidence_voided");
+    expect(rows(m)).toBe(before);
+    m.store.attachEvidence(correction);
+    before = rows(m);
+    expect(m.store.attachEvidence(correction)).toMatchObject({
+      outcome: "evidence_attached",
+      duplicate: true,
+      evidence: { id, summary: RIGHT },
+    });
+    expect(outcome({ ...request, summary: WRONG })).toBe("idempotency_conflict");
+    expect(outcome({ ...correction, summary: "Third text" })).toBe("idempotency_conflict");
+    expect(rows(m)).toBe(before);
+    tick();
+    m.store.setEvidenceVoid({ evidenceId: id, voided: true, reason: "Wrong again." });
+    before = rows(m);
+    expect(outcome(correction)).toBe("evidence_voided");
+    expect(outcome({ ...correction, summary: WRONG })).toBe("evidence_voided");
+    expect(rows(m)).toBe(before);
+    expect(outcome({ ...request, reference: "vitest:other", summary: "ok" })).toBe("evidence_attached");
+  });
+
+  // A row an older version or a file wrote may hold text this version would mask or trim.
+  it("compares the masked text, so a row stored unmasked is not revived by its own text", () => {
+    const { m, request, id, voidedAt } = voidedWorld();
+    const stored = `  Token ${SECRET} `;
+    m.db.prepare("UPDATE evidence SET summary = ? WHERE id = ?").run(stored, id);
+    const before = rows(m);
+    for (const summary of [stored, `Token ${SECRET}`]) {
+      expect(m.store.attachEvidence({ ...request, summary, correctsVoidedAt: voidedAt }).outcome).toBe(
+        "evidence_voided",
+      );
+    }
+    expect(rows(m)).toBe(before);
+  });
+
+  it("does not let a late correction answer a later void made in the same millisecond", () => {
+    const { m, request, id, voidedAt } = voidedWorld();
+    vi.setSystemTime(Date.parse(voidedAt));
+    m.store.setEvidenceVoid({ evidenceId: id, voided: false });
+    m.store.setEvidenceVoid({ evidenceId: id, voided: true, reason: "Wrong again." });
+    expect(m.store.attachEvidence({ ...request, summary: RIGHT, correctsVoidedAt: voidedAt }).outcome).toBe(
+      "evidence_voided",
+    );
+  });
+
+  it("keeps the note when the start record is completed in place", () => {
+    const { m, work, request, voidedAt } = voidedWorld("in_progress");
+    m.store.attachEvidence({ ...request, summary: RIGHT, correctsVoidedAt: voidedAt });
+    tick();
+    const completed = m.store.finalizeSession({ ...work, summary: "Done.", verification: { status: "passed" } });
+    expect(completed.outcome).toBe("finalized");
+    expect(notes(m, request.sessionId)).toHaveLength(1);
+  });
+
+  it.each(IMPORT_PATHS)("travels whole, and the later correction wins on both computers (%s)", (path) => {
+    const { m: a, request, voidedAt } = voidedWorld();
+    const b = machine(a.projectId);
+    send(a, b, path);
+    a.store.attachEvidence({ ...request, summary: RIGHT, correctsVoidedAt: voidedAt });
+    tick();
+    b.store.attachEvidence({ ...request, summary: "3 FAILED", correctsVoidedAt: voidedAt });
+    send(a, b, path);
+    send(b, a, path);
+    send(a, b, path);
+    for (const m of [a, b]) {
+      expect(shown(m, request.sessionId)).toEqual([["3 FAILED", false]]);
+      expect(notes(m, request.sessionId)).toHaveLength(2);
+      expect(m.store.attachEvidence({ ...request, summary: WRONG }).outcome).toBe("idempotency_conflict");
+    }
+  });
+
+  it("masks both texts of the note and leaves nothing after the Session is deleted", () => {
+    const { m, request, id, voidedAt } = voidedWorld();
+    m.store.attachEvidence({ ...request, summary: `Token ${SECRET}`, correctsVoidedAt: voidedAt });
+    expect(rows(m)).not.toContain(SECRET);
+    m.store.setSessionVoid({ sessionId: request.sessionId, voided: true, reason: "Fixture." });
+    m.store.deleteSession(request.sessionId);
+    expect(rows(m)).not.toContain(id);
+  });
+});

@@ -411,6 +411,24 @@ describe("every public write ranks the rows it changes above what they replace",
       () => store.setEvidenceVoid({ evidenceId: evidence.id, voided: false }),
       { sameInstant: true },
     );
+    const revoided = expectOutcome(
+      store.setEvidenceVoid({ evidenceId: evidence.id, voided: true, reason: "Fictional." }),
+      "evidence_void_updated",
+    ).evidence;
+    step(
+      fixture,
+      "correct evidence",
+      ["evidence"],
+      () =>
+        store.attachEvidence({
+          sessionId,
+          kind: "test",
+          reference: "pnpm test",
+          summary: "Corrected.",
+          correctsVoidedAt: revoided.voided!.at,
+        }),
+      { sameInstant: true },
+    );
     const diagram = expectOutcome(
       store.attachDiagram({
         sessionId,
