@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiSelect from "../ui/UiSelect.vue";
 import { useRoute } from "vue-router";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
@@ -12,8 +13,7 @@ import {
 } from "@phosphor-icons/vue";
 import { ATTENTION_KINDS, type AttentionItem, type UpdateAttentionPreference } from "@work-intelligence/core";
 import AttentionItemRow from "./AttentionItemRow.vue";
-import ProjectFilterMenu from "./ProjectFilterMenu.vue";
-import UiActionMenu from "../ui/UiActionMenu.vue";
+import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
@@ -231,19 +231,19 @@ defineExpose({ reveal });
       <UiBoxTitle :title="t('dashboard.needsAttention')" />
       <UiCounter v-if="loaded && result?.minimumTotal" :count="countLabel" tone="attention" />
       <div class="attention__filters">
-        <UiActionMenu
+        <UiSelect
           v-model="view"
           :label="t('attention.view')"
-          :items="viewItems"
+          :options="viewItems"
           :icon="PhSlidersHorizontal"
           default-value="visible"
           size="sm"
         />
-        <ProjectFilterMenu v-model="projectId" :icon="PhFolder" size="sm" />
-        <UiActionMenu
+        <ProjectFilterSelect v-model="projectId" :icon="PhFolder" />
+        <UiSelect
           v-model="kind"
           :label="t('common.kind')"
-          :items="kindItems"
+          :options="kindItems"
           :icon="PhSlidersHorizontal"
           default-value=""
           size="sm"

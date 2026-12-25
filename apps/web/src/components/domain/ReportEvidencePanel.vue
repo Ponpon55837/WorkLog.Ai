@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import UiSelect from "../ui/UiSelect.vue";
 import { PhLinkSimple } from "@phosphor-icons/vue";
 import type { ReportEvidence, WorkReport } from "@work-intelligence/core";
 import type { ListPageSize } from "../../utils/labels";
-import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
@@ -50,14 +50,7 @@ const evidenceLetters: Record<ReportEvidence["kind"], string> = {
     <UiBox sticky-header>
       <template #header>
         <UiBoxTitle :title="t('common.sourceEvidence')" :count="report.evidencePageInfo.total" />
-        <UiActionMenu
-          v-model="kind"
-          :label="t('common.kind')"
-          :header="t('reports.filterEvidenceKind')"
-          default-value=""
-          align="end"
-          :items="evidenceKindItems"
-        />
+        <UiSelect v-model="kind" :label="t('common.kind')" default-value="" :options="evidenceKindItems" size="sm" />
       </template>
       <p v-if="!query.trim() && (kind === '' || kind === 'event')" class="reports__evidence-hint">
         {{ t("reports.eventsShowOnlyTheFirst") }}

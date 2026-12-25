@@ -13,7 +13,7 @@ vi.mock("../../../apps/web/src/stores/knowledge-pages", () => ({
 }));
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock("../../../apps/web/src/composables/useProjectChip", () => ({ useProjectChip: () => ref(undefined) }));
-vi.mock("../../../apps/web/src/components/domain/ProjectFilterMenu.vue", () => ({ default: { render: () => null } }));
+vi.mock("../../../apps/web/src/components/domain/ProjectFilterSelect.vue", () => ({ default: { render: () => null } }));
 vi.mock("../../../apps/web/src/components/domain/KnowledgePageRequestDialog.vue", () => ({
   default: { render: () => null },
 }));

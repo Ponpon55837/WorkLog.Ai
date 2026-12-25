@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiSelect from "../components/ui/UiSelect.vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { useRoute } from "vue-router";
@@ -17,13 +18,12 @@ import AgentReviewRequestBox from "../components/domain/AgentReviewRequestBox.vu
 import KnowledgeCandidateEditorDialog from "../components/domain/KnowledgeCandidateEditorDialog.vue";
 import KnowledgeCandidatesBox from "../components/domain/KnowledgeCandidatesBox.vue";
 import AgentDecisionReviewBox from "../components/domain/AgentDecisionReviewBox.vue";
-import ProjectFilterMenu from "../components/domain/ProjectFilterMenu.vue";
+import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
 import KnowledgePagePanel from "../components/domain/KnowledgePagePanel.vue";
 import KnowledgePagesBox from "../components/domain/KnowledgePagesBox.vue";
 import KnowledgeKindOverview from "../components/domain/KnowledgeKindOverview.vue";
 import KnowledgeRow, { type KnowledgeAction } from "../components/domain/KnowledgeRow.vue";
 import type { FilterChip } from "../components/ui/types";
-import UiActionMenu from "../components/ui/UiActionMenu.vue";
 import UiBox from "../components/ui/UiBox.vue";
 import UiBoxTitle from "../components/ui/UiBoxTitle.vue";
 import UiButton from "../components/ui/UiButton.vue";
@@ -487,30 +487,27 @@ onBeforeUnmount(() => {
           />
           <div class="knowledge__filters">
             <AgentReviewFilter v-model="reviewFilter" :pending-label="t('knowledge.reviewFilterAllKnowledge')" />
-            <ProjectFilterMenu v-model="knowledgeProjectId" :header="t('common.filterProject')" align="end" />
-            <UiActionMenu
+            <ProjectFilterSelect v-model="knowledgeProjectId" />
+            <UiSelect
               v-model="knowledgeKind"
               :label="t('common.kind')"
-              :header="t('knowledge.filterKind')"
               default-value=""
-              align="end"
-              :items="kindItems"
+              :options="kindItems"
+              size="sm"
             />
-            <UiActionMenu
+            <UiSelect
               v-model="knowledgeConvention"
               :label="t('knowledge.convention')"
-              :header="t('knowledge.convention')"
               default-value=""
-              align="end"
-              :items="conventionItems"
+              :options="conventionItems"
+              size="sm"
             />
-            <UiActionMenu
+            <UiSelect
               v-model="knowledgeStatus"
               :label="t('common.status')"
-              :header="t('knowledge.filterStatus')"
               default-value="active"
-              align="end"
-              :items="statusItems"
+              :options="statusItems"
+              size="sm"
             />
           </div>
         </template>

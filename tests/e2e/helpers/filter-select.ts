@@ -1,7 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
-/** The filter menu trigger of a label; once a value is applied its text reads "label：value", and the chip remove button must not match. */
-export function filterMenu(scope: Page | Locator, label: string): Locator {
-  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return scope.locator('button[aria-haspopup="menu"]').filter({ hasText: new RegExp(`^${escaped}(?:[:：].+)?$`) });
+/** A list filter is a native select named by what it narrows; choose from it with `selectOption`. */
+export function filterSelect(scope: Page | Locator, label: string): Locator {
+  return scope.getByRole("combobox", { name: label, exact: true });
 }
