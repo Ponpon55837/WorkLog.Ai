@@ -271,6 +271,15 @@ export function codexHooksFeatureFromToml(text: string | undefined): CodexHooksF
   return values.includes(false) ? "disabled" : "enabled";
 }
 
+/** One quoted key, read by the TOML parser: TOML's escapes are not JSON's. */
+function parseQuotedTomlKey(token: string): string | undefined {
+  try {
+    return Object.keys(parseToml(`${token} = 0`))[0];
+  } catch {
+    return undefined;
+  }
+}
+
 function parseTomlKeyPath(source: string): string[] | undefined {
   const keys: string[] = [];
   let index = 0;
@@ -278,34 +287,11 @@ function parseTomlKeyPath(source: string): string[] | undefined {
     while (/\s/.test(source[index] ?? "")) index += 1;
     const quote = source[index];
     if (quote === '"' || quote === "'") {
-      const start = index;
-      index += 1;
-      let escaped = false;
-      while (index < source.length) {
-        const char = source[index];
-        if (quote === '"' && !escaped && char === "\\") {
-          escaped = true;
-          index += 1;
-          continue;
-        }
-        if (!escaped && char === quote) break;
-        escaped = false;
-        index += 1;
-      }
-      if (index >= source.length) return undefined;
-      const token = source.slice(start, index + 1);
-      let value: string;
-      if (quote === '"') {
-        try {
-          value = JSON.parse(token) as string;
-        } catch {
-          return undefined;
-        }
-      } else {
-        value = token.slice(1, -1);
-      }
-      keys.push(value);
-      index += 1;
+      const end = scanTomlValue(source, index);
+      const key = end < 0 ? undefined : parseQuotedTomlKey(source.slice(index, end));
+      if (key === undefined) return undefined;
+      keys.push(key);
+      index = end;
     } else {
       const match = /^[A-Za-z0-9_-]+/.exec(source.slice(index));
       if (!match) return undefined;
