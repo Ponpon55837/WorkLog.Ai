@@ -86,7 +86,7 @@ import {
   type ProjectPathResolver,
 } from "@work-intelligence/project-policy";
 import { segmentLengthWarnings, startedAfterCompletedWarning } from "./work-timestamps.js";
-import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
+import { runImmediateTransaction as runImmediateSqlTransaction, withoutBusyWait } from "./sqlite-transaction.js";
 import { sessionColumns, sessionNotInProgressSql, type SessionRow } from "./session-repository.js";
 import { readStartSource } from "./start-source.js";
 import { privateTagWarningsOf } from "./private-tag-warnings.js";
@@ -1673,20 +1673,27 @@ export class SessionRecordService {
       };
     });
   }
+
+  /**
+   * Clears the stored replies past their retention. It never waits for the write lock: the API runs it on its event loop,
+   * where a wait would hold every request, and what one run leaves the next one an hour later clears.
+   */
   public pruneWorkSummaryUpdateHistory(
     now = new Date(),
     retentionDays = WORK_SUMMARY_UPDATE_REPLAY_RETENTION_DAYS,
   ): number {
     const cutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
-    const result = runImmediateSqlTransaction(this.db, () =>
-      this.db
-        .prepare(
-          `UPDATE session_work_summary_updates
+    const result = withoutBusyWait(this.db, () =>
+      runImmediateSqlTransaction(this.db, () =>
+        this.db
+          .prepare(
+            `UPDATE session_work_summary_updates
            SET previous_work_summary_json = '{}', resulting_work_summary_json = '{}'
            WHERE created_at < ?
              AND (previous_work_summary_json != '{}' OR resulting_work_summary_json != '{}')`,
-        )
-        .run(cutoff),
+          )
+          .run(cutoff),
+      ),
     );
     return Number(result.changes);
   }
