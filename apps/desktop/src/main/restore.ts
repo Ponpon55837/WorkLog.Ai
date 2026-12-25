@@ -373,6 +373,11 @@ export function createRestore(options: RestoreOptions): RestoreController {
       claim.release();
       return failure("busy", { busy: late });
     }
+    // The confirmation named this database. No await between this and the lock that keeps the path.
+    if (state.databasePath() !== databasePath) {
+      claim.release();
+      return failure("preview-changed");
+    }
     const ran = await locked("restore", () => execute(claim, entry, databasePath, remap, compared.expected));
     if (ran !== null) return ran;
     claim.release();

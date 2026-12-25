@@ -46,6 +46,8 @@ interface Setup {
   /** The verdict on the location, asked at each decision. */
   readonly risk?: () => StorageRisk;
   readonly onConfirm?: () => void;
+  /** The App's database path, read at each use. */
+  readonly databasePath?: () => string;
   /** The listed backups are older than this version, so restoring one updates it. */
   readonly older?: boolean;
   readonly toLocalFails?: boolean;
@@ -72,7 +74,7 @@ function setup(options: Setup = {}) {
   const state = {
     busy: false,
     locale: "en" as const,
-    databasePath: () => (options.noDatabase ? null : (options.database ?? DATABASE)),
+    databasePath: () => (options.noDatabase ? null : (options.databasePath?.() ?? options.database ?? DATABASE)),
     backupDirectory: () => null,
     touch: () => events.push("touch"),
   };
@@ -724,6 +726,35 @@ describe("comparing a backup before the confirmation", () => {
     });
     expect(await made.controller.run(WINDOW, await firstListedId(made.controller))).toMatchObject({ ok: true });
     expect(signal?.aborted).toBe(false);
+  });
+
+  it.each([
+    ["while it is compared", "compare"],
+    ["while the confirmation is open", "confirm"],
+    ["ending the comparison without keys", "stopped"],
+  ])("replaces nothing when the App changes to another database %s", async (_name, when) => {
+    let path = DATABASE;
+    const change = (): void => void (path = "/synthetic/data/other.sqlite");
+    const made = setup({
+      databasePath: () => path,
+      ...(when === "confirm" ? { onConfirm: change } : {}),
+      compare: async () => {
+        if (when !== "confirm") change();
+        return when === "stopped"
+          ? { outcome: "failed", code: "CHILD_EXITED", detail: "" }
+          : { outcome: "checked", result: { status: "compared", ...COUNTS, expected: EXPECTED } };
+      },
+    });
+    const id = await firstListedId(made.controller);
+    expect(await made.controller.run(WINDOW, id)).toMatchObject({
+      ok: false,
+      reason: "preview-changed",
+      dataIntact: true,
+    });
+    expect(made.events).not.toContain("stop");
+    expect(made.restoreRequests).toEqual([]);
+    // The choice is free again: the next run speaks of the database the App now has.
+    expect(await made.controller.run(WINDOW, id)).not.toMatchObject({ reason: "expired" });
   });
 
   it("brings the service back and says nothing was restored when the comparison no longer holds", async () => {
