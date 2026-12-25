@@ -20,11 +20,11 @@ let home: string;
 let runtimeRoot: string;
 let codexConfig: string;
 
-function newPage(): AgentsPage {
+function newPage(database: string | null = null): AgentsPage {
   const skill = join(root, "SKILL.md");
   writeFileSync(skill, "# skill\n");
   return createAgentsPage({
-    state: { databasePath: () => null, locale: "zh-TW", owner: "none" } as never,
+    state: { databasePath: () => database, locale: "zh-TW", owner: "none" } as never,
     coordinator: new OperationCoordinator(new OperationJournal(new InMemoryOperationJournalStore())),
     paths: { runtimeRoot },
     skillSourcePath: skill,
@@ -100,6 +100,71 @@ describe("Agent setup with a unit left alone", () => {
     rmSync(join(home, ".codex", "hooks.json"));
     rmSync(join(home, ".codex", "skills", "work-intelligence", "SKILL.md"));
     expect(codexState(newPage())).not.toBe("conflict");
+  });
+
+  it("shows the conflict of a skill file alone", async () => {
+    const page = newPage();
+    await page.apply(await agree(page));
+    writeFileSync(join(home, ".claude", "skills", "work-intelligence", "SKILL.md"), "mine\n");
+
+    const card = page.snapshot().cards.find((entry) => entry.id === "claude-code");
+
+    expect(card).toMatchObject({ state: "conflict", keptUnits: ["Claude Code skill"] });
+  });
+
+  it("puts no unit on a card while the whole run is refused", async () => {
+    const page = newPage();
+    await page.apply(await agree(page));
+    writeFileSync(join(home, ".claude", "skills", "work-intelligence", "SKILL.md"), "mine\n");
+    const manifest = join(home, ".work-intelligence-agent-setup.json");
+    const record = JSON.parse(readFileSync(manifest, "utf8")) as Record<string, unknown>;
+    writeFileSync(manifest, JSON.stringify({ ...record, codexHomeDirectory: join(root, "elsewhere") }));
+
+    await agree(page);
+
+    expect(page.snapshot().preview!.conflicts).not.toEqual([]);
+    expect(page.snapshot().cards.map((card) => card.keptUnits)).toEqual([undefined, undefined]);
+  });
+
+  it("applies a preview of one Agent, planned again with that selection", async () => {
+    const page = newPage();
+    await page.preview(false, ["codex"]);
+
+    const applied = await page.apply(page.snapshot().preview!.id);
+
+    expect(applied.ok).toBe(true);
+    expect(existsSync(codexConfig)).toBe(true);
+    expect(existsSync(join(home, ".claude.json"))).toBe(false);
+  });
+
+  it("judges a card by the plain setup, not by what taking the entry over would refuse", async () => {
+    // On another database than the App's: taking it over is refused, leaving it as it is stops nothing.
+    const checkout = join(root, "checkout");
+    mkdirSync(join(checkout, "apps", "mcp", "dist"), { recursive: true });
+    writeFileSync(join(checkout, "apps", "mcp", "dist", "index.js"), "//\n");
+    const appDatabase = join(root, "app.sqlite");
+    writeFileSync(appDatabase, "");
+    writeFileSync(
+      join(home, ".claude.json"),
+      JSON.stringify({
+        mcpServers: {
+          "work-intelligence": {
+            type: "stdio",
+            command: "node",
+            args: [join(checkout, "apps", "mcp", "dist", "index.js")],
+            env: { WORK_INTELLIGENCE_DB: join(root, "other.sqlite") },
+          },
+        },
+      }),
+    );
+    const page = newPage(appDatabase);
+    await page.apply(await agree(page));
+    expect(page.snapshot().result).toMatchObject({ kept: [{ label: "Claude Code 的 MCP 註冊與 hooks" }] });
+
+    const card = page.snapshot().cards.find((entry) => entry.id === "claude-code");
+
+    expect(card?.keptUnits).toBeUndefined();
+    expect(card?.state).not.toBe("conflict");
   });
 
   it("says that nothing needed removing rather than that it removed 0", () => {
