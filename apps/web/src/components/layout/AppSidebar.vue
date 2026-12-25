@@ -80,8 +80,8 @@ const route = useRoute();
 
 .app-sidebar__group-label {
   padding: 0 var(--space-2) var(--space-1);
-  color: var(--fg-subtle);
-  font-size: var(--text-xs);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 
@@ -99,7 +99,7 @@ const route = useRoute();
 }
 
 .app-sidebar__item :deep(.lucide) {
-  color: var(--fg-subtle);
+  color: var(--fg-muted);
 }
 
 .app-sidebar__item {
@@ -109,7 +109,7 @@ const route = useRoute();
 }
 
 .app-sidebar__item:hover {
-  background: var(--bg-hover);
+  background: var(--bg-muted);
   color: var(--fg);
   text-decoration: none;
 }
@@ -142,7 +142,7 @@ const route = useRoute();
   margin-left: auto;
   padding: 0;
   background: transparent;
-  color: var(--fg-subtle);
+  color: var(--fg-muted);
   font-weight: 400;
   line-height: inherit;
 }
@@ -165,7 +165,7 @@ const route = useRoute();
   border: 1px solid var(--border-muted);
   border-radius: var(--radius);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .app-sidebar__policy :deep(.lucide) {
@@ -189,7 +189,7 @@ const route = useRoute();
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3) 0;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 

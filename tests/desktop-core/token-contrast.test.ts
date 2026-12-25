@@ -100,6 +100,6 @@ describe("token contrast", () => {
 
   it.each([1, 2, 3, 4, 5, 6])("diagram tone %i is readable on its own 8% tint over the well", (tone) => {
     const [r, g, b] = token(`diagram-tone-${tone}`);
-    expect(ratio([r, g, b, 1], [token("bg-inset"), [r, g, b, 0.08]])).toBeGreaterThanOrEqual(TEXT);
+    expect(ratio([r, g, b, 1], [token("bg-canvas"), [r, g, b, 0.08]])).toBeGreaterThanOrEqual(TEXT);
   });
 });

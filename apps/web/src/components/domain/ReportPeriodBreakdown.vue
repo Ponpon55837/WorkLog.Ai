@@ -178,7 +178,7 @@ function shareSwatch(index: number): string {
 <style scoped>
 .report-breakdown__muted {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .report-breakdown__busiest {
@@ -228,8 +228,8 @@ function shareSwatch(index: number): string {
 }
 
 .report-breakdown__swatch--neutral {
-  border-color: var(--fg-subtle);
-  background: var(--fg-subtle);
+  border-color: var(--fg-muted);
+  background: var(--fg-muted);
 }
 
 /* Projects past the colored ones fill the unfilled rest of the bar: an open swatch. */
@@ -248,7 +248,7 @@ function shareSwatch(index: number): string {
 .report-breakdown__figures {
   flex: none;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 </style>

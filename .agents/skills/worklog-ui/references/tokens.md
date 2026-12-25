@@ -8,28 +8,25 @@ One dark set on `:root`: three surface steps of one ink-blue ramp (`oklch`, hue 
 
 | Token | Use |
 |---|---|
-| `--bg-canvas` | Page background, AppHeader, sidebar, SidePanel, UiGroupLabel |
+| `--bg-canvas` | Page background, AppHeader, sidebar, SidePanel, UiGroupLabel, and recessed fills (command blocks, code and diagram wells, quiet panels) |
 | `--bg-surface` | Box (header, body, footer), StatCard, inputs, default buttons, popovers, Dialog, toast, keycap |
-| `--bg-inset` | Command blocks, code and diagram wells |
-| `--bg-subtle` | Recessed fills inside a card (disclosure headers, quiet panels) |
-| `--bg-hover` | Row / nav hover (rows mix it 55% into the surface) |
-| `--bg-muted` | Active nav item, selected segment, count pill, neutral Label, meter track, button hover |
+| `--bg-muted` | Row / nav hover (rows mix it 55% into the surface), active nav item, selected segment, count pill, neutral Label, meter track, button hover |
 | `--border` / `--border-muted` | Box, input and button borders and shell edges / row dividers and Box header and footer rules |
-| `--fg` / `--fg-muted` / `--fg-subtle` | Primary text / meta text and secondary icons / placeholders, sidebar group labels and counts, empty dashes |
+| `--fg` / `--fg-muted` | Primary text / meta text, secondary icons, placeholders, counts and empty dashes |
 | `--fg-on-accent` | Text on a solid `--accent` fill (primary button) |
-| `--accent` / `--accent-emphasis` | Links, focus ring, selected state, primary data series / input focus border |
-| `--success` / `--success-emphasis` | Passed, tracked, positive delta / solid success fills |
+| `--accent` | Links, focus ring, selected state, primary data series, input focus border |
+| `--success` | Passed, tracked, positive delta |
 | `--attention` | Missing, pending, paused |
 | `--danger` | Failed, errors, negative delta, destructive actions |
 | `--done` | AI synthesis, completed synthesis, Knowledge accents |
 
 The values are in `packages/ui-tokens/tokens.css`; do not copy them here.
 
-Diagram tones `--diagram-tone-1` … `--diagram-tone-6` are categorical colors for architecture-diagram groups only, never status. Each must reach 4.5:1 as 12px text on its own 8% tint over `--bg-inset`; tint surfaces with `color-mix(in srgb, var(--diagram-tone-N) 6–8%, <surface>)`.
+Diagram tones `--diagram-tone-1` … `--diagram-tone-6` are categorical colors for architecture-diagram groups only, never status. Each must reach 4.5:1 as 13px text on its own 8% tint over `--bg-canvas`; tint surfaces with `color-mix(in srgb, var(--diagram-tone-N) 6–8%, <surface>)`.
 
 Label recipe: text = color token, background = the `-soft` token (color at 10% alpha), transparent border (the 20px pill keeps its box). Neutral Label: `--fg-muted` text on `--bg-muted`. The selected UnderlineNav tab bar and the primary button use `--accent`.
 
-A new color must reach 4.5:1 for 12px text, including Label text on its 10% tint over every surface. Add the pair to `tests/desktop-core/token-contrast.test.ts`.
+A new color must reach 4.5:1 for 13px text, including Label text on its 10% tint over every surface. Add the pair to `tests/desktop-core/token-contrast.test.ts`.
 
 ## Status mapping
 
@@ -39,7 +36,7 @@ Keep "metadata 缺漏", "verification 尚未回報" and "verification 明確 not
 
 ## Typography, spacing, radius, elevation
 
-Font stacks, the size scale, spacing and radius values are in `packages/ui-tokens/tokens.css`. Weights: 400 body, 500 buttons, labels, row titles and active nav, 600 titles. `--fg-muted` is for meta text and secondary icons. Shadow only on floating layers (popovers, SidePanel); cards and Boxes are flat (border, no shadow). Mono is for paths, IDs, commands and event types.
+The smallest text is `--text-sm` (13px). Font stacks, the size scale, spacing and radius values are in `packages/ui-tokens/tokens.css`. Weights: 400 body, 500 buttons, labels, row titles and active nav, 600 titles. `--fg-muted` is for meta text and secondary icons. Shadow only on floating layers (popovers, SidePanel); cards and Boxes are flat (border, no shadow). Mono is for paths, IDs, commands and event types.
 
 ## Motion
 
@@ -61,4 +58,4 @@ Viewport breakpoints are 1279, 959 and 639 px (`@media (max-width: …)`, with `
 
 ## Keycap
 
-One global `kbd` rule in `base.css` (12px mono, `--bg-surface`, 1px border with a 2px bottom, `--radius-sm`). Never restyle `kbd` in a component; put one `<kbd>` per key.
+One global `kbd` rule in `base.css` (13px mono, `--bg-surface`, 1px border with a 2px bottom, `--radius-sm`). Never restyle `kbd` in a component; put one `<kbd>` per key.

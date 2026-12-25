@@ -571,12 +571,12 @@ onBeforeUnmount(() => {
   padding: var(--space-3);
   border-bottom: 1px solid var(--border-muted);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .architecture__groups {
   padding: var(--space-3);
   border-right: 1px solid var(--border);
-  background: var(--bg-subtle);
+  background: var(--bg-canvas);
 }
 .architecture__groups h3,
 .architecture__inspector h3 {
@@ -610,7 +610,7 @@ onBeforeUnmount(() => {
 .architecture__canvas {
   height: 280px;
   overflow: auto;
-  background: var(--bg-inset);
+  background: var(--bg-canvas);
   padding: var(--space-3);
 }
 .architecture__canvas.is-interactive {
@@ -645,12 +645,12 @@ onBeforeUnmount(() => {
   fill: var(--accent);
 }
 .architecture__boundary rect {
-  fill: color-mix(in srgb, var(--tone) 8%, var(--bg-inset));
+  fill: color-mix(in srgb, var(--tone) 8%, var(--bg-canvas));
   stroke: color-mix(in srgb, var(--tone) 45%, transparent);
 }
 .architecture__boundary text {
   fill: var(--tone);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .architecture__edge {
@@ -679,7 +679,7 @@ onBeforeUnmount(() => {
 }
 .architecture__edge-label text {
   fill: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .architecture__edge-label.is-emphasized rect {
   stroke: var(--accent);
@@ -724,7 +724,7 @@ onBeforeUnmount(() => {
 .architecture__node span,
 .architecture__node small {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .architecture__node small {
   display: flex;
@@ -747,7 +747,7 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: var(--space-3);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .architecture__inspector {
   border-left: 1px solid var(--border);
@@ -772,7 +772,7 @@ onBeforeUnmount(() => {
 .architecture__inspector ul {
   list-style: none;
   padding: 0;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .architecture__inspector li {
   padding: var(--space-1) 0;
@@ -785,7 +785,7 @@ onBeforeUnmount(() => {
   display: grid;
   gap: var(--space-2);
   margin-bottom: var(--space-4);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .architecture__connections {
   color: var(--fg-muted);
@@ -795,7 +795,7 @@ onBeforeUnmount(() => {
   border-top: 1px solid var(--border);
   display: grid;
   gap: var(--space-2);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .architecture__path > span {
   color: var(--fg-muted);
@@ -818,7 +818,7 @@ onBeforeUnmount(() => {
 }
 .architecture__raw summary {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 .architecture__raw pre {
@@ -826,8 +826,8 @@ onBeforeUnmount(() => {
   padding: var(--space-3);
   overflow: auto;
   border-radius: var(--radius);
-  background: var(--bg-inset);
-  font-size: var(--text-xs);
+  background: var(--bg-canvas);
+  font-size: var(--text-sm);
 }
 .architecture button:focus-visible,
 .architecture__canvas:focus-visible {

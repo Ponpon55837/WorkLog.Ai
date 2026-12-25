@@ -122,11 +122,11 @@ onBeforeUnmount(() => window.clearTimeout(timer));
 }
 
 .session-link__candidate:hover {
-  background: color-mix(in srgb, var(--bg-hover) 55%, var(--bg-surface));
+  background: color-mix(in srgb, var(--bg-muted) 55%, var(--bg-surface));
 }
 
 .session-link__candidate:has(input:checked) {
-  background: var(--bg-subtle);
+  background: var(--bg-canvas);
 }
 
 .session-link__candidate input {
@@ -149,6 +149,6 @@ onBeforeUnmount(() => window.clearTimeout(timer));
 
 .session-link__candidate-text span {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

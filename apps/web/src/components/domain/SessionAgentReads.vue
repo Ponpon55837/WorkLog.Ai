@@ -52,6 +52,6 @@ const { sessionReads } = storeToRefs(useAgentReadsStore());
   margin: 0;
   padding: 0 var(--space-4) var(--space-3);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

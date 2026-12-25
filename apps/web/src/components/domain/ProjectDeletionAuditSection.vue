@@ -109,7 +109,7 @@ function countEntries(
 .project-deletion-audit__count dt {
   overflow-wrap: anywhere;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .project-deletion-audit__count dd {

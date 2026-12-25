@@ -49,7 +49,7 @@ summary {
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  background: var(--bg-subtle);
+  background: var(--bg-canvas);
   cursor: pointer;
   list-style: none;
 }
@@ -81,6 +81,6 @@ summary::-webkit-details-marker {
 
 .ui-disclosure__hint {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

@@ -188,7 +188,7 @@ function filesText(item: HandoffImportPreviewItem): string {
 }
 
 .handoff__item:not(.is-disabled):hover {
-  background: color-mix(in srgb, var(--bg-hover) 55%, var(--bg-surface));
+  background: color-mix(in srgb, var(--bg-muted) 55%, var(--bg-surface));
 }
 
 .handoff__item.is-disabled {
@@ -197,7 +197,7 @@ function filesText(item: HandoffImportPreviewItem): string {
 
 .handoff__item input {
   margin-top: 3px;
-  accent-color: var(--accent-emphasis);
+  accent-color: var(--accent);
 }
 
 .handoff__copy {

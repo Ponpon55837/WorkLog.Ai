@@ -6,9 +6,6 @@
   /* Surfaces */
   --bg-canvas: oklch(0.185 0.024 258);
   --bg-surface: oklch(0.23 0.024 258);
-  --bg-inset: var(--bg-canvas);
-  --bg-subtle: var(--bg-canvas);
-  --bg-hover: var(--bg-muted);
   --bg-muted: oklch(0.285 0.024 258);
   --bg-overlay: rgba(1, 4, 9, 0.6);
 
@@ -16,29 +13,23 @@
   --border: oklch(0.43 0.024 258);
   --border-muted: oklch(0.34 0.024 258);
   --border-strong: oklch(0.63 0.024 258);
-  --border-on-emphasis: rgba(240, 246, 252, 0.1);
 
   /* Text */
   --fg: oklch(0.94 0.008 258);
   --fg-muted: oklch(0.77 0.019 258);
-  --fg-subtle: var(--fg-muted);
-  --fg-on-emphasis: var(--fg-on-accent);
   --fg-on-accent: oklch(0.2 0.04 250);
 
   /* Semantic */
   --accent: oklch(0.79 0.115 238);
-  --accent-emphasis: var(--accent);
   --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
   --accent-border: color-mix(in srgb, var(--accent) 48%, transparent);
   --success: oklch(0.8 0.13 150);
-  --success-emphasis: var(--success);
   --success-soft: color-mix(in srgb, var(--success) 10%, transparent);
   --success-border: color-mix(in srgb, var(--success) 48%, transparent);
   --attention: oklch(0.83 0.14 82);
   --attention-soft: color-mix(in srgb, var(--attention) 10%, transparent);
   --attention-border: color-mix(in srgb, var(--attention) 48%, transparent);
   --danger: oklch(0.72 0.17 25);
-  --danger-emphasis: var(--danger);
   --danger-soft: color-mix(in srgb, var(--danger) 10%, transparent);
   --danger-border: color-mix(in srgb, var(--danger) 48%, transparent);
   --done: oklch(0.78 0.11 305);
@@ -46,7 +37,7 @@
   --done-border: color-mix(in srgb, var(--done) 48%, transparent);
   --neutral-soft: rgba(110, 118, 129, 0.4);
   --attention-counter: rgba(187, 128, 9, 0.4);
-  /* Categorical diagram tones (architecture groups); AA as 12px text on their 8% tint over --bg-inset. */
+  /* Categorical diagram tones (architecture groups); AA as 12px text on their 8% tint over --bg-canvas. */
   --diagram-tone-1: var(--accent);
   --diagram-tone-2: var(--done);
   --diagram-tone-3: var(--success);
@@ -58,7 +49,6 @@
   --font-sans:
     -apple-system, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", "Noto Sans", Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Consolas, "Liberation Mono", monospace;
-  --text-xs: 12px;
   --text-sm: 13px;
   --text-md: 14px;
   --text-lg: 16px;

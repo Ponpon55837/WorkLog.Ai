@@ -466,7 +466,7 @@ onBeforeUnmount(() => {
 .projects__description {
   margin-top: var(--space-1);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .projects__ingest {
@@ -484,7 +484,7 @@ onBeforeUnmount(() => {
 .projects__location-status {
   display: block;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .projects__location-status--unavailable {

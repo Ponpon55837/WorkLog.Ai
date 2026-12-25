@@ -144,6 +144,6 @@ const evidenceLetters: Record<ReportEvidence["kind"], string> = {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   color: var(--fg-muted);
-  font: 700 11px var(--font-mono);
+  font: 700 var(--text-sm) var(--font-mono);
 }
 </style>
