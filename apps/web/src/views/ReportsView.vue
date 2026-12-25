@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import {
   PhArrowsIn,
   PhArrowsOut,
@@ -13,11 +13,11 @@ import {
   PhDownloadSimple,
   PhFolder,
   PhMagnifyingGlass,
-  PhSparkle,
 } from "@phosphor-icons/vue";
 import PageHeader from "../components/layout/PageHeader.vue";
 import Workbench from "../components/layout/Workbench.vue";
 import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
+import ReportTruncationNotice from "../components/domain/ReportTruncationNotice.vue";
 import ReportChapterNav from "../components/domain/ReportChapterNav.vue";
 import ReportCopyButton from "../components/domain/ReportCopyButton.vue";
 import ReportEvidencePanel from "../components/domain/ReportEvidencePanel.vue";
@@ -45,7 +45,8 @@ import type { ReportTab } from "../utils/labels";
 import { t } from "../i18n";
 
 const {
-  description,
+  kicker,
+  rangeText,
   reportPeriod,
   periodOptions,
   reportRange,
@@ -64,9 +65,6 @@ const {
   nextPeriodBlocked,
   shiftPeriod,
   openDay,
-  listScope,
-  reportPage,
-  reportEvidencePage,
   reportEvidenceQuery,
   reportComparisons,
   reportSessionLoading,
@@ -88,33 +86,36 @@ const {
   clearEvidenceFilter,
 } = useReportsView();
 const reportsStore = useReportsStore();
-const {
-  reportSynthesisSummary: summary,
-  reportSynthesisIsActive: synthesisActive,
-  reportSynthesisCanRetry: synthesisCanRetry,
-  reportSynthesisLoading,
-  reportSynthesisLoaded,
-  reportSynthesisError,
-  reportSynthesisCreating,
-} = storeToRefs(reportsStore);
+const { reportSynthesisSummary: summary } = storeToRefs(reportsStore);
 const { data: presentation, saving: presentationSaving } = storeToRefs(useReportPresentationStore());
 const { selectedDetail } = storeToRefs(useSessionsStore());
 const wide = useMediaQuery("(min-width: 768px)");
 const full = useReaderFull();
-const heading = useTemplateRef<HTMLElement>("heading");
+const article = useTemplateRef<HTMLElement>("article");
+/** Held here, so changing chapters keeps the version the reader picked. */
+const reportVersion = ref<"agent" | "raw">("agent");
 
 const reading = computed(() => chapterOpen.value && Boolean(report.value));
 const chapterIndex = computed(() => tabs.value.findIndex((item) => item.value === tab.value));
-const chapterLabel = computed(() => tabs.value[chapterIndex.value]?.label ?? "");
+const chapterTitle = computed(
+  () =>
+    ({
+      overview: "",
+      work: t("reports.headWork"),
+      trend: t("reports.headTrend"),
+      risks:
+        report.value?.risks.length || report.value?.agentAutonomousDecisions.pending
+          ? t("reports.headRisks")
+          : t("reports.headNoRisks"),
+      raw: t("reports.headRaw"),
+      evidence: t("reports.headEvidence"),
+    })[tab.value],
+);
 const shownPresentation = computed(() =>
   tab.value === "overview" && presentation.value && presentation.value.summaryId === summary.value?.id
     ? presentation.value
     : null,
 );
-const canRegenerate = computed(
-  () => tab.value === "overview" && summary.value && !synthesisActive.value && !synthesisCanRetry.value,
-);
-
 function selectChapter(value: ReportTab): void {
   tab.value = value;
 }
@@ -143,18 +144,22 @@ function onKeydown(event: KeyboardEvent): void {
   else if (key === "escape" && !wide.value && reading.value) closeChapter();
 }
 
+function reportTitle(): HTMLElement | null {
+  return article.value?.querySelector<HTMLElement>("[data-report-title]") ?? null;
+}
+
 async function removeEvidenceFilter(key?: string): Promise<void> {
   clearEvidenceFilter(key);
   await nextTick();
   // With the last chip the whole row goes, and UiFilterChips has nothing left to focus.
   if (!evidenceFilterChips.value.length) {
-    (document.getElementById(`report-tab-${tab.value}`) ?? heading.value)?.focus();
+    (document.getElementById(`report-tab-${tab.value}`) ?? reportTitle())?.focus();
   }
 }
 
 watch(tab, async () => {
   await nextTick();
-  heading.value?.closest(".workbench__reader")?.scrollTo({ top: 0 });
+  article.value?.closest(".workbench__reader")?.scrollTo({ top: 0 });
 });
 
 // Leaving a chapter also resets `tab`, so the one that was open is kept for the focus to return to.
@@ -173,7 +178,7 @@ watch(
   async (open) => {
     if (wide.value) return;
     await nextTick();
-    if (open) heading.value?.focus();
+    if (open) reportTitle()?.focus();
     else document.getElementById(`report-tab-${openChapter}`)?.focus();
   },
   { flush: "post" },
@@ -189,41 +194,47 @@ onBeforeUnmount(() => {
 <template>
   <Workbench :reading="reading">
     <template #head>
-      <PageHeader class="reports__header">
+      <PageHeader class="reports__header" :title="t('nav.reports')">
         <template #actions>
           <ProjectFilterSelect v-model="reportProjectId" :icon="PhFolder" size="md" />
         </template>
       </PageHeader>
-      <UiSegmentedControl v-model="reportPeriod" :options="periodOptions" :label="t('reports.chooseReportPeriod')" />
+      <UiSegmentedControl
+        v-model="reportPeriod"
+        class="reports__periods"
+        :options="periodOptions"
+        :label="t('reports.chooseReportPeriod')"
+      />
       <div class="reports__period">
+        <p class="reports__range">{{ rangeText }}</p>
         <UiIconButton
           :icon="PhCaretLeft"
           :label="t('reports.previousPeriod')"
           :disabled="reportPeriod === 'custom'"
           @click="shiftPeriod(-1)"
         />
-        <div class="reports__period-control" data-testid="report-period-date-control">
-          <!-- The report API requires both bounds and has no unbounded custom-range mode. -->
-          <UiDateRangeMenu
-            v-if="reportPeriod === 'custom'"
-            v-model="reportRange"
-            variant="button"
-            :label="t('common.customRange')"
-            :allow-all-dates="false"
-          />
-          <UiDateRangeMenu
-            v-else
-            v-model="reportDatePickerRange"
-            selection-mode="single"
-            variant="button"
-            :label="t('reports.chooseReportDate')"
-          />
-        </div>
         <UiIconButton
           :icon="PhCaretRight"
           :label="t('reports.nextPeriod')"
           :disabled="nextPeriodBlocked"
           @click="shiftPeriod(1)"
+        />
+      </div>
+      <div class="reports__period-control" data-testid="report-period-date-control">
+        <!-- The report API requires both bounds and has no unbounded custom-range mode. -->
+        <UiDateRangeMenu
+          v-if="reportPeriod === 'custom'"
+          v-model="reportRange"
+          variant="button"
+          :label="t('common.customRange')"
+          :allow-all-dates="false"
+        />
+        <UiDateRangeMenu
+          v-else
+          v-model="reportDatePickerRange"
+          selection-mode="single"
+          variant="button"
+          :label="t('reports.chooseReportDate')"
         />
       </div>
     </template>
@@ -257,14 +268,6 @@ onBeforeUnmount(() => {
             :revision="shownPresentation.revision"
             :disabled="presentationSaving"
           />
-          <UiIconButton
-            v-if="canRegenerate"
-            :icon="PhSparkle"
-            :label="t('reports.regenerateSynthesis')"
-            :loading="reportSynthesisCreating"
-            :disabled="reportSynthesisLoading || !reportSynthesisLoaded || !!reportSynthesisError"
-            @click="reportsStore.createReportSynthesisRequest()"
-          />
           <span class="reports__toolbar-gap"></span>
           <ReportCopyButton />
           <UiActionMenu
@@ -296,94 +299,78 @@ onBeforeUnmount(() => {
             @click="full = !full"
           />
         </div>
-        <UiFlash
-          v-if="report.sessionTruncation?.currentPeriod || report.sessionTruncation?.previousPeriod"
-          tone="attention"
-          :title="t('reports.theReportCoversOnlyPart')"
-          data-testid="report-session-truncation"
-        >
-          <span v-if="report.sessionTruncation?.currentPeriod">{{ t("reports.thisPeriodExceedsTheReport") }}</span>
-          <span v-if="report.sessionTruncation?.previousPeriod">{{ t("reports.theComparisonPeriodExceedsThe") }}</span>
-          <span v-if="report.sessionTruncation?.currentPeriod">
-            {{
-              t("reports.sessionDetailsShownOfTotal", { shown: report.sessions.length, total: report.totals.sessions })
-            }}
-          </span>
-          {{ t("reports.summariesTrendsProjectSharesAnd") }}
-        </UiFlash>
-        <p class="reports__kicker">{{ description }}</p>
-        <h2 ref="heading" class="reports__chapter" tabindex="-1">{{ chapterLabel }}</h2>
-        <UiTextInput
-          v-if="tab === 'evidence'"
-          v-model="reportEvidenceQuery"
-          class="reports__evidence-search"
-          type="search"
-          :icon="PhMagnifyingGlass"
-          :label="t('reports.searchSourceEvidence')"
-          :placeholder="t('reports.searchSessionsSourcesOrEvidence')"
-        />
-        <UiFilterChips
-          :chips="evidenceFilterChips"
-          clearable
-          @remove="removeEvidenceFilter"
-          @clear="removeEvidenceFilter()"
-        />
+        <div ref="article" class="reports__article">
+          <p class="reports__kicker">{{ kicker }}</p>
+          <template v-if="tab !== 'overview'">
+            <h2 class="reports__chapter" data-report-title tabindex="-1">{{ chapterTitle }}</h2>
+            <ReportTruncationNotice :report="report" />
+          </template>
+          <UiTextInput
+            v-if="tab === 'evidence'"
+            v-model="reportEvidenceQuery"
+            class="reports__evidence-search"
+            type="search"
+            :icon="PhMagnifyingGlass"
+            :label="t('reports.searchSourceEvidence')"
+            :placeholder="t('reports.searchSessionsSourcesOrEvidence')"
+          />
+          <UiFilterChips
+            :chips="evidenceFilterChips"
+            clearable
+            @remove="removeEvidenceFilter"
+            @clear="removeEvidenceFilter()"
+          />
 
-        <ReportOverviewPanel
-          v-if="tab === 'overview'"
-          :report="report"
-          :report-comparisons="reportComparisons"
-          @open="openSession"
-          @show-all="selectChapter('raw')"
-        />
-        <ReportWorkPanel
-          v-else-if="tab === 'work'"
-          :report="report"
-          :scope="listScope"
-          @open="openSession"
-          @open-report-session="openReportSession"
-        />
-        <ReportTrendPanel v-else-if="tab === 'trend'" :report="report" :scope="listScope" @open-day="openDay" />
-        <ReportRisksPanel
-          v-else-if="tab === 'risks'"
-          :report="report"
-          :scope="listScope"
-          @open-report-session="openReportSession"
-        />
-        <ReportRawRecordsPanel
-          v-else-if="tab === 'raw'"
-          v-model:page-size="reportSessionPageSize"
-          :items="reportSessionItems"
-          :loading="reportSessionLoading"
-          :page-info="reportSessionPageInfo"
-          :scope="`${listScope} ${reportPage} ${reportSessionPageSize}`"
-          @page="changeRawPage"
-          @open="openSession"
-        />
-        <ReportEvidencePanel
-          v-else
-          v-model:page-size="reportEvidencePageSize"
-          v-model:kind="reportEvidenceKind"
-          :report="report"
-          :loading="reportEvidenceLoading"
-          :unavailable="reportEvidenceUnavailable"
-          :query="appliedEvidenceFilter.evidenceQuery"
-          :scope="`${listScope} ${reportEvidencePage} ${reportEvidencePageSize} ${reportEvidenceKind} ${appliedEvidenceFilter.evidenceQuery}`"
-          @page="changeEvidencePage"
-          @open="openReportEvidence"
-        />
+          <ReportOverviewPanel
+            v-if="tab === 'overview'"
+            :report="report"
+            v-model:version="reportVersion"
+            :report-comparisons="reportComparisons"
+            @open="openSession"
+            @show-all="selectChapter('raw')"
+            ><template #notices><ReportTruncationNotice :report="report" /></template
+          ></ReportOverviewPanel>
+          <ReportWorkPanel
+            v-else-if="tab === 'work'"
+            :report="report"
+            @open="openSession"
+            @open-report-session="openReportSession"
+          />
+          <ReportTrendPanel v-else-if="tab === 'trend'" :report="report" @open-day="openDay" />
+          <ReportRisksPanel v-else-if="tab === 'risks'" :report="report" @open-report-session="openReportSession" />
+          <ReportRawRecordsPanel
+            v-else-if="tab === 'raw'"
+            v-model:page-size="reportSessionPageSize"
+            :items="reportSessionItems"
+            :loading="reportSessionLoading"
+            :page-info="reportSessionPageInfo"
+            @page="changeRawPage"
+            @open="openSession"
+          />
+          <ReportEvidencePanel
+            v-else
+            v-model:page-size="reportEvidencePageSize"
+            v-model:kind="reportEvidenceKind"
+            :report="report"
+            :loading="reportEvidenceLoading"
+            :unavailable="reportEvidenceUnavailable"
+            :query="appliedEvidenceFilter.evidenceQuery"
+            @page="changeEvidencePage"
+            @open="openReportEvidence"
+          />
+        </div>
       </template>
     </template>
   </Workbench>
 </template>
 
 <style scoped>
-.reports__header :deep(.page-header__copy) {
-  flex-basis: 100%;
+.reports__periods {
+  display: flex;
 }
 
-.reports__header :deep(.page-header__actions) {
-  flex: 1 1 100%;
+.reports__periods :deep(button) {
+  flex: 1;
 }
 
 .reports__period {
@@ -393,8 +380,16 @@ onBeforeUnmount(() => {
   margin-top: var(--space-2);
 }
 
-.reports__period-control {
+.reports__range {
   flex: 1;
+  min-width: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.reports__period-control {
+  margin-top: var(--space-1);
   min-width: 0;
 }
 
@@ -437,9 +432,16 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
+.reports__article {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  max-width: 720px;
+}
+
 .reports__chapter {
-  margin: var(--space-1) 0 var(--space-4);
-  font-size: var(--text-xl);
+  margin: 0;
+  font-size: var(--text-2xl);
   font-weight: 600;
 }
 
@@ -447,7 +449,8 @@ onBeforeUnmount(() => {
   outline: none;
 }
 
-.reports__evidence-search {
-  margin-bottom: var(--space-3);
+/* The filter stands beside the short title; the header's copy otherwise asks for 360px and sends it below. */
+.reports__header :deep(.page-header__copy) {
+  flex-basis: 0;
 }
 </style>
