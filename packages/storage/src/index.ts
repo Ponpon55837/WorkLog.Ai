@@ -53,6 +53,8 @@ export type { SessionDigest } from "@work-intelligence/core";
 export { omitWhenComplete } from "@work-intelligence/core";
 export { backupOptionsFromEnvironment } from "./backup-environment.js";
 export { readDatabaseLineageId } from "./database-lineage.js";
+export { compareBackup, type BackupComparison, type BackupNotComparableReason } from "./backup-compare.js";
+export type { RestoreExpectation } from "./restore-keys.js";
 export {
   databaseBackupList,
   DEFAULT_BACKUP_KEEP,
