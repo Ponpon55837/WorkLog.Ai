@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UsageProjectsResponse, UsageScanResponse } from "@work-intelligence/core";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
+import { useTodayStore } from "../../../apps/web/src/stores/today.js";
 import { useUsageStore } from "../../../apps/web/src/stores/usage.js";
 import {
   buildUsageScanRequest,
@@ -78,6 +79,25 @@ afterEach(async () => {
 });
 
 describe("usage store", () => {
+  it("ends the daily chart on the day the scan came back, not on a later day", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 30, 23, 50) });
+    const range = { since: new Date(2026, 10, 29).toISOString(), until: null };
+    harness = createStoreHarness(() => ({ ...SCAN, daily: [{ ...SCAN.daily[0]!, date: "2026-11-30" }], range }));
+    const store = useUsageStore();
+    const today = useTodayStore();
+    await store.runScan({ projectIds: ["p1"], range: "7d" });
+    const taken = ["2026-11-29", "2026-11-30"];
+    expect(store.dailyPoints.map((point) => point.date)).toEqual(taken);
+
+    vi.setSystemTime(new Date(2026, 11, 1, 0, 10));
+    today.refresh();
+    expect(store.dailyPoints.map((point) => point.date)).toEqual(taken);
+
+    await store.runScan({ projectIds: ["p1"], range: "7d" });
+    expect(store.dailyPoints.map((point) => point.date)).toEqual([...taken, "2026-12-01"]);
+    vi.useRealTimers();
+  });
+
   it("loads tracked projects and runs a scan", async () => {
     harness = createStoreHarness(({ url }) => (url.pathname === "/api/usage/projects" ? PROJECTS : SCAN));
     const store = useUsageStore();
