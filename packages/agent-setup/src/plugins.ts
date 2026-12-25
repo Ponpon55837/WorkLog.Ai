@@ -21,13 +21,6 @@ export function codexPluginEnabled(config: Record<string, unknown> | undefined):
   );
 }
 
-// The plugin is enabled or Codex keeps trust state for one of its hooks: either way its reminder fires next to the App's.
-export function codexPluginHooksPresent(config: Record<string, unknown> | undefined): boolean {
-  if (codexPluginEnabled(config)) return true;
-  const state = record(record(config?.hooks)?.state);
-  return Object.keys(state ?? {}).some((key) => key.startsWith("work-intelligence@"));
-}
-
 export function readClaudePluginEnabled(claudeConfigDirectory: string): boolean {
   try {
     return claudePluginEnabled(record(JSON.parse(readFileSync(join(claudeConfigDirectory, "settings.json"), "utf8"))));
@@ -40,15 +33,6 @@ export function readCodexPluginEnabled(codexHomeDirectory: string): boolean {
   try {
     const text = readFileSync(join(codexHomeDirectory, "config.toml"), "utf8");
     return codexPluginEnabled(parseTomlDocument(text));
-  } catch {
-    return false;
-  }
-}
-
-export function readCodexPluginHooksPresent(codexHomeDirectory: string): boolean {
-  try {
-    const text = readFileSync(join(codexHomeDirectory, "config.toml"), "utf8");
-    return codexPluginHooksPresent(parseTomlDocument(text));
   } catch {
     return false;
   }

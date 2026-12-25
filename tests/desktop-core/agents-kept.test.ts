@@ -229,3 +229,17 @@ describe("a preview that leaves something for the user to do", () => {
     expect(preview.notes).toEqual([expect.stringContaining("Claude PreToolUse hook")]);
   });
 });
+
+describe("Codex trust state left behind by a removed plugin", () => {
+  it("is not reported as a second reminder next to the App's hooks", async () => {
+    const page = newPage();
+    await page.apply(await agree(page));
+    writeFileSync(
+      codexConfig,
+      `${readFileSync(codexConfig, "utf8")}\n[hooks.state."work-intelligence@market:hooks/codex-hooks.json:stop:0:0"]\ntrusted_hash = "sha256:synthetic"\n`,
+    );
+
+    expect(codexCard(page)).toMatchObject({ hookState: "installed" });
+    expect(codexCard(page)?.pluginHooksDuplicate).toBeUndefined();
+  });
+});

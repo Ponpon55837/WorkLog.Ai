@@ -15,7 +15,7 @@ import {
   keptUnits,
   projectCodexHooksRunFinalize,
   readClaudePluginEnabled,
-  readCodexPluginHooksPresent,
+  readCodexPluginEnabled,
   readAgentSetupJournal,
   recoverAgentSetupJournal,
   undoAgentSetupOperation,
@@ -201,7 +201,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
       id === "codex"
         ? process.env.CODEX_HOME?.trim() || join(home, ".codex")
         : process.env.CLAUDE_CONFIG_DIR?.trim() || join(home, ".claude");
-    return id === "codex" ? readCodexPluginHooksPresent(folder) : readClaudePluginEnabled(folder);
+    return id === "codex" ? readCodexPluginEnabled(folder) : readClaudePluginEnabled(folder);
   }
 
   function cards(): AgentCardView[] {
