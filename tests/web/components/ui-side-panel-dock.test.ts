@@ -226,7 +226,8 @@ describe("UiSidePanel docked beside a list", () => {
     expect(panel.panel().props["aria-modal"]).toBe("true");
     expect(panel.backdrop()).toBeDefined();
     // A ref holds a plain object through a reactive proxy, which a real element never gets.
-    expect(toRaw(HostNode.focused)).toBe(panel.panel());
+    // Compared first: chai cannot print a stubbed element, so a failure would otherwise report its own crash.
+    expect(toRaw(HostNode.focused) === panel.panel(), "the panel holds the focus").toBe(true);
     panel.unmount();
   });
 });
