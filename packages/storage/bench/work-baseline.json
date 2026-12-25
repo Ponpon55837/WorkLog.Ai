@@ -5312,6 +5312,15 @@
       },
       "issue": "#659",
       "reason": "setting busy_timeout is read with all(), which returns its row: one row and 8 bytes per setting, no more work"
+    },
+    {
+      "to": {
+        "executions": 316,
+        "rows": 32834,
+        "bytes": 2371741
+      },
+      "issue": "#659",
+      "reason": "a connection that can write sets secure_delete = ON, one statement and one row"
     }
   ],
   "searchKnowledge (staleness)": [
