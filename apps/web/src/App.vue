@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import AppShell from "./components/layout/AppShell.vue";
+import { manageRouteNames } from "./components/layout/navigation";
 import UiButton from "./components/ui/UiButton.vue";
 import UiFlash from "./components/ui/UiFlash.vue";
 import UiSkeleton from "./components/ui/UiSkeleton.vue";
@@ -50,6 +51,11 @@ const counts = computed(() => ({
   sessions: pendingOutstandingTotal.value ?? 0,
   knowledge: pendingKnowledgeTotal.value ?? 0,
 }));
+
+/** The management pages are one page with one list, so moving between them keeps it. */
+function pageKey(name: string): string {
+  return `${manageRouteNames.includes(name) ? "manage" : name}:${locale.value}`;
+}
 
 async function loadRootData(): Promise<void> {
   errorMessage.value = "";
@@ -114,7 +120,7 @@ onBeforeUnmount(() => {
            The locale is part of the key so a language switch re-runs setup code that translated once. -->
       <Transition name="page" mode="out-in">
         <div
-          :key="`${String(current.name)}:${locale}`"
+          :key="pageKey(String(current.name))"
           class="page-view"
           data-testid="page-view"
           :data-page="String(current.name)"

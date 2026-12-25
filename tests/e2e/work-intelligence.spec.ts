@@ -166,6 +166,14 @@ async function projectRowNamed(page: Page, name: string): Promise<Locator> {
   return scrollVirtualListToRow(list, list.getByTestId("project-row").filter({ hasText: name }));
 }
 
+/** Design change: a project's actions are in the reader, opened from its row in the management list. */
+async function openProject(page: Page, name: string): Promise<Locator> {
+  await (await projectRowNamed(page, name)).getByRole("button", { name, exact: true }).click();
+  const detail = page.getByTestId("project-detail");
+  await expect(detail.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
+  return detail;
+}
+
 async function expectPanelToFillViewport(list: Locator): Promise<void> {
   // At its 180px minimum the list overflows the page on purpose instead of filling it.
   await expect.poll(() => list.evaluate((element) => element.clientHeight)).toBeGreaterThan(0);
@@ -2164,18 +2172,27 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(page.getByText(tt("systemStatus.sseConnection"))).toBeVisible();
     await expect(page.getByText(tt("systemStatus.latestAutomaticBackup"), { exact: true })).toBeVisible();
     await expect(page.getByText(tt("systemStatus.latestDataMaintenance"), { exact: true })).toBeVisible();
-    await expect(page.getByText("pnpm check").first()).toBeVisible();
     const userService = page.getByTestId("user-service");
     await expect(userService).toBeVisible();
     await expect(userService.getByText(tt("systemStatus.startAtLogin"), { exact: true })).toBeVisible();
     await expect(userService.getByText(tt("systemStatus.serviceConfiguration"), { exact: true })).toBeVisible();
     await expect(userService.getByText(tt("systemStatus.serviceLog"), { exact: true })).toBeVisible();
+    for (const width of [1440, 960, 375]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expectNoHorizontalOverflow(page);
+    }
+    await expect(page.getByText("pnpm check").first()).toBeVisible();
+    // Design change: Agent connections is its own entry of the management list.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByTestId("manage-agents").click();
     const agentConnections = page.getByTestId("agent-connections");
     await expect(agentConnections.getByText("Codex", { exact: true })).toBeVisible();
     await expect(agentConnections.getByText("Claude Code", { exact: true })).toBeVisible();
     await expect(agentConnections.getByText(tt("status.mcpRegistration"), { exact: true })).toHaveCount(2);
     await expect(agentConnections.getByText(tt("status.globalHook"), { exact: true })).toHaveCount(2);
+    await page.getByTestId("manage-status").click();
     await expect(page.getByTestId("agent-mcp-reconnect")).toContainText(tt("systemStatus.reconnect"));
+    await page.getByTestId("manage-agents").click();
 
     for (const width of [1440, 960, 375]) {
       await page.setViewportSize({ width, height: 900 });
@@ -2379,7 +2396,8 @@ test.describe("Work Intelligence browser regression", () => {
   test("stays dark when the system and an earlier saved preference ask for light", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.addInitScript(() => window.localStorage.setItem("work-intelligence:theme", "light"));
-    await page.goto("/system-status");
+    // Design change: preferences are their own section of the status address.
+    await page.goto("/system-status?section=preferences");
     await expect(page.getByTestId("preferences")).toBeVisible();
 
     const colours = await page.evaluate(() => ({
@@ -2395,7 +2413,7 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto("/dashboard");
     await expect(page.getByRole("heading", { name: tt("nav.workOverview") }).first()).toBeVisible();
 
-    await page.goto("/system-status");
+    await page.goto("/system-status?section=preferences");
     await page.getByTestId("preferences").getByRole("radio", { name: LANGUAGE_NAMES["en-US"] }).click();
     await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
     await page.goto("/dashboard");
@@ -2406,10 +2424,10 @@ test.describe("Work Intelligence browser regression", () => {
     await page.reload();
     await expect(page.getByRole("heading", { name: textIn("en-US", "nav.workOverview") }).first()).toBeVisible();
 
-    await page.goto("/system-status");
+    await page.goto("/system-status?section=preferences");
     const preferences = page.getByTestId("preferences");
     await preferences.getByRole("radio", { name: LANGUAGE_NAMES["zh-TW"] }).click();
-    await expect(page.getByRole("heading", { name: tt("nav.systemStatus") }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: tt("systemStatus.personalPreferences") }).first()).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
   });
 
@@ -2865,8 +2883,9 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("fades the tab bar edge only while more tabs lie in that direction", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 });
-    await page.goto("/projects");
-    const nav = page.getByTestId("projects-tabs");
+    // Design change: the management pages have a list instead of tabs, so the report tabs stand for the component.
+    await page.goto("/reports");
+    const nav = page.locator(".ui-underline-nav").first();
     await expect(nav).toHaveAttribute("data-fade-end", "true");
     await expect(nav).toHaveAttribute("data-fade-start", "false");
 
@@ -2894,22 +2913,23 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(row.getByText(tt("projects.folderNotOnThisComputer"))).toBeVisible();
     await expect(row.getByText(tt("projects.folderNotOnThisComputerHint"))).toHaveCount(0);
     await expect(page.getByText(tt("projects.folderNotOnThisComputerHint"))).toHaveCount(1);
-    await expect(row.getByRole("button", { name: tt("projects.relocateAction") })).toBeVisible();
+    const detail = await openProject(page, "Outstanding Filter Fixture");
+    await expect(detail.getByRole("button", { name: tt("projects.relocateAction") })).toBeVisible();
   });
 
-  test("puts personal preferences above the service paths on the system status page", async ({ page }) => {
+  test("opens personal preferences from the management list, apart from the service paths", async ({ page }) => {
+    // Design change: preferences were put above the service paths; now they are a section of their own.
     await page.goto("/system-status");
-    const preferences = page.getByTestId("preferences");
-    await expect(preferences).toBeVisible();
-    const preferencesTop = await preferences.evaluate((element) => element.getBoundingClientRect().top);
-    const agentsTop = await page
-      .getByTestId("agent-connections")
-      .evaluate((element) => element.getBoundingClientRect().top);
-    expect(preferencesTop).toBeLessThan(agentsTop);
+    await expect(page.getByTestId("user-service")).toBeVisible();
+    await expect(page.getByTestId("preferences")).toHaveCount(0);
+    await page.getByTestId("manage-preferences").click();
+    await expect(page).toHaveURL(/\/system-status\?section=preferences$/);
+    await expect(page.getByTestId("preferences")).toBeVisible();
+    await expect(page.getByTestId("user-service")).toHaveCount(0);
   });
 
   test("opens changed files in the chosen editor and links a repository safely", async ({ page }) => {
-    await page.goto("/system-status");
+    await page.goto("/system-status?section=preferences");
     await page
       .getByTestId("preferences")
       .getByLabel(tt("systemStatus.openFilesInAnEditor"))
@@ -2923,7 +2943,7 @@ test.describe("Work Intelligence browser regression", () => {
     await page.keyboard.press("Escape");
 
     await page.goto("/projects");
-    const row = await projectRowNamed(page, "Browser Regression Fixture");
+    const row = await openProject(page, "Browser Regression Fixture");
     await row
       .getByRole("button", { name: tt("projects.setRepositoryUrlLabel", { name: "Browser Regression Fixture" }) })
       .click();
@@ -2938,7 +2958,7 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(link).toHaveAttribute("rel", "noopener noreferrer");
 
     // Leave the shared fixture as it was for later tests.
-    await page.goto("/system-status");
+    await page.goto("/system-status?section=preferences");
     await page
       .getByTestId("preferences")
       .getByLabel(tt("systemStatus.openFilesInAnEditor"))
@@ -3364,12 +3384,15 @@ test.describe("Work Intelligence browser regression", () => {
     await postJson(request, "/api/backups", {});
     await page.goto("/projects/backup");
 
-    const backups = page.getByRole("tabpanel", { name: tt("projects.dataBackup") });
+    const backups = page.getByRole("region", { name: tt("projects.dataBackup") });
     const deleteTrigger = backups.getByRole("button", { name: ttPattern("projects.deleteBackup") }).first();
     await expect(deleteTrigger).toBeVisible();
 
+    // Design change: the management list (one tab stop per project and section) now precedes the
+    // pane, so the walk is the former 60 stops plus one per list entry, not a fixed number.
+    const listStops = await page.locator("[data-manage-item]").count();
     let triggerFocused = false;
-    for (let index = 0; index < 60; index += 1) {
+    for (let index = 0; index < 60 + listStops; index += 1) {
       if (await deleteTrigger.evaluate((element) => element === document.activeElement)) {
         triggerFocused = true;
         break;
@@ -3394,7 +3417,7 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("manages backups from the projects page and explains how to move the database", async ({ page, request }) => {
     await page.goto("/projects/backup");
-    const backups = page.getByRole("tabpanel", { name: tt("projects.dataBackup") });
+    const backups = page.getByRole("region", { name: tt("projects.dataBackup") });
     await expect(backups).toContainText(tt("projects.exportAllData"));
     const guide = backups.getByTestId("backup-purpose-guide");
     await expect(guide).toContainText(tt("projects.purposeMoveLead"));
@@ -3431,7 +3454,7 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("exports one project and previews an idempotent import", async ({ page }) => {
     await page.goto("/projects/backup");
-    const backups = page.getByRole("tabpanel", { name: tt("projects.dataBackup") });
+    const backups = page.getByRole("region", { name: tt("projects.dataBackup") });
     await backups.getByLabel(tt("projects.exportScope")).selectOption("project");
     await backups.getByLabel(tt("projects.exportProjects")).selectOption(projectId);
 
@@ -3514,7 +3537,7 @@ test.describe("Work Intelligence browser regression", () => {
     expect(exportResponse.ok()).toBeTruthy();
     const exported = await exportResponse.text();
     await page.goto("/projects/backup");
-    const backups = page.getByRole("tabpanel", { name: tt("projects.dataBackup") });
+    const backups = page.getByRole("region", { name: tt("projects.dataBackup") });
     const dropzone = backups.getByTestId("project-import-dropzone");
 
     const drop = async (name: string, type: string, content: string): Promise<void> => {
@@ -3606,7 +3629,7 @@ test.describe("Work Intelligence browser regression", () => {
         }),
       );
       await page.goto("/projects/backup");
-      const backups = page.getByRole("tabpanel", { name: tt("projects.dataBackup") });
+      const backups = page.getByRole("region", { name: tt("projects.dataBackup") });
       await backups.getByLabel(tt("projects.importFile")).setInputFiles({
         name: "missing-project-roots.json",
         mimeType: "application/json",
@@ -3643,7 +3666,7 @@ test.describe("Work Intelligence browser regression", () => {
       await expect(projectListLink).toHaveAttribute("href", "/projects/registry");
       await projectListLink.click();
       await expect(page).toHaveURL(/\/projects\/registry$/);
-      await page.getByRole("tab", { name: tt("projects.dataBackup") }).click();
+      await page.getByTestId("manage-backup").click();
       await expect(backups.getByTestId("project-import-result")).toHaveCount(0);
 
       const verifyDb = new DatabaseSync(databasePath, { timeout: 5_000 });
@@ -3677,6 +3700,7 @@ test.describe("Work Intelligence browser regression", () => {
   test("asks for consent before a project starts being tracked", async ({ page, request }) => {
     await postJson(request, "/api/projects", { name: "Consent Fixture", rootPath: `${projectRoot}/e2e` });
     await page.goto("/projects");
+    await openProject(page, "Consent Fixture");
     const status = page.getByLabel(tt("projects.updateTheTrackingStatusOf", { name: "Consent Fixture" }));
     await expect(status).toHaveValue("unregistered");
     await status.selectOption("tracked");
@@ -3697,7 +3721,7 @@ test.describe("Work Intelligence browser regression", () => {
     try {
       const project = await postJson<ProjectRecord>(request, "/api/projects", { name, rootPath: workspace });
       await page.goto("/projects");
-      const row = await projectRowNamed(page, name);
+      const row = await openProject(page, name);
       await row.getByRole("button", { name: tt("projects.permanentlyDelete", { name }) }).click();
 
       const dialog = page.getByRole("dialog", { name: tt("projects.permanentlyDeleteProjectData") });
@@ -3723,7 +3747,9 @@ test.describe("Work Intelligence browser regression", () => {
         "/projects/backup",
       );
       await expect(dialog).toBeHidden();
-      await expect(row).toHaveCount(0);
+      // Design change: the actions are in the reader, so both the list row and the reader must let the project go.
+      await expect(page.getByTestId("project-row").filter({ hasText: name })).toHaveCount(0);
+      await expect(row.getByRole("heading", { name })).toHaveCount(0);
       expect(existsSync(sentinel)).toBe(true);
 
       const backupResponse = await request.get("/api/backups");
@@ -3738,7 +3764,7 @@ test.describe("Work Intelligence browser regression", () => {
       const remainingProjects = (await projectsResponse.json()) as Array<{ id: string }>;
       expect(remainingProjects.some((remaining) => remaining.id === project.id)).toBe(false);
 
-      await page.getByRole("tab", { name: tt("projects.deletionHistory") }).click();
+      await page.getByTestId("manage-deletion-audit").click();
       const deletionAudit = page.getByTestId("project-deletion-audit");
       await expect(deletionAudit).toContainText(project.id);
       await expect(deletionAudit).toContainText(tt("common.project"));
@@ -4463,11 +4489,22 @@ test.describe("Work Intelligence browser regression", () => {
       }
       await expectNoHorizontalOverflow(page);
 
+      // Design change: the project rows are plain rows in the list column, which scrolls under a fixed add button.
       await page.goto("/projects");
-      const projectList = await expectBoundedVirtualList(page, tt("projects.projectList"));
-      if (expectPanelFill) {
-        await expectPanelToFillViewport(projectList);
-      }
+      const projectList = page.getByRole("list", { name: tt("projects.projectList") });
+      await expect(projectList.getByTestId("project-row").first()).toBeVisible();
+      // The shell drops its padding for a column page one frame after it appears.
+      await expect(page.locator(".app-shell__content")).toHaveCSS("padding-top", "0px");
+      const add = page.getByRole("button", { name: tt("common.addProject"), exact: true });
+      const addBox = await add.boundingBox();
+      const scrolled = await projectList.evaluate((element) => {
+        const column = element.closest(".workbench__body")!;
+        column.scrollTop = column.scrollHeight;
+        return { column: column.scrollTop, page: document.querySelector("#main")!.scrollTop };
+      });
+      expect(scrolled.column).toBeGreaterThan(0);
+      expect(scrolled.page).toBe(0);
+      expect(await add.boundingBox()).toEqual(addBox);
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/projects/import");
