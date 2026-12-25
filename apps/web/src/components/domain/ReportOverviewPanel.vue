@@ -47,6 +47,11 @@ function momentLabel(completedAt: string): string {
   return report.period === "day" ? formatTimeOfDay(completedAt) : formatWeekdayTime(completedAt);
 }
 
+function deltaText({ direction, delta }: ReportMetricComparison): string {
+  if (direction === "flat") return t("reports.sameAsPreviousPeriod");
+  return t(delta > 0 ? "reports.moreThanPrevious" : "reports.fewerThanPrevious", { value: Math.abs(delta) });
+}
+
 function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecord[]): void {
   emit("open", session, list);
 }
@@ -86,23 +91,14 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
       <dl class="reports__stats">
         <div v-for="item in reportComparisons" :key="item.key" :data-testid="`report-stat-${item.key}`">
           <dt>{{ item.label }}</dt>
-          <dd>{{ item.comparison.current }}</dd>
-          <dd :class="['reports__delta', `is-${item.comparison.direction}`]">
-            {{
-              item.comparison.direction === "flat"
-                ? t("reports.sameAsPreviousPeriod")
-                : t("reports.vsPreviousPeriod", { value: Math.abs(item.comparison.delta) })
-            }}
-          </dd>
-          <dd class="reports__foot">{{ item.foot }}</dd>
+          <dd class="reports__figure">{{ item.comparison.current }}</dd>
+          <dd class="reports__delta">{{ deltaText(item.comparison) }}</dd>
+          <dd v-if="item.foot" class="reports__foot">{{ item.foot }}</dd>
         </div>
       </dl>
     </ReportSection>
-    <ReportSection
-      :title="t('reports.verificationResults')"
-      :note="t('reports.passedOf', { passed: verificationCounts.passed, sessions: report.totals.sessions })"
-    >
-      <VerificationBreakdown :counts="verificationCounts" :partial-list="partiallyVerifiedSessions(report)" />
+    <ReportSection :title="t('reports.verificationResults')">
+      <VerificationBreakdown legend :counts="verificationCounts" :partial-list="partiallyVerifiedSessions(report)" />
     </ReportSection>
     <ReportPeriodBreakdown :report="report" @open="openSession" @show-all="emit('show-all')" />
   </UiStack>
@@ -110,12 +106,13 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
 
 <style scoped>
 .reports__overview {
-  gap: var(--space-6);
+  gap: var(--space-8);
 }
 
 .reports__summary {
   margin: 0;
-  line-height: 1.7;
+  font-size: var(--text-lg);
+  line-height: 1.8;
   white-space: pre-line;
 }
 
@@ -126,18 +123,22 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
   margin: 0;
 }
 
+.reports__stats > div {
+  display: flex;
+  flex-direction: column;
+}
+
 .reports__stats dd {
   margin: 0;
 }
 
-.reports__stats dt {
-  font-size: var(--text-sm);
-}
-
-.reports__stats dd:first-of-type {
+/* The figure reads first, its name under it. */
+.reports__figure {
+  order: -1;
   font-size: var(--text-2xl);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+  line-height: 1.3;
 }
 
 .reports__delta,

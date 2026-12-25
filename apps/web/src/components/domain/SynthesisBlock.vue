@@ -20,13 +20,15 @@ function isInsufficient(detail: string): boolean {
 
 <template>
   <section class="synthesis-block">
+    <!-- A section of one block is headed by that block; its category is then only the header of the menu. -->
     <div class="synthesis-block__head">
-      <h3>{{ title }}</h3>
+      <h3>{{ blocks.length === 1 ? blocks[0]!.title : title }}</h3>
       <span v-if="hint" class="synthesis-block__hint">{{ hint }}</span>
-      <slot name="actions" />
+      <slot v-if="blocks.length === 1" name="labels" :block="blocks[0]!" />
+      <span class="synthesis-block__actions"><slot name="actions" /></span>
     </div>
     <div v-for="(block, index) in blocks" :key="block.ordinal ?? index" class="synthesis-block__item">
-      <div class="synthesis-block__title">
+      <div v-if="blocks.length > 1" class="synthesis-block__title">
         <h4>{{ block.title }}</h4>
         <slot name="labels" :block="block" />
       </div>
@@ -79,6 +81,13 @@ function isInsufficient(detail: string): boolean {
   gap: var(--space-2);
 }
 
+.synthesis-block__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
 .synthesis-block h3 {
   margin: 0;
   font-size: var(--text-lg);
@@ -106,7 +115,8 @@ function isInsufficient(detail: string): boolean {
 
 .synthesis-block__detail {
   margin: 0;
-  line-height: 1.6;
+  font-size: var(--text-lg);
+  line-height: 1.8;
   white-space: pre-line;
 }
 

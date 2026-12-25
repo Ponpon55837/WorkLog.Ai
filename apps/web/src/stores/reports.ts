@@ -362,15 +362,15 @@ export const useReportsStore = defineStore("reports", () => {
     return [
       {
         key: "sessions",
-        label: t("common.completedSessions"),
+        label: t("reports.recordedWork"),
         comparison: report.value.comparison.sessions,
-        foot: t("reports.comparedWithThePreviousPeriod"),
+        foot: "",
       },
       {
         key: "events",
         label: t("reports.recordedEvents"),
         comparison: report.value.comparison.events,
-        foot: t("reports.traceableEvents"),
+        foot: "",
       },
       {
         key: "changedFiles",

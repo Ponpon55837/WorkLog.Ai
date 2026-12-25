@@ -8,6 +8,7 @@ import {
   formatReadableSummary,
   formatRelative,
   wasUpdatedAfterFinalize,
+  formatDuration,
 } from "../../utils/format";
 import { workSummarySectionLabels } from "../../utils/labels";
 import { sessionGitSource } from "../../utils/session-git";
@@ -27,6 +28,11 @@ const props = withDefaults(
     createdKnowledge?: number;
     highlight?: string;
     selected?: boolean;
+    /**
+     * A report chapter's row: the time stands at the right and the result is told by the icon alone, under a heading or
+     * beside it. "work" adds what came out of it, "agent" who did it.
+     */
+    aside?: "work" | "agent";
   }>(),
   { showSummary: true, timeline: false, createdKnowledge: 0, highlight: "" },
 );
@@ -36,6 +42,11 @@ const verification = computed(() => sessionVerificationVisual(props.session));
 const firstOutcome = computed(
   () => props.session.workSummary?.outcomes[0] ?? formatReadableSummary(props.session.summary).split("\n")[0],
 );
+/** How long the work took, only when its start is known. */
+const took = computed(() => {
+  const { startedAt, completedAt } = props.session;
+  return startedAt && startedAt < completedAt ? formatDuration(startedAt, completedAt) : "";
+});
 const match = computed(() =>
   props.highlight.trim() === ""
     ? undefined
@@ -74,13 +85,21 @@ function fieldLabel(field: MatchedField): string {
     <template #title><UiHighlightedText :text="session.title" :query="highlight" /></template>
     <template #meta>
       <span>{{ session.projectName }}</span>
-      <template v-if="!timeline">
+      <template v-if="aside">
+        <template v-if="aside === 'agent' && session.agentClient"> · {{ session.agentClient }}</template>
+        <template v-if="aside === 'agent' && took"> · {{ took }}</template>
+        <template v-if="aside === 'work' && firstOutcome">
+          · <span :title="firstOutcome">{{ firstOutcome }}</span></template
+        >
+        · {{ t("common.files", { value: session.changedFiles.length }) }}
+      </template>
+      <template v-if="!timeline && !aside">
         ·
         <time :datetime="session.completedAt" :title="formatDate(session.completedAt)">{{
           formatRelative(session.completedAt)
         }}</time>
       </template>
-      <template v-if="wasUpdatedAfterFinalize(session)">
+      <template v-if="!aside && wasUpdatedAfterFinalize(session)">
         ·
         <time
           :datetime="session.updatedAt"
@@ -88,14 +107,14 @@ function fieldLabel(field: MatchedField): string {
           >{{ t("common.updated", { value: formatRelative(session.updatedAt) }) }}</time
         ></template
       >
-      <template v-if="session.gitBranch">
+      <template v-if="!aside && session.gitBranch">
         · <span :title="sessionGitSource(session)">{{ session.gitBranch }}</span></template
       >
       <template v-if="timeline && createdKnowledge > 0">
         ·
         <span class="session-row__knowledge">{{ t("sessions.newKnowledge", { count: createdKnowledge }) }}</span>
       </template>
-      <template v-if="showSummary && firstOutcome">
+      <template v-if="!aside && showSummary && firstOutcome">
         · <span :title="firstOutcome"><UiHighlightedText :text="firstOutcome" :query="highlight" /></span
       ></template>
       <template v-if="timeline && session.agentClient"> · {{ session.agentClient }}</template>
@@ -109,7 +128,14 @@ function fieldLabel(field: MatchedField): string {
     </p>
     <template #trailing>
       <UiLabel v-if="session.voided" tone="danger" :icon="PhProhibit">{{ t("session.voidedLabel") }}</UiLabel>
-      <StatusLabel v-if="!timeline" :status="verification" :show-icon="false" />
+      <time
+        v-if="aside"
+        class="session-row__when"
+        :datetime="session.completedAt"
+        :title="formatDate(session.completedAt)"
+        >{{ formatRelative(session.completedAt) }}</time
+      >
+      <StatusLabel v-if="!timeline && !aside" :status="verification" :show-icon="false" />
       <span v-if="timeline" class="session-row__when">
         <time :datetime="session.completedAt" :title="formatDate(session.completedAt)">{{
           formatClock(session.completedAt)
@@ -118,7 +144,7 @@ function fieldLabel(field: MatchedField): string {
           <PhGitDiff :size="14" aria-hidden="true" />{{ session.changedFiles.length }}
         </span>
       </span>
-      <UiLabel v-else class="hide-sm" :icon="PhGitDiff">{{ session.changedFiles.length }}</UiLabel>
+      <UiLabel v-else-if="!aside" class="hide-sm" :icon="PhGitDiff">{{ session.changedFiles.length }}</UiLabel>
     </template>
   </UiBoxRow>
 </template>
