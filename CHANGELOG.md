@@ -82,6 +82,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- In the command palette, Enter or a click right after changing the input no longer opens a result of the previous search (#629). The palette says it is searching until the new results arrive.
 - In a tab left open past midnight, the date presets (Today, Yesterday, Last 7 days, This month) now use the day of the click, and "today" on the overview, the calendar, day headings and rolling ranges follows the local date (#628). A range already applied stays as it is.
 - The source-evidence search of a report finds every matching event and changed file of a Session, not only its first event and first three files (#638). Without a search term each Session still shows its first event; so does one where only its title or project name matches.
 - A path between two graph nodes found with derived relations (`includeDerived`) now says `partial` when only part of the graph was read: the path is real, but a shorter one may exist. Before, it was reported as complete (#659).
