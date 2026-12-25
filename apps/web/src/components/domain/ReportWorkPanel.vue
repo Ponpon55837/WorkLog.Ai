@@ -12,6 +12,7 @@ import UiGroupLabel from "../ui/UiGroupLabel.vue";
 import UiSplitLayout from "../ui/UiSplitLayout.vue";
 import VirtualList from "../VirtualList.vue";
 import { formatDate } from "../../utils/format";
+import { partiallyVerifiedSessions } from "../../utils/session-list-links";
 import { t } from "../../i18n";
 
 type SpanningListRow =
@@ -134,7 +135,7 @@ function openCompletedSession(session: WorkSessionRecord): void {
     <template #aside>
       <UiBox padded>
         <template #header><UiBoxTitle :title="t('reports.verificationStatus')" /></template>
-        <VerificationBreakdown :counts="verificationCounts" />
+        <VerificationBreakdown :counts="verificationCounts" :partial-list="partiallyVerifiedSessions(report)" />
         <p class="reports__note">
           {{ t("reports.notReportedMeansThereIs") }}
         </p>
