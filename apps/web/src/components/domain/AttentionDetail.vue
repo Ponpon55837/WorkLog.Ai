@@ -129,7 +129,6 @@ onBeforeUnmount(() => detailStore.show(null));
     </template>
 
     <section v-else-if="answer?.kind === 'outstanding'">
-      <h3>{{ t("attention.reasons.open", { count: answer.total }) }}</h3>
       <ul>
         <li v-for="entry in answer.items" :key="entry.id">
           {{ entry.text }}
