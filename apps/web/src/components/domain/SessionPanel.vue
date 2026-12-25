@@ -209,7 +209,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   .session-panel {
     position: relative;
     min-height: 320px;
-    padding-right: calc(176px + var(--space-8));
+    padding-right: calc(176px + var(--space-12));
   }
 
   .session-panel > :deep(.session-facts) {

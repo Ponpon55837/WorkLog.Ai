@@ -128,6 +128,10 @@ watch(
   align-items: center;
   gap: var(--space-2);
   margin-bottom: var(--space-4);
+  /* The toolbar spans the reading area, past the text's gutter, and starts where every reading toolbar does. */
+  width: 100cqi;
+  margin-left: calc(50% - 50cqi);
+  padding: 0 var(--space-4) 0 var(--space-12);
 }
 
 .outstanding-reader__place {
@@ -142,7 +146,7 @@ watch(
 }
 
 .outstanding-reader__body {
-  max-width: 800px;
+  max-width: 640px;
 }
 
 .outstanding-reader__title {
@@ -179,5 +183,11 @@ watch(
   white-space: normal;
   text-align: left;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .outstanding-reader__bar {
+    padding-inline: var(--space-1);
+  }
 }
 </style>

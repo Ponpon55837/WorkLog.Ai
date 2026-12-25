@@ -124,10 +124,14 @@ test("stands the facts beside the article from a 900px reading area up @cross-br
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/sessions?session=${sessionId}`);
   const panel = page.locator(".ui-side-panel");
-  const facts = (await panel.getByTestId("session-facts").boundingBox())!;
-  const article = (await panel.getByTestId("session-work-summary").boundingBox())!;
-  expect(facts.x).toBeGreaterThanOrEqual(article.x + article.width);
-  expect(facts.y).toBeLessThan(article.y);
+  // The panel opens over the page and then moves beside the list; measure both boxes of one layout.
+  await expect
+    .poll(async () => {
+      const facts = (await panel.getByTestId("session-facts").boundingBox())!;
+      const article = (await panel.getByTestId("session-work-summary").boundingBox())!;
+      return facts.x >= article.x + article.width && facts.y < article.y;
+    })
+    .toBe(true);
   await expect(panel.getByTestId("session-changed-files")).toContainText("src/a.ts");
 });
 
@@ -149,4 +153,57 @@ test("keeps the title, the project menu and search on one line on a phone @cross
   expect(Math.abs(menu - title)).toBeLessThan(8);
   expect(Math.abs(search - title)).toBeLessThan(8);
   await expect(page.getByRole("tab", { name: tt("sessions.work") })).toHaveText(tt("sessions.work"));
+});
+
+test("keeps the design's gutter in the reading area at each width @cross-browser", async ({ page, request }, info) => {
+  const sessionId = await seed(request, `gutter-${info.project.name}`);
+  const panel = page.locator(".ui-side-panel");
+  // The text's and the toolbar's first control's distance from the reading area's left edge.
+  const offsets = () =>
+    panel.evaluate((element) => {
+      const left = element.getBoundingClientRect().left;
+      const from = (selector: string) => element.querySelector(selector)!.getBoundingClientRect().left - left;
+      return {
+        text: Math.round(from('[data-testid="session-work-summary"]')),
+        bar: Math.round(parseFloat(getComputedStyle(element.querySelector(".ui-side-panel__header")!).paddingLeft)),
+      };
+    });
+  for (const [width, text, bar] of [
+    [1440, 52, 48],
+    [1024, 32, 48],
+    [390, 16, 4],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/sessions?session=${sessionId}`);
+    await expect(panel.getByTestId("session-work-summary")).toBeVisible();
+    // A scrollbar that takes room narrows the centred column, so allow for it.
+    await expect.poll(async () => Math.abs((await offsets()).text - text), { message: `${width}px` }).toBeLessThan(10);
+    expect((await offsets()).bar, `${width}px`).toBe(bar);
+  }
+});
+
+test("stays closed when Esc comes before the list beside it has loaded @cross-browser", async ({
+  page,
+  request,
+}, info) => {
+  const sessionId = await seed(request, `closed-${info.project.name}`);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    (url) => url.pathname === "/api/sessions",
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+  );
+  await page.goto(`/sessions?session=${sessionId}`);
+  const panel = page.locator(".ui-side-panel");
+  await expect(panel.getByTestId("session-work-summary")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  release();
+  await expect(page.locator("[data-session-id]").first()).toBeVisible();
+  // The preview would be a read of its own; give it the time one takes before saying none came.
+  await page.waitForTimeout(1000);
+  await expect(panel).toHaveCount(0);
 });

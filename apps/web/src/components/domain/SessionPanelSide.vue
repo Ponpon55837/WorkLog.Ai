@@ -49,7 +49,7 @@ const emit = defineEmits<{
 /* Folded sections keep to the text's column while the facts stand beside it. */
 @container side-panel (min-width: 900px) and (max-width: 1099.98px) {
   .session-side {
-    padding-right: calc(176px + var(--space-8));
+    padding-right: calc(176px + var(--space-12));
   }
 }
 </style>
