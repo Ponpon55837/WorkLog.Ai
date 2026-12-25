@@ -1020,8 +1020,7 @@ export class WorkIntelligenceStore {
         return result.outcome === "knowledge_pages" ? result.items.filter((page) => page.version > 0) : [];
       },
       pendingKnowledgePages: (projectId) => this.knowledgePages.pendingForProject(projectId),
-      hotspotHints: (projectId, paths) =>
-        this.searchIndex.readWhenReadable(projectId, [], () => this.hotspots.hints(projectId, paths)),
+      hotspotHints: (projectId, paths) => this.hotspots.hintsBeside(projectId, paths),
       withSharedReads: (read) => this.knowledgePages.withSharedReads(read),
     });
   }

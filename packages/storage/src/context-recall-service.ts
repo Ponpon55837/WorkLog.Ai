@@ -1,4 +1,5 @@
-import { isIndexUnreadable } from "./projector/read-gate.js";
+import { isIndexUnreadable, type BesideRead } from "./projector/read-gate.js";
+import type { HintAnswer } from "./hotspot-repository.js";
 import type { DatabaseSync } from "node:sqlite";
 import type {
   ContextOmission,
@@ -7,7 +8,6 @@ import type {
   ContextResult,
   ContextSupplementIndicator,
   ContextSupplementReason,
-  HotspotHint,
   KnowledgeCandidateRequest,
   KnowledgePageDigest,
   KnowledgePageRecord,
@@ -189,7 +189,7 @@ interface ContextRecallStoreReader {
     total: number;
     completeness: ScanCompleteness;
   };
-  hotspotHints(projectId: string, paths: readonly string[]): HotspotHint[];
+  hotspotHints(projectId: string, paths: readonly string[]): BesideRead<HintAnswer>;
   withSharedReads<T>(read: () => T): T;
 }
 
@@ -1318,14 +1318,17 @@ export class ContextRecallService {
     if (!task && paths.length === 0) {
       return { completeness: COMPLETE };
     }
-    const recalled = this.searchIndex.recall({
-      q: task,
-      paths,
-      projectId,
-      limit: 20,
-      knowledgeConfidenceLimit: RELEVANT_LIMIT,
-      ...(paths.length > 0 ? { extraPathKnowledge: CONTEXT_OMITTED_PATH_ENTRY_LIMIT + RELEVANT_LIMIT } : {}),
-    });
+    const recalled = this.searchIndex.recall(
+      {
+        q: task,
+        paths,
+        projectId,
+        limit: 20,
+        knowledgeConfidenceLimit: RELEVANT_LIMIT,
+        ...(paths.length > 0 ? { extraPathKnowledge: CONTEXT_OMITTED_PATH_ENTRY_LIMIT + RELEVANT_LIMIT } : {}),
+      },
+      projectId && paths.length > 0 ? this.store.hotspotHints(projectId, paths) : undefined,
+    );
     const termHits = recalled.termHits;
     const extraPathKnowledge = recalled.extraPathKnowledge ?? [];
     const trusted = this.store.getKnowledgeWithTrustMany([
@@ -1373,7 +1376,7 @@ export class ContextRecallService {
     const pendingBySession = this.groupOutstandingItems(
       this.store.pendingOutstandingItemsForSessions(sessions.map(({ record }) => record.id)),
     );
-    const hotspots = projectId && paths.length > 0 ? this.store.hotspotHints(projectId, paths) : [];
+    const hotspots = recalled.beside?.items ?? [];
     const decisions = sessions
       .flatMap(({ record }) =>
         (record.workSummary?.decisions ?? [])
@@ -1437,7 +1440,9 @@ export class ContextRecallService {
         : {}),
     };
     if (pathKnowledge.length > 0) pathKnowledgeByRelevant.set(relevant, pathKnowledge);
-    let scanned = recalled.completeness;
+    let scanned = recalled.beside
+      ? combineCompleteness(recalled.completeness, [recalled.beside.completeness as ScanCompleteness])
+      : recalled.completeness;
     if (task && paths.length === 0 && projectId && this.inferTaskPaths) {
       const inferred = this.inferredKnowledge(
         sessions.map(({ hit, record }) => ({ id: record.id, score: hit.score, changedFiles: record.changedFiles })),

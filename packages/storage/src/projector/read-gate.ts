@@ -21,6 +21,13 @@ export interface CatchUpOptions {
   readonly now?: () => number;
 }
 
+/** A second projection's read made by the reader of a first one: one catch-up and one snapshot serve both. */
+export interface BesideRead<T> {
+  readonly projection: ProjectionDefinition;
+  /** In the transaction, where it judges the state of its own projection. */
+  read(): T;
+}
+
 export interface ProjectionReadState {
   /** False: the stored rows of one of them must not be read. */
   readonly readable: boolean;
