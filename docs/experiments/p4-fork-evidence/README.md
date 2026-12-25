@@ -9,3 +9,12 @@
 - `0001`、`0002`：#722。`0003`：#615 第一步。`0004`：#615 第二步（原地更正）。依 0001、0003、0004、0002 的順序套用；兩題也可各自單獨套用。
 
 `0001` 照已裁定的「直接後繼」規則寫。模型另外檢查了較寬的「活分支」規則，兩者的差別見 `model.out` 第二行。
+
+## 四個 patch 全套用後的既有測試
+
+storage 449 檔、mcp 88、server 102、web 125、schema 17、core 20，失敗 4 件，都是要求新寫法登記分類的清單測試，原型沒有替它們改期望值，實作時要逐筆登記：
+
+- `stored-json-shapes.test.ts`：`knowledge_audit` 快照多一個名稱（`keptSuccessorIds`）。
+- `window-registry.test.ts`：`NAMED_LIMIT` 要登記。
+- `version-rank-scan.test.ts`：更正證據的 UPDATE 與 `redaction_count`。
+- `adv675-p6-inventory.test.ts`：更正證據多一次 `redactStoredValue`。
