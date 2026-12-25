@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useRoute } from "vue-router";
 import { storeToRefs } from "pinia";
-import { PhCaretDown, PhCaretLeft, PhCaretUp } from "@phosphor-icons/vue";
+import { PhCaretDown, PhCaretLeft, PhCaretUp, PhPlus } from "@phosphor-icons/vue";
 import Workbench from "../components/layout/Workbench.vue";
 import PageHeader from "../components/layout/PageHeader.vue";
 import PageToolbar from "../components/layout/PageToolbar.vue";
@@ -11,6 +11,7 @@ import DeletionNotice from "../components/domain/DeletionNotice.vue";
 import ManageList from "../components/domain/ManageList.vue";
 import ReaderFullButton from "../components/layout/ReaderFullButton.vue";
 import UiButton from "../components/ui/UiButton.vue";
+import UiFlash from "../components/ui/UiFlash.vue";
 import UiIconButton from "../components/ui/UiIconButton.vue";
 import ProjectsView from "./ProjectsView.vue";
 import SystemStatusView from "./SystemStatusView.vue";
@@ -30,6 +31,7 @@ const { projects, projectsLoaded } = storeToRefs(projectsStore);
 
 const reader = useTemplateRef<HTMLElement>("reader");
 const addOpen = ref(false);
+const policyDismissed = ref(readDismissed());
 const selectedProjectId = ref("");
 /** On a narrow screen the list and a project share the address, so the choice has to be remembered. */
 const projectOpened = ref(false);
@@ -46,6 +48,23 @@ const sectionTitle = computed(() => {
   return entry ? t(entry.title) : t("nav.projects");
 });
 
+function readDismissed(): boolean {
+  try {
+    return window.localStorage.getItem("wi.projects.policyDismissed") === "1";
+  } catch {
+    return false;
+  }
+}
+
+function dismissPolicy(): void {
+  policyDismissed.value = true;
+  try {
+    window.localStorage.setItem("wi.projects.policyDismissed", "1");
+  } catch {
+    // Storage may be unavailable (private mode); the flash simply returns next visit.
+  }
+}
+
 function sectionOf(): ManageSection {
   if (route.name === "usage") return "usage";
   return route.name === "system-status" ? systemSectionOf(route.query) : projectsTabOf(route.params.tab);
@@ -57,12 +76,12 @@ function pickProject(projectId: string): void {
   if (section.value !== "registry") void router.push({ name: "projects" });
 }
 
-/** The reader's own column: it takes the focus itself, around the pane. */
 /** Takes the keyboard past the list to the reader. */
 function skipToReader(): void {
   reader.value?.closest<HTMLElement>(".workbench__main")?.focus();
 }
 
+/** The reader's own column: it takes the focus itself, around the pane. */
 function readerColumn(): HTMLElement | null {
   return reader.value?.closest<HTMLElement>(".workbench__reader") ?? null;
 }
@@ -169,6 +188,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       </button>
       <PageHeader v-if="!wide" :title="t('nav.manage')" />
       <h2 v-else class="manage__title">{{ t("nav.manage") }}</h2>
+      <UiFlash v-if="!policyDismissed" class="manage__policy" tone="accent" dismissible @dismiss="dismissPolicy">
+        {{ t("manage.policy") }}
+      </UiFlash>
+      <div class="manage__projects">
+        <h3>{{ t("common.project") }}</h3>
+        <UiIconButton :icon="PhPlus" class="manage__add" :label="t('common.addProject')" @click="addOpen = true" />
+      </div>
     </template>
     <DeletionNotice v-if="!wide && !reading" />
     <ManageList
@@ -177,7 +203,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       :section="section"
       :selected-project-id="selectedProjectId"
       @pick="pickProject"
-      @add="addOpen = true"
     />
     <template #reader>
       <div ref="reader" class="manage__pane">
@@ -228,6 +253,34 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 .manage__title {
   font-size: var(--text-xl);
   font-weight: 700;
+}
+
+/* One plain line above the list, as approved: no box around it. */
+.manage__policy {
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+}
+
+.manage__policy :deep(.ui-flash__icon) {
+  display: none;
+}
+
+.manage__projects {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-4);
+}
+
+.manage__projects h3 {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.manage__add {
+  margin-left: auto;
 }
 
 .manage__spacer {
