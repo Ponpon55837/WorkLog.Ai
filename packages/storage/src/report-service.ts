@@ -23,6 +23,7 @@ import {
   CALENDAR_RANGE_RULES,
   calendarDateIn,
   calendarRangeIssue,
+  filenamePart,
   isCalendarDate,
   isCalendarRangeIssue,
   readingZone,
@@ -756,7 +757,7 @@ export class ReportReadService {
       return report;
     }
 
-    const projectSuffix = report.project ? "-" + this.reportBuilder.filenamePart(report.project.name) : "-all-projects";
+    const projectSuffix = report.project ? "-" + filenamePart(report.project.name, "all-projects") : "-all-projects";
     const baseName =
       "work-report-" + report.period + "-" + report.range.from + "-to-" + report.range.to + projectSuffix;
     const contentType = options.format === "json" ? "application/json; charset=utf-8" : "text/markdown; charset=utf-8";
