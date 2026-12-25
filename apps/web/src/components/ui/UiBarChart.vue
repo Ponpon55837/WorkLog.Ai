@@ -28,10 +28,9 @@ function showLabel(index: number): boolean {
   return index === last || (index % every.value === 0 && last - index >= Math.ceil(every.value / 2));
 }
 
-/** Starts with the text drawn on the column, so what is read out matches what is seen. */
-function columnName(point: string, index: number): string {
-  const drawn = props.showValues ? `${props.series.map((item) => item.values[index] ?? 0).join(" / ")} ` : "";
-  return `${drawn}${point} · ${props.series.map((item) => `${item.name} ${item.values[index] ?? 0}`).join(" · ")}`;
+/** Read after the drawn text, so the button's name starts with what is seen. */
+function columnDetail(point: string, index: number): string {
+  return `${point} · ${props.series.map((item) => `${item.name} ${item.values[index] ?? 0}`).join(" · ")}`;
 }
 
 function height(seriesIndex: number, value: number): string {
@@ -50,12 +49,11 @@ function height(seriesIndex: number, value: number): string {
         v-for="(point, index) in labels"
         :key="point"
         :type="selectable ? 'button' : undefined"
-        :aria-label="selectable ? columnName(point, index) : undefined"
         @click="selectable && emit('select', index)"
         :class="['ui-bar-chart__column', { 'ui-bar-chart__column--highlight': index === highlight }]"
-        :title="`${point} · ${series.map((item) => `${item.name} ${item.values[index] ?? 0}`).join(' · ')}`"
+        :title="columnDetail(point, index)"
       >
-        <span v-if="showValues" class="ui-bar-chart__value" aria-hidden="true">{{
+        <span v-if="showValues" class="ui-bar-chart__value" :aria-hidden="selectable ? undefined : true">{{
           series.map((item) => item.values[index] ?? 0).join(" / ")
         }}</span>
         <div class="ui-bar-chart__bars">
@@ -69,6 +67,7 @@ function height(seriesIndex: number, value: number): string {
         <span class="ui-bar-chart__x"
           ><span v-if="showLabel(index)">{{ point }}</span></span
         >
+        <span v-if="selectable" class="sr-only">{{ columnDetail(point, index) }}</span>
       </component>
     </div>
     <p v-if="!compact" class="ui-bar-chart__hint">{{ t("ui.eachBarScalesToIts") }}</p>

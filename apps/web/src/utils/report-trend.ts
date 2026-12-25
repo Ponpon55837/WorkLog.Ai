@@ -17,7 +17,7 @@ export interface TrendBar extends TrendPeriod {
   counts: TrendCounts | null;
 }
 
-export const TREND_PERIODS = 8;
+const TREND_PERIODS = 8;
 /** The longest range one timeline request takes. */
 const TIMELINE_DAYS = 366;
 const DAY = 86_400_000;
