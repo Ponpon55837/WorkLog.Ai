@@ -78,15 +78,25 @@ describe("setup:agents with units left alone", () => {
     expect(existsSync(fixture.paths.codexSkill)).toBe(false);
   });
 
-  it("ends with 1 when declined with a unit left alone, since nothing was written, and with 0 without one", async () => {
+  it("ends with 2 when declined with a unit left alone and with 0 without one, since declining is no failure", async () => {
     const kept = createFixture();
     breakClaude(kept);
 
     const declined = await run(kept, [], () => {}, false);
 
-    expect(declined.code).toBe(1);
+    expect(declined.code).toBe(2);
     expect(existsSync(kept.paths.codexSkill)).toBe(false);
     expect((await run(createFixture(), [], () => {}, false)).code).toBe(0);
+  });
+
+  it("ends with the same codes in a terminal that cannot be asked", async () => {
+    const fixture = createFixture();
+    breakClaude(fixture);
+    const quiet = { ...fixture.options, print: () => undefined };
+
+    expect(await runAgentSetupCli([], quiet)).toBe(2);
+    expect(await runAgentSetupCli([], { ...createFixture().options, print: () => undefined })).toBe(0);
+    expect(existsSync(fixture.paths.codexSkill)).toBe(false);
   });
 
   it("names each unit left alone again in the result, after the preview", async () => {

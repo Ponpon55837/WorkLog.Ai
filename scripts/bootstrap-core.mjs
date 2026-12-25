@@ -62,8 +62,7 @@ export const BOOTSTRAP_TEXT = {
     stepBuild: () => "② 建置",
     stepAgents: () => "③ 連接 Agent",
     stepHeading: (label, command) => `\n== ${label}（pnpm ${command}）==`,
-    agentsKept: () =>
-      "③ 連接 Agent：有項目因衝突保留未動，上方「保留未動」各行列出是哪一項和原因；其他項目已處理。繼續下一步。",
+    agentsKept: () => "③ 連接 Agent：有項目因衝突保留未動，上方「保留未動」各行列出是哪一項和原因。繼續下一步。",
     agentsKeptReminder: () => "③ 連接 Agent 仍有保留未動的項目：處理原因後執行 pnpm setup:agents。",
     stepFailed: (label) => `${label} 失敗。請依上方訊息修正後，重新執行 pnpm bootstrap。`,
     serviceInstalled: () => "\n登入自動啟動服務已安裝，不再詢問是否設定。",
@@ -125,7 +124,7 @@ export const BOOTSTRAP_TEXT = {
     stepAgents: () => "③ Connect Agents",
     stepHeading: (label, command) => `\n== ${label} (pnpm ${command}) ==`,
     agentsKept: () =>
-      "③ Connect Agents: some items are left untouched because of conflicts; the “Left untouched” lines above name them and why. The others are done. Going on.",
+      "③ Connect Agents: some items are left untouched because of conflicts; the “Left untouched” lines above name them and why. Going on.",
     agentsKeptReminder: () =>
       "③ Connect Agents still has items left untouched: resolve the reasons, then run pnpm setup:agents.",
     stepFailed: (label) => `${label} failed. Fix it as the messages above say, then run pnpm bootstrap again.`,
@@ -263,7 +262,7 @@ export async function runBootstrap(argv, dependencies = defaultBootstrapDependen
   for (const step of steps) {
     log(text.stepHeading(step.label, step.args.join(" ")));
     const status = dependencies.runStep(step.args);
-    // setup:agents ends with 2 when it left units alone and did the rest, which is no reason to stop here.
+    // setup:agents ends with 2 when it left units alone and nothing failed, which is no reason to stop here.
     if (status === 2 && step.args[0] === "setup:agents") {
       agentsKept = true;
       log(text.agentsKept());
