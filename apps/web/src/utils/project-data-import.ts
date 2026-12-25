@@ -33,13 +33,20 @@ export function totalCount(counts: ProjectDataCounts): number {
   return Object.values(counts).reduce((total, count) => total + (count ?? 0), 0);
 }
 
+/** `null` when the counts were not recorded, which is not the same as zero. */
+export function recordedTotal(counts: ProjectDataCounts | null): number | null {
+  return counts ? totalCount(counts) : null;
+}
+
 /** One row per record type that appears in any count, in the canonical table order. */
-export function importBreakdown(preview: ProjectDataImportPreview): ImportBreakdownRow[] {
+export function importBreakdown(
+  source: Partial<Record<ImportCountKind, ProjectDataCounts | null>>,
+): ImportBreakdownRow[] {
   const rows: ImportBreakdownRow[] = [];
   for (const table of PROJECT_DATA_TABLES) {
     const counts: ImportBreakdownRow["counts"] = {};
     for (const kind of importCountKinds) {
-      const count = preview[kind][table] ?? 0;
+      const count = source[kind]?.[table] ?? 0;
       if (count > 0) counts[kind] = count;
     }
     if (Object.keys(counts).length > 0) rows.push({ table, counts });

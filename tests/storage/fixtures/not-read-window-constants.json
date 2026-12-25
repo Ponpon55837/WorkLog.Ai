@@ -85,6 +85,9 @@
       "STALENESS_HISTORY_UNIT_LIMIT": "work-budget",
       "STALENESS_MATCH_UNIT_LIMIT": "work-budget"
     },
+    "packages/storage/src/project-data-import-history.ts": {
+      "HISTORY_LIMIT": "display-cap-with-count"
+    },
     "packages/storage/src/projector/search.ts": {
       "WALK_SEQ_LIMIT": "input-cap"
     },

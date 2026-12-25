@@ -3,6 +3,7 @@ import type { ProjectDataImportPreview } from "@work-intelligence/core";
 import {
   deletedOnlyConflictCount,
   importBreakdown,
+  recordedTotal,
   totalCount,
 } from "../../../apps/web/src/utils/project-data-import.js";
 
@@ -73,5 +74,15 @@ describe("deleted-only import conflicts", () => {
     expect(deletedOnlyConflictCount(preview({ conflictGroups: [group("dependency", 1)] }))).toBe(0);
     expect(deletedOnlyConflictCount(preview({ writesData: true, conflictGroups: [group("deleted", 1)] }))).toBe(0);
     expect(deletedOnlyConflictCount(preview({}))).toBe(0);
+  });
+});
+
+describe("counts an import did not record", () => {
+  it("stay apart from zero", () => {
+    expect(recordedTotal(null)).toBeNull();
+    expect(recordedTotal({})).toBe(0);
+    expect(importBreakdown({ additions: { sessions: 2 }, updates: null })).toEqual([
+      { table: "sessions", counts: { additions: 2 } },
+    ]);
   });
 });

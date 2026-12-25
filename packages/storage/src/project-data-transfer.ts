@@ -3649,6 +3649,7 @@ export class ProjectDataTransferService {
         keptLocal: preview.keptLocal,
         renumbered: preview.renumbered,
         replacedLocal: preview.replacedLocal,
+        changed,
       });
       this.db
         .prepare(
