@@ -11,6 +11,7 @@ import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiCheckbox from "../ui/UiCheckbox.vue";
+import UiSelectionBar from "../ui/UiSelectionBar.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
@@ -374,29 +375,22 @@ onBeforeUnmount(() => cleanupStore.setActive(false));
             }}</span>
             <span>{{ t("outstanding.itemsWithoutASuggestionStay") }}</span>
           </div>
-          <div v-if="closedProposals.length" class="outstanding-cleanup__selection">
-            <label class="outstanding-cleanup__select-page">
-              <UiCheckbox
-                v-model="allSelected"
-                :label="t('outstanding.selectAllClosedOnThisPage')"
-                :indeterminate="selectedIds.length > 0 && !allSelected"
-                :disabled="busy"
-              />
-              <span v-if="selectedIds.length === 0">{{ t("outstanding.selectPage") }}</span>
-            </label>
-            <div
-              v-if="selectedIds.length > 0"
-              class="outstanding-cleanup__batch"
-              role="group"
-              :aria-label="t('outstanding.reopenClosedItemsInBulk')"
-              data-testid="outstanding-cleanup-batch-toolbar"
-            >
-              <span aria-live="polite">{{ t("outstanding.selected", { length: selectedIds.length }) }}</span>
-              <UiButton size="sm" :disabled="busy" @click="reopen([...selectedIds])">{{
-                t("outstanding.reopenSelected")
-              }}</UiButton>
-            </div>
-          </div>
+          <UiSelectionBar
+            v-if="closedProposals.length"
+            v-model="allSelected"
+            :label="t('outstanding.selectAllClosedOnThisPage')"
+            :select-text="t('outstanding.selectPage')"
+            :group-label="t('outstanding.reopenClosedItemsInBulk')"
+            :summary="t('outstanding.selected', { length: selectedIds.length })"
+            :count="selectedIds.length"
+            :indeterminate="selectedIds.length > 0 && !allSelected"
+            :disabled="busy"
+            toolbar-testid="outstanding-cleanup-batch-toolbar"
+          >
+            <UiButton size="sm" :disabled="busy" @click="reopen([...selectedIds])">{{
+              t("outstanding.reopenSelected")
+            }}</UiButton>
+          </UiSelectionBar>
           <UiFlash v-if="proposalError" tone="danger">{{ proposalError }}</UiFlash>
           <UiSkeleton v-if="proposalsLoading && !proposals.length" :count="3" />
           <UiEmptyState
@@ -535,31 +529,6 @@ onBeforeUnmount(() => cleanupStore.setActive(false));
 }
 p.outstanding-cleanup__hint {
   margin: 0 0 var(--space-3);
-}
-.outstanding-cleanup__selection {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--space-8);
-  padding: var(--space-1) var(--space-3);
-  border-bottom: 1px solid var(--border-muted);
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-.outstanding-cleanup__select-page {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  cursor: pointer;
-}
-.outstanding-cleanup__batch {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
 }
 .outstanding-cleanup__body .is-selected {
   background: var(--bg-canvas);
