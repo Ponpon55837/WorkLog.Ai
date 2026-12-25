@@ -157,6 +157,15 @@ function fingerprintAt(path: string): string {
   return fingerprintOf(readCurrent(path));
 }
 
+/** A file that cannot be read is no proof of removal: undo goes on and reports it. */
+function mayHoldWhatWasWritten({ path, afterFingerprint }: AgentSetupJournalItem): boolean {
+  try {
+    return fingerprintAt(path) === afterFingerprint;
+  } catch {
+    return true;
+  }
+}
+
 function loadFromBackup(item: AgentSetupJournalItem): Buffer | null {
   if (item.beforeFingerprint === ABSENT_FINGERPRINT) return null;
   if (!item.backupPath) throw new Error("backup-missing");
@@ -708,8 +717,12 @@ export function undoAgentSetupOperation(
   if (journal.state === "compensated") return { status: "nothing-to-undo", ...base };
   const homeDirectory = resolve(location.homeDirectory);
   const item = manifestItemOf(journal, homeDirectory);
-  // No record before the operation and none now: whatever it wrote has been removed since.
-  if (readRecordFile(homeDirectory) === null && (!item || item.beforeFingerprint === ABSENT_FINGERPRINT)) {
+  // Removed since: it wrote the first install record, there is none now, and no file still holds what it wrote.
+  if (
+    item?.beforeFingerprint === ABSENT_FINGERPRINT &&
+    readRecordFile(homeDirectory) === null &&
+    !journal.items.some(mayHoldWhatWasWritten)
+  ) {
     return { status: "nothing-to-undo", ...base };
   }
   const refusal = refusalOf(journal, location);
