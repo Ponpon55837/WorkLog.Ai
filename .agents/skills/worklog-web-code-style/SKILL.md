@@ -24,7 +24,7 @@ Casing and file names follow the neighboring files. What the files do not show:
 | Thing | Convention | Example |
 |---|---|---|
 | Generic primitive | `Ui` prefix, and only in `components/ui/` | `UiBoxRow`, `UiIconButton` |
-| Accessible-name prop | `label`. Exception: `UiActionMenu` and `ProjectFilterMenu` take an optional `ariaLabel` that replaces the visible label as the trigger's accessible name when several menus share one label. | `<UiSelect label="選擇報表區間">` |
+| Accessible-name prop | `label`. Exception: `UiActionMenu` takes an optional `ariaLabel` that replaces the visible label as the trigger's accessible name when several menus share one label. | `<UiSelect label="選擇報表區間">` |
 | data-testid | kebab-case, only when no role/label handle exists | `session-row`, `report-synthesis` |
 
 ## 3. SFC layout
