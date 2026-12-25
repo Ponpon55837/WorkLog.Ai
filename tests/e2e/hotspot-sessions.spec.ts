@@ -83,12 +83,24 @@ test("splits a file's changes into failed, never run and everything else @cross-
   const detail = board.getByTestId("hotspot-detail");
   await expect(detail).toContainText(tt("graph.changedWithFailures", { total: 5, failed: 1 }));
   for (const [label, count] of [
+    ["graph.verificationPassed", 1],
+    ["common.partiallyVerified", 0],
+    ["graph.failedSegment", 1],
+    ["graph.noVerification", 3],
+  ] as const) {
+    await expect(detail).toContainText(`${tt(label)} ${count}`);
+  }
+  await expect(board.getByTestId("hotspot-recent").getByRole("heading")).toHaveText(tt("graph.lastFive"));
+  await expect(board.getByTestId("hotspot-recent").locator("time").first()).toHaveText(/^\d+ 月 \d+ 日$/);
+
+  // Over all time the passes are not counted: only failed and never run are told apart.
+  await board.getByRole("combobox", { name: tt("graph.chooseHotspotPeriod") }).selectOption("all");
+  await board.getByTestId("hotspot").filter({ hasText: "src/split.ts" }).getByRole("button").click();
+  for (const [label, count] of [
     ["graph.otherSegment", 2],
     ["graph.failedSegment", 1],
     ["graph.noVerification", 2],
   ] as const) {
     await expect(detail).toContainText(`${tt(label)} ${count}`);
   }
-  await expect(board.getByTestId("hotspot-recent").getByRole("heading")).toHaveText(tt("graph.lastFive"));
-  await expect(board.getByTestId("hotspot-recent").locator("time").first()).toHaveText(/^\d+ 月 \d+ 日$/);
 });
