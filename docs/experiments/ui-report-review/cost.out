@@ -1,3 +1,4 @@
+--- baseline: 6132d54d; patched: 6132d54d + 567.patch + the first 579.patch (commit f6a903cf)
 baseline read: 2 sources, 290 blocks x 2, none changed              executions 8, rows 6, bytes 42190, vmSteps 220, answer 218 bytes, median 2.4 ms
 baseline Markdown: 2 sources, 290 blocks x 2, none changed          executions 8, rows 6, bytes 42190, vmSteps 220, answer 35191 bytes, median 3.0 ms
 baseline read: 2 sources, 290 blocks x 2, all changed               executions 8, rows 6, bytes 42190, vmSteps 220, answer 361 bytes, median 2.2 ms
@@ -46,3 +47,20 @@ patched  list total 100
 patched  list of the week, partially verified, all 10000            executions 3, rows 22, bytes 5325, vmSteps 201211, answer 10434 bytes, median 9.1 ms
 patched  list of the week, partially verified, none of 10000        executions 2, rows 1, bytes 8, vmSteps 240062, answer 189 bytes, median 5.6 ms
 patched  list of all dates, partially verified, none of 10000       executions 2, rows 1, bytes 8, vmSteps 230050, answer 164 bytes, median 6.7 ms
+--- a2f18fc8 and a2f18fc8 + 579.patch
+a2f18fc8 the report that has the number, 10000 Sessions             executions 18, rows 10406, bytes 404293, vmSteps 1948768, answer 140240 bytes, median 70.2 ms
+a2f18fc8 timeline of the week, 10000 Sessions                       executions 17, rows 511, bytes 71036, vmSteps 463909, answer 97564 bytes, median 10.6 ms
+a2f18fc8 list of the week, no filter, 10000 Sessions                executions 3, rows 22, bytes 4825, vmSteps 30882, answer 9934 bytes, median 1.0 ms
+a2f18fc8 list of the week, partially verified, 100 of 10000         executions 3, rows 22, bytes 5325, vmSteps 197019, answer 10430 bytes, median 5.7 ms
+list total 100
+a2f18fc8 list of the week, partially verified, all 10000            executions 3, rows 22, bytes 5325, vmSteps 181179, answer 10434 bytes, median 6.0 ms
+a2f18fc8 list of the week, partially verified, none of 10000        executions 2, rows 1, bytes 8, vmSteps 280070, answer 189 bytes, median 4.8 ms
+a2f18fc8 list of all dates, partially verified, none of 10000       executions 2, rows 1, bytes 8, vmSteps 270058, answer 164 bytes, median 4.3 ms
+579.patch the report that has the number, 10000 Sessions             executions 18, rows 10406, bytes 404293, vmSteps 2209576, answer 140240 bytes, median 59.4 ms
+579.patch timeline of the week, 10000 Sessions                       executions 17, rows 511, bytes 67033, vmSteps 736935, answer 97564 bytes, median 15.5 ms
+579.patch list of the week, no filter, 10000 Sessions                executions 3, rows 22, bytes 4825, vmSteps 30882, answer 9934 bytes, median 1.0 ms
+579.patch list of the week, partially verified, 100 of 10000         executions 3, rows 22, bytes 5325, vmSteps 197019, answer 10430 bytes, median 5.7 ms
+list total 100
+579.patch list of the week, partially verified, all 10000            executions 3, rows 22, bytes 5325, vmSteps 181179, answer 10434 bytes, median 5.5 ms
+579.patch list of the week, partially verified, none of 10000        executions 2, rows 1, bytes 8, vmSteps 280070, answer 189 bytes, median 4.8 ms
+579.patch list of all dates, partially verified, none of 10000       executions 2, rows 1, bytes 8, vmSteps 270058, answer 164 bytes, median 4.6 ms

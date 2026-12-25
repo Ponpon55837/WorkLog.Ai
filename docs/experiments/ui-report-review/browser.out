@@ -1,3 +1,4 @@
+--- a2f18fc8 + 567.patch (import conflict resolved) + 579.patch
 ok   dashboard link: "23 部分驗證"
 ok   its name for a screen reader: "查看 23 筆部分驗證的工作記錄"
 ok   the link's parameters: ["from","to","verification"]

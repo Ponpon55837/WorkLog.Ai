@@ -92,6 +92,8 @@ P(v)  = v.status = 'passed' 且 v.gaps 至少一項
 
 `579.patch` 把 `SESSION_VERIFICATION_SQL` 原封不動移到 `query/verification.ts`，報告與時間軸改用它，刪掉各自的寫法。
 
+代價（10,000 筆，讀取次數與列數不變）：報告 vmSteps 1,948,768 → 2,209,576，時間軸 463,909 → 736,935、約多 5 毫秒；清單不變。`test:work` 因此在 `getReport`、`getTimeline`、`report Agent context budget` 共 8 項超出帳本，同一個提交要更新 `work-baseline.json`。
+
 | 位置 | 繁體中文 | English |
 | --- | --- | --- |
 | 連結的可見文字（既有） | {count} 部分驗證 | existing text |
