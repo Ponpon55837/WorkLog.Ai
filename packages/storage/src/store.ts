@@ -2354,9 +2354,10 @@ export class WorkIntelligenceStore {
     const range = resolveCalendarRange(query, readingZone(query.timeZone), CALENDAR_RANGE_RULES.open);
     if (isCalendarRangeIssue(range)) return range;
     const groupBy = query.groupBy ?? "file";
+    const q = query.q?.trim() || undefined;
     const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
     this.hotspots.catchUp(this.readOnly);
-    const answer = runReadTransaction(this.db, () => this.hotspots.hotspots({ projectId, range, limit, groupBy }));
+    const answer = runReadTransaction(this.db, () => this.hotspots.hotspots({ projectId, range, limit, groupBy, q }));
     return {
       outcome: "hotspots",
       groupBy,

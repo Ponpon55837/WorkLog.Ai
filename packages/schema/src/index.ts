@@ -794,11 +794,17 @@ export const hotspotQuerySchema = z
     projectId: z.string().trim().min(1).max(200).optional(),
     limit: z.number().int().min(1).max(100).optional(),
     groupBy: z.enum(HOTSPOT_GROUPS).optional(),
+    q: z.string().trim().min(1).max(500).optional(),
     ...recallDateRangeFields,
     timeZone: timeZoneSchema.optional(),
   })
   .strict()
-  .superRefine(checkCalendarRange(CALENDAR_RANGE_RULES.open));
+  .superRefine(checkCalendarRange(CALENDAR_RANGE_RULES.open))
+  // Without a start the search would read every Session ever recorded.
+  .refine((value) => value.q === undefined || value.from !== undefined, {
+    path: ["from"],
+    message: "q needs from.",
+  });
 export const hotspotSessionsQuerySchema = z
   .object({
     projectId: z.string().trim().min(1).max(200),

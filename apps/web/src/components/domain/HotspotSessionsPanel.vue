@@ -4,7 +4,7 @@ import { storeToRefs } from "pinia";
 import { PhClockCounterClockwise } from "@phosphor-icons/vue";
 import { useHotspotSessionsStore } from "../../stores/hotspot-sessions";
 import { formatDate, formatShortDay } from "../../utils/format";
-import { verificationStatus } from "../../utils/status";
+import { shownVerificationStatus } from "../../utils/status";
 import UiButton from "../ui/UiButton.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFlash from "../ui/UiFlash.vue";
@@ -74,7 +74,7 @@ function openSession(sessionId: string): void {
       <ul v-else-if="sessions.length > 0" class="hotspot-sessions__list">
         <li v-for="session in sessions" :key="session.id" data-testid="hotspot-session">
           <UiButton variant="link" @click="openSession(session.id)">{{ session.title }}</UiButton>
-          <StatusLabel :status="verificationStatus[session.verificationStatus]" :show-icon="false" />
+          <StatusLabel :status="shownVerificationStatus[session.verificationStatus]" :show-icon="false" />
           <time :datetime="session.completedAt" :title="formatDate(session.completedAt)">{{
             formatShortDay(session.completedAt)
           }}</time>
