@@ -1315,6 +1315,7 @@ export const attachEvidenceInputSchema = z.object({
   kind: z.string().trim().min(1).max(80),
   reference: z.string().trim().min(1).max(1_000),
   summary: z.string().trim().max(2_000).optional(),
+  correctsVoidedAt: z.iso.datetime().optional(),
 });
 
 export const knowledgeKindSchema = z.enum(KNOWLEDGE_KINDS);

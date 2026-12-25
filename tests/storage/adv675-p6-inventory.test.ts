@@ -77,7 +77,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
     redactUpdatedText: 5,
     redactUpdatedValue: 6, // whole-field updates, and the prints of requests; the document with nothing selected (asSent)
     redactStoredText: 1,
-    redactStoredValue: 2, // copies: previous values in answers, the title note
+    redactStoredValue: 3, // copies: previous values in answers, the title note
     redactNewText: 1,
     redactText: 3,
     redactValue: 1, // new: an appended print, void reasons; the old replay rule (2)
@@ -90,7 +90,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
     redactUpdatedText: 2,
     redactUpdatedValue: 2, // in-place finalize
     redactFields: 1,
-    redactText: 6, // one of them re-read: stored evidence compared with a request sent again
+    redactText: 5, // one of them masks an evidence summary, the one sent and the stored one it is compared with
     redactValue: 1, // new: events, handoff, evidence, diagrams of the call
     redactCallerName: 2, // new
     redactChangedFilesProvenance: 1, // new: what the request sends
