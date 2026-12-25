@@ -1,6 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  accessSync,
+  chmodSync,
   closeSync,
+  constants,
   existsSync,
   fsyncSync,
   linkSync,
@@ -10,10 +13,12 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  rmdirSync,
+  statSync,
   unlinkSync,
   writeSync,
 } from "node:fs";
-import { dirname, posix, win32 } from "node:path";
+import { dirname, join, posix, win32 } from "node:path";
 import { SETUP_TEXT } from "./setup-text.js";
 import type { ReadFileResult } from "./types.js";
 
@@ -149,14 +154,28 @@ function renameWithRetry(from: string, to: string): void {
   }
 }
 
+function modeOf(path: string): number | undefined {
+  try {
+    return lstatSync(path).mode & 0o777;
+  } catch (error) {
+    if (JSON_OBJECT(error) && error.code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
 /**
+ * A file that exists keeps the permissions it has now; `mode` is for one that does not.
+ *
  * Narrows the check-to-rename window but cannot close it: neither POSIX nor Windows offers a compare-and-swap rename
  * (ADR-14).
  */
 export function writeAtomically(path: string, bytes: Buffer, mode: number, expectedFingerprint?: string): void {
   const temporaryPath = `${path}.work-intelligence.tmp-${randomUUID()}`;
   try {
-    writeSyncedFile(temporaryPath, bytes, mode);
+    const currentMode = modeOf(path);
+    writeSyncedFile(temporaryPath, bytes, currentMode ?? mode);
+    // The umask trims the mode a file is created with.
+    if (currentMode !== undefined) chmodSync(temporaryPath, currentMode);
     if (expectedFingerprint !== undefined && fingerprintOf(readCurrent(path)) !== expectedFingerprint) {
       throw new FingerprintMismatchError(path);
     }
@@ -196,6 +215,45 @@ export function writeExclusiveAtomically(path: string, bytes: Buffer): void {
     throw error;
   }
   syncDirectory(dirname(path));
+}
+
+/** Windows `access` ignores ACLs, so there the only answer is to create something and take it away again. */
+function probeCreate(folder: string, asFolder: boolean): void {
+  const probe = join(folder, `.work-intelligence.probe-${randomUUID()}`);
+  if (asFolder) {
+    mkdirSync(probe);
+    rmdirSync(probe);
+  } else {
+    closeSync(openSync(probe, "wx"));
+    rmSync(probe, { force: true });
+  }
+}
+
+/** A link that leads nowhere is something that is there, which `existsSync` denies. */
+function isPresent(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * writable(folder) <=> the closest thing that exists on the way to it, itself included, is a folder that can be written.
+ * When it is not, that thing is what stands in the way.
+ */
+export function folderBlockingWrites(folder: string): string | undefined {
+  let existing = folder;
+  while (!isPresent(existing) && dirname(existing) !== existing) existing = dirname(existing);
+  try {
+    if (!statSync(existing).isDirectory()) return existing;
+    if (process.platform === "win32") probeCreate(existing, existing !== folder);
+    else accessSync(existing, constants.W_OK | constants.X_OK);
+    return undefined;
+  } catch {
+    return existing;
+  }
 }
 
 export function ensureDirectory(path: string, createdDirectories: Set<string>): void {

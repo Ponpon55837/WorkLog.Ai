@@ -1,5 +1,5 @@
 import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
-import type { AgentSkillReason } from "./types.js";
+import type { AgentSetupUnitId, AgentSkillReason } from "./types.js";
 
 type FileChange = "create" | "update" | "delete";
 
@@ -36,7 +36,7 @@ interface Params {
   installUpToDate: void;
   uninstallNoRecord: void;
   uninstallModified: { path: string };
-  unknownEntry: { id: string };
+  unitLabel: { unit: AgentSetupUnitId };
   uninstallNothing: void;
   skillFinding: { finding: AgentSkillReason };
   scriptNotAbsolute: void;
@@ -95,6 +95,10 @@ interface Params {
   codexKeysChanged: { keys: readonly string[] };
   codexKeysChangedKept: { keys: readonly string[] };
   fileNotJsonObject: { path: string };
+  folderNotWritable: { path: string };
+  lossyEncoding: { path: string };
+  lossyDuplicateKey: { path: string };
+  lossyNumber: { path: string };
   settingUnsupported: { label: string };
   keptExisting: { label: string };
   upgradedExisting: { label: string };
@@ -124,6 +128,21 @@ interface Params {
 
 const FILE_CHANGE_ZH: Record<FileChange, string> = { create: "建立", update: "更新", delete: "移除" };
 const FILE_CHANGE_EN: Record<FileChange, string> = { create: "Create", update: "Update", delete: "Remove" };
+
+const UNIT_LABEL_ZH: Record<AgentSetupUnitId, string> = {
+  codexSkill: "Codex skill（~/.agents）",
+  codexLegacySkill: "Codex 相容用 skill 複本（CODEX_HOME）",
+  claudeSkill: "Claude Code skill",
+  codex: "Codex 的 MCP 註冊與 hooks",
+  "claude-code": "Claude Code 的 MCP 註冊與 hooks",
+};
+const UNIT_LABEL_EN: Record<AgentSetupUnitId, string> = {
+  codexSkill: "Codex skill (~/.agents)",
+  codexLegacySkill: "Codex compatibility skill copy (CODEX_HOME)",
+  claudeSkill: "Claude Code skill",
+  codex: "Codex MCP registration and hooks",
+  "claude-code": "Claude Code MCP registration and hooks",
+};
 
 const SKILL_FINDING_ZH: Record<AgentSkillReason, string> = {
   "no-source": "找不到 repo 內的 canonical work-intelligence skill。",
@@ -262,9 +281,9 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
     "zh-TW": ({ path }) => `${path} 已在安裝後修改；保留且不解除安裝。`,
     "en-US": ({ path }) => `${path} was modified after the install; kept as is and not uninstalled.`,
   },
-  unknownEntry: {
-    "zh-TW": ({ id }) => `無法識別 ${id} 的安裝項目；保留安裝紀錄。`,
-    "en-US": ({ id }) => `The install entry ${id} is not recognized; the install record is kept.`,
+  unitLabel: {
+    "zh-TW": ({ unit }) => UNIT_LABEL_ZH[unit],
+    "en-US": ({ unit }) => UNIT_LABEL_EN[unit],
   },
   uninstallNothing: {
     "zh-TW": () => "沒有可安全移除的 Work Intelligence 設定。",
@@ -548,6 +567,28 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
     "zh-TW": ({ keys }) => `Codex config.toml 的 ${keys.join("、")} 已在設定後被修改；保留且不解除安裝。`,
     "en-US": ({ keys }) =>
       `${keys.join(", ")} in Codex config.toml was modified after setup; kept as is and not uninstalled.`,
+  },
+  folderNotWritable: {
+    "zh-TW": ({ path }) =>
+      `資料夾 ${path} 無法寫入；其中的項目保留原樣。請開放寫入權限；如果它是指向不存在位置的連結，請修好或移除它。`,
+    "en-US": ({ path }) =>
+      `The folder ${path} cannot be written, so what is in it is kept as is. Allow writing to it; if it is a link that leads nowhere, repair or remove it.`,
+  },
+  lossyEncoding: {
+    "zh-TW": ({ path }) => `${path} 含有不是 UTF-8 的位元組，改寫會讓它們失真；整個檔案保留原樣。請改存成 UTF-8。`,
+    "en-US": ({ path }) =>
+      `${path} holds bytes that are not UTF-8, which rewriting would damage, so the file is kept as is. Save it as UTF-8.`,
+  },
+  lossyDuplicateKey: {
+    "zh-TW": ({ path }) => `${path} 有重複的鍵，改寫只會留下最後一個；整個檔案保留原樣。請先移除重複的鍵。`,
+    "en-US": ({ path }) =>
+      `${path} has the same key twice, and rewriting would keep only the last one, so the file is kept as is. Remove the duplicate first.`,
+  },
+  lossyNumber: {
+    "zh-TW": ({ path }) =>
+      `${path} 裡有一個數字，改寫後會和原本寫的不一樣（例如太大或位數太多），整個檔案保留原樣。可以移除或改短那個數字；使用這個檔案的程式接受字串時，也可以改成字串。`,
+    "en-US": ({ path }) =>
+      `${path} holds a number that rewriting would change (for example too large, or with too many digits), so the file is kept as is. Remove or shorten that number; if the program that reads the file accepts a string there, you can make it one.`,
   },
   fileNotJsonObject: {
     "zh-TW": ({ path }) => `${path} 不是受支援的 JSON object，保留且拒絕修改。`,

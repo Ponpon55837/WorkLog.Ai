@@ -9,6 +9,8 @@ export interface AgentRemoveMessages {
   readonly agentsRemoveApply: string;
   readonly agentsRemoveNothing: string;
   readonly agentsRemoved: string;
+  readonly agentsRemovedNothing: string;
+  readonly agentsRemovedPartly: string;
 }
 
 const zhTW: AgentRemoveMessages = {
@@ -17,7 +19,9 @@ const zhTW: AgentRemoveMessages = {
   agentsRemovePreviewHeading: "將要移除的設定",
   agentsRemoveApply: "確認移除",
   agentsRemoveNothing: "沒有可以移除的 Work Intelligence 設定。",
-  agentsRemoved: "已移除 {count} 個檔案中的設定。請重新開啟 Agent。",
+  agentsRemoved: "已移除 {count} 項。請重新開啟 Agent。",
+  agentsRemovedNothing: "沒有需要移除的檔案；已清除安裝紀錄。",
+  agentsRemovedPartly: "已移除 {count} 項；{kept} 項保留未動。請重新開啟 Agent。",
 };
 
 const en: AgentRemoveMessages = {
@@ -27,7 +31,9 @@ const en: AgentRemoveMessages = {
   agentsRemovePreviewHeading: "Settings that will be removed",
   agentsRemoveApply: "Confirm removal",
   agentsRemoveNothing: "There is no Work Intelligence setup to remove.",
-  agentsRemoved: "Removed the setup from {count} file(s). Reopen your Agent.",
+  agentsRemoved: "Removed {count} item(s). Reopen your Agent.",
+  agentsRemovedNothing: "No file needed removing; the install record was cleared.",
+  agentsRemovedPartly: "Removed {count} item(s); {kept} item(s) left untouched. Reopen your Agent.",
 };
 
 export function agentRemoveMessages(locale: ShellLocale): AgentRemoveMessages {
@@ -37,10 +43,17 @@ export function agentRemoveMessages(locale: ShellLocale): AgentRemoveMessages {
 export function agentsResultMessage(result: AgentsResult | null, locale: ShellLocale): string | undefined {
   if (!result) return undefined;
   const text = setupMessages(locale);
-  if (result.kind === "applied") return formatMessage(text.agentsApplied, { count: String(result.changed) });
-  if (result.kind === "removed") {
-    return formatMessage(agentRemoveMessages(locale).agentsRemoved, { count: String(result.changed) });
+  if (result.kind === "applied" || result.kind === "removed") {
+    const removal = agentRemoveMessages(locale);
+    const count = String(result.changed);
+    if (result.kept.length === 0) {
+      if (result.kind === "removed" && result.changed === 0) return removal.agentsRemovedNothing;
+      return formatMessage(result.kind === "applied" ? text.agentsApplied : removal.agentsRemoved, { count });
+    }
+    const partly = result.kind === "applied" ? text.agentsAppliedPartly : removal.agentsRemovedPartly;
+    return formatMessage(partly, { count, kept: String(result.kept.length) });
   }
+  if (result.kind === "changed-since-preview") return text.agentsChangedSincePreview;
   if (result.kind === "undone") return text.agentsUndone;
   if (result.kind === "nothing-to-undo") return text.agentsNothingToUndo;
   if (result.manualRepairDisplay) return formatMessage(text.agentsManualRepair, { path: result.manualRepairDisplay });

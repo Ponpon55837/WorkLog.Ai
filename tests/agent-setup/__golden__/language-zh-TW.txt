@@ -3,18 +3,18 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
@@ -40,9 +40,9 @@ action 移除 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 移除 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md（備份：~/.codex/skills/work-intelligence/SKILL.md.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 移除 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md（備份：~/.claude/skills/work-intelligence/SKILL.md.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 更新 Agent JSON 設定：~/.codex/hooks.json（備份：~/.codex/hooks.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 更新 Agent JSON 設定：~/.codex/hooks.json（備份：~/.codex/hooks.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 移除 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json（備份：~/.work-intelligence-agent-setup.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
@@ -57,18 +57,18 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict 缺少 apps/mcp/dist/launcher.js；請先執行 pnpm build，再重新預覽。
 mutation Codex canonical user-scope skill
@@ -84,18 +84,18 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict 缺少 apps/mcp/dist/launcher.js；請先執行 pnpm build，再重新預覽。
 conflict 找不到可安裝的 work-intelligence skill：<TMP>/repo with space's name/.agents/skills/work-intelligence/SKILL.md。
@@ -112,18 +112,18 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict adopt-requires-launcher：改由桌面 App 管理只能搭配 launcher 目標；保留且拒絕修改。
 conflict 缺少 apps/mcp/dist/launcher.js；請先執行 pnpm build，再重新預覽。
@@ -146,18 +146,18 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict launcher-shim-not-absolute：launcher shim 路徑必須是絕對路徑；保留且拒絕修改。
 mutation Codex canonical user-scope skill
@@ -173,18 +173,18 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict launcher-shim-not-drive-path：launcher shim 路徑必須是 X:\ 磁碟路徑，不接受 UNC 或裝置路徑；保留且拒絕修改。
 mutation Codex canonical user-scope skill
@@ -200,18 +200,18 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict launcher-shim-unsafe-characters：launcher shim 路徑含有會破壞或注入 hook 指令的字元；保留且拒絕修改。
 mutation Codex canonical user-scope skill
@@ -227,18 +227,18 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict launcher-shim-name-invalid：launcher shim 檔名不是固定的 work-intelligence-launcher shim；保留且拒絕修改。
 mutation Codex canonical user-scope skill
@@ -261,11 +261,11 @@ action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intel
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 保留 ~/.codex/config.toml 的 [features].hooks=false；略過 Codex hooks 設定。
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 加入 Claude Stop hook。
 action 加入 Claude PreCompact hook。
 action 加入 Claude PreToolUse hook。
 action 加入 Claude SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 mutation Codex canonical user-scope skill
@@ -281,11 +281,11 @@ action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intel
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 無法安全判斷 Codex hooks 是否停用；保留設定並略過 Codex hooks。
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 加入 Claude Stop hook。
 action 加入 Claude PreCompact hook。
 action 加入 Claude PreToolUse hook。
 action 加入 Claude SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 mutation Codex canonical user-scope skill
@@ -299,12 +299,11 @@ mutation Work Intelligence 安裝紀錄
 action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intelligence/SKILL.md
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
-action 無法安全判斷 Codex hooks 是否停用；保留設定並略過 Codex hooks。
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 加入 Claude Stop hook。
 action 加入 Claude PreCompact hook。
 action 加入 Claude PreToolUse hook。
 action 加入 Claude SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Codex config.toml 無法解析，無法確認 mcp_servers.work-intelligence；保留且拒絕修改。
@@ -318,18 +317,12 @@ mutation Work Intelligence 安裝紀錄
 action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intelligence/SKILL.md
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 加入 Claude Stop hook。
 action 加入 Claude PreCompact hook。
 action 加入 Claude PreToolUse hook。
 action 加入 Claude SessionStart（compact）hook。
-action 加入 Codex PostToolUse hook。
-action 加入 Codex Stop hook。
-action 加入 Codex UserPromptSubmit hook。
-action 加入 Codex PreToolUse hook。
-action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.claude/settings.json
-action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Codex config.toml 的 mcp_servers.work-intelligence 不是表格；保留且拒絕修改。
 mutation Codex canonical user-scope skill
@@ -337,24 +330,17 @@ mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Agent JSON 設定
 mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # url transport
 action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intelligence/SKILL.md
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 加入 Claude Stop hook。
 action 加入 Claude PreCompact hook。
 action 加入 Claude PreToolUse hook。
 action 加入 Claude SessionStart（compact）hook。
-action 加入 Codex PostToolUse hook。
-action 加入 Codex Stop hook。
-action 加入 Codex UserPromptSubmit hook。
-action 加入 Codex PreToolUse hook。
-action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.claude/settings.json
-action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Codex config.toml 的 mcp_servers.work-intelligence 用 url 連線，不是 App 設定的 command 與 args；保留且拒絕覆寫。
 mutation Codex canonical user-scope skill
@@ -362,30 +348,22 @@ mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Agent JSON 設定
 mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # hand written
 action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intelligence/SKILL.md
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 加入 Claude Stop hook。
 action 加入 Claude PreCompact hook。
 action 加入 Claude PreToolUse hook。
 action 加入 Claude SessionStart（compact）hook。
-action 加入 Codex PostToolUse hook。
-action 加入 Codex Stop hook。
-action 加入 Codex UserPromptSubmit hook。
-action 加入 Codex PreToolUse hook。
-action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.claude/settings.json
-action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Codex config.toml 已有手動寫的 mcp_servers.work-intelligence，其中 args 與 App 的設定不同，缺少 command；保留且拒絕覆寫。
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
-mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
@@ -395,18 +373,18 @@ action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intel
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 更新既有 Codex MCP 註冊：改用 MCP launcher，建置更新後不必重新連線；其餘自訂設定保留。
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
@@ -421,18 +399,18 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 保留既有 Codex MCP 註冊：已指向這個 Work Intelligence，不修改。
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
@@ -468,17 +446,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict ~/.claude.json 不是受支援的 JSON object，保留且拒絕修改。
@@ -486,8 +458,6 @@ mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
-mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # unsupported property
@@ -518,15 +488,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude MCP 註冊 已有不同設定，保留且拒絕覆寫。
@@ -536,25 +502,24 @@ mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
 mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # similar hook
 action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intelligence/SKILL.md
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 保留既有 Claude Stop hook：已指向這個 Work Intelligence，不修改。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 保留既有 Claude Stop hook：已指向這個 Work Intelligence，不修改。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
@@ -569,18 +534,18 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 保留既有 Claude Stop hook：已指向這個 Work Intelligence，不修改。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 保留既有 Claude Stop hook：已指向這個 Work Intelligence，不修改。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
@@ -595,19 +560,19 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 更新既有 Claude MCP 註冊：改用 MCP launcher，建置更新後不必重新連線；其餘自訂設定保留。
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 更新既有 Codex PostToolUse hook 的 matcher，其餘自訂設定保留。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 更新 Agent JSON 設定：~/.codex/hooks.json（備份：~/.codex/hooks.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 更新既有 Claude MCP 註冊：改用 MCP launcher，建置更新後不必重新連線；其餘自訂設定保留。
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
@@ -618,7 +583,6 @@ mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # changed after install
-action Codex 與 Claude Code 的 MCP、skill 及可用 hooks 已符合設定；不需變更。
 conflict ~/.agents/skills/work-intelligence/SKILL.md 已有不同內容；保留且拒絕覆寫。
 conflict Claude MCP 註冊 已有不同設定，保留且拒絕覆寫。
 conflict Claude Stop hook 不是陣列，保留且拒絕修改。
@@ -628,7 +592,6 @@ conflict Claude PreToolUse hook 已在安裝後修改；保留現有 hook 並拒
 action 移除 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md（備份：~/.codex/skills/work-intelligence/SKILL.md.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 移除 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md（備份：~/.claude/skills/work-intelligence/SKILL.md.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 更新 Agent JSON 設定：~/.codex/hooks.json（備份：~/.codex/hooks.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 更新 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json（備份：~/.work-intelligence-agent-setup.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 conflict ~/.agents/skills/work-intelligence/SKILL.md 已在安裝後修改；保留且不解除安裝。
@@ -639,7 +602,6 @@ conflict Claude PreToolUse hook 已在安裝後修改；保留該 hook 與安裝
 mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
-mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # changed directories
@@ -681,18 +643,18 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 更新 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json（備份：~/.work-intelligence-agent-setup.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 conflict Work Intelligence 安裝紀錄格式不受支援；保留且拒絕修改。
 mutation Codex canonical user-scope skill
@@ -708,18 +670,18 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 更新 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json（備份：~/.work-intelligence-agent-setup.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 conflict Work Intelligence 安裝紀錄有未知項目；保留且拒絕修改。
 mutation Codex canonical user-scope skill
@@ -735,18 +697,18 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 更新 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json（備份：~/.work-intelligence-agent-setup.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 conflict Work Intelligence 安裝紀錄有未知項目；保留且拒絕修改。
 mutation Codex canonical user-scope skill
@@ -762,18 +724,18 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 更新 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json（備份：~/.work-intelligence-agent-setup.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 conflict Work Intelligence 安裝紀錄有未知項目；保留且拒絕修改。
 mutation Codex canonical user-scope skill
@@ -789,18 +751,18 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 更新 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json（備份：~/.work-intelligence-agent-setup.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 conflict Work Intelligence 安裝紀錄的 Codex MCP 項目無法讀取；保留且拒絕修改。
 mutation Codex canonical user-scope skill
@@ -816,18 +778,18 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 更新 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json（備份：~/.work-intelligence-agent-setup.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 conflict Work Intelligence 安裝紀錄有重複項目；保留且拒絕修改。
 mutation Codex canonical user-scope skill
@@ -843,18 +805,18 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 更新 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json（備份：~/.work-intelligence-agent-setup.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 conflict Work Intelligence 安裝紀錄不是有效 JSON；保留且拒絕修改。
 mutation Codex canonical user-scope skill
@@ -866,31 +828,21 @@ mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # unreadable files
-action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intelligence/SKILL.md
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict 無法讀取 <TMP>/home/.agents/skills/work-intelligence/SKILL.md，保留且拒絕修改。
 conflict <TMP>/home/.claude/settings.json 不是一般檔案，保留且拒絕修改。
-mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
-mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # skills unreadable
@@ -930,20 +882,20 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 改由桌面 App 管理 Claude MCP 註冊：~/.claude.json（原指向 checkout：<TMP>/repo with space's name）；資料庫維持 <TMP>/repo with space's name/data/work-intelligence.sqlite。
-action Claude MCP 註冊 原未設定 WORK_INTELLIGENCE_DB（使用 checkout 內的資料庫），已寫入絕對路徑「<TMP>/repo with space's name/data/work-intelligence.sqlite」，實際使用的資料庫不變。
-action 改由桌面 App 管理 Claude Stop hook：~/.claude/settings.json（原指向 checkout：<TMP>/repo with space's name）；之後使用 App 的資料庫（原為 <TMP>/repo with space's name/data/work-intelligence.sqlite，除非 Agent 的環境另有設定）。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 改由桌面 App 管理 Claude MCP 註冊：~/.claude.json（原指向 checkout：<TMP>/repo with space's name）；資料庫維持 <TMP>/repo with space's name/data/work-intelligence.sqlite。
+action Claude MCP 註冊 原未設定 WORK_INTELLIGENCE_DB（使用 checkout 內的資料庫），已寫入絕對路徑「<TMP>/repo with space's name/data/work-intelligence.sqlite」，實際使用的資料庫不變。
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 改由桌面 App 管理 Claude Stop hook：~/.claude/settings.json（原指向 checkout：<TMP>/repo with space's name）；之後使用 App 的資料庫（原為 <TMP>/repo with space's name/data/work-intelligence.sqlite，除非 Agent 的環境另有設定）。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
@@ -961,16 +913,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude MCP 註冊（~/.claude.json）：指向的 checkout <TMP>/repo with space's name 不在改由桌面 App 管理的清單內；保留且拒絕修改。
@@ -980,7 +927,6 @@ mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
 mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found outside list
 undefined
@@ -989,16 +935,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude MCP 註冊（~/.claude.json）：無法安全改寫既有的 checkout 註冊（不是 command 形式的 MCP 註冊）；保留且拒絕修改。
@@ -1008,7 +949,6 @@ mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
 mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found no command
 不是 command 形式的 MCP 註冊
@@ -1017,16 +957,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude MCP 註冊（~/.claude.json）：無法安全改寫既有的 checkout 註冊（command 不是 node 或 pnpm）；保留且拒絕修改。
@@ -1036,7 +971,6 @@ mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
 mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found other program
 command 不是 node 或 pnpm
@@ -1045,16 +979,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude MCP 註冊（~/.claude.json）：無法安全改寫既有的 checkout 註冊（args 不是單一 script 路徑）；保留且拒絕修改。
@@ -1064,7 +993,6 @@ mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
 mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found two args
 args 不是單一 script 路徑
@@ -1073,16 +1001,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude MCP 註冊（~/.claude.json）：無法安全改寫既有的 checkout 註冊（script 路徑不是絕對路徑，無法判斷 checkout 位置）；保留且拒絕修改。
@@ -1091,7 +1014,6 @@ mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
-mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found relative script
@@ -1101,16 +1023,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude MCP 註冊（~/.claude.json）：無法安全改寫既有的 checkout 註冊（script 路徑不是絕對路徑，無法判斷 checkout 位置）；保留且拒絕修改。
@@ -1120,7 +1037,6 @@ mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
 mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found relative root
 script 路徑不是絕對路徑，無法判斷 checkout 位置
@@ -1129,16 +1045,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude MCP 註冊（~/.claude.json）：無法安全改寫既有的 checkout 註冊（script 路徑不是 <checkout>/apps/mcp/dist/launcher.js 或 <checkout>/apps/mcp/dist/index.js）；保留且拒絕修改。
@@ -1148,7 +1059,6 @@ mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
 mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found other script
 script 路徑不是 <checkout>/apps/mcp/dist/launcher.js 或 <checkout>/apps/mcp/dist/index.js
@@ -1157,16 +1067,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude MCP 註冊（~/.claude.json）：無法安全改寫既有的 checkout 註冊（env 結構不受支援）；保留且拒絕修改。
@@ -1176,7 +1081,6 @@ mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
 mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found env shape
 env 結構不受支援
@@ -1185,16 +1089,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude MCP 註冊（~/.claude.json）：無法安全改寫既有的 checkout 註冊（env 設定了 WORK_INTELLIGENCE_HOME，資料庫位置不由 App 決定）；保留且拒絕修改。
@@ -1204,7 +1103,6 @@ mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
 mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found env home
 env 設定了 WORK_INTELLIGENCE_HOME，資料庫位置不由 App 決定
@@ -1213,16 +1111,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude MCP 註冊（~/.claude.json）：無法安全改寫既有的 checkout 註冊（WORK_INTELLIGENCE_DB 不是一般檔案路徑）；保留且拒絕修改。
@@ -1232,7 +1125,6 @@ mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
 mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found memory database
 WORK_INTELLIGENCE_DB 不是一般檔案路徑
@@ -1241,20 +1133,20 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 改由桌面 App 管理 Claude MCP 註冊：~/.claude.json（原指向 checkout：<TMP>/repo with space's name）；資料庫維持 <TMP>/repo with space's name/d.sqlite。
-action Claude MCP 註冊 的 WORK_INTELLIGENCE_DB 原為相對路徑「d.sqlite」，已依 checkout 改寫為絕對路徑「<TMP>/repo with space's name/d.sqlite」，實際使用的資料庫不變。
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 改由桌面 App 管理 Claude MCP 註冊：~/.claude.json（原指向 checkout：<TMP>/repo with space's name）；資料庫維持 <TMP>/repo with space's name/d.sqlite。
+action Claude MCP 註冊 的 WORK_INTELLIGENCE_DB 原為相對路徑「d.sqlite」，已依 checkout 改寫為絕對路徑「<TMP>/repo with space's name/d.sqlite」，實際使用的資料庫不變。
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
@@ -1271,16 +1163,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude MCP 註冊（~/.claude.json）：無法安全改寫既有的 checkout 註冊（pnpm 的參數不是文字）；保留且拒絕修改。
@@ -1290,7 +1177,6 @@ mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
 mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found pnpm value
 pnpm 的參數不是文字
@@ -1299,16 +1185,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude MCP 註冊（~/.claude.json）：無法安全改寫既有的 checkout 註冊（pnpm 的目錄參數不完整）；保留且拒絕修改。
@@ -1318,7 +1199,6 @@ mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
 mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found pnpm directory
 pnpm 的目錄參數不完整
@@ -1327,16 +1207,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude MCP 註冊（~/.claude.json）：無法安全改寫既有的 checkout 註冊（pnpm 的參數不是單純的 start:mcp 啟動形式）；保留且拒絕修改。
@@ -1346,7 +1221,6 @@ mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
 mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found pnpm form
 pnpm 的參數不是單純的 start:mcp 啟動形式
@@ -1355,16 +1229,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude MCP 註冊（~/.claude.json）：無法安全改寫既有的 checkout 註冊（pnpm 沒有執行 start:mcp）；保留且拒絕修改。
@@ -1374,7 +1243,6 @@ mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
 mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found pnpm no script
 pnpm 沒有執行 start:mcp
@@ -1383,16 +1251,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude MCP 註冊（~/.claude.json）：無法安全改寫既有的 checkout 註冊（cwd 不是文字路徑）；保留且拒絕修改。
@@ -1402,7 +1265,6 @@ mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
 mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found pnpm cwd
 cwd 不是文字路徑
@@ -1411,16 +1273,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude MCP 註冊（~/.claude.json）：無法安全改寫既有的 checkout 註冊（pnpm 的目錄不是絕對路徑，無法判斷 checkout 位置）；保留且拒絕修改。
@@ -1430,7 +1287,6 @@ mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
 mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found pnpm relative
 pnpm 的目錄不是絕對路徑，無法判斷 checkout 位置
@@ -1439,17 +1295,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude Stop hook（~/.claude/settings.json）：無法安全改寫既有的 checkout 註冊（pnpm 的目錄不是絕對路徑，無法判斷 checkout 位置）；保留且拒絕修改。
@@ -1457,8 +1307,6 @@ mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
-mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found hook relative pnpm
@@ -1468,17 +1316,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude Stop hook（~/.claude/settings.json）：無法安全改寫既有的 checkout 註冊（指令不是以 node 執行 hook script）；保留且拒絕修改。
@@ -1486,8 +1328,6 @@ mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
-mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found hook not node
@@ -1497,16 +1337,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude Stop hook（~/.claude/settings.json）：無法安全改寫既有的 checkout 註冊（指令無法解析）；保留且拒絕修改。
@@ -1515,8 +1350,6 @@ mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
-mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found hook flags
@@ -1526,17 +1359,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude Stop hook（~/.claude/settings.json）：無法安全改寫既有的 checkout 註冊（指令無法解析）；保留且拒絕修改。
@@ -1544,8 +1371,6 @@ mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
-mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found hook unparsable
@@ -1555,17 +1380,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict hook（~/.claude/settings.json）：無法安全改寫既有的 checkout 註冊（事件 Notification 不在 setup 管理的 hook 範圍）；保留且拒絕修改。
@@ -1573,8 +1392,6 @@ mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
-mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found hook event
@@ -1584,16 +1401,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude Stop hook（~/.claude/settings.json）：無法安全改寫既有的 checkout 註冊（同一個事件有多個 finalize hook，無法判斷要改寫哪一個）；保留且拒絕修改。
@@ -1602,8 +1414,6 @@ mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
-mutation Agent JSON 設定
-mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # found hook twice
@@ -1614,18 +1424,18 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 移除重複的舊 Claude Stop hook：~/.claude/settings.json（指向 checkout：<TMP>/repo with space's name；App 的 hook 已在同一個事件，保留）。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 移除重複的舊 Claude Stop hook：~/.claude/settings.json（指向 checkout：<TMP>/repo with space's name；App 的 hook 已在同一個事件，保留）。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
@@ -1644,18 +1454,18 @@ action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/
 action 改由桌面 App 管理 Codex MCP 註冊：~/.codex/config.toml（原指向 checkout：<TMP>/repo with space's name）；資料庫維持 <TMP>/repo with space's name/data/work-intelligence.sqlite。
 action Codex MCP 註冊 原未設定 WORK_INTELLIGENCE_DB（使用 checkout 內的資料庫），已寫入絕對路徑「<TMP>/repo with space's name/data/work-intelligence.sqlite」，實際使用的資料庫不變。
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
@@ -1674,18 +1484,18 @@ action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/
 action 改由桌面 App 管理 Codex MCP 註冊：~/.codex/config.toml（原指向 checkout：<TMP>/repo with space's name）；資料庫 <TMP>/repo with space's name/data/work-intelligence.sqlite 與 App 相同，之後跟隨 App。
 action Codex MCP 註冊 原未設定 WORK_INTELLIGENCE_DB，使用的就是 App 的資料庫，之後跟隨 App 的資料庫。
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
@@ -1704,18 +1514,18 @@ action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/
 action 改由桌面 App 管理 Codex MCP 註冊：~/.codex/config.toml（原指向 checkout：<TMP>/repo with space's name）；資料庫 <TMP>/repo with space's name/data/work-intelligence.sqlite 與 App 相同，之後跟隨 App。
 action Codex MCP 註冊 的 WORK_INTELLIGENCE_DB 原指向 App 的資料庫，已移除，之後跟隨 App 的資料庫。
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
@@ -1734,18 +1544,18 @@ action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/
 action 改由桌面 App 管理 Codex MCP 註冊：~/.codex/config.toml（原指向 checkout：<TMP>/repo with space's name）；資料庫維持 <TMP>/repo with space's name/d.sqlite。
 action Codex MCP 註冊 的 WORK_INTELLIGENCE_DB 原為相對路徑「d.sqlite」，已依 checkout 改寫為絕對路徑「<TMP>/repo with space's name/d.sqlite」，實際使用的資料庫不變。
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
@@ -1761,25 +1571,18 @@ undefined
 action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intelligence/SKILL.md
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 加入 Claude Stop hook。
 action 加入 Claude PreCompact hook。
 action 加入 Claude PreToolUse hook。
 action 加入 Claude SessionStart（compact）hook。
-action 加入 Codex PostToolUse hook。
-action 加入 Codex Stop hook。
-action 加入 Codex UserPromptSubmit hook。
-action 加入 Codex PreToolUse hook。
-action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.claude/settings.json
-action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Codex MCP 註冊（~/.codex/config.toml）：使用的資料庫（<TMP>/repo with space's name/data/work-intelligence.sqlite）不是 App 目前的資料庫；改由 App 管理會讓這個 Agent 寫入兩份資料庫，保留且拒絕修改。
 conflict Codex config.toml 已有手動寫的 mcp_servers.work-intelligence，其中 command、args 與 App 的設定不同；保留且拒絕覆寫。
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
-mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
@@ -1789,25 +1592,18 @@ undefined
 action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intelligence/SKILL.md
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 加入 Claude Stop hook。
 action 加入 Claude PreCompact hook。
 action 加入 Claude PreToolUse hook。
 action 加入 Claude SessionStart（compact）hook。
-action 加入 Codex PostToolUse hook。
-action 加入 Codex Stop hook。
-action 加入 Codex UserPromptSubmit hook。
-action 加入 Codex PreToolUse hook。
-action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.claude/settings.json
-action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Codex MCP 註冊（~/.codex/config.toml）：無法安全改寫既有的 checkout 註冊（config.toml 不是單純的 [mcp_servers.work-intelligence] 表格形式）；保留且拒絕修改。
 conflict Codex config.toml 已有手動寫的 mcp_servers.work-intelligence，其中 command、args 與 App 的設定不同；保留且拒絕覆寫。
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
-mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
@@ -1817,25 +1613,18 @@ config.toml 不是單純的 [mcp_servers.work-intelligence] 表格形式
 action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intelligence/SKILL.md
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 加入 Claude Stop hook。
 action 加入 Claude PreCompact hook。
 action 加入 Claude PreToolUse hook。
 action 加入 Claude SessionStart（compact）hook。
-action 加入 Codex PostToolUse hook。
-action 加入 Codex Stop hook。
-action 加入 Codex UserPromptSubmit hook。
-action 加入 Codex PreToolUse hook。
-action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.claude/settings.json
-action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Codex MCP 註冊（~/.codex/config.toml）：無法安全改寫既有的 checkout 註冊（command 或 args 不是可安全改寫的單純寫法）；保留且拒絕修改。
 conflict Codex config.toml 已有手動寫的 mcp_servers.work-intelligence，其中 command、args 與 App 的設定不同；保留且拒絕覆寫。
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
-mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
@@ -1845,12 +1634,11 @@ command 或 args 不是可安全改寫的單純寫法
 action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intelligence/SKILL.md
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
-action 無法安全判斷 Codex hooks 是否停用；保留設定並略過 Codex hooks。
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 加入 Claude Stop hook。
 action 加入 Claude PreCompact hook。
 action 加入 Claude PreToolUse hook。
 action 加入 Claude SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Codex config.toml 無法解析，無法確認 mcp_servers.work-intelligence；保留且拒絕修改。
@@ -1865,25 +1653,18 @@ mutation Work Intelligence 安裝紀錄
 action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intelligence/SKILL.md
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 加入 Claude Stop hook。
 action 加入 Claude PreCompact hook。
 action 加入 Claude PreToolUse hook。
 action 加入 Claude SessionStart（compact）hook。
-action 加入 Codex PostToolUse hook。
-action 加入 Codex Stop hook。
-action 加入 Codex UserPromptSubmit hook。
-action 加入 Codex PreToolUse hook。
-action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.claude/settings.json
-action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Codex MCP 註冊（~/.codex/config.toml）：改寫後的內容與預期不符；保留且拒絕修改。
 conflict Codex config.toml 已有手動寫的 mcp_servers.work-intelligence，其中 command、args 與 App 的設定不同；保留且拒絕覆寫。
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
-mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
@@ -1896,18 +1677,18 @@ action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/
 action 改由桌面 App 管理 Codex MCP 註冊：~/.codex/config.toml（原指向 checkout：<TMP>/repo with space's name）；資料庫維持 <TMP>/repo with space's name/data/work-intelligence.sqlite。
 action Codex MCP 註冊 原未設定 WORK_INTELLIGENCE_DB（使用 checkout 內的資料庫），已寫入絕對路徑「<TMP>/repo with space's name/data/work-intelligence.sqlite」，實際使用的資料庫不變。
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Agent JSON 設定：~/.codex/hooks.json
+action 更新 Agent JSON 設定：~/.claude.json（備份：~/.claude.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
+action 加入 Claude Stop hook。
+action 加入 Claude PreCompact hook。
+action 加入 Claude PreToolUse hook。
+action 加入 Claude SessionStart（compact）hook。
+action 建立 Agent JSON 設定：~/.claude/settings.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
@@ -1924,16 +1705,11 @@ action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intellige
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 action 建立 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md
 action 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
-action 加入 Claude Stop hook。
-action 加入 Claude PreCompact hook。
-action 加入 Claude PreToolUse hook。
-action 加入 Claude SessionStart（compact）hook。
 action 加入 Codex PostToolUse hook。
 action 加入 Codex Stop hook。
 action 加入 Codex UserPromptSubmit hook。
 action 加入 Codex PreToolUse hook。
 action 加入 Codex SessionStart（compact）hook。
-action 更新 Agent JSON 設定：~/.claude/settings.json（備份：~/.claude/settings.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 建立 Agent JSON 設定：~/.codex/hooks.json
 action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 conflict Claude MCP 註冊（~/.claude.json）：這個 Agent 的另一個 checkout 項目使用的不是 App 目前的資料庫；整個 Agent 都不改由 App 管理，保留且拒絕修改。
@@ -1943,6 +1719,5 @@ mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill
 mutation Codex MCP 註冊
-mutation Agent JSON 設定
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄

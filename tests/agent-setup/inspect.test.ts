@@ -11,6 +11,7 @@ import {
   type AgentRegistrationInspection,
 } from "@work-intelligence/agent-setup";
 import { createFixture, readJson, removeFixtures, writeJson } from "./fixture.js";
+import { allConflicts } from "./conflicts.js";
 
 const SHIM = "/opt/Work Intelligence/bin/work-intelligence-launcher";
 
@@ -73,7 +74,7 @@ describe("inspectAgentRegistrations", () => {
       { code: "duplicate-registration", agent: "codex", kind: "hook", sources: ["manual", "plugin"] },
     ]);
     expect(plan.mutations.every((mutation) => !mutation.path.includes(".codex"))).toBe(true);
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
   });
 
   it("flags a desktop-managed registration beside a manual one", () => {
@@ -157,7 +158,7 @@ describe("inspectAgentRegistrations", () => {
 
     expect(inspection.unreadable).toEqual([]);
     expect(summary(inspection)).toContain("codex:mcp:manual");
-    expect(createAgentSetupPlan(fixture.options).conflicts).toEqual([]);
+    expect(allConflicts(createAgentSetupPlan(fixture.options))).toEqual([]);
   });
 
   it("reports files that exist but do not parse without claiming a registration", () => {
