@@ -521,7 +521,7 @@ export class ReportSynthesisService {
       from: existing.range_from,
       to: existing.range_to,
     });
-    return reportCalendarKey(serializeReportCalendar(instants)) === existing.calendar_key;
+    return instants !== undefined && reportCalendarKey(serializeReportCalendar(instants)) === existing.calendar_key;
   }
 
   private readSummary(summaryId: string): ReportSummaryRow | undefined {
@@ -872,6 +872,14 @@ export class ReportSynthesisService {
     const stored = storedCalendar(row);
     const timeZone = stored?.timeZone ?? readingZone(options.timeZone);
     const instants = stored ? [...stored.instants] : reportCalendarInstants(timeZone, row.period, range);
+    if (!instants) {
+      return {
+        outcome: "report_synthesis_retry_rejected",
+        requestId,
+        status: request.status,
+        reason: "The request's period is too early to have a calendar.",
+      };
+    }
     const nextId = retryRequestId(row.id);
     const retryKey = retryIdempotencyKey(row.id);
     return runImmediateSqlTransaction(this.db, (): RetryReportSynthesisRequestResult => {

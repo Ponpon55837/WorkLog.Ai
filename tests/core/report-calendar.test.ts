@@ -39,7 +39,7 @@ describe("the stored report calendar", () => {
   });
 
   it("lists the previous start, each day start, a day report's slots and the end, from zone rules", () => {
-    const taipei = reportCalendarInstants("Asia/Taipei", "day", { from: "2026-01-02", to: "2026-01-02" });
+    const taipei = reportCalendarInstants("Asia/Taipei", "day", { from: "2026-01-02", to: "2026-01-02" })!;
     expect(taipei).toEqual(
       [
         "2025-12-31T16:00:00.000Z",
@@ -54,34 +54,34 @@ describe("the stored report calendar", () => {
     );
     // Two names of one zone give one calendar; a zone whose rules differ on these dates gives another.
     const range = { from: "2026-03-01", to: "2026-03-31" };
-    expect(reportCalendarInstants("Asia/Calcutta", "month", range)).toEqual(
-      reportCalendarInstants("Asia/Kolkata", "month", range),
+    expect(reportCalendarInstants("Asia/Calcutta", "month", range)!).toEqual(
+      reportCalendarInstants("Asia/Kolkata", "month", range)!,
     );
-    expect(reportCalendarInstants("America/Denver", "month", range)).not.toEqual(
-      reportCalendarInstants("America/Phoenix", "month", range),
+    expect(reportCalendarInstants("America/Denver", "month", range)!).not.toEqual(
+      reportCalendarInstants("America/Phoenix", "month", range)!,
     );
-    expect(reportCalendarInstants("UTC", "week", { from: "2026-01-05", to: "2026-01-11" })).toHaveLength(9);
+    expect(reportCalendarInstants("UTC", "week", { from: "2026-01-05", to: "2026-01-11" })!).toHaveLength(9);
   });
 
   it("starts a slot at the first second its hour is reached, and at the next day when it never is", () => {
     // Santiago skipped 00:00 to 01:00 on 2026-09-06: the day starts at 01:00 local, the slots stay on their hours.
-    const santiago = reportCalendarInstants("America/Santiago", "day", { from: "2026-09-06", to: "2026-09-06" });
+    const santiago = reportCalendarInstants("America/Santiago", "day", { from: "2026-09-06", to: "2026-09-06" })!;
     expect(santiago[1]).toBe(at("2026-09-06T04:00:00.000Z"));
     expect(santiago[2]).toBe(at("2026-09-06T07:00:00.000Z"));
     // Samoa skipped all of 2011-12-30: that day has no hour, so every slot is the next day's start.
-    const samoa = reportCalendarInstants("Pacific/Apia", "day", { from: "2011-12-30", to: "2011-12-30" });
+    const samoa = reportCalendarInstants("Pacific/Apia", "day", { from: "2011-12-30", to: "2011-12-30" })!;
     expect(samoa.slice(2, 7)).toEqual(Array(5).fill(samoa[7]));
   });
 
   it("checks a stored text against its period and dates without zone rules", () => {
     const range = { from: "2026-01-02", to: "2026-01-02" };
-    const instants = reportCalendarInstants("Asia/Taipei", "day", range);
+    const instants = reportCalendarInstants("Asia/Taipei", "day", range)!;
     const text = serializeReportCalendar(instants);
     expect(reportCalendarIssue(text, "day", range)).toBeUndefined();
     expect(reportCalendarIssue("{", "day", range)).toBe("is not JSON");
     const week = { from: "2026-01-05", to: "2026-01-11" };
     expect(
-      reportCalendarIssue(serializeReportCalendar(reportCalendarInstants("UTC", "week", week)), "week", week),
+      reportCalendarIssue(serializeReportCalendar(reportCalendarInstants("UTC", "week", week)!), "week", week),
     ).toBeUndefined();
     expect(reportCalendarIssue(text, "week", week)).toBe("must be a list of 9 instants");
     expect(reportCalendarIssue(text, "day", { from: "2026-02-30", to: "2026-03-01" })).toBe("has no valid range");
@@ -105,7 +105,7 @@ describe("the stored report calendar", () => {
 
   it("reads a stored calendar back into its parts", () => {
     const day = { from: "2026-01-02", to: "2026-01-02" };
-    const instants = reportCalendarInstants("UTC", "day", day);
+    const instants = reportCalendarInstants("UTC", "day", day)!;
     expect(reportCalendarParts(instants, "day", day)).toEqual({
       previous: { from: "2026-01-01", to: "2026-01-01" },
       previousStart: at("2026-01-01T00:00:00.000Z"),
@@ -114,7 +114,7 @@ describe("the stored report calendar", () => {
       end: at("2026-01-03T00:00:00.000Z"),
     });
     const week = { from: "2026-01-05", to: "2026-01-11" };
-    const parts = reportCalendarParts(reportCalendarInstants("UTC", "week", week), "week", week);
+    const parts = reportCalendarParts(reportCalendarInstants("UTC", "week", week)!, "week", week);
     expect(parts.days).toHaveLength(7);
     expect(parts.slotStarts).toEqual([]);
     expect(storedCalendarRange("UTC", week, parts.days[0]!.start, parts.end)).toEqual({

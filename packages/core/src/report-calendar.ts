@@ -96,15 +96,22 @@ function hourStartIn(zone: string, date: string, hour: number, dayStart: number,
 }
 
 /**
- * The calendar of `range` in `zone`: one `dayStartIn` per day (pointwise, so a day's start never depends on how it was
- * reached) and one bisection per slot of a day report.
+ * The calendar of `range` (resolved in `zone`, so its own days all start) in `zone`: one `dayStartIn` per day
+ * (pointwise, so a day's start never depends on how it was reached) and one bisection per slot of a day report.
+ * Undefined when the previous period does not start at a timestamp: it would begin in or before the first day of
+ * year 0000.
  */
-export function reportCalendarInstants(zone: string, period: WorkReportPeriod, range: ReportCalendarRange): number[] {
-  const previous = previousReportRange(period, range);
+export function reportCalendarInstants(
+  zone: string,
+  period: WorkReportPeriod,
+  range: ReportCalendarRange,
+): number[] | undefined {
+  const previousStart = dayStartIn(zone, previousReportRange(period, range).from);
+  if (previousStart === undefined) return undefined;
   const starts = [...datesOf(range), addCalendarDays(range.to, 1)!].map((date) => Date.parse(dayStartIn(zone, date)!));
   const end = starts.pop()!;
   const slots = period === "day" ? SLOT_HOURS.map((hour) => hourStartIn(zone, range.from, hour, starts[0]!, end)) : [];
-  return [Date.parse(dayStartIn(zone, previous.from)!), ...starts, ...slots, end];
+  return [Date.parse(previousStart), ...starts, ...slots, end];
 }
 
 /** The one text a calendar is stored and exported as. */
