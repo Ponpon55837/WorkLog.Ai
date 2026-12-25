@@ -103,6 +103,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- An import now compares two copies of a Session by when its content last changed, so a link, attached evidence or a report on one computer no longer makes its copy beat a real edit made on the other. A content time that 1.7.x may have left behind is not used: the upgrade clears it where it is before the last touch, and an export file from an older version is read without it. A cleanup request item is no longer marked stale because its source Session was only linked or given evidence; a change of the start time alone does not mark it either.
+  匯入比較兩份工作紀錄時改看內容最後修改的時間，只在某台電腦建立連結、附加佐證或回報，不會再讓那份蓋掉另一台真正的修改。1.7 版可能漏更新的內容時間不採用：升級時，早於最後一次變動的內容時間會清掉；舊版匯出檔裡的內容時間不讀。整理請求的項目，不會再因為來源工作紀錄只是被連結或加了佐證而顯示過期；只改開始時間也不再算。
 - A Knowledge page section says its source needs a check when that source's content changed on this computer after the section was written, in every list and read. It no longer compares times, so a fast or slow clock on another computer, a link or a change of a file's source alone no longer decide it. A read token from before the upgrade is refused; read the page again. A focused read says which section it left out needs a check, and a save from it does not count that section as read.
   知識頁某一段的來源要不要核對，改看該來源在這台電腦上是否於這段寫成之後改過內容，所有清單與讀取一致。不再比時間，另一台電腦的時鐘偏快偏慢、只建立連結或只改檔案來源都不再影響判斷。升級前拿到的讀取憑證會被拒絕，重新讀取即可。聚焦讀取會指出沒顯示的段落裡哪些要核對，用那次讀取儲存不會把它當成看過。
 - The command menu says when the Session or Knowledge search failed or left out records too large to search, instead of "No matching items" (#582).

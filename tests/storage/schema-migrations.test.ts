@@ -244,6 +244,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (77, 'session-paths', 'fixture')",
   ).run();
+  // Migration 78 reads `sessions.content_updated_at`, which these stubs lack; content-time-upgrade.test.ts covers it.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (78, 'attention-seen-records', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 
@@ -1698,17 +1702,20 @@ describe("agent review knowledge items migration", () => {
       db.exec(`INSERT INTO evidence (id, session_id, project_id, kind, reference, captured_at)
         VALUES ('evidence-1', 'evidenced', 'project-1', 'test', 'ref', '2030-01-01T07:00:00.000Z')`);
 
+      // Held back, so that what migration 42 backfills is read before migration 78 clears the unreliable part of it.
+      db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (78, 'held', 'fixture')").run();
       applyRuntimeMigrations(db, { timeHashes: null });
 
-      const contentTimes = Object.fromEntries(
-        (
-          db.prepare("SELECT id, content_updated_at, updated_at FROM sessions").all() as Array<{
-            id: string;
-            content_updated_at: string;
-          }>
-        ).map((row) => [row.id, row.content_updated_at]),
-      );
-      expect(contentTimes).toEqual({
+      const read = () =>
+        Object.fromEntries(
+          (
+            db.prepare("SELECT id, content_updated_at FROM sessions").all() as Array<{
+              id: string;
+              content_updated_at: string;
+            }>
+          ).map((row) => [row.id, row.content_updated_at]),
+        );
+      expect(read()).toEqual({
         linked: "2030-01-01T03:00:00.000Z",
         edited: null,
         child: "2030-01-01T05:00:00.000Z",
@@ -1721,6 +1728,21 @@ describe("agent review knowledge items migration", () => {
       });
       expect(db.prepare("SELECT updated_at FROM sessions WHERE id = 'linked'").get()).toEqual({
         updated_at: "2030-01-01T05:00:00.000Z",
+      });
+
+      db.exec("DELETE FROM schema_migrations WHERE version = 78");
+      applyRuntimeMigrations(db, { timeHashes: null });
+      // A content time before the last touch is not the time of the content: the version is `updated_at` again.
+      expect(read()).toEqual({
+        linked: null,
+        edited: null,
+        child: "2030-01-01T05:00:00.000Z",
+        evidenced: null,
+        rewritten: null,
+        parent: null,
+        "started-child": "2030-01-01T13:00:00.000Z",
+        "evidence-voided": null,
+        "diagram-voided": null,
       });
     } finally {
       db.close();

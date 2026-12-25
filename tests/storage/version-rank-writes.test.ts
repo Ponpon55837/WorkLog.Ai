@@ -311,12 +311,19 @@ describe("every public write ranks the rows it changes above what they replace",
     const { store, root } = fixture;
     const sessionId = fixture.finalize(["Prune the pears"], ["Keep the nets"]);
     const other = fixture.finalize();
-    step(
-      fixture,
-      "metadata",
-      ["sessions"],
-      () => store.updateSessionMetadata({ sessionId, changedFiles: ["src/a.ts"] }),
-      { writesAgain: UNKEYED },
+    step(fixture, "metadata", ["sessions"], () =>
+      store.updateSessionMetadata({ sessionId, changedFiles: ["src/a.ts"] }),
+    );
+    step(fixture, "provenance", ["sessions"], () =>
+      store.updateSessionMetadata({
+        sessionId,
+        changedFiles: ["src/a.ts"],
+        changedFilesProvenance: [{ path: "src/a.ts", sources: ["git"] }],
+      }),
+    );
+    const unlisted = fixture.finalize([], [], [], { changedFiles: undefined });
+    step(fixture, "no files, confirmed", ["sessions"], () =>
+      store.updateSessionMetadata({ sessionId: unlisted, changedFiles: [], changedFilesMode: "replace" }),
     );
     step(fixture, "verification", ["sessions"], () =>
       store.updateSessionVerification(sessionId, { status: "failed", summary: "Fictional." }),
@@ -325,7 +332,8 @@ describe("every public write ranks the rows it changes above what they replace",
       store.updateSessionSummary({ sessionId, idempotencyKey: "summary", summary: "Another summary." }),
     );
     step(fixture, "title", ["sessions"], () => store.updateSessionTitle({ sessionId, title: "Another title" }));
-    step(fixture, "link", ["sessions"], () =>
+    // A link moves only the Session's `updated_at`, which is no version of it.
+    step(fixture, "link", [], () =>
       store.linkSessions({ sessionId, relatedSessionId: other, relation: "continues", linked: true }),
     );
     step(fixture, "review decision", ["session_decisions"], () =>
@@ -335,18 +343,13 @@ describe("every public write ranks the rows it changes above what they replace",
         reviewStatus: "confirmed",
       }),
     );
-    step(
-      fixture,
-      "git metadata",
-      ["sessions"],
-      () =>
-        store.updateSessionMetadata({
-          sessionId,
-          git: { commitSha: "0123456789abcdef0123456789abcdef01234567", branch: "main" },
-          startedAt: "2029-12-31T23:00:00.000Z",
-          completedAt: "2030-01-01T00:00:30.000Z",
-        }),
-      { writesAgain: UNKEYED },
+    step(fixture, "git metadata", ["sessions"], () =>
+      store.updateSessionMetadata({
+        sessionId,
+        git: { commitSha: "0123456789abcdef0123456789abcdef01234567", branch: "main" },
+        startedAt: "2029-12-31T23:00:00.000Z",
+        completedAt: "2030-01-01T00:00:30.000Z",
+      }),
     );
     const link = (linked: boolean) => () =>
       store.linkSessions({ sessionId, relatedSessionId: other, relation: "continues", linked });
@@ -527,6 +530,109 @@ describe("every public write ranks the rows it changes above what they replace",
   });
 });
 
+describe("a write beside a Session", () => {
+  it("moves updated_at and leaves the version where it was", () => {
+    const fixture = setup();
+    const { store, db, root } = fixture;
+    const sessionId = fixture.finalize();
+    const other = fixture.finalize();
+    const rule = fixture.record("Fictional rule");
+    const times = () =>
+      db.prepare("SELECT updated_at, content_updated_at FROM sessions WHERE id = ?").get(sessionId) as {
+        updated_at: string;
+        content_updated_at: string;
+      };
+    const reference = "pnpm test";
+    const evidence = () => ({ sessionId, kind: "test" as const, reference, summary: "Fictional." });
+    const evidenceId = () =>
+      (db.prepare("SELECT id FROM evidence WHERE session_id = ?").get(sessionId) as { id: string }).id;
+    const diagram = {
+      sessionId,
+      idempotencyKey: "flow",
+      title: "Flow",
+      kind: "architecture" as const,
+      formatVersion: 1 as const,
+      source: JSON.stringify({ version: 1, nodes: [{ id: "entry", label: "Entry" }] }),
+    };
+    const diagramId = () =>
+      (db.prepare("SELECT id FROM session_diagrams WHERE session_id = ?").get(sessionId) as { id: string }).id;
+    const link = (linked: boolean) =>
+      store.linkSessions({ sessionId: other, relatedSessionId: sessionId, relation: "related", linked });
+    const writes: Array<[string, () => { outcome: string }]> = [
+      ["link", () => link(true)],
+      ["unlink", () => link(false)],
+      ["evidence", () => store.attachEvidence(evidence())],
+      ["void evidence", () => store.setEvidenceVoid({ evidenceId: evidenceId(), voided: true, reason: "Fictional." })],
+      ["restore evidence", () => store.setEvidenceVoid({ evidenceId: evidenceId(), voided: false })],
+      ["report", () => store.updateSessionMetadata({ sessionId, appliedKnowledgeIds: [rule] })],
+      [
+        "finalize that continues it",
+        () =>
+          store.finalizeSession({
+            projectRoot: root,
+            idempotencyKey: fixture.key(),
+            title: "Later",
+            summary: "Fictional.",
+            parentSessionId: sessionId,
+          }),
+      ],
+    ];
+    store.attachDiagram(diagram);
+    writes.push([
+      "void diagram",
+      () => store.setDiagramVoid({ diagramId: diagramId(), voided: true, reason: "Fictional." }),
+    ]);
+    for (const [name, write] of writes) {
+      const before = times();
+      tick();
+      write();
+      const after = times();
+      expect({ name, moved: after.updated_at > before.updated_at, content: after.content_updated_at }).toEqual({
+        name,
+        moved: true,
+        content: before.content_updated_at,
+      });
+    }
+  });
+});
+
+describe("a decision that leaves the list on both computers", () => {
+  it.each(IMPORT_PATHS)("leaves at the version of the list, not at a later link (%s path)", (path) => {
+    const fixture = setup();
+    const { store, db, root, projectId } = fixture;
+    const sessionId = fixture.finalize([], ["Keep the nets"]);
+    const other = fixture.finalize();
+    const second = new WorkIntelligenceStore(":memory:");
+    stores.push(second);
+    const secondDb = (second as unknown as { db: DatabaseSync }).db;
+    const options = { strategy: "newer-wins" as const };
+    importThrough(path, second, store.exportProjectData({ type: "all" }), options);
+    second.updateProject(projectId, { status: "tracked" });
+    tick();
+    const decisionId = second.getSessionDetail(sessionId)!.decisions![0]!.id;
+    expectOutcome(
+      second.reviewSessionDecision({ decisionId, projectRoot: root, reviewStatus: "confirmed" }),
+      "session_decision_reviewed",
+    );
+    tick();
+    store.updateSessionWorkSummary({
+      sessionId,
+      idempotencyKey: "new-list",
+      mode: "patch",
+      workSummary: { decisions: [{ text: "Fold the nets", origin: "agent_autonomous" }] },
+    });
+    tick();
+    store.linkSessions({ sessionId, relatedSessionId: other, relation: "related", linked: true });
+    const [here, there] = [store, second].map((side) => side.exportProjectData({ type: "all" }));
+    importThrough(path, store, there!, options);
+    importThrough(path, second, here!, options);
+    const rows = (side: DatabaseSync) =>
+      side.prepare("SELECT id, text, position, retired_at, review_status FROM session_decisions ORDER BY id").all();
+    expect(rows(db)).toEqual(rows(secondDb));
+    expect(rows(db)).toContainEqual(expect.objectContaining({ id: decisionId, retired_at: expect.any(String) }));
+  });
+});
+
 describe("the remaining public writes", () => {
   it("candidates: cancel a request and decide a candidate", () => {
     const fixture = setup();
@@ -652,21 +758,14 @@ describe("the remaining public writes", () => {
     step(fixture, "read backfill", ["metadata_backfill_requests"], () =>
       store.getMetadataBackfillContext({ requestId: backfill }),
     );
-    step(
-      fixture,
-      "apply backfill",
-      ["sessions"],
-      () =>
-        expectOutcome(
-          store.applyMetadataBackfill({
-            requestId: backfill,
-            updates: [
-              { sessionId, changedFiles: ["src/a.ts"], verification: { status: "passed", summary: "Checked." } },
-            ],
-          }),
-          "backfill_applied",
-        ),
-      { writesAgain: UNKEYED },
+    step(fixture, "apply backfill", ["sessions"], () =>
+      expectOutcome(
+        store.applyMetadataBackfill({
+          requestId: backfill,
+          updates: [{ sessionId, changedFiles: ["src/a.ts"], verification: { status: "passed", summary: "Checked." } }],
+        }),
+        "backfill_applied",
+      ),
     );
     const report = expectOutcome(
       store.createReportSynthesisRequest({ period: "day", date: "2030-01-01", projectId, idempotencyKey: "report" }),

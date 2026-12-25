@@ -17,6 +17,7 @@ import {
 } from "./outstanding-item-membership.js";
 import { hydrateRow } from "./project-data-spill.js";
 import type { SessionLists } from "./project-data-stored-lists.js";
+import { versionRank } from "./version-rank.js";
 
 /**
  * A Session's item rows stand for one list, so an import does not merge them row by row: the rows of both machines are
@@ -180,7 +181,8 @@ function settleShared(
 
 function createdItem(session: ProjectDataRow, id: string, position: number, text: string) {
   const createdAt = String(session.created_at);
-  const updatedAt = String(session.updated_at ?? session.created_at);
+  // The version of the Session, so both computers date the same item alike whatever was linked to it since.
+  const updatedAt = new Date(versionRank("sessions", session)!).toISOString();
   const empty = (table: "outstanding_items" | "outstanding_item_events") =>
     Object.fromEntries(projectDataExportTableColumns[table].map((column) => [column, null]));
   return {

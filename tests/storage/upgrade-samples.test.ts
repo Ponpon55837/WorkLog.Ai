@@ -64,6 +64,8 @@ const REWRITTEN_COLUMNS = [
   "knowledge_pages.covered_through_completed_at",
   // Migration 78 lands every page's sections (`knowledge-page-source-marks.ts`).
   "knowledge_pages.source_marks_json",
+  // Migration 78 clears a content time before `updated_at`; only samples from schema 42 on hold the column.
+  "sessions.content_updated_at",
 ];
 /** Columns a later migration dropped (56: `is_current`, read into replacement records). */
 const DROPPED_COLUMNS = ["report_summaries.is_current"];
@@ -336,6 +338,17 @@ describe("upgrading committed samples", () => {
           }
         }
       });
+
+      if (fixture.fingerprint.sessions?.columns.includes("content_updated_at")) {
+        const contentTimes = (path: string, value: string) =>
+          withDatabase(path, (db) => db.prepare(`SELECT id, ${value} AS content FROM sessions ORDER BY id`).all());
+        expect(contentTimes(location.databasePath, "content_updated_at")).toEqual(
+          contentTimes(
+            join(location.backupDirectory, backups[0]!),
+            "CASE WHEN content_updated_at >= updated_at THEN content_updated_at END",
+          ),
+        );
+      }
 
       // Migration 72 (#659): every written page holds a position, the save time where the release stored none.
       withDatabase(location.databasePath, (db) => {

@@ -82,7 +82,13 @@ import {
   type PriorConfirmation,
 } from "./knowledge-service.js";
 import { MIGRATION_77_SESSION_CLASSES } from "./schema-migrations.js";
-import { VERSION_TIME_FIELDS, versionRank } from "./version-rank.js";
+import {
+  SESSION_UNCOMPARED_COLUMNS,
+  VERSION_TIME_FIELDS,
+  versionColumns,
+  versionRank,
+  versionTimeValue,
+} from "./version-rank.js";
 import {
   applyRequestEffects,
   completeFileRequests,
@@ -182,8 +188,8 @@ const MAX_CONFLICT_ID_LENGTH = 200;
 
 /** Columns an import never compares: each side derives or chooses its own. Exported for tests: @internal test-only. */
 export const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
-  // Each machine masks and backfills its own; an update takes the imported time and the larger count.
-  sessions: ["redaction_count", "content_updated_at"],
+  // An update still takes the imported updated_at, and the larger count.
+  sessions: SESSION_UNCOMPARED_COLUMNS,
   // A copy without one (submitted before schema 33) is the same candidate.
   knowledge_candidates: ["overlaps_json"],
   // The convention is the user's choice on this machine; a copy from another machine never changes what Agents are shown.
@@ -195,6 +201,12 @@ export const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly str
 function keptLocalFields(table: ProjectDataTable): readonly string[] {
   return table === "sessions" ? [] : (LOCAL_DERIVED_FIELDS[table] ?? []);
 }
+
+/**
+ * The first schema whose `content_updated_at` is the time of the content wherever it is not NULL (migration 78). A file
+ * from before it may hold an earlier one (1.7.x did not move it for every edit), so the column is read as absent.
+ */
+const CONTENT_TIME_SCHEMA_VERSION = 78;
 
 /** Local-only columns: never exported, never part of the plan or digest. An added row takes this machine's value. */
 const LOCAL_RECEIPT_COLUMNS: Partial<Record<ProjectDataTable, { column: string; value: string }>> = {
@@ -363,7 +375,7 @@ export function plannerColumns(table: ProjectDataTable): ReadonlySet<string> {
   if (!columns) {
     const listed = [
       ...(UNIQUE_FIELDS[table] ?? []).flat(),
-      ...(VERSION_TIME_FIELDS[table] ?? []),
+      ...versionColumns(table),
       ...(IMMUTABLE_PARENT_COLUMNS[table] ?? []),
       ...(PATH_COLUMNS[table] ?? []),
       ...(EXTRA_PLANNER_COLUMNS[table] ?? []),
@@ -1032,6 +1044,8 @@ function sameComparableColumns(
     const leftValue = projectDataColumnValue(table, left, column);
     const rightValue = projectDataColumnValue(table, right, column);
     if (derived?.includes(column) || sameColumnValue(table, column, leftValue, rightValue)) continue;
+    // A copy without a content time says nothing about the content.
+    if (table === "sessions" && column === "content_updated_at" && !(leftValue && rightValue)) continue;
     // Windows paths are case-insensitive: a stored root is lowercase while a handoff path keeps its case.
     if (
       paths?.includes(column) &&
@@ -2457,6 +2471,12 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
   const sourceRootPaths = new Map(
     selectedBundle.tables.projects.map((project) => [String(project.id), String(project.root_path)]),
   );
+  // Before anything is planned, digested or written from a Session row.
+  if (input.bundle.schemaVersion < CONTENT_TIME_SCHEMA_VERSION)
+    selectedBundle.tables.sessions = selectedBundle.tables.sessions.map((row) => ({
+      ...row,
+      content_updated_at: null,
+    }));
   normalizeLegacyCleanupRows(selectedBundle.tables);
   completeFileRequests(selectedBundle.tables);
   // Before anything read from this database, so the count is the same for every machine that reads the file.
@@ -3292,7 +3312,7 @@ function localVersion(table: ProjectDataTable, row: ProjectDataRow | undefined):
   if (!row) return undefined;
   const fields = VERSION_TIME_FIELDS[table] ?? [];
   const extra = table === "outstanding_cleanup_request_items" ? ["examined_submission_id"] : [];
-  return JSON.stringify([...fields, ...extra].map((field) => row[field] ?? null));
+  return JSON.stringify([...fields, ...extra].map((field) => versionTimeValue(row, field)));
 }
 
 function planDigestEntries(

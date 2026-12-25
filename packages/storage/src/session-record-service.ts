@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { nowIso } from "@work-intelligence/shared";
-import { listTextOf, privateSelectionFieldOf } from "@work-intelligence/core";
+import { listTextOf, privateSelectionFieldOf, PROJECT_DATA_EXPORT_COLUMNS } from "@work-intelligence/core";
 import type {
   ChangedFileChange,
   InvalidLinkCode,
@@ -155,6 +155,7 @@ import { throughIndex } from "./database-schema.js";
 import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { SESSION_PART_SQL } from "./query/session-parts.js";
 import { refusal } from "./policy-helper.js";
+import { SESSION_UNCOMPARED_COLUMNS } from "./version-rank.js";
 
 /** The commit the record holds, when the request sends a prefix of it (or all of it). */
 function heldPrefix(input: UpdateSessionMetadataInput, commitSha: string | null): CommitOid | undefined {
@@ -240,6 +241,10 @@ function stillThere<T>(value: T | undefined): T {
 type TextWriteSource = Exclude<OutstandingItemEventSource, "migration">;
 const prefixed = (prefix: string, tags: readonly UnpairedTags[]): UnpairedTags[] =>
   tags.map((tag) => ({ ...tag, path: tag.path ? `${prefix}.${tag.path}` : prefix }));
+/** What another computer compares of a Session, less the version time itself. */
+const SESSION_CONTENT_COLUMNS = PROJECT_DATA_EXPORT_COLUMNS.sessions.filter(
+  (column) => column !== "content_updated_at" && !(SESSION_UNCOMPARED_COLUMNS as readonly string[]).includes(column),
+) as readonly (keyof SessionRow)[];
 const WORK_SUMMARY_KEYS = ["outcomes", "scope", "decisions", "verification", "nextSteps"] as const;
 
 /** The text each section a work summary request sends will hold, by field. */
@@ -277,6 +282,14 @@ function printedSelection(selection: PrivateSelection | undefined, fallback?: Pr
  */
 export function completes(prev: VerificationSummary | undefined, next: VerificationSummary | undefined): boolean {
   return prev?.status === "in_progress" && next?.status !== "in_progress";
+}
+
+/**
+ * Whether a write changed what another computer would compare: `content(row') != content(row)` over the exported columns,
+ * so a column added to the export is covered without being named here.
+ */
+function contentDiffers(before: SessionRow, after: SessionRow): boolean {
+  return SESSION_CONTENT_COLUMNS.some((column) => (before[column] ?? null) !== (after[column] ?? null));
 }
 
 /** The one statement that writes G = (commit, branch, checkout). */
@@ -898,14 +911,10 @@ export class SessionRecordService {
         );
       }
       const feedback = this.dependencies.applyKnowledgeFeedback(project.id, input.sessionId, nextCompletedAt, input);
-      const contentChanged =
-        JSON.stringify(normalizedChangedFiles.files) !== JSON.stringify(current.changedFiles) ||
-        JSON.stringify(changedFileChanges) !== JSON.stringify(current.changedFileChanges) ||
-        (verificationWrite !== undefined && !verificationWrite.unchanged) ||
-        nextCompletedAt !== current.completedAt ||
-        (nextStartedAt !== undefined && nextStartedAt !== current.startedAt) ||
-        gitChanged;
-      this.touchSession(input.sessionId, updatedAt, { content: contentChanged });
+      const stored = this.db
+        .prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`)
+        .get(input.sessionId) as SessionRow;
+      this.touchSession(input.sessionId, updatedAt, { content: contentDiffers(held, stored) });
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
       // Read back inside: a write that is reported as failed leaves nothing behind.
       const session = this.dependencies.getSessionById(input.sessionId);

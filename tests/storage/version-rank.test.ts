@@ -6,7 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataRow } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { advancedAtSql, VERSION_TIME_FIELDS, versionRank } from "../../packages/storage/src/version-rank.js";
+import {
+  advancedAtSql,
+  VERSION_TIME_FIELDS,
+  versionColumns,
+  versionRank,
+} from "../../packages/storage/src/version-rank.js";
 import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { RANKED_TABLES } from "../helpers/version-rank.js";
 
@@ -84,8 +89,10 @@ function finalize(m: Machine, key: string, extra: { completedAt?: string; nextSt
 function advance(table: (typeof RANKED_TABLES)[number], values: (string | null)[]): string {
   const db = new DatabaseSync(":memory:");
   const fields = VERSION_TIME_FIELDS[table]!;
-  db.exec(`CREATE TABLE ${table} (${fields.join(" TEXT, ")} TEXT)`);
-  db.prepare(`INSERT INTO ${table} VALUES (${fields.map(() => "?").join(", ")})`).run(...values);
+  // A Session's content time is read from `updated_at` while it is NULL.
+  const others = table === "sessions" ? ", updated_at TEXT" : "";
+  db.exec(`CREATE TABLE ${table} (${fields.join(" TEXT, ")} TEXT${others})`);
+  db.prepare(`INSERT INTO ${table} (${fields.join(", ")}) VALUES (${fields.map(() => "?").join(", ")})`).run(...values);
   const row = db
     .prepare(`UPDATE ${table} SET ${fields[0]} = ${advancedAtSql(table)} RETURNING ${fields[0]} AS value`)
     .get(NOW) as { value: string };
@@ -149,5 +156,24 @@ describe("a corrected completion time", () => {
     for (const m of [a, b]) {
       expect(() => m.store.getReport({ language: "zh-TW", projectId: m.projectId, period: "day" })).not.toThrow();
     }
+  });
+});
+
+describe("a version time that is not stored yet", () => {
+  const row = { created_at: "2030-01-01T00:00:00.000Z", updated_at: "2030-01-02T00:00:00.000Z", voided_at: null };
+
+  it("reads a Session's content time from updated_at only while it is empty", () => {
+    const at = (value: string) => Date.parse(value);
+    expect(versionRank("sessions", { ...row, content_updated_at: null })).toBe(at(row.updated_at));
+    expect(versionRank("sessions", row)).toBe(at(row.updated_at));
+    expect(versionRank("sessions", { ...row, content_updated_at: "2030-01-01T12:00:00.000Z" })).toBe(
+      at("2030-01-01T12:00:00.000Z"),
+    );
+  });
+
+  it("names every column a caller has to select", () => {
+    expect(versionColumns("sessions")).toEqual(["created_at", "content_updated_at", "updated_at", "voided_at"]);
+    for (const table of RANKED_TABLES.filter((name) => name !== "sessions"))
+      expect(versionColumns(table)).toEqual(VERSION_TIME_FIELDS[table]);
   });
 });
