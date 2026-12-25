@@ -298,3 +298,22 @@ describe("taking over a checkout registration with another unit in conflict", ()
     expect(plan.adopted).toEqual([]);
   });
 });
+
+describe("a preview that no longer describes this run", () => {
+  it("is refused when only a conflict of the whole run appeared", () => {
+    const fixture = createFixture();
+    const plan = createAgentSetupPlan(fixture.options);
+    expect(isPlanCurrent(plan, fixture.options)).toBe(true);
+    rmSync(join(fixture.options.repositoryRoot, "apps", "mcp", "dist", "finalize-reminder.js"));
+
+    expect(isPlanCurrent(plan, fixture.options)).toBe(false);
+  });
+
+  it("is refused when only what would be written changed", () => {
+    const fixture = createFixture();
+    const plan = createAgentSetupPlan(fixture.options);
+    write(fixture.paths.skillSource, "# Work Intelligence\n\nA newer skill.\n");
+
+    expect(isPlanCurrent(plan, fixture.options)).toBe(false);
+  });
+});
