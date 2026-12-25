@@ -95,6 +95,7 @@ interface Params {
   codexKeysChanged: { keys: readonly string[] };
   codexKeysChangedKept: { keys: readonly string[] };
   fileNotJsonObject: { path: string };
+  folderNotWritable: { path: string };
   lossyEncoding: { path: string };
   lossyDuplicateKey: { path: string };
   lossyNumber: { path: string };
@@ -566,6 +567,10 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
     "zh-TW": ({ keys }) => `Codex config.toml 的 ${keys.join("、")} 已在設定後被修改；保留且不解除安裝。`,
     "en-US": ({ keys }) =>
       `${keys.join(", ")} in Codex config.toml was modified after setup; kept as is and not uninstalled.`,
+  },
+  folderNotWritable: {
+    "zh-TW": ({ path }) => `資料夾 ${path} 無法寫入；其中的項目保留原樣。請開放寫入權限。`,
+    "en-US": ({ path }) => `The folder ${path} cannot be written, so what is in it is kept as is. Allow writing to it.`,
   },
   lossyEncoding: {
     "zh-TW": ({ path }) => `${path} 含有不是 UTF-8 的位元組，改寫會讓它們失真；整個檔案保留原樣。請改存成 UTF-8。`,

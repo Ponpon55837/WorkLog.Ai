@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  accessSync,
   chmodSync,
   closeSync,
+  constants,
   existsSync,
   fsyncSync,
   linkSync,
@@ -11,10 +13,11 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  rmdirSync,
   unlinkSync,
   writeSync,
 } from "node:fs";
-import { dirname, posix, win32 } from "node:path";
+import { dirname, join, posix, win32 } from "node:path";
 import { SETUP_TEXT } from "./setup-text.js";
 import type { ReadFileResult } from "./types.js";
 
@@ -211,6 +214,31 @@ export function writeExclusiveAtomically(path: string, bytes: Buffer): void {
     throw error;
   }
   syncDirectory(dirname(path));
+}
+
+/** Windows `access` ignores ACLs, so there the only answer is to create something and take it away again. */
+function probeCreate(folder: string, asFolder: boolean): void {
+  const probe = join(folder, `.work-intelligence.probe-${randomUUID()}`);
+  if (asFolder) {
+    mkdirSync(probe);
+    rmdirSync(probe);
+  } else {
+    closeSync(openSync(probe, "wx"));
+    rmSync(probe, { force: true });
+  }
+}
+
+/** Whether a file can be written in `folder`, or `folder` itself created under its closest existing ancestor. */
+export function isFolderWritable(folder: string): boolean {
+  let existing = folder;
+  while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
+  try {
+    if (process.platform === "win32") probeCreate(existing, existing !== folder);
+    else accessSync(existing, constants.W_OK | constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function ensureDirectory(path: string, createdDirectories: Set<string>): void {

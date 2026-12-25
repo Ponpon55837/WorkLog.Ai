@@ -1,0 +1,61 @@
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { userInfo } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { applyAgentSetupPlan, createAgentSetupPlan, keptUnits } from "@work-intelligence/agent-setup";
+import { createFixture, removeFixtures } from "./fixture.js";
+
+const locked: string[] = [];
+
+/** Permission bits say nothing on Windows, where an ACL entry that denies creating does. */
+function lock(folder: string): void {
+  if (process.platform === "win32") {
+    execFileSync("icacls", [folder, "/deny", `${userInfo().username}:(WD,AD)`], { stdio: "ignore" });
+  } else chmodSync(folder, 0o555);
+  locked.push(folder);
+}
+
+afterEach(() => {
+  for (const folder of locked.splice(0)) {
+    if (process.platform === "win32") {
+      execFileSync("icacls", [folder, "/remove:d", userInfo().username], { stdio: "ignore" });
+    } else chmodSync(folder, 0o755);
+  }
+  removeFixtures();
+});
+
+// Root writes into any folder, so there is nothing to see.
+describe.skipIf(process.getuid?.() === 0)("a folder that cannot be written", () => {
+  it.each([
+    [".claude", ["claudeSkill", "claude-code"]],
+    [".codex", ["codexLegacySkill", "codex"]],
+    [".agents", ["codexSkill"]],
+  ])("holds back only the units inside %s", (name, units) => {
+    const fixture = createFixture();
+    const folder = join(fixture.options.homeDirectory, name);
+    mkdirSync(folder, { recursive: true });
+    lock(folder);
+
+    const plan = createAgentSetupPlan(fixture.options);
+
+    expect(plan.conflicts).toEqual([]);
+    expect(keptUnits(plan).map((unit) => unit.id)).toEqual(units);
+    expect(keptUnits(plan)[0]!.conflicts.join()).toContain("無法寫入");
+    expect(applyAgentSetupPlan(plan).applied).toBe(true);
+    expect(existsSync(fixture.paths.manifest)).toBe(true);
+  });
+
+  it("holds back a removal too", () => {
+    const fixture = createFixture();
+    expect(applyAgentSetupPlan(createAgentSetupPlan(fixture.options)).applied).toBe(true);
+    const folder = join(fixture.options.homeDirectory, ".agents", "skills", "work-intelligence");
+    lock(folder);
+
+    const removal = createAgentSetupPlan(fixture.options, "uninstall");
+
+    expect(keptUnits(removal).map((unit) => unit.id)).toEqual(["codexSkill"]);
+    expect(applyAgentSetupPlan(removal).applied).toBe(true);
+    rmSync(fixture.paths.codexConfig, { force: true });
+  });
+});
