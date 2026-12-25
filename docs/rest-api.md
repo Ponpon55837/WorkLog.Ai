@@ -417,6 +417,8 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 總覽 URL 使用 attentionProject、attentionKind、attentionPage、attentionSize。Knowledge 的來源深連結為 `/knowledge/list?project=<id>&knowledge=<id>`，知識頁使用 knowledgePage，補填頁 `/projects/backfill?project=<id>&backfillRequest=<id>`；整理請求不再出現在提醒中（cleanupRequest 只用於整理側面板）。尚未加入稍後、不顯示或一般解除提醒的寫入 API。
 
+報告頁的網址是 `/reports/<章節>`（`overview`、`work`、`trend`、`risks`、`raw`、`evidence`），查詢參數 `period`、`date`、`from`、`to`、`project`；沒有章節時寬畫面顯示總覽、窄畫面顯示章節清單。歷程頁網址另外接受 `verification`（值與 Sessions 清單的 `verification` 參數相同）。
+
 ### 相關工作提示
 
 `GET /api/sessions/:sessionId/related` 為唯讀端點；未知 query 被拒絕。限記錄中專案、未作廢來源、已確認且 1–20 個檔案。缺失／停用／作廢來源回傳 `state: unavailable` 與 `reason: source_unavailable`，不洩漏標題。其他 reason 為 `files_unconfirmed`／`no_files`／`too_many_files`。
