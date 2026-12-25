@@ -21,6 +21,8 @@ export interface AgentCardView {
   readonly duplicateOldHook?: true;
   readonly projectHooksNote?: true;
   readonly pluginHooksDuplicate?: true;
+  /** The Agent now reads another folder than the one the last setup wrote; the preview says the same. */
+  readonly movedNotice?: string;
   readonly checkoutDisplay?: string;
   readonly checkoutMissing: boolean;
   readonly detected: boolean;
