@@ -1,0 +1,416 @@
+## zh-TW(相對 d051df6c 新增或改過)
+common.monthDay	{month} 月 {day} 日
+common.yearMonthDay	{year} 年 {month} 月 {day} 日
+labels.explicitlyAuthorizedHandoffsCanBe	明確授權；可讀取交接檔並保存工作紀錄。
+labels.metadataBackfillRequests	補資料請求
+labels.notAuthorizedEveryIngestIs	尚未加入記錄，這個專案的內容一律不讀、不記錄。
+labels.dataTable.metadataBackfillRequests	補資料請求
+layout.skipToContent	跳到內容
+projects.aMetadataBackfillRequestIs	已有待處理的補資料請求；請在目前的 Agent 對話中處理。
+projects.askAgentToBackfillMetadata	請 Agent 補上缺的資料
+projects.cancelThisMetadataBackfill	取消這批補資料？
+projects.couldNotApplyTheHandoff	套用交接檔匯入失敗。
+projects.couldNotBuildTheHandoff	無法建立交接檔匯入預覽。
+projects.couldNotCancelTheMetadata	取消補資料失敗。
+projects.couldNotCreateTheMetadata	建立補資料請求失敗。
+projects.couldNotLoadTheMetadata	無法載入補資料請求狀態。
+projects.couldNotLoadTheSession	無法載入待補的工作。
+projects.couldNotScanMetadataGaps	無法找出缺的資料。
+projects.dataBackup	備份與還原
+projects.deletionHappensOnlyAfterA	備份成功後才會刪除。這份刪除前備份仍含有這個專案的資料，和手動備份分開計算份數，只會被之後刪除專案前的備份輪替掉；也可以在「備份與還原」自行刪除。這會移除「{name}」的工作、交接檔、事件、佐證、知識、候選、稽核記錄與搜尋資料；其他專案共用且引用這些工作的報告或整理請求也會一併移除。專案資料夾與原始檔案不會被刪除。
+projects.everyTrackedSessionHasThe	所有已加入專案的工作都有必要的資料。
+projects.existingSessionDataIsNot	既有的工作資料不會被刪除。
+projects.exportAllData	匯出整個資料庫
+projects.exportScope	範圍
+projects.fileMetadataNotRead	還沒讀取檔案資訊
+projects.filesHandoffSnapshots	· {changedFilesCount} 個檔案 · {rawSnapshotCount} 份交接檔副本
+projects.folderAutomaticBackupsAreKept	資料夾；每類備份各自計算份數：自動備份與匯入前備份各最多 {automaticBackupKeep} 份，手動備份與刪除專案前備份各最多 {backupKeep} 份，刪除工作前與升級前備份各有固定份數。共 {length} 份，總大小 {value}。
+projects.folderNotOnThisComputerHint	從別台電腦匯入的專案常見，閱讀工作與知識不受影響；要在編輯器開啟檔案時，再重新指定位置。
+projects.goToBackupManagement	前往備份與還原
+projects.importHistoryReplacedLocal	依工作摘要取代的本機決策或未結項：{value}
+projects.handoffFolderNotFound	找不到交接檔資料夾
+projects.handoffImport	匯入舊紀錄
+projects.handoffImportPreviewList	交接檔匯入預覽清單
+projects.handoffImportProjectList	交接檔匯入專案清單
+projects.importedHandoffsSkippedFailed	已匯入 {length} 個交接檔；略過 {length2} 個，失敗 {length3} 個。
+projects.keepsOnlyTheTimeProject	只記時間、專案編號與筆數，不留內容。
+projects.lastWritten	最後存入
+projects.makeSureTheApiServer	確認伺服器沒有在執行，也關閉會啟動連線程式的 Codex／Claude 對話。
+projects.metadataBackfill	補上缺的資料
+projects.metadataBackfillCancelledExistingSession	已取消這批補資料；既有的工作資料仍然保留。
+projects.metadataBackfillList	缺資料的工作清單
+projects.naturalLanguageMetadataBackfillInstruction	已複製給 Agent 的補資料說明。
+projects.noFileMetadataFoundYet	尚未找到檔案資訊
+projects.onceTrackedTheAgentCan	切換後，Agent 可以在這個專案讀取交接檔、Git／worktree 與原始碼並保存工作紀錄。其他狀態會安靜略過所有讀取。
+projects.onlyDocumentsExplicitlyMarkedComplete	只有明確標示完成的文件可匯入；受阻、待處理、僅規劃與缺少完成狀態的文件會列出原因，但不會變成工作紀錄。
+projects.onlyTrackedProjectsCanPreview	只有「記錄中」的專案可以預覽與匯入交接檔。
+projects.pastHandoffImportPreview	舊交接檔匯入預覽
+projects.pasteTheInstructionBelowInto	把下面這段文字貼到目前的 Codex 或 Claude 對話。Agent 會取得待補清單、檢查已加入專案的工作資料夾與交接檔，只寫回確認過的資料。
+projects.pathRemappingAppliedProjectsHandoffs	已套用路徑轉換：專案 {remappedProjectCount} 個、交接檔 {remappedSnapshotCount} 個。
+projects.pleaseProcessTheMetadataGaps	請處理我剛在 Work Intelligence 找到的缺資料。
+projects.previewHandoffs	找找看有沒有
+projects.resultsReachedTheDisplayLimit	結果已達顯示上限，其餘工作會由 Agent 分頁檢查。
+projects.scanMetadataGaps	看看缺哪些
+projects.sessionsThatNeedBackfill	缺資料的工作
+projects.theAgentFinishedTheMetadata	Agent 已補完資料。
+projects.theMetadataBackfillDidNot	補資料沒有完成。
+projects.theScanReadsOnlySession	掃描只讀取這台電腦資料庫裡已保存的工作紀錄，不會讀取專案檔案。
+projects.thisMetadataBackfillCannotBe	這批補資料目前無法取消。
+projects.thisMetadataBackfillDidNot	這批資料還沒補完。重新掃描後，若仍有缺少即可建立新的請求。
+projects.thisMetadataBackfillDidNotFinishCreateA	這批資料還沒補完，可以重新建立請求後再請 Agent 處理。
+projects.thisMetadataBackfillIsComplete	這批資料已經補完。重新掃描後，若仍有缺少會建立新的請求。
+projects.thisProjectIsBeingTracked	這個專案目前正在記錄。更改位置會改變 Agent 可讀取的資料夾範圍，並同步更新已保存交接檔的來源路徑。
+projects.whenASessionRecordsA	{value} · 工作記錄了提交時，會連到這個儲存庫上的 提交頁面。
+projects.importMergeHint	只新增這台電腦沒有的資料，不覆寫既有資料，也不改變既有專案的記錄狀態；匯入資料較新的列會列為衝突。只有工作的決策例外：本機決策與工作摘要記錄的決策不一致時，會換成摘要記錄的決策。新專案若保留原始路徑，會以暫停狀態匯入。
+projects.autoRemappedRoots	{count} 個專案已在這台電腦上，沿用本機路徑（交接檔 {snapshots} 個）。
+projects.staleDecisionsReplaced	{count} 筆本機的決策或未結項不在匯入後的工作摘要裡，以摘要為準。
+projects.conventionsWithdrawnOnImport	{count} 筆專案慣例不會保留（超過每個專案 5 筆上限、已封存、需要複查，或匯入的版本改了標題或內文），會以一般知識匯入。
+projects.knowledgeSessionClearedOnImport	{count} 筆知識引用了其他專案或不存在的工作（1.4 到 1.7.x 的資料），只移除這個引用（最後確認的工作會連同確認時間一起移除），知識照常匯入，與升級到 1.8 時相同。
+projects.metadataBackfillRequestCreated	已建立補資料請求。
+projects.purposeRestoreBody	用「匯出整個資料庫」取得 .sqlite 快照。還原會整份取代目前的資料，不能只挑部分專案。
+projects.jsonExportNotEncrypted	匯出檔沒有加密，請用可信任的方式帶到另一台電腦。
+projects.importMergesData	先預覽會改到什麼，確認後才寫入。新匯入的專案會先暫停記錄。
+projects.chooseFile	選擇檔案…
+projects.advancedRestoreWithCommand	用指令還原，或搬到新電腦
+status.agentObservationLocation	連線紀錄
+status.compatibilitySkill	舊版相容的使用說明
+status.globalHook	完成時提醒
+status.mcpRegistration	註冊
+status.notRegistered	未註冊
+status.unregistered	未加入
+status.usageGuide	使用說明
+systemStatus.agentReadActionContext	找相關工作
+systemStatus.agentReadActionFile	查檔案的工作紀錄
+systemStatus.agentReadActionGraph	看工作關聯
+systemStatus.agentReadActionKnowledge	讀知識
+systemStatus.agentReadActionOther	其他讀取
+systemStatus.agentReadActionOutstanding	列出未結項
+systemStatus.agentReadActionPage	讀知識頁
+systemStatus.agentReadActionPreview	預覽資料
+systemStatus.agentReadActionProject	看專案狀態
+systemStatus.agentReadActionReport	讀報告
+systemStatus.agentReadActionRequests	看待處理的要求
+systemStatus.agentReadActionSession	讀單筆工作
+systemStatus.agentReadActionSessions	列出工作
+systemStatus.agentReadStatsCouldNotLoad	無法載入各動作的耗時與回應大小
+systemStatus.agentReadStatsLoading	正在載入各動作的耗時與回應大小
+systemStatus.agentReadStatsMore	更多數字
+systemStatus.agentReadStatsP50	耗時中位數
+systemStatus.agentReadStatsP95	耗時（95%）
+systemStatus.agentReadStatsResponseP50	回應大小中位數
+systemStatus.agentReadStatsResponseP95	回應大小（95%）
+systemStatus.agentReadStatsTitle	各動作的耗時與回應大小
+systemStatus.agentReadStatsTool	動作
+systemStatus.agentReadsCouldNotOpenSession	無法開啟這筆工作
+systemStatus.agentReadsEmptyHint	Agent 之後讀取這裡的資料時，會留下紀錄。
+systemStatus.agentReadsHint	Agent 讀取時，實際拿到了哪些工作與知識。只記錄編號、數量、耗時與錯誤代碼，不含查詢、內容或錯誤訊息；保留 30 天、最多 5,000 筆。
+systemStatus.agentReadsKnowledgeCount	知識 {count} 筆
+systemStatus.agentReadsOpenSession	開啟工作 {id}
+systemStatus.agentReadsRecent	最近讀的
+systemStatus.agentReadsSessionId	工作 {id}
+systemStatus.agentReadsTitle	Agent 讀過什麼
+systemStatus.agentSeenLeaseDirectoryUnwritable	已觀察到 Agent 連線過，但它的連線程式無法寫入連線記錄資料夾，所以這裡看不到記錄。請到桌面 App 的「診斷」分頁匯出診斷摘要回報。
+systemStatus.agentSeenLeaseUnreported	已觀察到 Agent 連線過，但它的連線程式是舊版，沒有回報連線記錄存放的位置。請重新啟動該 Agent 讓它重新連線，再回到這裡查看。
+systemStatus.agentsInOtherProjectsNeed	在 Work Intelligence 的資料夾執行這行，會先列出要改的設定，你確認後才寫入；完成後重新連線 Agent。
+systemStatus.agentsInOtherProjectsNeedDesktop	按上方的「在桌面 App 設定 Agent」，會先列出要改的設定，你確認後才寫入；完成後重新連線 Agent。
+systemStatus.appLoginItemChangeInApp	要變更登入時自動啟動，請到桌面 App 的「設定」分頁。
+systemStatus.backupSessionsKnowledge	備份 {backupFileName} · {indexedSessions} 筆工作 · {indexedKnowledge} 筆知識
+systemStatus.cannotConfirmTheMcpBuild	無法確認 連線程式的版本狀態
+systemStatus.cannotConfirmTheMcpBuildOnDisk	無法確認磁碟上連線程式的版本。
+systemStatus.changesInterfaceTextOnlySessions	只改介面文字，工作與報告維持原本的語言。
+systemStatus.copyCommand	複製
+systemStatus.mcpNeedsToReconnect	Agent 需要重新連線
+systemStatus.onceChosenOpenInEditor	選了之後，工作裡的每個檔案旁邊會出現「在編輯器開啟」。只存在這個瀏覽器，只為記錄中的專案、且不會超出專案資料夾的路徑產生連結。
+systemStatus.openFilesInAnEditor	用哪個編輯器開檔案
+systemStatus.personalPreferences	偏好設定
+systemStatus.startAutomaticallyAtLogin	登入時自動啟動
+systemStatus.theWorkIntelligenceMcpBuild	Work Intelligence 的連線程式已更新，請重新連線 Agent。
+systemStatus.usesTheMcpHeartbeatTo	以 Agent 最近一次回報判斷目前是否需要重新連線。
+usage.blockNow	{agent} 還剩 {left}，每分鐘約 {rate}。
+usage.blockSoFar	這個區段已用 {total}
+usage.blockTitle	目前的五小時區段
+usage.compositionTitle	用量的組成
+usage.modelsTitle	依模型
+usage.operations	這個工具的操作
+usage.range30d	30 天
+usage.range7d	7 天
+usage.scan	重新掃描
+usage.sessionsTitle	依對話
+usage.statSessions	個對話
+usage.statToolCalls	次工具呼叫
+usage.statTurns	輪次
+usage.summaryCacheReadFoot	不算進用量，占全部輸入端 {share}
+usage.summaryCacheWriteFoot	不算進用量
+usage.summaryShare	來自這個工具
+usage.summaryShareFoot	{calls} 次
+usage.trendTitle	每天
+usage.whereTitle	用在哪裡
+manage.agentIssues	有 {count} 個 Agent 連線需要處理。
+manage.agentsSub	安裝與重新連線
+manage.autostartCheck	登入時自動啟動：{result}
+manage.backfillLead	有些舊工作少了改過的檔案或驗證紀錄。Agent 會去查，查得到才補，不會自己猜。
+manage.backfillSub	分支、提交、來源
+manage.backupCount	{count} 份 · 共 {size}
+manage.backupLead	每天自動備份一份，放在這台電腦。
+manage.backupLeadNone	每天自動備份一份，放在這台電腦。目前還沒有自動備份。
+manage.backupLeadUnreadable	讀不到備份清單，無法確認有沒有自動備份。
+manage.backupSub	備份、匯出、匯入
+manage.backupsUnreadable	讀不到備份清單
+manage.checkAgain	重新檢查
+manage.currentState	現在的狀況
+manage.dangerZone	危險區域
+manage.dataFormat	格式第 {version} 版
+manage.dataGroup	資料
+manage.databaseCheck	資料庫檢查結果：{result}
+manage.databaseMaintenance	資料庫維護
+manage.databaseUnreadable	讀不到資料庫的大小或格式版本
+manage.deletionSub	刪過哪些專案
+manage.existingBackups	現有的備份
+manage.fileLocations	檔案位置
+manage.firstBackupTomorrow	明天會有第一份自動備份。
+manage.foldProblems	{count} 件要處理
+manage.fullDiagnostics	需要完整檢查時，請到桌面 App 的「診斷」分頁。
+manage.gitSource	Git 來源
+manage.goToAgents	前往 Agent 連線
+manage.goToBackups	前往備份與還原
+manage.howBackupsAreKept	備份怎麼保留
+manage.importHeading	匯入
+manage.importLead	以前寫在專案資料夾裡的交接檔，可以帶進來變成工作紀錄。原檔不會改動。
+manage.importSub	從交接檔帶進來
+manage.keyBack	取消或返回
+manage.keyFull	整頁閱讀
+manage.keyGo	G 再按 {keys}
+manage.keyRead	進到閱讀區
+manage.keySearch	搜尋
+manage.keyStep	下一筆、上一筆
+manage.keyStepKeys	J、K
+manage.keyboard	鍵盤
+manage.lastBackupDone	備份在{time} 完成。
+manage.lastWorkStored	資料有存進來，最後一筆是{time}。
+manage.list	清單
+manage.listLabel	管理清單
+manage.liveConnections	Agent 的即時連線
+manage.liveUpdateCount	{count} 個
+manage.liveUpdates	即時連線
+manage.maintenanceFailed	最近一次資料庫整理失敗
+manage.nextItem	下一筆
+manage.noWorkStored	還沒有任何工作存進來。
+manage.permanentDeleteAction	永久刪除…
+manage.policy	沒加入的專案一律不讀、不記錄。
+manage.preferencesSub	語言、編輯器、桌面 App
+manage.previousItem	上一筆
+manage.readsSub	讀了哪些工作、多久
+manage.reclaimSuggested	資料庫有值得回收的空間
+manage.recording	要不要記錄
+manage.recordingScope	記錄範圍
+manage.recordingScopeText	只讀寫你加入的專案，資料都在這台電腦。
+manage.repositoryUrl	儲存庫網址
+manage.settings	設定
+manage.statusAllNormal	一切正常
+manage.statusChecking	正在檢查…
+manage.statusProblems	有 {count} 件事要處理
+manage.statusSub	資料有沒有正常存進來
+manage.statusUnreadable	讀不到系統狀態
+manage.supportsFormat	支援格式第 {version} 版
+manage.systemGroup	系統
+manage.toHandle	要處理的事
+manage.updateAvailableNote	有新版，重新連線 Agent 後就會換上
+manage.usageLast30Days	最近 30 天
+manage.usageLast7Days	最近 7 天
+manage.usageLead	輸入加輸出的 token，不含快取。只讀次數與總和，不讀訊息內容。
+manage.usageMayBeLow	有紀錄讀不完整，數字可能比實際少。
+manage.usageNotScanned	還沒掃描用量
+manage.usageNothing	{range}沒有找到用量
+manage.usageProjects	算哪些專案
+manage.usageScanning	正在掃描用量…
+manage.usageSelectionChanged	選擇改過了，重新掃描後數字才會更新。
+manage.usageSub	Agent 用了多少
+manage.usageThisPeriod	這段期間
+manage.usageUsed	{range}用了 {total}
+## en-US(相對 d051df6c 新增或改過)
+common.monthDay	{month}/{day}
+common.yearMonthDay	{month}/{day}/{year}
+labels.explicitlyAuthorizedHandoffsCanBe	Explicitly authorized; hand-over files can be read and work records saved.
+labels.metadataBackfillRequests	Requests to fill in missing data
+labels.dataTable.metadataBackfillRequests	Requests to fill in missing data
+layout.skipToContent	Skip to content
+projects.aMetadataBackfillRequestIs	A request to fill in missing data is already pending; handle it in your current Agent conversation.
+projects.askAgentToBackfillMetadata	Ask Agent to fill in missing details
+projects.cancelThisMetadataBackfill	Cancel this request to fill in missing data?
+projects.couldNotApplyTheHandoff	Could not apply the hand-over file import.
+projects.couldNotBuildTheHandoff	Could not build the hand-over file import preview.
+projects.couldNotCancelTheMetadata	Could not cancel the request to fill in missing data.
+projects.couldNotCreateTheMetadata	Could not create the request to fill in missing data.
+projects.couldNotLoadTheMetadata	Could not load the status of the request to fill in missing data.
+projects.couldNotScanMetadataGaps	Could not look for missing data.
+projects.dataBackup	Backup and restore
+projects.deletionHappensOnlyAfterA	Deletion happens only after a successful backup. That backup still holds this project’s data and is counted apart from manual backups: only the backups of later project deletions rotate it out, or you can delete it under Backup and restore. This removes the Sessions, hand-over files, events, Evidence, Knowledge, candidates, audit records and search data of “{name}”. Reports or synthesis requests shared with other projects that reference these Sessions are removed too. The project folder and its files are not deleted.
+projects.everyTrackedSessionHasThe	Every Session of an added project has the required details.
+projects.exportAllData	Export the whole database
+projects.exportScope	Scope
+projects.fileMetadataNotRead	File details not read
+projects.filesHandoffSnapshots	· {changedFilesCount} files · {rawSnapshotCount} hand-over file copies
+projects.goToBackupManagement	Go to Backup and restore
+projects.handoffFolderNotFound	Hand-over folder not found
+projects.handoffImport	Import old records
+projects.handoffImportPreviewList	Hand-over file import preview list
+projects.handoffImportProjectList	Hand-over file import project list
+projects.importedHandoffsSkippedFailed	Imported {length} hand-over files; skipped {length2}, failed {length3}.
+projects.lastWritten	Last stored
+projects.metadataBackfill	Fill in missing details
+projects.metadataBackfillCancelledExistingSession	Request to fill in missing data cancelled; existing Session data is kept.
+projects.metadataBackfillList	Sessions with missing details
+projects.naturalLanguageMetadataBackfillInstruction	Copied the request for the Agent to fill in missing details.
+projects.noFileMetadataFoundYet	No file details found yet
+projects.onceTrackedTheAgentCan	Once tracked, the Agent can read hand-over files, Git/worktree and source in this project and save work records. Every other status silently skips all reads.
+projects.onlyTrackedProjectsCanPreview	Only projects that are being recorded can preview and import handover notes.
+projects.pastHandoffImportPreview	Past hand-over file import preview
+projects.pasteTheInstructionBelowInto	Paste the text below into your current Codex or Claude conversation. The Agent fetches the list, checks the working folders and hand-over files of added projects, and writes back only confirmed details.
+projects.pathRemappingAppliedProjectsHandoffs	Path remapping applied: {remappedProjectCount} projects, {remappedSnapshotCount} hand-over files.
+projects.pleaseProcessTheMetadataGaps	Please process the missing data I just found in Work Intelligence.
+projects.previewHandoffs	Look for notes
+projects.scanMetadataGaps	See what is missing
+projects.theAgentFinishedTheMetadata	The Agent filled in the missing details.
+projects.theMetadataBackfillDidNot	Filling in the missing details did not finish.
+projects.theScanReadsOnlySession	The scan reads only Session details saved in the database on this computer, never project files.
+projects.thisMetadataBackfillCannotBe	This request to fill in missing data cannot be cancelled right now.
+projects.thisMetadataBackfillDidNot	This batch is not filled in yet. Rescan; if gaps remain, you can create a new request.
+projects.thisMetadataBackfillDidNotFinishCreateA	This batch is not filled in yet. Create a new request and ask the Agent again.
+projects.thisMetadataBackfillIsComplete	This batch is filled in. Rescan; any remaining gaps create a new request.
+projects.thisProjectIsBeingTracked	This project is being tracked. Changing its location changes the folders the Agent can read and updates the source paths of saved hand-over files.
+projects.autoRemappedRoots	{count} projects already exist on this computer and keep their local path ({snapshots} hand-over files).
+projects.metadataBackfillRequestCreated	Created the request to fill in missing data.
+projects.purposeRestoreBody	Use Export the whole database to get a .sqlite snapshot. Restoring replaces all current data; you cannot pick single projects.
+projects.jsonExportNotEncrypted	Export files are not encrypted; move them to another computer only by a trusted route.
+projects.importMergesData	See what would change first; nothing is written until you confirm. Newly imported projects start paused.
+projects.chooseFile	Choose file…
+projects.advancedRestoreWithCommand	Restore with a command, or move to a new computer
+status.compatibilitySkill	Compatibility usage guide
+status.globalHook	Finish reminder
+status.mcpRegistration	Registration
+status.notRegistered	Not registered
+status.unregistered	Not added
+status.usageGuide	Usage guide
+systemStatus.agentReadActionContext	Find related work
+systemStatus.agentReadActionFile	Look up a file’s history
+systemStatus.agentReadActionGraph	Look at the work graph
+systemStatus.agentReadActionKnowledge	Read Knowledge
+systemStatus.agentReadActionOther	Other read
+systemStatus.agentReadActionOutstanding	List open items
+systemStatus.agentReadActionPage	Read a Knowledge page
+systemStatus.agentReadActionPreview	Preview data
+systemStatus.agentReadActionProject	Check project status
+systemStatus.agentReadActionReport	Read a report
+systemStatus.agentReadActionRequests	Check pending requests
+systemStatus.agentReadActionSession	Read one Session
+systemStatus.agentReadActionSessions	List Sessions
+systemStatus.agentReadStatsMore	More numbers
+systemStatus.agentReadStatsTool	Action
+systemStatus.agentReadsRecent	Recently read
+systemStatus.agentReadsSessionId	Session {id}
+systemStatus.agentReadsTitle	What Agents read
+systemStatus.changesInterfaceTextOnlySessions	Changes interface text only; Sessions and reports keep the language they were written in.
+systemStatus.copyCommand	Copy
+systemStatus.openFilesInAnEditor	Which editor opens files
+systemStatus.personalPreferences	Preferences
+usage.blockNow	{agent} has {left} left, about {rate} per minute.
+usage.blockSoFar	{total} used in this block
+usage.blockTitle	Current five-hour block
+usage.compositionTitle	What the usage is made of
+usage.modelsTitle	By model
+usage.operations	Operations of this tool
+usage.range30d	30 days
+usage.range7d	7 days
+usage.scan	Scan again
+usage.sessionsTitle	By conversation
+usage.statSessions	conversations
+usage.statToolCalls	tool calls
+usage.statTurns	turns
+usage.summaryCacheReadFoot	Not counted as usage; {share} of all input-side tokens
+usage.summaryCacheWriteFoot	Not counted as usage
+usage.summaryShare	From this tool
+usage.summaryShareFoot	{calls} calls
+usage.trendTitle	Each day
+usage.whereTitle	Where it went
+manage.agentIssues	{count} Agent connections need attention.
+manage.agentsSub	Install and reconnect
+manage.autostartCheck	Start at login: {result}
+manage.backfillLead	Some older work is missing changed files or verification records. An Agent checks and fills in only what it can find; it never guesses.
+manage.backfillSub	Branches, commits, sources
+manage.backupCount	{count} backups · {size} in total
+manage.backupLead	A backup is made automatically every day and kept on this computer.
+manage.backupLeadNone	A backup is made automatically every day and kept on this computer. There is no automatic backup yet.
+manage.backupLeadUnreadable	The backup list cannot be read, so automatic backups cannot be confirmed.
+manage.backupSub	Backup, export, import
+manage.backupsUnreadable	Cannot read the backup list
+manage.checkAgain	Check again
+manage.currentState	Right now
+manage.dangerZone	Danger zone
+manage.dataFormat	data format {version}
+manage.dataGroup	Data
+manage.databaseCheck	Database check: {result}
+manage.databaseMaintenance	Database maintenance
+manage.databaseUnreadable	Cannot read the database size or data format
+manage.deletionSub	Which projects were deleted
+manage.existingBackups	Existing backups
+manage.fileLocations	File locations
+manage.firstBackupTomorrow	The first automatic backup will be made tomorrow.
+manage.foldProblems	{count} to deal with
+manage.fullDiagnostics	For a full check, open the Diagnostics tab of the desktop App.
+manage.gitSource	Git source
+manage.goToAgents	Go to Agent connections
+manage.goToBackups	Go to Backup and restore
+manage.howBackupsAreKept	How backups are kept
+manage.importHeading	Import
+manage.importLead	Handover notes written earlier in a project folder can be brought in as work records. The original files are not changed.
+manage.importSub	Bring in hand-over files
+manage.keyBack	Cancel or go back
+manage.keyFull	Full-page reading
+manage.keyGo	G, then {keys}
+manage.keyRead	Go to the reader
+manage.keySearch	Search
+manage.keyStep	Next and previous item
+manage.keyStepKeys	J, K
+manage.keyboard	Keyboard
+manage.lastBackupDone	 A backup finished {time}.
+manage.lastWorkStored	Work is being saved; the latest was stored {time}.
+manage.list	List
+manage.listLabel	Manage list
+manage.liveConnections	Live Agent connections
+manage.liveUpdateCount	{count}
+manage.liveUpdates	Live connections
+manage.maintenanceFailed	The last database maintenance failed
+manage.nextItem	Next item
+manage.noWorkStored	No work has been saved yet.
+manage.permanentDeleteAction	Permanently delete…
+manage.policy	Projects you have not added are never read or recorded.
+manage.preferencesSub	Language, editor, desktop App
+manage.previousItem	Previous item
+manage.readsSub	What was read, and for how long
+manage.reclaimSuggested	The database has space worth reclaiming
+manage.recording	Recording
+manage.recordingScope	What is recorded
+manage.recordingScopeText	Only projects you added are read and written, and the data stays on this computer.
+manage.repositoryUrl	Repository URL
+manage.settings	Settings
+manage.statusAllNormal	All normal
+manage.statusChecking	Checking…
+manage.statusProblems	{count} things need attention
+manage.statusSub	Whether data is being saved
+manage.statusUnreadable	Cannot read the system status
+manage.supportsFormat	Supports data format {version}
+manage.systemGroup	System
+manage.toHandle	To deal with
+manage.updateAvailableNote	A newer version is available; reconnect the Agent to use it
+manage.usageLast30Days	in the last 30 days
+manage.usageLast7Days	in the last 7 days
+manage.usageLead	Input plus output tokens, without cache. Only counts and totals are read, never message text.
+manage.usageMayBeLow	 Some records could not be read in full, so the numbers may be lower than actual.
+manage.usageNotScanned	Usage has not been scanned yet
+manage.usageNothing	No usage found {range}
+manage.usageProjects	Which projects count
+manage.usageScanning	Scanning usage…
+manage.usageSelectionChanged	The selection changed; scan again to update the numbers.
+manage.usageSub	How much agents used
+manage.usageThisPeriod	in this period
+manage.usageUsed	{total} used {range}
