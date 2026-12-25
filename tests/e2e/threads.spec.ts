@@ -93,6 +93,10 @@ test("lists threads newest first and reads one as a line with the middle folded"
   await expect(listRows(page).first()).toContainText(tt("threads.sessions", { count: LONG }));
   await expect(page.getByTestId("thread-lead")).toContainText(`Pier step ${LONG}`);
   await expect(page.getByTestId("thread-owed")).toContainText("Pier step 2");
+  // A failed record is labelled so, once: neither the owed list nor the line adds that verification failed.
+  const owed = page.getByTestId("thread-owed").locator("li").filter({ hasText: "Pier step 2" });
+  await expect(owed).toContainText(tt("common.failed"));
+  await expect(page.getByTestId("thread")).not.toContainText(tt("graph.verificationFailed"));
 
   const folded = await lineRows(page).count();
   expect(folded).toBeLessThanOrEqual(23);
@@ -242,9 +246,31 @@ test("reads a thread on the full page and finds connections at any width, with o
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByLabel(tt("threads.search")).fill("zz-no-such-thread");
   await expect(listRows(page)).toHaveCount(0);
-  await page.getByRole("button", { name: tt("threads.moreActions") }).click();
-  await page.getByRole("menuitem", { name: tt("threads.findConnection") }).click();
+  // With nothing to read there is no reader to hold the menu: the list's blank space offers it.
+  await page.getByRole("button", { name: tt("threads.findConnection") }).click();
   await expect(page.getByTestId("graph-path")).toBeVisible();
+});
+
+test("keeps the reader's buttons at its right edge, above the column, and says each row's verification", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openLongThread(page);
+  await expect(listRows(page).first().getByRole("img")).toHaveAccessibleName(/.+/);
+  const toolbar = page.getByTestId("reader-toolbar");
+  await expect(toolbar).toHaveCount(1);
+  await expect(page.locator(".workbench__side").getByTestId("reader-toolbar")).toBeVisible();
+  const reader = await page.locator(".workbench__reader").boundingBox();
+  const last = await toolbar.getByRole("button").last().boundingBox();
+  expect(reader!.x + reader!.width - (last!.x + last!.width)).toBeLessThan(48);
+  // The heading is the largest text of the reader.
+  const sizes = await page
+    .locator(".workbench__reader *")
+    .evaluateAll((elements) =>
+      elements.map((element) => ({ tag: element.tagName, size: parseFloat(getComputedStyle(element).fontSize) })),
+    );
+  const largest = Math.max(...sizes.map(({ size }) => size));
+  expect(sizes.filter(({ size }) => size === largest).every(({ tag }) => tag === "H2")).toBe(true);
 });
 
 test("chooses a record by its whole row, and reads and leaves by keyboard", async ({ page }) => {
