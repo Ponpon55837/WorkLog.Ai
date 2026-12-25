@@ -231,7 +231,7 @@ const zhTW: RestoreMessages = {
   comparisonUnavailable: "明細無法確認：{reason}。仍可還原。",
   comparisonReasons: {
     "no-current": "目前沒有資料庫",
-    "current-unreadable": "目前的資料庫讀不出來",
+    "current-unreadable": "目前的資料庫讀不出來，或正被其他程式使用",
     "other-schema": "備份或目前的資料庫不是這一版的格式",
     "different-lineage": "這份備份來自另一個資料庫",
     timeout: "比較沒有完成",
@@ -390,7 +390,7 @@ const en: RestoreMessages = {
   comparisonUnavailable: "Details could not be confirmed: {reason}. You can still restore.",
   comparisonReasons: {
     "no-current": "there is no current database",
-    "current-unreadable": "the current database cannot be read",
+    "current-unreadable": "the current database cannot be read, or another program is using it",
     "other-schema": "the backup or the current database is not in this version's format",
     "different-lineage": "this backup comes from a different database",
     timeout: "the comparison did not finish",
