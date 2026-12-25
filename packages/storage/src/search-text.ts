@@ -133,11 +133,25 @@ export interface MarkdownSection {
   content: string;
 }
 
+/**
+ * The Markdown code fence open after `line`, "" outside one, by CommonMark's rules: a fence closes only with its own
+ * character at least as many times and nothing but spaces after it, and a backtick fence cannot open on a line that has
+ * another backtick. Indentation is the caller's rule.
+ */
+export function fenceAfter(open: string, line: string): string {
+  const match = /^\s*(`{3,}|~{3,})/.exec(line);
+  if (!match) return open;
+  const fence = match[1]!;
+  const rest = line.slice(match[0].length);
+  if (!open) return fence.startsWith("`") && rest.includes("`") ? "" : fence;
+  return fence.startsWith(open) && /^[ \t]*$/.test(rest) ? "" : open;
+}
+
 export function splitMarkdownSections(markdown: string): MarkdownSection[] {
   const sections: MarkdownSection[] = [];
   let heading = "";
   let lines: string[] = [];
-  let inFence = false;
+  let fence = "";
   const flush = () => {
     const content = lines.join("\n").trim();
     if (content.length > 0) {
@@ -145,10 +159,10 @@ export function splitMarkdownSections(markdown: string): MarkdownSection[] {
     }
   };
   for (const line of markdown.split(/\r?\n/)) {
-    if (/^\s{0,3}(```|~~~)/.test(line)) {
-      inFence = !inFence;
+    if (/^\s{0,3}[`~]/.test(line)) {
+      fence = fenceAfter(fence, line);
     }
-    const headingMatch = inFence ? null : /^\s{0,3}#{1,3}\s+(.+?)\s*#*\s*$/.exec(line);
+    const headingMatch = fence ? null : /^\s{0,3}#{1,3}\s+(.+?)\s*#*\s*$/.exec(line);
     if (headingMatch) {
       flush();
       heading = headingMatch[1] ?? "";

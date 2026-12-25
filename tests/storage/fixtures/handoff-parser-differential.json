@@ -112,7 +112,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["src/a.ts", "src/b.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "# Orchard CRLF\n\nStatus: complete\nRecorded date: 2026-09-14\n\n## Changed Files\n- src/a.ts\n- src/b.ts\n\n## Notes\n- docs/ignored.md\n",
         "statusSignals": ["complete"],
@@ -140,7 +142,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["src/cr.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "# Lone CR\rStatus: completed\r## Changed Files\r- src/cr.ts\r## Next\r- no.ts\r",
         "statusSignals": ["completed"],
@@ -168,7 +172,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["- src/sep.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "# Sep Status: done ## Changed Files - src/sep.ts - src/sep2.ts ",
         "statusSignals": ["done"],
@@ -196,7 +202,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["src/tab.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "\t#\tTabbed Title\t\n\tStatus:\tcomplete\t\n\t##\tChanged Files\t\n\t-\tsrc/tab.ts\t\n",
         "statusSignals": ["complete"],
@@ -224,7 +232,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "\n\n   \n  # Late title  \nStatus: done\n",
         "statusSignals": ["done"],
@@ -252,7 +262,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "#NoSpace\n# Real title\nStatus: done",
         "statusSignals": ["done"],
@@ -312,7 +324,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "#\nTitle on next line\nStatus: done",
         "statusSignals": ["done"],
@@ -500,7 +514,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "# Nbsp title \nStatus: done",
         "statusSignals": ["done"],
@@ -528,7 +544,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "# 修正 🍎 orchard 報告\n狀態: 已完成\nStatus: complete\n",
         "statusSignals": ["complete"],
@@ -556,7 +574,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "# long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long long \nStatus: done",
         "statusSignals": ["done"],
@@ -584,7 +604,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "## Not a level one\n### Still not\nStatus: done",
         "statusSignals": ["done"],
@@ -817,7 +839,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "status:\n   complete  \n\nstatus:\n\t\n\ndone   \n",
         "statusSignals": ["complete", "done"],
@@ -973,7 +997,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "status: complete \t   \n\n\nnext\nStatus: done",
         "statusSignals": ["complete", "done"],
@@ -1001,7 +1027,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "status: complete\rStatus: done\nStatus: accepted\n",
         "statusSignals": ["complete", "done", "accepted"],
@@ -1094,7 +1122,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "Status: done\nStatus: done\nStatus: done\n## Status\ndone\n",
         "statusSignals": ["done"],
@@ -1122,7 +1152,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "## Status\n\n- Completed work\n\n## Other",
         "statusSignals": ["Completed work"],
@@ -1150,7 +1182,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "### Final Status\n# Heading\n  * accepted by reviewer\n",
         "statusSignals": ["accepted by reviewer"],
@@ -1178,7 +1212,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "## status   \t \nresolved\n",
         "statusSignals": ["resolved"],
@@ -1462,7 +1498,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "Status: done",
         "statusSignals": ["done"],
@@ -1490,7 +1528,9 @@
             "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "Status: done\nVerification: passed\n",
         "statusSignals": ["done"],
@@ -4468,7 +4508,9 @@
             "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "# Title\n\nStatus: complete\nRecorded date: 2026-09-14\nVerification: passed\n\n- A short one\n1. Another short\n\nThe orchard cache was pruned and the synthetic index rebuilt carefully.\n",
         "statusSignals": ["complete"],
@@ -4817,7 +4859,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["src/ünï.ts", "文件/說明.md", "🍎.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "# 🌳 Grove ünïcödé\n\nStatus: ✅ completed\n狀態：已完成\n\n## 變更檔案\n- src/ünï.ts\n- 文件/說明.md\n- 🍎.ts\n",
         "statusSignals": ["✅ completed"],
@@ -4845,7 +4889,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "# Zero​width\nStatus:​ complete\n﻿# BOM heading\n",
         "statusSignals": ["​ complete"],
@@ -4873,7 +4919,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "﻿# BOM title\nStatus: done\n",
         "statusSignals": ["done"],
@@ -4902,7 +4950,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["a/b.ts", "- c/d.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "# Mixed\nStatus: done\nRecorded date: 2026-02-03\r## Changed Files\n- a/b.ts\n- c/d.ts\r- e/f.ts\n",
         "statusSignals": ["done"],
@@ -5058,7 +5108,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "# T\n                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    \nStatus:                                                                                                                                                                                                                                                                                                            complete                                                                                                                                                                                                                                                                                                            \n",
         "statusSignals": ["complete"],
@@ -5152,7 +5204,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "   ### Final Status   \n\n   done-ish\n",
         "statusSignals": ["done-ish"],
@@ -5180,7 +5234,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "## FINAL STATUS\nDone\n",
         "statusSignals": ["Done"],
@@ -5375,7 +5431,9 @@
             "src/seven.ts",
             "src/two.ts"
           ],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "#\n\tFinal Status: done\n\t- \n\tRecorded date: 2026-09-14\n\tchecks error: 2\n\t# Orchard report\n\tRecorded date: 2026-09-14\n\t## Changed Files:\n\tA short line\n\t## Changed Files:\n\tStatus: complete\n\tchangedFiles:\n\tchangedFiles: [\"src/a.ts\", 'src/b.ts']\n\tA longer descriptive line that is long enough for a summary.\n\ttests passed\n\t- ../x.ts\n\tM src/seven.ts\n\t\t\n\t- src/two.ts - description\n\t\t",
         "statusSignals": ["done", "complete"],
@@ -5441,7 +5499,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": ["src/four.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "## Changed Files\r#### 變更檔案\n\t##Changed Files\n\t### Notes A short line \n\n# \ntypecheck: 0 errors\n# files modified\rrecorded\n### Final Status Signals | accepted\n- src\\win\\nine.ts  build failed A longer descriptive line that is long enough for a summary. \n## Changed Files: \n- ../x.ts \n+ [ ] src/four.ts\n\t\t\n\t  # Indented heading\n\t",
         "statusSignals": ["accepted"],
@@ -5470,7 +5530,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "Final Status: done\nM src/seven.ts\n## Changed Filesx\n- /abs/x.ts",
         "statusSignals": ["done"],
@@ -5667,7 +5729,9 @@
             "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "recorded\n\nVerification: passed * [x] src/three.ts #### Deep\n\tStatus: complete\rFinal Status: done ## Changed Files:\r\t## Tab heading\n- bullet text that is long enough to be a summary line\n\nVerification: not run\n\t- orchard-project/src/proj2.ts \n### Notes \n- src/two.ts - description\n1. src/five.ts\n\tchecks error: 2\n1. src/five.ts\n\nSTATUS：已完成\n\n## Summary\r- README\nrecorded date",
         "statusSignals": ["complete", "done", "已完成"],
@@ -5766,7 +5830,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": ["x/y.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "記錄日期：2026-05-06\rtypecheck: 0 errors\rFinal Status: done\rbuild failed\r### Final Status Signals | accepted\r\t## Tab heading\r`code`\rchangedFiles:\r##NoSpace\r# Changed Files here\r`code`\r   ```\r~~~text\r## Changed Filesx\rtypecheck: 0 errors\r~~~text\r- \rchanged files = [`x/y.ts`]\r   ```\r## Final Status\r- /abs/x.ts\rresult: 3 errors\rbuild failed\r### Notes\rchecks error: 2\r### status\r- src\\win\\nine.ts\r\t## Tab heading\r### Notes\r``\r\t\r- noext\r#### Deep\r- bullet text that is long enough to be a summary line\r+ [ ] src/four.ts\r## Final Status",
         "statusSignals": [
@@ -5792,24 +5858,28 @@
       "expected": {
         "parsed": {
           "title": "Changed Files here",
-          "summary": "Historical handoff imported from .openspec/handoffs/generated-013.md.",
+          "summary": "Historical handoff imported from .openspec/handoffs/generated-013.md. https://example.com/x.ts",
           "recordedDate": "2026-01-02",
           "verification": {
-            "status": "not_run",
-            "summary": "Historical handoff import did not execute a new verification command."
+            "status": "passed",
+            "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "excluded",
+            "reason": "no_explicit_completion",
+            "detail": "No explicit completed, accepted, resolved, or implemented status was found."
+          }
         },
-        "stripped": "中文內容與符號：測試\n## Final Status\nresult: 3 errors\n- \n\t\nA short line\ntests 5 failures\n`code`\nVerification: not run\nFinal Status: done\n## 修改檔案\n#### 變更檔案",
-        "statusSignals": ["done", "result: 3 errors"],
+        "stripped": "中文內容與符號：測試\n## Final Status\nresult: 3 errors\n- \n\t\nA short line\ntests 5 failures\n- https://example.com/x.ts\n- /abs/x.ts\nresult: 3 errors\ntests passed",
+        "statusSignals": ["result: 3 errors"],
         "changedFiles": [],
-        "summary": "Historical handoff imported from .openspec/handoffs/generated-013.md.",
+        "summary": "Historical handoff imported from .openspec/handoffs/generated-013.md. https://example.com/x.ts",
         "title": "Changed Files here",
         "recordedDate": "2026-01-02",
         "verification": {
-          "status": "not_run",
-          "summary": "Historical handoff import did not execute a new verification command."
+          "status": "passed",
+          "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
         }
       }
     },
@@ -5924,7 +5994,9 @@
             "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
           "changedFiles": ["src/win/nine.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "###### Deepest  - noext ~~~ typecheck: 0 errors \t # ~~~ 🍎 emoji line # files modified - src\\win\\nine.ts ## 修改檔案     `` ####### Too deep  ## status   ##NoSpace checks error: 2 ## Changed Filesx Verification: passed checks error: 2 - Src/One.ts Recorded date: 2026-09-14 ### status ##NoSpace Verification: not run #### Deep `code` 🍎 emoji line * [x] src/three.ts # Changed Files here #    # Indented heading Final Status: done ``` ",
         "statusSignals": ["done"],
@@ -6050,7 +6122,9 @@
             "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "Verification: passed\n\tresult: 3 errors\n\nrecorded date\n  # Indented heading\nA short line\n\nresult: 3 errors\n## Files Changed:\n\nStatus: complete \nRecorded date: 2026-09-14\n\nstatus: \n\t# \n\t`code`\r## Final Status\r#### Deep\n- ",
         "statusSignals": ["complete", "#", "-"],
@@ -6079,7 +6153,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": ["src/eight.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "* [x] src/three.ts\nRecorded date: 2026-09-14\n## Changed Files:\n- `src/eight.ts`\nrecorded\nStatus: complete\n### Notes\nbuild failed",
         "statusSignals": ["complete"],
@@ -6303,7 +6379,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "result: 3 errors verification status: failed - src\\win\\nine.ts Status: complete #### Deep Status: complete Status: complete orchard-project/src/proj.ts Status: complete ",
         "statusSignals": ["complete"],
@@ -6331,7 +6409,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "``\n   \n### Final Status Signals | accepted\nstatus: \n## status  \n## Final Status\n## Final Status\n2) src/six.ts\n- https://example.com/x.ts\n-",
         "statusSignals": ["accepted", "## status", "2) src/six.ts"],
@@ -6393,7 +6473,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": ["src/eight.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "  # Indented heading\n- /abs/x.ts\n+ [ ] src/four.ts\nR a.ts => b.ts\n- noext\n## 修改檔案\n- `src/eight.ts`\ntests 5 failures\n### Notes\nverification status: failed\n- src/one.ts\n中文內容與符號：測試\n記錄日期：2026-05-06\n# Orchard report\nSTATUS：已完成\n- src\\win\\nine.ts\nStatus: complete\n- https://example.com/x.ts\n- src/one.ts\n記錄日期：2026-05-06\n## Summary\n- https://example.com/x.ts\n- orchard-project/src/proj2.ts\n##### Deeper\nstatus: \n+ [ ] src/four.ts\nFinal Status: done\nbuild failed\nverification status: failed\n\t\n- `src/eight.ts`\n- README\n- src/one.ts\n## Changed Filesx\n## Summary\n##Changed Files\nVerification: not run\n\nVerification: not run\nstatus:\n",
         "statusSignals": ["已完成", "complete", "+ [ ] src/four.ts", "done"],
@@ -6422,7 +6504,9 @@
             "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
           "changedFiles": ["x/y.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "🍎 emoji line\n\nFinal Status: done\n\nchanged files = [`x/y.ts`]\n\n記錄日期：2026-05-06\n\n##NoSpace\n\nrecorded\n\ntypecheck: 0 errors\n\nrecorded\n\n中文內容與符號：測試\n\nchangedFiles: [\n\n#### Deep\n\ntests passed\n\n## status  \n\n## Status\n",
         "statusSignals": ["done"],
@@ -6517,7 +6601,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["src/a.ts", "src/b.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "recorded: 2026-01-02 \n## status   \n- noext \n### Notes \n2) src/six.ts \norchard-project/src/proj.ts \n  # Indented heading \n \n \n # Nbsp heading \n+ [ ] src/four.ts \norchard-project/src/proj.ts \n## Status \n##NoSpace \nstatus:  \n1. src/five.ts \nA longer descriptive line that is long enough for a summary. \nresult: 3 errors \n## Final Status \nM src/seven.ts \n### Notes \n \n## Changed Files: \n### Notes \n\t## Tab heading \n-  \n`code` \n # Nbsp heading \n# Changed Files here \n`` \nchangedFiles: [\"src/a.ts\", 'src/b.ts'] \nFinal Status: done \n  # Indented heading \nFinal Status: done",
         "statusSignals": ["1. src/five.ts", "done", "noext"],
@@ -6577,7 +6663,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": ["src/a.ts", "src/b.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "build failed\nStatus\nA longer descriptive line that is long enough for a summary.\n### status\n### Notes\n# Changed Files here\ntests passed\n+ [ ] src/four.ts\n#### Deep\n- src\\win\\nine.ts\nStatus: complete\n## Final Status\nresult: 3 errors\n- Src/One.ts\nchangedFiles: [\"src/a.ts\", 'src/b.ts']\nrecorded date",
         "statusSignals": ["complete", "tests passed"],
@@ -6704,7 +6792,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["src/a.ts", "src/b.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "記錄日期：2026-05-06\n\n### status\rchangedFiles: [\"src/a.ts\", 'src/b.ts']\r- \nrecorded\r##NoSpace\r~~~ \nStatus: complete",
         "statusSignals": ["complete", "changedFiles: [\"src/a.ts\", 'src/b.ts']\r-"],
@@ -6731,16 +6821,16 @@
             "status": "failed",
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
-          "changedFiles": ["src/five.ts"],
+          "changedFiles": [],
           "classification": {
             "decision": "excluded",
             "reason": "no_explicit_completion",
             "detail": "No explicit completed, accepted, resolved, or implemented status was found."
           }
         },
-        "stripped": "build failed\ntests 5 failures\n# files modified\n`code`\n1. src/five.ts",
+        "stripped": "build failed\ntests 5 failures",
         "statusSignals": [],
-        "changedFiles": ["src/five.ts"],
+        "changedFiles": [],
         "summary": "Historical handoff imported from .openspec/handoffs/generated-043.md.",
         "title": "Changed Files here",
         "recordedDate": null,
@@ -6906,9 +6996,11 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
-        "stripped": " # Nbsp heading\n\n## Changed Files\n\n## Changed Filesx\n\nStatus: complete\n\n\n\nrecorded\n\n-\n\n   \n\n- src/one.ts\n\nRecorded date: 2026-09-14\n\n\n",
+        "stripped": " # Nbsp heading\n\n## Changed Files\n\n## Changed Filesx\n\nStatus: complete\n\n\n\nrecorded\n\n-\n\n   \n\n- src/one.ts\n\nRecorded date: 2026-09-14\n",
         "statusSignals": ["complete"],
         "changedFiles": [],
         "summary": "Historical handoff imported from .openspec/handoffs/generated-048.md.",
@@ -6999,7 +7091,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": ["x/y.ts", "changed files = [`x/y.ts`]\r* [x] src/three.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "recorded date\rR a.ts => b.ts\r### Final Status Signals | accepted\r🍎 emoji line\r## Status\r- bullet text that is long enough to be a summary line\r~~~\r```md\rStatus: complete\r🍎 emoji line\rSTATUS：已完成\r- `src/eight.ts`\r+ [ ] src/four.ts\r- src/two.ts - description\r## Changed Files\r###### Deepest\r- Src/One.ts\r## Changed Files:\r### modified files\rchanged files = [`x/y.ts`]\r* [x] src/three.ts\r- Src/One.ts\r- bullet text that is long enough to be a summary line\rbuild failed\rchecks error: 2\r### Final Status Signals | accepted\rchangedFiles: [\"src/a.ts\", 'src/b.ts']\r- /abs/x.ts\r\t\r* [x] src/three.ts\r🍎 emoji line\r- /abs/x.ts\r- ../x.ts\r```\rSTATUS：已完成\r中文內容與符號：測試\r# Changed Files here\r\t## Tab heading\rFinal Status: done\r~~~",
         "statusSignals": [
@@ -7101,7 +7195,9 @@
             "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "Recorded date: 2026-09-14\ntests 5 failures\n\n- https://example.com/x.ts\ntypecheck: 0 errors\n### Final Status Signals | accepted\n#### 變更檔案",
         "statusSignals": ["accepted"],
@@ -7195,7 +7291,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": ["code", "1. src/five.ts", "src/seven.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "## Summary 🍎 emoji line verification status: failed 1. src/five.ts ##Changed Files - noext Status #  # Changed Files here changedFiles: [ R a.ts => b.ts - src/two.ts - description A short line `code` ### Notes ### status changedFiles: [ changedFiles: [ - Src/One.ts 記錄日期：2026-05-06 # ##NoSpace - bullet text that is long enough to be a summary line ## Changed Files: 1. src/five.ts - ../x.ts ## Changed Files M src/seven.ts #### Deep \t 記錄日期：2026-05-06 Status: complete - ../x.ts + [ ] src/four.ts #  - https://example.com/x.ts - /abs/x.ts tests passed ## status   ",
         "statusSignals": [
@@ -7488,7 +7586,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": ["src/a.ts", "src/b.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "- `src/eight.ts`\r- `src/eight.ts` \n- https://example.com/x.ts\n\n- noext\n##### Deeper changedFiles: [\"src/a.ts\", 'src/b.ts']\n\t### modified files\n\t### Final Status Signals | accepted 🍎 emoji line\nM src/seven.ts\n\n### modified files\r- bullet text that is long enough to be a summary line \ntypecheck: 0 errors\n\n## Changed Files: \n###### Deepest\nresult: 3 errors\n\n### Final Status Signals | accepted\ntests 5 failures build failed\n\t- src/two.ts - description\n\nverification status: failed - bullet text that is long enough to be a summary line\nchangedFiles: [\"src/a.ts\", 'src/b.ts']\n\t# Orchard report R a.ts => b.ts \nVerification: not run\rtests 5 failures\nSTATUS：已完成\ntypecheck: 0 errors \nchangedFiles: [\r記錄日期：2026-05-06\n   \nstatus: \rRecorded date: 2026-09-14 ",
         "statusSignals": ["accepted", "已完成", "Recorded date: 2026-09-14"],
@@ -7523,7 +7623,7 @@
             "detail": "No explicit completed, accepted, resolved, or implemented status was found."
           }
         },
-        "stripped": "changedFiles:\n# Orchard report\nstatus:\n- ../x.ts\n### status\n # Nbsp heading\n##NoSpace\n- README\n# Changed Files here\ntests passed\n- ../x.ts\nVerification: passed\n🍎 emoji line\nR a.ts => b.ts\n## Changed Files\n- README\n##NoSpace\n## Summary\n-\n1. src/five.ts",
+        "stripped": "changedFiles:\n# Orchard report\nstatus:\n- ../x.ts\n### status\n # Nbsp heading\n##NoSpace\n- README\n# Changed Files here\ntests passed\n- ../x.ts\nVerification: passed\n🍎 emoji line\nR a.ts => b.ts\n## Changed Files\n- README\n##NoSpace\n## Summary\n-",
         "statusSignals": ["- ../x.ts", "README"],
         "changedFiles": ["README"],
         "summary": "Historical handoff imported from .openspec/handoffs/generated-067.md.",
@@ -7646,7 +7746,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": ["src/a.ts", "src/b.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "- noext ##Changed Files\nrecorded: 2026-01-02\n\t### Notes\r##### Deeper \nR a.ts => b.ts\nrecorded\rorchard-project/src/proj.ts - src/two.ts - description\nchangedFiles: [\"src/a.ts\", 'src/b.ts']\n\nrecorded date\norchard-project/src/proj.ts \nstatus: \n\ttests 5 failures #### Deep\n\n🍎 emoji line\n\nrecorded\n- noext\r## status  \nchangedFiles: [\"src/a.ts\", 'src/b.ts']\rStatus: complete\n\nchangedFiles:\n\t``\nR a.ts => b.ts\n\nverification status: failed\n\t## Tab heading \n``\n### modified files\rtypecheck: 0 errors\nchangedFiles: [ Verification: not run\n\t## Changed Files: \t\n",
         "statusSignals": ["tests 5 failures", "complete", "changedFiles: [\"src/a.ts\", 'src/b.ts']\rStatus: complete"],
@@ -7668,28 +7770,26 @@
       "expected": {
         "parsed": {
           "title": "Indented heading",
-          "summary": "Historical handoff imported from .openspec/handoffs/generated-072.md.",
+          "summary": "Historical handoff imported from .openspec/handoffs/generated-072.md. ``` ### Final Status Signals | accepted 1. src/five.ts changed files = [`x/y.ts`] 1. src/five.ts ## Summary ~~~text  ## Changed Files - noext recorded: 2026-01-02 recorded   # Indented heading M src/seven.ts # ## 修改檔案 ~~~text ## Changed Filesx #  #### 變更檔案 # Changed Files here `code` ## Final Status ## status   - README 記錄日期：2026-05-06 ~~~ ##### Deeper M src/seven.ts `code` ## 修改檔案 ## Status - bullet text that is long enough to be a summary line - ../x.ts Verification: passed verification status: failed - Src/One.ts #",
           "recordedDate": "2026-01-02",
           "verification": {
-            "status": "not_run",
-            "summary": "Historical handoff import did not execute a new verification command."
+            "status": "passed",
+            "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
-          "changedFiles": [],
+          "changedFiles": ["x/y.ts"],
           "classification": {
-            "decision": "excluded",
-            "reason": "no_explicit_completion",
-            "detail": "No explicit completed, accepted, resolved, or implemented status was found."
+            "decision": "eligible"
           }
         },
-        "stripped": "",
-        "statusSignals": [],
-        "changedFiles": [],
-        "summary": "Historical handoff imported from .openspec/handoffs/generated-072.md.",
+        "stripped": "``` ### Final Status Signals | accepted 1. src/five.ts changed files = [`x/y.ts`] 1. src/five.ts ## Summary ~~~text  ## Changed Files - noext recorded: 2026-01-02 recorded   # Indented heading M src/seven.ts # ## 修改檔案 ~~~text ## Changed Filesx #  #### 變更檔案 # Changed Files here `code` ## Final Status ## status   - README 記錄日期：2026-05-06 ~~~ ##### Deeper M src/seven.ts `code` ## 修改檔案 ## Status - bullet text that is long enough to be a summary line - ../x.ts Verification: passed verification status: failed - Src/One.ts # ",
+        "statusSignals": ["accepted"],
+        "changedFiles": ["x/y.ts"],
+        "summary": "Historical handoff imported from .openspec/handoffs/generated-072.md. ``` ### Final Status Signals | accepted 1. src/five.ts changed files = [`x/y.ts`] 1. src/five.ts ## Summary ~~~text  ## Changed Files - noext recorded: 2026-01-02 recorded   # Indented heading M src/seven.ts # ## 修改檔案 ~~~text ## Changed Filesx #  #### 變更檔案 # Changed Files here `code` ## Final Status ## status   - README 記錄日期：2026-05-06 ~~~ ##### Deeper M src/seven.ts `code` ## 修改檔案 ## Status - bullet text that is long enough to be a summary line - ../x.ts Verification: passed verification status: failed - Src/One.ts #",
         "title": "Indented heading",
         "recordedDate": "2026-01-02",
         "verification": {
-          "status": "not_run",
-          "summary": "Historical handoff import did not execute a new verification command."
+          "status": "passed",
+          "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
         }
       }
     },
@@ -7803,27 +7903,27 @@
       "expected": {
         "parsed": {
           "title": "Changed Files here",
-          "summary": "Historical handoff imported from .openspec/handoffs/generated-076.md. verification status: failed",
+          "summary": "Historical handoff imported from .openspec/handoffs/generated-076.md.",
           "verification": {
-            "status": "failed",
-            "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
+            "status": "not_run",
+            "summary": "Historical handoff import did not execute a new verification command."
           },
-          "changedFiles": ["src/six.ts"],
+          "changedFiles": [],
           "classification": {
             "decision": "excluded",
             "reason": "no_explicit_completion",
             "detail": "No explicit completed, accepted, resolved, or implemented status was found."
           }
         },
-        "stripped": "R a.ts => b.ts\n\n\n## Files Changed:\n\n## Files Changed:\n\n# Changed Files here\n\n中文內容與符號：測試\n\nR a.ts => b.ts\n\n🍎 emoji line\n\n##Changed Files\n\nverification status: failed\n\nA short line\n\n   \n\nSTATUS：已完成\n\n2) src/six.ts\n\n### Notes\n",
-        "statusSignals": ["已完成"],
-        "changedFiles": ["src/six.ts"],
-        "summary": "Historical handoff imported from .openspec/handoffs/generated-076.md. verification status: failed",
+        "stripped": "R a.ts => b.ts\n",
+        "statusSignals": [],
+        "changedFiles": [],
+        "summary": "Historical handoff imported from .openspec/handoffs/generated-076.md.",
         "title": "Changed Files here",
         "recordedDate": null,
         "verification": {
-          "status": "failed",
-          "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
+          "status": "not_run",
+          "summary": "Historical handoff import did not execute a new verification command."
         }
       }
     },
@@ -7870,21 +7970,23 @@
           "summary": "Historical handoff imported from .openspec/handoffs/generated-078.md.",
           "recordedDate": "2026-01-02",
           "verification": {
-            "status": "failed",
-            "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
+            "status": "not_run",
+            "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["Src/One.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
-        "stripped": "Final Status: done\n## 修改檔案\nstatus:\nstatus: \n##### Deeper\n- README\n# files modified\n- Src/One.ts\n##Changed Files\n- /abs/x.ts\n## Changed Filesx\n#\n- src/one.ts\nrecorded: 2026-01-02\nrecorded: 2026-01-02\n## Changed Filesx\n]\n- `src/eight.ts`\nbuild failed\n## 修改檔案\n### Final Status Signals | accepted\n### Final Status Signals | accepted\n## Changed Filesx\n## Final Status\n### Notes\nM src/seven.ts\n   \n## Final Status",
-        "statusSignals": ["done", "status:", "accepted", "M src/seven.ts"],
+        "stripped": "Final Status: done\n## 修改檔案\nstatus:\nstatus: \n##### Deeper\n- README\n# files modified\n- Src/One.ts\n##Changed Files",
+        "statusSignals": ["done", "status:"],
         "changedFiles": ["Src/One.ts"],
         "summary": "Historical handoff imported from .openspec/handoffs/generated-078.md.",
         "title": "files modified",
         "recordedDate": "2026-01-02",
         "verification": {
-          "status": "failed",
-          "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
+          "status": "not_run",
+          "summary": "Historical handoff import did not execute a new verification command."
         }
       }
     },
@@ -7936,7 +8038,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": ["src/five.ts", "result: 3 errors\rM src/seven.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "verification status: failed\rSTATUS：已完成\r- orchard-project/src/proj2.ts\r## Changed Filesx\r-\r## 修改檔案\r####### Too deep\r## Files Changed:\r\r1. src/five.ts\r## Summary\r##### Deeper\rrecorded date\r- src/two.ts - description\r- ../x.ts\r  # Indented heading\r## Summary\r# Changed Files here\rStatus\r- ../x.ts\rtests passed\r* [x] src/three.ts\r## Status\r記錄日期：2026-05-06\r- bullet text that is long enough to be a summary line\r- noext\r## Changed Files:\r### Final Status Signals | accepted\r- README\rchangedFiles: [\r# files modified\rresult: 3 errors\rM src/seven.ts\r- README\rM src/seven.ts\r# \r``\rresult: 3 errors\r",
         "statusSignals": [
@@ -8058,7 +8162,7 @@
       "expected": {
         "parsed": {
           "title": "Indented heading",
-          "summary": "Historical handoff imported from .openspec/handoffs/generated-084.md. orchard-project/src/proj.ts",
+          "summary": "Historical handoff imported from .openspec/handoffs/generated-084.md.",
           "recordedDate": "2026-09-14",
           "verification": {
             "status": "passed",
@@ -8067,14 +8171,14 @@
           "changedFiles": [],
           "classification": {
             "decision": "excluded",
-            "reason": "blocked",
-            "detail": "Blocked handoffs are excluded from historical import."
+            "reason": "no_explicit_completion",
+            "detail": "No explicit completed, accepted, resolved, or implemented status was found."
           }
         },
-        "stripped": "Verification: passed \nstatus: \n+ [ ] src/four.ts \n  # Indented heading\rA short line\n\n## Changed Filesx\r## Changed Files\r  # Indented heading\n\nrecorded date\n\torchard-project/src/proj.ts\n### Final Status Signals | accepted\nstatus: blocked\n2) src/six.ts\rverification status: failed\n\ntypecheck: 0 errors \n#### 變更檔案\rresult: 3 errors\r~~~text\n\t### Final Status Signals | accepted\n- https://example.com/x.ts \n- `src/eight.ts`\n\t* [x] src/three.ts\n\n## Final Status\n\nR a.ts => b.ts\n\nVerification: passed\n\tRecorded date: 2026-09-14\nM src/seven.ts\n\t- `src/eight.ts`\nVerification: passed\n\t- https://example.com/x.ts \t\n\n",
-        "statusSignals": ["+ [ ] src/four.ts", "accepted", "blocked", "R a.ts => b.ts"],
+        "stripped": "Verification: passed \nstatus: \n+ [ ] src/four.ts \n  # Indented heading\rA short line\n\n## Changed Filesx\r## Changed Files\r  # Indented heading\n\nrecorded date",
+        "statusSignals": ["+ [ ] src/four.ts"],
         "changedFiles": [],
-        "summary": "Historical handoff imported from .openspec/handoffs/generated-084.md. orchard-project/src/proj.ts",
+        "summary": "Historical handoff imported from .openspec/handoffs/generated-084.md.",
         "title": "Indented heading",
         "recordedDate": "2026-09-14",
         "verification": {
@@ -8329,7 +8433,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "recorded\rA short line\r- bullet text that is long enough to be a summary line\r## Status\r```md\rStatus: complete\rR a.ts => b.ts\rbuild failed\r### modified files\rFinal Status: done\r```\rresult: 3 errors\r```md\r## Status\r#\r#### Deep\r- README\rSTATUS：已完成\r- src/one.ts\rRecorded date: 2026-09-14\rchecks error: 2\r* [x] src/three.ts\r2) src/six.ts\r",
         "statusSignals": [
@@ -8717,25 +8823,25 @@
           "title": "Indented heading",
           "summary": "Historical handoff imported from .openspec/handoffs/generated-104.md. changedFiles: [\"src/a.ts\", 'src/b.ts']",
           "verification": {
-            "status": "not_run",
-            "summary": "Historical handoff import did not execute a new verification command."
+            "status": "passed",
+            "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
-          "changedFiles": ["src/a.ts", "src/b.ts", "src/one.ts", "src/win/nine.ts"],
+          "changedFiles": ["src/a.ts", "src/b.ts"],
           "classification": {
             "decision": "excluded",
             "reason": "no_explicit_completion",
             "detail": "No explicit completed, accepted, resolved, or implemented status was found."
           }
         },
-        "stripped": "  # Indented heading\nM src/seven.ts\n#### Deep\nrecorded\ntests passed\nchangedFiles: [\"src/a.ts\", 'src/b.ts']\n\t\n### Notes\n### modified files\n- src/one.ts\nchangedFiles:\n### modified files\nVerification: not run\n## Final Status\n## Changed Files:\n### status\n# files modified\n🍎 emoji line\n- src\\win\\nine.ts\n### status\n- README\nrecorded date\n]\n",
-        "statusSignals": ["🍎 emoji line"],
-        "changedFiles": ["src/a.ts", "src/b.ts", "src/one.ts", "src/win/nine.ts"],
+        "stripped": "  # Indented heading\nM src/seven.ts\n#### Deep\nrecorded\ntests passed\nchangedFiles: [\"src/a.ts\", 'src/b.ts']\n\t",
+        "statusSignals": [],
+        "changedFiles": ["src/a.ts", "src/b.ts"],
         "summary": "Historical handoff imported from .openspec/handoffs/generated-104.md. changedFiles: [\"src/a.ts\", 'src/b.ts']",
         "title": "Indented heading",
         "recordedDate": null,
         "verification": {
-          "status": "not_run",
-          "summary": "Historical handoff import did not execute a new verification command."
+          "status": "passed",
+          "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
         }
       }
     },
@@ -8881,7 +8987,9 @@
             "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "tests 5 failures\n#### Deep\n+ [ ] src/four.ts\n -  \nFinal Status: done\rStatus\n\tSTATUS：已完成\r   ```\r- src/two.ts - description ### Final Status Signals | accepted\n## 修改檔案\n\n### Final Status Signals | accepted\n\t\t tests passed \norchard-project/src/proj.ts 中文內容與符號：測試\n- README ###### Deepest\n\nStatus \n#### Deep\r####### Too deep\r   ```\n\n- `src/eight.ts` status: \nstatus:  \n* [x] src/three.ts\n # Nbsp heading\n\n",
         "statusSignals": ["done", "已完成", "accepted", "status:"],
@@ -8942,7 +9050,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": ["src/a.ts", "src/b.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "orchard-project/src/proj.ts - README checks error: 2 記錄日期：2026-05-06 changedFiles: Final Status: done  changedFiles: [\"src/a.ts\", 'src/b.ts'] ~~~ - Src/One.ts 中文內容與符號：測試 中文內容與符號：測試 ] A longer descriptive line that is long enough for a summary. ",
         "statusSignals": ["done"],
@@ -9006,7 +9116,9 @@
             "A longer descriptive line that is long enough for a summary. status:  # Nbsp heading build failed M src/seven.ts changedFiles: - Src/One.ts 🍎 emoji line",
             "#  ## Final Status changed files = ["
           ],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "changedFiles: [ ## Files Changed: changedFiles: [ #### Deep Final Status: done ##Changed Files - bullet text that is long enough to be a summary line `code`   # Indented heading `` A longer descriptive line that is long enough for a summary. status:  # Nbsp heading build failed M src/seven.ts changedFiles: - Src/One.ts 🍎 emoji line `code` #  ## Final Status changed files = [`x/y.ts`] Verification: passed ```md ### status ```md ## Files Changed: # result: 3 errors - src\\win\\nine.ts ##Changed Files ## Changed Filesx - Src/One.ts ## Changed Files: build failed ",
         "statusSignals": [
@@ -9043,7 +9155,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "M src/seven.ts\n記錄日期：2026-05-06\nStatus: complete",
         "statusSignals": ["complete"],
@@ -9072,7 +9186,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["src/six.ts", "src/one.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "STATUS：已完成\n\t## Final Status\n\t記錄日期：2026-05-06\n\t- README\n\t- bullet text that is long enough to be a summary line\n\torchard-project/src/proj.ts\n\t記錄日期：2026-05-06\n\t]\n\t### Final Status Signals | accepted\n\tchangedFiles:\n\t* [x] src/three.ts\n\t#### Deep\n\t- ../x.ts\n\t##### Deeper\n\tStatus: complete\n\t####### Too deep\n\t # Nbsp heading\n\t\t\n\t## Final Status\n\ttypecheck: 0 errors\n\t### status\n\t##Changed Files\n\t2) src/six.ts\n\t# Changed Files here\n\t# Changed Files here\n\tA short line\n\t## Summary\n\torchard-project/src/proj.ts\n\tresult: 3 errors\n\t###### Deepest\n\t## Final Status\n\t### status\n\t   \n\t## 修改檔案\n\tVerification: not run\n\t- src/one.ts\n\t2) src/six.ts\n\t🍎 emoji line\n\t",
         "statusSignals": ["已完成", "accepted", "complete", "記錄日期：2026-05-06"],
@@ -9097,25 +9213,25 @@
           "summary": "Historical handoff imported from .openspec/handoffs/generated-116.md. bullet text that is long enough to be a summary line\r## Changed Files:",
           "recordedDate": "2026-05-06",
           "verification": {
-            "status": "failed",
-            "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
+            "status": "not_run",
+            "summary": "Historical handoff import did not execute a new verification command."
           },
-          "changedFiles": ["src/eight.ts", "src/proj2.ts"],
+          "changedFiles": [],
           "classification": {
             "decision": "excluded",
             "reason": "no_explicit_completion",
             "detail": "No explicit completed, accepted, resolved, or implemented status was found."
           }
         },
-        "stripped": "- bullet text that is long enough to be a summary line\r## Changed Files:\n## Changed Filesx\n\n記錄日期：2026-05-06\n## Changed Files\n\n\t\n\t- `src/eight.ts`\n\n# files modified\n`code`\n# Changed Files here\n\t-\ntests 5 failures\r# Changed Files here\n#### 變更檔案\n記錄日期：2026-05-06 recorded date\n- ../x.ts\n\t- orchard-project/src/proj2.ts ## Status\n\nchangedFiles:\rverification status: failed\n\n* [x] src/three.ts\ntypecheck: 0 errors",
-        "statusSignals": ["changedFiles:\rverification status: failed"],
-        "changedFiles": ["src/eight.ts", "src/proj2.ts"],
+        "stripped": "- bullet text that is long enough to be a summary line\r## Changed Files:\n## Changed Filesx\n\n記錄日期：2026-05-06\n## Changed Files\n",
+        "statusSignals": [],
+        "changedFiles": [],
         "summary": "Historical handoff imported from .openspec/handoffs/generated-116.md. bullet text that is long enough to be a summary line\r## Changed Files:",
         "title": "files modified",
         "recordedDate": "2026-05-06",
         "verification": {
-          "status": "failed",
-          "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
+          "status": "not_run",
+          "summary": "Historical handoff import did not execute a new verification command."
         }
       }
     },
@@ -9191,18 +9307,22 @@
       "expected": {
         "parsed": {
           "title": "Orchard report",
-          "summary": "Historical handoff imported from .openspec/handoffs/generated-119.md. bullet text that is long enough to be a summary line",
+          "summary": "Historical handoff imported from .openspec/handoffs/generated-119.md. changedFiles: [\"src/a.ts\", 'src/b.ts']",
           "verification": {
             "status": "not_run",
             "summary": "Historical handoff import did not execute a new verification command."
           },
-          "changedFiles": ["src/seven.ts", "README"],
-          "classification": { "decision": "eligible" }
+          "changedFiles": ["src/a.ts", "src/b.ts"],
+          "classification": {
+            "decision": "excluded",
+            "reason": "no_explicit_completion",
+            "detail": "No explicit completed, accepted, resolved, or implemented status was found."
+          }
         },
-        "stripped": "status:\n- src/one.ts\n# Orchard report\nM src/seven.ts\n####### Too deep\n   \n- README\nFinal Status: done\nStatus: complete\n- bullet text that is long enough to be a summary line\n+ [ ] src/four.ts\ntests 5 failures\n## Changed Files\nM src/seven.ts\n- noext\n- README",
-        "statusSignals": ["- src/one.ts", "done", "complete"],
-        "changedFiles": ["src/seven.ts", "README"],
-        "summary": "Historical handoff imported from .openspec/handoffs/generated-119.md. bullet text that is long enough to be a summary line",
+        "stripped": "status:\n- src/one.ts\n# Orchard report\nM src/seven.ts\n####### Too deep\nchangedFiles: [\"src/a.ts\", 'src/b.ts']\n- https://example.com/x.ts\nchanged files = [`x/y.ts`]\n- README\n # Nbsp heading\n## status  ",
+        "statusSignals": ["- src/one.ts"],
+        "changedFiles": ["src/a.ts", "src/b.ts"],
+        "summary": "Historical handoff imported from .openspec/handoffs/generated-119.md. changedFiles: [\"src/a.ts\", 'src/b.ts']",
         "title": "Orchard report",
         "recordedDate": null,
         "verification": {
@@ -9291,7 +9411,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["x/y.ts", "README"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "recorded \t## Tab heading ~~~text Verification: not run -  ## Changed Filesx ##### Deeper ###### Deepest ## Changed Filesx -  ### Final Status Signals | accepted tests passed status:  tests 5 failures - src/one.ts ### status changed files = [`x/y.ts`] - orchard-project/src/proj2.ts ## Status * [x] src/three.ts ``` STATUS：已完成 ] 🍎 emoji line STATUS：已完成 ### modified files # files modified    ``` - noext #  ### Notes ## 修改檔案 - README  # Nbsp heading ",
         "statusSignals": [
@@ -9357,7 +9479,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["x/y.ts", "src/four.ts", "* [x] src/three.ts\r`code", "src/seven.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "``\rrecorded: 2026-01-02\nrecorded date\rVerification: not run status:\r🍎 emoji line\n\tchangedFiles:\n\r\t## Tab heading \nchanged files = [`x/y.ts`] R a.ts => b.ts \n## Files Changed: \n+ [ ] src/four.ts\n##Changed Files\n\tFinal Status: done\n]\n* [x] src/three.ts\r`code`\n\tM src/seven.ts\n\t-  \n### status\r## Changed Files:\n### status \n # Nbsp heading\n\n\t",
         "statusSignals": ["🍎 emoji line", "done"],
@@ -9384,16 +9508,16 @@
             "status": "not_run",
             "summary": "Historical handoff import did not execute a new verification command."
           },
-          "changedFiles": ["README"],
+          "changedFiles": [],
           "classification": {
             "decision": "excluded",
             "reason": "no_explicit_completion",
             "detail": "No explicit completed, accepted, resolved, or implemented status was found."
           }
         },
-        "stripped": "# files modified \n- \n## Files Changed: \n- README \n \n \n",
+        "stripped": "# files modified ",
         "statusSignals": [],
-        "changedFiles": ["README"],
+        "changedFiles": [],
         "summary": "Historical handoff imported from .openspec/handoffs/generated-125.md.",
         "title": "files modified",
         "recordedDate": null,
@@ -9451,7 +9575,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": ["src/five.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "STATUS：已完成\n1. src/five.ts\nFinal Status: done\n## status  \nresult: 3 errors\n##### Deeper\nchangedFiles: [\nchecks error: 2\n## Changed Files\n#### 變更檔案\n記錄日期：2026-05-06\n1. src/five.ts\nverification status: failed\n## status  \n🍎 emoji line\ntypecheck: 0 errors\n## status  \n### modified files\n#\nVerification: not run\n## status  \nchangedFiles:\n### Notes\n",
         "statusSignals": ["已完成", "done", "result: 3 errors"],
@@ -9519,8 +9645,8 @@
             "detail": "No explicit completed, accepted, resolved, or implemented status was found."
           }
         },
-        "stripped": "1. src/five.ts\n- src/two.ts - description\n- Src/One.ts\nstatus: \n## Changed Filesx",
-        "statusSignals": ["## Changed Filesx"],
+        "stripped": "1. src/five.ts\n- src/two.ts - description\n- Src/One.ts",
+        "statusSignals": [],
         "changedFiles": [],
         "summary": "Historical handoff imported from .openspec/handoffs/generated-129.md. src/two.ts - description",
         "title": "recorded: 2026-01-02",
@@ -9545,7 +9671,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "typecheck: 0 errors\n### Final Status Signals | accepted\n\tverification status: failed\n\n#\n\n status:\n\n### modified files ",
         "statusSignals": ["accepted", "### modified files"],
@@ -9737,12 +9865,12 @@
           "changedFiles": [],
           "classification": {
             "decision": "excluded",
-            "reason": "blocked",
-            "detail": "Blocked handoffs are excluded from historical import."
+            "reason": "no_explicit_completion",
+            "detail": "No explicit completed, accepted, resolved, or implemented status was found."
           }
         },
-        "stripped": "- noext\n\n中文內容與符號：測試\n\nSTATUS：已完成\n\n\n### Notes\n\n# files modified\n\nFinal Status: done\n\nstatus: blocked\n\n## Summary\n\n# ",
-        "statusSignals": ["已完成", "done", "blocked"],
+        "stripped": "- noext\n\n中文內容與符號：測試\n\nSTATUS：已完成\n",
+        "statusSignals": ["已完成"],
         "changedFiles": [],
         "summary": "Historical handoff imported from .openspec/handoffs/generated-136.md.",
         "title": "files modified",
@@ -9800,7 +9928,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["src/win/nine.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "R a.ts => b.ts\n`code`\n## Changed Files\nVerification: not run\n\tstatus:\nA short line\n\n- src\\win\\nine.ts ### Final Status Signals | accepted \nverification status: failed\n### Final Status Signals | accepted typecheck: 0 errors\n\t### status\n",
         "statusSignals": ["A short line", "accepted"],
@@ -9991,7 +10121,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["- `src/eight.ts`\rFinal Status: done", "src/six.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "Verification: not run\n#### Deep \nresult: 3 errors\n``\n🍎 emoji line\r## Final Status\n\t####### Too deep\n\nA short line\n\t`code` tests passed \n## Summary ### Notes ## Changed Files\n\t## Changed Files:\nbuild failed - README ##### Deeper\n\n## Changed Files\nrecorded date\n\t- `src/eight.ts`\rFinal Status: done \n2) src/six.ts\n\n   \n\nstatus: ",
         "statusSignals": ["done", "A short line"],
@@ -10022,7 +10154,9 @@
             "### Final Status Signals | accepted\n\t- src/two.ts - description\n\t- README\n\t##### Deeper\n\t# \n\t#\n\tA longer descriptive line that is long enough for a summary.\n\t### status\n\t# files modified\n\tchanged files = [",
             "changed files = [`x/y.ts`]"
           ],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "# files modified\n\tchangedFiles: [\n\t``\n\t### Final Status Signals | accepted\n\t- src/two.ts - description\n\t- README\n\t##### Deeper\n\t# \n\t#\n\tA longer descriptive line that is long enough for a summary.\n\t### status\n\t# files modified\n\tchanged files = [`x/y.ts`]\n\t#### Deep\n\tVerification: passed\n\t## Summary\n\t### Final Status Signals | accepted\n\t\n\tM src/seven.ts\n\t`code`\n\t # Nbsp heading\n\t# Orchard report\n\t## Changed Filesx\n\t2) src/six.ts\n\t## Changed Files\n\t### Notes",
         "statusSignals": ["accepted", "changed files = [`x/y.ts`]"],
@@ -10087,7 +10221,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "### status\n``\n- https://example.com/x.ts STATUS：已完成\rchangedFiles: [ `code` \nstatus:\n\n # Nbsp heading\nStatus: complete - README\rresult: 3 errors\n\t    - bullet text that is long enough to be a summary line\n\t## 修改檔案\r記錄日期：2026-05-06 \n# Orchard report - ../x.ts\nM src/seven.ts",
         "statusSignals": ["已完成", "# Nbsp heading", "complete", "``"],
@@ -10116,7 +10252,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "##### Deeper\n\nStatus: complete\n\n#### Deep\n\n+ [ ] src/four.ts\n\nchangedFiles: [\n\n\n\n- bullet text that is long enough to be a summary line\n\n1. src/five.ts\n\norchard-project/src/proj.ts\n\n\n\n## Files Changed:\n\n]\n\n## Changed Filesx\n\n\nresult: 3 errors\n\n### Final Status Signals | accepted\n\n記錄日期：2026-05-06\n\nStatus\n\nrecorded\n\n## Final Status\n\n- README\n\nRecorded date: 2026-09-14\n\nStatus\n\n## Summary\n\n#### Deep\n\n\n\n # Nbsp heading\n\nchangedFiles: [\n\nrecorded date\n\n## Changed Files\n\n🍎 emoji line\n\nbuild failed\n\nSTATUS：已完成\n",
         "statusSignals": ["complete", "accepted", "已完成", "README"],
@@ -10177,7 +10315,9 @@
             "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "- src/one.ts\n\t\n-\n# \n`code`\nM src/seven.ts\nrecorded\ntypecheck: 0 errors\n### Final Status Signals | accepted\nFinal Status: done\n#### 變更檔案\n## Changed Files\n   \n- ../x.ts\n####### Too deep\n # Nbsp heading\ntests passed\n###### Deepest\n##NoSpace\nStatus",
         "statusSignals": ["accepted", "done"],
@@ -10237,7 +10377,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["src/a.ts", "src/b.ts", "- `src/eight.ts`"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "#\n\t- bullet text that is long enough to be a summary line\n###### Deepest\nVerification: not run \n # Nbsp heading Status: complete\nFinal Status: done\n\t## 修改檔案 \n- `src/eight.ts`\r- https://example.com/x.ts\n\trecorded\n\n]\n\t# \r~~~text \n- orchard-project/src/proj2.ts\nchangedFiles:\nchecks error: 2 \norchard-project/src/proj.ts\r- orchard-project/src/proj2.ts\r中文內容與符號：測試\rchangedFiles: [\"src/a.ts\", 'src/b.ts'] ## Changed Files \n# ",
         "statusSignals": ["complete", "done"],
@@ -10266,7 +10408,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "]\n\tA longer descriptive line that is long enough for a summary.\n\t# \n\t# Orchard report\n\t### Final Status Signals | accepted\n\tSTATUS：已完成\n\t#\n\t # Nbsp heading\n\tchangedFiles: [\n\t##Changed Files\n\t# Orchard report\n\t## Files Changed:\n\t\t\n\t🍎 emoji line\n\tstatus: \n\t#### Deep\n\t",
         "statusSignals": ["accepted", "已完成", "#### Deep"],
@@ -10294,7 +10438,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "- \r### status\r2) src/six.ts\rtypecheck: 0 errors\rFinal Status: done\rresult: 3 errors\r#\r # Nbsp heading\r\r#\r- /abs/x.ts\r- src/one.ts\rverification status: failed\r### Notes\r- src/two.ts - description\r- ../x.ts\r## 修改檔案\r   ```\r🍎 emoji line\r- \r## Changed Filesx\r## Changed Files\rstatus:\r#\r\t\r#### Deep\r### Final Status Signals | accepted\r",
         "statusSignals": [
@@ -10392,7 +10538,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "]\n\t### Final Status Signals | accepted",
         "statusSignals": ["accepted"],
@@ -10518,7 +10666,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "# \n##### Deeper \nchecks error: 2 \n- Src/One.ts \nFinal Status: done \n## Final Status \n # Nbsp heading",
         "statusSignals": ["done"],
@@ -10546,7 +10696,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["src/six.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "status: \n####### Too deep\nchangedFiles: [\nstatus: \n- \norchard-project/src/proj.ts\nresult: 3 errors\n### Final Status Signals | accepted\n## Files Changed:\n2) src/six.ts\nresult: 3 errors\n## 修改檔案\n",
         "statusSignals": ["####### Too deep", "-", "accepted"],
@@ -10704,7 +10856,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "- orchard-project/src/proj2.ts\n\nchangedFiles:\n\n- noext\n\n## Status\n\n- src/two.ts - description\n\n\nVerification: not run\n\nFinal Status: done\n\nR a.ts => b.ts\n\nrecorded\n\n- orchard-project/src/proj2.ts\n\n##### Deeper\n\n  # Indented heading",
         "statusSignals": ["done", "src/two.ts - description"],
@@ -10862,7 +11016,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "- src\\win\\nine.ts\n\nVerification: not run\rverification status: failed\nStatus: complete\n🍎 emoji line\r* [x] src/three.ts\n\t### Final Status Signals | accepted",
         "statusSignals": ["complete", "accepted"],
@@ -10890,7 +11046,9 @@
             "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
           "changedFiles": ["src/win/nine.ts", "README"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "中文內容與符號：測試\n\nR a.ts => b.ts\n\n### modified files\n\n- src\\win\\nine.ts\n\n##NoSpace\n\nVerification: passed\n\n#### Deep\n\nchangedFiles: [\n\n\n\n## Changed Files:\n\nVerification: passed\n\nrecorded date\n\n### Final Status Signals | accepted\n\nR a.ts => b.ts\n\n\ntests passed\n\n## Summary\n\n  # Indented heading\n\n## Changed Files:\n\n\n\n####### Too deep\n\n- README\n\n##Changed Files\n\n",
         "statusSignals": ["accepted"],
@@ -10983,7 +11141,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["x/y.ts", "b.ts", "changed files = [`x/y.ts`]", "src/one.ts", "src/two.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "####### Too deep\n\t#### 變更檔案\n\t## Changed Filesx\n\t- src/one.ts\n\tVerification: not run\n\t]\n\tVerification: passed\n\t# files modified\n\t## 修改檔案\n\t- https://example.com/x.ts\n\tR a.ts => b.ts\n\tchanged files = [`x/y.ts`]\n\t- src/one.ts\n\t- src/two.ts - description\n\t## Files Changed:\n\t## Files Changed:\n\tStatus: complete\n\t###### Deepest\n\t\t## Tab heading\n\tchangedFiles:\n\tbuild failed\n\tstatus:\n\tR a.ts => b.ts\n\t## Changed Files\n\t####### Too deep\n\t中文內容與符號：測試\n\tchangedFiles: [",
         "statusSignals": ["complete", "R a.ts => b.ts"],
@@ -11274,7 +11434,9 @@
             "src/three.ts",
             "- ../x.ts\r* [x] src/three.ts\r* [x] src/three.ts"
           ],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "- /abs/x.ts\r## 修改檔案\r- noext\r+ [ ] src/four.ts\r# \r### modified files\r   \r* [x] src/three.ts\r## Final Status\r# \r####### Too deep\rverification status: failed\rStatus: complete\r- `src/eight.ts`\rtests passed\r2) src/six.ts\r## Final Status\r## 修改檔案\r##NoSpace\r\t## Tab heading\r## status  \r## status  \rstatus:\r\t## Tab heading\r###### Deepest\r中文內容與符號：測試\rM src/seven.ts\r  # Indented heading\r# Orchard report\r-\r\t\r## Changed Files\r- ../x.ts\r* [x] src/three.ts\r* [x] src/three.ts\r### status\r# files modified\r # Nbsp heading\r- noext",
         "statusSignals": ["complete", "## Tab heading"],
@@ -11373,13 +11535,11 @@
           },
           "changedFiles": ["x/y.ts"],
           "classification": {
-            "decision": "excluded",
-            "reason": "blocked",
-            "detail": "Blocked handoffs are excluded from historical import."
+            "decision": "eligible"
           }
         },
-        "stripped": "- ../x.ts\n\nrecorded date\n\nFinal Status: done\rchanged files = [`x/y.ts`] ##NoSpace\n\n\tstatus: blocked\n\t``\n\n # Nbsp heading\n#### Deep\n* [x] src/three.ts\r# Changed Files here",
-        "statusSignals": ["done", "blocked"],
+        "stripped": "- ../x.ts\n\nrecorded date\n\nFinal Status: done\rchanged files = [`x/y.ts`] ##NoSpace\n",
+        "statusSignals": ["done"],
         "changedFiles": ["x/y.ts"],
         "summary": "Historical handoff imported from .openspec/handoffs/generated-188.md. Final Status: done\rchanged files = [`x/y.ts`] ##NoSpace",
         "title": "Orchard report",
@@ -11599,7 +11759,9 @@
             "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "# Orchard report\n\tSTATUS：已完成\nStatus: complete\n\t* [x] src/three.ts ### Final Status Signals | accepted \n- Src/One.ts \nbuild failed\n\t### Notes\n\n# Orchard report # # Orchard report \n##Changed Files \n \t## Tab heading\n## Changed Filesx    ```\r   ```\n\tbuild failed\r### Notes\n## Changed Filesx\n\t- src/one.ts\n\n- noext \n##NoSpace\nA short line\n\t* [x] src/three.ts + [ ] src/four.ts \n## Changed Files:\rtests 5 failures\r- /abs/x.ts \n# Changed Files here\n]\n\tM src/seven.ts \nVerification: passed",
         "statusSignals": ["已完成", "complete", "accepted"],
@@ -11627,7 +11789,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "- /abs/x.ts\n## Changed Filesx\n1. src/five.ts\n\t#### Deep\n\nchangedFiles: [ \nchangedFiles: [\nM src/seven.ts\n\t- src\\win\\nine.ts\n\nrecorded date\r# Orchard report\r+ [ ] src/four.ts \n- ../x.ts\n\n2) src/six.ts\n### Final Status Signals | accepted\n##Changed Files\n\t## Changed Files\r## Summary",
         "statusSignals": ["accepted"],
@@ -11655,7 +11819,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": ["x/y.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "- `src/eight.ts`\r###### Deepest\r~~~text\r``\r##### Deeper\r🍎 emoji line\r####### Too deep\r## Final Status\r~~~\rFinal Status: done\r2) src/six.ts\r##NoSpace\r- https://example.com/x.ts\r``\rSTATUS：已完成\r## Summary\rStatus: complete\rverification status: failed\r+ [ ] src/four.ts\r## Final Status\rSTATUS：已完成\rbuild failed\r* [x] src/three.ts\rchanged files = [`x/y.ts`]\rtests passed",
         "statusSignals": [
@@ -11757,7 +11923,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "STATUS：已完成\n### Final Status Signals | accepted\n``\norchard-project/src/proj.ts\n`code`\nrecorded\n####### Too deep\n## Changed Files:\n- /abs/x.ts\n## Files Changed:\n# files modified",
         "statusSignals": ["已完成", "accepted"],
@@ -11785,7 +11953,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "build failed 🍎 emoji line \n#### Deep\n## Status Final Status: done\n\t## Files Changed: status:\n\tSTATUS：已完成 # files modified\n## Summary",
         "statusSignals": ["done", "STATUS：已完成", "Final Status: done"],
@@ -11809,8 +11979,8 @@
           "title": "Nbsp heading",
           "summary": "Historical handoff imported from .openspec/handoffs/generated-202.md.",
           "verification": {
-            "status": "failed",
-            "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
+            "status": "not_run",
+            "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
           "classification": {
@@ -11819,15 +11989,15 @@
             "detail": "No explicit completed, accepted, resolved, or implemented status was found."
           }
         },
-        "stripped": "###### Deepest \n中文內容與符號：測試 \n\t \nchecks error: 2 \n # Nbsp heading \n#### 變更檔案 \n### Notes \nchecks error: 2 \n- README \n###### Deepest \n- ",
+        "stripped": "",
         "statusSignals": [],
         "changedFiles": [],
         "summary": "Historical handoff imported from .openspec/handoffs/generated-202.md.",
         "title": "Nbsp heading",
         "recordedDate": null,
         "verification": {
-          "status": "failed",
-          "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
+          "status": "not_run",
+          "summary": "Historical handoff import did not execute a new verification command."
         }
       }
     },
@@ -11850,7 +12020,9 @@
             "src/b.ts",
             "] build failed recorded: 2026-01-02 Status: complete 2) src/six.ts"
           ],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "Final Status: done # - Src/One.ts 🍎 emoji line changedFiles: tests 5 failures -  - `src/eight.ts` Verification: not run ## 修改檔案 ~~~ ### Final Status Signals | accepted ] STATUS：已完成 ~~~ verification status: failed verification status: failed ## Changed Files: ~~~ recorded     ## Status ### status ## Changed Files ] build failed recorded: 2026-01-02 Status: complete 2) src/six.ts ### Notes # changedFiles: [\"src/a.ts\", 'src/b.ts'] recorded date * [x] src/three.ts -  + [ ] src/four.ts - README   # Indented heading",
         "statusSignals": ["done", "accepted", "已完成", "complete"],
@@ -11938,25 +12110,25 @@
           "title": "Nbsp heading",
           "summary": "Historical handoff imported from .openspec/handoffs/generated-206.md. orchard-project/src/proj.ts",
           "verification": {
-            "status": "failed",
-            "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
+            "status": "not_run",
+            "summary": "Historical handoff import did not execute a new verification command."
           },
-          "changedFiles": ["src/one.ts"],
+          "changedFiles": [],
           "classification": {
             "decision": "excluded",
             "reason": "no_explicit_completion",
             "detail": "No explicit completed, accepted, resolved, or implemented status was found."
           }
         },
-        "stripped": "orchard-project/src/proj.ts\n # Nbsp heading\n##Changed Files\n   \n`code`\nA short line\n # Nbsp heading\n  # Indented heading\n🍎 emoji line\n## Changed Files:\nchecks error: 2\n- src/one.ts",
+        "stripped": "orchard-project/src/proj.ts\n # Nbsp heading\n##Changed Files\n   ",
         "statusSignals": [],
-        "changedFiles": ["src/one.ts"],
+        "changedFiles": [],
         "summary": "Historical handoff imported from .openspec/handoffs/generated-206.md. orchard-project/src/proj.ts",
         "title": "Nbsp heading",
         "recordedDate": null,
         "verification": {
-          "status": "failed",
-          "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
+          "status": "not_run",
+          "summary": "Historical handoff import did not execute a new verification command."
         }
       }
     },
@@ -12217,7 +12389,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "- noext\r\t## Tab heading\r### Final Status Signals | accepted\r## Changed Files\r# Changed Files here\r## Final Status\r# Orchard report\r### Final Status Signals | accepted\r### modified files\r\t\r記錄日期：2026-05-06\r## Changed Files:\r#### Deep\r```md\r-\rrecorded date\r\r",
         "statusSignals": ["accepted"],
@@ -12311,7 +12485,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["src/a.ts", "src/b.ts", "Src/One.ts", "changedFiles: [\"src/a.ts\", 'src/b.ts']"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "## Final Status \norchard-project/src/proj.ts \n`` \n \nSTATUS：已完成 \n# files modified \n- Src/One.ts \n- https://example.com/x.ts \nFinal Status: done \n\t \n##NoSpace \nchangedFiles: [\"src/a.ts\", 'src/b.ts'] \n",
         "statusSignals": ["已完成", "done", "orchard-project/src/proj.ts"],
@@ -12436,7 +12612,9 @@
             "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
           "changedFiles": ["x/y.ts", "src/seven.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "# Changed Files here\r1. src/five.ts changed files = [`x/y.ts`] \n- \n\t\r - orchard-project/src/proj2.ts\n\nStatus Status: complete\n\t   \n\t### Final Status Signals | accepted\n### Final Status Signals | accepted\nchangedFiles:\n\nA longer descriptive line that is long enough for a summary.\nVerification: passed M src/seven.ts ## Changed Files \nM src/seven.ts ",
         "statusSignals": ["complete", "accepted"],
@@ -12465,7 +12643,9 @@
             "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
           "changedFiles": ["b.ts", "src/one.ts", "src/proj2.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "####### Too deep\n\tVerification: passed\n\t### modified files\n\tR a.ts => b.ts\n\t- src/one.ts\n\t # Nbsp heading\n\t\t\n\t## Files Changed:\n\t- orchard-project/src/proj2.ts\n\t  # Indented heading\n\t`code`\n\tVerification: passed\n\t####### Too deep\n\t- src/two.ts - description\n\tRecorded date: 2026-09-14\n\t## Summary\n\t#### Deep\n\t- ../x.ts\n\trecorded: 2026-01-02\n\t### status\n\t## Status\n\t#\n\t## Status\n\tchangedFiles: [\n\tStatus: complete",
         "statusSignals": ["complete", "changedFiles: ["],
@@ -12494,7 +12674,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "\n\nchecks error: 2\n\n# files modified\n\n記錄日期：2026-05-06\n\n``\n\n# \n\nrecorded\n\n# files modified\n\n# Changed Files here\n\n# \n\nFinal Status: done\n\n## Changed Filesx\n\n- src/one.ts\n\n####### Too deep\n\n## Changed Files\n\n## status  \n\nFinal Status: done\n\n## status  \n\n記錄日期：2026-05-06\n\n# files modified\n\n\t## Tab heading",
         "statusSignals": ["done", "Final Status: done"],
@@ -12591,7 +12773,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["x/y.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "`` `` `code` # Orchard report A short line \t## Tab heading ## Summary recorded date R a.ts => b.ts result: 3 errors ## status   - https://example.com/x.ts ```md #  ~~~text #### 變更檔案 changedFiles: \t## Tab heading - src\\win\\nine.ts recorded: 2026-01-02 recorded: 2026-01-02 recorded changed files = [`x/y.ts`] Verification: not run R a.ts => b.ts - noext - src/two.ts - description ## Summary tests 5 failures -  recorded: 2026-01-02 typecheck: 0 errors + [ ] src/four.ts checks error: 2 - Src/One.ts - `src/eight.ts` Status: complete",
         "statusSignals": [
@@ -12655,7 +12839,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": ["src/a.ts", "src/b.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "### Final Status Signals | accepted\n\ttests passed\n\t-\n\tchecks error: 2\n\trecorded: 2026-01-02\n\tchangedFiles: [\n\tstatus:\n\tchangedFiles: [\n\tverification status: failed\n\t- bullet text that is long enough to be a summary line\n\tchangedFiles: [\"src/a.ts\", 'src/b.ts']\n\t## Final Status\n\t記錄日期：2026-05-06\n\t中文內容與符號：測試\n\t# Orchard report\n\tresult: 3 errors\n\t- ../x.ts\n\tchangedFiles:\n\t- noext\n\t- `src/eight.ts`\n\t# Orchard report\n\t\n\t### Notes\n\tchangedFiles:\n\t# Changed Files here\n\trecorded date\n\tRecorded date: 2026-09-14\n\t+ [ ] src/four.ts\n\t1. src/five.ts\n\tA short line",
         "statusSignals": ["accepted", "changedFiles: [", "記錄日期：2026-05-06"],
@@ -12684,7 +12870,9 @@
             "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
           "changedFiles": ["x/y.ts", "src/four.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": " \n- src/one.ts\n\ttypecheck: 0 errors\n\t\n\t## Changed Files: \n## status  \norchard-project/src/proj.ts changed files = [`x/y.ts`]\n\n   \r#### Deep\n\tA short line status:  STATUS：已完成\n\n中文內容與符號：測試 ####### Too deep\n\t\t \t## Tab heading \n`code`\n## Changed Filesx\n\tRecorded date: 2026-09-14 \nFinal Status: done\n\t#### 變更檔案\n\n### status\r## 修改檔案\n\n \n+ [ ] src/four.ts\n",
         "statusSignals": ["STATUS：已完成", "done", "orchard-project/src/proj.ts changed files = [`x/y.ts`]"],
@@ -12908,7 +13096,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "Status: complete\n\t- README\n\tVerification: not run\n\tRecorded date: 2026-09-14\n\tchangedFiles:\n\tStatus: complete\n\tM src/seven.ts\n\t- README\n\ttests passed\n\t🍎 emoji line\n\t   \n\t- README\n\t中文內容與符號：測試\n\t- `src/eight.ts`\n\t## Changed Filesx\n\t\n\t- bullet text that is long enough to be a summary line\n\tA longer descriptive line that is long enough for a summary.",
         "statusSignals": ["complete"],
@@ -13097,7 +13287,9 @@
             "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
           "changedFiles": ["src/one.ts", "src/four.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "- /abs/x.ts\n- https://example.com/x.ts\ntests 5 failures\r中文內容與符號：測試\n\t# Changed Files here\n- bullet text that is long enough to be a summary line\n##NoSpace\n\tchangedFiles: [\nVerification: passed verification status: failed\n\nSTATUS：已完成 ## Status \n\t# files modified\n\n``\n\t- src/one.ts\n\n+ [ ] src/four.ts\n\n### Final Status Signals | accepted \nrecorded date\n\n#",
         "statusSignals": ["已完成", "accepted", "``"],
@@ -13158,7 +13350,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "🍎 emoji line\n\t\n\t記錄日期：2026-05-06\n\t中文內容與符號：測試\n\t- `src/eight.ts`\n\t#### Deep\n\t### status\n\ttests 5 failures\n\t#### Deep\n\tchangedFiles:\n\tFinal Status: done\n\t##### Deeper\n\t##Changed Files\n\t# files modified\n\tSTATUS：已完成\n\t## 修改檔案\n\t## Status\n\t# Changed Files here",
         "statusSignals": ["done", "已完成", "tests 5 failures"],
@@ -13186,7 +13380,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "checks error: 2\r### Final Status Signals | accepted\r- Src/One.ts\r- src/two.ts - description\r## status  \rtests passed\rA longer descriptive line that is long enough for a summary.\r- src/one.ts\r- \r#### Deep\r##Changed Files\r# Orchard report\r* [x] src/three.ts\rtypecheck: 0 errors\r## Status\rresult: 3 errors\r## 修改檔案\rSTATUS：已完成\r### modified files\r## Status",
         "statusSignals": [
@@ -13284,7 +13480,9 @@
             "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
           "changedFiles": ["x/y.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "`code` \n### modified files \n#  \ntests 5 failures \n- \n- Src/One.ts \n`` \ntests passed \n\t## Tab heading \n    \nchanged files = [`x/y.ts`] \n-  \nStatus \n## Changed Filesx \n- README \n##NoSpace \nFinal Status: done",
         "statusSignals": ["done"],
@@ -13345,7 +13543,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": ["src/a.ts", "src/b.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "recorded: 2026-01-02 \nchangedFiles: [\"src/a.ts\", 'src/b.ts'] \n- noext \n##### Deeper \nstatus: \nR a.ts => b.ts \n# Orchard report \n\t \n- orchard-project/src/proj2.ts \n## Final Status \n- src/one.ts \nchecks error: 2 \n#### Deep \nStatus: complete \nbuild failed ",
         "statusSignals": ["R a.ts => b.ts", "complete", "src/one.ts"],
@@ -13367,23 +13567,23 @@
       "expected": {
         "parsed": {
           "title": "Nbsp heading",
-          "summary": "Historical handoff imported from .openspec/handoffs/generated-251.md. https://example.com/x.ts",
+          "summary": "Historical handoff imported from .openspec/handoffs/generated-251.md.",
           "recordedDate": "2026-09-14",
           "verification": {
             "status": "failed",
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
-          "changedFiles": ["src/two.ts"],
+          "changedFiles": [],
           "classification": {
             "decision": "excluded",
-            "reason": "blocked",
-            "detail": "Blocked handoffs are excluded from historical import."
+            "reason": "no_explicit_completion",
+            "detail": "No explicit completed, accepted, resolved, or implemented status was found."
           }
         },
-        "stripped": "checks error: 2\n\nresult: 3 errors\n\ntests passed\n\n1. src/five.ts\n\n\nSTATUS：已完成\n\n- Src/One.ts\n\nRecorded date: 2026-09-14\n\n## Files Changed:\n\n- https://example.com/x.ts\n\ntests 5 failures\n\n- src/two.ts - description\n\nchangedFiles: [\n\n# Orchard report\n\n- README\n\nverification status: failed\n\nRecorded date: 2026-09-14\n\n- orchard-project/src/proj2.ts\n\n## Final Status\n\nstatus: blocked\n\n## Changed Files\n\n- ../x.ts\n\n# \n\n\n\nFinal Status: done\n\n## Final Status\n\n",
-        "statusSignals": ["已完成", "blocked", "done", "status: blocked"],
-        "changedFiles": ["src/two.ts"],
-        "summary": "Historical handoff imported from .openspec/handoffs/generated-251.md. https://example.com/x.ts",
+        "stripped": "checks error: 2\n\nresult: 3 errors\n\ntests passed\n\n1. src/five.ts\n",
+        "statusSignals": [],
+        "changedFiles": [],
+        "summary": "Historical handoff imported from .openspec/handoffs/generated-251.md.",
         "title": "Nbsp heading",
         "recordedDate": "2026-09-14",
         "verification": {
@@ -13540,7 +13740,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "#### 變更檔案\n\t # Nbsp heading\n\t`code`\n\t## Changed Files:\n\t## Files Changed:\n\t### Final Status Signals | accepted",
         "statusSignals": ["accepted"],
@@ -13569,7 +13771,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": ["src/a.ts", "src/b.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "A longer descriptive line that is long enough for a summary.\r#### 變更檔案\r## Changed Files\rStatus: complete\r\r\t## Tab heading\rtypecheck: 0 errors\r- Src/One.ts\r- bullet text that is long enough to be a summary line\rverification status: failed\rstatus: \r##NoSpace\rchangedFiles: [\"src/a.ts\", 'src/b.ts']\rchangedFiles: [\r#\r## Summary\r- orchard-project/src/proj2.ts\r``\rstatus:\r## 修改檔案\r# Changed Files here\r- /abs/x.ts\r   ```\r\r~~~text\r- `src/eight.ts`\r- src/two.ts - description\rStatus: complete\r#### 變更檔案\rbuild failed\r``\rrecorded: 2026-01-02",
         "statusSignals": ["complete", "##NoSpace", "## 修改檔案"],
@@ -13662,7 +13866,9 @@
             "summary": "Historical handoff reports a passed verification; no new check was executed by the importer."
           },
           "changedFiles": ["b.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "####### Too deep\n##NoSpace\n##Changed Files\n🍎 emoji line\nR a.ts => b.ts\n## Changed Files\nchecks error: 2\n # Nbsp heading\n\nFinal Status: done\n- /abs/x.ts\n+ [ ] src/four.ts\n1. src/five.ts\nVerification: passed\n # Nbsp heading\n# Changed Files here\n## Final Status\n",
         "statusSignals": ["done"],
@@ -13691,7 +13897,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "- `src/eight.ts`\r### Final Status Signals | accepted\r- \r#### Deep\r###### Deepest\rA longer descriptive line that is long enough for a summary.\r- `src/eight.ts`\rrecorded\r記錄日期：2026-05-06\r記錄日期：2026-05-06\rR a.ts => b.ts",
         "statusSignals": ["accepted"],
@@ -13945,7 +14153,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["- /abs/x.ts\rSTATUS：已完成"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "``\n \n- /abs/x.ts\n## Changed Files\n\n#\n\tchangedFiles: [\ntests passed\n\tVerification: not run checks error: 2\r   ```\n\tStatus: complete\n##Changed Files\n## Summary\n🍎 emoji line\rA short line \n####### Too deep \n- orchard-project/src/proj2.ts\n\t### modified files build failed\n\n- /abs/x.ts\rSTATUS：已完成\n\t # Nbsp heading\n # Nbsp heading\norchard-project/src/proj.ts\n\n\t## Tab heading ",
         "statusSignals": ["complete", "已完成"],
@@ -14108,7 +14318,7 @@
             "detail": "No explicit completed, accepted, resolved, or implemented status was found."
           }
         },
-        "stripped": "##### Deeper\n\tchangedFiles:\rSTATUS：已完成 \n🍎 emoji line\n## Changed Files:\n\n\t\r##Changed Files\n- src/two.ts - description\n  # Indented heading Recorded date: 2026-09-14 #\n\n- README \n##### Deeper\n\n# Changed Files here\n\n\nrecorded\r####### Too deep\n\n##NoSpace\n\t- ",
+        "stripped": "##### Deeper\n\tchangedFiles:\rSTATUS：已完成 \n🍎 emoji line\n## Changed Files:\n\n\t\r##Changed Files\n- src/two.ts - description\n  # Indented heading Recorded date: 2026-09-14 #\n\n- README \n##### Deeper\n\n# Changed Files here\n\n",
         "statusSignals": ["已完成"],
         "changedFiles": ["src/two.ts"],
         "summary": "Historical handoff imported from .openspec/handoffs/generated-274.md. changedFiles:\rSTATUS：已完成",
@@ -14239,7 +14449,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["src/five.ts", "recorded: 2026-01-02\r   ```\rrecorded\r1. src/five.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "🍎 emoji line\r### status\rVerification: not run\r- https://example.com/x.ts\r]\rRecorded date: 2026-09-14\rFinal Status: done\rstatus:\r- bullet text that is long enough to be a summary line\r##NoSpace\r\rstatus:\rRecorded date: 2026-09-14\rrecorded: 2026-01-02\rorchard-project/src/proj.ts\rchecks error: 2\r##NoSpace\r## 修改檔案\r- ../x.ts\r# Changed Files here\rtests 5 failures\r- src/two.ts - description\r- src/two.ts - description\r- Src/One.ts\r- bullet text that is long enough to be a summary line\r```md\r## Changed Files\r1. src/five.ts\r## Status\rVerification: passed\r####### Too deep\r- `src/eight.ts`\r## Changed Files:\rtests 5 failures\rSTATUS：已完成\r## Changed Files\rrecorded: 2026-01-02\r   ```\rrecorded\r1. src/five.ts",
         "statusSignals": [
@@ -14339,7 +14551,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["x/y.ts", "changedFiles: [\"src/a.ts\", 'src/b.ts']"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "### Final Status Signals | accepted \norchard-project/src/proj.ts \nchanged files = [`x/y.ts`] \n### status \nchecks error: 2 \nA longer descriptive line that is long enough for a summary. \ntests passed \norchard-project/src/proj.ts \n- README \n## status   \n`` \nrecorded \n- src/one.ts \n##Changed Files \nchangedFiles: [ \nchangedFiles: [\"src/a.ts\", 'src/b.ts'] \n##Changed Files \n#### Deep \n## status   \n # Nbsp heading \n## Summary \n## Status \n1. src/five.ts \ntypecheck: 0 errors \n# Orchard report \n  # Indented heading \norchard-project/src/proj.ts \n  # Indented heading \n## Changed Filesx \nresult: 3 errors \nVerification: not run \n- https://example.com/x.ts ",
         "statusSignals": ["accepted", "checks error: 2"],
@@ -14528,7 +14742,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "changedFiles: \nbuild failed \n### Final Status Signals | accepted \n- \n## Final Status ",
         "statusSignals": ["accepted"],
@@ -14658,7 +14874,9 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": ["x/y.ts"],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "changed files = [`x/y.ts`]\n\t- README\n\tRecorded date: 2026-09-14\n\t##NoSpace\n\ttests 5 failures\n\t#### Deep\n\t## Status\n\tA longer descriptive line that is long enough for a summary.\n\tRecorded date: 2026-09-14\n\tA longer descriptive line that is long enough for a summary.\n\tStatus\n\t- orchard-project/src/proj2.ts\n\t-\n\tchanged files = [`x/y.ts`]\n\tchangedFiles:\n\t]\n\t#\n\tVerification: not run\n\tStatus: complete\n\t## Final Status\n\t- src\\win\\nine.ts\n\t## Summary\n\trecorded: 2026-01-02\n\tchangedFiles: [\n\tchangedFiles:\n\tFinal Status: done\n\torchard-project/src/proj.ts\n\t- bullet text that is long enough to be a summary line\n\t]\n\t## Changed Filesx\n\tchecks error: 2\n\t\n\t### modified files\n\tFinal Status: done\n\trecorded: 2026-01-02\n\t# Orchard report\n\t##Changed Files",
         "statusSignals": ["complete", "done", "A longer descriptive line that is long enough for a summary."],
@@ -14751,7 +14969,9 @@
             "summary": "Historical handoff reports a failed verification; no new check was executed by the importer."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
         "stripped": "\r# Changed Files here\rorchard-project/src/proj.ts\r# Changed Files here\r- Src/One.ts\r- src/two.ts - description\r中文內容與符號：測試\rresult: 3 errors\r1. src/five.ts\rA short line\r- Src/One.ts\r#### 變更檔案\r### Notes\r`code`\rFinal Status: done",
         "statusSignals": ["done"],
@@ -14944,9 +15164,14 @@
             "summary": "Historical handoff import did not execute a new verification command."
           },
           "changedFiles": [],
-          "classification": { "decision": "eligible" }
+          "classification": {
+            "decision": "eligible"
+          }
         },
-        "stripped": { "length": 192024, "sha256": "ed1de751b7d6a27d6e1a4d2afddbbe9fa58f47fe1ade5f7a5d678adf99b79172" },
+        "stripped": {
+          "length": 192024,
+          "sha256": "ed1de751b7d6a27d6e1a4d2afddbbe9fa58f47fe1ade5f7a5d678adf99b79172"
+        },
         "statusSignals": ["done"],
         "changedFiles": [],
         "summary": "Historical handoff imported from .openspec/handoffs/nearCap.md.",
@@ -14982,7 +15207,10 @@
             "detail": "No explicit completed, accepted, resolved, or implemented status was found."
           }
         },
-        "stripped": { "length": 200000, "sha256": "87302a157133cd9bbad58d78ceffcdc30cb3c3fde0e5cd0e3c9ff3c65b585742" },
+        "stripped": {
+          "length": 200000,
+          "sha256": "87302a157133cd9bbad58d78ceffcdc30cb3c3fde0e5cd0e3c9ff3c65b585742"
+        },
         "statusSignals": [],
         "changedFiles": [],
         "summary": "Historical handoff imported from .openspec/handoffs/overCap.md. xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
@@ -14996,42 +15224,141 @@
     }
   ],
   "tokenCases": [
-    { "line": "- src/a.ts", "expected": "src/a.ts" },
-    { "line": "`src/a.ts`", "expected": "src/a.ts" },
-    { "line": "``x``", "expected": null },
-    { "line": "* [x] a/b.ts", "expected": "a/b.ts" },
-    { "line": "R a.ts => b.ts", "expected": "b.ts" },
-    { "line": "- a.ts   -   d", "expected": "a.ts" },
-    { "line": "a.ts :  d", "expected": "a.ts" },
-    { "line": "a.ts: d", "expected": null },
-    { "line": "- ", "expected": null },
-    { "line": "-", "expected": null },
-    { "line": "  ", "expected": null },
-    { "line": "1. x.ts", "expected": "x.ts" },
-    { "line": "- 12) z.ts", "expected": "12) z.ts" },
-    { "line": "https://x.y/z.ts", "expected": null },
-    { "line": "/abs.ts", "expected": null },
-    { "line": "C:\\w.ts", "expected": null },
-    { "line": "..\\up.ts", "expected": null },
-    { "line": "README", "expected": "README" },
-    { "line": "Dockerfile.dev", "expected": "Dockerfile.dev" },
-    { "line": "noext", "expected": null },
+    {
+      "line": "- src/a.ts",
+      "expected": "src/a.ts"
+    },
+    {
+      "line": "`src/a.ts`",
+      "expected": "src/a.ts"
+    },
+    {
+      "line": "``x``",
+      "expected": null
+    },
+    {
+      "line": "* [x] a/b.ts",
+      "expected": "a/b.ts"
+    },
+    {
+      "line": "R a.ts => b.ts",
+      "expected": "b.ts"
+    },
+    {
+      "line": "- a.ts   -   d",
+      "expected": "a.ts"
+    },
+    {
+      "line": "a.ts :  d",
+      "expected": "a.ts"
+    },
+    {
+      "line": "a.ts: d",
+      "expected": null
+    },
+    {
+      "line": "- ",
+      "expected": null
+    },
+    {
+      "line": "-",
+      "expected": null
+    },
+    {
+      "line": "  ",
+      "expected": null
+    },
+    {
+      "line": "1. x.ts",
+      "expected": "x.ts"
+    },
+    {
+      "line": "- 12) z.ts",
+      "expected": "12) z.ts"
+    },
+    {
+      "line": "https://x.y/z.ts",
+      "expected": null
+    },
+    {
+      "line": "/abs.ts",
+      "expected": null
+    },
+    {
+      "line": "C:\\w.ts",
+      "expected": null
+    },
+    {
+      "line": "..\\up.ts",
+      "expected": null
+    },
+    {
+      "line": "README",
+      "expected": "README"
+    },
+    {
+      "line": "Dockerfile.dev",
+      "expected": "Dockerfile.dev"
+    },
+    {
+      "line": "noext",
+      "expected": null
+    },
     {
       "line": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.ts",
       "expected": null
     },
-    { "line": "- a\rb.ts", "expected": "- a\rb.ts" },
-    { "line": "AB c.ts", "expected": "c.ts" },
-    { "line": "ABC c.ts", "expected": "ABC c.ts" },
-    { "line": "- [ ]\tq.ts", "expected": "q.ts" },
-    { "line": "\t- t.ts\t", "expected": "t.ts" },
-    { "line": "- a b.ts", "expected": "a b.ts" },
-    { "line": "a - b.ts", "expected": null },
-    { "line": "x —  y.ts", "expected": null },
-    { "line": "- u.ts", "expected": "u.ts" },
-    { "line": "``` x.ts", "expected": null },
-    { "line": "x.ts```", "expected": "x.ts" },
-    { "line": "`x.ts", "expected": "x.ts" },
-    { "line": "a.ts``", "expected": "a.ts" }
+    {
+      "line": "- a\rb.ts",
+      "expected": "- a\rb.ts"
+    },
+    {
+      "line": "AB c.ts",
+      "expected": "c.ts"
+    },
+    {
+      "line": "ABC c.ts",
+      "expected": "ABC c.ts"
+    },
+    {
+      "line": "- [ ]\tq.ts",
+      "expected": "q.ts"
+    },
+    {
+      "line": "\t- t.ts\t",
+      "expected": "t.ts"
+    },
+    {
+      "line": "- a b.ts",
+      "expected": "a b.ts"
+    },
+    {
+      "line": "a - b.ts",
+      "expected": null
+    },
+    {
+      "line": "x —  y.ts",
+      "expected": null
+    },
+    {
+      "line": "- u.ts",
+      "expected": "u.ts"
+    },
+    {
+      "line": "``` x.ts",
+      "expected": null
+    },
+    {
+      "line": "x.ts```",
+      "expected": "x.ts"
+    },
+    {
+      "line": "`x.ts",
+      "expected": "x.ts"
+    },
+    {
+      "line": "a.ts``",
+      "expected": "a.ts"
+    }
   ]
 }
