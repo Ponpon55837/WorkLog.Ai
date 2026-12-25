@@ -8,8 +8,7 @@
  * So a record the user has not seen brings the reminder back, and a voided, deleted or settled one does not. The stored
  * text holds a digest per record: a permanent deletion leaves no id of the deleted record in it.
  */
-import { createHash, hash } from "node:crypto";
-import { compareSqlText } from "./sql-text-order.js";
+import { hash } from "node:crypto";
 
 export interface ReminderFacts {
   own: unknown;
@@ -27,11 +26,12 @@ const RECORDS_START = SEEN_PREFIX.length + OWN_LENGTH + 1;
 const ownDigest = (facts: ReminderFacts) => hash("sha256", JSON.stringify(facts.own));
 const recordDigest = (record: string) => hash("sha256", record).slice(0, RECORD_LENGTH);
 
-/** The exact state a client saw, for the check that nothing changed before its choice arrived. */
-export function sourceRevisionOf(itemId: string, facts: ReminderFacts): string {
-  const digest = createHash("sha256").update(JSON.stringify([itemId, facts.own]));
-  for (const record of [...new Set(facts.related)].sort(compareSqlText)) digest.update("\n").update(record);
-  return digest.digest("hex");
+/**
+ * What a client sends back with its choice: `parts` is what changes when anything the reminder is about does, taken
+ * without reading what it is about.
+ */
+export function sourceRevisionOf(itemId: string, parts: unknown): string {
+  return hash("sha256", JSON.stringify([itemId, parts]));
 }
 
 export function seenRevisionOf(facts: ReminderFacts): string {

@@ -205,6 +205,7 @@ export default [
     ignores: [
       "packages/storage/src/agent-read-audit-service.ts",
       "packages/storage/src/agent-review-service.ts",
+      "packages/storage/src/attention-legacy-knowledge.ts",
       "packages/storage/src/graph-builder.ts",
       "packages/storage/src/knowledge-repository.ts",
       "packages/storage/src/knowledge-service.ts",

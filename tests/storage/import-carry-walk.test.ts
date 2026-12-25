@@ -1,6 +1,4 @@
-import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport, ProjectDataRow } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
@@ -8,6 +6,11 @@ import { importThrough } from "../helpers/import-paths.js";
 
 /** What the import does while it carries the hashes: rows read back, times spelled back, values the carrier pulls. */
 const walk = vi.hoisted(() => ({
+  /**
+   * Stands for a holder row the import writes: an import drops open requests and no longer converts reminder hashes, so
+   * no file of the product reaches the walk.
+   */
+  holder: false,
   events: [] as Array<{ kind: "hydrate"; length: number } | { kind: "spell" | "pull" }>,
 }));
 
@@ -41,7 +44,7 @@ vi.mock("../../packages/storage/src/stored-time-hashes.js", async (importOrigina
     carryTimeHashesOverRespelling: (
       ...[db, carriedIds, spelled]: Parameters<typeof original.carryTimeHashesOverRespelling>
     ) =>
-      original.carryTimeHashesOverRespelling(db, carriedIds, {
+      original.carryTimeHashesOverRespelling(db, walk.holder ? () => ["synthetic"] : carriedIds, {
         *[Symbol.iterator]() {
           const values = spelled[Symbol.iterator]();
           for (;;) {
@@ -59,10 +62,10 @@ const ROOT = resolve("/wi-fixture/import-carry-walk");
 const SECTION_TEXT = "lorem ipsum ".repeat(2_000);
 const stores: WorkIntelligenceStore[] = [];
 
-function open(): { store: WorkIntelligenceStore; db: DatabaseSync } {
+function open(): { store: WorkIntelligenceStore } {
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);
-  return { store, db: (store as unknown as { db: DatabaseSync }).db };
+  return { store };
 }
 
 /** The same instant spelled with +08:00. */
@@ -70,8 +73,8 @@ function offsetSpelling(instant: string): string {
   return `${new Date(Date.parse(instant) + 8 * 3_600_000).toISOString().slice(0, 23)}+08:00`;
 }
 
-/** `pages` pages of ten long sections, each page's creation time spelled +08:00; with a preference when `holder`. */
-function file(pages: number, holder: boolean): ProjectDataExport {
+/** `pages` pages of ten long sections, each page's creation time spelled +08:00. */
+function file(pages: number): ProjectDataExport {
   const { store } = open();
   const project = store.addProject("Synthetic", ROOT);
   store.updateProject(project.id, { status: "tracked" });
@@ -87,22 +90,7 @@ function file(pages: number, holder: boolean): ProjectDataExport {
       sections: [{ heading: "Lamp", content: "The lamp turns.", sourceSessionIds: [] }],
     });
   }
-  if (holder) {
-    store.requestKnowledgePageUpdate({ projectRoot: ROOT, slug: "custom-0" });
-    const attention = store.getAttention();
-    const item = attention.outcome === "attention" ? attention.items[0] : undefined;
-    if (!item) throw new Error("Expected an Attention item.");
-    store.updateAttentionPreference({
-      projectId: project.id,
-      kind: item.kind,
-      sourceId: item.sourceId,
-      sourceRevision: item.sourceRevision,
-      expectedRevision: 0,
-      action: "hide",
-    });
-  }
   const bundle = JSON.parse(JSON.stringify(store.exportProjectData({ type: "all" }))) as ProjectDataExport;
-  expect(bundle.tables.attention_preferences).toHaveLength(holder ? 1 : 0);
   bundle.tables.knowledge_page_versions = [];
   for (const row of bundle.tables.knowledge_pages) {
     row.created_at = offsetSpelling(String(row.created_at));
@@ -138,15 +126,9 @@ function peakAlive(): number {
 }
 
 function importStreamed(pages: number, holder: boolean) {
-  const bundle = file(pages, holder);
-  const { store, db } = open();
-  // A hash the target already holds is not one the import carries.
-  const other = store.addProject("Other", resolve("/wi-fixture/import-carry-walk-other"));
-  store.updateProject(other.id, { status: "tracked" });
-  db.prepare(
-    `INSERT INTO attention_preferences (id, project_id, kind, source_id, source_revision, state, revision, updated_at)
-     VALUES (?, ?, 'decision', 'x', 'r', 'hidden', 1, '2031-01-01T00:00:00.000Z')`,
-  ).run(randomUUID(), other.id);
+  const bundle = file(pages);
+  walk.holder = holder;
+  const { store } = open();
   walk.events.length = 0;
   expect(importThrough("stream", store, bundle).outcome).toBe("project_data_imported");
   return {

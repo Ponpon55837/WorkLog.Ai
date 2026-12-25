@@ -67,6 +67,8 @@ import {
   knownRevision,
   movedBasis,
   NOT_IN_PROGRESS,
+  atOrBefore,
+  type PagePoint,
   pageBasis,
   parseBasis,
   readLinkedSessions,
@@ -91,7 +93,6 @@ import { currentDataRevision } from "./session-receipt.js";
 import {
   baselineOf,
   parseMarks,
-  releasedSourceReasons,
   sourceNeedsCheck,
   voidReasons,
   type SectionMark,
@@ -321,10 +322,8 @@ type CitedSessionRow = SessionFileColumns & {
   id: string;
   project_id: string;
   title: string;
-  /** Selected for the released rule only (`ToRecordsOptions.released`). */
-  content_updated_at: string;
   voided_at: string | null;
-  /** `receipt_revision` for the released rule, `content_seq` for the present one. */
+  /** `content_seq`: the write that last changed what the Session says. */
   changed_revision: number;
 };
 
@@ -400,6 +399,8 @@ const LIVE_SESSIONS_OF_PROJECT = throughIndex("idx_sessions_project_voided_compl
  * The Sessions a page position counts: the project's live, finished ones. The window of a read and the first Session
  * after a position share it, so a position never waits on a Session no read can list (#696).
  */
+/** Sorts after every id. */
+const LAST_ID = "\u{10ffff}";
 const READABLE_SESSIONS = `project_id = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS}`;
 /** The first readable Session after a position: one seek on the project's completion index. */
 const FIRST_SESSION_AFTER_SQL = `SELECT id, completed_at FROM ${LIVE_SESSIONS_OF_PROJECT}
@@ -1171,13 +1172,42 @@ export interface PageReminders {
   items: KnowledgePageRecord[];
   /** What the reminder of each listed page among `pageIds` is compared by; the Sessions are read only for those. */
   factsOf(pageIds: readonly string[]): ReadonlyMap<string, ReminderFacts>;
+  /**
+   * What the check that nothing changed before a choice arrived is made of, for each listed page among `pageIds`:
+   * the page, what it asks to check, and counts and newest write stamps of the Sessions it can wait for. Aggregated
+   * by the engine, so no Session is read back.
+   */
+  revisionsOf(pageIds: readonly string[]): ReadonlyMap<string, unknown>;
+}
+
+/** Which completion and which void or restore of a cited source a review record is about. */
+interface SourceOccurrence {
+  completedAt: string;
+  voidedOrRestoredAt: string;
+}
+
+const flaggedSources = (page: KnowledgePageRecord): string[] =>
+  (page.reviewSections ?? []).flatMap(({ sources }) => sources.map((source) => source.sourceSessionId));
+
+/** The `k` of each section of `row` under its heading; more than one section of a heading keeps them all. */
+function sectionChecks(row: PageRow): Map<string, number[]> {
+  const marks = parseMarks(row.source_marks_json);
+  const checks = new Map<string, number[]>();
+  parseStoredSections(row.sections_json).forEach(({ heading }, index) => {
+    const k = marks[index]?.k ?? 0;
+    const held = checks.get(heading);
+    if (held) held.push(k);
+    else checks.set(heading, [k]);
+  });
+  return checks;
 }
 
 /** Which condition listed the page follows from the parts, so a part that goes away is never a change of its own. */
 function pageReminderFacts(
   page: KnowledgePageRecord,
   waiting: PageWaiting | undefined,
-  completedAt: ReadonlyMap<string, string>,
+  occurrences: ReadonlyMap<string, SourceOccurrence>,
+  checkedTo: ReadonlyMap<string, readonly number[]>,
 ): ReminderFacts {
   return {
     ...(waiting?.undetermined ? { undetermined: waiting.undetermined } : {}),
@@ -1187,11 +1217,12 @@ function pageReminderFacts(
       ...page.sections.flatMap(({ sourceSessionIds }) => sourceSessionIds.map((id) => `source:${id}`)),
       ...(page.reviewSections ?? []).flatMap(({ heading, sources }) =>
         sources.flatMap(({ sourceSessionId, reasons }) =>
-          // A source that finishes further work needs its check anew, so its completion is part of the record.
-          reasons.map(
-            (reason) =>
-              `review:${JSON.stringify([heading, sourceSessionId, completedAt.get(sourceSessionId), reason])}`,
-          ),
+          // Which check it is: the section's `k` moves when it is checked again, and a source that finishes further work,
+          // or is voided or restored again, needs a new one.
+          reasons.map((reason) => {
+            const { completedAt, voidedOrRestoredAt } = occurrences.get(sourceSessionId) ?? {};
+            return `review:${JSON.stringify([heading, sourceSessionId, completedAt, reason, checkedTo.get(heading), voidedOrRestoredAt])}`;
+          }),
         ),
       ),
       ...[...(waiting?.related ?? [])].map((session) => `waiting:${session}`),
@@ -1236,15 +1267,6 @@ export class KnowledgePageService {
     return this.reminders(this.pageRows(projectId, pageIds));
   }
 
-  /** What the reminders of releases before 1.8 were computed from; `late` as `LATE_CANDIDATE_LIMIT` cuts it. */
-  public recordsWithLate(
-    projectId: string,
-    pageIds: readonly string[],
-  ): { items: KnowledgePageRecord[]; late: ReadonlyMap<string, readonly string[]> } {
-    const late = new Map<string, string[]>();
-    return { items: this.toRecords(this.pageRows(projectId, pageIds), undefined, { late }, true), late };
-  }
-
   private pageRows(projectId: string, pageIds: readonly string[]): PageRow[] {
     return this.db
       .prepare(
@@ -1256,7 +1278,8 @@ export class KnowledgePageService {
 
   private reminders(rows: readonly PageRow[]): PageReminders {
     const basis = new Map<string, PageBasis>();
-    const records = this.toRecords(rows, undefined, { basis });
+    const late = new Map<string, string[]>();
+    const records = this.toRecords(rows, undefined, { late, basis });
     const items = records.filter((page) => page.needsReview || page.updateRequestedAt || page.newSessionCount >= 3);
     return {
       examined: rows.length,
@@ -1268,22 +1291,107 @@ export class KnowledgePageService {
           rows.filter((row) => wanted.has(row.id)),
           basis,
         );
-        const completedAt = this.completionTimes(
-          asked.flatMap((page) =>
-            (page.reviewSections ?? []).flatMap(({ sources }) => sources.map((source) => source.sourceSessionId)),
-          ),
+        const occurrences = this.sourceOccurrences(asked.flatMap(flaggedSources));
+        const marks = new Map(rows.filter((row) => wanted.has(row.id)).map((row) => [row.id, sectionChecks(row)]));
+        return new Map(
+          asked.map((page) => [
+            page.id,
+            pageReminderFacts(page, waiting.get(page.id), occurrences, marks.get(page.id)!),
+          ]),
         );
-        return new Map(asked.map((page) => [page.id, pageReminderFacts(page, waiting.get(page.id), completedAt)]));
+      },
+      revisionsOf: (pageIds) => {
+        const wanted = new Set(pageIds);
+        const asked = items.filter((page) => wanted.has(page.id));
+        const after = this.sessionsAfterPositions(rows.filter((row) => wanted.has(row.id)));
+        const latestOf = this.db.prepare(
+          `SELECT MAX(s.change_seq) AS latest
+           FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
+        );
+        return new Map(
+          asked.map((page) => {
+            const lateIds = late.get(page.id) ?? [];
+            const named = [...lateIds, ...flaggedSources(page)];
+            const latest = named.length ? (latestOf.get(idListJson(named)) as { latest: number | null }).latest : null;
+            return [
+              page.id,
+              [
+                page.version,
+                page.updatedAt,
+                page.updateRequestedAt,
+                page.reviewSections,
+                basis.get(page.id)?.basis,
+                after.get(page.id),
+                lateIds.length,
+                latest,
+              ],
+            ];
+          }),
+        );
       },
     };
   }
 
-  private completionTimes(sessionIds: readonly string[]): Map<string, string> {
+  /**
+   * How many readable Sessions follow each page's position, and the newest write among them: one aggregate per gap
+   * between a project's sorted positions, added up from the newest gap. Each Session after the earliest is read once.
+   */
+  private sessionsAfterPositions(rows: readonly PageRow[]): Map<string, [count: number, latest: number]> {
+    const found = new Map<string, [number, number]>();
+    const statement = this.db.prepare(
+      `SELECT COUNT(*) AS count, MAX(s.change_seq) AS latest
+       FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
+       WHERE s.project_id = ?1 AND s.voided_at IS NULL AND ${NOT_IN_PROGRESS}
+         AND s.completed_at >= ?2 AND (s.completed_at > ?2 OR s.id > ?3)
+         AND (?4 IS NULL OR (s.completed_at <= ?4 AND (s.completed_at < ?4 OR ?5 IS NULL OR s.id <= ?5)))`,
+    );
+    const placed = rows.flatMap((row) => {
+      const position = sessionCoverage(row);
+      return position ? [{ row, position }] : [];
+    });
+    for (const projectId of new Set(placed.map(({ row }) => row.project_id))) {
+      const newestFirst = placed
+        .filter(({ row }) => row.project_id === projectId)
+        // A position without an id takes every Session of its instant, so it follows every id of that instant.
+        .sort(
+          (left, right) =>
+            compareSqlText(right.position.completedAt, left.position.completedAt) ||
+            Number(right.position.id === undefined) - Number(left.position.id === undefined) ||
+            compareSqlText(right.position.id ?? "", left.position.id ?? ""),
+        );
+      let count = 0;
+      let latest = 0;
+      let above: PagePoint | undefined;
+      for (const { row, position } of newestFirst) {
+        const gap = statement.get(
+          projectId,
+          position.completedAt,
+          // Without an id, nothing of the instant itself is after the position: no id follows this one.
+          position.id ?? LAST_ID,
+          above?.completedAt ?? null,
+          above?.id ?? null,
+        ) as { count: number; latest: number | null };
+        count += gap.count;
+        latest = Math.max(latest, gap.latest ?? 0);
+        above = position;
+        found.set(row.id, [count, latest]);
+      }
+    }
+    return found;
+  }
+
+  private sourceOccurrences(sessionIds: readonly string[]): Map<string, SourceOccurrence> {
     if (sessionIds.length === 0) return new Map();
     const rows = this.db
-      .prepare(`SELECT s.id, s.completed_at FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`)
-      .all(idListJson([...new Set(sessionIds)])) as Array<{ id: string; completed_at: string }>;
-    return new Map(rows.map((row) => [row.id, row.completed_at]));
+      .prepare(
+        `SELECT s.id, s.completed_at,
+           (SELECT MAX(a.occurred_at) FROM void_audit a WHERE a.target_type = 'session' AND a.target_id = s.id) AS voided
+         FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
+      )
+      .all(idListJson([...new Set(sessionIds)])) as Array<{ id: string; completed_at: string; voided: string | null }>;
+    return new Map(
+      rows.map((row) => [row.id, { completedAt: row.completed_at, voidedOrRestoredAt: row.voided ?? "" }]),
+    );
   }
 
   /**
@@ -1319,24 +1427,31 @@ export class KnowledgePageService {
           .map(progressSession)
           .sort(byPosition),
       );
+      const reviewed = Math.min(...pages.map(({ row }) => row.reviewed_through_revision));
+      // What any page of the project has not reviewed, read once and shared out by each page's revision and position.
+      const arrivals =
+        revision > reviewed
+          ? (
+              this.db
+                .prepare(
+                  `SELECT ${columns} FROM ${throughIndex("idx_sessions_project_receipt", "s")}
+                   WHERE s.project_id = ? AND s.receipt_revision > ? AND s.receipt_revision > 0
+                     AND s.receipt_revision <= ? AND s.voided_at IS NULL AND ${NOT_IN_PROGRESS}`,
+                )
+                .all(projectId, reviewed, revision) as unknown as ProgressSessionRow[]
+            ).map(progressSession)
+          : [];
       for (const { row, position, basis } of pages) {
         const found = after.waiting(position, basis);
         const place = placeUnder(basis);
         const returned = new Set(idsOf(this.returnedSessions(row, basis.basis, readable)));
         const earlier = returned.size > 0 ? readable.get(projectId)!.filter(({ id }) => returned.has(id)) : [];
-        if (revision > row.reviewed_through_revision) {
-          const { range, rangeValues, related, relatedValues } = this.arrivalsOf(row, position, revision, basis);
-          // With evidence in part an arrival of other files cannot be told apart, so every arrival is judged here, as
-          // the Sessions after the position are.
-          const narrowed = basis.evidence === "full" ? related : undefined;
-          const arrivals = this.db
-            .prepare(
-              `SELECT ${columns} FROM ${throughIndex("idx_sessions_project_receipt", "s")}
-               WHERE ${range}${narrowed ? ` AND ${narrowed}` : ""}`,
-            )
-            .all(...rangeValues, ...(narrowed ? relatedValues : [])) as unknown as ProgressSessionRow[];
-          earlier.push(...arrivals.map(progressSession));
-        }
+        // Not narrowed to the page's files: `place` judges each as it does a Session after the position.
+        earlier.push(
+          ...arrivals.filter(
+            (session) => session.revision > row.reviewed_through_revision && atOrBefore(session, position),
+          ),
+        );
         for (const session of earlier) {
           const at = place(session);
           if (at === "related") found.related.add(`${session.id}@${session.completedAt}`);
@@ -1955,7 +2070,6 @@ export class KnowledgePageService {
     rows: readonly PageRow[],
     read?: ContextRead,
     out: { late?: Map<string, string[]>; basis?: Map<string, PageBasis> } = {},
-    released = false,
   ): KnowledgePageRecord[] {
     const readRevision = read?.revision ?? currentDataRevision(this.db);
     const coverageByPage = new Map(rows.map((row) => [row.id, sessionCoverage(row)]));
@@ -2016,11 +2130,7 @@ export class KnowledgePageService {
       for (const source of this.db
         .prepare(
           `SELECT s.id, s.project_id, s.title, s.voided_at, s.changed_files_json, s.changed_files_confirmed,
-                  ${
-                    released
-                      ? "COALESCE(s.content_updated_at, s.updated_at) AS content_updated_at, s.receipt_revision"
-                      : "s.content_seq"
-                  } AS changed_revision
+                  s.content_seq AS changed_revision
            FROM ${byIdList("idx_sessions_id_project", "s")} ON ${ID_PROJECT_MATCH("s")}`,
         )
         .all(citedKeys) as unknown as CitedSessionRow[]) {
@@ -2078,7 +2188,7 @@ export class KnowledgePageService {
       }
       const newSessionCount = (position ? completions.length - start : 0) + lateSessionCount;
       const reviewSections: KnowledgePageReviewSection[] = [];
-      const marks = released ? [] : parseMarks(row.source_marks_json);
+      const marks = parseMarks(row.source_marks_json);
       for (const [index, section] of sections.entries()) {
         const baseline = baselineOf(section, row.sourced_through);
         const sources = [...new Set(section.sourceSessionIds)].flatMap((sourceSessionId) => {
@@ -2088,9 +2198,7 @@ export class KnowledgePageService {
             reasons.add("source_missing");
           } else {
             const events = voidEvents.get(sourceSessionId) ?? [];
-            if (released) {
-              reasons = releasedSourceReasons(source, baseline, events, undefined);
-            } else if (!baseline) {
+            if (!baseline) {
               reasons.add("source_state_unknown");
               voidReasons(reasons, source.voided_at, baseline, events);
             } else if (sourceNeedsCheck(marks[index], sourceSessionId, source.changed_revision)) {

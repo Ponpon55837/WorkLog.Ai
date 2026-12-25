@@ -998,6 +998,7 @@ export class WorkIntelligenceStore {
       knowledgeInDoubtOf: (projectId, id) => this.knowledgeService.inDoubtOf(projectId, id),
       knowledgeInDoubtByKey: (projectId, ids) => this.knowledgeService.inDoubtByKey(projectId, ids),
       knowledgeFacts: (items) => this.knowledgeService.reminderFacts(items),
+      knowledgeStates: (items) => this.knowledgeService.reminderStates(items),
       pages: (projectId) => this.knowledgePages.attentionPages(projectId),
       pagesByKey: (projectId, ids) => this.knowledgePages.remindersAmong(projectId, ids).factsOf(ids),
     });

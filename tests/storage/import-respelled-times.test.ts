@@ -166,7 +166,7 @@ describe("no hash an import carries reads a page's sections (#659 red team mfix 
     const current = () =>
       (STORED_TIME_HASHES.current(db) as ReadonlyArray<ReadonlySet<string>>).map((keys) => [...keys].sort());
     const before = current();
-    expect(before.slice(1).map((keys) => keys.length)).toEqual([1, 1]);
+    expect(before.map((keys) => keys.length)).toEqual([1, 1]);
 
     dropTriggers(db, "knowledge_pages");
     db.prepare("UPDATE knowledge_pages SET sections_json = json_set(sections_json, '$[0].sourcedThrough', ?)").run(

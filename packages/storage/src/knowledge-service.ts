@@ -132,7 +132,7 @@ export interface InDoubtResult {
   unchecked: number;
 }
 
-export type InDoubtRow = Pick<
+type InDoubtRow = Pick<
   KnowledgeRow,
   | "id"
   | "project_id"
@@ -530,7 +530,7 @@ function knowledgeStaleness(
   };
 }
 
-export function toInDoubtCandidate(row: InDoubtRow): InDoubtKnowledge {
+function toInDoubtCandidate(row: InDoubtRow): InDoubtKnowledge {
   return {
     id: row.id,
     projectId: row.project_id,
@@ -792,6 +792,8 @@ export function revertConfirmations(
 }
 
 export class KnowledgeService {
+  /** Whether the last comparison could not load a project's history within its budget. */
+  private historyLeftOut = false;
   private readonly stalenessResults: DataRevisionCache<StalenessSignals | null>;
   private readonly inDoubtResults: DataRevisionCache<InDoubtResult>;
 
@@ -999,7 +1001,9 @@ export class KnowledgeService {
 
   /**
    * One call has one budget, so what it left out is compared again until each record has had one to itself: the rest
-   * together, or the first of them alone when a pass gets none through. At most two passes a record left out.
+   * together, or the first of them alone when a pass gets none through. At most two passes a record left out. A pass that
+   * gets none through because the history did not fit leaves its first project out whole: one record at a time would
+   * read that history again for each.
    */
   private compareLeftOut(
     compared: readonly InDoubtKnowledge[],
@@ -1007,6 +1011,7 @@ export class KnowledgeService {
   ): void {
     if (compared.length < 2) return;
     const compare = (items: readonly InDoubtKnowledge[]): InDoubtKnowledge[] => {
+      this.historyLeftOut = false;
       const again = this.stalenessOf(groupByProject(items));
       for (const { id } of items) {
         const result = again.get(id);
@@ -1018,13 +1023,70 @@ export class KnowledgeService {
     let left = compared.filter(({ id }) => staleness.get(id) === "unchecked");
     while (left.length > 0) {
       const still = compare(left);
-      if (still.length === left.length) {
+      if (still.length === left.length && this.historyLeftOut) {
+        left = still.filter((item) => item.projectId !== still[0]!.projectId);
+      } else if (still.length === left.length) {
         compare(still.slice(0, 1));
         left = still.slice(1);
       } else {
         left = still;
       }
     }
+  }
+
+  /**
+   * What the check that nothing changed before a choice arrived is made of, for each reminder: what the list already
+   * holds of the record and the contradictions that stand. No text is read.
+   */
+  public reminderStates(items: readonly InDoubtKnowledge[]): Map<string, unknown> {
+    const conflicts = this.standingContradictions(items);
+    return new Map(
+      items.map((item) => [
+        item.id,
+        [
+          item.title,
+          item.updatedAt,
+          item.appliesTo,
+          item.review,
+          item.laterSessions,
+          item.stalenessUnchecked,
+          conflicts.get(item.id),
+        ],
+      ]),
+    );
+  }
+
+  /** The Sessions whose contradiction of each reviewed record stands, by record. */
+  private standingContradictions(items: readonly InDoubtKnowledge[]): Map<string, string[]> {
+    const conflicts = new Map<string, string[]>();
+    const reviewed = items.filter((item) => item.review);
+    if (reviewed.length === 0) return conflicts;
+    // The mark outlives a void of the Session that set it, so the Sessions still standing are read and not the mark.
+    for (const { id, session_id } of this.db
+      .prepare(
+        `SELECT DISTINCT about.id, s.id AS session_id
+         FROM (
+           SELECT f.knowledge_id AS id, f.session_id
+           FROM ${byIdList("idx_knowledge_feedback_knowledge_occurred_walk", "f")} ON f.knowledge_id = ids.value
+           WHERE f.kind = 'contradicted' AND ${LIVE_FEEDBACK_SQL("f")}
+             AND f.occurred_at > COALESCE((SELECT k.last_confirmed_at FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")}
+               WHERE k.id = f.knowledge_id), '')
+           UNION ALL
+           SELECT marked.value ->> 0, marked.value ->> 1 FROM json_each(?) AS marked
+         ) AS about
+         CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = about.session_id
+         WHERE s.voided_at IS NULL
+         ORDER BY about.id, s.id`,
+      )
+      .all(
+        idListJson(reviewed.map((item) => item.id)),
+        JSON.stringify(reviewed.map(({ id, review }) => [id, review?.sessionId])),
+      ) as Array<{ id: string; session_id: string }>) {
+      const sessions = conflicts.get(id);
+      if (sessions) sessions.push(session_id);
+      else conflicts.set(id, [session_id]);
+    }
+    return conflicts;
   }
 
   /**
@@ -1041,33 +1103,7 @@ export class KnowledgeService {
           .all(ids) as Array<{ id: string; body: string }>
       ).map(({ id, body }) => [id, body]),
     );
-    const reviewed = items.filter((item) => item.review);
-    const conflicts = new Map<string, string[]>();
-    if (reviewed.length > 0)
-      // The mark outlives a void of the Session that set it, so the Sessions still standing are read and not the mark.
-      for (const { id, session_id } of this.db
-        .prepare(
-          `SELECT DISTINCT about.id, s.id AS session_id
-           FROM (
-             SELECT f.knowledge_id AS id, f.session_id
-             FROM ${byIdList("idx_knowledge_feedback_knowledge_occurred_walk", "f")} ON f.knowledge_id = ids.value
-             WHERE f.kind = 'contradicted' AND ${LIVE_FEEDBACK_SQL("f")}
-               AND f.occurred_at > COALESCE((SELECT k.last_confirmed_at FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")}
-                 WHERE k.id = f.knowledge_id), '')
-             UNION ALL
-             SELECT marked.value ->> 0, marked.value ->> 1 FROM json_each(?) AS marked
-           ) AS about
-           CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = about.session_id
-           WHERE s.voided_at IS NULL`,
-        )
-        .all(
-          idListJson(reviewed.map((item) => item.id)),
-          JSON.stringify(reviewed.map(({ id, review }) => [id, review?.sessionId])),
-        ) as Array<{ id: string; session_id: string }>) {
-        const sessions = conflicts.get(id);
-        if (sessions) sessions.push(session_id);
-        else conflicts.set(id, [session_id]);
-      }
+    const conflicts = this.standingContradictions(items);
     return new Map(
       items.map((item) => [
         item.id,
@@ -1189,6 +1225,7 @@ export class KnowledgeService {
       });
       this.labelStaleness(group, prepared, staleness, later, contexts, labelBudget);
     }
+    this.historyLeftOut = history.exhausted;
     const complete =
       !history.exhausted &&
       !budget.exhausted &&

@@ -6,8 +6,7 @@
  *   needsCheck(σ, s) ⟺ s ∈ P(σ) ∨ content_seq(s) > k(σ)
  *
  * No time is compared, so a clock of another computer, a link and a sources-only edit decide nothing. The releases
- * before 1.8 compared times; their rule is kept here for what lands a section (`P` at the upgrade) and for the frozen
- * reminder revision.
+ * before 1.8 compared times; their rule is kept here for what lands a section (`P` at the upgrade).
  */
 import type { DatabaseSync } from "node:sqlite";
 import type { KnowledgePageReviewReason } from "@work-intelligence/core";
@@ -59,7 +58,7 @@ export function voidReasons(
  * The reasons the releases before 1.8 gave a source of this page's project. `known` is what an Agent's read also
  * compared (`changed_revision > known`); their lists did not.
  */
-export function releasedSourceReasons(
+function releasedSourceReasons(
   source: ReleasedSource,
   baseline: string | null,
   events: readonly SourceVoidEvent[],
