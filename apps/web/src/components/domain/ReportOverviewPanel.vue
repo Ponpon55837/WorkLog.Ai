@@ -52,7 +52,7 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
 <template>
   <UiStack id="report-panel-overview" tag="section" role="tabpanel" aria-labelledby="report-tab-overview">
     <SynthesisCard />
-    <UiStatGrid>
+    <UiStatGrid :columns="3">
       <UiStatCard
         v-for="item in reportComparisons"
         :key="item.key"
@@ -74,6 +74,18 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
       >
         <VerificationBreakdown :counts="verificationCounts" />
       </UiStatCard>
+      <template v-if="report.knowledge">
+        <UiStatCard
+          :label="t('reports.knowledgeKept')"
+          :value="report.knowledge.created"
+          :foot="t('reports.distilledFromWork')"
+        />
+        <UiStatCard
+          :label="t('reports.knowledgeRevised')"
+          :value="report.knowledge.revised"
+          :foot="t('reports.contradictedOrSuperseded')"
+        />
+      </template>
     </UiStatGrid>
     <ReportPeriodBreakdown :report="report" @open="openSession" @show-all="emit('show-all')" />
     <UiBox>

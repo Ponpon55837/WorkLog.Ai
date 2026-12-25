@@ -1738,6 +1738,17 @@ export interface ReportInProgressSessions {
   sessions: ReportSpanningSession[];
 }
 
+/** What a report period did to Knowledge, in the report's project scope. */
+export interface ReportKnowledgeCounts {
+  /** Items created in the period, whatever became of them since. */
+  created: number;
+  /**
+   * Items revised in the period, each counted once: superseded (archived, with a successor of its project created in
+   * the period) or contradicted (a feedback of the period that was not withdrawn).
+   */
+  revised: number;
+}
+
 export interface WorkReport {
   outcome: "report";
   period: WorkReportPeriod;
@@ -1786,6 +1797,8 @@ export interface WorkReport {
   inProgress: ReportInProgressSessions;
   evidence: ReportEvidence[];
   evidencePageInfo: PageInfo;
+  /** Only when the reader asked for it (the Web report page). */
+  knowledge?: ReportKnowledgeCounts;
 }
 
 export interface SkippedReportResult extends Refused {

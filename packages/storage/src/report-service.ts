@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import type {
+  ReportKnowledgeCounts,
   ProjectRecord,
   ReportEvidenceKind,
   ReportExportFormat,
@@ -54,7 +55,7 @@ import {
   type ReportTimelineRow,
 } from "./report-utils.js";
 import { eventColumns } from "./session-record-codecs.js";
-import { LIVE_DECISION_SQL } from "./query/validity.js";
+import { LIVE_DECISION_SQL, LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
 import {
   byIdList,
@@ -211,6 +212,8 @@ export interface ReportReadOptions {
   evidenceKind?: ReportEvidenceKind;
   evidenceQuery?: string;
   includeAllEvidence?: boolean;
+  /** Also count what the period did to Knowledge; only a reader that shows it pays for it. */
+  knowledgeCounts?: boolean;
 }
 
 export class ReportReadService {
@@ -287,6 +290,34 @@ export class ReportReadService {
     const periods = options.calendar ? reportPeriodsFromCalendar(options.calendar) : reportPeriods(options);
     if (isCalendarRangeIssue(periods)) return { report: periods };
     return { ...this.buildReport(options, periods), range: periods.range };
+  }
+
+  /**
+   * What the period did to Knowledge, in one statement of three index range reads per tracked project in scope:
+   * created items, successors created in the period, and feedback of the period. The items behind the last two are
+   * read by their key. A successor supersedes only within its project, and `supersededKnowledge` archives nothing for
+   * one that is on a cycle or not active, so only an archived predecessor counts.
+   */
+  public knowledgeCounts(range: ClosedCalendarRange, projectId: string | undefined): ReportKnowledgeCounts {
+    const given = projectId !== undefined;
+    const scope = given ? [projectId] : [];
+    const within = [...scope, range.start, range.end];
+    return this.db
+      .prepare(
+        `SELECT
+           (SELECT COUNT(*) FROM ${perTrackedProject("idx_knowledge_project_created_walk", "k", given)}
+             WHERE k.created_at >= ? AND k.created_at < ?) AS created,
+           (SELECT COUNT(*) FROM (
+             SELECT old.id FROM ${perTrackedProject("idx_knowledge_project_superseding", "replacement", given)}
+               CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "old")} ON old.id = replacement.supersedes_id
+               WHERE replacement.supersedes_id IS NOT NULL AND replacement.created_at >= ? AND replacement.created_at < ?
+                 AND old.project_id = replacement.project_id AND old.status = 'archived'
+             UNION
+             SELECT f.knowledge_id FROM ${perTrackedProject("idx_knowledge_feedback_project_occurred_walk", "f", given)}
+               WHERE f.occurred_at >= ? AND f.occurred_at < ? AND f.kind = 'contradicted' AND ${LIVE_FEEDBACK_SQL("f")}
+           )) AS revised`,
+      )
+      .get(...within, ...within, ...within) as unknown as ReportKnowledgeCounts;
   }
 
   /**
