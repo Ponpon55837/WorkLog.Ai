@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { REPAIR_CHANNELS } from "../../packages/desktop-core/src/index.js";
 
-const PUSHED_TO_PAGE = new Set(["selectTab", "updateChanged"]);
+const PUSHED_TO_PAGE = new Set(["selectTab", "updateChanged", "restoreComparing"]);
 const ipc = readFileSync(new URL("../../apps/desktop/src/main/ipc.ts", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../../apps/desktop/src/preload/repair.ts", import.meta.url), "utf8");
 
@@ -47,6 +47,15 @@ describe("repair channel and handler pairing", () => {
       expect(ipc.match(new RegExp(`REPAIR_CHANNELS\\.${key}\\b`, "g"))?.length).toBe(1);
     });
   }
+
+  it.each([...PUSHED_TO_PAGE])("%s is sent to the page by main", (key) => {
+    const main = new URL("../../apps/desktop/src/main/", import.meta.url);
+    const sources = readdirSync(main)
+      .filter((name) => name.endsWith(".ts"))
+      .map((name) => readFileSync(new URL(name, main), "utf8"))
+      .join("\n");
+    expect(sources).toMatch(new RegExp(`\\.send\\(REPAIR_CHANNELS\\.${key}\\b`));
+  });
 
   it("lists the restore channels in the preload", () => {
     for (const key of ["restoreList", "restorePick", "restoreRun"]) expect(preload).toContain(key);
