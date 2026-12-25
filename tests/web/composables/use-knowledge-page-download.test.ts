@@ -1,7 +1,7 @@
 import { getActivePinia } from "pinia";
-import { createRenderer, h, nextTick, type RendererOptions } from "vue";
+import { createRenderer, defineComponent, h, nextTick, type RendererOptions } from "vue";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import KnowledgePageDownloadButton from "../../../apps/web/src/components/domain/KnowledgePageDownloadButton.vue";
+import { useKnowledgePageDownload } from "../../../apps/web/src/composables/useKnowledgePageDownload.js";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 import { useKnowledgePagesStore } from "../../../apps/web/src/stores/knowledge-pages.js";
 import { createStoreHarness, type StoreRequest } from "../helpers/store-harness.js";
@@ -73,6 +73,19 @@ function responder({ url }: StoreRequest): unknown {
   return readAnswer(Number(url.pathname.split("/v").at(-1)));
 }
 
+/** The menu item as the reader builds it, on a button the test can read and press. */
+const Download = defineComponent(() => {
+  const { label, loading, disabledReason, download } = useKnowledgePageDownload();
+  return () =>
+    h("button", {
+      "aria-label": label.value,
+      "aria-busy": loading.value || undefined,
+      "data-reason": disabledReason.value,
+      disabled: loading.value || Boolean(disabledReason.value),
+      onClick: () => void download("Harbor", new Map<string, string>()),
+    });
+});
+
 let harness: ReturnType<typeof createStoreHarness>;
 let unmount: (() => void) | undefined;
 
@@ -85,9 +98,7 @@ async function mount() {
     expect(store.versions).toHaveLength(2);
   });
   const root: HostNode = { type: "root", props: {}, children: [] };
-  const app = renderer.createApp({
-    render: () => h(KnowledgePageDownloadButton, { projectName: "Harbor", sourceTitles: new Map<string, string>() }),
-  });
+  const app = renderer.createApp(Download);
   app.use(getActivePinia()!);
   app.mount(root);
   unmount = () => app.unmount();
@@ -132,12 +143,11 @@ afterEach(async () => {
   await harness.cleanup();
 });
 
-describe("KnowledgePageDownloadButton", () => {
-  it("downloads the current version and names it on the button", async () => {
+describe("useKnowledgePageDownload", () => {
+  it("downloads the current version and names it in the menu", async () => {
     const view = await mount();
     await view.settle();
     expect(view.button()["aria-label"]).toBe(t("knowledge.downloadVersionMarkdown", { version: 2 }));
-    expect(view.button()["title"]).toBe(t("knowledge.downloadVersionMarkdown", { version: 2 }));
 
     await view.click();
     await view.settle();
@@ -224,7 +234,7 @@ describe("KnowledgePageDownloadButton", () => {
     await view.settle();
 
     expect(view.button()["disabled"]).toBe(true);
-    expect(view.button()["title"]).toBe(t("knowledge.versionCannotBeRead"));
+    expect(view.button()["data-reason"]).toBe(t("knowledge.versionCannotBeRead"));
     await view.click();
     expect(mocks.downloadText).not.toHaveBeenCalled();
   });
@@ -235,6 +245,6 @@ describe("KnowledgePageDownloadButton", () => {
     await view.settle();
 
     expect(view.button()["disabled"]).toBe(true);
-    expect(view.button()["title"]).toBe(t("knowledge.nothingToExport"));
+    expect(view.button()["data-reason"]).toBe(t("knowledge.nothingToExport"));
   });
 });
