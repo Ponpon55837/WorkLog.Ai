@@ -142,11 +142,12 @@ export function runImmediateTransaction<T>(db: DatabaseSync, operation: () => T)
  */
 export function withoutBusyWait<T>(db: DatabaseSync, operation: () => T): T {
   const row = db.prepare("PRAGMA busy_timeout").get() as { timeout?: number } | undefined;
-  db.prepare("PRAGMA busy_timeout = 0").run();
+  // `all()`, not `run()`: `run()` also reports the last insert rowid, which it rejects after a failed FTS5 delete.
+  db.prepare("PRAGMA busy_timeout = 0").all();
   try {
     return operation();
   } finally {
-    db.prepare(`PRAGMA busy_timeout = ${Number(row?.timeout ?? 5000)}`).run();
+    db.prepare(`PRAGMA busy_timeout = ${Number(row?.timeout ?? 5000)}`).all();
   }
 }
 

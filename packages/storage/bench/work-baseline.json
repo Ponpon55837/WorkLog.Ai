@@ -2409,6 +2409,14 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "rows": 96100,
+        "bytes": 13248914
+      },
+      "issue": "#659",
+      "reason": "setting busy_timeout is read with all(), which returns its row: one row and 8 bytes per setting, no more work"
     }
   ],
   "requestKnowledgeCandidates selection": [
@@ -5296,6 +5304,14 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "rows": 32833,
+        "bytes": 2371733
+      },
+      "issue": "#659",
+      "reason": "setting busy_timeout is read with all(), which returns its row: one row and 8 bytes per setting, no more work"
     }
   ],
   "searchKnowledge (staleness)": [

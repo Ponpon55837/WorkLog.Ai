@@ -66,7 +66,7 @@ import {
   resolveStoredOverlaps,
   storedOverlapsJson,
 } from "./knowledge-candidate-overlap.js";
-import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
+import { runReadUpkeep } from "./read-upkeep.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
@@ -1138,7 +1138,7 @@ export class KnowledgeCandidateService {
       )
       .get(cutoff);
     if (!stale) return;
-    try {
+    runReadUpkeep(() => {
       runImmediateTransaction(this.db, () =>
         this.db
           .prepare(
@@ -1148,9 +1148,6 @@ export class KnowledgeCandidateService {
           )
           .run(cutoff),
       );
-    } catch (error) {
-      // Lazy cleanup on read paths: once another process migrated the database, reads go on without it.
-      if (!isDatabaseSchemaChangedError(error)) throw error;
-    }
+    });
   }
 }

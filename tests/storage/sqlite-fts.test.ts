@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { runFtsWrite } from "../../packages/storage/src/sqlite-fts.js";
+import { runFtsWrite, withFtsWrites } from "../../packages/storage/src/sqlite-fts.js";
+import { withoutBusyWait } from "../../packages/storage/src/sqlite-transaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const MAX_SAFE_ROWID = "9007199254740991";
@@ -98,6 +99,29 @@ describe("FTS5 tombstone rowids", () => {
     expect(db.prepare("SELECT COUNT(*) AS count FROM fts WHERE fts MATCH 'pear'").get()).toEqual({
       count: FILLER_ROWS - 3,
     });
+    db.close();
+  });
+
+  it("leaves the connection usable when a write fails after its tombstones", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("CREATE VIRTUAL TABLE fts USING fts5(tokens, content = '', contentless_delete = 1)");
+    db.exec("CREATE TABLE plain (id INTEGER PRIMARY KEY)");
+    fillFts(db, "fts", 1);
+    const lastRowid = () => BigInt(db.prepare("SELECT CAST(last_insert_rowid() AS TEXT) AS id").get()!.id as string);
+    const remove = db.prepare("DELETE FROM fts WHERE rowid = ?");
+    const failAfterTombstones = (...rowids: number[]) => {
+      for (const rowid of rowids) runFtsWrite(remove, rowid);
+      expect(lastRowid()).toBeGreaterThan(BigInt(MAX_SAFE_ROWID));
+      throw new Error("database or disk is full");
+    };
+    db.exec("PRAGMA busy_timeout = 1234");
+
+    db.exec("BEGIN");
+    expect(() => withoutBusyWait(db, () => failAfterTombstones(7, 9_000))).toThrow("disk is full");
+    expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 1234 });
+    expect(() => withFtsWrites(db, () => failAfterTombstones(15_000, 16_000))).toThrow("disk is full");
+    db.exec("ROLLBACK");
+    expect(db.prepare("DELETE FROM plain WHERE id = 1").run().changes).toBe(0);
     db.close();
   });
 
