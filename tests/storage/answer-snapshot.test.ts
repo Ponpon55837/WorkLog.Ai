@@ -264,7 +264,10 @@ const NOT_INJECTIVE: Record<string, string> = Object.fromEntries(
          .sources[].evidence[].label .report.risks[].sourceSessionIds[]`,
       ],
       // the path index's standing: behind at every version of this world
-      ["fixed", `.report.completeness.projection .report.completeness.reason`],
+      ["fixed", `.completeness.projection .report.completeness.projection .report.completeness.reason`],
+      // the hotspot's Sessions: the page's rows, their order, the position after them and the verification status a
+      // hotspot row shows are read from the path index, which is behind at every version
+      ["fixed", `.items[#] .items[].verificationStatus .completeness.nextCursor`],
       // the period report where this world has no row: no decision, no Session in progress or without a verification,
       // nothing before the period, no time slot, no truncation; follow-up card (report reader)
       [
@@ -471,10 +474,17 @@ const ANSWERS: Array<[string, (context: World) => (store: WorkIntelligenceStore)
   ["listSessions", () => (store) => store.listSessions({ trackedOnly: true, limit: 6 })],
   ["listSessionsPage", () => (store) => store.listSessionsPage({ trackedOnly: true, page: 1, pageSize: 6 })],
   ["listSessionsByCursor", () => (store) => store.listSessionsByCursor({ trackedOnly: true }, { limit: 6 })],
+  // The path index is behind every version here (as for the report's hotspot): the rows and their facts are still read.
+  [
+    "getHotspotSessions",
+    ({ projectIds }) =>
+      (store) =>
+        store.getHotspotSessions({ projectId: projectIds[0]!, path: "src/shared.ts", limit: 6 }),
+  ],
 ];
 
 function rows(result: { outcome: string; items?: unknown[]; sources?: unknown[] }): number {
-  if (result.outcome !== "sessions" && result.outcome !== "report_sources") throw new Error(result.outcome);
+  if (!["sessions", "report_sources", "hotspot_sessions"].includes(result.outcome)) throw new Error(result.outcome);
   return (result.items ?? result.sources)!.length;
 }
 

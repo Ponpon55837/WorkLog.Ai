@@ -1975,6 +1975,13 @@ describe("Work Intelligence REST API", () => {
       outcome: "hotspots",
       items: [{ path: "src/Hive.ts", sessionCount: 2, failedCount: 1 }],
     });
+    const member = `/api/insights/hotspots/sessions?projectId=${project.id}&path=src/hive.ts&from=2026-09-01&limit=1`;
+    type Members = { outcome: string; items: Array<{ title: string }>; completeness: { nextCursor?: string } };
+    const first = await requestJson<Members>(baseUrl, member);
+    expect(first.body).toMatchObject({ outcome: "hotspot_sessions", items: [{ title: "Hotspot two" }] });
+    const second = await requestJson<Members>(baseUrl, `${member}&cursor=${first.body.completeness.nextCursor}`);
+    expect(second.body).toMatchObject({ items: [{ title: "Hotspot one" }], completeness: { state: "complete" } });
+    expect((await requestJson(baseUrl, `/api/insights/hotspots/sessions?projectId=${project.id}`)).status).toBe(400);
     const invalid = await requestJson(baseUrl, "/api/insights/hotspots?groupBy=folder");
     expect(invalid.status).toBe(400);
     const reversed = await requestJson(baseUrl, "/api/insights/hotspots?from=2026-09-30&to=2026-09-01");

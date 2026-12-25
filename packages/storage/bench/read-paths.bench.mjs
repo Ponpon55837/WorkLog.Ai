@@ -1674,6 +1674,8 @@ try {
     if (result.completeness.state !== "complete") throw new Error("Hotspots were measured on an index not current.");
     return result;
   };
+  let memberQuery;
+  let memberCursor;
   const cases = {
     "getContext (large report source request)": () => {
       const result = benchStore.getContext(alphaRoot);
@@ -2059,6 +2061,20 @@ try {
     "getHotspots (files)": () => completeHotspots({ limit: 20 }),
     "getHotspots (directories, month)": () =>
       completeHotspots({ groupBy: "directory", from: "2026-03-01", to: "2026-03-31", limit: 20 }),
+    // A page after the first of the busiest file's Sessions; the cursor is read once, before the first run.
+    "getHotspotSessions (busiest file, second page)": () => {
+      const read = (cursor) =>
+        benchStore.getHotspotSessions({ ...memberQuery, ...(cursor === undefined ? {} : { cursor }) });
+      if (memberCursor === undefined) {
+        const [busiest] = completeHotspots({ projectId: alpha.id, limit: 1 }).items;
+        memberQuery = { projectId: alpha.id, path: busiest.path, limit: 20 };
+        memberCursor = read().completeness.nextCursor;
+      }
+      const result = read(memberCursor);
+      if (result.outcome !== "hotspot_sessions" || result.items.length !== 20)
+        throw new Error("The second page of the busiest file must be full.");
+      return result;
+    },
     "getFileHistory (3 paths)": () => {
       const result = benchStore.getFileHistory({
         projectRoot: alphaRoot,
@@ -2398,7 +2414,7 @@ try {
     // The reads that answer from a projection: each finds it current, as after a sweep that has had time.
     ...Object.fromEntries(
       Object.keys(cases)
-        .filter((name) => /^(getHotspots|getReport|report|getFileHistory)\b/.test(name))
+        .filter((name) => /^(getHotspots|getHotspotSessions|getReport|report|getFileHistory)\b/.test(name))
         .map((name) => [name, () => settleProjections(benchStore)]),
     ),
     "finalizeSession (changed files, Knowledge review)": seedFreshReviewKnowledge,

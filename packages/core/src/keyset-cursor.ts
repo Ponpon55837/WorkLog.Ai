@@ -40,6 +40,7 @@ export const KEYSET_CURSOR_SHAPES = {
   presentationHistory: { name: "report.presentationHistory", version: 1, kinds: ["integer"] },
   timeline: { name: "timeline.stream", version: 3, kinds: ["timestamp", "integer", "integer", "integer"] },
   fileHistory: { name: "fileHistory.sessions", version: 2, kinds: ["timestamp", "integer"] },
+  hotspotSessions: { name: "hotspot.sessions", version: 1, kinds: ["integer", "integer"] },
   graph: {
     name: "graph.walk",
     version: 4,

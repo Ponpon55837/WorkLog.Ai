@@ -4667,6 +4667,28 @@ export type HotspotResult =
   | SkippedContextResult
   | CalendarRangeIssue;
 
+/** The Sessions counted in one file hotspot (#637), newest completion first. */
+export interface HotspotSessionsQuery extends DateRange {
+  projectId: string;
+  /** The hotspot's path as listed; every spelling that differs only in case or composition reads the same Sessions. */
+  path: string;
+  /** `completeness.nextCursor` of the page before, with the same project, path and dates. */
+  cursor?: string;
+  /** Default 20, at most 100. */
+  limit?: number;
+}
+
+export type HotspotSessionsResult =
+  | {
+      outcome: "hotspot_sessions";
+      items: HotspotSession[];
+      /** While pending, a page can list nothing and give back the cursor it was asked with. */
+      completeness: Completeness;
+    }
+  | { outcome: "invalid_cursor"; reason: string }
+  | SkippedContextResult
+  | CalendarRangeIssue;
+
 export interface HotspotHint {
   path: string;
   days: number;

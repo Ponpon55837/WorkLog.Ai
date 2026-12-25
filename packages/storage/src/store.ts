@@ -102,6 +102,8 @@ import type {
   ActivityQuery,
   ActivityResult,
   HotspotQuery,
+  HotspotSessionsQuery,
+  HotspotSessionsResult,
   TimelineQuery,
   TimelineResult,
   HotspotResult,
@@ -2308,6 +2310,23 @@ export class WorkIntelligenceStore {
       timeZone: range.timeZone,
       ...answer,
     };
+  }
+
+  public getHotspotSessions(query: HotspotSessionsQuery): HotspotSessionsResult {
+    const range = resolveCalendarRange(query, readingZone(query.timeZone), CALENDAR_RANGE_RULES.open);
+    if (isCalendarRangeIssue(range)) return range;
+    const { path, cursor, limit } = query;
+    this.hotspots.catchUp(this.readOnly);
+    // Whether the project is tracked is read in the same snapshot as its Sessions.
+    return runReadTransaction(this.db, (): HotspotSessionsResult => {
+      const decision = this.checkProjectById(query.projectId);
+      if (!decision.allowed || !decision.project) {
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
+      }
+      const answer = this.hotspots.sessions({ projectId: decision.project.id, path, range, cursor, limit });
+      if ("outcome" in answer) return { outcome: "invalid_cursor", reason: answer.reason };
+      return { outcome: "hotspot_sessions", ...answer };
+    });
   }
 
   public getFileHistory(query: FileHistoryQuery): FileHistoryQueryResult | SkippedResult {
