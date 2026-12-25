@@ -12,17 +12,19 @@ Route meta: `{ title, navLabel }`. `PageHeader` reads from it — never hard-cod
 
 ## Page anatomy
 
-All pages share the full available main width and responsive gutters. Graph and other routes must keep the same left and right content edges during navigation; the main scroll container reserves stable scrollbar space.
+Pages with a list use `Workbench`: the list column (`head` and `foot` stay put) and the reader beside it each scroll on their own, and the reader may carry a `side` column. Below 768px one column shows at a time. The head is the title with the project choice on its right, then tabs or period controls; reading toolbars stand 16px from the window and the reader's text on one shared gutter (measured by `tests/e2e/session-reader.spec.ts`).
+
+The points below describe a page without columns.
 
 1. `PageHeader`: one compact row (about 32px) — title (16px) → description (13px, one line, ellipsis with the full text on hover); actions on the right. No bottom border, 12px gap below. There is no top bar, so never grow the header into a stacked title block; below 768px the palette search button sits at its right, and below 640px the description moves to its own line, still one line, so its length never shifts the controls below.
-2. Optional `UiUnderlineNav` directly under the header (full-bleed to the page gutter).
+2. Optional `UiSegmentedControl` tabs directly under the header.
 3. Content: `UiStatGrid` of `UiStatCard`s (4 columns ≥ 960, 2 below) and/or `UiBox` lists. Secondary info goes in the `UiSplitLayout` side column (280–380px) at ≥ 960.
 
 Do not add hero banners, decorative illustrations or slogan-sized headings. The first screen belongs to data: keep page chrome (header + toolbar) under about 110px at 1440px.
 
 ## Scrolling
 
-- `<main>` is the scroll container. Page-level controls that must stay reachable (search box, `UiUnderlineNav` tabs, a tab-specific search) go inside `PageToolbar`, which is sticky at the top of the content. The `PageHeader` above it scrolls away.
+- `<main>` is the scroll container. Page-level controls that must stay reachable (search box, tabs, a tab-specific search) go inside `PageToolbar`, which is sticky at the top of the content. The `PageHeader` above it scrolls away.
 - Every list `UiBox` under a toolbar uses `sticky-header`, so its filters/count stay pinned directly below the toolbar (offset `--page-toolbar-height`).
 - Path changes (new page or tab) reset scroll to the top (AppShell). Query-only changes (filters, pagination, `?session`) keep position; pagination scrolls the list top back into view.
 - Never hand-roll a scrolling wrapper around a list. A list that can grow long without pagination (e.g. the backup list) scrolls inside its Box through `VirtualList` (`enabled` once it passes a handful of rows, a smaller `maxHeight`, a `label`), so the page does not stretch; paginated lists use `VirtualList` only in "All" mode. The Graph canvas is the other scroll area.
@@ -45,7 +47,7 @@ Do not add hero banners, decorative illustrations or slogan-sized headings. The 
 |---|---|
 | Read a record (Session, Knowledge history) | `UiSidePanel` (modal overlay) |
 | Graph node | `UiSidePanel` `modal=false`, docked 460px (resizable), overlaying the graph; graph stays interactive, dims unrelated nodes and scrolls the selected node clear of the panel |
-| Create / edit (加入專案, Knowledge 編輯) | `UiDialog`; warn on close with unsaved changes |
+| Create / edit (加入專案, Knowledge 編輯) | `UiDialog`; every way of closing a changed draft asks first (`useDraftGuard`) |
 | Import confirmation (Handoff 匯入) | `UiDialog size="lg"` listing items to import and excluded items with reasons |
 | Destructive or scope-widening action (delete version, cancel request, enable tracking) | `await confirmAction({...})` — never act on first click |
 
@@ -82,10 +84,12 @@ The section order of the dashboard is set in `views/DashboardView.vue`; change i
 - Global: `Ctrl K`/`⌘K` palette, `/` focuses page search, and `g` + a letter page jumps (the letters are in `components/layout/navigation.ts`).
 - SidePanel open: `J` / `K` next / previous, `Esc` close.
 - Shortcuts are ignored while focus is in an input, textarea, select or contenteditable.
+- Keys pressed while an input method is composing are dropped before any handler sees them (`utils/composing-keys.ts`); handlers do not check for it themselves.
 
 ## Copy rules
 
-- Copy lives in `src/i18n/locales/zh-TW.json` and `en-US.json` under semantic keys (write the 繁體中文 first, then the English); keep Session, Knowledge, verification, metadata, handoff, Agent, MCP in English in both. English copy: sentence case, plain verbs ("Back up now", "Copy Agent instruction"), singular Label names ("Reusable pattern"), and a `one|other` plural form for counts.
+- Copy lives in `src/i18n/locales/zh-TW.json` and `en-US.json` under semantic keys (write the 繁體中文 first, then the English); keep Session, Knowledge, verification, metadata, handoff, Agent, MCP in English in both. English copy: sentence case, plain verbs ("Back up now", "Copy Agent instruction"), singular Label names ("Reusable pattern"), and `{name:one|other}` where a word depends on a count.
+- Dates in words go through `formatCalendar` or the named formats in `utils/format.ts`; the week starts on Monday (`mondayOf`). Agents are named with `agentClientName`, not the name they connected with.
 - No English uppercase eyebrows: page headers and Box titles show the title only.
 - Buttons are verbs: 重試、複製 Agent 指令、前往回補、加入專案、匯出.
 - Never ask the user for MCP tool names, request IDs or JSON; instructions shown for Agents are natural language inside a copyable mono block.

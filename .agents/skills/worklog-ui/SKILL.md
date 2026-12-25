@@ -10,10 +10,10 @@ The web UI (`apps/web`, Vue 3 + vue-router + Vite) is a **GitHub (Primer-like)**
 ## Fixed decisions (do not re-ask the user)
 
 - One dark theme on an ink-blue neutral ramp, whatever the system asks for. The tokens live in `packages/ui-tokens/tokens.css` (`:root`); components never use `prefers-color-scheme`.
-- GitHub/Primer visual language: Box lists, Label pills, Counter, UnderlineNav, SegmentedControl, ActionMenu.
+- GitHub/Primer visual language: Box lists, Label pills, Counter, SegmentedControl, ActionMenu.
 - Icons: `@phosphor-icons/vue` only, named imports, bold weight (provided once in `main.ts`), 18px in lists and buttons. Filled variants only through `components/ui/filledIcons.ts`. The same meaning uses the same icon everywhere. No Unicode glyph icons (⌂ ◈ ▥ ✦ ◎ ≡ ⌕ ↻).
 - No English uppercase eyebrow beside titles: `PageHeader` and `UiBoxTitle` show the title only. Page headers are one compact row; data, not the title block, fills the first screen.
-- Reading details → right **SidePanel**; forms and confirmations → centered **Dialog**.
+- A page with a list reads the chosen record beside it (`Workbench`); a record opened from elsewhere docks a **SidePanel** there or covers the page. forms and confirmations → centered **Dialog**.
 - Backend, MCP and HTTP API contracts are out of scope. Never add an endpoint to make a UI work; hide the block instead.
 - UI text lives in the JSON catalogs `src/i18n/locales/zh-TW.json` and `en-US.json` and is referenced by semantic key through `t("area.key")`; no interface copy is written in code. Technical terms (Session, Knowledge, verification, metadata, handoff) stay in English in both languages. Data (Session text, reports, Agent output, data markers such as `資料不足`) is never translated. See [`worklog-web-code-style`](../worklog-web-code-style/SKILL.md) §6a for the mechanics.
 

@@ -13,6 +13,7 @@ One dark set on `:root`: three surface steps of one ink-blue ramp (`oklch`, hue 
 | `--bg-muted` | Row / nav hover (rows mix it 55% into the surface), active nav item, selected segment, count pill, neutral Label, meter track, button hover |
 | `--border` / `--border-muted` | Box, input and button borders and shell edges / row dividers and Box header and footer rules |
 | `--fg` / `--fg-muted` | Primary text / meta text, secondary icons, placeholders, counts and empty dashes |
+| `--fg-disabled` | Text and icon of a disabled borderless or link button |
 | `--fg-on-accent` | Text on a solid `--accent` fill (primary button) |
 | `--accent` | Links, focus ring, selected state, primary data series, input focus border |
 | `--success` | Passed, tracked, positive delta |
@@ -24,7 +25,7 @@ The values are in `packages/ui-tokens/tokens.css`; do not copy them here.
 
 Diagram tones `--diagram-tone-1` … `--diagram-tone-6` are categorical colors for architecture-diagram groups only, never status. Each must reach 4.5:1 as 13px text on its own 8% tint over `--bg-canvas`; tint surfaces with `color-mix(in srgb, var(--diagram-tone-N) 6–8%, <surface>)`.
 
-Label recipe: text = color token, background = the `-soft` token (color at 10% alpha), transparent border (the 20px pill keeps its box). Neutral Label: `--fg-muted` text on `--bg-muted`. The selected UnderlineNav tab bar and the primary button use `--accent`.
+Label recipe: text = color token, background = the `-soft` token (color at 10% alpha), transparent border (the 20px pill keeps its box). Neutral Label: `--fg-muted` text on `--bg-muted`. The selected tab and the primary button use `--accent`.
 
 A new color must reach 4.5:1 for 13px text, including Label text on its 10% tint over every surface. Add the pair to `tests/desktop-core/token-contrast.test.ts`.
 
