@@ -24,8 +24,6 @@ const require = createRequire(import.meta.url);
 const here = dirname(fileURLToPath(import.meta.url));
 const OUTPUT = resolve(here, "..", "..", "screenshots", process.platform);
 const PAGE_FILES = ["index.html", "tokens.css", "repair.css", "repair.js"] as const;
-const SCHEMES = ["light", "dark"] as const;
-type Scheme = (typeof SCHEMES)[number];
 
 const BRIDGE_METHODS = [
   "getState",
@@ -249,14 +247,12 @@ async function show(scenario: Scenario): Promise<Page> {
   return window;
 }
 
-async function shoot(window: Page, scenario: Scenario, tab: string, scheme: Scheme): Promise<void> {
-  await window.emulateMedia({ colorScheme: scheme });
-  await expect.poll(() => window.evaluate(() => document.documentElement.dataset.theme)).toBe(scheme);
+async function shoot(window: Page, scenario: Scenario, tab: string): Promise<void> {
   await window.evaluate(async () => {
     await document.fonts.ready;
     await new Promise((resolveFrame) => requestAnimationFrame(() => requestAnimationFrame(resolveFrame)));
   });
-  const file = join(OUTPUT, `packaged-${scenario.state}-${tab}-${scenario.locale}-${scheme}.png`);
+  const file = join(OUTPUT, `packaged-${scenario.state}-${tab}-${scenario.locale}.png`);
   mkdirSync(OUTPUT, { recursive: true });
   await window.screenshot({ path: file, animations: "disabled", caret: "hide" });
   process.stdout.write(`[screenshot] ${file}\n`);
@@ -270,7 +266,7 @@ async function selectTab(window: Page, tab: AppTab): Promise<void> {
 
 const READY: readonly AppTab[] = ["status", "agent", "settings", "data", "diagnostics"];
 
-test("packaged page screenshots: every tab in light and dark, and the diagnostics preview", async () => {
+test("packaged page screenshots: every tab, and the diagnostics preview", async () => {
   test.setTimeout(120_000);
   const scenario: Scenario = {
     state: "ready",
@@ -282,12 +278,12 @@ test("packaged page screenshots: every tab in light and dark, and the diagnostic
   const window = await show(scenario);
   for (const tab of READY) {
     await selectTab(window, tab);
-    for (const scheme of SCHEMES) await shoot(window, scenario, tab, scheme);
+    await shoot(window, scenario, tab);
   }
   await selectTab(window, "diagnostics");
   await window.locator('[data-id="export-diagnostics"]').click();
   await expect(window.getByRole("dialog")).toBeVisible({ timeout: 20_000 });
-  for (const scheme of SCHEMES) await shoot(window, scenario, "diagnostics-preview", scheme);
+  await shoot(window, scenario, "diagnostics-preview");
 });
 
 test("packaged page screenshots: Traditional Chinese for Status and Settings", async () => {
@@ -302,7 +298,7 @@ test("packaged page screenshots: Traditional Chinese for Status and Settings", a
   const window = await show(scenario);
   for (const tab of ["status", "settings"] as const) {
     await selectTab(window, tab);
-    for (const scheme of SCHEMES) await shoot(window, scenario, tab, scheme);
+    await shoot(window, scenario, tab);
   }
 });
 
@@ -319,9 +315,9 @@ test("packaged page screenshots: a missing database (Status and Data) and the fi
   const broken: Scenario = { state: "needs-repair", locale: "en", tabs: READY, initialTab: "status", repair };
   const window = await show(broken);
   await expect(window.getByText("DB_MISSING")).toBeVisible({ timeout: 20_000 });
-  for (const scheme of SCHEMES) await shoot(window, broken, "status", scheme);
+  await shoot(window, broken, "status");
   await selectTab(window, "data");
-  for (const scheme of SCHEMES) await shoot(window, broken, "data", scheme);
+  await shoot(window, broken, "data");
   await running?.close().catch(() => undefined);
   running = undefined;
 
@@ -334,5 +330,5 @@ test("packaged page screenshots: a missing database (Status and Data) and the fi
   };
   const setup = await show(fresh);
   await expect(setup.locator('[data-id="use-defaults"]')).toBeVisible({ timeout: 20_000 });
-  for (const scheme of SCHEMES) await shoot(setup, fresh, "setup", scheme);
+  await shoot(setup, fresh, "setup");
 });

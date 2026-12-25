@@ -35,53 +35,42 @@ test.afterAll(() => {
   if (root) rmSync(root, { recursive: true, force: true });
 });
 for (const locale of ["zh-TW", "en-US"] as const)
-  for (const theme of ["dark", "light"] as const)
-    for (const width of [1440, 960, 375]) {
-      test(`related work offers five evidence links ${locale} ${theme} ${width} @cross-browser`, async ({
-        page,
-      }, testInfo) => {
-        await page.addInitScript(
-          ({ locale, theme }) => {
-            localStorage.setItem("work-intelligence:locale", locale);
-            localStorage.setItem("work-intelligence:theme", theme);
-          },
-          { locale, theme },
-        );
-        await page.setViewportSize({ width, height: 900 });
-        await page.goto(`/sessions?session=${focus}`);
-        const box = page.getByTestId("related-work");
-        await box.scrollIntoViewIfNeeded();
-        await expect(box.locator("li")).toHaveCount(5);
-        await expect(box).toContainText(textIn(locale, "related.shared", { count: 2 }));
-        await expect(box).toContainText("src/very-long-directory/one.ts");
-        const insets = await box.evaluate((element) => {
-          const bounds = element.getBoundingClientRect();
-          const content = element.querySelector('[data-testid="related-work-content"]')!;
-          const children = [...content.querySelectorAll("p, time, button")];
-          return children.map((child) => {
-            const rect = child.getBoundingClientRect();
-            return { left: rect.left - bounds.left, right: bounds.right - rect.right };
-          });
+  for (const width of [1440, 960, 375]) {
+    test(`related work offers five evidence links ${locale} ${width} @cross-browser`, async ({ page }, testInfo) => {
+      await page.addInitScript((locale) => localStorage.setItem("work-intelligence:locale", locale), locale);
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/sessions?session=${focus}`);
+      const box = page.getByTestId("related-work");
+      await box.scrollIntoViewIfNeeded();
+      await expect(box.locator("li")).toHaveCount(5);
+      await expect(box).toContainText(textIn(locale, "related.shared", { count: 2 }));
+      await expect(box).toContainText("src/very-long-directory/one.ts");
+      const insets = await box.evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        const content = element.querySelector('[data-testid="related-work-content"]')!;
+        const children = [...content.querySelectorAll("p, time, button")];
+        return children.map((child) => {
+          const rect = child.getBoundingClientRect();
+          return { left: rect.left - bounds.left, right: bounds.right - rect.right };
         });
-        expect(insets.length).toBeGreaterThan(5);
-        for (const inset of insets) {
-          expect(inset.left).toBeGreaterThanOrEqual(12);
-          expect(inset.right).toBeGreaterThanOrEqual(12);
-        }
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-        expect((await new AxeBuilder({ page }).include('[data-testid="related-work"]').analyze()).violations).toEqual(
-          [],
-        );
-        await page.screenshot({ path: testInfo.outputPath("related.png"), fullPage: false });
-        const first = box.getByRole("button", { name: /Related fictional work/ }).first();
-        await first.focus();
-        await expect(first).toBeFocused();
-        await page.keyboard.press("Enter");
-        await expect(page).toHaveURL(new RegExp(candidate));
-        await page.keyboard.press("Escape");
-        await expect(page).not.toHaveURL(/session=/);
       });
-    }
+      expect(insets.length).toBeGreaterThan(5);
+      for (const inset of insets) {
+        expect(inset.left).toBeGreaterThanOrEqual(12);
+        expect(inset.right).toBeGreaterThanOrEqual(12);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect((await new AxeBuilder({ page }).include('[data-testid="related-work"]').analyze()).violations).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath("related.png"), fullPage: false });
+      const first = box.getByRole("button", { name: /Related fictional work/ }).first();
+      await first.focus();
+      await expect(first).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(new RegExp(candidate));
+      await page.keyboard.press("Escape");
+      await expect(page).not.toHaveURL(/session=/);
+    });
+  }
 test("related work distinguishes loading, failure and partial empty coverage @cross-browser", async ({ page }) => {
   await page.route("**/api/sessions/*/related", (route) =>
     route.fulfill({ status: 503, json: { code: "service_unavailable" } }),

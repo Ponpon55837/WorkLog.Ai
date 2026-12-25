@@ -146,10 +146,10 @@ describe("the port change controller", () => {
 
   it("carries the Dashboard's preferences once: consumed by the first Dashboard it opens", async () => {
     const { controller, opened, handoff } = setup();
-    controller.offer({ preferences: { theme: "dark", extra: 1 }, route: "/reports" });
+    controller.offer({ preferences: { theme: "dark", locale: "en-US", extra: 1 }, route: "/reports" });
     expect(controller.section()).toMatchObject({ port: OLD, activePort: OLD, handoffHeld: true, focus: true });
     await controller.change(NEW);
-    expect(opened).toEqual([{ preferences: { theme: "dark" }, route: "/reports" }]);
+    expect(opened).toEqual([{ preferences: { locale: "en-US" }, route: "/reports" }]);
     expect(handoff.holds()).toBe(false);
     await controller.change(NEW + 1);
     expect(opened).toHaveLength(2);
@@ -158,7 +158,7 @@ describe("the port change controller", () => {
 
   it("drops a snapshot older than two minutes", async () => {
     const { controller, opened, advance } = setup();
-    controller.offer({ preferences: { theme: "dark" }, route: "/reports" });
+    controller.offer({ preferences: { locale: "en-US" }, route: "/reports" });
     advance(PORT_HANDOFF_TTL_MS);
     expect(controller.section().handoffHeld).toBe(false);
     await controller.change(NEW);

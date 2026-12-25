@@ -86,11 +86,14 @@ describe("the App window uses the shared design tokens only", () => {
     expect([...used].filter((name) => !defined.has(name))).toEqual([]);
   });
 
-  it("has the light set override only names the default set has", () => {
-    const css = readFileSync(tokensFile, "utf8");
-    const light = /:root\[data-theme="light"\]\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-    const defined = rootTokenNames(css);
-    expect([...tokenNames(light)].filter((name) => !defined.has(name))).toEqual([]);
+  it("stays dark whatever the system asks: one token set, and nothing in the window reads the colour scheme", () => {
+    const tokens = readFileSync(tokensFile, "utf8");
+    expect(tokens.match(/color-scheme:[^;]*/g)).toEqual(["color-scheme: dark"]);
+    expect([...tokens.matchAll(/^(\S[^\n{]*)\{/gm)].map((match) => match[1]?.trim())).toEqual([":root"]);
+    const followers = [...rendererFiles, tokensFile]
+      .filter((file) => /prefers-color-scheme|data-theme|dataset\.theme/.test(readFileSync(file, "utf8")))
+      .map((file) => relative(repo, file).replaceAll("\\", "/"));
+    expect(followers).toEqual([]);
   });
 
   it("does not set inline styles by attribute (the page's CSP forbids them)", () => {

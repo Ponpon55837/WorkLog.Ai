@@ -230,19 +230,6 @@ kbd {
   }
 }
 
-/* Switching the theme cross-fades colours for a moment (useAppearance adds the class), instead of flashing. */
-.is-theme-switching,
-.is-theme-switching *,
-.is-theme-switching *::before,
-.is-theme-switching *::after {
-  transition:
-    background-color var(--duration-base) var(--ease-standard),
-    border-color var(--duration-base) var(--ease-standard),
-    color var(--duration-base) var(--ease-standard),
-    fill var(--duration-base) var(--ease-standard),
-    stroke var(--duration-base) var(--ease-standard) !important;
-}
-
 /* Shared <Transition name="fade"> for banners and inline notices that come and go. */
 .fade-enter-active {
   transition:

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { BookOpen, CornerDownLeft, Languages, ListChecks, Monitor, Moon, Search, Sun } from "lucide-vue-next";
+import { BookOpen, CornerDownLeft, Languages, ListChecks, Search } from "lucide-vue-next";
 import { storeToRefs } from "pinia";
 import { navItems, navTarget } from "../layout/navigation";
 import type { IconComponent } from "../ui/types";
@@ -21,7 +21,7 @@ const open = defineModel<boolean>("open", { required: true });
 
 const paletteStore = useCommandPaletteStore();
 const { sessions, knowledge, resultsTerm, searching } = storeToRefs(paletteStore);
-const { locale, resolvedTheme, theme } = storeToRefs(usePreferencesStore());
+const { locale } = storeToRefs(usePreferencesStore());
 const { changeLocale } = useDesktopLanguageStore();
 const backdropListeners = useBackdropClose(close);
 
@@ -50,26 +50,8 @@ const items = computed<PaletteItem[]>(() => {
       icon: item.icon,
       run: () => void router.push(navTarget(item)),
     }));
-  // Matched by their label in either language plus a few keywords, so "theme" or "語言" finds them.
+  // Matched by their label in either language plus a few keywords, so "language" or "語言" finds them.
   const preferences = [
-    {
-      id: "pref-theme",
-      label: resolvedTheme.value === "dark" ? t("common.switchToLightTheme") : t("common.switchToDarkTheme"),
-      keywords: "theme light dark",
-      icon: resolvedTheme.value === "dark" ? Sun : Moon,
-      run: () => (theme.value = resolvedTheme.value === "dark" ? "light" : "dark"),
-    },
-    ...(theme.value === "system"
-      ? []
-      : [
-          {
-            id: "pref-theme-system",
-            label: t("palette.followSystemTheme"),
-            keywords: "theme system",
-            icon: Monitor,
-            run: () => (theme.value = "system"),
-          },
-        ]),
     ...LOCALE_OPTIONS.filter((option) => option.value !== locale.value).map((option) => ({
       id: `pref-locale-${option.value}`,
       label: t("palette.language", { language: option.label }),

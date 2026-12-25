@@ -64,117 +64,105 @@ test.afterAll(() => {
   if (root) rmSync(root, { recursive: true, force: true });
 });
 for (const locale of ["zh-TW", "en-US"] as const)
-  for (const theme of ["dark", "light"] as const)
-    for (const width of [1440, 960, 375]) {
-      test(`report projection and editor ${locale} ${theme} ${width} @cross-browser`, async ({
-        page,
-        request,
-      }, testInfo) => {
-        const current = await (await request.get(`/api/reports/summaries/${summaryId}/presentation`)).json();
-        await request.patch(`/api/reports/summaries/${summaryId}/presentation`, {
-          data: { expectedRevision: current.revision, state: { pinned: [], hidden: [], overrides: [] } },
-        });
-        await page.addInitScript(
-          ({ locale, theme }) => {
-            localStorage.setItem("work-intelligence:locale", locale);
-            localStorage.setItem("work-intelligence:theme", theme);
-          },
-          { locale, theme },
-        );
-        await page.setViewportSize({ width, height: 900 });
-        await page.goto(`/reports?period=week&date=2026-09-10&project=${projectId}`);
-        const box = page.getByTestId("synthesis-presentation");
-        await expect(box.getByTestId("synthesis-block")).toHaveCount(4);
-        const highlights = box.locator('[data-section="highlights"]');
-        await highlights.getByRole("button", { name: textIn(locale, "presentation.actions"), exact: true }).click();
-        await page.getByRole("menuitem", { name: textIn(locale, "presentation.pin"), exact: true }).click();
-        await expect(box.getByTestId("synthesis-block").first()).toHaveAttribute("data-section", "highlights");
-        await highlights.getByRole("button", { name: textIn(locale, "presentation.actions"), exact: true }).click();
-        await page.getByRole("menuitem", { name: textIn(locale, "presentation.unpin"), exact: true }).click();
-        await expect(box.getByTestId("synthesis-block").first()).toHaveAttribute("data-section", "themes");
-        await highlights.getByRole("button", { name: textIn(locale, "presentation.actions"), exact: true }).click();
-        await page.getByRole("menuitem", { name: textIn(locale, "presentation.hide"), exact: true }).click();
-        await expect(box.getByTestId("synthesis-block")).toHaveCount(3);
-        await box
-          .getByRole("button", {
-            name: textIn(locale, "presentation.restore", { title: textIn(locale, "reports.keyOutcomes") }),
-            exact: true,
-          })
-          .click();
-        await expect(highlights).toBeVisible();
-        await highlights
-          .getByRole("button", {
-            name: textIn(locale, "presentation.edit", {
-              title: "Fictional report block with a long descriptive title",
-            }),
-            exact: true,
-          })
-          .click();
-        const dialog = page.getByRole("dialog", { name: textIn(locale, "presentation.editTitle"), exact: true });
-        await dialog
-          .getByRole("textbox", { name: textIn(locale, "presentation.blockTitle"), exact: true })
-          .fill("Manually revised fictional outcome");
-        await dialog.getByRole("button", { name: textIn(locale, "common.saveChanges"), exact: true }).click();
-        await expect(dialog).toBeHidden();
-        await expect(highlights).toContainText("Manually revised fictional outcome");
-        await expect(highlights).toContainText(textIn(locale, "presentation.edited"));
-        await page.evaluate(() =>
-          Object.defineProperty(navigator, "clipboard", {
-            configurable: true,
-            value: { writeText: () => Promise.reject(new Error("Fictional clipboard denial")) },
-          }),
-        );
-        await box.getByRole("button", { name: textIn(locale, "reportCopy.presentation"), exact: true }).click();
-        const copyDialog = page.getByRole("dialog", { name: textIn(locale, "reportCopy.presentation"), exact: true });
-        const preview = copyDialog.getByRole("textbox", { name: textIn(locale, "reportCopy.preview"), exact: true });
-        await expect(preview).toHaveValue(/Manually revised fictional outcome/);
-        await expect(preview).toHaveAttribute("readonly", "");
-        await copyDialog.getByRole("button", { name: textIn(locale, "ui.copy"), exact: true }).click();
-        await expect(copyDialog).toContainText(textIn(locale, "reportCopy.fallback"));
-        await expect(
-          copyDialog.getByRole("button", { name: textIn(locale, "reportCopy.copied"), exact: true }),
-        ).toHaveCount(0);
-        await page.evaluate(() =>
-          Object.defineProperty(navigator, "clipboard", {
-            configurable: true,
-            value: {
-              writeText: (text: string) => {
-                Reflect.set(window, "fictionalClipboard", text);
-                return Promise.resolve();
-              },
-            },
-          }),
-        );
-        await copyDialog.getByRole("button", { name: textIn(locale, "ui.copy"), exact: true }).click();
-        await expect(
-          copyDialog.getByRole("button", { name: textIn(locale, "reportCopy.copied"), exact: true }),
-        ).toBeVisible();
-        expect(await page.evaluate(() => Reflect.get(window, "fictionalClipboard"))).toBe(await preview.inputValue());
-        // Keep the copied action hovered during axe: moving labels must not hide contrast regressions.
-        await copyDialog.getByRole("button", { name: textIn(locale, "reportCopy.copied"), exact: true }).hover();
-        expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
-        await page.screenshot({ path: testInfo.outputPath("copy-preview.png") });
-        await copyDialog.getByRole("button", { name: textIn(locale, "common.cancel"), exact: true }).click();
-        await expect(copyDialog).toBeHidden();
-        await page.getByRole("button", { name: textIn(locale, "reportCopy.basic"), exact: true }).click();
-        const basicDialog = page.getByRole("dialog", { name: textIn(locale, "reportCopy.basic"), exact: true });
-        await expect(
-          basicDialog.getByRole("textbox", { name: textIn(locale, "reportCopy.preview"), exact: true }),
-        ).toHaveValue(/2026-09/);
-        const downloadEvent = page.waitForEvent("download");
-        await basicDialog
-          .getByRole("button", { name: textIn(locale, "reports.downloadMarkdown"), exact: true })
-          .click();
-        expect((await downloadEvent).suggestedFilename()).toMatch(/\.md$/);
-        await basicDialog.getByRole("button", { name: textIn(locale, "common.cancel"), exact: true }).click();
-        expect(
-          (await new AxeBuilder({ page }).include('[data-testid="synthesis-presentation"]').analyze()).violations,
-        ).toEqual([]);
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-        await box.scrollIntoViewIfNeeded();
-        await page.screenshot({ path: testInfo.outputPath("presentation.png") });
+  for (const width of [1440, 960, 375]) {
+    test(`report projection and editor ${locale} ${width} @cross-browser`, async ({ page, request }, testInfo) => {
+      const current = await (await request.get(`/api/reports/summaries/${summaryId}/presentation`)).json();
+      await request.patch(`/api/reports/summaries/${summaryId}/presentation`, {
+        data: { expectedRevision: current.revision, state: { pinned: [], hidden: [], overrides: [] } },
       });
-    }
+      await page.addInitScript((locale) => localStorage.setItem("work-intelligence:locale", locale), locale);
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/reports?period=week&date=2026-09-10&project=${projectId}`);
+      const box = page.getByTestId("synthesis-presentation");
+      await expect(box.getByTestId("synthesis-block")).toHaveCount(4);
+      const highlights = box.locator('[data-section="highlights"]');
+      await highlights.getByRole("button", { name: textIn(locale, "presentation.actions"), exact: true }).click();
+      await page.getByRole("menuitem", { name: textIn(locale, "presentation.pin"), exact: true }).click();
+      await expect(box.getByTestId("synthesis-block").first()).toHaveAttribute("data-section", "highlights");
+      await highlights.getByRole("button", { name: textIn(locale, "presentation.actions"), exact: true }).click();
+      await page.getByRole("menuitem", { name: textIn(locale, "presentation.unpin"), exact: true }).click();
+      await expect(box.getByTestId("synthesis-block").first()).toHaveAttribute("data-section", "themes");
+      await highlights.getByRole("button", { name: textIn(locale, "presentation.actions"), exact: true }).click();
+      await page.getByRole("menuitem", { name: textIn(locale, "presentation.hide"), exact: true }).click();
+      await expect(box.getByTestId("synthesis-block")).toHaveCount(3);
+      await box
+        .getByRole("button", {
+          name: textIn(locale, "presentation.restore", { title: textIn(locale, "reports.keyOutcomes") }),
+          exact: true,
+        })
+        .click();
+      await expect(highlights).toBeVisible();
+      await highlights
+        .getByRole("button", {
+          name: textIn(locale, "presentation.edit", {
+            title: "Fictional report block with a long descriptive title",
+          }),
+          exact: true,
+        })
+        .click();
+      const dialog = page.getByRole("dialog", { name: textIn(locale, "presentation.editTitle"), exact: true });
+      await dialog
+        .getByRole("textbox", { name: textIn(locale, "presentation.blockTitle"), exact: true })
+        .fill("Manually revised fictional outcome");
+      await dialog.getByRole("button", { name: textIn(locale, "common.saveChanges"), exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await expect(highlights).toContainText("Manually revised fictional outcome");
+      await expect(highlights).toContainText(textIn(locale, "presentation.edited"));
+      await page.evaluate(() =>
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: { writeText: () => Promise.reject(new Error("Fictional clipboard denial")) },
+        }),
+      );
+      await box.getByRole("button", { name: textIn(locale, "reportCopy.presentation"), exact: true }).click();
+      const copyDialog = page.getByRole("dialog", { name: textIn(locale, "reportCopy.presentation"), exact: true });
+      const preview = copyDialog.getByRole("textbox", { name: textIn(locale, "reportCopy.preview"), exact: true });
+      await expect(preview).toHaveValue(/Manually revised fictional outcome/);
+      await expect(preview).toHaveAttribute("readonly", "");
+      await copyDialog.getByRole("button", { name: textIn(locale, "ui.copy"), exact: true }).click();
+      await expect(copyDialog).toContainText(textIn(locale, "reportCopy.fallback"));
+      await expect(
+        copyDialog.getByRole("button", { name: textIn(locale, "reportCopy.copied"), exact: true }),
+      ).toHaveCount(0);
+      await page.evaluate(() =>
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: {
+            writeText: (text: string) => {
+              Reflect.set(window, "fictionalClipboard", text);
+              return Promise.resolve();
+            },
+          },
+        }),
+      );
+      await copyDialog.getByRole("button", { name: textIn(locale, "ui.copy"), exact: true }).click();
+      await expect(
+        copyDialog.getByRole("button", { name: textIn(locale, "reportCopy.copied"), exact: true }),
+      ).toBeVisible();
+      expect(await page.evaluate(() => Reflect.get(window, "fictionalClipboard"))).toBe(await preview.inputValue());
+      // Keep the copied action hovered during axe: moving labels must not hide contrast regressions.
+      await copyDialog.getByRole("button", { name: textIn(locale, "reportCopy.copied"), exact: true }).hover();
+      expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath("copy-preview.png") });
+      await copyDialog.getByRole("button", { name: textIn(locale, "common.cancel"), exact: true }).click();
+      await expect(copyDialog).toBeHidden();
+      await page.getByRole("button", { name: textIn(locale, "reportCopy.basic"), exact: true }).click();
+      const basicDialog = page.getByRole("dialog", { name: textIn(locale, "reportCopy.basic"), exact: true });
+      await expect(
+        basicDialog.getByRole("textbox", { name: textIn(locale, "reportCopy.preview"), exact: true }),
+      ).toHaveValue(/2026-09/);
+      const downloadEvent = page.waitForEvent("download");
+      await basicDialog.getByRole("button", { name: textIn(locale, "reports.downloadMarkdown"), exact: true }).click();
+      expect((await downloadEvent).suggestedFilename()).toMatch(/\.md$/);
+      await basicDialog.getByRole("button", { name: textIn(locale, "common.cancel"), exact: true }).click();
+      expect(
+        (await new AxeBuilder({ page }).include('[data-testid="synthesis-presentation"]').analyze()).violations,
+      ).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await box.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath("presentation.png") });
+    });
+  }
 test("keeps draft on 409 and requires an explicit comparison before applying @cross-browser", async ({
   page,
   request,
