@@ -3,13 +3,22 @@ import { PhCaretRight } from "@phosphor-icons/vue";
 import type { IconComponent } from "./types";
 import UiCounter from "./UiCounter.vue";
 
-withDefaults(defineProps<{ title: string; icon?: IconComponent; count?: number; hint?: string; open?: boolean }>(), {
-  open: false,
-});
+withDefaults(
+  defineProps<{
+    title: string;
+    icon?: IconComponent;
+    count?: number;
+    hint?: string;
+    open?: boolean;
+    /** No frame: a fold inside running text. */
+    plain?: boolean;
+  }>(),
+  { open: false },
+);
 </script>
 
 <template>
-  <details class="ui-disclosure" :open="open">
+  <details :class="['ui-disclosure', { 'ui-disclosure--plain': plain }]" :open="open">
     <summary>
       <PhCaretRight :size="18" class="ui-disclosure__chevron" aria-hidden="true" />
       <component :is="icon" v-if="icon" :size="18" class="ui-disclosure__icon" aria-hidden="true" />
@@ -75,5 +84,22 @@ summary::-webkit-details-marker {
 .ui-disclosure__hint {
   color: var(--fg-muted);
   font-size: var(--text-sm);
+}
+
+.ui-disclosure--plain {
+  border: 0;
+}
+
+.ui-disclosure--plain > summary {
+  padding-inline: 0;
+  background: none;
+}
+
+.ui-disclosure--plain[open] > summary {
+  border-bottom: 0;
+}
+
+.ui-disclosure.ui-disclosure--plain + .ui-disclosure--plain {
+  margin-top: var(--space-1);
 }
 </style>
