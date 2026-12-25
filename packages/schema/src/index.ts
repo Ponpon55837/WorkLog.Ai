@@ -81,6 +81,7 @@ import {
   reportCalendarIssue,
   type StoredTimeFinding,
   type WorkReportPeriod,
+  MAX_PROJECT_DATA_ROWS,
 } from "@work-intelligence/core";
 import { z } from "zod";
 import { parseArchitectureDiagram } from "./architecture-diagram.js";
@@ -2315,7 +2316,7 @@ const projectDataValueSchema = z.union([
   z.number().finite(),
   z.null(),
 ]);
-export const MAX_PROJECT_DATA_ROWS = 200_000;
+export { MAX_PROJECT_DATA_ROWS };
 export const projectDataImportRowSchema = z.record(z.string().regex(/^[a-z_]+$/), projectDataValueSchema);
 const projectDataRows = z.array(projectDataImportRowSchema).max(MAX_PROJECT_DATA_ROWS);
 const projectDataTablesShape = {

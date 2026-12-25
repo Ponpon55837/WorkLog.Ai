@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { closeSync, openSync, readSync, rmSync, writeSync } from "node:fs";
 import {
+  MAX_PROJECT_DATA_ROWS,
   PROJECT_DATA_FORMAT_VERSION,
   PROJECT_DATA_TABLES,
   type ProjectDataExportScope,
@@ -28,10 +29,20 @@ import type { DatabaseSync } from "node:sqlite";
 // first, then the Sessions, and the side file is appended.
 const WRITE_BUFFER_BYTES = 1024 * 1024;
 
+function exportTooLarge(limit: "rows" | "bytes"): ProjectDataTransferError {
+  const message =
+    limit === "rows"
+      ? "The export has more records than an import accepts."
+      : "The export is larger than the allowed size.";
+  return new ProjectDataTransferError("export_too_large", message, limit);
+}
+
 class ExportFileWriter {
   public bytes = 0;
   public carried = 0;
   public limit = Number.POSITIVE_INFINITY;
+  public rows = 0;
+  public carriedRows = 0;
   private readonly fd: number;
   private readonly buffer = Buffer.allocUnsafe(WRITE_BUFFER_BYTES);
   private buffered = 0;
@@ -39,6 +50,12 @@ class ExportFileWriter {
 
   public constructor(public readonly path: string) {
     this.fd = openSync(path, "wx", 0o600);
+  }
+
+  public writeRow(text: string): void {
+    this.rows += 1;
+    if (this.carriedRows + this.rows > MAX_PROJECT_DATA_ROWS) throw exportTooLarge("rows");
+    this.write(text);
   }
 
   public write(text: string): void {
@@ -51,7 +68,7 @@ class ExportFileWriter {
     }
     this.bytes += length;
     if (this.carried + this.bytes > this.limit) {
-      throw new ProjectDataTransferError("export_too_large", "The export is larger than the allowed size.");
+      throw exportTooLarge("bytes");
     }
   }
 
@@ -124,7 +141,7 @@ function writeTable(
   writer.write(`${first ? "" : ","}${JSON.stringify(source.table)}:[`);
   let index = 0;
   for (const row of fileRows(db, source)) {
-    writer.write(index === 0 ? JSON.stringify(emit(row)) : `,${JSON.stringify(emit(row))}`);
+    writer.writeRow(index === 0 ? JSON.stringify(emit(row)) : `,${JSON.stringify(emit(row))}`);
     index += 1;
   }
   writer.write("]");
@@ -167,9 +184,11 @@ export function writeProjectDataExport(
       // The side file and the main file together are the export: each counts what the other has written.
       later.limit = output.limit;
       later.carried = output.bytes;
+      later.carriedRows = output.rows;
       for (const table of PROJECT_DATA_TABLES.slice(2)) writeTable(later, db, sources[table], false, mask(table));
       later.close();
       output.carried = later.bytes;
+      output.carriedRows = later.rows;
       // Every later row is counted by now.
       const maskSession = mask("sessions");
       writeTable(output, db, sources.sessions, false, (row) => tally.session(maskSession(row)));

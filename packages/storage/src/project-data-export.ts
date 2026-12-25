@@ -42,6 +42,8 @@ export class ProjectDataTransferError extends Error {
   public constructor(
     public readonly code: ProjectDataTransferErrorCode,
     message: string,
+    /** Which import limit an `export_too_large` export passed. */
+    public readonly limit?: "rows" | "bytes",
   ) {
     // The one source of every import and export refusal: whatever worded the message, it does not follow the file's size.
     super(boundedMessage(message));
