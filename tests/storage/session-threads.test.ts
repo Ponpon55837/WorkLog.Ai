@@ -180,6 +180,10 @@ const owes = (spec: Spec) => {
   return (status !== null && status !== "passed" ? 1 : 0) + (spec.pending ?? 0) + (spec.items ?? 0);
 };
 
+/** What the latest also owes: each thing its verification left unverified. */
+const gapsOwed = (thread: TruthThread, spec: Spec) =>
+  spec === thread.visible.at(-1) && spec.verification !== null ? (spec.gaps ?? 0) : 0;
+
 function truthLayer(specs: readonly Spec[], links: readonly Link[], thread: TruthThread, spec: Spec): number {
   if (spec === thread.visible[0] || spec === thread.visible.at(-1)) return 0;
   if (owes(spec) > 0) return 1;
@@ -247,7 +251,7 @@ function truthSummary(thread: TruthThread, projects: World["projects"]) {
     projectId: projects[latest.project],
     sessionCount: thread.visible.length,
     voidedCount: thread.members.length - thread.visible.length,
-    owedCount: thread.visible.reduce((total, spec) => total + owes(spec), 0),
+    owedCount: thread.visible.reduce((total, spec) => total + owes(spec) + gapsOwed(thread, spec), 0),
     atLeast: false,
   };
 }
@@ -415,7 +419,9 @@ describe("session threads against the rules applied to the whole history", () =>
             completeness = page.completeness;
           }
           expect(owed.map((thing) => thing.sessionId)).toEqual(
-            [...wanted.visible].reverse().flatMap((spec) => Array<string>(owes(spec)).fill(spec.id)),
+            [...wanted.visible]
+              .reverse()
+              .flatMap((spec) => Array<string>(owes(spec) + gapsOwed(wanted, spec)).fill(spec.id)),
           );
         }
       }
@@ -481,7 +487,7 @@ describe("session threads", () => {
     const partial = thread(f, "a1").thread;
     expect(partial.latestVerificationStatus).toBe("partial");
     expect(partial.rows.map((row) => row.kind === "session" && row.verificationStatus)).toEqual(["passed", "partial"]);
-    expect(partial.owedCount).toBe(0);
+    expect(partial.owedCount).toBe(1);
   });
 
   it("follows the link written first and names the other upstreams on the row", () => {
