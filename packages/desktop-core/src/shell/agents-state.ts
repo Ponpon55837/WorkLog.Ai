@@ -21,6 +21,8 @@ export interface AgentCardView {
   readonly hookSource?: AgentHookSource | null;
   readonly duplicateOldHook?: true;
   readonly projectHooksNote?: true;
+  /** The Agent now reads another folder than the one the last setup wrote; the preview says the same. */
+  readonly movedNotice?: string;
   /** Present while a discontinued plugin is enabled; `configured` = the Agent also has the App's or setup's entries. */
   readonly plugin?: { readonly commands: string[]; readonly configured: boolean };
   readonly checkoutDisplay?: string;

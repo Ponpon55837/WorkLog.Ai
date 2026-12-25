@@ -130,6 +130,7 @@ export interface SetupMessages {
   readonly agentsChangedSincePreview: string;
   readonly agentsUndone: string;
   readonly agentsNothingToUndo: string;
+  readonly agentsUndoMoved: string;
   readonly agentsFailed: string;
   readonly agentsManualRepair: string;
   readonly agentsLauncherNotReady: string;
@@ -359,6 +360,7 @@ const zhTW: SetupMessages = {
   agentsChangedSincePreview: "設定檔在預覽後已變更，沒有寫入任何檔案。請重新預覽。",
   agentsUndone: "已復原上次的變更。",
   agentsNothingToUndo: "沒有可以復原的變更。",
+  agentsUndoMoved: "上次變更之後，設定已經換到另一個資料夾，無法復原。要拿掉設定，請按「移除 Agent 設定」。",
   agentsFailed: "沒有完成（{code}），已寫入的部分已還原。",
   agentsManualRepair: "這個檔案在套用後被改過，沒有自動復原：{path}",
   agentsLauncherNotReady: "App 的執行環境還沒準備好；完成首次設定後再試。",
@@ -638,6 +640,8 @@ const en: SetupMessages = {
   agentsChangedSincePreview: "The settings changed after the preview, so no file was written. Preview again.",
   agentsUndone: "The last change was undone.",
   agentsNothingToUndo: "There is no change to undo.",
+  agentsUndoMoved:
+    'The settings have moved to another folder since the last change, so it cannot be undone. To take the settings out, press "Remove Agent setup".',
   agentsFailed: "Not finished ({code}); what was written has been restored.",
   agentsManualRepair: "This file was changed after the apply and was not restored: {path}",
   agentsLauncherNotReady: "The App's runtime is not ready yet; finish the first-run setup, then try again.",

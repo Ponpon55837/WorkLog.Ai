@@ -499,6 +499,10 @@ export const DOCTOR_TEXT = {
     "zh-TW": (standalone: boolean, start: string) => `${standalone ? "" : "在專案根目錄"}執行 ${start}。`,
     "en-US": (standalone: boolean, start: string) => `Run ${start}${standalone ? "" : " in the project root"}.`,
   },
+  movedTitle: {
+    "zh-TW": (agent: string) => `${agent} 設定位置`,
+    "en-US": (agent: string) => `${agent} settings location`,
+  },
   pluginOnly: {
     "zh-TW": () => "已啟用的 work-intelligence plugin 已停止提供。無法確認它的 MCP、skill 與 hook 是否還能載入。",
     "en-US": () =>

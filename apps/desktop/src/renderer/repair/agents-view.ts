@@ -90,6 +90,7 @@ function agentCard(
   }
   if (card.duplicateOldHook) body.append(hint(text.agentsDuplicateOldHook));
   if (card.projectHooksNote) body.append(hint(text.agentsProjectHooksNote));
+  if (card.movedNotice) body.append(hint(card.movedNotice));
   for (const line of agentPluginNotice(card, text)) {
     const notice = hint(line);
     notice.classList.add("commands");
