@@ -29,6 +29,19 @@ export type RestoreListResult =
     }
   | { readonly ok: false; readonly reason: "failed" | "invalid" };
 
+export type RestoreNotComparedReason =
+  "no-current" | "current-unreadable" | "older-schema" | "different-lineage" | "timeout";
+
+/** What the confirmation says the restore would replace: counts, or why there are none. Never a 0 for "not compared". */
+export type RestoreComparison =
+  | {
+      readonly kind: "compared";
+      readonly onlyCurrent: number;
+      readonly onlyBackup: number;
+      readonly stateChanged: number;
+    }
+  | { readonly kind: "not-compared"; readonly reason: RestoreNotComparedReason };
+
 export type RestorePickResult =
   | { readonly ok: true; readonly backup: RestoreBackupView }
   | {

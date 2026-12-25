@@ -157,6 +157,8 @@ describe("repair IPC", () => {
       "repair:save-diagnostics",
       "repair:start-anyway",
       "repair:undo-unfinished-change",
+      "restore:cancel-compare",
+      "restore:comparing",
       "restore:list",
       "restore:pick",
       "restore:run",
