@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nextTick, useTemplateRef } from "vue";
 import { PhArrowSquareOut, PhClockCounterClockwise } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import { useKnowledgeActions } from "../../composables/useKnowledge";
@@ -11,15 +12,15 @@ import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiLabel from "../ui/UiLabel.vue";
-import UiSidePanel from "../ui/UiSidePanel.vue";
-import UiSidePanelHeader from "../ui/UiSidePanelHeader.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
-import VirtualList from "../VirtualList.vue";
 import { t } from "../../i18n";
 
-const { knowledgeHistoryItem, closeKnowledgeHistory, knowledgeAuditFields } = useKnowledgeActions();
+/** Who reported on one Knowledge and how it changed; the page loads it for the record it shows. */
+defineProps<{ knowledgeId: string }>();
+
 const knowledgeStore = useKnowledgeStore();
 const {
+  knowledgeHistoryRecord,
   knowledgeHistory,
   knowledgeFeedback,
   knowledgeHistoryLoading,
@@ -31,6 +32,7 @@ const {
   knowledgeHistoryPageError,
 } = storeToRefs(knowledgeStore);
 const sessionsStore = useSessionsStore();
+const { knowledgeAuditFields } = useKnowledgeActions();
 const actionTone = { created: "success", updated: "accent", archived: "neutral", restored: "done" } as const;
 const feedbackVisual = {
   applied: { tone: "success", label: t("knowledge.confirmedBySession") },
@@ -38,43 +40,39 @@ const feedbackVisual = {
   contradicted: { tone: "danger", label: t("knowledge.contradictedBySession") },
 } as const;
 
+const root = useTemplateRef<HTMLElement>("root");
+
 function openFeedbackSession(sessionId: string): void {
-  // The Session panel is also a modal side panel; close this one so focus moves cleanly.
-  closeKnowledgeHistory();
   void sessionsStore.openSessionDetail(sessionId, {
     failureMessage: t("knowledge.couldNotLoadTheSessionThatConfirmedOr"),
   });
 }
+
+async function reveal(section: "feedback" | "history"): Promise<void> {
+  await nextTick();
+  const details = root.value?.querySelector<HTMLDetailsElement>(`[data-section="${section}"]`);
+  if (!details) return;
+  details.open = true;
+  details.scrollIntoView?.({ block: "nearest" });
+  details.querySelector("summary")?.focus();
+}
+
+defineExpose({ reveal });
 </script>
 
 <template>
-  <UiSidePanel
-    :open="Boolean(knowledgeHistoryItem)"
-    :label="t('knowledge.knowledgeChangeHistory')"
-    :width="640"
-    storage-key="knowledge-history"
-    @close="closeKnowledgeHistory"
+  <div
+    v-if="knowledgeHistoryRecord?.id === knowledgeId || knowledgeHistoryLoading || knowledgeHistoryError"
+    ref="root"
+    class="history"
+    data-testid="knowledge-record-history"
   >
-    <template #header>
-      <UiSidePanelHeader
-        :title="knowledgeHistoryItem?.title ?? ''"
-        :close-label="t('knowledge.closeKnowledgeChangeHistory')"
-        @close="closeKnowledgeHistory"
-      >
-        <p class="history__note">{{ t("knowledge.showsTheBeforeAndAfter") }}</p>
-      </UiSidePanelHeader>
-    </template>
-
-    <UiFlash v-if="knowledgeHistoryItem?.status === 'archived'" class="history__archived">{{
-      t("knowledge.knowledgeIsArchived")
-    }}</UiFlash>
     <UiDisclosure
       v-if="!knowledgeHistoryLoading && knowledgeFeedback.length > 0"
-      class="history__feedback"
+      data-section="feedback"
       :title="t('knowledge.confirmationsAndContradictions')"
       :count="knowledgeFeedbackTotal"
       :hint="t('knowledge.recordsFromSessionsThatReported')"
-      open
     >
       <ul class="history__feedback-list" data-testid="knowledge-feedback">
         <li
@@ -113,26 +111,23 @@ function openFeedbackSession(sessionId: string): void {
         >{{ t("knowledge.loadMoreFeedback") }}</UiButton
       >
     </UiDisclosure>
-    <UiSkeleton v-if="knowledgeHistoryLoading" variant="text" :count="4" />
-    <UiFlash v-else-if="knowledgeHistoryError" tone="danger">{{ knowledgeHistoryError }}</UiFlash>
-    <UiEmptyState
-      v-else-if="knowledgeHistory.length === 0"
-      compact
-      :icon="PhClockCounterClockwise"
-      :title="t('knowledge.noChangeHistory')"
-      :description="t('knowledge.thisKnowledgeMayPredateAudit')"
-    />
-    <VirtualList
-      v-else
-      class="history__list"
-      :items="knowledgeHistory"
-      :enabled="true"
-      :estimate-item-height="320"
-      max-height="min(64vh, 680px)"
-      :label="t('knowledge.knowledgeChangeHistoryList')"
+    <UiDisclosure
+      data-section="history"
+      :title="t('knowledge.changeHistory')"
+      :count="knowledgeHistoryLoading ? undefined : knowledgeHistory.length"
     >
-      <template #default="{ item: entry }">
-        <article class="history__entry">
+      <p class="history__note">{{ t("knowledge.showsTheBeforeAndAfter") }}</p>
+      <UiSkeleton v-if="knowledgeHistoryLoading" variant="text" :count="4" />
+      <UiFlash v-else-if="knowledgeHistoryError" tone="danger">{{ knowledgeHistoryError }}</UiFlash>
+      <UiEmptyState
+        v-else-if="knowledgeHistory.length === 0"
+        compact
+        :icon="PhClockCounterClockwise"
+        :title="t('knowledge.noChangeHistory')"
+        :description="t('knowledge.thisKnowledgeMayPredateAudit')"
+      />
+      <ul v-else class="history__list" :aria-label="t('knowledge.knowledgeChangeHistoryList')">
+        <li v-for="entry in knowledgeHistory" :key="entry.id" class="history__entry">
           <div class="history__entry-head">
             <UiLabel :tone="actionTone[entry.action]">{{ knowledgeAuditActionLabels[entry.action] }}</UiLabel>
             <span class="history__fields">{{ knowledgeAuditFields(entry) }}</span>
@@ -154,32 +149,31 @@ function openFeedbackSession(sessionId: string): void {
               <p>{{ entry.after.body }}</p>
             </div>
           </div>
-        </article>
-      </template>
-    </VirtualList>
-    <UiFlash v-if="knowledgeHistoryPageError" tone="danger">{{ knowledgeHistoryPageError }}</UiFlash>
-    <UiButton
-      v-if="!knowledgeHistoryLoading && !knowledgeHistoryError && knowledgeHistoryHasMore"
-      class="history__more"
-      size="sm"
-      variant="invisible"
-      data-testid="knowledge-history-more"
-      :disabled="knowledgeHistoryPageLoading"
-      @click="knowledgeStore.loadMoreKnowledgeHistory('history')"
-      >{{ t("knowledge.loadMoreHistory") }}</UiButton
-    >
-  </UiSidePanel>
+        </li>
+      </ul>
+      <UiFlash v-if="knowledgeHistoryPageError" tone="danger">{{ knowledgeHistoryPageError }}</UiFlash>
+      <UiButton
+        v-if="!knowledgeHistoryLoading && !knowledgeHistoryError && knowledgeHistoryHasMore"
+        class="history__more"
+        size="sm"
+        variant="invisible"
+        data-testid="knowledge-history-more"
+        :disabled="knowledgeHistoryPageLoading"
+        @click="knowledgeStore.loadMoreKnowledgeHistory('history')"
+        >{{ t("knowledge.loadMoreHistory") }}</UiButton
+      >
+    </UiDisclosure>
+  </div>
 </template>
 
 <style scoped>
+.history {
+  margin-top: var(--space-4);
+}
+
 .history__note {
   color: var(--fg-muted);
   font-size: var(--text-sm);
-}
-
-.history__archived,
-.history__feedback {
-  margin-bottom: var(--space-3);
 }
 
 .history__feedback-list {
@@ -216,12 +210,11 @@ function openFeedbackSession(sessionId: string): void {
 }
 
 .history__list {
+  display: grid;
+  gap: var(--space-3);
   margin: 0;
   padding: 0;
-}
-
-.history__list :deep(.virtual-list-item) {
-  padding-block: var(--space-2);
+  list-style: none;
 }
 
 .history__entry-head {

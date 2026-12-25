@@ -288,6 +288,10 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     }
     return counts;
   });
+  /** The record the loaded history belongs to; it serves a record the loaded list page does not hold. */
+  const knowledgeHistoryRecord = computed(() =>
+    historyQuery.data.value?.outcome === "knowledge_history" ? historyQuery.data.value.knowledge : undefined,
+  );
   const knowledgeHistory = computed<KnowledgeAuditRecord[]>(() =>
     historyQuery.data.value?.outcome === "knowledge_history"
       ? [...historyQuery.data.value.history.items, ...historyExtraAudit.value]
@@ -525,6 +529,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     updateKnowledge,
     setKnowledgeConvention,
     recordKnowledge,
+    knowledgeHistoryRecord,
     knowledgeHistory,
     knowledgeFeedback,
     knowledgeHistoryHasMore,

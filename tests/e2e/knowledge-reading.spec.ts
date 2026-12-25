@@ -193,21 +193,17 @@ test.describe("Knowledge reading", () => {
 
     await page.goto(`/knowledge/list?q=${encodeURIComponent(title)}`);
     const row = page.getByTestId("knowledge-row").filter({ hasText: title });
-    const toggle = row.getByRole("button", { name: tt("knowledge.showDetails") });
+    // Design change: there is no row to expand; tags and paths show in the record beside the list.
     await expect(row).toBeVisible();
     await expect(row).not.toContainText("#mooring");
     await expect(row).not.toContainText("docks/pier-*.md");
-    await expect(toggle).toHaveAttribute("aria-expanded", "false");
 
-    await toggle.focus();
+    await row.getByRole("button").focus();
     await page.keyboard.press("Enter");
-    await expect(row).toContainText("#mooring");
-    await expect(row).toContainText(tt("knowledge.appliesTo", { pattern: "docks/pier-*.md" }));
-    const collapse = row.getByRole("button", { name: tt("knowledge.collapse") });
-    await expect(collapse).toHaveAttribute("aria-expanded", "true");
-
-    await collapse.click();
-    await expect(row).not.toContainText("#mooring");
+    const reader = page.getByTestId("knowledge-reader");
+    await expect(reader).toContainText("#mooring");
+    await expect(reader).toContainText("docks/pier-*.md");
+    await expect(row.getByRole("button")).toHaveAttribute("aria-current", "true");
   });
 
   for (const width of [1280, 375]) {
@@ -293,21 +289,35 @@ test.describe("Knowledge reading", () => {
       const unchecked = row(titles.unchecked);
       await expect(unchecked).toBeVisible();
       await expect(unchecked.getByText(tt("status.stalenessUnchecked"), { exact: true })).toBeVisible();
-      await expect(unchecked.getByTestId("knowledge-staleness-unchecked")).toHaveText(
-        tt("knowledge.stalenessUncheckedReason"),
-      );
       await expect(page.getByTestId("knowledge-staleness-unchecked-notice")).toHaveText(
-        tt("knowledge.stalenessUncheckedNotice", { count: 1 }),
+        `${tt("knowledge.stalenessUncheckedNotice", { count: 1 })} ${tt("knowledge.showUncheckedRecord")}`,
       );
+      // Design change: the explanation is part of the record, which opens beside the list (in its place when narrow).
+      const reader = page.getByTestId("knowledge-reader");
+      const reason = reader.getByTestId("knowledge-staleness-unchecked");
+      const openRecord = async (name: string): Promise<void> => {
+        await row(name).getByRole("button").click();
+        await expect(reader.getByRole("heading", { level: 2 })).toHaveText(name);
+      };
+      const closeRecord = async (): Promise<void> => {
+        if (width < 768) await reader.getByRole("button", { name: tt("knowledge.backToList") }).click();
+      };
+      await openRecord(titles.unchecked);
+      await expect(reason).toHaveText(tt("knowledge.stalenessUncheckedReason"));
+      await closeRecord();
 
       const both = row(titles.both);
       await expect(both.getByText(tt("status.possiblyStale"), { exact: true })).toBeVisible();
       await expect(both.getByText(tt("status.stalenessUnchecked"), { exact: true })).toHaveCount(0);
-      await expect(both.getByTestId("knowledge-staleness-unchecked")).toHaveCount(0);
+      await openRecord(titles.both);
+      await expect(reason).toHaveCount(0);
+      await closeRecord();
       const plain = row(titles.plain);
       await expect(plain).toBeVisible();
       await expect(plain.getByText(tt("status.stalenessUnchecked"), { exact: true })).toHaveCount(0);
-      await expect(plain.getByTestId("knowledge-staleness-unchecked")).toHaveCount(0);
+      await openRecord(titles.plain);
+      await expect(reason).toHaveCount(0);
+      await closeRecord();
 
       const title = unchecked.getByText(titles.unchecked, { exact: true });
       const label = unchecked.getByText(tt("status.stalenessUnchecked"), { exact: true });
@@ -325,7 +335,8 @@ test.describe("Knowledge reading", () => {
       );
       const archivedRow = row(archivedTitle);
       await expect(archivedRow.getByText(tt("status.stalenessUnchecked"), { exact: true })).toBeVisible();
-      await expect(archivedRow.getByTestId("knowledge-staleness-unchecked")).toBeVisible();
+      await openRecord(archivedTitle);
+      await expect(reason).toBeVisible();
 
       // Not `unrouteAll`: with two handlers still running, the first to end switches interception off, which answers the
       // other's request, and its fulfill then throws "Route is already handled".

@@ -148,6 +148,8 @@ async function submitKnowledgeCandidateForReview(
   return candidateId;
 }
 
+const entriesTab = new RegExp(`^${tt("knowledge.entries")}`);
+
 async function expectBoundedVirtualList(page: Page, name: string): Promise<Locator> {
   const list = page.getByRole("list", { name });
   await expect(list).toBeVisible();
@@ -271,6 +273,7 @@ async function expectPaginationVisibleWithinViewport(page: Page, sizeLabel: stri
   // A list that flows with the page (phone) puts its footer below the fold.
   await selector.scrollIntoViewIfNeeded();
   const bounds = await selector.evaluate((element) => {
+    // Design change: a list-and-reader page keeps its pagination in the list column's foot.
     const footer = element.closest<HTMLElement>(".ui-box__footer, .workbench__foot");
     const main = element.closest<HTMLElement>("main");
     const pagination = footer?.querySelector<HTMLElement>(".ui-pagination");
@@ -1697,12 +1700,14 @@ test.describe("Work Intelligence browser regression", () => {
 
     await page.goto(`/knowledge/list?q=${encodeURIComponent(title)}`);
     const row = page.getByTestId("knowledge-row").filter({ hasText: title });
-    await row
+    // Design change: the counts and the reports are part of the record beside the list, not of a history panel.
+    await row.getByRole("button").click();
+    const panel = page.getByTestId("knowledge-reader");
+    await panel
       .getByRole("button", {
         name: ttPattern("knowledge.confirmedTimesContradictedTimesView", { confirmed: 1, contradicted: 0 }),
       })
       .click();
-    const panel = page.getByRole("dialog", { name: tt("knowledge.knowledgeChangeHistory") });
     const feedback = panel.getByTestId("knowledge-feedback");
     await expect(feedback).toContainText(tt("knowledge.confirmedBySession"));
     await feedback.getByRole("button", { name: confirmingTitle }).click();
@@ -1751,12 +1756,14 @@ test.describe("Work Intelligence browser regression", () => {
 
     await page.goto(`/knowledge/list?q=${encodeURIComponent(title)}`);
     const row = page.getByTestId("knowledge-row").filter({ hasText: title });
-    await row
+    // Design change: the counts and the reports are part of the record beside the list, not of a history panel.
+    await row.getByRole("button").click();
+    const panel = page.getByTestId("knowledge-reader");
+    await panel
       .getByRole("button", {
         name: ttPattern("knowledge.confirmedTimesContradictedTimesView", { confirmed: 1, contradicted: 0 }),
       })
       .click();
-    const panel = page.getByRole("dialog", { name: tt("knowledge.knowledgeChangeHistory") });
     const entries = panel.getByTestId("knowledge-feedback").getByRole("listitem");
     await expect(entries).toHaveCount(2);
     // The counter is the Knowledge's standing count (1), not the two loaded rows.
@@ -2040,13 +2047,15 @@ test.describe("Work Intelligence browser regression", () => {
 
     await page.getByTestId("nav-knowledge").click();
     await expect(page.getByRole("heading", { name: tt("common.workKnowledge") }).first()).toBeVisible();
-    await page.getByRole("tab", { name: /^Knowledge/ }).click();
-    await expect(page.getByRole("tab", { name: /^Knowledge/ })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("tab", { name: entriesTab }).click();
+    await expect(page.getByRole("tab", { name: entriesTab })).toHaveAttribute("aria-selected", "true");
     const knowledgePageSize = page.getByLabel(tt("knowledge.knowledgePerPage"));
     await expect(knowledgePageSize).toHaveValue("10");
     await expect(knowledgePageSize.locator("option")).toHaveCount(5);
     await knowledgePageSize.selectOption("all");
-    await expectBoundedVirtualList(page, tt("knowledge.workKnowledgeList"));
+    // Design change: rows are not virtualized (that reset the scroll on every refetch), so "All" renders every record.
+    const listed = (await (await page.request.get("/api/knowledge?pageSize=0")).json()) as { items: unknown[] };
+    await expect(page.getByTestId("knowledge-row")).toHaveCount(listed.items.length);
   });
 
   // The canvas is gone: a node is chosen in the connection finder, which keeps the way to its source Session.
@@ -3831,7 +3840,7 @@ test.describe("Work Intelligence browser regression", () => {
     const candidate = candidates.getByTestId("knowledge-candidate").filter({ hasText: "E2E candidate" });
     await candidate.getByRole("button", { name: tt("knowledge.accept"), exact: true }).click();
     await expect(page.getByText(tt("knowledge.addedToKnowledge"))).toBeVisible();
-    await page.getByRole("tab", { name: /^Knowledge/ }).click();
+    await page.getByRole("tab", { name: entriesTab }).click();
     await expect(
       page.getByTestId("knowledge-row").filter({ hasText: "E2E candidate: the browser suite needs its own database" }),
     ).toBeVisible();
@@ -3861,17 +3870,21 @@ test.describe("Work Intelligence browser regression", () => {
     const row = page.getByTestId("knowledge-row").filter({ hasText: title });
     await expect(row).toContainText(tt("status.possiblyStale"));
 
-    await expect(page.getByRole("heading", { name: ttPattern("knowledge.activeKnowledge") })).toBeInViewport();
-    await expect(page.getByTestId("agent-review-request")).toBeInViewport();
+    // Design change: the count is a badge on the tab, and asking the Agent to review moved off this tab.
+    await expect(page.getByRole("tab", { name: entriesTab })).toBeInViewport();
     await expect(page.getByTestId("agent-knowledge-review")).toHaveCount(0);
     await page.getByRole("radio", { name: tt("knowledge.reviewFilterAgent") }).click();
     await expect(page.getByTestId("agent-knowledge-review")).toBeInViewport();
     await expect(page.getByTestId("knowledge-row")).toHaveCount(0);
     await page.getByRole("radio", { name: tt("knowledge.reviewFilterAllKnowledge") }).click();
-    await row.getByRole("button", { name: tt("knowledge.more") }).click();
-    await page.getByRole("menuitem", { name: tt("knowledge.stillValid") }).click();
+    await row.getByRole("button").click();
+    const reader = page.getByTestId("knowledge-reader");
+    await reader
+      .getByRole("button", { name: tt("knowledge.stillValid") })
+      .first()
+      .click();
     await expect(row).not.toContainText(tt("status.possiblyStale"));
-    await expect(row).toContainText(ttPattern("knowledge.confirmedValidAt"));
+    await expect(reader).not.toContainText(tt("status.possiblyStale"));
   });
 
   test("picks up a metadata backfill the Agent finishes while the page is open", async ({ page, request }) => {
@@ -4025,15 +4038,16 @@ test.describe("Work Intelligence browser regression", () => {
 
     await expect(page.getByText(tt("knowledge.addedToKnowledge"))).toBeVisible();
     await expect(candidates.getByTestId("knowledge-candidate").filter({ hasText: originalTitle })).toHaveCount(0);
-    await page.getByRole("tab", { name: /^Knowledge/ }).click();
+    await page.getByRole("tab", { name: entriesTab }).click();
     const knowledge = page.getByTestId("knowledge-row").filter({ hasText: editedTitle });
     await expect(knowledge).toBeVisible();
     await expect(knowledge).toContainText(tt("status.technicalDecision"));
     await expect(knowledge).toContainText(editedBody);
-    await knowledge.getByRole("button", { name: tt("knowledge.showDetails") }).click();
-    await expect(knowledge).toContainText("#E2E");
-    await expect(knowledge).toContainText("#reviewer-edited");
-    await expect(knowledge).toContainText(tt("knowledge.appliesTo", { pattern: "e2e/work-intelligence.spec.ts" }));
+    await knowledge.getByRole("button").click();
+    const reader = page.getByTestId("knowledge-reader");
+    await expect(reader).toContainText("#E2E");
+    await expect(reader).toContainText("#reviewer-edited");
+    await expect(reader).toContainText("e2e/work-intelligence.spec.ts");
 
     const accepted = withAgentStore((store) => store.listKnowledgeCandidates({ projectRoot, status: "accepted" }));
     expect(accepted.outcome).toBe("knowledge_candidates");
@@ -4094,7 +4108,7 @@ test.describe("Work Intelligence browser regression", () => {
 
     await expect(page.getByText(tt("knowledge.candidateRejected"))).toBeVisible();
     await expect(candidates.getByTestId("knowledge-candidate").filter({ hasText: title })).toHaveCount(0);
-    await page.getByRole("tab", { name: /^Knowledge/ }).click();
+    await page.getByRole("tab", { name: entriesTab }).click();
     await expect(page.locator("#knowledge-panel-list")).toBeVisible();
     await expect(page.getByTestId("knowledge-row").filter({ hasText: title })).toHaveCount(0);
 
@@ -4422,15 +4436,8 @@ test.describe("Work Intelligence browser regression", () => {
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/knowledge/list");
-      if (phone) {
-        await expect(page.getByTestId("knowledge-row").first()).toBeVisible();
-        await expect(page.getByRole("list", { name: tt("knowledge.workKnowledgeList") })).toHaveCount(0);
-      } else {
-        const knowledgeList = await expectBoundedVirtualList(page, tt("knowledge.workKnowledgeList"));
-        if (expectPanelFill) {
-          await expectPanelToFillViewport(knowledgeList);
-        }
-      }
+      // Design change: the list is a column that scrolls on its own, with the pagination pinned under it.
+      await expect(page.getByTestId("knowledge-row").first()).toBeVisible();
       await expectPaginationVisibleWithinViewport(page, tt("knowledge.knowledgePerPage"));
       await expectNoHorizontalOverflow(page);
 

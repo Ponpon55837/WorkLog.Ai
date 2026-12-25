@@ -58,6 +58,8 @@ function rejectDialog(page: Page, count: number) {
   return page.getByRole("dialog", { name: tt("knowledge.rejectDecisionsTitle", { count }) });
 }
 
+const entriesTab = new RegExp(`^${tt("knowledge.entries")}`);
+
 test.describe("Agent decision review", () => {
   // The shared e2e database also feeds the Reports page, which lists only a few decisions.
   test.afterAll(() => {
@@ -267,9 +269,9 @@ test.describe("Work knowledge entry", () => {
     );
     await expect(page).toHaveURL(/\/knowledge$/);
 
-    await page.getByRole("tab", { name: /^Knowledge/ }).click();
+    await page.getByRole("tab", { name: entriesTab }).click();
     await expect(page).toHaveURL(/\/knowledge\/list/);
-    await expect(page.getByRole("tab", { name: /^Knowledge/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: entriesTab })).toHaveAttribute("aria-selected", "true");
   });
 
   test("sends an older bare /knowledge link with list filters to the Knowledge tab", async ({ page, request }) => {
@@ -277,7 +279,7 @@ test.describe("Work knowledge entry", () => {
     await page.goto("/knowledge?q=registry&kind=decision");
 
     await expect(page).toHaveURL(/\/knowledge\/list\?q=registry&kind=decision/);
-    await expect(page.getByRole("tab", { name: /^Knowledge/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: entriesTab })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("searchbox", { name: tt("knowledge.searchKnowledge") })).toHaveValue("registry");
   });
 
@@ -287,7 +289,7 @@ test.describe("Work knowledge entry", () => {
     );
     await page.goto("/knowledge");
 
-    await expect(page.getByRole("tab", { name: /^Knowledge/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: entriesTab })).toHaveAttribute("aria-selected", "true");
   });
 
   test("opens Knowledge when nothing waits for review", async ({ page }) => {
@@ -299,7 +301,7 @@ test.describe("Work knowledge entry", () => {
     );
     await page.goto("/knowledge");
 
-    await expect(page.getByRole("tab", { name: /^Knowledge/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: entriesTab })).toHaveAttribute("aria-selected", "true");
     await expect(page).toHaveURL(/\/knowledge$/);
   });
 

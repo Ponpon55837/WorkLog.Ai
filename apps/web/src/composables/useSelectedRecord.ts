@@ -1,0 +1,68 @@
+import { computed, nextTick, ref, watch, type Ref, type WatchSource } from "vue";
+import { useMediaQuery } from "./useMediaQuery";
+import { useRecordKeys } from "./useRecordKeys";
+
+/**
+ * The record a list-and-reader page shows: the chosen one, or on a wide screen the first of the list. The first one is
+ * held by id, so a refetch that puts a new record above it leaves the reader where it is.
+ */
+export function useSelectedRecord(options: {
+  chosenId: Ref<string>;
+  /** Ids in the order the list shows them. */
+  ids: () => string[];
+  /** Changing what is listed starts over from the first record. */
+  scope: WatchSource[];
+  /** The attribute that carries the id on the element holding a row's button. */
+  rowAttribute: string;
+}) {
+  const wide = useMediaQuery("(min-width: 768px)");
+  const heldId = ref("");
+  const list = ref<HTMLElement | null>(null);
+
+  const shownId = computed(() => options.chosenId.value || (wide.value ? heldId.value : ""));
+  const index = computed(() => options.ids().indexOf(shownId.value));
+  const hasPrevious = computed(() => index.value > 0);
+  const hasNext = computed(() => index.value >= 0 && index.value < options.ids().length - 1);
+
+  function rowButton(id: string): HTMLElement | null | undefined {
+    return list.value?.querySelector<HTMLElement>(`[${options.rowAttribute}="${CSS.escape(id)}"] button`);
+  }
+
+  function choose(id: string): void {
+    heldId.value = id;
+    options.chosenId.value = id;
+  }
+
+  async function step(direction: 1 | -1): Promise<void> {
+    const id = options.ids()[index.value < 0 ? 0 : index.value + direction];
+    if (!id) return;
+    choose(id);
+    await nextTick();
+    rowButton(id)?.scrollIntoView({ block: "nearest" });
+  }
+
+  /** Back to the list, with focus on the row that was open. */
+  async function back(): Promise<void> {
+    const id = shownId.value;
+    if (!wide.value) {
+      heldId.value = "";
+      options.chosenId.value = "";
+    }
+    await nextTick();
+    rowButton(id)?.focus();
+    rowButton(id)?.scrollIntoView({ block: "nearest" });
+  }
+
+  watch(options.scope, () => (heldId.value = ""));
+  watch(
+    () => [heldId.value, options.ids()[0] ?? ""] as const,
+    ([held, first]) => {
+      if (!held && first) heldId.value = first;
+    },
+    { immediate: true },
+  );
+
+  useRecordKeys({ step: (direction) => void step(direction), back: () => void back() });
+
+  return { list, shownId, index, hasPrevious, hasNext, wide, choose, step, back };
+}
