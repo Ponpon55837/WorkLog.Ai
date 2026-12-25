@@ -24,7 +24,7 @@ import { useProjectsStore } from "../../stores/projects";
 import {
   ATTENTION_GROUP_PREVIEW,
   attentionGroupRoute,
-  attentionReasonKeys,
+  attentionReasonKey,
   attentionSourceRoute,
   attentionKindKeys,
   groupAttentionItems,
@@ -166,7 +166,7 @@ function groupWaiting(group: AttentionGroup): boolean {
 function groupLabel(group: AttentionGroup): string {
   if (groupWaiting(group)) return t("attention.waitingForAgent");
   const reason = sharedAttentionReason(group);
-  return reason ? t(attentionReasonKeys[reason], { count: group.items.length }) : t("attention.groupMixed");
+  return reason ? t(attentionReasonKey(group, reason), { count: group.items.length }) : t("attention.groupMixed");
 }
 
 function groupPreview(group: AttentionGroup): AttentionItem[] {
@@ -198,7 +198,9 @@ function itemTitle(item: AttentionItem): string {
 function itemSub(item: AttentionItem): string {
   const parts = [
     projectName(item),
-    isWaiting(item) ? t("attention.waitingForAgent") : t(attentionReasonKeys[item.reason], { count: item.count ?? 1 }),
+    isWaiting(item)
+      ? t("attention.waitingForAgent")
+      : t(attentionReasonKey(item, item.reason), { count: item.count ?? 1 }),
   ];
   if (item.preference?.snoozedUntil)
     parts.push(t("attention.until", { date: formatDate(item.preference.snoozedUntil) }));
@@ -249,7 +251,7 @@ defineExpose({ reveal });
             :icon="PhX"
             :disabled="reviewing(cardItem.sourceId)"
             @click="emit('review', cardItem, 'rejected')"
-            >{{ t("knowledge.reject") }}</UiButton
+            >{{ t("knowledge.overturnDecision") }}</UiButton
           >
         </template>
         <UiButton variant="link" @click="emit('select', cardItem)">{{ t("attention.readMore") }}</UiButton>

@@ -210,7 +210,7 @@ const zhTW: ShellMessages = {
   trayLocationOther: "系統匣",
   tabLabels: { setup: "首次設定", status: "狀態", agent: "Agent", settings: "設定", data: "資料", diagnostics: "診斷" },
   tabListLabel: "Work Intelligence 分頁",
-  tabAttentionLabel: "需要處理",
+  tabAttentionLabel: "待處理",
   tabBusyLabel: "進行中",
   moreActions: "更多操作",
   statusOpenData: "前往「資料」分頁",
@@ -277,7 +277,7 @@ const zhTW: ShellMessages = {
   quitUnknownBackup: "無法確認最後成功備份的時間",
   quitConfirm: "退出",
   quitCancel: "取消",
-  notifyTitle: "Work Intelligence 需要處理",
+  notifyTitle: "Work Intelligence 待處理",
   startupFailedTitle: "Work Intelligence 無法啟動",
   startupFailedMessage:
     "找不到這個使用者的應用程式資料夾（Windows 為 AppData），App 必須關閉，資料沒有任何變更。請確認使用者設定檔完整後再開啟。",

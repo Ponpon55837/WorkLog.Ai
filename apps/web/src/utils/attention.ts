@@ -26,7 +26,7 @@ export const attentionKindKeys = {
   outstanding: "attention.kinds.outstanding",
   metadata: "attention.kinds.metadata",
 } as const satisfies Record<AttentionItem["kind"], MessageKey>;
-export const attentionReasonKeys = {
+const attentionReasonKeys = {
   failed: "attention.reasons.failed",
   pending: "attention.reasons.pending",
   processing: "attention.reasons.processing",
@@ -37,6 +37,13 @@ export const attentionReasonKeys = {
   open: "attention.reasons.open",
   missing: "attention.reasons.missing",
 } as const satisfies Record<AttentionItem["reason"], MessageKey>;
+
+/** Why a pointer is listed. A decision waits for a person, which the shared "pending" wording does not say. */
+export function attentionReasonKey(item: Pick<AttentionItem, "kind">, reason: AttentionItem["reason"]): MessageKey {
+  return item.kind === "decision" && reason === "pending"
+    ? "attention.reasons.decisionPending"
+    : attentionReasonKeys[reason];
+}
 
 /** Maps a known domain pointer to fixed application routes, never a source-provided URL. */
 export function attentionRoute(item: AttentionItem): RouteLocationRaw {

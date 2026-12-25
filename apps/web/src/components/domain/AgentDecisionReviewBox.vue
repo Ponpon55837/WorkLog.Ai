@@ -271,7 +271,7 @@ watch(decisions, settleFocus, { flush: "post" });
                 :icon="PhX"
                 :disabled="selectionBusy || isReviewing(item.id)"
                 @click="reviewOne(item, 'rejected')"
-                >{{ t("knowledge.reject") }}</UiButton
+                >{{ t("knowledge.overturnDecision") }}</UiButton
               >
               <UiActionMenu
                 :label="t('knowledge.more')"
