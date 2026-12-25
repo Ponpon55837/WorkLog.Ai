@@ -56,6 +56,7 @@ export {
 export {
   inspectAgentHooks,
   inspectAgentRegistrations,
+  inspectMovedAgents,
   projectCodexHooksRunFinalize,
   type AgentHookInspectOptions,
   type AgentId,

@@ -20,8 +20,7 @@ interface Params {
   hookScriptUnsafeCharacters: { scriptPath: string };
   adoptRequiresLauncher: void;
   missingBuild: { relativePath: string };
-  directoriesChanged: void;
-  claudeMcpMoved: { from: string; to: string };
+  locationMoved: { agent: string; from: string; to: string };
   claudeMcpLabel: void;
   codexMcpLabel: void;
   agentJsonLabel: void;
@@ -225,17 +224,11 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
     "zh-TW": ({ relativePath }) => `缺少 ${relativePath}；請先執行 pnpm build，再重新預覽。`,
     "en-US": ({ relativePath }) => `${relativePath} is missing; run pnpm build first, then preview again.`,
   },
-  directoriesChanged: {
-    "zh-TW": () =>
-      "安裝時使用的 CODEX_HOME 或 CLAUDE_CONFIG_DIR 已變更；請先用原設定解除安裝，避免操作到其他設定目錄。",
-    "en-US": () =>
-      "CODEX_HOME or CLAUDE_CONFIG_DIR has changed since the install; uninstall with the original settings first, so that another configuration directory is not touched.",
-  },
-  claudeMcpMoved: {
-    "zh-TW": ({ from, to }) =>
-      `之前的設定把 Claude Code 的 MCP 寫在 ${from}，Claude Code 現在讀的是 ${to}。請先移除設定（桌面 App 的「移除 Agent 設定」或 pnpm setup:agents --uninstall），再設定一次。`,
-    "en-US": ({ from, to }) =>
-      `The earlier setup wrote the Claude Code MCP entry to ${from}, and Claude Code now reads ${to}. Remove the setup first (“Remove Agent setup” in the desktop App, or pnpm setup:agents --uninstall), then set it up again.`,
+  locationMoved: {
+    "zh-TW": ({ agent, from, to }) =>
+      `上次設定 ${agent} 時寫在 ${from}，${agent} 現在讀的是 ${to}，所以這次不寫入 ${agent} 的設定。請先按「移除 Agent 設定」（或執行 pnpm setup:agents --uninstall），再按一次預覽。`,
+    "en-US": ({ agent, from, to }) =>
+      `The last setup wrote ${agent}'s settings in ${from}, and ${agent} now reads ${to}, so nothing is written for ${agent} this time. Press "Remove Agent setup" (or run pnpm setup:agents --uninstall) first, then preview again.`,
   },
   claudeMcpLabel: { "zh-TW": () => "Claude MCP 註冊", "en-US": () => "Claude MCP registration" },
   codexMcpLabel: { "zh-TW": () => "Codex MCP 註冊", "en-US": () => "Codex MCP registration" },

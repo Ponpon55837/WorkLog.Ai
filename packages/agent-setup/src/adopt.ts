@@ -877,7 +877,8 @@ export function findCheckoutRegistrations(
 ): CheckoutRegistration[] {
   const normalized = normalizePlanOptions(options);
   const platform = options.platform ?? process.platform;
-  const components = parseManifest(readRegularFile(manifestPath(normalized.homeDirectory)).bytes).manifest.components;
+  const record = readRegularFile(manifestPath(normalized.homeDirectory)).bytes;
+  const { components } = parseManifest(record, normalized.homeDirectory).manifest;
   const context: ScanContext = { components, platform, language: options.language };
   const found: CheckoutRegistration[] = [];
 

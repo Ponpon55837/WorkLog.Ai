@@ -1,6 +1,6 @@
 import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
-import { join } from "node:path";
-import { JSON_OBJECT } from "./files.js";
+import { isAbsolute, join } from "node:path";
+import { JSON_OBJECT, comparablePath, displayPath } from "./files.js";
 import { MANIFEST_FILENAME } from "./constants.js";
 import { codexOwnedValuesOf, codexServer, parseTomlDocument } from "./toml.js";
 import type { AgentSetupComponentId, CodexMcpRecord, HookComponentId, ManagedEntry, SetupManifest } from "./types.js";
@@ -50,30 +50,149 @@ export function manifestPath(homeDirectory: string): string {
   return join(homeDirectory, MANIFEST_FILENAME);
 }
 
+/** Where one setup keeps each Agent's files. An Agent without a location has none, not the default one. */
+export interface AgentLocations {
+  codex?: { codexHomeDirectory: string };
+  claude?: { claudeConfigDirectory: string; claudeMcpPath: string };
+}
+
+/** The environment's folders, or any normalised plan options. */
+export type ResolvedFolders = { homeDirectory: string } & Required<AgentLocations>["codex"] &
+  Required<AgentLocations>["claude"];
+
 /** A record names the Claude MCP file only when it is not this one, which is also where every earlier release wrote. */
-export function defaultClaudeMcpPath(homeDirectory: string): string {
+function defaultClaudeMcpPath(homeDirectory: string): string {
   return join(homeDirectory, ".claude.json");
 }
 
-export function recordedClaudeMcpPath({ manifest }: { manifest: SetupManifest }, homeDirectory: string): string {
-  return manifest.claudeMcpPath ?? defaultClaudeMcpPath(homeDirectory);
+function hasEntries(components: readonly ManagedEntry[], agent: "codex" | "claude"): boolean {
+  return components.some((entry) => entry.id.startsWith(agent));
 }
 
-export function recordBytes(record: Omit<SetupManifest, "version">, homeDirectory: string): Buffer {
-  const { codexHomeDirectory, claudeConfigDirectory, claudeMcpPath, components } = record;
-  const moved = claudeMcpPath !== undefined && claudeMcpPath !== defaultClaudeMcpPath(homeDirectory);
+/**
+ * R(record, a): defined only while the record holds an entry of the Agent. A field left out means the default place.
+ * The one reader of the record's folder fields.
+ */
+export function recordLocation(record: SetupManifest, homeDirectory: string): AgentLocations {
+  const { components, codexHomeDirectory, claudeConfigDirectory, claudeMcpPath } = record;
+  return {
+    ...(hasEntries(components, "codex")
+      ? { codex: { codexHomeDirectory: codexHomeDirectory ?? join(homeDirectory, ".codex") } }
+      : {}),
+    ...(hasEntries(components, "claude")
+      ? {
+          claude: {
+            claudeConfigDirectory: claudeConfigDirectory ?? join(homeDirectory, ".claude"),
+            claudeMcpPath: claudeMcpPath ?? defaultClaudeMcpPath(homeDirectory),
+          },
+        }
+      : {}),
+  };
+}
+
+/** P(a) = R(record before, a) ?? R(record the operation leaves, a) ?? R(record now, a). */
+export function operationLocations(
+  homeDirectory: string,
+  before: Buffer | null,
+  left: Buffer | null,
+  current: Buffer | null,
+): AgentLocations {
+  const of = (bytes: Buffer | null): AgentLocations =>
+    recordLocation(parseManifest(bytes, homeDirectory).manifest, homeDirectory);
+  return { ...of(current), ...of(left), ...of(before) };
+}
+
+/** The Agents whose recorded location is not `places`', with the two paths that differ. */
+export function movedAgents(
+  recorded: AgentLocations,
+  places: AgentLocations,
+): { agent: "codex" | "claude-code"; from: string; to: string }[] {
+  const moved: { agent: "codex" | "claude-code"; from: string; to: string }[] = [];
+  const compare = (agent: "codex" | "claude-code", from: string, to: string): boolean => {
+    if (comparablePath(from) === comparablePath(to)) return false;
+    moved.push({ agent, from, to });
+    return true;
+  };
+  if (recorded.codex && places.codex) {
+    compare("codex", recorded.codex.codexHomeDirectory, places.codex.codexHomeDirectory);
+  }
+  if (recorded.claude && places.claude) {
+    // The folders say more; the MCP file differs alone when a release before this one wrote it elsewhere.
+    if (!compare("claude-code", recorded.claude.claudeConfigDirectory, places.claude.claudeConfigDirectory)) {
+      compare("claude-code", recorded.claude.claudeMcpPath, places.claude.claudeMcpPath);
+    }
+  }
+  return moved;
+}
+
+export function locationsOf({
+  codexHomeDirectory,
+  claudeConfigDirectory,
+  claudeMcpPath,
+}: ResolvedFolders): Required<AgentLocations> {
+  return { codex: { codexHomeDirectory }, claude: { claudeConfigDirectory, claudeMcpPath } };
+}
+
+/** E(a) != R(a): the sentence the preview, the App's card and `pnpm check` all say, per Agent. */
+export function movedAgentNotices(
+  record: SetupManifest,
+  now: ResolvedFolders,
+  language: DisplayLanguage,
+): Partial<Record<"codex" | "claude-code", string>> {
+  const { homeDirectory } = now;
+  return Object.fromEntries(
+    movedAgents(recordLocation(record, homeDirectory), locationsOf(now)).map(({ agent, from, to }) => [
+      agent,
+      SETUP_TEXT.locationMoved[language]({
+        agent: agent === "codex" ? "Codex" : "Claude Code",
+        from: displayPath(from, homeDirectory),
+        to: displayPath(to, homeDirectory),
+      }),
+    ]),
+  );
+}
+
+/** Only Agents with entries get location fields; a record that names the Claude MCP file is version 3. */
+export function recordBytes(
+  { codex, claude }: AgentLocations,
+  components: ManagedEntry[],
+  homeDirectory: string,
+): Buffer {
+  const claudeKept = hasEntries(components, "claude") ? claude : undefined;
+  const moved =
+    claudeKept !== undefined &&
+    comparablePath(claudeKept.claudeMcpPath) !== comparablePath(defaultClaudeMcpPath(homeDirectory));
   const manifest: SetupManifest = {
-    version: 2,
-    codexHomeDirectory,
-    claudeConfigDirectory,
-    ...(moved ? { claudeMcpPath } : {}),
+    // Releases before 1.8.0 refuse version 3 whole rather than rewrite a record whose MCP file they would not find.
+    version: moved ? 3 : 2,
+    ...(hasEntries(components, "codex") && codex ? { codexHomeDirectory: codex.codexHomeDirectory } : {}),
+    ...(claudeKept ? { claudeConfigDirectory: claudeKept.claudeConfigDirectory } : {}),
+    ...(moved ? { claudeMcpPath: claudeKept.claudeMcpPath } : {}),
     components,
   };
   return Buffer.from(JSON.stringify(manifest, null, 2) + "\n", "utf8");
 }
 
+/**
+ * Removal and undo delete and rewrite files under these, and the record is a file anyone with the home folder can
+ * write: folders are absolute, and the MCP file is one of the two names setup itself writes.
+ */
+function namesSetupPlaces(record: Record<string, unknown>, homeDirectory: string): boolean {
+  const { codexHomeDirectory, claudeConfigDirectory, claudeMcpPath } = record;
+  const folder = (value: unknown): boolean => value === undefined || (typeof value === "string" && isAbsolute(value));
+  if (!folder(codexHomeDirectory) || !folder(claudeConfigDirectory) || !folder(claudeMcpPath)) return false;
+  if (claudeMcpPath === undefined) return true;
+  const configDirectory = (claudeConfigDirectory as string | undefined) ?? join(homeDirectory, ".claude");
+  return [defaultClaudeMcpPath(homeDirectory), join(configDirectory, ".claude.json")]
+    .map(comparablePath)
+    .includes(comparablePath(claudeMcpPath as string));
+}
+
 /** `conflict` is turned into text where it is shown. */
-export function parseManifest(bytes: Buffer | null): {
+export function parseManifest(
+  bytes: Buffer | null,
+  homeDirectory: string,
+): {
   manifest: SetupManifest;
   conflict?: (language: DisplayLanguage) => string;
 } {
@@ -84,11 +203,9 @@ export function parseManifest(bytes: Buffer | null): {
     const parsed: unknown = JSON.parse(bytes.toString("utf8"));
     if (
       !JSON_OBJECT(parsed) ||
-      (parsed.version !== 1 && parsed.version !== 2) ||
+      (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3) ||
       !Array.isArray(parsed.components) ||
-      (parsed.codexHomeDirectory !== undefined && typeof parsed.codexHomeDirectory !== "string") ||
-      (parsed.claudeConfigDirectory !== undefined && typeof parsed.claudeConfigDirectory !== "string") ||
-      (parsed.claudeMcpPath !== undefined && typeof parsed.claudeMcpPath !== "string")
+      !namesSetupPlaces(parsed, homeDirectory)
     ) {
       return {
         manifest: { version: 2, components: [] },

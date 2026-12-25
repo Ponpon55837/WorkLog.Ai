@@ -8,7 +8,8 @@ import {
   unknownHookInstallation,
   type HookInstallation,
 } from "./hook-command.js";
-import { normalizePlanOptions, targetPath } from "./paths.js";
+import { manifestPath, movedAgentNotices, parseManifest } from "./manifest.js";
+import { normalizePlanOptions, resolvedFolders, targetPath } from "./paths.js";
 import { inspectCodexHooksFeature } from "./plan.js";
 import { claudePluginEnabled, codexPluginEnabled } from "./plugins.js";
 import { codexServer, parseTomlDocument } from "./toml.js";
@@ -181,6 +182,14 @@ export function inspectAgentRegistrations(options: AgentInspectOptions): AgentRe
   }
 
   return { registrations, duplicates: findDuplicates(registrations), unreadable };
+}
+
+/** Per Agent whose recorded settings are not where it reads now, the sentence that says so. */
+export function inspectMovedAgents(options: AgentSetupPlanOptions): Partial<Record<"claude-code" | "codex", string>> {
+  const normalized = normalizePlanOptions(options);
+  const { homeDirectory } = normalized;
+  const record = parseManifest(readRegularFile(manifestPath(homeDirectory)).bytes, homeDirectory);
+  return movedAgentNotices(record.manifest, { homeDirectory, ...resolvedFolders(normalized) }, options.language);
 }
 
 export function inspectAgentHooks(options: AgentHookInspectOptions): Record<"claude-code" | "codex", HookInstallation> {
