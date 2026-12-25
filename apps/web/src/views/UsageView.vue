@@ -44,14 +44,15 @@ const isEmpty = computed(() => {
 });
 const cacheNote = computed(() => {
   const value = result.value;
-  return value
-    ? t("usage.cacheNote", {
-        reused: value.cache.reused,
-        appended: value.cache.appended,
-        parsed: value.cache.parsed,
-        duration: formatMilliseconds(value.durationMs),
-      })
-    : "";
+  if (!value) return "";
+  const { reused, appended, parsed, parentProbes } = value.cache;
+  return t(parentProbes > 0 ? "usage.cacheNoteWithParents" : "usage.cacheNote", {
+    reused,
+    appended,
+    parsed,
+    parentProbes,
+    duration: formatMilliseconds(value.durationMs),
+  });
 });
 const problemMessages = computed(() =>
   (result.value?.problems ?? []).map((item) =>

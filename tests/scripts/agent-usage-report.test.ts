@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { zstdCompressSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { summarizeFiles, summarizeShapes } from "../../scripts/agent-usage-report.mjs";
 
@@ -790,5 +791,54 @@ describe("Codex CLI output", () => {
     const out = execFileSync("node", [SCRIPT, "--debug-shape", mainFile], { encoding: "utf8" });
     expect(out).toContain("message.usage.input_tokens: number");
     expect(out).not.toContain(SECRET);
+  });
+});
+
+describe("--json with a forked conversation and --since", () => {
+  const parentId = "aaaaaaaa-0000-4000-8000-000000000001";
+  const childId = "bbbbbbbb-0000-4000-8000-000000000002";
+  const since = "2026-02-02T00:00:00Z";
+  const usage = (input: number, output: number) => ({ input_tokens: input, output_tokens: output });
+  const meta = (timestamp: string, id: string, extra = {}) =>
+    JSON.stringify({ timestamp, type: "session_meta", payload: { id, ...extra } }) + "\n";
+  const count = (timestamp: string, total: object, last: object = total) =>
+    JSON.stringify({
+      timestamp,
+      type: "event_msg",
+      payload: { type: "token_count", info: { total_token_usage: total, last_token_usage: last } },
+    }) + "\n";
+  const parent = meta("2026-02-01T12:00:00Z", parentId) + count("2026-02-01T12:00:01Z", usage(100, 10));
+  const child =
+    meta("2026-02-02T12:00:00Z", childId, { forked_from_id: parentId }) +
+    count("2026-02-02T12:00:01Z", usage(100, 10)) +
+    count("2026-02-02T12:00:05Z", usage(150, 15), usage(50, 5));
+  const parentBytes = Buffer.byteLength(parent);
+  const childBytes = Buffer.byteLength(child);
+
+  it.each([
+    ["no range", "plain", [], [150, 15, 2, 2, parentBytes + childBytes, 0, 0]],
+    ["an older parent", "plain", ["--since", since], [50, 5, 1, 1, childBytes, 1, parentBytes]],
+    ["an older compressed parent", "zst", ["--since", since], [50, 5, 1, 1, childBytes, 1, parentBytes]],
+    ["no parent file", "none", ["--since", since], [150, 15, 2, 1, childBytes, 0, 0]],
+  ])("reports what the parser read with %s", (_name, kind, args, expected) => {
+    const dir = mkdtempSync(join(root, "probe-"));
+    const name = (id: string) => `rollout-2026-02-01T12-00-00-${id}.jsonl`;
+    if (kind !== "none") {
+      const path = join(dir, kind === "zst" ? `${name(parentId)}.zst` : name(parentId));
+      writeFileSync(path, kind === "zst" ? zstdCompressSync(Buffer.from(parent)) : parent);
+      utimesSync(path, new Date("2026-02-01T12:00:00Z"), new Date("2026-02-01T12:00:00Z"));
+    }
+    writeFileSync(join(dir, name(childId)), child);
+    const report = JSON.parse(execFileSync(process.execPath, [SCRIPT, "--json", ...args, dir], { encoding: "utf8" }));
+    const { cache, total } = report;
+    expect([
+      total.tokens.input,
+      total.tokens.output,
+      total.assistantMessages,
+      cache.parsed,
+      cache.bytesRead,
+      cache.parentProbes,
+      cache.parentProbeBytes,
+    ]).toEqual(expected);
   });
 });

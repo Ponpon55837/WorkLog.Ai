@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -6,6 +6,8 @@ import { summarizeFiles, type UsageReport } from "../../packages/shared/src/agen
 
 const PARENT = "aaaaaaaa-0000-4000-8000-000000000001";
 const CHILD = "bbbbbbbb-0000-4000-8000-000000000002";
+const SIBLING = "cccccccc-0000-4000-8000-000000000003";
+const OTHER = "dddddddd-0000-4000-8000-000000000004";
 const DAY1 = Date.parse("2026-02-01T12:00:00Z");
 const DAY2 = Date.parse("2026-02-02T12:00:00Z");
 const DAY3 = Date.parse("2026-02-03T12:00:00Z");
@@ -177,13 +179,36 @@ describe("Codex forked usage does not depend on scan order", () => {
       ];
       const dirs = projects(parentFirst ? files : [files[1]!, files[0]!]);
       const parentDir = dirs[parentFirst ? 0 : 1]!;
-      utimesSync(join(parentDir, rollout(PARENT)), oldTime, oldTime);
-      results.push(shape(await summarizeFiles(dirs, options)));
+      const parentFile = join(parentDir, rollout(PARENT));
+      utimesSync(parentFile, oldTime, oldTime);
+      const report = await summarizeFiles(dirs, options);
+      expect(report.cache).toMatchObject({ parsed: 1, parentProbes: 1, parentProbeBytes: statSync(parentFile).size });
+      results.push(shape(report));
     }
     expect(results[1]).toEqual(results[0]);
     expect(results[0]!.tokens).toMatchObject({ input: 50, output: 5 });
     expect(results[0]!.messages).toBe(1);
     expect(results[0]!.daily).toEqual([["2026-02-02", 50, 5]]);
+  });
+
+  it("reads a parent shared by two forks once, and an old file no fork names not at all", async () => {
+    const forkOf = (id: string) => [
+      meta(at(DAY2, 0), id, FORK),
+      tokenCount(at(DAY2, 1), usage(100, 10)),
+      tokenCount(at(DAY2, 5), usage(150, 15), usage(50, 5)),
+    ];
+    const unrelated = [meta(at(DAY1, 0), OTHER), tokenCount(at(DAY1, 1), usage(7, 7))];
+    const dirs = projects([
+      [rollout(PARENT), parentLines],
+      [rollout(CHILD), forkOf(CHILD)],
+      [rollout(SIBLING), forkOf(SIBLING)],
+      [rollout(OTHER), unrelated],
+    ]);
+    utimesSync(join(dirs[0]!, rollout(PARENT)), new Date(DAY1), new Date(DAY1));
+    utimesSync(join(dirs[3]!, rollout(OTHER)), new Date(DAY1), new Date(DAY1));
+    const report = await summarizeFiles(dirs, { since: at(DAY2, -3600) });
+    expect(report.cache).toMatchObject({ parsed: 2, parentProbes: 1 });
+    expect(report.total.tokens).toMatchObject({ input: 100, output: 10 });
   });
 
   it("does not subtract a replay that falls outside the range", async () => {

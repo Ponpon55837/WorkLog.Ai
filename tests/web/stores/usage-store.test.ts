@@ -57,7 +57,7 @@ const SCAN: UsageScanResponse = {
   ],
   otherTools: [{ name: "Bash", calls: 30 }],
   forAgentText: "Agent usage report\nTurns: 10",
-  cache: { reused: 1, appended: 0, parsed: 2 },
+  cache: { reused: 1, appended: 0, parsed: 2, parentProbes: 0 },
   allocation: { groups: [] },
   durationMs: 120,
   range: { since: "2026-11-16T00:00:00.000Z", until: null },

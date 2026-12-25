@@ -2100,6 +2100,7 @@
     "blockTimeLeft": "Time left in block",
     "blockTitle": "5-hour block",
     "cacheNote": "Cache: {reused} reused, {appended} appended, {parsed} parsed. Scanned in {duration}.",
+    "cacheNoteWithParents": "Cache: {reused} reused, {appended} appended, {parsed} re-parsed; also read earlier parent conversations: {parentProbes}. Scan took {duration}.",
     "cacheReadMultiple": "Cache read is {multiple}× the headline",
     "calls": "{count} call|{count} calls",
     "compositionCache": "Cache (not counted)",
