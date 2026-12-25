@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { SessionDetail, WorkSessionRecord } from "../../../packages/core/src/index.js";
 import SessionPanelSummary from "../../../apps/web/src/components/domain/SessionPanelSummary.vue";
 import SessionRow from "../../../apps/web/src/components/domain/SessionRow.vue";
+import VerificationGapChanges from "../../../apps/web/src/components/domain/VerificationGapChanges.vue";
 import VerificationBreakdown from "../../../apps/web/src/components/domain/VerificationBreakdown.vue";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 
@@ -78,5 +79,64 @@ describe("partial verification in Session components", () => {
     expect(without).not.toContain(t("reports.partiallyVerifiedCount", { count: 0 }));
     expect(without).toContain(t("session.noFailuresOrGaps"));
     expect(withGaps).toMatch(new RegExp(`aria-label="[^"]*${t("common.partiallyVerified")} 2`));
+  });
+});
+
+describe("gap changes in the Verification history", () => {
+  const change = async (previous: unknown, resulting: unknown): Promise<string> => {
+    await loadCatalog(locale.value);
+    return render(VerificationGapChanges, { entry: { id: "v1", source: "agent", previous, resulting } });
+  };
+  const passed = (gaps?: string[]) => ({ status: "passed", summary: "Unit tests", ...(gaps ? { gaps } : {}) });
+
+  it("names what was added and removed under their own headings", async () => {
+    const html = await change(passed(["Safari 真實用戶端"]), passed(["Windows 桌面端"]));
+
+    expect(html).toContain(t("session.gapsAddedAndRemoved", { added: 1, removed: 1 }));
+    const added = html.indexOf(t("session.gapsAddedHeading"), html.indexOf("</summary>"));
+    const removed = html.indexOf(t("session.gapsRemovedHeading"));
+    expect(html.indexOf("Windows 桌面端")).toBeGreaterThan(added);
+    expect(html.indexOf("Windows 桌面端")).toBeLessThan(removed);
+    expect(html.indexOf("Safari 真實用戶端")).toBeGreaterThan(removed);
+    expect(html).toContain(t("session.gapsRemovedNote"));
+  });
+
+  it("adds nothing to a row whose gaps stayed the same", async () => {
+    for (const [previous, resulting] of [
+      [passed(["A"]), { ...passed(["A"]), summary: "Reworded" }],
+      [passed(), passed()],
+    ]) {
+      expect(await change(previous, resulting)).not.toMatch(/<(p|details)/);
+    }
+  });
+
+  it("says in one line that only the declaration changed", async () => {
+    const html = await change(passed([]), { status: "not_run" });
+
+    expect(html).not.toContain("<details");
+    expect(html).toContain(
+      t("session.gapDeclarationChanged", { before: t("session.gapsNone"), after: t("session.gapsUndeclared") }),
+    );
+  });
+
+  it("shows how the declaration moved when the last listed gap goes", async () => {
+    const html = await change(passed(["A"]), passed());
+
+    expect(html).toContain(
+      t("session.gapDeclarationChanged", { before: t("session.gapsListed"), after: t("session.gapsUndeclared") }),
+    );
+  });
+
+  it("blames the status, not a follow-up check, when the new status records no gaps", async () => {
+    const html = await change(passed(["A"]), { status: "in_progress" });
+
+    expect(html).toContain(t("session.gapsClearedByStatusNote"));
+    expect(html).not.toContain(t("session.gapsRemovedNote"));
+  });
+
+  it("prints markup, Markdown and newlines as text", async () => {
+    const html = await change(passed([]), passed(["<b>x</b> **y**\nz"]));
+
+    expect(html).toContain("&lt;b&gt;x&lt;/b&gt; **y**\nz</span>");
   });
 });
