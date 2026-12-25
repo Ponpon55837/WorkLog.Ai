@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   applyAgentSetupPlan,
@@ -8,18 +8,20 @@ import {
 } from "@work-intelligence/agent-setup";
 import { createFixture, readJson, removeFixtures, writeJson, type SetupFixture } from "./fixture.js";
 import { allConflicts } from "./conflicts.js";
+import { HOST, hostHook, quotedShim, shim as shimOn } from "./real-entries.js";
 
 type Json = Record<string, unknown>;
 
 const ACTION = "claude-finalize-reminder";
-const shim = (place: string): string => `/opt/${place}/bin/work-intelligence-launcher`;
-const reminder = (place: string): Json => ({ type: "command", command: `'${shim(place)}' ${ACTION}` });
+const shim = (place: string): string => shimOn(place, HOST);
+const reminder = (place: string): Json => hostHook(`${quotedShim(place)} ${ACTION}`);
+const SETTINGS = join("~", ".claude", "settings.json");
 const PRE_TOOL_USE = "^mcp__.*(work_finalize_session|work_write_idempotent)$";
 
 function app(fixture: SetupFixture, place: string, extra: Partial<AgentSetupPlanOptions> = {}): AgentSetupPlanOptions {
   return {
     ...fixture.options,
-    platform: "linux",
+    platform: HOST,
     agents: ["claude-code"],
     target: { kind: "launcher", shimPath: shim(place), skillSourcePath: fixture.paths.skillSource },
     ...extra,
@@ -109,7 +111,7 @@ describe("the message for a reminder at another place", () => {
     writeJson(fixture.paths.claudeSettings, { hooks: { Stop: [{ hooks: [reminder("a")] }] } });
 
     expect(allConflicts(apply(app(fixture, "b")))).toEqual([
-      `Claude Stop hook：~/.claude/settings.json 裡已經有一個指向另一個位置（${shim("a")}）的提醒，` +
+      `Claude Stop hook：${SETTINGS} 裡已經有一個指向另一個位置（${shim("a")}）的提醒，` +
         "保留且拒絕新增重複項目。那個位置不再使用時，刪掉該 hook 後再執行一次。",
     ]);
   });
@@ -121,7 +123,7 @@ describe("the message for a reminder at another place", () => {
     });
 
     expect(allConflicts(apply(app(fixture, "b")))).toEqual([
-      `Claude PreToolUse hook：~/.claude/settings.json 裡同時有指向這次位置和另一個位置（${shim("a")}）的提醒，` +
+      `Claude PreToolUse hook：${SETTINGS} 裡同時有指向這次位置和另一個位置（${shim("a")}）的提醒，` +
         "兩個都保留不動。另一個位置不再使用時，刪掉指向它的 hook 後再執行一次。",
     ]);
   });

@@ -10,13 +10,14 @@ import {
 } from "@work-intelligence/agent-setup";
 import { createFixture, readJson, removeFixtures, writeJson, type SetupFixture } from "./fixture.js";
 import { allConflicts } from "./conflicts.js";
+import { HOST, hostHook, quotedShim, shim as shimOn } from "./real-entries.js";
 
 type Json = Record<string, unknown>;
 
 const NOTIFY = { type: "command", command: "notify" };
 const ACTION = "claude-finalize-reminder";
-const shim = (place: string): string => `/opt/${place}/bin/work-intelligence-launcher`;
-const reminder = (place: string): Json => ({ type: "command", command: `'${shim(place)}' ${ACTION}` });
+const shim = (place: string): string => shimOn(place, HOST);
+const reminder = (place: string): Json => hostHook(`${quotedShim(place)} ${ACTION}`);
 const script = (fixture: SetupFixture, name: string): string =>
   join(fixture.options.repositoryRoot, "apps", "mcp", "dist", name).replaceAll("\\", "/");
 
@@ -27,7 +28,7 @@ function database(fixture: SetupFixture): string {
 function app(fixture: SetupFixture, place: string, extra: Partial<AgentSetupPlanOptions> = {}): AgentSetupPlanOptions {
   return {
     ...fixture.options,
-    platform: "linux",
+    platform: HOST,
     agents: ["claude-code"],
     target: { kind: "launcher", shimPath: shim(place), skillSourcePath: fixture.paths.skillSource },
     appDatabasePath: database(fixture),
@@ -132,18 +133,18 @@ describe("an entry setup took over, after the App moved", () => {
   });
 
   it.each([
-    ["the same way", (place: string) => `'${shim(place)}' ${ACTION}`],
+    ["the same way", (place: string) => `${quotedShim(place)} ${ACTION}`],
     ["without quotes", (place: string) => `${shim(place)} ${ACTION}`],
     ["with double quotes", (place: string) => `"${shim(place)}" ${ACTION}`],
   ])("follows a hand move written %s, and moves again", (_label, command) => {
     const fixture = takenOver();
     writeJson(fixture.paths.claudeSettings, {
-      hooks: { Stop: [{ hooks: [{ type: "command", command: command("b") }] }] },
+      hooks: { Stop: [{ hooks: [hostHook(command("b"))] }] },
     });
-    setServer(fixture, { ...server(fixture), command: `/opt//b/bin/work-intelligence-launcher` });
+    setServer(fixture, { ...server(fixture), command: shim("/b") });
 
     expect(allConflicts(apply(app(fixture, "b")))).toEqual([]);
-    expect(stopGroups(fixture)).toEqual([{ hooks: [{ type: "command", command: command("b") }] }]);
+    expect(stopGroups(fixture)).toEqual([{ hooks: [hostHook(command("b"))] }]);
     expect(allConflicts(apply(app(fixture, "c")))).toEqual([]);
 
     expect(stopGroups(fixture)).toEqual([{ hooks: [reminder("c")] }]);
@@ -152,7 +153,7 @@ describe("an entry setup took over, after the App moved", () => {
 
   it("does not record a wrapped command as its own, which a later move would overwrite", () => {
     const fixture = takenOver();
-    const wrapped = { type: "command", command: `'${shim("b")}' ${ACTION} || true` };
+    const wrapped = hostHook(`${quotedShim("b")} ${ACTION} || true`);
     writeJson(fixture.paths.claudeSettings, { hooks: { Stop: [{ hooks: [wrapped] }] } });
 
     apply(app(fixture, "b"));
@@ -237,17 +238,17 @@ describe("a Codex server setup took over and the user spelled differently", () =
       return base;
     };
     const config = (command: string): string =>
-      `[mcp_servers.work-intelligence]\ncommand = "${command}"\nargs = ["mcp"]\nstartup_timeout_sec = 9\n`;
+      `[mcp_servers.work-intelligence]\ncommand = ${JSON.stringify(command)}\nargs = ["mcp"]\nstartup_timeout_sec = 9\n`;
     writeFileSync(
       fixture.paths.codexConfig,
       `[mcp_servers.work-intelligence]\ncommand = "node"\nargs = ["${script(fixture, "launcher.js")}"]\nstartup_timeout_sec = 9\n`,
     );
     apply(options("a", { adopt: { repositoryRoots: [fixture.options.repositoryRoot] } }));
-    writeFileSync(fixture.paths.codexConfig, config("/opt//b/bin/work-intelligence-launcher"));
+    writeFileSync(fixture.paths.codexConfig, config(shim("/b")));
 
     expect(allConflicts(apply(options("b")))).toEqual([]);
     expect(createAgentSetupPlan(options("b")).mutations).toEqual([]);
-    expect(readFileSync(fixture.paths.codexConfig, "utf8")).toBe(config("/opt//b/bin/work-intelligence-launcher"));
+    expect(readFileSync(fixture.paths.codexConfig, "utf8")).toBe(config(shim("/b")));
     expect(allConflicts(apply(options("c")))).toEqual([]);
     expect(readFileSync(fixture.paths.codexConfig, "utf8")).toBe(config(shim("c")));
   });

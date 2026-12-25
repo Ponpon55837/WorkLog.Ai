@@ -12,6 +12,7 @@ import {
 } from "@work-intelligence/agent-setup";
 import { createFixture, readJson, removeFixtures, writeJson, type SetupFixture } from "./fixture.js";
 import { allConflicts, recordEntries, writtenUnits } from "./conflicts.js";
+import { HOST, shim } from "./real-entries.js";
 
 afterEach(removeFixtures);
 
@@ -254,10 +255,10 @@ describe("taking over a checkout registration with another unit in conflict", ()
     });
     return {
       ...fixture.options,
-      platform: process.platform === "win32" ? "win32" : "linux",
+      platform: HOST,
       target: {
         kind: "launcher",
-        shimPath: join(fixture.temporaryRoot, "bin", "work-intelligence-launcher"),
+        shimPath: shim("a", HOST),
         skillSourcePath: fixture.paths.skillSource,
       },
       adopt: { repositoryRoots: [root] },

@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFixture, readJson, removeFixtures, writeJson, type SetupFixture } from "./fixture.js";
 import { allConflicts } from "./conflicts.js";
-import { appInstall, apply, shim } from "./real-entries.js";
+import { appInstall, apply, HOST, hostHook, quotedShim, shim } from "./real-entries.js";
 
 type Json = Record<string, unknown>;
 
@@ -73,15 +73,15 @@ describe("a server the user wrapped after the App took it over", () => {
 });
 
 /** A hand-written Stop reminder, taken over by the App at place "a". */
-function takenOverStop(platform: NodeJS.Platform = "linux"): SetupFixture {
+function takenOverStop(platform = HOST): SetupFixture {
   const fixture = createFixture();
-  if (platform === "linux") {
+  if (platform === HOST) {
     const hand = { type: "command", command: `node "${script(fixture, "finalize-reminder.js")}"` };
     writeJson(fixture.paths.claudeSettings, { hooks: { Stop: [{ hooks: [hand] }] } });
-    apply(appInstall(fixture, "a", { ...CLAUDE, ...adoption(fixture) }));
+    apply(appInstall(fixture, "a", { ...CLAUDE, platform, ...adoption(fixture) }));
     return fixture;
   }
-  // A simulated Windows computer cannot hold a checkout path, so the record is marked as taken over.
+  // A simulated computer cannot hold a checkout path, so the record is marked as taken over.
   apply(appInstall(fixture, "a", { ...CLAUDE, platform }));
   const manifest = readJson(fixture.paths.manifest);
   for (const entry of manifest.components as Json[]) if (entry.kind !== "file") entry.adopted = true;
@@ -126,16 +126,16 @@ describe("a taken-over hook moved by hand into a form setup does not write", () 
   });
 
   it.each([
-    ["no quotes", `${shim("b")} ${ACTION}`],
-    ["double quotes", `"${shim("b")}" ${ACTION}`],
-    ["a doubled slash", `'/opt//b/bin/work-intelligence-launcher' ${ACTION}`],
+    ["no quotes", `${shim("b", HOST)} ${ACTION}`],
+    ["double quotes", `"${shim("b", HOST)}" ${ACTION}`],
+    ["a doubled slash", `${quotedShim("/b")} ${ACTION}`],
   ])("is still followed with only %s changed", (_label, value) => {
     const fixture = takenOverStop();
-    setStop(fixture, command(value));
+    setStop(fixture, hostHook(value));
 
-    expect(allConflicts(apply(appInstall(fixture, "b", CLAUDE)))).toEqual([]);
-    expect(stop(fixture)).toEqual(command(value));
-    expect(allConflicts(apply(appInstall(fixture, "c", CLAUDE)))).toEqual([]);
-    expect(stop(fixture)).toEqual(command(`'${shim("c")}' ${ACTION}`));
+    expect(allConflicts(apply(appInstall(fixture, "b", { ...CLAUDE, platform: HOST })))).toEqual([]);
+    expect(stop(fixture)).toEqual(hostHook(value));
+    expect(allConflicts(apply(appInstall(fixture, "c", { ...CLAUDE, platform: HOST })))).toEqual([]);
+    expect(stop(fixture)).toEqual(hostHook(`${quotedShim("c")} ${ACTION}`));
   });
 });
