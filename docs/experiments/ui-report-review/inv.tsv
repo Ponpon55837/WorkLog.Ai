@@ -1,0 +1,18 @@
+P1	1	git grep -n "row.content_seq! > read.read_revision" -- packages/storage/src/report-source-states.ts
+P2	1	git grep -nF 'if (read === undefined || read.read_revision === null) return "unknown";' -- packages/storage/src/report-source-states.ts
+P3	2	git grep -nE "reportSourceNotices\(" -- packages/storage/src
+P4	4	git grep -n "REPORT_SOURCE_SESSION_LIMIT" -- packages/storage/src/report-presentation-service.ts packages/schema/src/index.ts
+P5	1	git grep -nF 'block.sourceSessionIds.some((id) => !allowed.has(id))' -- packages/storage/src/report-presentation-service.ts
+P6	1	git grep -nF 'data.value?.sources' -- apps/web/src
+P7	1	git grep -nF 'presentation.sources.map' -- packages/storage/src/report-presentation-export.ts
+P8	0	git grep -niE "presentation" -- apps/mcp/src
+V1	1	git grep -nF "SUM(status = 'passed' AND gaps > 0) AS passed_with_gaps" -- packages/storage/src
+V2	1	git grep -nF 'if (status === "passed" && session.verification?.gaps?.length)' -- packages/storage/src
+V3	1	git grep -nF "= 'passed' AND \${GAPS} > 0" -- packages/storage/src/timeline-repository.ts
+V4	1	git grep -nE "export function hasVerificationGaps" -- apps/web/src
+V5	3	git grep -n "<VerificationBreakdown" -- apps/web/src
+V6	0	git grep -nE "RouterLink|@click" -- apps/web/src/components/domain/VerificationBreakdown.vue
+V7	3	git grep -n "voided: data.voided" -- apps/server/src/routes/sessions.ts
+V8	1	git grep -nF 'voided: url.searchParams.get("voided")' -- apps/server/src/routes/sessions.ts
+V9	4	git grep -n "voidedFilterSchema" -- packages/schema/src/index.ts
+V10	3	git grep -n "getReportSessionFilter(range" -- packages/storage/src/report-service.ts

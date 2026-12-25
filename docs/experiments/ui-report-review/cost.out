@@ -1,0 +1,48 @@
+baseline read: 2 sources, 290 blocks x 2, none changed              executions 8, rows 6, bytes 42190, vmSteps 220, answer 218 bytes, median 2.4 ms
+baseline Markdown: 2 sources, 290 blocks x 2, none changed          executions 8, rows 6, bytes 42190, vmSteps 220, answer 35191 bytes, median 3.0 ms
+baseline read: 2 sources, 290 blocks x 2, all changed               executions 8, rows 6, bytes 42190, vmSteps 220, answer 361 bytes, median 2.2 ms
+baseline Markdown: 2 sources, 290 blocks x 2, all changed           executions 8, rows 6, bytes 42190, vmSteps 220, answer 35350 bytes, median 3.1 ms
+baseline read: 2 sources, 290 blocks x 2, no read order             executions 8, rows 6, bytes 42182, vmSteps 220, answer 361 bytes, median 2.1 ms
+baseline Markdown: 2 sources, 290 blocks x 2, no read order         executions 8, rows 6, bytes 42182, vmSteps 220, answer 35344 bytes, median 4.2 ms
+baseline read: 201 sources, 290 blocks x 100, none changed          executions 8, rows 205, bytes 1186788, vmSteps 6389, answer 218 bytes, median 31.4 ms
+baseline Markdown: 201 sources, 290 blocks x 100, none changed      executions 8, rows 205, bytes 1186788, vmSteps 6389, answer 1122912 bytes, median 43.6 ms
+baseline read: 201 sources, 290 blocks x 100, all changed           executions 8, rows 205, bytes 1186788, vmSteps 6389, answer 14689 bytes, median 23.9 ms
+baseline Markdown: 201 sources, 290 blocks x 100, all changed       executions 8, rows 205, bytes 1186788, vmSteps 6389, answer 1130036 bytes, median 38.0 ms
+baseline read: 201 sources, 290 blocks x 100, no read order         executions 8, rows 205, bytes 1186780, vmSteps 6389, answer 14689 bytes, median 24.4 ms
+baseline Markdown: 201 sources, 290 blocks x 100, no read order     executions 8, rows 205, bytes 1186780, vmSteps 6389, answer 1129433 bytes, median 49.0 ms
+baseline read: 10000 sources, 290 blocks x 100, none changed        executions 8, rows 10004, bytes 2970206, vmSteps 310158, answer 218 bytes, median 52.8 ms
+baseline Markdown: 10000 sources, 290 blocks x 100, none changed    executions 8, rows 10004, bytes 2970206, vmSteps 310158, answer 1505073 bytes, median 80.3 ms
+baseline read: 10000 sources, 290 blocks x 100, all changed         executions 8, rows 10004, bytes 2970206, vmSteps 310158, answer 720217 bytes, median 61.0 ms
+baseline Markdown: 10000 sources, 290 blocks x 100, all changed     executions 8, rows 10004, bytes 2970206, vmSteps 310158, answer 1855162 bytes, median 79.0 ms
+baseline read: 10000 sources, 290 blocks x 100, no read order       executions 8, rows 10004, bytes 2970198, vmSteps 310158, answer 720217 bytes, median 62.1 ms
+baseline Markdown: 10000 sources, 290 blocks x 100, no read order   executions 8, rows 10004, bytes 2970198, vmSteps 310158, answer 1825162 bytes, median 97.2 ms
+baseline the report that has the number, 10000 Sessions             executions 18, rows 10406, bytes 404293, vmSteps 1948768, answer 140240 bytes, median 71.5 ms
+baseline list of the week, no filter, 10000 Sessions                executions 3, rows 22, bytes 4825, vmSteps 30882, answer 9934 bytes, median 1.3 ms
+patched  read: 2 sources, 290 blocks x 2, none changed              executions 8, rows 6, bytes 42190, vmSteps 220, answer 218 bytes, median 2.9 ms
+patched  Markdown: 2 sources, 290 blocks x 2, none changed          executions 8, rows 6, bytes 42190, vmSteps 220, answer 35191 bytes, median 3.3 ms
+patched  read: 2 sources, 290 blocks x 2, all changed               executions 8, rows 6, bytes 42190, vmSteps 220, answer 361 bytes, median 2.8 ms
+patched  Markdown: 2 sources, 290 blocks x 2, all changed           executions 8, rows 6, bytes 42190, vmSteps 220, answer 86100 bytes, median 4.8 ms
+patched  read: 2 sources, 290 blocks x 2, no read order             executions 8, rows 6, bytes 42182, vmSteps 220, answer 361 bytes, median 2.9 ms
+patched  Markdown: 2 sources, 290 blocks x 2, no read order         executions 8, rows 6, bytes 42182, vmSteps 220, answer 35436 bytes, median 3.5 ms
+patched  read: 201 sources, 290 blocks x 100, none changed          executions 8, rows 205, bytes 1186788, vmSteps 6389, answer 218 bytes, median 35.0 ms
+patched  Markdown: 201 sources, 290 blocks x 100, none changed      executions 8, rows 205, bytes 1186788, vmSteps 6389, answer 1122912 bytes, median 36.3 ms
+patched  read: 201 sources, 290 blocks x 100, all changed           executions 8, rows 205, bytes 1186788, vmSteps 6389, answer 14689 bytes, median 24.8 ms
+patched  Markdown: 201 sources, 290 blocks x 100, all changed       executions 8, rows 205, bytes 1186788, vmSteps 6389, answer 3255446 bytes, median 53.3 ms
+patched  read: 201 sources, 290 blocks x 100, no read order         executions 8, rows 205, bytes 1186780, vmSteps 6389, answer 14689 bytes, median 29.4 ms
+patched  Markdown: 201 sources, 290 blocks x 100, no read order     executions 8, rows 205, bytes 1186780, vmSteps 6389, answer 1129525 bytes, median 37.6 ms
+patched  read: 10000 sources, 290 blocks x 100, none changed        executions 8, rows 10004, bytes 2970206, vmSteps 310158, answer 218 bytes, median 60.0 ms
+patched  Markdown: 10000 sources, 290 blocks x 100, none changed    executions 8, rows 10004, bytes 2970206, vmSteps 310158, answer 1505073 bytes, median 90.0 ms
+patched  marks in memory: 0 over 290 blocks, 0.0 ms, no statement
+patched  read: 10000 sources, 290 blocks x 100, all changed         executions 8, rows 10004, bytes 2970206, vmSteps 310158, answer 720217 bytes, median 79.6 ms
+patched  Markdown: 10000 sources, 290 blocks x 100, all changed     executions 8, rows 10004, bytes 2970206, vmSteps 310158, answer 3980572 bytes, median 105.6 ms
+patched  marks in memory: 29000 over 290 blocks, 6.9 ms, no statement
+patched  read: 10000 sources, 290 blocks x 100, no read order       executions 8, rows 10004, bytes 2970198, vmSteps 310158, answer 720217 bytes, median 60.4 ms
+patched  Markdown: 10000 sources, 290 blocks x 100, no read order   executions 8, rows 10004, bytes 2970198, vmSteps 310158, answer 1825254 bytes, median 89.4 ms
+patched  marks in memory: 0 over 290 blocks, 0.1 ms, no statement
+patched  the report that has the number, 10000 Sessions             executions 18, rows 10406, bytes 404293, vmSteps 1948768, answer 140240 bytes, median 75.1 ms
+patched  list of the week, no filter, 10000 Sessions                executions 3, rows 22, bytes 4825, vmSteps 30882, answer 9934 bytes, median 1.5 ms
+patched  list of the week, partially verified, 100 of 10000         executions 3, rows 22, bytes 5325, vmSteps 244771, answer 10430 bytes, median 12.3 ms
+patched  list total 100
+patched  list of the week, partially verified, all 10000            executions 3, rows 22, bytes 5325, vmSteps 201211, answer 10434 bytes, median 9.1 ms
+patched  list of the week, partially verified, none of 10000        executions 2, rows 1, bytes 8, vmSteps 240062, answer 189 bytes, median 5.6 ms
+patched  list of all dates, partially verified, none of 10000       executions 2, rows 1, bytes 8, vmSteps 230050, answer 164 bytes, median 6.7 ms

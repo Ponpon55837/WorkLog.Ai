@@ -1,0 +1,28 @@
+#567 patched shard 0/4: reports 864, blocks 6048, blocks with a review line 4444, blocks not as the truth 0
+#567 patched shard 1/4: reports 864, blocks 6048, blocks with a review line 3210, blocks not as the truth 0
+#567 patched shard 2/4: reports 864, blocks 6048, blocks with a review line 4339, blocks not as the truth 0
+#567 patched shard 3/4: reports 864, blocks 6048, blocks with a review line 4700, blocks not as the truth 0
+#579 patched project all, page size 1: truth 8, number 8, list total 8, listed 8
+#579 patched project all, page size 3: truth 8, number 8, list total 8, listed 8
+#579 patched project all, page size 100: truth 8, number 8, list total 8, listed 8
+#579 patched project A, page size 1: truth 4, number 4, list total 4, listed 4
+#579 patched project A, page size 3: truth 4, number 4, list total 4, listed 4
+#579 patched project A, page size 100: truth 4, number 4, list total 4, listed 4
+#579 patched project B, page size 1: truth 4, number 4, list total 4, listed 4
+#579 patched project B, page size 3: truth 4, number 4, list total 4, listed 4
+#579 patched project B, page size 100: truth 4, number 4, list total 4, listed 4
+#579 250 partially verified in one week: number 250, most sources on one risk 200
+#579 the list then: 250
+--- baseline
+#567 baseline shard 0/40: reports 88, blocks 616, blocks with a review line 0, blocks not as the truth 559
+  first {"tuple":["untouched","untouched","untouched"],"hasRead":false,"subset":[0],"expected":0,"shown":0,"said":0}
+#579 baseline project all, page size 1: truth 8, number 8, list total 36, listed 36 NOT THE SAME
+#579 baseline project all, page size 3: truth 8, number 8, list total 36, listed 36 NOT THE SAME
+#579 baseline project all, page size 100: truth 8, number 8, list total 36, listed 36 NOT THE SAME
+#579 baseline project A, page size 1: truth 4, number 4, list total 18, listed 18 NOT THE SAME
+#579 baseline project A, page size 3: truth 4, number 4, list total 18, listed 18 NOT THE SAME
+#579 baseline project A, page size 100: truth 4, number 4, list total 18, listed 18 NOT THE SAME
+#579 baseline project B, page size 1: truth 4, number 4, list total 18, listed 18 NOT THE SAME
+#579 baseline project B, page size 3: truth 4, number 4, list total 18, listed 18 NOT THE SAME
+#579 baseline project B, page size 100: truth 4, number 4, list total 18, listed 18 NOT THE SAME
+#579 250 partially verified in one week: number 250, most sources on one risk 200

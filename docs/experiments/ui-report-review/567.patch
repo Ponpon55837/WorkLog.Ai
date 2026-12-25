@@ -1,0 +1,373 @@
+diff --git a/apps/web/src/components/domain/SynthesisBlock.vue b/apps/web/src/components/domain/SynthesisBlock.vue
+index bd9bdcbf..be4a020c 100644
+--- a/apps/web/src/components/domain/SynthesisBlock.vue
++++ b/apps/web/src/components/domain/SynthesisBlock.vue
+@@ -24,6 +24,7 @@ function isInsufficient(detail: string): boolean {
+       <div class="synthesis-block__copy">
+         <strong>{{ block.title }}</strong>
+         <p :class="{ 'is-insufficient': isInsufficient(block.detail) }">{{ block.detail }}</p>
++        <slot name="block-notices" :block="block" />
+       </div>
+       <button
+         v-if="block.sourceSessionIds.length"
+diff --git a/apps/web/src/components/domain/SynthesisPresentation.vue b/apps/web/src/components/domain/SynthesisPresentation.vue
+index 9a04120a..6692c95f 100644
+--- a/apps/web/src/components/domain/SynthesisPresentation.vue
++++ b/apps/web/src/components/domain/SynthesisPresentation.vue
+@@ -3,10 +3,12 @@ import { storeToRefs } from "pinia";
+ import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+ import { History, MoreHorizontal, Pencil, Pin } from "lucide-vue-next";
+ import {
++  blockSourceNoticesOf,
+   cloneReportPresentationState,
+   emptyReportPresentation,
+   projectReportSummary,
+   type ReportSectionKey,
++  type ReportSourceNotice,
+   type ReportSourceReason,
+   type ReportSummary,
+ } from "@work-intelligence/core";
+@@ -53,18 +55,23 @@ const sourceReasonKeys: Record<ReportSourceReason, MessageKey> = {
+   untracked: "presentation.sourcesUntracked",
+   unknown: "presentation.sourcesUnknown",
+ };
+-const sourceNotices = computed(() => {
+-  const groups = new Map<ReportSourceReason, string[]>();
+-  for (const { sessionId, reason } of data.value?.sources ?? [])
+-    groups.set(reason, [...(groups.get(reason) ?? []), sessionId]);
+-  return [...groups].map(([reason, sessionIds]) => ({ reason, sessionIds }));
+-});
++const sourceNotices = computed(() => byReason(data.value?.sources ?? []));
++const blockNoticesOf = computed(() => blockSourceNoticesOf(data.value?.sources ?? []));
+ const executiveIsLong = computed(() => props.summary.executiveSummary.length > 320);
+ const sections = computed(() => projectReportSummary(props.summary, state.value));
+ const modified = computed(
+   () => state.value.pinned.length + state.value.hidden.length + state.value.overrides.length > 0,
+ );
+ 
++function byReason(notices: readonly ReportSourceNotice[]) {
++  const groups = new Map<ReportSourceReason, string[]>();
++  for (const { sessionId, reason } of notices) {
++    const ids = groups.get(reason);
++    if (ids) ids.push(sessionId);
++    else groups.set(reason, [sessionId]);
++  }
++  return [...groups].map(([reason, sessionIds]) => ({ reason, sessionIds }));
++}
+ function options(key: ReportSectionKey) {
+   return [
+     { value: "pin", label: t(state.value.pinned.includes(key) ? "presentation.unpin" : "presentation.pin") },
+@@ -161,6 +168,7 @@ onBeforeUnmount(() => presentation.setSummary(""));
+     </div>
+     <UiFlash v-for="notice in sourceNotices" :key="notice.reason" tone="attention">
+       {{ t(sourceReasonKeys[notice.reason], { count: notice.sessionIds.length }) }}
++      <template v-if="notice.reason === 'unknown'">{{ t("presentation.unmarkedUnknown") }}</template>
+       <template v-if="notice.reason !== 'missing'" #actions>
+         <UiButton size="sm" @click="emit('openSources', notice.sessionIds)">{{
+           t("presentation.openSources")
+@@ -199,6 +207,24 @@ onBeforeUnmount(() => presentation.setSummary(""));
+           :items="options(section.key)"
+           @select="change(section.key, $event)"
+       /></template>
++      <template #block-notices="{ block }">
++        <p
++          v-for="notice in byReason(blockNoticesOf(block))"
++          :key="notice.reason"
++          class="synthesis-presentation__review"
++          data-testid="synthesis-block-review"
++        >
++          <UiLabel tone="attention">{{ t("presentation.reviewBlock") }}</UiLabel>
++          {{ t(sourceReasonKeys[notice.reason], { count: notice.sessionIds.length }) }}
++          <UiButton
++            v-if="notice.reason !== 'missing'"
++            size="sm"
++            variant="invisible"
++            @click="emit('openSources', notice.sessionIds)"
++            >{{ t("presentation.openSources") }}</UiButton
++          >
++        </p>
++      </template>
+       <template #block-actions="{ block, ordinal }"
+         ><UiLabel v-if="block.edited" tone="attention">{{ t("presentation.edited") }}</UiLabel
+         ><UiIconButton
+@@ -254,6 +280,12 @@ onBeforeUnmount(() => presentation.setSummary(""));
+   gap: var(--space-2);
+   padding: var(--space-2) 0;
+ }
++.synthesis-presentation__review {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: var(--space-2);
++}
+ .synthesis-presentation__history {
+   max-height: 240px;
+   overflow: auto;
+diff --git a/apps/web/src/i18n/locales/en-US.json b/apps/web/src/i18n/locales/en-US.json
+index b0dead40..1d94e7a0 100644
+--- a/apps/web/src/i18n/locales/en-US.json
++++ b/apps/web/src/i18n/locales/en-US.json
+@@ -2336,6 +2336,8 @@
+     "sourcesMissing": "{count} source is not on this computer|{count} sources are not on this computer",
+     "sourcesUntracked": "{count} source is in a project that is not tracked|{count} sources are in a project that is not tracked",
+     "sourcesUnknown": "Cannot tell whether {count} source changed after the report was started|Cannot tell whether {count} sources changed after the report was started",
++    "reviewBlock": "Review: sources changed",
++    "unmarkedUnknown": "Blocks without a mark cannot be confirmed either.",
+     "openSources": "View sources"
+   },
+   "insights": {
+diff --git a/apps/web/src/i18n/locales/zh-TW.json b/apps/web/src/i18n/locales/zh-TW.json
+index f8f747e3..ab131cc6 100644
+--- a/apps/web/src/i18n/locales/zh-TW.json
++++ b/apps/web/src/i18n/locales/zh-TW.json
+@@ -2336,6 +2336,8 @@
+     "sourcesMissing": "{count} 個來源不在這台電腦",
+     "sourcesUntracked": "{count} 個來源的專案目前不在追蹤中",
+     "sourcesUnknown": "無法確認 {count} 個來源在報告開始後有沒有變動",
++    "reviewBlock": "來源有異動，請複查",
++    "unmarkedUnknown": "沒有標記的段落也無法確認。",
+     "openSources": "查看來源"
+   },
+   "insights": {
+diff --git a/packages/core/src/report-presentation.ts b/packages/core/src/report-presentation.ts
+index cc744f44..7669b682 100644
+--- a/packages/core/src/report-presentation.ts
++++ b/packages/core/src/report-presentation.ts
+@@ -96,3 +96,17 @@ export function projectReportSummary(summary: ReportSummary, state: ReportPresen
+       }),
+     }));
+ }
++
++/**
++ * What a report's notices say of the sources one block cites: `known ∩ S_b`, in the block's order, each source once.
++ * `unknown` is left out because it is said of the whole report, never of a block: without the order the report was read
++ * at, every source still here, tracked and live has it, so a block without a notice is then not one without changes.
++ */
++export function blockSourceNoticesOf(
++  sources: readonly ReportSourceNotice[],
++): (block: Pick<ReportSummaryBlock, "sourceSessionIds">) => ReportSourceNotice[] {
++  const known = new Map(
++    sources.filter(({ reason }) => reason !== "unknown").map((notice) => [notice.sessionId, notice]),
++  );
++  return (block) => (known.size === 0 ? [] : [...new Set(block.sourceSessionIds)].flatMap((id) => known.get(id) ?? []));
++}
+diff --git a/packages/storage/src/report-presentation-export.ts b/packages/storage/src/report-presentation-export.ts
+index 22d3f515..ec108788 100644
+--- a/packages/storage/src/report-presentation-export.ts
++++ b/packages/storage/src/report-presentation-export.ts
+@@ -1,4 +1,9 @@
+-import { projectReportSummary, type ReportPresentation, type ReportSummary } from "@work-intelligence/core";
++import {
++  blockSourceNoticesOf,
++  projectReportSummary,
++  type ReportPresentation,
++  type ReportSummary,
++} from "@work-intelligence/core";
+ 
+ const labels = {
+   "zh-TW": {
+@@ -10,6 +15,8 @@ const labels = {
+     edited: "使用者改稿",
+     sources: "來源 Sessions",
+     allSources: "完整原報告來源（含隱藏群組）",
++    review: "來源有異動，請複查",
++    unknownNotice: "這份報告沒有記下開始讀取時的狀態，沒有標記的段落也無法確認。",
+     sourceNotice: "有來源在報告開始後有過變動、已作廢或無法確認，見來源清單。",
+     reasons: {
+       changed: "在報告開始後有過變動",
+@@ -37,6 +44,9 @@ const labels = {
+     edited: "User edited",
+     sources: "Source Sessions",
+     allSources: "Original report sources (including hidden sections)",
++    review: "Sources to review",
++    unknownNotice:
++      "This report has no record of when its sources were read, so blocks without a mark cannot be confirmed either.",
+     sourceNotice: "Some sources changed after the report was started, are voided or cannot be checked; see the list.",
+     reasons: {
+       changed: "changed after the report was started",
+@@ -86,11 +96,13 @@ export function reportPresentationMarkdown(
+   ];
+   const reasons = new Map(presentation.sources.map(({ sessionId, reason }) => [sessionId, l.reasons[reason]]));
+   if (reasons.size) lines.push("", l.sourceNotice);
++  if (presentation.sources.some(({ reason }) => reason === "unknown")) lines.push("", l.unknownNotice);
+   if (presentation.state.hidden.length)
+     lines.push("", `${l.hidden}: ${presentation.state.hidden.map((key) => l.sections[key]).join(", ")}`);
++  const noticesOf = blockSourceNoticesOf(presentation.sources);
+   for (const section of projectReportSummary(summary, presentation.state)) {
+     lines.push("", `## ${l.sections[section.key]}`);
+-    for (const block of section.blocks)
++    for (const block of section.blocks) {
+       lines.push(
+         "",
+         `### ${text(block.title)}${block.edited ? ` (${l.edited})` : ""}`,
+@@ -99,6 +111,13 @@ export function reportPresentationMarkdown(
+         "",
+         `${l.sources}: ${block.sourceSessionIds.map(text).join(", ")}`,
+       );
++      const notices = noticesOf(block);
++      if (notices.length)
++        lines.push(
++          "",
++          `${l.review}: ${notices.map(({ sessionId, reason }) => `${text(sessionId)} — ${l.reasons[reason]}`).join("; ")}`,
++        );
++    }
+   }
+   lines.push(
+     "",
+diff --git a/tests/core/report-block-sources.test.ts b/tests/core/report-block-sources.test.ts
+new file mode 100644
+index 00000000..c311d2fe
+--- /dev/null
++++ b/tests/core/report-block-sources.test.ts
+@@ -0,0 +1,27 @@
++import { describe, expect, it } from "vitest";
++import { blockSourceNoticesOf } from "../../packages/core/src/index.js";
++
++const notice = (sessionId: string, reason: "changed" | "voided" | "missing" | "untracked" | "unknown") => ({
++  sessionId,
++  reason,
++});
++
++describe("blockSourceNoticesOf (#567)", () => {
++  it("marks each block that cites a notice and only those", () => {
++    const noticesOf = blockSourceNoticesOf([notice("a", "changed"), notice("top-only", "voided")]);
++    expect(noticesOf({ sourceSessionIds: ["a"] })).toEqual([notice("a", "changed")]);
++    expect(noticesOf({ sourceSessionIds: ["b", "a", "a"] })).toEqual([notice("a", "changed")]);
++    expect(noticesOf({ sourceSessionIds: ["b"] })).toEqual([]);
++    expect(noticesOf({ sourceSessionIds: [] })).toEqual([]);
++  });
++
++  it.each(["changed", "voided", "missing", "untracked"] as const)("keeps the reason %s", (reason) => {
++    expect(blockSourceNoticesOf([notice("a", reason)])({ sourceSessionIds: ["a"] })).toEqual([notice("a", reason)]);
++  });
++
++  it("says unknown of no block, and still says what is known of a voided source beside it", () => {
++    const noticesOf = blockSourceNoticesOf([notice("a", "unknown"), notice("b", "voided")]);
++    expect(noticesOf({ sourceSessionIds: ["a"] })).toEqual([]);
++    expect(noticesOf({ sourceSessionIds: ["a", "b"] })).toEqual([notice("b", "voided")]);
++  });
++});
+diff --git a/tests/storage/report-block-review.test.ts b/tests/storage/report-block-review.test.ts
+new file mode 100644
+index 00000000..f7b8b8a2
+--- /dev/null
++++ b/tests/storage/report-block-review.test.ts
+@@ -0,0 +1,118 @@
++import { mkdtempSync, rmSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { afterEach, describe, expect, it } from "vitest";
++import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
++
++const resources: Array<{ root: string; store: WorkIntelligenceStore }> = [];
++function setup() {
++  const root = mkdtempSync(join(tmpdir(), "wi-block-review-"));
++  const store = new WorkIntelligenceStore(":memory:");
++  resources.push({ root, store });
++  const project = store.addProject("Fictional review", root);
++  store.updateProject(project.id, { status: "tracked" });
++  const [a, b, topOnly] = ["a", "b", "top"].map((key) => {
++    const saved = store.finalizeSession({
++      projectRoot: root,
++      idempotencyKey: key,
++      title: `Fictional ${key}`,
++      summary: "Synthetic work.",
++      completedAt: "2026-09-10T12:00:00.000Z",
++      verification: { status: "passed" },
++    });
++    if (saved.outcome !== "finalized") throw new Error("Expected a Session");
++    return saved.session.id;
++  }) as [string, string, string];
++  function report(readFirst: () => void = () => undefined): string {
++    const requested = store.createReportSynthesisRequest({ period: "week", date: "2026-09-10", projectId: project.id });
++    if (requested.outcome !== "report_synthesis_request") throw new Error("Expected a request");
++    store.getReportSynthesisContext({ requestId: requested.request.id });
++    readFirst();
++    const block = (title: string, sourceSessionIds: string[]) => ({
++      title,
++      detail: "Original words.",
++      sourceSessionIds,
++    });
++    const saved = store.saveReportSummary({
++      requestId: requested.request.id,
++      title: "Fictional week",
++      executiveSummary: "Summary.",
++      themes: [block("Cites both", [a, b])],
++      highlights: [block("Cites B", [b])],
++      verification: [block("Cites A", [a])],
++      comparison: [],
++      risks: [],
++      decisions: [],
++      nextSteps: [],
++      sourceSessionIds: [a, b, topOnly],
++      generatedByAgent: "fixture",
++      promptVersion: "fixture-v1",
++    });
++    if (saved.outcome !== "report_summary_saved") throw new Error("Expected a summary");
++    return saved.summary.id;
++  }
++  const fail = (sessionId: string) => store.updateSessionVerification(sessionId, { status: "failed" });
++  /** The block titles followed by a review line, in the exported Markdown. */
++  function marked(summaryId: string): string[] {
++    const { content } = store.exportReportPresentation({ summaryId, revision: 0, locale: "en-US" });
++    return content
++      .split("\n### ")
++      .slice(1)
++      .filter((part) => part.split("\n## ")[0]!.includes("Sources to review: "))
++      .map((part) => part.split("\n")[0]!);
++  }
++  return { store, a, b, topOnly, report, fail, marked };
++}
++
++afterEach(() => {
++  for (const { root, store } of resources.splice(0)) {
++    store.close();
++    rmSync(root, { recursive: true, force: true });
++  }
++});
++
++describe("the blocks of a report to review (#567)", () => {
++  it("marks only the blocks that cite the changed source, and the report counts it once", () => {
++    const { store, a, report, fail, marked } = setup();
++    const id = report();
++    expect(marked(id)).toEqual([]);
++    fail(a);
++    expect(marked(id)).toEqual(["Cites both", "Cites A"]);
++    expect(store.getReportPresentation(id).sources).toEqual([{ sessionId: a, reason: "changed" }]);
++  });
++
++  it("marks a change made after the Agent's first page and before the save", () => {
++    const { a, report, fail, marked } = setup();
++    expect(marked(report(() => fail(a)))).toEqual(["Cites both", "Cites A"]);
++  });
++
++  it("marks no block for a source only the report's own list cites", () => {
++    const { store, topOnly, report, fail, marked } = setup();
++    const id = report();
++    fail(topOnly);
++    expect(marked(id)).toEqual([]);
++    expect(store.getReportPresentation(id).sources).toEqual([{ sessionId: topOnly, reason: "changed" }]);
++  });
++
++  it("starts a new version from its own read and keeps the old one's marks", () => {
++    const { a, b, report, fail, marked } = setup();
++    const old = report();
++    fail(a);
++    const next = report();
++    expect(marked(next)).toEqual([]);
++    expect(marked(old)).toEqual(["Cites both", "Cites A"]);
++    fail(b);
++    expect(marked(next)).toEqual(["Cites both", "Cites B"]);
++  });
++
++  it("says once that a report without its read order cannot confirm unmarked blocks", () => {
++    const { store, a, report, marked } = setup();
++    const id = report();
++    store.databaseHandle.prepare("UPDATE report_synthesis_requests SET read_revision = NULL").run();
++    const text = () => store.exportReportPresentation({ summaryId: id, revision: 0, locale: "zh-TW" }).content;
++    expect(marked(id)).toEqual([]);
++    expect(text().split("沒有標記的段落也無法確認").length - 1).toBe(1);
++    store.setSessionVoid({ sessionId: a, voided: true, reason: "Fictional" });
++    expect(marked(id)).toEqual(["Cites both", "Cites A"]);
++  });
++});

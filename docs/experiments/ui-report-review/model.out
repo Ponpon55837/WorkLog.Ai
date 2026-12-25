@@ -1,0 +1,30 @@
+
+== #567 blocks to review
+design: states 844992, counterexamples 0
+wrong variant every block when any source changed: RED, counterexamples 513584, first {"hasRead":true,"x":"untouched","y":"untouched","z":"edited after","limit":"Infinity","blocks":[[],[0]]}
+wrong variant only the reason changed: RED, counterexamples 472704, first {"hasRead":true,"x":"untouched","y":"untouched","z":"voided before","limit":"Infinity","blocks":[[],[2]]}
+wrong variant unknown marked on blocks: RED, counterexamples 285152, first {"hasRead":false,"x":"untouched","y":"untouched","z":"untouched","limit":"Infinity","blocks":[[],[0]]}
+wrong variant compares the number of sources still there: RED, counterexamples 173680, first {"hasRead":true,"x":"untouched","y":"untouched","z":"edited after","limit":"Infinity","blocks":[[],[2]]}
+wrong variant a source no block cites marks the last block: RED, counterexamples 211136, first {"hasRead":true,"x":"untouched","y":"untouched","z":"edited after","limit":"Infinity","blocks":[[],[]]}
+wrong variant a report without its read order says nothing: RED, counterexamples 204768, first {"hasRead":false,"x":"untouched","y":"untouched","z":"untouched","limit":"Infinity","blocks":[[],[]]}
+wrong variant a cut list says nothing: RED, counterexamples 273456, first {"hasRead":true,"x":"untouched","y":"edited after","z":"edited after","limit":"1","blocks":[[],[]]}
+wrong variant the sentence on every block: RED, counterexamples 605232, first {"hasRead":true,"x":"untouched","y":"edited after","z":"edited after","limit":"1","blocks":[[],[]]}
+wrong variant one mark for the whole section: RED, counterexamples 409280, first {"hasRead":true,"x":"untouched","y":"untouched","z":"edited after","limit":"Infinity","blocks":[[],[2]]}
+wrong variant the report counts once per citing block: RED, counterexamples 487904, first {"hasRead":true,"x":"untouched","y":"untouched","z":"edited after","limit":"Infinity","blocks":[[],[]]}
+wrong variant a source cited twice counts twice: RED, counterexamples 103904, first {"hasRead":true,"x":"edited after","y":"untouched","z":"untouched","limit":"Infinity","blocks":[[],[0,0,1]]}
+
+== #579 the list behind the number
+design: states 93744, counterexamples 0
+wrong variant gaps of any status: RED, counterexamples 7614, first {"size":1,"sessions":["A/just before/passed, one gap","A/first instant/failed, gap"]}
+wrong variant passed with or without gaps: RED, counterexamples 5116, first {"size":1,"sessions":["A/just before/passed, one gap","A/first instant/passed, no gaps"]}
+wrong variant gaps present, even empty: RED, counterexamples 2578, first {"size":1,"sessions":["A/just before/passed, one gap","A/first instant/passed, no gaps"]}
+wrong variant voided included: RED, counterexamples 5116, first {"size":1,"sessions":["A/just before/passed, one gap","A/first instant/passed, one gap/voided"]}
+wrong variant paused projects included: RED, counterexamples 1716, first {"size":1,"sessions":["A/just before/passed, one gap","paused/first instant/passed, one gap"]}
+wrong variant no dates in the link: RED, counterexamples 5116, first {"size":1,"sessions":["A/just before/passed, one gap","A/just before/passed, one gap"]}
+wrong variant the last day left out: RED, counterexamples 2578, first {"size":1,"sessions":["A/just before/passed, one gap","A/last instant/passed, one gap"]}
+wrong variant dates read as UTC days: RED, counterexamples 5116, first {"size":1,"sessions":["A/just before/passed, one gap","A/first instant/passed, one gap"]}
+wrong variant the project left out: RED, counterexamples 1716, first {"project":"A","size":1,"sessions":["A/just before/passed, one gap","B/first instant/passed, one gap"]}
+wrong variant opened on page 2: RED, counterexamples 5116, first {"size":1,"sessions":["A/just before/passed, one gap","A/first instant/passed, one gap"]}
+wrong variant filtered after paging: RED, counterexamples 17252, first {"size":1,"sessions":["A/just before/passed, one gap","A/first instant/passed, no gaps"]}
+
+result: OK

@@ -1,0 +1,12 @@
+ok   dashboard link: "23 部分驗證"
+ok   its name for a screen reader: "查看 23 筆部分驗證的工作記錄"
+ok   the link's parameters: ["from","to","verification"]
+ok   list total for the URL: 23
+ok   the list says: 1
+ok   rows on page 2: 3
+ok   after a reload: {"verification":"partial","from":"2026-12-21","to":"2026-12-27"}
+ok   blocks with a mark: 2
+     ["來源有異動，請複查 1 個來源在報告開始後有過變動 查看來源","來源有異動，請複查 1 個來源在報告開始後有過變動 查看來源"]
+ok   the sentence: once on the report, once on each marked block: 3
+ok   no read order: marks: 0
+ok   no read order: the sentence: 1
