@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { Hotspot } from "@work-intelligence/core";
-import { formatDate, formatRelative } from "../../utils/format";
+import { formatDate, formatShortDay } from "../../utils/format";
 import { hotspotRateText } from "../../utils/hotspots";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import { hotspotRiskVisual, HOTSPOT_HIGH_FAILURE_RATE, verificationStatus } from "../../utils/status";
@@ -52,7 +52,7 @@ const sentence = computed(() => {
       <StatusLabel :status="hotspotRiskVisual(item)" />
       {{ t("graph.lastModified", { value: hotspotRateText(item) }) }}
       <time :datetime="item.lastChangedAt" :title="formatDate(item.lastChangedAt)">{{
-        formatRelative(item.lastChangedAt)
+        formatShortDay(item.lastChangedAt)
       }}</time>
     </p>
     <h3>{{ t("graph.results") }}</h3>

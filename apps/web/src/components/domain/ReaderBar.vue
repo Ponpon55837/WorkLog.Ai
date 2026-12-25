@@ -31,7 +31,7 @@ const wide = useMediaQuery("(min-width: 768px)");
     >
     <span class="reader-bar__position">{{ position }}</span>
     <slot />
-    <GraphMoreMenu v-if="wide" />
+    <GraphMoreMenu />
     <UiIconButton :icon="PhCaretUp" :label="t('threads.previous')" :disabled="!canPrevious" @click="emit('step', -1)" />
     <UiIconButton :icon="PhCaretDown" :label="t('threads.next')" :disabled="!canNext" @click="emit('step', 1)" />
     <ReaderFullButton />
@@ -44,9 +44,10 @@ const wide = useMediaQuery("(min-width: 768px)");
   top: 0;
   z-index: 2;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-2);
+  gap: var(--space-1);
   margin: calc(-1 * var(--space-4)) 0 var(--space-3);
   padding: var(--space-2) 0;
   background: var(--bg-surface);

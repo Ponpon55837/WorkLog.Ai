@@ -2,8 +2,9 @@
 import { computed } from "vue";
 import { PhArrowRight, PhGitBranch } from "@phosphor-icons/vue";
 import type { SessionDetail, ThreadMember, ThreadOwedThing } from "@work-intelligence/core";
-import { formatDate, formatDuration } from "../../utils/format";
+import { formatDate, formatDuration, formatShortDayTime } from "../../utils/format";
 import { shownVerificationStatus } from "../../utils/status";
+import UiCounter from "../ui/UiCounter.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import ChangedFileList from "./ChangedFileList.vue";
 import { t } from "../../i18n";
@@ -19,6 +20,12 @@ const status = computed(() => shownVerificationStatus[props.member.verificationS
 const duration = computed(() => {
   const session = props.detail?.session;
   return session?.startedAt ? formatDuration(session.startedAt, session.completedAt) : "";
+});
+/** A summary that only repeats the title is not said twice. */
+const summary = computed(() => {
+  const text = props.detail?.session.summary?.trim() ?? "";
+  const bare = (value: string) => value.trim().replace(/[。.]+$/u, "");
+  return bare(text) === bare(props.member.title) ? "" : text;
 });
 const previous = computed(
   () => props.detail?.links.items.filter((link) => link.relation === "continues" && !link.voided) ?? [],
@@ -45,7 +52,9 @@ function reviewLabel(reviewStatus: string): string {
     <p class="thread-detail__state">
       <component :is="status.icon" :size="16" :class="`thread-detail__tone--${status.tone}`" aria-hidden="true" />
       <span :class="`thread-detail__tone--${status.tone}`">{{ status.label }}</span>
-      <span>{{ formatDate(member.completedAt) }}</span>
+      <time :datetime="member.completedAt" :title="formatDate(member.completedAt)">{{
+        formatShortDayTime(member.completedAt)
+      }}</time>
       <span v-if="duration">{{ duration }}</span>
     </p>
     <div class="thread-detail__heading">
@@ -57,13 +66,14 @@ function reviewLabel(reviewStatus: string): string {
       />
     </div>
     <template v-if="detail">
-      <p v-if="detail.session.summary" class="thread-detail__text">{{ detail.session.summary }}</p>
-      <template v-if="member.workspace.kind === 'worktree'">
+      <p v-if="summary" class="thread-detail__text">{{ summary }}</p>
+      <template v-if="member.workspace.kind !== 'main'">
         <h4>{{ t("threads.where") }}</h4>
-        <p class="thread-detail__text">
+        <p v-if="member.workspace.kind === 'worktree'" class="thread-detail__text">
           <PhGitBranch :size="14" aria-hidden="true" />
           <code>{{ member.workspace.name }}</code>
         </p>
+        <p v-else class="thread-detail__text">{{ t("threads.unrecordedFolder") }}</p>
       </template>
       <template v-if="detail.decisions.length > 0">
         <h4>{{ t("common.decisions") }}</h4>
@@ -83,20 +93,20 @@ function reviewLabel(reviewStatus: string): string {
         </ul>
       </template>
       <template v-if="detail.session.verification?.gaps?.length">
-        <h4>{{ t("threads.notVerified") }}</h4>
+        <h4>{{ t("threads.notVerifiedHeading") }}</h4>
         <ul>
           <li v-for="gap in detail.session.verification.gaps" :key="gap">{{ gap }}</li>
         </ul>
+      </template>
+      <template v-if="detail.session.changedFiles.length > 0">
+        <h4>{{ t("threads.changedFiles") }} <UiCounter :count="detail.session.changedFiles.length" /></h4>
+        <ChangedFileList :session="detail.session" :project="detail.project" plain />
       </template>
       <template v-if="detail.knowledge.length > 0">
         <h4>{{ t("threads.leftKnowledge") }}</h4>
         <ul>
           <li v-for="item in detail.knowledge" :key="item.id">{{ item.title }}</li>
         </ul>
-      </template>
-      <template v-if="detail.session.changedFiles.length > 0">
-        <h4>{{ t("threads.changedFiles") }}</h4>
-        <ChangedFileList :session="detail.session" :project="detail.project" />
       </template>
     </template>
     <template v-if="previous.length > 0">

@@ -231,7 +231,9 @@
     "gitSourceNotCheckout": "The chosen folder is not a Git checkout that can be read.",
     "gitSourceNotContaining": "The project folder is not inside the chosen Git checkout.",
     "gitSourceNotWitnessed": "Git reports another checkout for the project folder, so nothing was changed. Make sure the project folder has no repository of its own.",
-    "followRequiresOwnCheckout": "To follow other worktrees, the project folder must be a Git checkout with its own git directory: not a submodule, and not one that keeps it elsewhere."
+    "followRequiresOwnCheckout": "To follow other worktrees, the project folder must be a Git checkout with its own git directory: not a submodule, and not one that keeps it elsewhere.",
+    "monthDayWeekday": "{weekday}, {month}/{day}",
+    "fullDay": "{year}-{month}-{day}"
   },
   "graph": {
     "allTime": "All time",
@@ -2420,7 +2422,6 @@
     "decisions": "{count} decision|{count} decisions",
     "toConfirm": "To confirm",
     "notDone": "Not done",
-    "verificationOwed": "Verification",
     "sentences": "{first} {next}",
     "notVerified": "Unverified",
     "knowledge": "Knowledge",
@@ -2440,6 +2441,8 @@
     "copyLink": "Copy link to this thread",
     "linkCopied": "Thread link copied",
     "moreActions": "More actions",
-    "elsewhere": "Work that continues nothing is in History"
+    "elsewhere": "Work that continues nothing is in History",
+    "unrecordedFolder": "Not recorded",
+    "notVerifiedHeading": "Not verified"
   }
 }

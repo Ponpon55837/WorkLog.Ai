@@ -21,7 +21,7 @@ import { useToast } from "../../composables/useToast";
 import { router } from "../../router";
 import { useGraphStore } from "../../stores/graph";
 import { useThreadsStore } from "../../stores/threads";
-import { formatDayGroup, formatFullDate, formatWeekdayTime } from "../../utils/format";
+import { formatShortDay, formatShortDayTime } from "../../utils/format";
 import type { GraphTab } from "../../utils/graph-tabs";
 import { shownVerificationStatus } from "../../utils/status";
 import { t } from "../../i18n";
@@ -69,6 +69,9 @@ const { reading, beside, back, toTop, enter, openSession } = useReaderBoard({
 });
 const owedExpanded = ref(false);
 
+/** The column stays for as long as there are threads, so the bar in it does not move while the next one loads. */
+const split = computed(() => beside.value && threads.value.length > 0);
+
 const position = computed(() => threads.value.findIndex((item) => item.startSessionId === selectedId.value));
 const owedShown = computed(() => (owedExpanded.value ? owed.value : owed.value.slice(0, OWED_SHOWN)));
 const setbacks = computed(() =>
@@ -83,7 +86,7 @@ const lead = computed(() => {
   const latest = current.rows.find((row) => row.kind === "session" && row.sessionId === current.latestSessionId);
   const counted = {
     count: current.sessionCount,
-    time: formatWeekdayTime(current.latestAt),
+    time: formatShortDayTime(current.latestAt),
     title: current.latestTitle,
     status: latest?.kind === "session" ? shownVerificationStatus[latest.verificationStatus].label : "",
   };
@@ -104,8 +107,8 @@ const range = computed(() => {
   if (!current || first?.kind !== "session") return "";
   return t("threads.range", {
     project: current.projectName,
-    from: formatFullDate(new Date(first.completedAt)),
-    to: formatFullDate(new Date(current.latestAt)),
+    from: formatShortDay(first.completedAt),
+    to: formatShortDay(current.latestAt),
   });
 });
 
@@ -128,13 +131,12 @@ function positionText(): string {
 
 function owedLabel(item: ThreadOwedThing): string {
   if (item.kind === "decision") return t("threads.toConfirm");
-  return item.kind === "outstanding" ? t("threads.notDone") : t("threads.verificationOwed");
+  if (item.kind === "outstanding") return t("threads.notDone");
+  return item.text === "failed" ? t("common.failed") : t("threads.notVerified");
 }
 
 function owedText(item: ThreadOwedThing): string {
-  if (item.kind !== "verification") return item.text;
-  const status = shownVerificationStatus[item.text as keyof typeof shownVerificationStatus];
-  return `${item.title}（${status?.label ?? item.text}）`;
+  return item.kind === "verification" ? item.title : item.text;
 }
 
 function open(sessionId: string, event: MouseEvent): void {
@@ -203,7 +205,13 @@ onBeforeUnmount(() => store.setActive(false));
         :icon="PhPath"
         :title="graphSearch.trim() ? t('threads.noMatch') : t('threads.none')"
         :description="t('threads.noneHint')"
-      />
+      >
+        <template #action>
+          <UiButton size="sm" :icon="PhPath" @click="graphStore.pathFinderOpen = true">{{
+            t("threads.findConnection")
+          }}</UiButton>
+        </template>
+      </UiEmptyState>
       <ul v-else class="threads__list">
         <li v-for="item in threads" :key="item.startSessionId">
           <button
@@ -213,8 +221,15 @@ onBeforeUnmount(() => store.setActive(false));
             data-testid="thread-list-row"
             @click="open(item.startSessionId, $event)"
           >
+            <component
+              :is="shownVerificationStatus[item.latestVerificationStatus].icon"
+              :size="18"
+              :class="['threads__icon', `threads__icon--${shownVerificationStatus[item.latestVerificationStatus].tone}`]"
+              role="img"
+              :aria-label="shownVerificationStatus[item.latestVerificationStatus].label"
+            />
             <span class="threads__title">{{ item.startTitle }}</span>
-            <time class="threads__date" :datetime="item.latestAt">{{ formatDayGroup(item.latestAt, new Date()) }}</time>
+            <time class="threads__date" :datetime="item.latestAt">{{ formatShortDay(item.latestAt) }}</time>
             <span class="threads__meta">{{ rowMeta(item) }}</span>
           </button>
         </li>
@@ -229,8 +244,9 @@ onBeforeUnmount(() => store.setActive(false));
     </div>
 
     <template #reader>
-      <div ref="content" class="threads__reader">
+      <div ref="content" :class="['threads__reader', { 'threads__reader--split': split }]">
         <ReaderBar
+          v-if="!split"
           :position="positionText()"
           :can-previous="position > 0"
           :can-next="position >= 0 && position < threads.length - 1"
@@ -251,16 +267,17 @@ onBeforeUnmount(() => store.setActive(false));
           <p class="threads__kicker">{{ range }}</p>
           <h2 class="threads__heading">{{ thread.startTitle }}</h2>
           <p class="threads__lead" data-testid="thread-lead">{{ lead }}</p>
-          <section v-if="owed.length > 0" class="threads__owed" data-testid="thread-owed">
-            <h3>
-              {{ t("threads.owedHeading") }}
-              <UiCounter :count="thread.atLeast ? `${thread.owedCount}+` : thread.owedCount" />
-            </h3>
+          <section
+            v-if="owed.length > 0"
+            class="threads__owed"
+            :aria-label="t('threads.owedHeading')"
+            data-testid="thread-owed"
+          >
             <ul>
               <li v-for="(item, index) in owedShown" :key="index">
                 <span class="threads__owed-kind">{{ owedLabel(item) }}</span>
                 <span>{{ owedText(item) }}</span>
-                <time :datetime="item.completedAt">{{ formatDayGroup(item.completedAt, new Date()) }}</time>
+                <time :datetime="item.completedAt">{{ formatShortDayTime(item.completedAt) }}</time>
               </li>
             </ul>
             <UiButton v-if="!owedExpanded && thread.owedCount > OWED_SHOWN" size="sm" @click="owedExpanded = true">{{
@@ -297,10 +314,20 @@ onBeforeUnmount(() => store.setActive(false));
       </div>
     </template>
 
-    <template v-if="beside && selectedMember && thread" #side>
-      <div class="threads__aside">
+    <template v-if="split" #side>
+      <div>
+        <ReaderBar
+          :position="positionText()"
+          :can-previous="position > 0"
+          :can-next="position >= 0 && position < threads.length - 1"
+          @back="back"
+          @step="step"
+        >
+          <UiIconButton :icon="PhLink" :label="t('threads.copyLink')" :disabled="!thread" @click="copyLink" />
+        </ReaderBar>
         <UiFlash v-if="memberError" tone="danger">{{ memberError }}</UiFlash>
         <ThreadDetail
+          v-if="selectedMember && thread"
           :member="selectedMember"
           :detail="member"
           :owed="owed"
@@ -334,7 +361,7 @@ onBeforeUnmount(() => store.setActive(false));
 
 .threads__row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
   gap: 2px var(--space-3);
   width: 100%;
   padding: var(--space-3);
@@ -353,8 +380,25 @@ onBeforeUnmount(() => store.setActive(false));
   background: var(--accent-soft);
 }
 
+.threads__icon {
+  margin-top: 2px;
+}
+
+.threads__icon--success {
+  color: var(--success);
+}
+.threads__icon--attention {
+  color: var(--attention);
+}
+.threads__icon--danger {
+  color: var(--danger);
+}
+.threads__icon--neutral {
+  color: var(--fg-muted);
+}
+
 .threads__title {
-  font-weight: 500;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
@@ -365,7 +409,7 @@ onBeforeUnmount(() => store.setActive(false));
 }
 
 .threads__meta {
-  grid-column: 1 / -1;
+  grid-column: 2 / -1;
 }
 
 .threads__note {
@@ -377,6 +421,11 @@ onBeforeUnmount(() => store.setActive(false));
 .threads__kicker {
   color: var(--fg-muted);
   font-size: var(--text-sm);
+}
+
+/* With the bar over the side column, the text still starts a bar's height down. */
+.threads__reader--split {
+  padding-top: var(--space-8);
 }
 
 .threads__heading {
@@ -393,10 +442,6 @@ onBeforeUnmount(() => store.setActive(false));
 
 .threads__owed {
   margin-bottom: var(--space-4);
-}
-
-.threads__owed h3 {
-  font-size: var(--text-md);
 }
 
 .threads__owed ul {
@@ -420,11 +465,6 @@ onBeforeUnmount(() => store.setActive(false));
 
 .threads__owed time {
   color: var(--fg-muted);
-}
-
-/* The side column starts level with the text, under the reader's bar. */
-.threads__aside {
-  padding-top: var(--space-8);
 }
 
 .threads__inline {

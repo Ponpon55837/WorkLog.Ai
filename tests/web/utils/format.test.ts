@@ -6,6 +6,7 @@ import {
   formatDateRangeText,
   formatDate,
   formatDayGroup,
+  formatShortDay,
   formatDuration,
   formatFullDate,
   formatMilliseconds,
@@ -151,6 +152,17 @@ describe("formatTimeOfDay", () => {
     const value = new Date(2031, 2, 5, 18, 7).toISOString();
     expect(formatTimeOfDay(value)).toMatch(/6:07/);
     expect(formatTimeOfDay(value)).not.toMatch(/2031/);
+  });
+});
+
+describe("formatShortDay", () => {
+  const now = new Date(2026, 11, 25, 18, 0);
+
+  it("says today and yesterday, and writes the year only when it is another one", () => {
+    expect(formatShortDay(new Date(2026, 11, 25, 9).toISOString(), now)).toBe(t("common.today"));
+    expect(formatShortDay(new Date(2026, 11, 24, 23).toISOString(), now)).toBe(t("common.yesterday"));
+    expect(formatShortDay(new Date(2026, 11, 23).toISOString(), now)).not.toContain("2026");
+    expect(formatShortDay(new Date(2025, 11, 23).toISOString(), now)).toContain("2025");
   });
 });
 

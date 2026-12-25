@@ -3,7 +3,7 @@ import { computed } from "vue";
 import { PhCaretDown, PhDotsThree, PhGitBranch } from "@phosphor-icons/vue";
 import type { ThreadFold, ThreadMember, ThreadOwedThing, ThreadRow } from "@work-intelligence/core";
 import type { FoldMembers } from "../../stores/threads";
-import { formatClock, formatDayGroup, formatFullDate } from "../../utils/format";
+import { formatClock, formatShortDay } from "../../utils/format";
 import { shownVerificationStatus } from "../../utils/status";
 import { threadTimeline } from "../../utils/thread-timeline";
 import UiButton from "../ui/UiButton.vue";
@@ -26,10 +26,6 @@ const emit = defineEmits<{
 
 const timeline = computed(() => threadTimeline(props.rows, props.folds, props.atLeast));
 
-function dayLabel(at: string): string {
-  return formatDayGroup(at, new Date());
-}
-
 /** The texts of what a member still owes, when the loaded part of the list holds all of them; else how many. */
 function owedText(member: ThreadMember, kind: "decision" | "outstanding", count: number): string {
   const texts = props.owed.filter((item) => item.sessionId === member.sessionId && item.kind === kind);
@@ -47,7 +43,7 @@ function notes(member: ThreadMember): Note[] {
     });
   }
   if (member.verificationStatus === "failed") {
-    found.push({ label: t("common.failed"), text: t("graph.verificationFailed") });
+    found.push({ label: t("common.failed"), text: "" });
   }
   if (member.rejectedDecisionCount > 0) {
     found.push({
@@ -70,7 +66,7 @@ function notes(member: ThreadMember): Note[] {
 }
 
 function foldText(fold: ThreadFold): string {
-  const day = formatFullDate(new Date(fold.lastAt));
+  const day = formatShortDay(fold.lastAt);
   if (fold.allSmooth) return t("threads.foldSmooth", { count: fold.count, day });
   const parts = [
     fold.owedCount > 0 ? t("threads.foldOwed", { count: fold.owedCount }) : "",
@@ -90,7 +86,7 @@ function foldText(fold: ThreadFold): string {
     </p>
     <ol class="thread-line__list" :aria-label="t('threads.timeline')">
       <template v-for="entry in timeline.entries" :key="entry.key">
-        <li v-if="entry.kind === 'day'" class="thread-line__day">{{ dayLabel(entry.at) }}</li>
+        <li v-if="entry.kind === 'day'" class="thread-line__day">{{ formatShortDay(entry.at) }}</li>
         <li
           v-else-if="entry.kind === 'move'"
           :class="['thread-line__move', { 'thread-line__move--worktree': entry.name }]"
