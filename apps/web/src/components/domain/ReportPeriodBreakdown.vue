@@ -11,7 +11,11 @@ import ReportSection from "./ReportSection.vue";
 import { t } from "../../i18n";
 
 const props = defineProps<{ report: WorkReport }>();
-const emit = defineEmits<{ open: [session: WorkSessionRecord, list: readonly WorkSessionRecord[]]; showAll: [] }>();
+const emit = defineEmits<{
+  open: [session: WorkSessionRecord, list: readonly WorkSessionRecord[]];
+  showAll: [];
+  openBucket: [period: "day" | "week" | "month" | "quarter", date: string];
+}>();
 
 const dayLimit = 8;
 const shareTones: readonly Tone[] = ["accent", "done", "neutral"];
@@ -65,6 +69,12 @@ const shareSegments = computed(() =>
     label: share.label,
   })),
 );
+function openBucket(index: number): void {
+  const mode = reportBucketMode(props.report);
+  const bucket = buckets.value[index];
+  if (mode && bucket) emit("openBucket", mode, bucket.date);
+}
+
 function shareSwatch(index: number): string {
   return shareTones[index] ?? "open";
 }
@@ -93,6 +103,8 @@ function shareSwatch(index: number): string {
       <template v-else>
         <UiBarChart
           compact
+          selectable
+          @select="openBucket"
           legend
           :table-label="t('reports.asTable')"
           :show-values="buckets.length <= valueLabelLimit"
@@ -127,6 +139,11 @@ function shareSwatch(index: number): string {
 </template>
 
 <style scoped>
+/* In a report a pass is the ordinary case. */
+.report-breakdown :deep(.tone-success) {
+  color: var(--fg);
+}
+
 .report-breakdown {
   display: grid;
   gap: var(--space-8);

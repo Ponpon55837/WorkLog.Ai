@@ -141,12 +141,25 @@ function createReportsViewModel() {
   }
 
   /** One navigation: writing the period and date as state would race the change of chapter. */
-  function openDay(date: string): void {
+  function openPeriod(
+    query: { period: ReportViewPeriod; date?: string; from?: string; to?: string },
+    chapter: ReportTab = tab.value,
+  ): void {
     void router.replace({
       name: "reports",
-      params: { tab: "overview" },
-      query: { ...route.query, period: "day", date },
+      params: { tab: chapter },
+      query: { ...route.query, date: undefined, from: undefined, to: undefined, ...query },
     });
+  }
+
+  function openDay(date: string): void {
+    openPeriod({ period: "day", date }, "overview");
+  }
+
+  /** Another stretch of the same kind of period, as a bar of the trend names it. */
+  function openRange(range: { from: string; to: string }): void {
+    const period = reportPeriod.value;
+    openPeriod(period === "custom" ? { period, ...range } : { period, date: range.from });
   }
 
   /** What a list shows: a refetch under the same scope keeps the reading position. */
@@ -303,6 +316,8 @@ function createReportsViewModel() {
     nextPeriodBlocked,
     shiftPeriod,
     openDay,
+    openPeriod,
+    openRange,
     listScope,
     reportPage: reportSessionPage,
     reportEvidencePage,

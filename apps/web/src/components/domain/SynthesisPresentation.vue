@@ -280,6 +280,9 @@ onBeforeUnmount(() => presentation.setSummary(""));
 .synthesis-presentation__body {
   gap: var(--space-8);
 }
+.synthesis-presentation > [data-testid="presentation-history"] {
+  margin-bottom: calc(-1 * var(--space-3));
+}
 .synthesis-presentation__body[hidden] {
   display: none;
 }

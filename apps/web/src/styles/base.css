@@ -315,3 +315,24 @@ svg[viewBox="0 0 256 256"] {
     scroll-behavior: auto !important;
   }
 }
+
+/* Verification told apart by shape and shade, as the report draws it: only a failure takes a color. */
+.verify-mark {
+  border-radius: 2px;
+}
+
+.verify-mark--passed {
+  background: var(--fg-muted);
+}
+
+.verify-mark--partial {
+  background: repeating-linear-gradient(135deg, var(--fg-muted) 0 2px, transparent 2px 4px);
+}
+
+.verify-mark--failed {
+  background: var(--danger);
+}
+
+.verify-mark--none {
+  border: 1px solid var(--fg-muted);
+}

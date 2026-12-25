@@ -8,7 +8,6 @@ import {
   graphMetadataLabels,
   graphNodeKindLabels,
   graphNodeKindOrder,
-  insightKindLabels,
   knowledgeAuditActionLabels,
   knowledgeKindLabels,
   knowledgeStatusLabels,
@@ -94,7 +93,6 @@ describe("status and label maps", () => {
     expect(changedFileSourceLabels.worktree).toBe(t("labels.worktree"));
     expect(changedFileChangeStatusLabels.renamed).toBe(t("labels.renamed"));
     expect(reportPeriodNames.custom).toBe(t("reports.periodCustom"));
-    expect(insightKindLabels.metadata).toBe("Metadata");
     expect(evidenceKindLabels.attached).toBe("Attached evidence");
     expect(knowledgeAuditActionLabels.restored).toBe(t("labels.restored"));
     expect(graphNodeKindOrder).toEqual(["project", "session", "knowledge", "evidence", "file"]);

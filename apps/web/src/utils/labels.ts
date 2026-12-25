@@ -10,7 +10,6 @@ import type {
   ProjectDeletionCounts,
   ProjectStatus,
   ReportEvidence,
-  ReportInsightKind,
   SessionLinkDirection,
   SessionVoidedFilter,
   WorkReportPeriod,
@@ -230,13 +229,6 @@ export const reportPeriodNames: Record<WorkReportPeriod, string> = translatedRec
   quarter: "reports.periodQuarter",
   year: "reports.periodYear",
   custom: "reports.periodCustom",
-});
-
-export const insightKindLabels: Record<ReportInsightKind, string> = translatedRecord({
-  verification: "labels.verification",
-  metadata: "labels.metadata",
-  event: "labels.event",
-  hotspot: "common.hotspots",
 });
 
 export const evidenceKindLabels: Record<ReportEvidence["kind"], string> = translatedRecord({

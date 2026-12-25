@@ -80,7 +80,7 @@ function onKeydown(event: KeyboardEvent, date: string): void {
     :title="t('dashboard.activityEmptyTitle')"
     :description="t('dashboard.activityEmptyDescription')"
   />
-  <div v-else class="activity">
+  <div v-else :class="['activity', { 'activity--plain': plain }]">
     <div class="activity__scroller">
       <div class="activity__chart">
         <div class="activity__months" aria-hidden="true">
@@ -125,7 +125,7 @@ function onKeydown(event: KeyboardEvent, date: string): void {
           t(plain ? "reports.heatmapTotal" : "dashboard.activityTotal", { count: calendar.total })
         }}</span>
         <span v-if="busiest">
-          ·
+          <template v-if="!plain">·</template>
           {{
             t(plain ? "reports.heatmapBusiest" : "dashboard.activityBusiest", {
               date: cellDate(busiest.date),
@@ -134,7 +134,7 @@ function onKeydown(event: KeyboardEvent, date: string): void {
           }}</span
         >
       </p>
-      <div class="activity__legend" aria-hidden="true">
+      <div v-if="!plain" class="activity__legend" aria-hidden="true">
         <span>{{ t("dashboard.activityLess") }}</span>
         <span v-for="level in 5" :key="level" :class="['activity__swatch', `activity__cell--${level - 1}`]"></span>
         <span>{{ t("dashboard.activityMore") }}</span>
@@ -249,6 +249,20 @@ function onKeydown(event: KeyboardEvent, date: string): void {
 }
 .activity__cell--4 {
   background: var(--accent);
+}
+
+/* The report draws amounts in shades of gray. */
+.activity--plain .activity__cell--1 {
+  background: color-mix(in srgb, var(--fg-muted) 30%, var(--bg-muted));
+}
+.activity--plain .activity__cell--2 {
+  background: color-mix(in srgb, var(--fg-muted) 55%, var(--bg-muted));
+}
+.activity--plain .activity__cell--3 {
+  background: color-mix(in srgb, var(--fg-muted) 80%, var(--bg-muted));
+}
+.activity--plain .activity__cell--4 {
+  background: var(--fg);
 }
 
 /* Keep month names legible when all 53 weeks share a narrow container. */
