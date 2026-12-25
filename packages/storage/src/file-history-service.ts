@@ -14,7 +14,7 @@ import type {
   ScanCompleteness,
   SkippedResult,
 } from "@work-intelligence/core";
-import { COMPLETE, KEYSET_CURSOR_SHAPES, combineCompleteness } from "@work-intelligence/core";
+import { COMPLETE, KEYSET_CURSOR_SHAPES, combineCompleteness, pathKey } from "@work-intelligence/core";
 import { FILE_HISTORY_SESSION_LIMIT } from "@work-intelligence/schema";
 import { truncateText } from "@work-intelligence/shared";
 import {
@@ -453,7 +453,7 @@ export class FileHistoryService {
       recent.filter((row) => ATTENTION_STATUSES.has(row.verification_status)).length;
     const last = recent[recent.length - 1];
     // Only when the counts say there is one below the listed rows does the walk down the index for it run.
-    const spellings = chosen && mode === "key" ? this.spellingsOf(scope) : [];
+    const spellings = chosen ? this.spellingsOf(projectId, mode, match) : [];
     const attention =
       attentionCandidates > 0 && last
         ? this.pathRows(
@@ -517,10 +517,12 @@ export class FileHistoryService {
   }
 
   /**
-   * The spellings of one key, over every row of it (a Session's second spelling is no member row): one index range,
-   * O(n_path log n_path). One spelling is nothing to tell, and the sixth only says there are more.
+   * The spellings of the key, over every row of it (a Session's second spelling is no member row): one index range,
+   * O(n_path log n_path). They are told when they and, in `exact`, the asked one are more than one; the sixth only
+   * says there are more.
    */
-  private spellingsOf(path: PathScope): NonNullable<FileHistoryEntry["spellings"]> {
+  private spellingsOf(projectId: string, mode: PathMatch, match: string): NonNullable<FileHistoryEntry["spellings"]> {
+    const path = this.pathScope(projectId, "key", mode === "exact" ? pathKey(match) : match);
     const rows = this.db
       .prepare(
         `SELECT path_exact AS path, COUNT(*) AS sessions FROM ${throughIndex(path.index, "sp")}
@@ -528,7 +530,8 @@ export class FileHistoryService {
          GROUP BY path_exact ORDER BY COUNT(*) DESC, path_exact LIMIT ${SPELLINGS_SHOWN + 1}`,
       )
       .all(...path.parameters) as unknown as NonNullable<FileHistoryEntry["spellings"]>;
-    return rows.length > 1 ? rows : [];
+    const named = new Set([...rows.map((row) => row.path), ...(mode === "exact" ? [match] : [])]);
+    return named.size > 1 ? rows : [];
   }
 
   private entry(

@@ -72,7 +72,7 @@ export interface Truth {
   readonly withDecisions: number;
   readonly pendingItems: number;
   readonly broadChanges: number;
-  /** The recorded spellings of the key, the most used first, when there is more than one; `key` mode only. */
+  /** The recorded spellings of the key, the most used first, when they and, in `exact`, the asked one are two or more. */
   readonly spellings: Array<{ path: string; sessions: number }>;
   /** Per member Session, what its renames brought into the path. */
   readonly hints: Map<string, { previousPaths: string[]; uncertain: boolean }>;
@@ -152,9 +152,10 @@ export function truthOf(db: DatabaseSync, projectId: string, mode: "key" | "exac
   ).filter((row) => ids.has(row.source_session_id));
   const spellings = new Map<string, number>();
   for (const row of truth.rows) {
-    if (mode !== "key" || row.project_id !== projectId || row.path_key !== match) continue;
+    if (row.project_id !== projectId || row.path_key !== (mode === "key" ? match : keyOf(match))) continue;
     spellings.set(row.path_exact as string, (spellings.get(row.path_exact as string) ?? 0) + 1);
   }
+  const named = new Set([...spellings.keys(), ...(mode === "exact" ? [match] : [])]);
   const hints: Truth["hints"] = new Map();
   for (const row of all<{ id: string; changes: string }>(
     db,
@@ -166,7 +167,7 @@ export function truthOf(db: DatabaseSync, projectId: string, mode: "key" | "exac
   return {
     members,
     spellings:
-      spellings.size > 1
+      named.size > 1
         ? [...spellings]
             .map(([path, sessions]) => ({ path, sessions }))
             .sort((a, b) => b.sessions - a.sessions || bytes(a.path, b.path))
