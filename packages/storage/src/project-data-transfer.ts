@@ -191,8 +191,6 @@ const MAX_CONFLICT_ID_LENGTH = 200;
 export const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   // content_updated_at only differs by the backfill; an update still takes the imported value (see keptLocalFields).
   sessions: ["redaction_count", "content_updated_at"],
-  // Import always resets hide/snooze, so the local choice is kept.
-  attention_preferences: ["state", "snoozed_until"],
   // A copy without one (submitted before schema 33) is the same candidate.
   knowledge_candidates: ["overlaps_json"],
   // The convention is the user's choice on this machine; a copy from another machine never changes what Agents are shown.
@@ -3031,6 +3029,11 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
         } else {
           plan(table, row, "conflict", dependencyError, "dependency");
         }
+        continue;
+      }
+      // A choice made here is about what was seen here, so this computer's row stays whole.
+      if (table === "attention_preferences" && (current || existingUniqueRow(db, table, row))) {
+        addPlan(table, row, "skip");
         continue;
       }
       if (current && table === "knowledge_feedback" && planFeedbackReversal(current, row, addPlan)) continue;
