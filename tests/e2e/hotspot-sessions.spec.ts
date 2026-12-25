@@ -16,7 +16,7 @@ test.beforeAll(async ({ request }) => {
     const response = await request.post("/api/work/finalize", {
       data: {
         projectRoot: root,
-        idempotencyKey: `hotspot-members-${i}`,
+        idempotencyKey: `hotspot-members-${root}-${i}`,
         title: `Hotspot fictional work ${i}`,
         summary: "Fictional evidence.",
         changedFiles: ["src/orchard.ts"],
@@ -32,6 +32,8 @@ test.afterAll(() => {
 });
 
 test("lists every Session of a file hotspot and opens one", async ({ page }) => {
+  // Other tests write to the same server meanwhile, and a write starts the list over at its first page.
+  await page.route("**/api/events", () => undefined);
   await page.goto(`/graph/hotspots?project=${projectId}`);
   const row = page.getByTestId("graph-hotspots").getByTestId("hotspot").filter({ hasText: "src/orchard.ts" });
   const all = row.getByTestId("hotspot-all-sessions");

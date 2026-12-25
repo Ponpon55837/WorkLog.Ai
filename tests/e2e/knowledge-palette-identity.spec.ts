@@ -26,7 +26,7 @@ async function seedSameTitle(request: APIRequestContext, name: string, title: st
   const saved = await request.post("/api/work/finalize", {
     data: {
       projectRoot: root,
-      idempotencyKey: "palette-source",
+      idempotencyKey: `palette-source-${root}`,
       title: `Source of ${name}`,
       summary: "Fictional session.",
       changedFiles: ["src/a.ts"],
@@ -35,7 +35,7 @@ async function seedSameTitle(request: APIRequestContext, name: string, title: st
     },
   });
   expect(saved.ok()).toBeTruthy();
-  const knowledgeId = await addKnowledge(request, root, "palette-rule", title, `Body of ${name}`);
+  const knowledgeId = await addKnowledge(request, root, `palette-rule-${root}`, title, `Body of ${name}`);
   return { id: project.id, root, knowledgeId };
 }
 

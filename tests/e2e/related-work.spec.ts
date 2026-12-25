@@ -17,7 +17,7 @@ test.beforeAll(async ({ request }) => {
     const response = await request.post("/api/work/finalize", {
       data: {
         projectRoot: root,
-        idempotencyKey: `related-${i}`,
+        idempotencyKey: `related-${root}-${i}`,
         title: `Related fictional work ${i} with a deliberately long heading to check wrapping`,
         summary: "Fictional evidence.",
         changedFiles: ["src/very-long-directory/one.ts", "src/two.ts"],
