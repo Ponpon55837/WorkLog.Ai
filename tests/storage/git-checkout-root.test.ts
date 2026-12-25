@@ -40,8 +40,8 @@ function world69(): DatabaseSync {
     (77, 'session-paths', 'fixture'),
     -- Migration 78 adds a column to knowledge_pages, which this file does not test.
     (78, 'attention-seen-records', 'fixture')`);
-  applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
-  restoreStoredTimeTriggers(db, { timeHashes: null, attentionChoices: null });
+  applySchemaMigrations(db, { timeHashes: null });
+  restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");
   seedSessionStampWorld(db);
   return db;
@@ -49,7 +49,7 @@ function world69(): DatabaseSync {
 
 function upgrade(db: DatabaseSync): void {
   db.exec("BEGIN IMMEDIATE");
-  applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
+  applySchemaMigrations(db, { timeHashes: null });
   db.exec("COMMIT");
 }
 

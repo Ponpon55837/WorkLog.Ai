@@ -166,7 +166,7 @@ describe("where the first read of a Knowledge page started", () => {
 
     undoMigrationsAfter(db, 71);
     db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
+    applySchemaMigrations(db, { timeHashes: null });
     db.exec("COMMIT");
 
     expect(read().page.readFrom).toBe("unknown");

@@ -656,7 +656,7 @@ describe.skipIf(process.platform !== "linux")(
         const before = deletedOpenFiles();
         db.exec("BEGIN IMMEDIATE");
         try {
-          applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
+          applySchemaMigrations(db, { timeHashes: null });
           // Inside the transaction, where SQLite still holds every temporary file it wrote.
           const written = [...deletedOpenFiles()].filter(([name, size]) => !before.has(name) && size > 0);
           expect(written).toEqual([]);
@@ -698,7 +698,7 @@ describe.skipIf(process.platform !== "linux")(
         const before = deletedOpenFiles();
         db.exec("BEGIN IMMEDIATE");
         try {
-          applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
+          applySchemaMigrations(db, { timeHashes: null });
           const written = [...deletedOpenFiles()].filter(([name]) => !before.has(name)).map(([, size]) => size);
           const largest = Math.max(0, ...written);
           expect(largest).toBeLessThan(tableBytes / 4);
@@ -744,7 +744,7 @@ describe.skipIf(process.platform !== "linux")(
         db.exec("BEGIN IMMEDIATE");
         try {
           const before = writtenBytes();
-          applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
+          applySchemaMigrations(db, { timeHashes: null });
           const written = writtenBytes() - before;
           expect(db.prepare("SELECT count(*) AS n FROM sessions WHERE completed_at LIKE '%+00:00'").get()).toEqual({
             n: 0,

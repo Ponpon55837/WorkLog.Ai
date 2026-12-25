@@ -151,7 +151,7 @@ describe("migration 64: cleanup requests carry walk_seq", () => {
     const before = (db.prepare("SELECT data_revision FROM change_revisions").get() as { data_revision: number })
       .data_revision;
 
-    applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
+    applySchemaMigrations(db, { timeHashes: null });
 
     const numbered = db
       .prepare("SELECT id, walk_seq FROM outstanding_cleanup_requests ORDER BY walk_seq")

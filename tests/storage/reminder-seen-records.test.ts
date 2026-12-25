@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AttentionItem, AttentionKind } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
-import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 /* A hidden reminder comes back only for something about it that the user has not seen (#725). */
 
@@ -152,21 +151,9 @@ function hive() {
     expect(hidden(kind, sourceId)).toBe(true);
   }
 
-  /** The database as a release before 1.8 left it, then opened by this one. */
-  function upgraded(before?: (db: DatabaseSync) => void): void {
-    store.close();
-    const db = new DatabaseSync(path);
-    // Schema 56: the released revisions are read before migration 57 rewrites what they are taken over.
-    undoMigrationsAfter(db, 56);
-    before?.(db);
-    db.close();
-    store = open();
-  }
-
   return {
     projectRoot,
     projectId: project.id,
-    path,
     get store() {
       return store;
     },
@@ -182,7 +169,6 @@ function hive() {
     hidden,
     click,
     put,
-    upgraded,
   };
 }
 
@@ -334,7 +320,6 @@ describe("a record about a hidden reminder brings it back", () => {
     h.session({ items: ["b"] });
     h.store.setSessionVoid({ sessionId: first, voided: true, reason: "Fictional reason." });
     h.put("outstanding", h.projectId);
-    h.upgraded();
     h.store.setSessionVoid({ sessionId: first, voided: false });
     expect(h.hidden("outstanding", h.projectId)).toBe(false);
   });
@@ -626,90 +611,5 @@ describe("Sessions nobody can place", () => {
     expect(h.item("knowledge_page", page)!.undetermined).toBe(1);
     h.session({ files: ["docs/x.md"], completedAt: "2029-12-31T00:00:00.000Z" });
     expect(h.item("knowledge_page", page)!.undetermined).toBe(2);
-  });
-});
-
-describe("the upgrade from a release before 1.8", () => {
-  function everyKind(h: Hive): Array<[AttentionKind, string]> {
-    const knowledgeId = h.rule();
-    const source = h.session({
-      files: [FRAME],
-      contradicts: [knowledgeId],
-      items: ["a"],
-      decisions: ["Fictional decision."],
-      verified: false,
-    });
-    const page = h.writePage([source]);
-    h.requestPage();
-    h.must(
-      h.store.createReportSynthesisRequest({
-        period: "day",
-        date: "2030-01-01",
-        timeZone: "UTC",
-        projectId: h.projectId,
-      }),
-      "report_synthesis_request",
-    );
-    h.store.createMetadataBackfillRequest({ projectId: h.projectId });
-    const items = h.must(h.store.getAttention({ projectId: h.projectId, pageSize: 50 }), "attention").items;
-    expect(new Set(items.map((item) => item.kind)).size).toBe(7);
-    expect(items.some((item) => item.sourceId === page)).toBe(true);
-    for (const item of items) h.put(item.kind, item.sourceId, item.kind === "outstanding" ? "snooze" : "hide");
-    return items.map((item) => [item.kind, item.sourceId]);
-  }
-
-  it("keeps every hidden and snoozed reminder of all seven kinds put away", () => {
-    const h = hive();
-    const put = everyKind(h);
-    h.upgraded();
-    for (const [kind, sourceId] of put) expect([kind, h.hidden(kind, sourceId)]).toEqual([kind, true]);
-    const left = database(h.store)
-      .prepare("SELECT COUNT(*) AS n FROM attention_preferences WHERE source_revision NOT LIKE '2:%'")
-      .get();
-    expect(left).toEqual({ n: 0 });
-  });
-
-  it("runs again after it was interrupted", () => {
-    const h = hive();
-    const put = everyKind(h);
-    let interrupted = false;
-    expect(() =>
-      h.upgraded((db) => {
-        db.exec(`CREATE TRIGGER fictional_interruption BEFORE INSERT ON schema_migrations WHEN NEW.version = 78
-          BEGIN SELECT RAISE(ABORT, 'fictional interruption'); END`);
-        interrupted = true;
-      }),
-    ).toThrow();
-    expect(interrupted).toBe(true);
-    const db = new DatabaseSync(h.path);
-    expect(db.prepare("SELECT MAX(version) AS v FROM schema_migrations").get()).toEqual({ v: 56 });
-    db.exec("DROP TRIGGER fictional_interruption");
-    db.close();
-    const store = new WorkIntelligenceStore(h.path);
-    stores.push(store);
-    const suppressed = h.must(
-      store.getAttention({ projectId: h.projectId, view: "suppressed", pageSize: 50 }),
-      "attention",
-    );
-    expect(suppressed.suppressedCount).toBe(put.length);
-  });
-
-  it("opens a paused project whose stored text is not JSON, leaving that choice as it was", () => {
-    const h = hive();
-    const source = h.session({ files: [FRAME] });
-    const page = h.writePage([source]);
-    for (let i = 0; i < 3; i++) h.session();
-    h.session({ items: ["a"] });
-    h.put("knowledge_page", page);
-    h.put("outstanding", h.projectId);
-    h.store.updateProject(h.projectId, { status: "paused" });
-    h.upgraded((db) => db.prepare("UPDATE sessions SET verification_json = '{' WHERE id = ?").run(source));
-    const rows = database(h.store)
-      .prepare("SELECT kind, substr(source_revision, 1, 2) AS form FROM attention_preferences ORDER BY kind")
-      .all();
-    expect(rows).toEqual([
-      { kind: "knowledge_page", form: expect.not.stringMatching("2:") as string },
-      { kind: "outstanding", form: "2:" },
-    ]);
   });
 });

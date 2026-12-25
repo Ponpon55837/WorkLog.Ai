@@ -3,26 +3,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AGENT_REVIEW_ITEM_KINDS, ATTENTION_KINDS, type AttentionKind } from "../../packages/core/src/index.js";
+import { AGENT_REVIEW_ITEM_KINDS } from "../../packages/core/src/index.js";
 import { applySchemaMigrations, LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
-import { ATTENTION_CHOICES, STORED_TIME_HASHES } from "../../packages/storage/src/stored-time-hashes.js";
+import { STORED_TIME_HASHES } from "../../packages/storage/src/stored-time-hashes.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 /*
- * Migration 57 respells stored times without changing the instants (B32). Three stored hashes are taken over time text:
- * an Attention preference's `source_revision` (it applies only while equal to the item's current revision), a cleanup
- * snapshot's `source_fingerprint` and an Agent review item's `fingerprint` (the item is stale once it differs). A
- * respelled source must keep all three current (B32 round 3, item 8).
+ * Migration 57 respells stored times without changing the instants (B32). Two stored hashes taken over time text must
+ * stay current: a cleanup snapshot's `source_fingerprint` and an Agent review item's `fingerprint` (the item is stale
+ * once it differs) (B32 round 3, item 8).
  */
 
-/** A column the Attention revisions also read while set, standing for a later migration's (B32 round 7, M-1). */
-const hashReads = vi.hoisted(() => ({ column: undefined as string | undefined, failed: 0 }));
+/** A column the cleanup hashes also read while set, standing for a later migration's (B32 round 7, M-1). */
+const hashReads = vi.hoisted(() => ({ column: undefined as string | undefined, failed: 0, fail: false }));
 
-vi.mock("../../packages/storage/src/attention-legacy-revisions.js", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../../packages/storage/src/attention-legacy-revisions.js")>();
-  const legacyRevisions: typeof original.legacyRevisions = (db, ...rest) => {
+vi.mock("../../packages/storage/src/outstanding-cleanup-service.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../packages/storage/src/outstanding-cleanup-service.js")>();
+  const openSnapshotFingerprints: typeof original.openSnapshotFingerprints = (db) => {
     if (hashReads.column) {
       try {
         db.prepare(`SELECT ${hashReads.column} FROM schema_migrations LIMIT 1`).all();
@@ -31,9 +30,13 @@ vi.mock("../../packages/storage/src/attention-legacy-revisions.js", async (impor
         throw error;
       }
     }
-    return original.legacyRevisions(db, ...rest);
+    if (hashReads.fail) {
+      hashReads.failed += 1;
+      throw new Error("injected read failure");
+    }
+    return original.openSnapshotFingerprints(db);
   };
-  return { ...original, legacyRevisions };
+  return { ...original, openSnapshotFingerprints };
 });
 
 const directories: string[] = [];
@@ -108,124 +111,18 @@ function upgradeFrom56(here: ReturnType<typeof fixture>, store: WorkIntelligence
   return upgraded;
 }
 
-/** A schema 56 file whose outstanding item is hidden over a Session time 1.7 spelled with an offset; closed. */
-function hiddenOutstanding() {
+/** A schema 56 file with an open cleanup request over a Session time 1.7 spelled with an offset; closed. */
+function openCleanup() {
   const here = fixture();
   respellAsSeventeen(here.store, here.sessionId);
-  const attention = here.store.getAttention();
-  if (attention.outcome !== "attention") throw new Error("Expected Attention.");
-  const item = attention.items.find((candidate) => candidate.kind === "outstanding");
-  if (!item) throw new Error("Expected an outstanding item.");
-  const hidden = here.store.updateAttentionPreference({
-    projectId: here.projectId,
-    kind: "outstanding",
-    sourceId: item.sourceId,
-    sourceRevision: item.sourceRevision,
-    expectedRevision: 0,
-    action: "hide",
-  });
-  expect(hidden.outcome).toBe("attention_preference");
+  const created = here.store.createOutstandingCleanupRequest({ projectId: here.projectId, idempotencyKey: "cleanup" });
+  expect(created.outcome).toBe("outstanding_cleanup_request_created");
   undoMigrationsAfter(handle(here.store), 56);
   close(here.store);
   return here;
 }
 
 describe("hashes over stored time text across migration 57 (B32 round 3, item 8)", () => {
-  it("keeps a hidden or snoozed Attention item hidden when its source time was respelled", () => {
-    const here = fixture();
-    respellAsSeventeen(here.store, here.sessionId);
-    const before = here.store.getAttention();
-    if (before.outcome !== "attention") throw new Error("Expected Attention.");
-    const kinds = ["decision", "outstanding", "metadata"] as const;
-    for (const kind of kinds) {
-      const item = before.items.find((candidate) => candidate.kind === kind);
-      if (!item) throw new Error(`Expected a ${kind} item.`);
-      const hidden = here.store.updateAttentionPreference({
-        projectId: here.projectId,
-        kind,
-        sourceId: item.sourceId,
-        sourceRevision: item.sourceRevision,
-        expectedRevision: 0,
-        action: kind === "metadata" ? "snooze" : "hide",
-      });
-      expect(hidden.outcome).toBe("attention_preference");
-    }
-    expect(before.items.filter((item) => (kinds as readonly string[]).includes(item.kind))).toHaveLength(3);
-    // A preference already out of date before the upgrade stays so: only a current hash is carried.
-    const db = handle(here.store);
-    db.prepare(
-      `INSERT INTO attention_preferences (id, project_id, kind, source_id, source_revision, state, snoozed_until, revision, updated_at)
-       VALUES ('outdated', ?, 'cleanup', 'gone', 'outdated-revision', 'hidden', NULL, 1, '2026-01-01T00:00:00.000Z')`,
-    ).run(here.projectId);
-
-    const upgraded = upgradeFrom56(here, here.store);
-    const after = upgraded.getAttention();
-    if (after.outcome !== "attention") throw new Error("Expected Attention.");
-    expect(after.items.filter((item) => (kinds as readonly string[]).includes(item.kind))).toEqual([]);
-    expect(after.suppressedCount).toBe(3);
-    expect(
-      handle(upgraded).prepare("SELECT source_revision FROM attention_preferences WHERE id = 'outdated'").get(),
-    ).toEqual({ source_revision: "outdated-revision" });
-  });
-
-  // B32 round 6: the readers stubbed `getProjectById` as unavailable, and a catch-all stepped past the error, so no
-  // hidden Knowledge item's revision was ever carried: one whose time was respelled came back after the upgrade.
-  it("keeps a hidden Knowledge item hidden when its time was respelled", () => {
-    const here = fixture();
-    const root = (
-      handle(here.store).prepare("SELECT root_path FROM projects WHERE id = ?").get(here.projectId) as {
-        root_path: string;
-      }
-    ).root_path;
-    const recorded = here.store.recordKnowledge({
-      projectRoot: root,
-      idempotencyKey: "doubted",
-      kind: "gotcha",
-      title: "Fictional doubted rule",
-      body: "Fictional rule body.",
-      appliesTo: ["src/fictional.ts"],
-    });
-    if (recorded.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
-    const contradicting = here.store.finalizeSession({
-      projectRoot: root,
-      idempotencyKey: "doubting",
-      title: "Fictional contradiction",
-      summary: "Fictional work that contradicts the rule.",
-      contradictedKnowledgeIds: [recorded.knowledge.id],
-      // A later change to a file the rule applies to: its staleness is read, which names its project.
-      changedFiles: ["src/fictional.ts"],
-    });
-    if (contradicting.outcome !== "finalized") throw new Error("Expected a finalized Session.");
-    respellAsSeventeen(here.store, here.sessionId);
-    handle(here.store)
-      .prepare("UPDATE knowledge SET updated_at = ? WHERE id = ?")
-      .run(OFFSET_SPELLING, recorded.knowledge.id);
-    const knowledgeItems = (store: WorkIntelligenceStore) => {
-      const attention = store.getAttention({ kind: "knowledge" });
-      if (attention.outcome !== "attention") throw new Error("Expected Attention.");
-      return attention;
-    };
-    const item = knowledgeItems(here.store).items.find((candidate) => candidate.sourceId === recorded.knowledge.id);
-    if (!item) throw new Error("Expected the doubted Knowledge in Attention.");
-    const hidden = here.store.updateAttentionPreference({
-      projectId: here.projectId,
-      kind: "knowledge",
-      sourceId: item.sourceId,
-      sourceRevision: item.sourceRevision,
-      expectedRevision: 0,
-      action: "hide",
-    });
-    expect(hidden.outcome).toBe("attention_preference");
-
-    const upgraded = upgradeFrom56(here, here.store);
-    expect(
-      handle(upgraded).prepare("SELECT updated_at FROM knowledge WHERE id = ?").get(recorded.knowledge.id),
-    ).toEqual({ updated_at: "2026-01-01T00:00:00.000Z" });
-    const after = knowledgeItems(upgraded);
-    expect(after.items.map((candidate) => candidate.sourceId)).not.toContain(recorded.knowledge.id);
-    expect(after.suppressedCount).toBe(1);
-  });
-
   it("keeps an open cleanup snapshot current when its source Session's time was respelled", () => {
     const here = fixture();
     respellAsSeventeen(here.store, here.sessionId);
@@ -293,10 +190,10 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
     expect(states(upgraded)).toEqual(["decision: open", "knowledge: open"]);
   });
 
-  // B32 round 8: an upgrade stops when a hash's SQL reads what schema 56 lacks, but only the kinds a test hides or holds
-  // in review are read in development; for any other kind the gap first shows as an upgrade that fails on every start.
-  // Every Attention kind is hidden and every Agent review item kind is held here, so a gap in any of them fails this test.
-  it("carries a hidden item of every Attention kind and an open review item of every kind", () => {
+  // B32 round 8: an upgrade stops when a hash's SQL reads what schema 56 lacks, but only the kinds a test holds in review
+  // are read in development; for any other kind the gap first shows as an upgrade that fails on every start. Every Agent
+  // review item kind is held here, so a gap in any of them fails this test.
+  it("carries an open review item of every kind", () => {
     const here = fixture();
     const root = (
       handle(here.store).prepare("SELECT root_path FROM projects WHERE id = ?").get(here.projectId) as {
@@ -337,47 +234,8 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
       ],
     });
     if (proposed.outcome !== "knowledge_candidates_submitted") throw new Error("Expected a candidate.");
-    expect(here.store.requestReportSynthesis({ projectRoot: root, period: "day", date: "2026-01-01" }).outcome).toBe(
-      "report_synthesis_request",
-    );
-    expect(here.store.requestMetadataBackfill({ projectRoot: root }).outcome).toBe("metadata_backfill_request");
-    expect(here.store.requestKnowledgePageUpdate({ projectRoot: root, slug: "architecture" }).outcome).toBe(
-      "knowledge_page_update_requested",
-    );
-    // A page with content, whose own readers run too: a page never written stops before its cited Sessions are read.
-    const read = here.store.getKnowledgePageContext({ projectRoot: root, slug: "architecture" });
-    if (read.outcome !== "knowledge_page_context") throw new Error("Expected the page's context.");
-    const saved = here.store.saveKnowledgePage({
-      projectRoot: root,
-      slug: "architecture",
-      idempotencyKey: "every-page",
-      reviewToken: read.reviewToken!,
-      sections: [{ heading: "Orchard", content: "Fictional content.", sourceSessionIds: [here.sessionId] }],
-    });
-    if (saved.outcome !== "knowledge_page_saved") throw new Error(`Expected a saved page, got ${saved.outcome}.`);
-    expect(here.store.requestKnowledgePageUpdate({ projectRoot: root, slug: "architecture" }).outcome).toBe(
-      "knowledge_page_update_requested",
-    );
     respellAsSeventeen(here.store, here.sessionId);
 
-    const before = here.store.getAttention();
-    if (before.outcome !== "attention") throw new Error("Expected Attention.");
-    const hiddenKinds = new Set<AttentionKind>();
-    for (const item of before.items) {
-      if (hiddenKinds.has(item.kind)) continue;
-      const hidden = here.store.updateAttentionPreference({
-        projectId: here.projectId,
-        kind: item.kind,
-        sourceId: item.sourceId,
-        sourceRevision: item.sourceRevision,
-        expectedRevision: 0,
-        action: "hide",
-      });
-      expect(hidden.outcome).toBe("attention_preference");
-      hiddenKinds.add(item.kind);
-    }
-    // A new kind has to be hidden here too.
-    expect([...hiddenKinds].sort()).toEqual([...ATTENTION_KINDS].sort());
     const review = here.store.requestAgentReview({ projectRoot: root, idempotencyKey: "every-review" });
     if (review.outcome !== "agent_review_request") throw new Error(`Expected a request, got ${review.outcome}.`);
     const states = (store: WorkIntelligenceStore) => {
@@ -406,10 +264,6 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
     expect(handle(upgraded).prepare("SELECT max(version) AS v FROM schema_migrations").get()).toEqual({
       v: LATEST_SCHEMA_VERSION,
     });
-    const after = upgraded.getAttention();
-    if (after.outcome !== "attention") throw new Error("Expected Attention.");
-    expect(after.items.filter((item) => hiddenKinds.has(item.kind))).toEqual([]);
-    expect(after.suppressedCount).toBe(ATTENTION_KINDS.length);
     expect(states(upgraded)).toEqual(everyItemKindOpen);
   });
 
@@ -420,7 +274,7 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
   // the later migration's column; a name no schema has stands for a hash SQL that names a column wrongly.
   for (const column of ["report", "renamed_report"]) {
     it(`stops the upgrade when a hash reads a column schema 56 lacks (${column})`, () => {
-      const here = hiddenOutstanding();
+      const here = openCleanup();
       // Two snapshots an earlier upgrade kept. An upgrade that rolls back removes the one it wrote, so starts that fail
       // every time leave these (B32 round 8; before it, each start's snapshot pruned an earlier one).
       const earlier = [
@@ -458,41 +312,15 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
   // rest of the upgrade ran in autocommit and the file was left half schema 56, half 57. A read that fails once (here an
   // SQL function that throws) has to end the upgrade with nothing written.
   it("rolls the whole upgrade back when reading a hash fails", () => {
-    const here = fixture();
-    respellAsSeventeen(here.store, here.sessionId);
-    const attention = here.store.getAttention();
-    if (attention.outcome !== "attention") throw new Error("Expected Attention.");
-    const item = attention.items.find((candidate) => candidate.kind === "outstanding");
-    if (!item) throw new Error("Expected an outstanding item.");
-    const hidden = here.store.updateAttentionPreference({
-      projectId: here.projectId,
-      kind: "outstanding",
-      sourceId: item.sourceId,
-      sourceRevision: item.sourceRevision,
-      expectedRevision: 0,
-      action: "hide",
-    });
-    expect(hidden.outcome).toBe("attention_preference");
-    undoMigrationsAfter(handle(here.store), 56);
-    close(here.store);
-
+    const here = openCleanup();
     const db = new DatabaseSync(here.path);
     try {
-      // The outstanding kind's revision is a json_array; the first call fails as a read on a full disk would.
-      let failed = false;
-      db.function("json_array", { varargs: true }, (...values) => {
-        if (!failed) {
-          failed = true;
-          throw new Error("injected read failure");
-        }
-        return JSON.stringify(values);
-      });
+      hashReads.fail = true;
+      hashReads.failed = 0;
       expect(() =>
-        runImmediateTransaction(db, () =>
-          applySchemaMigrations(db, { timeHashes: STORED_TIME_HASHES, attentionChoices: ATTENTION_CHOICES }),
-        ),
+        runImmediateTransaction(db, () => applySchemaMigrations(db, { timeHashes: STORED_TIME_HASHES })),
       ).toThrow("injected read failure");
-      expect(failed).toBe(true);
+      expect(hashReads.failed).toBeGreaterThan(0);
       expect(db.isTransaction).toBe(false);
       expect(db.prepare("SELECT max(version) AS v FROM schema_migrations").get()).toEqual({ v: 56 });
       expect(db.prepare("SELECT completed_at FROM sessions WHERE id = ?").get(here.sessionId)).toEqual({
@@ -504,6 +332,7 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
           .get(),
       ).toEqual({ n: 0 });
     } finally {
+      hashReads.fail = false;
       db.close();
     }
   });

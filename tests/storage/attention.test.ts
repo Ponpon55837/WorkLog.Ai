@@ -331,7 +331,6 @@ describe("attention aggregate", () => {
         checkProjectById: () => ({ allowed: false, projectStatus: "paused", canonicalRoot: "/fictional" }),
         refreshRequests: () => {},
         pages: () => ({ items: [], total: 0, examined: 0, factsOf: () => new Map(), revisionsOf: () => new Map() }),
-        pagesByKey: () => new Map(),
         knowledgeInDoubtByKey: () => [],
         knowledgeFacts: () => new Map(),
         knowledgeStates: () => new Map(),

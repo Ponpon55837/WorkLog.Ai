@@ -33,9 +33,13 @@ function schemaVersion(path: string): number {
   }
 }
 
-// What 1.7.28 showed for the same file, read by generate.mjs: all four items hidden, nothing stale.
-// Its Knowledge names a file a later Session changed, so its staleness reads its project (B32 round 7, M-2).
-const AS_IN_1_7 = { visibleKinds: [], cleanupStale: [false], reviewStates: ["decision: open", "knowledge: open"] };
+// Nothing is stale, as 1.7.28 showed for the same file. Its four hidden reminders show again: a choice of a release
+// before 1.8 is not read. Its Knowledge names a file a later Session changed, so its staleness reads its project (B32 round 7, M-2).
+const AS_IN_1_7 = {
+  visibleKinds: TIME_HASH_FACTS.hiddenKinds,
+  cleanupStale: [false],
+  reviewStates: ["decision: open", "knowledge: open"],
+};
 
 /** The open cleanup and review of the 1.7 database, upgraded, copied into the database at `target`. */
 function shareOpenRequests(target: string): void {
