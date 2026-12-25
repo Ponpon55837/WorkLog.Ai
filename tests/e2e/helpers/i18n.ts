@@ -31,6 +31,10 @@ export function textIn(locale: Locale, key: MessageKey, params?: Params): string
   let text = catalogs[locale][key];
   if (text === undefined) throw new Error(`Unknown message key: ${key}`);
   if (!params) return text;
+  // Before the whole-message forms are split: `{name:one|other}` holds a bar of its own, as in the App's `t()`.
+  text = text.replace(/\{(\w+):([^|{}]*)\|([^{}]*)\}/g, (_match, name: string, one: string, other: string) =>
+    Number(params[name]) === 1 ? one : other,
+  );
   if (text.includes("|")) {
     const [one = text, other = text] = text.split("|");
     const name = /\{(\w+)\}/.exec(other)?.[1];
