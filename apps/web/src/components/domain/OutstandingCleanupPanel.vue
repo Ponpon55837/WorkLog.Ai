@@ -227,7 +227,13 @@ onBeforeUnmount(() => cleanupStore.setActive(false));
 </script>
 
 <template>
-  <UiButton size="sm" :icon="PhListChecks" @click="panelMode = 'review'">{{ t("outstanding.tidyOpenItems") }}</UiButton>
+  <UiButton
+    size="sm"
+    :icon="PhListChecks"
+    icon-only
+    :label="t('outstanding.tidyOpenItems')"
+    @click="panelMode = 'review'"
+  />
   <UiSidePanel :open="isOpen" :label="t('outstanding.tidyOpenItems')" :width="720" @close="close">
     <template #header>
       <UiSidePanelHeader
