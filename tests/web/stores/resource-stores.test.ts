@@ -716,6 +716,23 @@ describe("resource stores", () => {
       expect(pathsOf("DELETE")).toEqual([]);
     });
 
+    it("reads the recent imports again after an import", async () => {
+      const store = useProjectDataTransferStore();
+      harness.setResponder((request) => {
+        if (request.url.pathname === "/api/import/history") return { items: [], hasOlder: false };
+        if (request.url.pathname === "/api/import/staged/stage-1" && request.method === "POST") {
+          return { ...importPreview, outcome: "project_data_imported" };
+        }
+        return resourceResponder(request);
+      });
+      store.setImportHistoryActive(true);
+      await vi.waitFor(() => expect(store.importHistory).toEqual({ items: [], hasOlder: false }));
+      await store.loadImportFile(exportFile());
+      expect(harness.count("/api/import/history")).toBe(1);
+      await store.applyProjectDataImport();
+      await vi.waitFor(() => expect(harness.count("/api/import/history")).toBe(2));
+    });
+
     it("streams the File to the API without reading it and seeds the first preview", async () => {
       const store = useProjectDataTransferStore();
       const file = exportFile();

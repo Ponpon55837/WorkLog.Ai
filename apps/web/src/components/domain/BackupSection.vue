@@ -33,6 +33,7 @@ import UiStack from "../ui/UiStack.vue";
 import UiStatCard from "../ui/UiStatCard.vue";
 import UiStatGrid from "../ui/UiStatGrid.vue";
 import VirtualList from "../VirtualList.vue";
+import ImportHistoryDisclosure from "./ImportHistoryDisclosure.vue";
 import { useDiscardImportOnLeave } from "../../composables/useDiscardImportOnLeave";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { t } from "../../i18n";
@@ -684,6 +685,8 @@ onBeforeUnmount(() => {
         </template>
       </div>
     </UiBox>
+
+    <ImportHistoryDisclosure />
 
     <UiBox padded>
       <template #header>

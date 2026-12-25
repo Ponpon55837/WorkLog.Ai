@@ -239,6 +239,7 @@ import type {
   DatabaseBackupUnavailable,
   ProjectDataExport,
   ProjectDataExportScope,
+  ProjectDataImportHistory,
   ProjectDataImportInput,
   ProjectDataImportPreview,
   ProjectDataImportResult,
@@ -343,6 +344,7 @@ import { HotspotRepository, type HotspotOptions } from "./hotspot-repository.js"
 import { TimelineRepository } from "./timeline-repository.js";
 import { SearchRepository } from "./search-repository.js";
 import { ContextRecallService, type ContextFocus } from "./context-recall-service.js";
+import { readImportHistory } from "./project-data-import-history.js";
 import { ProjectDataTransferService, ValidatedProjectDataImport } from "./project-data-transfer.js";
 import {
   SessionAgentReadService,
@@ -1147,6 +1149,10 @@ export class WorkIntelligenceStore {
 
   public importProjectData(input: ProjectDataImportInput | ValidatedProjectDataImport): ProjectDataImportResult {
     return this.projectDataTransfer.import(ValidatedProjectDataImport.from(input));
+  }
+
+  public listImportHistory(): ProjectDataImportHistory {
+    return readImportHistory(this.db);
   }
 
   public backupIfDue(now = new Date()): DatabaseBackupCreated | null {

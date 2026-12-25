@@ -381,6 +381,11 @@ export const systemRoutes: Route[] = [
   },
   { method: "DELETE", pattern: "/api/backups/:fileName*", handler: deleteBackup },
   { method: "POST", pattern: "/api/export", handler: exportData },
+  {
+    method: "GET",
+    pattern: "/api/import/history",
+    handler: ({ store, response }) => sendJson(response, 200, store.listImportHistory()),
+  },
   { method: "POST", pattern: "/api/import/preview", handler: previewImport },
   { method: "POST", pattern: "/api/import", handler: importData },
   { method: "POST", pattern: "/api/import/staged", handler: stageImport },

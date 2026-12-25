@@ -5285,6 +5285,33 @@ export interface ProjectDataImportResult extends Omit<ProjectDataImportPreview, 
   knowledgePagesPartialEvidence?: number;
 }
 
+/** One committed import. `sameSourceAsPrevious`: the file and the choices equal those of the import just before. */
+export type ProjectDataImportHistoryItem = {
+  importedAt: string;
+  sameSourceAsPrevious: boolean;
+} & (
+  | { unreadable: true }
+  | {
+      unreadable?: never;
+      additions: ProjectDataCounts;
+      skipped: ProjectDataCounts;
+      conflicts: ProjectDataCounts;
+      /** `null` here and below: the import did not record it. */
+      strategy: ProjectDataImportStrategy | null;
+      updates: ProjectDataCounts | null;
+      keptLocal: ProjectDataCounts | null;
+      renumbered: ProjectDataCounts | null;
+      replacedLocal: ProjectDataCounts | null;
+      changed: boolean | null;
+    }
+);
+
+/** The latest imports, newest first. */
+export interface ProjectDataImportHistory {
+  items: ProjectDataImportHistoryItem[];
+  hasOlder: boolean;
+}
+
 export type FolderPickResult =
   | { outcome: "folder_picked"; path: string; name: string }
   | { outcome: "folder_pick_cancelled" }
