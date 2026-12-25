@@ -35,7 +35,7 @@ export class ReportBuilder {
     return normalized || "all-projects";
   }
 
-  public toMarkdown(report: WorkReport): string {
+  public toMarkdown(report: WorkReport, evidenceNote?: string): string {
     const projectLabel = report.project?.name ?? "所有 tracked projects";
     const lines: string[] = [
       "# Work Intelligence 工作報告",
@@ -236,7 +236,7 @@ export class ReportBuilder {
       lines.push("");
     }
 
-    lines.push("## 來源證據", "");
+    lines.push("## 來源證據", "", ...(evidenceNote ? [evidenceNote, ""] : []));
     if (report.evidence.length === 0) {
       lines.push("目前期間沒有可呈現的來源證據。", "");
     } else {
