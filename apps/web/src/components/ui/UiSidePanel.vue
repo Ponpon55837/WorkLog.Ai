@@ -11,8 +11,10 @@ const props = withDefaults(
     width?: number;
     minWidth?: number;
     storageKey?: string;
+    /** The row holding a list; the panel becomes its last column. Without one it opens over the page. */
+    dock?: HTMLElement | null;
   }>(),
-  { modal: true, width: 640, minWidth: 360 },
+  { modal: true, width: 640, minWidth: 360, dock: null },
 );
 
 const emit = defineEmits<{ close: []; resize: [width: number] }>();
@@ -21,18 +23,27 @@ const panel = ref<HTMLElement | null>(null);
 const resizeStep = 32;
 // Keep part of the page visible behind the panel even at the widest setting.
 const viewportMargin = 160;
+// Docked, the list beside the panel keeps at least this much; the stylesheet below holds the same number.
+const dockListWidth = 320;
 
 const currentWidth = ref(clampWidth(readStoredWidth() ?? props.width));
 const resizing = ref(false);
 
 useFocusTrap(panel, toRef(props, "open"), {
   onEscape: () => emit("close"),
-  lockScroll: props.modal,
-  trapTab: props.modal,
+  lockScroll: coversPage,
+  trapTab: coversPage,
 });
 
-const panelStyle = computed(() => ({ "--panel-width": `${currentWidth.value}px` }));
+const panelStyle = computed(() => ({
+  "--panel-width": `${currentWidth.value}px`,
+  "--panel-min-width": `${props.minWidth}px`,
+}));
 const maxWidth = computed(() => clampWidth(Number.POSITIVE_INFINITY));
+
+function coversPage(): boolean {
+  return props.modal && !props.dock;
+}
 
 function storageId(): string | undefined {
   return props.storageKey ? `wi.side-panel-width.${props.storageKey}` : undefined;
@@ -65,7 +76,8 @@ function writeStoredWidth(value: number): void {
 }
 
 function clampWidth(value: number): number {
-  const maxWidth = Math.max(props.minWidth, window.innerWidth - viewportMargin);
+  const room = props.dock ? props.dock.clientWidth - dockListWidth : window.innerWidth - viewportMargin;
+  const maxWidth = Math.max(props.minWidth, room);
   return Math.round(Math.min(Math.max(value, props.minWidth), maxWidth));
 }
 
@@ -78,7 +90,9 @@ function setWidth(value: number, persist: boolean): void {
 }
 
 function onPointerMove(event: PointerEvent): void {
-  setWidth(window.innerWidth - event.clientX, false);
+  // The panel's right edge stays put while its left edge follows the pointer.
+  const edge = props.dock && panel.value ? panel.value.getBoundingClientRect().right : window.innerWidth;
+  setWidth(edge - event.clientX, false);
 }
 
 function stopResize(): void {
@@ -104,7 +118,8 @@ function onResizeKey(event: KeyboardEvent): void {
   const delta = { ArrowLeft: resizeStep, ArrowRight: -resizeStep }[event.key];
   if (delta) {
     event.preventDefault();
-    setWidth(currentWidth.value + delta, true);
+    // From the width on screen: a remembered one can be wider than the room there is now.
+    setWidth(clampWidth(currentWidth.value) + delta, true);
   } else if (event.key === "Home") {
     event.preventDefault();
     setWidth(props.width, true);
@@ -126,23 +141,46 @@ onBeforeUnmount(stopResize);
 </script>
 
 <template>
-  <Teleport to="body">
+  <Teleport :to="dock ?? 'body'">
     <Transition name="ui-side-panel-fade">
-      <div v-if="open && modal" class="ui-side-panel__backdrop" @click="emit('close')"></div>
+      <div v-if="open && coversPage()" class="ui-side-panel__backdrop" @click="emit('close')"></div>
     </Transition>
-    <Transition name="ui-side-panel-slide">
+    <Transition name="ui-side-panel-slide" :css="!dock">
       <div
         v-if="open"
         ref="panel"
-        :class="['ui-side-panel', { 'ui-side-panel--docked': !modal, 'is-resizing': resizing }]"
+        :class="[
+          'ui-side-panel',
+          { 'ui-side-panel--docked': !modal, 'ui-side-panel--in-page': dock, 'is-resizing': resizing },
+        ]"
         :style="panelStyle"
-        role="dialog"
-        :aria-modal="modal ? 'true' : undefined"
+        :role="dock ? 'region' : 'dialog'"
+        :aria-modal="coversPage() ? 'true' : undefined"
         :aria-label="label"
         tabindex="-1"
       >
         <div v-if="$slots.header" class="ui-side-panel__header"><slot name="header" /></div>
-        <div class="ui-side-panel__body"><slot /></div>
+        <!-- Two scroll containers when there is room: scrolling the text cannot move the column beside it. -->
+        <div :class="['ui-side-panel__content', { 'ui-side-panel__content--split': $slots.side }]">
+          <!-- WebKit does not put a scroll container in the Tab order by itself. -->
+          <div
+            class="ui-side-panel__body"
+            :role="$slots.side ? 'group' : undefined"
+            :aria-label="$slots.side ? label : undefined"
+            :tabindex="$slots.side ? 0 : undefined"
+          >
+            <slot />
+          </div>
+          <div
+            v-if="$slots.side"
+            class="ui-side-panel__side"
+            role="group"
+            :aria-label="t('ui.sidePanelAside', { label })"
+            tabindex="0"
+          >
+            <slot name="side" />
+          </div>
+        </div>
         <div v-if="$slots.footer" class="ui-side-panel__footer"><slot name="footer" /></div>
         <!-- Last in DOM order so the focus trap still lands on the panel content first. -->
         <div
@@ -150,7 +188,7 @@ onBeforeUnmount(stopResize);
           role="separator"
           aria-orientation="vertical"
           :aria-label="t('ui.resize', { label })"
-          :aria-valuenow="currentWidth"
+          :aria-valuenow="clampWidth(currentWidth)"
           :aria-valuemin="minWidth"
           :aria-valuemax="maxWidth"
           tabindex="0"
@@ -185,11 +223,24 @@ onBeforeUnmount(stopResize);
   background: var(--bg-canvas);
   box-shadow: var(--shadow-panel);
   outline: none;
+  container: side-panel / inline-size;
 }
 
 .ui-side-panel--docked {
   top: var(--header-height);
   z-index: 30;
+}
+
+.ui-side-panel--in-page {
+  position: relative;
+  top: 0;
+  flex: 0 0 var(--panel-width);
+  width: auto;
+  min-width: 0;
+  /* Never below its own minimum, unless the row itself is narrower. */
+  max-width: max(calc(100% - 320px), min(var(--panel-min-width), 100%));
+  background: var(--bg-surface);
+  box-shadow: none;
 }
 
 .ui-side-panel__header {
@@ -198,11 +249,34 @@ onBeforeUnmount(stopResize);
   background: var(--bg-surface);
 }
 
-.ui-side-panel__body {
+.ui-side-panel__content {
   flex: 1;
   min-height: 0;
-  padding: var(--space-4) var(--space-6) var(--space-8);
   overflow-y: auto;
+}
+
+.ui-side-panel__body,
+.ui-side-panel__side {
+  padding: var(--space-4) var(--space-6) var(--space-8);
+}
+
+.ui-side-panel__side {
+  padding-top: 0;
+}
+
+@container side-panel (min-width: 900px) {
+  .ui-side-panel__content--split {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 800px) clamp(320px, 36%, 520px);
+    overflow: hidden;
+  }
+
+  .ui-side-panel__content--split > * {
+    padding-top: var(--space-4);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }
 
 .ui-side-panel__footer {
@@ -274,6 +348,7 @@ onBeforeUnmount(stopResize);
 
   .ui-side-panel__header,
   .ui-side-panel__body,
+  .ui-side-panel__side,
   .ui-side-panel__footer {
     padding-right: var(--space-4);
     padding-left: var(--space-4);

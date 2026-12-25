@@ -19,6 +19,8 @@ const props = withDefaults(
     variant?: "filter" | "button";
     size?: "md" | "sm";
     hideLabelOnMobile?: boolean;
+    /** Only the icon: no text and no caret; the label names the button and its tooltip. */
+    iconOnly?: boolean;
     loading?: boolean;
   }>(),
   { align: "start", variant: "filter", size: "md" },
@@ -88,19 +90,20 @@ watch(open, async (value) => {
       'ui-action-menu__trigger',
       `ui-action-menu__trigger--${variant}`,
       `ui-action-menu__trigger--${size}`,
-      { 'is-applied': applied, 'is-open': open },
+      { 'is-applied': applied, 'is-open': open, 'ui-action-menu__trigger--icon': iconOnly },
     ]"
     aria-haspopup="menu"
     :aria-expanded="open"
     :aria-busy="loading || undefined"
     :disabled="loading"
-    :title="appliedText"
-    :aria-label="accessibleName"
+    :title="iconOnly ? (accessibleName ?? label) : appliedText"
+    :aria-label="iconOnly ? (accessibleName ?? label) : accessibleName"
     @click="toggle"
   >
     <UiSpinner v-if="loading" :size="14" />
     <component :is="icon" v-else-if="icon" :size="18" aria-hidden="true" />
     <span
+      v-if="!iconOnly"
       :class="[
         'ui-action-menu__text',
         { 'ui-action-menu__label--hide-sm': hideLabelOnMobile, 'ui-action-menu__text--value': appliedText },
@@ -108,7 +111,7 @@ watch(open, async (value) => {
       >{{ appliedText ?? label }}</span
     >
     <span v-if="applied && hideLabelOnMobile" class="ui-action-menu__dot" aria-hidden="true"></span>
-    <PhCaretDown :size="16" aria-hidden="true" />
+    <PhCaretDown v-if="!iconOnly" :size="16" aria-hidden="true" />
   </button>
   <Teleport to="body">
     <div
@@ -164,6 +167,12 @@ watch(open, async (value) => {
   color: var(--fg-muted);
   font-size: var(--text-sm);
   white-space: nowrap;
+}
+
+.ui-action-menu__trigger--icon {
+  justify-content: center;
+  width: var(--control-height-sm);
+  padding: 0;
 }
 
 .ui-action-menu__trigger:hover,

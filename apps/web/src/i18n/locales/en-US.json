@@ -2106,6 +2106,7 @@
     "resize": "Resize {label}",
     "scrollableList": "Scrollable list",
     "showingOf": "Showing {from}–{to} of {total}",
+    "sidePanelAside": "{label}: details",
     "startsChooseAnEndDate": "Starts {draftFrom}; choose an end date",
     "thisBrowserDoesNotAllow": "This browser does not allow the clipboard API. Copy the text by hand.",
     "trendChartValues": "Trend chart values",
