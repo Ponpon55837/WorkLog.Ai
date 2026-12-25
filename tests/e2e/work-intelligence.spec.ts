@@ -284,9 +284,15 @@ async function expectUserScrollsListInternally(page: Page, name: string): Promis
   await expect(pageScroller).toHaveJSProperty("scrollTop", pageScrollTop);
 }
 
-/** Design change: the version history is a fold under the page. */
+/** Design change: the version history is a fold of the column beside the page, not part of the page. */
+function versionsOf(panel: Locator): Locator {
+  return panel.page().getByTestId("knowledge-page-history");
+}
+
 async function openVersions(panel: Locator): Promise<void> {
-  await panel.locator("summary", { hasText: tt("knowledge.versionHistory") }).click();
+  await versionsOf(panel)
+    .locator("summary", { hasText: tt("knowledge.versionHistory") })
+    .click();
 }
 
 async function expectPaginationVisibleWithinViewport(page: Page, sizeLabel: string): Promise<void> {
@@ -1189,12 +1195,16 @@ test.describe("Work Intelligence browser regression", () => {
     await editor.getByRole("button", { name: tt("knowledge.saveNewVersion") }).click();
     await expect(editor).toBeHidden();
     await expect(restoredPanel).toContainText("Build the shared packages first, then the apps.");
+    // Design change: the versions stand in the right column, under the toast until it is dismissed.
+    await page.getByRole("button", { name: tt("ui.dismissNotification") }).click();
     await openVersions(restoredPanel);
     await expect(
-      restoredPanel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 2 })) }),
+      versionsOf(restoredPanel).getByRole("button", {
+        name: nameStartingWith(tt("knowledge.version", { version: 2 })),
+      }),
     ).toBeVisible();
     await expect(restoredPanel.getByText(tt("knowledge.citedSourcesNeedChecking"))).toHaveCount(0);
-    await restoredPanel
+    await versionsOf(restoredPanel)
       .getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) })
       .click();
     await expect(restoredPanel).toContainText(tt("knowledge.viewingVersion", { shownVersion: 1 }));
@@ -1477,8 +1487,12 @@ test.describe("Work Intelligence browser regression", () => {
     for (const body of listBodies) expect(body).not.toContain("Body of version");
 
     // #655: the first page lists the newest 50; the oldest come from the cursor.
-    await panel.getByRole("button", { name: tt("knowledge.loadOlderVersions") }).click();
-    await panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) }).click();
+    await versionsOf(panel)
+      .getByRole("button", { name: tt("knowledge.loadOlderVersions") })
+      .click();
+    await versionsOf(panel)
+      .getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) })
+      .click();
     await expect(panel).toContainText("Body of version 1.");
     await expect(panel).toContainText(tt("knowledge.viewingVersion", { shownVersion: 1 }));
 
@@ -1511,7 +1525,7 @@ test.describe("Work Intelligence browser regression", () => {
     }
     releaseList();
     await expect(
-      panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 56 })) }),
+      versionsOf(panel).getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 56 })) }),
     ).toBeVisible();
     await expect(panel).toContainText("Body of version 1.");
     await expect(panel).not.toContainText("Body of version 56.");
@@ -1557,7 +1571,9 @@ test.describe("Work Intelligence browser regression", () => {
     const compare = panel.getByRole("button", { name: tt("knowledge.compareWithPrevious") });
 
     // The first page lists versions 51 to 2: version 2 is its last, and version 1 is not loaded.
-    await panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 2 })) }).click();
+    await versionsOf(panel)
+      .getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 2 })) })
+      .click();
     await expect(panel).toContainText("Body of version 2.");
     await compare.click();
     await expect(panel.getByRole("button", { name: tt("knowledge.closeComparison") })).toBeVisible();
@@ -1565,11 +1581,17 @@ test.describe("Work Intelligence browser regression", () => {
     await panel.getByRole("button", { name: tt("knowledge.closeComparison") }).click();
 
     // A version from "load older", then another client saves: the first page and the older page are read again.
-    await panel.getByRole("button", { name: tt("knowledge.loadOlderVersions") }).click();
-    await panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) }).click();
+    await versionsOf(panel)
+      .getByRole("button", { name: tt("knowledge.loadOlderVersions") })
+      .click();
+    await versionsOf(panel)
+      .getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) })
+      .click();
     await expect(panel).toContainText("Body of version 1.");
     await expect(compare).toHaveCount(0);
-    await panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 2 })) }).click();
+    await versionsOf(panel)
+      .getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 2 })) })
+      .click();
     await expect(panel).toContainText("Body of version 2.");
     await update(52);
     await page.waitForTimeout(5_200);
@@ -1578,12 +1600,12 @@ test.describe("Work Intelligence browser regression", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await expect(
-      panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 52 })) }),
+      versionsOf(panel).getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 52 })) }),
     ).toBeVisible();
     // Design change: a refetch keeps what "load older" loaded, so the two oldest versions are still listed.
     for (const version of [2, 1]) {
       await expect(
-        panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version })) }),
+        versionsOf(panel).getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version })) }),
       ).toHaveCount(1);
     }
     await expect(panel).toContainText("Body of version 2.");
@@ -1628,7 +1650,7 @@ test.describe("Work Intelligence browser regression", () => {
     await row.getByRole("button").click();
     await openVersions(panel);
     await expect(
-      panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) }),
+      versionsOf(panel).getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) }),
     ).toBeVisible();
     await panel.getByRole("button", { name: tt("knowledge.more") }).click();
     await deletion.click();
@@ -1764,13 +1786,15 @@ test.describe("Work Intelligence browser regression", () => {
     const row = page.getByTestId("knowledge-row").filter({ hasText: title });
     // Design change: the counts and the reports are part of the record beside the list, not of a history panel.
     await row.getByRole("button").click();
+    // Design change: the counts are read in the record; the reports are folds of the column beside it.
     const panel = page.getByTestId("knowledge-reader");
+    const reports = page.getByTestId("knowledge-record-history");
     await panel
       .getByRole("button", {
         name: ttPattern("knowledge.confirmedTimesContradictedTimesView", { confirmed: 1, contradicted: 0 }),
       })
       .click();
-    const feedback = panel.getByTestId("knowledge-feedback");
+    const feedback = reports.getByTestId("knowledge-feedback");
     await expect(feedback).toContainText(tt("knowledge.confirmedBySession"));
     await feedback.getByRole("button", { name: confirmingTitle }).click();
     await expect(sessionPanelOf(page, tt("session.sessionDetails"))).toContainText(confirmingTitle);
@@ -1820,17 +1844,19 @@ test.describe("Work Intelligence browser regression", () => {
     const row = page.getByTestId("knowledge-row").filter({ hasText: title });
     // Design change: the counts and the reports are part of the record beside the list, not of a history panel.
     await row.getByRole("button").click();
+    // Design change: the counts are read in the record; the reports are folds of the column beside it.
     const panel = page.getByTestId("knowledge-reader");
+    const reports = page.getByTestId("knowledge-record-history");
     await panel
       .getByRole("button", {
         name: ttPattern("knowledge.confirmedTimesContradictedTimesView", { confirmed: 1, contradicted: 0 }),
       })
       .click();
-    const entries = panel.getByTestId("knowledge-feedback").getByRole("listitem");
+    const entries = reports.getByTestId("knowledge-feedback").getByRole("listitem");
     await expect(entries).toHaveCount(2);
     // The counter is the Knowledge's standing count (1), not the two loaded rows.
     await expect(
-      panel
+      reports
         .locator("summary")
         .filter({ hasText: new RegExp(`${tt("knowledge.confirmationsAndContradictions")}\\s*1(?!\\d)`) }),
     ).toHaveCount(1);
