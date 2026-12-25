@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { useRoute } from "vue-router";
+import { useReaderDock } from "../../composables/useReaderDock";
 import { useRecordVoid } from "../../composables/useRecordVoid";
 import { useSessionEditor } from "../../composables/useSessionEditor";
 import { useSessionLinks } from "../../composables/useSessionLinks";
@@ -10,6 +11,7 @@ import { useSessionsStore } from "../../stores/sessions";
 import { sessionMarkdown } from "../../utils/session-markdown";
 import UiSidePanel from "../ui/UiSidePanel.vue";
 import SessionAgentReads from "./SessionAgentReads.vue";
+import SessionFacts from "./SessionFacts.vue";
 import SessionPanelActivity from "./SessionPanelActivity.vue";
 import SessionPanelHeader from "./SessionPanelHeader.vue";
 import SessionPanelSummary from "./SessionPanelSummary.vue";
@@ -22,6 +24,7 @@ const { closeSessionDetail, openAdjacentSession } = sessionsStore;
 const { openSessionEditor } = useSessionEditor();
 const { openVoidDialog, restoreRecord, deleteVoidedSession } = useRecordVoid();
 const { openLinkDialog, removeLink } = useSessionLinks();
+const dock = useReaderDock();
 
 const body = ref<HTMLElement | null>(null);
 
@@ -67,11 +70,16 @@ watch(
   () => session.value?.id,
   async () => {
     await nextTick();
-    body.value?.closest(".ui-side-panel__body")?.scrollTo({ top: 0 });
     // The panel stays open while one Session replaces another; focus left on a control that went away must stay inside,
     // or Esc and the Tab trap no longer reach the panel.
-    const dialog = body.value?.closest<HTMLElement>("[role='dialog']");
-    if (dialog && !dialog.contains(document.activeElement)) dialog.focus();
+    const panel = body.value?.closest<HTMLElement>(".ui-side-panel");
+    for (const element of panel?.querySelectorAll(
+      ".ui-side-panel__content, .ui-side-panel__body, .ui-side-panel__side",
+    ) ?? [])
+      element.scrollTo({ top: 0 });
+    // Beside the list, focus still on the list stays there.
+    const current = document.activeElement;
+    if (panel && !panel.contains(current) && (!dock.value || current === document.body)) panel.focus();
   },
 );
 
@@ -85,6 +93,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     :label="t('session.sessionDetails')"
     :width="760"
     storage-key="session"
+    :dock="dock"
     @close="closeSessionDetail"
   >
     <template v-if="selectedDetail && session" #header>
@@ -97,6 +106,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         @void-record="openVoidDialog"
         @copy-link="copyLink"
         @copy-markdown="copyMarkdown"
+        @add-link="openLinkDialog"
         @close="closeSessionDetail"
       />
     </template>
@@ -107,15 +117,21 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         @restore-record="restoreRecord"
         @delete-record="deleteVoidedSession"
       />
-      <SessionPanelActivity
-        :detail="selectedDetail"
-        @void-record="openVoidDialog"
-        @restore-record="restoreRecord"
-        @add-link="openLinkDialog"
-        @remove-link="removeLink"
-      />
-      <SessionAgentReads />
     </div>
+
+    <template v-if="selectedDetail && session" #side>
+      <div class="session-panel">
+        <SessionFacts :detail="selectedDetail" />
+        <SessionPanelActivity
+          :detail="selectedDetail"
+          @void-record="openVoidDialog"
+          @restore-record="restoreRecord"
+          @add-link="openLinkDialog"
+          @remove-link="removeLink"
+        />
+        <SessionAgentReads />
+      </div>
+    </template>
 
     <template #footer>
       <div class="session-panel__footer">

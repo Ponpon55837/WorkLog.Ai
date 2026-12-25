@@ -1,0 +1,142 @@
+App.vue	改	C6	拿掉頂端列與主選單抽屜的接線，外殼只剩導覽與內容
+components/GraphCanvas.vue	刪	C9	二維節點圖由脈絡（一條直線的接續清單）取代，規則 8
+components/VirtualList.vue	留	－	長清單虛擬化照用；閱讀區裡不再包它（見風險 6）
+components/domain/ActivityHeatmap.vue	留	C11	一年活動圖移到報告「趨勢」；今天頁改用一週日曆帶
+components/domain/AddProjectDialog.vue	留	－	對話框內容不變，只跟著變數換色
+components/domain/AgentDecisionReviewBox.vue	合併到 domain/KnowledgeCandidatesBox.vue	C8	待決策與候選合成「待確認」，規則 4；確認、拒絕、批次、轉成知識都搬過去
+components/domain/AgentHandoffNotice.vue	留	－	對 Agent 說的那句話，各頁照用
+components/domain/AgentKnowledgeReviewBox.vue	合併到 domain/KnowledgeCandidatesBox.vue	C8	Agent 確認過的知識放進待確認的「Agent 處理過」
+components/domain/AgentReadsBox.vue	留	－	系統狀態的一段，內容不變
+components/domain/AgentReviewFilter.vue	留	C8	「等你決定／Agent 處理過」的切換，移到待確認清單頂端
+components/domain/AgentReviewRequestBox.vue	改	C8	從右側欄改成待確認清單最下面一列「請 Agent 先看一遍」
+components/domain/AgentReviewVerdict.vue	留	－	Agent 的判斷與「推翻」照用
+components/domain/ArchitectureDiagram.vue	留	－	架構圖閱讀器，內容不變
+components/domain/AttentionBox.vue	改	C11	變成今天頁中間的「待處理」清單；篩選改用 UiSelect
+components/domain/AttentionItemRow.vue	改	C11	整列可選、在右側讀；延後與略過收進三個點
+components/domain/BackupSection.vue	改	C12	放進管理頁的閱讀區；流程不變
+components/domain/ChangedFileList.vue	改	C7	字母與四色已經有；搬到右欄並拿掉自己的捲動，補朗讀用的文字
+components/domain/CommandPalette.vue	改	C2	拿掉切換主題的指令，其他不變
+components/domain/DashboardCycle.vue	留	C11	本週摘要；移到今天清單最下面「看週報」的閱讀區
+components/domain/DashboardInsights.vue	留	C11	洞察內容不變，放進今天的閱讀區
+components/domain/DeleteProjectDialog.vue	留	－	要打專案名稱的確認，不變
+components/domain/DiagramSource.vue	留	－	圖表原始碼，不變
+components/domain/FirstRunChecklist.vue	留	C11	第一次使用時佔用今天的閱讀區
+components/domain/GraphHotspotsBox.vue	改	C9	成為關聯的「常改的檔案」；標題與期間下拉搬到清單頂端
+components/domain/GraphNodePanel.vue	改	C9	只剩「找兩筆怎麼連起來」的結果；入口在三個點
+components/domain/GraphTimelineBox.vue	留	C9	關聯的「時間軸」分頁，放進閱讀區
+components/domain/HandoffImportDialog.vue	留	－	對話框內容不變
+components/domain/HotspotList.vue	改	C9	列改成 UiBoxRow 可選，選了在右側讀
+components/domain/HotspotSessionsPanel.vue	改	C9	浮層改停靠在閱讀區（同一個 dock 屬性）
+components/domain/KnowledgeCandidateEditorDialog.vue	留	－	修改後接受，不變
+components/domain/KnowledgeCandidatesBox.vue	改	C8	接收另外兩個清單，成為待確認清單（分組：決策、可能過時、候選）
+components/domain/KnowledgeEditorDialog.vue	留	－	對話框內容不變
+components/domain/KnowledgeHistoryPanel.vue	改	C8	浮層改停靠在閱讀區
+components/domain/KnowledgeKindOverview.vue	合併到 views/KnowledgeView.vue	C8	各類型筆數改成類型下拉選項後面的數字，不再佔一欄
+components/domain/KnowledgePageDiff.vue	留	－	版本比較，不變
+components/domain/KnowledgePageEditorDialog.vue	留	－	含衝突合併的編輯器，不變
+components/domain/KnowledgePageLatestValue.vue	留	－	編輯器的一部分
+components/domain/KnowledgePageLimitNotice.vue	留	－	編輯器的一部分
+components/domain/KnowledgePagePanel.vue	改	C8	浮層改停靠；編輯與要求更新在工具列，刪除進三個點
+components/domain/KnowledgePageRequestDialog.vue	留	－	對話框內容不變
+components/domain/KnowledgePageSources.vue	留	C8	移到閱讀區右欄
+components/domain/KnowledgePagesBox.vue	改	C8	列可選、狀態篩選改 UiSelect
+components/domain/KnowledgeRow.vue	改	C8	列只留標題與一行說明；全文、確認次數與動作在閱讀區
+components/domain/MetadataBackfillSection.vue	改	C12	放進管理頁的閱讀區
+components/domain/OutstandingCleanupPanel.vue	改	C7	浮層改停靠在閱讀區
+components/domain/OutstandingItemsBox.vue	改	C7	列配合中欄寬度；狀態與結案方式改 UiSelect
+components/domain/PendingNotice.vue	留	－	找路徑時的等待提示，不變
+components/domain/ProjectDeletionAuditSection.vue	改	C12	放進管理頁的閱讀區
+components/domain/ProjectFilterMenu.vue	改	C5	專案篩選從選單換成原生 UiSelect，規則 9
+components/domain/ProjectGitSourceDialog.vue	留	－	對話框內容不變
+components/domain/ProjectRepositoryDialog.vue	留	－	對話框內容不變
+components/domain/RecordVoidDialog.vue	留	－	作廢確認，不變；入口移到三個點
+components/domain/RelatedWorkBox.vue	改	C7	移到閱讀區右欄
+components/domain/ReportBlockEditor.vue	留	－	段落編輯與 409 比較，不變
+components/domain/ReportCopyButton.vue	留	C10	複製原始版，放工具列
+components/domain/ReportEvidencePanel.vue	改	C10	報告的「證據」；類型篩選改 UiSelect
+components/domain/ReportOverviewPanel.vue	改	C10	報告的「總覽」；拿掉外層雙欄
+components/domain/ReportPeriodBreakdown.vue	留	－	報告的一段，不變
+components/domain/ReportRawRecordsPanel.vue	留	C10	報告的「原始紀錄」
+components/domain/ReportRisksPanel.vue	改	C10	報告的「風險」；拿掉外層雙欄
+components/domain/ReportTrendPanel.vue	改	C10	報告的「趨勢」；接收一年活動圖
+components/domain/ReportWorkPanel.vue	改	C10	報告的「工作」；拿掉外層雙欄
+components/domain/SessionAgentReads.vue	留	C7	移到閱讀區右欄
+components/domain/SessionDiagram.vue	留	－	不變
+components/domain/SessionDiagramPanel.vue	改	C7	浮層改停靠；返回鈕照舊
+components/domain/SessionLinkDialog.vue	留	－	新增關聯，不變；入口在三個點與關聯段落
+components/domain/SessionPanel.vue	改	C7	換容器不換內容：停靠在閱讀區，其他頁仍是浮層（原型已做）
+components/domain/SessionPanelActivity.vue	改	C7	正文留中間；檔案、證據、關聯到右欄
+components/domain/SessionPanelHeader.vue	改	C7	編輯與複製在工具列，新增關聯與作廢進三個點（原型已做）
+components/domain/SessionPanelSummary.vue	改	C7	專案、分支、時間等欄位搬到右欄（原型已做）
+components/domain/SessionRow.vue	改	C7	標示選中的列（原型已做）
+components/domain/SessionSummaryEditorDialog.vue	留	－	編輯器，不變
+components/domain/SessionVoidImpact.vue	留	－	作廢的影響，不變
+components/domain/StatusLabel.vue	留	－	狀態標籤，只換色
+components/domain/SynthesisBlock.vue	留	－	不變
+components/domain/SynthesisCard.vue	改	C10	整理版／原始版切換與重新產生移到工具列
+components/domain/SynthesisPresentation.vue	改	C10	每段的動作從文字選單改成三個點
+components/domain/UsageBlockCard.vue	留	－	用量內容不變
+components/domain/UsageBreakdowns.vue	留	－	用量內容不變
+components/domain/UsageComposition.vue	留	－	用量內容不變
+components/domain/UsageControls.vue	留	－	用量內容不變
+components/domain/UsageShared.vue	留	－	用量內容不變
+components/domain/UsageSummary.vue	留	－	用量內容不變
+components/domain/UsageTrend.vue	留	－	用量內容不變
+components/domain/VerificationBreakdown.vue	留	－	驗證結果分布，不變
+components/domain/WorkSummarySections.vue	改	C7	拿掉超過四項就自己捲動的那層，會吃掉滾輪（實測）
+components/layout/AppHeader.vue	合併到 layout/AppSidebar.vue	C6	搜尋、重新整理、連線狀態移到導覽；語言在系統狀態已經有；主題切換拿掉
+components/layout/AppOverlays.vue	留	－	延遲載入的浮層，不變
+components/layout/AppShell.vue	改	C6	兩欄：導覽與內容；工作台頁滿版、頁面不捲（原型已做後半）
+components/layout/AppSidebar.vue	改	C6	72px 圖示加文字的導覽；窄畫面放最下面；數量用徽章
+components/layout/PageHeader.vue	改	C6	標題旁放數量徽章與專案篩選，說明句移到空狀態
+components/layout/PageToolbar.vue	留	－	不變
+components/ui/UiActionMenu.vue	改	C4	加 iconOnly（直的三個點）；篩選用途改由 UiSelect 接手（C5）
+components/ui/UiBarChart.vue	留	－	只換色
+components/ui/UiBox.vue	改	C4	加「無外框」樣式給中欄清單用
+components/ui/UiBoxRow.vue	改	C4	加 selected（原型已做）
+components/ui/UiBoxTitle.vue	留	－	標題旁的數量徽章已經有，規則 6
+components/ui/UiButton.vue	留	－	只換色
+components/ui/UiCheckbox.vue	留	－	只換色
+components/ui/UiCommandBlock.vue	留	－	只換色
+components/ui/UiConfirmHost.vue	留	－	不變
+components/ui/UiCopyButton.vue	留	－	不變
+components/ui/UiCounter.vue	留	－	就是徽章，規則 6 直接用
+components/ui/UiDateRangeMenu.vue	改	C5	日期區間原生沒有對應元件，保留；外框改成和下拉、三個點同一種
+components/ui/UiDialog.vue	留	－	不變
+components/ui/UiDisclosure.vue	留	－	不變
+components/ui/UiEmptyState.vue	留	－	閱讀區沒選東西時用它（原型已做）
+components/ui/UiField.vue	留	－	不變
+components/ui/UiFilterChips.vue	留	－	不變
+components/ui/UiFlash.vue	留	－	只換色
+components/ui/UiGroupLabel.vue	留	－	待確認、日期分組直接用
+components/ui/UiHighlightedText.vue	留	－	不變
+components/ui/UiIconButton.vue	留	－	工具列直接用
+components/ui/UiLabel.vue	留	－	只換色
+components/ui/UiMeter.vue	留	－	只換色
+components/ui/UiPagination.vue	留	－	每頁筆數已是 UiSelect
+components/ui/UiSegmentedControl.vue	留	－	分段切換直接用
+components/ui/UiSelect.vue	改	C4	加 base-select 樣式，不動邏輯（原型已做）
+components/ui/UiSelectionBar.vue	留	－	批次列不變
+components/ui/UiSidePanel.vue	改	C4	加 dock 與 side 兩欄（原型已做）
+components/ui/UiSidePanelHeader.vue	留	－	就是閱讀區的工具列
+components/ui/UiSkeleton.vue	留	－	不變
+components/ui/UiSparkline.vue	留	－	只換色
+components/ui/UiSpinner.vue	留	－	不變
+components/ui/UiSplitLayout.vue	刪	C12	最後一個使用的頁改成工作台後就沒人用；它是整頁一起捲，不能固定右欄
+components/ui/UiStack.vue	留	－	不變
+components/ui/UiStackedBarChart.vue	留	－	只換色
+components/ui/UiStatCard.vue	留	－	報告、管理、用量照用
+components/ui/UiStatGrid.vue	留	－	同上
+components/ui/UiTextInput.vue	留	－	不變
+components/ui/UiTextarea.vue	留	－	不變
+components/ui/UiToastHost.vue	留	－	讓位的算法已經比左右也比上下，工作台不用改
+components/ui/UiUnderlineNav.vue	留	－	分頁照用
+views/DashboardView.vue	改	C11	今天：日曆帶、待處理、今天完成；右側讀
+views/GraphView.vue	改	C9	關聯：脈絡、時間軸、常改的檔案
+views/KnowledgeView.vue	改	C8	三個分頁：條目、知識頁、待確認；舊網址轉址
+views/ProjectsView.vue	改	C12	管理的左清單：專案、資料、系統；網址不變
+views/ReportsView.vue	改	C10	左清單是六個分頁與期間，右側讀
+views/SessionsView.vue	改	C7	清單加閱讀區（原型已做）
+views/SystemStatusView.vue	改	C12	拿掉主題選擇（C2），放進管理的閱讀區
+views/UiShowcaseView.vue	改	C4	補 iconOnly、base-select、dock 的樣本
+views/UsageView.vue	改	C12	放進管理的閱讀區，內容不變

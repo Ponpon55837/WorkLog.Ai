@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T extends string | number">
 import { computed, nextTick, watch } from "vue";
-import { Check, ChevronDown } from "lucide-vue-next";
+import { Check, ChevronDown, EllipsisVertical } from "lucide-vue-next";
 import { usePopover } from "../../composables/usePopover";
 import type { IconComponent, SelectOption } from "./types";
 import UiSpinner from "./UiSpinner.vue";
@@ -20,6 +20,8 @@ const props = withDefaults(
     size?: "md" | "sm";
     hideLabelOnMobile?: boolean;
     loading?: boolean;
+    /** Three vertical dots without text or an arrow; `label` becomes the accessible name. */
+    iconOnly?: boolean;
   }>(),
   { align: "start", variant: "filter", size: "md" },
 );
@@ -36,7 +38,7 @@ const appliedText = computed(() => {
 });
 
 const accessibleName = computed(() => {
-  if (!props.ariaLabel) return undefined;
+  if (!props.ariaLabel) return props.iconOnly ? props.label : undefined;
   return appliedText.value
     ? t("ui.filterValue", { label: props.ariaLabel, value: appliedText.value })
     : props.ariaLabel;
@@ -99,8 +101,10 @@ watch(open, async (value) => {
     @click="toggle"
   >
     <UiSpinner v-if="loading" :size="14" />
+    <EllipsisVertical v-else-if="iconOnly" :size="16" :stroke-width="1.75" aria-hidden="true" />
     <component :is="icon" v-else-if="icon" :size="16" :stroke-width="1.75" aria-hidden="true" />
     <span
+      v-if="!iconOnly"
       :class="[
         'ui-action-menu__text',
         { 'ui-action-menu__label--hide-sm': hideLabelOnMobile, 'ui-action-menu__text--value': appliedText },
@@ -108,7 +112,7 @@ watch(open, async (value) => {
       >{{ appliedText ?? label }}</span
     >
     <span v-if="applied && hideLabelOnMobile" class="ui-action-menu__dot" aria-hidden="true"></span>
-    <ChevronDown :size="14" :stroke-width="1.75" aria-hidden="true" />
+    <ChevronDown v-if="!iconOnly" :size="14" :stroke-width="1.75" aria-hidden="true" />
   </button>
   <Teleport to="body">
     <div

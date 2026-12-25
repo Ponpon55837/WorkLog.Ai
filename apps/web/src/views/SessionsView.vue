@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, watch } from "vue";
+import { computed, onBeforeUnmount, useTemplateRef, watch } from "vue";
 import { useRoute } from "vue-router";
-import { ListChecks, Search } from "lucide-vue-next";
+import { ListChecks, PanelRight, Search } from "lucide-vue-next";
 import { storeToRefs } from "pinia";
 import type { OutstandingItemStatus, WorkSessionRecord } from "@work-intelligence/core";
 import PageHeader from "../components/layout/PageHeader.vue";
@@ -26,6 +26,7 @@ import UiUnderlineNav from "../components/ui/UiUnderlineNav.vue";
 import VirtualList from "../components/VirtualList.vue";
 import { useMediaQuery } from "../composables/useMediaQuery";
 import { useProjectChip } from "../composables/useProjectChip";
+import { useReaderDock } from "../composables/useReaderDock";
 import { useListReload } from "../composables/useListReload";
 import { enumQuery, pageQuery, stringQuery, useRouteQuery } from "../composables/useRouteQuery";
 import { router } from "../router";
@@ -50,6 +51,8 @@ const sessionTabs: readonly SessionsTab[] = ["sessions", "outstanding"];
 
 const route = useRoute();
 const narrow = useMediaQuery("(max-width: 639px)");
+const wide = useMediaQuery("(min-width: 768px)");
+const dock = useReaderDock();
 const sessionsStore = useSessionsStore();
 const { today } = storeToRefs(useTodayStore());
 const {
@@ -72,6 +75,7 @@ const {
   voidedFilter,
   sessionFilterError,
   hasSessionFilters,
+  selectedDetail,
 } = storeToRefs(sessionsStore);
 const { loadSessions, retrySessions, clearSessionFilters, setSessionsListActive } = sessionsStore;
 const { openSessionDetail, openListedSession } = sessionsStore;
@@ -161,6 +165,8 @@ useListReload({
   ],
 });
 const projectChip = useProjectChip(selectedProjectId);
+
+const reader = useTemplateRef<HTMLElement>("reader");
 
 const tab = computed<SessionsTab>({
   get: () => {
@@ -289,7 +295,10 @@ watch(
   { immediate: true },
 );
 
+watch(reader, (element) => (dock.value = element), { flush: "post" });
+
 onBeforeUnmount(() => {
+  dock.value = null;
   dayInsightsStore.scope = null;
   setSessionsListActive(false);
   setOutstandingItemsListActive(false);
@@ -297,141 +306,192 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <PageHeader :description="t('sessions.everyFinishedTaskLeavesTraceable')" />
+  <div :class="{ workbench: wide }">
+    <div class="workbench__list">
+      <PageHeader :description="t('sessions.everyFinishedTaskLeavesTraceable')" />
 
-  <PageToolbar>
-    <UiUnderlineNav v-model="tab" :items="tabs" :label="t('sessions.workHistoryTabs')" id-prefix="sessions" />
-    <form v-if="tab === 'sessions'" class="sessions-search" role="search" @submit.prevent="reloadNow">
-      <UiTextInput
-        v-model="searchTerm"
-        class="sessions-search__input"
-        type="search"
-        :icon="Search"
-        :label="t('sessions.searchWorkHistory')"
-        :placeholder="t('common.searchTitleSummaryOrEvent')"
-      />
-    </form>
-  </PageToolbar>
-
-  <UiFlash v-if="sessionFilterError && tab === 'sessions'" tone="danger">{{ sessionFilterError }}</UiFlash>
-  <UiFlash v-else-if="sessionsError && tab === 'sessions'" tone="danger" data-testid="sessions-error">
-    {{ sessionsError }}
-    <template #actions
-      ><UiButton size="sm" @click="retrySessions">{{ t("common.retry") }}</UiButton></template
-    >
-  </UiFlash>
-  <UiFlash
-    v-else-if="sessionsSkippedRecords > 0 && tab === 'sessions'"
-    tone="attention"
-    data-testid="sessions-search-incomplete"
-  >
-    {{ t("common.searchSkippedRecords", { count: sessionsSkippedRecords }) }}
-  </UiFlash>
-
-  <section
-    v-if="tab === 'sessions'"
-    id="sessions-panel-sessions"
-    role="tabpanel"
-    aria-labelledby="sessions-tab-sessions"
-  >
-    <UiBox sticky-header>
-      <template #header>
-        <UiBoxTitle :icon="ListChecks" :title="sessionsLoaded ? `${sessionPageInfo.total} Sessions` : 'Sessions'">
-          <span v-if="sessionPageInfo.total" class="sessions__range">{{
-            t("sessions.showing", { from: sessionPageInfo.from, to: sessionPageInfo.to })
-          }}</span>
-        </UiBoxTitle>
-        <div class="sessions__filters">
-          <ProjectFilterMenu v-model="selectedProjectId" :header="t('common.filterProject')" align="end" scope="all" />
-          <UiActionMenu
-            v-if="agentOptions.length > 0"
-            v-model="selectedAgent"
-            :label="t('common.agent')"
-            :header="t('common.filterAgent')"
-            default-value=""
-            align="end"
-            :items="agentItems"
+      <PageToolbar>
+        <UiUnderlineNav v-model="tab" :items="tabs" :label="t('sessions.workHistoryTabs')" id-prefix="sessions" />
+        <form v-if="tab === 'sessions'" class="sessions-search" role="search" @submit.prevent="reloadNow">
+          <UiTextInput
+            v-model="searchTerm"
+            class="sessions-search__input"
+            type="search"
+            :icon="Search"
+            :label="t('sessions.searchWorkHistory')"
+            :placeholder="t('common.searchTitleSummaryOrEvent')"
           />
-          <UiDateRangeMenu v-model="dateRange" />
-          <UiActionMenu
-            v-model="voidedFilter"
-            :label="t('common.void')"
-            :header="t('sessions.voidedSessions')"
-            default-value="exclude"
-            align="end"
-            :items="voidedFilterOptions"
-          />
-        </div>
-      </template>
+        </form>
+      </PageToolbar>
 
-      <UiFilterChips :chips="sessionFilterChips" clearable @remove="removeSessionFilter" @clear="clearSessionFilters" />
-      <UiSkeleton v-if="sessionsLoading && !sessionsLoaded" :count="5" :label="t('sessions.loadingWorkHistory')" />
-      <UiEmptyState
-        v-else-if="sessionsLoaded && sessions.length === 0"
-        :icon="ListChecks"
-        :title="hasSessionFilters ? t('sessions.noSessionsMatchTheFilters') : t('common.noWorkRecordsYet')"
-        :description="
-          hasSessionFilters ? t('common.adjustTheSearchOrFilters') : t('sessions.sessionsCompletedInTrackedProjects')
-        "
-      >
-        <template v-if="hasSessionFilters" #action
-          ><UiButton @click="clearSessionFilters">{{ t("common.clearFilters") }}</UiButton></template
+      <UiFlash v-if="sessionFilterError && tab === 'sessions'" tone="danger">{{ sessionFilterError }}</UiFlash>
+      <UiFlash v-else-if="sessionsError && tab === 'sessions'" tone="danger" data-testid="sessions-error">
+        {{ sessionsError }}
+        <template #actions
+          ><UiButton size="sm" @click="retrySessions">{{ t("common.retry") }}</UiButton></template
         >
-      </UiEmptyState>
-      <VirtualList
-        v-else-if="sessions.length > 0"
-        :items="sessions"
-        :item-key="(item) => item.id"
-        :enabled="!narrow"
-        :fit-viewport="!narrow"
-        :fit-viewport-to-panel="!narrow"
-        :fill-available-space="!narrow"
-        :label="t('sessions.workHistoryList')"
+      </UiFlash>
+      <UiFlash
+        v-else-if="sessionsSkippedRecords > 0 && tab === 'sessions'"
+        tone="attention"
+        data-testid="sessions-search-incomplete"
       >
-        <template #default="{ item, index }">
-          <UiGroupLabel v-if="dayGroupAt(index)" :summary="daySummaryOf(item)">{{ dayGroupAt(index) }}</UiGroupLabel>
-          <SessionRow
-            :session="item"
-            timeline
-            :highlight="sessionsAppliedScope?.q"
-            :created-knowledge="sessionsCreatedKnowledge[item.id]"
-            @open="openSession"
-          />
-        </template>
-      </VirtualList>
+        {{ t("common.searchSkippedRecords", { count: sessionsSkippedRecords }) }}
+      </UiFlash>
 
-      <template v-if="sessionsLoaded && sessionPageInfo.total > 0" #footer>
-        <UiPagination
-          v-model:page-size="sessionPageSize"
-          :page-info="sessionPageInfo"
-          :size-label="t('sessions.workHistoryPerPage')"
-          @page="sessionPage = $event"
+      <section
+        v-if="tab === 'sessions'"
+        id="sessions-panel-sessions"
+        role="tabpanel"
+        aria-labelledby="sessions-tab-sessions"
+      >
+        <UiBox sticky-header>
+          <template #header>
+            <UiBoxTitle :icon="ListChecks" :title="sessionsLoaded ? `${sessionPageInfo.total} Sessions` : 'Sessions'">
+              <span v-if="sessionPageInfo.total" class="sessions__range">{{
+                t("sessions.showing", { from: sessionPageInfo.from, to: sessionPageInfo.to })
+              }}</span>
+            </UiBoxTitle>
+            <div class="sessions__filters">
+              <ProjectFilterMenu
+                v-model="selectedProjectId"
+                :header="t('common.filterProject')"
+                align="end"
+                scope="all"
+              />
+              <UiActionMenu
+                v-if="agentOptions.length > 0"
+                v-model="selectedAgent"
+                :label="t('common.agent')"
+                :header="t('common.filterAgent')"
+                default-value=""
+                align="end"
+                :items="agentItems"
+              />
+              <UiDateRangeMenu v-model="dateRange" />
+              <UiActionMenu
+                v-model="voidedFilter"
+                :label="t('common.void')"
+                :header="t('sessions.voidedSessions')"
+                default-value="exclude"
+                align="end"
+                :items="voidedFilterOptions"
+              />
+            </div>
+          </template>
+
+          <UiFilterChips
+            :chips="sessionFilterChips"
+            clearable
+            @remove="removeSessionFilter"
+            @clear="clearSessionFilters"
+          />
+          <UiSkeleton v-if="sessionsLoading && !sessionsLoaded" :count="5" :label="t('sessions.loadingWorkHistory')" />
+          <UiEmptyState
+            v-else-if="sessionsLoaded && sessions.length === 0"
+            :icon="ListChecks"
+            :title="hasSessionFilters ? t('sessions.noSessionsMatchTheFilters') : t('common.noWorkRecordsYet')"
+            :description="
+              hasSessionFilters
+                ? t('common.adjustTheSearchOrFilters')
+                : t('sessions.sessionsCompletedInTrackedProjects')
+            "
+          >
+            <template v-if="hasSessionFilters" #action
+              ><UiButton @click="clearSessionFilters">{{ t("common.clearFilters") }}</UiButton></template
+            >
+          </UiEmptyState>
+          <VirtualList
+            v-else-if="sessions.length > 0"
+            :items="sessions"
+            :item-key="(item) => item.id"
+            :enabled="!narrow"
+            :fit-viewport="!narrow"
+            :fit-viewport-to-panel="!narrow"
+            :fill-available-space="!narrow"
+            :label="t('sessions.workHistoryList')"
+          >
+            <template #default="{ item, index }">
+              <UiGroupLabel v-if="dayGroupAt(index)" :summary="daySummaryOf(item)">{{
+                dayGroupAt(index)
+              }}</UiGroupLabel>
+              <SessionRow
+                :session="item"
+                timeline
+                :selected="selectedDetail?.session.id === item.id"
+                :highlight="sessionsAppliedScope?.q"
+                :created-knowledge="sessionsCreatedKnowledge[item.id]"
+                @open="openSession"
+              />
+            </template>
+          </VirtualList>
+
+          <template v-if="sessionsLoaded && sessionPageInfo.total > 0" #footer>
+            <UiPagination
+              v-model:page-size="sessionPageSize"
+              :page-info="sessionPageInfo"
+              :size-label="t('sessions.workHistoryPerPage')"
+              @page="sessionPage = $event"
+            />
+          </template>
+        </UiBox>
+      </section>
+      <section v-else id="sessions-panel-outstanding" role="tabpanel" aria-labelledby="sessions-tab-outstanding">
+        <OutstandingItemsBox
+          v-model:project-id="outstandingProjectId"
+          v-model:status="outstandingStatus"
+          v-model:page="outstandingPage"
+          v-model:page-size="outstandingPageSize"
+          v-model:from="outstandingFrom"
+          v-model:to="outstandingTo"
+          v-model:closed-filter="outstandingClosedFilter"
+          :items="outstandingItems"
+          :page-info="outstandingPageInfo"
+          :loading="outstandingLoading"
+          :loaded="outstandingLoaded"
+          :error="outstandingError"
+          @retry="reloadOutstandingItems"
+          @open-session="openSessionDetail"
+          @show-sessions="tab = 'sessions'"
         />
-      </template>
-    </UiBox>
-  </section>
-  <section v-else id="sessions-panel-outstanding" role="tabpanel" aria-labelledby="sessions-tab-outstanding">
-    <OutstandingItemsBox
-      v-model:project-id="outstandingProjectId"
-      v-model:status="outstandingStatus"
-      v-model:page="outstandingPage"
-      v-model:page-size="outstandingPageSize"
-      v-model:from="outstandingFrom"
-      v-model:to="outstandingTo"
-      v-model:closed-filter="outstandingClosedFilter"
-      :items="outstandingItems"
-      :page-info="outstandingPageInfo"
-      :loading="outstandingLoading"
-      :loaded="outstandingLoaded"
-      :error="outstandingError"
-      @retry="reloadOutstandingItems"
-      @open-session="openSessionDetail"
-      @show-sessions="tab = 'sessions'"
-    />
-  </section>
+      </section>
+    </div>
+    <div v-if="wide" ref="reader" class="workbench__reader">
+      <UiEmptyState
+        v-if="!selectedDetail"
+        :icon="PanelRight"
+        :title="t('sessions.chooseASession')"
+        :description="t('sessions.chooseASessionHint')"
+      />
+    </div>
+  </div>
 </template>
 
 <style scoped>
+.workbench {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: clamp(320px, 28vw, 400px) minmax(0, 1fr);
+  height: 100%;
+}
+
+.workbench > .workbench__list {
+  container: list / inline-size;
+  padding: var(--space-4) var(--space-4) 0;
+  overflow-y: auto;
+}
+
+.workbench__reader {
+  min-width: 0;
+  background: var(--bg-surface);
+}
+
+@media (min-width: 1600px) {
+  .workbench {
+    grid-template-columns: clamp(400px, 24vw, 520px) minmax(0, 1fr);
+  }
+}
+
 .sessions-search {
   display: flex;
   flex: 1;

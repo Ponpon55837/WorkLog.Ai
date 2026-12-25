@@ -1761,6 +1761,8 @@
     "hidePrivateBlock": "Hide {text} in “{field}”"
   },
   "sessions": {
+    "chooseASession": "Choose a Session",
+    "chooseASessionHint": "Pick one from the list and it opens here.",
     "daySummaryAllPassed": "{total} Session · passed|{total} Sessions · all passed",
     "daySummaryFailed": "{total} Session · {failed} failed verification|{total} Sessions · {failed} failed verification",
     "daySummaryPassed": "{total} Sessions · {passed} passed",

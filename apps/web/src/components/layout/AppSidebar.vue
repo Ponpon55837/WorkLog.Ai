@@ -197,7 +197,7 @@ const route = useRoute();
   display: none;
 }
 
-@media (min-width: 640px) and (max-width: 959px) {
+@media (min-width: 640px) and (max-width: 1599px) {
   .app-sidebar {
     width: var(--sidebar-rail-width);
     align-items: center;

@@ -95,4 +95,66 @@ const describedBy = useFieldDescription();
   color: var(--fg-muted);
   pointer-events: none;
 }
+
+/* Browsers without it keep the system list. */
+@supports (appearance: base-select) {
+  .ui-select select,
+  .ui-select select::picker(select) {
+    appearance: base-select;
+  }
+
+  .ui-select select {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .ui-select select::picker-icon {
+    display: none;
+  }
+
+  .ui-select select::picker(select) {
+    box-sizing: border-box;
+    min-width: max(anchor-size(self-inline), 176px);
+    max-width: min(360px, calc(100vw - var(--space-8)));
+    max-height: min(360px, 60dvh);
+    margin: var(--space-1) 0;
+    padding: var(--space-1);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-outer);
+    background: var(--bg-surface);
+    color: var(--fg);
+    box-shadow: var(--shadow-popover);
+    scrollbar-width: thin;
+    animation: wi-drop-in var(--duration-fast) var(--ease-out);
+  }
+
+  .ui-select option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--control-height);
+    padding: 0 var(--space-2) 0 var(--space-3);
+    border-radius: var(--radius);
+    background: transparent;
+  }
+
+  .ui-select option:hover,
+  .ui-select option:focus-visible {
+    outline: none;
+    background: var(--bg-muted);
+  }
+
+  .ui-select option:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  .ui-select option:checked {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .ui-select option::checkmark {
+    order: 1;
+  }
+}
 </style>

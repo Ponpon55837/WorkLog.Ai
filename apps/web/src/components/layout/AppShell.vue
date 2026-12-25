@@ -117,6 +117,16 @@ watch(
   padding-bottom: var(--space-6);
 }
 
+/* A page with a list and a reader fills the window; its columns scroll, the page does not. */
+.app-shell__content:has(.workbench) {
+  height: 100%;
+  padding: 0;
+}
+
+.app-shell__content:has(.workbench) > :deep(.page-view) {
+  height: 100%;
+}
+
 @media (max-width: 959px) {
   .app-shell__content {
     padding: var(--space-6) var(--space-6) var(--space-12);

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Ban, ChevronDown, ChevronUp, ClipboardCopy, FileDiff, FolderGit2, Link, Pencil } from "lucide-vue-next";
+import { Ban, ChevronDown, ChevronUp, ClipboardCopy, FileDiff, FolderGit2, Link, Link2, Pencil } from "lucide-vue-next";
 import type { SessionDetail } from "@work-intelligence/core";
 import type { VoidTarget } from "../../composables/useRecordVoid";
 import { sessionVerificationVisual } from "../../utils/status";
+import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import UiSidePanelHeader from "../ui/UiSidePanelHeader.vue";
@@ -22,6 +23,7 @@ const emit = defineEmits<{
   voidRecord: [target: VoidTarget];
   copyLink: [];
   copyMarkdown: [];
+  addLink: [session: SessionDetail["session"]];
   close: [];
 }>();
 
@@ -33,6 +35,17 @@ const sessionTarget = computed<VoidTarget>(() => ({
   sessionId: session.value.id,
   title: session.value.title,
 }));
+const moreItems = computed(() => [
+  { value: "link" as const, label: t("session.addLink"), icon: Link2 },
+  ...(session.value.voided
+    ? []
+    : [{ value: "void" as const, label: t("session.voidSession"), icon: Ban, tone: "danger" as const }]),
+]);
+
+function chooseMore(value: "link" | "void"): void {
+  if (value === "link") emit("addLink", session.value);
+  else emit("voidRecord", sessionTarget.value);
+}
 </script>
 
 <template>
@@ -53,15 +66,16 @@ const sessionTarget = computed<VoidTarget>(() => ({
         @click="emit('next')"
       />
       <UiIconButton :icon="Pencil" :label="t('session.editSession')" size="sm" @click="emit('edit', session)" />
-      <UiIconButton
-        v-if="!session.voided"
-        :icon="Ban"
-        :label="t('session.voidSession')"
-        size="sm"
-        @click="emit('voidRecord', sessionTarget)"
-      />
       <UiIconButton :icon="Link" :label="t('session.copyLink')" size="sm" @click="emit('copyLink')" />
       <UiIconButton :icon="ClipboardCopy" :label="t('session.copyMarkdown')" size="sm" @click="emit('copyMarkdown')" />
+      <UiActionMenu
+        :label="t('knowledge.more')"
+        :items="moreItems"
+        align="end"
+        size="sm"
+        icon-only
+        @select="chooseMore"
+      />
     </template>
     <div class="session-panel__labels">
       <StatusLabel :status="verification" />

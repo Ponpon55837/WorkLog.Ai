@@ -1761,6 +1761,8 @@
     "hidePrivateBlock": "遮蔽「{field}」中的 {text}"
   },
   "sessions": {
+    "chooseASession": "選一筆工作",
+    "chooseASessionHint": "左邊選一筆，內容會在這裡打開。",
     "daySummaryAllPassed": "{total} 筆 · 全部通過",
     "daySummaryFailed": "{total} 筆 · {failed} 筆驗證失敗",
     "daySummaryPassed": "{total} 筆 · {passed} 筆通過",

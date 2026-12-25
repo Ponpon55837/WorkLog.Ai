@@ -26,6 +26,7 @@ const props = withDefaults(
     timeline?: boolean;
     createdKnowledge?: number;
     highlight?: string;
+    selected?: boolean;
   }>(),
   { showSummary: true, timeline: false, createdKnowledge: 0, highlight: "" },
 );
@@ -55,6 +56,7 @@ function fieldLabel(field: MatchedField): string {
   <UiBoxRow
     :class="{ 'session-row--timeline': timeline }"
     clickable
+    :selected="selected"
     data-testid="session-row"
     @select="emit('open', session)"
   >
