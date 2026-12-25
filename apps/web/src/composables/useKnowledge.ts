@@ -233,9 +233,10 @@ async function setKnowledgeStatus(item: KnowledgeRecord, status: KnowledgeStatus
   useToast().showToast(status === "archived" ? t("knowledge.knowledgeArchived") : t("knowledge.knowledgeRestored"));
 }
 
-async function confirmKnowledge(item: KnowledgeRecord): Promise<void> {
-  if (!(await patchKnowledge(item, { confirm: true }))) return;
+async function confirmKnowledge(item: KnowledgeRecord): Promise<boolean> {
+  if (!(await patchKnowledge(item, { confirm: true }))) return false;
   useToast().showToast(t("knowledge.confirmedThatThisKnowledgeStill"));
+  return true;
 }
 
 async function setKnowledgeConvention(item: KnowledgeRecord, confirmed: boolean): Promise<void> {
