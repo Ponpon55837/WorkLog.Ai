@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { Hotspot } from "@work-intelligence/core";
 import { formatDate, formatMonthDay } from "../../utils/format";
-import { verificationStatus } from "../../utils/status";
+import { shownVerificationStatus } from "../../utils/status";
 import UiButton from "../ui/UiButton.vue";
+import ChangeMark from "./ChangeMark.vue";
 import { t } from "../../i18n";
 
 /** The latest Sessions that changed it, and the way to all of them when it is one file. */
@@ -16,14 +17,17 @@ const emit = defineEmits<{ "open-session": [sessionId: string]; "all-sessions": 
     <ul>
       <li v-for="session in item.recentSessions" :key="session.id">
         <component
-          :is="verificationStatus[session.verificationStatus].icon"
+          :is="shownVerificationStatus[session.verificationStatus].icon"
           :size="16"
-          :class="`hotspot-recent__tone--${verificationStatus[session.verificationStatus].tone}`"
+          :class="`hotspot-recent__tone--${shownVerificationStatus[session.verificationStatus].tone}`"
           aria-hidden="true"
         />
         <span class="hotspot-recent__body">
           <UiButton variant="link" @click="emit('open-session', session.id)">{{ session.title }}</UiButton>
-          <span class="hotspot-recent__meta">{{ verificationStatus[session.verificationStatus].label }}</span>
+          <span class="hotspot-recent__meta"
+            ><ChangeMark v-if="session.change" :status="session.change" />
+            {{ shownVerificationStatus[session.verificationStatus].label }}</span
+          >
         </span>
         <time class="hotspot-recent__meta" :datetime="session.completedAt" :title="formatDate(session.completedAt)">{{
           formatMonthDay(session.completedAt)
