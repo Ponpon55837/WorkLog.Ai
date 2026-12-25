@@ -244,6 +244,62 @@ describe("the relevant lists of a context", () => {
   });
 });
 
+describe("the omissions of a recall and a search", () => {
+  it.each([
+    ["15 Sessions and 12 Knowledge", 15, 12, {}],
+    ["30 Sessions and 12 Knowledge", 30, 12, {}],
+    ["12 Sessions under 30 stronger Knowledge", 12, 30, { weakSessions: true }],
+  ])("count the rest and the types read reaches it: %s", (_, sessions, knowledge, options) => {
+    const made = seeded(sessions, knowledge, options);
+    const recall = made.store.recall({ q: TASK, projectRoot: made.root });
+    if (recall.outcome !== "recall") throw new Error(recall.outcome);
+    for (const [type, section, total] of [
+      ["session", "sessions", sessions],
+      ["knowledge", "knowledge", knowledge],
+    ] as const) {
+      const shown = recall.hits.filter((hit) => hit.type === type).map((hit) => hit.id);
+      const omission = recall.omitted?.find((candidate) => candidate.section === section);
+      expect(shown.length + (omission?.count ?? 0)).toBe(total);
+      if (omission) expect(omission.readWith).toBe(readWith(type));
+
+      const typed = made.store.recall({ q: TASK, projectRoot: made.root, types: [type], limit: 30 });
+      if (typed.outcome !== "recall") throw new Error(typed.outcome);
+      expect(typed.hits.every((hit) => hit.type === type)).toBe(true);
+      expect(typed.hits).toHaveLength(total);
+      expect(typed.omitted).toBeUndefined();
+    }
+
+    const search = made.store.searchForAgent(TASK, made.root);
+    if (search.outcome !== "search") throw new Error(search.outcome);
+    expect(search.hits.length + (search.omitted?.[0]?.count ?? 0)).toBe(sessions);
+    expect(search.omitted?.map(({ section }) => section) ?? []).toEqual(sessions > 20 ? ["sessions"] : []);
+  });
+
+  it("counts as high only the left-out matches that hold half of the query or more", () => {
+    const made = world();
+    const { root } = made.addProject("high");
+    for (let index = 0; index < 8; index += 1) made.session(root, `Kiln glaze crawling ${index}`);
+    for (let index = 0; index < 5; index += 1) made.session(root, `Kiln bench ${index}`);
+    indexSearch(made.store.databaseHandle);
+    const recall = made.store.recall({ q: TASK, projectRoot: root, limit: 1 });
+
+    expect(recall.outcome === "recall" && recall.omitted?.[0]).toMatchObject({ count: 12, high: 7 });
+  });
+
+  it("says the count is approximate when query words were cut", () => {
+    const made = world();
+    const { root } = made.addProject("terms");
+    for (let index = 0; index < 9; index += 1) {
+      made.session(root, Array.from({ length: 20 }, (_, word) => `word${word}`).join(" "));
+    }
+    indexSearch(made.store.databaseHandle);
+    const q = Array.from({ length: 34 }, (_, index) => `word${index}`).join(" ");
+    const recall = made.store.recall({ q, projectRoot: root, limit: 1 });
+
+    expect(recall.outcome === "recall" && recall.omitted?.[0]).toMatchObject({ count: 8, approximate: true });
+  });
+});
+
 function random(seed: number) {
   let state = seed >>> 0;
   return () => {
@@ -366,6 +422,22 @@ describe("the omissions of a context over random histories", () => {
           expect(context.relevant!.knowledgeHint !== undefined, `${label} hint`).toBe(
             matching("knowledge").length === 0,
           );
+          if (!focus.linkedSessionIds) {
+            const recall = made.store.recall({ q: focus.task!, ...(root ? { projectRoot: root } : {}), limit: 6 });
+            const search = made.store.searchForAgent(focus.task!, root);
+            if (recall.outcome !== "recall" || search.outcome !== "search") throw new Error("Expected reads.");
+            for (const [type, section] of [
+              ["session", "sessions"],
+              ["knowledge", "knowledge"],
+            ] as const) {
+              const shown = recall.hits.filter((hit) => hit.type === type).length;
+              const count = recall.omitted?.find((entry) => entry.section === section)?.count ?? 0;
+              expect(shown + count, `${label} recall ${type}`).toBe(matching(type).length);
+            }
+            expect(search.hits.length + (search.omitted?.[0]?.count ?? 0), `${label} search`).toBe(
+              matching("session").length,
+            );
+          }
           const block = context.conventions ? `,"conventions":${JSON.stringify(context.conventions)}`.length : 0;
           if (JSON.stringify(context).length > BUDGET + block) {
             expect(

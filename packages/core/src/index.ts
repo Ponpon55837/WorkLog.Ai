@@ -4051,6 +4051,8 @@ export interface RecallResult {
   knowledgeConfidence: RecallConfidence;
   termHits?: RecallTermHits[];
   termHitsTruncated?: true;
+  /** The matches the limit left out, one entry per type. */
+  omitted?: ContextOmission[];
   /** Partial when a scan window or budget left records unread; `confidence: "none"` then means "nothing in what was read". */
   completeness: Completeness;
 }
@@ -4070,6 +4072,8 @@ export interface RecallInput extends DateRange {
   paths?: string[];
   projectRoot?: string;
   limit?: number;
+  /** Only records of these types; both without it. */
+  types?: Array<"session" | "knowledge">;
 }
 
 export const OUTSTANDING_CLEANUP_REQUEST_STATUSES = ["pending", "awaiting_review", "completed", "cancelled"] as const;
@@ -4912,6 +4916,8 @@ export interface SearchQueryResult {
   termHits?: RecallTermHits[];
   termHitsTruncated?: true;
   warnings?: string[];
+  /** The matches the limit left out. */
+  omitted?: ContextOmission[];
   /** As a recall's: `pending` with no hits while the search index cannot be read. */
   completeness: Completeness;
 }
