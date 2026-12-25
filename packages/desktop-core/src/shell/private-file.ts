@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { open, rename, rm } from "node:fs/promises";
 import path from "node:path";
+import { renameWithRetry } from "@work-intelligence/shared";
 
 const OWNER_ONLY_MODE = 0o600;
 
@@ -15,7 +16,7 @@ export async function writePrivateFile(target: string, bytes: Uint8Array): Promi
     } finally {
       await handle.close();
     }
-    await rename(temporary, target);
+    await renameWithRetry(temporary, target, { rename });
   } catch (error) {
     try {
       await rm(temporary, { force: true });

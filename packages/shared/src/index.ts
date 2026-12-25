@@ -1,6 +1,7 @@
 import { localTimeZone, sliceWholeCharacters } from "@work-intelligence/core";
 import { readEnginesNode } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
 export * from "./backup-name.js";
+export * from "./rename-retry.js";
 export { boundedEditDistance } from "./edit-distance.js";
 export { portFailureCode, type PortFailureCode } from "./port-failure.js";
 export { commandName, STANDALONE_COMMAND_NAME } from "./command-name.js";

@@ -23,6 +23,7 @@ import {
   type LeaseObservation,
 } from "./lease.js";
 import { isRuntimeId } from "./manifest.js";
+import { renameWithRetry } from "@work-intelligence/shared";
 
 export type RuntimeDeferralReason =
   | "retired-recently"
@@ -94,7 +95,7 @@ export const REAL_COLLECTION_DEPS: RuntimeCollectionDeps = {
   monotonic: () => performance.now(),
   // An unref'd timer: a collection waiting on a silent lease never keeps the App from quitting.
   sleep: (milliseconds) => delay(milliseconds, undefined, { ref: false }),
-  rename: (from, to) => fs.rename(from, to),
+  rename: (from, to) => renameWithRetry(from, to),
   caseInsensitiveIds: IDS_CASE_INSENSITIVE,
 };
 

@@ -9,7 +9,7 @@ import {
   mcpContractFingerprint,
   SELFTEST_CLIENT_NAME,
 } from "@work-intelligence/shared/mcp-contract-fingerprint";
-import { sliceWholeCharacters } from "@work-intelligence/shared";
+import { renameWithRetry, sliceWholeCharacters } from "@work-intelligence/shared";
 
 export interface AgentObservation {
   clientName: string;
@@ -144,12 +144,17 @@ export class AgentObservationRecorder {
     const temporary = `${target}.${process.pid}.tmp`;
     await mkdir(directory, { recursive: true });
     try {
-      const first = mergedContent(await readAgentObservations(directory), observation);
-      await writeFile(temporary, first, { mode: 0o600 });
-      // Read again right before the rename, so an entry another process added while this one was writing is kept.
-      const latest = mergedContent(await readAgentObservations(directory), observation);
-      if (latest !== first) await writeFile(temporary, latest, { mode: 0o600 });
-      await rename(temporary, target);
+      let written = mergedContent(await readAgentObservations(directory), observation);
+      await writeFile(temporary, written, { mode: 0o600 });
+      // Read again right before every attempt, so an entry another process added while this one was writing, or while
+      // it waited out a lock, is kept.
+      await renameWithRetry(temporary, target, {
+        rename: async (from, to) => {
+          const latest = mergedContent(await readAgentObservations(directory), observation);
+          if (latest !== written) await writeFile(temporary, (written = latest), { mode: 0o600 });
+          await rename(from, to);
+        },
+      });
     } catch (error) {
       await rm(temporary, { force: true });
       throw error;
