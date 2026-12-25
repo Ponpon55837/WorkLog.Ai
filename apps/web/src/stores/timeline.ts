@@ -57,7 +57,7 @@ export const useTimelineStore = defineStore("timeline", () => {
     query: ({ signal }) => useApi().client.getTimeline({ ...scope(), limit: TIMELINE_PAGE }, signal),
   });
   const firstPage = computed(() => (query.data.value?.outcome === "timeline" ? query.data.value : null));
-  // The server's change event invalidates the first page; its new data starts the pages over (the live contract).
+  // The server's change event invalidates the first page; the later pages are read again after it (the live contract).
   const laterPages = useCursorPages<TimelineRow>({
     key: () => [...queryKeys.views.timeline, scope()],
     firstPage: () => (firstPage.value ? rowsOf(firstPage.value) : undefined),
