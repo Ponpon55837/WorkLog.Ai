@@ -10,9 +10,10 @@ import {
 import { setupMessages } from "@work-intelligence/desktop-core/shell/setup-i18n";
 import { backendTone, databaseLabel, label, ownerTone } from "./badge.js";
 import type { ViewContext } from "./context.js";
-import { candidatesCard, databaseCard, databasePath, restoreCard } from "./data-view.js";
-import { actions, button, cardBody, element, facts, hint, section } from "./dom.js";
+import { candidatesCard, databaseCard, databasePath, dataMenu, restoreCard, restoreMenu } from "./data-view.js";
+import { actions, button, element, facts, hint, section } from "./dom.js";
 import { legacyBlock } from "./legacy-block.js";
+import { pageBar } from "./page-bar.js";
 import {
   startupFallbackMessages,
   startupFallbackText,
@@ -108,7 +109,12 @@ function serviceCard(ctx: ViewContext, blocking: boolean): HTMLElement {
       ]),
     ]);
   }
-  const retry = state.actions
+  return section(messages.repairServiceHeading, facts(...rows));
+}
+
+function startButtons(ctx: ViewContext): HTMLButtonElement[] {
+  const { state, messages } = ctx;
+  return state.actions
     .filter((action) => action.id === "retry-start" || action.id === "start-anyway")
     .map((action) =>
       button(
@@ -116,13 +122,10 @@ function serviceCard(ctx: ViewContext, blocking: boolean): HTMLElement {
         action.id,
         action.enabled && !ctx.busy,
         () => ctx.act.perform(action.id),
-        // While the database waits for an update, the update button on the database card is the main one.
-        action.id !== "retry-start" || retryIsPrimary(state),
+        // One main button: while the database waits for an update it is the update button on the database card.
+        action.id === "retry-start" && retryIsPrimary(state),
       ),
     );
-  const card = section(messages.repairServiceHeading, facts(...rows));
-  if (retry.length > 0) cardBody(card).append(actions(...retry));
-  return card;
 }
 
 function errorsCard(ctx: ViewContext): HTMLElement {
@@ -160,20 +163,29 @@ function fallbackCard(state: RepairState): HTMLElement {
 export function statusPanel(ctx: ViewContext): Node[] {
   const { state, messages } = ctx;
   const finished = [...(ctx.setupFinished ? [setupFinishedCard(ctx)] : []), ...recoveryCards(ctx)];
-  if (state.recovered) return [...finished, recoveredCard(state, state.recovered, messages)];
+  const title = messages.tabLabels.status;
+  if (state.recovered) {
+    return [pageBar(title, messages.moreActions, []), ...finished, recoveredCard(state, state.recovered, messages)];
+  }
   const blocking = isBlockingDatabase(state);
-  const blocks: Node[] = [...finished, ...legacyCards(ctx)];
+  const more = blocking ? [...dataMenu(ctx), ...restoreMenu(ctx)] : [];
+  const blocks: Node[] = [
+    pageBar(title, messages.moreActions, startButtons(ctx), more),
+    ...finished,
+    ...legacyCards(ctx),
+  ];
   if (state.owner === "NEEDS_REPAIR") {
     blocks.push(element("p", { className: "flash flash--danger", text: messages.repairIntro }));
   }
   if (state.fallback) blocks.push(fallbackCard(state));
   blocks.push(serviceCard(ctx, blocking));
   if (blocking) {
-    blocks.push(databaseCard(ctx), restoreCard(ctx));
     const candidates = candidatesCard(ctx);
-    if (candidates) blocks.push(candidates);
+    // Why it failed comes before the two lists, which can be long.
+    blocks.push(databaseCard(ctx), errorsCard(ctx), ...(candidates ? [candidates] : []), restoreCard(ctx));
+    return blocks;
   }
-  if (state.maintenance && !blocking) blocks.push(maintenanceSummary(state.locale, state.maintenance));
+  if (state.maintenance) blocks.push(maintenanceSummary(state.locale, state.maintenance));
   blocks.push(errorsCard(ctx));
   return blocks;
 }
