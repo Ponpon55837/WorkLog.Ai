@@ -17,6 +17,7 @@ function report(inProgress: WorkReport["inProgress"]): WorkReport {
       passedWithGaps: 0,
       verification: { passed: 0, failed: 0, in_progress: 0, not_run: 0, not_supplied: 0 },
     },
+    sessions: [],
     completedWork: [],
     spanning: { startedEarlier: [], continuedLater: [], updatedInPeriod: [] },
     inProgress,
