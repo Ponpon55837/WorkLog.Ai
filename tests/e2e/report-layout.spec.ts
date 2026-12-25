@@ -175,6 +175,12 @@ test("a record written elsewhere keeps the page, the open Session and the readin
   await rows.nth(2).getByRole("button").first().click();
   const session = page.locator(".ui-side-panel");
   await expect(session.getByRole("heading", { level: 2, name: title!.trim() })).toBeVisible();
+  // F gives an opened record the whole page too, and Esc leaves the full page before closing it.
+  const beside = (await session.boundingBox())!.width;
+  await page.keyboard.press("f");
+  await expect.poll(async () => (await session.boundingBox())!.width).toBeGreaterThan(beside + 200);
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await session.boundingBox())!.width).toBe(beside);
   const again = page.waitForResponse((response) => response.url().includes("/api/sessions?"));
   await finalize(request, `layout-later-${Date.now()}`, "Fictional later record", `${DATE}T12:00:01Z`);
   await announceChange(page);
