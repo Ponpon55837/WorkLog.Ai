@@ -7,8 +7,14 @@ import { formatCalendar, localDate, toDateInputValue, weekdayLabel } from "../..
 import { weekDates } from "../../utils/today";
 import { t } from "../../i18n";
 
-/** One Monday-to-Sunday week of finished Sessions, from the activity read; a day opens its report. */
-const props = defineProps<{ days: readonly ActivityDay[]; today: string; known: boolean }>();
+/** One Monday-to-Sunday week of finished Sessions, from the activity read; the page says what a day does. */
+const props = defineProps<{
+  days: readonly ActivityDay[];
+  today: string;
+  known: boolean;
+  /** The day the page is narrowed to, if it is one. */
+  selected?: string;
+}>();
 const emit = defineEmits<{ select: [date: string] }>();
 
 // 53 weeks of activity are read, so the strip goes back no further.
@@ -70,11 +76,12 @@ function dayLabel(date: string): string {
         v-for="date in dates"
         :key="date"
         type="button"
-        :class="['today-week__day', { 'is-today': date === today }]"
+        :class="['today-week__day', { 'is-today': date === today, 'is-selected': date === selected }]"
         :disabled="date > today"
         :data-date="date"
         :aria-label="dayName(date)"
         :aria-current="date === today ? 'date' : undefined"
+        :aria-pressed="selected === undefined ? undefined : date === selected"
         :title="dayLabel(date)"
         @click="emit('select', date)"
       >
@@ -154,6 +161,10 @@ function dayLabel(date: string): string {
 
 .today-week__day.is-today {
   background: var(--bg-muted);
+}
+
+.today-week__day.is-selected {
+  background: var(--accent-soft);
 }
 
 .today-week__day:disabled,

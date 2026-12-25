@@ -46,7 +46,6 @@
     "export": "Export",
     "exportJson": "Export JSON",
     "failed": "Failed",
-    "files": "{value} file|{value} files",
     "go": "Go",
     "hotspots": "Hotspots",
     "keepWaiting": "Keep waiting",
@@ -993,7 +992,6 @@
     "markDone": "Mark done",
     "markDoneAction": "Mark done",
     "markNotNeeded": "Mark not needed",
-    "markNotNeededAction": "Mark not needed",
     "markedAsDone": "Marked as done.",
     "markedAsNoLongerNeeded": "Marked as no longer needed.",
     "nextstepsReportedByCompletedSessions": "nextSteps reported by completed Sessions are listed here automatically. Filter by project and update their tracking status.",
@@ -1004,7 +1002,6 @@
     "openItemReopened": "Open item reopened.",
     "openItemsList": "Open items list",
     "openItemsPerPage": "Open items per page",
-    "openSourceSession": "{sourceSessionTitle} · open source Session",
     "reopen": "Reopen",
     "reopenClosedItemsInBulk": "Reopen closed items in bulk",
     "reopenSelected": "Reopen selected",
@@ -1039,8 +1036,6 @@
     "selectAllMatching": "Select all {count} item|Select all {count} items",
     "clearSelection": "Clear selection",
     "undone": "Undid {count} item.|Undid {count} items.",
-    "markDoneItem": "Mark done: {text}",
-    "markNotNeededItem": "Mark not needed: {text}",
     "reopenItem": "Reopen: {text}",
     "openSourceSessionOf": "Open source Session: {text}",
     "openEvidenceOf": "Evidence {value}: {text}",
@@ -1060,7 +1055,12 @@
     "readerPosition": "{index} of {total}",
     "readerSource": "Left by this Session",
     "previousItem": "Previous open item (K)",
-    "nextItem": "Next open item (J)"
+    "nextItem": "Next open item (J)",
+    "readWholeSession": "Read the whole session: {title}",
+    "leftOn": "Left {date}",
+    "notNeededShort": "Not needed",
+    "notDone": "Not done yet",
+    "selectItems": "Select items"
   },
   "palette": {
     "language": "Language: {language}",
@@ -1788,7 +1788,7 @@
     "moreFilters": "More filters",
     "allResults": "All results",
     "daySummaryAllPassed": "{total} Session · passed|{total} Sessions · all passed",
-    "daySummaryFailed": "{total} Session · {failed} failed verification|{total} Sessions · {failed} failed verification",
+    "daySummaryFailed": "{total} Session · {passed} passed, {failed} failed verification|{total} Sessions · {passed} passed, {failed} failed verification",
     "daySummaryPassed": "{total} Sessions · {passed} passed",
     "daySummaryTotal": "{total} Session|{total} Sessions",
     "couldNotLoadWorkHistory": "Could not load the work history.",
@@ -1802,7 +1802,8 @@
     "workHistoryList": "Work history list",
     "workHistoryPerPage": "Work history per page",
     "workHistoryTabs": "Work history tabs",
-    "viewPartiallyVerified": "View the {count} partially verified Session|View the {count} partially verified Sessions"
+    "viewPartiallyVerified": "View the {count} partially verified Session|View the {count} partially verified Sessions",
+    "work": "Work"
   },
   "showcase": {
     "all": "All",
