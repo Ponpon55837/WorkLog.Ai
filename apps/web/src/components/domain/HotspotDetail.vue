@@ -51,10 +51,9 @@ const sentence = computed(() => {
 </template>
 
 <style scoped>
-/* The reading column of the agreed screen: centred, and no wider than its measure. */
+/* The reading column starts at the reader's left edge and is no wider than the agreed measure. */
 .hotspot-detail {
   max-width: 640px;
-  margin-inline: auto;
   display: grid;
   gap: var(--space-3);
   overflow-wrap: anywhere;
