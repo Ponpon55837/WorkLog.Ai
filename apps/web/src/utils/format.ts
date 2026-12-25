@@ -32,6 +32,11 @@ export function formatDate(value: string): string {
   return formatCalendar(new Date(value), { dateStyle: "medium", timeStyle: "short" });
 }
 
+/** The date in digits alone, for the end of a narrow row. */
+export function formatShortDate(value: string): string {
+  return new Intl.DateTimeFormat(intlLocale(), { month: "numeric", day: "numeric" }).format(new Date(value));
+}
+
 export function formatWeekdayTime(value: string): string {
   return new Intl.DateTimeFormat(intlLocale(), {
     month: "numeric",
@@ -218,7 +223,7 @@ export function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-/** "12 分鐘前" / "昨天 18:40" / "9月20日" — pair with a title tooltip carrying formatDate(). */
+/** "12 分鐘前" / "昨天 18:40" / "9 月 20 日" — pair with a title tooltip carrying formatDate(). */
 export function formatRelative(value: string, now = new Date()): string {
   const date = new Date(value);
   const diffMinutes = Math.round((now.getTime() - date.getTime()) / 60_000);
@@ -251,7 +256,6 @@ function dayIndex(date: Date): number {
   return Math.floor(new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() / 86_400_000);
 }
 
-/** Group label for date-grouped lists: 今天 / 昨天 / 9月20日（週六）. */
 export function formatDayGroup(value: string, now: Date): string {
   const date = new Date(value);
   const dayDiff = dayIndex(now) - dayIndex(date);

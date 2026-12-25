@@ -63,9 +63,9 @@ defineExpose({ focus: () => input.value?.focus() });
   min-width: 0;
   height: var(--control-height);
   padding: 0 var(--space-3);
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: var(--radius);
-  background: var(--bg-surface);
+  background: var(--bg-muted);
   color: var(--fg-muted);
   cursor: text;
 }
