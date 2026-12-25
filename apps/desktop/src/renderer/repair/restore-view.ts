@@ -14,7 +14,8 @@ import {
   runSuccessText,
   type RestoreMessages,
 } from "@work-intelligence/desktop-core/shell/restore-i18n";
-import { actions, button, element, facts, hint, path, section } from "./dom.js";
+import { actions, button, element, hint, path, section } from "./dom.js";
+import { iconButton, type MenuAction } from "./page-bar.js";
 
 type ListedOk = Extract<RestoreListResult, { ok: true }>;
 type ListState =
@@ -29,6 +30,8 @@ let answer: { readonly text: string; readonly ok: boolean } | null = null;
 /** The backup whose restore was refused for its location: its id still holds, and the answer offers the way out. */
 let blocked: RestoreBackupView | null = null;
 let working = false;
+/** The backup being restored: only its row says so. */
+let running: RestoreBackupView | null = null;
 
 export interface RestoreViewHost {
   readonly api: RepairApi;
@@ -67,6 +70,7 @@ async function choose(host: RestoreViewHost): Promise<void> {
 async function restore(host: RestoreViewHost, backup: RestoreBackupView): Promise<void> {
   if (working || backup.backupId === undefined) return;
   working = true;
+  running = backup;
   answer = null;
   blocked = null;
   host.rerender();
@@ -74,6 +78,7 @@ async function restore(host: RestoreViewHost, backup: RestoreBackupView): Promis
     .restoreRun(backup.backupId)
     .catch((): RestoreRunResult => ({ ok: false, reason: "failed", dataIntact: true, backendRunning: true }));
   working = false;
+  running = null;
   if (result.ok) answer = { text: runSuccessText(host.text, result), ok: true };
   else {
     answer = {
@@ -127,42 +132,73 @@ function when(host: RestoreViewHost, backup: RestoreBackupView): string {
 
 function backupItem(host: RestoreViewHost, backup: RestoreBackupView, id: string): HTMLElement {
   const { text } = host;
-  const parts: Node[] = [
-    element("div", { className: "candidate-head" }, [
-      element("strong", { text: text.labels[backup.label] }),
-      path(backup.fileName),
-    ]),
-    facts([text.factTime, when(host, backup)], [text.factSize, formatBackupSize(backup.bytes)]),
-  ];
+  const details = [text.labels[backup.label], formatBackupSize(backup.bytes)];
   if (backup.schemaVersion !== null && backup.projects !== null && backup.sessions !== null) {
     const content = formatMessage(text.factContent, {
       projects: String(backup.projects),
       sessions: String(backup.sessions),
     });
-    parts.push(
-      hint(`${formatMessage(text.factVersion, { version: String(backup.schemaVersion) })} · ${content}`, "div"),
-    );
+    details.push(content, formatMessage(text.factVersion, { version: String(backup.schemaVersion) }));
   }
+  const parts: Node[] = [
+    element("strong", { text: when(host, backup) }),
+    hint(details.join(" · "), "div"),
+    path(backup.fileName),
+  ];
   if (backup.problem !== null) {
     const reason = element("p", { className: "warning-text", text: text.problems[backup.problem] });
     reason.dataset.id = `${id}-problem`;
     parts.push(reason);
   } else {
     parts.push(
-      actions(
-        button(
-          working ? text.restoring : text.restore,
-          `${id}-run`,
-          !working && !host.pageBusy && backup.backupId !== undefined,
-          () => void restore(host, backup),
-          true,
-        ),
+      button(
+        running?.backupId === backup.backupId && running !== null ? text.restoring : text.restore,
+        `${id}-run`,
+        !working && !host.pageBusy && backup.backupId !== undefined,
+        () => void restore(host, backup),
       ),
     );
   }
-  const item = element("li", { className: "candidate" }, parts);
+  const item = element("li", { className: "candidate backup" }, parts);
   item.dataset.id = id;
   return item;
+}
+
+function canChoose(host: RestoreViewHost): boolean {
+  return !working && !host.pageBusy && !(listState.kind === "ready" && listState.result.noDatabase === true);
+}
+
+function canReload(): boolean {
+  return !working && listState.kind !== "loading";
+}
+
+export function restoreButtons(host: RestoreViewHost): HTMLButtonElement[] {
+  const { text } = host;
+  return [
+    iconButton(text.refresh, "restore-refresh", "refresh", canReload(), () => void load(host)),
+    button(text.chooseFile, "restore-choose", canChoose(host), () => void choose(host)),
+  ];
+}
+
+/** The same two actions where the page's bar has another main action. */
+export function restoreMenuActions(host: RestoreViewHost): MenuAction[] {
+  const { text } = host;
+  return [
+    {
+      label: text.chooseFile,
+      id: "restore-choose",
+      icon: "restore",
+      enabled: canChoose(host),
+      onClick: () => void choose(host),
+    },
+    {
+      label: text.refresh,
+      id: "restore-refresh",
+      icon: "refresh",
+      enabled: canReload(),
+      onClick: () => void load(host),
+    },
+  ];
 }
 
 /** The card. The first draw asks main for the list; later draws use what is held here. */
@@ -175,6 +211,19 @@ export function restoreSection(host: RestoreViewHost): HTMLElement {
     const warning = element("p", { className: "warning-text", text: text.agentsRunning });
     warning.dataset.id = "restore-agents";
     body.push(warning);
+  }
+  if (answer) {
+    const line = element("p", { className: answer.ok ? "success-text" : "warning-text", text: answer.text });
+    line.dataset.id = "restore-answer";
+    line.setAttribute("role", "status");
+    body.push(line);
+    const offered = blocked;
+    if (offered) {
+      const enabled = !working && !host.pageBusy;
+      body.push(
+        actions(button(text.toLocal, "restore-to-local", enabled, () => void restoreToLocal(host, offered), true)),
+      );
+    }
   }
   if (picked) {
     const list = element("ul", { className: "list" });
@@ -191,28 +240,8 @@ export function restoreSection(host: RestoreViewHost): HTMLElement {
       if (ready.backups.length > 0) {
         const list = element("ul", { className: "list" });
         ready.backups.forEach((backup, index) => list.append(backupItem(host, backup, `restore-item-${index}`)));
-        body.push(element("h3", { className: "card-subhead", text: text.listHeading }), list);
+        body.push(element("h3", { text: text.listHeading }), list);
       }
-    }
-  }
-  const noDatabase = ready?.noDatabase === true;
-  body.push(
-    actions(
-      button(text.chooseFile, "restore-choose", !working && !host.pageBusy && !noDatabase, () => void choose(host)),
-      button(text.refresh, "restore-refresh", !working && listState.kind !== "loading", () => void load(host), "link"),
-    ),
-  );
-  if (answer) {
-    const line = element("p", { className: answer.ok ? "success-text" : "warning-text", text: answer.text });
-    line.dataset.id = "restore-answer";
-    line.setAttribute("role", "status");
-    body.push(line);
-    const offered = blocked;
-    if (offered) {
-      const enabled = !working && !host.pageBusy;
-      body.push(
-        actions(button(text.toLocal, "restore-to-local", enabled, () => void restoreToLocal(host, offered), true)),
-      );
     }
   }
   const card = section(text.heading, ...body);

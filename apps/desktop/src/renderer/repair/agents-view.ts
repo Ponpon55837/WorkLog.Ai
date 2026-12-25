@@ -14,6 +14,7 @@ import { setupMessages, type SetupMessages } from "@work-intelligence/desktop-co
 import { label, type Tone } from "./badge.js";
 import { captureFocus, restoreSnapshot } from "./focus.js";
 import { actions, button, cardBody, checkbox, element, facts, hint, path, section, setLanguage } from "./dom.js";
+import { pageBar, type MenuAction } from "./page-bar.js";
 
 const REFRESH_MS = 5000;
 
@@ -83,12 +84,8 @@ function agentCard(
     body.append(
       hint(formatMessage(message, { path: card.otherDatabase.display })),
       actions(
-        button(
-          text.agentsUseOtherDatabase,
-          `use-database-${card.id}`,
-          !controls.busy,
-          () => controls.useDatabase(card),
-          true,
+        button(text.agentsUseOtherDatabase, `use-database-${card.id}`, !controls.busy, () =>
+          controls.useDatabase(card),
         ),
       ),
       hint(text.agentsKeepCheckout),
@@ -105,8 +102,6 @@ interface PreviewControls {
   /** An Agent has a hand-written registration the App can take over, so a refused plain preview can point at that. */
   readonly adoptInstead: boolean;
   readonly acknowledge: (value: boolean) => void;
-  readonly apply: () => void;
-  readonly discard: () => void;
 }
 
 function previewBlock(
@@ -164,18 +159,6 @@ function previewBlock(
   if (hasUndiffableFile(preview)) {
     content.push(checkbox(shell.agentsAckUndiffable, "ack-undiffable", acknowledged, !busy, controls.acknowledge));
   }
-  content.push(
-    actions(
-      button(
-        removing ? removal.agentsRemoveApply : text.agentsApply,
-        "apply",
-        !busy && canApplyPreview(preview, acknowledged),
-        controls.apply,
-        true,
-      ),
-      button(text.agentsDiscard, "discard", !busy, controls.discard),
-    ),
-  );
   const block = section(removing ? removal.agentsRemovePreviewHeading : text.agentsPreviewHeading, ...content);
   block.id = "agents-preview";
   return block;
@@ -219,7 +202,72 @@ export function mountAgents(app: HTMLElement, say: (text: string) => void, api: 
     }
   }
 
+  /** Two buttons at most: a plan on screen is applied or discarded, otherwise the next plan is drawn up. The rest is in the menu. */
+  function bar(state: AgentsState, text: SetupMessages, busy: boolean, agents: readonly SetupAgentId[]): HTMLElement {
+    const removal = agentRemoveMessages(state.locale);
+    const { moreActions, tabLabels } = shellMessages(state.locale);
+    const { preview } = state;
+    const adoptable = state.cards.some((card) => card.adoptable);
+    const canPreview = !busy && state.launcherReady && agents.length > 0;
+    const previewPlan = (adopt: boolean) => () => void act(() => api.agentsPreview(adopt, agents));
+    const plan: MenuAction = {
+      label: text.agentsPreview,
+      id: "preview",
+      icon: "preview",
+      enabled: canPreview,
+      onClick: previewPlan(false),
+    };
+    const adopt: MenuAction = {
+      label: text.agentsPreviewAdopt,
+      id: "preview-adopt",
+      icon: "preview",
+      enabled: canPreview,
+      onClick: previewPlan(true),
+    };
+    const main = adoptable ? adopt : plan;
+    const more: MenuAction[] = [
+      ...(preview ? [main] : []),
+      ...(adoptable ? [plan] : []),
+      {
+        label: text.agentsSelfTest,
+        id: "self-test",
+        icon: "check",
+        enabled: !busy && state.launcherReady,
+        onClick: () => void act(() => api.agentsSelfTest()),
+      },
+      {
+        label: text.agentsUndo,
+        id: "undo",
+        icon: "undo",
+        enabled: !busy && state.undoAvailable,
+        onClick: () => void act(() => api.agentsUndo()),
+      },
+      {
+        label: removal.agentsRemove,
+        id: "remove",
+        icon: "remove",
+        enabled: !busy,
+        onClick: () => void act(() => api.agentsRemovePreview()),
+        danger: true,
+      },
+    ];
+    const buttons = preview
+      ? [
+          button(text.agentsDiscard, "discard", !busy, () => void act(() => api.agentsDiscard())),
+          button(
+            preview.mode === "uninstall" ? removal.agentsRemoveApply : text.agentsApply,
+            "apply",
+            !busy && canApplyPreview(preview, acknowledged),
+            () => void act(() => api.agentsApply(preview.id, acknowledged)),
+            true,
+          ),
+        ]
+      : [button(main.label, main.id, main.enabled, main.onClick, true)];
+    return pageBar(tabLabels.agent, moreActions, buttons, more);
+  }
+
   function render(state: AgentsState): void {
+    const opened = state.preview !== null && state.preview.id !== previewId;
     if (state.preview?.id !== previewId) {
       previewId = state.preview?.id;
       chosen = new Map();
@@ -234,7 +282,24 @@ export function mountAgents(app: HTMLElement, say: (text: string) => void, api: 
     const focus = captureFocus(app);
     setLanguage(state.locale);
     const busy = state.busy || working;
-    const blocks: Node[] = [element("p", { className: "intro", text: text.agentsIntro })];
+    const blocks: Node[] = [bar(state, text, busy, chosenAgents)];
+    const outcome = resultText(state);
+    if (outcome) blocks.push(element("p", { className: "result", text: outcome }));
+    if (state.preview) {
+      blocks.push(
+        previewBlock(state.preview, text, state.locale, {
+          busy,
+          chosen,
+          acknowledged,
+          adoptInstead: state.cards.some((card) => card.adoptable),
+          acknowledge: (value) => {
+            acknowledged = value;
+            render(state);
+          },
+        }),
+      );
+    }
+    blocks.push(element("p", { className: "intro", text: text.agentsIntro }));
     if (!state.launcherReady) blocks.push(hint(text.agentsLauncherNotReady));
     blocks.push(
       ...state.cards.map((card) =>
@@ -250,70 +315,11 @@ export function mountAgents(app: HTMLElement, say: (text: string) => void, api: 
         }),
       ),
     );
-    const outcome = resultText(state);
-    if (outcome) blocks.push(element("p", { className: "result", text: outcome }));
-    if (state.preview) {
-      blocks.push(
-        previewBlock(state.preview, text, state.locale, {
-          busy,
-          chosen,
-          acknowledged,
-          adoptInstead: state.cards.some((card) => card.adoptable),
-          acknowledge: (value) => {
-            acknowledged = value;
-            render(state);
-          },
-          apply: () => {
-            const id = state.preview?.id;
-            if (id) void act(() => api.agentsApply(id, acknowledged));
-          },
-          discard: () => void act(() => api.agentsDiscard()),
-        }),
-      );
-    }
-    const adoptable = state.cards.some((card) => card.adoptable);
-    blocks.push(
-      section(
-        text.agentsSelfTest,
-        hint(selfTestText(state, text)),
-        actions(
-          button(
-            text.agentsPreview,
-            "preview",
-            !busy && state.launcherReady && chosenAgents.length > 0,
-            () => void act(() => api.agentsPreview(false, chosenAgents)),
-            !adoptable,
-          ),
-          ...(adoptable
-            ? [
-                button(
-                  text.agentsPreviewAdopt,
-                  "preview-adopt",
-                  !busy && state.launcherReady && chosenAgents.length > 0,
-                  () => void act(() => api.agentsPreview(true, chosenAgents)),
-                  true,
-                ),
-              ]
-            : []),
-          button(
-            text.agentsSelfTest,
-            "self-test",
-            !busy && state.launcherReady,
-            () => void act(() => api.agentsSelfTest()),
-          ),
-          button(
-            agentRemoveMessages(state.locale).agentsRemove,
-            "remove",
-            !busy,
-            () => void act(() => api.agentsRemovePreview()),
-          ),
-          button(text.agentsUndo, "undo", !busy && state.undoAvailable, () => void act(() => api.agentsUndo())),
-        ),
-      ),
-    );
+    blocks.push(section(text.agentsSelfTest, hint(selfTestText(state, text))));
     app.replaceChildren(...blocks);
     app.setAttribute("aria-busy", busy ? "true" : "false");
     restoreSnapshot(app, focus);
+    if (opened) app.querySelector("#agents-preview")?.scrollIntoView();
   }
 
   async function refresh(): Promise<void> {

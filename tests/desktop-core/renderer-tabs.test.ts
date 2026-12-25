@@ -13,13 +13,18 @@ describe("the tab strip's keyboard model (WAI-ARIA tabs, automatic activation)",
     expect(tabIndexForKey("ArrowLeft", 0, 5)).toBe(4);
   });
 
+  it("moves the same way with the vertical arrows, the direction the strip is drawn in", () => {
+    expect(tabIndexForKey("ArrowDown", 4, 5)).toBe(0);
+    expect(tabIndexForKey("ArrowUp", 0, 5)).toBe(4);
+  });
+
   it("Home and End go to the ends", () => {
     expect(tabIndexForKey("Home", 3, 5)).toBe(0);
     expect(tabIndexForKey("End", 1, 5)).toBe(4);
   });
 
   it("ignores every other key, and an empty strip", () => {
-    for (const key of ["Enter", " ", "ArrowUp", "ArrowDown", "Tab", "a", "PageDown"]) {
+    for (const key of ["Enter", " ", "Tab", "a", "PageDown"]) {
       expect(tabIndexForKey(key, 1, 5)).toBeNull();
     }
     expect(tabIndexForKey("ArrowRight", 0, 0)).toBeNull();
