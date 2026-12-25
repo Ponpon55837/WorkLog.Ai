@@ -1,19 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import {
-  PhCalendarBlank,
-  PhFolder,
-  PhCornersOut,
-  PhMagnifyingGlassPlus,
-  PhMagnifyingGlassMinus,
-} from "@phosphor-icons/vue";
-import type { TimelineKnowledgeEvent, TimelineKnowledgeEventKind, TimelineSession } from "@work-intelligence/core";
-import { useMediaQuery } from "../../composables/useMediaQuery";
-import { useSessionsStore } from "../../stores/sessions";
-import { useTimelineStore, type TimelineRange } from "../../stores/timeline";
-import { useTodayStore } from "../../stores/today";
-import { formatDate, formatDayGroup, formatTimeOfDay, localDate } from "../../utils/format";
+import { PhCornersOut, PhMagnifyingGlassPlus, PhMagnifyingGlassMinus } from "@phosphor-icons/vue";
+import type { TimelineKnowledgeEvent, TimelineSession } from "@work-intelligence/core";
+import { useTimelineStore } from "../../stores/timeline";
+import { formatDate, formatTimeOfDay } from "../../utils/format";
 import { verificationStatus } from "../../utils/status";
 import {
   DAY_MS,
@@ -27,20 +18,12 @@ import {
   type DayBucket,
   type PackedSpan,
 } from "../../utils/timeline-layout";
-import UiBox from "../ui/UiBox.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
+import { knowledgeEventLabels, type TimelineDayGroup, type TimelineView } from "../../utils/timeline-entries";
 import UiButton from "../ui/UiButton.vue";
-import UiEmptyState from "../ui/UiEmptyState.vue";
-import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
-import UiSegmentedControl from "../ui/UiSegmentedControl.vue";
-import UiSelect from "../ui/UiSelect.vue";
-import UiSkeleton from "../ui/UiSkeleton.vue";
-import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import StatusLabel from "./StatusLabel.vue";
 import { t } from "../../i18n";
 
-type TimelineView = "chart" | "list";
 /** start/end are the drawn extent used for row packing (at least MIN_MARK_PX wide); startTime/completedTime are the recorded times. */
 type SessionBar = TimelineSession & { start: number; end: number; startTime: number; completedTime: number };
 interface Lane {
@@ -54,15 +37,12 @@ interface Lane {
   events: TimelineKnowledgeEvent[];
   longest: number;
 }
-interface ListEntry {
-  key: string;
-  at: string;
-  projectName: string;
-  session?: TimelineSession;
-  event?: TimelineKnowledgeEvent;
-}
-
-const projectId = defineModel<string>("projectId", { required: true });
+const props = defineProps<{
+  view: TimelineView;
+  /** The Sessions and Knowledge events by day, for the table. */
+  groups: readonly TimelineDayGroup[];
+}>();
+const emit = defineEmits<{ "open-session": [sessionId: string] }>();
 
 const DAY = DAY_MS;
 const MIN_DAY_WIDTH = 0.5;
@@ -82,41 +62,9 @@ const MAX_COLUMN_PX = 28;
 /** Single Sessions are drawn only while every lane fits in this many rows; denser zooms stay as day columns. */
 const MAX_DETAIL_ROWS = 10;
 const DETAIL_WIDTHS = [DETAIL_MIN_DAY_WIDTH, 96, 192, 384, 768, MAX_DAY_WIDTH];
-const rangeOptions: { value: TimelineRange; label: string }[] = [
-  { value: "7", label: t("graph.last7Days") },
-  { value: "30", label: t("graph.last30Days") },
-  { value: "90", label: t("graph.last90Days") },
-  { value: "365", label: t("graph.lastYear") },
-];
-const viewOptions: { value: TimelineView; label: string }[] = [
-  { value: "chart", label: t("common.diagram") },
-  { value: "list", label: t("common.list") },
-];
-const eventLabels: Record<TimelineKnowledgeEventKind, string> = {
-  created: t("graph.knowledgeCreated"),
-  confirmed: t("graph.knowledgeConfirmed"),
-  contradicted: t("graph.knowledgeContradicted"),
-  superseded: t("graph.knowledgeSuperseded"),
-};
-
-const timelineStore = useTimelineStore();
-const {
-  range,
-  timeline,
-  timelineSessionTotal,
-  timelineHasMore,
-  timelineCheckedNothing,
-  timelineLoadingMore,
-  timelineMoreError,
-  timelineLoading,
-  timelineError,
-} = storeToRefs(timelineStore);
-const sessionsStore = useSessionsStore();
-const { today } = storeToRefs(useTodayStore());
-const narrow = useMediaQuery("(max-width: 639px)");
+const { timeline } = storeToRefs(useTimelineStore());
 
 const viewport = ref<HTMLElement | null>(null);
-const chosenView = ref<TimelineView>("chart");
 const dayWidth = ref(24);
 const scrollLeft = ref(0);
 const viewportWidth = ref(900);
@@ -125,7 +73,6 @@ const chart = ref<SVGSVGElement | null>(null);
 let resizeObserver: ResizeObserver | undefined;
 let pendingAnchor: number | undefined;
 
-const view = computed<TimelineView>(() => (narrow.value ? "list" : chosenView.value));
 const rangeStart = computed(() => (timeline.value ? Date.parse(`${timeline.value.from}T00:00:00`) : 0));
 const rangeEnd = computed(() => (timeline.value ? Date.parse(`${timeline.value.to}T00:00:00`) + DAY : 0));
 const rangeDays = computed(() => Math.max(1, Math.round((rangeEnd.value - rangeStart.value) / DAY)));
@@ -268,37 +215,6 @@ const arcs = computed(() =>
 const ticks = computed(() =>
   axisTicks(rangeStart.value, rangeEnd.value, dayWidth.value).map((tick) => ({ ...tick, x: xAt(tick.time) })),
 );
-const listGroups = computed(() => {
-  const current = timeline.value;
-  if (!current) return [];
-  const names = new Map(current.projects.map((project) => [project.id, project.name]));
-  const entries: ListEntry[] = [
-    ...current.sessions.map((session) => ({
-      key: `session-${session.id}`,
-      at: session.completedAt,
-      projectName: names.get(session.projectId) ?? "",
-      session,
-    })),
-    ...current.knowledgeEvents.map((event, index) => ({
-      key: `event-${event.knowledgeId}-${event.kind}-${index}`,
-      at: event.at,
-      projectName: names.get(event.projectId) ?? "",
-      event,
-    })),
-  ].sort((left, right) => right.at.localeCompare(left.at));
-  const groups: Array<{ day: string; entries: ListEntry[] }> = [];
-  for (const entry of entries) {
-    const day = formatDayGroup(entry.at, localDate(today.value));
-    if (groups.at(-1)?.day !== day) groups.push({ day, entries: [] });
-    groups.at(-1)!.entries.push(entry);
-  }
-  return groups;
-});
-const isEmpty = computed(
-  () =>
-    Boolean(timeline.value) && timeline.value!.sessions.length === 0 && timeline.value!.knowledgeEvents.length === 0,
-);
-
 /** MIN_MARK_PX expressed as time at a zoom. */
 function markSpanAt(width: number): number {
   return (MIN_MARK_PX / width) * DAY;
@@ -386,7 +302,7 @@ function sessionLabel(session: TimelineSession): string {
 }
 
 function openSession(sessionId: string): void {
-  void sessionsStore.openSessionDetail(sessionId, { failureMessage: t("graph.couldNotLoadTheSessionOnTheTimeline") });
+  emit("open-session", sessionId);
 }
 
 function onScroll(): void {
@@ -436,22 +352,23 @@ function zoomToDay(lane: Lane, day: number): void {
 function fitRange(): void {
   autoFit.value = true;
   const width = viewport.value?.clientWidth ?? 0;
-  if (width <= 0 || !timeline.value || view.value !== "chart") return;
+  if (width <= 0 || !timeline.value || props.view !== "chart") return;
   viewportWidth.value = width;
   dayWidth.value = fitDayWidth.value;
   pendingAnchor = rangeEnd.value;
   void nextTick(applyPendingScroll);
 }
 
-// The graph page keeps the project filter in the URL; the store follows it.
 watch(
-  projectId,
-  (value) => {
-    timelineStore.projectId = value;
-  },
-  { immediate: true },
+  [
+    () => timeline.value?.from,
+    () => timeline.value?.to,
+    () => timeline.value?.projects.map((project) => project.id).join(),
+    () => props.view,
+  ],
+  fitRange,
+  { flush: "post" },
 );
-watch([() => timeline.value?.from, () => timeline.value?.to, projectId, view], fitRange, { flush: "post" });
 // The viewport is created after loading and may reappear after an empty response.
 watch(
   viewport,
@@ -471,7 +388,6 @@ watch(chart, (element, previous) => {
 });
 
 onMounted(() => {
-  timelineStore.setActive(true);
   resizeObserver = new ResizeObserver(() => {
     const width = viewport.value?.clientWidth ?? 0;
     if (width <= 0) return;
@@ -484,243 +400,206 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   resizeObserver?.disconnect();
-  timelineStore.setActive(false);
 });
 </script>
 
 <template>
-  <UiBox class="timeline" sticky-header data-testid="graph-timeline">
-    <template #header>
-      <UiBoxTitle :icon="PhCalendarBlank" :title="t('graph.timeline')" :count="timeline ? timelineSessionTotal : 0" />
-      <div class="timeline__tools">
-        <ProjectFilterSelect :label="t('graph.chooseTimelineProjectScope')" v-model="projectId" :icon="PhFolder" />
-        <UiSelect v-model="range" :options="rangeOptions" size="sm" :label="t('graph.chooseTimelinePeriod')" />
-        <UiSegmentedControl
-          v-if="!narrow"
-          v-model="chosenView"
-          size="sm"
-          :options="viewOptions"
-          :label="t('graph.timelineView')"
-        />
-        <template v-if="view === 'chart'">
-          <UiIconButton
-            :icon="PhMagnifyingGlassMinus"
-            :label="t('graph.zoomOutTimeline')"
-            :disabled="dayWidth <= MIN_DAY_WIDTH"
-            @click="zoomTo(dayWidth / 2)"
-          />
-          <UiIconButton
-            :icon="PhMagnifyingGlassPlus"
-            :label="t('graph.zoomTimeline')"
-            :disabled="dayWidth >= MAX_DAY_WIDTH"
-            @click="zoomTo(dayWidth * 2)"
-          />
-          <UiIconButton :icon="PhCornersOut" :label="t('graph.showWholePeriod')" @click="fitRange" />
-        </template>
-      </div>
-    </template>
-
-    <UiFlash v-if="timelineError" tone="danger">{{ timelineError }}</UiFlash>
-    <UiFlash v-else-if="timelineMoreError" tone="danger">{{ timelineMoreError }}</UiFlash>
-    <UiFlash v-else-if="timelineHasMore" tone="attention" data-testid="timeline-more">
-      {{ timelineCheckedNothing ? t("common.checkedRowsHeldNothing") : t("graph.thisPeriodHasMoreThan") }}
-      <UiButton
-        size="sm"
-        variant="invisible"
-        :disabled="timelineLoadingMore"
-        @click="timelineStore.loadMoreTimeline()"
-        >{{ t("graph.loadOlderTimeline") }}</UiButton
+  <div v-if="timeline" class="timeline">
+    <div v-if="view === 'chart'" class="timeline__tools">
+      <UiIconButton
+        :icon="PhMagnifyingGlassMinus"
+        :label="t('graph.zoomOutTimeline')"
+        :disabled="dayWidth <= MIN_DAY_WIDTH"
+        @click="zoomTo(dayWidth / 2)"
+      />
+      <UiIconButton
+        :icon="PhMagnifyingGlassPlus"
+        :label="t('graph.zoomTimeline')"
+        :disabled="dayWidth >= MAX_DAY_WIDTH"
+        @click="zoomTo(dayWidth * 2)"
+      />
+      <UiIconButton :icon="PhCornersOut" :label="t('graph.showWholePeriod')" @click="fitRange" />
+    </div>
+    <p v-if="view === 'chart'" class="timeline__legend" aria-hidden="true">
+      <span><i class="timeline__swatch timeline__swatch--passed" />{{ t("graph.verificationPassed") }}</span>
+      <span><i class="timeline__swatch timeline__swatch--failed" />{{ t("graph.verificationFailed") }}</span>
+      <span><i class="timeline__swatch timeline__swatch--in_progress" />{{ t("common.inProgress") }}</span>
+      <span><i class="timeline__swatch timeline__swatch--other" />{{ t("graph.notRunOrNotProvided") }}</span>
+      <span><i class="timeline__swatch timeline__swatch--created" />{{ t("graph.legendNewKnowledge") }}</span>
+      <span><i class="timeline__swatch timeline__swatch--confirmed" />{{ t("graph.legendConfirmed") }}</span>
+      <span><i class="timeline__swatch timeline__swatch--open" />{{ t("graph.legendSuperseded") }}</span>
+      <span
+        ><svg class="timeline__cross" viewBox="-6 -6 12 12" aria-hidden="true">
+          <path d="M -4 -4 L 4 4 M 4 -4 L -4 4" /></svg
+        >{{ t("graph.legendContradicted") }}</span
       >
-    </UiFlash>
-    <UiSkeleton v-if="timelineLoading && !timeline" variant="card" :count="2" :label="t('graph.loadingTheTimeline')" />
-    <UiEmptyState
-      v-else-if="isEmpty"
-      :icon="PhCalendarBlank"
-      :title="t('graph.noRecordsInThisPeriod')"
-      :description="t('graph.tryAnotherPeriodOrProject')"
-    />
-
-    <template v-else-if="timeline">
-      <p v-if="view === 'chart'" class="timeline__legend" aria-hidden="true">
-        <span><i class="timeline__swatch timeline__swatch--passed" />{{ t("graph.verificationPassed") }}</span>
-        <span><i class="timeline__swatch timeline__swatch--failed" />{{ t("graph.verificationFailed") }}</span>
-        <span><i class="timeline__swatch timeline__swatch--in_progress" />{{ t("common.inProgress") }}</span>
-        <span><i class="timeline__swatch timeline__swatch--other" />{{ t("graph.notRunOrNotProvided") }}</span>
-        <span><i class="timeline__swatch timeline__swatch--created" />{{ t("graph.legendNewKnowledge") }}</span>
-        <span><i class="timeline__swatch timeline__swatch--confirmed" />{{ t("graph.legendConfirmed") }}</span>
-        <span><i class="timeline__swatch timeline__swatch--open" />{{ t("graph.legendSuperseded") }}</span>
-        <span
-          ><svg class="timeline__cross" viewBox="-6 -6 12 12" aria-hidden="true">
-            <path d="M -4 -4 L 4 4 M 4 -4 L -4 4" /></svg
-          >{{ t("graph.legendContradicted") }}</span
-        >
-        <span class="timeline__reading">{{
-          detailed ? t("graph.arcsSessionLinksDashedRelated") : t("graph.eachBarIsOneDay")
-        }}</span>
-      </p>
-      <div v-show="view === 'chart'" class="timeline__body">
-        <div class="timeline__names" :style="{ height: `${chartHeight}px` }">
-          <div
-            v-for="lane in lanes"
-            :key="lane.id"
-            class="timeline__name"
-            :style="{ top: `${lane.top}px`, height: `${lane.height}px` }"
-          >
-            <strong :title="lane.name">{{ lane.name }}</strong>
-            <span>{{ t("graph.sessions", { sessionCount: lane.count }) }}</span>
-          </div>
-        </div>
+      <span class="timeline__reading">{{
+        detailed ? t("graph.arcsSessionLinksDashedRelated") : t("graph.eachBarIsOneDay")
+      }}</span>
+    </p>
+    <div v-show="view === 'chart'" class="timeline__body">
+      <div class="timeline__names" :style="{ height: `${chartHeight}px` }">
         <div
-          ref="viewport"
-          class="timeline__viewport"
-          tabindex="0"
-          role="region"
-          :aria-label="t('graph.timelineChartScrollsHorizontallyThe')"
-          @scroll.passive="onScroll"
+          v-for="lane in lanes"
+          :key="lane.id"
+          class="timeline__name"
+          :style="{ top: `${lane.top}px`, height: `${lane.height}px` }"
         >
-          <svg ref="chart" :width="chartWidth" :height="chartHeight" class="timeline__chart">
-            <rect
-              v-for="day in renderedWeekends"
-              :key="day"
-              class="timeline__weekend"
-              :x="xAt(day)"
-              :y="axisHeight"
-              :width="dayWidth"
-              :height="chartHeight - axisHeight"
-            />
-            <g class="timeline__axis">
-              <g v-for="tick in ticks" :key="tick.time" :class="{ 'is-minor': !tick.major }">
-                <line :x1="tick.x" :x2="tick.x" :y1="axisHeight - 6" :y2="chartHeight" />
-                <text :x="tick.x + 4" :y="axisHeight - 10">{{ tick.label }}</text>
-              </g>
-            </g>
-            <g v-for="lane in renderedLanes" :key="lane.id">
-              <rect class="timeline__lane" x="0" :y="lane.top" :width="chartWidth" :height="lane.height" />
-              <g
-                v-for="event in lane.events"
-                :key="`${event.knowledgeId}-${event.kind}-${event.at}`"
-                :class="`timeline__marker timeline__marker--${event.kind}`"
-                :transform="`translate(${xAt(Date.parse(event.at))} ${lane.top + laneHeader + markerRow / 2 - 2})`"
-              >
-                <title>
-                  {{
-                    t("graph.knowledgeEventTooltip", {
-                      kind: eventLabels[event.kind],
-                      title: event.title,
-                      date: formatDate(event.at),
-                    })
-                  }}
-                </title>
-                <path v-if="event.kind === 'contradicted'" d="M -4 -4 L 4 4 M 4 -4 L -4 4" />
-                <path v-else d="M 0 -5 L 5 0 L 0 5 L -5 0 Z" />
-              </g>
-              <g
-                v-for="bucket in lane.buckets"
-                :key="bucket.day"
-                class="timeline__column"
-                role="button"
-                tabindex="0"
-                :aria-label="bucketLabel(lane, bucket)"
-                data-testid="timeline-day"
-                @click="zoomToDay(lane, bucket.day)"
-                @keydown.enter.prevent="zoomToDay(lane, bucket.day)"
-                @keydown.space.prevent="zoomToDay(lane, bucket.day)"
-              >
-                <title>{{ bucketLabel(lane, bucket) }}</title>
-                <rect
-                  class="timeline__column-hit"
-                  :x="xAt(bucket.day)"
-                  :y="lane.top + laneHeader + markerRow"
-                  :width="Math.max(dayWidth - 1, 2)"
-                  :height="columnHeight"
-                />
-                <rect
-                  v-for="segment in columnSegments(lane, bucket)"
-                  :key="segment.key"
-                  :class="`timeline__segment timeline__segment--${segment.key}`"
-                  :x="xAt(bucket.day) + columnInset"
-                  :y="segment.y"
-                  :width="columnWidth"
-                  :height="segment.height"
-                />
-              </g>
-              <g
-                v-for="bar in lane.bars"
-                :key="bar.id"
-                :class="`timeline__bar timeline__bar--${bar.verificationStatus}`"
-                role="button"
-                tabindex="0"
-                :aria-label="sessionLabel(bar)"
-                data-testid="timeline-bar"
-                @click="openSession(bar.id)"
-                @keydown.enter.prevent="openSession(bar.id)"
-                @keydown.space.prevent="openSession(bar.id)"
-              >
-                <title>{{ sessionLabel(bar) }}</title>
-                <rect
-                  v-if="bar.startedAt"
-                  :x="xAt(bar.startTime)"
-                  :y="barY(lane, bar) - barHeight / 2"
-                  :width="Math.max(xAt(bar.completedTime) - xAt(bar.startTime), 6)"
-                  :height="barHeight"
-                  rx="3"
-                />
-                <circle v-else :cx="xAt(bar.completedTime)" :cy="barY(lane, bar)" :r="barHeight / 2 - 1" />
-              </g>
-            </g>
-            <path
-              v-for="arc in arcs"
-              :key="arc.key"
-              :class="['timeline__arc', { 'timeline__arc--related': arc.relation === 'related' }]"
-              :d="arc.d"
-            />
-          </svg>
+          <strong :title="lane.name">{{ lane.name }}</strong>
+          <span>{{ t("graph.sessions", { sessionCount: lane.count }) }}</span>
         </div>
       </div>
-
-      <div v-if="view === 'list'" class="timeline__list" data-testid="timeline-list">
-        <table v-for="group in listGroups" :key="group.day" class="timeline__table">
-          <caption>
-            {{
-              group.day
-            }}
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">{{ t("graph.time") }}</th>
-              <th scope="col">{{ t("common.project") }}</th>
-              <th scope="col">{{ t("common.kind") }}</th>
-              <th scope="col">{{ t("common.body") }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="entry in group.entries" :key="entry.key">
-              <td>
-                <time :datetime="entry.at" :title="formatDate(entry.at)">{{ formatTimeOfDay(entry.at) }}</time>
-              </td>
-              <td>{{ entry.projectName }}</td>
-              <td>{{ entry.session ? "Session" : eventLabels[entry.event!.kind] }}</td>
-              <td>
-                <template v-if="entry.session">
-                  <UiButton variant="link" @click="openSession(entry.session.id)">
-                    {{ entry.session.title }}
-                  </UiButton>
-                  <StatusLabel :status="verificationStatus[entry.session.verificationStatus]" :show-icon="false" />
-                </template>
-                <template v-else>{{ entry.event!.title }}</template>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+      <div
+        ref="viewport"
+        class="timeline__viewport"
+        tabindex="0"
+        role="region"
+        :aria-label="t('graph.timelineChartScrollsHorizontallyThe')"
+        @scroll.passive="onScroll"
+      >
+        <svg ref="chart" :width="chartWidth" :height="chartHeight" class="timeline__chart">
+          <rect
+            v-for="day in renderedWeekends"
+            :key="day"
+            class="timeline__weekend"
+            :x="xAt(day)"
+            :y="axisHeight"
+            :width="dayWidth"
+            :height="chartHeight - axisHeight"
+          />
+          <g class="timeline__axis">
+            <g v-for="tick in ticks" :key="tick.time" :class="{ 'is-minor': !tick.major }">
+              <line :x1="tick.x" :x2="tick.x" :y1="axisHeight - 6" :y2="chartHeight" />
+              <text :x="tick.x + 4" :y="axisHeight - 10">{{ tick.label }}</text>
+            </g>
+          </g>
+          <g v-for="lane in renderedLanes" :key="lane.id">
+            <rect class="timeline__lane" x="0" :y="lane.top" :width="chartWidth" :height="lane.height" />
+            <g
+              v-for="event in lane.events"
+              :key="`${event.knowledgeId}-${event.kind}-${event.at}`"
+              :class="`timeline__marker timeline__marker--${event.kind}`"
+              :transform="`translate(${xAt(Date.parse(event.at))} ${lane.top + laneHeader + markerRow / 2 - 2})`"
+            >
+              <title>
+                {{
+                  t("graph.knowledgeEventTooltip", {
+                    kind: knowledgeEventLabels[event.kind],
+                    title: event.title,
+                    date: formatDate(event.at),
+                  })
+                }}
+              </title>
+              <path v-if="event.kind === 'contradicted'" d="M -4 -4 L 4 4 M 4 -4 L -4 4" />
+              <path v-else d="M 0 -5 L 5 0 L 0 5 L -5 0 Z" />
+            </g>
+            <g
+              v-for="bucket in lane.buckets"
+              :key="bucket.day"
+              class="timeline__column"
+              role="button"
+              tabindex="0"
+              :aria-label="bucketLabel(lane, bucket)"
+              data-testid="timeline-day"
+              @click="zoomToDay(lane, bucket.day)"
+              @keydown.enter.prevent="zoomToDay(lane, bucket.day)"
+              @keydown.space.prevent="zoomToDay(lane, bucket.day)"
+            >
+              <title>{{ bucketLabel(lane, bucket) }}</title>
+              <rect
+                class="timeline__column-hit"
+                :x="xAt(bucket.day)"
+                :y="lane.top + laneHeader + markerRow"
+                :width="Math.max(dayWidth - 1, 2)"
+                :height="columnHeight"
+              />
+              <rect
+                v-for="segment in columnSegments(lane, bucket)"
+                :key="segment.key"
+                :class="`timeline__segment timeline__segment--${segment.key}`"
+                :x="xAt(bucket.day) + columnInset"
+                :y="segment.y"
+                :width="columnWidth"
+                :height="segment.height"
+              />
+            </g>
+            <g
+              v-for="bar in lane.bars"
+              :key="bar.id"
+              :class="`timeline__bar timeline__bar--${bar.verificationStatus}`"
+              role="button"
+              tabindex="0"
+              :aria-label="sessionLabel(bar)"
+              data-testid="timeline-bar"
+              @click="openSession(bar.id)"
+              @keydown.enter.prevent="openSession(bar.id)"
+              @keydown.space.prevent="openSession(bar.id)"
+            >
+              <title>{{ sessionLabel(bar) }}</title>
+              <rect
+                v-if="bar.startedAt"
+                :x="xAt(bar.startTime)"
+                :y="barY(lane, bar) - barHeight / 2"
+                :width="Math.max(xAt(bar.completedTime) - xAt(bar.startTime), 6)"
+                :height="barHeight"
+                rx="3"
+              />
+              <circle v-else :cx="xAt(bar.completedTime)" :cy="barY(lane, bar)" :r="barHeight / 2 - 1" />
+            </g>
+          </g>
+          <path
+            v-for="arc in arcs"
+            :key="arc.key"
+            :class="['timeline__arc', { 'timeline__arc--related': arc.relation === 'related' }]"
+            :d="arc.d"
+          />
+        </svg>
       </div>
-    </template>
-  </UiBox>
+    </div>
+
+    <div v-if="view === 'list'" class="timeline__list" data-testid="timeline-list">
+      <table v-for="group in groups" :key="group.day" class="timeline__table">
+        <caption>
+          {{
+            group.day
+          }}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">{{ t("graph.time") }}</th>
+            <th scope="col">{{ t("common.project") }}</th>
+            <th scope="col">{{ t("common.kind") }}</th>
+            <th scope="col">{{ t("common.body") }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="entry in group.entries" :key="entry.key">
+            <td>
+              <time :datetime="entry.at" :title="formatDate(entry.at)">{{ formatTimeOfDay(entry.at) }}</time>
+            </td>
+            <td>{{ entry.projectName }}</td>
+            <td>{{ entry.session ? "Session" : knowledgeEventLabels[entry.event!.kind] }}</td>
+            <td>
+              <template v-if="entry.session">
+                <UiButton variant="link" @click="openSession(entry.session.id)">
+                  {{ entry.session.title }}
+                </UiButton>
+                <StatusLabel :status="verificationStatus[entry.session.verificationStatus]" :show-icon="false" />
+              </template>
+              <template v-else>{{ entry.event!.title }}</template>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
 </template>
 
 <style scoped>
 .timeline__tools {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--space-2);
 }
