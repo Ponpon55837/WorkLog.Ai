@@ -25,6 +25,7 @@ import { inspectAgentRegistrations } from "./inspect.js";
 import {
   parseJsonFile,
   removeJsonSpec,
+  blocksRemoval,
   addJsonSpec,
   serializeJson,
   equalValue,
@@ -255,6 +256,7 @@ function planUnit(
   const draft: AgentSetupPlan = {
     ...plan,
     actions: [],
+    notes: [],
     conflicts: [],
     mutations: [],
     ...(plan.adopted ? { adopted: [] } : {}),
@@ -262,7 +264,14 @@ function planUnit(
   const draftComponents = [...components];
   const recorded = components.some((entry) => unitOf(entry.id) === id);
   const byHand: string[] = [];
-  build(draft, draftComponents, byHand);
+  const label = SETUP_TEXT.unitLabel[plan.language]({ unit: id });
+  try {
+    build(draft, draftComponents, byHand);
+  } catch (error) {
+    // The stack overflows on a file nested too deep or too large to walk: this unit's problem, not the run's.
+    if (!(error instanceof RangeError)) throw error;
+    addConflict(draft, SETUP_TEXT.unitTooDeep[plan.language]({ unit: label }));
+  }
   // A folder that refuses the write would undo the other units with it, so it is this unit's conflict. A unit already
   // left alone writes nothing, so its folders are not asked.
   const written = draft.conflicts.length ? [] : draft.mutations;
@@ -274,7 +283,6 @@ function planUnit(
     }
   }
   const { conflicts } = draft;
-  const label = SETUP_TEXT.unitLabel[plan.language]({ unit: id });
   plan.units.push({
     id,
     label,
@@ -285,6 +293,7 @@ function planUnit(
   });
   if (conflicts.length) return;
   plan.actions.push(...draft.actions);
+  plan.notes.push(...draft.notes);
   plan.mutations.push(...draft.mutations);
   plan.adopted?.push(...(draft.adopted ?? []));
   components.splice(0, components.length, ...draftComponents);
@@ -325,7 +334,9 @@ function planJsonFile(
   const { root, before, mode } = parseJsonFile(path, options.homeDirectory, plan.conflicts, language);
   let changed = adopt?.(root) ?? false;
   for (const spec of specs) {
-    changed = addJsonSpec(root, components, spec, plan.conflicts, plan.actions, language, byHand) || changed;
+    const file = displayPath(path, options.homeDirectory);
+    changed =
+      addJsonSpec(root, components, spec, plan.conflicts, plan.actions, plan.notes, language, file, byHand) || changed;
   }
   if (!changed) return;
   stageRewrite(
@@ -382,6 +393,7 @@ function planCodexUnit(
       options.repositoryRoot,
       followsApp,
       language,
+      recordedEntry?.adopted === true,
     );
     if (step.kind === "conflict") {
       addConflict(plan, step.message);
@@ -403,7 +415,7 @@ function planCodexUnit(
       plan.actions.push(...step.actions);
       // Following the App, a recorded WORK_INTELLIGENCE_DB is out of the file once the step succeeds; otherwise it stays
       // in both, so the record still proves the App wrote it.
-      const expected = { ...desired, ...(recorded?.env && !followsApp ? { env: recorded.env } : {}) };
+      const expected = { ...(step.follow ?? desired), ...(recorded?.env && !followsApp ? { env: recorded.env } : {}) };
       if (step.owned && !equalValue(recorded, expected)) {
         setEntry(components, {
           id: "codexMcp",
@@ -441,6 +453,7 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     mode: "install",
     language,
     actions: [],
+    notes: [],
     conflicts: [],
     units: [],
     mutations: [],
@@ -697,8 +710,14 @@ function planUnitRemoval(
     )!;
     const targetFile = loadJson(target);
     targetFile.changed =
-      removeJsonSpec(targetFile.root, remaining, entry, spec.path, spec.similar, conflictAs(spec.label(language))) ||
-      targetFile.changed;
+      removeJsonSpec(
+        targetFile.root,
+        remaining,
+        entry,
+        spec.path,
+        blocksRemoval(spec, entry),
+        conflictAs(spec.label(language)),
+      ) || targetFile.changed;
   }
 
   for (const [target, targetFile] of changedJson) {
@@ -723,6 +742,7 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     mode: "uninstall",
     language,
     actions: [],
+    notes: [],
     conflicts: [],
     units: [],
     mutations: [],

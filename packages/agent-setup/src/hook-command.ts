@@ -88,7 +88,10 @@ interface HookRequirement {
   event: string;
   matcher: string | null;
   required: boolean;
-  judge: (matcher: unknown) => "current" | "outdated" | undefined;
+  /** The tool names, or the SessionStart source, the reminder has to see; none for an event without matchers. */
+  tools: readonly string[];
+  /** A matcher an earlier version wrote, reported as outdated rather than judged by what it selects. */
+  outdated?: string;
 }
 
 interface HookEntry {
@@ -114,14 +117,16 @@ const AGENT_ACTIONS: Readonly<Record<HookAgent, string>> = {
   codex: CODEX_HOOK_ACTION,
 };
 const CLAUDE_PRE_TOOL_USE_TOOL_NAME = "mcp__work-intelligence__work_write_idempotent";
-const CODEX_PRE_TOOL_USE_TOOL_NAME = "mcp__work_intelligence__work_write_idempotent";
+const CODEX_WRITE_TOOL_NAME = "mcp__work_intelligence__work_write_idempotent";
 const MAX_INSPECTED_NODES = 500;
 
-// An absent, empty or "*" matcher selects everything; plain names match exactly.
-function matcherSelects(matcher: unknown, value: string): boolean {
+// An absent, empty or "*" matcher selects everything; a list of plain names matches exactly, the rest is a regex.
+function matcherSelects(matcher: unknown, value: string, agent: HookAgent): boolean {
   if (matcher === undefined || matcher === "" || matcher === "*") return true;
   if (typeof matcher !== "string") return false;
-  if (/^[\w|]+$/.test(matcher)) return matcher.split("|").includes(value);
+  // Claude Code documents the wider set of plain characters; Codex's is not known.
+  const plain = agent === "claude-code" ? /^[\w\- ,|]+$/ : /^[\w|]+$/;
+  if (plain.test(matcher)) return matcher.split(/[|,]/).some((name) => name.trim() === value);
   try {
     return new RegExp(matcher).test(value);
   } catch {
@@ -129,55 +134,52 @@ function matcherSelects(matcher: unknown, value: string): boolean {
   }
 }
 
-const anyMatcher: HookRequirement["judge"] = () => "current";
-const selecting =
-  (value: string): HookRequirement["judge"] =>
-  (matcher) =>
-    matcherSelects(matcher, value) ? "current" : undefined;
-
 const CLAUDE_REQUIREMENTS: readonly HookRequirement[] = [
-  { event: "Stop", matcher: null, required: true, judge: anyMatcher },
-  { event: "PreCompact", matcher: null, required: false, judge: anyMatcher },
+  { event: "Stop", matcher: null, required: true, tools: [] },
+  { event: "PreCompact", matcher: null, required: false, tools: [] },
   {
     event: "SessionStart",
     matcher: COMPACT_SESSION_START_MATCHER,
     required: false,
-    judge: selecting(COMPACT_SESSION_START_MATCHER),
+    tools: [COMPACT_SESSION_START_MATCHER],
   },
   {
     event: "PreToolUse",
     matcher: CLAUDE_PRE_TOOL_USE_MATCHER,
     required: false,
-    judge: selecting(CLAUDE_PRE_TOOL_USE_TOOL_NAME),
+    tools: [CLAUDE_PRE_TOOL_USE_TOOL_NAME],
   },
 ];
 const CODEX_REQUIREMENTS: readonly HookRequirement[] = [
-  { event: "Stop", matcher: null, required: true, judge: anyMatcher },
+  { event: "Stop", matcher: null, required: true, tools: [] },
   {
     event: "PostToolUse",
     matcher: CODEX_POST_TOOL_USE_MATCHER,
     required: true,
-    judge: (matcher) =>
-      matcher === CODEX_POST_TOOL_USE_MATCHER
-        ? "current"
-        : matcher === LEGACY_CODEX_POST_TOOL_USE_MATCHER
-          ? "outdated"
-          : undefined,
+    // Finalize is an operation of the write dispatcher, not a tool of its own.
+    tools: ["apply_patch", CODEX_WRITE_TOOL_NAME],
+    outdated: LEGACY_CODEX_POST_TOOL_USE_MATCHER,
   },
-  { event: "UserPromptSubmit", matcher: null, required: false, judge: anyMatcher },
+  { event: "UserPromptSubmit", matcher: null, required: false, tools: [] },
   {
     event: "SessionStart",
     matcher: COMPACT_SESSION_START_MATCHER,
     required: false,
-    judge: selecting(COMPACT_SESSION_START_MATCHER),
+    tools: [COMPACT_SESSION_START_MATCHER],
   },
   {
     event: "PreToolUse",
     matcher: CODEX_PRE_TOOL_USE_MATCHER,
     required: false,
-    judge: selecting(CODEX_PRE_TOOL_USE_TOOL_NAME),
+    tools: [CODEX_WRITE_TOOL_NAME],
   },
 ];
+
+/** fires(m) <=> m selects every name the event has to see. */
+function judge(requirement: HookRequirement, matcher: unknown, agent: HookAgent): "current" | "outdated" | undefined {
+  if (requirement.outdated !== undefined && matcher === requirement.outdated) return "outdated";
+  return requirement.tools.every((tool) => matcherSelects(matcher, tool, agent)) ? "current" : undefined;
+}
 
 function defaultIsFile(path: string): boolean {
   try {
@@ -295,7 +297,7 @@ function inspectEvent(
   const candidates: HookCandidate[] = [];
   for (const entry of (entries ?? []) as unknown[]) {
     if (!JSON_OBJECT(entry)) continue;
-    const verdict = requirement.judge(entry.matcher);
+    const verdict = judge(requirement, entry.matcher, agent);
     if (verdict === undefined) continue;
     for (const command of collectHookCommands(entry.hooks)) {
       const candidate = candidateFor(command, agent, context, isFile);
@@ -338,6 +340,13 @@ function uniformInstallation(
       source: null,
     })),
   };
+}
+
+/** Whether a group with this matcher runs on what the event's reminder has to see; the status check judges the same. */
+export function hookMatcherFires(agent: HookAgent, event: string, matcher: unknown): boolean {
+  const requirements = agent === "claude-code" ? CLAUDE_REQUIREMENTS : CODEX_REQUIREMENTS;
+  const requirement = requirements.find((item) => item.event === event);
+  return requirement !== undefined && judge(requirement, matcher, agent) === "current";
 }
 
 export function unknownHookInstallation(agent: HookAgent): HookInstallation {

@@ -203,3 +203,29 @@ describe("Agent setup with a unit left alone", () => {
     expect(existsSync(claudeSettings)).toBe(false);
   });
 });
+
+describe("a preview that leaves something for the user to do", () => {
+  it("carries the changed matcher of a taken-over hook, with nothing to write", async () => {
+    const page = newPage();
+    await page.apply(await agree(page));
+    const manifestPath = join(home, ".work-intelligence-agent-setup.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { components: { id: string }[] };
+    Object.assign(
+      manifest.components.find((entry) => entry.id === "claudePreToolUseHook")!,
+      { adopted: true },
+    );
+    writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
+    const settingsPath = join(home, ".claude", "settings.json");
+    const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as {
+      hooks: { PreToolUse: { matcher: string }[] };
+    };
+    settings.hooks.PreToolUse[0]!.matcher = "Bash";
+    writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + "\n");
+
+    await page.preview(false);
+    const preview = page.snapshot().preview!;
+
+    expect(preview.files).toEqual([]);
+    expect(preview.notes).toEqual([expect.stringContaining("Claude PreToolUse hook")]);
+  });
+});

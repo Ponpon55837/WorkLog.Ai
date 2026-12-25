@@ -197,6 +197,26 @@ export function launcherHookStarts(
   return needsPowerShell(agent, platform) ? hook.called && hook.shell === "powershell" : !hook.called;
 }
 
+/** recordable(x) <=> canon(x) = canon(desired): what the product writes here, up to quoting and path separators. */
+export function sameCall(
+  entry: Record<string, unknown>,
+  desired: Record<string, unknown>,
+  kind: "property" | "array-item",
+  platform?: NodeJS.Platform,
+): boolean {
+  const canon = ({ command, args, shell }: Record<string, unknown>): string | undefined => {
+    if (typeof command !== "string") return undefined;
+    if (kind === "property") {
+      if (!Array.isArray(args) || args.some((argument) => typeof argument !== "string")) return undefined;
+      return JSON.stringify([normalizeConfigPath(command), (args as string[]).map(normalizeConfigPath)]);
+    }
+    const parsed = launcherHookWords(command, platform);
+    return parsed && JSON.stringify([shell, args, parsed.called, parsed.words.map(normalizeConfigPath)]);
+  };
+  const form = canon(entry);
+  return form !== undefined && form === canon(desired);
+}
+
 export function isLauncherShimCommand(command: string, shimPath?: string): boolean {
   if (shimPath !== undefined) return normalizeConfigPath(command) === normalizeConfigPath(shimPath);
   return LAUNCHER_SHIM_BASENAMES.has(command.trim().replaceAll("\\", "/").split("/").at(-1) ?? "");

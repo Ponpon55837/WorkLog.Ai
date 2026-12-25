@@ -285,7 +285,9 @@ function restoreManifest(
     removeAtomically(item.path, current);
     return configsDone ? "restored" : "not-attempted";
   }
-  const next = Buffer.from(JSON.stringify({ ...currentManifest.manifest, components }, null, 2) + "\n", "utf8");
+  // What is left of a removal has no folder fields; without them the next plan would accept any folders.
+  const manifest = { ...beforeManifest.manifest, ...currentManifest.manifest, components };
+  const next = Buffer.from(JSON.stringify(manifest, null, 2) + "\n", "utf8");
   if (fingerprintOf(next) !== current) writeAtomically(item.path, next, item.mode, current);
   return configsDone ? "restored" : "not-attempted";
 }
