@@ -72,7 +72,16 @@ projects.jsonExportNotEncrypted	匯出檔沒有加密，請用可信任的方式
 projects.importMergesData	先預覽會改到什麼，確認後才寫入。新匯入的專案會先暫停記錄。
 projects.chooseFile	選擇檔案…
 projects.advancedRestoreWithCommand	用指令還原，或搬到新電腦
+status.agentGuideMissingNote	Agent 還是能存，但不會主動讀相關工作
+status.agentNotRegisteredYet	還沒註冊
 status.agentObservationLocation	連線紀錄
+status.agentPartDisabled	{part}已停用
+status.agentPartInstalled	{part}已安裝
+status.agentPartMissing	{part}還沒安裝
+status.agentPartStale	{part}需要更新
+status.agentPartUnknown	無法確認{part}
+status.agentRegisteredDirectly	已註冊（直接執行，建置後需重連）
+status.agentReminderInstalled	完成時提醒存工作
 status.compatibilitySkill	舊版相容的使用說明
 status.globalHook	完成時提醒
 status.mcpRegistration	註冊
@@ -146,6 +155,8 @@ usage.summaryShareFoot	{calls} 次
 usage.trendTitle	每天
 usage.whereTitle	用在哪裡
 manage.agentIssues	有 {count} 個 Agent 連線需要處理。
+manage.agentsAllHealthy	全部正常。
+manage.agentsItemsToHandle	有 {count} 項需要處理。
 manage.agentsSub	安裝與重新連線
 manage.autostartCheck	登入時自動啟動：{result}
 manage.backfillLead	有些舊工作少了改過的檔案或驗證紀錄。Agent 會去查，查得到才補，不會自己猜。
@@ -285,6 +296,15 @@ projects.jsonExportNotEncrypted	Export files are not encrypted; move them to ano
 projects.importMergesData	See what would change first; nothing is written until you confirm. Newly imported projects start paused.
 projects.chooseFile	Choose file…
 projects.advancedRestoreWithCommand	Restore with a command, or move to a new computer
+status.agentGuideMissingNote	Agents can still save, but won't read related work on their own
+status.agentNotRegisteredYet	Not registered yet
+status.agentPartDisabled	{part}: disabled
+status.agentPartInstalled	{part}: installed
+status.agentPartMissing	{part}: not installed yet
+status.agentPartStale	{part}: needs an update
+status.agentPartUnknown	{part}: cannot confirm
+status.agentRegisteredDirectly	Registered (runs directly; reconnect after a build)
+status.agentReminderInstalled	Reminds the Agent to save work when it finishes
 status.compatibilitySkill	Compatibility usage guide
 status.globalHook	Finish reminder
 status.mcpRegistration	Registration
@@ -333,6 +353,8 @@ usage.summaryShareFoot	{calls} calls
 usage.trendTitle	Each day
 usage.whereTitle	Where it went
 manage.agentIssues	{count} Agent connections need attention.
+manage.agentsAllHealthy	All healthy.
+manage.agentsItemsToHandle	{count} items need attention.
 manage.agentsSub	Install and reconnect
 manage.autostartCheck	Start at login: {result}
 manage.backfillLead	Some older work is missing changed files or verification records. An Agent checks and fills in only what it can find; it never guesses.
