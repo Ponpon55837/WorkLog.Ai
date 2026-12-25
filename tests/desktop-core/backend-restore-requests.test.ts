@@ -192,7 +192,7 @@ describe("compareBackup", () => {
   });
 
   it("answers cancelled at once and still ends the child before the queue moves on", async () => {
-    const harness = makeHarness({ scripts: [{ compare: false, onShutdown: "ignore" }, {}] });
+    const harness = makeHarness({ scripts: [{ compare: false, onSigkill: "ignore" }, {}] });
     const abort = new AbortController();
     const pending = harness.supervisor.compareBackup(SOURCE, DB, abort.signal);
     await settle();
@@ -201,10 +201,29 @@ describe("compareBackup", () => {
     expect(await pending).toEqual({ outcome: "cancelled" });
     await settle();
     expect(harness.children).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(60_000);
+    expect(harness.children[0]?.kills).toEqual(["SIGKILL"]);
+    harness.children[0]?.exit(null, "SIGKILL");
+    await settle();
     await next;
     expect(harness.children).toHaveLength(2);
     expect(harness.children[0]?.exitCode !== null || harness.children[0]?.signalCode !== null).toBe(true);
+  });
+
+  it.each(["cancel", "stop"])("kills a child that is still comparing on %s, without asking it first", async (how) => {
+    // It hashes synchronously: a shutdown message or SIGTERM would wait for the whole file.
+    const harness = makeHarness({ scripts: [{ compare: false, onShutdown: "ignore" }] });
+    const abort = new AbortController();
+    const pending = harness.supervisor.compareBackup(SOURCE, DB, abort.signal);
+    await settle();
+    const stopped = how === "stop" ? harness.supervisor.stop() : undefined;
+    if (how === "cancel") abort.abort();
+    await settle();
+    const child = harness.children[0]!;
+    expect(child.kills).toContain("SIGKILL");
+    expect(child.kills).not.toContain("SIGTERM");
+    expect(child.sent.map((message) => message.type)).toEqual(["backup-compare"]);
+    expect((await pending).outcome).toBe(how === "cancel" ? "cancelled" : "failed");
+    if (stopped) expect(await stopped).toMatchObject({ exited: true });
   });
 
   it("starts no child for a comparison already cancelled", async () => {
