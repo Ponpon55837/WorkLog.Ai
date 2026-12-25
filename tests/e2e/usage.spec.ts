@@ -99,7 +99,8 @@ test("the range and the scan button stay on screen however many projects are tra
 
 test("the controls fill the side column and cards in one row end on the same line", async ({ page }) => {
   await mockUsage(page, "ok");
-  await page.setViewportSize({ width: 1440, height: 900 });
+  // Design change: the management list takes a column, so the controls get a side column from a wider window.
+  await page.setViewportSize({ width: 1800, height: 900 });
   await page.goto("/usage");
   await expect(page.getByTestId("usage-summary")).toBeVisible();
 

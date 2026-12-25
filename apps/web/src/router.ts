@@ -55,19 +55,19 @@ const routes: RouteRecordRaw[] = [
   {
     path: "/projects/:tab?",
     name: "projects",
-    component: () => import("./views/ProjectsView.vue"),
+    component: () => import("./views/ManageView.vue"),
     meta: { title: "nav.projects", navLabel: "nav.projects" },
   },
   {
     path: "/system-status",
     name: "system-status",
-    component: () => import("./views/SystemStatusView.vue"),
+    component: () => import("./views/ManageView.vue"),
     meta: { title: "nav.systemStatus", navLabel: "nav.systemStatus" },
   },
   {
     path: "/usage",
     name: "usage",
-    component: () => import("./views/UsageView.vue"),
+    component: () => import("./views/ManageView.vue"),
     meta: { title: "nav.usage", navLabel: "nav.usage" },
   },
   { path: "/:pathMatch(.*)*", redirect: "/dashboard" },
