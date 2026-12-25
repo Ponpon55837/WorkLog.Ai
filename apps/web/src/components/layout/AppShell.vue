@@ -102,6 +102,11 @@ watch(
   padding-bottom: var(--space-6);
 }
 
+/* A Workbench page fills the window and its columns scroll, not the page. */
+.app-shell__main:has(.workbench) {
+  scrollbar-gutter: auto;
+}
+
 @media (min-width: 1280px) {
   .app-shell {
     flex-direction: row;
@@ -118,5 +123,19 @@ watch(
   .app-shell__content {
     padding: var(--space-4) var(--space-4) var(--space-12);
   }
+}
+
+.app-shell__content:has(.workbench) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0;
+}
+
+.app-shell__content:has(.workbench) :deep(.page-view) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 </style>

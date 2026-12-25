@@ -26,6 +26,7 @@ class HostNode {
   contains(node: unknown): boolean {
     return node === this || this.children.some((child) => child.contains(node));
   }
+  offsetWidth = 640;
   getAttributeNames(): string[] {
     return [];
   }
@@ -155,6 +156,7 @@ beforeEach(() => {
     localStorage: {
       getItem: (key: string) => stored.get(key) ?? null,
       setItem: (key: string, value: string) => stored.set(key, value),
+      removeItem: (key: string) => stored.delete(key),
     },
     addEventListener: (type: string, run: (event: unknown) => void) => windowListeners.set(type, run),
     removeEventListener: (type: string) => windowListeners.delete(type),
@@ -206,6 +208,20 @@ describe("UiSidePanel docked beside a list", () => {
     expect(stored.get("wi.side-panel-width.reader")).toBe("900");
     await panel.key("ArrowRight");
     expect(panel.width()).toBe("648px");
+    panel.unmount();
+  });
+
+  it("takes the row's share until a width is picked, and gives it back on reset", async () => {
+    const panel = await mountPanel();
+    expect(panel.width()).toBeUndefined();
+
+    await panel.key("ArrowRight");
+    // From the 640px on screen, not from the default no one chose.
+    expect(panel.width()).toBe("608px");
+    expect(stored.get("wi.side-panel-width.reader")).toBe("608");
+    await panel.key("Home");
+    expect(panel.width()).toBeUndefined();
+    expect(stored.has("wi.side-panel-width.reader")).toBe(false);
     panel.unmount();
   });
 

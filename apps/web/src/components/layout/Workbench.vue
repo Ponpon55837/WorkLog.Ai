@@ -1,0 +1,170 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, useTemplateRef, watch } from "vue";
+import { useMediaQuery } from "../../composables/useMediaQuery";
+import { useReaderDock } from "../../composables/useReaderDock";
+
+/**
+ * A page as columns that scroll on their own: the list (`head` and `foot` stay put), the reader, and the reader's
+ * `side`. A UiSidePanel docked into the row takes the reader's place. Below 768px one column shows at a time.
+ */
+const props = withDefaults(
+  defineProps<{
+    /** Names the reader, and makes it a region the keyboard can scroll. */
+    readerLabel?: string;
+    /** On a narrow screen, show the reader instead of the list. */
+    reading?: boolean;
+    /** Off for a page that docks a panel of its own, so an opened Session covers the page instead. */
+    dockSession?: boolean;
+  }>(),
+  { readerLabel: undefined, reading: false, dockSession: true },
+);
+
+const dock = useReaderDock();
+const wide = useMediaQuery("(min-width: 768px)");
+const row = useTemplateRef<HTMLElement>("row");
+
+const listShown = computed(() => wide.value || !props.reading);
+const readerShown = computed(() => wide.value || props.reading);
+
+function release(): void {
+  if (dock.value === row.value) dock.value = null;
+}
+
+watch(
+  [row, wide, () => props.dockSession],
+  () => {
+    if (wide.value && props.dockSession) dock.value = row.value;
+    else release();
+  },
+  { flush: "post" },
+);
+
+onBeforeUnmount(release);
+</script>
+
+<template>
+  <div ref="row" class="workbench">
+    <div v-if="listShown" class="workbench__list">
+      <div v-if="$slots.head" class="workbench__head"><slot name="head" /></div>
+      <div class="workbench__body"><slot /></div>
+      <div v-if="$slots.foot" class="workbench__foot"><slot name="foot" /></div>
+    </div>
+    <div v-if="readerShown" :class="['workbench__reader', { 'workbench__reader--split': $slots.side }]">
+      <div
+        class="workbench__main"
+        :role="readerLabel ? 'region' : undefined"
+        :aria-label="readerLabel"
+        :tabindex="readerLabel ? 0 : undefined"
+      >
+        <slot name="reader" />
+      </div>
+      <div v-if="$slots.side" class="workbench__side"><slot name="side" /></div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.workbench {
+  --workbench-list: 320px;
+  --dock-panel-width: calc(100% - var(--workbench-list));
+
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.workbench__list {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container: workbench-list / inline-size;
+}
+
+.workbench__head {
+  padding: var(--space-3) var(--space-4) var(--space-2);
+}
+
+.workbench__body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--space-2) var(--space-6);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.workbench__foot {
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--border-muted);
+}
+
+.workbench__reader {
+  flex: 0 0 var(--dock-panel-width);
+  min-width: 0;
+  overflow-y: auto;
+  border-radius: var(--radius-outer) 0 0 var(--radius-outer);
+  background: var(--bg-surface);
+  container: workbench-reader / inline-size;
+}
+
+/* A docked record stands where the reader is. */
+.workbench:has(> :deep(.ui-side-panel)) > .workbench__reader {
+  display: none;
+}
+
+.workbench > :deep(.ui-side-panel--in-page) {
+  border-radius: var(--radius-outer) 0 0 var(--radius-outer);
+}
+
+.workbench__main,
+.workbench__side {
+  min-width: 0;
+  padding: var(--space-4) var(--space-6) var(--space-8);
+}
+
+.workbench__side {
+  padding-top: 0;
+}
+
+/* The width where a docked UiSidePanel splits too. */
+@container workbench-reader (min-width: 900px) {
+  .workbench__reader--split {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 800px) clamp(320px, 36%, 520px);
+    height: 100%;
+  }
+
+  .workbench__reader--split > * {
+    padding-top: var(--space-4);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (min-width: 1012px) {
+  .workbench {
+    --workbench-list: 360px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .workbench {
+    --workbench-list: 400px;
+  }
+}
+
+@media (min-width: 1600px) {
+  .workbench {
+    --workbench-list: clamp(400px, 24vw, 520px);
+  }
+}
+
+@media (max-width: 767px) {
+  .workbench__reader {
+    flex: 1 1 0;
+    border-radius: 0;
+  }
+}
+</style>
