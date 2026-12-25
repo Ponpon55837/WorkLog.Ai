@@ -31,6 +31,7 @@ const EXPECTED_ROUTES = [
   "GET /api/graph",
   "GET /api/graph/path",
   "GET /api/health",
+  "GET /api/import/history",
   "POST /api/import",
   "POST /api/import/preview",
   "POST /api/import/staged",

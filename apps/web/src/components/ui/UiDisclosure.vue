@@ -58,7 +58,7 @@ summary::-webkit-details-marker {
   display: none;
 }
 
-.ui-disclosure[open] summary {
+.ui-disclosure[open] > summary {
   border-bottom: 1px solid var(--border-muted);
 }
 
@@ -67,7 +67,7 @@ summary::-webkit-details-marker {
   transition: transform var(--duration-fast) var(--ease-out);
 }
 
-.ui-disclosure[open] .ui-disclosure__chevron {
+.ui-disclosure[open] > summary > .ui-disclosure__chevron {
   transform: rotate(90deg);
 }
 

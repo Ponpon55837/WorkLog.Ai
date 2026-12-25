@@ -1,10 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { expect, test } from "@playwright/test";
+import type { ProjectDataExport } from "../../packages/core/dist/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
 import { tt, ttPattern } from "./helpers/i18n.js";
 
@@ -119,6 +120,31 @@ function writeLargeExport(directory: string, projectRoot: string): string {
   }
 }
 
+/** The first export with one Session changed under its ID and one Session added. */
+function writeConflictingExport(directory: string, sourcePath: string): string {
+  const bundle = JSON.parse(readFileSync(sourcePath, "utf8")) as ProjectDataExport;
+  const [first] = bundle.tables.sessions;
+  if (!first) throw new Error("Expected an exported Session");
+  bundle.tables.sessions = [
+    { ...first, summary: "Another summary under the same ID." },
+    { ...first, id: "large-import-added", idempotency_key: "large-import-added", summary: "Added later." },
+  ];
+  const filePath = join(directory, "conflicting-export.json");
+  writeFileSync(filePath, JSON.stringify(bundle));
+  return filePath;
+}
+
+function totals(added: number, conflicts: number): string {
+  const counts = [
+    ["common.added", added],
+    ["projects.importHistoryUpdated", 0],
+    ["projects.keptLocal", 0],
+    ["projects.skipped", conflicts],
+    ["projects.conflicts", conflicts],
+  ] as const;
+  return counts.map(([key, value]) => `${tt(key)} ${value}`).join(" · ");
+}
+
 test.describe("large project import", () => {
   test("imports an export over the old 50 MiB limit through the staged upload", async ({ page }) => {
     test.setTimeout(240_000);
@@ -144,8 +170,33 @@ test.describe("large project import", () => {
         timeout: 120_000,
       });
 
-      await page.goto(`${baseUrl}/projects`);
+      await page.getByRole("link", { name: tt("projects.goToProjectList") }).click();
       await expect(page.getByText(projectName).first()).toBeVisible();
+
+      await page.goBack();
+      const history = backups.getByTestId("project-import-history");
+      await history.getByText(tt("projects.recentImports"), { exact: true }).click();
+      const items = history.getByTestId("project-import-history-item");
+      await expect(items).toHaveCount(1);
+      const firstTotals = totals(SESSION_COUNT + 1, 0);
+      await expect(items.getByTestId("project-import-history-totals")).toHaveText(firstTotals);
+
+      await backups.getByLabel(tt("projects.importFile")).setInputFiles(writeConflictingExport(directory, filePath));
+      await preview.getByRole("button", { name: tt("projects.confirmAndImport") }).click();
+      await confirmation.getByRole("button", { name: tt("projects.import"), exact: true }).click();
+      await expect(items).toHaveCount(2);
+
+      await page.reload();
+      await history.getByText(tt("projects.recentImports"), { exact: true }).click();
+      await expect(items.getByTestId("project-import-history-totals")).toHaveText([totals(1, 1), firstTotals]);
+      await items.first().getByText(tt("projects.breakdownByRecordType")).click();
+      await expect(
+        items
+          .first()
+          .getByRole("listitem")
+          .filter({ hasText: tt("labels.dataTable.sessions") })
+          .first(),
+      ).toContainText(`${tt("projects.conflicts")} 1`);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
