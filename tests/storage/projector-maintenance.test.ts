@@ -200,6 +200,27 @@ describe("projection rebuild", () => {
     expect(stored(db).cites).toEqual(rebuilt(db).cites);
   });
 
+  it("rebuild: ends after one walk of the records, however often others write meanwhile", () => {
+    const { path, db } = built();
+    let writes = 0;
+    const wait = vi.spyOn(Atomics, "wait").mockImplementation(() => {
+      if ((writes += 1) > 50) throw new Error("The rebuild follows the writer instead of ending.");
+      addItem(db, `late-${writes}`, "g");
+      addRef(db, `x-late-${writes}`, `late-${writes}`, "b", 3);
+      return "timed-out";
+    });
+    try {
+      expect(rebuildProjections({ databasePath: path, projections: [F] })).toEqual([{ name: "f", rebuilt: true }]);
+    } finally {
+      wait.mockRestore();
+    }
+    expect(writes).toBeGreaterThan(0);
+    // What was written meanwhile is queued, not lost: applying the queue gives what a rebuild from the facts gives.
+    settle(db, F);
+    expect(stored(db).cites).toEqual(rebuilt(db).cites);
+    expect(stored(db).cited).toEqual(rebuilt(db).cited);
+  });
+
   it("rebuild: a database older than this build is told to upgrade, not to restart", () => {
     const { path, db } = built();
     run(db, "DELETE FROM schema_migrations WHERE version = (SELECT MAX(version) FROM schema_migrations)");
