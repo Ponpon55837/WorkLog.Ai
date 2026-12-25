@@ -5,40 +5,28 @@ import { useRoute } from "vue-router";
 import {
   PhProhibit,
   PhBookOpen,
-  PhGitDiff,
   PhFileText,
   PhGitBranch,
   PhGitCommit,
   PhClockCounterClockwise,
-  PhLinkSimple,
   PhPaperclip,
-  PhPlus,
   PhArrowCounterClockwise,
-  PhLinkBreak,
   PhFlowArrow,
 } from "@phosphor-icons/vue";
-import type {
-  EvidenceRecord,
-  SessionDetail,
-  SessionDiagramRecord,
-  VerificationSummary,
-  WorkSessionRecord,
-} from "@work-intelligence/core";
+import type { EvidenceRecord, SessionDetail, SessionDiagramRecord, VerificationSummary } from "@work-intelligence/core";
 import type { VoidTarget } from "../../composables/useRecordVoid";
 import { commitUrl } from "../../utils/code-links";
 import { evidenceFocusState } from "../../utils/evidence-focus";
 import { formatDate, formatRelative } from "../../utils/format";
-import { knowledgeKindLabels, sessionLinkDirectionLabels } from "../../utils/labels";
+import { knowledgeKindLabels } from "../../utils/labels";
 import { sessionGitSource } from "../../utils/session-git";
 import { sessionVerificationVisual } from "../../utils/status";
-import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import VirtualList from "../VirtualList.vue";
 import RelatedWorkBox from "./RelatedWorkBox.vue";
-import ChangedFileList from "./ChangedFileList.vue";
 import SessionDiagram from "./SessionDiagram.vue";
 import VerificationGapChanges from "./VerificationGapChanges.vue";
 import { router } from "../../router";
@@ -49,14 +37,11 @@ const props = defineProps<{ detail: SessionDetail }>();
 const emit = defineEmits<{
   voidRecord: [target: VoidTarget];
   restoreRecord: [target: VoidTarget];
-  addLink: [session: WorkSessionRecord];
-  removeLink: [sessionId: string, relatedSessionId: string, title: string];
 }>();
 
 const route = useRoute();
 const sessionsStore = useSessionsStore();
-const { selectedLinks, linksHaveMore, linksCheckedNothing, linksLoading, linksError, evidenceFocus } =
-  storeToRefs(sessionsStore);
+const { evidenceFocus } = storeToRefs(sessionsStore);
 const sections = ref<HTMLElement | null>(null);
 const openChanges = ref(new Set<string>());
 const evidenceList = ref<{ scrollToIndex(index: number): Promise<void> } | null>(null);
@@ -155,9 +140,6 @@ onMounted(showFocusedEvidence);
       data-testid="session-evidence-voided"
       >{{ t("session.selectedEvidenceVoided", { reason: focusedEvidence.reason }) }}</UiFlash
     >
-    <UiDisclosure :title="t('session.sectionChangedFiles')" :icon="PhGitDiff" :count="session.changedFiles.length" open>
-      <ChangedFileList :session="session" :project="detail.project" />
-    </UiDisclosure>
     <UiDisclosure v-if="hasGit" :title="t('session.sectionGit')" :icon="PhGitBranch">
       <dl class="session-panel__meta session-panel__meta--inset">
         <template v-if="session.gitBranch"
@@ -360,61 +342,6 @@ onMounted(showFocusedEvidence);
         </template>
       </VirtualList>
     </UiDisclosure>
-    <UiDisclosure
-      :title="t('session.linkedSessions')"
-      :icon="PhLinkSimple"
-      :count="selectedLinks.length"
-      :open="selectedLinks.length > 0"
-      data-testid="session-links"
-    >
-      <VirtualList
-        :items="selectedLinks"
-        :enabled="selectedLinks.length > 4"
-        :estimate-item-height="80"
-        max-height="min(38vh, 360px)"
-        :label="t('session.linkedSessionsList')"
-      >
-        <template #default="{ item: link }">
-          <div class="session-panel__item">
-            <div class="session-panel__item-head">
-              <UiLabel :tone="link.relation === 'related' ? 'neutral' : 'accent'">{{
-                sessionLinkDirectionLabels[link.relation]
-              }}</UiLabel><UiLabel v-if="link.voided" tone="danger" :icon="PhProhibit">{{
-                t("session.voidedLabel")
-              }}</UiLabel
-              ><time :title="formatDate(link.completedAt)">{{ formatRelative(link.completedAt) }}</time>
-              <UiIconButton
-                class="session-panel__item-action"
-                :icon="PhLinkBreak"
-                :label="t('session.removeLink')"
-                size="sm"
-                @click="emit('removeLink', session.id, link.sessionId, link.title)"
-              />
-            </div>
-            <RouterLink class="session-panel__link" :to="{ query: { ...route.query, session: link.sessionId } }">{{
-              link.title
-            }}</RouterLink>
-          </div>
-        </template>
-      </VirtualList>
-      <UiFlash v-if="linksError" tone="danger">{{ linksError }}</UiFlash>
-      <div v-if="linksHaveMore" class="session-panel__item session-panel__item--action">
-        <span v-if="linksCheckedNothing" data-testid="session-links-checked-nothing">{{
-          t("common.checkedRowsHeldNothing")
-        }}</span>
-        <UiButton
-          size="sm"
-          variant="invisible"
-          data-testid="session-links-more"
-          :disabled="linksLoading"
-          @click="sessionsStore.loadMoreLinks()"
-          >{{ t("session.loadMoreLinks") }}</UiButton
-        >
-      </div>
-      <div class="session-panel__item session-panel__item--action">
-        <UiButton size="sm" :icon="PhPlus" @click="emit('addLink', session)">{{ t("session.addLink") }}</UiButton>
-      </div>
-    </UiDisclosure>
     <UiDisclosure :title="t('session.sectionEvents')" :icon="PhGitCommit" :count="detail.events.length">
       <VirtualList
         :items="detail.events"
@@ -580,20 +507,6 @@ onMounted(showFocusedEvidence);
 .session-panel__item-head strong {
   color: var(--fg);
   font-size: var(--text-sm);
-}
-
-.session-panel__item--action {
-  justify-items: start;
-}
-
-.session-panel__link {
-  color: var(--fg);
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-
-.session-panel__link:hover {
-  color: var(--accent);
 }
 
 .session-panel__item-action {
