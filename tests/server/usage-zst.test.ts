@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
@@ -74,6 +74,20 @@ describe("runUsageScan with compressed Codex rollouts", () => {
       locale: "en",
     });
     expect(body.cache).toEqual({ reused: 0, appended: 0, parsed: 1, parentProbes: 1 });
+    expect(body.forkParents).toEqual({ unreadableFiles: 0, unverifiedForks: 0 });
+
+    const parentText = readFileSync(parent, "utf8");
+    const [head = "", ...rest] = parentText.split("\n");
+    const second = zstdCompressSync(Buffer.from(rest.join("\n")));
+    rmSync(parent);
+    writeFileSync(`${parent}.zst`, Buffer.concat([zstdCompressSync(Buffer.from(`${head}\n`)), second.subarray(0, -8)]));
+    utimesSync(`${parent}.zst`, new Date("2026-02-01T12:00:00Z"), new Date("2026-02-01T12:00:00Z"));
+    const cut = await runUsageScan(
+      { projects: [{ id: "p", name: "x", root: ROOT }], manualFolders: [], since: "2026-02-02T00:00:00Z" },
+      { dirs: { claudeProjectsDir: join(base, "none"), codexSessionsDir: join(base, "fork") } },
+    );
+    expect(cut.report.unreadableParentFiles).toBe(1);
+    expect(cut.report.codexForksUnverified).toBe(1);
   });
 
   it("reports a truncated archive as unreadable in the response, without hiding the other usage", async () => {

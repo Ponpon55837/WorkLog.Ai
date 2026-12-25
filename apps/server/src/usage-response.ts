@@ -162,5 +162,6 @@ export function buildUsageResponse(
     range: extra.range,
     problems: extra.problems,
     unreadableFiles: report.unreadableFiles,
+    forkParents: { unreadableFiles: report.unreadableParentFiles, unverifiedForks: report.codexForksUnverified },
   };
 }

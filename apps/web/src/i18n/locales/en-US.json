@@ -2119,6 +2119,8 @@
     "folderHint": "Absolute folders to scan in addition to the detected sources, up to {max}. They stay in this page and never appear in the results or the copied text.",
     "folderLabel": "Folder {index}",
     "folderPlaceholder": "Absolute folder path",
+    "forkUnverifiedDescription": "{count} forked conversation has no complete parent conversation, so repeated usage may not have been removed and the numbers for this period may be too high. The original files are not changed and will be tried again on the next scan.|{count} forked conversations have no complete parent conversation, so repeated usage may not have been removed and the numbers for this period may be too high. The original files are not changed and will be tried again on the next scan.",
+    "forkUnverifiedTitle": "Some forked conversations may be counted twice",
     "groupClear": "Clear whole group",
     "groupHint": "Agent sessions were opened in a folder above these projects. Each conversation is given to the project it worked on; the rest is shown as unallocated.",
     "groupLabel": "Shared folder",
@@ -2192,7 +2194,7 @@
     "trendLabel": "Daily input and output tokens, stacked on one scale",
     "trendTitle": "Daily trend",
     "unknownProject": "Unknown project",
-    "unreadableDescription": "{count} compressed conversation record could not be fully read, so usage may be undercounted. The original file is kept and will be tried again on the next scan.|{count} compressed conversation records could not be fully read, so usage may be undercounted. The original files are kept and will be tried again on the next scan.",
+    "unreadableDescription": "{count} compressed conversation record could not be fully read, so usage may be inaccurate. The original file is kept and will be tried again on the next scan.|{count} compressed conversation records could not be fully read, so usage may be inaccurate. The original files are kept and will be tried again on the next scan.",
     "unreadableTitle": "Some conversations could not be fully read",
     "until": "To"
   },

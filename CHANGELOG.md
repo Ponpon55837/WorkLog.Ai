@@ -83,6 +83,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Usage from a forked Codex conversation whose parent is missing, cut off or damaged is now flagged as possibly counted twice, on the usage page, in the CLI and in the copy-for-Agent text; before, a parent older than the date range that could not be read raised no warning (#562).
 - The source-evidence search of a report finds every matching event and changed file of a Session, not only its first event and first three files (#638). Without a search term each Session still shows its first event; so does one where only its title or project name matches.
 - A path between two graph nodes found with derived relations (`includeDerived`) now says `partial` when only part of the graph was read: the path is real, but a shorter one may exist. Before, it was reported as complete (#659).
 - Knowledge candidates are no longer stored from, or accepted from, a voided Session. An Agent's submission keeps the other candidates and reports the ones it left out, and accepting one (by you or in an Agent review) writes nothing and leaves it pending with the reason; restore the Session to accept it. A candidate whose source Session was permanently deleted can still be accepted, as before. Rejecting still works, and Knowledge accepted before a Session was voided is not changed (#605).

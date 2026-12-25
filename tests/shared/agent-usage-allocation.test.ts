@@ -411,6 +411,20 @@ describe("selection and conservation", () => {
   });
 });
 
+describe("forks whose parent is missing", () => {
+  it("are flagged only when their conversation is counted", async () => {
+    const lines = codexLines(
+      mono,
+      [0, 1, 2].map(() => turnContext(join(mono, "devtools"))),
+    );
+    const meta = lines[0] as { payload: Record<string, unknown> };
+    meta.payload.forked_from_id = "aaaaaaaa-0000-4000-8000-00000000dead";
+    rollout("01", "aaaaaaaa-0000-4000-8000-000000000021", lines);
+    expect((await scan(["a"])).report.codexForksUnverified).toBe(0);
+    expect((await scan(["d"])).report.codexForksUnverified).toBe(1);
+  });
+});
+
 describe("incremental reads", () => {
   it("keeps the allocation evidence across an append and a persisted cache", async () => {
     const file = writeClaude(sharedFolder, "s-grow", {

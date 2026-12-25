@@ -33,6 +33,10 @@ export interface ScanState {
   codexThreadTuples: Map<string, Map<string, number | null>>;
   codexThreadResponseIds: Map<string, Set<string>>;
   codexForks: CodexFork[];
+  /** Per thread: whether every file read for it was read to its end. A thread that no file gave has no entry. */
+  codexThreadRead: Map<string, boolean>;
+  codexUnverifiedForks: string[];
+  unreadableParentFiles: number;
   file: { path: string; codex: CodexContext | null; group: number | null; cwd: string };
   groups: PreparedGroup[];
   evidence: Map<string, SessionEvidence>;
@@ -70,6 +74,9 @@ export function createState(options: Pick<UsageScanOptions, "since" | "until" | 
     codexThreadTuples: new Map(),
     codexThreadResponseIds: new Map(),
     codexForks: [],
+    codexThreadRead: new Map(),
+    codexUnverifiedForks: [],
+    unreadableParentFiles: 0,
     file: { path: "", codex: null, group: null, cwd: "" },
     groups: prepareGroups(options.allocation),
     evidence: new Map(),

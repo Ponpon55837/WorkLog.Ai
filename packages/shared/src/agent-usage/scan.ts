@@ -12,6 +12,7 @@ import {
   handleCodexLine,
   linkCodexCompactions,
   linkCodexForks,
+  noteThreadRead,
 } from "./codex.js";
 import { reduceClaudeRecords } from "./claude.js";
 import { CACHE_VERSION, type UsageCacheEntry } from "./cache.js";
@@ -164,7 +165,7 @@ async function scanFile(
   state.skippedLines += current.skippedLines + current.tail.skippedLines;
   reduceClaudeRecords(state, current.records);
   reduceClaudeRecords(state, current.tail.records);
-  endCodexFile(state);
+  endCodexFile(state, !unreadable);
   return false;
 }
 
@@ -226,6 +227,8 @@ async function probeSkippedParents(
     });
     counts.parentProbes += 1;
     counts.parentProbeBytes += probed.bytesRead;
+    if (probed.unreadable) state.unreadableParentFiles += 1;
+    noteThreadRead(state, fork.parent, !probed.unreadable);
   }
 }
 
@@ -271,6 +274,8 @@ export async function summarizeFiles(paths: string[], options: UsageScanOptions 
     total: { sessions: sessions.length, ...publicMetrics(state.total) },
     skippedLines: state.skippedLines,
     unreadableFiles: state.unreadableFiles,
+    unreadableParentFiles: state.unreadableParentFiles,
+    codexForksUnverified: state.codexUnverifiedForks.filter((key) => !excluded.has(key)).length,
     codexTokenMismatches: state.codexTokenMismatches,
     codexTokenSourceDisagreements: state.codexTokenSourceDisagreements,
     codexForkedSessions: state.codexForkedSessions,

@@ -138,6 +138,15 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
             {{ t("usage.unreadableDescription", { count: result.unreadableFiles }) }}
           </UiFlash>
 
+          <UiFlash
+            v-if="result.forkParents.unverifiedForks > 0"
+            tone="attention"
+            :title="t('usage.forkUnverifiedTitle')"
+            data-testid="usage-fork-unverified"
+          >
+            {{ t("usage.forkUnverifiedDescription", { count: result.forkParents.unverifiedForks }) }}
+          </UiFlash>
+
           <UiEmptyState
             v-if="isEmpty"
             :icon="ScanSearch"
