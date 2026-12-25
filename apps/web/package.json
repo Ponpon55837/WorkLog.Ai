@@ -5,7 +5,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@pinia/colada": "1.4.9",
+    "@pinia/colada": "2.0.3",
     "@work-intelligence/core": "workspace:*",
     "@work-intelligence/schema": "workspace:*",
     "@work-intelligence/ui-tokens": "workspace:*",
