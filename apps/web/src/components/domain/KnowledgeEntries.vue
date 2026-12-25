@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { PhBookOpen, PhCircleDashed, PhDotOutline, PhMagnifyingGlass, PhWarning, PhX } from "@phosphor-icons/vue";
 import {
@@ -23,6 +23,7 @@ import KnowledgeReader from "./KnowledgeReader.vue";
 import { useKnowledgeRecordAction } from "../../composables/useKnowledgeRecordAction";
 import { useListReload } from "../../composables/useListReload";
 import { useProjectGroups } from "../../composables/useProjectGroups";
+import { useReaderBeside } from "../../composables/useReaderBeside";
 import { useSelectedRecord } from "../../composables/useSelectedRecord";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgeStore } from "../../stores/knowledge";
@@ -69,9 +70,7 @@ const { projectsLoaded } = storeToRefs(projectsStore);
 const onAction = useKnowledgeRecordAction();
 
 const kinds = Object.keys(knowledgeKindLabels) as KnowledgeKind[];
-
-// Address changes can start a second open before the first finishes; only the latest one may show or refuse.
-let latestOpen = 0;
+const toolsTarget = useReaderBeside(useTemplateRef<HTMLElement>("tools"));
 
 const { reloadNow } = useListReload({
   load: loadKnowledge,
@@ -115,6 +114,12 @@ const {
   rowAttribute: "data-knowledge-id",
 });
 
+const searchForm = useTemplateRef<HTMLFormElement>("searchForm");
+const searchOpen = ref(false);
+
+// Address changes can start a second open before the first finishes; only the latest one may show or refuse.
+let latestOpen = 0;
+
 /** A record outside the loaded page is served by the history read of the same id. */
 const shown = computed(() => {
   const id = shownId.value;
@@ -132,6 +137,7 @@ const view = computed<ListView>({
     knowledgeUnreported.value = value === "unreported" ? "only" : "";
   },
 });
+const searchShown = computed(() => searchOpen.value || knowledgeQuery.value !== "");
 const hasFilters = computed(() =>
   Boolean(
     knowledgeQuery.value ||
@@ -210,6 +216,19 @@ function clearFilters(): void {
   knowledgeProjectId.value = "";
   knowledgeConvention.value = "";
   view.value = "active";
+  searchOpen.value = false;
+}
+
+/** Opening puts the caret in the box; closing drops what was typed, so nothing narrows the list from out of sight. */
+async function toggleSearch(): Promise<void> {
+  if (searchShown.value) {
+    searchOpen.value = false;
+    knowledgeQuery.value = "";
+    return;
+  }
+  searchOpen.value = true;
+  await nextTick();
+  searchForm.value?.querySelector("input")?.focus();
 }
 
 function rejectChosen(message: string): void {
@@ -275,17 +294,6 @@ onBeforeUnmount(() => {
   <Workbench :reading="Boolean(chosenId)" :reader-label="t('knowledge.recordContent')" :fullable="Boolean(shown)">
     <template #head>
       <slot name="head" />
-      <form class="entries__search" role="search" @submit.prevent="reloadNow">
-        <UiTextInput
-          v-model="knowledgeQuery"
-          class="entries__search-input"
-          type="search"
-          :icon="PhMagnifyingGlass"
-          :label="t('knowledge.searchKnowledge')"
-          :placeholder="t('knowledge.searchTitleBodyTagsOr')"
-        />
-        <UiIconButton v-if="hasFilters" :icon="PhX" :label="t('common.clearFilters')" @click="clearFilters" />
-      </form>
       <div class="entries__filters">
         <UiSelect v-model="knowledgeKind" :label="t('common.kind')" default-value="" :options="kindItems" size="sm" />
         <UiSelect v-model="view" :label="t('common.status')" default-value="active" :options="viewItems" size="sm" />
@@ -296,7 +304,31 @@ onBeforeUnmount(() => {
           :options="conventionItems"
           size="sm"
         />
+        <UiIconButton
+          class="entries__tool"
+          :icon="PhMagnifyingGlass"
+          :label="t('knowledge.searchKnowledge')"
+          :aria-expanded="searchShown"
+          @click="toggleSearch"
+        />
+        <UiIconButton
+          v-if="hasFilters"
+          class="entries__tool"
+          :icon="PhX"
+          :label="t('common.clearFilters')"
+          @click="clearFilters"
+        />
       </div>
+      <form v-if="searchShown" ref="searchForm" class="entries__search" role="search" @submit.prevent="reloadNow">
+        <UiTextInput
+          v-model="knowledgeQuery"
+          class="entries__search-input"
+          type="search"
+          :icon="PhMagnifyingGlass"
+          :label="t('knowledge.searchKnowledge')"
+          :placeholder="t('knowledge.searchTitleBodyTagsOr')"
+        />
+      </form>
     </template>
 
     <div
@@ -394,6 +426,7 @@ onBeforeUnmount(() => {
         :has-previous="hasPrevious"
         :has-next="hasNext"
         :backable="!wide"
+        :tools-target="toolsTarget"
         @action="onAction"
         @previous="step(-1)"
         @next="step(1)"
@@ -404,6 +437,7 @@ onBeforeUnmount(() => {
     </template>
 
     <template v-if="shown" #side>
+      <div ref="tools" class="reader-tools-target"></div>
       <RecordFacts :facts="knowledgeFacts(shown)" placement="beside" />
     </template>
   </Workbench>
@@ -417,12 +451,23 @@ onBeforeUnmount(() => {
   margin-bottom: var(--space-2);
 }
 
+/* One line down to a phone's width: the choices give way, the two icons keep their size. */
 .entries__filters {
-  flex-wrap: wrap;
+  gap: var(--space-1);
 }
 
 .entries__filters > * {
   flex: 1 1 auto;
+  min-width: 0;
+}
+
+.entries__filters :deep(select) {
+  padding-inline: var(--space-2) var(--space-6);
+  white-space: nowrap;
+}
+
+.entries__filters > .entries__tool {
+  flex: none;
 }
 
 .entries__search-input {

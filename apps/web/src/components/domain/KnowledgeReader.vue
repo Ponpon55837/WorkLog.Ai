@@ -5,7 +5,9 @@ import {
   PhArrowCounterClockwise,
   PhArrowLeft,
   PhArrowSquareOut,
+  PhBookOpen,
   PhCaretDown,
+  PhCaretRight,
   PhCaretUp,
   PhClockCounterClockwise,
   PhDotsThreeVertical,
@@ -25,6 +27,7 @@ import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import KnowledgeRecordHistory from "./KnowledgeRecordHistory.vue";
+import ReaderTools from "./ReaderTools.vue";
 import RecordFacts from "./RecordFacts.vue";
 import { useSessionBrief } from "../../composables/useSessionBrief";
 import { knowledgeFacts } from "../../utils/record-facts";
@@ -46,6 +49,8 @@ const props = defineProps<{
   hasNext: boolean;
   /** Shows the way back to the list, for a screen that holds one column. */
   backable?: boolean;
+  /** The place in the side column for the right end of the toolbar. */
+  toolsTarget?: HTMLElement | null;
 }>();
 const emit = defineEmits<{
   action: [action: KnowledgeAction, item: KnowledgeRecord];
@@ -150,28 +155,36 @@ function onMenu(value: KnowledgeAction | "history"): void {
   <article class="knowledge-reader" data-testid="knowledge-reader">
     <div class="knowledge-reader__toolbar" role="toolbar" :aria-label="t('knowledge.recordActions')">
       <UiIconButton v-if="backable" :icon="PhArrowLeft" :label="t('knowledge.backToList')" @click="emit('back')" />
-      <span class="knowledge-reader__position">
-        <template v-if="position > 0">{{ t("knowledge.recordPosition", { position, total }) }}</template>
-      </span>
-      <UiIconButton :icon="PhPencilSimple" :label="t('knowledge.edit')" @click="emit('action', 'edit', item)" />
-      <UiIconButton :icon="PhSealCheck" :label="t('knowledge.stillValid')" @click="emit('action', 'confirm', item)" />
-      <UiActionMenu
-        icon-only
-        :icon="PhDotsThreeVertical"
-        icon-weight="bold"
-        :label="t('knowledge.more')"
-        align="end"
-        :items="menuItems"
-        @select="onMenu"
-      />
-      <UiIconButton
-        :icon="PhCaretUp"
-        :label="t('knowledge.previousRecord')"
-        :disabled="!hasPrevious"
-        @click="emit('previous')"
-      />
-      <UiIconButton :icon="PhCaretDown" :label="t('knowledge.nextRecord')" :disabled="!hasNext" @click="emit('next')" />
-      <ReaderFullButton />
+      <ReaderTools :target="toolsTarget" :label="t('knowledge.recordActions')">
+        <span class="knowledge-reader__position">
+          <template v-if="position > 0">{{ t("knowledge.recordPosition", { position, total }) }}</template>
+        </span>
+        <UiIconButton :icon="PhPencilSimple" :label="t('knowledge.edit')" @click="emit('action', 'edit', item)" />
+        <UiIconButton :icon="PhSealCheck" :label="t('knowledge.stillValid')" @click="emit('action', 'confirm', item)" />
+        <slot name="tools" />
+        <UiActionMenu
+          icon-only
+          :icon="PhDotsThreeVertical"
+          icon-weight="bold"
+          :label="t('knowledge.more')"
+          align="end"
+          :items="menuItems"
+          @select="onMenu"
+        />
+        <UiIconButton
+          :icon="PhCaretUp"
+          :label="t('knowledge.previousRecord')"
+          :disabled="!hasPrevious"
+          @click="emit('previous')"
+        />
+        <UiIconButton
+          :icon="PhCaretDown"
+          :label="t('knowledge.nextRecord')"
+          :disabled="!hasNext"
+          @click="emit('next')"
+        />
+        <ReaderFullButton />
+      </ReaderTools>
     </div>
 
     <h2 class="knowledge-reader__title">{{ item.title }}</h2>
@@ -271,20 +284,30 @@ function onMenu(value: KnowledgeAction | "history"): void {
     </template>
     <template v-if="item.sessionId || item.supersedesId">
       <h3>{{ t("knowledge.origin") }}</h3>
-      <p class="knowledge-reader__origin">
-        <UiButton
-          v-if="item.sessionId"
-          variant="link"
-          class="knowledge-reader__wrap"
-          data-testid="knowledge-source"
-          :icon="PhClockCounterClockwise"
-          @click="emit('action', 'source', item)"
-          >{{ sourceTitle }}</UiButton
-        >
+      <div class="knowledge-reader__origin">
+        <template v-if="item.sessionId">
+          <p class="knowledge-reader__node">
+            <PhBookOpen :size="16" aria-hidden="true" />
+            <span>{{ item.title }}</span>
+          </p>
+          <button
+            type="button"
+            class="knowledge-reader__source"
+            data-testid="knowledge-source"
+            @click="emit('action', 'source', item)"
+          >
+            <PhClockCounterClockwise :size="16" aria-hidden="true" />
+            <span>
+              <span class="knowledge-reader__source-title">{{ sourceTitle }}</span>
+              <small>{{ t("knowledge.sourceWork") }}</small>
+            </span>
+            <PhCaretRight :size="16" aria-hidden="true" />
+          </button>
+        </template>
         <RouterLink v-if="item.supersedesId" :to="knowledgeRoute(item.projectId, item.supersedesId)">{{
           t("knowledge.viewSupersededKnowledge")
         }}</RouterLink>
-      </p>
+      </div>
     </template>
     <h3>{{ t("knowledge.tags") }}</h3>
     <p>{{ tags.length > 0 ? tags.join(t("common.listSeparator")) : t("knowledge.noTags") }}</p>
@@ -316,17 +339,81 @@ function onMenu(value: KnowledgeAction | "history"): void {
   z-index: 2;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: var(--space-1);
+  min-height: calc(var(--space-8) + 2 * var(--space-2));
   margin: calc(-1 * var(--space-4)) 0 0;
   padding: var(--space-2) 0;
   background: var(--bg-surface);
 }
 
 .knowledge-reader__position {
-  margin-inline-start: auto;
   color: var(--fg-muted);
   font-size: var(--text-sm);
+}
+
+.knowledge-reader__origin {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.knowledge-reader__node {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.knowledge-reader__node svg,
+.knowledge-reader__source svg {
+  flex: none;
+}
+
+/* The elbow that hangs the source work under the record. */
+.knowledge-reader__source {
+  position: relative;
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  gap: var(--space-3);
+  margin-inline-start: var(--space-8);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.knowledge-reader__source::before {
+  position: absolute;
+  top: calc(-1 * var(--space-2));
+  bottom: 50%;
+  left: calc(-1 * var(--space-4));
+  width: var(--space-4);
+  border-bottom: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  border-bottom-left-radius: var(--radius);
+  content: "";
+}
+
+.knowledge-reader__source:hover {
+  background: var(--bg-muted);
+}
+
+.knowledge-reader__source-title {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.knowledge-reader__source small {
+  color: var(--fg-muted);
 }
 
 .knowledge-reader__title {
@@ -337,7 +424,6 @@ function onMenu(value: KnowledgeAction | "history"): void {
 }
 
 .knowledge-reader__card-actions,
-.knowledge-reader__origin,
 .knowledge-reader__codes {
   display: flex;
   flex-wrap: wrap;

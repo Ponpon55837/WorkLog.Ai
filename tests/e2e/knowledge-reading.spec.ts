@@ -383,17 +383,25 @@ test.describe("Knowledge reading", () => {
     await page.goto(`/knowledge/pages?project=${harbor.id}`);
     await page.getByTestId("knowledge-page-row").getByRole("button", { name: title, exact: true }).click();
     const panel = page.getByTestId("knowledge-page-reader");
+    // Design change: exporting is an item of the reader's menu.
     const download = (version: number) =>
-      panel.getByRole("button", { name: tt("knowledge.downloadVersionMarkdown", { version }), exact: true });
+      page.getByRole("menuitem", { name: tt("knowledge.downloadVersionMarkdown", { version }), exact: true });
+    const openMenu = () => panel.getByRole("button", { name: tt("knowledge.more"), exact: true }).click();
+    const expectDownloadable = async (version: number) => {
+      await openMenu();
+      await expect(download(version)).toBeEnabled();
+      await page.keyboard.press("Escape");
+    };
     const fileOfClick = async (version: number, meanwhile?: () => Promise<void>) => {
       const event = page.waitForEvent("download");
+      await openMenu();
       await download(version).click();
       await meanwhile?.();
       const file = await event;
       return { name: file.suggestedFilename(), text: readFileSync(await file.path(), "utf8") };
     };
 
-    await expect(download(2)).toBeEnabled();
+    await expectDownloadable(2);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const current = await fileOfClick(2);
     expect(current.name).toBe("knowledge-page-tide-log-v2.md");
@@ -415,7 +423,7 @@ test.describe("Knowledge reading", () => {
     expect(older.text).not.toContain(second);
 
     await versionButton(2).click();
-    await expect(download(2)).toBeEnabled();
+    await expectDownloadable(2);
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     await page.route("**/api/knowledge-pages/*/versions/*", async (route) => {

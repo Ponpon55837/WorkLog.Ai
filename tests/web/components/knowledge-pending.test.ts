@@ -85,6 +85,7 @@ vi.mock("../../../apps/web/src/stores/agent-review", () => ({
       reviewedKnowledgeCheckedNothing: ref(false),
     }),
 }));
+vi.mock("../../../apps/web/src/stores/attention", () => ({ useAttentionStore: () => ({ snoozeSource: vi.fn() }) }));
 vi.mock("../../../apps/web/src/stores/sessions", () => ({ useSessionsStore: () => ({ openSessionDetail: vi.fn() }) }));
 vi.mock("../../../apps/web/src/composables/useMediaQuery", () => ({ useMediaQuery: () => ref(true) }));
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: vi.fn() }) }));

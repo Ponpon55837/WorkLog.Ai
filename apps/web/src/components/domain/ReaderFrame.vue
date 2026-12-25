@@ -3,6 +3,7 @@ import { useTemplateRef } from "vue";
 import { PhArrowLeft, PhCaretDown, PhCaretUp } from "@phosphor-icons/vue";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
+import ReaderTools from "./ReaderTools.vue";
 import { t } from "../../i18n";
 
 /** The reading column of one record: what can be done to it above, the record below. */
@@ -15,6 +16,8 @@ defineProps<{
   hasNext: boolean;
   /** Shows the way back to the list, for a screen that holds one column. */
   backable?: boolean;
+  /** The place in the side column for the right end of the toolbar. */
+  toolsTarget?: HTMLElement | null;
 }>();
 const emit = defineEmits<{ previous: []; next: []; back: [] }>();
 
@@ -33,17 +36,25 @@ defineExpose({ focusPrimary });
     <div ref="toolbar" class="reader-frame__toolbar" role="toolbar" :aria-label="toolbarLabel">
       <UiIconButton v-if="backable" :icon="PhArrowLeft" :label="t('knowledge.backToList')" @click="emit('back')" />
       <slot name="actions" />
-      <span class="reader-frame__position">
-        <template v-if="position > 0">{{ t("knowledge.recordPosition", { position, total }) }}</template>
-      </span>
-      <UiIconButton
-        :icon="PhCaretUp"
-        :label="t('knowledge.previousRecord')"
-        :disabled="!hasPrevious"
-        @click="emit('previous')"
-      />
-      <UiIconButton :icon="PhCaretDown" :label="t('knowledge.nextRecord')" :disabled="!hasNext" @click="emit('next')" />
-      <ReaderFullButton />
+      <ReaderTools :target="toolsTarget" :label="toolbarLabel">
+        <span class="reader-frame__position">
+          <template v-if="position > 0">{{ t("knowledge.recordPosition", { position, total }) }}</template>
+        </span>
+        <slot name="tools" />
+        <UiIconButton
+          :icon="PhCaretUp"
+          :label="t('knowledge.previousRecord')"
+          :disabled="!hasPrevious"
+          @click="emit('previous')"
+        />
+        <UiIconButton
+          :icon="PhCaretDown"
+          :label="t('knowledge.nextRecord')"
+          :disabled="!hasNext"
+          @click="emit('next')"
+        />
+        <ReaderFullButton />
+      </ReaderTools>
     </div>
     <slot />
   </article>
@@ -64,13 +75,13 @@ defineExpose({ focusPrimary });
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  min-height: calc(var(--space-8) + 2 * var(--space-2));
   margin: calc(-1 * var(--space-4)) 0 0;
   padding: var(--space-2) 0;
   background: var(--bg-surface);
 }
 
 .reader-frame__position {
-  margin-inline-start: auto;
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }

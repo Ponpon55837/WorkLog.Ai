@@ -4,6 +4,7 @@ import { RouterLink } from "vue-router";
 import { storeToRefs } from "pinia";
 import {
   PhArrowCounterClockwise,
+  PhBellZ,
   PhCaretRight,
   PhDotsThreeVertical,
   PhLightbulb,
@@ -55,14 +56,16 @@ import {
   type PendingEntry,
   type PendingSection,
 } from "../../composables/usePendingEntries";
+import { useReaderBeside } from "../../composables/useReaderBeside";
 import { useRowSelection } from "../../composables/useRowSelection";
 import { useSelectedRecord } from "../../composables/useSelectedRecord";
 import { useToast } from "../../composables/useToast";
 import { useAgentReviewStore } from "../../stores/agent-review";
+import { useAttentionStore } from "../../stores/attention";
 import { useKnowledgeStore } from "../../stores/knowledge";
 import { useSessionDecisionsStore } from "../../stores/session-decisions";
 import { useSessionsStore } from "../../stores/sessions";
-import { formatDate, formatRelative, graphNodeLabel } from "../../utils/format";
+import { errorMessage, formatDate, formatDayTime, graphNodeLabel } from "../../utils/format";
 import { agentVerdictVisual, knowledgeKindVisual } from "../../utils/status";
 import { datedFact, knowledgeFacts, type RecordFact } from "../../utils/record-facts";
 import { t } from "../../i18n";
@@ -122,6 +125,7 @@ const { agentView, settled, sections, entries, keys, heading } = usePendingEntri
   candidatesFirst: () => Boolean(props.candidatesFirst),
 });
 const { overturn } = useAgentReviewActions();
+const attentionStore = useAttentionStore();
 const { isReviewing, review, reviewMany } = useDecisionReview();
 const { openAgentDecisionEditor } = useKnowledgeActions();
 const onKnowledgeAction = useKnowledgeRecordAction();
@@ -154,6 +158,7 @@ useActiveRequestWatch({
     }
   },
 });
+const toolsTarget = useReaderBeside(useTemplateRef<HTMLElement>("tools"));
 
 const chosen = ref("");
 const { list, shownId, index, hasPrevious, hasNext, wide, choose, step, back } = useSelectedRecord({
@@ -166,6 +171,7 @@ const { list, shownId, index, hasPrevious, hasNext, wide, choose, step, back } =
 
 const frame = useTemplateRef<InstanceType<typeof ReaderFrame>>("frame");
 const batch = ref(false);
+const snoozing = ref(false);
 const batchBusy = ref(false);
 const revealedId = ref("");
 
@@ -245,7 +251,7 @@ function rowMeta(entry: PendingEntry): string {
     const stale = entry.item.possiblyStale;
     const why = stale
       ? t("knowledge.staleRowWhy", {
-          value: formatRelative(stale.completedAt),
+          value: formatDayTime(stale.completedAt),
           paths: stale.paths.join(t("common.listSeparator")),
         })
       : undefined;
@@ -275,6 +281,19 @@ function rowTime(entry: PendingEntry): string | undefined {
   if (entry.kind === "decision") return entry.decision.sessionCompletedAt;
   if (entry.kind === "candidate") return entry.candidate.createdAt;
   return entry.kind === "stale" ? entry.item.possiblyStale?.completedAt : entry.record.reviewedAt;
+}
+
+/** Snoozes the Today reminder about one record; the record itself stays listed here until it is answered. */
+async function snooze(kind: "decision" | "knowledge", projectId: string, sourceId: string): Promise<void> {
+  snoozing.value = true;
+  try {
+    const found = await attentionStore.snoozeSource(kind, projectId, sourceId);
+    showToast(found ? t("knowledge.reminderSnoozed") : t("knowledge.noReminderToSnooze"), found ? "success" : "danger");
+  } catch (error) {
+    showToast(errorMessage(error, t("knowledge.couldNotSnooze")), "danger");
+  } finally {
+    snoozing.value = false;
+  }
 }
 
 function openSource(sessionId: string): void {
@@ -551,7 +570,7 @@ onBeforeUnmount(() => {
               <template #trailing>
                 <StatusLabel v-if="rowVerdict(entry)" :status="rowVerdict(entry)!" />
                 <time v-else-if="rowTime(entry)" class="pending__time" :title="formatDate(rowTime(entry)!)">{{
-                  formatRelative(rowTime(entry)!)
+                  formatDayTime(rowTime(entry)!)
                 }}</time>
               </template>
             </UiBoxRow>
@@ -633,11 +652,21 @@ onBeforeUnmount(() => {
         :has-previous="hasPrevious"
         :has-next="position < entries.length"
         :backable="!wide"
+        :tools-target="toolsTarget"
         @action="onKnowledgeAction"
         @previous="step(-1)"
         @next="step(1)"
         @back="back"
-      />
+      >
+        <template #tools>
+          <UiIconButton
+            :icon="PhBellZ"
+            :label="t('attention.snooze')"
+            :disabled="snoozing"
+            @click="snooze('knowledge', shown.item.projectId, shown.item.id)"
+          />
+        </template>
+      </KnowledgeReader>
       <ReaderFrame
         v-else-if="shown || shownId === ASK_REVIEW_KEY || shownId === ASK_CANDIDATES_KEY"
         ref="frame"
@@ -647,6 +676,7 @@ onBeforeUnmount(() => {
         :has-previous="hasPrevious"
         :has-next="shown ? position < entries.length : hasNext"
         :backable="!wide"
+        :tools-target="toolsTarget"
         :data-testid="
           shown?.kind === 'decision'
             ? 'agent-decision-reader'
@@ -677,15 +707,6 @@ onBeforeUnmount(() => {
               @click="reviewOne(shown.decision, 'rejected')"
               >{{ t("knowledge.overturnDecision") }}</UiButton
             >
-            <UiActionMenu
-              icon-only
-              :icon="PhDotsThreeVertical"
-              icon-weight="bold"
-              :label="t('knowledge.more')"
-              align="end"
-              :items="moreItems"
-              @select="promote(shown.decision)"
-            />
           </template>
           <template v-else-if="shown?.kind === 'candidate' && !agentView">
             <UiButton data-primary size="sm" variant="primary" @click="accept(shown.candidate)">{{
@@ -725,6 +746,24 @@ onBeforeUnmount(() => {
             @click="overturnKnowledge(shown.record)"
             >{{ t("knowledge.overturn") }}</UiButton
           >
+        </template>
+
+        <template v-if="shown?.kind === 'decision' && !agentView" #tools>
+          <UiIconButton
+            :icon="PhBellZ"
+            :label="t('attention.snooze')"
+            :disabled="snoozing"
+            @click="snooze('decision', shown.decision.projectId, shown.decision.id)"
+          />
+          <UiActionMenu
+            icon-only
+            :icon="PhDotsThreeVertical"
+            icon-weight="bold"
+            :label="t('knowledge.more')"
+            align="end"
+            :items="moreItems"
+            @select="promote(shown.decision)"
+          />
         </template>
 
         <PendingDecision
@@ -771,6 +810,7 @@ onBeforeUnmount(() => {
     </template>
 
     <template v-if="shown?.kind === 'stale' || facts.length > 0" #side>
+      <div ref="tools" class="reader-tools-target"></div>
       <RecordFacts :facts="shown?.kind === 'stale' ? knowledgeFacts(shown.item) : facts" placement="beside" />
     </template>
   </Workbench>

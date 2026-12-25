@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { PhArticle, PhCaretRight, PhSparkle } from "@phosphor-icons/vue";
+import { PhArticle, PhCaretRight, PhDotOutline, PhSparkle } from "@phosphor-icons/vue";
 import type { ProjectRecord } from "@work-intelligence/core";
 import Workbench from "../layout/Workbench.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
@@ -22,6 +22,7 @@ import {
   type PageRow,
 } from "../../composables/useKnowledgePageRows";
 import { useProjectGroups } from "../../composables/useProjectGroups";
+import { useReaderBeside } from "../../composables/useReaderBeside";
 import { useSelectedRecord } from "../../composables/useSelectedRecord";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
@@ -62,6 +63,7 @@ const {
   rowAttribute: "data-page-key",
   dropMissing: true,
 });
+const toolsTarget = useReaderBeside(useTemplateRef<HTMLElement>("tools"));
 
 const reader = useTemplateRef<InstanceType<typeof KnowledgePageReader>>("reader");
 const requestDialogOpen = ref(false);
@@ -180,7 +182,11 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
               >
               <template #leading>
                 <component
-                  :is="knowledgePageStatusVisual[row.page?.status ?? 'missing'].icon"
+                  :is="
+                    row.page?.status === 'fresh'
+                      ? PhDotOutline
+                      : knowledgePageStatusVisual[row.page?.status ?? 'missing'].icon
+                  "
                   :size="18"
                   aria-hidden="true"
                 />
@@ -227,6 +233,7 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
         :has-next="hasNext"
         :editing="editorOpen"
         :backable="!wide"
+        :tools-target="toolsTarget"
         @edit="editorOpen = true"
         @previous="step(-1)"
         @next="step(1)"
@@ -237,6 +244,7 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
     </template>
 
     <template v-if="openPage" #side>
+      <div ref="tools" class="reader-tools-target"></div>
       <RecordFacts
         :facts="
           knowledgePageFacts(

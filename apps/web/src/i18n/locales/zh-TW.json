@@ -110,6 +110,7 @@
     "week": "週",
     "workHistory": "工作歷程",
     "workKnowledge": "工作知識",
+    "yearMonthDay": "{year} 年 {month} 月 {day} 日",
     "yes": "是",
     "yesterday": "昨天",
     "searchSkippedRecords": "有 {count} 筆記錄超過單筆搜尋上限而未搜尋，結果可能不完整；請縮小搜尋範圍。",
@@ -348,7 +349,7 @@
     "directSessions": "直接提到此路徑：{count} 筆之後的 Session",
     "areaSessions": "同區域變更：{count} 筆之後的 Session",
     "kindLabel": "種類",
-    "staleRowWhy": "{value}的工作改了 {paths}，這條知識可能不成立了",
+    "staleRowWhy": "{value} 的工作改了 {paths}，這條知識可能不成立了",
     "stalenessUncheckedReason": "這次沒有完成過時檢查，無法判斷之後的工作是否改過它的適用路徑。請不要當成仍然有效。",
     "stalenessUncheckedNotice": "本頁有 {count} 筆沒有完成過時檢查，沒有標「可能過時」不代表沒有變動。",
     "broadChangesSince": "之後另有 {count} 次大範圍改動（超過 20 個檔案）碰過這些路徑",
@@ -791,7 +792,11 @@
     "trustNone": "還沒有工作回報過這條知識。",
     "noTags": "還沒有標籤",
     "questionLabel": "問題",
-    "checkedLabel": "檢查位置"
+    "checkedLabel": "檢查位置",
+    "sourceWork": "來源工作",
+    "reminderSnoozed": "已延後七天：今天頁暫時不提醒，這裡仍列出。",
+    "noReminderToSnooze": "今天頁目前沒有這一筆的提醒可延後，可能已經延後或隱藏。",
+    "couldNotSnooze": "無法延後提醒。"
   },
   "labels": {
     "agent": "Agent",
@@ -934,7 +939,8 @@
     "hintRead": "閱讀",
     "hintBack": "返回",
     "hintSearch": "搜尋",
-    "hintFull": "整頁"
+    "hintFull": "整頁",
+    "knowledgeCounted": "知識：{count} 件等你決定（Agent 決策與知識候選，不含可能過時）"
   },
   "nav": {
     "today": "今天",

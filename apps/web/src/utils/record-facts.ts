@@ -1,9 +1,9 @@
 import type { KnowledgePageRecord, KnowledgeRecord } from "@work-intelligence/core";
-import { formatDate, formatRelative } from "./format";
+import { formatDate, formatDayTime, formatRelative } from "./format";
 import { knowledgeKindLabels } from "./labels";
 import { t } from "../i18n";
 
-/** One line of the facts beside a record. A dated fact reads relative and names the full date on hover. */
+/** One line of the facts beside a record. A dated fact names its day and time, the full date on hover. */
 export interface RecordFact {
   label: string;
   text: string;
@@ -13,7 +13,7 @@ export interface RecordFact {
 }
 
 export function datedFact(label: string, datetime: string): RecordFact {
-  return { label, text: formatRelative(datetime), datetime, title: formatDate(datetime) };
+  return { label, text: formatDayTime(datetime), datetime, title: formatDate(datetime) };
 }
 
 export function knowledgeFacts(item: KnowledgeRecord): RecordFact[] {

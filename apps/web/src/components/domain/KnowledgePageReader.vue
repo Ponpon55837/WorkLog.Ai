@@ -8,11 +8,13 @@ import {
   PhCaretUp,
   PhClockCounterClockwise,
   PhDotsThreeVertical,
+  PhDownloadSimple,
   PhGitDiff,
   PhPencilSimple,
   PhTrash,
 } from "@phosphor-icons/vue";
 import { isDefaultKnowledgePageSlug, KNOWLEDGE_PAGE_INSUFFICIENT, type ProjectRecord } from "@work-intelligence/core";
+import { useKnowledgePageDownload } from "../../composables/useKnowledgePageDownload";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
@@ -31,9 +33,9 @@ import KnowledgePageHistory from "./KnowledgePageHistory.vue";
 import RecordFacts from "./RecordFacts.vue";
 import { knowledgePageFacts } from "../../utils/record-facts";
 import KnowledgePageDiff from "./KnowledgePageDiff.vue";
-import KnowledgePageDownloadButton from "./KnowledgePageDownloadButton.vue";
 import KnowledgePageLimitNotice from "./KnowledgePageLimitNotice.vue";
 import KnowledgePageSources from "./KnowledgePageSources.vue";
+import ReaderTools from "./ReaderTools.vue";
 import StatusLabel from "./StatusLabel.vue";
 import { t } from "../../i18n";
 
@@ -48,6 +50,8 @@ const props = defineProps<{
   editing?: boolean;
   /** The list is out of sight, so the toolbar offers the way back. */
   backable?: boolean;
+  /** The place in the side column for the right end of the toolbar. */
+  toolsTarget?: HTMLElement | null;
 }>();
 const emit = defineEmits<{ previous: []; next: []; back: []; edit: [] }>();
 
@@ -69,6 +73,7 @@ const {
 const sessionsStore = useSessionsStore();
 const { showToast } = useToast();
 const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+const pageDownload = useKnowledgePageDownload();
 
 const requesting = ref(false);
 const deleting = ref(false);
@@ -93,8 +98,22 @@ const visibleSections = computed(() =>
     ? []
     : (shown.value?.sections ?? []).map((section) => ({ section, blocks: pageTextBlocks(section.content) })),
 );
+const sourceTitles = computed(() => {
+  const titles = new Map(sources.value.map((source) => [source.id, source.title]));
+  for (const section of openPage.value?.reviewSections ?? []) {
+    for (const source of section.sources) titles.set(source.sourceSessionId, source.title);
+  }
+  return titles;
+});
 const menuItems = computed(() => [
   { value: "history" as const, label: t("knowledge.versionHistory"), icon: PhClockCounterClockwise },
+  {
+    value: "download" as const,
+    label: pageDownload.label.value,
+    icon: PhDownloadSimple,
+    disabled: pageDownload.loading.value || Boolean(pageDownload.disabledReason.value),
+    ...(pageDownload.disabledReason.value ? { description: pageDownload.disabledReason.value } : {}),
+  },
   ...(deletable.value
     ? [
         {
@@ -106,13 +125,6 @@ const menuItems = computed(() => [
       ]
     : []),
 ]);
-const sourceTitles = computed(() => {
-  const titles = new Map(sources.value.map((source) => [source.id, source.title]));
-  for (const section of openPage.value?.reviewSections ?? []) {
-    for (const source of section.sources) titles.set(source.sourceSessionId, source.title);
-  }
-  return titles;
-});
 
 function reviewSourcesForHeading(heading: string) {
   if (viewingOlder.value) return [];
@@ -164,8 +176,14 @@ async function deletePage(): Promise<void> {
   }
 }
 
-function onMenu(value: "history" | "delete"): void {
+async function downloadPage(): Promise<void> {
+  const page = openPage.value;
+  if (page) await pageDownload.download(project.value?.name ?? page.projectId, sourceTitles.value);
+}
+
+function onMenu(value: "history" | "download" | "delete"): void {
   if (value === "history") void history.value?.reveal();
+  else if (value === "download") void downloadPage();
   else void deletePage();
 }
 
@@ -192,50 +210,55 @@ defineExpose({ openAt });
         @click="requestUpdate"
         >{{ openPage?.updateRequestedAt ? t("knowledge.pageRequested") : t("knowledge.askAgentToUpdate") }}</UiButton
       >
-      <span class="page-reader__position">
-        <template v-if="position > 0">{{ t("knowledge.recordPosition", { position, total }) }}</template>
-      </span>
-      <UiIconButton
-        :icon="PhPencilSimple"
-        :label="t('knowledge.editedByHand')"
-        :disabled="viewingOlder"
-        @click="emit('edit')"
-      />
-      <UiIconButton
-        v-if="previousVersionId && shown"
-        :icon="PhGitDiff"
-        :label="comparing ? t('knowledge.closeComparison') : t('knowledge.compareWithPrevious')"
-        :aria-pressed="comparing"
-        @click="comparing = !comparing"
-      />
-      <KnowledgePageDownloadButton
-        v-if="openPage"
-        :project-name="project?.name ?? openPage.projectId"
-        :source-titles="sourceTitles"
-      />
-      <UiActionMenu
-        icon-only
-        :icon="PhDotsThreeVertical"
-        icon-weight="bold"
-        :label="t('knowledge.more')"
-        align="end"
-        :loading="deleting"
-        :items="menuItems"
-        @select="onMenu"
-      />
-      <UiIconButton
-        :icon="PhCaretUp"
-        :label="t('knowledge.previousRecord')"
-        :disabled="!hasPrevious"
-        @click="emit('previous')"
-      />
-      <UiIconButton :icon="PhCaretDown" :label="t('knowledge.nextRecord')" :disabled="!hasNext" @click="emit('next')" />
-      <ReaderFullButton />
+      <ReaderTools :target="toolsTarget" :label="t('knowledge.recordActions')">
+        <span class="page-reader__position">
+          <template v-if="position > 0">{{ t("knowledge.recordPosition", { position, total }) }}</template>
+        </span>
+        <UiIconButton
+          :icon="PhPencilSimple"
+          :label="t('knowledge.editedByHand')"
+          :disabled="viewingOlder"
+          @click="emit('edit')"
+        />
+        <UiIconButton
+          :icon="PhGitDiff"
+          :label="comparing ? t('knowledge.closeComparison') : t('knowledge.compareWithPrevious')"
+          :aria-pressed="comparing"
+          :disabled="!previousVersionId || !shown"
+          @click="comparing = !comparing"
+        />
+        <UiActionMenu
+          icon-only
+          :icon="PhDotsThreeVertical"
+          icon-weight="bold"
+          :label="t('knowledge.more')"
+          align="end"
+          :loading="deleting"
+          :items="menuItems"
+          @select="onMenu"
+        />
+        <UiIconButton
+          :icon="PhCaretUp"
+          :label="t('knowledge.previousRecord')"
+          :disabled="!hasPrevious"
+          @click="emit('previous')"
+        />
+        <UiIconButton
+          :icon="PhCaretDown"
+          :label="t('knowledge.nextRecord')"
+          :disabled="!hasNext"
+          @click="emit('next')"
+        />
+        <ReaderFullButton />
+      </ReaderTools>
     </div>
 
     <h2 class="page-reader__title">{{ shown?.title }}</h2>
     <div v-if="openPage" class="page-reader__meta">
-      <StatusLabel v-if="openPage.status !== 'has_new_data'" :status="knowledgePageStatusVisual[openPage.status]" />
+      <StatusLabel
+        v-if="openPage.status !== 'has_new_data' && openPage.status !== 'fresh'"
+        :status="knowledgePageStatusVisual[openPage.status]"
+      />
       <UiLabel v-if="openPage.needsReview" tone="danger">{{ t("knowledge.citedSourcesNeedChecking") }}</UiLabel>
       <UiLabel v-if="openPage.newSessionCount > 0" tone="accent">{{
         t("knowledge.newSessionsToAssessCount", { newSessionCount: openPage.newSessionCount })
@@ -344,13 +367,13 @@ defineExpose({ openAt });
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
+  min-height: calc(var(--space-8) + 2 * var(--space-2));
   margin: calc(-1 * var(--space-4)) 0 0;
   padding: var(--space-2) 0;
   background: var(--bg-surface);
 }
 
 .page-reader__position {
-  margin-inline: auto 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
@@ -373,6 +396,10 @@ defineExpose({ openAt });
   align-items: center;
   gap: var(--space-2);
   margin-top: var(--space-2);
+}
+
+.page-reader__meta:empty {
+  display: none;
 }
 
 .page-reader__section {
