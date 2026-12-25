@@ -101,6 +101,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- **Unusual time zone settings no longer stop the upgrade (storage, Web, Agents).** With `TZ` set to `GMT`, `EST5EDT` or a value the system does not recognize, the 1.8 upgrade was cancelled, the server did not start, and dated pages failed. The local time zone is now always a name Work Intelligence accepts. A setting without a zone name that keeps the same whole-hour offset all year, such as `CST-8`, is read as that offset (`Etc/GMT-8`), so dates match the computer's own; any other setting it cannot name counts as UTC. This came from 1.8 work and is in no released version.
+- **時區設定特殊時，升級和依日期的頁面不再失敗（儲存層、Web、Agent）。** `TZ` 設成 `GMT`、`EST5EDT` 或系統不認得的值時，1.8 的升級會取消、後端起不來，依日期的頁面也會出錯。現在本機時區一定是 Work Intelligence 接受的名稱。沒有時區名稱、但全年都是同一個整點時差的設定（例如 `CST-8`），照那個時差讀（`Etc/GMT-8`），日期和電腦本身一致；其餘叫不出名稱的設定當作 UTC。這是 1.8 開發中造成的，已發行的版本沒有這個問題。
 - Sending a voided diagram again answers `diagram_voided` instead of a duplicate, and an import that leaves corrected evidence voided says so in the conflict (#615). / 已作廢的圖表再送相同內容時回 `diagram_voided`；匯入後證據仍作廢但歷程已更正時，衝突原因會說明。
 - Attaching evidence or a diagram to a voided Session now writes nothing and answers `skipped` with `cause: session_voided`; a project paused while the request waits to write is honoured. / 向已作廢的 Session 附加證據或圖表現在不寫入，回 `skipped`（`cause: session_voided`）；寫入前專案被暫停也會照新狀態處理。
 - Voided evidence can be corrected under its own reference: `work_attach_evidence` (and the REST attach) accept `correctsVoidedAt` together with a non-blank summary; the earlier summary and void reason stay in the Session's events (#615). / 已作廢的證據可以用同一個參照更正（`correctsVoidedAt` 加非空白的摘要），原摘要與作廢原因留在 Session 事件。
