@@ -10,10 +10,12 @@ import {
   PhEyeSlash,
 } from "@phosphor-icons/vue";
 import {
+  blockSourceNoticesOf,
   cloneReportPresentationState,
   emptyReportPresentation,
   projectReportSummary,
   type ReportSectionKey,
+  type ReportSourceNotice,
   type ReportSourceReason,
   type ReportSummary,
 } from "@work-intelligence/core";
@@ -60,18 +62,23 @@ const sourceReasonKeys: Record<ReportSourceReason, MessageKey> = {
   untracked: "presentation.sourcesUntracked",
   unknown: "presentation.sourcesUnknown",
 };
-const sourceNotices = computed(() => {
-  const groups = new Map<ReportSourceReason, string[]>();
-  for (const { sessionId, reason } of data.value?.sources ?? [])
-    groups.set(reason, [...(groups.get(reason) ?? []), sessionId]);
-  return [...groups].map(([reason, sessionIds]) => ({ reason, sessionIds }));
-});
+const sourceNotices = computed(() => byReason(data.value?.sources ?? []));
+const blockNoticesOf = computed(() => blockSourceNoticesOf(data.value?.sources ?? []));
 const executiveIsLong = computed(() => props.summary.executiveSummary.length > 320);
 const sections = computed(() => projectReportSummary(props.summary, state.value));
 const modified = computed(
   () => state.value.pinned.length + state.value.hidden.length + state.value.overrides.length > 0,
 );
 
+function byReason(notices: readonly ReportSourceNotice[]) {
+  const groups = new Map<ReportSourceReason, string[]>();
+  for (const { sessionId, reason } of notices) {
+    const ids = groups.get(reason);
+    if (ids) ids.push(sessionId);
+    else groups.set(reason, [sessionId]);
+  }
+  return [...groups].map(([reason, sessionIds]) => ({ reason, sessionIds }));
+}
 function options(key: ReportSectionKey) {
   return [
     state.value.pinned.includes(key)
@@ -170,6 +177,7 @@ onBeforeUnmount(() => presentation.setSummary(""));
     </div>
     <UiFlash v-for="notice in sourceNotices" :key="notice.reason" tone="attention">
       {{ t(sourceReasonKeys[notice.reason], { count: notice.sessionIds.length }) }}
+      <template v-if="notice.reason === 'unknown'">{{ t("presentation.unmarkedUnknown") }}</template>
       <template v-if="notice.reason !== 'missing'" #actions>
         <UiButton size="sm" @click="emit('openSources', notice.sessionIds)">{{
           t("presentation.openSources")
@@ -209,6 +217,24 @@ onBeforeUnmount(() => presentation.setSummary(""));
           :items="options(section.key)"
           @select="change(section.key, $event)"
       /></template>
+      <template #block-notices="{ block }">
+        <p
+          v-for="notice in byReason(blockNoticesOf(block))"
+          :key="notice.reason"
+          class="synthesis-presentation__review"
+          data-testid="synthesis-block-review"
+        >
+          <UiLabel tone="attention">{{ t("presentation.reviewBlock") }}</UiLabel>
+          {{ t(sourceReasonKeys[notice.reason], { count: notice.sessionIds.length }) }}
+          <UiButton
+            v-if="notice.reason !== 'missing'"
+            size="sm"
+            variant="invisible"
+            @click="emit('openSources', notice.sessionIds)"
+            >{{ t("presentation.openSources") }}</UiButton
+          >
+        </p>
+      </template>
       <template #block-actions="{ block, ordinal }"
         ><UiLabel v-if="block.edited" tone="attention">{{ t("presentation.edited") }}</UiLabel
         ><UiIconButton
@@ -267,6 +293,12 @@ onBeforeUnmount(() => presentation.setSummary(""));
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) 0;
+}
+.synthesis-presentation__review {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
 }
 .synthesis-presentation__history {
   max-height: 240px;

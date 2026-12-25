@@ -24,6 +24,7 @@ function isInsufficient(detail: string): boolean {
       <div class="synthesis-block__copy">
         <strong>{{ block.title }}</strong>
         <p :class="{ 'is-insufficient': isInsufficient(block.detail) }">{{ block.detail }}</p>
+        <slot name="block-notices" :block="block" />
       </div>
       <button
         v-if="block.sourceSessionIds.length"
