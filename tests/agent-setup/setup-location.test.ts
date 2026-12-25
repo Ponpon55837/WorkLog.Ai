@@ -87,7 +87,7 @@ describe("one location per Agent", () => {
 
       expect(inspectMovedAgents({ ...fixture.options, [key]: to })[id]).toBe(
         `上次設定 ${name} 時寫在 ${from}，這裡看到的是 ${to}，所以這次不寫入。如果 ${name} 仍使用 ${from}，不用處理；` +
-          `確定已改用 ${to} 時，才按「移除 Agent 設定」（或執行 pnpm setup:agents --uninstall），再按一次預覽。`,
+          `確定已改用 ${to} 時，才按「移除 Agent 設定」，再按一次預覽。`,
       );
     },
   );

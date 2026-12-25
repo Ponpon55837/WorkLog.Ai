@@ -1197,7 +1197,9 @@ export async function collectDoctorFindings(
     ["codex", "Codex"],
   ] as const) {
     const notice = moved[agent];
-    if (notice) addFinding(findings, "warning", DOCTOR_TEXT.movedTitle[language](name), notice);
+    if (!notice) continue;
+    const fix = DOCTOR_TEXT.movedFix[language](`${cmd("setup:agents")} --uninstall`);
+    addFinding(findings, "warning", DOCTOR_TEXT.movedTitle[language](name), notice, fix);
   }
   const claudePlugin = agentInspection.claudePluginEnabled;
   if (claudePlugin) {

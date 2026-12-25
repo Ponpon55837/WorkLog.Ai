@@ -83,7 +83,7 @@ describe("settings the last setup wrote in another folder", () => {
     vi.stubEnv("CLAUDE_CONFIG_DIR", custom);
     const sentence =
       `上次設定 Claude Code 時寫在 ~/.claude，這裡看到的是 ${custom}，所以這次不寫入。如果 Claude Code 仍使用 ~/.claude，不用處理；` +
-      `確定已改用 ${custom} 時，才按「移除 Agent 設定」（或執行 pnpm setup:agents --uninstall），再按一次預覽。`;
+      `確定已改用 ${custom} 時，才按「移除 Agent 設定」，再按一次預覽。`;
 
     const page = newPage();
     const card = page.snapshot().cards.find((entry) => entry.id === "claude-code")!;
@@ -100,6 +100,7 @@ describe("settings the last setup wrote in another folder", () => {
     expect(findings.find((finding) => finding.title === "Claude Code 設定位置")).toMatchObject({
       severity: "warning",
       detail: sentence,
+      recommendation: "確定要移除上次寫入的設定時，執行 pnpm setup:agents --uninstall。",
     });
   });
 

@@ -519,6 +519,10 @@ export const DOCTOR_TEXT = {
     "zh-TW": (agent: string) => `${agent} 設定位置`,
     "en-US": (agent: string) => `${agent} settings location`,
   },
+  movedFix: {
+    "zh-TW": (command: string) => `確定要移除上次寫入的設定時，執行 ${command}。`,
+    "en-US": (command: string) => `Once you are sure you want to remove what the last setup wrote, run ${command}.`,
+  },
   claudePluginDuplicated: {
     "zh-TW": () =>
       "work-intelligence plugin 已啟用，但全域設定也註冊了 work-intelligence MCP 或 Stop hook；Agent 會看到兩份相同工具與提醒。",
