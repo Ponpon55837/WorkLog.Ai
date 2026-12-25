@@ -129,6 +129,17 @@ function withoutSupplements(context: ContextResult): unknown {
   return copy;
 }
 
+/** Which left-out matches are named is filled last, into the room the pointers leave. */
+function withoutNamedMatches(answer: unknown): unknown {
+  const context = answer as ContextResult;
+  const omitted = context.omitted?.map((omission) => {
+    if (omission.section !== "relevant.sessions" && omission.section !== "relevant.knowledge") return omission;
+    const { ids: _ids, entries: _entries, moreIds: _moreIds, ...counted } = omission;
+    return counted;
+  });
+  return { ...context, ...(omitted ? { omitted: omitted as NonNullable<ContextResult["omitted"]> } : {}) };
+}
+
 function withoutRecentAndSupplements(context: ContextResult): unknown {
   const copy = structuredClone(withoutSupplements(context) as ContextResult);
   copy.recentKnowledge = [];
@@ -198,7 +209,9 @@ describe("work_get_context inferred-path Knowledge supplements", () => {
     const on = contextOf(store, root, { task: TASK });
     const off = withFeatureOff(service, () => contextOf(store, root, { task: TASK }));
 
-    expect(JSON.stringify(withoutSupplements(on))).toBe(JSON.stringify(withoutSupplements(off)));
+    expect(JSON.stringify(withoutNamedMatches(withoutSupplements(on)))).toBe(
+      JSON.stringify(withoutNamedMatches(withoutSupplements(off))),
+    );
     expect(servedLength(on)).toBeLessThanOrEqual(9_800);
     expect(on.omitted?.some((omission) => omission.section === "relevant.supplements")).toBe(true);
     expect((off.relevant?.supplements ?? []).some((item) => item.includedBecause.kind === "inferred_path")).toBe(false);
@@ -295,7 +308,7 @@ describe("work_get_context inferred-path budget yield", () => {
   });
 
   it("brings back a record budget trimming took out of recentKnowledge and keeps the omission counts consistent", () => {
-    const { store, root, scoped, matchedRecent, service } = lanternFixture(true, 5, {
+    const { store, root, scoped, matchedRecent, service } = lanternFixture(true, 4, {
       burnerTitle: "Burner rule",
       matchedRecentTitle: "Valve seat rule",
     });
