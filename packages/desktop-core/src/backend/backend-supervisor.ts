@@ -176,6 +176,8 @@ interface ActiveChild {
   readonly kind: "backend" | "preview";
   databaseIdentity?: DatabaseIdentity;
   healthTimer?: unknown;
+  /** In read-only synchronous work: it cannot hear `shutdown` or SIGTERM and loses nothing when killed. */
+  killOnEnd?: boolean;
 }
 
 const DESKTOP_IPC_ARGV = ["--desktop-ipc"] as const;
@@ -629,13 +631,14 @@ export class BackendSupervisor {
         "preview",
       );
       const active = child;
+      // This child has no other request: it was spawned for this one and the queue holds the rest back.
+      active.killOnEnd = true;
       const answer = async (): Promise<BackupCompareOutcome> => {
         this.verifyHello(await active.channel.expect("hello", this.timeouts.helloMs), active);
         await active.channel.send({ type: "backup-compare", source, databasePath });
-        return {
-          outcome: "checked",
-          result: await active.channel.expect("backup-compare-result", this.timeouts.quickCheckMs),
-        };
+        const result = await active.channel.expect("backup-compare-result", this.timeouts.quickCheckMs);
+        active.killOnEnd = false;
+        return { outcome: "checked", result };
       };
       if (signal?.aborted) return { outcome: "cancelled" };
       return await Promise.race([answer(), cancelled]);
@@ -1209,13 +1212,14 @@ export class BackendSupervisor {
     let exit = channel.exitInfo;
     let graceful = false;
     let forced = false;
-    if (!exit) {
+    const ask = !active.killOnEnd;
+    if (!exit && ask) {
       await channel.send({ type: "shutdown" }).catch(() => undefined);
       exit = await this.within(channel.exited, this.timeouts.gracefulMs);
       graceful = exit !== undefined && exit.exitCode === 0 && exit.signal === null;
     }
     // Windows has no SIGTERM: kill() is TerminateProcess, so it is the one and only escalation there.
-    if (!exit && platform !== "win32") {
+    if (!exit && ask && platform !== "win32") {
       this.tryKill(child, "SIGTERM");
       exit = await this.within(channel.exited, this.timeouts.terminateMs);
     }
