@@ -22,7 +22,6 @@
     "allCaughtUp": "All caught up",
     "allKinds": "All kinds",
     "allProjects": "All projects",
-    "allTrackedProjects": "All projects",
     "archive": "Archive",
     "body": "Body",
     "cancel": "Cancel",
@@ -246,8 +245,7 @@
     "gitSourceNotWitnessed": "Git reports another checkout for the project folder, so nothing was changed. Make sure the project folder has no repository of its own.",
     "followRequiresOwnCheckout": "To follow other worktrees, the project folder must be a Git checkout with its own git directory: not a submodule, and not one that keeps it elsewhere.",
     "monthDayWeekday": "{weekday}, {month}/{day}",
-    "fullDay": "{year}-{month}-{day}",
-    "monthDay": "{month}/{day}"
+    "fullDay": "{year}-{month}-{day}"
   },
   "graph": {
     "allTime": "All time",
@@ -1077,7 +1075,6 @@
     "aMetadataBackfillRequestIs": "A request to fill in missing data is already pending; handle it in your current Agent conversation.",
     "addYourFirstWorkspaceTo": "Add your first workspace to start your central project registry.",
     "allDataExportedTheFile": "All data exported. The file contains every work record; keep it safe.",
-    "allProjects": "All projects",
     "applyOtherProjectsLocations": "Apply other projects' locations?",
     "applyToAll": "Apply to all",
     "askAgentToBackfill": "Ask Agent to backfill",
@@ -1607,8 +1604,7 @@
     "busiestColumn": "Busiest: {label}. Pick a column for that period's report.",
     "piecesCount": "{count}",
     "shareDetail": "{percent}% of the work, {events} {events:event|events}",
-    "moreNumbers": "More numbers",
-    "allProjects": "All projects"
+    "moreNumbers": "More numbers"
   },
   "session": {
     "exitFullPage": "Back to the list (F)",
@@ -2171,7 +2167,6 @@
     "advancedFolders": "Advanced: add folders manually",
     "agentClaudeCode": "Claude Code",
     "agentCodex": "Codex",
-    "allProjects": "All projects",
     "allocatedCount": "{count} conversation allocated|{count} conversations allocated",
     "basisCounts": "by projectRoot {projectRoot}, file paths {filePaths}, cwd {cwd}",
     "blockElapsed": "Elapsed",

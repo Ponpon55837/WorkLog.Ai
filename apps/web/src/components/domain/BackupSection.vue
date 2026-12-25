@@ -92,7 +92,7 @@ const previewPanel = ref<HTMLElement | null>(null);
 const resultPanel = ref<HTMLElement | null>(null);
 const dragging = ref(false);
 const exportScopeOptions = [
-  { value: "all", label: t("projects.allProjects") },
+  { value: "all", label: t("common.allProjects") },
   { value: "project", label: t("projects.singleProject") },
 ];
 
@@ -104,7 +104,7 @@ const exportProjectOptions = computed(() =>
   projects.value.map((project) => ({ value: project.id, label: project.name })),
 );
 const importProjectOptions = computed(() => [
-  { value: "", label: t("projects.allProjects") },
+  { value: "", label: t("common.allProjects") },
   ...importProjects.value.map((project) => ({ value: project.id, label: project.name })),
 ]);
 const previewSummary = computed(() => {

@@ -20,7 +20,7 @@ const props = withDefaults(
 const model = defineModel<string>({ default: "" });
 
 const items = useProjectOptions({
-  allLabel: () => props.allLabel ?? t(props.scope === "all" ? "common.allProjects" : "common.allTrackedProjects"),
+  allLabel: () => props.allLabel ?? t("common.allProjects"),
   scope: () => props.scope,
 });
 const selectLabel = computed(() => props.label ?? t("common.project"));

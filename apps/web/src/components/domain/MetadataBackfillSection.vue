@@ -75,13 +75,7 @@ const requestMessage = computed(() => {
 
 <template>
   <UiStack class="backfill">
-    <ProjectFilterSelect
-      v-model="projectId"
-      :icon="PhFolder"
-      :all-label="t('projects.allProjects')"
-      @update:model-value="requestId = ''"
-      size="md"
-    />
+    <ProjectFilterSelect v-model="projectId" :icon="PhFolder" @update:model-value="requestId = ''" size="md" />
     <div class="backfill__scan">
       <UiButton
         :variant="preview?.items.length ? 'default' : 'primary'"
