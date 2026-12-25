@@ -1,10 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from "lucide-vue-next";
+import { storeToRefs } from "pinia";
 import { usePopover } from "../../composables/usePopover";
-import { formatDateRangeText, formatFullDate, startOfMonth, toDateInputValue, weekdayLabel } from "../../utils/format";
+import { useTodayStore } from "../../stores/today";
+import { datePresetRange, type DatePresetKey } from "../../utils/date-presets";
+import {
+  formatDateRangeText,
+  formatFullDate,
+  localDate,
+  startOfMonth,
+  toDateInputValue,
+  weekdayLabel,
+} from "../../utils/format";
 import type { DateRange } from "./types";
-import { intlLocale, t } from "../../i18n";
+import { intlLocale, t, type MessageKey } from "../../i18n";
 
 const props = withDefaults(
   defineProps<{
@@ -23,10 +33,19 @@ const props = withDefaults(
   },
 );
 const model = defineModel<DateRange>({ required: true });
+const PRESET_LABELS: Record<DatePresetKey, MessageKey> = {
+  all: "ui.anyDate",
+  today: "common.today",
+  yesterday: "common.yesterday",
+  "7d": "ui.last7Days",
+  month: "common.thisMonth",
+};
 
 const { open, trigger, panel, style, toggle, close } = usePopover({ align: computed(() => props.align), width: 296 });
+const todayStore = useTodayStore();
+const { today } = storeToRefs(todayStore);
 
-const month = ref(startOfMonth(new Date()));
+const month = ref(startOfMonth(localDate(today.value)));
 const draftFrom = ref("");
 
 // The default label is resolved here, not in withDefaults, so it follows the current locale.
@@ -44,23 +63,12 @@ const presets = computed(() => {
   if (props.selectionMode === "single") {
     return [];
   }
-  const today = new Date();
-  const todayValue = toDateInputValue(today);
-  return [
-    ...(props.allowAllDates ? [{ key: "all", label: t("ui.anyDate"), range: { from: "", to: "" } }] : []),
-    { key: "today", label: t("common.today"), range: { from: todayValue, to: todayValue } },
-    {
-      key: "yesterday",
-      label: t("common.yesterday"),
-      range: { from: toDateInputValue(shift(today, -1)), to: toDateInputValue(shift(today, -1)) },
-    },
-    { key: "7d", label: t("ui.last7Days"), range: { from: toDateInputValue(shift(today, -6)), to: todayValue } },
-    {
-      key: "month",
-      label: t("common.thisMonth"),
-      range: { from: toDateInputValue(startOfMonth(today)), to: todayValue },
-    },
-  ];
+  const keys: DatePresetKey[] = ["today", "yesterday", "7d", "month"];
+  return (props.allowAllDates ? (["all", ...keys] as DatePresetKey[]) : keys).map((key) => ({
+    key,
+    label: t(PRESET_LABELS[key]),
+    range: datePresetRange(key, today.value),
+  }));
 });
 
 const activePreset = computed(() =>
@@ -83,7 +91,6 @@ const monthLabel = computed(() =>
 );
 const days = computed(() => {
   const start = shift(month.value, -month.value.getDay());
-  const today = toDateInputValue(new Date());
   const from = draftFrom.value || model.value.from;
   const to = draftFrom.value ? "" : model.value.to;
   return Array.from({ length: 42 }, (_, index) => {
@@ -95,7 +102,7 @@ const days = computed(() => {
       // The visible day number alone is ambiguous; the long date contains it, so the name still matches the label.
       name: formatFullDate(date),
       outside: date.getMonth() !== month.value.getMonth(),
-      today: value === today,
+      today: value === today.value,
       edge: value === from || value === to,
       inRange: Boolean(from && to && value > from && value < to),
     };
@@ -108,8 +115,9 @@ function shift(date: Date, days: number): Date {
   return next;
 }
 
-function choosePreset(range: DateRange): void {
-  model.value = { ...range };
+function choosePreset(key: DatePresetKey): void {
+  // The range is worked out at the click, from the day it is now.
+  model.value = datePresetRange(key, todayStore.refresh());
   draftFrom.value = "";
   close();
 }
@@ -133,7 +141,8 @@ function pickDay(value: string): void {
 watch(open, (value) => {
   if (value) {
     draftFrom.value = "";
-    month.value = startOfMonth(model.value.from ? new Date(`${model.value.from}T00:00:00`) : new Date());
+    const now = todayStore.refresh();
+    month.value = startOfMonth(localDate(model.value.from || now));
   }
 });
 </script>
@@ -164,7 +173,7 @@ watch(open, (value) => {
           :key="preset.key"
           type="button"
           :class="{ 'is-active': activePreset?.key === preset.key }"
-          @click="choosePreset(preset.range)"
+          @click="choosePreset(preset.key)"
         >
           {{ preset.label }}
         </button>

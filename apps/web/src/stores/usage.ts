@@ -7,13 +7,18 @@ import { useApi } from "../composables/useApi";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { fillDailyRange, usageErrorMessage, usageSharedRows } from "../utils/usage";
+import { localDate } from "../utils/format";
+import { useTodayStore } from "./today";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
 export const useUsageStore = defineStore("usage", () => {
+  const todayStore = useTodayStore();
   const queryCache = useQueryCache();
   const usageActive = ref(false);
   const scanResult = ref<UsageScanResponse | null>(null);
+  /** The day the shown result arrived: an open-ended range ran to that day, whatever today is now. */
+  const scanDay = ref("");
   const scanErrorCode = ref("");
   const scanFailed = ref(false);
   const scanSequence = ref(0);
@@ -42,7 +47,7 @@ export const useUsageStore = defineStore("usage", () => {
     scanResult.value ? usageSharedRows(scanResult.value.allocation, projects.value) : [],
   );
   const dailyPoints = computed(() =>
-    scanResult.value ? fillDailyRange(scanResult.value.daily, scanResult.value.range) : [],
+    scanResult.value ? fillDailyRange(scanResult.value.daily, scanResult.value.range, localDate(scanDay.value)) : [],
   );
 
   /** A newer scan aborts the previous one, and an aborted scan never overwrites the newer result. */
@@ -56,7 +61,9 @@ export const useUsageStore = defineStore("usage", () => {
     scanErrorCode.value = "";
     try {
       const result = await scanMutation.mutateAsync({ request, signal: controller.signal });
-      if (sequence === scanSequence.value) scanResult.value = result;
+      if (sequence !== scanSequence.value) return;
+      scanDay.value = todayStore.refresh();
+      scanResult.value = result;
     } catch (error) {
       if (sequence !== scanSequence.value || controller.signal.aborted) return;
       scanResult.value = null;

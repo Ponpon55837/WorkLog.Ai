@@ -53,6 +53,11 @@ export function toDateInputValue(value: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+/** Local midnight of a `YYYY-MM-DD` day. */
+export function localDate(value: string): Date {
+  return new Date(`${value}T00:00:00`);
+}
+
 /** Spoken form of a calendar day ("November 5, 2026" / "2026年11月5日"); local time, like the day grid that builds the Dates. */
 export function formatFullDate(value: Date): string {
   return new Intl.DateTimeFormat(intlLocale(), { dateStyle: "long" }).format(value);
@@ -190,7 +195,7 @@ function dayIndex(date: Date): number {
 }
 
 /** Group label for date-grouped lists: 今天 / 昨天 / 9月20日（週六）. */
-export function formatDayGroup(value: string, now = new Date()): string {
+export function formatDayGroup(value: string, now: Date): string {
   const date = new Date(value);
   const dayDiff = dayIndex(now) - dayIndex(date);
   if (dayDiff === 0) {

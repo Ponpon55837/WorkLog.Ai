@@ -1,3 +1,4 @@
+import { createPinia } from "pinia";
 import { createSSRApp, h } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { renderToString } from "vue/server-renderer";
@@ -76,7 +77,7 @@ async function render(
         closedFilter: "all",
       }),
   });
-  app.use(router);
+  app.use(router).use(createPinia());
   return renderToString(app);
 }
 

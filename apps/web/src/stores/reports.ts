@@ -19,10 +19,11 @@ import { useApi } from "../composables/useApi";
 import { confirmAction } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
-import { errorMessage, toDateInputValue } from "../utils/format";
+import { errorMessage } from "../utils/format";
 import { evidenceKindLabels, pageSizeToQuery, type ListPageSize } from "../utils/labels";
 import { emptyPageInfo } from "./sessions";
 import { queryKeys } from "./query-keys";
+import { useTodayStore } from "./today";
 import { locale, t } from "../i18n";
 
 export function reportSynthesisInstruction(): string {
@@ -46,7 +47,7 @@ export const useReportsStore = defineStore("reports", () => {
   const queryCache = useQueryCache();
   const reportsActive = ref(false);
   const reportPeriod = ref<ReportViewPeriod>("week");
-  const reportDate = ref(toDateInputValue(new Date()));
+  const reportDate = ref(useTodayStore().today);
   const reportRange = ref<{ from: string; to: string }>({ from: "", to: "" });
   const reportProjectId = ref("");
   const reportBlocked = ref(false);

@@ -30,7 +30,8 @@ import { useDashboardStore } from "../stores/dashboard";
 import { useProjectsStore } from "../stores/projects";
 import { useSessionsStore } from "../stores/sessions";
 import { useSystemStatusStore } from "../stores/system-status";
-import { formatRelative } from "../utils/format";
+import { useTodayStore } from "../stores/today";
+import { formatRelative, localDate } from "../utils/format";
 import { trackingStatus } from "../utils/status";
 import { weeklySessionTotals } from "../utils/week-trend";
 import { intlLocale, t } from "../i18n";
@@ -54,11 +55,11 @@ const { days: activityDays, activityLoaded, activityError } = storeToRefs(activi
 const sessionsStore = useSessionsStore();
 const { openSessionDetail } = sessionsStore;
 const systemStatusStore = useSystemStatusStore();
+const { today } = storeToRefs(useTodayStore());
 const { systemStatus, systemStatusLoading, systemStatusError } = storeToRefs(systemStatusStore);
 
 const attentionBox = ref<InstanceType<typeof AttentionBox> | null>(null);
 
-const today = new Intl.DateTimeFormat(intlLocale(), { dateStyle: "full" }).format(new Date());
 // Where the box sits is decided once, when the first count arrives, so it is never remounted afterwards.
 const attentionPlaced = ref(false);
 const attentionFirst = ref(false);
@@ -67,8 +68,11 @@ const pausedCount = computed(() => projects.value.filter((project) => project.st
 const visibleProjects = computed(() =>
   [...projects.value].sort((a, b) => Number(b.status === "tracked") - Number(a.status === "tracked")).slice(0, 6),
 );
+const todayText = computed(() =>
+  new Intl.DateTimeFormat(intlLocale(), { dateStyle: "full" }).format(localDate(today.value)),
+);
 const TREND_WEEKS = 8;
-const weekTrend = computed(() => weeklySessionTotals(activityDays.value, new Date(), TREND_WEEKS));
+const weekTrend = computed(() => weeklySessionTotals(activityDays.value, localDate(today.value), TREND_WEEKS));
 const weekTrendLabel = computed(() =>
   t("dashboard.sessionsCompletedPerWeek", { values: weekTrend.value.join(t("session.comma")) }),
 );
@@ -122,7 +126,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <PageHeader :description="t('dashboard.projectsTracked', { today, trackedProjects: dashboard.trackedProjects })">
+  <PageHeader
+    :description="t('dashboard.projectsTracked', { today: todayText, trackedProjects: dashboard.trackedProjects })"
+  >
     <template #actions>
       <UiButton :icon="ChartColumn" :to="{ name: 'reports' }">{{ t("dashboard.thisWeekSReport") }}</UiButton>
       <UiButton :icon="ListChecks" :to="{ name: 'sessions' }">{{ t("dashboard.allSessions") }}</UiButton>

@@ -73,12 +73,15 @@ export function useRouteQuery<T>(key: string, state: Ref<T>, codec: QueryCodec<T
 
   state.value = fromUrl();
 
-  watch(state, (value) => {
-    const next = toUrl(value);
-    if (next !== currentRaw()) {
-      scheduleQueryWrite(key, next);
-    }
-  });
+  // Follows the address form, not only the state: it also changes when a codec's default does.
+  watch(
+    () => toUrl(state.value),
+    (next) => {
+      if (next !== currentRaw()) {
+        scheduleQueryWrite(key, next);
+      }
+    },
+  );
 
   watch(
     () => route.query[key],

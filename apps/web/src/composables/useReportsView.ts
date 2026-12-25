@@ -8,8 +8,9 @@ import { enumQuery, stringQuery, useRouteQuery } from "../composables/useRouteQu
 import { router } from "../router";
 import { useReportsStore, type ReportViewPeriod } from "../stores/reports";
 import { useSessionsStore } from "../stores/sessions";
+import { useTodayStore } from "../stores/today";
 import { reportEvidenceTarget } from "../utils/evidence-focus";
-import { toDateInputValue } from "../utils/format";
+import { localDate, toDateInputValue } from "../utils/format";
 import { reportPeriodLabels, reportTabOptions, type ReportTab } from "../utils/labels";
 import { t } from "../i18n";
 
@@ -17,6 +18,7 @@ function createReportsViewModel() {
   const route = useRoute();
 
   const reportsStore = useReportsStore();
+  const todayStore = useTodayStore();
 
   const {
     report,
@@ -68,7 +70,13 @@ function createReportsViewModel() {
 
   useRouteQuery("period", reportPeriod, enumQuery(periods, "week"));
 
-  useRouteQuery("date", reportDate, stringQuery(toDateInputValue(new Date())));
+  // Read on every use: a date that stops being today has to show up in the address.
+  useRouteQuery("date", reportDate, {
+    ...stringQuery(),
+    get defaultValue() {
+      return todayStore.today;
+    },
+  });
 
   useRouteQuery("from", reportFrom, stringQuery());
 
@@ -77,10 +85,10 @@ function createReportsViewModel() {
   useRouteQuery("project", reportProjectId, stringQuery());
 
   function setDefaultCustomRange(): void {
-    const today = new Date();
-    const start = new Date(today);
+    const today = todayStore.refresh();
+    const start = localDate(today);
     start.setDate(start.getDate() - 13);
-    reportRange.value = { from: toDateInputValue(start), to: toDateInputValue(today) };
+    reportRange.value = { from: toDateInputValue(start), to: today };
   }
 
   function hasIncompleteCustomRange(): boolean {
