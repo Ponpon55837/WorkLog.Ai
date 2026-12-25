@@ -1,18 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
-import {
-  PhCaretDown,
-  PhCaretLeft,
-  PhCaretUp,
-  PhDotsThreeVertical,
-  PhFolder,
-  PhMagnifyingGlass,
-  PhPath,
-} from "@phosphor-icons/vue";
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
+import { PhLink, PhMagnifyingGlass, PhPath } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import type { ThreadOwedThing, ThreadSummary } from "@work-intelligence/core";
 import Workbench from "../layout/Workbench.vue";
-import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiCounter from "../ui/UiCounter.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
@@ -20,21 +11,27 @@ import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
-import ProjectFilterSelect from "./ProjectFilterSelect.vue";
+import GraphListHead from "./GraphListHead.vue";
+import ReaderBar from "./ReaderBar.vue";
 import ThreadDetail from "./ThreadDetail.vue";
 import ThreadView from "./ThreadView.vue";
-import { useMediaQuery } from "../../composables/useMediaQuery";
+import { useReaderBoard } from "../../composables/useReaderBoard";
+import { stringQuery, useRouteQuery } from "../../composables/useRouteQuery";
+import { useToast } from "../../composables/useToast";
+import { router } from "../../router";
 import { useGraphStore } from "../../stores/graph";
-import { useSessionsStore } from "../../stores/sessions";
 import { useThreadsStore } from "../../stores/threads";
 import { formatDayGroup, formatFullDate, formatWeekdayTime } from "../../utils/format";
+import type { GraphTab } from "../../utils/graph-tabs";
 import { verificationStatus } from "../../utils/status";
 import { t } from "../../i18n";
+
+const tab = defineModel<GraphTab>("tab", { required: true });
 
 const OWED_SHOWN = 5;
 
 const graphStore = useGraphStore();
-const { graphProjectId, graphSearch, pathFinderOpen } = storeToRefs(graphStore);
+const { graphSearch } = storeToRefs(graphStore);
 const store = useThreadsStore();
 const {
   threads,
@@ -54,25 +51,19 @@ const {
   listError,
   threadError,
   memberError,
+  linkedThread,
+  linkedMember,
 } = storeToRefs(store);
-const sessionsStore = useSessionsStore();
 
-const wide = useMediaQuery("(min-width: 768px)");
+// The address names the thread and the record the person chose, so a reload stays there.
+useRouteQuery("thread", linkedThread, stringQuery());
+useRouteQuery("member", linkedMember, stringQuery());
+
 const list = useTemplateRef<HTMLElement>("list");
 const content = useTemplateRef<HTMLElement>("content");
-/** A narrow screen shows the list until a thread is opened. */
-const reading = ref(false);
-/** The reader is wide enough for the right column; below it the member is read under its row. */
-const beside = ref(false);
+const { reading, beside, back, toTop, openSession } = useReaderBoard({ content, list, step });
 const owedExpanded = ref(false);
-let observer: ResizeObserver | undefined;
-/** The control that opened a whole Session, which gets the focus back when the Session closes. */
-let opener: HTMLElement | null = null;
 
-const projectChoice = computed({
-  get: () => graphProjectId.value,
-  set: (value: string) => graphStore.chooseGraphProject(value),
-});
 const position = computed(() => threads.value.findIndex((item) => item.startSessionId === selectedId.value));
 const owedShown = computed(() => (owedExpanded.value ? owed.value : owed.value.slice(0, OWED_SHOWN)));
 const setbacks = computed(() =>
@@ -112,7 +103,6 @@ const range = computed(() => {
     to: formatFullDate(new Date(current.latestAt)),
   });
 });
-const menuItems = computed(() => [{ value: "path", label: t("threads.findConnection"), icon: PhPath }]);
 
 function rowMeta(item: ThreadSummary): string {
   const sessions = { count: item.sessionCount };
@@ -145,88 +135,39 @@ function owedText(item: ThreadOwedThing): string {
 function open(sessionId: string): void {
   store.openThread(sessionId);
   reading.value = true;
+  toTop();
 }
 
 function step(by: number): void {
   const next = threads.value[position.value + by];
-  if (next) store.openThread(next.startSessionId);
+  if (!next) return;
+  store.openThread(next.startSessionId);
+  toTop();
 }
 
-async function back(): Promise<void> {
-  reading.value = false;
-  await nextTick();
-  list.value?.querySelector<HTMLElement>('[aria-current="true"]')?.focus();
+function readMember(sessionId: string): void {
+  openSession(sessionId, t("threads.couldNotLoadMember"));
 }
 
-function openSession(sessionId: string): void {
-  opener = document.activeElement as HTMLElement | null;
-  void sessionsStore.openSessionDetail(sessionId, { failureMessage: t("threads.couldNotLoadMember") });
+/** The thread by its first Session and the record chosen in it: either one finds the thread again. */
+function copyLink(): void {
+  if (!thread.value) return;
+  const { query } = router.currentRoute.value;
+  const chosen = { thread: thread.value.startSessionId, member: selectedMemberId.value };
+  const { href } = router.resolve({ query: { ...query, ...chosen, session: undefined } });
+  void useToast().copyWithToast(new URL(href, window.location.href).href, t("threads.linkCopied"));
 }
 
-function onMenu(): void {
-  pathFinderOpen.value = true;
-}
+watch(selectedId, () => (owedExpanded.value = false));
 
-function onKeydown(event: KeyboardEvent): void {
-  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-  const target = event.target as HTMLElement | null;
-  if (target?.closest("input, textarea, select, [contenteditable], [role='menu'], [role='listbox']")) return;
-  if (document.body.classList.contains("modal-open") || document.querySelector(".ui-side-panel")) return;
-  if (event.key === "j") step(1);
-  else if (event.key === "k") step(-1);
-  else if (event.key === "Escape" && !wide.value && reading.value) void back();
-  else return;
-  event.preventDefault();
-}
-
-// The reader's width decides where the member is read; the element comes and goes with the columns.
-watch(
-  content,
-  (element) => {
-    observer?.disconnect();
-    const reader = element?.closest<HTMLElement>(".workbench__reader");
-    if (!reader || typeof ResizeObserver === "undefined") return;
-    // The same width where Workbench puts the side column beside the reader.
-    observer = new ResizeObserver(() => (beside.value = reader.clientWidth >= 900));
-    observer.observe(reader);
-  },
-  { flush: "post" },
-);
-watch(selectedId, () => {
-  owedExpanded.value = false;
-  content.value?.closest(".workbench__main")?.scrollTo(0, 0);
-  content.value?.closest(".workbench__reader")?.scrollTo(0, 0);
-});
-
-// The docked Session stands where the reader is, so the panel cannot focus its hidden opener while it closes.
-watch(
-  () => sessionsStore.selectedDetail,
-  (open) => {
-    if (open || !opener) return;
-    const target = opener;
-    opener = null;
-    requestAnimationFrame(() => {
-      if (document.activeElement === document.body) target.focus();
-    });
-  },
-);
-
-onMounted(() => {
-  window.addEventListener("keydown", onKeydown);
-  store.setActive(true);
-});
-onBeforeUnmount(() => {
-  window.removeEventListener("keydown", onKeydown);
-  observer?.disconnect();
-  store.setActive(false);
-});
+onMounted(() => store.setActive(true));
+onBeforeUnmount(() => store.setActive(false));
 </script>
 
 <template>
   <Workbench :reading="reading" :reader-label="t('threads.reader')">
     <template #head>
-      <div class="threads__head">
-        <ProjectFilterSelect v-model="projectChoice" :label="t('threads.chooseProject')" :icon="PhFolder" />
+      <GraphListHead v-model:tab="tab" :project-label="t('threads.chooseProject')">
         <UiTextInput
           v-model="graphSearch"
           type="search"
@@ -239,7 +180,7 @@ onBeforeUnmount(() => {
           {{ t("threads.recentFirst") }}
           <UiCounter :count="threads.length" />
         </p>
-      </div>
+      </GraphListHead>
     </template>
 
     <div ref="list" data-testid="thread-list">
@@ -280,26 +221,15 @@ onBeforeUnmount(() => {
 
     <template #reader>
       <div ref="content" class="threads__reader">
-        <div class="threads__bar" data-testid="thread-toolbar">
-          <UiButton v-if="!wide" size="sm" variant="invisible" :icon="PhCaretLeft" @click="back">{{
-            t("threads.backToList")
-          }}</UiButton>
-          <span class="threads__position">{{ positionText() }}</span>
-          <UiActionMenu
-            icon-only
-            :icon="PhDotsThreeVertical"
-            :label="t('threads.moreActions')"
-            :items="menuItems"
-            @select="onMenu"
-          />
-          <UiIconButton :icon="PhCaretUp" :label="t('threads.previous')" :disabled="position <= 0" @click="step(-1)" />
-          <UiIconButton
-            :icon="PhCaretDown"
-            :label="t('threads.next')"
-            :disabled="position < 0 || position >= threads.length - 1"
-            @click="step(1)"
-          />
-        </div>
+        <ReaderBar
+          :position="positionText()"
+          :can-previous="position > 0"
+          :can-next="position >= 0 && position < threads.length - 1"
+          @back="back"
+          @step="step"
+        >
+          <UiIconButton :icon="PhLink" :label="t('threads.copyLink')" :disabled="!thread" @click="copyLink" />
+        </ReaderBar>
 
         <UiFlash v-if="threadError" tone="danger">
           {{ threadError }}
@@ -348,7 +278,7 @@ onBeforeUnmount(() => {
                 :member="selectedMember"
                 :detail="member"
                 :owed="owed"
-                @open="openSession"
+                @open="readMember"
                 @select="store.selectMember"
               />
             </template>
@@ -364,7 +294,7 @@ onBeforeUnmount(() => {
         :member="selectedMember"
         :detail="member"
         :owed="owed"
-        @open="openSession"
+        @open="readMember"
         @select="store.selectMember"
       />
     </template>
@@ -372,11 +302,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.threads__head {
-  display: grid;
-  gap: var(--space-2);
-}
-
 .threads__order {
   display: flex;
   align-items: center;
@@ -429,26 +354,6 @@ onBeforeUnmount(() => {
 
 .threads__note {
   padding: var(--space-2) var(--space-3);
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
-/* The page's actions stay at the top of the reader, however long the thread is. */
-.threads__bar {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  margin: calc(-1 * var(--space-4)) 0 var(--space-3);
-  padding: var(--space-2) 0;
-  background: var(--bg-surface);
-}
-
-.threads__position {
-  margin-right: auto;
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }

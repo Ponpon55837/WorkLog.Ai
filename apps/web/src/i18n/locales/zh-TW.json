@@ -314,7 +314,6 @@
     "timelineView": "時間軸檢視方式",
     "toVerification": "{title}，{start} 至 {end}，驗證：{status}",
     "tryAnotherPeriodOrProject": "換一個期間或專案；Session 完成後會出現在時間軸上。",
-    "usesOnlySavedStructuredData": "只使用已保存的結構化資料；不讀取 source、handoff 或 Git，也不替資料推測語意關係。",
     "verification": "{title}，{end}，驗證：{status}",
     "verificationFailed": "驗證失敗",
     "verificationPassed": "驗證通過",
@@ -329,7 +328,12 @@
     "loadingHotspotSessions": "正在載入工作紀錄",
     "noHotspotWorkRecords": "沒有可列出的工作紀錄",
     "couldNotLoadHotspotSessions": "無法載入這個熱點的工作紀錄。",
-    "loadMoreWorkRecords": "載入更多工作紀錄"
+    "loadMoreWorkRecords": "載入更多工作紀錄",
+    "timelineReader": "時間軸內容",
+    "timelineEntries": "期間內的紀錄",
+    "dayKnowledge": "那天的知識變動",
+    "daySessions": "那天的工作",
+    "hotspotReader": "熱點檔案內容"
   },
   "knowledge": {
     "couldNotCheckKnowledgeProject": "無法確認這筆 Knowledge 所屬的專案，所以還沒有開啟。連結已保留，請稍後重新整理頁面。",
@@ -924,7 +928,7 @@
     "projects": "專案",
     "systemStatus": "系統狀態",
     "usage": "用量",
-    "workGraph": "工作圖譜",
+    "workGraph": "關聯",
     "workOverview": "工作總覽",
     "workReports": "工作報告"
   },
@@ -2367,7 +2371,6 @@
     "backToList": "清單",
     "position": "第 {index} 筆，共 {total} 筆",
     "positionAtLeast": "第 {index} 筆，至少 {total} 筆",
-    "moreActions": "更多操作",
     "previous": "上一筆",
     "next": "下一筆",
     "reader": "脈絡內容",
@@ -2422,6 +2425,8 @@
     "couldNotLoadList": "無法載入脈絡清單。",
     "couldNotLoadThread": "無法載入這條脈絡。",
     "couldNotLoadMember": "無法載入這筆工作。",
-    "hotspotsTab": "常改的檔案"
+    "hotspotsTab": "常改的檔案",
+    "copyLink": "複製這條脈絡的連結",
+    "linkCopied": "已複製脈絡連結"
   }
 }
