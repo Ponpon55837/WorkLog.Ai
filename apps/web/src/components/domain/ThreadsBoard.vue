@@ -302,6 +302,11 @@ onBeforeUnmount(() => store.setActive(false));
 </template>
 
 <style scoped>
+/* WebKit anchors the column to a mid-update layout when a write grows the line, and the reader jumps. */
+.threads__reader {
+  overflow-anchor: none;
+}
+
 .threads__order {
   display: flex;
   align-items: center;
