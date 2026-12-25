@@ -58,7 +58,7 @@ import { readPreviousVersionId, readVersionSummaries } from "./knowledge-page-ve
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored } from "./stored-json-shapes.js";
 import { parseChangedFiles, parseJson, parseWorkSummarySections } from "./session-record-codecs.js";
-import { parseQueryWords, tokenize } from "./search-text.js";
+import { hasTerm, parseQueryWords, tokenize } from "./search-text.js";
 import {
   arrivalFilter,
   CHANGED_REVISION_SQL,
@@ -110,17 +110,7 @@ function focusedContext(
   const scores = page.sections.map((section) => {
     if (terms.length === 0) return 0;
     const tokens = new Set(tokenize(`${section.heading}\n${section.content}`));
-    let tokenList: string[] | undefined;
-    let score = 0;
-    for (const term of terms) {
-      if (tokens.has(term)) {
-        score += 1;
-      } else if (/^[a-z0-9]{4,}$/.test(term)) {
-        tokenList ??= [...tokens];
-        if (tokenList.some((token) => token.startsWith(term))) score += 1;
-      }
-    }
-    return score;
+    return terms.filter((term) => hasTerm(tokens, term)).length;
   });
   const threshold = Math.max(1, Math.ceil(Math.max(0, ...scores) / 2));
   const sections: KnowledgePageFocusedContext["sections"] = [];
