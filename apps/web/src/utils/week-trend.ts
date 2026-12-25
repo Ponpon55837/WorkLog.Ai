@@ -1,8 +1,8 @@
 import type { ActivityDay } from "@work-intelligence/core";
-import { toDateInputValue } from "./format";
+import { mondayOf, toDateInputValue } from "./format";
 
 export function weeklySessionTotals(days: readonly ActivityDay[], today: Date, weeks: number): number[] {
-  const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ((today.getDay() + 6) % 7));
+  const monday = mondayOf(today);
   const starts = Array.from({ length: weeks }, (_, index) =>
     toDateInputValue(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() - (weeks - 1 - index) * 7)),
   );
