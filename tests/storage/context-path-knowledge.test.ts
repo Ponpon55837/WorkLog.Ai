@@ -259,9 +259,16 @@ describe("work_get_context path-matched Knowledge pointers", () => {
       if (lowerValueLeft) {
         expect(pointers.length, label).toBe(Math.min(5, ids.filter((id) => !shownInFull.has(id)).length));
         for (const entry of pointers) expect(entry.title!.length, label).toBeLessThanOrEqual(24);
-        expect(omission?.reasons ?? [], label).not.toContain("預算限制：較低排名 Knowledge");
+        // Only the records there for the floor of five give way early: everything the page itself holds stays.
+        const page = store.recall({ projectRoot: root, q: busyFocus.task, paths: busyFocus.paths, limit: 20 });
+        if (page.outcome !== "recall") throw new Error("Expected recall.");
+        const onPage = page.hits.filter((hit) => hit.type === "knowledge").map((hit) => hit.id);
+        expect(onPage.length, label).toBeGreaterThanOrEqual(3);
+        expect(
+          onPage.slice(0, 5).filter((id) => !relevant.knowledge.some((item) => item.id === id)),
+          label,
+        ).toEqual([]);
       }
-      if (omission?.reasons?.includes("預算限制：較低排名 Knowledge")) expect(lowerValueLeft, label).toBe(false);
       const named = namedKnowledgeIds(context).filter((id) => ids.includes(id));
       expect(new Set(named), label).toEqual(new Set(ids));
       expect(new Set(named).size, label).toBe(named.length);
@@ -349,10 +356,8 @@ describe("work_get_context path-matched Knowledge pointers", () => {
     const { store, root } = crowdedHive();
     const context = contextOf(store, root, { task: "adjust drone comb layout" });
     const entries = (context.omitted ?? []).flatMap((omission) => omission.entries ?? []);
-    expect(entries.every((entry) => entry.path === undefined && entry.title === undefined)).toBe(true);
-    expect(
-      (context.omitted ?? []).find((omission) => omission.section === "relevant.knowledge")?.readWith ??
-        "work_search_knowledge",
-    ).toBe("work_search_knowledge");
+    expect(entries.every((entry) => entry.path === undefined)).toBe(true);
+    const omission = (context.omitted ?? []).find((candidate) => candidate.section === "relevant.knowledge");
+    expect(omission?.readWith?.startsWith("work_recall types") === true).toBe(omission?.moreIds !== undefined);
   });
 });

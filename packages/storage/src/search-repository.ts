@@ -238,7 +238,7 @@ export interface RecallOptions {
  * What matched a read, without a list of it: the counts, and lookups into the ranking itself. The ranking is private,
  * so two reads of the same data compare equal although their scores age with the clock.
  */
-class RankedMatches {
+export class RankedMatches {
   /** Every record the read reached, by `docKey`; `high` is set on the ones that matched. */
   readonly #docs: ReadonlyMap<string, DocAccumulator>;
   /** The matches, best first. */
