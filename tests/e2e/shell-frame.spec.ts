@@ -93,12 +93,14 @@ test("F gives an open item the page and returns to the row, Esc included @cross-
   await expect(reader).toContainText(`Step 2 ${tag}`);
   const box = row.locator(".ui-box-row__link");
   await box.focus();
-  const beside = (await reader.boundingBox())!;
+  // The text keeps to its measure however wide the page is; it is the reading area that grows.
+  const area = page.locator(".workbench__reader");
+  const beside = (await area.boundingBox())!;
 
   for (const leave of ["f", "Escape"]) {
     await page.keyboard.press("f");
     await expect(row).toBeHidden();
-    await expect.poll(async () => (await reader.boundingBox())!.width).toBeGreaterThan(beside.width + 200);
+    await expect.poll(async () => (await area.boundingBox())!.width).toBeGreaterThan(beside.width + 200);
     await page.keyboard.press(leave);
     await expect(row).toBeVisible();
     await expect(box).toBeFocused();

@@ -408,6 +408,49 @@ onBeforeUnmount(() => {
   }
 }
 
+/*
+ * A docked panel is the reading area: the text keeps the design's gutter, centred with a measure of 640px, or 864px
+ * once a facts column fits (640 + 48 + 176). A page whose content wants the whole width sets --reader-measure.
+ * The toolbar starts 48px in at every width, where the page's actions line up.
+ */
+.ui-side-panel--in-page {
+  --reader-gutter: var(--space-12);
+}
+
+.ui-side-panel--in-page .ui-side-panel__header {
+  padding-right: var(--space-4);
+  padding-left: var(--space-12);
+}
+
+.ui-side-panel--in-page .ui-side-panel__body,
+.ui-side-panel--in-page .ui-side-panel__side {
+  padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 640px)) / 2);
+}
+
+@container side-panel (min-width: 900px) {
+  .ui-side-panel--in-page .ui-side-panel__body,
+  .ui-side-panel--in-page .ui-side-panel__side {
+    padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 864px)) / 2);
+  }
+
+  /* Two columns: the text's own right gutter is the gap between them. */
+  .ui-side-panel--in-page .ui-side-panel__content--split-medium > .ui-side-panel__side {
+    padding-left: 0;
+  }
+}
+
+@container side-panel (min-width: 1100px) {
+  .ui-side-panel--in-page .ui-side-panel__content--split-wide > .ui-side-panel__side {
+    padding-left: 0;
+  }
+}
+
+@media (max-width: 1279px) {
+  .ui-side-panel--in-page {
+    --reader-gutter: var(--space-8);
+  }
+}
+
 .ui-side-panel__footer {
   padding: var(--space-2) var(--space-6);
   border-top: 1px solid var(--border);
@@ -486,6 +529,14 @@ onBeforeUnmount(() => {
   /* The panel is full screen on phones, so there is nothing to resize. */
   .ui-side-panel__resize {
     display: none;
+  }
+}
+
+/* A phone's reading toolbar sits near the edge, so that its icons line up with the text. */
+@media (max-width: 767px) {
+  .ui-side-panel--plain-header > .ui-side-panel__header {
+    padding-right: var(--space-1);
+    padding-left: var(--space-1);
   }
 }
 

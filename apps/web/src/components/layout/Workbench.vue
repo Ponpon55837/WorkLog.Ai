@@ -91,6 +91,7 @@ onBeforeUnmount(release);
 <style scoped>
 .workbench {
   --workbench-list: 320px;
+  --reader-gutter: var(--space-12);
   --dock-panel-width: calc(100% - var(--workbench-list));
 
   display: flex;
@@ -228,6 +229,8 @@ onBeforeUnmount(release);
 .workbench__side {
   min-width: 0;
   padding: var(--space-4) var(--space-6) var(--space-8);
+  /* The reading area's gutter and measure; UiSidePanel has the same rule for a docked record. */
+  padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 640px)) / 2);
 }
 
 .workbench__side {
@@ -236,6 +239,15 @@ onBeforeUnmount(release);
 
 /* The width where a docked UiSidePanel splits too. */
 @container workbench-reader (min-width: 900px) {
+  .workbench__main,
+  .workbench__side {
+    padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 864px)) / 2);
+  }
+
+  .workbench__reader--split > .workbench__columns > .workbench__side {
+    padding-left: 0;
+  }
+
   .workbench__reader--split > .workbench__columns {
     display: grid;
     grid-template-rows: minmax(0, 1fr);
@@ -247,6 +259,12 @@ onBeforeUnmount(release);
     padding-top: var(--space-4);
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+}
+
+@media (max-width: 1279px) {
+  .workbench {
+    --reader-gutter: var(--space-8);
   }
 }
 
@@ -269,6 +287,10 @@ onBeforeUnmount(release);
 }
 
 @media (max-width: 767px) {
+  .workbench {
+    --reader-gutter: var(--space-4);
+  }
+
   .workbench__reader {
     flex: 1 1 0;
     border-radius: 0;
