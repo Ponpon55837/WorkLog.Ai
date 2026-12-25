@@ -260,7 +260,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
     <template #reader>
       <template v-if="report">
-        <div class="reports__toolbar" role="toolbar" :aria-label="t('reports.reportActions')">
+        <div class="reports__toolbar" data-reader-bar role="toolbar" :aria-label="t('reports.reportActions')">
           <UiIconButton v-if="!wide" :icon="PhCaretLeft" :label="t('reports.backToChapters')" @click="closeChapter" />
           <span class="reports__toolbar-gap"></span>
           <!-- Only the overview has it: at the start of the group it moves no other action. -->
@@ -434,14 +434,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   gap: var(--space-4);
   min-width: 0;
   max-width: 640px;
-}
-
-/* The agreed reading column: 48px in from the pane's edge, the pane's own padding included. */
-@media (min-width: 640px) {
-  .reports__article {
-    box-sizing: content-box;
-    padding-inline: var(--space-6);
-  }
 }
 
 .reports__chapter {
