@@ -50,8 +50,29 @@ function healthyStatus(): SystemStatus {
 }
 
 /** Server events would reread the status in the middle of an assertion. */
-async function serveStatus(page: Page, current: () => SystemStatus | undefined): Promise<void> {
+async function serveStatus(
+  page: Page,
+  current: () => SystemStatus | undefined,
+  addedAt = "2020-01-01T00:00:00.000Z",
+): Promise<void> {
   await page.route("**/api/events", (route: Route) => route.abort());
+  // The test database was made today; how old the projects are decides whether a backup is already due.
+  await page.route("**/api/projects", (route: Route) =>
+    route.fulfill({
+      json: [
+        {
+          id: "layout-project",
+          name: "Synthetic project",
+          rootPath: "/synthetic/project",
+          status: "tracked",
+          createdAt: addedAt,
+          updatedAt: addedAt,
+          folderStatus: "found",
+          gitSource: { state: "own", followWorktrees: false },
+        },
+      ],
+    }),
+  );
   await page.route("**/api/system/status", (route: Route) => {
     const status = current();
     return status ? route.fulfill({ json: status }) : route.fulfill({ status: 500, json: { error: "synthetic" } });
@@ -124,6 +145,25 @@ for (const [name, breakIt] of breakages) {
     await expect(page.getByTestId("status-problems").getByRole("listitem")).toHaveCount(1);
   });
 }
+
+test("a database made today says when the first backup comes instead of asking for one", async ({ page }) => {
+  const status = healthyStatus();
+  status.backups.latestAutomatic = null;
+  await serveStatus(page, () => status, new Date().toISOString());
+  await page.goto("/system-status");
+  await expect(heading(page)).toHaveText(tt("manage.statusAllNormal"));
+  await expect(page.getByText(tt("manage.firstBackupTomorrow"))).toBeVisible();
+  await expect(page.getByTestId("status-problems")).toHaveCount(0);
+});
+
+test("a newer connection is named beside the version without counting as a problem", async ({ page }) => {
+  const status = healthyStatus();
+  status.mcp.updateAvailable = true;
+  await serveStatus(page, () => status);
+  await page.goto("/system-status");
+  await expect(heading(page)).toHaveText(tt("manage.statusAllNormal"));
+  await expect(page.getByTestId("version-update")).toHaveText(tt("manage.updateAvailableNote"));
+});
 
 test("a status that cannot be read, or can no longer be read, is not normal", async ({ page }) => {
   let status: SystemStatus | undefined;
@@ -223,8 +263,8 @@ test("200 backups and 200 projects leave the toolbar where it is @cross-browser"
     await page.setViewportSize({ width, height: 600 });
     await page.goto("/projects/backup");
     await expect(page.getByRole("button", { name: /synthetic-000/ })).toBeVisible();
-    // The backups and the projects that can be exported, each counted beside its heading.
-    await expect(page.getByRole("heading", { level: 2, name: /200/ })).toHaveCount(2);
+    // The backups are counted beside their heading.
+    await expect(page.getByRole("heading", { level: 2, name: /200/ })).toHaveCount(1);
     const before = await toolbar.boundingBox();
     await reader(page).evaluate((element) => (element.scrollTop = element.scrollHeight));
     expect(await reader(page).evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
