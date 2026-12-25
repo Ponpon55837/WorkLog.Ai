@@ -1,12 +1,19 @@
 import { fileURLToPath } from "node:url";
 import { expect, test, type APIRequestContext, type Locator } from "@playwright/test";
+import { withAgentStore } from "./helpers/agent-store.js";
 import { tt } from "./helpers/i18n.js";
+import { expectReaderEdges } from "./helpers/reader-edges.js";
 
 const projectRoot = fileURLToPath(new URL("../../e2e-session-reader-fixture", import.meta.url));
 // One unbroken word, the hardest thing for a narrow column to hold.
 const LONG = `Reader_fixture_${"with_a_long_unbroken_name_".repeat(2)}end`;
 
-async function seed(request: APIRequestContext, key: string, nextSteps: string[] = []): Promise<string> {
+async function seed(
+  request: APIRequestContext,
+  key: string,
+  nextSteps: string[] = [],
+  { decisions = [] }: { decisions?: { text: string; origin: string }[] } = {},
+): Promise<string> {
   const project = await request.post("/api/projects", { data: { rootPath: projectRoot, name: LONG } });
   const { id } = (await project.json()) as { id: string };
   expect((await request.patch(`/api/projects/${id}`, { data: { status: "tracked" } })).ok()).toBe(true);
@@ -16,7 +23,7 @@ async function seed(request: APIRequestContext, key: string, nextSteps: string[]
       idempotencyKey: `session-reader-${key}-${process.pid}`,
       title: `Reader fixture ${key}`,
       summary: "Synthetic record for the reading area.",
-      workSummary: { outcomes: ["One outcome."], scope: [], decisions: [], verification: [], nextSteps },
+      workSummary: { outcomes: ["One outcome."], scope: [], decisions, verification: [], nextSteps },
       changedFiles: ["src/a.ts"],
       completedAt: "2026-01-02T23:59:00.000Z",
       verification: { status: "passed", summary: "Unit tests." },
@@ -156,30 +163,59 @@ test("keeps the title, the project menu and search on one line on a phone @cross
 });
 
 test("keeps the design's gutter in the reading area at each width @cross-browser", async ({ page, request }, info) => {
-  const sessionId = await seed(request, `gutter-${info.project.name}`);
+  const key = `gutter-${info.project.name}`;
+  const sessionId = await seed(request, key, ["Fictional next step"], {
+    decisions: [{ text: `Fictional decision ${key}`, origin: "agent_autonomous" }],
+  });
+  withAgentStore((store) =>
+    store.recordKnowledge({
+      projectRoot,
+      idempotencyKey: `session-reader-knowledge-${key}-${process.pid}`,
+      kind: "pattern",
+      title: `Fictional habit ${key}`,
+      body: "Fictional habit about the reading area.",
+    }),
+  );
   const panel = page.locator(".ui-side-panel");
-  // The text's and the toolbar's first control's distance from the reading area's left edge.
-  const offsets = () =>
-    panel.evaluate((element) => {
-      const left = element.getBoundingClientRect().left;
-      const from = (selector: string) => element.querySelector(selector)!.getBoundingClientRect().left - left;
-      return {
-        text: Math.round(from('[data-testid="session-work-summary"]')),
-        bar: Math.round(parseFloat(getComputedStyle(element.querySelector(".ui-side-panel__header")!).paddingLeft)),
-      };
-    });
-  for (const [width, text, bar] of [
-    [1440, 52, 48],
-    [1024, 32, 48],
-    [390, 16, 4],
-  ] as const) {
+  const reader = page.locator(".workbench__reader");
+  const pages = [
+    {
+      path: "/dashboard",
+      area: reader,
+      text: reader.getByTestId("attention-reader").getByRole("heading", { level: 2 }),
+    },
+    { path: `/sessions?session=${sessionId}`, area: panel, text: panel.getByTestId("session-work-summary") },
+    {
+      path: "/knowledge/list",
+      area: reader,
+      text: reader.getByTestId("knowledge-reader").getByRole("heading", { level: 2 }),
+    },
+    {
+      path: "/reports?period=day&date=2026-01-02",
+      area: reader,
+      text: reader.locator(".reports__article > p").first(),
+    },
+    { path: "/projects", area: reader, text: reader.getByRole("heading", { level: 1 }) },
+  ];
+  for (const width of [1024, 1440, 1800] as const) {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto(`/sessions?session=${sessionId}`);
-    await expect(panel.getByTestId("session-work-summary")).toBeVisible();
-    // A scrollbar that takes room narrows the centred column, so allow for it.
-    await expect.poll(async () => Math.abs((await offsets()).text - text), { message: `${width}px` }).toBeLessThan(10);
-    expect((await offsets()).bar, `${width}px`).toBe(bar);
+    for (const { path, area, text } of pages) {
+      await page.goto(path);
+      if (path === "/knowledge/list") await page.getByTestId("knowledge-row").first().getByRole("button").click();
+      await expectReaderEdges(page, { area, text, width });
+    }
   }
+
+  // A phone holds one column: the record's text and its bar keep their narrow insets.
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto(`/sessions?session=${sessionId}`);
+  await expect(panel.getByTestId("session-work-summary")).toBeVisible();
+  const phone = await panel.evaluate((element) => ({
+    text: element.querySelector('[data-testid="session-work-summary"]')!.getBoundingClientRect().left,
+    bar: parseFloat(getComputedStyle(element.querySelector(".ui-side-panel__header")!).paddingLeft),
+  }));
+  expect(Math.abs(phone.text - 16)).toBeLessThanOrEqual(1);
+  expect(phone.bar).toBe(4);
 });
 
 test("stays closed when Esc comes before the list beside it has loaded @cross-browser", async ({

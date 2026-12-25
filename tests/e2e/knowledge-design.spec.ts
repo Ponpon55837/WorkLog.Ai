@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from "@playwright/test";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
 import { tt } from "./helpers/i18n.js";
+import { TOOLS_INSET, toolsInset } from "./helpers/reader-edges.js";
 
 const NAME_PREFIX = "Design fixture";
 const PAGE_TITLE = "Fictional anchorage notes";
@@ -345,15 +346,17 @@ test.describe("Knowledge design", () => {
       // With a side column the tools stand above it, at the page's right end; without one they stay in the toolbar.
       const tools = page.getByTestId("reader-tools");
       await expect(reader.getByTestId("reader-tools")).toHaveCount(width >= 1440 ? 0 : 1);
-      // The shared frame leaves room right of the side column on a wide window, so the column's edge is the measure.
-      const column = width >= 1440 ? page.locator(".workbench__side") : reader;
-      const inset = width >= 1440 ? 24 : 0;
-      await expect
-        .poll(async () => {
-          const [box, around] = await Promise.all([tools.boundingBox(), column.boundingBox()]);
-          return Math.abs(around!.x + around!.width - inset - (box!.x + box!.width));
-        })
-        .toBeLessThan(1);
+      // Both places end where the agreed screens put the last button; below 768px the toolbar keeps its column.
+      if (width >= 768) {
+        await expect.poll(async () => Math.abs((await toolsInset(page)) - TOOLS_INSET)).toBeLessThanOrEqual(1);
+      } else {
+        await expect
+          .poll(async () => {
+            const [box, around] = await Promise.all([tools.boundingBox(), reader.boundingBox()]);
+            return Math.abs(around!.x + around!.width - (box!.x + box!.width));
+          })
+          .toBeLessThan(1);
+      }
       if (width >= 1440) {
         // One line, above the facts and level with the toolbar over the text.
         const [line, bar, below] = await Promise.all([

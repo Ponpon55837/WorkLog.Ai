@@ -19,7 +19,7 @@ const wide = useMediaQuery("(min-width: 768px)");
 </script>
 
 <template>
-  <div class="reader-bar" data-testid="reader-toolbar">
+  <div class="reader-bar" data-reader-bar data-testid="reader-toolbar">
     <UiButton
       v-if="!wide"
       class="reader-bar__back"
