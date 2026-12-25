@@ -134,6 +134,12 @@ vi.mock("../../../apps/web/src/components/domain/AgentReviewRequestBox.vue", () 
   default: { render: () => null },
 }));
 
+// The read of the source Session needs the query cache; these tests are about the record itself.
+vi.mock("../../../apps/web/src/composables/useSessionBrief", async () => {
+  const { ref } = await import("vue");
+  return { useSessionBrief: () => ({ session: ref(undefined), failed: ref(false) }) };
+});
+
 const project = { id: "project-1", name: "Orchard", rootPath: "/work/orchard" } as ProjectRecord;
 
 function decision(id: string, text: string, extra: Partial<SessionDecisionRecord> = {}): SessionDecisionRecord {
@@ -179,7 +185,7 @@ function reviewed(id: string, title: string): AgentReviewedKnowledge {
 
 async function render(props: Record<string, unknown> = {}): Promise<string> {
   const app = createSSRApp({
-    render: () => h(KnowledgePending, { projects: [project], projectId: "", ...props }),
+    render: () => h(KnowledgePending, { projects: [project], projectId: "", total: 3, ...props }),
   });
   return renderToString(app);
 }
@@ -221,12 +227,12 @@ describe("KnowledgePending", () => {
     expect(rows(await render({ candidatesFirst: true }))[0]).toBe("candidate:candidate-1");
   });
 
-  it("reads the first decision, with Confirm the only primary action and Reject a default button", async () => {
+  it("reads the first decision, with Confirm the only primary action and Overturn a default button", async () => {
     const html = await render();
     const reader = html.slice(html.indexOf('data-testid="agent-decision-reader"'));
 
     expect(reader).toMatch(new RegExp(`data-variant="primary"[^>]*>${t("common.confirm")}<`));
-    expect(reader).toMatch(new RegExp(`data-variant="default"[^>]*>${t("knowledge.reject")}<`));
+    expect(reader).toMatch(new RegExp(`data-variant="default"[^>]*>${t("knowledge.overturn")}<`));
     expect(reader.match(/data-variant="primary"/g)).toHaveLength(1);
     expect(reader).not.toContain(t("knowledge.turnIntoKnowledge"));
   });

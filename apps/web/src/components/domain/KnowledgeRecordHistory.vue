@@ -171,7 +171,7 @@ defineExpose({ reveal });
   margin-top: var(--space-4);
 }
 
-/* Records about the record read as folds of the column, not as cards. */
+/* What was recorded about the Knowledge reads as folds under it, not as cards. */
 .history :deep(.ui-disclosure) {
   border: 0;
 }
@@ -179,6 +179,7 @@ defineExpose({ reveal });
 .history :deep(summary) {
   flex-wrap: wrap;
   padding-inline: 0;
+  border-bottom: 0;
   background: none;
 }
 

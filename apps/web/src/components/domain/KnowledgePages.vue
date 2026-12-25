@@ -12,7 +12,7 @@ import UiSelect from "../ui/UiSelect.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import AgentHandoffNotice from "./AgentHandoffNotice.vue";
 import KnowledgePageEditorDialog from "./KnowledgePageEditorDialog.vue";
-import KnowledgePageHistory from "./KnowledgePageHistory.vue";
+import RecordFacts from "./RecordFacts.vue";
 import KnowledgePageReader from "./KnowledgePageReader.vue";
 import KnowledgePageRequestDialog from "./KnowledgePageRequestDialog.vue";
 import {
@@ -25,7 +25,8 @@ import { useProjectGroups } from "../../composables/useProjectGroups";
 import { useSelectedRecord } from "../../composables/useSelectedRecord";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
-import { errorMessage, formatDate, formatRelative } from "../../utils/format";
+import { errorMessage } from "../../utils/format";
+import { knowledgePageFacts } from "../../utils/record-facts";
 import { knowledgePageStatusVisual, requestStatus } from "../../utils/status";
 import { t } from "../../i18n";
 
@@ -33,7 +34,7 @@ const props = defineProps<{ projects: readonly ProjectRecord[] }>();
 const projectId = defineModel<string>("projectId", { required: true });
 
 const pagesStore = useKnowledgePagesStore();
-const { pages, pagesLoading, pagesError, openPage } = storeToRefs(pagesStore);
+const { pages, pagesLoading, pagesError, openPage, shownVersionId, shownVersion } = storeToRefs(pagesStore);
 const { showToast } = useToast();
 const chosenId = useChosenPageRow();
 const { statusFilter, statusItems, rows, filteredRows, labelledRows, projectsById, projectName } = useKnowledgePageRows(
@@ -63,7 +64,6 @@ const {
 });
 
 const reader = useTemplateRef<InstanceType<typeof KnowledgePageReader>>("reader");
-const history = useTemplateRef<InstanceType<typeof KnowledgePageHistory>>("history");
 const requestDialogOpen = ref(false);
 const editorOpen = ref(false);
 const requesting = ref(false);
@@ -117,7 +117,7 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
 </script>
 
 <template>
-  <Workbench :reading="Boolean(chosenId)" :reader-label="t('knowledge.recordContent')">
+  <Workbench :reading="Boolean(chosenId)" :reader-label="t('knowledge.recordContent')" :fullable="Boolean(openPage)">
     <template #head>
       <slot name="head" />
       <div class="pages__filters">
@@ -163,7 +163,7 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
       <div v-else role="group" :aria-label="t('knowledge.knowledgePageList')">
         <section v-for="group in groups" :key="group.projectId">
           <h2 class="pages__group">{{ group.name }}</h2>
-          <ul class="pages__rows">
+          <ul class="pages__rows knowledge-rows">
             <UiBoxRow
               v-for="row in group.items"
               :key="row.key"
@@ -175,6 +175,9 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
               :title="row.title"
               @select="choose(row.key)"
             >
+              <template #title
+                ><span class="knowledge-rows__title" :title="row.title">{{ row.title }}</span></template
+              >
               <template #leading>
                 <component
                   :is="knowledgePageStatusVisual[row.page?.status ?? 'missing'].icon"
@@ -225,7 +228,6 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
         :editing="editorOpen"
         :backable="!wide"
         @edit="editorOpen = true"
-        @history="history?.reveal()"
         @previous="step(-1)"
         @next="step(1)"
         @back="backToList"
@@ -235,37 +237,16 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
     </template>
 
     <template v-if="openPage" #side>
-      <dl class="pages__facts">
-        <dt>{{ t("common.project") }}</dt>
-        <dd>{{ projectName(openPage.projectId) }}</dd>
-        <dt>{{ t("knowledge.updatedLabel") }}</dt>
-        <dd v-if="openPage.sourcedThrough">
-          <time :datetime="openPage.sourcedThrough" :title="formatDate(openPage.sourcedThrough)">{{
-            formatRelative(openPage.sourcedThrough)
-          }}</time>
-        </dd>
-        <dd v-if="openPage.checkedThrough?.completedAt ?? openPage.sourcedThrough">
-          <time
-            data-testid="knowledge-page-checked"
-            :datetime="openPage.checkedThrough?.completedAt ?? openPage.sourcedThrough"
-            :title="
-              t('knowledge.checkedThroughValue', {
-                value: formatDate(openPage.checkedThrough?.completedAt ?? openPage.sourcedThrough!),
-              })
-            "
-            >{{
-              t("knowledge.checkedThrough", {
-                value: formatRelative(openPage.checkedThrough?.completedAt ?? openPage.sourcedThrough!),
-              })
-            }}</time
-          >
-        </dd>
-        <dd v-else>{{ t("knowledge.notCheckedYet") }}</dd>
-        <template v-if="openPage.version > 0">
-          <dt>{{ t("knowledge.versionLabel") }}</dt>
-          <dd>{{ t("knowledge.version", { version: openPage.version }) }}</dd>
-        </template>
-      </dl>
+      <RecordFacts
+        :facts="
+          knowledgePageFacts(
+            openPage,
+            projectName(openPage.projectId),
+            (shownVersionId ? shownVersion?.question : openPage.question) ?? '',
+          )
+        "
+        placement="beside"
+      />
       <nav v-if="openPage.sections.length > 0" class="pages__contents" :aria-label="t('knowledge.pageContents')">
         <p>{{ t("knowledge.pageContents") }}</p>
         <button
@@ -277,7 +258,6 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
           {{ section.heading }}
         </button>
       </nav>
-      <KnowledgePageHistory ref="history" />
     </template>
   </Workbench>
 
@@ -313,8 +293,13 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
   list-style: none;
 }
 
+/* The same width on every row, so the titles stop at one edge. */
+.pages__state {
+  min-width: 6em;
+  text-align: end;
+}
+
 .pages__state,
-.pages__facts dt,
 .pages__contents p {
   color: var(--fg-muted);
   font-size: var(--text-sm);
@@ -351,26 +336,17 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
   font-weight: 600;
 }
 
-.pages__facts {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-}
-
-.pages__facts dt {
-  margin-top: var(--space-3);
-}
-
-.pages__facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
 .pages__contents {
   display: grid;
   justify-items: start;
   gap: var(--space-2);
   margin-top: var(--space-4);
+}
+
+@container workbench-reader (max-width: 899.98px) {
+  .pages__contents {
+    display: none;
+  }
 }
 
 .pages__contents button {
@@ -383,9 +359,6 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
   text-align: start;
   cursor: pointer;
 }
-
-.pages__rows :deep(.ui-box-row__leading) {
-  flex: 0 0 20px;
-  justify-content: center;
-}
 </style>
+
+<style scoped src="./knowledge-rows.css"></style>

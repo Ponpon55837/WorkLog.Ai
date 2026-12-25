@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useTemplateRef } from "vue";
 import { PhArrowLeft, PhCaretDown, PhCaretUp } from "@phosphor-icons/vue";
+import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import { t } from "../../i18n";
 
@@ -42,6 +43,7 @@ defineExpose({ focusPrimary });
         @click="emit('previous')"
       />
       <UiIconButton :icon="PhCaretDown" :label="t('knowledge.nextRecord')" :disabled="!hasNext" @click="emit('next')" />
+      <ReaderFullButton />
     </div>
     <slot />
   </article>

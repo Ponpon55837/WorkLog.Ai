@@ -27,6 +27,12 @@ vi.mock("../../../apps/web/src/components/domain/KnowledgeRecordHistory.vue", ()
   default: defineComponent({ setup: () => () => h("div") }),
 }));
 
+// The read of the source Session needs the query cache; these tests are about the record itself.
+vi.mock("../../../apps/web/src/composables/useSessionBrief", async () => {
+  const { ref } = await import("vue");
+  return { useSessionBrief: () => ({ session: ref(undefined), failed: ref(false) }) };
+});
+
 function item(overrides: Partial<KnowledgeRecord> = {}): KnowledgeRecord {
   return {
     id: "k1",
@@ -137,30 +143,26 @@ describe("KnowledgeReader menu", () => {
 });
 
 describe("KnowledgeReader staleness not checked", () => {
-  it("shows the label and a visible explanation for a flagged record", async () => {
+  it("shows a visible explanation for a flagged record", async () => {
     const html = await render({ item: item({ stalenessUnchecked: true }) });
-    expect(html).toContain(t("status.stalenessUnchecked"));
     expect(html).toContain(REASON_TESTID);
     expect(html).toContain(t("knowledge.stalenessUncheckedReason"));
   });
 
   it("looks the same as before for a record without the flag", async () => {
     const html = await render({ item: item() });
-    expect(html).not.toContain(t("status.stalenessUnchecked"));
     expect(html).not.toContain(REASON_TESTID);
   });
 
   it("shows only Possibly stale when the record is also possibly stale", async () => {
     const html = await render({ item: item({ stalenessUnchecked: true, possiblyStale }) });
     expect(html).toContain(t("status.possiblyStale"));
-    expect(html).not.toContain(t("status.stalenessUnchecked"));
     expect(html).not.toContain(REASON_TESTID);
   });
 
   it("shows the state on an archived record too", async () => {
     const html = await render({ item: item({ status: "archived", stalenessUnchecked: true }) });
-    expect(html).toContain(t("status.archived"));
-    expect(html).toContain(t("status.stalenessUnchecked"));
+    expect(html).toContain(t("knowledge.knowledgeIsArchived"));
     expect(html).toContain(REASON_TESTID);
   });
 });
@@ -172,7 +174,7 @@ describe("KnowledgeReader content", () => {
     });
 
     expect(html).toContain("Always pack saffron in glass jars.");
-    expect(html).toContain("#jars");
+    expect(html).toMatch(/<p[^>]*>jars<\/p>/);
     expect(html).toContain("docs/pantry.md");
     expect(html).toContain("src/pantry/**");
   });

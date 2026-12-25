@@ -1,0 +1,47 @@
+import type { KnowledgePageRecord, KnowledgeRecord } from "@work-intelligence/core";
+import { formatDate, formatRelative } from "./format";
+import { knowledgeKindLabels } from "./labels";
+import { t } from "../i18n";
+
+/** One line of the facts beside a record. A dated fact reads relative and names the full date on hover. */
+export interface RecordFact {
+  label: string;
+  text: string;
+  datetime?: string;
+  title?: string;
+  testid?: string;
+}
+
+export function datedFact(label: string, datetime: string): RecordFact {
+  return { label, text: formatRelative(datetime), datetime, title: formatDate(datetime) };
+}
+
+export function knowledgeFacts(item: KnowledgeRecord): RecordFact[] {
+  return [
+    { label: t("common.project"), text: item.projectName ?? item.projectId },
+    { label: t("knowledge.kindLabel"), text: knowledgeKindLabels[item.kind] },
+    datedFact(t("knowledge.updatedLabel"), item.updatedAt),
+  ];
+}
+
+/** `question` is that of the version on screen, which may be an older one than `page`. */
+export function knowledgePageFacts(page: KnowledgePageRecord, projectName: string, question: string): RecordFact[] {
+  const checked = page.checkedThrough?.completedAt ?? page.sourcedThrough;
+  return [
+    { label: t("common.project"), text: projectName },
+    ...(page.sourcedThrough ? [datedFact(t("knowledge.updatedLabel"), page.sourcedThrough)] : []),
+    ...(page.version > 0
+      ? [{ label: t("knowledge.versionLabel"), text: t("knowledge.version", { version: page.version }) }]
+      : []),
+    { label: t("knowledge.questionLabel"), text: question },
+    checked
+      ? {
+          label: t("knowledge.checkedLabel"),
+          text: formatRelative(checked),
+          datetime: checked,
+          title: t("knowledge.checkedThroughValue", { value: formatDate(checked) }),
+          testid: "knowledge-page-checked",
+        }
+      : { label: t("knowledge.checkedLabel"), text: t("knowledge.notCheckedYet") },
+  ];
+}
