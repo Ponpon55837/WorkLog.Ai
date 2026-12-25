@@ -108,6 +108,9 @@ export const GAP_CASES: readonly GapCase[] = [
     [true, "iOS 實機未測。"],
     [true, "安裝程式沒測。"],
     [true, "沒有 macOS 機器，打包未驗證。"],
+    [true, "Safari 未實測。"],
+    [true, "e2e 未執行，待補跑。"],
+    [true, "沒有 macOS 機器所以打包未驗證。"],
   ]),
   ...group("dev", "still_unverified", "en", [
     [true, "Unit tests passed. macOS was not tested."],
@@ -118,6 +121,10 @@ export const GAP_CASES: readonly GapCase[] = [
     [true, "The stress suite wasn't run."],
     [true, "No macOS machine, so packaging is not verified."],
     [true, "The device build has not been tested."],
+    [true, "The installer wasn't tested."],
+    [true, "Windows was not tested and needs a rerun."],
+    [true, "No time so it was not tested."],
+    [true, "The checks were not run and will be rerun tomorrow."],
   ]),
   ...group("dev", "later_verified_same_scope", "zh", [
     [false, "瀏覽器測試起初未執行，後來重跑並在所有目標瀏覽器通過。"],
@@ -134,6 +141,7 @@ export const GAP_CASES: readonly GapCase[] = [
     [false, "e2e was not run earlier; the e2e suite later passed."],
     [false, "macOS was untested. All platforms were rerun and passed."],
     [false, "It was not tested at first; it was re-run and passed."],
+    [false, "The suite was not run before; CI re-ran it."],
   ]),
   ...group("dev", "no_gap", "zh", [
     [false, "沒有未驗證的項目，所有平台均已通過。"],
@@ -158,6 +166,10 @@ export const GAP_CASES: readonly GapCase[] = [
     [true, "瀏覽器測試已重跑通過。實機尚未測試。"],
     [true, "Windows 未驗證。已補驗 Windows。Safari 尚未測試。"],
     [true, "Firefox 未測，Chrome 已補測。"],
+    [true, "macOS 未測。Windows 已重跑通過。"],
+    [true, "實機未測。瀏覽器測試已重跑通過。"],
+    [true, "Safari 未驗證。單元測試已重跑通過。"],
+    [true, "e2e 未執行。實機已重跑通過。"],
   ]),
   ...group("dev", "partial", "en", [
     [true, "Linux and macOS were not tested. Linux was rerun and passed."],
