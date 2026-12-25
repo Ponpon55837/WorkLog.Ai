@@ -1,4 +1,5 @@
 import { cutToItems, type RedactionSummary, type SensitiveDataKind } from "@work-intelligence/core";
+import { sliceWholeCharacters } from "@work-intelligence/shared";
 
 export interface RedactedText {
   value: string;
@@ -2296,7 +2297,7 @@ export function redactCallerName(name: string | null | undefined): RedactedText 
   const given = name?.trim();
   if (!given) return undefined;
   const masked = redactText(given, CALLER_NAME_LIMIT);
-  return { value: masked.value.slice(0, CALLER_NAME_LIMIT), redactions: masked.redactions };
+  return { value: sliceWholeCharacters(masked.value, 0, CALLER_NAME_LIMIT), redactions: masked.redactions };
 }
 
 /** What a lookup by a caller's name matches: the name as stored now, and as given, for a row stored before it was masked. */

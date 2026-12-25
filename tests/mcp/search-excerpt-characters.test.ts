@@ -1,4 +1,4 @@
-// The compact excerpt of a search hit is cut at 110 units around the word it matched. Synthetic data.
+// The compact excerpt of a search hit is cut at 110 units; an emoji across the cut must not be halved. Synthetic data.
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,6 +42,12 @@ async function searchOneSession(title: string, summary: string, q: string): Prom
 }
 
 describe("a compact search excerpt", () => {
+  it("keeps whole characters at its cut", async () => {
+    const [hit] = await searchOneSession("needle", `needle${"🍊".repeat(100)}`, "needle");
+    expect(hit!.excerpt.endsWith("…")).toBe(true);
+    expect(hit!.excerpt).not.toMatch(/\p{Surrogate}/u);
+  });
+
   it("is placed around the word when lowercasing lengthens the text before it", async () => {
     const [hit] = await searchOneSession("needle", `${"İ".repeat(100)} needle ${"y ".repeat(100)}`, "needle");
     expect(hit!.excerpt).toContain("needle");

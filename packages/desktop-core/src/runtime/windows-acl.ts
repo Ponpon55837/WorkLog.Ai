@@ -8,6 +8,7 @@ import {
 } from "@work-intelligence/shared/windows-system-tool";
 import { RuntimeError } from "./errors.js";
 import { RUNTIME_TEXT, localized, type LocalizedText } from "./runtime-text.js";
+import { sliceWholeCharacters } from "@work-intelligence/shared";
 
 export interface ParsedAce {
   readonly type: string;
@@ -348,7 +349,7 @@ export function cleanPowerShellStderr(raw: string): string {
     ? [...text.matchAll(CLIXML_ERROR_ELEMENT)].map((match) => decodeClixml(match[1] as string)).join("")
     : text;
   const normalized = cleaned.replace(/\r\n/g, "\n").trim();
-  return normalized.length > STDERR_LIMIT ? `${normalized.slice(0, STDERR_LIMIT)}…` : normalized;
+  return normalized.length > STDERR_LIMIT ? `${sliceWholeCharacters(normalized, 0, STDERR_LIMIT)}…` : normalized;
 }
 
 function execFailure(error: ExecFileException, stderr: string, elapsedMs: number, timeoutMs: number): ExecFileFailure {

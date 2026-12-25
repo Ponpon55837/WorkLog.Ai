@@ -59,7 +59,7 @@ import type {
   UpdateKnowledgeInput,
   UpdateKnowledgeResult,
 } from "@work-intelligence/core";
-import { nowIso, truncateAtCodeUnitLimit } from "@work-intelligence/shared";
+import { nowIso, truncateAtCodeUnitLimit, sliceWholeCharacters } from "@work-intelligence/shared";
 import {
   CANDIDATE_SELECT,
   capExistingKnowledge,
@@ -344,7 +344,7 @@ function pageState(
 }
 
 function bounded(value: string, limit: number): { text: string; truncated: boolean } {
-  return { text: value.slice(0, limit), truncated: value.length > limit };
+  return { text: sliceWholeCharacters(value, 0, limit), truncated: value.length > limit };
 }
 
 function hashJson(value: unknown): string {
@@ -471,7 +471,7 @@ function knowledgeRejected(failure: KnowledgeWriteFailure): Decided {
     outcome: "knowledge_rejected",
     knowledgeOutcome: failure.outcome,
     ...("reason" in failure && failure.reason
-      ? { knowledgeReason: failure.reason.slice(0, KNOWLEDGE_REASON_LIMIT) }
+      ? { knowledgeReason: sliceWholeCharacters(failure.reason, 0, KNOWLEDGE_REASON_LIMIT) }
       : {}),
   };
 }

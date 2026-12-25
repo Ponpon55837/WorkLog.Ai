@@ -1,4 +1,4 @@
-import { parseListSearchTerms } from "@work-intelligence/core";
+import { parseListSearchTerms, sliceWholeCharacters } from "@work-intelligence/core";
 
 interface HighlightSegment {
   text: string;
@@ -33,5 +33,5 @@ export function matchExcerpt(text: string, terms: string[], before = 10, after =
   if (!found) return undefined;
   const start = Math.max(0, found.index - before);
   const end = Math.min(flat.length, found.index + found[0].length + after);
-  return `${start > 0 ? "…" : ""}${flat.slice(start, end)}${end < flat.length ? "…" : ""}`;
+  return `${start > 0 ? "…" : ""}${sliceWholeCharacters(flat, start, end)}${end < flat.length ? "…" : ""}`;
 }

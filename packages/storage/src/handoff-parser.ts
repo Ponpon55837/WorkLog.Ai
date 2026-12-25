@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import type { HandoffImportDecision, HandoffImportReason, VerificationSummary } from "@work-intelligence/core";
-import { truncateText } from "@work-intelligence/shared";
+import { truncateText, sliceWholeCharacters } from "@work-intelligence/shared";
 import { afterPrefix, fenceAfter } from "./search-text.js";
 
 export type HandoffClassification = {
@@ -452,7 +452,7 @@ export function stripFencedCodeBlocks(content: string): string {
 
 /** @internal test-only */
 export function titleFromContent(content: string, sourcePath: string): string {
-  const heading = findTitleHeading(content.slice(0, MAX_HANDOFF_CONTENT_LENGTH));
+  const heading = findTitleHeading(sliceWholeCharacters(content, 0, MAX_HANDOFF_CONTENT_LENGTH));
   const fallback = basename(sourcePath).replace(/\.md$/i, "");
   return truncateText(heading || fallback, 300);
 }

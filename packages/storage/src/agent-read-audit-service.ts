@@ -8,7 +8,7 @@ import type {
   AgentReadStats,
   AgentReadToolStats,
 } from "@work-intelligence/core";
-import { nowIso } from "@work-intelligence/shared";
+import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
 import { createPageInfo } from "./pagination.js";
 import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
@@ -289,9 +289,9 @@ export class AgentReadAuditService {
             .run(
               auditId,
               input.now ?? nowIso(),
-              input.tool.slice(0, 100),
+              sliceWholeCharacters(input.tool, 0, 100),
               redactCallerName(input.agentClient)?.value ?? null,
-              input.connectionId ? input.connectionId.slice(0, 100) : null,
+              input.connectionId ? sliceWholeCharacters(input.connectionId, 0, 100) : null,
               projectId ?? null,
               outcome,
               extraction.sessionIds.length + extraction.knowledgeIds.length,
