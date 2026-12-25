@@ -23,7 +23,7 @@ import { useGraphStore } from "../../stores/graph";
 import { useThreadsStore } from "../../stores/threads";
 import { formatDayGroup, formatFullDate, formatWeekdayTime } from "../../utils/format";
 import type { GraphTab } from "../../utils/graph-tabs";
-import { verificationStatus } from "../../utils/status";
+import { shownVerificationStatus } from "../../utils/status";
 import { t } from "../../i18n";
 
 const tab = defineModel<GraphTab>("tab", { required: true });
@@ -85,7 +85,7 @@ const lead = computed(() => {
     count: current.sessionCount,
     time: formatWeekdayTime(current.latestAt),
     title: current.latestTitle,
-    status: latest?.kind === "session" ? verificationStatus[latest.verificationStatus].label : "",
+    status: latest?.kind === "session" ? shownVerificationStatus[latest.verificationStatus].label : "",
   };
   const owes = { count: current.owedCount };
   const stillOwes = current.atLeast ? t("threads.stillOwesAtLeast", owes) : t("threads.stillOwes", owes);
@@ -133,7 +133,7 @@ function owedLabel(item: ThreadOwedThing): string {
 
 function owedText(item: ThreadOwedThing): string {
   if (item.kind !== "verification") return item.text;
-  const status = verificationStatus[item.text as keyof typeof verificationStatus];
+  const status = shownVerificationStatus[item.text as keyof typeof shownVerificationStatus];
   return `${item.title}（${status?.label ?? item.text}）`;
 }
 

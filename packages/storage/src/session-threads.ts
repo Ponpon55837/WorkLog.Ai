@@ -3,7 +3,6 @@ import {
   COMPLETE,
   type Completeness,
   type Page,
-  type ReportVerificationStatus,
   type ThreadFold,
   type ThreadListResult,
   type ThreadMember,
@@ -278,7 +277,7 @@ function memberOf(
     completedAt: node.completedAt,
     projectId: node.projectId,
     projectName: node.projectName,
-    verificationStatus: (status ?? "not_supplied") as ReportVerificationStatus,
+    verificationStatus: status ?? "not_supplied",
     layer,
     openItemCount,
     pendingDecisionCount,
@@ -339,7 +338,12 @@ function foldOf(members: readonly ThreadMember[], after: string, before: string)
   };
 }
 
-function summaryOf(explored: Explored, visible: readonly Node[], owedCount: number): ThreadSummary {
+function summaryOf(
+  explored: Explored,
+  visible: readonly Node[],
+  facts: ThreadMemberFacts,
+  owedCount: number,
+): ThreadSummary {
   const first = visible[0]!;
   const latest = visible[visible.length - 1]!;
   return {
@@ -348,6 +352,7 @@ function summaryOf(explored: Explored, visible: readonly Node[], owedCount: numb
     latestSessionId: latest.id,
     latestTitle: latest.title,
     latestAt: latest.completedAt,
+    latestVerificationStatus: facts.verification.get(latest.id) ?? "not_supplied",
     projectId: latest.projectId,
     projectName: latest.projectName,
     sessionCount: visible.length,
@@ -457,7 +462,7 @@ export function readThread(db: DatabaseSync, sessionId: string): ThreadResult {
       outcome: "thread",
       sessionId,
       thread: {
-        ...summaryOf(explored, visible, things.length),
+        ...summaryOf(explored, visible, facts, things.length),
         rows: threadRows(membersOf(walk, explored, visible, facts)),
       },
       owed,
@@ -607,8 +612,8 @@ export function readThreads(
       const { explored, visible } = verdict;
       const titles = [visible[0]!.title, visible[visible.length - 1]!.title];
       if (words && !titles.some((title) => title.toLowerCase().includes(words))) continue;
-      const owed = owedOfThread(visible, factsOf(db, visible));
-      items.push(summaryOf(explored, visible, owed.length));
+      const facts = factsOf(db, visible);
+      items.push(summaryOf(explored, visible, facts, owedOfThread(visible, facts).length));
     }
     const completeness: Completeness =
       cut === undefined

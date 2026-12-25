@@ -11,6 +11,8 @@ interface Spec {
   time: number;
   voided?: boolean;
   verification?: "passed" | "failed" | "not_run" | "in_progress" | null;
+  /** Unverified items listed beside the status. */
+  gaps?: number;
   checkout?: "main" | "linked:side" | null;
   items?: number;
   pending?: number;
@@ -93,7 +95,7 @@ function world(specs: readonly Spec[], links: readonly Link[]): World {
       title: `Title ${spec.id}`,
       completed_at: at(1, spec.time),
       voided_at: spec.voided ? at(2) : null,
-      verification_json: status === null ? null : JSON.stringify({ status }),
+      verification_json: status === null ? null : JSON.stringify({ status, gaps: Array(spec.gaps ?? 0).fill("gap") }),
       checkout: spec.checkout ?? null,
     });
     for (let index = 0; index < (spec.items ?? 0); index += 1) {
@@ -231,11 +233,17 @@ function truthRows(specs: readonly Spec[], links: readonly Link[], thread: Truth
   return rows;
 }
 
+function shownStatus(spec: Spec) {
+  const status = spec.verification === undefined ? "passed" : (spec.verification ?? "not_supplied");
+  return status === "passed" && (spec.gaps ?? 0) > 0 ? "partial" : status;
+}
+
 function truthSummary(thread: TruthThread, projects: World["projects"]) {
   const latest = thread.visible.at(-1)!;
   return {
     startSessionId: thread.visible[0]!.id,
     latestSessionId: latest.id,
+    latestVerificationStatus: shownStatus(latest),
     projectId: projects[latest.project],
     sessionCount: thread.visible.length,
     voidedCount: thread.members.length - thread.visible.length,
@@ -247,6 +255,7 @@ function truthSummary(thread: TruthThread, projects: World["projects"]) {
 const picked = (summary: ThreadSummary) => ({
   startSessionId: summary.startSessionId,
   latestSessionId: summary.latestSessionId,
+  latestVerificationStatus: summary.latestVerificationStatus,
   projectId: summary.projectId,
   sessionCount: summary.sessionCount,
   voidedCount: summary.voidedCount,
@@ -327,6 +336,7 @@ function history(seed: number): { specs: Spec[]; links: Link[] } {
     time: long && chance(0.9) ? index : Math.floor(next() * count),
     voided: chance(0.12),
     verification: chance(0.15) ? pick(["failed", "not_run", "in_progress", null] as const) : "passed",
+    gaps: chance(0.2) ? 1 : 0,
     checkout: chance(0.2) ? pick(["main", "linked:side"] as const) : null,
     items: chance(0.1) ? 1 + Math.floor(next() * 2) : 0,
     pending: chance(0.06) ? 1 : 0,
@@ -423,6 +433,55 @@ describe("session threads", () => {
       from: `c-${String(i + 1).padStart(5, "0")}`,
       to: `c-${String(i).padStart(5, "0")}`,
     })),
+  });
+
+  it("gives the list the verification of the latest record that is not voided", () => {
+    const { f } = world(
+      [
+        { id: "a1", project: "a", time: 1 },
+        { id: "a2", project: "a", time: 2, verification: "failed" },
+        { id: "a3", project: "a", time: 3, voided: true },
+        { id: "b1", project: "a", time: 4 },
+        { id: "b2", project: "a", time: 5, verification: null },
+      ],
+      [
+        { from: "a2", to: "a1" },
+        { from: "a3", to: "a2" },
+        { from: "b2", to: "b1" },
+      ],
+    );
+    expect(listAll(f).map((item) => [item.latestSessionId, item.latestVerificationStatus])).toEqual([
+      ["b2", "not_supplied"],
+      ["a2", "failed"],
+    ]);
+    expect(thread(f, "a1").thread.latestVerificationStatus).toBe("failed");
+  });
+
+  it("says partial for a pass with unverified items, on the list, the lead and the members alike", () => {
+    const { f } = world(
+      [
+        { id: "a1", project: "a", time: 1 },
+        { id: "a2", project: "a", time: 2, gaps: 1 },
+        { id: "b1", project: "a", time: 3, gaps: 1 },
+        { id: "b2", project: "a", time: 4 },
+        { id: "c1", project: "a", time: 5 },
+        { id: "c2", project: "a", time: 6, verification: "in_progress", gaps: 1 },
+      ],
+      [
+        { from: "a2", to: "a1" },
+        { from: "b2", to: "b1" },
+        { from: "c2", to: "c1" },
+      ],
+    );
+    expect(listAll(f).map((item) => [item.latestSessionId, item.latestVerificationStatus])).toEqual([
+      ["c2", "in_progress"],
+      ["b2", "passed"],
+      ["a2", "partial"],
+    ]);
+    const partial = thread(f, "a1").thread;
+    expect(partial.latestVerificationStatus).toBe("partial");
+    expect(partial.rows.map((row) => row.kind === "session" && row.verificationStatus)).toEqual(["passed", "partial"]);
+    expect(partial.owedCount).toBe(0);
   });
 
   it("follows the link written first and names the other upstreams on the row", () => {

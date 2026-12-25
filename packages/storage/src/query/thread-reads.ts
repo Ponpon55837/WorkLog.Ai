@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { SessionVerificationFilter } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
-import { LIVE_DECISION_SQL } from "./validity.js";
+import { LIVE_DECISION_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
 import { byIdList, PROJECT_COLUMN_SQL, TRACKED_PROJECT_IDS_SQL, idListJson } from "./single-candidate.js";
 
 /** A Session as a thread's walk holds it, with its project as it is now. */
@@ -17,7 +18,8 @@ export interface ThreadSessionRow {
 
 /** What a thread shows of its members and the list does not need for the walk itself. */
 export interface ThreadMemberFacts {
-  verification: Map<string, string>;
+  /** The verification a screen shows: `partial` is `passed` with gaps. */
+  verification: Map<string, SessionVerificationFilter>;
   checkout: Map<string, string>;
   openItems: Map<string, Array<{ position: number; text: string }>>;
   pendingDecisions: Map<string, Array<{ position: number; text: string }>>;
@@ -76,10 +78,10 @@ export function readThreadMemberFacts(db: DatabaseSync, sessionIds: readonly str
   const list = idListJson(sessionIds);
   const sessions = db
     .prepare(
-      `SELECT s.id, CASE WHEN json_valid(s.verification_json) THEN json_extract(s.verification_json, '$.status') END AS status, s.checkout
+      `SELECT s.id, ${SESSION_VERIFICATION_SQL("s")} AS status, s.checkout
        FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
     )
-    .all(list) as Array<{ id: string; status: string | null; checkout: string | null }>;
+    .all(list) as Array<{ id: string; status: SessionVerificationFilter; checkout: string | null }>;
   const items = db
     .prepare(
       `SELECT i.source_session_id AS session_id, i.position, i.text
@@ -112,7 +114,7 @@ export function readThreadMemberFacts(db: DatabaseSync, sessionIds: readonly str
     if (row.review_status === "rejected") rejected.set(row.session_id, (rejected.get(row.session_id) ?? 0) + 1);
   }
   return {
-    verification: new Map(sessions.flatMap((row) => (row.status === null ? [] : [[row.id, row.status]]))),
+    verification: new Map(sessions.map((row) => [row.id, row.status])),
     checkout: new Map(sessions.flatMap((row) => (row.checkout === null ? [] : [[row.id, row.checkout]]))),
     openItems: grouped(items),
     pendingDecisions: grouped(

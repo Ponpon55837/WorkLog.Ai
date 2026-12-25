@@ -45,6 +45,7 @@ import type {
   ProjectStatus,
   ReportSynthesisRequest,
   ReportVerificationStatus,
+  SessionVerificationFilter,
   SystemAgentConnections,
   SystemStatus,
 } from "@work-intelligence/core";
@@ -299,6 +300,12 @@ export const verificationStatus: Record<ReportVerificationStatus, StatusVisual> 
 };
 
 const partiallyVerifiedStatus: StatusVisual = visual("attention", PhCircleHalfFill, "common.partiallyVerified");
+
+/** The same judgement for a record the server already sorted: its verification as the Sessions list filters by it. */
+export const shownVerificationStatus: Record<SessionVerificationFilter, StatusVisual> = {
+  ...verificationStatus,
+  partial: partiallyVerifiedStatus,
+};
 
 export const trackingStatus: Record<ProjectStatus, StatusVisual> = {
   tracked: visual("success", PhFolder, "status.tracked"),
