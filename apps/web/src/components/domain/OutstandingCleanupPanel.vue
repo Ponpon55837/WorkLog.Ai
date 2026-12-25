@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import { PhArrowSquareOut, PhLinkSimple, PhListChecks, PhArrowCounterClockwise } from "@phosphor-icons/vue";
+import { PhArrowSquareOut, PhLinkSimple, PhBroom, PhArrowCounterClockwise } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import type { OutstandingCleanupProposal } from "@work-intelligence/core";
 import AgentHandoffNotice from "./AgentHandoffNotice.vue";
@@ -13,6 +13,7 @@ import UiButton from "../ui/UiButton.vue";
 import UiCheckbox from "../ui/UiCheckbox.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFlash from "../ui/UiFlash.vue";
+import UiIconButton from "../ui/UiIconButton.vue";
 import UiPagination from "../ui/UiPagination.vue";
 import UiSidePanel from "../ui/UiSidePanel.vue";
 import UiSidePanelHeader from "../ui/UiSidePanelHeader.vue";
@@ -227,13 +228,7 @@ onBeforeUnmount(() => cleanupStore.setActive(false));
 </script>
 
 <template>
-  <UiButton
-    size="sm"
-    :icon="PhListChecks"
-    icon-only
-    :label="t('outstanding.tidyOpenItems')"
-    @click="panelMode = 'review'"
-  />
+  <UiIconButton size="sm" :icon="PhBroom" :label="t('outstanding.tidyOpenItems')" @click="panelMode = 'review'" />
   <UiSidePanel :open="isOpen" :label="t('outstanding.tidyOpenItems')" :width="720" @close="close">
     <template #header>
       <UiSidePanelHeader

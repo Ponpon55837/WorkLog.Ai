@@ -78,7 +78,7 @@ describe("status and label maps", () => {
     expect(voidedFilterOptions.map(({ value }) => value)).toEqual(["exclude", "include", "only"]);
     expect(listPageSizeOptions).toHaveLength(5);
     expect(outstandingItemStatusLabels).toEqual({
-      pending: t("common.pending"),
+      pending: t("outstanding.notDone"),
       completed: t("common.completedStatus"),
       not_needed: t("common.noLongerNeeded"),
     });
@@ -108,7 +108,7 @@ describe("status and label maps", () => {
     expect(trackingStatus.tracked.label).toBe(t("status.tracked"));
     expect(requestStatus.cancelled.label).toBe(t("common.cancelled"));
     expect(outstandingItemStatusVisual).toMatchObject({
-      pending: { tone: "attention", label: t("common.pending") },
+      pending: { tone: "attention", label: t("outstanding.notDone") },
       completed: { tone: "success", label: t("common.completedStatus") },
       not_needed: { tone: "neutral", label: t("common.noLongerNeeded") },
     });
