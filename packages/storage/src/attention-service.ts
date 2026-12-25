@@ -14,7 +14,7 @@ import {
   type KnowledgePageRecord,
   type PolicyDecision,
 } from "@work-intelligence/core";
-import { nowIso } from "@work-intelligence/shared";
+import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { createPageInfo } from "./pagination.js";
 import type { InDoubtKnowledge, InDoubtResult } from "./knowledge-service.js";
@@ -98,7 +98,7 @@ function pointer(
     kind,
     sourceId: row.source_id,
     ...project,
-    title: row.title.slice(0, 500),
+    title: sliceWholeCharacters(row.title, 0, 500),
     // Not in the revision: what a user hid before this was sent stays hidden.
     ...(row.session_id ? { sessionId: row.session_id } : {}),
     reason: row.reason,

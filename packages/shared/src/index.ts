@@ -24,26 +24,21 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
-export function truncateText(value: string, maxLength = 240): string {
-  return value.length <= maxLength ? value : `${value.slice(0, maxLength - 1)}…`;
+/** `value.slice(start, end)` that never keeps half of a surrogate pair: a pair across either cut is left out. */
+export function sliceWholeCharacters(value: string, start: number, end = value.length): string {
+  const splits = (at: number) =>
+    (value.charCodeAt(at) & 0xfc00) === 0xdc00 && (value.charCodeAt(at - 1) & 0xfc00) === 0xd800;
+  return value.slice(splits(start) ? start + 1 : start, splits(end) ? end - 1 : end);
 }
 
 export function truncateAtCodeUnitLimit(value: string, limit: number): { text: string; truncated: boolean } {
   if (value.length <= limit) return { text: value, truncated: false };
   if (limit <= 0) return { text: "", truncated: true };
+  return { text: `${sliceWholeCharacters(value, 0, limit - 1)}…`, truncated: true };
+}
 
-  let prefixLength = limit - 1;
-  const lastPrefixCodeUnit = value.charCodeAt(prefixLength - 1);
-  const nextCodeUnit = value.charCodeAt(prefixLength);
-  if (
-    lastPrefixCodeUnit >= 0xd800 &&
-    lastPrefixCodeUnit <= 0xdbff &&
-    nextCodeUnit >= 0xdc00 &&
-    nextCodeUnit <= 0xdfff
-  ) {
-    prefixLength -= 1;
-  }
-  return { text: `${value.slice(0, prefixLength)}…`, truncated: true };
+export function truncateText(value: string, maxLength = 240): string {
+  return truncateAtCodeUnitLimit(value, maxLength).text;
 }
 
 /** Calendar dates use the host local time zone (the server runs on the user's machine); timestamps stay UTC ISO. */

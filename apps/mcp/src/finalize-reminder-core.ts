@@ -4,6 +4,7 @@ import { tmpdir, userInfo } from "node:os";
 import { basename, dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readInstant } from "@work-intelligence/core";
+import { truncateText } from "@work-intelligence/shared";
 import { openAttached } from "@work-intelligence/storage/database-open";
 import { followedCheckout } from "@work-intelligence/storage/followed-checkout";
 import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
@@ -403,7 +404,7 @@ function fileList(language: DisplayLanguage, files: readonly string[]): string {
 }
 
 function boundedText(text: string): string {
-  return text.length > MAX_COMPACTION_TEXT ? `${text.slice(0, MAX_COMPACTION_TEXT - 1)}…` : text;
+  return truncateText(text, MAX_COMPACTION_TEXT);
 }
 
 export function compactionSummaryInstructions(work: UnsavedWork): string {

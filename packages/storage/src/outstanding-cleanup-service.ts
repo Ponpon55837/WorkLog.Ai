@@ -38,7 +38,7 @@ import {
   type Completeness,
 } from "@work-intelligence/core";
 import { CLEANUP_CONTEXT_ITEMS_PAGE_LIMIT, CLEANUP_CONTEXT_SESSIONS_PAGE_LIMIT } from "@work-intelligence/schema";
-import { nowIso } from "@work-intelligence/shared";
+import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
 import { advancedAtSql } from "./version-rank.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { createPageInfo } from "./pagination.js";
@@ -240,7 +240,7 @@ function parseObject(value: string | null): Record<string, unknown> {
 }
 
 function bounded(value: string, limit: number): { text: string; truncated: boolean } {
-  return { text: value.slice(0, limit), truncated: value.length > limit };
+  return { text: sliceWholeCharacters(value, 0, limit), truncated: value.length > limit };
 }
 
 function validIds(ids: readonly string[], max = 100, min = 1): boolean {

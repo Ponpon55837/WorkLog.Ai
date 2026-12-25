@@ -29,7 +29,7 @@ import {
   serializedLength,
   widestCompleteness,
 } from "@work-intelligence/core";
-import { truncateAtCodeUnitLimit } from "@work-intelligence/shared";
+import { truncateAtCodeUnitLimit, sliceWholeCharacters } from "@work-intelligence/shared";
 
 /*
  * The Agent's report reads (`work_get_report` with view agent, `work_get_report_context`). A read is a keyset walk over
@@ -128,8 +128,8 @@ const MAX_CHARACTERS = 60_000;
 function preview(session: WorkSessionRecord): ReportSourcePreview {
   return {
     id: session.id,
-    title: session.title.slice(0, 120),
-    summary: session.summary.slice(0, 240),
+    title: sliceWholeCharacters(session.title, 0, 120),
+    summary: sliceWholeCharacters(session.summary, 0, 240),
     completedAt: session.completedAt,
     verificationStatus: session.verification?.status ?? "not_supplied",
     truncatedFields: [session.title.length > 120 ? "title" : "", session.summary.length > 240 ? "summary" : ""].filter(

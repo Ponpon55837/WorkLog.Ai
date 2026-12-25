@@ -1,3 +1,4 @@
+import { sliceWholeCharacters } from "@work-intelligence/shared";
 export interface WindowedExcerpt {
   text: string;
   truncated: boolean;
@@ -36,7 +37,7 @@ function snapEnd(text: string, from: number, to: number): number {
 
 function headOf(text: string, limit: number): WindowedExcerpt {
   if (text.length <= limit) return { text, truncated: false };
-  const prefix = text.slice(0, Math.max(0, limit - 1));
+  const prefix = sliceWholeCharacters(text, 0, Math.max(0, limit - 1));
   SENTENCE_END.lastIndex = 0;
   let boundary = 0;
   for (const match of prefix.matchAll(SENTENCE_END)) {
@@ -105,5 +106,5 @@ function cutAround(
   const body = text.slice(start, end).trim();
   const truncated = start > 0 || end < text.length;
   const result = `${start > 0 ? ELLIPSIS : ""}${body}${end < text.length ? ELLIPSIS : ""}`;
-  return { text: result.length <= limit ? result : result.slice(0, limit), truncated };
+  return { text: result.length <= limit ? result : sliceWholeCharacters(result, 0, limit), truncated };
 }

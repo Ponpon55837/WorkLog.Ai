@@ -53,7 +53,7 @@ import {
   type CalendarRange,
   type CalendarRangeIssue,
 } from "@work-intelligence/core";
-import { serverClock } from "@work-intelligence/shared";
+import { serverClock, sliceWholeCharacters } from "@work-intelligence/shared";
 import type { OutstandingItemFocus, RelatedPendingItem } from "./outstanding-item-service.js";
 import {
   DIGEST_ITEM_LENGTH,
@@ -206,7 +206,7 @@ function parseJson<T>(value: string | null, fallback: T): T {
 
 function truncateAtSentenceBoundary(text: string, limit: number): { text: string; truncated: boolean } {
   if (text.length <= limit) return { text, truncated: false };
-  const prefix = text.slice(0, Math.max(0, limit - 1));
+  const prefix = sliceWholeCharacters(text, 0, Math.max(0, limit - 1));
   const sentenceEnds = /(?:[。！？!?]+|\.(?=\s|$)|\n{2,})/gu;
   let boundary = 0;
   for (const match of prefix.matchAll(sentenceEnds)) {
