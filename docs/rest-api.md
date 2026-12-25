@@ -347,6 +347,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 - 刪除前會建立並檢查整份 SQLite 快照，回應 `backupFileName`；檔案歸類為手動備份，遵循手動備份保留額度。備份失敗回 503 並保留專案；交易失敗回 500 並保留已建立的備份。in-memory database 無法建立必要備份，因此會拒絕刪除。
 - 一個 SQLite transaction 會刪除專案、Sessions、events、handoff、Evidence、Knowledge、候選與請求、稽核記錄、verification／summary 修改紀錄、search index，以及任何一端連到目標 Session 的 Session 關聯。共享報告與回補請求只要引用目標 Sessions，也會整筆移除，避免留下相關內容或 ID；刪除筆數會回傳在 `deletedCounts`。
 - `project_deletion_audit` 只留下時間、被刪除的 project id 與各類筆數，不保存專案名稱、路徑或被刪資料內容。專案 workspace 資料夾及原始檔案不會被 REST 操作觸及。
+- 刪除的內容也會從資料庫檔中清掉（`DELETE /api/sessions/:id` 相同），通常當下完成，那一刻有別的連線正在讀時，要等所有使用資料庫的程式都關閉；刪除前的備份仍含原內容，由使用者自行刪除。範圍與限制見 [使用手冊](user-guide.md#刪除與遮蔽之後資料庫檔裡不留舊內容)。
 - REST：GET `/api/project-deletion-audits` 唯讀回傳依時間排序的紀錄，每筆只有 `deletedAt`、`projectId` 與 `deletedCounts`；不會回傳名稱、路徑或被刪資料內容。
 - Web UI 的「專案 → 刪除紀錄」會列出時間、專案 id 與各類刪除筆數；專案清單的刪除動作仍要求輸入完整專案名稱。MCP 沒有刪除專案的工具。
 

@@ -453,10 +453,22 @@ The repair also updates the database, and this is not a place to update one: it 
     "en-US": () =>
       "Older items that have left the lists were not processed this time; once a summary is tidied, the middle part of a block that spans items can no longer be recognized. To tidy them too, add outstanding_items.text and session_decisions.text to --field in the same run.",
   },
+  fileRewritten: {
+    "zh-TW": () => "資料庫檔案已重寫，遮蔽掉的內容已從資料庫檔案中清除（備份與匯出檔除外）。",
+    "en-US": () =>
+      "The database file was rewritten; the masked content is no longer in it (backups and exports are not covered).",
+  },
+  fileNotRewritten: {
+    "zh-TW": (command: string) =>
+      `資料列已遮蔽。檔案整理沒有完成，先前刪改留下的空間可能仍有舊內容；請騰出約資料庫大小兩倍的磁碟空間後執行 ${command}。`,
+    "en-US": (command: string) =>
+      `The rows are masked. The file could not be rewritten, so space left by earlier changes may still hold old content; free about twice the database's size on disk, then run ${command}.`,
+  },
   cleanupBackup: {
-    "zh-TW": (file: string) => `整理前備份：${file}。舊備份與舊匯出仍可能保留原始文字，請在備份管理中檢視。`,
+    "zh-TW": (file: string) =>
+      `整理前備份：${file}。這份備份與更早的備份、匯出檔仍可能保留原始文字；確認不需要後請自行刪除。`,
     "en-US": (file: string) =>
-      `Backup before cleanup: ${file}. Older backups and exports may still keep the original text; review them in backup management.`,
+      `Backup before cleanup: ${file}. This backup, and older backups and exports, may still keep the original text; delete them yourself once you no longer need them.`,
   },
   backedUp: {
     "zh-TW": (file: string, keep: number, automaticKeep: number) =>
