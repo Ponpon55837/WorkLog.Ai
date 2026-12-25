@@ -55,3 +55,10 @@ export function STARTED_BEFORE_SQL(alias: string): string {
 export function effectiveStart(row: { started_at: string | null; completed_at: string }): string {
   return row.started_at !== null && row.started_at < row.completed_at ? row.started_at : row.completed_at;
 }
+
+/** The `SessionVerificationFilter` of a row; a missing or unreadable verification is `not_supplied`, never `not_run`. */
+export const SESSION_VERIFICATION_SQL = `CASE CASE WHEN json_valid(s.verification_json)
+    THEN json_extract(s.verification_json, '$.status') END
+  WHEN 'passed' THEN CASE WHEN json_array_length(s.verification_json, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
+  WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
+  ELSE 'not_supplied' END`;

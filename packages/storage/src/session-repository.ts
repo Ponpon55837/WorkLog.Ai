@@ -10,6 +10,7 @@ import type {
   WorkSessionRecord,
   SessionVerificationFilter,
 } from "@work-intelligence/core";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { REPORT_SOURCES_PAGE_LIMIT } from "@work-intelligence/schema";
 import {
   combineCompleteness,
@@ -182,13 +183,6 @@ export function sessionNotInProgressSql(row: string): string {
 }
 
 export const SESSION_NOT_IN_PROGRESS_SQL = sessionNotInProgressSql("s.");
-
-/** The `SessionVerificationFilter` of a row; a missing or unreadable verification is `not_supplied`, never `not_run`. */
-const SESSION_VERIFICATION_SQL = `CASE CASE WHEN json_valid(s.verification_json)
-    THEN json_extract(s.verification_json, '$.status') END
-  WHEN 'passed' THEN CASE WHEN json_array_length(s.verification_json, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
-  WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
-  ELSE 'not_supplied' END`;
 
 /**
  * The Sessions of a commit prefix, as the driving table: a range read of `idx_sessions_commit_sha`, and a second one for
