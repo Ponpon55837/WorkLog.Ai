@@ -13,12 +13,14 @@ import {
   upgradeAllowedAt,
   viewOf,
   type BackendSupervisor,
+  type BackupCompareOutcome,
   type DatabaseRestoreOutcome,
   type JournalJson,
   type OperationCoordinator,
   type OperationStepContext,
   type RestoreBackupView,
   type RestoreBusyDetail,
+  type RestoreComparison,
   type RestoreEntry,
   type RestoreFailureReason,
   type RestoreListResult,
@@ -27,7 +29,7 @@ import {
   type RestoreToLocalResult,
   runFailureText,
 } from "@work-intelligence/desktop-core";
-import type { DatabaseInitializationErrorCode } from "@work-intelligence/schema";
+import type { DatabaseInitializationErrorCode, DesktopRestoreExpectation } from "@work-intelligence/schema";
 import { bringBack, type BackendController } from "./backend.js";
 import { databaseFingerprint } from "./database-fingerprint.js";
 import type { Logger } from "./log.js";
@@ -40,6 +42,8 @@ export interface RestoreController {
   list(senderId: number): Promise<RestoreListResult>;
   pick(senderId: number): Promise<RestorePickResult>;
   run(senderId: number, backupId: string): Promise<RestoreRunResult>;
+  /** Stops the comparison this window is waiting for; its `run` then answers `cancelled` and nothing is changed. */
+  cancelCompare(senderId: number): { readonly ok: true };
   /** The way out of `migration-blocked-by-storage`: the same backup, restored to a new local database (#666). */
   runToLocal(senderId: number, backupId: string): Promise<RestoreToLocalResult>;
 }
@@ -49,6 +53,7 @@ export interface RestoreConfirmDetails {
   readonly time: string;
   readonly size: string;
   readonly remapped: number;
+  readonly comparison: RestoreComparison;
 }
 
 export type RelocateChoice = "choose" | "skip" | "cancel";
@@ -66,8 +71,10 @@ export interface RestoreOptions {
   readonly coordinator: Pick<OperationCoordinator, "current">;
   readonly supervisor: Pick<
     BackendSupervisor,
-    "running" | "queryActivity" | "inspectBackups" | "restoreDatabase" | "backupRoots"
+    "running" | "queryActivity" | "inspectBackups" | "restoreDatabase" | "backupRoots" | "compareBackup"
   >;
+  /** Tells the window that asked that a comparison began or ended. */
+  readonly comparing?: (active: boolean) => void;
   readonly storage: Pick<StorageRiskService, "classify">;
   readonly backend: Pick<BackendController, "restoreWhileStopped" | "start" | "presenter" | "recovery">;
   readonly agentsRunning: () => Promise<boolean>;
@@ -121,6 +128,23 @@ function describeTime(locale: string, iso: string | null, unknown: string): stri
     : new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
+/** `expected` stays in main: it never reaches a page or the log. */
+interface Compared {
+  readonly comparison: RestoreComparison;
+  readonly expected?: DesktopRestoreExpectation;
+}
+
+function comparedOf(outcome: BackupCompareOutcome): Compared {
+  const result = outcome.outcome === "checked" ? outcome.result : undefined;
+  if (!result || result.status === "failed") return { comparison: { kind: "not-compared", reason: "timeout" } };
+  const { expected } = result;
+  if (result.status === "not-comparable") {
+    return { comparison: { kind: "not-compared", reason: result.reason }, expected };
+  }
+  const { onlyCurrent, onlyBackup, stateChanged } = result;
+  return { comparison: { kind: "compared", onlyCurrent, onlyBackup, stateChanged }, expected };
+}
+
 /** Where the previous database's files were kept under another name, as the child reported it. */
 function keptOf(child: DatabaseRestoreOutcome | undefined): { previousKeptAs?: string } {
   if (child?.outcome !== "checked" || !child.result.previousKeptAs) return {};
@@ -138,6 +162,7 @@ export function createRestore(options: RestoreOptions): RestoreController {
         () => false,
       ));
   const store = options.store ?? new RestoreBackupStore<RestoreEntry>({ clock: options.clock ?? Date.now });
+  const comparisons = new Map<number, AbortController>();
 
   function backupDirectory(): string | undefined {
     return state.backupDirectory() ?? undefined;
@@ -219,6 +244,7 @@ export function createRestore(options: RestoreOptions): RestoreController {
     databasePath: string,
     seen: { child?: DatabaseRestoreOutcome; before?: string | null },
     remap: readonly { from: string; to: string }[],
+    expected: DesktopRestoreExpectation | undefined,
   ): (context: OperationStepContext) => Promise<JournalJson> {
     return async (context) => {
       // The point of no return of the operation: a crash from here on is resolved from the real state, never resumed.
@@ -232,6 +258,7 @@ export function createRestore(options: RestoreOptions): RestoreController {
         upgradeAllowedAt: await upgradeAllowedAt(databasePath, storage.classify),
         ...(backupDirectory() ? { backupDirectory: backupDirectory() } : {}),
         ...(remap.length > 0 ? { remap } : {}),
+        ...(expected ? { expected } : {}),
       });
       seen.child = child;
       const reason = restoreFailureOf(child);
@@ -269,6 +296,28 @@ export function createRestore(options: RestoreOptions): RestoreController {
     }
   }
 
+  /** Read-only, while the service serves. `null`: the user cancelled. */
+  async function compare(senderId: number, entry: RestoreEntry, databasePath: string): Promise<Compared | null> {
+    const abort = new AbortController();
+    comparisons.set(senderId, abort);
+    options.comparing?.(true);
+    try {
+      const outcome = await supervisor
+        .compareBackup(entry.path, databasePath, abort.signal)
+        .catch((): BackupCompareOutcome => ({ outcome: "failed", code: "REPAIR_REQUIRED", detail: "" }));
+      // A cancel that arrived with the answer still cancels.
+      return abort.signal.aborted ? null : comparedOf(outcome);
+    } finally {
+      if (comparisons.get(senderId) === abort) comparisons.delete(senderId);
+      options.comparing?.(false);
+    }
+  }
+
+  function cancelCompare(senderId: number): { readonly ok: true } {
+    comparisons.get(senderId)?.abort();
+    return { ok: true };
+  }
+
   async function run(senderId: number, backupId: string): Promise<RestoreRunResult> {
     const claim = store.claim(senderId, backupId);
     if (!claim) return failure("expired");
@@ -299,10 +348,16 @@ export function createRestore(options: RestoreOptions): RestoreController {
       return failure("cancelled");
     }
     const remap = remapList(mapped);
+    const compared = await compare(senderId, entry, databasePath);
+    if (compared === null) {
+      claim.release();
+      return failure("cancelled");
+    }
     const confirmed = await options.confirm({
       database: existsSync(databasePath) ? databasePath : null,
       ...described(entry),
       remapped: remap.length,
+      comparison: compared.comparison,
     });
     if (!confirmed) {
       claim.release();
@@ -314,7 +369,7 @@ export function createRestore(options: RestoreOptions): RestoreController {
       claim.release();
       return failure("busy", { busy: late });
     }
-    const ran = await locked("restore", () => execute(claim, entry, databasePath, remap));
+    const ran = await locked("restore", () => execute(claim, entry, databasePath, remap, compared.expected));
     if (ran !== null) return ran;
     claim.release();
     return failure("busy", { busy: { source: "page-action" } });
@@ -374,11 +429,12 @@ export function createRestore(options: RestoreOptions): RestoreController {
     entry: RestoreEntry,
     databasePath: string,
     remap: readonly { from: string; to: string }[],
+    expected: DesktopRestoreExpectation | undefined,
   ): Promise<RestoreRunResult> {
     // A pending automatic retry must not start the old database while the restore runs.
     backend.recovery.cancel();
     const seen: { child?: DatabaseRestoreOutcome; before?: string | null } = {};
-    const outcome = await backend.restoreWhileStopped(replaceStep(entry, databasePath, seen, remap));
+    const outcome = await backend.restoreWhileStopped(replaceStep(entry, databasePath, seen, remap, expected));
     options.backupsChanged();
     if (outcome.ok) {
       backend.presenter().clear();
@@ -438,5 +494,5 @@ export function createRestore(options: RestoreOptions): RestoreController {
     return failure(reason, { backendRunning: running, ...kept, ...(kept.previousKeptAs ? { dataIntact: false } : {}) });
   }
 
-  return { list, pick, run, runToLocal };
+  return { list, pick, run, cancelCompare, runToLocal };
 }

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { REPAIR_CHANNELS } from "../../packages/desktop-core/src/index.js";
 
-const PUSHED_TO_PAGE = new Set(["selectTab", "updateChanged"]);
+const PUSHED_TO_PAGE = new Set(["selectTab", "updateChanged", "restoreComparing"]);
 const ipc = readFileSync(new URL("../../apps/desktop/src/main/ipc.ts", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../../apps/desktop/src/preload/repair.ts", import.meta.url), "utf8");
 
