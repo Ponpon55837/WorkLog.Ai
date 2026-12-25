@@ -6,7 +6,7 @@ import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiCounter from "../ui/UiCounter.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import type { SelectOption } from "../ui/types";
-import { navItems, navTarget, type NavItem } from "./navigation";
+import { manageRouteNames, navItems, navTarget, type NavItem } from "./navigation";
 import { t, type MessageKey } from "../../i18n";
 
 const props = withDefaults(
@@ -26,9 +26,8 @@ const PRIMARY: readonly { name: string; label: MessageKey }[] = [
   { name: "graph", label: "nav.graph" },
   { name: "reports", label: "nav.reports" },
 ];
-const MANAGE = ["projects", "usage", "system-status"];
 // What only the wide navigation shows as its own entry, so a narrow one reaches it through "More".
-const OVERFLOW = ["outstanding", "graph", "reports", ...MANAGE];
+const OVERFLOW = ["outstanding", "graph", "reports", ...manageRouteNames];
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 // Announced through aria-keyshortcuts so the hint in the tooltip can stay out of the accessible name.
 const searchShortcut = isMac ? "Meta+K" : "Control+K";
@@ -45,12 +44,12 @@ const primary = computed(() =>
     return { ...item, shortLabel: t(label), active, weight };
   }),
 );
-const manageItems = computed(() => MANAGE.map(menuItem));
+const manageItems = computed(() => manageRouteNames.map(menuItem));
 const moreItems = computed<SelectOption<string>[]>(() => [
   ...OVERFLOW.map(menuItem),
   { value: "refresh", label: t("common.refresh"), icon: PhArrowsClockwise },
 ]);
-const managing = computed(() => MANAGE.includes(String(route.name)));
+const managing = computed(() => manageRouteNames.includes(String(route.name)));
 const overflowing = computed(() => managing.value || route.name === "graph" || route.name === "reports");
 
 function navItem(name: string): NavItem {
