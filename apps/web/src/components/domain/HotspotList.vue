@@ -4,13 +4,11 @@ import type { Hotspot } from "@work-intelligence/core";
 import { PhFile, PhXCircle } from "@phosphor-icons/vue";
 import { hotspotKey } from "../../utils/hotspots";
 import UiMeter from "../ui/UiMeter.vue";
+import ChangeMark from "./ChangeMark.vue";
 import GraphRow from "./GraphRow.vue";
 import { t } from "../../i18n";
 
-const props = withDefaults(
-  defineProps<{ items: readonly Hotspot[]; selectedKey: string; showProject?: boolean; label: string }>(),
-  { showProject: false },
-);
+const props = defineProps<{ items: readonly Hotspot[]; selectedKey: string; label: string }>();
 const emit = defineEmits<{ select: [item: Hotspot, event: MouseEvent] }>();
 
 const maxCount = computed(() => Math.max(1, ...props.items.map((item) => item.sessionCount)));
@@ -31,12 +29,13 @@ const maxCount = computed(() => Math.max(1, ...props.items.map((item) => item.se
             "
           />
         </template>
-        <template #title
-          ><code class="hotspots__path">{{ item.path }}</code></template
-        >
+        <template #title>
+          <ChangeMark v-if="item.recentSessions[0]?.change" :status="item.recentSessions[0].change" />
+          <code class="hotspots__path">{{ item.path }}</code>
+        </template>
         <template #meta>
-          <span v-if="showProject">{{ item.projectName }}</span>
-          <span v-if="showProject && item.failedCount > 0"> · </span>
+          <span>{{ item.projectName }}</span>
+          <span v-if="item.failedCount > 0"> · </span>
           <span v-if="item.failedCount > 0">{{ t("graph.failedRuns", { count: item.failedCount }) }}</span>
         </template>
         <UiMeter

@@ -6,16 +6,30 @@ import { t } from "../../i18n";
 /** One file or folder: how often it changed, how often that failed, and how those times split. */
 const props = defineProps<{ item: Hotspot; period: string }>();
 
-/** The server counts failed and not run; whatever is left passed, passed in part, is running or was never said. */
-const segments = computed(() => [
-  {
-    key: "other",
-    value: props.item.sessionCount - props.item.failedCount - props.item.notRunCount,
-    label: t("graph.otherSegment"),
-  },
-  { key: "failed", value: props.item.failedCount, label: t("graph.failedSegment") },
-  { key: "unverified", value: props.item.notRunCount, label: t("graph.noVerification") },
-]);
+/**
+ * Four kinds when the answer counts passes; a file over all time does not, and then only failed and not run are told
+ * apart from the rest.
+ */
+const segments = computed(() => {
+  const { sessionCount, passedCount, partialCount, failedCount, notRunCount } = props.item;
+  if (passedCount === undefined || partialCount === undefined) {
+    return [
+      { key: "other", value: sessionCount - failedCount - notRunCount, label: t("graph.otherSegment") },
+      { key: "failed", value: failedCount, label: t("graph.failedSegment") },
+      { key: "unverified", value: notRunCount, label: t("graph.noVerification") },
+    ];
+  }
+  return [
+    { key: "passed", value: passedCount, label: t("graph.verificationPassed") },
+    { key: "partial", value: partialCount, label: t("common.partiallyVerified") },
+    { key: "failed", value: failedCount, label: t("graph.failedSegment") },
+    {
+      key: "unverified",
+      value: sessionCount - passedCount - partialCount - failedCount,
+      label: t("graph.noVerification"),
+    },
+  ];
+});
 const sentence = computed(() => {
   const counted = { total: props.item.sessionCount, failed: props.item.failedCount };
   return props.item.failedCount > 0 ? t("graph.changedWithFailures", counted) : t("graph.changedNoFailures", counted);
@@ -113,8 +127,13 @@ const sentence = computed(() => {
   border-radius: 2px;
 }
 
-.hotspot-detail__segment--other {
+.hotspot-detail__segment--other,
+.hotspot-detail__segment--passed {
   background: var(--fg-muted);
+}
+
+.hotspot-detail__segment--partial {
+  background: repeating-linear-gradient(135deg, var(--fg-muted) 0 2px, transparent 2px 4px);
 }
 
 .hotspot-detail__segment--failed {

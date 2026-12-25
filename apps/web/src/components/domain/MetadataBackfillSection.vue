@@ -6,7 +6,7 @@ import { useActiveRequestWatch } from "../../composables/useActiveRequestWatch";
 import { useToast } from "../../composables/useToast";
 import { metadataBackfillInstruction, useMetadataBackfillStore } from "../../stores/metadata-backfill";
 import { formatDate, formatDayTime } from "../../utils/format";
-import { metadataGapsOf, metadataGapStatus, requestStatus, verificationStatus } from "../../utils/status";
+import { metadataGapsOf, metadataGapStatus, requestStatus, sessionVerificationVisual } from "../../utils/status";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
@@ -184,7 +184,7 @@ const requestMessage = computed(() => {
                 }}
               </template>
               <template #trailing
-                ><StatusLabel class="hide-sm" :status="verificationStatus[item.verificationStatus]" :show-icon="false"
+                ><StatusLabel class="hide-sm" :status="sessionVerificationVisual(item)" :show-icon="false"
               /></template>
             </UiBoxRow>
           </template>

@@ -132,6 +132,7 @@ function positionText(): string {
 function owedLabel(item: ThreadOwedThing): string {
   if (item.kind === "decision") return t("threads.toConfirm");
   if (item.kind === "outstanding") return t("threads.notDone");
+  if (item.kind === "gap") return t("threads.notVerified");
   return item.text === "failed" ? t("common.failed") : t("threads.notVerified");
 }
 
