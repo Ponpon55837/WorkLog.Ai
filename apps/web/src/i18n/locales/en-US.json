@@ -599,7 +599,7 @@
     "couldNotLoadAgentReview": "Could not load the Agent review request.",
     "reviewFilterLabel": "Reviewed by",
     "reviewFilterPending": "Your call",
-    "reviewFilterAgent": "Handled by Agent",
+    "reviewFilterAgent": "Processed by Agent",
     "processedByAgent": "Processed by Agent",
     "noAgentProcessedDecisions": "The Agent has not processed any decisions",
     "agentProcessedDecisionsHint": "After you ask an Agent to review, its results and reasons appear here, and you can overturn them at any time.",
