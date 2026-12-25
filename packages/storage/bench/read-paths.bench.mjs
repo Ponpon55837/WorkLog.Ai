@@ -89,6 +89,7 @@ const [
     toAgentReportContext,
     toSessionDigest,
     toSessionDigests,
+    compareBackup,
     WorkIntelligenceStore,
   },
   recallEvaluation,
@@ -1505,6 +1506,34 @@ try {
     });
     connection.exec("COMMIT");
   });
+  // Work threads follow `continues` links, which no other case should start to read, so they get a copy of the database:
+  // the newest 30 Sessions are one thread, and every ten of the next 1,000 hold one of three.
+  const threadPath = join(root, "bench-threads.sqlite");
+  withBenchConnection(databasePath, (connection) =>
+    connection.exec(`VACUUM INTO '${threadPath.replaceAll("'", "''")}'`),
+  );
+  let threadLatest;
+  withBenchConnection(threadPath, (connection) => {
+    const ids = connection
+      .prepare(
+        "SELECT id FROM sessions WHERE project_id = ? AND voided_at IS NULL ORDER BY completed_at DESC, id LIMIT 1030",
+      )
+      .all(alpha.id)
+      .map(({ id }) => String(id));
+    const link = connection.prepare(
+      `INSERT INTO session_links (id, session_id, related_session_id, relation, source, created_at)
+       VALUES (?, ?, ?, 'continues', 'agent', '2026-03-01T00:00:00.000Z')`,
+    );
+    connection.exec("BEGIN");
+    connection.exec("DELETE FROM session_links");
+    ids.slice(0, -1).forEach((id, index) => {
+      if (index < 29 || (index >= 30 && index % 10 < 2)) link.run(`bench-thread-${index}`, id, ids[index + 1]);
+    });
+    connection.exec("COMMIT");
+    threadLatest = ids[0];
+  });
+  const threadStore = openStore(threadPath);
+  let threadFold;
   const backlogStore = openStore(backlogPath);
   const resetBacklogRequests = () =>
     withBenchConnection(backlogPath, (connection) => connection.exec("DELETE FROM knowledge_candidate_requests"));
@@ -2074,6 +2103,59 @@ try {
         throw new Error("The second page of the busiest file must be full.");
       return result;
     },
+    "listSessionsPage (verification)": () => {
+      const result = benchStore.listSessionsPage({ verification: "passed", page: 1, pageSize: 20 });
+      if (result.items.length !== 20) throw new Error("The page of passed Sessions must be full.");
+      return result;
+    },
+    "searchKnowledge (possibly stale only)": () => {
+      const result = benchStore.searchKnowledge({ projectId: alpha.id, possiblyStale: true, limit: 20 });
+      if (result.items.length === 0) throw new Error("Some synthetic Knowledge must be possibly stale.");
+      return result;
+    },
+    "searchKnowledge (no feedback yet)": () => {
+      const result = benchStore.searchKnowledge({ projectId: alpha.id, unreported: true, limit: 20 });
+      if (result.items.length === 0) throw new Error("Some synthetic Knowledge must have no feedback.");
+      return result;
+    },
+    "listThreads (first page)": () => {
+      const result = threadStore.listThreads({ projectId: alpha.id, limit: 20 });
+      if (result.outcome !== "threads_page" || result.items.length !== 20)
+        throw new Error("The first page of threads must be full.");
+      return result;
+    },
+    "getThread (30 Sessions)": () => {
+      const result = threadStore.getThread(threadLatest);
+      if (result.outcome !== "thread" || !result.thread.rows.some(({ kind }) => kind === "fold"))
+        throw new Error("The thread of 30 Sessions must fold a stretch.");
+      return result;
+    },
+    "listThreadOwed (30 Sessions)": () => {
+      const result = threadStore.listThreadOwed({ sessionId: threadLatest, limit: 20 });
+      if (result.outcome !== "thread_owed_page" || result.items.length === 0)
+        throw new Error("The thread of 30 Sessions must owe something.");
+      return result;
+    },
+    // The bounds of the fold are read once, before the first run.
+    "listThreadSegment (30 Sessions)": () => {
+      threadFold ??= threadStore.getThread(threadLatest).thread.rows.find(({ kind }) => kind === "fold");
+      const result = threadStore.listThreadSegment({
+        sessionId: threadLatest,
+        after: threadFold.afterSessionId,
+        before: threadFold.beforeSessionId,
+        limit: 20,
+      });
+      if (result.outcome !== "thread_segment_page" || result.items.length === 0)
+        throw new Error("The folded stretch must list its Sessions.");
+      return result;
+    },
+    // Two databases of one lineage that differ, so every Session of both sides is compared.
+    "compareBackup (5,000 Sessions)": () => {
+      const { expected, ...result } = compareBackup(backlogPath, databasePath);
+      if (result.status !== "compared" || expected.current === undefined)
+        throw new Error("The copy of the database must be comparable with it.");
+      return result;
+    },
     "getFileHistory (3 paths)": () => {
       const result = benchStore.getFileHistory({
         projectRoot: alphaRoot,
@@ -2417,7 +2499,13 @@ try {
   const heavyRuns = 10;
   // A read answers from the projections of its store: each case finds them current, as after a sweep that has had time.
   const storeOfCase = (name) =>
-    name.startsWith("weighted") ? weightedStore : name.includes("backlog") ? backlogStore : benchStore;
+    name.startsWith("weighted")
+      ? weightedStore
+      : name.includes("backlog")
+        ? backlogStore
+        : name.includes("Thread")
+          ? threadStore
+          : benchStore;
   const beforeEachRun = {
     ...Object.fromEntries(Object.keys(cases).map((name) => [name, () => settleProjections(storeOfCase(name))])),
     "finalizeSession (changed files, Knowledge review)": seedFreshReviewKnowledge,
@@ -2814,6 +2902,7 @@ try {
   reindexStore.close();
   weightedStore.close();
   backlogStore.close();
+  threadStore.close();
   overlapDatabase.close();
   benchStore.close();
 } finally {
