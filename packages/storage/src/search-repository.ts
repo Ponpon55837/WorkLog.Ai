@@ -191,6 +191,8 @@ interface DocAccumulator {
   projectId: string;
   date: string;
   fieldScore: number;
+  /** The better of what was verified and what was not: the same words in both count once, as raw sections do. */
+  verificationScore: number;
   bestSynonymChunk?: { id: number; score: number; field: RecallField };
   bestSynonymRaw?: { id: number; score: number; heading: string };
   fields: Map<RecallField, number>;
@@ -737,6 +739,7 @@ export class SearchRepository {
           projectId,
           date,
           fieldScore: 0,
+          verificationScore: 0,
           fields: new Map(),
           terms: new Set(),
           structuredTerms: new Set(),
@@ -1020,7 +1023,12 @@ export class SearchRepository {
           doc.bestRaw = { id: row.id, score, heading: row.heading ?? "" };
         }
       } else {
-        doc.fieldScore += score;
+        if (row.field === "verificationGaps" || (row.field === "workSummary" && row.heading === "verification")) {
+          doc.fieldScore += Math.max(0, score - doc.verificationScore);
+          doc.verificationScore = Math.max(doc.verificationScore, score);
+        } else {
+          doc.fieldScore += score;
+        }
         if (row.field !== "title" && (!doc.bestChunk || score > doc.bestChunk.score)) {
           doc.bestChunk = { id: row.id, score, field: row.field };
         }
