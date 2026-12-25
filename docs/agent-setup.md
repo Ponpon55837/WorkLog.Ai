@@ -48,6 +48,9 @@ Work Intelligence 的 MCP 伺服器是本機 stdio 程序，由 Codex 或 Claude
 
 - 設定資料夾裡有舊的 `.config.json` 時，Claude Code 讀那個檔，App 仍寫 `.claude.json`。
 - 設了 `CLAUDE_CONFIG_DIR` 並用 1.8.0 以上設定過的人，舊版會顯示安裝紀錄格式不受支援；請用新版移除設定。
+- 升級後不要再用舊版 App 的「復原上次變更」：它可能蓋掉或刪掉新版寫的安裝紀錄，留下新版移除不到的項目。已經留下時，手動刪掉下列內容（用過 `CODEX_HOME` 或 `CLAUDE_CONFIG_DIR` 時，到那個資料夾找）：
+  - Codex：`~/.codex/config.toml` 的 `[mcp_servers.work-intelligence]` 與它底下的表；`~/.codex/hooks.json` 中指令指向 Work Intelligence 的 hook；`~/.agents/skills/work-intelligence/` 與 `~/.codex/skills/work-intelligence/`。
+  - Claude Code：`~/.claude.json` 的 `mcpServers.work-intelligence`；`~/.claude/settings.json` 中指令指向 Work Intelligence 的 hook；`~/.claude/skills/work-intelligence/`。
 
 ### App 在 Codex 設定檔裡管理的內容
 
