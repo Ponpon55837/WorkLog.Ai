@@ -108,7 +108,8 @@ test("F gives an open item the page and returns to the row, Esc included @cross-
 
 test("F works on a record opened over a page without columns, and Esc leaves it first", async ({ page, request }) => {
   const { tag, sessionIds } = await seed(request);
-  for (const path of ["/reports", "/dashboard"]) {
+  // Design change: Today has columns now, so it is not one of these pages; its docked record is covered below.
+  for (const path of ["/reports"]) {
     await page.goto(`${path}?session=${sessionIds[0]}`);
     const panel = page.getByRole("dialog", { name: textIn("zh-TW", "session.sessionDetails") });
     await expect(panel).toContainText(tag);
@@ -120,4 +121,17 @@ test("F works on a record opened over a page without columns, and Esc leaves it 
     await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
   }
+});
+
+test("F gives a record docked on Today the whole page, and Esc leaves it first", async ({ page }) => {
+  const { tag, sessionIds } = await seed(page.request);
+  await page.goto(`/dashboard?session=${sessionIds[0]}`);
+  const panel = page.getByRole("region", { name: textIn("zh-TW", "session.sessionDetails") });
+  await expect(panel).toContainText(tag);
+  const beside = (await panel.boundingBox())!.width;
+  await page.keyboard.press("f");
+  await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThan(beside + 200);
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await panel.boundingBox())!.width).toBe(beside);
+  await expect(panel).toBeVisible();
 });
