@@ -1650,7 +1650,6 @@
     "oneSentenceOutcomeFirst": "一句話，先寫結果。",
     "onlyTheLinkToIs": "只移除與「{relatedTitle}」的關聯，兩筆 Session 本身都不受影響。",
     "openIn": "在編輯器開啟：{path}（{value}）",
-    "openInEditor": "在編輯器開啟",
     "optionalWhatActuallyRanThe": "選填：實際跑了什麼、結果或未驗證的範圍。",
     "positionIsALowerBound": "有記錄超過單筆搜尋上限而未搜尋，位置與總數至少是這個數。",
     "previousK": "上一筆 (K)",
@@ -1796,7 +1795,8 @@
     "privateTagsStoredAsText": "Session 已更新，但有 {count} 個 <private> 標籤以文字存下，內容沒有被遮蔽。要遮蔽請重新編輯並勾選該區塊。",
     "privateBlocksTitle": "要遮蔽的私密區塊",
     "privateBlocksHint": "<private> 區塊只有勾選後才會在儲存時遮蔽；沒有勾選的會連同標籤以文字存下。遮蔽後無法還原。",
-    "hidePrivateBlock": "遮蔽「{field}」中的 {text}"
+    "hidePrivateBlock": "遮蔽「{field}」中的 {text}",
+    "moreActions": "更多操作"
   },
   "sessions": {
     "moreFilters": "更多篩選",
