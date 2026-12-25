@@ -67,9 +67,8 @@ export class DiagramService {
   ) {}
 
   public attach(input: AttachDiagramInput): AttachDiagramResult {
-    const session = this.db
-      .prepare("SELECT project_id FROM sessions WHERE id = ? AND voided_at IS NULL")
-      .get(input.sessionId) as { project_id: string } | undefined;
+    const session = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(input.sessionId) as
+      { project_id: string } | undefined;
     if (!session) {
       return { outcome: "not_found", sessionId: input.sessionId };
     }
@@ -78,6 +77,26 @@ export class DiagramService {
       return skipped(decision);
     }
     return runImmediateTransaction(this.db, () => {
+      // Read again under the write lock: the Session or the project may have changed since the read above.
+      const current = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as
+        { voided_at: string | null } | undefined;
+      if (!current) {
+        return { outcome: "not_found", sessionId: input.sessionId };
+      }
+      const now = this.dependencies.checkProjectById(session.project_id);
+      if (!now.allowed) {
+        return skipped(now);
+      }
+      if (current.voided_at) {
+        return refusal(
+          {
+            projectStatus: now.projectStatus,
+            reason: "已作廢的 Session 不可附加圖表；請先還原。",
+            cause: "session_voided",
+          },
+          { sessionId: input.sessionId },
+        );
+      }
       const { diagram, duplicate, redactions, conflict } = this.write(
         input.sessionId,
         session.project_id,
@@ -191,6 +210,10 @@ export class DiagramService {
         DiagramRow | undefined;
       if (!current) {
         return { outcome: "not_found", diagramId: input.diagramId };
+      }
+      const allowedNow = this.dependencies.checkProjectById(current.project_id);
+      if (!allowedNow.allowed) {
+        return skipped(allowedNow);
       }
       const duplicate = Boolean(current.voided_at) === input.voided;
       if (duplicate) {

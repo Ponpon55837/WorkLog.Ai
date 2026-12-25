@@ -2399,7 +2399,6 @@ export class WorkIntelligenceStore {
       return refusal(decision, { sessionId: input.sessionId });
     }
 
-    const project = decision.project;
     const kindResult = redactText(input.kind.trim());
     const referenceResult = redactText(input.reference.trim());
     const summaryResult = input.summary?.trim() ? redactText(wellFormed(input.summary.trim())) : undefined;
@@ -2411,13 +2410,41 @@ export class WorkIntelligenceStore {
     const kind = kindResult.value;
     const reference = referenceResult.value;
     return runImmediateSqlTransaction(this.db, () => {
+      // Read again under the write lock: the Session or the project may have changed since the read above.
+      const session = this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as
+        { voided_at: string | null } | undefined;
+      if (!session) {
+        return { outcome: "not_found", sessionId: input.sessionId };
+      }
+      const current = this.checkProjectById(row.project_id);
+      if (!current.allowed || !current.project) {
+        return refusal(current, { sessionId: input.sessionId });
+      }
+      const project = current.project;
+      if (session.voided_at) {
+        return refusal(
+          {
+            projectStatus: project.status,
+            reason: "已作廢的 Session 不可附加證據；請先還原。",
+            cause: "session_voided",
+          },
+          { sessionId: input.sessionId },
+        );
+      }
       const existing = this.db
         .prepare("SELECT * FROM evidence WHERE session_id = ? AND kind = ? AND reference = ?")
         .get(input.sessionId, kind, reference) as EvidenceRow | undefined;
       if (existing) {
-        // A voided record answers as it is; otherwise the same reference with another summary is another observation.
+        if (existing.voided_at) {
+          return {
+            outcome: "evidence_voided",
+            evidence: toEvidence(existing),
+            reason: "這個 reference 的證據已作廢，這次沒有寫入。要恢復原內容請取消作廢；新的觀察請用不同的 reference。",
+          };
+        }
+        // The same reference with another summary is another observation.
         const stored = existing.summary ? redactText(existing.summary).value : undefined;
-        if (!existing.voided_at && stored !== (summaryResult?.value || undefined)) {
+        if (stored !== (summaryResult?.value || undefined)) {
           return {
             outcome: "idempotency_conflict",
             reason: "這筆紀錄已有相同 reference 的證據，內容不同；若是新的觀察請用不同的 reference。",
