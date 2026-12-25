@@ -115,11 +115,21 @@ describe("date and summary formatting", () => {
     expect(formatDate("2026-09-27T12:00:00.000Z")).not.toBe("");
     expect(formatReadableSummary("  ")).toBe("");
     expect(formatReadableSummary("# Title | blockedWork\n\n\nStatus signals: ready")).toBe(
-      "Title\nblocked\nWork\n\nStatus signals:\n ready",
+      "# Title | blockedWork\n\nStatus signals:\n ready",
     );
     expect(toDateInputValue(new Date(2026, 8, 7))).toBe("2026-09-07");
     const month = startOfMonth(new Date(2026, 8, 27, 16));
     expect([month.getFullYear(), month.getMonth(), month.getDate()]).toEqual([2026, 8, 1]);
+  });
+
+  it("shows a summary's own words, bars and number signs as they were written", () => {
+    for (const summary of [
+      "The completed task is pending review; blockedness was not reverted.",
+      "Run `a || b` and compare the | separated columns.",
+      "#123 is fixed. # not a heading",
+    ]) {
+      expect(formatReadableSummary(summary)).toBe(summary);
+    }
   });
 
   it("formats trend labels and truncates graph labels using CJK display width", () => {
