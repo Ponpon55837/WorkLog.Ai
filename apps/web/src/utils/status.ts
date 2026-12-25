@@ -163,6 +163,9 @@ export const agentHookInstallStatus: Record<AgentHookInstallState, StatusVisual>
 };
 
 export interface AgentConnectionRow {
+  kind: "registration" | "guide" | "compatibilityGuide" | "reminder" | "observation";
+  /** The row as one sentence: what is there, or what is missing. */
+  text: string;
   title: string;
   location: string;
   status: StatusVisual;
@@ -175,8 +178,27 @@ export interface AgentConnectionGroup {
   rows: AgentConnectionRow[];
 }
 
+/** The sentence for one installable part. */
+function partText(part: string, state: AgentSkillCopyState | AgentHookInstallState): string {
+  if (state === "current" || state === "installed") return t("status.agentPartInstalled", { part });
+  if (state === "missing") return t("status.agentPartMissing", { part });
+  if (state === "stale") return t("status.agentPartStale", { part });
+  if (state === "disabled") return t("status.agentPartDisabled", { part });
+  return t("status.agentPartUnknown", { part });
+}
+
+function registrationText(state: AgentMcpRegistrationState): string {
+  if (state === "registered") return t("status.registered");
+  if (state === "direct") return t("status.agentRegisteredDirectly");
+  if (state === "other") return t("status.registeredOther");
+  if (state === "unknown") return t("status.agentPartUnknown", { part: t("status.mcpRegistration") });
+  return t("status.agentNotRegisteredYet");
+}
+
 function mcpRow(location: string, state: AgentMcpRegistrationState): AgentConnectionRow {
   return {
+    kind: "registration",
+    text: registrationText(state),
     title: t("status.mcpRegistration"),
     location,
     status: agentMcpRegistrationVisual(state),
@@ -184,8 +206,21 @@ function mcpRow(location: string, state: AgentMcpRegistrationState): AgentConnec
   };
 }
 
-function skillRow(title: string, location: string, state: AgentSkillCopyState): AgentConnectionRow {
-  return { title, location, status: agentSkillCopyStatus[state], ok: state === "current" };
+function skillRow(
+  kind: "guide" | "compatibilityGuide",
+  location: string,
+  state: AgentSkillCopyState,
+): AgentConnectionRow {
+  const title = kind === "guide" ? t("status.usageGuide") : t("status.compatibilitySkill");
+  return {
+    kind,
+    text: partText(title, state),
+    title,
+    location,
+    status: agentSkillCopyStatus[state],
+    ok: state === "current",
+    ...(kind === "guide" && state === "missing" ? { note: t("status.agentGuideMissingNote") } : {}),
+  };
 }
 
 const hookInstalledBySource: Record<AgentRegistrationSource, StatusVisual> = {
@@ -200,8 +235,11 @@ function hookRow(
   source: AgentRegistrationSource | null | undefined,
 ): AgentConnectionRow {
   const owned = state === "installed" && source ? hookInstalledBySource[source] : undefined;
+  const title = t("status.globalHook");
   return {
-    title: t("status.globalHook"),
+    kind: "reminder",
+    text: state === "installed" ? t("status.agentReminderInstalled") : partText(title, state),
+    title,
     location,
     status: owned ?? agentHookInstallStatus[state],
     ok: state === "installed" || state === "disabled",
@@ -219,6 +257,8 @@ function observationRow(state: AgentObservationState | undefined): AgentConnecti
         : visual("neutral", PhCircleDashed, "status.agentObservedNone");
   return [
     {
+      kind: "observation",
+      text: status.label,
       title: t("status.agentObservation"),
       location: t("status.agentObservationLocation"),
       status,
@@ -233,8 +273,8 @@ export function agentConnectionGroups(agents: SystemAgentConnections): AgentConn
       agent: "Codex",
       rows: [
         mcpRow("CODEX_HOME/config.toml", agents.codex.mcpRegistered),
-        skillRow(t("status.usageGuide"), "~/.agents/skills/work-intelligence", agents.codex.canonicalSkill),
-        skillRow(t("status.compatibilitySkill"), t("status.codexHomeSkillsWorkIntelligence"), agents.codex.legacySkill),
+        skillRow("guide", "~/.agents/skills/work-intelligence", agents.codex.canonicalSkill),
+        skillRow("compatibilityGuide", t("status.codexHomeSkillsWorkIntelligence"), agents.codex.legacySkill),
         hookRow(t("status.codexHomeHooksJsonSave"), agents.codex.hook, agents.codex.hookSource),
         ...observationRow(agents.codex.observation),
       ],
@@ -243,7 +283,7 @@ export function agentConnectionGroups(agents: SystemAgentConnections): AgentConn
       agent: "Claude Code",
       rows: [
         mcpRow("~/.claude.json", agents.claudeCode.mcpRegistered),
-        skillRow(t("status.usageGuide"), "~/.claude/skills/work-intelligence", agents.claudeCode.skill),
+        skillRow("guide", "~/.claude/skills/work-intelligence", agents.claudeCode.skill),
         hookRow(t("status.claudeSettingsJsonSaveReminder"), agents.claudeCode.hook, agents.claudeCode.hookSource),
         ...observationRow(agents.claudeCode.observation),
       ],

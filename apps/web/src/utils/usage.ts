@@ -42,8 +42,8 @@ const ERROR_KEYS: Record<string, MessageKey> = {
 };
 
 export const USAGE_TOKEN_TONES = {
-  input: "accent",
-  output: "done",
+  input: "neutral",
+  output: "neutral-soft",
   cacheRead: "diagram-6",
   cacheCreation: "diagram-5",
 } as const satisfies Record<keyof UsageTokens, ChartTone>;

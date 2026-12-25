@@ -4,7 +4,7 @@ export type IconComponent = Component;
 
 export type Tone = "neutral" | "accent" | "success" | "attention" | "danger" | "done";
 
-export type ChartTone = Tone | "diagram-5" | "diagram-6";
+export type ChartTone = Tone | "neutral-soft" | "diagram-5" | "diagram-6";
 
 export type SelectOption<T extends string | number = string> = {
   value: T;
