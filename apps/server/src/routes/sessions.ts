@@ -8,6 +8,7 @@ import {
   sessionsQuerySchema,
   setDiagramVoidInputSchema,
   setEvidenceVoidInputSchema,
+  sessionVoidImpactInputSchema,
   setSessionVoidInputSchema,
   updateSessionMetadataInputSchema,
   saveSessionEditsInputSchema,
@@ -301,6 +302,16 @@ export const sessionRoutes: Route[] = [
       "Invalid session verification payload.",
       async ({ request, params }) => ({ verification: await readJsonBody(request), sessionId: params.sessionId }),
       ({ store }, data) => store.updateSessionVerification(data.sessionId, data.verification, "web"),
+    ),
+  },
+  {
+    method: "GET",
+    pattern: "/api/sessions/:sessionId/void-impact",
+    handler: validatedRoute(
+      sessionVoidImpactInputSchema,
+      "Invalid session void impact request.",
+      ({ params }) => ({ sessionId: params.sessionId }),
+      ({ store }, data) => store.getSessionVoidImpact(data.sessionId),
     ),
   },
   {

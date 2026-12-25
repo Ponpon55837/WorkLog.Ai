@@ -113,6 +113,9 @@
     },
     "packages/storage/src/store.ts": {
       "REPORT_HOTSPOT_LIMIT": "ranked-top-n"
+    },
+    "packages/storage/src/void-impact.ts": {
+      "VOID_IMPACT_LIST_LIMIT": "display-cap-with-count"
     }
   }
 }

@@ -1735,17 +1735,26 @@ export class SessionRecordService {
     };
   }
 
-  public setSessionVoid(input: SetSessionVoidInput): SetSessionVoidResult {
-    const row = this.db.prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`).get(input.sessionId) as
+  /** Whether a void or restore of this Session is accepted: its project, or the answer that refuses it. */
+  public voidAdmission(
+    sessionId: string,
+  ): { projectId: string; voided: boolean } | Extract<SetSessionVoidResult, { outcome: "not_found" | "skipped" }> {
+    const row = this.db.prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`).get(sessionId) as
       SessionRow | undefined;
     if (!row) {
-      return { outcome: "not_found", sessionId: input.sessionId };
+      return { outcome: "not_found", sessionId };
     }
     const decision = this.dependencies.checkProjectById(row.project_id);
     if (!decision.allowed || !decision.project) {
-      return refusal(decision, { sessionId: input.sessionId });
+      return refusal(decision, { sessionId });
     }
-    const projectId = decision.project.id;
+    return { projectId: decision.project.id, voided: Boolean(row.voided_at) };
+  }
+
+  public setSessionVoid(input: SetSessionVoidInput): SetSessionVoidResult {
+    const admission = this.voidAdmission(input.sessionId);
+    if ("outcome" in admission) return admission;
+    const { projectId } = admission;
     const reasonResult = redactText(requireVoidReason(input.voided, input.reason) ?? "");
     const reason = reasonResult.value || undefined;
     return runImmediateSqlTransaction(this.db, () => {

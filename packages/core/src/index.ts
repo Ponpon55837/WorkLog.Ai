@@ -832,6 +832,37 @@ export type SetSessionVoidResult =
   | { outcome: "not_found"; sessionId: string }
   | (Refused & { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string });
 
+export interface VoidImpactPage {
+  id: string;
+  slug: string;
+  title: string;
+  /** The headings of the sections that cite the Session. */
+  sections: string[];
+}
+
+export interface VoidImpactReport {
+  id: string;
+  /** Absent for a report over all projects. */
+  projectId?: string;
+  title: string;
+  period: WorkReportPeriod;
+  rangeFrom: string;
+  rangeTo: string;
+}
+
+/**
+ * What cites a Session that can be voided: the answer of the void itself when it would be refused or change nothing.
+ * Each list holds at most 50 items; `total` and `count` hold them all, and a `partial` count is a lower bound.
+ */
+export type SessionVoidImpactResult =
+  | {
+      outcome: "session_void_impact";
+      sessionId: string;
+      pages: { items: VoidImpactPage[]; total: number };
+      reports: { items: VoidImpactReport[]; count: number; completeness: ScanCompleteness };
+    }
+  | SetSessionVoidResult;
+
 export type SetEvidenceVoidResult =
   | { outcome: "evidence_void_updated"; duplicate: boolean; evidence: EvidenceRecord; redactions?: RedactionSummary }
   | { outcome: "not_found"; evidenceId: string }

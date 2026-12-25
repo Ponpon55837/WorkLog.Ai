@@ -6,6 +6,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Added
 
+- The dialog that voids a Session first says which Knowledge pages need a check and which reports will mark a voided source, with links to them (#571). It only informs: the void does not wait for it.
 - Each project row in the web app opens a Git source dialog (#706): choose the Git checkout that contains a project folder, see where the project sits inside it, clear that choice, or follow the repository's other worktrees. The row says which of these is in effect, and a Session says where its commit and branch were observed only when a checkout recorded them.
 
 ### Changed

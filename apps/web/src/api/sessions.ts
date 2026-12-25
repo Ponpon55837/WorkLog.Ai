@@ -13,6 +13,7 @@ import type {
   SetEvidenceVoidResult,
   SetSessionVoidInput,
   SetSessionVoidResult,
+  SessionVoidImpactResult,
   SaveSessionEditsInput,
   SaveSessionEditsResult,
   UpdateSessionSummaryInput,
@@ -52,6 +53,7 @@ export interface SessionsApi {
     signal?: AbortSignal,
   ): Promise<LinkSessionsResult>;
   unlinkSession(sessionId: string, relatedSessionId: string, signal?: AbortSignal): Promise<LinkSessionsResult>;
+  getSessionVoidImpact(sessionId: string, signal?: AbortSignal): Promise<SessionVoidImpactResult>;
   setSessionVoid(input: SetSessionVoidInput, signal?: AbortSignal): Promise<SetSessionVoidResult>;
   setEvidenceVoid(input: SetEvidenceVoidInput, signal?: AbortSignal): Promise<SetEvidenceVoidResult>;
   setDiagramVoid(input: SetDiagramVoidInput, signal?: AbortSignal): Promise<SetDiagramVoidResult>;
@@ -150,6 +152,9 @@ export function createSessionsApi(client: ApiTransport): SessionsApi {
         signal,
       );
     },
+
+    getSessionVoidImpact: (sessionId, signal) =>
+      client.request<SessionVoidImpactResult>(`/api/sessions/${encodeURIComponent(sessionId)}/void-impact`, { signal }),
 
     setSessionVoid(input: SetSessionVoidInput, signal?: AbortSignal): Promise<SetSessionVoidResult> {
       const { sessionId, ...body } = input;

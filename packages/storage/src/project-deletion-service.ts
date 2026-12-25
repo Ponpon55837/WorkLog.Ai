@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { DeleteProjectResult, ProjectDeletionAuditRecord, ProjectDeletionCounts } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
+import { citesSessionsSql } from "./cites-sessions.js";
 import type { BackupRetentionOptions } from "./backup.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import { PROJECTIONS } from "./projector/projections.js";
@@ -116,13 +117,7 @@ function parseProjectDeletionCounts(value: string): ProjectDeletionCounts {
   return counts;
 }
 
-const sourceSessionMatch = `EXISTS (
-  SELECT 1
-  FROM json_each(
-    CASE WHEN json_valid(source_session_ids_json) THEN source_session_ids_json ELSE '[]' END
-  ) AS source_session
-  WHERE source_session.value IN (SELECT value FROM json_each(?))
-)`;
+const sourceSessionMatch = citesSessionsSql("source_session_ids_json");
 
 function countRows(db: DatabaseSync, sql: string, ...parameters: Array<string | number>): number {
   return (db.prepare(sql).get(...parameters) as CountRow).count;
@@ -193,13 +188,7 @@ function countProjectReportSummaries(
     db,
     `SELECT COUNT(*) AS count FROM report_summaries
      WHERE project_id = ?
-       OR EXISTS (
-         SELECT 1 FROM json_each(
-           CASE WHEN json_valid(report_summaries.source_session_ids_json)
-             THEN report_summaries.source_session_ids_json ELSE '[]' END
-         ) AS source_session
-         WHERE source_session.value IN (SELECT value FROM json_each(?))
-       )
+       OR ${citesSessionsSql("report_summaries.source_session_ids_json")}
        OR request_id IN (SELECT value FROM json_each(?))`,
     projectId,
     JSON.stringify(sessionIds),
@@ -275,7 +264,7 @@ function makeDeletionCounts(
     reportSummaries: countProjectReportSummaries(db, projectId, sessionIds, reportRequestIds),
     reportPresentations: countRows(
       db,
-      `SELECT COUNT(*) AS count FROM report_presentations rp JOIN report_summaries s ON s.id=rp.summary_id WHERE s.project_id=? OR s.request_id IN (SELECT value FROM json_each(?)) OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(s.source_session_ids_json) THEN s.source_session_ids_json ELSE '[]' END) source WHERE source.value IN (SELECT value FROM json_each(?)))`,
+      `SELECT COUNT(*) AS count FROM report_presentations rp JOIN report_summaries s ON s.id=rp.summary_id WHERE s.project_id=? OR s.request_id IN (SELECT value FROM json_each(?)) OR ${citesSessionsSql("s.source_session_ids_json")}`,
       projectId,
       JSON.stringify(reportRequestIds),
       JSON.stringify(sessionIds),
@@ -487,13 +476,7 @@ export class ProjectDeletionService {
             `SELECT id FROM report_summaries
              WHERE project_id = ?
                OR request_id IN (SELECT value FROM json_each(?))
-               OR EXISTS (
-                 SELECT 1 FROM json_each(
-                   CASE WHEN json_valid(report_summaries.source_session_ids_json)
-                     THEN report_summaries.source_session_ids_json ELSE '[]' END
-                 ) AS source_session
-                 WHERE source_session.value IN (SELECT value FROM json_each(?))
-               )`,
+               OR ${citesSessionsSql("report_summaries.source_session_ids_json")}`,
             projectId,
             JSON.stringify(reportRequestIds),
             JSON.stringify(sessionIds),

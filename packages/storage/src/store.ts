@@ -63,6 +63,7 @@ import type {
   SetEvidenceVoidResult,
   SetSessionVoidInput,
   SetSessionVoidResult,
+  SessionVoidImpactResult,
   SessionVoidedFilter,
   VerificationUpdateSource,
   DateRange,
@@ -359,6 +360,7 @@ import { SessionDecisionService } from "./session-decision-service.js";
 import { nextStepsRewrite, OutstandingItemService } from "./outstanding-item-service.js";
 import { AgentReviewService } from "./agent-review-service.js";
 import { OutstandingCleanupService } from "./outstanding-cleanup-service.js";
+import { readSessionVoidImpact, type VoidImpactBudget } from "./void-impact.js";
 import { ReportPresentationService } from "./report-presentation-service.js";
 import { RelatedWorkService } from "./related-work-service.js";
 import type { FileHistoryQuery, FileHistoryQueryResult, RelatedWorkResult } from "@work-intelligence/core";
@@ -2134,6 +2136,21 @@ export class WorkIntelligenceStore {
 
   public setSessionVoid(input: SetSessionVoidInput): SetSessionVoidResult {
     return this.sessionRecords.setSessionVoid(input);
+  }
+
+  public getSessionVoidImpact(sessionId: string, budget?: VoidImpactBudget): SessionVoidImpactResult {
+    const reports = new ReportPresentationService(this.db, (id) => this.reportSynthesis.getReportSummaryById(id));
+    return readSessionVoidImpact(
+      this.db,
+      {
+        voidAdmission: (id) => this.sessionRecords.voidAdmission(id),
+        getSessionById: (id) => this.getSessionById(id),
+        pagesCitingSessions: (projectId, ids) => this.knowledgePages.pagesCitingSessions(projectId, ids),
+        reportBase: (id) => reports.base(id),
+      },
+      sessionId,
+      budget,
+    );
   }
 
   public setEvidenceVoid(input: SetEvidenceVoidInput): SetEvidenceVoidResult {
