@@ -130,6 +130,21 @@ test("a column of the period's distribution opens that day @cross-browser", asyn
   await expect(page).toHaveURL(/date=2026-09-09/);
 });
 
+test("the year of activity reads without axis labels, from the left edge @cross-browser", async ({ page, request }) => {
+  const { root, projectId } = await project(request);
+  await finalize(request, root, "Only work", "2026-09-09");
+
+  await page.goto(`/reports/trend?period=week&date=2026-09-10&project=${projectId}`);
+  const calendar = page.getByRole("group", { name: tt("dashboard.activityCalendarLabel") });
+  await expect(calendar).toBeVisible();
+  const heatmap = calendar.locator("xpath=..");
+  await expect(heatmap).toHaveText("");
+  // The project menu is words alone.
+  await expect(page.locator(".ui-select__icon")).toHaveCount(0);
+  const left = (element: Element) => Math.round(element.getBoundingClientRect().left);
+  expect(await calendar.evaluate(left)).toBe(await page.getByTestId("activity-total").evaluate(left));
+});
+
 test("a section past a hundred rows loads the rest, and the risks say what is missing @cross-browser", async ({
   page,
   request,

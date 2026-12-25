@@ -125,10 +125,16 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
 .ui-button.ui-button--disabled.ui-button--link {
   border-color: transparent;
   background: transparent;
+  color: var(--fg-disabled);
 }
 
 .ui-button :deep(svg) {
   color: var(--fg-muted);
+}
+
+.ui-button.ui-button--disabled.ui-button--invisible :deep(svg),
+.ui-button.ui-button--disabled.ui-button--link :deep(svg) {
+  color: var(--fg-disabled);
 }
 
 .ui-button--sm {

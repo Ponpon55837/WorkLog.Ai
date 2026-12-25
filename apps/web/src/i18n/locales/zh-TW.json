@@ -57,6 +57,7 @@
     "loading": "載入中",
     "month": "月",
     "monthDay": "{month} 月 {day} 日",
+    "monthName": "{month} 月",
     "yearMonth": "{year} 年 {month} 月",
     "yearMonthDay": "{year} 年 {month} 月 {day} 日",
     "newDataAvailable": "有新資料",

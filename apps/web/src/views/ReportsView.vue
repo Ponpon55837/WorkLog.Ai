@@ -1,14 +1,7 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
-import {
-  PhCaretLeft,
-  PhCaretRight,
-  PhChartBar,
-  PhDownloadSimple,
-  PhFolder,
-  PhMagnifyingGlass,
-} from "@phosphor-icons/vue";
+import { PhCaretLeft, PhCaretRight, PhChartBar, PhDownloadSimple, PhMagnifyingGlass } from "@phosphor-icons/vue";
 import PageHeader from "../components/layout/PageHeader.vue";
 import ReaderFullButton from "../components/layout/ReaderFullButton.vue";
 import Workbench from "../components/layout/Workbench.vue";
@@ -192,7 +185,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     <template #head>
       <PageHeader class="reports__header" :title="t('nav.reports')">
         <template #actions>
-          <ProjectFilterSelect v-model="reportProjectId" :icon="PhFolder" size="md" />
+          <ProjectFilterSelect v-model="reportProjectId" size="md" />
         </template>
       </PageHeader>
       <UiSegmentedControl

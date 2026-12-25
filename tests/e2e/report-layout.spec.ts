@@ -252,6 +252,10 @@ test("the period arrows step one period and stop at the current one @cross-brows
   await page.goto(`/reports?period=week&project=${projectId}`);
   await expect(page.getByRole("tab").first()).toBeVisible();
   await expect(next).toBeDisabled();
+  // A disabled arrow has no border or fill to show it, so its own colour has to.
+  const colour = (element: Element) => getComputedStyle(element.querySelector("svg")!).color;
+  const previous = page.getByRole("button", { name: tt("reports.previousPeriod"), exact: true });
+  await expect.poll(() => next.evaluate(colour)).not.toBe(await previous.evaluate(colour));
 });
 
 test("the partially verified number opens the Sessions it counts @cross-browser", async ({ page }) => {

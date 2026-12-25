@@ -17,6 +17,7 @@
   /* Text */
   --fg: oklch(0.94 0.008 258);
   --fg-muted: oklch(0.77 0.019 258);
+  --fg-disabled: oklch(0.52 0.019 258);
   --fg-on-accent: oklch(0.2 0.04 250);
 
   /* Semantic */

@@ -57,6 +57,7 @@
     "loading": "Loading",
     "month": "Month",
     "monthDay": "{month}/{day}",
+    "monthName": "{month}",
     "yearMonth": "{month}/{year}",
     "yearMonthDay": "{month}/{day}/{year}",
     "newDataAvailable": "New data available",

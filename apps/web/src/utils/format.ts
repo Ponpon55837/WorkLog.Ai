@@ -17,7 +17,7 @@ export function formatTimeOfDay(value: string): string {
 export function formatCalendar(value: Date, options: Intl.DateTimeFormatOptions): string {
   if (intlLocale() !== "zh-TW") return new Intl.DateTimeFormat(intlLocale(), options).format(value);
   const parts = { year: value.getFullYear(), month: value.getMonth() + 1, day: value.getDate() };
-  if (!options.dateStyle && !options.day) return t("common.yearMonth", parts);
+  if (!options.dateStyle && !options.day) return t(options.year ? "common.yearMonth" : "common.monthName", parts);
   const withYear = Boolean(options.dateStyle || options.year);
   return [
     t(withYear ? "common.yearMonthDay" : "common.monthDay", parts),
