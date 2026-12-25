@@ -79,7 +79,6 @@ const spanningGroups = computed(() => {
     },
   ];
 });
-const spanningCount = computed(() => spanningGroups.value.reduce((total, group) => total + group.items.length, 0));
 const spanningRows = computed<SpanningListRow[]>(() => {
   const rows: SpanningListRow[] = [];
   for (const group of spanningGroups.value) {
@@ -140,25 +139,16 @@ function openCompletedSession(session: WorkSessionRecord): void {
     <p v-if="report.completedWork.length === 0" class="report-chapter__muted">
       {{ t("reports.noWorkCompletedInThis") }}
     </p>
-    <ReportSection
-      v-for="group in completedGroups"
-      :key="group.label"
-      :title="group.title"
-      :count="group.sessions.length"
-    >
+    <ReportSection v-for="group in completedGroups" :key="group.label" :title="group.title">
       <div role="list" :aria-label="t('reports.outcomesOfStatus', { status: group.label })">
         <div v-for="session in group.sessions" :key="session.id" role="listitem">
-          <SessionRow :session="session" @open="openCompletedSession" />
+          <SessionRow :session="session" aside="work" @open="openCompletedSession" />
         </div>
       </div>
     </ReportSection>
-    <ReportSection
-      v-if="spanningCount > 0"
-      :title="t('reports.crossPeriodWork')"
-      :count="spanningCount"
-      data-testid="report-spanning"
-    >
-      <div role="list" :aria-label="t('reports.crossPeriodWorkList')">
+    <ReportSection :title="t('reports.crossPeriodWork')" data-testid="report-spanning">
+      <p v-if="spanningRows.length === 0" class="report-chapter__muted">{{ t("reports.noSpanningWork") }}</p>
+      <div v-else role="list" :aria-label="t('reports.crossPeriodWorkList')">
         <div v-for="item in spanningRows" :key="item.key" role="listitem">
           <UiGroupLabel v-if="item.kind === 'group'">{{ item.title }}</UiGroupLabel>
           <UiBoxRow
@@ -170,10 +160,12 @@ function openCompletedSession(session: WorkSessionRecord): void {
           />
         </div>
       </div>
-      <p class="report-chapter__muted">{{ t("reports.numbersCountOnlySessionsCompleted") }}</p>
+      <p v-if="spanningRows.length > 0" class="report-chapter__muted">
+        {{ t("reports.numbersCountOnlySessionsCompleted") }}
+      </p>
     </ReportSection>
     <UiDisclosure plain :title="t('reports.verificationStatus')">
-      <VerificationBreakdown :counts="verificationCounts" :partial-list="partiallyVerifiedSessions(report)" />
+      <VerificationBreakdown legend :counts="verificationCounts" :partial-list="partiallyVerifiedSessions(report)" />
       <p class="report-chapter__muted">{{ t("reports.notReportedMeansThereIs") }}</p>
     </UiDisclosure>
   </UiStack>
@@ -181,7 +173,7 @@ function openCompletedSession(session: WorkSessionRecord): void {
 
 <style scoped>
 .report-chapter {
-  gap: var(--space-6);
+  gap: var(--space-8);
 }
 
 .report-chapter__muted {

@@ -222,13 +222,14 @@ export const changedFileChangeStatusLabels: Record<ChangedFileChangeStatus, stri
   renamed: "labels.renamed",
 });
 
-export const reportPeriodLabels: Record<WorkReportPeriod, string> = translatedRecord({
-  day: "labels.today",
-  week: "labels.thisWeek",
-  month: "common.thisMonth",
-  quarter: "labels.thisQuarter",
-  year: "labels.thisYear",
-  custom: "common.customRange",
+/** What a report is called over its title, as against the period picked in the list column. */
+export const reportPeriodNames: Record<WorkReportPeriod, string> = translatedRecord({
+  day: "reports.periodDay",
+  week: "reports.periodWeek",
+  month: "reports.periodMonth",
+  quarter: "reports.periodQuarter",
+  year: "reports.periodYear",
+  custom: "reports.periodCustom",
 });
 
 export const insightKindLabels: Record<ReportInsightKind, string> = translatedRecord({

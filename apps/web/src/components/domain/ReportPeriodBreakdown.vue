@@ -3,7 +3,6 @@ import { computed } from "vue";
 import type { WorkReport, WorkSessionRecord } from "@work-intelligence/core";
 import UiBarChart from "../ui/UiBarChart.vue";
 import UiButton from "../ui/UiButton.vue";
-import UiLabel from "../ui/UiLabel.vue";
 import UiMeter from "../ui/UiMeter.vue";
 import type { Tone } from "../ui/types";
 import SessionRow from "./SessionRow.vue";
@@ -66,11 +65,6 @@ const shareSegments = computed(() =>
     label: share.label,
   })),
 );
-const shareSummary = computed(() => {
-  const [top] = shares.value;
-  return top && shares.value.length > 1 ? t("reports.mostly", { label: top.label, percent: top.percent }) : "";
-});
-
 function shareSwatch(index: number): string {
   return shareTones[index] ?? "open";
 }
@@ -94,27 +88,24 @@ function shareSwatch(index: number): string {
       </div>
     </ReportSection>
 
-    <ReportSection v-else :title="unit.title" :note="bucketSummary || undefined">
+    <ReportSection v-else :title="unit.title">
       <p v-if="!busiest" class="report-breakdown__muted">{{ t("reports.noWorkCompletedInThis") }}</p>
       <template v-else>
         <UiBarChart
           compact
           legend
+          :table-label="t('reports.asTable')"
           :show-values="buckets.length <= valueLabelLimit"
           :highlight="busiestIndex"
           :labels="bucketChart.labels"
           :series="bucketChart.series"
           :label="t('reports.reportPeriodDistributionList')"
         />
-        <p class="report-breakdown__busiest">
-          <UiLabel tone="accent">{{ t("reports.busiest") }}</UiLabel>
-          {{ busiest.label }} ·
-          {{ t("reports.sessionsEvents", { sessionCount: busiest.sessions, eventCount: busiest.events }) }}
-        </p>
+        <p class="report-breakdown__muted">{{ bucketSummary }}</p>
       </template>
     </ReportSection>
 
-    <ReportSection :title="t('reports.projectShare')" :count="shares.length" :note="shareSummary || undefined">
+    <ReportSection :title="t('reports.projectShare')">
       <p v-if="shares.length === 0" class="report-breakdown__muted">{{ t("reports.noProjectData") }}</p>
       <template v-else>
         <UiMeter :max="report.totals.sessions" :segments="shareSegments" />
@@ -126,7 +117,7 @@ function shareSwatch(index: number): string {
             />
             <span class="report-breakdown__name" :title="share.label">{{ share.label }}</span>
             <span class="report-breakdown__figures">{{
-              t("reports.sessions", { sessions: share.sessions, percent: share.percent })
+              t("reports.workAndShare", { sessions: share.sessions, percent: share.percent })
             }}</span>
           </div>
         </div>
@@ -138,20 +129,14 @@ function shareSwatch(index: number): string {
 <style scoped>
 .report-breakdown {
   display: grid;
-  gap: var(--space-6);
+  gap: var(--space-8);
+}
+
+.report-breakdown :deep(.ui-bar-chart) {
+  padding: 0;
 }
 
 .report-breakdown__muted {
-  margin: 0;
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
-.report-breakdown__busiest {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
   margin: 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);

@@ -3,7 +3,6 @@ import { storeToRefs } from "pinia";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
   PhArrowCounterClockwise,
-  PhClockCounterClockwise,
   PhDotsThreeVertical,
   PhPencilSimple,
   PhPushPinSimple,
@@ -169,7 +168,6 @@ onBeforeUnmount(() => presentation.setSummary(""));
       v-if="data"
       plain
       :title="t('presentation.history')"
-      :icon="PhClockCounterClockwise"
       :count="history.length"
       data-testid="presentation-history"
     >
@@ -226,7 +224,6 @@ onBeforeUnmount(() => presentation.setSummary(""));
         <template #actions
           ><PhPushPinSimple v-if="section.pinned" :size="16" aria-hidden="true" /><UiActionMenu
             v-if="data && !saving"
-            class="synthesis-presentation__menu"
             :label="t('presentation.actions')"
             :header="t(keys[section.key])"
             :icon="PhDotsThreeVertical"
@@ -281,7 +278,7 @@ onBeforeUnmount(() => presentation.setSummary(""));
   min-width: 0;
 }
 .synthesis-presentation__body {
-  gap: var(--space-6);
+  gap: var(--space-8);
 }
 .synthesis-presentation__body[hidden] {
   display: none;
@@ -290,12 +287,9 @@ onBeforeUnmount(() => presentation.setSummary(""));
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
-.synthesis-presentation__menu {
-  margin-left: auto;
-}
 .synthesis-presentation__executive {
   font-size: var(--text-lg);
-  line-height: 1.6;
+  line-height: 1.8;
   overflow-wrap: anywhere;
 }
 .synthesis-presentation__executive.is-collapsed {

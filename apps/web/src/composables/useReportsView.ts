@@ -2,11 +2,11 @@ import { storeToRefs } from "pinia";
 import { computed, onBeforeUnmount, watch } from "vue";
 import { useRoute } from "vue-router";
 import {
-  PhCheckCircle,
+  PhClockCounterClockwise,
   PhDownloadSimple,
-  PhFileText,
-  PhCalendarCheck,
-  PhLinkSimple,
+  PhListBullets,
+  PhChartBar,
+  PhClipboardText,
   PhChartLineUp,
   PhWarning,
 } from "@phosphor-icons/vue";
@@ -20,7 +20,7 @@ import { useTodayStore } from "../stores/today";
 import { reportEvidenceTarget } from "../utils/evidence-focus";
 import { shiftReportDate } from "../utils/report-period";
 import { formatPeriodRange, localDate, toDateInputValue } from "../utils/format";
-import { reportPeriodLabels, reportTabOptions, type ReportTab } from "../utils/labels";
+import { reportPeriodNames, reportTabOptions, type ReportTab } from "../utils/labels";
 import { t } from "../i18n";
 
 function createReportsViewModel() {
@@ -155,12 +155,12 @@ function createReportsViewModel() {
   );
 
   const tabIcons = {
-    overview: PhCalendarCheck,
-    work: PhCheckCircle,
+    overview: PhChartBar,
+    work: PhClockCounterClockwise,
     trend: PhChartLineUp,
     risks: PhWarning,
-    raw: PhFileText,
-    evidence: PhLinkSimple,
+    raw: PhListBullets,
+    evidence: PhClipboardText,
   } as const;
 
   const chapterHints: Record<ReportTab, string> = {
@@ -227,7 +227,7 @@ function createReportsViewModel() {
   const kicker = computed(() => {
     const current = report.value;
     if (!current) return "";
-    const parts = [reportPeriodLabels[current.period], rangeText.value];
+    const parts = [reportPeriodNames[current.period], rangeText.value];
     if (reportProjectId.value) parts.push(projectLabel.value);
     return parts.join(" · ");
   });

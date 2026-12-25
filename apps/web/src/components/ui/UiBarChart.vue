@@ -13,6 +13,8 @@ const props = defineProps<{
   showValues?: boolean;
   legend?: boolean;
   highlight?: number;
+  /** Folds the value table under this label, as `compact` does under its own. */
+  tableLabel?: string;
 }>();
 
 const maxima = computed(() => props.series.map((item) => Math.max(1, ...item.values)));
@@ -57,8 +59,10 @@ function height(seriesIndex: number, value: number): string {
       </div>
     </div>
     <p v-if="!compact" class="ui-bar-chart__hint">{{ t("ui.eachBarScalesToIts") }}</p>
-    <component :is="compact ? 'details' : 'div'" class="ui-bar-chart__table">
-      <summary v-if="compact" class="ui-bar-chart__toggle">{{ t("ui.trendChartValues") }}</summary>
+    <component :is="compact || tableLabel ? 'details' : 'div'" class="ui-bar-chart__table">
+      <summary v-if="compact || tableLabel" class="ui-bar-chart__toggle">
+        {{ tableLabel ?? t("ui.trendChartValues") }}
+      </summary>
       <div class="ui-bar-chart__data" role="region" :aria-label="t('ui.trendChartValues')" tabindex="0">
         <table>
           <caption>

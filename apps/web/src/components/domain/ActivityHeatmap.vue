@@ -9,7 +9,11 @@ import { formatCalendar, localDate, weekdayLabel } from "../../utils/format";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import { intlLocale, t } from "../../i18n";
 
-const props = defineProps<{ days: readonly ActivityDay[] }>();
+const props = defineProps<{
+  days: readonly ActivityDay[];
+  /** The report's words, which count pieces of work instead of Sessions. */
+  plain?: boolean;
+}>();
 const emit = defineEmits<{ select: [date: string] }>();
 const { today } = storeToRefs(useTodayStore());
 
@@ -42,7 +46,10 @@ function cellDate(date: string): string {
 }
 
 function cellLabel(date: string, sessions: number): string {
-  return t("dashboard.activityCellLabel", { date: cellDate(date), count: sessions });
+  return t(props.plain ? "reports.heatmapCell" : "dashboard.activityCellLabel", {
+    date: cellDate(date),
+    count: sessions,
+  });
 }
 
 function shiftDate(date: string, days: number): string {
@@ -113,10 +120,17 @@ function onKeydown(event: KeyboardEvent, date: string): void {
     </div>
     <div class="activity__caption">
       <p class="activity__total">
-        <span data-testid="activity-total">{{ t("dashboard.activityTotal", { count: calendar.total }) }}</span>
+        <span data-testid="activity-total">{{
+          t(plain ? "reports.heatmapTotal" : "dashboard.activityTotal", { count: calendar.total })
+        }}</span>
         <span v-if="busiest">
           ·
-          {{ t("dashboard.activityBusiest", { date: cellDate(busiest.date), count: busiest.sessions }) }}</span
+          {{
+            t(plain ? "reports.heatmapBusiest" : "dashboard.activityBusiest", {
+              date: cellDate(busiest.date),
+              count: busiest.sessions,
+            })
+          }}</span
         >
       </p>
       <div class="activity__legend" aria-hidden="true">

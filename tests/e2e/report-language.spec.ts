@@ -37,13 +37,14 @@ test("risks, evidence, the download and the preview follow the language picked o
 
   const panel = page.getByRole("tabpanel");
   await page.goto(`/reports/evidence?project=${project.id}`);
-  await expect(panel).toContainText("Changed files metadata");
+  // Design change: the page names the generated kinds of evidence itself.
+  await expect(panel).toContainText(textIn("zh-TW", "reports.changedFiles"));
   await expect(panel).not.toContainText("1 file change recorded");
   // A search gives the evidence its own request, which the screen keeps apart from the report's.
   const searched = page.waitForResponse((response) => response.url().includes("evidenceQuery=alpha"));
   await page.getByPlaceholder(textIn("zh-TW", "reports.searchSessionsSourcesOrEvidence")).fill("alpha");
   await searched;
-  await expect(panel).toContainText("Changed files metadata");
+  await expect(panel).toContainText(textIn("zh-TW", "reports.changedFiles"));
 
   // The language is switched from the command palette: the title bar menu this used is gone (red at c23f6a2).
   await page.keyboard.press("Control+k");
@@ -53,7 +54,9 @@ test("risks, evidence, the download and the preview follow the language picked o
   await expect(panel).toContainText("1 file change recorded");
 
   await page.locator("#report-tab-risks").click();
-  await expect(panel).toContainText("Verification failed");
+  // Design change: a change that did not pass is listed under its own heading, with the result.
+  await expect(panel).toContainText(textIn("en-US", "reports.notFullyVerified"));
+  await expect(panel).toContainText("Failed");
 
   const pending = page.waitForEvent("download");
   await page.getByRole("button", { name: textIn("en-US", "common.export"), exact: true }).click();

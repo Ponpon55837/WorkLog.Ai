@@ -13,7 +13,7 @@ import {
   outstandingItemStatusLabels,
   pageSizeToQuery,
   projectDeletionCountLabels,
-  reportPeriodLabels,
+  reportPeriodNames,
   reportTabOptions,
   sessionLinkDirectionLabels,
   sessionLinkOptions,
@@ -89,7 +89,7 @@ describe("status and label maps", () => {
     expect(statusDescriptions.tracked).toBe(t("labels.explicitlyAuthorizedHandoffsCanBe"));
     expect(changedFileSourceLabels.worktree).toBe(t("labels.worktree"));
     expect(changedFileChangeStatusLabels.renamed).toBe(t("labels.renamed"));
-    expect(reportPeriodLabels.custom).toBe(t("common.customRange"));
+    expect(reportPeriodNames.custom).toBe(t("reports.periodCustom"));
     expect(insightKindLabels.metadata).toBe("Metadata");
     expect(evidenceKindLabels.attached).toBe("Attached evidence");
     expect(knowledgeAuditActionLabels.restored).toBe(t("labels.restored"));

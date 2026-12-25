@@ -142,8 +142,9 @@ async function mount(sources: [string, ReportSourceReason][]) {
     })
     .mount(root);
   await nextTick();
-  const items = all(root, (node) => String(node.props.class).includes("synthesis-block__item"));
-  const titles = items.map((item) => textOf(all(item, (node) => node.type === "h4")[0]!));
+  // Each section here holds one block, which heads it.
+  const items = all(root, (node) => node.props.class === "synthesis-block");
+  const titles = items.map((item) => textOf(all(item, (node) => node.type === "h3")[0]!));
   const marks = items.map((item) =>
     all(item, (node) => node.props["data-testid"] === "synthesis-block-review").map((mark) => textOf(mark)),
   );

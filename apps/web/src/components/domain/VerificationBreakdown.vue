@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
 import UiMeter from "../ui/UiMeter.vue";
-import { verificationStatus } from "../../utils/status";
+import { partiallyVerifiedStatus, verificationStatus } from "../../utils/status";
 import { t } from "../../i18n";
 
 /** Deliberately no single pass-rate: missing verification (未回報) must never be folded into pass or fail. */
@@ -17,10 +17,26 @@ const props = defineProps<{
   };
   /** The list of the Sessions `passedWithGaps` counts (`partiallyVerifiedSessions`). */
   partialList?: RouteLocationRaw;
+  /** Names every result that has a count under the bar, the partly verified apart from the passed. */
+  legend?: boolean;
 }>();
 
 const segments = computed(() => [
-  { value: props.counts.passed, tone: verificationStatus.passed.tone, label: verificationStatus.passed.label },
+  {
+    value: props.counts.passed - (props.legend ? props.counts.passedWithGaps : 0),
+    tone: verificationStatus.passed.tone,
+    label: verificationStatus.passed.label,
+  },
+  ...(props.legend
+    ? [
+        {
+          value: props.counts.passedWithGaps,
+          tone: partiallyVerifiedStatus.tone,
+          label: partiallyVerifiedStatus.label,
+          partial: true,
+        },
+      ]
+    : []),
   { value: props.counts.failed, tone: verificationStatus.failed.tone, label: verificationStatus.failed.label },
   {
     value: props.counts.inProgress,
@@ -37,7 +53,9 @@ const segments = computed(() => [
 const meterLabel = computed(() =>
   [
     ...segments.value.map((segment) => `${segment.label} ${segment.value}`),
-    ...(props.counts.passedWithGaps ? [`${t("common.partiallyVerified")} ${props.counts.passedWithGaps}`] : []),
+    ...(props.counts.passedWithGaps && !props.legend
+      ? [`${t("common.partiallyVerified")} ${props.counts.passedWithGaps}`]
+      : []),
   ].join(t("session.comma")),
 );
 const summary = computed(() =>
@@ -47,11 +65,30 @@ const summary = computed(() =>
     .map((segment) => `${segment.value} ${segment.label}`)
     .join(" · "),
 );
+
+/** The legend says which check a result is about; the bar's own label keeps the status words. */
+function legendName(label: string): string {
+  if (label === verificationStatus.passed.label) return t("reports.groupPassed");
+  return label === verificationStatus.failed.label ? t("reports.groupFailed") : label;
+}
 </script>
 
 <template>
   <UiMeter :segments="segments" :label="meterLabel" />
-  <div class="verification-breakdown__foot">
+  <ul v-if="legend" class="verification-breakdown__legend">
+    <li v-for="segment in segments.filter((item) => item.value > 0)" :key="segment.label">
+      <i :class="`tone-${segment.tone}`" aria-hidden="true"></i>
+      <RouterLink
+        v-if="'partial' in segment && partialList"
+        :to="partialList"
+        :title="t('sessions.viewPartiallyVerified', { count: segment.value })"
+        data-testid="partially-verified-sessions"
+        >{{ segment.label }} {{ segment.value }}</RouterLink
+      >
+      <template v-else>{{ legendName(segment.label) }} {{ segment.value }}</template>
+    </li>
+  </ul>
+  <div v-else class="verification-breakdown__foot">
     <template v-if="counts.passedWithGaps">
       <RouterLink
         v-if="partialList"
@@ -68,6 +105,40 @@ const summary = computed(() =>
 </template>
 
 <style scoped>
+.verification-breakdown__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  list-style: none;
+}
+
+.verification-breakdown__legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.verification-breakdown__legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-xs);
+  background: var(--fg-muted);
+}
+
+.verification-breakdown__legend i.tone-success {
+  background: var(--success);
+}
+.verification-breakdown__legend i.tone-danger {
+  background: var(--danger);
+}
+.verification-breakdown__legend i.tone-attention {
+  background: var(--attention);
+}
+
 .verification-breakdown__foot {
   margin-top: var(--space-2);
   color: var(--fg-muted);

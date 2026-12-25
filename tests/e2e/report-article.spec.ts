@@ -206,10 +206,11 @@ test("the four actions of a section are reached by keyboard @cross-browser", asy
   await dialog.getByRole("textbox", { name: tt("presentation.blockTitle"), exact: true }).fill("Fictional rewording");
   await dialog.getByRole("button", { name: tt("common.saveChanges"), exact: true }).focus();
   await page.keyboard.press("Enter");
-  await expect(section.getByRole("heading", { level: 4 })).toHaveText("Fictional rewording");
+  // Design change: a section of one block is titled by the block itself.
+  await expect(section.getByRole("heading", { level: 3 })).toHaveText("Fictional rewording");
 
   await choose(tt("presentation.restoreBlock"));
-  await expect(section.getByRole("heading", { level: 4 })).toHaveText("Fictional outcome");
+  await expect(section.getByRole("heading", { level: 3 })).toHaveText("Fictional outcome");
 
   await choose(tt("presentation.hide"));
   await expect(section).toHaveCount(0);
@@ -255,7 +256,11 @@ test("the version picked by hand and the reading position survive a refetch and 
 /** The preview of a copy, checked against what the server sent for it; the page adds and drops nothing. */
 async function expectCopy(page: Page, button: string, path: string, query: Record<string, string>): Promise<void> {
   const sent = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(path));
-  await page.getByRole("button", { name: button, exact: true }).click();
+  // Design change: copying the version on screen is the item of the toolbar's more-actions menu.
+  if (button === tt("reportCopy.presentation")) {
+    await page.getByRole("button", { name: tt("reports.moreActions"), exact: true }).click();
+    await page.getByRole("menuitem", { name: button, exact: true }).click();
+  } else await page.getByRole("button", { name: button, exact: true }).click();
   const response = await sent;
   const params = new URL(response.url()).searchParams;
   expect(Object.fromEntries(Object.keys(query).map((key) => [key, params.get(key)]))).toEqual(query);
