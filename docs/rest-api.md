@@ -145,7 +145,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | PATCH    | `/api/sessions/:id/summary`                      | 以 replace／append 更新既有 finalized Session 主摘要（Agent 與 Session 面板「編輯 Session」共用）。key 已被使用時回 `summary_update_idempotency_conflict` 與 `cause`：`content_differs`（用於其他內容）或 `unconfirmed`（舊版留下的 key，無法確認） |
 | PATCH    | `/api/sessions/:id/work-summary`                 | 以 replace／patch 更新既有 finalized Session 五段 workSummary（Session 面板只 patch 有改的段落）。key 已被使用時回 `work_summary_update_idempotency_conflict` 與同樣的 `cause`；已作廢的 Session 回傳 `skipped` 與 `cause: "session_voided"` |
 | POST     | `/api/sessions/:id/evidence`                     | 保存 Agent 提供的 evidence reference                                                   |
-| PATCH    | `/api/sessions/:id/verification`                 | 修正 verification（`status`：passed／failed／in_progress／not_run，選填 `summary`，選填 `gaps`：最多 10 項、每項 1–300 字元，只能搭配 passed／failed），每次變更寫入修改紀錄 |
+| PATCH    | `/api/sessions/:id/verification`                 | 修正 verification（`status`：passed／failed／in_progress／not_run，選填 `summary`，選填 `gaps`：最多 10 項、每項 1–300 字元，任何狀態都能帶），每次變更寫入修改紀錄 |
 | POST     | `/api/sessions/:id/links`                        | 建立或更新 Session 關聯（`relatedSessionId`、`relation`：continues／related）；回應的 `links` 與 Session detail 相同，是第一頁分頁物件。不能建立時回 `invalid_link` 與 `code`：`same_session`、`related_not_found`、`related_not_tracked` |
 | DELETE   | `/api/sessions/:id/links`                        | 沒有指定另一個 Session，一律回 400 `invalid_input`；請改用下一列                        |
 | DELETE   | `/api/sessions/:id/links/:relatedId`             | 移除兩筆 Session 之間的關聯                                                           |

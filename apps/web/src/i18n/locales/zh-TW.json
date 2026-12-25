@@ -1795,7 +1795,7 @@
     "diagramSource": "{title} 原始碼",
     "verificationGaps": "還沒驗的",
     "verificationGapsAtFinish": "還沒驗的（完成當時）",
-    "verificationGapsHint": "選填，只適用通過或失敗。每行一項，寫沒驗證的範圍與原因。",
+    "verificationGapsHint": "選填。每行一項，寫沒驗證的範圍與原因。",
     "verificationGapsLimits": "未驗證範圍最多 {items} 項，每項最多 {length} 字。",
     "checked": "驗過的",
     "stillUnsolved": "還沒解決的",

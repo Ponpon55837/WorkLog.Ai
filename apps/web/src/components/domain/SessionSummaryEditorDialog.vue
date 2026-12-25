@@ -39,10 +39,7 @@ const verificationOptions = computed(() => [
     : [{ value: "not_supplied" as const, label: t("session.notReportedUnchanged") }]),
   ...VERIFICATION_STATUSES.map((value) => ({ value, label: verificationStatus[value].label })),
 ]);
-const gapsEditable = computed(
-  () =>
-    sessionEditorForm.value.verificationStatus === "passed" || sessionEditorForm.value.verificationStatus === "failed",
-);
+const gapsEditable = computed(() => sessionEditorForm.value.verificationStatus !== "not_supplied");
 
 function choosePrivateBlock(key: string, chosen: boolean): void {
   const rest = sessionEditorPrivateChoices.value.filter((item) => item !== key);

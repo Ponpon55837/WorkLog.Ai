@@ -161,13 +161,28 @@ describe("Session editor gaps", () => {
     );
   });
 
-  it("drops gaps when the status moves away from passed or failed", async () => {
-    const { saveSessionEdits } = await save(sessionWith({ status: "passed", gaps: ["a"] }), (form) => {
-      form.verificationStatus = "in_progress";
-    });
+  it("keeps the gaps when the status moves to in_progress or not_run", async () => {
+    for (const status of ["in_progress", "not_run"] as const) {
+      const { saveSessionEdits } = await save(sessionWith({ status: "passed", gaps: ["a"] }), (form) => {
+        form.verificationStatus = status;
+      });
+      expect(saveSessionEdits.mock.lastCall?.[0].verification).toEqual({ status, gaps: ["a"] });
+    }
+  });
 
-    const verification = saveSessionEdits.mock.calls[0]?.[0].verification;
-    expect(verification).toEqual({ status: "in_progress" });
+  it("does not clear the gaps of an in_progress or not_run Session when only the title changes", async () => {
+    for (const status of ["in_progress", "not_run"] as const) {
+      const { saveSessionEdits } = await save(sessionWith({ status, gaps: ["a"] }), (form) => {
+        form.title = "Another title";
+      });
+      expect(saveSessionEdits.mock.lastCall?.[0]).not.toHaveProperty("verification");
+    }
+  });
+
+  it("offers a private block written in the gaps of a not_run Session", () => {
+    const editor = useSessionEditor();
+    editor.openSessionEditor(sessionWith({ status: "not_run", gaps: ["<private>Fictional host</private>"] }));
+    expect(editor.sessionEditorPrivateBlocks.value.map((block) => block.field)).toEqual(["verification.gaps"]);
   });
 
   it("refuses more than 10 gaps or a gap over 300 characters without saving", async () => {

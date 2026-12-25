@@ -1795,7 +1795,7 @@
     "diagramSource": "{title} source",
     "verificationGaps": "Not yet checked",
     "verificationGapsAtFinish": "Not checked (at completion)",
-    "verificationGapsHint": "Optional, passed or failed only. One item per line: what was not verified and why.",
+    "verificationGapsHint": "Optional. One item per line: what was not verified and why.",
     "verificationGapsLimits": "Up to {items} gaps, {length} characters each.",
     "checked": "Checked",
     "stillUnsolved": "Still unsolved",

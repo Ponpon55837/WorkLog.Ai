@@ -116,6 +116,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- `verification.gaps` is accepted with any verification status, and the Web editor no longer drops the gaps of a Session that is in progress or not run. / 任何驗證狀態都可以帶 `verification.gaps`，網頁編輯器不再清掉進行中或未執行 Session 的未驗證範圍。
 - Completing a start record no longer clears the change statuses, file sources, agent model, agent client or external session id that the completion does not send; replacing a Session's file list no longer resets the sources of the files still listed. / 完成開工記錄時，沒送的變更狀態、檔案來源、Agent 模型、Agent 用戶端與外部工作階段 id 不再被清掉；取代 Session 的檔案清單時，仍列出的檔案不再失去原本的來源。
 - The command menu says when the Session or Knowledge search failed or left out records too large to search, instead of "No matching items" (#582).
 - An import no longer applies a reminder's old snooze or hide to newer content (REST, Web, CLI). The row this computer already holds (same id, or same project, kind and source) is now kept whole; before, its snooze or hide was kept while the content version came from the file, so items never seen on this computer stayed hidden until the snooze ended. A reminder row this computer does not hold still arrives visible. Such a row is counted as skipped, and two computers choosing on their own is no longer reported as a conflict. Known limit: after an outstanding item is closed here, importing an older item not seen here can leave that project's postponed reminder hidden.
