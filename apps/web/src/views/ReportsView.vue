@@ -3,7 +3,7 @@ import { nextTick } from "vue";
 import { PhChartBar, PhDownloadSimple, PhFolder, PhMagnifyingGlass } from "@phosphor-icons/vue";
 import PageHeader from "../components/layout/PageHeader.vue";
 import PageToolbar from "../components/layout/PageToolbar.vue";
-import ProjectFilterMenu from "../components/domain/ProjectFilterMenu.vue";
+import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
 import ReportCopyButton from "../components/domain/ReportCopyButton.vue";
 import ReportEvidencePanel from "../components/domain/ReportEvidencePanel.vue";
 import ReportOverviewPanel from "../components/domain/ReportOverviewPanel.vue";
@@ -88,13 +88,7 @@ async function removeEvidenceFilter(key?: string): Promise<void> {
           :label="t('reports.chooseReportDate')"
         />
       </div>
-      <ProjectFilterMenu
-        v-model="reportProjectId"
-        :icon="PhFolder"
-        variant="button"
-        :header="t('reports.projectScope')"
-        align="end"
-      />
+      <ProjectFilterSelect v-model="reportProjectId" :icon="PhFolder" size="md" />
       <ReportCopyButton />
       <UiActionMenu
         :label="t('common.export')"

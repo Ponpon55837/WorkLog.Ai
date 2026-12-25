@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Locator } from "@playwright/test";
 import type { AttentionList } from "../../packages/core/src/index.js";
+import { filterSelect } from "./helpers/filter-select.js";
 import { textIn, tt, type Locale } from "./helpers/i18n.js";
 
 let fixture: { projectId: string; knowledgeId: string; root: string };
@@ -229,8 +230,9 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       ).json()) as AttentionList;
       expect(source.total).toBe(40);
       expect(source.items.length).toBe(20);
-      await box.getByRole("button", { name: new RegExp(textIn(locale, "attention.view")) }).click();
-      await page.getByRole("menuitemradio", { name: textIn(locale, "attention.suppressedView"), exact: true }).click();
+      await filterSelect(box, textIn(locale, "attention.view")).selectOption({
+        label: textIn(locale, "attention.suppressedView"),
+      });
       await expect(page).toHaveURL(/attentionView=suppressed/);
       await expect(box.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true })).toHaveCount(1);
       expect((await new AxeBuilder({ page }).include('[data-testid="attention-box"]').analyze()).violations).toEqual(
@@ -241,16 +243,18 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       await box.screenshot({ path: testInfo.outputPath("preferences.png") });
       await box.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true }).click();
       await expect(box).toContainText(textIn(locale, "attention.noSuppressed"));
-      await box.getByRole("button", { name: new RegExp(textIn(locale, "attention.view")) }).click();
-      await page.getByRole("menuitemradio", { name: textIn(locale, "attention.visibleView"), exact: true }).click();
+      await filterSelect(box, textIn(locale, "attention.view")).selectOption({
+        label: textIn(locale, "attention.visibleView"),
+      });
       await box
         .getByRole("button", { name: textIn(locale, "attention.preferenceActions") })
         .first()
         .click();
       await page.getByRole("menuitem", { name: textIn(locale, "attention.snooze"), exact: true }).click();
       await expect(box).toContainText(textIn(locale, "attention.suppressedCount", { count: 1 }));
-      await box.getByRole("button", { name: new RegExp(textIn(locale, "attention.view")) }).click();
-      await page.getByRole("menuitemradio", { name: textIn(locale, "attention.suppressedView"), exact: true }).click();
+      await filterSelect(box, textIn(locale, "attention.view")).selectOption({
+        label: textIn(locale, "attention.suppressedView"),
+      });
       const hidden = (await (
         await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision&view=suppressed`)
       ).json()) as AttentionList;

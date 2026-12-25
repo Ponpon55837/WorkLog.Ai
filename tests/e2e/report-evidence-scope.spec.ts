@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { filterSelect } from "./helpers/filter-select.js";
 import { tt } from "./helpers/i18n.js";
 
 const roots: string[] = [];
@@ -99,8 +100,7 @@ test("a kind filter is removed from its chip, and focus stays on the report", as
   const kind = tt("labels.verification");
   const chip = tt("reports.evidenceKindChip", { value: kind });
   await page.goto(`/reports/evidence?project=${projectId}`);
-  await button(page, tt("common.kind")).click();
-  await page.getByRole("menuitemradio", { name: kind }).click();
+  await filterSelect(page, tt("common.kind")).selectOption({ label: kind });
   await overviewTab(page).click();
   await expect(await openExportMenu(page)).toContainText(
     tt("reports.evidenceExportCounted", { count: 2, filters: chip }),

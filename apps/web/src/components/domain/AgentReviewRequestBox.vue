@@ -5,7 +5,7 @@ import { storeToRefs } from "pinia";
 import { PhRobot } from "@phosphor-icons/vue";
 import type { AgentReviewPendingProject, AgentReviewRequest, ProjectRecord } from "@work-intelligence/core";
 import AgentHandoffNotice from "./AgentHandoffNotice.vue";
-import ProjectFilterMenu from "./ProjectFilterMenu.vue";
+import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import StatusLabel from "./StatusLabel.vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
@@ -136,7 +136,7 @@ function totalsText(request: AgentReviewRequest): string {
     </UiFlash>
     <p class="agent-review-request__hint">{{ t("knowledge.agentReviewIntro") }}</p>
     <div class="agent-review-request__filter">
-      <ProjectFilterMenu v-model="projectId" :header="t('common.filterProject')" />
+      <ProjectFilterSelect v-model="projectId" />
     </div>
     <div class="agent-review-request__start" data-testid="agent-review-start">
       <template v-if="selectedProject">

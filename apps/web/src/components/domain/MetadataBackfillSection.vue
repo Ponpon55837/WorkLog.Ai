@@ -18,7 +18,7 @@ import UiStatCard from "../ui/UiStatCard.vue";
 import UiStatGrid from "../ui/UiStatGrid.vue";
 import VirtualList from "../VirtualList.vue";
 import AgentHandoffNotice from "./AgentHandoffNotice.vue";
-import ProjectFilterMenu from "./ProjectFilterMenu.vue";
+import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import StatusLabel from "./StatusLabel.vue";
 import { t } from "../../i18n";
 
@@ -75,13 +75,7 @@ const requestMessage = computed(() => {
 
 <template>
   <UiStack class="backfill">
-    <ProjectFilterMenu
-      v-model="projectId"
-      :icon="PhFolder"
-      variant="button"
-      :header="t('common.project')"
-      @update:model-value="requestId = ''"
-    />
+    <ProjectFilterSelect v-model="projectId" :icon="PhFolder" @update:model-value="requestId = ''" size="md" />
     <UiFlash v-if="metadataBackfillError" tone="danger">{{ metadataBackfillError }}</UiFlash>
     <UiFlash v-if="metadataBackfillRequestError" tone="danger">{{ metadataBackfillRequestError }}</UiFlash>
 

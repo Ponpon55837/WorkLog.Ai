@@ -36,7 +36,7 @@ import UiIconButton from "../ui/UiIconButton.vue";
 import UiSegmentedControl from "../ui/UiSegmentedControl.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
-import ProjectFilterMenu from "./ProjectFilterMenu.vue";
+import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import StatusLabel from "./StatusLabel.vue";
 import { t } from "../../i18n";
 
@@ -493,14 +493,7 @@ onBeforeUnmount(() => {
     <template #header>
       <UiBoxTitle :icon="PhCalendarBlank" :title="t('graph.timeline')" :count="timeline ? timelineSessionTotal : 0" />
       <div class="timeline__tools">
-        <ProjectFilterMenu
-          v-model="projectId"
-          :icon="PhFolder"
-          variant="button"
-          size="sm"
-          :header="t('graph.chooseTimelineProjectScope')"
-          :aria-label="t('graph.chooseTimelineProjectScope')"
-        />
+        <ProjectFilterSelect :label="t('graph.chooseTimelineProjectScope')" v-model="projectId" :icon="PhFolder" />
         <UiSelect v-model="range" :options="rangeOptions" size="sm" :label="t('graph.chooseTimelinePeriod')" />
         <UiSegmentedControl
           v-if="!narrow"
