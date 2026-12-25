@@ -266,7 +266,7 @@ describe("POST /api/usage/scan", () => {
     for (const removed of ["costShares", "costMultipliers", "estimatedCostUnits"]) {
       expect(JSON.stringify(body)).not.toContain(removed);
     }
-    expect(body.cache).toEqual({ reused: 0, appended: 0, parsed: 1 });
+    expect(body.cache).toEqual({ reused: 0, appended: 0, parsed: 1, parentProbes: 0 });
     expect(body.forAgentText).toContain("work_read/work_search_memory");
     expect(body.forAgentText).toContain("Demo app");
     expect(body.range.since).toEqual(expect.any(String));
@@ -303,7 +303,7 @@ describe("POST /api/usage/scan", () => {
     await post(base, { all: true, range: "30d" });
     const second = (await (await post(base, { all: true, range: "30d" })).json()) as { cache: unknown };
 
-    expect(second.cache).toEqual({ reused: 1, appended: 0, parsed: 0 });
+    expect(second.cache).toEqual({ reused: 1, appended: 0, parsed: 0, parentProbes: 0 });
   });
 
   it("never returns a path, folder name, cwd, branch or message text", async () => {

@@ -241,6 +241,7 @@ Agent 的處理立即生效，不必再經過你確認。要檢查結果，在�
   - 頁面不換算金額，也沒有價格表；掃描不會連到網路。
 - **複製給 Agent**：先顯示要複製的文字，確認後再複製到剪貼簿。文字只有加總數字、專案名稱、模型名稱、操作名稱、對話序號，以及共用資料夾的未分配對話數與各專案依哪種依據分到幾個對話，沒有路徑、資料夾名稱或訊息內容。
 - **讀取方式**：只讀取紀錄檔，不寫入 `~/.claude` 或 `~/.codex`。解析在背景進行，一次最多 60 秒，換條件重新掃描時會取消前一次。沒有變動的檔案會沿用上次的結果，只有新增的部分才重新讀取。
+- **較早的父對話**：限定期間時，分叉出來的 Codex 對話可能重播父對話的用量。父對話紀錄早於起日時，掃描會另外讀它一次，只用來扣除重播，不計入這段期間的用量；頁面底部的掃描說明會寫出補讀了幾份。
 
 > **給開發者與命令列使用者**：同樣的報告可以在 checkout 目錄用命令產生，預設是目前目錄所在的專案，沒有對應時改用全部「記錄中」的專案。
 
@@ -252,6 +253,8 @@ pnpm usage:report -- --for-agent
 ```
 
 `--for-agent` 輸出的文字和「複製給 Agent」相同。`--json` 的欄位和頁面相同；1.6.66 的 `costShares`、`costMultipliers` 與對話的 `estimatedCostUnits` 已移除，改為 `tokens.primary`、`tokens.cacheReadShare`、`models`、`daily`、`blocks` 與對話的 `primary`。舊的 `node scripts/agent-usage-report.mjs <檔案或資料夾>` 仍可使用，輸出只多一行 Work Intelligence 操作統計。
+
+掃描統計在 `cache` 欄位：`parsed`、`appended` 是一般解析與增量讀取的檔數，`parentProbes` 是為了扣除分叉重播而補讀的較早父對話檔數（不算在 `parsed` 裡）。`agent-usage-report.mjs --json` 另外有 `bytesRead` 與 `parentProbeBytes`（壓縮檔以解壓後計）。掃描實際解析的量是 `parsed + appended + parentProbes` 份檔案、`bytesRead + parentProbeBytes` 位元組；找出每份紀錄屬於哪個專案時讀的開頭幾行不在其中。
 
 ### 請 Agent 查詢時
 

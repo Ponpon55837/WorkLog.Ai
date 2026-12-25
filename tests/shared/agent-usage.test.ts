@@ -170,7 +170,14 @@ describe("incremental cache", () => {
     expect(cold.cache).toMatchObject({ reused: 0, appended: 0, parsed: 1 });
     expect(cold.cache.bytesRead).toBe(statSync(path).size);
     const warm = await summarizeFiles([path], { cache });
-    expect(warm.cache).toEqual({ reused: 1, appended: 0, parsed: 0, bytesRead: 0 });
+    expect(warm.cache).toEqual({
+      reused: 1,
+      appended: 0,
+      parsed: 0,
+      bytesRead: 0,
+      parentProbes: 0,
+      parentProbeBytes: 0,
+    });
     expect(comparable(warm)).toEqual(comparable(cold));
   });
 
@@ -180,7 +187,14 @@ describe("incremental cache", () => {
     await summarizeFiles([path], { cache });
     appendFileSync(path, jsonl(MORE));
     const grown = await summarizeFiles([path], { cache });
-    expect(grown.cache).toEqual({ reused: 0, appended: 1, parsed: 0, bytesRead: Buffer.byteLength(jsonl(MORE)) });
+    expect(grown.cache).toEqual({
+      reused: 0,
+      appended: 1,
+      parsed: 0,
+      bytesRead: Buffer.byteLength(jsonl(MORE)),
+      parentProbes: 0,
+      parentProbeBytes: 0,
+    });
     expect(comparable(grown)).toEqual(comparable(await summarizeFiles([path])));
     expect((await summarizeFiles([path], { cache })).cache.reused).toBe(1);
   });
@@ -243,7 +257,14 @@ describe("incremental cache", () => {
     utimesSync(path, new Date("2020-01-01T00:00:00Z"), new Date("2020-01-01T00:00:00Z"));
     const cache = new UsageCache();
     const report = await summarizeFiles([path], { cache, since: "2026-01-01T00:00:00Z" });
-    expect(report.cache).toEqual({ reused: 0, appended: 0, parsed: 0, bytesRead: 0 });
+    expect(report.cache).toEqual({
+      reused: 0,
+      appended: 0,
+      parsed: 0,
+      bytesRead: 0,
+      parentProbes: 0,
+      parentProbeBytes: 0,
+    });
     expect(report.formats.claudeCodeLines).toBe(0);
     expect(report.sessions).toHaveLength(0);
   });

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { constants, zstdCompressSync } from "node:zlib";
@@ -162,6 +162,27 @@ describe("Codex rollouts compressed to .jsonl.zst", () => {
         }
       }
     }
+  });
+
+  it("counts a compressed parent read before since by its decompressed bytes", async () => {
+    const dir = newDir();
+    const parent = conversation(PARENT);
+    const parentPath = writeRollout(dir, PARENT, parent, true);
+    utimesSync(parentPath, new Date(DAY1), new Date(DAY1));
+    writeRollout(
+      dir,
+      CHILD,
+      serialize([
+        meta(at(DAY2, 0), CHILD, { forked_from_id: PARENT }),
+        tokenCount(at(DAY2, 1), usage(100, 10)),
+        tokenCount(at(DAY2, 5), usage(150, 15), usage(50, 5)),
+      ]),
+      false,
+    );
+    const report = await summarizeFiles([dir], { since: at(DAY2, -3600) });
+    expect(report.cache).toMatchObject({ parsed: 1, parentProbes: 1, parentProbeBytes: Buffer.byteLength(parent) });
+    expect(report.total.tokens).toMatchObject({ input: 50, output: 5 });
+    expect(formatTable(report)).toContain(`parent probes: 1 files, ${Buffer.byteLength(parent)} bytes`);
   });
 
   it("counts the rest and reports the scan as incomplete when an archive is truncated", async () => {
