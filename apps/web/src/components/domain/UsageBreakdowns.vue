@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { PhWrench } from "@phosphor-icons/vue";
-import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
+import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiMeter from "../ui/UiMeter.vue";
 import { useUsageStore } from "../../stores/usage";
 import { formatCount, formatPercent, formatTokens } from "../../utils/format";
@@ -53,8 +51,7 @@ function ratioBar(ratio: number, label: string): { value: number; tone: "accent"
 
 <template>
   <div class="usage-breakdowns">
-    <UiBox data-testid="usage-models">
-      <template #header><UiBoxTitle :title="t('usage.modelsTitle')" :count="modelItems.length" /></template>
+    <UiDisclosure flat :title="t('usage.modelsTitle')" :count="modelItems.length" data-testid="usage-models">
       <p v-if="modelItems.length === 0" class="usage-breakdowns__hint">{{ t("usage.modelsEmpty") }}</p>
       <table v-else class="usage-breakdowns__table">
         <thead>
@@ -100,10 +97,9 @@ function ratioBar(ratio: number, label: string): { value: number; tone: "accent"
           </tr>
         </tbody>
       </table>
-    </UiBox>
+    </UiDisclosure>
 
-    <UiBox data-testid="usage-sessions">
-      <template #header><UiBoxTitle :title="t('usage.sessionsTitle')" :count="sessionRows.length" /></template>
+    <UiDisclosure flat :title="t('usage.sessionsTitle')" :count="sessionRows.length" data-testid="usage-sessions">
       <p v-if="sessionRows.length === 0" class="usage-breakdowns__hint">{{ t("usage.sessionsEmpty") }}</p>
       <table v-else class="usage-breakdowns__table">
         <thead>
@@ -136,12 +132,9 @@ function ratioBar(ratio: number, label: string): { value: number; tone: "accent"
           </tr>
         </tbody>
       </table>
-    </UiBox>
+    </UiDisclosure>
 
-    <UiBox data-testid="usage-operations">
-      <template #header
-        ><UiBoxTitle :icon="PhWrench" :title="t('usage.operations')" :count="operationRows.length"
-      /></template>
+    <UiDisclosure flat :title="t('usage.operations')" :count="operationRows.length" data-testid="usage-operations">
       <p v-if="operationRows.length === 0" class="usage-breakdowns__hint">{{ t("usage.operationsEmpty") }}</p>
       <table v-else class="usage-breakdowns__table">
         <thead>
@@ -175,10 +168,9 @@ function ratioBar(ratio: number, label: string): { value: number; tone: "accent"
           </tr>
         </tbody>
       </table>
-    </UiBox>
+    </UiDisclosure>
 
-    <UiBox data-testid="usage-other-tools">
-      <template #header><UiBoxTitle :title="t('usage.otherTools')" :count="otherToolRows.length" /></template>
+    <UiDisclosure flat :title="t('usage.otherTools')" :count="otherToolRows.length" data-testid="usage-other-tools">
       <p v-if="otherToolRows.length === 0" class="usage-breakdowns__hint">{{ t("usage.otherToolsEmpty") }}</p>
       <div v-else class="usage-breakdowns__tools">
         <UiBoxRow v-for="tool in otherToolRows" :key="tool.name">
@@ -191,15 +183,12 @@ function ratioBar(ratio: number, label: string): { value: number; tone: "accent"
           >
         </UiBoxRow>
       </div>
-    </UiBox>
+    </UiDisclosure>
   </div>
 </template>
 
 <style scoped>
 .usage-breakdowns {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
   min-width: 0;
 }
 
@@ -217,7 +206,7 @@ function ratioBar(ratio: number, label: string): { value: number; tone: "accent"
 
 .usage-breakdowns__hint {
   margin: 0;
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-2) 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
@@ -248,12 +237,12 @@ function ratioBar(ratio: number, label: string): { value: number; tone: "accent"
 
 .usage-breakdowns__table th:first-child,
 .usage-breakdowns__table td:first-child {
-  padding-left: var(--space-4);
+  padding-left: 0;
 }
 
 .usage-breakdowns__table th:last-child,
 .usage-breakdowns__table td:last-child {
-  padding-right: var(--space-4);
+  padding-right: 0;
 }
 
 .usage-breakdowns__table tbody tr:last-child > * {
@@ -326,7 +315,7 @@ function ratioBar(ratio: number, label: string): { value: number; tone: "accent"
   }
 
   .usage-breakdowns__table tr {
-    padding: var(--space-3) var(--space-4);
+    padding: var(--space-3) 0;
     border-bottom: 1px solid var(--border-muted);
   }
 

@@ -160,7 +160,7 @@ Codex 修正報表後，記下 UTC 測試已通過，日光節約時間的案例
 <details>
 <summary>用量 · 選擇範圍並掃描用量</summary>
 
-選擇要統計的專案與日期範圍，再點「掃描用量」查看這個範圍的 Token 統計。
+選擇要統計的專案與日期範圍，頁面開啟時會自動掃描；改過選擇後點「重新掃描」查看這個範圍的 Token 統計。
 
 ![選擇統計期間、執行掃描並查看 Token 用量](docs/images/zh-TW/walkthroughs/usage.gif)
 

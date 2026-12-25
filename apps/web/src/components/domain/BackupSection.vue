@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { PhArchive, PhDownloadSimple, PhArrowsClockwise, PhTrash, PhUploadSimple } from "@phosphor-icons/vue";
+import { PhArchive, PhArrowsClockwise, PhTrash } from "@phosphor-icons/vue";
 import type { ProjectDataImportConflictCategory } from "@work-intelligence/core";
 import { useBackupsStore } from "../../stores/backups";
 import { useProjectDataTransferStore } from "../../stores/project-data-transfer";
 import { useProjectsStore } from "../../stores/projects";
 import { useSystemStatusStore } from "../../stores/system-status";
-import { formatBytes, formatDate, formatRelative } from "../../utils/format";
+import { formatBytes, formatDate, formatDayTime } from "../../utils/format";
 import { databaseBackupKindLabels, projectDataTableLabels } from "../../utils/labels";
 import {
   deletedOnlyConflictCount,
@@ -296,7 +296,7 @@ onBeforeUnmount(() => {
 <template>
   <ManagePage class="backup-section" :title="t('projects.dataBackup')" :lead="lead">
     <template #actions>
-      <UiButton variant="primary" :icon="PhArchive" :loading="backupCreating" @click="createBackup">{{
+      <UiButton variant="primary" :loading="backupCreating" @click="createBackup">{{
         t("projects.backUpNow")
       }}</UiButton>
       <UiIconButton
@@ -329,16 +329,15 @@ onBeforeUnmount(() => {
         :label="t('projects.backupList')"
       >
         <template #default="{ item }">
-          <UiBoxRow
-            :meta="`${formatBytes(item.bytes)} · ${databaseBackupKindLabels[item.kind]} · ${formatRelative(item.createdAt)}`"
-          >
+          <UiBoxRow :meta="`${formatBytes(item.bytes)} · ${databaseBackupKindLabels[item.kind]}`">
             <template #title
-              ><time :datetime="item.createdAt" :title="item.fileName">{{ formatDate(item.createdAt) }}</time></template
+              ><time :datetime="item.createdAt" :title="`${formatDate(item.createdAt)} · ${item.fileName}`">{{
+                formatDayTime(item.createdAt)
+              }}</time></template
             >
             <template #trailing>
               <UiIconButton
                 :icon="PhTrash"
-                variant="danger"
                 size="sm"
                 :label="t('projects.deleteBackup', { fileName: item.fileName })"
                 :loading="backupDeleting === item.fileName"
@@ -390,16 +389,13 @@ onBeforeUnmount(() => {
       </div>
       <div class="transfer-preview__actions backup-section__export">
         <UiButton
-          :icon="PhDownloadSimple"
           :loading="portableExporting"
           :disabled="exportScope === 'project' && !exportProjectId"
           @click="exportPortableData"
         >
           {{ t("common.exportJson") }}
         </UiButton>
-        <UiButton :icon="PhDownloadSimple" :loading="databaseExporting" @click="exportDatabase">{{
-          t("projects.exportAllData")
-        }}</UiButton>
+        <UiButton :loading="databaseExporting" @click="exportDatabase">{{ t("projects.exportAllData") }}</UiButton>
       </div>
       <p class="manage-note backup-section__hint">
         {{ t("projects.exportA") }} <code>.sqlite</code>
@@ -429,7 +425,7 @@ onBeforeUnmount(() => {
           :disabled="importLoading"
           @change="onImportFileChange"
         />
-        <UiButton ref="chooseButton" :icon="PhUploadSimple" :disabled="importLoading" @click="chooseImportFile">{{
+        <UiButton ref="chooseButton" :disabled="importLoading" @click="chooseImportFile">{{
           t("projects.chooseFile")
         }}</UiButton>
         <div class="transfer-drop__text">
