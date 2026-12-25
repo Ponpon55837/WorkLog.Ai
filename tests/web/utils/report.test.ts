@@ -31,6 +31,7 @@ describe("report buckets", () => {
       {
         key: "2026-01-01",
         date: "2026-01-01",
+        to: "2026-01-01",
         label: `${weekdayLabel(new Date("2026-01-01T00:00:00Z"), true)} 01/01`,
         sessions: 2,
         events: 3,
@@ -38,6 +39,7 @@ describe("report buckets", () => {
       {
         key: "2026-01-02",
         date: "2026-01-02",
+        to: "2026-01-02",
         label: `${weekdayLabel(new Date("2026-01-02T00:00:00Z"), true)} 01/02`,
         sessions: 1,
         events: 4,
@@ -51,8 +53,8 @@ describe("report buckets", () => {
     );
 
     expect(buckets).toEqual([
-      { key: "2026-05-25", date: "2026-05-25", label: "05/25–05/31", sessions: 3, events: 5 },
-      { key: "2026-06-01", date: "2026-06-01", label: "06/01", sessions: 4, events: 5 },
+      { key: "2026-05-25", date: "2026-05-25", to: "2026-05-31", label: "05/25–05/31", sessions: 3, events: 5 },
+      { key: "2026-06-01", date: "2026-06-01", to: "2026-06-01", label: "06/01", sessions: 4, events: 5 },
     ]);
   });
 
@@ -72,6 +74,7 @@ describe("report buckets", () => {
       {
         key: "Q1",
         date: "2026-01-01",
+        to: "2026-03-01",
         label: t("reports.months", { key: "Q1", value: 1, value2: 3 }),
         sessions: 3,
         events: 5,
@@ -79,6 +82,7 @@ describe("report buckets", () => {
       {
         key: "Q2",
         date: "2026-04-01",
+        to: "2026-04-01",
         label: t("reports.months", { key: "Q2", value: 4, value2: 4 }),
         sessions: 4,
         events: 5,

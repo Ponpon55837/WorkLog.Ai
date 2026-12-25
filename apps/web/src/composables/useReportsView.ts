@@ -222,11 +222,10 @@ function createReportsViewModel() {
 
   const periodOptions = periods.map((period) => ({ value: period, label: periodShortLabels[period] }));
 
-  const projectItems = useProjectOptions();
+  const projectItems = useProjectOptions({ allLabel: () => t("reports.allProjects") });
 
   const projectLabel = computed(
-    () =>
-      projectItems.value.find((item) => item.value === reportProjectId.value)?.label ?? t("common.allTrackedProjects"),
+    () => projectItems.value.find((item) => item.value === reportProjectId.value)?.label ?? t("reports.allProjects"),
   );
 
   const exportItems = [

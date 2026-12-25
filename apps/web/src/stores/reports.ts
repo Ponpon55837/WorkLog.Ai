@@ -25,6 +25,7 @@ import { errorMessage } from "../utils/format";
 import { evidenceKindLabels, pageSizeToQuery, type ListPageSize } from "../utils/labels";
 import { emptyPageInfo } from "./sessions";
 import { trendBars, trendPeriods, trendRequests, type TrendBar } from "../utils/report-trend";
+import { buildReportBuckets } from "../utils/report";
 import { queryKeys } from "./query-keys";
 import { useTodayStore } from "./today";
 import { locale, t } from "../i18n";
@@ -201,6 +202,28 @@ export const useReportsStore = defineStore("reports", () => {
         : undefined;
     },
   });
+  /** The stacks of `periods` from the timeline's day counts; a failed request leaves its periods unread. */
+  async function readBars(
+    periods: ReturnType<typeof trendPeriods>,
+    today: string,
+    projectId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<TrendBar[]> {
+    const requests = trendRequests(periods, today);
+    const answers = await Promise.all(
+      requests.map(async (request) => {
+        try {
+          const result = await useApi().client.getTimeline({ ...request, projectId, limit: 1 }, signal);
+          return result.outcome === "timeline" ? (result.totals?.days ?? null) : null;
+        } catch (error) {
+          if (signal.aborted) throw error;
+          return null;
+        }
+      }),
+    );
+    return trendBars(periods, requests, answers);
+  }
+
   function trendScope() {
     const current = baseReport.value;
     return {
@@ -219,23 +242,23 @@ export const useReportsStore = defineStore("reports", () => {
     query: async ({ signal }) => {
       const { period, from, to, today, projectId } = trendScope();
       if (!period || !from || !to) throw new Error("A report must be loaded before its earlier periods.");
-      const periods = trendPeriods(period, { from, to });
-      const requests = trendRequests(periods, today);
-      const answers = await Promise.all(
-        requests.map(async (request) => {
-          try {
-            const result = await useApi().client.getTimeline({ ...request, projectId, limit: 1 }, signal);
-            return result.outcome === "timeline" ? (result.totals?.days ?? null) : null;
-          } catch (error) {
-            if (signal.aborted) throw error;
-            return null;
-          }
-        }),
-      );
-      return trendBars(periods, requests, answers);
+      return readBars(trendPeriods(period, { from, to }), today, projectId, signal);
     },
   });
   const reportTrendBars = computed<TrendBar[] | null>(() => trendQuery.data.value ?? null);
+
+  /** The overview's columns, read only for a period with more Sessions than the report carries. */
+  const bucketQuery = useQuery({
+    key: () => [...queryKeys.views.timeline, "report-buckets", trendScope()],
+    enabled: computed(() => reportsActive.value && Boolean(baseReport.value?.sessionTruncation.currentPeriod)),
+    query: async ({ signal }) => {
+      if (!baseReport.value) throw new Error("A report must be loaded before its columns.");
+      const ranges = buildReportBuckets(baseReport.value).map((bucket) => ({ from: bucket.date, to: bucket.to }));
+      const { today, projectId } = trendScope();
+      return readBars(ranges, today, projectId, signal);
+    },
+  });
+  const reportBucketBars = computed<TrendBar[] | null>(() => bucketQuery.data.value ?? null);
 
   const decisionScope = { status: "all" as const, limit: DECIDED_DECISION_LIMIT };
   const decisionsQuery = useQuery<SessionDecisionListQueryResult>({
@@ -727,6 +750,7 @@ export const useReportsStore = defineStore("reports", () => {
     reportSynthesisCanRetry,
     reportComparisons,
     reportTrendBars,
+    reportBucketBars,
     setReportTrendActive,
     reportDecisionRecords,
     setReportDecisionsActive,

@@ -1,4 +1,5 @@
-import type { TimelineDayTotal, WorkReport } from "@work-intelligence/core";
+import type { TimelineDayTotal, WorkReport, WorkSessionRecord } from "@work-intelligence/core";
+import { partiallyVerifiedStatus, sessionVerificationVisual, verificationStatus } from "./status";
 
 export interface TrendPeriod {
   from: string;
@@ -86,6 +87,35 @@ export function trendBars(
       counts.failed += day.failed;
       counts.none += day.sessions - day.passed - day.failed;
     }
+    return { from, to, counts };
+  });
+}
+
+/** The calendar day of an instant in `timeZone`. */
+function dayIn(instant: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(
+    new Date(instant),
+  );
+}
+
+/** The same stacks from Sessions already at hand, each counted on the day it completed. */
+export function sessionBars(
+  periods: readonly TrendPeriod[],
+  sessions: readonly WorkSessionRecord[],
+  timeZone: string,
+): TrendBar[] {
+  const kinds = new Map<string, keyof TrendCounts>([
+    [verificationStatus.passed.label, "passed"],
+    [partiallyVerifiedStatus.label, "partial"],
+    [verificationStatus.failed.label, "failed"],
+  ]);
+  const dated = sessions.map((session) => ({
+    date: dayIn(session.completedAt, timeZone),
+    kind: kinds.get(sessionVerificationVisual(session).label) ?? "none",
+  }));
+  return periods.map(({ from, to }) => {
+    const counts: TrendCounts = { passed: 0, partial: 0, failed: 0, none: 0 };
+    for (const { date, kind } of dated) if (date >= from && date <= to) counts[kind] += 1;
     return { from, to, counts };
   });
 }

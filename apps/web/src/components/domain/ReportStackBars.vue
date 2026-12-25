@@ -6,11 +6,19 @@ import { t } from "../../i18n";
 
 /** One column per period, its work stacked by verification; a column opens that period. */
 const props = defineProps<{
+  /** Names the group of columns. */
+  label: string;
+  /** Left out where the same marks are already named just above. */
+  legend?: boolean;
   bars: readonly { key: string; short: string; name: string; counts: TrendCounts | null; current: boolean }[];
 }>();
 const emit = defineEmits<{ select: [index: number] }>();
 
+/** Past this many columns only every so often is one labelled; each still says its period when read. */
+const labelLimit = 12;
+
 const marks = computed(verifyMarks);
+const every = computed(() => Math.ceil(props.bars.length / labelLimit));
 const most = computed(() => Math.max(1, ...props.bars.map((bar) => total(bar.counts))));
 
 function total(counts: TrendCounts | null): number {
@@ -31,7 +39,7 @@ function height(value: number): string {
 </script>
 
 <template>
-  <div class="stack-bars" role="group" :aria-label="t('reports.lastEightPeriods')">
+  <div class="stack-bars" role="group" :aria-label="label">
     <button
       v-for="(bar, index) in bars"
       :key="bar.key"
@@ -54,10 +62,10 @@ function height(value: number): string {
         </template>
         <span v-else class="stack-bars__unread">{{ t("reports.periodUnread") }}</span>
       </span>
-      <span class="stack-bars__label">{{ bar.short }}</span>
+      <span class="stack-bars__label">{{ index % every === 0 ? bar.short : "" }}</span>
     </button>
   </div>
-  <ul class="stack-bars__legend">
+  <ul v-if="legend" class="stack-bars__legend">
     <li v-for="mark in marks" :key="mark.key">
       <i :class="['verify-mark', `verify-mark--${mark.key}`]" aria-hidden="true"></i>{{ mark.label }}
     </li>

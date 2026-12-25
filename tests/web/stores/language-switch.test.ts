@@ -44,6 +44,7 @@ function reportIn({ url }: StoreRequest): unknown {
   return url.pathname === "/api/reports"
     ? {
         outcome: "report",
+        sessionTruncation: { currentPeriod: false, previousPeriod: false },
         range: { from: "2026-09-21", to: "2026-09-27" },
         evidence: [],
         evidencePageInfo: pageInfo,

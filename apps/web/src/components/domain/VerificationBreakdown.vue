@@ -19,6 +19,8 @@ const props = defineProps<{
   partialList?: RouteLocationRaw;
   /** Names every result that has a count under the bar, the partly verified apart from the passed. */
   legend?: boolean;
+  /** In the legend, not run and not reported are one result, as the stacked columns count them. */
+  combineUnchecked?: boolean;
 }>();
 
 const segments = computed(() => [
@@ -43,12 +45,23 @@ const segments = computed(() => [
     tone: verificationStatus.in_progress.tone,
     label: verificationStatus.in_progress.label,
   },
-  { value: props.counts.notRun, tone: verificationStatus.not_run.tone, label: verificationStatus.not_run.label },
-  {
-    value: props.counts.notSupplied,
-    tone: verificationStatus.not_supplied.tone,
-    label: verificationStatus.not_supplied.label,
-  },
+  ...(props.combineUnchecked
+    ? [
+        {
+          value: props.counts.notRun + props.counts.notSupplied,
+          tone: verificationStatus.not_run.tone,
+          label: t("reports.notChecked"),
+          detail: `${verificationStatus.not_run.label} ${props.counts.notRun}${t("session.comma")}${verificationStatus.not_supplied.label} ${props.counts.notSupplied}`,
+        },
+      ]
+    : [
+        { value: props.counts.notRun, tone: verificationStatus.not_run.tone, label: verificationStatus.not_run.label },
+        {
+          value: props.counts.notSupplied,
+          tone: verificationStatus.not_supplied.tone,
+          label: verificationStatus.not_supplied.label,
+        },
+      ]),
 ]);
 const meterLabel = computed(() =>
   [
@@ -87,13 +100,17 @@ function legendName(label: string): string {
         v-if="segment.value > 0"
         :class="['verify-mark', `verify-mark--${mark(segment)}`]"
         :style="{ flex: segment.value }"
-        :title="`${segment.label} ${segment.value}`"
+        :title="'detail' in segment ? segment.detail : `${segment.label} ${segment.value}`"
       ></i>
     </template>
   </div>
   <UiMeter v-else :segments="segments" :label="meterLabel" />
   <ul v-if="legend" class="verification-breakdown__legend">
-    <li v-for="segment in segments.filter((item) => item.value > 0)" :key="segment.label">
+    <li
+      v-for="segment in segments.filter((item) => item.value > 0)"
+      :key="segment.label"
+      :title="'detail' in segment ? segment.detail : undefined"
+    >
       <i :class="['verify-mark', `verify-mark--${mark(segment)}`]" aria-hidden="true"></i>
       <RouterLink
         v-if="'partial' in segment && partialList"
@@ -137,6 +154,11 @@ function legendName(label: string): string {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* Still a link, but the legend reads in one color. */
+.verification-breakdown__legend a {
+  color: var(--fg-muted);
 }
 
 .verification-breakdown__legend i {

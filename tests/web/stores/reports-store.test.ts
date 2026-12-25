@@ -21,6 +21,7 @@ const VIEWER_KEY = "c1:viewer";
 
 const report = {
   outcome: "report",
+  sessionTruncation: { currentPeriod: false, previousPeriod: false },
   period: "week",
   range: { from: "2026-09-21", to: "2026-09-27" },
   totals: {

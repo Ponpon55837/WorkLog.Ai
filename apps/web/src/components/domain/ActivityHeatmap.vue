@@ -15,6 +15,7 @@ const props = defineProps<{
   plain?: boolean;
 }>();
 const emit = defineEmits<{ select: [date: string] }>();
+
 const { today } = storeToRefs(useTodayStore());
 
 const grid = ref<HTMLElement | null>(null);
@@ -38,6 +39,19 @@ const busiest = computed(() => {
   for (const week of calendar.value.weeks)
     for (const cell of week) if (cell && cell.sessions > 0 && cell.sessions >= (best?.sessions ?? 0)) best = cell;
   return best;
+});
+
+const totalSentence = computed(() =>
+  t(props.plain ? "reports.heatmapTotal" : "dashboard.activityTotal", { count: calendar.value.total }),
+);
+/** What follows the total: a dot on Today, and on the report a space only after a full stop that carries none. */
+const busiestSentence = computed(() => {
+  const day = busiest.value;
+  if (!day) return "";
+  const values = { date: cellDate(day.date), count: day.sessions };
+  if (!props.plain) return ` · ${t("dashboard.activityBusiest", values)}`;
+  const gap = totalSentence.value.endsWith(".") ? " " : "";
+  return gap + t("reports.heatmapBusiest", values);
 });
 
 function cellDate(date: string): string {
@@ -120,18 +134,7 @@ function onKeydown(event: KeyboardEvent, date: string): void {
     </div>
     <div class="activity__caption">
       <p class="activity__total">
-        <span data-testid="activity-total">{{
-          t(plain ? "reports.heatmapTotal" : "dashboard.activityTotal", { count: calendar.total })
-        }}</span>
-        <span v-if="busiest">
-          <template v-if="!plain">·</template>
-          {{
-            t(plain ? "reports.heatmapBusiest" : "dashboard.activityBusiest", {
-              date: cellDate(busiest.date),
-              count: busiest.sessions,
-            })
-          }}</span
-        >
+        <span data-testid="activity-total">{{ totalSentence }}</span><span v-if="busiest">{{ busiestSentence }}</span>
       </p>
       <div v-if="!plain" class="activity__legend" aria-hidden="true">
         <span>{{ t("dashboard.activityLess") }}</span>

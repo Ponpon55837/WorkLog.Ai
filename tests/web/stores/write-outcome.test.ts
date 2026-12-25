@@ -36,7 +36,13 @@ function respond({ url, method }: StoreRequest): unknown {
     if (readsFail) return jsonResponse({ error: "Fictional outage" }, 503);
     if (path === "/api/projects") return [project];
     if (path === "/api/reports") {
-      return { outcome: "report", period: "week", range: { from: "2031-01-06", to: "2031-01-12" }, evidence: [] };
+      return {
+        outcome: "report",
+        period: "week",
+        range: { from: "2031-01-06", to: "2031-01-12" },
+        sessionTruncation: { currentPeriod: false, previousPeriod: false },
+        evidence: [],
+      };
     }
     if (path === "/api/reports/synthesis-state") {
       return {

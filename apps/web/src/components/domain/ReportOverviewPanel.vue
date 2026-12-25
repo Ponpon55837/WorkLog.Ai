@@ -4,6 +4,7 @@ import type { ReportMetricComparison, WorkReport, WorkSessionRecord } from "@wor
 import ReportPeriodBreakdown from "./ReportPeriodBreakdown.vue";
 import ReportSection from "./ReportSection.vue";
 import SynthesisCard from "./SynthesisCard.vue";
+import UiDisclosure from "../ui/UiDisclosure.vue";
 import VerificationBreakdown from "./VerificationBreakdown.vue";
 import UiStack from "../ui/UiStack.vue";
 import UiButton from "../ui/UiButton.vue";
@@ -35,6 +36,12 @@ const verificationCounts = computed(() => ({
   inProgress: report.inProgress.total,
   notRun: report.totals.verification.not_run,
   notSupplied: report.totals.verification.not_supplied,
+}));
+
+/** The work count is the number the page leads with; the other two are folded away. */
+const statGroups = computed(() => ({
+  lead: reportComparisons.filter((item) => item.key === "sessions"),
+  more: reportComparisons.filter((item) => item.key !== "sessions"),
 }));
 
 const happenings = computed(() =>
@@ -91,7 +98,7 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
     <ReportSection :title="t('reports.numbers')">
       <dl class="reports__stats">
         <div
-          v-for="item in reportComparisons"
+          v-for="item in statGroups.lead"
           :key="item.key"
           :title="item.foot || undefined"
           :data-testid="`report-stat-${item.key}`"
@@ -102,9 +109,29 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
           <dd v-if="item.foot" class="sr-only">{{ item.foot }}</dd>
         </div>
       </dl>
+      <UiDisclosure plain :title="t('reports.moreNumbers')">
+        <dl class="reports__stats">
+          <div
+            v-for="item in statGroups.more"
+            :key="item.key"
+            :title="item.foot || undefined"
+            :data-testid="`report-stat-${item.key}`"
+          >
+            <dt>{{ item.label }}</dt>
+            <dd class="reports__figure">{{ item.comparison.current }}</dd>
+            <dd class="reports__delta">{{ deltaText(item.comparison) }}</dd>
+            <dd v-if="item.foot" class="sr-only">{{ item.foot }}</dd>
+          </div>
+        </dl>
+      </UiDisclosure>
     </ReportSection>
     <ReportSection :title="t('reports.verificationResults')">
-      <VerificationBreakdown legend :counts="verificationCounts" :partial-list="partiallyVerifiedSessions(report)" />
+      <VerificationBreakdown
+        legend
+        combine-unchecked
+        :counts="verificationCounts"
+        :partial-list="partiallyVerifiedSessions(report)"
+      />
     </ReportSection>
     <ReportPeriodBreakdown
       :report="report"
@@ -152,7 +179,11 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
   line-height: 1.3;
 }
 
-.reports__delta,
+.reports__delta {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
 .reports__happenings {
   margin: 0;
   padding: 0;
