@@ -17,11 +17,8 @@ const props = defineProps<{
   gapsNote?: string;
   failed?: boolean;
 }>();
-const slots = useSlots();
 
-function statusOf(section: keyof WorkSummarySections, index: number): NextStepStatus | undefined {
-  return section === "nextSteps" ? props.nextStepStatuses?.[index] : undefined;
-}
+const slots = useSlots();
 
 /** Only sections with something in them. */
 const sections = computed(() =>
@@ -34,6 +31,10 @@ const sections = computed(() =>
     return { ...section, items, checks, shown: items.length > 0 || extra };
   }),
 );
+
+function statusOf(section: keyof WorkSummarySections, index: number): NextStepStatus | undefined {
+  return section === "nextSteps" ? props.nextStepStatuses?.[index] : undefined;
+}
 </script>
 
 <template>
