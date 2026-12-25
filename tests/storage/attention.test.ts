@@ -330,10 +330,11 @@ describe("attention aggregate", () => {
       const service = new AttentionService(db, {
         checkProjectById: () => ({ allowed: false, projectStatus: "paused", canonicalRoot: "/fictional" }),
         refreshRequests: () => {},
-        pages: () => ({ items: [], total: 0, examined: 0, factsOf: () => new Map() }),
+        pages: () => ({ items: [], total: 0, examined: 0, factsOf: () => new Map(), revisionsOf: () => new Map() }),
         pagesByKey: () => new Map(),
         knowledgeInDoubtByKey: () => [],
         knowledgeFacts: () => new Map(),
+        knowledgeStates: () => new Map(),
         knowledgeInDoubt: () => {
           throw new Error("private SQL body secret");
         },
@@ -530,8 +531,8 @@ describe("attention source fingerprints", () => {
     expect(voided.sourceRevision).not.toBe(deleted.sourceRevision);
   });
 
-  it("changes the Knowledge page revision for a related Session and not for an unrelated one", () => {
-    const { store, projectRoot, project, databasePath, finalize } = setup();
+  it("changes the Knowledge page revision for every Session written after the position, and not on its own", () => {
+    const { store, projectRoot, project, finalize } = setup();
     store.requestKnowledgePageUpdate({ projectRoot, slug: "architecture" });
     const cited = finalize("cited", { files: ["src/lamp.ts"] });
     const context = store.getKnowledgePageContext({ projectRoot, slug: "architecture" });
@@ -548,17 +549,15 @@ describe("attention source fingerprints", () => {
     const baseline = revision();
     expect(revision()).toBe(baseline);
 
+    // An aggregate, so it also moves for a Session that turns out not to be about the page.
     finalize("unrelated", { files: ["docs/other.md"] });
-    expect(revision()).toBe(baseline);
+    const passed = revision();
+    expect(passed).not.toBe(baseline);
 
     const related = finalize("related", { files: ["src/lamp.ts"] });
     const added = revision();
-    expect(added).not.toBe(baseline);
+    expect(added).not.toBe(passed);
 
-    execSql(
-      databasePath,
-      `UPDATE sessions SET updated_at = '2030-01-01T00:00:00.000Z', content_updated_at = '2030-01-01T00:00:00.000Z' WHERE id = '${related.id}'`,
-    );
     expect(revision()).toBe(added);
 
     store.setSessionVoid({ sessionId: related.id, voided: true, reason: "Fictional void" });
