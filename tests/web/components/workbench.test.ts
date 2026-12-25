@@ -81,11 +81,16 @@ async function settle(): Promise<void> {
   await nextTick();
 }
 
-async function mount(props: { reading?: boolean; dockSession?: boolean } = {}) {
+async function mount(props: { reading?: boolean; dockSession?: boolean } = {}, side = false) {
   const root = new HostNode("root");
   const reading = ref(props.reading ?? false);
   const app = renderer.createApp({
-    render: () => h(Workbench, { ...props, reading: reading.value }, { default: () => [], reader: () => [] }),
+    render: () =>
+      h(
+        Workbench,
+        { ...props, reading: reading.value },
+        { default: () => [], reader: () => [], ...(side ? { side: () => [] } : {}) },
+      ),
   });
   app.mount(root);
   await settle();
@@ -94,6 +99,7 @@ async function mount(props: { reading?: boolean; dockSession?: boolean } = {}) {
     row: () => find(root, "workbench")!,
     list: () => find(root, "workbench__list"),
     reader: () => find(root, "workbench__reader"),
+    columns: () => find(root, "workbench__columns"),
     unmount: () => app.unmount(),
   };
 }
@@ -134,6 +140,18 @@ describe("Workbench", () => {
   it("leaves the row alone on a page that docks a panel of its own", async () => {
     const page = await mount({ dockSession: false });
     expect(dockedRow()).toBeNull();
+    page.unmount();
+  });
+
+  // The reader is the query container, so what its width lays out has to be a box inside it.
+  it("stands the reader and its side column in a box inside the reader", async () => {
+    const page = await mount({}, true);
+    const columns = page.columns()!;
+    expect(columns.parent === page.reader()).toBe(true);
+    expect(columns.children.map((child) => child.props["class"]).filter(Boolean)).toEqual([
+      "workbench__main",
+      "workbench__side",
+    ]);
     page.unmount();
   });
 });

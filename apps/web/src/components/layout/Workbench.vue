@@ -51,15 +51,18 @@ onBeforeUnmount(release);
       <div v-if="$slots.foot" class="workbench__foot"><slot name="foot" /></div>
     </div>
     <div v-if="readerShown" :class="['workbench__reader', { 'workbench__reader--split': $slots.side }]">
-      <div
-        class="workbench__main"
-        :role="readerLabel ? 'region' : undefined"
-        :aria-label="readerLabel"
-        :tabindex="readerLabel ? 0 : undefined"
-      >
-        <slot name="reader" />
+      <!-- The columns stand in a box of their own: a container query cannot lay out the container it asks. -->
+      <div class="workbench__columns">
+        <div
+          class="workbench__main"
+          :role="readerLabel ? 'region' : undefined"
+          :aria-label="readerLabel"
+          :tabindex="readerLabel ? 0 : undefined"
+        >
+          <slot name="reader" />
+        </div>
+        <div v-if="$slots.side" class="workbench__side"><slot name="side" /></div>
       </div>
-      <div v-if="$slots.side" class="workbench__side"><slot name="side" /></div>
     </div>
   </div>
 </template>
@@ -153,14 +156,14 @@ onBeforeUnmount(release);
 
 /* The width where a docked UiSidePanel splits too. */
 @container workbench-reader (min-width: 900px) {
-  .workbench__reader--split {
+  .workbench__reader--split > .workbench__columns {
     display: grid;
     grid-template-rows: minmax(0, 1fr);
     grid-template-columns: minmax(0, 800px) clamp(320px, 36%, 520px);
     height: 100%;
   }
 
-  .workbench__reader--split > * {
+  .workbench__reader--split > .workbench__columns > * {
     padding-top: var(--space-4);
     overflow-y: auto;
     overscroll-behavior: contain;
