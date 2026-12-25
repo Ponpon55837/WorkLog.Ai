@@ -69,3 +69,30 @@ describe("REST adjacent Sessions", () => {
     expect((await get(`/api/sessions/${ids[0]}/adjacent?from=2026-01-03&to=2026-01-02`)).status).toBe(400);
   });
 });
+
+describe("REST list filters", () => {
+  it("filters Sessions and their neighbors by verification and refuses an unknown value", async () => {
+    const { get, ids } = await startApi();
+    const passed = await get("/api/sessions?verification=passed");
+    expect(passed.body).toMatchObject({ pageInfo: { total: 3 } });
+    expect((await get("/api/sessions?verification=failed")).body).toMatchObject({ items: [], pageInfo: { total: 0 } });
+    expect((await get("/api/sessions?verification=failed&limit=5")).body).toMatchObject({ items: [] });
+    expect((await get(`/api/sessions/${ids[1]}/adjacent?verification=failed`)).body).toEqual({ outcome: "not_found" });
+    expect((await get(`/api/sessions/${ids[1]}/adjacent?verification=passed`)).body).toMatchObject({ total: 3 });
+    for (const path of [
+      "/api/sessions?verification=success",
+      "/api/sessions?verification=Passed&limit=5",
+      `/api/sessions/${ids[1]}/adjacent?verification=passed,failed`,
+    ])
+      expect((await get(path)).status, path).toBe(400);
+  });
+
+  it("filters Knowledge by the two flags and refuses any value but true", async () => {
+    const { get } = await startApi();
+    for (const flag of ["possiblyStale", "unreported"]) {
+      expect((await get(`/api/knowledge?${flag}=true`)).body).toMatchObject({ outcome: "knowledge", items: [] });
+      for (const value of ["yes", "false", "1"])
+        expect((await get(`/api/knowledge?${flag}=${value}`)).status, `${flag}=${value}`).toBe(400);
+    }
+  });
+});
