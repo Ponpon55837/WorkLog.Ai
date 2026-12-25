@@ -3,7 +3,7 @@ import { keyHints } from "../../composables/useShellKeys";
 import { t, type MessageKey } from "../../i18n";
 
 const hints: Record<(typeof keyHints.value)[number], { keys: string; label: MessageKey }> = {
-  step: { keys: "J K", label: "layout.hintStep" },
+  step: { keys: t("manage.keyStepKeys"), label: "layout.hintStep" },
   read: { keys: "Enter", label: "layout.hintRead" },
   back: { keys: "Esc", label: "layout.hintBack" },
   search: { keys: "/", label: "layout.hintSearch" },
@@ -15,7 +15,7 @@ const hints: Record<(typeof keyHints.value)[number], { keys: string; label: Mess
   <!-- A reminder for sighted keyboard users; each control names its own shortcut to assistive technology. -->
   <div class="shell-key-hints" aria-hidden="true" data-testid="shell-key-hints">
     <span v-for="hint in keyHints" :key="hint" :data-hint="hint">
-      <kbd>{{ hints[hint].keys }}</kbd> {{ t(hints[hint].label) }}
+      {{ hints[hint].keys }} {{ t(hints[hint].label) }}
     </span>
   </div>
 </template>

@@ -38,7 +38,7 @@ function statusOf(section: keyof WorkSummarySections, index: number): NextStepSt
 </script>
 
 <template>
-  <div class="work-summary" data-testid="session-work-summary">
+  <div class="work-summary reader-text" data-testid="session-work-summary">
     <p v-if="!summary" class="work-summary__legacy">{{ t("session.thisSessionHasNoFive") }}</p>
     <template v-for="section in sections" :key="section.key">
       <section v-if="section.shown" class="work-summary__section">
@@ -115,7 +115,6 @@ function statusOf(section: keyof WorkSummarySections, index: number): NextStepSt
 
 .work-summary__note {
   margin: 0 0 var(--space-2);
-  line-height: 1.6;
 }
 
 .work-summary__section ul {
@@ -123,13 +122,11 @@ function statusOf(section: keyof WorkSummarySections, index: number): NextStepSt
   gap: var(--space-1);
   margin: 0;
   padding-left: 20px;
-  line-height: 1.6;
 }
 
 .work-summary__item {
   margin: 0;
   padding: 2px 0 2px 20px;
-  line-height: 1.6;
 }
 
 .work-summary__section h4 {

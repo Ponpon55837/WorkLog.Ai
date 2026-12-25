@@ -270,6 +270,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 /* One plain line above the list, as approved: no box around it. */
 .manage__policy {
   border: 0;
+  padding-inline: var(--space-2);
   background: none;
   color: var(--fg-muted);
 }
@@ -282,7 +283,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 0 var(--space-4);
+  padding: 0 var(--space-2);
 }
 
 .manage__projects h3 {
@@ -302,12 +303,17 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 /* The toolbar starts where it sticks: without this it rides the reader's top padding for the first pixels. */
 .manage__pane {
   margin-top: calc(-1 * var(--space-4));
-  /* For the frame after a resize the reader can be a sliver; nothing in it may widen the page. */
+}
+
+/* For the frame after a resize the reader can be a sliver; nothing under the toolbar may widen the page. The
+   toolbar itself reaches past this column to the reader's edge, so it stays outside the clip. */
+.manage__pane > :deep(:not(.page-toolbar)) {
   overflow-x: clip;
 }
 
 /* The page toolbar sits on the reader's own surface and states its height to sticky headers below it. */
 .manage__pane :deep(.page-toolbar) {
+  margin-bottom: var(--space-3);
   background: var(--bg-surface);
 }
 </style>

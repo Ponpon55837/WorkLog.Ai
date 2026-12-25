@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
-import { PhLink, PhMagnifyingGlass, PhPath } from "@phosphor-icons/vue";
+import { PhLink, PhPath } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import type { ThreadOwedThing, ThreadSummary } from "@work-intelligence/core";
 import Workbench from "../layout/Workbench.vue";
@@ -179,8 +179,6 @@ onBeforeUnmount(() => store.setActive(false));
         <UiTextInput
           v-model="graphSearch"
           type="search"
-          :icon="PhMagnifyingGlass"
-          size="sm"
           :placeholder="t('threads.searchPlaceholder')"
           :label="t('threads.search')"
         />
@@ -267,8 +265,10 @@ onBeforeUnmount(() => store.setActive(false));
         </UiFlash>
         <UiEmptyState v-if="missing" :icon="PhPath" :title="t('threads.gone')" :description="t('threads.noneHint')" />
         <article v-else-if="thread" data-testid="thread">
-          <p class="threads__kicker">{{ range }}</p>
-          <h2 class="threads__heading">{{ thread.startTitle }}</h2>
+          <div class="reader-head">
+            <p class="reader-kicker">{{ range }}</p>
+            <h2 class="reader-title threads__heading">{{ thread.startTitle }}</h2>
+          </div>
           <p class="threads__lead" data-testid="thread-lead">{{ lead }}</p>
           <section
             v-if="owed.length > 0"
@@ -365,7 +365,7 @@ onBeforeUnmount(() => store.setActive(false));
 .threads__row {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) auto;
-  gap: 2px var(--space-3);
+  gap: 0 var(--space-3);
   width: 100%;
   padding: var(--space-3);
   border: 0;
@@ -421,25 +421,15 @@ onBeforeUnmount(() => store.setActive(false));
   font-size: var(--text-sm);
 }
 
-.threads__kicker {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
 /* With the bar over the side column, the text still starts a bar's height down. */
 .threads__reader--split {
-  padding-top: var(--space-8);
-}
-
-.threads__heading {
-  font-weight: 600;
-  font-size: var(--text-2xl);
-  overflow-wrap: anywhere;
+  padding-top: calc(var(--space-12) + var(--space-1));
 }
 
 .threads__lead {
   margin: var(--space-3) 0;
   font-size: var(--text-lg);
+  line-height: 1.8;
   overflow-wrap: anywhere;
 }
 

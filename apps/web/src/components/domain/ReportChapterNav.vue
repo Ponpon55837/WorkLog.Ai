@@ -58,14 +58,13 @@ function move(event: KeyboardEvent): void {
 <style scoped>
 .report-chapters {
   display: grid;
-  gap: 2px;
 }
 
 .report-chapters__item {
   display: flex;
   gap: var(--space-3);
   width: 100%;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-3);
   border: 0;
   border-radius: var(--radius);
   background: none;
@@ -97,6 +96,10 @@ function move(event: KeyboardEvent): void {
 }
 
 .report-chapters__name {
+  font-weight: 500;
+}
+
+.report-chapters__item.is-selected .report-chapters__name {
   font-weight: 600;
 }
 

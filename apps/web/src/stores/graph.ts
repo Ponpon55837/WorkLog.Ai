@@ -25,9 +25,8 @@ function uniqueById<T extends { id: string }>(items: T[]): T[] {
 export const useGraphStore = defineStore("graph", () => {
   const graphActive = ref(false);
   const graphProjectId = ref("");
-  const graphProjectResolved = ref(false);
-  const graphLastProjectId = ref("");
-  const graphAllChosen = ref(false);
+  /** The project last chosen, `""` for every project; undefined until one was chosen. */
+  const graphLastChoice = ref<string>();
   const graphSearch = ref("");
   const selectedGraphNode = ref<GraphNode | null>(null);
   const graphPanelWidth = ref(460);
@@ -41,7 +40,7 @@ export const useGraphStore = defineStore("graph", () => {
 
   const graphQuery = useQuery({
     key: () => [...queryKeys.views.graph, graphProjectId.value || "all", "first"],
-    enabled: () => graphActive.value && graphProjectResolved.value,
+    enabled: () => graphActive.value,
     refetchOnMount: "always",
     query: ({ signal }): Promise<GraphQueryResult> =>
       useApi().client.getGraph(graphRequestOptions(graphProjectId.value), signal),
@@ -130,37 +129,18 @@ export const useGraphStore = defineStore("graph", () => {
     },
   );
 
-  /** The `project` URL value: a project id, `all` for every project, or empty when the URL names neither. */
+  /** The `project` URL value: a project id, `all` once every project was chosen, or empty when none was. */
   const graphProjectParam = computed<string>({
-    get: () => {
-      if (!graphProjectResolved.value) return "";
-      return graphProjectId.value || (graphAllChosen.value ? ALL_PROJECTS_PARAM : "");
-    },
+    get: () => graphProjectId.value || (graphLastChoice.value === "" ? ALL_PROJECTS_PARAM : ""),
     set: (value) => {
-      if (value === ALL_PROJECTS_PARAM) {
-        chooseGraphProject("");
-      } else if (value) {
-        chooseGraphProject(value);
-      } else {
-        graphProjectId.value = "";
-        graphProjectResolved.value = false;
-      }
+      if (value) chooseGraphProject(value === ALL_PROJECTS_PARAM ? "" : value);
+      else graphProjectId.value = "";
     },
   });
 
   function chooseGraphProject(projectId: string): void {
     graphProjectId.value = projectId;
-    graphProjectResolved.value = true;
-    graphAllChosen.value = projectId === "";
-    if (projectId) graphLastProjectId.value = projectId;
-  }
-
-  /** Without a project in the URL: the project chosen last, else the default, unless every project was chosen last. */
-  function resolveDefaultGraphProject(defaultProjectId: string | undefined): void {
-    if (graphProjectResolved.value) return;
-    graphProjectResolved.value = true;
-    if (graphAllChosen.value) return;
-    graphProjectId.value = graphLastProjectId.value || defaultProjectId || "";
+    graphLastChoice.value = projectId;
   }
 
   function setGraphActive(active: boolean): void {
@@ -231,10 +211,9 @@ export const useGraphStore = defineStore("graph", () => {
     graphPath,
     graphPathLoading,
     graphPathError,
-    graphProjectResolved,
+    graphLastChoice,
     graphProjectParam,
     chooseGraphProject,
-    resolveDefaultGraphProject,
     loadGraph,
     loadMoreGraph,
     setGraphActive,

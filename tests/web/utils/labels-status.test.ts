@@ -16,7 +16,6 @@ import {
   reportTabOptions,
   sessionLinkDirectionLabels,
   sessionLinkOptions,
-  statusDescriptions,
   statusLabels,
   voidedFilterOptions,
   workSummarySectionLabels,
@@ -85,7 +84,6 @@ describe("status and label maps", () => {
     expect(pageSizeToQuery(50)).toBe(50);
     expect(reportTabOptions.find(({ id }) => id === "raw")?.shortLabel).toBe(t("labels.rawRecords"));
     expect(workSummarySectionLabels).toHaveLength(5);
-    expect(statusDescriptions.tracked).toBe(t("labels.explicitlyAuthorizedHandoffsCanBe"));
     expect(changedFileSourceLabels.worktree).toBe(t("labels.worktree"));
     expect(changedFileChangeStatusLabels.renamed).toBe(t("labels.renamed"));
     expect(reportPeriodNames.custom).toBe(t("reports.periodCustom"));

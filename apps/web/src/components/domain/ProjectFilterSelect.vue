@@ -14,7 +14,7 @@ const props = withDefaults(
     allLabel?: string;
     scope?: "tracked" | "all";
   }>(),
-  { size: "sm", scope: "tracked" },
+  { size: "md", scope: "tracked" },
 );
 
 const model = defineModel<string>({ default: "" });
@@ -27,5 +27,13 @@ const selectLabel = computed(() => props.label ?? t("common.project"));
 </script>
 
 <template>
-  <UiSelect v-model="model" :options="items" :label="selectLabel" :icon="icon" :size="size" default-value="" />
+  <UiSelect
+    v-model="model"
+    class="project-filter"
+    :options="items"
+    :label="selectLabel"
+    :icon="icon"
+    :size="size"
+    default-value=""
+  />
 </template>

@@ -45,6 +45,15 @@ export const useProjectsStore = defineStore("projects", () => {
     enabled: projectsEnabled,
     query: ({ signal }) => useApi().client.listProjects(signal),
   });
+  /** The project whose own page is open: its recorded work is counted while it is. */
+  const countedProjectId = ref("");
+  // Under the Session list prefix, so whatever adds or removes a Session counts again.
+  const projectSessionsQuery = useQuery({
+    key: () => [...queryKeys.sessions.list, "count", countedProjectId.value],
+    enabled: () => countedProjectId.value !== "",
+    query: ({ signal }) => useApi().client.listSessions({ projectId: countedProjectId.value, pageSize: 1 }, signal),
+  });
+  const projectSessionCount = computed(() => projectSessionsQuery.data.value?.pageInfo.total);
   const projectDeletionAuditsQuery = useQuery({
     key: queryKeys.projects.deletionAudits,
     enabled: deletionAuditsEnabled,
@@ -355,6 +364,8 @@ export const useProjectsStore = defineStore("projects", () => {
   }
 
   return {
+    countedProjectId,
+    projectSessionCount,
     dashboard,
     projects,
     dashboardLoaded,

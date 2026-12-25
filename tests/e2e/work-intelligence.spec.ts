@@ -14,6 +14,7 @@ import { filterSelect } from "./helpers/filter-select.js";
 import { dayNameIn, dayNamePattern, LANGUAGE_NAMES, textIn, tt, ttPattern } from "./helpers/i18n.js";
 import { scrollVirtualListToRow } from "./helpers/virtual-list.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
+import { openOverview } from "./helpers/overview.js";
 
 const projectRoot = process.cwd();
 // Report calendar dates follow the host time zone, like the server computing them.
@@ -990,8 +991,7 @@ test.describe("Work Intelligence browser regression", () => {
     const promoted = decision("Promote this Agent choice into Knowledge.");
     await expect(promoted).toBeVisible();
     await open("Promote this Agent choice into Knowledge.");
-    await reader.getByRole("button", { name: tt("knowledge.more") }).click();
-    await page.getByRole("menuitem", { name: tt("knowledge.turnIntoKnowledge") }).click();
+    await reader.getByRole("button", { name: tt("knowledge.turnIntoKnowledge") }).click();
     const dialog = page.getByRole("dialog", { name: tt("knowledge.turnAgentDecisionIntoKnowledge") });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByLabel(tt("knowledge.title"))).toHaveValue("");
@@ -2421,7 +2421,7 @@ test.describe("Work Intelligence browser regression", () => {
     await page.reload();
     // The checklist is also absent before the answer; the count of tracked projects shows the answer has been drawn.
     // Design change: that count is in the overview, opened from the foot of the list and closed again here.
-    await page.getByRole("button", { name: tt("dashboard.openOverview") }).click();
+    await openOverview(page);
     await expect(
       page.getByText(ttPattern("dashboard.projectsTrackedCount", { trackedProjects: real.trackedProjects })),
     ).toBeVisible();
@@ -2955,24 +2955,11 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(panel.getByText(tt("session.lastUpdated"), { exact: true })).toBeVisible();
   });
 
-  test("starts the work graph on the project with the newest Session", async ({ page, request }) => {
-    const [dashboard, projects] = await Promise.all([
-      request.get("/api/dashboard").then((response) => response.json()),
-      request.get("/api/projects").then((response) => response.json()),
-    ]);
-    const tracked = new Set(
-      (projects as Array<{ id: string; status: string }>)
-        .filter((project) => project.status === "tracked")
-        .map((project) => project.id),
-    );
-    const newest = (dashboard.recentSessions as Array<{ projectId: string }>).find((session) =>
-      tracked.has(session.projectId),
-    )?.projectId;
-    expect(newest).toBeTruthy();
-
+  test("starts the work graph on all projects", async ({ page }) => {
     await page.goto("/graph");
-    await expect(page).toHaveURL(new RegExp(`/graph\\?project=${newest}$`));
     await expect(page.getByTestId("thread-list")).toBeVisible();
+    await expect(page.locator(".project-filter")).toContainText(tt("common.allProjects"));
+    await expect(page).toHaveURL(/\/graph$/);
   });
 
   test("keeps the project chosen on the work graph after leaving the page and coming back", async ({ page }) => {
@@ -3825,16 +3812,17 @@ test.describe("Work Intelligence browser regression", () => {
     await postJson(request, "/api/projects", { name: "Consent Fixture", rootPath: `${projectRoot}/e2e` });
     await page.goto("/projects");
     await openProject(page, "Consent Fixture");
-    const status = page.getByLabel(tt("projects.updateTheTrackingStatusOf", { name: "Consent Fixture" }));
-    await expect(status).toHaveValue("unregistered");
-    await status.selectOption("tracked");
+    const status = page.getByRole("radiogroup", {
+      name: tt("projects.updateTheTrackingStatusOf", { name: "Consent Fixture" }),
+    });
+    const unregistered = status.getByRole("radio", { name: tt("manage.recordUnregistered") });
+    await expect(unregistered).toBeChecked();
+    await status.getByRole("radio", { name: tt("manage.recordOn") }).click();
     const consent = page.getByRole("dialog", { name: ttPattern("projects.switchToTracked") });
     await expect(consent).toBeVisible();
     await consent.getByRole("button", { name: tt("common.cancel") }).click();
     await expect(consent).toBeHidden();
-    await expect(page.getByLabel(tt("projects.updateTheTrackingStatusOf", { name: "Consent Fixture" }))).toHaveValue(
-      "unregistered",
-    );
+    await expect(unregistered).toBeChecked();
   });
 
   test("requires the exact project name and reports the pre-deletion backup", async ({ page, request }) => {
@@ -4863,7 +4851,8 @@ test.describe("in English", () => {
   test.use({ locale: "en-US" });
 
   test("fades a segmented control's edge only while more choices lie in that direction", async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 800 });
+    // The period labels are fitted into a 375px phone, so the overflow needs a narrower window than that.
+    await page.setViewportSize({ width: 300, height: 800 });
     await page.goto("/reports");
     const choices = page.getByRole("radiogroup", { name: textIn("en-US", "reports.chooseReportPeriod") });
     const control = page.locator(".ui-segmented").filter({ has: choices });
