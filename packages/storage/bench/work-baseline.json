@@ -193,6 +193,14 @@
       },
       "issue": "#659",
       "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
+    },
+    {
+      "to": {
+        "fixture": "95eb9fba0010f3fa638e1f3c811864ad",
+        "sessions": 5000
+      },
+      "issue": "#659",
+      "reason": "the Session detail answers a status for each next step: one execution when the Session has next steps; new case for it"
     }
   ],
   "getContext (large report source request)": [
@@ -1133,6 +1141,13 @@
       },
       "issue": "#659",
       "reason": "the possibly-stale judgement goes through the per-item cache, which reads the data revision once before it answers: executions +1 where there is Knowledge to judge, fewer where the list is empty"
+    },
+    {
+      "to": {
+        "result": "83f8971c1781ccd8157a7a7c5f73a642"
+      },
+      "issue": "#659",
+      "reason": "the Session detail answers a status for each next step: one execution when the Session has next steps; new case for it"
     }
   ],
   "getSessionDetailForAgent (full + revision, 200 nodes)": [
@@ -8331,6 +8346,21 @@
       },
       "issue": "#659",
       "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
+    }
+  ],
+  "getSessionDetail (next steps)": [
+    {
+      "to": {
+        "executions": 12,
+        "rows": 6,
+        "bytes": 1347,
+        "vmSteps": 301,
+        "changes": 0,
+        "appliesToUnits": 0,
+        "result": "4b14730ea475235165278abe4d0cf957"
+      },
+      "issue": "#659",
+      "reason": "the Session detail answers a status for each next step: one execution when the Session has next steps; new case for it"
     }
   ]
 }

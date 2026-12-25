@@ -1513,6 +1513,7 @@ try {
     connection.exec(`VACUUM INTO '${threadPath.replaceAll("'", "''")}'`),
   );
   let threadLatest;
+  let withNextSteps;
   withBenchConnection(threadPath, (connection) => {
     const ids = connection
       .prepare(
@@ -1531,6 +1532,16 @@ try {
     });
     connection.exec("COMMIT");
     threadLatest = ids[0];
+    // The seeded items have no next steps in their Session's summary: one Session gets those of its own items.
+    const { id, steps } = connection
+      .prepare(
+        `SELECT source_session_id AS id, json_group_array(text ORDER BY position) AS steps
+         FROM outstanding_items GROUP BY source_session_id ORDER BY COUNT(*) DESC, source_session_id LIMIT 1`,
+      )
+      .get();
+    const summary = { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: JSON.parse(steps) };
+    connection.prepare("UPDATE sessions SET work_summary_json = ? WHERE id = ?").run(JSON.stringify(summary), id);
+    withNextSteps = String(id);
   });
   const threadStore = openStore(threadPath);
   let threadFold;
@@ -2101,6 +2112,11 @@ try {
       const result = read(memberCursor);
       if (result.outcome !== "hotspot_sessions" || result.items.length !== 20)
         throw new Error("The second page of the busiest file must be full.");
+      return result;
+    },
+    "getSessionDetail (next steps)": () => {
+      const result = threadStore.getSessionDetail(withNextSteps);
+      if (!result?.nextStepStatuses?.length) throw new Error("The Session must answer a status for its next steps.");
       return result;
     },
     "listSessionsPage (verification)": () => {
