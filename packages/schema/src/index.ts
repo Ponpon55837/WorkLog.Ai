@@ -844,6 +844,24 @@ export const sessionsCursorQuerySchema = z
   })
   .superRefine(checkCalendarRange(CALENDAR_RANGE_RULES.open));
 
+export const threadListQuerySchema = z.object({
+  q: z.string().trim().max(500).optional(),
+  projectId: z.string().trim().min(1).max(200).optional(),
+  cursor: cursorSchema.optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+});
+
+export const threadOwedQuerySchema = z.object({
+  sessionId: z.string().trim().min(1).max(200),
+  cursor: cursorSchema.optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+});
+
+export const threadSegmentQuerySchema = threadOwedQuerySchema.extend({
+  after: z.string().trim().min(1).max(200),
+  before: z.string().trim().min(1).max(200),
+});
+
 const projectRootSchema = z.string().trim().min(1).max(1_000);
 const projectIdSchema = z.string().trim().min(1).max(200);
 /** The value of each project key, for a read that was given the form its operation does not declare. */

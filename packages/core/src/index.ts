@@ -745,6 +745,93 @@ export type SessionLinkPageResult =
   | { outcome: "not_found"; sessionId: string }
   | { outcome: "invalid_cursor"; reason: string };
 
+/** Where a Session's Git facts were observed: the main checkout, a linked worktree by its name, or nothing recorded. */
+export type ThreadWorkspace = { kind: "main" } | { kind: "worktree"; name: string } | { kind: "unrecorded" };
+
+/** 0 first and latest, 1 still owes something, 2 overturned a decision, 3 continued twice, 4 left Knowledge, 9 other. */
+export type ThreadLayer = 0 | 1 | 2 | 3 | 4 | 9;
+
+export interface ThreadSessionRef {
+  sessionId: string;
+  title: string;
+}
+
+export interface ThreadMember extends ThreadSessionRef {
+  completedAt: string;
+  projectId: string;
+  projectName: string;
+  verificationStatus: ReportVerificationStatus;
+  layer: ThreadLayer;
+  openItemCount: number;
+  pendingDecisionCount: number;
+  rejectedDecisionCount: number;
+  continuedByCount: number;
+  knowledgeCount: number;
+  workspace: ThreadWorkspace;
+  /** The other Sessions this one continues, besides the one the thread follows. */
+  alsoContinues: ThreadSessionRef[];
+}
+
+/** Members between two shown ones that are not listed. */
+export interface ThreadFold {
+  afterSessionId: string;
+  beforeSessionId: string;
+  count: number;
+  owedCount: number;
+  /** Members whose verification failed or that hold an overturned decision. */
+  setbackCount: number;
+  lastAt: string;
+  allSmooth: boolean;
+}
+
+export type ThreadRow = ({ kind: "session" } & ThreadMember) | ({ kind: "fold" } & ThreadFold);
+
+export interface ThreadOwedThing extends ThreadSessionRef {
+  completedAt: string;
+  kind: "verification" | "decision" | "outstanding";
+  /** The verification status, or the decision's or the item's text. */
+  text: string;
+}
+
+/** Counts of a thread; with `atLeast` it was longer than one request reads, and every count is a lower bound. */
+export interface ThreadSummary {
+  startSessionId: string;
+  startTitle: string;
+  latestSessionId: string;
+  latestTitle: string;
+  latestAt: string;
+  projectId: string;
+  projectName: string;
+  sessionCount: number;
+  voidedCount: number;
+  owedCount: number;
+  atLeast: boolean;
+}
+
+export type ThreadListResult =
+  ({ outcome: "threads_page" } & Page<ThreadSummary>) | { outcome: "invalid_cursor"; reason: string };
+
+export type ThreadResult =
+  | {
+      outcome: "thread";
+      sessionId: string;
+      thread: ThreadSummary & { rows: ThreadRow[] };
+      /** The first page of what the thread still owes, whatever the rows show. */
+      owed: Page<ThreadOwedThing>;
+    }
+  | { outcome: "no_thread"; sessionId: string }
+  | { outcome: "not_found"; sessionId: string };
+
+export type ThreadOwedPageResult =
+  | ({ outcome: "thread_owed_page"; sessionId: string; total: number; atLeast: boolean } & Page<ThreadOwedThing>)
+  | { outcome: "not_found"; sessionId: string }
+  | { outcome: "invalid_cursor"; reason: string };
+
+export type ThreadSegmentPageResult =
+  | ({ outcome: "thread_segment_page"; sessionId: string; atLeast: boolean } & Page<ThreadMember>)
+  | { outcome: "not_found"; sessionId: string }
+  | { outcome: "invalid_cursor"; reason: string };
+
 export interface LinkSessionsInput {
   sessionId: string;
   relatedSessionId: string;

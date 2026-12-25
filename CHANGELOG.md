@@ -6,6 +6,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Added
 
+- REST reads for work threads: the Sessions joined by "continues" links, as a list, as one timeline of at most 23 rows, and page by page for what a thread still owes and for its folded parts. / 新增脈絡的 REST 讀取：用「接續」串起的記錄，可取清單、最多 23 列的單條時間線，並分頁讀取還欠的事與收起的段。
 - The report page shows the applied evidence filters on every tab, and the export menu and the report preview say when the source evidence is filtered and how many items are listed, with a button to clear the filters and prepare the preview again (#631). A filtered Markdown export states it under its source evidence, and the JSON carries `evidenceFilter`.
 - The dialog that voids a Session first says which Knowledge pages need a check and which reports will mark a voided source, with links to them (#571). It only informs: the void does not wait for it.
 - Each project row in the web app opens a Git source dialog (#706): choose the Git checkout that contains a project folder, see where the project sits inside it, clear that choice, or follow the repository's other worktrees. The row says which of these is in effect, and a Session says where its commit and branch were observed only when a checkout recorded them.

@@ -1,3 +1,4 @@
+import { readThread, readThreadOwed, readThreadSegment, readThreads } from "./session-threads.js";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { relative } from "node:path";
@@ -58,6 +59,10 @@ import type {
   LinkSessionsInput,
   LinkSessionsResult,
   SessionLinkPageResult,
+  ThreadListResult,
+  ThreadOwedPageResult,
+  ThreadResult,
+  ThreadSegmentPageResult,
   SessionLinkRelation,
   SetEvidenceVoidInput,
   SetEvidenceVoidResult,
@@ -1944,6 +1949,31 @@ export class WorkIntelligenceStore {
 
   public listSessionLinks(input: { sessionId: string; cursor?: string; limit?: number }): SessionLinkPageResult {
     return this.sessionRecords.listSessionLinks(input);
+  }
+
+  /** The threads of `continues` links, newest latest member first. */
+  public listThreads(
+    input: { projectId?: string; q?: string; cursor?: string; limit?: number } = {},
+  ): ThreadListResult {
+    return readThreads(this.db, input);
+  }
+
+  public getThread(sessionId: string): ThreadResult {
+    return readThread(this.db, sessionId);
+  }
+
+  public listThreadOwed(input: { sessionId: string; cursor?: string; limit?: number }): ThreadOwedPageResult {
+    return readThreadOwed(this.db, input);
+  }
+
+  public listThreadSegment(input: {
+    sessionId: string;
+    after: string;
+    before: string;
+    cursor?: string;
+    limit?: number;
+  }): ThreadSegmentPageResult {
+    return readThreadSegment(this.db, input);
   }
 
   private hasConfirmedChangedFilesForSession(sessionId: string): boolean {
