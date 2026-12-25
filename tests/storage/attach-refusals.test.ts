@@ -1,4 +1,4 @@
-// An attach, void or restore writes nothing for a voided Session or a project that is no longer tracked,
+// An attach, void, restore or correction writes nothing for a voided Session or a project that is no longer tracked,
 // read in the transaction that would write.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { machine, type Machine } from "../helpers/two-machine-evidence.js";
@@ -48,6 +48,10 @@ const voidEvidence = ({ m, evidenceId }: World) => {
 const ATTACHES: Record<string, (w: World) => () => { outcome: string; cause?: string }> = {
   "new evidence": (w) => () => w.m.store.attachEvidence({ ...w.request, reference: "vitest:other" }),
   "the same evidence": (w) => () => w.m.store.attachEvidence(w.request),
+  "a correction": (w) => {
+    const correctsVoidedAt = voidEvidence(w);
+    return () => w.m.store.attachEvidence({ ...w.request, summary: "2 failed", correctsVoidedAt });
+  },
   "a new diagram": (w) => () =>
     w.m.store.attachDiagram({ ...diagram, sessionId: w.sessionId, idempotencyKey: "second" }),
   "the same diagram": (w) => () =>

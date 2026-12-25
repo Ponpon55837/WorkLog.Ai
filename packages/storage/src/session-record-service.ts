@@ -14,6 +14,7 @@ import type {
   PrivateSelection,
   PrivateSelectionField,
   PrivateSelectionRejectedResult,
+  EvidenceRecord,
   RedactionSummary,
   SaveSessionEditsInput,
   SaveSessionEditsResult,
@@ -45,7 +46,7 @@ import type {
   WorkSessionRecord,
 } from "@work-intelligence/core";
 import { readSessionLinks } from "./session-links.js";
-import { deleteLocalFacts, insertEvent, serverFact } from "./server-facts.js";
+import { deleteLocalFacts, EVIDENCE_SUMMARY_FIELD, insertEvent, serverFact } from "./server-facts.js";
 import { isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import {
   normalizeChangedFileChanges,
@@ -1852,6 +1853,54 @@ export class SessionRecordService {
         redactions: reasonResult.redactions,
       };
     });
+  }
+
+  /**
+   * The same observation, told right: the record keeps its id and reference, and a note of its Session keeps the text it
+   * had and why that was voided. The caller holds the write lock and has checked the project.
+   */
+  public correctVoidedEvidence(current: EvidenceRow, summary: string, redactions: RedactionSummary): EvidenceRecord {
+    const sessionId = current.session_id;
+    // The row, its audit record and its note take the time of this version; the work was written now.
+    const now = nowIso();
+    const row = this.db
+      .prepare(
+        `UPDATE evidence SET summary = @summary, voided_at = NULL, void_reason = NULL,
+           state_changed_at = ${advancedAtSql("evidence", "@now")} WHERE id = @id RETURNING *`,
+      )
+      .get({ now, summary, id: current.id }) as unknown as EvidenceRow & {
+      state_changed_at: string;
+    };
+    const occurredAt = row.state_changed_at;
+    this.insertVoidAudit("evidence", row.id, sessionId, row.project_id, false, undefined, occurredAt);
+    // As for a title: the summary of the note names no text, so a report never quotes the voided one.
+    const details = redactStoredValue(
+      {
+        field: EVIDENCE_SUMMARY_FIELD,
+        evidenceId: row.id,
+        previous: current.summary,
+        next: row.summary,
+        voidReason: current.void_reason,
+      },
+      storedShape("work_events", "details_json"),
+    );
+    insertEvent(
+      this.db,
+      sessionId,
+      serverFact({
+        type: "note",
+        summary: "證據摘要已更正。",
+        details: details.value as Record<string, unknown>,
+        occurredAt,
+      }),
+      occurredAt,
+    );
+    this.db
+      .prepare("UPDATE sessions SET redaction_count = redaction_count + ? WHERE id = ?")
+      .run(redactions.total + details.redactions.total, sessionId);
+    this.touchSession(sessionId, now, { content: false });
+    this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(now, row.project_id);
+    return toEvidence(row);
   }
 
   private insertVoidAudit(

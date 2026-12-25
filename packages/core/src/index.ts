@@ -982,6 +982,8 @@ export interface AttachEvidenceInput {
   kind: string;
   reference: string;
   summary?: string;
+  /** Corrects the voided record of this reference: the `voided.at` the caller read. */
+  correctsVoidedAt?: string;
 }
 
 export interface AttachedEvidenceResult {
