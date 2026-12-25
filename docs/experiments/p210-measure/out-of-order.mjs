@@ -80,6 +80,11 @@ while (!projector.isProjectionCurrent(db, projection)) {
 }
 if (strategy === "sorted" && driver === "reader") throw new Error("catchUpForRead does nothing in a transaction");
 db.exec("INSERT INTO search_fts (search_fts, rank) VALUES ('integrity-check', 0)");
+const searches = Array.from({ length: 40 }, (_, index) => {
+  const started = performance.now();
+  store.search(index % 2 ? "quarterly renderer" : "billing sync template");
+  return performance.now() - started;
+});
 const describe = (key) => {
   const times = slices.map((slice) => slice[key]);
   const over100 = times.filter((ms) => ms > 100).length;
@@ -88,7 +93,8 @@ const describe = (key) => {
 console.log(
   JSON.stringify({
     cores: CORES, tier, strategy, order, driver, changed: written.length, slices: slices.length, holdMs: describe("hold"), waitMs: describe("ms"),
-    totalMs: round(slices.reduce((sum, { ms }) => sum + ms, 0), 0), segmentsBefore: before, segmentsMax: Math.max(...slices.map((s) => s.segments)),
+    totalMs: round(slices.reduce((sum, { ms }) => sum + ms, 0), 0), searchMs: { median: round(median(searches)), max: round(Math.max(...searches)) },
+    segmentsBefore: before, segmentsMax: Math.max(...slices.map((s) => s.segments)),
     segmentsAfter: previous, maxSegmentRise: Math.max(...slices.map((s) => s.delta)),
     ...(process.env.EACH ? { each: slices.map((s) => [round(s.hold), round(s.checkpoint), s.units, s.segments]) } : {}),
   }),
