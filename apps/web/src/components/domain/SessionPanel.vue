@@ -14,6 +14,7 @@ import UiSidePanel from "../ui/UiSidePanel.vue";
 import SessionAgentReads from "./SessionAgentReads.vue";
 import SessionPanelActivity from "./SessionPanelActivity.vue";
 import SessionPanelHeader from "./SessionPanelHeader.vue";
+import SessionPanelSide from "./SessionPanelSide.vue";
 import SessionPanelSummary from "./SessionPanelSummary.vue";
 import { t } from "../../i18n";
 
@@ -81,10 +82,13 @@ watch(
   () => session.value?.id,
   async () => {
     await nextTick();
-    body.value?.closest(".ui-side-panel__body")?.scrollTo({ top: 0 });
+    const panel = body.value?.closest<HTMLElement>(".ui-side-panel");
+    // The text and the column beside it scroll on their own, or together where the panel is narrow.
+    panel
+      ?.querySelectorAll(".ui-side-panel__content, .ui-side-panel__body, .ui-side-panel__side")
+      .forEach((column) => column.scrollTo({ top: 0 }));
     // The panel stays open while one Session replaces another; focus left on a control that went away must stay inside,
     // or Esc and the Tab trap no longer reach the panel.
-    const panel = body.value?.closest<HTMLElement>(".ui-side-panel");
     // Docked, focus may be on the list, which it has every right to be.
     const lost = dock.value ? document.activeElement === document.body : !panel?.contains(document.activeElement);
     if (panel && lost && !previewing.value) panel.focus();
@@ -141,15 +145,15 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         @restore-record="restoreRecord"
         @delete-record="deleteVoidedSession"
       />
-      <SessionPanelActivity
-        :detail="selectedDetail"
-        @void-record="openVoidDialog"
-        @restore-record="restoreRecord"
-        @add-link="openLinkDialog"
-        @remove-link="removeLink"
-      />
+      <SessionPanelActivity :detail="selectedDetail" @void-record="openVoidDialog" @restore-record="restoreRecord" />
       <SessionAgentReads />
     </div>
+
+    <template v-if="selectedDetail && session" #side>
+      <div @pointerdown="commitPreview" @focusin="commitPreview">
+        <SessionPanelSide :detail="selectedDetail" @add-link="openLinkDialog" @remove-link="removeLink" />
+      </div>
+    </template>
 
     <template #footer>
       <div class="session-panel__footer">
