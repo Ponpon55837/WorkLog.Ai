@@ -38,25 +38,31 @@ test("risks, evidence, the download and the preview follow the language picked o
   const panel = page.getByRole("tabpanel");
   await page.goto(`/reports/evidence?project=${project.id}`);
   // Design change: the page names the generated kinds of evidence itself.
-  await expect(panel).toContainText(textIn("zh-TW", "reports.changedFiles"));
+  await expect(panel).toContainText(textIn("zh-TW", "reports.changedFilesCount", { count: 1 }));
   await expect(panel).not.toContainText("1 file change recorded");
   // A search gives the evidence its own request, which the screen keeps apart from the report's.
   const searched = page.waitForResponse((response) => response.url().includes("evidenceQuery=alpha"));
   await page.getByPlaceholder(textIn("zh-TW", "reports.searchSessionsSourcesOrEvidence")).fill("alpha");
   await searched;
-  await expect(panel).toContainText(textIn("zh-TW", "reports.changedFiles"));
+  await expect(panel).toContainText(textIn("zh-TW", "reports.changedFilesCount", { count: 1 }));
 
   // The language is switched from the command palette: the title bar menu this used is gone (red at c23f6a2).
+  const reread = page.waitForResponse(
+    (response) => response.url().includes("/api/reports?") && response.url().includes("locale=en-US"),
+  );
   await page.keyboard.press("Control+k");
   await page
     .getByRole("option", { name: textIn("zh-TW", "palette.language", { language: LANGUAGE_NAMES["en-US"] }) })
     .click();
-  await expect(panel).toContainText("1 file change recorded");
+  await reread;
+  // Design change: the generated kinds are worded by the page, so the re-read is seen in the request above.
+  await expect(panel).toContainText("1 file changed");
 
   await page.locator("#report-tab-risks").click();
   // Design change: a change that did not pass is listed under its own heading, with the result.
   await expect(panel).toContainText(textIn("en-US", "reports.notFullyVerified"));
-  await expect(panel).toContainText("Failed");
+  await expect(panel.getByRole("img", { name: "Failed", exact: true })).toBeVisible();
+  await expect(panel).toContainText(textIn("en-US", "reports.failedWithoutReason"));
 
   const pending = page.waitForEvent("download");
   await page.getByRole("button", { name: textIn("en-US", "common.export"), exact: true }).click();

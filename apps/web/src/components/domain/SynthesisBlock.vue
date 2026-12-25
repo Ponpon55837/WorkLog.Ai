@@ -20,17 +20,14 @@ function isInsufficient(detail: string): boolean {
 
 <template>
   <section class="synthesis-block">
-    <!-- A section of one block is headed by that block; its category is then only the header of the menu. -->
-    <div class="synthesis-block__head">
-      <h3>{{ blocks.length === 1 ? blocks[0]!.title : title }}</h3>
-      <span v-if="hint" class="synthesis-block__hint">{{ hint }}</span>
-      <slot v-if="blocks.length === 1" name="labels" :block="blocks[0]!" />
-      <span class="synthesis-block__actions"><slot name="actions" /></span>
-    </div>
+    <!-- Each block is headed by what the Agent called it; the category is only the name of the menu, and stands in
+         where a block has no heading of its own. -->
     <div v-for="(block, index) in blocks" :key="block.ordinal ?? index" class="synthesis-block__item">
-      <div v-if="blocks.length > 1" class="synthesis-block__title">
-        <h4>{{ block.title }}</h4>
+      <div class="synthesis-block__head">
+        <h3>{{ block.title || title }}</h3>
+        <span v-if="hint && index === 0" class="synthesis-block__hint">{{ hint }}</span>
         <slot name="labels" :block="block" />
+        <span v-if="index === 0" class="synthesis-block__actions"><slot name="actions" /></span>
       </div>
       <slot name="block-notices" :block="block" />
       <p :class="['synthesis-block__detail', { 'is-insufficient': isInsufficient(block.detail) }]">
@@ -73,8 +70,7 @@ function isInsufficient(detail: string): boolean {
   min-width: 0;
 }
 
-.synthesis-block__head,
-.synthesis-block__title {
+.synthesis-block__head {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -91,12 +87,6 @@ function isInsufficient(detail: string): boolean {
 .synthesis-block h3 {
   margin: 0;
   font-size: var(--text-lg);
-  font-weight: 600;
-}
-
-.synthesis-block h4 {
-  margin: 0;
-  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -122,6 +112,17 @@ function isInsufficient(detail: string): boolean {
 
 .synthesis-block__detail.is-insufficient {
   color: var(--attention);
+}
+
+/* The sources are a footnote of the text above: small, muted and close to it. */
+.synthesis-block__sources :deep(summary) {
+  padding-block: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.synthesis-block__sources :deep(.ui-disclosure__title) {
+  font-weight: 400;
 }
 
 .synthesis-block__sources ul {
@@ -155,7 +156,7 @@ function isInsufficient(detail: string): boolean {
 }
 
 .tone-success {
-  color: var(--success);
+  color: var(--fg);
 }
 .tone-danger {
   color: var(--danger);

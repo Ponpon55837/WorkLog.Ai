@@ -5,6 +5,8 @@ import { t, type MessageKey } from "../i18n";
 export interface ReportBucket {
   key: string;
   label: string;
+  /** The first day of the bucket. */
+  date: string;
   sessions: number;
   events: number;
 }
@@ -93,7 +95,15 @@ export function buildReportBuckets(report: Pick<WorkReport, "period" | "trends" 
   const buckets = new Map<string, ReportBucket & { first: string; last: string }>();
   for (const point of report.trends) {
     const key = bucketKey(mode, point.date);
-    const bucket = buckets.get(key) ?? { key, label: "", sessions: 0, events: 0, first: point.date, last: point.date };
+    const bucket = buckets.get(key) ?? {
+      key,
+      label: "",
+      date: point.date,
+      sessions: 0,
+      events: 0,
+      first: point.date,
+      last: point.date,
+    };
     bucket.sessions += point.sessions;
     bucket.events += point.events;
     bucket.last = point.date;
@@ -114,7 +124,7 @@ export function buildReportBuckets(report: Pick<WorkReport, "period" | "trends" 
         value2: Number(last.slice(5, 7)),
       }),
     };
-    return { ...bucket, label: labels[mode] };
+    return { ...bucket, date: first, label: labels[mode] };
   });
 }
 

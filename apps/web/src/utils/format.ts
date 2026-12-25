@@ -53,19 +53,6 @@ export function formatClock(value: string): string {
   );
 }
 
-/** "Today 03:00", "Yesterday 03:00", then the date: how the management pages name a recent moment. */
-export function formatDayTime(value: string, now = new Date()): string {
-  const date = new Date(value);
-  const clock = formatClock(value);
-  const day = (moment: Date) => new Date(moment.getFullYear(), moment.getMonth(), moment.getDate()).getTime();
-  const daysAgo = Math.round((day(now) - day(date)) / 86_400_000);
-  if (daysAgo === 0) return `${t("common.today")} ${clock}`;
-  if (daysAgo === 1) return `${t("common.yesterday")} ${clock}`;
-  const parts = { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
-  const dayName = t(parts.year === now.getFullYear() ? "common.monthDay" : "common.yearMonthDay", parts);
-  return `${dayName} ${clock}`;
-}
-
 /**
  * When something on Today happened, as a day rather than "6 hours ago". In a list today's entry shows its time alone,
  * the day being today; elsewhere (`named`) the time comes with the word.
@@ -129,16 +116,26 @@ export function formatDateRangeText(range: { from: string; to: string }): string
   return range.from === range.to ? format(range.from) : `${format(range.from || "…")} – ${format(range.to || "…")}`;
 }
 
-/** "12月21日至12月27日"; the year is written only when it is not this one. */
+/** "Today 03:00", "Yesterday 03:00", then the date: how the management pages name a recent moment. */
+export function formatDayTime(value: string, now = new Date()): string {
+  const date = new Date(value);
+  const clock = formatClock(value);
+  const day = (moment: Date) => new Date(moment.getFullYear(), moment.getMonth(), moment.getDate()).getTime();
+  const daysAgo = Math.round((day(now) - day(date)) / 86_400_000);
+  if (daysAgo === 0) return `${t("common.today")} ${clock}`;
+  if (daysAgo === 1) return `${t("common.yesterday")} ${clock}`;
+  return `${formatPeriodDay(date, now)} ${clock}`;
+}
+
+/** "12 月 23 日"; the year is written only when it is not this one. */
+function formatPeriodDay(date: Date, now: Date): string {
+  const parts = { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
+  return t(parts.year === now.getFullYear() ? "common.monthDay" : "common.yearMonthDay", parts);
+}
+
+/** "12 月 21 日至 12 月 27 日"; the year is written only when it is not this one. */
 export function formatPeriodRange(range: { from: string; to: string }, now = new Date()): string {
-  const day = (value: string) => {
-    const date = localDate(value);
-    return new Intl.DateTimeFormat(intlLocale(), {
-      ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-      month: "long",
-      day: "numeric",
-    }).format(date);
-  };
+  const day = (value: string) => formatPeriodDay(localDate(value), now);
   return range.from === range.to
     ? day(range.from)
     : t("reports.rangeText", { from: day(range.from), to: day(range.to) });

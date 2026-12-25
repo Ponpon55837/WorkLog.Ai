@@ -336,6 +336,11 @@ function versionMeta(version: ReportSummary): string {
   margin-top: calc(-1 * var(--space-2));
 }
 
+/* The three folds over the report stand together. */
+.synthesis > [data-testid="report-synthesis-history"] {
+  margin-bottom: calc(-1 * var(--space-3));
+}
+
 .synthesis__regenerate {
   display: grid;
   gap: var(--space-2);

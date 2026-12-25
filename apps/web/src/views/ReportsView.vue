@@ -63,6 +63,8 @@ const {
   nextPeriodBlocked,
   shiftPeriod,
   openDay,
+  openPeriod,
+  openRange,
   reportEvidenceQuery,
   reportComparisons,
   reportSessionLoading,
@@ -318,6 +320,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
             :report-comparisons="reportComparisons"
             @open="openSession"
             @show-all="selectChapter('raw')"
+            @open-bucket="(period, date) => openPeriod({ period, date })"
             ><template #notices><ReportTruncationNotice :report="report" /></template
           ></ReportOverviewPanel>
           <ReportWorkPanel
@@ -326,7 +329,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
             @open="openSession"
             @open-report-session="openReportSession"
           />
-          <ReportTrendPanel v-else-if="tab === 'trend'" :report="report" @open-day="openDay" />
+          <ReportTrendPanel v-else-if="tab === 'trend'" :report="report" @open-day="openDay" @open-period="openRange" />
           <ReportRisksPanel v-else-if="tab === 'risks'" :report="report" @open-report-session="openReportSession" />
           <ReportRawRecordsPanel
             v-else-if="tab === 'raw'"

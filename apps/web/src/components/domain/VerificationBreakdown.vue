@@ -66,6 +66,13 @@ const summary = computed(() =>
     .join(" · "),
 );
 
+/** How the legend and the report's bar mark a result: by shape and shade, never by a passing color. */
+function mark(segment: { tone: string; partial?: boolean }): string {
+  if (segment.partial) return "partial";
+  if (segment.tone === verificationStatus.failed.tone) return "failed";
+  return segment.tone === verificationStatus.passed.tone ? "passed" : "none";
+}
+
 /** The legend says which check a result is about; the bar's own label keeps the status words. */
 function legendName(label: string): string {
   if (label === verificationStatus.passed.label) return t("reports.groupPassed");
@@ -74,10 +81,20 @@ function legendName(label: string): string {
 </script>
 
 <template>
-  <UiMeter :segments="segments" :label="meterLabel" />
+  <div v-if="legend" class="verification-breakdown__split" role="img" :aria-label="meterLabel">
+    <template v-for="segment in segments" :key="segment.label">
+      <i
+        v-if="segment.value > 0"
+        :class="['verify-mark', `verify-mark--${mark(segment)}`]"
+        :style="{ flex: segment.value }"
+        :title="`${segment.label} ${segment.value}`"
+      ></i>
+    </template>
+  </div>
+  <UiMeter v-else :segments="segments" :label="meterLabel" />
   <ul v-if="legend" class="verification-breakdown__legend">
     <li v-for="segment in segments.filter((item) => item.value > 0)" :key="segment.label">
-      <i :class="`tone-${segment.tone}`" aria-hidden="true"></i>
+      <i :class="['verify-mark', `verify-mark--${mark(segment)}`]" aria-hidden="true"></i>
       <RouterLink
         v-if="'partial' in segment && partialList"
         :to="partialList"
@@ -123,20 +140,14 @@ function legendName(label: string): string {
 }
 
 .verification-breakdown__legend i {
-  width: 10px;
-  height: 10px;
-  border-radius: var(--radius-xs);
-  background: var(--fg-muted);
+  width: 12px;
+  height: 12px;
 }
 
-.verification-breakdown__legend i.tone-success {
-  background: var(--success);
-}
-.verification-breakdown__legend i.tone-danger {
-  background: var(--danger);
-}
-.verification-breakdown__legend i.tone-attention {
-  background: var(--attention);
+.verification-breakdown__split {
+  display: flex;
+  gap: 2px;
+  height: 12px;
 }
 
 .verification-breakdown__foot {

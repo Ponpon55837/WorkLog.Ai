@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import type { WorkReport } from "@work-intelligence/core";
+import { computed, onBeforeUnmount, onMounted } from "vue";
+import { storeToRefs } from "pinia";
+import { PhCheck, PhXCircle } from "@phosphor-icons/vue";
+import type { SessionDecisionRecord, WorkReport, WorkSessionRecord } from "@work-intelligence/core";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiStack from "../ui/UiStack.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
+import { useRowLimit } from "../../composables/useRowLimit";
+import { DECIDED_DECISION_LIMIT, useReportsStore } from "../../stores/reports";
 import { formatDate, formatRelative } from "../../utils/format";
-import { insightKindLabels } from "../../utils/labels";
+import { reportReminder } from "../../utils/report-reminders";
 import { sessionVerificationVisual, verificationStatus } from "../../utils/status";
 import ReportSection from "./ReportSection.vue";
 import { t } from "../../i18n";
@@ -17,6 +21,11 @@ const { report } = defineProps<{ report: WorkReport }>();
 const emit = defineEmits<{
   "open-report-session": [sessionId: string | undefined];
 }>();
+const reportsStore = useReportsStore();
+const { reportDecisionRecords } = storeToRefs(reportsStore);
+const { limit, more } = useRowLimit();
+
+const sessionsById = computed(() => new Map(report.sessions.map((session) => [session.id, session])));
 
 /** The period's Sessions that changed files and did not verify all of it. */
 const unverified = computed(() =>
@@ -28,12 +37,38 @@ const unverified = computed(() =>
 );
 
 /** The other risks: a verification one that only repeats the list above is left out. */
-const recordGaps = computed(() => {
+const reminders = computed(() => {
   const listed = new Set(unverified.value.map(({ session }) => session.id));
-  return report.risks.filter(
-    (risk) => risk.kind !== "verification" || risk.sourceSessionIds.some((id) => !listed.has(id)),
-  );
+  return report.risks
+    .filter((risk) => risk.kind !== "verification" || risk.sourceSessionIds.some((id) => !listed.has(id)))
+    .map((risk) => reportReminder(risk, sessionsById.value));
 });
+
+/** The decisions of the period's work that no longer wait for the user. */
+const decided = computed(() =>
+  (reportDecisionRecords.value ?? []).filter(
+    (decision) => decision.reviewStatus !== "pending" && sessionsById.value.has(decision.sessionId),
+  ),
+);
+
+const truncated = computed(() => reportDecisionRecords.value?.length === DECIDED_DECISION_LIMIT);
+
+function missingText(session: WorkSessionRecord): string {
+  const { verification } = session;
+  const told = verification?.gaps?.join(t("session.comma")) || verification?.summary;
+  if (told) return told;
+  return verification?.status === "failed"
+    ? t("reports.failedWithoutReason")
+    : sessionVerificationVisual(session).label;
+}
+
+function originText({ origin }: SessionDecisionRecord): string {
+  if (origin === "user_requested") return t("reports.originUser");
+  return t(origin === "agent_autonomous" ? "reports.originAgent" : "reports.originUnknown");
+}
+
+onMounted(() => reportsStore.setReportDecisionsActive(true));
+onBeforeUnmount(() => reportsStore.setReportDecisionsActive(false));
 </script>
 
 <template>
@@ -47,16 +82,21 @@ const recordGaps = computed(() => {
     <p class="report-chapter__lead">{{ t("reports.risksAreListedNotJudged") }}</p>
     <ReportSection v-if="unverified.length > 0" :title="t('reports.notFullyVerified')">
       <div role="list" :aria-label="t('reports.notFullyVerified')">
-        <div v-for="{ session, visual } in unverified" :key="session.id" role="listitem">
+        <div v-for="{ session, visual } in unverified.slice(0, limit('unverified'))" :key="session.id" role="listitem">
           <UiBoxRow clickable :title="session.title" @select="emit('open-report-session', session.id)">
             <template #leading>
               <span class="report-chapter__icon" role="img" :aria-label="visual.label" :title="visual.label">
                 <component :is="visual.icon" :size="18" :class="`tone-${visual.tone}`" aria-hidden="true" />
               </span>
             </template>
-            <template #meta>{{ session.verification?.gaps?.join(t("session.comma")) || visual.label }}</template>
+            <template #meta>{{ missingText(session) }}</template>
           </UiBoxRow>
         </div>
+      </div>
+      <div v-if="unverified.length > limit('unverified')">
+        <UiButton size="sm" variant="invisible" @click="more('unverified')">
+          {{ t("reports.loadMoreRows", { count: unverified.length - limit("unverified") }) }}
+        </UiButton>
       </div>
     </ReportSection>
     <ReportSection :title="t('reports.decisionsAwaitingYou')" data-testid="report-agent-autonomous-decisions">
@@ -71,12 +111,8 @@ const recordGaps = computed(() => {
           })
         }}
       </UiFlash>
-      <p v-if="report.agentAutonomousDecisions.total === 0" class="report-chapter__muted">
+      <p v-if="report.agentAutonomousDecisions.pendingItems.length === 0" class="report-chapter__muted">
         {{ t("reports.nothingAwaiting") }}
-      </p>
-      <p v-else-if="report.agentAutonomousDecisions.pendingItems.length === 0" class="report-chapter__muted">
-        {{ t("reports.allAutonomousDecisionsThisPeriod") }}
-        {{ t("reports.decisions0AwaitingConfirmation", { total: report.agentAutonomousDecisions.total }) }}
       </p>
       <div v-else role="list" :aria-label="t('reports.agentAutonomousDecisionsToConfirm')">
         <div v-for="decision in report.agentAutonomousDecisions.pendingItems" :key="decision.id" role="listitem">
@@ -95,43 +131,74 @@ const recordGaps = computed(() => {
       </div>
     </ReportSection>
     <ReportSection :title="t('reports.alreadyDecided')">
-      <p v-if="report.decisions.length === 0" class="report-chapter__muted">
+      <p v-if="truncated" class="report-chapter__muted">
+        {{ t("reports.decidedTruncated", { limit: DECIDED_DECISION_LIMIT }) }}
+      </p>
+      <p v-if="reportDecisionRecords && decided.length === 0" class="report-chapter__muted">
         {{ t("reports.nothingDecided") }}
       </p>
-      <div v-else role="list" :aria-label="t('reports.reportDecisionsList')">
-        <div v-for="(decision, index) in report.decisions" :key="index" role="listitem">
-          <UiBoxRow clickable :title="decision.summary" @select="emit('open-report-session', decision.sessionId)">
+      <div v-else-if="decided.length > 0" role="list" :aria-label="t('reports.decidedList')">
+        <div v-for="decision in decided.slice(0, limit('decided'))" :key="decision.id" role="listitem">
+          <UiBoxRow clickable :title="decision.text" @select="emit('open-report-session', decision.sessionId)">
+            <template #leading>
+              <span
+                class="report-chapter__icon"
+                role="img"
+                :aria-label="t(decision.reviewStatus === 'rejected' ? 'reports.decisionRejected' : 'common.confirmed')"
+              >
+                <component
+                  :is="decision.reviewStatus === 'rejected' ? PhXCircle : PhCheck"
+                  :size="18"
+                  :class="decision.reviewStatus === 'rejected' ? 'tone-danger' : undefined"
+                  aria-hidden="true"
+                />
+              </span>
+            </template>
             <template #meta
-              >{{ t("reports.fromWork", { title: decision.sessionTitle }) }} ·
-              <time :title="formatDate(decision.occurredAt)">{{ formatRelative(decision.occurredAt) }}</time></template
+              >{{ originText(decision) }} ·
+              {{ t("reports.fromWork", { title: sessionsById.get(decision.sessionId)!.title }) }}</template
             >
           </UiBoxRow>
+        </div>
+      </div>
+      <div v-if="decided.length > limit('decided')">
+        <UiButton size="sm" variant="invisible" @click="more('decided')">
+          {{ t("reports.loadMoreRows", { count: decided.length - limit("decided") }) }}
+        </UiButton>
+      </div>
+      <UiDisclosure
+        v-if="report.decisions.length > 0"
+        plain
+        :title="t('reports.eventNotes')"
+        :count="report.decisions.length"
+        data-testid="report-event-notes"
+      >
+        <div role="list" :aria-label="t('reports.reportDecisionsList')">
+          <div v-for="(decision, index) in report.decisions" :key="index" role="listitem">
+            <UiBoxRow clickable :title="decision.summary" @select="emit('open-report-session', decision.sessionId)">
+              <template #meta
+                >{{ t("reports.fromWork", { title: decision.sessionTitle }) }} ·
+                <time :title="formatDate(decision.occurredAt)">{{
+                  formatRelative(decision.occurredAt)
+                }}</time></template
+              >
+            </UiBoxRow>
+          </div>
+        </div>
+      </UiDisclosure>
+    </ReportSection>
+    <ReportSection v-if="reminders.length > 0" :title="t('reports.otherReminders')" data-testid="report-record-gaps">
+      <div role="list" :aria-label="t('reports.reportRisksList')">
+        <div v-for="reminder in reminders" :key="reminder.key" role="listitem">
+          <UiBoxRow
+            clickable
+            :title="reminder.title"
+            :meta="reminder.detail || undefined"
+            @select="emit('open-report-session', reminder.sessionIds[0])"
+          />
         </div>
       </div>
     </ReportSection>
-    <UiDisclosure
-      v-if="recordGaps.length > 0"
-      plain
-      :title="t('reports.recordGaps')"
-      :count="recordGaps.length"
-      data-testid="report-record-gaps"
-    >
-      <div role="list" :aria-label="t('reports.reportRisksList')">
-        <div v-for="insight in recordGaps" :key="insight.label + insight.detail" role="listitem">
-          <UiBoxRow
-            clickable
-            :title="insight.label"
-            :meta="t('reports.sourceSessionCount', { length: insight.sourceSessionIds.length })"
-            @select="emit('open-report-session', insight.sourceSessionIds[0])"
-          >
-            <template #labels
-              ><UiLabel tone="attention">{{ insightKindLabels[insight.kind] }}</UiLabel></template
-            >
-            <p class="reports__row-detail">{{ insight.detail }}</p>
-          </UiBoxRow>
-        </div>
-      </div>
-    </UiDisclosure>
   </UiStack>
 </template>
 
@@ -172,8 +239,7 @@ const recordGaps = computed(() => {
   font-size: var(--text-lg);
 }
 
-.report-chapter__muted,
-.reports__row-detail {
+.report-chapter__muted {
   margin: 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);
