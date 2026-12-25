@@ -1,0 +1,546 @@
+{
+  "machine": {
+    "node": "v26.15.1",
+    "sqlite": "3.54.1",
+    "platform": "linux",
+    "cpus": 4
+  },
+  "builds": {
+    "old": "0c4533f3bdf522a2da1a3b12ace4909ac6e0f304",
+    "new": "4110388ab06d4d0da393348289e87205dbbbb6dc"
+  },
+  "tier": "M",
+  "rows": {
+    "projects": 20,
+    "sessions": 20020,
+    "knowledge": 4020,
+    "outstandingItems": 10020
+  },
+  "start": {
+    "old": {
+      "median": 335.1,
+      "slowest": 374.5,
+      "runs": 3
+    },
+    "upgrade": {
+      "median": 5454.8,
+      "slowest": 5774.9,
+      "runs": 3
+    },
+    "searchIndexed": {
+      "median": 115908.7,
+      "slowest": 138143,
+      "runs": 3
+    },
+    "allIndexed": {
+      "median": 127423,
+      "slowest": 147994.3,
+      "runs": 3
+    },
+    "again": {
+      "median": 380.2,
+      "slowest": 434.3,
+      "runs": 3
+    }
+  },
+  "sizes": {
+    "old": {
+      "bytes": 384561152,
+      "reusableBytes": 1695744
+    },
+    "new": {
+      "bytes": 555642880,
+      "reusableBytes": 0,
+      "backups": [
+        {
+          "name": "data-automatic-20261225T072217Z.sqlite",
+          "bytes": 394813440
+        },
+        {
+          "name": "data-pre-migration-v47-20261225T072112Z.sqlite",
+          "bytes": 365740032
+        }
+      ]
+    }
+  },
+  "agent": {
+    "connect": {
+      "old": {
+        "ms": 404.4,
+        "toolDefinitionCharacters": 4346
+      },
+      "new": {
+        "ms": 470.5,
+        "toolDefinitionCharacters": 4346
+      }
+    },
+    "operations": {
+      "開工取得脈絡（帶任務）": {
+        "old": {
+          "median": 450.9,
+          "slowest": 463.2,
+          "runs": 15
+        },
+        "new": {
+          "median": 449.1,
+          "slowest": 507.8,
+          "runs": 15
+        }
+      },
+      "開工取得脈絡（帶任務與檔案）": {
+        "old": {
+          "median": 636.8,
+          "slowest": 689.4,
+          "runs": 15
+        },
+        "new": {
+          "median": 539.5,
+          "slowest": 706.7,
+          "runs": 15
+        }
+      },
+      "查檔案歷史（常改的檔案）": {
+        "old": {
+          "median": 32.5,
+          "slowest": 40,
+          "runs": 15
+        },
+        "new": {
+          "median": 17.1,
+          "slowest": 20.3,
+          "runs": 15
+        }
+      },
+      "查檔案歷史（少改的檔案）": {
+        "old": {
+          "median": 19.6,
+          "slowest": 25.6,
+          "runs": 15
+        },
+        "new": {
+          "median": 10,
+          "slowest": 13.5,
+          "runs": 15
+        }
+      },
+      "搜尋": {
+        "old": {
+          "median": 33.5,
+          "slowest": 49.7,
+          "runs": 15
+        },
+        "new": {
+          "median": 36.5,
+          "slowest": 58.6,
+          "runs": 15
+        }
+      },
+      "讀一筆工作": {
+        "old": {
+          "median": 4.9,
+          "slowest": 6.9,
+          "runs": 15
+        },
+        "new": {
+          "median": 6.4,
+          "slowest": 8.1,
+          "runs": 15
+        }
+      },
+      "保存一筆工作": {
+        "old": {
+          "median": 459.6,
+          "slowest": 737.7,
+          "runs": 15
+        },
+        "new": {
+          "median": 444.9,
+          "slowest": 628.1,
+          "runs": 15
+        }
+      }
+    },
+    "answerCharacters": {
+      "開工取得脈絡（帶任務）": {
+        "old": 12886,
+        "new": 12864
+      },
+      "開工取得脈絡（帶任務與檔案）": {
+        "old": 13722,
+        "new": 13661
+      },
+      "查檔案歷史（常改的檔案）": {
+        "old": 1987,
+        "new": 2125
+      },
+      "查檔案歷史（少改的檔案）": {
+        "old": 1464,
+        "new": 1602
+      },
+      "搜尋": {
+        "old": 4249,
+        "new": 4249
+      },
+      "讀一筆工作": {
+        "old": 2188,
+        "new": 2227
+      },
+      "保存一筆工作": {
+        "old": 3744,
+        "new": 1103
+      }
+    }
+  },
+  "http": {
+    "requests": {
+      "總覽的彙總": {
+        "old": {
+          "median": 58,
+          "slowest": 65.3,
+          "runs": 15
+        },
+        "new": {
+          "median": 49.3,
+          "slowest": 53.3,
+          "runs": 15
+        }
+      },
+      "待處理提醒": {
+        "old": {
+          "median": 393.5,
+          "slowest": 545,
+          "runs": 15
+        },
+        "new": {
+          "median": 365.6,
+          "slowest": 421.2,
+          "runs": 15
+        }
+      },
+      "歷程第 1 頁": {
+        "old": {
+          "median": 46.2,
+          "slowest": 60.5,
+          "runs": 15
+        },
+        "new": {
+          "median": 5.8,
+          "slowest": 8.5,
+          "runs": 15
+        }
+      },
+      "歷程第 40 頁": {
+        "old": {
+          "median": 71.7,
+          "slowest": 119,
+          "runs": 15
+        },
+        "new": {
+          "median": 6.4,
+          "slowest": 8.3,
+          "runs": 15
+        }
+      },
+      "歷程搜尋（常見字）": {
+        "old": {
+          "median": 284.3,
+          "slowest": 438.2,
+          "runs": 15
+        },
+        "new": {
+          "median": 311,
+          "slowest": 470.7,
+          "runs": 15
+        }
+      },
+      "歷程搜尋（找不到的字）": {
+        "old": {
+          "median": 334.7,
+          "slowest": 526.7,
+          "runs": 15
+        },
+        "new": {
+          "median": 351.4,
+          "slowest": 558.3,
+          "runs": 15
+        }
+      },
+      "知識搜尋": {
+        "old": {
+          "median": 8.6,
+          "slowest": 11.4,
+          "runs": 15
+        },
+        "new": {
+          "median": 9.5,
+          "slowest": 12.2,
+          "runs": 15
+        }
+      },
+      "工作細節": {
+        "old": {
+          "median": 2.1,
+          "slowest": 2.5,
+          "runs": 15
+        },
+        "new": {
+          "median": 2.8,
+          "slowest": 3.1,
+          "runs": 15
+        }
+      },
+      "檔案熱點": {
+        "old": {
+          "median": 107.6,
+          "slowest": 165.3,
+          "runs": 15
+        },
+        "new": {
+          "median": 29.8,
+          "slowest": 39.3,
+          "runs": 15
+        }
+      },
+      "月時間軸": {
+        "old": {
+          "median": 7.8,
+          "slowest": 10.9,
+          "runs": 15
+        },
+        "new": {
+          "median": 16,
+          "slowest": 20.9,
+          "runs": 15
+        }
+      },
+      "圖譜第 1 頁": {
+        "old": {
+          "median": 104,
+          "slowest": 116.2,
+          "runs": 15
+        },
+        "new": {
+          "median": 94.6,
+          "slowest": 143.4,
+          "runs": 15
+        }
+      },
+      "週報": {
+        "old": {
+          "median": 73.3,
+          "slowest": 102.1,
+          "runs": 15
+        },
+        "new": {
+          "median": 83.9,
+          "slowest": 114.7,
+          "runs": 15
+        }
+      }
+    },
+    "answerCharacters": {
+      "總覽的彙總": {
+        "old": 15193,
+        "new": 15193
+      },
+      "待處理提醒": {
+        "old": 6187,
+        "new": 6187
+      },
+      "歷程第 1 頁": {
+        "old": 50451,
+        "new": 50473
+      },
+      "歷程第 40 頁": {
+        "old": 50397,
+        "new": 50419
+      },
+      "歷程搜尋（常見字）": {
+        "old": 50408,
+        "new": 50430
+      },
+      "歷程搜尋（找不到的字）": {
+        "old": 164,
+        "new": 186
+      },
+      "知識搜尋": {
+        "old": 18009,
+        "new": 18009
+      },
+      "工作細節": {
+        "old": 4300,
+        "new": 4375
+      },
+      "檔案熱點": {
+        "old": 46082,
+        "new": 46135
+      },
+      "月時間軸": {
+        "old": 83753,
+        "new": 85946
+      },
+      "圖譜第 1 頁": {
+        "old": 81883,
+        "new": 82067
+      },
+      "週報": {
+        "old": 259284,
+        "new": 259721
+      }
+    }
+  },
+  "screen": {
+    "operations": {
+      "開啟總覽：主要內容畫出": {
+        "old": {
+          "median": 1776,
+          "slowest": 1876,
+          "runs": 9
+        },
+        "new": {
+          "median": 2064,
+          "slowest": 2180,
+          "runs": 9
+        }
+      },
+      "開啟總覽：全部資料到齊": {
+        "old": {
+          "median": 1726.6,
+          "slowest": 1822,
+          "runs": 9
+        },
+        "new": {
+          "median": 2109.4,
+          "slowest": 2181,
+          "runs": 9
+        }
+      },
+      "翻到歷程下一頁": {
+        "old": {
+          "median": 62.1,
+          "slowest": 67.1,
+          "runs": 9
+        },
+        "new": {
+          "median": 40.9,
+          "slowest": 55.7,
+          "runs": 9
+        }
+      },
+      "點開一筆工作": {
+        "old": {
+          "median": 52,
+          "slowest": 63.9,
+          "runs": 9
+        },
+        "new": {
+          "median": 51.1,
+          "slowest": 64.5,
+          "runs": 9
+        }
+      },
+      "Ctrl+K 搜尋（含停字等待）": {
+        "old": {
+          "median": 495,
+          "slowest": 505.3,
+          "runs": 9
+        },
+        "new": {
+          "median": 519.6,
+          "slowest": 532.5,
+          "runs": 9
+        }
+      },
+      "（資料量）總覽請求數": {
+        "old": {
+          "median": 14,
+          "slowest": 14,
+          "runs": 9
+        },
+        "new": {
+          "median": 15,
+          "slowest": 15,
+          "runs": 9
+        }
+      },
+      "（資料量）總覽回應 KB": {
+        "old": {
+          "median": 639,
+          "slowest": 639.1,
+          "runs": 9
+        },
+        "new": {
+          "median": 561.9,
+          "slowest": 562,
+          "runs": 9
+        }
+      }
+    },
+    "asked": {
+      "old": {
+        "overview": [
+          "/api/outstanding-items?status=pending&page=1&pageSize=1",
+          "/api/session-decisions?status=pending&limit=1",
+          "/api/knowledge/candidates",
+          "/api/dashboard",
+          "/api/projects",
+          "/api/health",
+          "/api/reports?period=week&evidencePageSize=1",
+          "/api/attention?page=1&pageSize=10",
+          "/api/system/status",
+          "/api/insights/timeline?from=2026-12-21&to=2026-12-27",
+          "/api/knowledge-pages",
+          "/api/insights/activity?from=2025-12-22&to=2026-12-25",
+          "/api/agent-review-requests?status=pending&page=1&pageSize=20",
+          "/api/agent-review-requests?status=processing&page=1&pageSize=20"
+        ],
+        "next": [
+          "/api/sessions?page=2&pageSize=20",
+          "/api/insights/timeline?from=2026-11-26&to=2026-12-25"
+        ],
+        "open": [
+          "/api/sessions/s-8-679",
+          "/api/sessions/s-8-679/related",
+          "/api/sessions/s-8-679/agent-reads"
+        ],
+        "search": [
+          "/api/sessions?q=billing&pageSize=5",
+          "/api/knowledge?q=billing&pageSize=5"
+        ]
+      },
+      "new": {
+        "overview": [
+          "/api/outstanding-items?status=pending&page=1&pageSize=1",
+          "/api/session-decisions?status=pending&limit=1",
+          "/api/knowledge/candidates?limit=1",
+          "/api/dashboard",
+          "/api/projects",
+          "/api/health",
+          "/api/attention?page=1&pageSize=10",
+          "/api/system/status",
+          "/api/attention?page=1&pageSize=10",
+          "/api/agent-review-requests?status=pending&page=1&pageSize=20",
+          "/api/agent-review-requests?status=processing&page=1&pageSize=20",
+          "/api/reports?period=week&timeZone=UTC&evidencePageSize=1",
+          "/api/knowledge-pages",
+          "/api/insights/activity?from=2025-12-22&to=2026-12-25&timeZone=UTC",
+          "/api/insights/timeline?from=2026-12-21&to=2026-12-27&limit=1&timeZone=UTC"
+        ],
+        "next": [
+          "/api/sessions?page=2&pageSize=20",
+          "/api/insights/timeline?from=2026-11-26&to=2026-11-27&limit=1&timeZone=UTC"
+        ],
+        "open": [
+          "/api/sessions/s-8-679",
+          "/api/sessions/s-8-679/adjacent",
+          "/api/sessions/s-8-679/related",
+          "/api/sessions/s-8-679/agent-reads"
+        ],
+        "search": [
+          "/api/sessions?q=billing&pageSize=5",
+          "/api/knowledge?q=billing&pageSize=5"
+        ]
+      }
+    }
+  }
+}
