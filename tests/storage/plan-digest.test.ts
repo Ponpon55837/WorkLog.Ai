@@ -32,6 +32,7 @@ function shiftedUpdate(bundle: ProjectDataExport, summary: string, minutes: numb
   const session = copy.tables.sessions[0]!;
   session.summary = summary;
   session.updated_at = new Date(Date.parse(String(session.updated_at)) + minutes * 60_000).toISOString();
+  session.content_updated_at = session.updated_at;
   return copy;
 }
 

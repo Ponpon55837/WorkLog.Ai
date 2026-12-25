@@ -1,9 +1,10 @@
-import type { ProjectDataRow, ProjectDataTable } from "@work-intelligence/core";
+import type { ProjectDataRow, ProjectDataTable, ProjectDataValue } from "@work-intelligence/core";
 
 /** Tables not listed are append-only history: a differing copy with the same ID stays a conflict. */
 export const VERSION_TIME_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
   // completed_at is when the work finished, which a correction may move back: not a version.
-  sessions: ["created_at", "updated_at", "voided_at"],
+  // updated_at also moves for a link, evidence or a report, which travel as rows of their own: not a version either.
+  sessions: ["created_at", "content_updated_at", "voided_at"],
   evidence: ["captured_at", "voided_at", "state_changed_at"],
   knowledge: ["created_at", "updated_at", "last_confirmed_at"],
   session_decisions: ["reviewed_at"],
@@ -24,6 +25,25 @@ export const VERSION_TIME_FIELDS: Partial<Record<ProjectDataTable, readonly stri
   session_links: ["created_at", "changed_at"],
 };
 
+/** The column that says it when a version time is NULL: a Session's content time is stored from its first own write on. */
+const VERSION_TIME_FALLBACK: Readonly<Record<string, string>> = { content_updated_at: "updated_at" };
+
+/**
+ * Exported Session columns that are no content: the count each side derives, and `updated_at`, which also moves for a
+ * link, evidence or a report written beside the Session (rows of their own). An import never compares them.
+ */
+export const SESSION_UNCOMPARED_COLUMNS = ["redaction_count", "updated_at"] as const;
+
+/** Every column a version is read from: what a caller of `versionRank` must select. */
+export function versionColumns(table: ProjectDataTable): string[] {
+  return (VERSION_TIME_FIELDS[table] ?? []).flatMap((field) => [field, VERSION_TIME_FALLBACK[field] ?? []].flat());
+}
+
+/** One version time of a row, as every reader of a version takes it. */
+export function versionTimeValue(row: ProjectDataRow, field: string): ProjectDataValue {
+  return row[field] ?? row[VERSION_TIME_FALLBACK[field] ?? field] ?? null;
+}
+
 export function versionRank(table: ProjectDataTable, row: ProjectDataRow): number | undefined {
   if (table === "outstanding_cleanup_request_items") {
     return typeof row.examined_submission_id === "string" ? 1 : 0;
@@ -34,7 +54,7 @@ export function versionRank(table: ProjectDataTable, row: ProjectDataRow): numbe
   }
   let latest = Number.NEGATIVE_INFINITY;
   for (const field of fields) {
-    const value = row[field];
+    const value = versionTimeValue(row, field);
     if (typeof value !== "string") {
       continue;
     }
@@ -59,7 +79,10 @@ export function rankSuccessor(table: ProjectDataTable, row: ProjectDataRow): str
 export function rankSql(table: ProjectDataTable): string {
   const fields = VERSION_TIME_FIELDS[table];
   if (!fields) throw new Error(`${table} has no version time columns.`);
-  const columns = fields.map((field) => `COALESCE(${field}, '')`);
+  const columns = fields.map((field) => {
+    const fallback = VERSION_TIME_FALLBACK[field];
+    return `COALESCE(${field}, ${fallback ? `${fallback}, ` : ""}'')`;
+  });
   // A one-argument MAX is the aggregate function.
   return columns.length > 1 ? `MAX(${columns.join(", ")})` : columns[0]!;
 }

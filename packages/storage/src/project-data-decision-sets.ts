@@ -14,7 +14,7 @@ import { hydrateRow } from "./project-data-spill.js";
 import type { SessionLists } from "./project-data-stored-lists.js";
 import { parseWorkSummarySections } from "./session-record-codecs.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
-import { versionRank } from "./version-rank.js";
+import { versionColumns, versionRank } from "./version-rank.js";
 
 /**
  * A Session's decision rows stand for the decisions of one summary, so an import does not merge them row by row: the
@@ -208,7 +208,7 @@ export function planDecisionSets(
     (
       db
         .prepare(
-          `SELECT id, work_summary_json, created_at, updated_at, voided_at FROM sessions
+          `SELECT id, work_summary_json, ${versionColumns("sessions").join(", ")} FROM sessions
            WHERE id IN (SELECT value FROM json_each(?))`,
         )
         .all(sessionIds) as ProjectDataRow[]
