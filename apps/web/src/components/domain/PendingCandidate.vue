@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { RouterLink } from "vue-router";
-import { PhArrowSquareOut, PhInfo } from "@phosphor-icons/vue";
+import { PhArrowSquareOut, PhInfo, PhLightbulb } from "@phosphor-icons/vue";
 import type { KnowledgeCandidate, KnowledgeCandidateOverlap } from "@work-intelligence/core";
-import { formatPercent, formatRelative } from "../../utils/format";
+import { formatPercent } from "../../utils/format";
 import { knowledgeRoute } from "../../utils/knowledge-route";
 import { knowledgeCandidateOverlapLabels } from "../../utils/labels";
 import { knowledgeKindVisual } from "../../utils/status";
@@ -24,13 +24,10 @@ function overlapLabel(overlap: KnowledgeCandidateOverlap): string {
 
 <template>
   <div class="pending-candidate">
-    <div><StatusLabel :status="knowledgeKindVisual[candidate.kind]" /></div>
-    <h2 class="pending-candidate__title">{{ candidate.title }}</h2>
-    <p class="pending-candidate__meta">
-      <span v-if="candidate.projectName">{{ candidate.projectName }} · </span>
-      <span>{{ t("knowledge.proposed", { value: formatRelative(candidate.createdAt) }) }}</span>
+    <p class="pending-candidate__kicker">
+      <PhLightbulb :size="18" aria-hidden="true" />{{ t("knowledge.pendingCandidatesGroup") }}
     </p>
-    <p class="pending-candidate__body">{{ candidate.body }}</p>
+    <h2 class="pending-candidate__title">{{ candidate.title }}</h2>
     <p class="pending-candidate__rationale">
       {{ t("knowledge.rationale", { rationale: candidate.rationale }) }}
     </p>
@@ -40,6 +37,10 @@ function overlapLabel(overlap: KnowledgeCandidateOverlap): string {
       :reason="candidate.reviewReason"
       :reviewed-at="candidate.decidedAt"
     />
+    <div class="pending-candidate__panel">
+      <h3>{{ t("knowledge.candidateWillBeSaved") }}</h3>
+      <p class="pending-candidate__body">{{ candidate.body }}</p>
+    </div>
     <div
       v-if="!reviewed && candidate.overlaps?.length"
       class="pending-candidate__overlaps"
@@ -67,48 +68,79 @@ function overlapLabel(overlap: KnowledgeCandidateOverlap): string {
         </li>
       </ul>
     </div>
+    <h3>{{ t("knowledge.candidateScope") }}</h3>
     <div class="pending-candidate__chips">
+      <StatusLabel :status="knowledgeKindVisual[candidate.kind]" />
+      <code v-for="pattern in candidate.appliesTo" :key="`applies-${pattern}`">{{
+        t("knowledge.appliesTo", { pattern })
+      }}</code>
+      <UiLabel v-for="tag in candidate.tags" :key="`tag-${tag}`">#{{ tag }}</UiLabel>
+    </div>
+    <template v-if="candidate.sessionId">
+      <h3>{{ t("knowledge.candidateOrigin") }}</h3>
       <UiButton
-        v-if="candidate.sessionId"
+        class="pending-candidate__source"
         size="sm"
         variant="invisible"
         :icon="PhArrowSquareOut"
         @click="emit('source', candidate.sessionId)"
         >{{ candidate.sessionTitle ?? t("common.sourceSession") }}</UiButton
       >
-      <UiLabel v-for="tag in candidate.tags" :key="`tag-${tag}`">#{{ tag }}</UiLabel>
-      <code v-for="pattern in candidate.appliesTo" :key="`applies-${pattern}`">{{
-        t("knowledge.appliesTo", { pattern })
-      }}</code>
-    </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
+.pending-candidate {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+}
+
+.pending-candidate__kicker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.pending-candidate h3 {
+  margin-top: var(--space-4);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.pending-candidate__panel {
+  justify-self: stretch;
+  padding: var(--space-1) var(--space-6) var(--space-4);
+  border-radius: var(--radius-outer);
+  background: var(--bg-muted);
+}
+
+.pending-candidate__source {
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+}
+
 .pending-candidate__title {
-  margin-top: var(--space-2);
-  font-size: var(--text-xl);
+  font-size: var(--text-2xl);
   font-weight: 600;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
-.pending-candidate__meta {
-  margin: var(--space-1) 0 0;
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
 .pending-candidate__body {
   margin-top: var(--space-2);
   color: var(--fg);
-  font-size: var(--text-sm);
-  line-height: 1.6;
+  line-height: 1.8;
   white-space: pre-line;
 }
 
 .pending-candidate__rationale {
-  margin-top: var(--space-1);
+  margin: 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
@@ -120,6 +152,7 @@ function overlapLabel(overlap: KnowledgeCandidateOverlap): string {
   border-radius: var(--radius);
   background: var(--bg-canvas);
   font-size: var(--text-sm);
+  justify-self: stretch;
 }
 
 .pending-candidate__overlaps-note {
@@ -180,7 +213,6 @@ function overlapLabel(overlap: KnowledgeCandidateOverlap): string {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-2);
 }
 
 .pending-candidate__chips code {
