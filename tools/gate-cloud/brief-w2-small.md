@@ -1,14 +1,14 @@
-# 任務：檔案歷史說出其他拼法、匯入不套用過期的延後（#592，雲端）
+# 任務：檔案歷史說出其他拼法（#592，雲端）
 
 輪次：w2-small 第 1 輪｜產品改動：有
 
-不變式範圍：單點（兩個互相獨立的小修；其他讀取與匯入規則不變）
+不變式範圍：單點（只補 exact 的回應；成員、總數與續頁不變）
 
-共用狀態：無（檔案歷史是純讀取；偏好列原本由使用者操作與匯入兩處寫，修完後本機已有的列匯入不再寫，只剩使用者操作一個寫入者；設計已用 19,200 步隨機歷史驗過）
+共用狀態：無（檔案歷史是純讀取，只多跑一次現有查詢，不寫任何狀態）
 
 基準：6132d54dc06164c3b3de9e9937503ad32c00eedb
 分支：claude/w2-small（從 origin/claude/exit-p2-b4-r1 的上述提交開）。
-欄位讀者：不改資料表欄位；用 `git grep -nE "spellingsOf|LOCAL_DERIVED_FIELDS|attention_preferences|SELECT \*" -- packages apps tests` 核對讀者。
+欄位讀者：不改資料表欄位；用 `git grep -nE "spellingsOf|spellings|SELECT \*" -- packages apps tests` 核對讀者。
 盤點處置：W1、W2、W6、W8、W9、N1、T1、C2 的變動是第一階段出口、變更佇列、投影框架與搜尋投影造成的，已全部在基準裡；本任務不改這些寫入點，都不影響。
 
 ## 開工第一步
@@ -20,22 +20,15 @@
 - [ ] 保留斜線與 `./` 的正規化、專案隔離、作廢排除與回應預算。覆蓋舊匯入資料及大小寫改名，查證只依資料庫內的原始拼法和已存在的證據。#572 的改名線索按其既有議題驗收。
 - [ ] 用有大量歷史、但只有一種拼法的合成資料比較延遲與回應大小。若預設查詢無法在現有預算內可靠檢出所有拼法，先讓明確選用的精確查詢可用，並標明回傳範圍。
 
-## 設計（照做，兩件各一個提交）
-**A. #592。** 規格：`git fetch origin claude/w2-path-case && git ls-tree -r --name-only 112d172f docs/experiments/w2-path-case`，README 全部照做，採用「exact 也列出其他已記錄的拼法」：
+## 設計（照做，一個提交）
+規格：`git fetch origin claude/w2-path-case && git ls-tree -r --name-only 112d172f docs/experiments/w2-path-case`，README 全部照做，採用「exact 也列出其他已記錄的拼法」：
 ```
 spellings = |S(k) ∪ A| > 1 ∧ S(k) ≠ ∅ 時給 S(k)；A = {x}（exact）或 ∅（key）
 ```
 行為與文字一個提交。既有斷言 `exact` 不給 `spellings` 是契約改變，訊息寫理由。
 
-**B. 匯入不套用過期的延後。** 現象與重現：`git fetch origin claude/w2-item-revisit && git show a1c30ddf:docs/experiments/w2-item-revisit/README.md` 第 5 節與 `run-product.mjs`。
-根因：`packages/storage/src/project-data-transfer.ts` 的 LOCAL_DERIVED_FIELDS 對 attention_preferences 只留 state、snoozed_until，卻換成檔案的 source_revision，等於把本機舊的延後套到使用者沒看過的內容。
-```
-merge(本機, 檔案) = 本機有這一列就整列取本機；沒有就是可見
-```
-修成整列留本機。順便核對：預覽的計數與實際一致、重複匯入第二次沒有變更、兩台電腦互相匯入後各自保留自己的選擇。同類欄位（knowledge 的慣例、請求的衍生欄位）有沒有同樣「只留一半」的情形要查，有就列出來，不在這次修。
-
 ## 完成條件
-- `pnpm build`、`pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`node scripts/check-unused-exports.mjs`、`node node_modules/typescript/bin/tsc -p tsconfig.e2e.json --noEmit` 通過；檔案歷史、project-data、attention 相關 storage 測試與 apps/mcp 全套（工具說明總長有上限，不改數字）通過；
+- `pnpm build`、`pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`node scripts/check-unused-exports.mjs`、`node node_modules/typescript/bin/tsc -p tsconfig.e2e.json --noEmit` 通過；檔案歷史相關 storage 測試與 apps/mcp 全套（工具說明總長有上限，不改數字）通過；
 - `node packages/storage/bench/read-paths.bench.mjs 5000 --work --check` 與基準比，有差異就逐項列出原因，不登記。
 - 每個錯版實際改壞一次（不提交），`timeout 120` 包起來單獨跑，附變紅的斷言。新測試要能在 Node 24 與 Windows 跑。
 - 使用者文件、`docs/releases/1.8.0-notes.md`（中英）與 `CHANGELOG.md` 更新；文字不用敬語。
