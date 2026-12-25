@@ -1417,6 +1417,7 @@
     "decisionsAndClosingEvents": "決策與 closing 事件",
     "downloadMarkdown": "下載 Markdown",
     "downloadedTheReport": "已下載 {format} 報告。",
+    "eventsShowOnlyTheFirst": "沒有輸入關鍵字時，事件只列每筆 Session 的第一筆；輸入關鍵字會搜尋全部事件。",
     "eventsThatDay": "當日 Events",
     "existingReportsAndPastVersions": "既有報告與歷史版本會保留。",
     "filterEvidenceKind": "篩選 Evidence 類型",

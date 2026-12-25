@@ -1417,6 +1417,7 @@
     "decisionsAndClosingEvents": "Decisions and closing events",
     "downloadMarkdown": "Download Markdown",
     "downloadedTheReport": "Downloaded the {format} report.",
+    "eventsShowOnlyTheFirst": "Without a search term, only the first event of each Session is listed. A search term searches all events.",
     "eventsThatDay": "Events that day",
     "existingReportsAndPastVersions": "Existing reports and past versions are kept.",
     "filterEvidenceKind": "Filter Evidence kind",

@@ -57,6 +57,7 @@ function getSourceReportEvidence(db: DatabaseSync, sessions: WorkSessionRecord[]
   return buildSourceReportEvidence(sessions, snapshotsBySession, eventsBySession, attachedEvidenceRows);
 }
 
+/** Every candidate, unfiltered: each eligible event of a Session, not only the one a preview shows. */
 export function buildSourceReportEvidence(
   sessions: WorkSessionRecord[],
   snapshotsBySession: ReadonlyMap<string, SnapshotRow>,
@@ -101,18 +102,16 @@ export function buildSourceReportEvidence(
         reference: session.changedFiles.slice(0, 3).join(", "),
       });
     }
-    const primaryEvent = (eventsBySession.get(session.id) ?? []).find(
-      (event) => event.type === "verification" || event.type === "note" || event.type === "closing",
-    );
-    if (primaryEvent) {
+    for (const event of eventsBySession.get(session.id) ?? []) {
+      if (event.type !== "verification" && event.type !== "note" && event.type !== "closing") continue;
       evidence.push({
         sessionId: session.id,
         sessionTitle: session.title,
         projectName: session.projectName,
         kind: "event",
-        label: `${primaryEvent.type} event`,
-        detail: primaryEvent.summary,
-        reference: primaryEvent.id,
+        label: `${event.type} event`,
+        detail: event.summary,
+        reference: event.id,
       });
     }
   }
@@ -132,18 +131,27 @@ export function buildSourceReportEvidence(
   return evidence;
 }
 
-/** The evidence a report filter keeps: of one kind, and/or whose text holds the query (case-insensitive). */
+/**
+ * The evidence a report filter keeps: of one kind, and/or whose text holds the query (case-insensitive). A Session's
+ * events are previewed by the first one unless the query tells them apart: with no query, or one that its title or
+ * project name already holds, only the first is kept. The input holds every event, so every reader must pass it here.
+ */
 export function filterReportEvidence(
   evidence: readonly ReportEvidence[],
   filter: { evidenceKind?: ReportEvidenceKind; evidenceQuery?: string },
 ): ReportEvidence[] {
   const query = filter.evidenceQuery?.trim().toLowerCase();
+  const holds = (...values: Array<string | undefined>) =>
+    !query || values.some((value) => value?.toLowerCase().includes(query));
+  const previewed = new Set<string>();
   return evidence.filter((item) => {
     if (filter.evidenceKind && item.kind !== filter.evidenceKind) return false;
-    if (!query) return true;
-    return [item.label, item.detail, item.reference, item.sessionTitle, item.projectName]
-      .filter((value): value is string => Boolean(value))
-      .some((value) => value.toLowerCase().includes(query));
+    if (item.kind === "event" && holds(item.sessionTitle, item.projectName)) {
+      if (previewed.has(item.sessionId)) return false;
+      previewed.add(item.sessionId);
+      return true;
+    }
+    return holds(item.label, item.detail, item.reference, item.sessionTitle, item.projectName);
   });
 }
 
