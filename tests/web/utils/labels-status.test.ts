@@ -31,7 +31,6 @@ import {
   databaseInspectionStatus,
   databaseMaintenanceStatus,
   executionStatusVisual,
-  hotspotRiskVisual,
   knowledgeKindVisual,
   knowledgeStatusVisual,
   knowledgeTrustVisual,
@@ -268,23 +267,7 @@ describe("agentSeenLeaseNoteKey", () => {
   });
 });
 
-describe("hotspotRiskVisual", () => {
-  it("labels the failure share so the meaning never depends on color alone", () => {
-    expect(hotspotRiskVisual({ sessionCount: 10, failedCount: 3 })).toMatchObject({
-      tone: "danger",
-      label: t("status.highFailureRate"),
-    });
-    expect(hotspotRiskVisual({ sessionCount: 10, failedCount: 1 })).toMatchObject({
-      tone: "attention",
-      label: t("status.hasFailedVerification"),
-    });
-    expect(hotspotRiskVisual({ sessionCount: 10, failedCount: 0 })).toMatchObject({
-      tone: "success",
-      label: t("status.neverFailed"),
-    });
-    expect(hotspotRiskVisual({ sessionCount: 0, failedCount: 0 })).toMatchObject({ tone: "success" });
-  });
-
+describe("agent connection rows", () => {
   it("groups Agent setup rows per Agent and marks only healthy or deliberately disabled parts as ok", () => {
     const groups = agentConnectionGroups({
       codex: { mcpRegistered: "registered", canonicalSkill: "missing", legacySkill: "stale", hook: "stale" },

@@ -3,7 +3,6 @@ import { computed } from "vue";
 import type { Hotspot } from "@work-intelligence/core";
 import { PhFile, PhXCircle } from "@phosphor-icons/vue";
 import { hotspotKey } from "../../utils/hotspots";
-import { hotspotRiskVisual } from "../../utils/status";
 import UiMeter from "../ui/UiMeter.vue";
 import GraphRow from "./GraphRow.vue";
 import { t } from "../../i18n";
@@ -25,9 +24,11 @@ const maxCount = computed(() => Math.max(1, ...props.items.map((item) => item.se
           <component
             :is="item.failedCount > 0 ? PhXCircle : PhFile"
             :size="18"
-            :class="`hotspots__tone--${hotspotRiskVisual(item).tone}`"
+            class="hotspots__icon"
             role="img"
-            :aria-label="hotspotRiskVisual(item).label"
+            :aria-label="
+              item.failedCount > 0 ? t('graph.failedRuns', { count: item.failedCount }) : t('graph.noFailures')
+            "
           />
         </template>
         <template #title
@@ -72,10 +73,7 @@ const maxCount = computed(() => Math.max(1, ...props.items.map((item) => item.se
   margin-top: var(--space-1);
 }
 
-.hotspots__tone--danger {
-  color: var(--danger);
-}
-.hotspots__tone--attention {
-  color: var(--attention);
+.hotspots__icon {
+  color: var(--fg-muted);
 }
 </style>
