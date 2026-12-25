@@ -186,7 +186,15 @@ export function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-/** "12 分鐘前" / "昨天 18:40" / "9月20日" — pair with a title tooltip carrying formatDate(). */
+/** Intl sets Chinese dates solid (12月23日週三); the design spaces the numbers from the words around them. */
+export function spaceDateNumbers(text: string): string {
+  return text
+    .replace(/(\d)(?=[年月日])/g, "$1 ")
+    .replace(/([年月])(?=\d)/g, "$1 ")
+    .replace(/(日)(?=[週星])/g, "$1 ");
+}
+
+/** "12 分鐘前" / "昨天 18:40" / "9 月 20 日" — pair with a title tooltip carrying formatDate(). */
 export function formatRelative(value: string, now = new Date()): string {
   const date = new Date(value);
   const diffMinutes = Math.round((now.getTime() - date.getTime()) / 60_000);
@@ -207,10 +215,12 @@ export function formatRelative(value: string, now = new Date()): string {
     return t("format.yesterday", { time });
   }
   const sameYear = date.getFullYear() === now.getFullYear();
-  return new Intl.DateTimeFormat(
-    intlLocale(),
-    sameYear ? { month: "short", day: "numeric" } : { dateStyle: "medium" },
-  ).format(date);
+  return spaceDateNumbers(
+    new Intl.DateTimeFormat(
+      intlLocale(),
+      sameYear ? { month: "short", day: "numeric" } : { dateStyle: "medium" },
+    ).format(date),
+  );
 }
 
 function dayIndex(date: Date): number {
@@ -227,10 +237,12 @@ export function formatDayGroup(value: string, now: Date): string {
     return t("common.yesterday");
   }
   const sameYear = date.getFullYear() === now.getFullYear();
-  return new Intl.DateTimeFormat(
-    intlLocale(),
-    sameYear ? { month: "long", day: "numeric", weekday: "short" } : { dateStyle: "long" },
-  ).format(date);
+  return spaceDateNumbers(
+    new Intl.DateTimeFormat(
+      intlLocale(),
+      sameYear ? { month: "long", day: "numeric", weekday: "short" } : { dateStyle: "long" },
+    ).format(date),
+  );
 }
 
 /** Elapsed time between two ISO instants, e.g. 「1 天 3 小時」「45 分鐘」; empty when the order is reversed. */

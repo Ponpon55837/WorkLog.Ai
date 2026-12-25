@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, useSlots } from "vue";
-import { PhCheck, PhCircleHalf, PhX } from "@phosphor-icons/vue";
+import { PhCheck, PhX } from "@phosphor-icons/vue";
+import { PhCircleHalfFill } from "../ui/filledIcons";
 import type { WorkSummarySections } from "@work-intelligence/core";
 import { workSummarySectionLabels } from "../../utils/labels";
 import VirtualList from "../VirtualList.vue";
@@ -75,7 +76,7 @@ const sections = computed(() =>
           <h4>{{ failed ? t("session.stillUnsolved") : t("session.verificationGapsAtFinish") }}</h4>
           <ul class="work-summary__marked">
             <li v-for="(gap, index) in gaps" :key="index">
-              <PhCircleHalf :size="14" class="work-summary__mark is-gap" aria-hidden="true" />{{ gap }}
+              <PhCircleHalfFill :size="14" class="work-summary__mark is-gap" aria-hidden="true" />{{ gap }}
             </li>
           </ul>
           <p v-if="gapsNote" class="work-summary__gaps-note">{{ gapsNote }}</p>

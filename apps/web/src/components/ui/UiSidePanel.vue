@@ -429,6 +429,11 @@ onBeforeUnmount(() => {
   padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 640px)) / 2);
 }
 
+/* A section left open at the end of the text already keeps its own distance from what stacks under it. */
+.ui-side-panel--in-page .ui-side-panel__body:has(+ .ui-side-panel__side):has(.ui-disclosure[open]:last-child) {
+  padding-bottom: var(--space-1);
+}
+
 @container side-panel (min-width: 900px) {
   .ui-side-panel--in-page .ui-side-panel__body,
   .ui-side-panel--in-page .ui-side-panel__side {

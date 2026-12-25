@@ -3,7 +3,7 @@ import { computed, ref } from "vue";
 import { PhCaretLeft, PhCaretRight } from "@phosphor-icons/vue";
 import type { ActivityDay } from "@work-intelligence/core";
 import UiIconButton from "../ui/UiIconButton.vue";
-import { localDate, toDateInputValue, weekdayLabel } from "../../utils/format";
+import { localDate, spaceDateNumbers, toDateInputValue, weekdayLabel } from "../../utils/format";
 import { weekDates } from "../../utils/today";
 import { intlLocale, t } from "../../i18n";
 
@@ -23,11 +23,14 @@ const shift = ref(0);
 
 const counts = computed(() => new Map(props.days.map((day) => [day.date, day.sessions])));
 const dates = computed(() => weekDates(localDate(props.today), shift.value).map((date) => toDateInputValue(date)));
-const monthDay = computed(() => new Intl.DateTimeFormat(intlLocale(), { month: "long", day: "numeric" }));
+const monthDay = computed(() => {
+  const format = new Intl.DateTimeFormat(intlLocale(), { month: "long", day: "numeric" });
+  return (date: string) => spaceDateNumbers(format.format(localDate(date)));
+});
 const range = computed(() =>
   t("dashboard.weekRange", {
-    from: monthDay.value.format(localDate(dates.value[0]!)),
-    to: monthDay.value.format(localDate(dates.value[6]!)),
+    from: monthDay.value(dates.value[0]!),
+    to: monthDay.value(dates.value[6]!),
   }),
 );
 
@@ -41,7 +44,7 @@ function dayName(date: string): string {
 }
 
 function dayLabel(date: string): string {
-  const day = `${monthDay.value.format(localDate(date))} ${weekdayLabel(localDate(date))}`;
+  const day = `${monthDay.value(date)} ${weekdayLabel(localDate(date))}`;
   if (date > props.today || !props.known) return day;
   return t("dashboard.activityCellLabel", { date: day, count: sessionsOn(date) });
 }

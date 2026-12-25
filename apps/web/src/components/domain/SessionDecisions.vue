@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { PhCheckCircle, PhGavel, PhXCircle } from "@phosphor-icons/vue";
+import { PhCheck, PhCheckCircle, PhSealQuestion, PhXCircle } from "@phosphor-icons/vue";
 import type { SessionDecisionRecord } from "@work-intelligence/core";
 import { useDecisionReview } from "../../composables/useDecisionReview";
 import UiButton from "../ui/UiButton.vue";
@@ -19,8 +19,8 @@ function originLabel(origin: string): string {
 
 function statusOf(item: SessionDecisionRecord) {
   const visuals = {
-    pending: { icon: PhGavel, tone: "attention", label: t("session.decisionPending") },
-    confirmed: { icon: PhCheckCircle, tone: "success", label: t("common.confirmed") },
+    pending: { icon: PhSealQuestion, tone: "attention", label: t("session.decisionPending") },
+    confirmed: { icon: PhCheck, tone: "plain", label: t("common.confirmed") },
     rejected: { icon: PhXCircle, tone: "danger", label: t("session.decisionOverturned") },
     promoted: { icon: PhCheckCircle, tone: "done", label: t("session.turnedIntoKnowledge") },
   };
@@ -93,8 +93,8 @@ function awaitsReview(item: SessionDecisionRecord): boolean {
 .session-decisions__status.is-attention {
   color: var(--attention);
 }
-.session-decisions__status.is-success {
-  color: var(--success);
+.session-decisions__status.is-plain {
+  color: var(--fg);
 }
 .session-decisions__status.is-danger {
   color: var(--danger);
