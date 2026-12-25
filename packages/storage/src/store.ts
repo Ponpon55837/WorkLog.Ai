@@ -432,6 +432,8 @@ import {
   changedFilePathsFromChanges,
   normalizeChangedFilePath,
   normalizeChangedFiles,
+  carryStoredChanges,
+  withStoredProvenance,
   excludeBaselineChangedFiles,
   excludeBaselineChangedFileChanges,
   toSession,
@@ -2954,8 +2956,26 @@ export class WorkIntelligenceStore {
         observedChanges,
         pathResolver,
       );
-      const normalizedChangedFiles = observedApplication?.files ?? suppliedChangedFiles;
-      const storedChangedFileChanges = observedApplication?.changes ?? normalizedChangedFileChanges;
+      const calledChangedFiles = observedApplication?.files ?? suppliedChangedFiles;
+      const calledChangedFileChanges = observedApplication?.changes ?? normalizedChangedFileChanges;
+      // A completion that leaves statuses or sources out does not clear what its start record holds for listed files.
+      const calledIdentities = new Set(changedFilePathsFromChanges(calledChangedFileChanges).map(changedFileIdentity));
+      const carried = carryStoredChanges(
+        root,
+        calledChangedFiles,
+        rewritten && input.changedFileChanges === undefined ? rewritten.changedFileChanges : [],
+        { covered: calledIdentities, excluded: excludedIdentities },
+        pathResolver,
+      );
+      const normalizedChangedFiles = withStoredProvenance(
+        carried.changedFiles,
+        rewritten && input.changedFilesProvenance === undefined ? rewritten.changedFilesProvenance : [],
+      );
+      const storedChangedFileChanges = [...calledChangedFileChanges, ...carried.changes];
+      const keptClient = agentClient?.value ?? rewritten?.agentClient;
+      // A model is a fact about the client that reported it: another client's completion does not inherit it.
+      const keptModel =
+        agentModel?.value ?? (keptClient === rewritten?.agentClient ? rewritten?.agentModel : undefined);
 
       // A start record's start is kept only while it is not after the completion this call sets: a backfilled
       // completion can land before it, and every other path already refuses a start after the completion.
@@ -3019,9 +3039,9 @@ export class WorkIntelligenceStore {
         verification: sanitizedVerification ? JSON.stringify(sanitizedVerification.value) : null,
         startedAt: startedAtStored ?? null,
         redactionCount: writtenRedactions.total,
-        agentClient: agentClient?.value ?? null,
-        agentModel: agentModel?.value ?? null,
-        externalSessionId: input.externalSessionId ?? null,
+        agentClient: keptClient ?? null,
+        agentModel: keptModel ?? null,
+        externalSessionId: input.externalSessionId ?? rewritten?.externalSessionId ?? null,
         requestFingerprint: fingerprint,
       };
       if (rewritten) {
