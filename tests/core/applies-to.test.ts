@@ -21,7 +21,7 @@ describe("appliesTo glob syntax", () => {
       { kind: "one" },
       { kind: "segment" },
       { kind: "literal", char: "/" },
-      { kind: "any" },
+      { kind: "folders" },
       { kind: "literal", char: "b" },
     ]);
     expect(tokenizeAppliesToGlob("a****b")).toEqual([
