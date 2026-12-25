@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  applyAgentSetupPlan,
   applyAgentSetupTransaction,
   commandForAgentHook,
   createAgentSetupPlan,
@@ -500,5 +501,32 @@ describe("undoAgentSetupOperation after an Agent rewrote its config", () => {
     expect(result.status).toBe("needs-manual-repair");
     expect(result.manualRepairPath).toBe(fixture.paths.claudeJson);
     expect(readFileSync(fixture.paths.claudeJson)).toEqual(edited);
+  });
+});
+
+describe("undo after another run has added to the install record", () => {
+  it("keeps the record of what it did not restore", () => {
+    const fixture = createFixture();
+    writeJson(fixture.paths.claudeJson, { mine: 1, mcpServers: { "work-intelligence": { command: "someone-else" } } });
+    commit(fixture);
+    writeJson(fixture.paths.claudeJson, { mine: 1 });
+    const later = createAgentSetupPlan(fixture.options);
+    expect(applyAgentSetupPlan(later).applied).toBe(true);
+
+    expect(undoAt(fixture).status).toBe("undone");
+
+    const record = JSON.parse(readFileSync(fixture.paths.manifest, "utf8")) as { components: { id: string }[] };
+    expect(record.components.map((entry) => entry.id).sort()).toEqual([
+      "claudeMcp",
+      "claudePreCompactHook",
+      "claudePreToolUseHook",
+      "claudeSessionStartHook",
+      "claudeStopHook",
+    ]);
+    const removal = createAgentSetupPlan(fixture.options, "uninstall");
+    expect(applyAgentSetupPlan(removal).applied).toBe(true);
+    expect(readFileSync(fixture.paths.claudeJson, "utf8")).not.toContain("launcher");
+    expect(readFileSync(fixture.paths.claudeSettings, "utf8")).not.toContain("finalize-reminder");
+    expect(existsSync(fixture.paths.manifest)).toBe(false);
   });
 });
