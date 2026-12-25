@@ -20,19 +20,24 @@ type PaletteItem = { id: string; group: string; label: string; hint?: string; ic
 const open = defineModel<boolean>("open", { required: true });
 
 const paletteStore = useCommandPaletteStore();
-const { sessions, knowledge } = storeToRefs(paletteStore);
+const { sessions, knowledge, resultsTerm, searching } = storeToRefs(paletteStore);
 const { locale, resolvedTheme, theme } = storeToRefs(usePreferencesStore());
 const { changeLocale } = useDesktopLanguageStore();
 const backdropListeners = useBackdropClose(close);
 
 const query = ref("");
-const active = ref(0);
+const activeId = ref("");
 const dialog = ref<HTMLElement | null>(null);
 const input = ref<HTMLInputElement | null>(null);
 let timer: number | undefined;
 
 useFocusTrap(dialog, open, { onEscape: () => (open.value = false) });
 
+/** The term Session and Knowledge search is for, or empty while the input is too short to search. */
+const remoteTerm = computed(() => (query.value.trim().length >= 2 ? query.value.trim() : ""));
+// Results of an earlier term must not be on screen: Enter and a click act on whatever is listed.
+const remoteReady = computed(() => remoteTerm.value !== "" && remoteTerm.value === resultsTerm.value);
+const remotePending = computed(() => remoteTerm.value !== "" && (!remoteReady.value || searching.value));
 const items = computed<PaletteItem[]>(() => {
   const term = query.value.trim().toLowerCase();
   const pages = navItems
@@ -75,7 +80,7 @@ const items = computed<PaletteItem[]>(() => {
   ]
     .filter((item) => !term || `${item.label} ${item.keywords}`.toLowerCase().includes(term))
     .map(({ keywords: _keywords, ...item }) => ({ ...item, group: t("palette.preferences") }));
-  const sessionItems = sessions.value.map((session) => ({
+  const sessionItems = (remoteReady.value ? sessions.value : []).map((session) => ({
     id: `session-${session.id}`,
     group: "Sessions",
     label: session.title,
@@ -83,7 +88,7 @@ const items = computed<PaletteItem[]>(() => {
     icon: ListChecks,
     run: () => void useSessionsStore().openSessionDetail(session.id),
   }));
-  const knowledgeItems = knowledge.value.map((item) => ({
+  const knowledgeItems = (remoteReady.value ? knowledge.value : []).map((item) => ({
     id: `knowledge-${item.id}`,
     group: "Knowledge",
     label: item.title,
@@ -93,6 +98,14 @@ const items = computed<PaletteItem[]>(() => {
   }));
   return [...pages, ...preferences, ...sessionItems, ...knowledgeItems];
 });
+// The selection is an item, not a position: results arriving around it do not move it.
+const activeIndex = computed(() =>
+  Math.max(
+    0,
+    items.value.findIndex((item) => item.id === activeId.value),
+  ),
+);
+const activeItem = computed(() => items.value[activeIndex.value]);
 
 function close(): void {
   open.value = false;
@@ -110,21 +123,25 @@ function choose(item: PaletteItem | undefined): void {
   item.run();
 }
 
+function select(index: number): void {
+  activeId.value = items.value[index]?.id ?? "";
+}
+
 function onKeydown(event: KeyboardEvent): void {
   if (event.key === "ArrowDown") {
     event.preventDefault();
-    active.value = Math.min(active.value + 1, items.value.length - 1);
+    select(Math.min(activeIndex.value + 1, items.value.length - 1));
   } else if (event.key === "ArrowUp") {
     event.preventDefault();
-    active.value = Math.max(active.value - 1, 0);
+    select(Math.max(activeIndex.value - 1, 0));
   } else if (event.key === "Enter") {
     event.preventDefault();
-    choose(items.value[active.value]);
+    choose(activeItem.value);
   }
 }
 
 watch(query, (term) => {
-  active.value = 0;
+  activeId.value = "";
   window.clearTimeout(timer);
   timer = window.setTimeout(() => paletteStore.setSearchTerm(term), 200);
 });
@@ -137,7 +154,7 @@ watch(
     paletteStore.setOpen(value);
     if (value) {
       query.value = "";
-      active.value = 0;
+      activeId.value = "";
       await nextTick();
       input.value?.focus();
     }
@@ -160,7 +177,7 @@ watch(
             role="combobox"
             aria-expanded="true"
             aria-controls="palette-results"
-            :aria-activedescendant="items[active] ? `palette-${items[active]!.id}` : undefined"
+            :aria-activedescendant="activeItem ? `palette-${activeItem.id}` : undefined"
             @keydown="onKeydown"
           />
         </label>
@@ -171,16 +188,16 @@ watch(
             <li
               :id="`palette-${item.id}`"
               role="option"
-              :aria-selected="index === active"
-              :class="['palette__item', { 'is-active': index === active }]"
-              @mousemove="active = index"
+              :aria-selected="index === activeIndex"
+              :class="['palette__item', { 'is-active': index === activeIndex }]"
+              @mousemove="activeId = item.id"
               @click="choose(item)"
             >
               <component :is="item.icon" :size="16" :stroke-width="1.75" aria-hidden="true" />
               <span class="palette__label">{{ item.label }}</span>
               <span v-if="item.hint" class="palette__hint">{{ item.hint }}</span>
               <CornerDownLeft
-                v-if="index === active"
+                v-if="index === activeIndex"
                 :size="14"
                 :stroke-width="1.75"
                 class="palette__enter"
@@ -189,7 +206,10 @@ watch(
             </li>
           </template>
         </ul>
-        <p v-if="items.length === 0" class="palette__empty" role="status">{{ t("palette.noMatchingItems") }}</p>
+        <p v-if="items.length === 0 && !remotePending" class="palette__empty" role="status">
+          {{ t("palette.noMatchingItems") }}
+        </p>
+        <p v-if="remotePending" class="palette__searching" role="status">{{ t("palette.searching") }}</p>
         <div class="palette__footer">
           <kbd>↑</kbd><kbd>↓</kbd> {{ t("palette.select") }} <kbd>Enter</kbd> {{ t("palette.open") }} <kbd>Esc</kbd>
           {{ t("common.close") }}
@@ -306,7 +326,15 @@ watch(
   text-align: center;
 }
 
+.palette__searching {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
 .palette__footer {
+  margin-top: auto;
   padding: var(--space-2) var(--space-4);
   border-top: 1px solid var(--border-muted);
   color: var(--fg-muted);
