@@ -233,7 +233,7 @@ export function agentConnectionGroups(agents: SystemAgentConnections): AgentConn
       agent: "Codex",
       rows: [
         mcpRow("CODEX_HOME/config.toml", agents.codex.mcpRegistered),
-        skillRow("Skill", "~/.agents/skills/work-intelligence", agents.codex.canonicalSkill),
+        skillRow(t("status.usageGuide"), "~/.agents/skills/work-intelligence", agents.codex.canonicalSkill),
         skillRow(t("status.compatibilitySkill"), t("status.codexHomeSkillsWorkIntelligence"), agents.codex.legacySkill),
         hookRow(t("status.codexHomeHooksJsonSave"), agents.codex.hook, agents.codex.hookSource),
         ...observationRow(agents.codex.observation),
@@ -243,7 +243,7 @@ export function agentConnectionGroups(agents: SystemAgentConnections): AgentConn
       agent: "Claude Code",
       rows: [
         mcpRow("~/.claude.json", agents.claudeCode.mcpRegistered),
-        skillRow("Skill", "~/.claude/skills/work-intelligence", agents.claudeCode.skill),
+        skillRow(t("status.usageGuide"), "~/.claude/skills/work-intelligence", agents.claudeCode.skill),
         hookRow(t("status.claudeSettingsJsonSaveReminder"), agents.claudeCode.hook, agents.claudeCode.hookSource),
         ...observationRow(agents.claudeCode.observation),
       ],
