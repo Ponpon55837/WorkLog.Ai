@@ -218,7 +218,7 @@ test("the Dashboard's request carries its whitelisted preferences and route to t
   expect(opened.origin).toBe(`http://127.0.0.1:${newPort}`);
   expect(opened.hash.startsWith("#wi-handoff=")).toBe(true);
   expect(decodePortHandoffFragment(opened.hash)).toEqual({
-    preferences: { theme: "dark", locale: "en-US" },
+    preferences: { locale: "en-US" },
     route: "/reports",
   });
   const log = readMainLog(sandbox);

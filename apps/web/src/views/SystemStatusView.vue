@@ -35,7 +35,7 @@ import UiSplitLayout from "../components/ui/UiSplitLayout.vue";
 import UiStatCard from "../components/ui/UiStatCard.vue";
 import UiStatGrid from "../components/ui/UiStatGrid.vue";
 import { useDesktopLanguageStore } from "../stores/desktop-language";
-import { usePreferencesStore, type ThemePreference } from "../stores/preferences";
+import { usePreferencesStore } from "../stores/preferences";
 import { useSystemStatusStore } from "../stores/system-status";
 import { EDITOR_PROTOCOLS, editorProtocolLabels } from "../utils/code-links";
 import { formatBytes, formatDate } from "../utils/format";
@@ -62,15 +62,10 @@ const STORAGE_RISK_TITLES = {
   "cloud-sync": "systemStatus.storageRiskCloudSync",
   "hard-link": "systemStatus.storageRiskHardLink",
 } as const satisfies Record<string, MessageKey>;
-const themeOptions: Array<{ value: ThemePreference; label: string }> = [
-  { value: "system", label: t("systemStatus.followSystem") },
-  { value: "light", label: t("systemStatus.light") },
-  { value: "dark", label: t("systemStatus.dark") },
-];
 
 const router = useRouter();
 const systemStatusStore = useSystemStatusStore();
-const { editor, locale, theme } = storeToRefs(usePreferencesStore());
+const { editor, locale } = storeToRefs(usePreferencesStore());
 const { changeLocale } = useDesktopLanguageStore();
 const {
   systemStatus: status,
@@ -197,9 +192,6 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
         <UiBox id="preferences" data-testid="preferences">
           <template #header><UiBoxTitle :icon="Settings2" :title="t('systemStatus.personalPreferences')" /></template>
           <div class="system-status__preference">
-            <UiField group :label="t('systemStatus.appearance')" :hint="t('systemStatus.followSystemSwitchesWithYour')">
-              <UiSegmentedControl v-model="theme" :options="themeOptions" :label="t('systemStatus.appearance')" />
-            </UiField>
             <UiField group :label="t('common.language')" :hint="t('systemStatus.changesInterfaceTextOnlySessions')">
               <UiSegmentedControl
                 :model-value="locale"

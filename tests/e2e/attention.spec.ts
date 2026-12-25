@@ -73,38 +73,28 @@ test.afterAll(() => {
 });
 
 for (const locale of ["zh-TW", "en-US"] as const) {
-  for (const theme of ["dark", "light"] as const) {
-    for (const width of [1440, 960, 375]) {
-      test(`attention wraps and preserves scope ${locale} ${theme} ${width} @cross-browser`, async ({
-        page,
-      }, testInfo) => {
-        await page.addInitScript(
-          ({ locale, theme }: { locale: Locale; theme: string }) => {
-            localStorage.setItem("work-intelligence:locale", locale);
-            localStorage.setItem("work-intelligence:theme", theme);
-          },
-          { locale, theme },
-        );
-        await page.setViewportSize({ width, height: 900 });
-        await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision&attentionSize=50`);
-        const box = page.getByTestId("attention-box");
-        const list = box.getByRole("list", { name: textIn(locale, "attention.list") });
-        await expect(list).toBeVisible();
-        await expect(box).toContainText("40");
-        await expect(box.getByTestId("attention-group")).toHaveCount(0);
-        await expect(list.locator(":scope > li")).toHaveCount(40);
-        await expect(list).not.toHaveCSS("overflow-y", "auto");
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-        const bounds = await box.boundingBox();
-        expect(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1).toBeTruthy();
-        const accessibility = await new AxeBuilder({ page }).include('[data-testid="attention-box"]').analyze();
-        expect(accessibility.violations).toEqual([]);
-        await page.screenshot({ path: testInfo.outputPath("attention.png"), fullPage: true });
-        await page.reload();
-        await expect(box).toContainText("40");
-        await expect(page).toHaveURL(new RegExp(`attentionProject=${fixture.projectId}`));
-      });
-    }
+  for (const width of [1440, 960, 375]) {
+    test(`attention wraps and preserves scope ${locale} ${width} @cross-browser`, async ({ page }, testInfo) => {
+      await page.addInitScript((locale: Locale) => localStorage.setItem("work-intelligence:locale", locale), locale);
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision&attentionSize=50`);
+      const box = page.getByTestId("attention-box");
+      const list = box.getByRole("list", { name: textIn(locale, "attention.list") });
+      await expect(list).toBeVisible();
+      await expect(box).toContainText("40");
+      await expect(box.getByTestId("attention-group")).toHaveCount(0);
+      await expect(list.locator(":scope > li")).toHaveCount(40);
+      await expect(list).not.toHaveCSS("overflow-y", "auto");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const bounds = await box.boundingBox();
+      expect(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1).toBeTruthy();
+      const accessibility = await new AxeBuilder({ page }).include('[data-testid="attention-box"]').analyze();
+      expect(accessibility.violations).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath("attention.png"), fullPage: true });
+      await page.reload();
+      await expect(box).toContainText("40");
+      await expect(page).toHaveURL(new RegExp(`attentionProject=${fixture.projectId}`));
+    });
   }
 }
 
@@ -214,75 +204,61 @@ test("a partial source outside Knowledge links to its own page @cross-browser", 
 });
 
 for (const locale of ["zh-TW", "en-US"] as const) {
-  for (const theme of ["dark", "light"] as const) {
-    for (const width of [1440, 960, 375]) {
-      test(`reminder display is reversible and never resolves sources ${locale} ${theme} ${width} @cross-browser`, async ({
-        page,
-        request,
-      }, testInfo) => {
-        await page.addInitScript(
-          ({ locale, theme }) => {
-            localStorage.setItem("work-intelligence:locale", locale);
-            localStorage.setItem("work-intelligence:theme", theme);
-          },
-          { locale, theme },
-        );
-        await page.setViewportSize({ width, height: 900 });
-        await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision&attentionSize=50`);
-        const box = page.getByTestId("attention-box");
-        const list = box.getByRole("list", { name: textIn(locale, "attention.list") });
-        await expect(box).toContainText("40");
-        await list.scrollIntoViewIfNeeded();
-        await box
-          .getByRole("button", { name: textIn(locale, "attention.preferenceActions") })
-          .first()
-          .click();
-        await page.getByRole("menuitem", { name: textIn(locale, "attention.hide"), exact: true }).click();
-        await expect(box).toContainText(textIn(locale, "attention.suppressedCount", { count: 1 }));
-        await page.reload();
-        await expect(box).toContainText(textIn(locale, "attention.suppressedCount", { count: 1 }));
-        const source = (await (
-          await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision`)
-        ).json()) as AttentionList;
-        expect(source.total).toBe(40);
-        expect(source.items.length).toBe(20);
-        await box.getByRole("button", { name: new RegExp(textIn(locale, "attention.view")) }).click();
-        await page
-          .getByRole("menuitemradio", { name: textIn(locale, "attention.suppressedView"), exact: true })
-          .click();
-        await expect(page).toHaveURL(/attentionView=suppressed/);
-        await expect(box.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true })).toHaveCount(
-          1,
-        );
-        expect((await new AxeBuilder({ page }).include('[data-testid="attention-box"]').analyze()).violations).toEqual(
-          [],
-        );
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-        await box.scrollIntoViewIfNeeded();
-        await box.screenshot({ path: testInfo.outputPath("preferences.png") });
-        await box.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true }).click();
-        await expect(box).toContainText(textIn(locale, "attention.noSuppressed"));
-        await box.getByRole("button", { name: new RegExp(textIn(locale, "attention.view")) }).click();
-        await page.getByRole("menuitemradio", { name: textIn(locale, "attention.visibleView"), exact: true }).click();
-        await box
-          .getByRole("button", { name: textIn(locale, "attention.preferenceActions") })
-          .first()
-          .click();
-        await page.getByRole("menuitem", { name: textIn(locale, "attention.snooze"), exact: true }).click();
-        await expect(box).toContainText(textIn(locale, "attention.suppressedCount", { count: 1 }));
-        await box.getByRole("button", { name: new RegExp(textIn(locale, "attention.view")) }).click();
-        await page
-          .getByRole("menuitemradio", { name: textIn(locale, "attention.suppressedView"), exact: true })
-          .click();
-        const hidden = (await (
-          await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision&view=suppressed`)
-        ).json()) as AttentionList;
-        expect(hidden.items[0]?.preference?.state).toBe("snoozed");
-        expect(Date.parse(hidden.items[0]!.preference!.snoozedUntil!) - Date.now()).toBeGreaterThan(6 * 86400000);
-        await box.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true }).click();
-        await expect(box).toContainText(textIn(locale, "attention.noSuppressed"));
-      });
-    }
+  for (const width of [1440, 960, 375]) {
+    test(`reminder display is reversible and never resolves sources ${locale} ${width} @cross-browser`, async ({
+      page,
+      request,
+    }, testInfo) => {
+      await page.addInitScript((locale) => localStorage.setItem("work-intelligence:locale", locale), locale);
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision&attentionSize=50`);
+      const box = page.getByTestId("attention-box");
+      const list = box.getByRole("list", { name: textIn(locale, "attention.list") });
+      await expect(box).toContainText("40");
+      await list.scrollIntoViewIfNeeded();
+      await box
+        .getByRole("button", { name: textIn(locale, "attention.preferenceActions") })
+        .first()
+        .click();
+      await page.getByRole("menuitem", { name: textIn(locale, "attention.hide"), exact: true }).click();
+      await expect(box).toContainText(textIn(locale, "attention.suppressedCount", { count: 1 }));
+      await page.reload();
+      await expect(box).toContainText(textIn(locale, "attention.suppressedCount", { count: 1 }));
+      const source = (await (
+        await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision`)
+      ).json()) as AttentionList;
+      expect(source.total).toBe(40);
+      expect(source.items.length).toBe(20);
+      await box.getByRole("button", { name: new RegExp(textIn(locale, "attention.view")) }).click();
+      await page.getByRole("menuitemradio", { name: textIn(locale, "attention.suppressedView"), exact: true }).click();
+      await expect(page).toHaveURL(/attentionView=suppressed/);
+      await expect(box.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true })).toHaveCount(1);
+      expect((await new AxeBuilder({ page }).include('[data-testid="attention-box"]').analyze()).violations).toEqual(
+        [],
+      );
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await box.scrollIntoViewIfNeeded();
+      await box.screenshot({ path: testInfo.outputPath("preferences.png") });
+      await box.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true }).click();
+      await expect(box).toContainText(textIn(locale, "attention.noSuppressed"));
+      await box.getByRole("button", { name: new RegExp(textIn(locale, "attention.view")) }).click();
+      await page.getByRole("menuitemradio", { name: textIn(locale, "attention.visibleView"), exact: true }).click();
+      await box
+        .getByRole("button", { name: textIn(locale, "attention.preferenceActions") })
+        .first()
+        .click();
+      await page.getByRole("menuitem", { name: textIn(locale, "attention.snooze"), exact: true }).click();
+      await expect(box).toContainText(textIn(locale, "attention.suppressedCount", { count: 1 }));
+      await box.getByRole("button", { name: new RegExp(textIn(locale, "attention.view")) }).click();
+      await page.getByRole("menuitemradio", { name: textIn(locale, "attention.suppressedView"), exact: true }).click();
+      const hidden = (await (
+        await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision&view=suppressed`)
+      ).json()) as AttentionList;
+      expect(hidden.items[0]?.preference?.state).toBe("snoozed");
+      expect(Date.parse(hidden.items[0]!.preference!.snoozedUntil!) - Date.now()).toBeGreaterThan(6 * 86400000);
+      await box.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true }).click();
+      await expect(box).toContainText(textIn(locale, "attention.noSuppressed"));
+    });
   }
 }
 

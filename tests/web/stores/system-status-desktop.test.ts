@@ -74,7 +74,7 @@ describe("system status store, desktop App", () => {
 
   it("asks the App to open port settings with the stored whitelisted preferences and the route path", async () => {
     STORE_KEYS.clear();
-    STORE_KEYS.set("work-intelligence:theme", "dark");
+    STORE_KEYS.set("work-intelligence:locale", "en-US");
     STORE_KEYS.set("work-intelligence:token", "secret");
     STORE_KEYS.set("wi.side-panel-width.session", "480");
     vi.stubGlobal("window", {
@@ -91,7 +91,7 @@ describe("system status store, desktop App", () => {
       const call = harness.calls.find(({ url }) => url.pathname === "/api/desktop/open-port-settings");
       expect(call).toMatchObject({
         method: "POST",
-        body: { preferences: { theme: "dark", sidePanelWidths: { session: 480 } }, route: "/sessions/abc" },
+        body: { preferences: { locale: "en-US", sidePanelWidths: { session: 480 } }, route: "/sessions/abc" },
       });
       expect(mocks.showToast).toHaveBeenCalledWith(t("systemStatus.portSettingsOpenedInDesktopApp"), "success");
       expect(store.portSettingsOpening).toBe(false);

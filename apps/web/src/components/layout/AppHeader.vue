@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { useRoute } from "vue-router";
 import { storeToRefs } from "pinia";
-import { Languages, Menu, Moon, RefreshCw, Search, Sun } from "lucide-vue-next";
+import { Languages, Menu, RefreshCw, Search } from "lucide-vue-next";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import { useDesktopLanguageStore } from "../../stores/desktop-language";
@@ -13,14 +13,10 @@ defineProps<{ refreshing?: boolean; menuOpen?: boolean }>();
 const emit = defineEmits<{ refresh: []; search: []; toggleMenu: [] }>();
 
 const route = useRoute();
-const preferencesStore = usePreferencesStore();
-const { locale, resolvedTheme, theme } = storeToRefs(preferencesStore);
+const { locale } = storeToRefs(usePreferencesStore());
 const { changeLocale } = useDesktopLanguageStore();
 const crumb = computed(() => (route.meta.title ? t(route.meta.title) : ""));
 const localeLabel = computed(() => LOCALE_OPTIONS.find((option) => option.value === locale.value)?.label ?? "");
-const themeToggleLabel = computed(() =>
-  resolvedTheme.value === "dark" ? t("common.switchToLightTheme") : t("common.switchToDarkTheme"),
-);
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 // Announced through aria-keyshortcuts so the visible kbd hint can stay out of the accessible name.
 const searchShortcut = isMac ? "Meta+K" : "Control+K";
@@ -72,13 +68,6 @@ function onLocaleChange(next: Locale | undefined): void {
       variant="button"
       hide-label-on-mobile
       @update:model-value="onLocaleChange"
-    />
-    <!-- An explicit choice overrides the system setting; System status → 個人偏好 can return to it. -->
-    <UiIconButton
-      class="app-header__theme"
-      :icon="resolvedTheme === 'dark' ? Sun : Moon"
-      :label="themeToggleLabel"
-      @click="theme = resolvedTheme === 'dark' ? 'light' : 'dark'"
     />
     <UiIconButton :icon="RefreshCw" :label="t('common.refresh')" :loading="refreshing" @click="emit('refresh')" />
   </header>
@@ -195,18 +184,6 @@ function onLocaleChange(next: Locale | undefined): void {
   height: 6px;
   border-radius: 50%;
   background: var(--success);
-}
-
-/* The sun/moon swap turns in, so the switch reads as the same control changing state. */
-.app-header__theme :deep(.lucide) {
-  animation: app-header-theme-in var(--duration-slow) var(--ease-out);
-}
-
-@keyframes app-header-theme-in {
-  from {
-    opacity: 0;
-    transform: rotate(-90deg) scale(0.6);
-  }
 }
 
 @media (max-width: 959px) {
