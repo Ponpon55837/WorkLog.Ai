@@ -151,7 +151,8 @@ test("shows applied Agent verdicts, reopens items individually and in a batch, a
     .first()
     .click();
   await expect(panel).toBeHidden();
-  await expect(page.getByRole("dialog", { name: tt("session.sessionDetails") })).toContainText(
+  // Beside the open items the Session is a column of the page, not a dialog over it.
+  await expect(page.getByRole("region", { name: tt("session.sessionDetails") })).toContainText(
     "Cleanup verified evidence",
   );
 });

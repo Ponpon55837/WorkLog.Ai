@@ -1079,7 +1079,11 @@
     "cleanupPendingCount": "{count} 項待處理",
     "cleanupChoose": "選擇",
     "cleanupChooseLabel": "整理 {project} 的未結項",
-    "cleanupChangeProject": "選擇其他專案"
+    "cleanupChangeProject": "選擇其他專案",
+    "readerPosition": "第 {index} 筆，共 {total} 筆",
+    "readerSource": "從哪次工作留下",
+    "previousItem": "上一個未結項（K）",
+    "nextItem": "下一個未結項（J）"
   },
   "palette": {
     "language": "介面語言：{language}",
