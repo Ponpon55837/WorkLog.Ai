@@ -5,6 +5,7 @@
 // 600 ms after that. Slices and busy slices come from lock-probe.mjs in each product process.
 import { copyFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -78,9 +79,21 @@ try {
   ids.slice(0, Number(burst)).forEach((id, index) => update.run(`Burst title ${index}`, id));
   db.exec("COMMIT");
   const stopped = Date.now();
+  const stoppedMonotonic = performance.now();
   let killedAt;
   while (!current()) {
-    if (Date.now() - stopped > 60_000) throw new Error("not current after 60 s");
+    if (Date.now() - stopped > 60_000) {
+      console.log(
+        JSON.stringify({
+          cores: CORES, scenario, stuck: true, pendingAtStop, pendingNow: pending(),
+          elapsedMonotonicMs: round(performance.now() - stoppedMonotonic),
+          status: maintenance.readProjectionStatus(db, storage.PROJECTIONS),
+          products: products.map(([kind, { child, stderr }]) => ({ kind, pid: child.pid, exit: child.exitCode, signal: child.signalCode, stderr: stderr().slice(-1500) })),
+          lastEvents: events().slice(-12).map((e) => ({ ...e, t: e.t - stopped })),
+        }),
+      );
+      throw new Error("not current after 60 s");
+    }
     if (scenario === "api-killed" && killedAt === undefined && Date.now() - stopped > 600) {
       api.child.kill("SIGKILL");
       await api.exited;
