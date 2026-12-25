@@ -5,7 +5,9 @@
 //
 // SQLite's automatic checkpoint runs inside COMMIT after the write lock is released. So the probe turns it off and runs
 // the same PASSIVE checkpoint itself at the same threshold right after COMMIT, and times it apart as `checkpointMs`.
-import { appendFileSync, closeSync, openSync, readSync } from "node:fs";
+// It must not open the database's files itself: closing any descriptor of `-shm` drops every POSIX lock this process
+// holds on it, SQLite's among them, and the next process to open the database then truncates it (SIGBUS here).
+import { appendFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
@@ -25,18 +27,6 @@ function log(kind, ms, checkpointMs = 0) {
   for (const listener of listeners) listener(event);
 }
 
-/** `mxFrame` of the WAL index header: the frames the WAL holds now, whatever the size of its file. */
-function walFrames(path) {
-  const handle = openSync(`${path}-shm`, "r");
-  try {
-    const bytes = new Uint8Array(4);
-    readSync(handle, bytes, 0, 4, 16);
-    return new DataView(bytes.buffer).getUint32(0, true);
-  } finally {
-    closeSync(handle);
-  }
-}
-
 DatabaseSync.prototype.prepare = function (sql, ...rest) {
   if (sql === "PRAGMA busy_timeout = 0") noWait.add(this);
   else if (sql.startsWith("PRAGMA busy_timeout =")) noWait.delete(this);
@@ -52,7 +42,8 @@ DatabaseSync.prototype.exec = function (sql) {
     exec.call(this, sql);
     if (from === undefined) return;
     const committed = performance.now();
-    if (walFrames(this.location()) >= AUTOCHECKPOINT_FRAMES) prepare.call(this, "PRAGMA wal_checkpoint(PASSIVE)").get();
+    const { log: frames } = prepare.call(this, "PRAGMA wal_checkpoint(NOOP)").get();
+    if (frames >= AUTOCHECKPOINT_FRAMES) prepare.call(this, "PRAGMA wal_checkpoint(PASSIVE)").get();
     log(slice ? "slice" : "write", committed - from, performance.now() - committed);
     return;
   }

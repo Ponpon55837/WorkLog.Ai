@@ -1,8 +1,9 @@
 // Question 3: a whole rebuild on a prepared database, with a reader and optionally a writer beside it.
-//   node rebuild.mjs <workDir> <XS|M|L> <command|sweep> <none|steady|busy> [limitSeconds=100]
+//   node rebuild.mjs <workDir> <XS|M|L> <command|sweep|bounded> <none|steady|busy> [limitSeconds=100]
 // `command` runs the product's `db:projections rebuild`; `sweep` clears the state rows and leaves the build to a process
 // that only runs the sweep, which is what an upgrade does. The writer finalizes Sessions in a process of its own:
-// `steady` one every 100 ms, `busy` with no pause.
+// `steady` one every 100 ms, `busy` with no pause. `bounded` is the command's loop with another end: it stops once the
+// walk over all owners is done, instead of when nothing at all is queued.
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -24,6 +25,28 @@ async function role(name, path, pause) {
   if (name === "sweep") {
     store.startProjectionSweep();
     setInterval(() => {}, 1_000);
+    return;
+  }
+  if (name === "bounded") {
+    const db = store.databaseHandle;
+    const wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    for (const projection of storage.PROJECTIONS) {
+      db.exec("BEGIN IMMEDIATE");
+      projector.resetProjection(db, projection);
+      db.exec("COMMIT");
+      const built = () => {
+        const [row] = maintenance.readProjectionStatus(db, [projection]);
+        return row.state !== undefined && !row.build;
+      };
+      while (!built()) {
+        for (const work of ["changes", "walk"]) {
+          const started = performance.now();
+          const { busy } = projector.runProjectionSlice(db, projection, work, { maxEntities: 500, budgetMs: 50 });
+          wait(busy ? 50 : Math.max(20, performance.now() - started));
+        }
+      }
+    }
+    store.close();
     return;
   }
   const root = store.databaseHandle.prepare("SELECT root_path FROM projects LIMIT 1").get().root_path;
@@ -89,7 +112,7 @@ async function run() {
   const main =
     how === "command"
       ? start([join(ROOT, "apps/server/dist/cli.js"), "projections", "rebuild"], true)
-      : start([import.meta.filename, "--role", "sweep", path], true);
+      : start([import.meta.filename, "--role", how, path], true);
   children.push(main);
   const began = performance.now();
   let walPeak = 0;
@@ -107,7 +130,7 @@ async function run() {
   for (let turn = 0; performance.now() - began < Number(limit) * 1000; turn += 1) {
     walPeak = Math.max(walPeak, statSync(`${path}-wal`).size);
     if (turn % 5 === 0) read(reads);
-    if (how === "command" ? main.child.exitCode !== null : performance.now() - began > 200 && current().every(Boolean)) {
+    if (how !== "sweep" ? main.child.exitCode !== null : performance.now() - began > 200 && current().every(Boolean)) {
       done = true;
       break;
     }
@@ -129,7 +152,7 @@ async function run() {
     JSON.stringify({
       cores: CORES, tier, sessions: TIER_SESSIONS[tier], how, writer, done, seconds: round(seconds),
       ...(builtAt === undefined ? {} : { builtSeconds: round(builtAt / 1000) }),
-      ...(how === "command" ? { exitCode: main.child.exitCode, output: main.out.text.trim().slice(-120) } : {}),
+      ...(how !== "sweep" ? { exitCode: main.child.exitCode, output: main.out.text.trim().slice(-120) } : {}),
       hold: slices.length ? { n: slices.length, ...summary(slices), over100: slices.filter((ms) => ms > 100).length } : null, busy, checkpointMaxMs: round(Math.max(...checkpoints)),
       walPeakMiB: round(walPeak / 2 ** 20),
       quietSearch: summary(quiet.search), search: summary(reads.search), quietList: summary(quiet.list), list: summary(reads.list),
