@@ -797,6 +797,14 @@ describe("comparing a backup before the confirmation", () => {
 });
 
 describe("the comparison's words", () => {
+  it.each([
+    ["zh-TW", "正被其他程式使用"],
+    ["en", "another program is using it"],
+  ] as const)("does not call a database that is only busy damaged (%s)", (locale, words) => {
+    const messages = restoreMessages(locale);
+    expect(comparisonText(messages, { kind: "not-compared", reason: "current-unreadable" })).toContain(words);
+  });
+
   it.each(["zh-TW", "en"] as const)("shows counts or a reason, never a 0 for neither (%s)", (locale) => {
     const messages = restoreMessages(locale);
     const counted = comparisonText(messages, { kind: "compared", onlyCurrent: 4, onlyBackup: 5, stateChanged: 6 });
