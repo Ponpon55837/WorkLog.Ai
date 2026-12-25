@@ -412,7 +412,7 @@ onBeforeUnmount(() => {
 
 /*
  * A docked panel is the reading area: the text keeps the design's gutter, centred with a measure of 640px, or 864px
- * once a facts column fits (640 + 48 + 176). A page whose content wants the whole width sets --reader-measure.
+ * once a facts column fits (640 + 48 + 176), and 1312px from 1100px. A page whose content wants the whole width sets --reader-measure.
  * The toolbar starts 48px in at every width, where the page's actions line up.
  */
 .ui-side-panel--in-page {
@@ -446,7 +446,13 @@ onBeforeUnmount(() => {
   }
 }
 
+/* Wide enough for the design's full column, the text stops moving in towards the middle. */
 @container side-panel (min-width: 1100px) {
+  .ui-side-panel--in-page .ui-side-panel__body,
+  .ui-side-panel--in-page .ui-side-panel__side {
+    padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 1312px)) / 2);
+  }
+
   .ui-side-panel--in-page .ui-side-panel__content--split-wide > .ui-side-panel__side {
     padding-left: 0;
   }

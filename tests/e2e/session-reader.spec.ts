@@ -6,7 +6,7 @@ const projectRoot = fileURLToPath(new URL("../../e2e-session-reader-fixture", im
 // One unbroken word, the hardest thing for a narrow column to hold.
 const LONG = `Reader_fixture_${"with_a_long_unbroken_name_".repeat(2)}end`;
 
-async function seed(request: APIRequestContext, key: string): Promise<string> {
+async function seed(request: APIRequestContext, key: string, nextSteps: string[] = []): Promise<string> {
   const project = await request.post("/api/projects", { data: { rootPath: projectRoot, name: LONG } });
   const { id } = (await project.json()) as { id: string };
   expect((await request.patch(`/api/projects/${id}`, { data: { status: "tracked" } })).ok()).toBe(true);
@@ -16,7 +16,7 @@ async function seed(request: APIRequestContext, key: string): Promise<string> {
       idempotencyKey: `session-reader-${key}-${process.pid}`,
       title: `Reader fixture ${key}`,
       summary: "Synthetic record for the reading area.",
-      workSummary: { outcomes: ["One outcome."], scope: [], decisions: [], verification: [], nextSteps: [] },
+      workSummary: { outcomes: ["One outcome."], scope: [], decisions: [], verification: [], nextSteps },
       changedFiles: ["src/a.ts"],
       completedAt: "2026-01-02T23:59:00.000Z",
       verification: { status: "passed", summary: "Unit tests." },
@@ -206,4 +206,48 @@ test("stays closed when Esc comes before the list beside it has loaded @cross-br
   // The preview would be a read of its own; give it the time one takes before saying none came.
   await page.waitForTimeout(1000);
   await expect(panel).toHaveCount(0);
+});
+
+// The distances of the agreed design, from the reading area's left edge to the title. They are measured with scrollbars
+// that take no room: one that does narrows the centred column, which at 1440px moves the title in by 4px.
+test("starts the title where the design does, and keeps it there as the window widens @cross-browser", async ({
+  page,
+  request,
+}, info) => {
+  const sessionId = await seed(request, `title-${info.project.name}`, ["Follow the title up"]);
+  const readings = [
+    { path: `/sessions?session=${sessionId}`, area: ".ui-side-panel", title: ".session-panel__title" },
+    { path: "/sessions/outstanding", area: ".workbench__reader", title: ".outstanding-reader__title" },
+  ];
+  for (const [width, gutter] of [
+    [1024, 32],
+    [1440, 52],
+    [1800, 48],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const { path, area, title } of readings) {
+      await page.goto(path);
+      // A constructed sheet, because the page's security policy refuses an inline one.
+      await page.evaluate(() => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync("* { scrollbar-width: none !important } ::-webkit-scrollbar { display: none }");
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      });
+      if (path === "/sessions/outstanding") {
+        await page.getByTestId("outstanding-item").first().locator("span[title]").first().click();
+      }
+      await expect(page.locator(title)).toBeVisible();
+      const offset = () =>
+        page
+          .locator(area)
+          .evaluate(
+            (element, selector) =>
+              element.querySelector(selector)!.getBoundingClientRect().left - element.getBoundingClientRect().left,
+            title,
+          );
+      await expect
+        .poll(async () => Math.abs((await offset()) - gutter), { message: `${path} ${width}px` })
+        .toBeLessThanOrEqual(1);
+    }
+  }
 });

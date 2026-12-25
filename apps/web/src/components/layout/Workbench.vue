@@ -272,6 +272,14 @@ onBeforeUnmount(release);
   }
 }
 
+/* Wide enough for the design's full column, the text stops moving in towards the middle. */
+@container workbench-reader (min-width: 1100px) {
+  .workbench__main,
+  .workbench__side {
+    padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 1312px)) / 2);
+  }
+}
+
 @media (max-width: 1279px) {
   .workbench {
     --reader-gutter: var(--space-8);
