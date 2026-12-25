@@ -21,7 +21,14 @@ import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import { useKnowledgeActions } from "../../composables/useKnowledge";
 import { useAttentionDetailStore } from "../../stores/attention-detail";
-import { attentionKindKeys, attentionReasonKey, attentionRoute } from "../../utils/attention";
+import {
+  attentionKindKeys,
+  attentionReasonKey,
+  attentionRoute,
+  knowledgeDoubt,
+  outstandingSince,
+  outstandingTitle,
+} from "../../utils/attention";
 import { attentionKindIcons } from "../../utils/today";
 import { t } from "../../i18n";
 
@@ -67,12 +74,17 @@ const openItem = computed(() => {
   return only?.projectId === props.item.projectId ? only : undefined;
 });
 const kind = computed(() => t(attentionKindKeys[props.item.kind]));
-const title = computed(() => openItem.value?.text || props.item.title || kind.value);
-const reason = computed(() =>
-  props.waiting
-    ? t("attention.waitingForAgent")
-    : t(attentionReasonKey(props.item, props.item.reason), { count: props.item.count ?? 1 }),
+const title = computed(() =>
+  props.item.kind === "outstanding" ? outstandingTitle(props.item, openItem.value) : props.item.title || kind.value,
 );
+const reason = computed(() => {
+  if (props.waiting) return t("attention.waitingForAgent");
+  // Of several, the title has the count and the facts have the time, so there is nothing left to say here.
+  if (props.item.kind === "outstanding")
+    return (props.item.count ?? 1) > 1 ? "" : outstandingSince(props.item, openItem.value);
+  const doubt = knowledge.value ? knowledgeDoubt(knowledge.value) : "";
+  return doubt || t(attentionReasonKey(props.item, props.item.reason), { count: props.item.count ?? 1 });
+});
 const canReview = computed(
   () =>
     props.view === "visible" &&
@@ -185,7 +197,7 @@ function choose(value: "open" | "hide"): void {
           <component :is="attentionKindIcons[item.kind]" :size="18" aria-hidden="true" />{{ kind }}
         </div>
         <h2 class="attention-reader__title">{{ title }}</h2>
-        <p class="attention-reader__reason">{{ reason }}{{ t("common.sentenceEnd") }}</p>
+        <p v-if="reason" class="attention-reader__reason">{{ reason }}{{ t("common.sentenceEnd") }}</p>
         <AttentionFacts class="attention-reader__facts" :item="item" />
         <AttentionDetail :item="item" :actions="Boolean(knowledge) && view === 'visible'" />
       </div>
@@ -207,6 +219,10 @@ function choose(value: "open" | "hide"): void {
   margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-6)) 0;
   padding: var(--space-2) var(--space-6);
   background: var(--bg-surface);
+}
+
+.attention-reader__tools :deep(button:disabled) {
+  opacity: 0.4;
 }
 
 .attention-reader__tools {

@@ -144,7 +144,7 @@ test("reads out what each of the seven kinds points at, with one read each", asy
   const work = /^\/api\/sessions\//;
   const expected: ReadonlyArray<readonly [string, readonly RegExp[], readonly string[]]> = [
     ["decision", [work], ["Fictional summary.", "Not tried on a fictional phone"]],
-    ["knowledge", [/\/history$/, work], ["Body of the fictional rule.", "src/fictional.ts", "Fictional source"]],
+    ["knowledge", [/\/history$/, work], ["Body of the fictional rule.", "Fictional source"]],
     ["knowledge_page", [/^\/api\/knowledge-pages$/], ["How does the fictional queue work?"]],
     ["outstanding", [/^\/api\/outstanding-items$/, work], ["Not tried on a fictional phone", "Fictional source"]],
     [
@@ -182,7 +182,9 @@ test("counts every open item and leads to the rest", async ({ page, request }) =
   });
   await page.goto(`/dashboard?attentionProject=${id}&attentionKind=outstanding`);
   await expect(detail(page).getByRole("listitem")).toHaveCount(10);
-  await expect(reader(page)).toContainText(tt("attention.reasons.open", { count: 12 }));
+  const title = tt("attention.outstanding.more", { count: 12 });
+  await expect(reader(page).getByRole("heading", { level: 2 })).toHaveText(title);
+  await expect(rows(page).first()).toContainText(title);
   await expect(
     detail(page).getByRole("link", { name: tt("attention.detail.toProjectOutstanding", { count: 12 }) }),
   ).toHaveAttribute("href", `/sessions/outstanding?itemProject=${id}`);
@@ -309,7 +311,7 @@ test("settles knowledge and a single open item from the toolbar", async ({ page,
   await expect(dialog.getByRole("textbox").first()).toHaveValue("Doubted rule");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
-  await expect(reader(page).getByTestId("attention-why")).toContainText(tt("attention.detail.whyChoice"));
+  await expect(detail(page)).toContainText(tt("attention.detail.whyChoice"));
   await button("attention.stillHolds").click();
   await expect(rows(page)).toHaveCount(0);
 
@@ -319,6 +321,94 @@ test("settles knowledge and a single open item from the toolbar", async ({ page,
   await expect(rows(page)).toHaveCount(0);
   await page.getByRole("button", { name: tt("common.undo") }).click();
   await expect(rows(page)).toHaveCount(1);
+});
+
+test("shows doubted knowledge against the later work, and says what the one open item is", async ({
+  page,
+  request,
+}) => {
+  const { id, root } = await project(request, "Reader Compare");
+  // Unique per run: a repeated run leaves the same words in the shared database.
+  const mine = `The only thing left ${id.slice(0, 8)}`;
+  const source = await finalize(request, root, "Where the rule came from", {
+    nextSteps: [mine],
+  });
+  const saved = await post<{ knowledge: { id: string } }>(request, "/api/knowledge", {
+    projectRoot: root,
+    idempotencyKey: `reader-compare-${root}`,
+    sessionId: source,
+    kind: "gotcha",
+    title: "Compared rule",
+    body: "Body of the compared rule.",
+    appliesTo: ["src/fictional.ts"],
+  });
+  await post(request, "/api/knowledge", {
+    projectRoot: root,
+    idempotencyKey: `reader-compare-changed-${root}`,
+    kind: "gotcha",
+    title: "Rule whose file changed",
+    body: "Body of the other rule.",
+    appliesTo: ["src/fictional.ts"],
+  });
+  await finalize(request, root, "Later work", {
+    summary: "What the later work did.",
+    contradicts: [saved.knowledge.id],
+  });
+
+  await page.goto(`/dashboard?attentionProject=${id}&attentionKind=knowledge`);
+  const changed = rows(page).filter({ hasText: "Rule whose file changed" });
+  await expect(changed).toContainText(tt("attention.reasons.knowledgeStale"));
+  await changed.getByRole("button").click();
+  await expect(reader(page)).toContainText(
+    `${tt("attention.detail.staleChanged", { when: tt("common.today") })} src/fictional.ts${tt("attention.detail.staleMayNotHold")}`,
+  );
+  await expect(detail(page).getByTestId("attention-later")).toContainText("What the later work did.");
+  // No work saved it, so there is nothing to relate it to.
+  await expect(detail(page).getByTestId("attention-related")).toHaveCount(0);
+  const reported = rows(page).filter({ hasText: "Compared rule" });
+  await expect(reported).toContainText(tt("attention.reasons.knowledgeReview"));
+  await reported.getByRole("button").click();
+  await expect(reader(page)).toContainText(
+    tt("attention.detail.staleReported", { when: tt("common.today") }) + tt("common.sentenceEnd"),
+  );
+  await expect(detail(page).getByRole("heading", { level: 3 })).toHaveText([
+    tt("attention.detail.written"),
+    tt("attention.detail.laterWork"),
+    tt("attention.detail.related"),
+  ]);
+  await expect(detail(page).getByTestId("attention-later")).toContainText("What the later work did.");
+  await expect(reader(page).getByTestId("attention-facts").filter({ visible: true })).toContainText("src/fictional.ts");
+  await detail(page)
+    .getByTestId("attention-related")
+    .getByRole("link", { name: /Where the rule came from/ })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`session=${source}`));
+
+  // A second project, so that one of the two rows is not the one the reader has read.
+  const other = await project(request, "Reader Compare Other");
+  const theirs = `The other thing left ${other.id.slice(0, 8)}`;
+  await finalize(request, other.root, "Other source", { nextSteps: [theirs] });
+  await quiet(page);
+  const asked: string[] = [];
+  page.on("request", (sent) => {
+    const url = new URL(sent.url());
+    if (url.pathname === "/api/outstanding-items" && url.searchParams.get("pageSize") === "10")
+      asked.push(url.searchParams.get("projectId") ?? "");
+  });
+  await page.goto("/dashboard?attentionKind=outstanding");
+  const left = tt("attention.outstanding.leftToday");
+  for (const text of [mine, theirs]) {
+    const row = rows(page).filter({ hasText: text });
+    await expect(row.getByRole("button")).toHaveText(text);
+    await expect(row).toContainText(left);
+  }
+  await rows(page).filter({ hasText: mine }).getByRole("button").click();
+  await expect(reader(page).getByRole("heading", { level: 2 })).toHaveText(mine);
+  await expect(reader(page)).toContainText(left + tt("common.sentenceEnd"));
+  await page.waitForLoadState("networkidle");
+  // One read per project with one thing left: a row and the reader share it.
+  expect(asked).toEqual(expect.arrayContaining([id, other.id]));
+  expect(new Set(asked).size, asked.join()).toBe(asked.length);
 });
 
 test("says in a sentence that the work failed, and calls a rejected decision overturned", async ({ page, request }) => {
