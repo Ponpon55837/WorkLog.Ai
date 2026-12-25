@@ -1810,6 +1810,7 @@
   "sessions": {
     "moreFilters": "More filters",
     "allResults": "All results",
+    "viewPartiallyVerified": "View the {count} partially verified Session|View the {count} partially verified Sessions",
     "daySummaryAllPassed": "{total} Session · passed|{total} Sessions · all passed",
     "daySummaryFailed": "{total} Session · {failed} failed verification|{total} Sessions · {failed} failed verification",
     "daySummaryPassed": "{total} Sessions · {passed} passed",
