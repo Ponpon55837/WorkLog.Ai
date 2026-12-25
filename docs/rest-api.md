@@ -246,7 +246,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 - **列**（`thread.rows`，依完成時間由舊到新，最多 23 列）：23 筆以內全部展開；超過時展開起點、最新一筆，以及依 `layer`、完成時間新到舊選出的 10 筆。`layer`：0 起點與最新；1 還欠事情（驗證 `failed`、`not_run`、`in_progress`，有待確認的決定，或有開著的未結項）；2 有被推翻的決定；3 有兩筆以上接在後面；4 留下使用中的知識；9 其他（不展開）。沒有提供驗證狀態不算還欠。每個成員的 `verificationStatus` 同樣是畫面上的六種值（含 `partial`）；`partial` 不算還欠。
 - **收起的段**（`kind: "fold"`）：兩個展開列之間的兩筆以上（只隔一筆時直接列出）。`count`、`owedCount`（其中幾筆還有事）、`setbackCount`（驗證失敗或有被推翻決定的筆數）、`lastAt`、`allSmooth`（全部是第 9 層）。
 - **工作資料夾**（`workspace`）：`{ kind: "main" }`、`{ kind: "worktree", name }`、`{ kind: "unrecorded" }`；不回路徑。
-- **還欠的事**：`owed` 是逐件的清單（`kind`：`verification`、`decision`、`outstanding`），依所屬 Session 由新到舊，不受列數限制；`thread_owed_page` 帶 `total`。
+- **還欠的事**：`owed` 是逐件的清單，依所屬 Session 由新到舊，不受列數限制。`kind`：`verification`（驗證 `failed`、`not_run`、`in_progress`，`text` 是這個狀態）、`gap`（最新一筆說自己沒驗的一件事，`text` 是那件事；較早的筆可能已由後來的人接著驗，不列；`atLeast` 時不知道誰是最新一筆，也不列）、`decision`、`outstanding`（`text` 是決定或未結項的文字）。`thread_owed_page` 帶 `total`。
 - **上限**：一個請求最多讀 2,000 筆關聯（清單另含走過的 Session）。清單讀不完時回 `partial`、`work_budget` 與 `nextCursor`，一頁可能少於 `limit` 或沒有任何一列。單一脈絡長到一個請求讀不完時，`atLeast: true`，各筆數是下限，owed 與 segment 的最後一頁為 `partial`、`work_budget`（不可續讀）。這種脈絡在清單中由每個「讀到的部分沒有更新成員」的 Session 列出：直線的脈絡只列一次，有分支的可能列出多次。
 - **結果**：`GET /api/threads/:id` 回 `thread` 或 `no_thread`（只有一筆）；Session 不存在或專案未追蹤回 404，`segment` 的 `after`／`before` 不是成員時也是 404。cursor 不適用回 200 `{ outcome: "invalid_cursor", reason }`。
 
