@@ -27,6 +27,10 @@ const LOSSY: readonly (readonly [string, Target, Buffer, string])[] = [
   ["non-UTF-8 bytes in JSON", "claudeJson", Buffer.from('{"note":"caf\xe9"}\n', "latin1"), "不是 UTF-8"],
   ["an integer above 2^53", "claudeJson", Buffer.from('{"id":9007199254740993}\n'), "大數字"],
   ["a number that reads as Infinity", "claudeSettings", Buffer.from('{"limit":1e400}\n'), "大數字"],
+  ["more decimals than a double holds", "claudeJson", Buffer.from('{"n":0.1000000000000000055}\n'), "大數字"],
+  ["a long pi", "claudeJson", Buffer.from('{"n":3.14159265358979323846}\n'), "大數字"],
+  ["a number that reads as zero", "claudeJson", Buffer.from('{"n":1e-400}\n'), "大數字"],
+  ["a negative zero", "claudeJson", Buffer.from('{"n":-0}\n'), "大數字"],
   ["a key written twice", "claudeJson", Buffer.from('{"a":"first","a":"second"}\n'), "重複的鍵"],
   ["a nested key written twice, once escaped", "codexHooks", Buffer.from('{"x":[{"a":1,"\\u0061":2}]}\n'), "重複的鍵"],
 ];
@@ -37,6 +41,11 @@ const SAFE: readonly (readonly [string, string])[] = [
   ["keys, braces and big numbers inside strings", '{"a":"{\\"a\\":1,\\"a\\":9007199254740993}","b":"}"}'],
   ["a string value equal to a key", '{"a":"a","b":"a"}'],
   ["the largest safe integer and ordinary fractions", '{"a":9007199254740991,"b":-0.1,"c":1.5e3}'],
+  [
+    "numbers written another way than the rewrite spells them",
+    '{"a":1.50,"b":1.0,"c":3.0e0,"d":1e2,"e":0.0,"f":-12.340}',
+  ],
+  ["exact values at the edges of a double", '{"a":9007199254740992,"b":1e21,"c":5e-324,"d":0.30000000000000004}'],
 ];
 
 function write(fixture: SetupFixture, target: Target, bytes: Buffer): void {
