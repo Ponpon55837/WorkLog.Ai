@@ -87,6 +87,26 @@ describe("sessionMarkdown", () => {
     expect(markdown).not.toContain(`## ${t("common.statusOpenItems")}`);
   });
 
+  it("says after each next step where it stands, with the original words", () => {
+    const nextSteps = ["Done step", "Dropped step", "Replaced step", "Open step", "Old step"];
+    const markdown = sessionMarkdown({
+      ...detail({ workSummary: { outcomes: ["Shipped"], scope: [], decisions: [], verification: [], nextSteps } }),
+      nextStepStatuses: ["completed", "not_needed", "superseded", "pending", "unknown"],
+    });
+
+    expect(markdown).toContain(
+      [
+        `## ${t("common.statusOpenItems")}`,
+        `- Done step — ${t("common.completedStatus")}`,
+        `- Dropped step — ${t("common.noLongerNeeded")}`,
+        `- Replaced step — ${t("common.noLongerNeeded")} · ${t("outstanding.closedByLaterSession")}`,
+        `- Open step — ${t("common.pending")}`,
+        `- Old step — ${t("session.nextStepStatusUnknown")}`,
+      ].join("\n"),
+    );
+    expect(markdown).toContain("- Shipped\n");
+  });
+
   it("lists at most 20 changed files and counts the rest", () => {
     const changedFiles = Array.from({ length: 23 }, (_, index) => `src/file-${index + 1}.ts`);
     const markdown = sessionMarkdown(detail({ changedFiles }));
