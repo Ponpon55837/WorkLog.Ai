@@ -14,8 +14,9 @@ const projectName = `Accessibility States Orchard ${runId}`;
 const sessionTitle = `Accessibility states fictional pruning work ${runId}`;
 const knowledgeTitle = `Accessibility states fictional rule ${runId}`;
 const locales: readonly Locale[] = ["zh-TW", "en-US"];
+// Design change: the first page is headed by today's date ("今天，…"), not "工作總覽".
 const pages: ReadonlyArray<readonly [string, MessageKey]> = [
-  ["/dashboard", "nav.workOverview"],
+  ["/dashboard", "dashboard.todayHeading"],
   ["/sessions", "common.workHistory"],
   ["/knowledge", "common.workKnowledge"],
   ["/reports", "nav.workReports"],
@@ -103,7 +104,9 @@ test("has no critical or serious axe violations on primary pages in English @acc
 
   for (const [path, heading] of pages) {
     await page.goto(path);
-    await expect(page.getByRole("heading", { name: textIn("en-US", heading) }).first()).toBeVisible();
+    // The heading's date is filled in, so only the words before it are matched there.
+    const name = textIn("en-US", heading).split("{date}")[0]!;
+    await expect(page.getByRole("heading", { name }).first()).toBeVisible();
     failures.push(...(await seriousViolations(page, `en-US ${path}`)));
   }
 
