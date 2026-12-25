@@ -40,6 +40,7 @@ import VirtualList from "../VirtualList.vue";
 import RelatedWorkBox from "./RelatedWorkBox.vue";
 import ChangedFileList from "./ChangedFileList.vue";
 import SessionDiagram from "./SessionDiagram.vue";
+import VerificationGapChanges from "./VerificationGapChanges.vue";
 import { router } from "../../router";
 import { useSessionsStore } from "../../stores/sessions";
 import { t } from "../../i18n";
@@ -441,6 +442,7 @@ onMounted(showFocusedEvidence);
     >
       <VirtualList
         :items="detail.verificationHistory"
+        :item-key="(entry) => entry.id"
         :enabled="detail.verificationHistory.length > 4"
         :estimate-item-height="72"
         max-height="min(32vh, 320px)"
@@ -456,6 +458,7 @@ onMounted(showFocusedEvidence);
                   t("session.summarySuffix", { summary: entry.resulting.summary })
                 }}</template></span
               >
+              <VerificationGapChanges :entry="entry" />
               <time :title="formatDate(entry.createdAt)">{{ formatRelative(entry.createdAt) }}</time>
             </div>
           </div>
