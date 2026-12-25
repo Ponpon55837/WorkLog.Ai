@@ -165,7 +165,7 @@ describe("migration 65: report synthesis and metadata backfill requests carry wa
     for (const table of Object.keys(TABLES) as Table[])
       for (const [id, time] of rows) TABLES[table].insert(db, "project-1", id, time, "completed");
 
-    applySchemaMigrations(db, { timeHashes: null });
+    applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
 
     for (const table of Object.keys(TABLES) as Table[]) {
       const numbered = db.prepare(`SELECT id, walk_seq FROM ${table} ORDER BY walk_seq`).all() as Array<{

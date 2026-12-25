@@ -243,7 +243,7 @@ describe("a start record completed in place keeps what nobody can place (#706 A3
     // The database as the release before had it: no column. Applying the migrations again is the upgrade.
     const raw = new DatabaseSync(join(directory, "work.sqlite"));
     undoSchemaMigration(raw, 69);
-    applySchemaMigrations(raw, { timeHashes: null });
+    applySchemaMigrations(raw, { timeHashes: null, attentionChoices: null });
     expect(
       raw.prepare("SELECT origin FROM work_events WHERE json_extract(details_json, '$.field') = 'startSource'").all(),
     ).toEqual([{ origin: "unverified" }]);

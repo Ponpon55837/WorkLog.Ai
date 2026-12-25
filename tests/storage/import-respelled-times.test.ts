@@ -27,14 +27,14 @@ function dropTriggers(db: DatabaseSync, table: string): void {
   for (const { name } of triggers) db.exec(`DROP TRIGGER "${name}"`);
 }
 
-function finalize(store: WorkIntelligenceStore, key: string, completedAt: string): string {
+function finalize(store: WorkIntelligenceStore, key: string, completedAt: string, file = `src/${key}.ts`): string {
   const finalized = store.finalizeSession({
     projectRoot: ROOT,
     idempotencyKey: key,
     title: `Synthetic ${key}`,
     summary: "Synthetic.",
     completedAt,
-    changedFiles: [`src/${key}.ts`],
+    changedFiles: [file],
     workSummary: {
       outcomes: [],
       scope: [],
@@ -91,11 +91,11 @@ function hidePageItem(store: WorkIntelligenceStore, projectId: string): void {
 }
 
 /** A file from another store at the same root: one new Session, its completion time spelled as given. */
-function fileWithSession(spelling: string, instant: string): ProjectDataExport {
+function fileWithSession(spelling: string, instant: string, file?: string): ProjectDataExport {
   const { store, db } = open();
   const project = store.addProject("Synthetic", ROOT);
   store.updateProject(project.id, { status: "tracked" });
-  const sessionId = finalize(store, "arrived", instant);
+  const sessionId = finalize(store, "arrived", instant, file);
   dropTriggers(db, "sessions");
   db.prepare("UPDATE sessions SET completed_at = ? WHERE id = ?").run(spelling, sessionId);
   return JSON.parse(JSON.stringify(store.exportProjectData({ type: "all" }))) as ProjectDataExport;
@@ -128,9 +128,9 @@ describe("the import never carries a hash the target already held (#659 red team
     const target = projectWithPage();
     hidePageItem(target.store, target.projectId);
     expect(pageItem(target.store)).toBeUndefined();
-    expect(importThrough(path, target.store, fileWithSession(spelling, "2031-03-01T09:00:00.000Z")).outcome).toBe(
-      "project_data_imported",
-    );
+    // Of the cited Session's file, so the arrival is about the page.
+    const file = fileWithSession(spelling, "2031-03-01T09:00:00.000Z", "src/cited.ts");
+    expect(importThrough(path, target.store, file).outcome).toBe("project_data_imported");
     expect(pageItem(target.store)).toBeDefined();
   });
 

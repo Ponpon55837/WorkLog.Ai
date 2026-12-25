@@ -75,7 +75,7 @@ function setup() {
   const upgradeAgain = () => {
     undoMigrationsAfter(db, 71);
     db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(db, { timeHashes: null });
+    applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
     db.exec("COMMIT");
   };
   return { store, projectRoot, db, finalize, read, newIds, write, stored, upgradeAgain };

@@ -335,7 +335,7 @@ export const NAMED_READ_INDEXES = {
     table: "outstanding_cleanup_proposal_evidence",
     sql: "CREATE INDEX idx_outstanding_cleanup_evidence_session ON outstanding_cleanup_proposal_evidence(session_id, project_id)",
   },
-  // The Knowledge whose appliesTo may cover a path (migration 81); the primary key it carries holds the Knowledge id.
+  // The Knowledge whose appliesTo may cover a path (migration 80); the primary key it carries holds the Knowledge id.
   idx_knowledge_applies_key: {
     table: "knowledge_applies",
     sql: "CREATE INDEX idx_knowledge_applies_key ON knowledge_applies(key_hash, status, project)",
