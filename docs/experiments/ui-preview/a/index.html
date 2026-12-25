@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-theme="stone">
 <head>
 <meta charset="utf-8">
-<title>重塑預覽 A 工作台</title>
-<meta name="claude:search" content="工作記錄與知識庫介面重塑的方向 A「工作台」，左邊清單、右邊常駐閱讀區，可以實際點選與處理。頁面裡的專案、工作與知識全是虛構資料。">
+<title>工作台預覽</title>
+<meta name="claude:search" content="工作記錄與知識庫的「工作台」介面預覽：左邊清單、右邊常駐閱讀區，可以切換三套深色配色、搜尋與處理待辦。頁面裡的專案、工作與知識全是虛構資料。">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -14,30 +14,28 @@
 :root {
   color-scheme: dark;
 
-  /* 底色三級，越上層越亮；區塊之間只靠底色差，不另外畫線 */
-  --bg-base: #131313;    /* 導覽與清單 */
-  --bg-surface: #1c1c1b; /* 閱讀區 */
-  --bg-raised: #282827;  /* 浮起的卡片、輸入框、提示 */
+  /* 三套配色共用同一把明度尺，只換下面七個輸入值，所以層次與對比的節奏一致：
+       底色 L = 階 + lift　（階：導覽與清單 .185、閱讀區 .23、浮起 .285）
+       文字 L 固定　　　　　（主文 .94、次要 .77、邊界 .63、停用 .52、裝飾線 .43）
+     hue、tint 是中性色的色相與彩度；lift 讓整組底色一起變亮或變暗。 */
+  --bg-base: oklch(calc(.185 + var(--lift)) var(--tint) var(--hue));    /* 導覽與清單 */
+  --bg-surface: oklch(calc(.23 + var(--lift)) var(--tint) var(--hue));  /* 閱讀區 */
+  --bg-raised: oklch(calc(.285 + var(--lift)) var(--tint) var(--hue));  /* 浮起的卡片、輸入框、提示 */
 
   /* 文字：主文、次要；第三級只給停用 */
-  --fg: #ededeb;
-  --fg-muted: #adada9;
-  --fg-disabled: #6b6b68;
-  --line: #7c7c78;       /* 必須看得見的邊界（輸入框、次要按鈕），對底至少 3:1 */
-  --thread: #4a4a47;     /* 關聯線，裝飾性 */
+  --fg: oklch(.94 calc(var(--tint) / 3) var(--hue));
+  --fg-muted: oklch(.77 calc(var(--tint) * .8) var(--hue));
+  --fg-disabled: oklch(.52 var(--tint) var(--hue));
+  --line: oklch(.63 var(--tint) var(--hue));    /* 必須看得見的邊界（輸入框、次要按鈕），對底至少 3:1 */
+  --thread: oklch(.43 var(--tint) var(--hue));  /* 關聯線，裝飾性 */
 
-  /* 強調：選中、連結、主要動作 */
-  --accent: #56c4a7;
-  --accent-soft: rgb(86 196 167 / .16);
-  --on-accent: #0c1f19;
-
-  /* 狀態：只有不正常的才帶色 */
-  --warn: #e0ac4c;
-  --bad: #ee8079;
+  /* 強調：選中、連結、主要動作。--accent、--on-accent、--warn、--bad 由各套配色給 */
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --link-line: color-mix(in srgb, var(--accent) 48%, transparent);
 
   /* 狀態層：疊一層前景色 */
-  --hover: rgb(237 237 235 / .08);
-  --press: rgb(237 237 235 / .12);
+  --hover: color-mix(in srgb, var(--fg) 8%, transparent);
+  --press: color-mix(in srgb, var(--fg) 12%, transparent);
 
   --font: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", "WenQuanYi Zen Hei", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
@@ -56,7 +54,16 @@
   --nav-size: 72px;
   --list-size: 400px;
   --measure: 640px;     /* 16px × 40 個中文字 */
+  --icon: 18px;         /* 清單與按鈕裡的圖示，用加粗樣式 */
+  --icon-nav: 24px;     /* 導覽圖示，用一般樣式；選中換實心 */
 }
+
+/* 甲 墨藍：帶藍的深底，天藍當強調色 */
+:root[data-theme="ink"] { --hue: 258; --tint: .024; --lift: 0; --accent: oklch(.79 .115 238); --on-accent: oklch(.2 .04 250); --warn: oklch(.83 .14 82); --bad: oklch(.7 .17 25); }
+/* 乙 近單色：強調色就是亮白，顏色只留給狀態 */
+:root[data-theme="mono"] { --hue: 90; --tint: .002; --lift: -.02; --accent: oklch(.95 .002 90); --on-accent: oklch(.2 .002 90); --warn: oklch(.8 .14 75); --bad: oklch(.69 .17 25); }
+/* 丙 暖石：底色偏暖、整體抬亮一點，苔綠當強調色 */
+:root[data-theme="stone"] { --hue: 70; --tint: .007; --lift: .035; --accent: oklch(.87 .07 138); --on-accent: oklch(.24 .03 138); --warn: oklch(.79 .14 64); --bad: oklch(.71 .15 17); }
 
 /* ── 基礎 ───────────────────────────────────────────────────────── */
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -66,7 +73,7 @@ a { color: inherit; text-decoration: none; }
 ul, ol { list-style: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button, select, summary { cursor: pointer; }
-svg { display: block; flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+svg { display: block; flex: none; width: var(--icon); height: var(--icon); fill: currentColor; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: var(--s2); }
 h1:focus { outline: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -79,12 +86,13 @@ h1:focus { outline: none; }
 .nav { grid-area: nav; display: flex; flex-direction: column; gap: var(--s4); padding: var(--s12) var(--s8); }
 .list { grid-area: list; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .reader { grid-area: reader; overflow-y: auto; min-width: 0; background: var(--bg-surface); container: reader / inline-size; border-radius: var(--r-card) 0 0 var(--r-card); outline-offset: calc(-1 * var(--s2)); }
-.note { grid-area: note; display: flex; justify-content: space-between; gap: var(--s16); padding: var(--s4) var(--s16); font-size: var(--t13); color: var(--fg-muted); }
+.note { grid-area: note; display: flex; align-items: center; justify-content: space-between; gap: var(--s16); padding: var(--s4) var(--s16); font-size: var(--t13); color: var(--fg-muted); }
 .is-full .list { display: none; }
 .is-full .app { grid-template-columns: var(--nav-size) 0 minmax(0, 1fr); }
 
 /* ── 導覽 ───────────────────────────────────────────────────────── */
 .nav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s4); min-height: 56px; border-radius: var(--r-row); font-size: var(--t13); color: var(--fg-muted); transition: background-color var(--d-button) var(--ease); }
+.nav svg { width: var(--icon-nav); height: var(--icon-nav); }
 .nav a:hover { background: var(--hover); color: var(--fg); }
 .nav a:active { background: var(--press); }
 .nav a[aria-current] { color: var(--accent); background: var(--accent-soft); }
@@ -105,11 +113,12 @@ h1:focus { outline: none; }
 :disabled { color: var(--fg-disabled); cursor: default; }
 .icon-btn:disabled:hover { background: transparent; color: var(--fg-disabled); }
 .link { color: var(--accent); font-weight: var(--w-medium); border-radius: var(--r-control); }
-.link:hover { text-decoration: underline; text-underline-offset: var(--s4); }
+.link { text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: var(--s4); }
+.link:hover { text-decoration-color: currentColor; }
 button.link { border: 0; background: transparent; }
 
 /* ── 清單欄 ─────────────────────────────────────────────────────── */
-.list-head { padding: var(--s16) var(--s16) var(--s8); }
+.list-head { padding: var(--s12) var(--s16) var(--s8); }
 .list-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s8); }
 .pick { position: relative; flex: 0 1 144px; min-width: 0; }
 .list-head h1 { white-space: nowrap; font-size: var(--t20); font-weight: var(--w-strong); line-height: var(--lh-title); min-height: var(--control); display: flex; align-items: center; }
@@ -119,8 +128,12 @@ button.link { border: 0; background: transparent; }
 .row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; column-gap: var(--s12); align-items: center; min-height: 64px; padding: var(--s8); border-radius: var(--r-row); outline-offset: calc(-1 * var(--s2)); transition: background-color var(--d-button) var(--ease); }
 .row:hover { background: var(--hover); }
 .row:active { background: var(--press); }
+/* 游標還在搜尋框時，標出按 Enter 會打開的那一列 */
+.list:has(#q:focus) .row.on-enter { background: var(--hover); }
 .row[aria-current] { background: var(--accent-soft); }
-.row > svg { color: var(--fg-muted); }
+.row[aria-current] .row-title { font-weight: var(--w-strong); }
+.row[aria-current] > svg:not(.warn, .bad) { color: var(--fg); }
+.row > svg { justify-self: center; color: var(--fg-muted); }
 .row-title { font-size: var(--t14); font-weight: var(--w-medium); }
 .row-title, .row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-title.wrap { white-space: normal; }
@@ -145,7 +158,8 @@ mark { border-radius: var(--s2); background: var(--press); color: var(--fg); fon
 .day[aria-pressed="true"] b { color: var(--accent); }
 .day:disabled, .day:disabled b { color: var(--fg-disabled); }
 
-.filters { display: flex; margin-top: var(--s12); }
+.filters { display: flex; align-items: center; justify-content: space-between; gap: var(--s8); margin-top: var(--s12); }
+.filters .pick { flex-basis: 160px; }
 .pick select { width: 100%; min-height: var(--control); padding: 0 var(--s24) 0 var(--s8); border: 0; border-radius: var(--r-control); background: var(--bg-raised); appearance: none; }
 .pick svg { position: absolute; right: var(--s4); top: 50%; translate: 0 -50%; width: 16px; height: 16px; pointer-events: none; color: var(--fg-muted); }
 .pick option { background: var(--bg-raised); }
@@ -153,14 +167,19 @@ mark { border-radius: var(--s2); background: var(--press); color: var(--fg); fon
 .tabs a { flex: 1; display: grid; place-items: center; min-height: var(--control); border-radius: var(--r-control); color: var(--fg-muted); }
 .tabs a:hover { background: var(--hover); color: var(--fg); }
 .tabs a[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: var(--w-medium); }
-.search { position: relative; margin-top: var(--s8); }
-.search svg { position: absolute; left: var(--s12); top: 50%; translate: 0 -50%; color: var(--fg-muted); }
-.search input { width: 100%; min-height: 44px; padding: 0 var(--s48); border: 1px solid var(--line); border-radius: var(--r-row); background: var(--bg-raised); font-size: var(--t16); }
+/* 搜尋框固定在清單欄最上方，不隨清單重畫，打字才不會中斷 */
+.search { position: relative; margin: var(--s12) var(--s16) 0; }
+.search > svg { position: absolute; left: var(--s12); top: 50%; translate: 0 -50%; color: var(--fg-muted); pointer-events: none; }
+.search input { width: 100%; height: var(--action); padding: 0 var(--s48) 0 calc(var(--s12) + var(--icon) + var(--s8)); border: 0; border-radius: var(--r-row); background: var(--bg-raised); }
+.search input:hover { background: color-mix(in srgb, var(--fg) 8%, var(--bg-raised)); }
+.search input:focus-visible { outline-offset: calc(-1 * var(--s2)); }
 .search input::placeholder { color: var(--fg-muted); opacity: 1; }
 .search input::-webkit-search-cancel-button { display: none; }
-.search .icon-btn { position: absolute; right: var(--s4); top: 50%; translate: 0 -50%; }
-.search .icon-btn svg { position: static; translate: none; }
-.search input:placeholder-shown + .icon-btn { display: none; }
+.search .icon-btn, .search kbd { position: absolute; right: var(--s4); top: 50%; translate: 0 -50%; }
+.search kbd { right: var(--s12); font: var(--t13) var(--font); color: var(--fg-muted); pointer-events: none; }
+.search input:placeholder-shown ~ .icon-btn, .search input:not(:placeholder-shown) ~ kbd { display: none; }
+.open-search { display: none; }
+.pick.on select { background: var(--accent-soft); }
 
 .empty { display: grid; justify-items: start; gap: var(--s12); padding: var(--s16) var(--s8); color: var(--fg-muted); }
 .empty strong { color: var(--fg); font-weight: var(--w-medium); font-size: var(--t16); overflow-wrap: anywhere; }
@@ -176,9 +195,11 @@ mark { border-radius: var(--s2); background: var(--press); color: var(--fg); fon
 .bar .back span { overflow: hidden; text-overflow: ellipsis; }
 .bar .gap { margin-right: auto; }
 .bar .to-list { display: none; }
+.bar .steps { display: flex; gap: var(--s4); }
 .doc { display: grid; grid-template-columns: minmax(0, var(--measure)); justify-content: center; column-gap: var(--s48); padding: var(--s12) var(--s48) var(--s64); animation: appear var(--d-open) var(--ease); }
 .doc > * { min-width: 0; }
 @keyframes appear { from { opacity: 0; } }
+.kicker svg { color: var(--fg-muted); }
 .kicker { display: flex; align-items: center; gap: var(--s8); margin-bottom: var(--s8); color: var(--fg-muted); }
 .doc h1 { font-size: var(--t24); font-weight: var(--w-strong); line-height: var(--lh-title); text-wrap: balance; }
 .doc h1.big { font-size: var(--t32); font-weight: var(--w-medium); }
@@ -266,9 +287,15 @@ textarea { display: block; width: 100%; min-height: 128px; padding: var(--s12); 
 .toast[hidden] { display: none; }
 .toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toast .btn { min-height: var(--control); border-color: transparent; color: var(--bg-base); font-weight: var(--w-strong); text-decoration: underline; text-underline-offset: var(--s4); }
-.toast .btn:hover { background: rgb(19 19 19 / .08); }
+.toast .btn:hover { background: color-mix(in srgb, var(--bg-base) 8%, transparent); }
 .toast :focus-visible { outline-color: var(--bg-base); }
 @keyframes rise { from { opacity: 0; translate: 0 var(--s8); } }
+
+/* 配色切換只給這份預覽比較用，不是產品功能 */
+.themes { display: flex; align-items: center; gap: var(--s4); }
+.themes button { white-space: nowrap; min-height: 32px; padding: 0 var(--s8); border: 0; border-radius: var(--r-control); background: transparent; color: var(--fg-muted); }
+.themes button:hover { background: var(--hover); }
+.themes button[aria-pressed="true"] { background-color: var(--accent-soft); color: var(--accent); font-weight: var(--w-medium); }
 
 /* ── 1280 以下：兩欄。導覽移到上方，清單與閱讀區仍然並排 ───────────────── */
 @media (max-width: 1279px) {
@@ -294,8 +321,20 @@ textarea { display: block; width: 100%; min-height: 128px; padding: var(--s12); 
   .nav .only-wide { display: none; }
   .nav .only-narrow { display: flex; }
   .nav .push { margin: 0; }
-  .note { justify-content: center; }
   .note .keys, .bar .full { display: none; }
+  /* 可點範圍 44 高，看得見的底色只有 28 高，不貼到下面的導覽 */
+  .themes button { min-height: var(--control); border: solid transparent; border-width: var(--s8) 0; background-clip: padding-box; }
+  .pick { flex-basis: 120px; }
+  .list-top h1 { margin-right: auto; }
+  .note { gap: var(--s8); padding-block: 0; }
+  /* 平常只在標題列留一個放大鏡；點了，搜尋框佔滿標題那一列 */
+  .open-search { display: inline-grid; }
+  .search { display: none; }
+  .is-searching .search { display: block; }
+  .is-searching .open-search, .is-searching:not(.has-query) .list-top { display: none; }
+  .search input { font-size: var(--t16); }
+  .search input:placeholder-shown ~ .icon-btn { display: inline-grid; }
+  .search kbd { display: none; }
   .bar { padding-inline: var(--s4); }
   .bar .to-list { display: inline-flex; margin-right: auto; }
   .bar .back + .to-list, .bar .gap { display: none; }
@@ -316,14 +355,23 @@ textarea { display: block; width: 100%; min-height: 128px; padding: var(--s12); 
 </style>
 </head>
 <body>
+<script>
+// 先定配色再畫畫面，才不會閃一下。記不住（localStorage 不能用）就用預設
+var THEMES = [["ink", "墨藍"], ["mono", "單色"], ["stone", "暖石"]];
+var saved = "";
+try { saved = localStorage.getItem("preview-theme"); } catch { /* 沙箱裡可能沒有 */ }
+document.documentElement.dataset.theme = THEMES.some(([id]) => id === saved) ? saved : "stone";
+</script>
 <div class="app">
   <nav class="nav" id="nav" aria-label="主要導覽"></nav>
   <aside class="list" aria-label="清單">
+    <div class="search" role="search"><input id="q" type="search" placeholder="搜尋工作、知識或頁面" aria-label="搜尋工作、知識或頁面" autocomplete="off" spellcheck="false" enterkeyhint="go"><kbd aria-hidden="true">/</kbd><button class="icon-btn" data-endsearch aria-label="清除搜尋" title="清除搜尋（Esc）"></button></div>
+    <div class="sr" id="found" role="status"></div>
     <div class="list-head" id="listHead"></div>
     <div class="list-body" id="listBody"></div>
   </aside>
   <main class="reader" id="reader" tabindex="-1"></main>
-  <footer class="note"><span>虛構資料，僅供比較設計</span><span class="keys">J、K 換筆　Enter 閱讀　Esc 返回　/ 搜尋　F 整頁</span></footer>
+  <footer class="note"><span>虛構資料，僅供比較設計</span><span class="keys">J、K 換筆　Enter 閱讀　Esc 返回　/ 搜尋　F 整頁</span><span class="themes" id="themes" role="group" aria-label="配色（預覽用）"></span></footer>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
 
@@ -402,7 +450,8 @@ window.DATA = {
 "use strict";
 /* 整頁的流程：
    網址 #<畫面>-<項目> 決定要顯示什麼 → render() 依 DATA 加上 handled（你按過的處理）畫出清單與閱讀區。
-   清單是你的位置，閱讀區可以順著來源走到別處；走遠了左上角有「回到…」。 */
+   清單是你的位置，閱讀區可以順著來源走到別處；走遠了左上角有「回到…」。
+   搜尋不是一頁：打字時清單就地換成結果，清掉就回到搜尋前的位置。 */
 
 // ── 工具 ──────────────────────────────────────────────────────────
 const $ = (id) => document.getElementById(id);
@@ -427,32 +476,53 @@ const sessionsOn = (date) => DATA.sessions.filter((s) => s.at.startsWith(date));
 // 每日筆數與工作清單偶爾對不上，取較大的那個，避免有工作的日子看起來是空的
 const countOn = (date) => Math.max(DATA.daily[DATA.daily.length - 1 - daysAgo(date)] || 0, sessionsOn(date).length);
 
-// ── 圖示（20×20 線條） ───────────────────────────────────────────────
+// ── 圖示 ──────────────────────────────────────────────────────────
+// 全部取自 Phosphor Icons 2.1.1（@phosphor-icons/core），MIT License，Copyright (c) 2023 Phosphor Icons。
+// 要加圖示就從同一套拿，不混用別套、不自己畫。每行後面是它在 Phosphor 裡的名稱。
 const ICONS = {
-  today: '<rect x="3" y="4" width="14" height="13" rx="2"/><path d="M3 8h14M7 2.5v3M13 2.5v3M7.5 12.5l2 1.8 3.2-3.6"/>',
-  log: '<path d="M8 5h9M8 10h9M8 15h9"/><circle cx="4" cy="5" r="1"/><circle cx="4" cy="10" r="1"/><circle cx="4" cy="15" r="1"/>',
-  know: '<path d="M10 5.5C8.5 4.3 6 4 3 4v11.5c3 0 5.5 .3 7 1.5 1.5-1.2 4-1.5 7-1.5V4c-3 0-5.5 .3-7 1.5zM10 5.5V17"/>',
-  search: '<circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/>',
-  graph: '<circle cx="5" cy="10" r="2.2"/><circle cx="15" cy="4.5" r="2"/><circle cx="15" cy="15.5" r="2"/><path d="M7 9l6.2-3.5M7 11l6.2 3.5"/>',
-  report: '<path d="M4 17v-6M10 17V4M16 17V8"/>',
-  manage: '<path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/>',
-  page: '<path d="M5 2.5h7L15.5 6v11.5H5zM12 2.5V6h3.5M8 10h5M8 13.5h5"/>',
-  decision: '<path d="M10 2.5l7.5 7.5-7.5 7.5L2.5 10z"/><path d="M10 7v3.5M10 13v.1"/>',
-  stale: '<path d="M10 3.5l7.5 13h-15z"/><path d="M10 8.5v3.5M10 14.2v.1"/>',
-  candidate: '<path d="M5 3h10v14l-5-3.5L5 17z"/><path d="M10 6v4.5M7.8 8.2h4.5"/>',
-  open: '<rect x="3.5" y="3.5" width="13" height="13" rx="2.5"/>',
-  handled: '<rect x="3.5" y="3.5" width="13" height="13" rx="2.5"/><path d="M7 10.2l2.2 2.2L13.2 8"/>',
-  passed: '<path d="M4.5 10.5l3.7 3.7L15.5 6.5"/>',
-  partial: '<circle cx="10" cy="10" r="6.5"/><path d="M10 3.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/>',
-  failed: '<circle cx="10" cy="10" r="6.5"/><path d="M7.7 7.7l4.6 4.6M12.3 7.7l-4.6 4.6"/>',
-  not_run: '<circle cx="10" cy="10" r="6.5" stroke-dasharray="2.5 3"/>',
-  close: '<path d="M6 6l8 8M14 6l-8 8"/>',
-  dot: '<circle cx="10" cy="10" r="1.5" fill="currentColor"/>',
-  right: '<path d="M8 5l5 5-5 5"/>', left: '<path d="M12 5l-5 5 5 5"/>',
-  up: '<path d="M5 12l5-5 5 5"/>', down: '<path d="M5 8l5 5 5-5"/>',
-  full: '<path d="M12 3.5h4.5V8M8 16.5H3.5V12M16.5 3.5L11.5 8.5M3.5 16.5l5-5"/>',
+  // 清單與按鈕（16–18px）：加粗樣式；要留意的驗證結果用實心，重量更重
+  today: '<path d="M208,28H188V24a12,12,0,0,0-24,0v4H92V24a12,12,0,0,0-24,0v4H48A20,20,0,0,0,28,48V208a20,20,0,0,0,20,20H208a20,20,0,0,0,20-20V48A20,20,0,0,0,208,28ZM68,52a12,12,0,0,0,24,0h72a12,12,0,0,0,24,0h16V76H52V52ZM52,204V100H204V204Zm120.49-84.49a12,12,0,0,1,0,17l-48,48a12,12,0,0,1-17,0l-24-24a12,12,0,0,1,17-17L116,159l39.51-39.52A12,12,0,0,1,172.49,119.51Z"/>', // calendar-check
+  log: '<path d="M140,80v41.21l34.17,20.5a12,12,0,1,1-12.34,20.58l-40-24A12,12,0,0,1,116,128V80a12,12,0,0,1,24,0ZM128,28A99.38,99.38,0,0,0,57.24,57.34c-4.69,4.74-9,9.37-13.24,14V64a12,12,0,0,0-24,0v40a12,12,0,0,0,12,12H72a12,12,0,0,0,0-24H57.77C63,86,68.37,80.22,74.26,74.26a76,76,0,1,1,1.58,109,12,12,0,0,0-16.48,17.46A100,100,0,1,0,128,28Z"/>', // clock-counter-clockwise
+  know: '<path d="M232,44H160a43.86,43.86,0,0,0-32,13.85A43.86,43.86,0,0,0,96,44H24A12,12,0,0,0,12,56V200a12,12,0,0,0,12,12H96a20,20,0,0,1,20,20,12,12,0,0,0,24,0,20,20,0,0,1,20-20h72a12,12,0,0,0,12-12V56A12,12,0,0,0,232,44ZM96,188H36V68H96a20,20,0,0,1,20,20V192.81A43.79,43.79,0,0,0,96,188Zm124,0H160a43.71,43.71,0,0,0-20,4.83V88a20,20,0,0,1,20-20h60Z"/>', // book-open
+  graph: '<path d="M160,116h48a20,20,0,0,0,20-20V48a20,20,0,0,0-20-20H160a20,20,0,0,0-20,20V60H128a28,28,0,0,0-28,28v28H76v-4A20,20,0,0,0,56,92H24A20,20,0,0,0,4,112v32a20,20,0,0,0,20,20H56a20,20,0,0,0,20-20v-4h24v28a28,28,0,0,0,28,28h12v12a20,20,0,0,0,20,20h48a20,20,0,0,0,20-20V160a20,20,0,0,0-20-20H160a20,20,0,0,0-20,20v12H128a4,4,0,0,1-4-4V88a4,4,0,0,1,4-4h12V96A20,20,0,0,0,160,116ZM52,140H28V116H52Zm112,24h40v40H164Zm0-112h40V92H164Z"/>', // tree-structure
+  report: '<path d="M224,196h-4V40a12,12,0,0,0-12-12H152a12,12,0,0,0-12,12V76H96A12,12,0,0,0,84,88v36H48a12,12,0,0,0-12,12v60H32a12,12,0,0,0,0,24H224a12,12,0,0,0,0-24ZM164,52h32V196H164Zm-56,48h32v96H108ZM60,148H84v48H60Z"/>', // chart-bar
+  manage: '<path d="M128,76a52,52,0,1,0,52,52A52.06,52.06,0,0,0,128,76Zm0,80a28,28,0,1,1,28-28A28,28,0,0,1,128,156Zm113.86-49.57A12,12,0,0,0,236,98.34L208.21,82.49l-.11-31.31a12,12,0,0,0-4.25-9.12,116,116,0,0,0-38-21.41,12,12,0,0,0-9.68.89L128,37.27,99.83,21.53a12,12,0,0,0-9.7-.9,116.06,116.06,0,0,0-38,21.47,12,12,0,0,0-4.24,9.1l-.14,31.34L20,98.35a12,12,0,0,0-5.85,8.11,110.7,110.7,0,0,0,0,43.11A12,12,0,0,0,20,157.66l27.82,15.85.11,31.31a12,12,0,0,0,4.25,9.12,116,116,0,0,0,38,21.41,12,12,0,0,0,9.68-.89L128,218.73l28.14,15.74a12,12,0,0,0,9.7.9,116.06,116.06,0,0,0,38-21.47,12,12,0,0,0,4.24-9.1l.14-31.34,27.81-15.81a12,12,0,0,0,5.85-8.11A110.7,110.7,0,0,0,241.86,106.43Zm-22.63,33.18-26.88,15.28a11.94,11.94,0,0,0-4.55,4.59c-.54,1-1.11,1.93-1.7,2.88a12,12,0,0,0-1.83,6.31L184.13,199a91.83,91.83,0,0,1-21.07,11.87l-27.15-15.19a12,12,0,0,0-5.86-1.53h-.29c-1.14,0-2.3,0-3.44,0a12.08,12.08,0,0,0-6.14,1.51L93,210.82A92.27,92.27,0,0,1,71.88,199l-.11-30.24a12,12,0,0,0-1.83-6.32c-.58-.94-1.16-1.91-1.7-2.88A11.92,11.92,0,0,0,63.7,155L36.8,139.63a86.53,86.53,0,0,1,0-23.24l26.88-15.28a12,12,0,0,0,4.55-4.58c.54-1,1.11-1.94,1.7-2.89a12,12,0,0,0,1.83-6.31L71.87,57A91.83,91.83,0,0,1,92.94,45.17l27.15,15.19a11.92,11.92,0,0,0,6.15,1.52c1.14,0,2.3,0,3.44,0a12.08,12.08,0,0,0,6.14-1.51L163,45.18A92.27,92.27,0,0,1,184.12,57l.11,30.24a12,12,0,0,0,1.83,6.32c.58.94,1.16,1.91,1.7,2.88A11.92,11.92,0,0,0,192.3,101l26.9,15.33A86.53,86.53,0,0,1,219.23,139.61Z"/>', // gear-six
+  page: '<path d="M216,36H40A20,20,0,0,0,20,56V200a20,20,0,0,0,20,20H216a20,20,0,0,0,20-20V56A20,20,0,0,0,216,36Zm-4,160H44V60H212ZM68,92A12,12,0,0,1,80,80h96a12,12,0,0,1,0,24H80A12,12,0,0,1,68,92Zm0,36a12,12,0,0,1,12-12h96a12,12,0,0,1,0,24H80A12,12,0,0,1,68,128Zm0,36a12,12,0,0,1,12-12h96a12,12,0,0,1,0,24H80A12,12,0,0,1,68,164Z"/>', // article
+  search: '<path d="M232.49,215.51,185,168a92.12,92.12,0,1,0-17,17l47.53,47.54a12,12,0,0,0,17-17ZM44,112a68,68,0,1,1,68,68A68.07,68.07,0,0,1,44,112Z"/>', // magnifying-glass
+  decision: '<path d="M228.75,100.05c-3.52-3.67-7.15-7.46-8.34-10.33-1.06-2.56-1.14-7.83-1.21-12.47-.15-10-.34-22.44-9.18-31.27s-21.27-9-31.27-9.18c-4.64-.07-9.91-.15-12.47-1.21-2.87-1.19-6.66-4.82-10.33-8.34C148.87,20.46,140.05,12,128,12s-20.87,8.46-27.95,15.25c-3.67,3.52-7.46,7.15-10.33,8.34-2.56,1.06-7.83,1.14-12.47,1.21C67.25,37,54.81,37.14,46,46S37,67.25,36.8,77.25c-.07,4.64-.15,9.91-1.21,12.47-1.19,2.87-4.82,6.66-8.34,10.33C20.46,107.13,12,116,12,128S20.46,148.87,27.25,156c3.52,3.67,7.15,7.46,8.34,10.33,1.06,2.56,1.14,7.83,1.21,12.47.15,10,.34,22.44,9.18,31.27s21.27,9,31.27,9.18c4.64.07,9.91.15,12.47,1.21,2.87,1.19,6.66,4.82,10.33,8.34C107.13,235.54,116,244,128,244s20.87-8.46,27.95-15.25c3.67-3.52,7.46-7.15,10.33-8.34,2.56-1.06,7.83-1.14,12.47-1.21,10-.15,22.44-.34,31.27-9.18s9-21.27,9.18-31.27c.07-4.64.15-9.91,1.21-12.47,1.19-2.87,4.82-6.66,8.34-10.33C235.54,148.87,244,140.05,244,128S235.54,107.13,228.75,100.05Zm-17.32,39.29c-4.82,5-10.28,10.72-13.19,17.76-2.82,6.8-2.93,14.16-3,21.29-.08,5.36-.19,12.71-2.15,14.66s-9.3,2.07-14.66,2.15c-7.13.11-14.49.22-21.29,3-7,2.91-12.73,8.37-17.76,13.19C135.78,214.84,130.4,220,128,220s-7.78-5.16-11.34-8.57c-5-4.82-10.72-10.28-17.76-13.19-6.8-2.82-14.16-2.93-21.29-3-5.36-.08-12.71-.19-14.66-2.15s-2.07-9.3-2.15-14.66c-.11-7.13-.22-14.49-3-21.29-2.91-7-8.37-12.73-13.19-17.76C41.16,135.78,36,130.4,36,128s5.16-7.78,8.57-11.34c4.82-5,10.28-10.72,13.19-17.76,2.82-6.8,2.93-14.16,3-21.29C60.88,72.25,61,64.9,63,63s9.3-2.07,14.66-2.15c7.13-.11,14.49-.22,21.29-3,7-2.91,12.73-8.37,17.76-13.19C120.22,41.16,125.6,36,128,36s7.78,5.16,11.34,8.57c5,4.82,10.72,10.28,17.76,13.19,6.8,2.82,14.16,2.93,21.29,3,5.36.08,12.71.19,14.66,2.15s2.07,9.3,2.15,14.66c.11,7.13.22,14.49,3,21.29,2.91,7,8.37,12.73,13.19,17.76,3.41,3.56,8.57,8.94,8.57,11.34S214.84,135.78,211.43,139.34ZM144,180a16,16,0,1,1-16-16A16,16,0,0,1,144,180Zm28-72c0,18.37-13.69,33.88-32.27,38.56A12,12,0,0,1,116,144v-8a12,12,0,0,1,12-12c11,0,20-7.18,20-16s-9-16-20-16-20,7.18-20,16v4a12,12,0,0,1-24,0v-4c0-22.06,19.74-40,44-40S172,85.94,172,108Z"/>', // seal-question
+  stale: '<path d="M240.26,186.1,152.81,34.23h0a28.74,28.74,0,0,0-49.62,0L15.74,186.1a27.45,27.45,0,0,0,0,27.71A28.31,28.31,0,0,0,40.55,228h174.9a28.31,28.31,0,0,0,24.79-14.19A27.45,27.45,0,0,0,240.26,186.1Zm-20.8,15.7a4.46,4.46,0,0,1-4,2.2H40.55a4.46,4.46,0,0,1-4-2.2,3.56,3.56,0,0,1,0-3.73L124,46.2a4.77,4.77,0,0,1,8,0l87.44,151.87A3.56,3.56,0,0,1,219.46,201.8ZM116,136V104a12,12,0,0,1,24,0v32a12,12,0,0,1-24,0Zm28,40a16,16,0,1,1-16-16A16,16,0,0,1,144,176Z"/>', // warning
+  candidate: '<path d="M180,232a12,12,0,0,1-12,12H88a12,12,0,0,1,0-24h80A12,12,0,0,1,180,232Zm40-128a91.51,91.51,0,0,1-35.17,72.35A12.26,12.26,0,0,0,180,186v2a20,20,0,0,1-20,20H96a20,20,0,0,1-20-20v-2a12,12,0,0,0-4.7-9.51A91.57,91.57,0,0,1,36,104.52C35.73,54.69,76,13.2,125.79,12A92,92,0,0,1,220,104Zm-24,0a68,68,0,0,0-69.65-68C89.56,36.88,59.8,67.55,60,104.38a67.71,67.71,0,0,0,26.1,53.19A35.87,35.87,0,0,1,100,184h56.1A36.13,36.13,0,0,1,170,157.49,67.68,67.68,0,0,0,196,104Zm-20.07-5.32a48.5,48.5,0,0,0-31.91-40,12,12,0,0,0-8,22.62,24.31,24.31,0,0,1,16.09,20,12,12,0,0,0,23.86-2.64Z"/>', // lightbulb
+  open: '<path d="M208,28H48A20,20,0,0,0,28,48V208a20,20,0,0,0,20,20H208a20,20,0,0,0,20-20V48A20,20,0,0,0,208,28Zm-4,176H52V52H204Z"/>', // square
+  handled: '<path d="M79.51,144.49a12,12,0,1,1,17-17L112,143l47.51-47.52a12,12,0,0,1,17,17l-56,56a12,12,0,0,1-17,0ZM228,48V208a20,20,0,0,1-20,20H48a20,20,0,0,1-20-20V48A20,20,0,0,1,48,28H208A20,20,0,0,1,228,48Zm-24,4H52V204H204Z"/>', // check-square
+  passed: '<path d="M232.49,80.49l-128,128a12,12,0,0,1-17,0l-56-56a12,12,0,1,1,17-17L96,183,215.51,63.51a12,12,0,0,1,17,17Z"/>', // check
+  partial: '<path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24ZM40,128a88.1,88.1,0,0,1,88-88V216A88.1,88.1,0,0,1,40,128Z"/>', // circle-half fill
+  failed: '<path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm37.66,130.34a8,8,0,0,1-11.32,11.32L128,139.31l-26.34,26.35a8,8,0,0,1-11.32-11.32L116.69,128,90.34,101.66a8,8,0,0,1,11.32-11.32L128,116.69l26.34-26.35a8,8,0,0,1,11.32,11.32L139.31,128Z"/>', // x-circle fill
+  not_run: '<path d="M92.38,38.05A12,12,0,0,1,101,23.42a108,108,0,0,1,54,0,12,12,0,1,1-6,23.23,84.11,84.11,0,0,0-42,0A12,12,0,0,1,92.38,38.05ZM50.94,52.34a108.1,108.1,0,0,0-27,46.76,12,12,0,0,0,8.37,14.77,12.2,12.2,0,0,0,3.2.43,12,12,0,0,0,11.56-8.8,84,84,0,0,1,21-36.35A12,12,0,1,0,50.94,52.34Zm-3.88,98.14a12,12,0,0,0-23.12,6.42,108,108,0,0,0,27,46.78A12,12,0,0,0,68,186.85,84,84,0,0,1,47.06,150.48ZM149,209.35a84,84,0,0,1-42,0,12,12,0,1,0-6,23.23,108,108,0,0,0,54,0,12,12,0,1,0-6-23.23Zm74.72-67.22A12,12,0,0,0,209,150.5a84,84,0,0,1-21,36.35,12,12,0,0,0,17.12,16.82,108.19,108.19,0,0,0,27-46.77A12,12,0,0,0,223.71,142.13Zm-14.77-36.61a12,12,0,0,0,23.12-6.42,108,108,0,0,0-27-46.78A12,12,0,1,0,188,69.15,84,84,0,0,1,208.94,105.52Z"/>', // circle-dashed
+  close: '<path d="M208.49,191.51a12,12,0,0,1-17,17L128,145,64.49,208.49a12,12,0,0,1-17-17L111,128,47.51,64.49a12,12,0,0,1,17-17L128,111l63.51-63.52a12,12,0,0,1,17,17L145,128Z"/>', // x
+  dot: '<path d="M156,128a28,28,0,1,1-28-28A28,28,0,0,1,156,128Z"/>', // dot-outline fill
+  go: '<path d="M224.49,136.49l-72,72a12,12,0,0,1-17-17L187,140H40a12,12,0,0,1,0-24H187L135.51,64.48a12,12,0,0,1,17-17l72,72A12,12,0,0,1,224.49,136.49Z"/>', // arrow-right
+  right: '<path d="M184.49,136.49l-80,80a12,12,0,0,1-17-17L159,128,87.51,56.49a12,12,0,1,1,17-17l80,80A12,12,0,0,1,184.49,136.49Z"/>', // caret-right
+  left: '<path d="M168.49,199.51a12,12,0,0,1-17,17l-80-80a12,12,0,0,1,0-17l80-80a12,12,0,0,1,17,17L97,128Z"/>', // caret-left
+  up: '<path d="M216.49,168.49a12,12,0,0,1-17,0L128,97,56.49,168.49a12,12,0,0,1-17-17l80-80a12,12,0,0,1,17,0l80,80A12,12,0,0,1,216.49,168.49Z"/>', // caret-up
+  down: '<path d="M216.49,104.49l-80,80a12,12,0,0,1-17,0l-80-80a12,12,0,0,1,17-17L128,159l71.51-71.52a12,12,0,0,1,17,17Z"/>', // caret-down
+  full: '<path d="M220,48V88a12,12,0,0,1-24,0V60H168a12,12,0,0,1,0-24h40A12,12,0,0,1,220,48ZM88,196H60V168a12,12,0,0,0-24,0v40a12,12,0,0,0,12,12H88a12,12,0,0,0,0-24Zm120-40a12,12,0,0,0-12,12v28H168a12,12,0,0,0,0,24h40a12,12,0,0,0,12-12V168A12,12,0,0,0,208,156ZM88,36H48A12,12,0,0,0,36,48V88a12,12,0,0,0,24,0V60H88a12,12,0,0,0,0-24Z"/>', // corners-out
+  // 導覽（24px）：平常用一般樣式，選中用實心；時鐘的實心和線條幾乎一樣，所以改用加粗
+  "nav-today": '<path d="M208,32H184V24a8,8,0,0,0-16,0v8H88V24a8,8,0,0,0-16,0v8H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM72,48v8a8,8,0,0,0,16,0V48h80v8a8,8,0,0,0,16,0V48h24V80H48V48ZM208,208H48V96H208V208Zm-38.34-85.66a8,8,0,0,1,0,11.32l-48,48a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L116,164.69l42.34-42.35A8,8,0,0,1,169.66,122.34Z"/>',
+  "nav-today-on": '<path d="M208,32H184V24a8,8,0,0,0-16,0v8H88V24a8,8,0,0,0-16,0v8H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM169.66,133.66l-48,48a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L116,164.69l42.34-42.35a8,8,0,0,1,11.32,11.32ZM48,80V48H72v8a8,8,0,0,0,16,0V48h80v8a8,8,0,0,0,16,0V48h24V80Z"/>', // calendar-check fill
+  "nav-log": '<path d="M136,80v43.47l36.12,21.67a8,8,0,0,1-8.24,13.72l-40-24A8,8,0,0,1,120,128V80a8,8,0,0,1,16,0Zm-8-48A95.44,95.44,0,0,0,60.08,60.15C52.81,67.51,46.35,74.59,40,82V64a8,8,0,0,0-16,0v40a8,8,0,0,0,8,8H72a8,8,0,0,0,0-16H49c7.15-8.42,14.27-16.35,22.39-24.57a80,80,0,1,1,1.66,114.75,8,8,0,1,0-11,11.64A96,96,0,1,0,128,32Z"/>',
+  "nav-log-on": '<path d="M140,80v41.21l34.17,20.5a12,12,0,1,1-12.34,20.58l-40-24A12,12,0,0,1,116,128V80a12,12,0,0,1,24,0ZM128,28A99.38,99.38,0,0,0,57.24,57.34c-4.69,4.74-9,9.37-13.24,14V64a12,12,0,0,0-24,0v40a12,12,0,0,0,12,12H72a12,12,0,0,0,0-24H57.77C63,86,68.37,80.22,74.26,74.26a76,76,0,1,1,1.58,109,12,12,0,0,0-16.48,17.46A100,100,0,1,0,128,28Z"/>', // clock-counter-clockwise bold
+  "nav-know": '<path d="M232,48H160a40,40,0,0,0-32,16A40,40,0,0,0,96,48H24a8,8,0,0,0-8,8V200a8,8,0,0,0,8,8H96a24,24,0,0,1,24,24,8,8,0,0,0,16,0,24,24,0,0,1,24-24h72a8,8,0,0,0,8-8V56A8,8,0,0,0,232,48ZM96,192H32V64H96a24,24,0,0,1,24,24V200A39.81,39.81,0,0,0,96,192Zm128,0H160a39.81,39.81,0,0,0-24,8V88a24,24,0,0,1,24-24h64Z"/>',
+  "nav-know-on": '<path d="M240,56V200a8,8,0,0,1-8,8H160a24,24,0,0,0-24,23.94,7.9,7.9,0,0,1-5.12,7.55A8,8,0,0,1,120,232a24,24,0,0,0-24-24H24a8,8,0,0,1-8-8V56a8,8,0,0,1,8-8H88a32,32,0,0,1,32,32v87.73a8.17,8.17,0,0,0,7.47,8.25,8,8,0,0,0,8.53-8V80a32,32,0,0,1,32-32h64A8,8,0,0,1,240,56Z"/>', // book-open fill
+  "nav-graph": '<path d="M160,112h48a16,16,0,0,0,16-16V48a16,16,0,0,0-16-16H160a16,16,0,0,0-16,16V64H128a24,24,0,0,0-24,24v32H72v-8A16,16,0,0,0,56,96H24A16,16,0,0,0,8,112v32a16,16,0,0,0,16,16H56a16,16,0,0,0,16-16v-8h32v32a24,24,0,0,0,24,24h16v16a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V160a16,16,0,0,0-16-16H160a16,16,0,0,0-16,16v16H128a8,8,0,0,1-8-8V88a8,8,0,0,1,8-8h16V96A16,16,0,0,0,160,112ZM56,144H24V112H56v32Zm104,16h48v48H160Zm0-112h48V96H160Z"/>',
+  "nav-graph-on": '<path d="M144,96V80H128a8,8,0,0,0-8,8v80a8,8,0,0,0,8,8h16V160a16,16,0,0,1,16-16h48a16,16,0,0,1,16,16v48a16,16,0,0,1-16,16H160a16,16,0,0,1-16-16V192H128a24,24,0,0,1-24-24V136H72v8a16,16,0,0,1-16,16H24A16,16,0,0,1,8,144V112A16,16,0,0,1,24,96H56a16,16,0,0,1,16,16v8h32V88a24,24,0,0,1,24-24h16V48a16,16,0,0,1,16-16h48a16,16,0,0,1,16,16V96a16,16,0,0,1-16,16H160A16,16,0,0,1,144,96Z"/>', // tree-structure fill
+  "nav-report": '<path d="M224,200h-8V40a8,8,0,0,0-8-8H152a8,8,0,0,0-8,8V80H96a8,8,0,0,0-8,8v40H48a8,8,0,0,0-8,8v64H32a8,8,0,0,0,0,16H224a8,8,0,0,0,0-16ZM160,48h40V200H160ZM104,96h40V200H104ZM56,144H88v56H56Z"/>',
+  "nav-report-on": '<path d="M232,208a8,8,0,0,1-8,8H32a8,8,0,0,1,0-16h8V136a8,8,0,0,1,8-8H72a8,8,0,0,1,8,8v64H96V88a8,8,0,0,1,8-8h32a8,8,0,0,1,8,8V200h16V40a8,8,0,0,1,8-8h40a8,8,0,0,1,8,8V200h8A8,8,0,0,1,232,208Z"/>', // chart-bar fill
+  "nav-manage": '<path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z"/>',
+  "nav-manage-on": '<path d="M237.94,107.21a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A111.92,111.92,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.63a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21ZM128,168a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z"/>', // gear-six fill
+  "nav-more": '<path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm12-88a12,12,0,1,1-12-12A12,12,0,0,1,140,128Zm44,0a12,12,0,1,1-12-12A12,12,0,0,1,184,128Zm-88,0a12,12,0,1,1-12-12A12,12,0,0,1,96,128Z"/>',
+  "nav-more-on": '<path d="M128,24A104,104,0,1,0,232,128,104.13,104.13,0,0,0,128,24ZM84,140a12,12,0,1,1,12-12A12,12,0,0,1,84,140Zm44,0a12,12,0,1,1,12-12A12,12,0,0,1,128,140Zm44,0a12,12,0,1,1,12-12A12,12,0,0,1,172,140Z"/>', // dots-three-circle fill
 };
-const icon = (name, cls = "") => `<svg viewBox="0 0 20 20" class="${cls}" aria-hidden="true">${ICONS[name]}</svg>`;
+const icon = (name, cls = "") => `<svg viewBox="0 0 256 256" class="${cls}" aria-hidden="true">${ICONS[name]}</svg>`;
 
 // ── 狀態與名稱 ──────────────────────────────────────────────────────
 const VERIFY = {
@@ -470,11 +540,10 @@ const NAV = [
   { view: "home", label: "今天", icon: "today" },
   { view: "log", label: "歷程", icon: "log", also: ["day"] },
   { view: "know", label: "知識", icon: "know", also: ["pages", "pending"] },
-  { view: "search", label: "搜尋", icon: "search" },
   { view: "graph", label: "關聯", icon: "graph", cls: "only-wide" },
   { view: "report", label: "報告", icon: "report", cls: "only-wide" },
   { view: "manage", label: "管理", icon: "manage", cls: "only-wide push" },
-  { view: "more", label: "更多", icon: "manage", cls: "only-narrow", also: ["graph", "report", "manage"] },
+  { view: "more", label: "更多", icon: "more", cls: "only-narrow", also: ["graph", "report", "manage"] },
 ];
 // 這份預覽只放位置的頁面：說明那頁會長怎樣
 const PLACES = [
@@ -490,7 +559,11 @@ const PLACES = [
 
 // ── 會變的狀態 ──────────────────────────────────────────────────────
 const handled = {};            // { a1: { action, result, body? } }；刪掉就是復原
-const ui = { project: "", outcome: "", query: "", weekShift: 0, full: false, editing: "", trail: [], lastSeen: "s1", drawnView: "" };
+const ui = { project: "", outcome: "", query: "", weekShift: 0, full: false, editing: "", trail: [], lastSeen: "s1", drawnView: "",
+  searchOpen: false, // 單欄時搜尋框有沒有展開
+  before: null,      // 開始搜尋前的位置，清掉搜尋就回到這裡
+  cursor: "" };      // 搜尋結果裡用方向鍵選到的那一列
+const searching = () => ui.query.trim() !== "";
 
 // ── 套用處理結果後的資料 ───────────────────────────────────────────────
 const pendingItems = () => DATA.attention.filter((a) => !handled[a.id]);
@@ -623,14 +696,6 @@ const LISTS = {
     const items = pendingItems().filter((a) => a.kind !== "open" && inProject(a));
     return { heading: "知識", controls: knowTabs("pending"), groups: groupBy(items, (a) => a.kind, (k) => KINDS[k].label, plainAttention), empty: `<div class="empty"><strong>沒有待確認的內容</strong>${ui.project ? "這個專案" : "目前"}沒有等你決定的決策、候選或過時知識。<a class="btn" href="#know">看知識條目</a></div>` };
   },
-  search() {
-    const query = ui.query.trim();
-    const heading = "搜尋";
-    const controls = `<div class="search">${icon("search")}<input id="q" type="search" value="${esc(ui.query)}" placeholder="標題、內容、檔案名稱" aria-label="搜尋工作、知識與檔案" autocomplete="off" spellcheck="false"><button class="icon-btn" data-query="" aria-label="清除搜尋" title="清除搜尋">${icon("close")}</button></div>`;
-    const tryThese = `<div class="empty-actions">${["驗證碼", "時區", "src/cart"].map((w) => `<button class="btn" data-query="${w}">${w}</button>`).join("")}</div>`;
-    if (!query) return { heading, controls, groups: [], empty: `<div class="empty"><strong>想找哪次工作或哪條知識？</strong>可以搜標題、內容、決策、檔案名稱和知識頁。${tryThese}</div>` };
-    return { heading, controls, groups: searchAll(query), empty: `<div class="empty"><strong>找不到「${esc(query)}」</strong>已經找過${ui.project ? `「${esc(projectName(ui.project))}」的` : "所有"}工作、知識和知識頁的標題、內容與檔案名稱。試試短一點的詞，或換個說法。${tryThese}${clearProject()}</div>` };
-  },
   graph: () => placeList("關聯", ["graph"]),
   report: () => placeList("報告", ["report"]),
   manage: () => placeList("管理", ["manage"]),
@@ -652,10 +717,11 @@ function weekStrip(selected) {
     <button class="icon-btn" data-week="-1" aria-label="後一週" title="後一週" ${ui.weekShift === 0 ? "disabled" : ""}>${icon("right")}</button></span></div>
     <div class="days">${dates.map(day).join("")}</div></div>`;
 }
-const picker = (name, label, options) => `<label class="pick"><span class="sr">${label}</span><select data-filter="${name}"><option value="">${label}</option>${options.map(([v, text]) => `<option value="${v}" ${ui[name] === v ? "selected" : ""}>${esc(text)}</option>`).join("")}</select>${icon("down")}</label>`;
+const picker = (name, label, options) => `<label class="pick ${ui[name] ? "on" : ""}"><span class="sr">${label}</span><select data-filter="${name}"><option value="">${label}</option>${options.map(([v, text]) => `<option value="${v}" ${ui[name] === v ? "selected" : ""}>${esc(text)}</option>`).join("")}</select>${icon("down")}</label>`;
 // 專案篩選在每個清單都放標題右邊；說明用的頁面沒有清單可篩
 const projectPicker = () => picker("project", "全部專案", DATA.projects.map((p) => [p.id, p.name]));
-const outcomeBar = () => `<div class="filters">${picker("outcome", "全部結果", Object.entries(OUTCOMES))}</div>`;
+const outcomePicker = () => picker("outcome", "全部結果", Object.entries(OUTCOMES));
+const outcomeBar = () => `<div class="filters">${outcomePicker()}</div>`;
 const knowTabs = (current) => `<div class="tabs">${[["know", "條目"], ["pages", "知識頁"], ["pending", "待確認"]].map(([v, t]) => `<a href="#${v}" ${v === current ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</div>`;
 
 function searchAll(query) {
@@ -669,11 +735,32 @@ function searchAll(query) {
     const row = toRow(x), inTitle = hit(x.title), field = fields.slice(1).find(hit);
     return { ...row, inTitle, title: highlight(x.title, terms), sub: field ? highlight(around(field, terms), terms) : row.sub };
   }).filter(Boolean).sort((a, b) => b.inTitle - a.inTitle);
-  return [
-    { title: "工作", rows: look(DATA.sessions, (s) => [s.summary, ...s.done, ...s.decisions.flatMap((d) => [d.text, d.why]), ...s.checks, ...s.gaps, ...s.next, ...s.files], (s) => plainSession(s, `${+s.at.slice(5, 7)}/${+s.at.slice(8, 10)}`)) },
-    { title: "知識條目", rows: look(knowledgeList(), (k) => [k.body, ...k.applies], plainKnowledge) },
-    { title: "知識頁", rows: look(DATA.pages, (p) => p.sections.flatMap((s) => [s.heading, s.text]), plainPage) },
-  ].filter((g) => g.rows.length);
+  const work = { title: ui.outcome ? `工作（只看${OUTCOMES[ui.outcome]}）` : "工作", rows: look(DATA.sessions.filter(hasOutcome), (s) => [s.summary, ...s.done, ...s.decisions.flatMap((d) => [d.text, d.why]), ...s.checks, ...s.gaps, ...s.next, ...s.files], (s) => plainSession(s, `${+s.at.slice(5, 7)}/${+s.at.slice(8, 10)}`)) };
+  const knowledge = { title: "知識條目", rows: look(knowledgeList(), (k) => [k.body, ...k.applies], (k) => ({ ...plainKnowledge(k), ...(k.status === "stale" ? {} : { icon: "know" }) })) };
+  const pages = { title: "知識頁", rows: look(DATA.pages, (p) => p.sections.flatMap((s) => [s.heading, s.text]), (p) => ({ ...plainPage(p), icon: "page" })) };
+  // 你在哪一頁只影響順序，不會少給結果；「前往」永遠最後
+  const order = { know: [knowledge, pages, work], pending: [knowledge, pages, work], pages: [pages, knowledge, work] }[route().view] || [work, knowledge, pages];
+  return [...order, { title: "前往", rows: destinations(terms) }].filter((g) => g.rows.length);
+}
+// 能前往的頁面。words 是打英文或別的說法也找得到的詞
+const DESTINATIONS = [
+  { hash: "home", title: "今天", words: "首頁 待處理 home today" }, { hash: "log", title: "歷程", words: "工作歷程 sessions log" },
+  { hash: "know", title: "知識", words: "知識條目 knowledge" }, { hash: "pages", title: "知識頁", words: "pages" }, { hash: "pending", title: "待確認", words: "候選 決策 過時 review" },
+  { hash: "graph", title: "關聯", words: "graph" }, { hash: "report", title: "報告", words: "report" }, { hash: "manage", title: "管理", words: "設定 settings" },
+  ...PLACES.map((p) => ({ hash: `${p.view}-${p.id}`, title: p.title, words: { r1: "weekly", r2: "daily", g2: "timeline", g3: "hotspot", m1: "projects 匯入 備份", m2: "usage", m3: "status" }[p.id] || "", sub: `${NAV.find((n) => n.view === p.view).label} · ${p.sub}` })),
+];
+const destinations = (terms) => DESTINATIONS.filter((d) => terms.every((t) => `${d.title} ${d.words}`.toLowerCase().includes(t)))
+  .map((d) => ({ id: `go-${d.hash}`, href: `#${d.hash}`, icon: "go", iconLabel: "前往", title: highlight(d.title, terms), sub: esc(d.sub || "打開這一頁"), side: "" }));
+function searchList() {
+  const query = ui.query.trim(), groups = searchAll(query), total = groups.filter((g) => g.title !== "前往").reduce((n, g) => n + g.rows.length, 0);
+  const filtered = [ui.project && projectName(ui.project), ui.outcome && OUTCOMES[ui.outcome]].filter(Boolean);
+  const clear = filtered.length ? '<button class="btn plain" data-clear>清除篩選</button>' : "";
+  return {
+    heading: total ? `<span>找到 <span class="num">${total}</span> 筆</span>` : groups.length ? "只有頁面符合" : "沒有找到", total,
+    controls: `<div class="filters">${outcomePicker()}${clear}</div>`,
+    groups: groups.map((g) => ({ ...g, count: g.title === "前往" ? 0 : g.rows.length })),
+    empty: `<div class="empty"><strong>找不到「${esc(query)}」</strong>${filtered.length ? `目前只找${filtered.map((x) => `「${esc(x)}」`).join("、")}。清除篩選，或試試短一點的詞。` : "已經找過所有工作、知識和知識頁的標題、內容與檔案名稱。試試短一點的詞，或換個說法。"}${clear}</div>`,
+  };
 }
 // 命中的詞離開頭太遠時，從它前面幾個字開始顯示
 function around(text, terms) {
@@ -758,7 +845,7 @@ const READERS = {
       },
       open: () => ["", section("當時的狀況", points(s.gaps, "partial", "warn")) + section("從哪次工作留下", seeSession)],
     }[a.kind]();
-    return `<article><div class="kicker">${KINDS[a.kind].label}</div><h1 class="big" tabindex="-1">${esc(a.title)}</h1>
+    return `<article><div class="kicker">${icon(a.kind)}${KINDS[a.kind].label}</div><h1 class="big" tabindex="-1">${esc(a.title)}</h1>
       <p class="lead muted">${esc(a.why)}。</p>${parts[0]}${actionButtons(a)}${parts[1]}</article>${facts(pairs)}`;
   },
 
@@ -800,20 +887,25 @@ function tree(rootId) {
 let rows = [];      // 目前清單的項目順序
 let currentId = ""; // 閱讀區正在顯示的項目
 
-function render({ focusTitle = false } = {}) {
-  const r = route(), spec = LISTS[r.view]();
+// keepReader：只換清單，閱讀區不重畫（打字搜尋時，正在讀的內容與正在改的文字都不能動）
+function render({ focusTitle = false, keepReader = false } = {}) {
+  const r = route(), spec = searching() ? searchList() : LISTS[r.view]();
   rows = spec.groups.flatMap((g) => g.rows);
-  // 有常駐閱讀區時自動帶出第一筆；首頁只帶待處理，不拿別的東西頂替
-  const fallback = !isWide() ? "" : r.view === "home" ? homeTodo()[0]?.id || "" : rows[0]?.id || "";
+  // 有常駐閱讀區時自動帶出第一筆；首頁只帶待處理，不拿別的東西頂替。搜尋時留著原本在讀的，選了結果才換
+  const fallback = !isWide() ? "" : searching() ? ui.before.shown : r.view === "home" ? homeTodo()[0]?.id || "" : rows[0]?.id || "";
   const shown = r.item || fallback, changed = shown !== currentId;
   currentId = shown;
   const item = find(shown);
   if (item && "skp".includes(item.type)) ui.lastSeen = item.id;
-  document.body.className = [r.item && "is-reading", ui.full && item && "is-full"].filter(Boolean).join(" ");
+  document.body.className = [r.item && "is-reading", ui.full && item && "is-full", (ui.searchOpen || searching()) && "is-searching", searching() && "has-query"].filter(Boolean).join(" ");
 
-  $("nav").innerHTML = NAV.map((n) => `<a href="#${n.view}" class="${n.cls || ""}" ${n.view === r.view || n.also?.includes(r.view) ? 'aria-current="page"' : ""}>${icon(n.icon)}<span>${n.label}</span></a>`).join("");
+  $("nav").innerHTML = NAV.map((n) => {
+    const on = n.view === r.view || n.also?.includes(r.view);
+    return `<a href="#${n.view}" class="${n.cls || ""}" ${on ? 'aria-current="page"' : ""}>${icon(`nav-${n.icon}${on ? "-on" : ""}`)}<span>${n.label}</span></a>`;
+  }).join("");
   renderList(r, spec);
-  renderReader(r, item, changed);
+  if (keepReader && !changed) { const at = $("reader").querySelector(".steps"); if (at) at.innerHTML = stepButtons(); }
+  else renderReader(r, item, changed);
   if (focusTitle) $("reader").querySelector("h1")?.focus({ preventScroll: true });
 }
 
@@ -821,38 +913,45 @@ function renderList(r, spec) {
   const body = $("listBody"), head = $("listHead");
   const listHadFocus = body.contains(document.activeElement);
   const headFocus = head.contains(document.activeElement) && ["day", "week", "filter"].map((k) => document.activeElement.dataset[k] && `[data-${k}="${document.activeElement.dataset[k]}"]`).find(Boolean);
-  // 搜尋框不能重畫，否則打字會中斷
-  if (r.view !== "search" || ui.drawnView !== "search") head.innerHTML = `<div class="list-top"><h1>${spec.heading}</h1>${spec.plain ? "" : projectPicker()}</div>${spec.controls}`;
+  head.innerHTML = `<div class="list-top"><h1>${spec.heading}</h1>${spec.plain ? "" : projectPicker()}<button class="icon-btn open-search" data-opensearch aria-label="搜尋" title="搜尋">${icon("search")}</button></div>${spec.controls}`;
   if (headFocus) head.querySelector(headFocus)?.focus();
 
-  const keep = ui.drawnView === r.base ? body.scrollTop : 0;
-  const top = r.view === "home" ? homeTodo()[0] : null;
+  // 同一份清單重畫時留在原本的捲動位置；換了頁面或換了搜尋的詞就從頭
+  const drawing = searching() ? `search:${ui.query.trim()}` : r.base;
+  const keep = ui.drawnView === drawing ? body.scrollTop : 0;
+  const top = r.view === "home" && !searching() ? homeTodo()[0] : null;
   // 順著來源走到清單以外時，仍標出你出發的那一列
-  const marked = rows.some((x) => x.id === currentId) ? currentId : ui.trail[0]?.id;
-  const row = (x) => `<li><a class="row ${x.done ? "done" : ""} ${top && x.id === top.id ? "in-top-card" : ""}" href="#${r.base}-${x.id}" data-row="${x.id}" ${x.id === marked ? 'aria-current="true"' : ""}>${icon(x.icon, x.tone)}<span><span class="sr">${x.iconLabel ? x.iconLabel + "：" : ""}</span><div class="row-title">${x.title}</div><div class="row-sub">${x.sub}</div></span><span class="row-side num">${x.side}</span></a></li>`;
-  const card = top ? `<div class="top-card"><div class="kicker">${KINDS[top.kind].label}</div><h2>${esc(top.title)}</h2><p class="muted">${esc(projectName(top.project))} · ${esc(top.why)}</p>${actionButtons(top)}<div class="cite"><a class="link" href="#home-${top.id}">看完整說明</a></div></div>` : "";
-  body.innerHTML = card + spec.groups.map((g) => `${g.title ? `<h2 class="group">${g.title}${g.count ? `<span class="num">${g.count}</span>` : ""}</h2>` : ""}${g.rows.length ? `<ul>${g.rows.map(row).join("")}</ul>` : g.empty || ""}`).join("") + (rows.length || r.view === "home" ? "" : spec.empty || "") + (spec.foot || "");
+  const marked = ui.cursor || (rows.some((x) => x.id === currentId) ? currentId : ui.trail[0]?.id);
+  const enters = searching() && !ui.cursor ? rows[0]?.id : "";
+  const row = (x) => `<li><a class="row ${x.id === enters ? "on-enter" : ""} ${x.done ? "done" : ""} ${top && x.id === top.id ? "in-top-card" : ""}" href="${x.href || `#${r.base}-${x.id}`}" data-row="${x.id}" ${x.id === marked ? 'aria-current="true"' : ""}>${icon(x.icon, x.tone)}<span><span class="sr">${x.iconLabel ? x.iconLabel + "：" : ""}</span><div class="row-title">${x.title}</div><div class="row-sub">${x.sub}</div></span><span class="row-side num">${x.side}</span></a></li>`;
+  const card = top ? `<div class="top-card"><div class="kicker">${icon(top.kind)}${KINDS[top.kind].label}</div><h2>${esc(top.title)}</h2><p class="muted">${esc(projectName(top.project))} · ${esc(top.why)}</p>${actionButtons(top)}<div class="cite"><a class="link" href="#home-${top.id}">看完整說明</a></div></div>` : "";
+  body.innerHTML = card + spec.groups.map((g) => `${g.title ? `<h2 class="group">${g.title}${g.count ? `<span class="num">${g.count}</span>` : ""}</h2>` : ""}${g.rows.length ? `<ul>${g.rows.map(row).join("")}</ul>` : g.empty || ""}`).join("") + (rows.length || (r.view === "home" && !searching()) ? "" : spec.empty || "") + (spec.foot || "");
   body.scrollTop = keep;
-  ui.drawnView = r.view === "search" ? "search" : r.base;
+  ui.drawnView = drawing;
+  const cursorRow = rows.find((x) => x.id === ui.cursor);
+  $("found").textContent = !searching() ? "" : cursorRow ? `${cursorRow.iconLabel}：${cursorRow.title.replace(/<[^>]+>/g, "")}` : `找到 ${spec.total} 筆`;
   const current = body.querySelector("[aria-current]");
   if (current) current.scrollIntoView({ block: "nearest" });
   if (listHadFocus) current?.focus({ preventScroll: true });
 }
 
+function stepButtons() {
+  const at = rows.findIndex((x) => x.id === currentId), can = (delta) => rows[at + delta] && !rows[at + delta].href;
+  return at < 0 ? "" : `<button class="icon-btn" data-step="-1" aria-label="上一筆" title="上一筆（K）" ${can(-1) ? "" : "disabled"}>${icon("up")}</button><button class="icon-btn" data-step="1" aria-label="下一筆" title="下一筆（J）" ${can(1) ? "" : "disabled"}>${icon("down")}</button>`;
+}
 function renderReader(r, item, changed) {
-  const reader = $("reader"), at = rows.findIndex((x) => x.id === currentId), from = ui.trail.at(-1);
+  const reader = $("reader"), from = ui.trail.at(-1);
   if (!item) {
     const work = sessionsOn(TODAY).find(inProject), done = DATA.attention.some((a) => handled[a.id] && inProject(a));
     const message = r.view === "home" ? `<strong>${done ? "都處理完了" : "這個專案沒有要處理的事"}</strong>${done ? "想改變主意，可以在左邊「剛處理的」復原。" : ""}${work ? `<a class="btn" href="#home-${work.id}">看今天完成的工作</a>` : ""}`
-      : r.view === "search" ? "選中的結果會在這裡打開，清單會留在左邊。" : "左邊沒有項目可以讀。換一天或清除篩選，內容就會在這裡打開。";
+      : "左邊沒有項目可以讀。換一天或清除篩選，內容就會在這裡打開。";
     reader.innerHTML = `<div class="doc"><article class="empty">${message}</article></div>`;
     return;
   }
   const scroll = changed ? 0 : reader.scrollTop;
   const back = from ? `<button class="btn plain back" data-back>${icon("left")}<span>回到「${esc(from.title)}」</span></button>` : "";
-  const step = at < 0 ? "" : `<button class="icon-btn" data-step="-1" aria-label="上一筆" title="上一筆（K）" ${at === 0 ? "disabled" : ""}>${icon("up")}</button><button class="icon-btn" data-step="1" aria-label="下一筆" title="下一筆（J）" ${at === rows.length - 1 ? "disabled" : ""}>${icon("down")}</button>`;
   const read = READERS[item.type] || READERS.place;
-  reader.innerHTML = `<div class="bar">${back}<a class="btn plain to-list" href="#${r.base}">${icon("left")}清單</a><span class="gap"></span>${step}<button class="icon-btn full" data-full aria-pressed="${ui.full}" aria-label="整頁閱讀" title="整頁閱讀（F）">${icon("full")}</button></div>
+  reader.innerHTML = `<div class="bar">${back}<a class="btn plain to-list" href="#${r.base}">${icon("left")}清單</a><span class="gap"></span><span class="steps">${stepButtons()}</span><button class="icon-btn full" data-full aria-pressed="${ui.full}" aria-label="整頁閱讀" title="整頁閱讀（F）">${icon("full")}</button></div>
     <div class="doc ${"skpa".includes(item.type) ? "has-facts" : ""}" ${changed ? "" : 'style="animation:none"'}>${read(item)}</div>`;
   reader.scrollTop = scroll;
 }
@@ -873,7 +972,7 @@ function settle(id, action, body) {
   ui.editing = "";
   toast(`${result}：${a.title}`, id);
   // 在待處理清單裡按的就接著下一件；在工作或知識裡按的留在原地
-  if (wasReadingIt) { ui.trail = []; const next = isWide() ? LISTS[route().view]().groups[0]?.rows[0] : null; const pending = next && !handled[next.id] && next.id[0] === "a"; swap(route().base + (pending ? "-" + next.id : "")); }
+  if (wasReadingIt && !searching()) { ui.trail = []; const next = isWide() ? LISTS[route().view]().groups[0]?.rows[0] : null; const pending = next && !handled[next.id] && next.id[0] === "a"; swap(route().base + (pending ? "-" + next.id : "")); }
   render({ focusTitle: true });
 }
 function undo(id) {
@@ -884,12 +983,66 @@ function undo(id) {
   render({ focusTitle: true });
 }
 function step(delta) {
+  if (searching() && !(route().item && !isWide())) return stepResult(delta);
   const at = rows.findIndex((x) => x.id === currentId), next = rows[at < 0 ? 0 : at + delta];
-  if (!next) return;
+  if (!next || next.href) return;
   if (!isWide() && !route().item) return moveFocus(delta);
   leaveEditing();
   ui.trail = [];
+  if (searching()) ui.cursor = next.id;
   swap(`${route().base}-${next.id}`);
+}
+// 在搜尋結果裡移動：工作與知識直接在右邊打開，「前往」那幾列只標出來，按 Enter 才走
+function stepResult(delta) {
+  const at = rows.findIndex((x) => x.id === ui.cursor), next = rows[at < 0 ? 0 : at + delta];
+  if (!next) return;
+  leaveEditing();
+  ui.cursor = next.id;
+  if (next.href || !isWide()) return render({ keepReader: true });
+  ui.trail = [];
+  swap(`${route().base}-${next.id}`);
+}
+// 打開一列並把焦點移到閱讀區
+function openRow(row) {
+  if (row.href) { endSearch({ stay: true }); go(row.href.slice(1)); return $("reader").focus({ preventScroll: true }); }
+  if (row.id !== currentId || !route().item) { leaveEditing(); ui.trail = []; ui.cursor = searching() ? row.id : ""; go(`${route().base}-${row.id}`); }
+  $("reader").focus({ preventScroll: true });
+}
+
+// ── 搜尋：在原本的清單上找，清掉就回到原本的地方 ──────────────────────────
+function openSearch() {
+  if (ui.full) { ui.full = false; render({ keepReader: true }); }
+  if (!isWide() && route().item) go(route().base);
+  ui.searchOpen = true;
+  document.body.classList.add("is-searching");
+  $("q").focus();
+  $("q").select();
+}
+function setQuery(text) {
+  const was = searching();
+  ui.query = text;
+  if (!searching()) return was ? restore() : undefined;
+  if (!was) ui.before = { hash: here, shown: currentId, list: $("listBody").scrollTop, reader: $("reader").scrollTop, trail: ui.trail };
+  ui.cursor = "";
+  render({ keepReader: true });
+}
+function restore() {
+  const { hash, list, reader, shown, trail } = ui.before, moved = here !== hash;
+  ui.before = null;
+  ui.cursor = "";
+  if (moved) { leaveEditing(); ui.trail = trail; here = hash; location.replace(location.href.split("#")[0] + "#" + hash); }
+  const same = shown === currentId;
+  render({ keepReader: !moved });
+  $("listBody").scrollTop = list;
+  if (!same) $("reader").scrollTop = reader;
+}
+// stay：要去別的地方，不必回到搜尋前的位置
+function endSearch({ stay = false } = {}) {
+  const was = searching();
+  ui.query = $("q").value = "";
+  ui.searchOpen = false;
+  if (stay) { ui.before = null; ui.cursor = ""; } else if (was) restore();
+  document.body.classList.remove("is-searching");
 }
 // 單欄時還沒有打開內容，J／K 只移動焦點，Enter 才進去
 function moveFocus(delta) {
@@ -897,6 +1050,7 @@ function moveFocus(delta) {
   const at = all.indexOf(document.activeElement);
   all[at < 0 ? 0 : Math.max(0, Math.min(all.length - 1, at + delta))]?.focus();
 }
+const focusList = () => ($("listBody").querySelector("[aria-current]") || $("listBody").querySelector(".row"))?.focus();
 const leaveEditing = () => { ui.editing = ""; };
 function goBack() {
   const from = ui.trail.pop();
@@ -911,6 +1065,9 @@ document.addEventListener("click", (e) => {
   if (el.matches("a")) {
     if (e.ctrlKey || e.metaKey || e.shiftKey) return; // 讓瀏覽器照常開新分頁
     e.preventDefault();
+    const result = searching() && el.dataset.row && rows.find((x) => x.id === el.dataset.row);
+    if (result?.href || el.closest(".nav")) endSearch({ stay: true });
+    else if (result) ui.cursor = result.id;
     leaveEditing();
     if ("wander" in d) ui.trail.push({ id: currentId, hash: `${route().base}-${currentId}`, title: find(currentId).title });
     else ui.trail = [];
@@ -923,8 +1080,10 @@ document.addEventListener("click", (e) => {
   else if (d.undo) undo(d.undo);
   else if (d.day) { leaveEditing(); ui.trail = []; go(route().day === d.day ? "log" : `day-${d.day}`); }
   else if (d.week) { ui.weekShift += +d.week; render(); }
-  else if ("clear" in d) { ui.project = ui.outcome = ""; ui.drawnView = ""; render(); }
-  else if ("query" in d) { ui.query = $("q").value = d.query; go("search"); $("q").focus(); }
+  else if ("clear" in d) { ui.project = ui.outcome = ""; ui.drawnView = ""; render({ keepReader: searching() }); }
+  else if ("opensearch" in d) openSearch();
+  else if ("endsearch" in d) { endSearch(); if (isWide()) $("q").focus(); }
+  else if (d.theme) setTheme(d.theme);
   else if (d.step) step(+d.step);
   else if ("back" in d) goBack();
   else if ("full" in d) toggleFull();
@@ -934,39 +1093,46 @@ document.addEventListener("click", (e) => {
 document.addEventListener("change", (e) => {
   if (!e.target.dataset.filter) return;
   ui[e.target.dataset.filter] = e.target.value;
+  if (searching()) { ui.cursor = ""; return render({ keepReader: true }); }
   ui.trail = [];
   go(route().base);
 });
 document.addEventListener("input", (e) => {
-  if (e.target.id !== "q") return;
-  ui.query = e.target.value;
-  swap("search");
+  if (e.target.id === "q") setQuery(e.target.value);
 });
 
 document.addEventListener("keydown", (e) => {
-  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.isComposing) return;
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); return openSearch(); }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   const inSearch = e.target.id === "q", typing = e.target.matches("input, textarea, select"), inReader = $("reader").contains(e.target);
   const arrow = { ArrowDown: 1, ArrowUp: -1 }[e.key], letter = { j: 1, k: -1 }[e.key.toLowerCase()];
   if (e.key === "Escape") {
-    if (ui.editing) { leaveEditing(); render({ focusTitle: true }); }
+    if (inSearch && (searching() || !isWide())) endSearch();
+    else if (inSearch) focusList();
+    else if (ui.editing) { leaveEditing(); render({ focusTitle: true }); }
     else if (ui.full) toggleFull();
     else if (ui.trail.length) goBack();
     else if (!isWide() && route().item) go(route().base);
-    else if (inReader) ($("listBody").querySelector("[aria-current]") || $("listBody").querySelector(".row"))?.focus();
-    else if (inSearch && ui.query) { ui.query = $("q").value = ""; go("search"); }
-    else if (route().view === "search") go("home");
+    else if (inReader) focusList();
+    else if (searching()) { endSearch(); focusList(); }
     else return;
     e.preventDefault();
   } else if (inSearch && e.key === "Enter") {
-    // 手機上第一次按就打開第一筆；有閱讀區時把焦點移過去
-    if (rows.length) { e.preventDefault(); if (isWide()) $("reader").focus(); else go(`search-${rows[0].id}`); }
+    // 沒用方向鍵選過就打開第一筆
+    const row = rows.find((x) => x.id === ui.cursor) || rows[0];
+    if (searching() && row) { e.preventDefault(); openRow(row); }
   } else if ((arrow && !inReader && (!typing || inSearch)) || (letter && !typing)) {
     e.preventDefault();
     step(arrow || letter);
   } else if (typing) return;
-  else if (e.key === "/") { e.preventDefault(); leaveEditing(); ui.trail = []; ui.full = false; go("search"); $("q").focus(); $("q").select(); }
+  else if (e.key === "/") { e.preventDefault(); openSearch(); }
   else if (e.key.toLowerCase() === "f" && isWide() && currentId) toggleFull();
-  else if (e.key === "Enter" && isWide() && (e.target === document.body || e.target.matches(".row"))) { e.preventDefault(); if (e.target.dataset.row && e.target.dataset.row !== currentId) go(`${route().base}-${e.target.dataset.row}`); $("reader").focus(); }
+  else if (e.key === "Enter" && isWide() && (e.target === document.body || e.target.matches(".row"))) {
+    e.preventDefault();
+    const row = rows.find((x) => x.id === e.target.dataset.row);
+    if (row) openRow(row); else $("reader").focus();
+  }
 });
 
 // 瀏覽器的上一頁、下一頁，或直接改網址
@@ -975,9 +1141,24 @@ addEventListener("hashchange", () => {
   if (hash === here) return;
   leaveEditing();
   ui.trail = [];
+  // 上一頁回到別的畫面時，搜尋跟著結束
+  const base = route().base;
+  here = hash;
+  if (route().base !== base) endSearch({ stay: true });
   go(hash);
 });
 matchMedia("(min-width: 768px)").addEventListener("change", () => render());
+
+// ── 配色切換（預覽用） ─────────────────────────────────────────────────
+function setTheme(id) {
+  document.documentElement.dataset.theme = id;
+  try { localStorage.setItem("preview-theme", id); } catch { /* 記不住就只在這次有效 */ }
+  for (const b of $("themes").children) b.setAttribute("aria-pressed", b.dataset.theme === id);
+}
+$("themes").innerHTML = THEMES.map(([id, name]) => `<button data-theme="${id}">${name}</button>`).join("");
+setTheme(document.documentElement.dataset.theme);
+document.querySelector(".search").insertAdjacentHTML("afterbegin", icon("search"));
+document.querySelector("[data-endsearch]").innerHTML = icon("close");
 showWeek();
 render();
 </script>
