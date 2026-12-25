@@ -37,6 +37,9 @@ describe("work_get_outstanding_cleanup_context with ids too wide to show", () =>
     }
     const later = world.seedSession("later", { completedAt: hours(SOURCES) });
     world.store.requestOutstandingCleanup({ projectRoot: world.root });
+    // Two writes in one millisecond would not be one after the other.
+    const requested = Date.now();
+    while (Date.now() === requested);
     world.seedSession("after-the-request");
     const db = (world.store as unknown as { db: DatabaseSync }).db;
     db.exec("PRAGMA foreign_keys = OFF");
