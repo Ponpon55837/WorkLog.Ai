@@ -1,71 +1,3 @@
-diff --git a/apps/server/src/routes/sessions.ts b/apps/server/src/routes/sessions.ts
-index 130aaa1e..421d0613 100644
---- a/apps/server/src/routes/sessions.ts
-+++ b/apps/server/src/routes/sessions.ts
-@@ -89,6 +89,7 @@ const sessionFilterParams = (url: URL) => ({
-   projectId: textParam(url, "projectId"),
-   agent: textParam(url, "agent"),
-   voided: url.searchParams.get("voided") || undefined,
-+  verification: url.searchParams.get("verification") || undefined,
-   from: url.searchParams.get("from") || undefined,
-   to: url.searchParams.get("to") || undefined,
-   timeZone: textParam(url, "timeZone"),
-@@ -119,6 +120,7 @@ const sessionsByPage = validatedRoute(
-         projectId: data.projectId,
-         agentClient: data.agent,
-         voided: data.voided,
-+        verification: data.verification,
-         from: data.from,
-         to: data.to,
-         timeZone: data.timeZone,
-@@ -142,6 +144,7 @@ const adjacentSessions = validatedRoute(
-       projectId: data.projectId,
-       agentClient: data.agent,
-       voided: data.voided,
-+      verification: data.verification,
-       from: data.from,
-       to: data.to,
-       timeZone: data.timeZone,
-@@ -168,6 +171,7 @@ const sessionsByCursor = validatedRoute(
-           projectId: data.projectId,
-           agentClient: data.agent,
-           voided: data.voided,
-+          verification: data.verification,
-           from: data.from,
-           to: data.to,
-           timeZone: data.timeZone,
-diff --git a/apps/web/src/api/sessions.ts b/apps/web/src/api/sessions.ts
-index 496074a5..1fbeb2cb 100644
---- a/apps/web/src/api/sessions.ts
-+++ b/apps/web/src/api/sessions.ts
-@@ -74,6 +74,7 @@ function filterQuery(filter: SessionListFilter) {
-     projectId: filter.projectId,
-     agent: filter.agent,
-     voided: filter.voided === "exclude" ? undefined : filter.voided,
-+    verification: filter.verification,
-     from: filter.from,
-     to: filter.to,
-     timeZone: filter.from || filter.to ? viewerTimeZone() : undefined,
-diff --git a/apps/web/src/api/types.ts b/apps/web/src/api/types.ts
-index 6e4d3b40..c9f4b236 100644
---- a/apps/web/src/api/types.ts
-+++ b/apps/web/src/api/types.ts
-@@ -66,6 +66,7 @@ import type {
-   KnowledgeQuery,
-   ListOutstandingItemsInput,
-   ReportPeriod,
-+  SessionVerificationFilter,
-   SessionVoidedFilter,
- } from "@work-intelligence/core";
- 
-@@ -83,6 +84,7 @@ export type SessionListRequest = {
-   projectId?: string;
-   agent?: string;
-   voided?: SessionVoidedFilter;
-+  verification?: SessionVerificationFilter;
-   from?: string;
-   to?: string;
-   page?: number;
 diff --git a/apps/web/src/components/domain/ReportOverviewPanel.vue b/apps/web/src/components/domain/ReportOverviewPanel.vue
 index 36abd89f..8b5715e4 100644
 --- a/apps/web/src/components/domain/ReportOverviewPanel.vue
@@ -170,10 +102,10 @@ index 87678137..b7ea0c55 100644
  
  <style scoped>
 diff --git a/apps/web/src/i18n/locales/en-US.json b/apps/web/src/i18n/locales/en-US.json
-index 1d94e7a0..492b349d 100644
+index dafb8130..289db9ad 100644
 --- a/apps/web/src/i18n/locales/en-US.json
 +++ b/apps/web/src/i18n/locales/en-US.json
-@@ -1761,6 +1761,8 @@
+@@ -1797,6 +1797,8 @@
      "hidePrivateBlock": "Hide {text} in “{field}”"
    },
    "sessions": {
@@ -183,10 +115,10 @@ index 1d94e7a0..492b349d 100644
      "daySummaryFailed": "{total} Session · {failed} failed verification|{total} Sessions · {failed} failed verification",
      "daySummaryPassed": "{total} Sessions · {passed} passed",
 diff --git a/apps/web/src/i18n/locales/zh-TW.json b/apps/web/src/i18n/locales/zh-TW.json
-index ab131cc6..57accd6c 100644
+index 23f73160..6735e3c3 100644
 --- a/apps/web/src/i18n/locales/zh-TW.json
 +++ b/apps/web/src/i18n/locales/zh-TW.json
-@@ -1761,6 +1761,8 @@
+@@ -1797,6 +1797,8 @@
      "hidePrivateBlock": "遮蔽「{field}」中的 {text}"
    },
    "sessions": {
@@ -196,44 +128,10 @@ index ab131cc6..57accd6c 100644
      "daySummaryFailed": "{total} 筆 · {failed} 筆驗證失敗",
      "daySummaryPassed": "{total} 筆 · {passed} 筆通過",
 diff --git a/apps/web/src/stores/sessions.ts b/apps/web/src/stores/sessions.ts
-index 10357aeb..41a72880 100644
+index 8cf67a74..12a57d98 100644
 --- a/apps/web/src/stores/sessions.ts
 +++ b/apps/web/src/stores/sessions.ts
-@@ -11,6 +11,7 @@ import type {
-   SessionDetail,
-   SessionListResult,
-   SaveSessionEditsInput,
-+  SessionVerificationFilter,
-   SessionVoidedFilter,
-   SetDiagramVoidInput,
-   SetDiagramVoidResult,
-@@ -83,6 +84,7 @@ export const useSessionsStore = defineStore("sessions", () => {
-   const dateFrom = ref("");
-   const dateTo = ref("");
-   const voidedFilter = ref<SessionVoidedFilter>("exclude");
-+  const verificationFilter = ref<"" | SessionVerificationFilter>("");
-   const linkCandidatesEnabled = ref(false);
-   const linkCandidateSourceId = ref("");
-   const linkCandidateSearchTerm = ref("");
-@@ -94,7 +96,8 @@ export const useSessionsStore = defineStore("sessions", () => {
-       selectedAgent.value ||
-       dateFrom.value ||
-       dateTo.value ||
--      voidedFilter.value !== "exclude",
-+      voidedFilter.value !== "exclude" ||
-+      verificationFilter.value,
-     ),
-   );
-   const dateRangeIsValid = computed(() => !(dateFrom.value && dateTo.value && dateFrom.value > dateTo.value));
-@@ -105,6 +108,7 @@ export const useSessionsStore = defineStore("sessions", () => {
-       projectId: selectedProjectId.value || undefined,
-       agent: selectedAgent.value || undefined,
-       voided: voidedFilter.value,
-+      verification: verificationFilter.value || undefined,
-       from: dateFrom.value || undefined,
-       to: dateTo.value || undefined,
-       page: sessionPage.value,
-@@ -326,8 +330,8 @@ export const useSessionsStore = defineStore("sessions", () => {
+@@ -330,8 +330,8 @@ export const useSessionsStore = defineStore("sessions", () => {
    /** Null while the list still shows placeholder data; consumers comparing against the list use this, not the typed filters. */
    const sessionsAppliedScope = computed(() => {
      if (sessionsQuery.isPlaceholderData.value || sessionsQuery.data.value === undefined) return null;
@@ -244,22 +142,6 @@ index 10357aeb..41a72880 100644
    });
    const sessionsSkippedRecords = computed(() => sessionsQuery.data.value?.searchSkippedRecords ?? 0);
    // Only a list that never loaded shows the error state; a failed refresh keeps the rows already shown.
-@@ -418,6 +422,7 @@ export const useSessionsStore = defineStore("sessions", () => {
-     dateFrom.value = "";
-     dateTo.value = "";
-     voidedFilter.value = "exclude";
-+    verificationFilter.value = "";
-   }
- 
-   function openLinkCandidates(sourceId: string, searchTerm = ""): void {
-@@ -655,6 +660,7 @@ export const useSessionsStore = defineStore("sessions", () => {
-     dateFrom,
-     dateTo,
-     voidedFilter,
-+    verificationFilter,
-     sessionFilterError,
-     hasSessionFilters,
-     selectedDetail,
 diff --git a/apps/web/src/utils/session-list-links.ts b/apps/web/src/utils/session-list-links.ts
 new file mode 100644
 index 00000000..b2162d41
@@ -285,26 +167,29 @@ index 00000000..b2162d41
 +  };
 +}
 diff --git a/apps/web/src/utils/status.ts b/apps/web/src/utils/status.ts
-index 969d2c65..07baa3b1 100644
+index 969d2c65..1b07c934 100644
 --- a/apps/web/src/utils/status.ts
 +++ b/apps/web/src/utils/status.ts
-@@ -23,6 +23,7 @@ import {
-   Shapes,
-   TriangleAlert,
- } from "lucide-vue-next";
-+import { isPartiallyVerified } from "@work-intelligence/core";
- import type {
-   AgentObservationState,
-   AgentReviewPageState,
-@@ -413,7 +414,7 @@ export const knowledgeTrustVisual = {
- export const executionStatusVisual: StatusVisual = visual("neutral", undefined, "common.completedStatus");
- 
- export function hasVerificationGaps(session: { verification?: { status: string; gaps?: readonly string[] } }): boolean {
--  return session.verification?.status === "passed" && (session.verification.gaps?.length ?? 0) > 0;
-+  return isPartiallyVerified(session.verification);
+@@ -43,6 +43,7 @@ import type {
+   ProjectStatus,
+   ReportSynthesisRequest,
+   ReportVerificationStatus,
++  SessionVerificationFilter,
+   SystemAgentConnections,
+   SystemStatus,
+ } from "@work-intelligence/core";
+@@ -423,6 +424,11 @@ export function sessionVerificationVisual(session: {
+   return hasVerificationGaps(session) ? partiallyVerifiedStatus : verificationStatus[verificationOf(session)];
  }
  
- /** Partial verification is a display judgement on passed plus gaps; it is never stored as a status. */
++/** The words a Session filtered by `filter` shows as its verification. */
++export function sessionVerificationFilterLabel(filter: SessionVerificationFilter): string {
++  return (filter === "partial" ? partiallyVerifiedStatus : verificationStatus[filter]).label;
++}
++
+ /**
+  * Missing verification is historical `not_supplied`, never `not_run`.
+  * @internal test-only
 diff --git a/apps/web/src/views/DashboardView.vue b/apps/web/src/views/DashboardView.vue
 index 4a360f56..987bb006 100644
 --- a/apps/web/src/views/DashboardView.vue
@@ -331,19 +216,32 @@ index 4a360f56..987bb006 100644
      <UiStatCard
        :label="t('common.trackedProjects')"
 diff --git a/apps/web/src/views/SessionsView.vue b/apps/web/src/views/SessionsView.vue
-index f1aa393b..f73a7d2a 100644
+index f1aa393b..1e58af37 100644
 --- a/apps/web/src/views/SessionsView.vue
 +++ b/apps/web/src/views/SessionsView.vue
-@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, watch } from "vue";
+@@ -3,7 +3,12 @@ import { computed, onBeforeUnmount, watch } from "vue";
  import { useRoute } from "vue-router";
  import { ListChecks, Search } from "lucide-vue-next";
  import { storeToRefs } from "pinia";
 -import type { OutstandingItemStatus, WorkSessionRecord } from "@work-intelligence/core";
-+import type { OutstandingItemStatus, SessionVerificationFilter, WorkSessionRecord } from "@work-intelligence/core";
++import {
++  SESSION_VERIFICATION_FILTERS,
++  type OutstandingItemStatus,
++  type SessionVerificationFilter,
++  type WorkSessionRecord,
++} from "@work-intelligence/core";
  import PageHeader from "../components/layout/PageHeader.vue";
  import PageToolbar from "../components/layout/PageToolbar.vue";
  import OutstandingItemsBox from "../components/domain/OutstandingItemsBox.vue";
-@@ -70,6 +70,7 @@ const {
+@@ -43,6 +48,7 @@ import {
+ } from "../utils/labels";
+ import { localDayOf, sessionDayRange, type SessionDaySummary } from "../utils/session-day-insights";
+ import { filterChip } from "../utils/filter-chips";
++import { sessionVerificationFilterLabel } from "../utils/status";
+ import { t } from "../i18n";
+ 
+ type SessionsTab = "sessions" | "outstanding";
+@@ -70,6 +76,7 @@ const {
    dateFrom,
    dateTo,
    voidedFilter,
@@ -351,15 +249,19 @@ index f1aa393b..f73a7d2a 100644
    sessionFilterError,
    hasSessionFilters,
  } = storeToRefs(sessionsStore);
-@@ -109,6 +110,7 @@ useRouteQuery(
+@@ -109,6 +116,11 @@ useRouteQuery(
      "exclude",
    ),
  );
-+useRouteQuery("verification", verificationFilter, enumQuery<"" | SessionVerificationFilter>(["", "partial"], ""));
++useRouteQuery(
++  "verification",
++  verificationFilter,
++  enumQuery<"" | SessionVerificationFilter>(["", ...SESSION_VERIFICATION_FILTERS], ""),
++);
  useRouteQuery("page", sessionPage, pageQuery());
  useRouteQuery(
    "size",
-@@ -144,7 +146,7 @@ useRouteQuery(
+@@ -144,7 +156,7 @@ useRouteQuery(
  const { reloadNow } = useListReload({
    load: loadSessions,
    page: sessionPage,
@@ -368,23 +270,25 @@ index f1aa393b..f73a7d2a 100644
    search: searchTerm,
  });
  
-@@ -178,6 +180,10 @@ const agentItems = computed(() => [
+@@ -178,6 +190,10 @@ const agentItems = computed(() => [
    { value: "", label: t("common.allAgents") },
    ...agentOptions.value.map((agent) => ({ value: agent, label: agent })),
  ]);
 +const verificationItems = computed(() => [
 +  { value: "" as const, label: t("sessions.anyVerification") },
-+  { value: "partial" as const, label: t("common.partiallyVerified") },
++  ...SESSION_VERIFICATION_FILTERS.map((value) => ({ value, label: sessionVerificationFilterLabel(value) })),
 +]);
  const dateRange = computed({
    get: () => ({ from: dateFrom.value, to: dateTo.value }),
    set: (range) => {
-@@ -198,13 +204,21 @@ const sessionFilterChips = computed(() => {
+@@ -198,13 +214,23 @@ const sessionFilterChips = computed(() => {
      const voided = voidedFilterOptions.find((option) => option.value === voidedFilter.value);
      chips.push(filterChip("voided", t("common.void"), voided?.label ?? voidedFilter.value));
    }
 +  if (verificationFilter.value) {
-+    chips.push(filterChip("verification", t("common.verification"), t("common.partiallyVerified")));
++    chips.push(
++      filterChip("verification", t("common.verification"), sessionVerificationFilterLabel(verificationFilter.value)),
++    );
 +  }
    return chips;
  });
@@ -402,7 +306,7 @@ index f1aa393b..f73a7d2a 100644
    );
    const all = dashboard.value.finalizedSessions;
    return narrowed && voidedFilter.value === "exclude" && all > total
-@@ -232,6 +246,7 @@ function removeSessionFilter(key: string): void {
+@@ -232,6 +258,7 @@ function removeSessionFilter(key: string): void {
    else if (key === "project") selectedProjectId.value = "";
    else if (key === "agent") selectedAgent.value = "";
    else if (key === "date") dateRange.value = { from: "", to: "" };
@@ -410,7 +314,7 @@ index f1aa393b..f73a7d2a 100644
    else voidedFilter.value = "exclude";
  }
  
-@@ -275,14 +290,19 @@ watch(
+@@ -275,14 +302,19 @@ watch(
    },
    { immediate: true },
  );
@@ -432,7 +336,7 @@ index f1aa393b..f73a7d2a 100644
      const range = comparable ? sessionDayRange(sessions.value.map((item) => item.completedAt)) : null;
      dayInsightsStore.scope = range && applied ? { ...range, projectId: applied.projectId } : null;
    },
-@@ -361,6 +381,14 @@ onBeforeUnmount(() => {
+@@ -361,6 +393,14 @@ onBeforeUnmount(() => {
              align="end"
              :items="voidedFilterOptions"
            />
@@ -447,126 +351,35 @@ index f1aa393b..f73a7d2a 100644
          </div>
        </template>
  
-diff --git a/docs/rest-api.md b/docs/rest-api.md
-index bcce7064..0506d604 100644
---- a/docs/rest-api.md
-+++ b/docs/rest-api.md
-@@ -124,7 +124,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
- | POST     | `/api/export`                                    | body `{}` 匯出整份 SQLite 快照；指定 `scope` 時匯出可攜式 JSON（見下方）                 |
- | POST     | `/api/import/preview`                            | 驗證可攜式 JSON 並預覽新增、略過、衝突與路徑轉換，不寫入資料                           |
- | POST     | `/api/import`                                     | 依合併策略將可攜式 JSON 的非衝突資料寫入目前資料庫                                     |
--| GET      | `/api/sessions`                                  | Worklog session list（只含 tracked 專案）；可用 `q`、`projectId`、`from`／`to`（YYYY-MM-DD，`timeZone` 的日曆日、含頭尾）篩選，`voided=include`／`only` 顯示已作廢的 Session；`agent` 以完全相符篩選寫入該 Session 的 Agent 用戶端（例如 `claude-code`）。`q` 最多採用 8 個詞、每詞前 200 個字元，超過或略過超大記錄時回應帶 `warnings`（見下方「列表搜尋上限」）。回應另帶 `createdKnowledge`：這一頁每個 Session 是多少 Knowledge 的來源（以 Session ID 為鍵，不論 Knowledge 何時建立；沒有的 Session 不列），每個 ID 一次索引查找，與日期範圍無關（MCP 的 Session 清單沒有這個欄位） |
-+| GET      | `/api/sessions`                                  | Worklog session list（只含 tracked 專案）；可用 `q`、`projectId`、`from`／`to`（YYYY-MM-DD，`timeZone` 的日曆日、含頭尾）篩選，`voided=include`／`only` 顯示已作廢的 Session；`agent` 以完全相符篩選寫入該 Session 的 Agent 用戶端（例如 `claude-code`）。`verification=partial` 只列部分驗證的 Session（通過且列有未驗證範圍），與工作報告的 `totals.passedWithGaps` 是同一個條件。`q` 最多採用 8 個詞、每詞前 200 個字元，超過或略過超大記錄時回應帶 `warnings`（見下方「列表搜尋上限」）。回應另帶 `createdKnowledge`：這一頁每個 Session 是多少 Knowledge 的來源（以 Session ID 為鍵，不論 Knowledge 何時建立；沒有的 Session 不列），每個 ID 一次索引查找，與日期範圍無關（MCP 的 Session 清單沒有這個欄位） |
- | GET      | `/api/sessions/:id/adjacent`                     | 這筆 Session 在清單中的上一筆、下一筆與位置；篩選參數同 `/api/sessions`，見下方說明 |
- | GET      | `/api/sessions/agents`                           | 回傳 `{ agents: string[] }`：tracked 專案未作廢 Session 中出現過的 Agent 用戶端（去重、排序），供 Web 篩選選單使用 |
- | GET      | `/api/agent-reads`                               | 被動稽核：Agent 經 MCP 讀取時回傳過哪些紀錄（只含 tracked 專案與無專案的讀取），新到舊分頁；可用 `projectId`、`agent`、`page`、`pageSize`（1–100）。每筆含 `at`、`tool`、`agentClient`、`projectId`／`projectName`、`outcome`、`returnedCount`、`sessionIds`、`knowledgeIds`（只有 id，每種最多 50 個，超出以 `omitted*Count` 表示），以及選填的 `durationMs`（整數毫秒；schema 32 之前的紀錄沒有）、`responseChars`（MCP 回應字元數，UTF-16 code unit；schema 35 之前的紀錄沒有）與 `errorCode`（讀取失敗時的代碼：`invalid_input`、`database_busy`、`restart_required`、`internal_error`；失敗紀錄的 `outcome` 為 `error`，不含 id 與錯誤訊息。`work_get_knowledge_page_context` 找不到頁面時 `outcome` 為 `not_found`，`errorCode` 是原因代碼：`page_id_as_slug`、`slug_looks_like_id`、`slug_near_match`、`page_not_requested`、`page_unknown`）。保留 30 天且最多 5,000 筆 |
-@@ -202,7 +202,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
- 
- `GET /api/sessions` 帶 `cursor` 或 `limit`（1–100，預設 50）時改用游標讀取：同樣的篩選與排序，不帶 `page`／`pageSize`（帶了回 400），回應是 `{ outcome: "sessions", items, completeness }` 而沒有 `pageInfo`（不計總數，成本不隨深度成長）。`completeness.state` 為 `partial` 時，用 `completeness.nextCursor` 讀下一頁，直到 `complete`；游標綁定篩選，換篩選或亂寫的游標回傳 `{ outcome: "invalid_cursor", reason }`（200）。游標依顯示順序（完成時間新到舊）前進：讀取途中被再次完成的 Session 會換位置，可能在後面的頁重複出現或不再出現。要逐筆走完全部 Session 而不能漏的程式，用依建立時間排序的 walk（`store.walkSessionIds`），不要用完成時間排序的游標。帶 `q` 時若有 Session 因超過每筆文字上限被略過（`searchSkippedRecords`），`completeness` 也是 `partial`，並在 `unresumable` 標出 `sessions.searchRowBytes`。Web 列表仍用頁碼與 OFFSET。
- 
--`GET /api/sessions/:sessionId/adjacent`（唯讀）接受與清單相同的篩選：`q`、`projectId`、`agent`、`voided`、`from`、`to`、`timeZone`（`page`／`pageSize` 不適用，會被忽略）。清單順序是 `(completedAt, 寫入序號)` 由新到舊，與分頁無關。回應 `{ outcome: "adjacent", previousId, nextId, position, total }`：`previousId` 是清單中排在它前面的一筆、`nextId` 是後面一筆（頭尾為 `null`），`position` 從 1 起算，所在頁是 `⌊(position − 1) / pageSize⌋ + 1`。Session 不存在或不在這組篩選內回 `{ outcome: "not_found" }`，專案不在記錄中回 `outcome: "skipped"`（兩者都是 HTTP 200）。有 `q` 時與清單一樣受單筆搜尋上限限制：略過記錄時另帶 `warnings` 與 `searchSkippedRecords`，此時 `position`、`total` 只是下限。
-+`GET /api/sessions/:sessionId/adjacent`（唯讀）接受與清單相同的篩選：`q`、`projectId`、`agent`、`voided`、`verification`、`from`、`to`、`timeZone`（`page`／`pageSize` 不適用，會被忽略）。清單順序是 `(completedAt, 寫入序號)` 由新到舊，與分頁無關。回應 `{ outcome: "adjacent", previousId, nextId, position, total }`：`previousId` 是清單中排在它前面的一筆、`nextId` 是後面一筆（頭尾為 `null`），`position` 從 1 起算，所在頁是 `⌊(position − 1) / pageSize⌋ + 1`。Session 不存在或不在這組篩選內回 `{ outcome: "not_found" }`，專案不在記錄中回 `outcome: "skipped"`（兩者都是 HTTP 200）。有 `q` 時與清單一樣受單筆搜尋上限限制：略過記錄時另帶 `warnings` 與 `searchSkippedRecords`，此時 `position`、`total` 只是下限。
- 
- `GET /api/sessions` 與 `GET /api/knowledge` 的 `q` 以空白分隔成詞（`"引號片語"` 保持完整），每個詞都必須出現在某個文字欄位。1.6.27 起最多採用前 8 個詞，每個詞最多比對前 200 個字元；詞比對改用 `instr()`（結果與先前的 `LIKE '%詞%'` 相同，但不再從每個儲存位置重試整個詞）。每筆記錄被搜尋的欄位超過單筆上限（Knowledge 256 KiB、Session 4 MiB，都高於寫入上限允許的最大列）時不讀取、視為不符合（1.6.28 起 Session 的事件摘要只在詞沒有出現在 Session 本身的欄位、需要讀事件時才加總並檢查，所以一筆欄位在上限內、加上事件才超過的 Session，仍能以出現在欄位中的詞找到）；沒有總量上限，成本隨筆數線性成長。截短的詞與被略過的詞寫在回應的 `warnings: string[]`；略過超大記錄時另帶 `searchSkippedRecords: number`（Web 列表據此顯示「結果可能不完整」提示），HTTP 狀態仍是 200。一般查詢不會出現這些欄位，結果與 1.6.26 相同。
- 
-diff --git a/packages/core/src/index.ts b/packages/core/src/index.ts
-index 4c993c6b..7f4b0399 100644
---- a/packages/core/src/index.ts
-+++ b/packages/core/src/index.ts
-@@ -284,6 +284,11 @@ export interface VerificationSummary {
-   gaps?: string[];
- }
- 
-+/** Partially verified: a judgement on `passed` plus listed gaps, never a stored status. SQL form: `PARTIALLY_VERIFIED_SQL`. */
-+export function isPartiallyVerified(verification: { status: string; gaps?: readonly string[] } | undefined): boolean {
-+  return verification?.status === "passed" && (verification.gaps?.length ?? 0) > 0;
-+}
-+
- export interface GitSummary {
-   branch?: string;
-   commitSha?: string;
-@@ -786,6 +791,8 @@ export interface EvidenceRecord {
- export type VoidTargetType = "session" | "evidence";
- 
- export type SessionVoidedFilter = "exclude" | "include" | "only";
-+/** `partial`: passed with verification gaps listed (`isPartiallyVerified`). */
-+export type SessionVerificationFilter = "partial";
- 
- export interface VoidAuditRecord {
-   id: string;
-diff --git a/packages/schema/src/index.ts b/packages/schema/src/index.ts
-index dacf842c..386fff9d 100644
---- a/packages/schema/src/index.ts
-+++ b/packages/schema/src/index.ts
-@@ -810,6 +810,7 @@ export const hotspotSessionsQuerySchema = z
- const listPageSizeSchema = z.union([z.literal(0), z.number().int().min(1).max(100)]);
- 
- const voidedFilterSchema = z.enum(["exclude", "include", "only"]);
-+const verificationFilterSchema = z.enum(["partial"]);
- 
- export const sessionsQuerySchema = z
-   .object({
-@@ -817,6 +818,7 @@ export const sessionsQuerySchema = z
-     projectId: z.string().trim().min(1).max(200).optional(),
-     agent: z.string().trim().min(1).max(100).optional(),
-     voided: voidedFilterSchema.default("exclude"),
-+    verification: verificationFilterSchema.optional(),
-     from: calendarDateSchema.optional(),
-     to: calendarDateSchema.optional(),
-     timeZone: timeZoneSchema.optional(),
-@@ -832,6 +834,7 @@ export const sessionsCursorQuerySchema = z
-     projectId: z.string().trim().min(1).max(200).optional(),
-     agent: z.string().trim().min(1).max(100).optional(),
-     voided: voidedFilterSchema.default("exclude"),
-+    verification: verificationFilterSchema.optional(),
-     from: calendarDateSchema.optional(),
-     to: calendarDateSchema.optional(),
-     timeZone: timeZoneSchema.optional(),
 diff --git a/packages/storage/src/query/verification.ts b/packages/storage/src/query/verification.ts
 new file mode 100644
-index 00000000..6f26d3bb
+index 00000000..8bdc12f9
 --- /dev/null
 +++ b/packages/storage/src/query/verification.ts
-@@ -0,0 +1,18 @@
+@@ -0,0 +1,10 @@
 +/**
-+ * What a Session's stored verification says, in SQL. The counts of a report, of the timeline and the Sessions list's
-+ * filter all state "partially verified" through `PARTIALLY_VERIFIED_SQL`, so a count and the list behind it are one set;
-+ * `isPartiallyVerified` (core) is its form for a record in memory.
++ * The `SessionVerificationFilter` of a row; a missing or unreadable verification is `not_supplied`, never `not_run`.
++ * The Sessions list filters by it and the counts of a report and of the timeline sum it, so a count and the list behind
++ * it are one set.
 + */
-+
-+/** The stored verification of the Session `alias`, or NULL where the text is no JSON. */
-+const VERIFICATION_JSON_SQL = (alias: string) =>
-+  `CASE WHEN json_valid(${alias}.verification_json) THEN ${alias}.verification_json END`;
-+
-+export const VERIFICATION_STATUS_SQL = (alias: string) =>
-+  `COALESCE(json_extract(${VERIFICATION_JSON_SQL(alias)}, '$.status'), 'not_supplied')`;
-+
-+export const VERIFICATION_GAPS_SQL = (alias: string) =>
-+  `COALESCE(json_array_length(${VERIFICATION_JSON_SQL(alias)}, '$.gaps'), 0)`;
-+
-+/** Passed with at least one gap listed; `status` and `gaps` are the SQL of the two values. */
-+export const PARTIALLY_VERIFIED_SQL = (status: string, gaps: string) => `${status} = 'passed' AND ${gaps} > 0`;
++export const SESSION_VERIFICATION_SQL = `CASE CASE WHEN json_valid(s.verification_json)
++    THEN json_extract(s.verification_json, '$.status') END
++  WHEN 'passed' THEN CASE WHEN json_array_length(s.verification_json, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
++  WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
++  ELSE 'not_supplied' END`;
 diff --git a/packages/storage/src/report-service.ts b/packages/storage/src/report-service.ts
-index 764d98ed..9d45947a 100644
+index db4c47b5..204a2cba 100644
 --- a/packages/storage/src/report-service.ts
 +++ b/packages/storage/src/report-service.ts
-@@ -27,6 +27,7 @@ import {
-   isCalendarRangeIssue,
-   readingZone,
-   reportCalendarInstants,
-+  isPartiallyVerified,
-   reportCalendarParts,
-   resolveCalendarRange,
-   storedCalendarRange,
-@@ -53,6 +54,7 @@ import {
+@@ -54,6 +54,7 @@ import {
  } from "./report-utils.js";
  import { eventColumns } from "./session-record-codecs.js";
  import { LIVE_DECISION_SQL } from "./query/validity.js";
-+import { PARTIALLY_VERIFIED_SQL, VERIFICATION_GAPS_SQL, VERIFICATION_STATUS_SQL } from "./query/verification.js";
++import { SESSION_VERIFICATION_SQL } from "./query/verification.js";
  import { throughIndex } from "./database-schema.js";
  import {
    byIdList,
-@@ -179,7 +181,6 @@ const REPORT_SESSION_LIMIT = 200;
+@@ -180,7 +181,6 @@ const REPORT_SESSION_LIMIT = 200;
  const REPORT_SESSION_WINDOW_ID = "report.sessions";
  const REPORT_PENDING_DECISION_LIMIT = 20;
  const REPORT_IN_PROGRESS_LIMIT = 20;
@@ -574,21 +387,12 @@ index 764d98ed..9d45947a 100644
  
  function digestSpanningSession(session: WorkSessionRecord): ReportSpanningSession {
    return {
-@@ -436,7 +437,7 @@ export class ReportReadService {
-       const status = session.verification?.status ?? "not_supplied";
-       const ids = verificationIds.get(status) ?? verificationIds.get("not_supplied")!;
-       ids.push(session.id);
--      if (status === "passed" && session.verification?.gaps?.length) partiallyVerifiedIds.push(session.id);
-+      if (isPartiallyVerified(session.verification)) partiallyVerifiedIds.push(session.id);
-       if (!snapshotsBySession.has(session.id)) missingHandoffIds.push(session.id);
-       if (session.changedFiles.length === 0) missingChangedFileIds.push(session.id);
-     }
-@@ -616,14 +617,14 @@ export class ReportReadService {
+@@ -617,14 +617,13 @@ export class ReportReadService {
          `SELECT project_id, project_name, COUNT(*) AS sessions,
                  SUM(CASE WHEN files <= ${CHANGED_FILES_NORMAL} THEN files ELSE 0 END) AS changed_files,
                  SUM(files > ${CHANGED_FILES_NORMAL}) AS oversized,
 -                SUM(status = 'passed') AS passed, SUM(status = 'passed' AND gaps > 0) AS passed_with_gaps, SUM(status = 'failed') AS failed,
-+                SUM(status = 'passed') AS passed, SUM(${PARTIALLY_VERIFIED_SQL("status", "gaps")}) AS passed_with_gaps, SUM(status = 'failed') AS failed,
++                SUM(status IN ('passed', 'partial')) AS passed, SUM(status = 'partial') AS passed_with_gaps, SUM(status = 'failed') AS failed,
                  SUM(status = 'in_progress') AS in_progress, SUM(status = 'not_run') AS not_run, SUM(status = 'not_supplied') AS not_supplied
           FROM (
             SELECT s.project_id, ${PROJECT_NAME_SQL("s")} AS project_name,
@@ -596,83 +400,121 @@ index 764d98ed..9d45947a 100644
                      AS files,
 -                  COALESCE(json_extract(${REPORT_VERIFICATION_JSON}, '$.status'), 'not_supplied') AS status,
 -                  COALESCE(json_array_length(${REPORT_VERIFICATION_JSON}, '$.gaps'), 0) AS gaps
-+                  ${VERIFICATION_STATUS_SQL("s")} AS status,
-+                  ${VERIFICATION_GAPS_SQL("s")} AS gaps
++                  ${SESSION_VERIFICATION_SQL} AS status
             FROM ${sessions}
             WHERE ${sessionFilter}
           )
 diff --git a/packages/storage/src/session-repository.ts b/packages/storage/src/session-repository.ts
-index c2f88699..11de10b0 100644
+index d7de488f..faaa7628 100644
 --- a/packages/storage/src/session-repository.ts
 +++ b/packages/storage/src/session-repository.ts
-@@ -6,6 +6,7 @@ import type {
-   SessionCursorListResult,
-   SessionListFrame,
-   SessionListResult,
-+  SessionVerificationFilter,
-   SessionVoidedFilter,
-   WorkSessionRecord,
- } from "@work-intelligence/core";
-@@ -47,6 +48,7 @@ import {
+@@ -48,6 +48,7 @@ import {
  } from "./query/single-candidate.js";
  import { distinctAgentClients } from "./query/loose-index-scan.js";
  import { SESSIONS_BY_COMPLETED, type SessionKeyRow } from "./query/keyset-specs.js";
-+import { PARTIALLY_VERIFIED_SQL, VERIFICATION_GAPS_SQL, VERIFICATION_STATUS_SQL } from "./query/verification.js";
++import { SESSION_VERIFICATION_SQL } from "./query/verification.js";
  import { windowHit } from "./query/scan-window.js";
  import { storedCallerNames } from "./secret-redaction.js";
  
-@@ -160,6 +162,8 @@ export type SessionListOptions = {
-   /** Changed within these days, more than a minute after finalize. */
-   updatedIn?: CalendarRange;
-   inProgress?: "exclude" | "only";
-+  /** Only the partially verified: the Sessions a report counts as `totals.passedWithGaps`. */
-+  verification?: SessionVerificationFilter;
- };
+@@ -183,13 +184,6 @@ export function sessionNotInProgressSql(row: string): string {
  
- /** A Sessions list as a caller asks for it: calendar dates of one zone, resolved by the store into `completedIn`. */
-@@ -928,6 +932,10 @@ export class SessionRepository {
-       clauses.push(`NOT (${SESSION_NOT_IN_PROGRESS_SQL})`);
-     }
+ export const SESSION_NOT_IN_PROGRESS_SQL = sessionNotInProgressSql("s.");
  
-+    if (options.verification === "partial") {
-+      clauses.push(PARTIALLY_VERIFIED_SQL(VERIFICATION_STATUS_SQL("s"), VERIFICATION_GAPS_SQL("s")));
-+    }
-+
-     const { terms, warnings } = parseListSearchTerms(options.query ?? "");
-     if (terms.length > 0) {
-       // The check sits in a CASE WHEN condition, which SQLite evaluates left to right and short-circuits; in a THEN branch
+-/** The `SessionVerificationFilter` of a row; a missing or unreadable verification is `not_supplied`, never `not_run`. */
+-const SESSION_VERIFICATION_SQL = `CASE CASE WHEN json_valid(s.verification_json)
+-    THEN json_extract(s.verification_json, '$.status') END
+-  WHEN 'passed' THEN CASE WHEN json_array_length(s.verification_json, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
+-  WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
+-  ELSE 'not_supplied' END`;
+-
+ /**
+  * The Sessions of a commit prefix, as the driving table: a range read of `idx_sessions_commit_sha`, and a second one for
+  * upper-case shas stored by an older build or an import, then each Session by its primary key. Each step names its
 diff --git a/packages/storage/src/timeline-repository.ts b/packages/storage/src/timeline-repository.ts
-index 43822c29..4553e7e1 100644
+index 43822c29..83ef1e052 100644
 --- a/packages/storage/src/timeline-repository.ts
 +++ b/packages/storage/src/timeline-repository.ts
+@@ -2,7 +2,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+ import type {
+   ClosedCalendarRange,
+   Completeness,
+-  ReportVerificationStatus,
++  SessionVerificationFilter,
+   TimelineKnowledgeEvent,
+   TimelineKnowledgeEventKind,
+   TimelineLink,
 @@ -39,6 +39,7 @@ import {
    type ReadMeter,
  } from "./query/link-candidates.js";
  import { LIVE_FEEDBACK_SQL, STARTED_BEFORE_SQL, effectiveStart } from "./query/validity.js";
-+import { PARTIALLY_VERIFIED_SQL } from "./query/verification.js";
++import { SESSION_VERIFICATION_SQL } from "./query/verification.js";
  import { runReadTransaction } from "./sqlite-transaction.js";
  
  export interface TimelineOptions {
-@@ -246,7 +247,7 @@ const COMPLETED_AT: KeyColumnSql = { sql: "s.completed_at", direction: "asc", ki
+@@ -87,8 +88,7 @@ type StreamRow = {
+   title: string;
+   // Sessions.
+   started_at?: string | null;
+-  status?: ReportVerificationStatus;
+-  gaps?: number;
++  verification?: SessionVerificationFilter;
+   // Knowledge events.
+   knowledge_id?: string;
+   kind?: TimelineKnowledgeEventKind;
+@@ -108,8 +108,6 @@ type PageRow = { type: "stream"; row: StreamRow } | { type: "link"; link: Timeli
+ /** A Session of the stream whose link rows are read: its key and ID. */
+ type Anchor = { id: string; at: string; walk_seq: number };
+ 
+-const STATUS = "COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied')";
+-const GAPS = "COALESCE(json_array_length(s.verification_json, '$.gaps'), 0)";
+ const TIMELINE_DEFAULT = 500;
+ const TIMELINE_MAX = 2_000;
+ 
+@@ -176,8 +174,7 @@ function sourceSql(source: Source, bounds: string): string {
+   switch (source) {
+     case "s":
+       return `SELECT 's' AS source, ${rank} AS source_rank, s.completed_at AS at, s.id AS key, s.walk_seq, s.project_id, s.title, s.started_at,
+-                ${STATUS} AS status,
+-                ${GAPS} AS gaps
++                ${SESSION_VERIFICATION_SQL} AS verification
+               FROM ${SESSIONS_BY_COMPLETION}
+               WHERE s.project_id = ? AND s.voided_at IS NULL
+                 AND ${STARTED_BEFORE_SQL("s")} ${bounds} ${orderBySql} LIMIT ?`;
+@@ -219,8 +216,9 @@ function toSession(row: StreamRow): TimelineSession {
+     title: row.title,
+     ...(row.started_at && row.started_at < row.at ? { startedAt: row.started_at } : {}),
+     completedAt: row.at,
+-    verificationStatus: row.status!,
+-    ...(row.status === "passed" && (row.gaps ?? 0) > 0 ? { partiallyVerified: true as const } : {}),
++    ...(row.verification === "partial"
++      ? { verificationStatus: "passed", partiallyVerified: true }
++      : { verificationStatus: row.verification! }),
+   };
+ }
+ 
+@@ -245,8 +243,9 @@ function positionOf(row: StreamRow): Position {
+ const COMPLETED_AT: KeyColumnSql = { sql: "s.completed_at", direction: "asc", kind: "timestamp" };
  
  /** Counts of Sessions by verification status, from one aggregate row of `s`. */
- const COUNTS_SQL = `COUNT(*) AS sessions, COALESCE(SUM(${STATUS} = 'passed'), 0) AS passed,
+-const COUNTS_SQL = `COUNT(*) AS sessions, COALESCE(SUM(${STATUS} = 'passed'), 0) AS passed,
 -  COALESCE(SUM(${STATUS} = 'failed'), 0) AS failed, COALESCE(SUM(${STATUS} = 'passed' AND ${GAPS} > 0), 0) AS partial`;
-+  COALESCE(SUM(${STATUS} = 'failed'), 0) AS failed, COALESCE(SUM(${PARTIALLY_VERIFIED_SQL(STATUS, GAPS)}), 0) AS partial`;
++const COUNTS_SQL = `COUNT(*) AS sessions, COALESCE(SUM(${SESSION_VERIFICATION_SQL} IN ('passed', 'partial')), 0) AS passed,
++  COALESCE(SUM(${SESSION_VERIFICATION_SQL} = 'failed'), 0) AS failed,
++  COALESCE(SUM(${SESSION_VERIFICATION_SQL} = 'partial'), 0) AS partial`;
  
  export class TimelineRepository {
    public constructor(private readonly db: DatabaseSync) {}
 diff --git a/tests/storage/partially-verified-sessions.test.ts b/tests/storage/partially-verified-sessions.test.ts
 new file mode 100644
-index 00000000..2bac5915
+index 00000000..dc7b8a31
 --- /dev/null
 +++ b/tests/storage/partially-verified-sessions.test.ts
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,170 @@
 +import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 +import { tmpdir } from "node:os";
 +import { join } from "node:path";
 +import { afterEach, describe, expect, it } from "vitest";
-+import type { WorkReport } from "../../packages/core/src/index.js";
++import { SESSION_VERIFICATION_FILTERS, type WorkReport } from "../../packages/core/src/index.js";
 +import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 +
 +type Verification = Parameters<WorkIntelligenceStore["finalizeSession"]>[0]["verification"];
@@ -800,6 +642,42 @@ index 00000000..2bac5915
 +    if (rest.outcome !== "sessions") throw new Error("Expected a page");
 +    expect(first.items.length + rest.items.length).toBe(8);
 +    expect(store.listSessionsByCursor({ trackedOnly: true }, { cursor }).outcome).toBe("invalid_cursor");
++  });
++
++  it("counts a Session of any stored text under the filter that lists it, in the report and in the timeline", () => {
++    const { store, projects, ids } = setup();
++    const texts = [
++      '{"status":"maybe","gaps":["x"]}',
++      '{"gaps":["x"]}',
++      "null",
++      "{",
++      "",
++      "{status:'passed',gaps:['x']}",
++    ];
++    const change = store.databaseHandle.prepare("UPDATE sessions SET verification_json = ? WHERE id = ?");
++    // Six live Sessions at the first instant of alpha's week: each kind of KINDS is overwritten by one text.
++    KINDS.forEach(([kind], index) => change.run(texts[index]!, ids.get(`alpha/${EDGES[1]}/${kind}/live`)!));
++    const report = weekReport(store, projects[0]!.id);
++    const { passed, ...others } = report.totals.verification;
++    expect({ ...others, passed: passed - report.totals.passedWithGaps, partial: report.totals.passedWithGaps }).toEqual(
++      Object.fromEntries(
++        SESSION_VERIFICATION_FILTERS.map((verification) => [
++          verification,
++          listed(store, report, { verification }).total,
++        ]),
++      ),
++    );
++    expect(Object.values(report.totals.verification).reduce((sum, count) => sum + count, 0)).toBe(12);
++    const timeline = store.getTimeline({
++      from: report.range.from,
++      to: report.range.to,
++      timeZone: ZONE,
++      projectId: projects[0]!.id,
++    });
++    if (timeline.outcome !== "timeline") throw new Error("Expected a timeline");
++    const { sessions } = timeline;
++    expect(sessions.filter((session) => session.partiallyVerified)).toHaveLength(1);
++    expect(sessions.filter((session) => session.verificationStatus === "not_supplied")).toHaveLength(7);
 +  });
 +});
 diff --git a/tests/web/utils/session-list-links.test.ts b/tests/web/utils/session-list-links.test.ts

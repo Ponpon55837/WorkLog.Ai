@@ -1,6 +1,6 @@
 // Runs the truth of truth.mjs against a built product. Synthetic data, in-memory databases.
 // Usage: node drive.mjs --build=<repository root with dist> [--part=567|579] [--shard=i/n]
-// On the baseline it shows what is missing; on a patched build it requires the truth.
+// On the baseline it shows what is missing; on a patched build, or for #579 one with the list's filter, it requires the truth.
 import console from "node:console";
 import process from "node:process";
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
@@ -128,7 +128,7 @@ function blocksToReview() {
 }
 
 function listBehindNumber() {
-  const patched = typeof core.isPartiallyVerified === "function";
+  const patched = Boolean(core.SESSION_VERIFICATION_FILTERS); // The list has the filter: from a2f18fc8 on.
   const store = new WorkIntelligenceStore(":memory:");
   const db = store.databaseHandle;
   const projects = Object.fromEntries(["A", "B", "paused"].map((name) => [name, trackedProject(store, name)]));
@@ -155,7 +155,7 @@ function listBehindNumber() {
       let total;
       for (let page = 1; ; page += 1) {
         const result = need(store.listSessionsPage({
-          verification: "partial", // The baseline has no such filter and ignores it.
+          verification: "partial", // 6132d54d has no such filter and ignores it.
           from: report.range.from,
           to: report.range.to,
           timeZone: "Asia/Taipei",
@@ -170,7 +170,7 @@ function listBehindNumber() {
       }
       const number = report.totals.passedWithGaps;
       const right = number === truth.length && total === number && listed.length === number && truth.every((id) => listed.includes(id));
-      console.log(`#579 ${patched ? "patched" : "baseline"} project ${project ?? "all"}, page size ${pageSize}: truth ${truth.length}, number ${number}, list total ${total}, listed ${listed.length}${right ? "" : " NOT THE SAME"}`);
+      console.log(`#579 ${patched ? "filter   " : "no filter"} project ${project ?? "all"}, page size ${pageSize}: truth ${truth.length}, number ${number}, list total ${total}, listed ${listed.length}${right ? "" : " NOT THE SAME"}`);
       if (patched && !right) failed = true;
     }
   }

@@ -1,5 +1,5 @@
 // What a read asks SQLite for, on a built product: executions, rows, bytes and vmSteps, counted on every statement.
-// Usage: node cost.mjs --build=<repository root with dist> [--sessions=10000]
+// Usage: node cost.mjs --build=<repository root with dist> [--sessions=10000] [--part=579] [--label=<name>]
 import { Buffer } from "node:buffer";
 import console from "node:console";
 import process from "node:process";
@@ -39,7 +39,9 @@ DatabaseSync.prototype.prepare = function counting(sql) {
 };
 const { WorkIntelligenceStore } = await load("packages/storage/dist/index.js");
 const core = await load("packages/core/dist/index.js");
-const patched = typeof core.isPartiallyVerified === "function";
+const patched = typeof core.blockSourceNoticesOf === "function";
+const label = option("label") ?? (patched ? "patched " : "baseline");
+const filter = Boolean(core.SESSION_VERIFICATION_FILTERS);
 function measure(name, read) {
   read();
   Object.assign(counted, { executions: 0, rows: 0, bytes: 0, vmSteps: 0 });
@@ -52,7 +54,7 @@ function measure(name, read) {
     return performance.now() - start;
   }).sort((a, b) => a - b);
   const size = Buffer.byteLength(typeof result?.content === "string" ? result.content : JSON.stringify(result) ?? "");
-  console.log(`${patched ? "patched " : "baseline"} ${name.padEnd(58)} executions ${counted.executions}, rows ${counted.rows}, bytes ${counted.bytes}, vmSteps ${counted.vmSteps}, answer ${size} bytes, median ${times[3].toFixed(1)} ms`);
+  console.log(`${label} ${name.padEnd(58)} executions ${counted.executions}, rows ${counted.rows}, bytes ${counted.bytes}, vmSteps ${counted.vmSteps}, answer ${size} bytes, median ${times[3].toFixed(1)} ms`);
   return result;
 }
 
@@ -106,7 +108,7 @@ try {
   };
   const read = (value) => db.prepare("UPDATE report_synthesis_requests SET read_revision = ? WHERE id = ?").run(value, request.id);
   const latest = db.prepare("SELECT MAX(content_seq) AS n FROM sessions").get().n;
-  for (const sources of [2, 201, total]) {
+  for (const sources of option("part") === "579" ? [] : [2, 201, total]) {
     fill(sources, 100);
     for (const [state, revision] of [["none changed", latest], ["all changed", 0], ["no read order", null]]) {
       read(revision);
@@ -126,10 +128,11 @@ try {
   // #579. The number, and the list with and without the filter.
   const week = { from: "2026-09-07", to: "2026-09-13", timeZone: "Asia/Taipei", trackedOnly: true };
   measure(`the report that has the number, ${total} Sessions`, () => store.getReport({ language: "en-US", period: "week", date: "2026-09-10", timeZone: "Asia/Taipei" }));
+  measure(`timeline of the week, ${total} Sessions`, () => store.getTimeline({ from: week.from, to: week.to, timeZone: week.timeZone }));
   measure(`list of the week, no filter, ${total} Sessions`, () => store.listSessionsPage(week));
-  if (patched) {
+  if (filter) {
     const list = measure(`list of the week, partially verified, ${total / 100} of ${total}`, () => store.listSessionsPage({ ...week, verification: "partial" }));
-    console.log(`patched  list total ${list.pageInfo.total}`);
+    console.log(`list total ${list.pageInfo.total}`);
     db.prepare("UPDATE sessions SET verification_json = ?").run('{"status":"passed","gaps":["Synthetic gap"]}');
     measure(`list of the week, partially verified, all ${total}`, () => store.listSessionsPage({ ...week, verification: "partial" }));
     db.prepare("UPDATE sessions SET verification_json = NULL").run();

@@ -1,0 +1,113 @@
+=== a2f18fc8
+--- texts a client can store: 31 texts, 744 Sessions
+same      all projects, partial: truth 8, number 8, list 8
+same      all projects, passed: truth 24, number 24, list 24
+same      all projects, failed: truth 32, number 32, list 32
+same      all projects, not_run: truth 32, number 32, list 32
+same      all projects, not_supplied: truth 20, number 20, list 20
+same      alpha, partial: truth 4, number 4, list 4
+same      alpha, passed: truth 12, number 12, list 12
+same      alpha, failed: truth 16, number 16, list 16
+same      alpha, not_run: truth 16, number 16, list 16
+same      alpha, not_supplied: truth 10, number 10, list 10
+same      beta, partial: truth 4, number 4, list 4
+same      beta, passed: truth 12, number 12, list 12
+same      beta, failed: truth 16, number 16, list 16
+same      beta, not_run: truth 16, number 16, list 16
+same      beta, not_supplied: truth 10, number 10, list 10
+          in_progress: the list has 8, the week's counts leave them out
+          timeline timeline: "partial":4 "partial":4 "partial":0, rows flagged 8, list 8
+--- with an unknown status: 33 texts, 792 Sessions
+same      all projects, partial: truth 8, number 8, list 8
+same      all projects, passed: truth 24, number 24, list 24
+same      all projects, failed: truth 32, number 32, list 32
+same      all projects, not_run: truth 32, number 32, list 32
+DIFFERENT all projects, not_supplied: truth 28, number 20, list 28
+same      alpha, partial: truth 4, number 4, list 4
+same      alpha, passed: truth 12, number 12, list 12
+same      alpha, failed: truth 16, number 16, list 16
+same      alpha, not_run: truth 16, number 16, list 16
+DIFFERENT alpha, not_supplied: truth 14, number 10, list 14
+same      beta, partial: truth 4, number 4, list 4
+same      beta, passed: truth 12, number 12, list 12
+same      beta, failed: truth 16, number 16, list 16
+same      beta, not_run: truth 16, number 16, list 16
+DIFFERENT beta, not_supplied: truth 14, number 10, list 14
+          in_progress: the list has 8, the week's counts leave them out
+          timeline timeline: "partial":4 "partial":4 "partial":0, rows flagged 8, list 8
+--- with unreadable texts: 36 texts, 864 Sessions
+same      all projects, partial: truth 8, number 8, list 8
+same      all projects, passed: truth 24, number 24, list 24
+same      all projects, failed: truth 32, number 32, list 32
+same      all projects, not_run: truth 32, number 32, list 32
+DIFFERENT all projects, not_supplied: truth 40, number 32, list 40
+same      alpha, partial: truth 4, number 4, list 4
+same      alpha, passed: truth 12, number 12, list 12
+same      alpha, failed: truth 16, number 16, list 16
+same      alpha, not_run: truth 16, number 16, list 16
+DIFFERENT alpha, not_supplied: truth 20, number 16, list 20
+same      beta, partial: truth 4, number 4, list 4
+same      beta, passed: truth 12, number 12, list 12
+same      beta, failed: truth 16, number 16, list 16
+same      beta, not_run: truth 16, number 16, list 16
+DIFFERENT beta, not_supplied: truth 20, number 16, list 20
+          in_progress: the list has 8, the week's counts leave them out
+          timeline throws: malformed JSON
+partially verified: 0 differences
+
+=== a2f18fc8 + 579.patch
+--- texts a client can store: 31 texts, 744 Sessions
+same      all projects, partial: truth 8, number 8, list 8
+same      all projects, passed: truth 24, number 24, list 24
+same      all projects, failed: truth 32, number 32, list 32
+same      all projects, not_run: truth 32, number 32, list 32
+same      all projects, not_supplied: truth 20, number 20, list 20
+same      alpha, partial: truth 4, number 4, list 4
+same      alpha, passed: truth 12, number 12, list 12
+same      alpha, failed: truth 16, number 16, list 16
+same      alpha, not_run: truth 16, number 16, list 16
+same      alpha, not_supplied: truth 10, number 10, list 10
+same      beta, partial: truth 4, number 4, list 4
+same      beta, passed: truth 12, number 12, list 12
+same      beta, failed: truth 16, number 16, list 16
+same      beta, not_run: truth 16, number 16, list 16
+same      beta, not_supplied: truth 10, number 10, list 10
+          in_progress: the list has 8, the week's counts leave them out
+          timeline timeline: "partial":4 "partial":4 "partial":0, rows flagged 8, list 8
+--- with an unknown status: 33 texts, 792 Sessions
+same      all projects, partial: truth 8, number 8, list 8
+same      all projects, passed: truth 24, number 24, list 24
+same      all projects, failed: truth 32, number 32, list 32
+same      all projects, not_run: truth 32, number 32, list 32
+same      all projects, not_supplied: truth 28, number 28, list 28
+same      alpha, partial: truth 4, number 4, list 4
+same      alpha, passed: truth 12, number 12, list 12
+same      alpha, failed: truth 16, number 16, list 16
+same      alpha, not_run: truth 16, number 16, list 16
+same      alpha, not_supplied: truth 14, number 14, list 14
+same      beta, partial: truth 4, number 4, list 4
+same      beta, passed: truth 12, number 12, list 12
+same      beta, failed: truth 16, number 16, list 16
+same      beta, not_run: truth 16, number 16, list 16
+same      beta, not_supplied: truth 14, number 14, list 14
+          in_progress: the list has 8, the week's counts leave them out
+          timeline timeline: "partial":4 "partial":4 "partial":0, rows flagged 8, list 8
+--- with unreadable texts: 36 texts, 864 Sessions
+same      all projects, partial: truth 8, number 8, list 8
+same      all projects, passed: truth 24, number 24, list 24
+same      all projects, failed: truth 32, number 32, list 32
+same      all projects, not_run: truth 32, number 32, list 32
+same      all projects, not_supplied: truth 40, number 40, list 40
+same      alpha, partial: truth 4, number 4, list 4
+same      alpha, passed: truth 12, number 12, list 12
+same      alpha, failed: truth 16, number 16, list 16
+same      alpha, not_run: truth 16, number 16, list 16
+same      alpha, not_supplied: truth 20, number 20, list 20
+same      beta, partial: truth 4, number 4, list 4
+same      beta, passed: truth 12, number 12, list 12
+same      beta, failed: truth 16, number 16, list 16
+same      beta, not_run: truth 16, number 16, list 16
+same      beta, not_supplied: truth 20, number 20, list 20
+          in_progress: the list has 8, the week's counts leave them out
+          timeline timeline: "partial":4 "partial":4 "partial":0, rows flagged 8, list 8
+partially verified: 0 differences

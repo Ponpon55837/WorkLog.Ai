@@ -1,6 +1,13 @@
 # 段落複查（#567）與部分驗證清單（#579）：設計研究
 
-基準：`6132d54dc06164c3b3de9e9937503ad32c00eedb`。產品檔沒有改動，改動只在 `567.patch`、`579.patch`，兩份可單獨套用，也可一起套用。
+基準：`6132d54dc06164c3b3de9e9937503ad32c00eedb`。產品檔沒有改動，改動只在兩份補丁：
+
+| 補丁 | 套用在 | 說明 |
+| --- | --- | --- |
+| `567.patch` | `6132d54d` | 在 `a2f18fc8` 上用 `git apply --3way`，只有 `report-presentation-export.ts` 的 import 一處衝突，三個名稱都保留即可 |
+| `579.patch` | `a2f18fc8a7b3af63e6dadf304e1672f692cf7a1a` | 清單篩選已在那個提交，補丁只加其餘的部分 |
+
+`drive.out`、`cost.out` 各段的標題寫明量的是哪一份。
 
 ## 檔案
 
@@ -10,6 +17,7 @@
 | `truth.mjs` | 獨立真值：只看每個情境的故事，不讀式子與產品 |
 | `model.mjs`、`model.out` | 窮舉模型、狀態數、反例數、每個錯版的結果 |
 | `drive.mjs`、`drive.out` | 同一份真值對真的產品跑（基準與套用補丁後） |
+| `same-set.mjs`、`same-set.out` | 清單的每一種驗證篩選對報告與時間軸的數字，36 種儲存內容 |
 | `cost.mjs`、`cost.out` | executions、rows、bytes、vmSteps |
 | `browser.mjs` | 真的瀏覽器：儀表板點到清單、段落標記 |
 | `567.patch`、`579.patch` | 產品改動與測試 |
@@ -20,6 +28,7 @@
 node model.mjs > model.out
 node drive.mjs --build=<樹> --part=567 --shard=0/4   # 0 到 3 可同時跑
 node drive.mjs --build=<樹> --part=579
+node same-set.mjs --build=<樹>
 node cost.mjs --build=<樹>
 node browser.mjs --build=<樹>
 ```
@@ -70,13 +79,24 @@ P(v)  = v.status = 'passed' 且 v.gaps 至少一項
 清單  = 同一個集合，網址 /sessions?verification=partial&from&to[&project]，從第 1 頁開始
 ```
 
-SQL 只在 `query/verification.ts` 寫一次，報告、時間軸與清單都用它；記憶體裡的記錄用 core 的 `isPartiallyVerified`。
+### 與 `a2f18fc8` 的清單篩選比對（`same-set.out`）
+
+「部分驗證」是同一組：三種範圍（全部、兩個專案）、三組內容都是 0 筆不同。其他地方有兩處不同，都該改報告與時間軸，不改清單：
+
+| 差在哪 | 清單 | 另一邊 | 改哪一邊 |
+| --- | --- | --- | --- |
+| 狀態是這一版不認得的字 | `not_supplied` | 報告哪一格都不算，各狀態加起來少於總數；同一份報告的風險又把它列為未回報 | 報告的統計 |
+| 驗證內容不是 JSON | `not_supplied` | 時間軸整個讀取失敗（`malformed JSON`） | 時間軸 |
+
+另有一處是名稱相同、意思不同：報告的 `passed` 包含部分驗證，清單的 `passed` 不包含。之後要讓「通過」的數字可點，清單條件不能只寫 `passed`。
+
+`579.patch` 把 `SESSION_VERIFICATION_SQL` 原封不動移到 `query/verification.ts`，報告與時間軸改用它，刪掉各自的寫法。
 
 | 位置 | 繁體中文 | English |
 | --- | --- | --- |
 | 連結的可見文字（既有） | {count} 部分驗證 | existing text |
 | 連結的無障礙名稱 | 查看 {count} 筆部分驗證的工作記錄 | View the {count} partially verified Session(s) |
-| 篩選與標籤 | 驗證：部分驗證 | Verification: Partially verified |
+| 篩選與標籤（六種狀態沿用既有的字） | 驗證：部分驗證 | Verification: Partially verified |
 | 篩選的「全部」 | 不限驗證狀態 | Any verification |
 
 | 狀態 | 條件 | 畫面 |
@@ -93,8 +113,8 @@ SQL 只在 `query/verification.ts` 寫一次，報告、時間軸與清單都用
 
 1. #567 core 函式與 Markdown，加 `report-block-sources`、`report-block-review` 測試；同一個提交更新 `body-differences.json` 的 `exportReportPresentation`。
 2. #567 網頁標記與文字。
-3. #579 把條件收成一份（語句文字不變，行為不變）。
-4. #579 清單篩選：schema、路由、儲存層、`docs/rest-api.md`，加 `partially-verified-sessions` 測試。
+3. #579 報告與時間軸改用清單的 `SESSION_VERIFICATION_SQL`，加 `partially-verified-sessions` 測試。
+4. （清單篩選本身已在 `a2f18fc8`。）
 5. #579 網頁：網址參數、篩選、標籤、數字的連結，加 `session-list-links` 測試。
 
 新介面需要的資訊與動作（版面不在這裡決定）：段落的異動來源依原因分組與筆數、只開這些來源的動作、報告層「沒有標記也無法確認」一句；部分驗證數字可點、清單的篩選可清除並寫進網址。
