@@ -180,7 +180,7 @@ function openCompletedSession(session: WorkSessionRecord): void {
         {{ t("reports.numbersCountOnlySessionsCompleted") }}
       </p>
     </ReportSection>
-    <UiDisclosure plain :title="t('reports.verificationStatus')">
+    <UiDisclosure flat :title="t('reports.verificationStatus')">
       <VerificationBreakdown legend :counts="verificationCounts" :partial-list="partiallyVerifiedSessions(report)" />
       <p class="report-chapter__muted">{{ t("reports.notReportedMeansThereIs") }}</p>
     </UiDisclosure>

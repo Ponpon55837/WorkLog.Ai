@@ -20,7 +20,7 @@ const updatedText = computed(() =>
 </script>
 
 <template>
-  <UiDisclosure plain :title="t('session.sectionTiming')" data-testid="session-timing">
+  <UiDisclosure flat heading :title="t('session.sectionTiming')" data-testid="session-timing">
     <dl class="session-timing">
       <dt>{{ t("session.folder") }}</dt>
       <dd class="mono">{{ detail.project.rootPath }}</dd>

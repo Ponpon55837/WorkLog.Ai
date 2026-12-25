@@ -109,7 +109,7 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
           <dd v-if="item.foot" class="sr-only">{{ item.foot }}</dd>
         </div>
       </dl>
-      <UiDisclosure plain :title="t('reports.moreNumbers')">
+      <UiDisclosure flat :title="t('reports.moreNumbers')">
         <dl class="reports__stats">
           <div
             v-for="item in statGroups.more"

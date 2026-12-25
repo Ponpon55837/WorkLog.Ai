@@ -114,7 +114,7 @@ onBeforeUnmount(() => {
       <UiSkeleton v-if="!reportTrendBars" variant="text" :count="3" :label="t('reports.loadingTheWorkReport')" />
       <template v-else>
         <ReportStackBars legend :label="t('reports.lastEightPeriods')" :bars="periods" @select="openPeriod" />
-        <UiDisclosure plain :title="t('reports.asTable')">
+        <UiDisclosure flat :title="t('reports.asTable')">
           <div class="reports__trend-table" role="region" :aria-label="t('reports.lastEightPeriods')" tabindex="0">
             <table>
               <thead>

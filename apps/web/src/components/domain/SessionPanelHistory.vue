@@ -24,7 +24,7 @@ function voidHistoryLabel(entry: { targetType: string; action: string }): string
 </script>
 
 <template>
-  <UiDisclosure plain :title="t('session.sectionEvents')" :count="detail.events.length">
+  <UiDisclosure flat heading :title="t('session.sectionEvents')" :count="detail.events.length">
     <VirtualList
       :items="detail.events"
       :enabled="detail.events.length > 5"
@@ -42,11 +42,12 @@ function voidHistoryLabel(entry: { targetType: string; action: string }): string
         </div>
       </template>
     </VirtualList>
-    <UiDisclosure plain v-if="detail.rawSnapshots.length" :title="t('session.sectionHandoffSnapshot')">
+    <UiDisclosure flat heading v-if="detail.rawSnapshots.length" :title="t('session.sectionHandoffSnapshot')">
       <pre class="session-panel__snapshot">{{ detail.rawSnapshots[0]?.content }}</pre>
     </UiDisclosure>
     <UiDisclosure
-      plain
+      flat
+      heading
       v-if="detail.verificationHistory.length"
       :title="t('session.verificationChangeHistory')"
       :count="detail.verificationHistory.length"
@@ -81,7 +82,8 @@ function voidHistoryLabel(entry: { targetType: string; action: string }): string
       </VirtualList>
     </UiDisclosure>
     <UiDisclosure
-      plain
+      flat
+      heading
       v-if="detail.voidHistory.length"
       :title="t('session.voidHistory')"
       :count="detail.voidHistory.length"
