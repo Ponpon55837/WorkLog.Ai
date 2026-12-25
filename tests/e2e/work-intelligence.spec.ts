@@ -1821,7 +1821,9 @@ test.describe("Work Intelligence browser regression", () => {
     // Design change: the version and data format are rows of the current-state table.
     const stats = page.getByTestId("status-now");
     await expect(stats).toContainText(`v${healthBody.version}`);
-    await expect(stats).toContainText(tt("manage.supportsFormat", { version: healthBody.schemaVersion }));
+    await expect(stats.getByTitle(tt("manage.supportsFormat", { version: healthBody.schemaVersion }))).toHaveText(
+      `v${healthBody.version}`,
+    );
   });
 
   test("shows an empty state when there are no project deletion audits", async ({ page }) => {
@@ -2930,8 +2932,10 @@ test.describe("Work Intelligence browser regression", () => {
     const row = await projectRowNamed(page, "Outstanding Filter Fixture");
     await expect(row.getByText(tt("projects.folderNotOnThisComputer"))).toBeVisible();
     await expect(row.getByText(tt("projects.folderNotOnThisComputerHint"))).toHaveCount(0);
-    await expect(page.getByText(tt("projects.folderNotOnThisComputerHint"))).toHaveCount(1);
+    // Ruling: the explanation belongs to the project's own column, not to the list.
     const detail = await openProject(page, "Outstanding Filter Fixture");
+    await expect(detail.getByText(tt("projects.folderNotOnThisComputerHint"))).toBeVisible();
+    await expect(page.getByText(tt("projects.folderNotOnThisComputerHint"))).toHaveCount(1);
     await expect(detail.getByRole("button", { name: tt("projects.relocateAction") })).toBeVisible();
   });
 
