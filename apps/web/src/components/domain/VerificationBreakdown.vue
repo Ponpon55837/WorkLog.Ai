@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { RouterLink, type RouteLocationRaw } from "vue-router";
 import UiMeter from "../ui/UiMeter.vue";
 import { verificationStatus } from "../../utils/status";
 import { t } from "../../i18n";
@@ -14,6 +15,8 @@ const props = defineProps<{
     notRun: number;
     notSupplied: number;
   };
+  /** The list of the Sessions `passedWithGaps` counts (`partiallyVerifiedSessions`). */
+  partialList?: RouteLocationRaw;
 }>();
 
 const segments = computed(() => [
@@ -38,21 +41,30 @@ const meterLabel = computed(() =>
   ].join(t("session.comma")),
 );
 const summary = computed(() =>
-  [
-    ...(props.counts.passedWithGaps
-      ? [t("reports.partiallyVerifiedCount", { count: props.counts.passedWithGaps })]
-      : []),
-    ...segments.value
-      .slice(1)
-      .filter((segment) => segment.value > 0)
-      .map((segment) => `${segment.value} ${segment.label}`),
-  ].join(" · "),
+  segments.value
+    .slice(1)
+    .filter((segment) => segment.value > 0)
+    .map((segment) => `${segment.value} ${segment.label}`)
+    .join(" · "),
 );
 </script>
 
 <template>
   <UiMeter :segments="segments" :label="meterLabel" />
-  <div class="verification-breakdown__foot">{{ summary || t("session.noFailuresOrGaps") }}</div>
+  <div class="verification-breakdown__foot">
+    <template v-if="counts.passedWithGaps">
+      <RouterLink
+        v-if="partialList"
+        :to="partialList"
+        :title="t('sessions.viewPartiallyVerified', { count: counts.passedWithGaps })"
+        data-testid="partially-verified-sessions"
+        >{{ t("reports.partiallyVerifiedCount", { count: counts.passedWithGaps }) }}</RouterLink><template v-else>{{
+        t("reports.partiallyVerifiedCount", { count: counts.passedWithGaps })
+      }}</template
+      >{{ summary && ` · ${summary}` }}</template
+    >
+    <template v-else>{{ summary || t("session.noFailuresOrGaps") }}</template>
+  </div>
 </template>
 
 <style scoped>

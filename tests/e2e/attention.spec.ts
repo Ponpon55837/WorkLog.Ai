@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test, type APIRequestContext, type Locator } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import type { AttentionList } from "../../packages/core/src/index.js";
 import { filterSelect } from "./helpers/filter-select.js";
 import { textIn, tt, type Locale } from "./helpers/i18n.js";
@@ -66,6 +66,27 @@ async function expandDecisionGroup(box: Locator, locale: Locale = "zh-TW"): Prom
   await expect(group.getByRole("list")).toBeVisible();
 }
 
+// Design change: the actions that settle or move a reminder are in the reader's bar, not on the list row. Under 768px
+// the reader takes the list's place, so it is opened from the first pointer and left with "back to the list".
+async function openReader(page: Page, locale: Locale, width: number): Promise<Locator> {
+  const reader = page.getByTestId("attention-reader");
+  if (width < 768)
+    await page
+      .getByTestId("attention-box")
+      .getByRole("button", { name: textIn(locale, "attention.readMore") })
+      .click();
+  await expect(reader).toBeVisible();
+  return reader;
+}
+
+async function backToList(page: Page, locale: Locale, width: number): Promise<void> {
+  if (width < 768)
+    await page
+      .getByTestId("attention-reader")
+      .getByRole("button", { name: textIn(locale, "attention.backToList") })
+      .click();
+}
+
 test.beforeAll(async ({ request }) => {
   fixture = await seed(request);
 });
@@ -84,7 +105,9 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       await expect(list).toBeVisible();
       await expect(box).toContainText("40");
       await expect(box.getByTestId("attention-group")).toHaveCount(0);
-      await expect(list.locator(":scope > li")).toHaveCount(40);
+      // Design change: under 768px the first pointer is a card above the list, so the list holds the other 39.
+      await expect(list.locator(":scope > li")).toHaveCount(width < 768 ? 39 : 40);
+      await expect(box.locator("[data-row]")).toHaveCount(40);
       await expect(list).not.toHaveCSS("overflow-y", "auto");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const bounds = await box.boundingBox();
@@ -103,6 +126,8 @@ test("jumps from the pending stat card to the needs-attention box @cross-browser
   await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision`);
   const box = page.getByTestId("attention-box");
   await expect(box).toContainText("40");
+  // Design change: the number cards are in the week's overview, opened from the foot of the list.
+  await page.getByRole("button", { name: tt("dashboard.openOverview") }).click();
   await page.getByTitle(tt("attention.jumpToNeedsAttention")).click();
   await expect(box).toBeFocused();
 });
@@ -117,7 +142,8 @@ test("folds one project's decisions per page and states no count the page cannot
   await expect(group).toContainText(tt("attention.groupTitlesPartial.decision", { project: "Attention Orchard" }));
   await expect(group).not.toContainText("40");
   await expect(box.getByTestId("attention-merged")).toBeVisible();
-  await expect(box.getByRole("button", { name: tt("ui.nextPage"), exact: true })).toBeVisible();
+  // Design change: the pages are turned from the fixed foot of the list, not from the end of the box.
+  await expect(page.getByRole("button", { name: tt("ui.nextPage"), exact: true })).toBeVisible();
   await expandDecisionGroup(box);
   await expect(group.getByRole("listitem")).toHaveCount(4);
   await expect(group).toContainText(tt("attention.groupMoreUnknown"));
@@ -140,7 +166,9 @@ test("opens the exact Knowledge source despite duplicate titles, then restores n
 }) => {
   await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=knowledge`);
   const box = page.getByTestId("attention-box");
-  await box.locator(`a[href*="knowledge=${fixture.knowledgeId}"]`).click();
+  // Design change: a row opens the pointer beside the list, and the link to its source is in the reader.
+  await box.locator(`[data-row*="${fixture.knowledgeId}"]`).getByRole("button").click();
+  await page.getByTestId("attention-reader").locator(`a[href*="knowledge=${fixture.knowledgeId}"]`).click();
   const panel = page.getByRole("dialog", { name: tt("knowledge.knowledgeChangeHistory") });
   await expect(panel).toBeVisible();
   await expect(panel).toContainText("First fictional rule");
@@ -217,11 +245,10 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       const list = box.getByRole("list", { name: textIn(locale, "attention.list") });
       await expect(box).toContainText("40");
       await list.scrollIntoViewIfNeeded();
-      await box
-        .getByRole("button", { name: textIn(locale, "attention.preferenceActions") })
-        .first()
-        .click();
+      let reader = await openReader(page, locale, width);
+      await reader.getByRole("button", { name: textIn(locale, "attention.preferenceActions") }).click();
       await page.getByRole("menuitem", { name: textIn(locale, "attention.hide"), exact: true }).click();
+      await backToList(page, locale, width);
       await expect(box).toContainText(textIn(locale, "attention.suppressedCount", { count: 1 }));
       await page.reload();
       await expect(box).toContainText(textIn(locale, "attention.suppressedCount", { count: 1 }));
@@ -234,23 +261,29 @@ for (const locale of ["zh-TW", "en-US"] as const) {
         label: textIn(locale, "attention.suppressedView"),
       });
       await expect(page).toHaveURL(/attentionView=suppressed/);
-      await expect(box.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true })).toHaveCount(1);
-      expect((await new AxeBuilder({ page }).include('[data-testid="attention-box"]').analyze()).violations).toEqual(
-        [],
+      reader = await openReader(page, locale, width);
+      await expect(reader.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true })).toHaveCount(
+        1,
       );
+      expect(
+        (
+          await new AxeBuilder({ page })
+            .include('[data-testid="attention-box"]')
+            .include('[data-testid="attention-reader"]')
+            .analyze()
+        ).violations,
+      ).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await box.scrollIntoViewIfNeeded();
-      await box.screenshot({ path: testInfo.outputPath("preferences.png") });
-      await box.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true }).click();
+      await reader.screenshot({ path: testInfo.outputPath("preferences.png") });
+      await reader.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true }).click();
+      await backToList(page, locale, width);
       await expect(box).toContainText(textIn(locale, "attention.noSuppressed"));
       await filterSelect(box, textIn(locale, "attention.view")).selectOption({
         label: textIn(locale, "attention.visibleView"),
       });
-      await box
-        .getByRole("button", { name: textIn(locale, "attention.preferenceActions") })
-        .first()
-        .click();
-      await page.getByRole("menuitem", { name: textIn(locale, "attention.snooze"), exact: true }).click();
+      reader = await openReader(page, locale, width);
+      await reader.getByRole("button", { name: textIn(locale, "attention.snooze"), exact: true }).click();
+      await backToList(page, locale, width);
       await expect(box).toContainText(textIn(locale, "attention.suppressedCount", { count: 1 }));
       await filterSelect(box, textIn(locale, "attention.view")).selectOption({
         label: textIn(locale, "attention.suppressedView"),
@@ -260,7 +293,9 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       ).json()) as AttentionList;
       expect(hidden.items[0]?.preference?.state).toBe("snoozed");
       expect(Date.parse(hidden.items[0]!.preference!.snoozedUntil!) - Date.now()).toBeGreaterThan(6 * 86400000);
-      await box.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true }).click();
+      reader = await openReader(page, locale, width);
+      await reader.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true }).click();
+      await backToList(page, locale, width);
       await expect(box).toContainText(textIn(locale, "attention.noSuppressed"));
     });
   }
@@ -285,10 +320,13 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       await page.goto(
         `/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision&attentionView=suppressed`,
       );
-      const box = page.getByTestId("attention-box");
-      const restore = box.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true });
-      const open = box.getByRole("link", { name: textIn(locale, "attention.openSource"), exact: true });
-      const note = box.locator(".attention-row__note");
+      // Design change: restore and the source link are in the reader, which also states how long it is put off.
+      const reader = await openReader(page, locale, width);
+      const restore = reader.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true });
+      const open = reader.getByRole("link", { name: textIn(locale, "attention.openSource"), exact: true });
+      const note = reader
+        .locator("dt", { hasText: textIn(locale, "attention.snoozedLabel") })
+        .locator("xpath=following-sibling::dd");
       await expect(restore).toBeVisible();
 
       // The width of the date depends on the machine's fonts, so longer texts stand in for wider ones.
@@ -297,7 +335,7 @@ for (const locale of ["zh-TW", "en-US"] as const) {
           (element, times) => (element.textContent = `${element.textContent} `.repeat(times)),
           repeat,
         );
-        const bounds = (await box.boundingBox())!;
+        const bounds = (await reader.boundingBox())!;
         for (const action of [note, restore, open]) {
           const own = (await action.boundingBox())!;
           expect(own.x).toBeGreaterThanOrEqual(bounds.x);
@@ -319,9 +357,10 @@ test("the actions of a project group stay inside the box beside any label en-US 
   const box = page.getByTestId("attention-box");
   const expand = box.getByRole("button", { name: textIn("en-US", "attention.expandGroup", { count: 3 }) });
   await expect(expand).toBeVisible();
-  const row = box.locator(".attention__group-row").first();
+  // Design change: a group is a list row like the others, and its second line carries what the label used to.
+  const row = box.getByTestId("attention-group").locator(".today-row").first();
   const open = row.getByRole("link", { name: textIn("en-US", "attention.openSource"), exact: true });
-  const label = row.locator(".ui-label");
+  const label = row.locator(".today-row__sub");
   await label.evaluate((element) => (element.textContent = `${element.textContent} `.repeat(2)));
 
   const bounds = (await box.boundingBox())!;
@@ -338,15 +377,13 @@ test("stale reminder save keeps the row and exposes refresh @cross-browser", asy
     route.fulfill({ status: 409, json: { code: "conflict", error: "Source changed. Refresh before saving." } }),
   );
   await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision`);
-  const box = page.getByTestId("attention-box");
-  await box
-    .getByRole("button", { name: tt("attention.preferenceActions") })
-    .first()
-    .click();
+  const reader = page.getByTestId("attention-reader");
+  const actions = reader.getByRole("button", { name: tt("attention.preferenceActions") });
+  await actions.click();
   await page.getByRole("menuitem", { name: tt("attention.hide"), exact: true }).click();
-  await expect(box.getByRole("alert")).toBeVisible();
-  await expect(box).toContainText(tt("format.theDataChangedRefreshAnd"));
-  await expect(box.getByRole("button", { name: tt("attention.preferenceActions") }).first()).toBeVisible();
-  await expect(box.getByRole("button", { name: tt("common.refresh"), exact: true })).toBeVisible();
+  await expect(reader.getByRole("alert")).toBeVisible();
+  await expect(reader).toContainText(tt("format.theDataChangedRefreshAnd"));
+  await expect(actions).toBeVisible();
+  await expect(reader.getByRole("button", { name: tt("common.refresh"), exact: true })).toBeVisible();
   await page.unrouteAll({ behavior: "wait" });
 });
