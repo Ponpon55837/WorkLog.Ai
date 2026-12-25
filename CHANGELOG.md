@@ -84,6 +84,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- **Copy for Agent** on the usage page words its text in the interface language, not the browser's `Accept-Language`.
 - The basic report's Markdown (download and **Copy basic report**) follows the language on screen: headings, columns, statuses, risks and source evidence. Project names, Session titles and summaries, file paths and references stay as written; the JSON export is unchanged (#626). The report page's risks, hotspots and source evidence follow it too; an evidence keyword still matches the stored 繁體中文 wording.
 - An export of a report now uses the evidence search the list shows. Pressed right after typing, it could use words the list had not applied yet (#631).
 - A compressed Codex rollout damaged at its start, whose project cannot be told, is now counted in a notice on the usage page and in `usage:report`, instead of dropping out of a per-project scan without a word (#561).

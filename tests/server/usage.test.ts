@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { DISPLAY_LANGUAGE_HEADER } from "../../packages/core/src/index.js";
 import {
   UsageScanAbortedError,
   UsageScanTimeoutError,
@@ -334,16 +335,21 @@ describe("POST /api/usage/scan", () => {
     }
   });
 
-  it("answers the Agent text in Traditional Chinese for a zh Accept-Language", async () => {
-    const fixture = createFixture();
-    const base = await listen(fixture.store, new InlineUsageOperations(fixture.context));
+  it.each([
+    ["zh-TW", "en-US", "用量報告"],
+    ["en-US", "zh-TW", "usage report"],
+  ])(
+    "answers the Agent text in the %s interface language, whatever the browser accepts",
+    async (screen, accept, title) => {
+      const fixture = createFixture();
+      const base = await listen(fixture.store, new InlineUsageOperations(fixture.context));
+      const headers = { [DISPLAY_LANGUAGE_HEADER]: screen, "accept-language": accept };
 
-    const body = (await (
-      await post(base, { all: true, range: "7d" }, { "accept-language": "zh-TW,zh;q=0.9" })
-    ).json()) as { forAgentText: string };
+      const body = (await (await post(base, { all: true, range: "7d" }, headers)).json()) as { forAgentText: string };
 
-    expect(body.forAgentText).toContain("用量報告");
-  });
+      expect(body.forAgentText).toContain(title);
+    },
+  );
 
   it.each([
     ["an unknown field", { all: true, range: "7d", extra: 1 }],
