@@ -1,9 +1,10 @@
-// Compares the v1.7.0 rule with the working-tree rule on tests/storage/verification-gaps-cases.ts.
+// Compares the v1.7.0 rule, the working-tree rule and the candidates on tests/storage/verification-gaps-cases.ts.
 // Run from the repository root (the v1.7.0 tag must be fetched): node docs/experiments/verification-gaps-hint-eval.mjs
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { GAP_CASES } from "../../tests/storage/verification-gaps-cases.ts";
+import { hasOpenGap } from "./verification-gaps-hint-candidates.mjs";
 
 const SOURCE = "packages/storage/src/verification-gaps-hint.ts";
 
@@ -20,13 +21,21 @@ function sessions(text) {
   ];
 }
 
+function candidate(variant) {
+  return ({ verification, workSummary }) =>
+    [verification.summary ?? "", ...(workSummary?.verification ?? [])].some((text) => hasOpenGap(text, variant))
+      ? "hint"
+      : undefined;
+}
+
 const rules = {
   "v1.7.0": await load(execFileSync("git", ["show", `v1.7.0:${SOURCE}`], { encoding: "utf8" })),
-  candidate: await load(readFileSync(SOURCE, "utf8")),
+  current: await load(readFileSync(SOURCE, "utf8")),
+  ...Object.fromEntries(["full", "scoped", "ab"].map((variant) => [variant, candidate(variant)])),
 };
 
 const rows = new Map();
-const wrong = [];
+const wrong = new Map(Object.keys(rules).map((name) => [name, []]));
 for (const item of GAP_CASES) {
   for (const [name, rule] of Object.entries(rules)) {
     const [inSummary, inWorkSummary] = sessions(item.text).map((session) => rule(session) !== undefined);
@@ -38,7 +47,7 @@ for (const item of GAP_CASES) {
     if (inSummary && !item.expectHint) row.falseHint += 1;
     if (!inSummary && item.expectHint) row.missed += 1;
     rows.set(key, row);
-    if (name === "candidate" && inSummary !== item.expectHint) wrong.push(`${item.id}: ${item.text}`);
+    if (inSummary !== item.expectHint) wrong.get(name).push(`${item.id}: ${item.text}`);
   }
 }
 
@@ -58,4 +67,4 @@ for (const set of ["dev", "holdout"]) {
     );
   }
 }
-console.log(`\ncandidate wrong (${wrong.length}):\n${wrong.join("\n")}`);
+for (const [name, list] of wrong) console.log(`\n${name} wrong (${list.length}):\n${list.join("\n")}`);
