@@ -3001,6 +3001,16 @@
       },
       "issue": "#659",
       "reason": "the context's file hints read two counts per path key from session_paths instead of one scan of search_paths: executions +2P-1 for P paths, fewer VM steps"
+    },
+    {
+      "to": {
+        "executions": 153,
+        "rows": 30449,
+        "bytes": 2325265,
+        "vmSteps": 1222907
+      },
+      "issue": "#659",
+      "reason": "Path reads list a project's distinct stored paths once and then read the matched rows by index"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge)": [
@@ -3146,6 +3156,15 @@
       },
       "issue": "#659",
       "reason": "the context's file hints read two counts per path key from session_paths instead of one scan of search_paths: executions +2P-1 for P paths, fewer VM steps"
+    },
+    {
+      "to": {
+        "rows": 16054,
+        "bytes": 2205436,
+        "vmSteps": 1186336
+      },
+      "issue": "#659",
+      "reason": "Path reads list a project's distinct stored paths once and then read the matched rows by index"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge, after a write)": [
@@ -3518,6 +3537,13 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "vmSteps": 32273
+      },
+      "issue": "#659",
+      "reason": "Path reads list a project's distinct stored paths once and then read the matched rows by index"
     }
   ],
   "finalizeSession (related pending reminder)": [
@@ -4882,6 +4908,15 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "rows": 5172,
+        "bytes": 685437,
+        "vmSteps": 107286
+      },
+      "issue": "#659",
+      "reason": "Path reads list a project's distinct stored paths once and then read the matched rows by index"
     }
   ],
   "recall (paths, appliesTo, after a write)": [
@@ -5329,6 +5364,14 @@
       },
       "issue": "#659",
       "reason": "a connection that can write sets secure_delete = ON, one statement and one row"
+    },
+    {
+      "to": {
+        "rows": 32835,
+        "bytes": 2371852
+      },
+      "issue": "#659",
+      "reason": "Path reads list a project's distinct stored paths once and then read the matched rows by index"
     }
   ],
   "searchKnowledge (staleness)": [
