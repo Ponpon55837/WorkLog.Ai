@@ -55,7 +55,6 @@ const systemStatusStore = useSystemStatusStore();
 const { systemStatus } = storeToRefs(systemStatusStore);
 const projectsStore = useProjectsStore();
 const { projects } = storeToRefs(projectsStore);
-const { loadProjects } = projectsStore;
 const projectDataTransferStore = useProjectDataTransferStore();
 const {
   transferError,
@@ -278,7 +277,6 @@ onMounted(() => {
   window.addEventListener("drop", blockWindowFileDrop);
   backupsStore.setBackupsActive(true);
   systemStatusStore.setSystemStatusActive(true);
-  void loadProjects();
 });
 onBeforeUnmount(() => {
   window.removeEventListener("dragover", blockWindowFileDrop);

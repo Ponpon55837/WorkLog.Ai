@@ -1,13 +1,14 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
-import type { AttentionResult, KnowledgePageListResult, TimelineResult, WorkReport } from "@work-intelligence/core";
+import type { KnowledgePageListResult, TimelineResult, WorkReport } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
 import { useQuery } from "../composables/useStoreQuery";
 import { countKnowledgeEvents, countRevisedPages } from "../utils/dashboard-cycle";
+import { useAttentionStore } from "./attention";
 import { queryKeys } from "./query-keys";
 
 export const useDashboardStore = defineStore("dashboard", () => {
-  const attentionEnabled = ref(false);
+  const attentionStore = useAttentionStore();
   const cycleEnabled = ref(false);
   const overviewQuery = useQuery({
     key: queryKeys.dashboard.overview,
@@ -16,11 +17,6 @@ export const useDashboardStore = defineStore("dashboard", () => {
       const result = await useApi().client.getReport({ period: "week", evidencePageSize: 1 }, signal);
       return result.outcome === "report" ? result : null;
     },
-  });
-  const attentionQuery = useQuery<AttentionResult>({
-    key: queryKeys.attention.overview,
-    enabled: attentionEnabled,
-    query: ({ signal }) => useApi().client.getAttention({ page: 1, pageSize: 10 }, signal),
   });
   const weekRange = computed(() => {
     const range = overviewQuery.data.value?.range;
@@ -42,21 +38,19 @@ export const useDashboardStore = defineStore("dashboard", () => {
   const weekReport = computed(() => overviewQuery.data.value ?? null);
   const weekReportLoaded = computed(() => overviewQuery.data.value !== undefined);
   const weekReportFailed = computed(() => Boolean(overviewQuery.error.value));
-  const inbox = computed(() =>
-    attentionQuery.data.value?.outcome === "attention" ? attentionQuery.data.value.items : [],
-  );
+  const inbox = computed(() => (attentionStore.overview?.outcome === "attention" ? attentionStore.overview.items : []));
   const attentionCount = computed(() =>
-    attentionQuery.data.value?.outcome === "attention" ? attentionQuery.data.value.minimumTotal : undefined,
+    attentionStore.overview?.outcome === "attention" ? attentionStore.overview.minimumTotal : undefined,
   );
-  const attentionFailed = computed(() => Boolean(attentionQuery.error.value));
+  const attentionFailed = computed(() => Boolean(attentionStore.overviewError));
   const attentionComplete = computed(
     () =>
       !attentionFailed.value &&
-      attentionQuery.data.value?.outcome === "attention" &&
-      attentionQuery.data.value.groups.every((group) => group.state === "complete"),
+      attentionStore.overview?.outcome === "attention" &&
+      attentionStore.overview.groups.every((group) => group.state === "complete"),
   );
-  const attentionLoaded = computed(() => attentionQuery.data.value !== undefined);
-  const dashboardLoading = computed(() => overviewQuery.isLoading.value || attentionQuery.isLoading.value);
+  const attentionLoaded = computed(() => attentionStore.overview !== undefined);
+  const dashboardLoading = computed(() => overviewQuery.isLoading.value || attentionStore.overviewLoading);
   const weekVerification = computed(() => {
     const totals = weekReport.value?.totals;
     return {
@@ -91,8 +85,7 @@ export const useDashboardStore = defineStore("dashboard", () => {
     await Promise.allSettled([timelineQuery.refetch(true), pagesQuery.refetch(true)]);
   }
   async function loadDashboardData(): Promise<void> {
-    attentionEnabled.value = true;
-    await Promise.allSettled([attentionQuery.refetch(true)]);
+    await attentionStore.loadOverview();
   }
   /** Only from the overview page: the weekly report is read while that page shows it. */
   async function reloadWeekReport(): Promise<void> {
