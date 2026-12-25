@@ -253,34 +253,10 @@ export const knowledgeAuditActionLabels: Record<KnowledgeAuditAction, string> = 
   restored: "labels.restored",
 });
 
-export const graphNodeKindOrder = ["project", "session", "knowledge", "evidence", "file"] as const;
-
 export const graphNodeKindLabels: Record<GraphNode["kind"], string> = translatedRecord({
   project: "common.project",
   session: "labels.workSession",
   knowledge: "common.workKnowledge",
   evidence: "labels.evidence",
   file: "labels.changedFiles",
-});
-
-export const graphEdgeKindLabels = translatedRecord({
-  contains: "labels.contains",
-  changed_file: "labels.changedFiles",
-  has_knowledge: "labels.linkedKnowledge",
-  has_evidence: "labels.attachedEvidence",
-  session_link: "labels.sessionLinks",
-  co_changed: "labels.changedTogetherDerived",
-});
-
-export const graphMetadataLabels: Record<string, string> = translatedRecord({
-  rootPath: "labels.projectRoot",
-  status: "labels.trackingStatus",
-  completedAt: "common.completed",
-  changedFilesCount: "labels.changedFiles",
-  verification: "labels.verification",
-  kind: "labels.dataType",
-  tagsCount: "labels.tagCount",
-  reference: "labels.reference",
-  capturedAt: "labels.captured",
-  path: "labels.filePath",
 });
