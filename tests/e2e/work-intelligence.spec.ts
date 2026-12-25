@@ -1777,8 +1777,11 @@ test.describe("Work Intelligence browser regression", () => {
     const hotspots = page.getByTestId("graph-hotspots");
     const readme = hotspots.getByTestId("hotspot").filter({ hasText: "README.md" });
     await expect(readme).toContainText(ttPattern("graph.changeCount"));
-    await expect(hotspots).toContainText(tt("graph.barSessionsThatChangedIt"));
     await readme.getByRole("button").click();
+    await expect(hotspots.getByTestId("hotspot-detail")).toContainText(tt("graph.otherSegment"));
+    await expect(
+      hotspots.getByTestId("hotspot-recent").getByRole("heading", { name: tt("graph.lastFive") }),
+    ).toBeVisible();
     const read = hotspots
       .getByTestId("hotspot-recent")
       .getByRole("button", { name: "Browser regression fixture session" });
@@ -2667,18 +2670,18 @@ test.describe("Work Intelligence browser regression", () => {
   }) => {
     await page.goto(`/graph/timeline?project=${projectId}`);
     const timeline = page.getByTestId("graph-timeline");
+    const chart = timeline.getByRole("region", { name: tt("graph.timelineChartScrollsHorizontallyThe") });
+    const day = timeline.getByTestId("timeline-day").last();
+    await day.click();
+    await expect(day).toHaveAttribute("aria-pressed", "true");
+    await expect
+      .poll(() => chart.evaluate((element) => element.scrollWidth - element.clientWidth))
+      .toBeGreaterThan(100);
     await timeline
-      .getByTestId("timeline-day")
-      .filter({ hasText: /^Browser Regression Fixture，/ })
-      .last()
+      .getByTestId("timeline-detail")
+      .getByRole("button", { name: "Browser regression fixture session" })
+      .first()
       .click();
-    await expect(timeline.getByTestId("timeline-day")).toHaveCount(0);
-    const bar = timeline
-      .getByTestId("timeline-bar")
-      .and(page.getByRole("button", { name: /Browser regression fixture session/ }))
-      .first();
-    await expect(bar).toBeVisible();
-    await bar.click();
     const detail = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(detail).toBeVisible();
     await page.keyboard.press("Escape");

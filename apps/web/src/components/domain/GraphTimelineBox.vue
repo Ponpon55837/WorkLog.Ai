@@ -1,362 +1,144 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { PhCornersOut, PhMagnifyingGlassPlus, PhMagnifyingGlassMinus } from "@phosphor-icons/vue";
-import type { TimelineKnowledgeEvent, TimelineSession } from "@work-intelligence/core";
-import { useTimelineStore } from "../../stores/timeline";
-import { formatDate, formatTimeOfDay } from "../../utils/format";
-import { verificationStatus } from "../../utils/status";
 import {
-  DAY_MS,
-  DETAIL_MIN_DAY_WIDTH,
-  axisTicks,
-  dayBuckets,
-  packRows,
-  smallestFitting,
-  visibleSpans,
-  weekendStarts,
-  type DayBucket,
-  type PackedSpan,
-} from "../../utils/timeline-layout";
+  PhCheck,
+  PhCornersOut,
+  PhLightbulb,
+  PhMagnifyingGlassMinus,
+  PhMagnifyingGlassPlus,
+  PhWarning,
+  PhX,
+} from "@phosphor-icons/vue";
+import type { TimelineKnowledgeEventKind, TimelineSession } from "@work-intelligence/core";
+import { useTimelineStore } from "../../stores/timeline";
+import { formatDate, formatTimeOfDay, localDate, weekdayLabel } from "../../utils/format";
+import { shownVerificationStatus, verificationStatus } from "../../utils/status";
+import { timelineDayStacks, type TimelineDayStack } from "../../utils/timeline-days";
 import { knowledgeEventLabels, type TimelineDayGroup, type TimelineView } from "../../utils/timeline-entries";
 import UiButton from "../ui/UiButton.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import StatusLabel from "./StatusLabel.vue";
 import { t } from "../../i18n";
 
-/** start/end are the drawn extent used for row packing (at least MIN_MARK_PX wide); startTime/completedTime are the recorded times. */
-type SessionBar = TimelineSession & { start: number; end: number; startTime: number; completedTime: number };
-interface Lane {
-  id: string;
-  name: string;
-  count: number;
-  top: number;
-  height: number;
-  bars: PackedSpan<SessionBar>[];
-  buckets: DayBucket[];
-  events: TimelineKnowledgeEvent[];
-  longest: number;
-}
 const props = defineProps<{
   view: TimelineView;
   /** The Sessions and Knowledge events by day, for the table. */
   groups: readonly TimelineDayGroup[];
+  /** The day whose records stand under the chart, as `YYYY-MM-DD`. */
+  selectedDate: string;
 }>();
-const emit = defineEmits<{ "open-session": [sessionId: string] }>();
+const emit = defineEmits<{ "open-session": [sessionId: string]; "select-day": [date: string] }>();
 
-const DAY = DAY_MS;
-const MIN_DAY_WIDTH = 0.5;
-const MAX_DAY_WIDTH = 960;
-const laneHeader = 26;
-const columnHeight = 64;
-const markerRow = 18;
-const rowHeight = 22;
-const barHeight = 14;
-const axisHeight = 28;
-const overscanPx = 200;
-const MIN_MARK_PX = 14;
-/** Days narrower than this are not shaded for weekends. */
-const MIN_WEEKEND_DAY_WIDTH = 4;
-/** Day columns stop growing past this width so a wide zoom still reads as a bar chart. */
-const MAX_COLUMN_PX = 28;
-/** Single Sessions are drawn only while every lane fits in this many rows; denser zooms stay as day columns. */
-const MAX_DETAIL_ROWS = 10;
-const DETAIL_WIDTHS = [DETAIL_MIN_DAY_WIDTH, 96, 192, 384, 768, MAX_DAY_WIDTH];
+const MAX_DAY_WIDTH = 240;
+/** A day opened from the chart is one of at most this many on screen. */
+const OPENED_DAYS = 7;
+/** Under this width the event icons of neighbouring days would run into each other. */
+const MIN_MARKER_DAY_WIDTH = 14;
+/** The room a date label such as 12/21 needs before the next one. */
+const LABEL_WIDTH = 72;
+/** Room at both ends, where the outermost date labels run past their day. */
+const EDGE = 24;
+const LABEL_STEPS = [1, 2, 5, 7, 14, 30, 61, 91];
+const eventIcons: Record<TimelineKnowledgeEventKind, typeof PhCheck> = {
+  created: PhLightbulb,
+  confirmed: PhCheck,
+  superseded: PhWarning,
+  contradicted: PhX,
+};
+const stackKeys = ["passed", "partial", "failed", "unverified"] as const;
+const stackLabels: Record<(typeof stackKeys)[number], string> = {
+  passed: t("graph.verificationPassed"),
+  partial: t("common.partiallyVerified"),
+  failed: t("graph.verificationFailed"),
+  unverified: t("graph.noVerification"),
+};
+
 const { timeline, projectId } = storeToRefs(useTimelineStore());
 
-const viewport = ref<HTMLElement | null>(null);
-const dayWidth = ref(24);
-const scrollLeft = ref(0);
-const viewportWidth = ref(900);
-const autoFit = ref(true);
-const chart = ref<SVGSVGElement | null>(null);
+const viewport = useTemplateRef<HTMLElement>("viewport");
+const fitWidth = ref(24);
+const manualWidth = ref(0);
+const viewportWidth = ref(0);
 let resizeObserver: ResizeObserver | undefined;
-let pendingAnchor: number | undefined;
 
-const rangeStart = computed(() => (timeline.value ? Date.parse(`${timeline.value.from}T00:00:00`) : 0));
-const rangeEnd = computed(() => (timeline.value ? Date.parse(`${timeline.value.to}T00:00:00`) + DAY : 0));
-const rangeDays = computed(() => Math.max(1, Math.round((rangeEnd.value - rangeStart.value) / DAY)));
-/** The zoom that shows the whole range at once. */
-const fitDayWidth = computed(() => clampDayWidth(viewportWidth.value / rangeDays.value));
-/** Sessions grouped by project lane, built once per timeline response. */
-const sessionsByProject = computed(() => {
-  const groups = new Map<string, TimelineSession[]>();
-  for (const session of timeline.value?.sessions ?? []) {
-    const group = groups.get(session.projectId);
-    if (group) group.push(session);
-    else groups.set(session.projectId, [session]);
-  }
-  return groups;
-});
-/**
- * The smallest zoom where every lane's Sessions fit in MAX_DETAIL_ROWS rows. Marks narrow as the zoom grows, so
- * row counts only fall and a binary search over DETAIL_WIDTHS finds it with a few packings per response.
- */
-const detailMinWidth = computed(() => {
-  const groups = [...sessionsByProject.value.values()];
-  return smallestFitting(DETAIL_WIDTHS, (width) =>
-    groups.every((sessions) => packRows(sessionBars(sessions, width), gapAt(width)).rows <= MAX_DETAIL_ROWS),
-  );
-});
-const detailed = computed(() => dayWidth.value >= detailMinWidth.value);
-const columnWidth = computed(() => Math.min(Math.max(dayWidth.value - 2, 1.5), MAX_COLUMN_PX));
-/** Centers a column in its day. */
-const columnInset = computed(() => (dayWidth.value - columnWidth.value) / 2);
-/** MIN_MARK_PX expressed as time at the current zoom. */
-const minMarkSpan = computed(() => markSpanAt(dayWidth.value));
-const chartWidth = computed(() =>
-  Math.max(viewportWidth.value, ((rangeEnd.value - rangeStart.value) / DAY) * dayWidth.value),
+const days = computed(() => timelineDayStacks(timeline.value));
+/** The busiest day scales every bar. */
+const busiest = computed(() => Math.max(1, ...days.value.map((day) => day.total)));
+const dayWidth = computed(() => manualWidth.value || fitWidth.value);
+const labelStep = computed(
+  () => LABEL_STEPS.find((step) => step * dayWidth.value >= LABEL_WIDTH) ?? LABEL_STEPS.at(-1)!,
 );
-const lanes = computed<Lane[]>(() => {
-  const current = timeline.value;
-  if (!current) return [];
-  let top = axisHeight;
-  return current.projects
-    .map((project) => {
-      const projectSessions = sessionsByProject.value.get(project.id) ?? [];
-      const events = current.knowledgeEvents.filter((event) => event.projectId === project.id);
-      if (!detailed.value) {
-        return {
-          project,
-          count: projectSessions.length,
-          bars: [],
-          rows: 0,
-          buckets: dayBuckets(projectSessions),
-          events,
-        };
-      }
-      const packed = packRows(sessionBars(projectSessions, dayWidth.value), gapAt(dayWidth.value));
-      return { project, count: projectSessions.length, bars: packed.items, rows: packed.rows, buckets: [], events };
-    })
-    .filter(({ bars, buckets, events }) => bars.length > 0 || buckets.length > 0 || events.length > 0)
-    .map(({ project, count, bars, rows, buckets, events }) => {
-      const body = detailed.value ? Math.max(rows, 1) * rowHeight : columnHeight;
-      const height = laneHeader + markerRow + body + 8;
-      const lane: Lane = {
-        id: project.id,
-        name: project.name,
-        count,
-        top,
-        height,
-        bars,
-        buckets,
-        events,
-        longest: bars.reduce((max, bar) => Math.max(max, bar.end - bar.start), 0),
-      };
-      top += height;
-      return lane;
-    });
-});
-/** The busiest day across lanes sets the column scale, so lanes compare at a glance. */
-const busiestDay = computed(() =>
-  Math.max(1, ...lanes.value.flatMap((lane) => lane.buckets.map((bucket) => bucket.total))),
-);
-const chartHeight = computed(() => {
-  const last = lanes.value.at(-1);
-  return last ? last.top + last.height : axisHeight;
-});
-/** The time window on screen (plus overscan); only bars and marks inside it are drawn. */
-const visibleWindow = computed(() => ({
-  from: timeAt(scrollLeft.value - overscanPx),
-  to: timeAt(scrollLeft.value + viewportWidth.value + overscanPx),
+const marked = computed(() => dayWidth.value >= MIN_MARKER_DAY_WIDTH);
+const chartStyle = computed(() => ({
+  width: `${Math.floor(dayWidth.value * days.value.length) + EDGE * 2}px`,
+  paddingInline: `${EDGE}px`,
 }));
-/** Saturdays and Sundays of the period, calculated from the dates alone. */
-const weekends = computed(() => weekendStarts(rangeStart.value, rangeEnd.value));
-/** Weekend shading only reads as a calendar once a day is wide enough to see. */
-const renderedWeekends = computed(() =>
-  dayWidth.value < MIN_WEEKEND_DAY_WIDTH
-    ? []
-    : weekends.value.filter((day) => day + DAY >= visibleWindow.value.from && day <= visibleWindow.value.to),
-);
-const renderedLanes = computed(() =>
-  lanes.value.map((lane) => ({
-    ...lane,
-    bars: visibleSpans(lane.bars, visibleWindow.value.from, visibleWindow.value.to, lane.longest),
-    buckets: lane.buckets.filter(
-      (bucket) => bucket.day + DAY >= visibleWindow.value.from && bucket.day <= visibleWindow.value.to,
-    ),
-    events: lane.events.filter((event) => {
-      const at = Date.parse(event.at);
-      return at >= visibleWindow.value.from && at <= visibleWindow.value.to;
-    }),
-  })),
-);
-const barPositions = computed(() => {
-  const positions = new Map<string, { x1: number; x2: number; y: number }>();
-  for (const lane of renderedLanes.value) {
-    for (const bar of lane.bars) {
-      positions.set(bar.id, {
-        x1: xAt(bar.startedAt ? bar.startTime : bar.completedTime),
-        x2: xAt(bar.startedAt ? Math.max(bar.completedTime, bar.startTime + minMarkSpan.value / 2) : bar.completedTime),
-        y: barY(lane, bar),
-      });
-    }
-  }
-  return positions;
-});
-const arcs = computed(() =>
-  (detailed.value ? (timeline.value?.links ?? []) : []).flatMap((link) => {
-    const from = barPositions.value.get(link.relatedSessionId);
-    const to = barPositions.value.get(link.sessionId);
-    if (!from || !to) return [];
-    const startX = from.x2;
-    const endX = to.x1;
-    const lift = Math.max(18, Math.abs(endX - startX) / 4);
-    const midY = Math.min(from.y, to.y) - lift;
-    return [
-      {
-        key: `${link.relatedSessionId}-${link.sessionId}`,
-        relation: link.relation,
-        d: `M ${startX} ${from.y} Q ${(startX + endX) / 2} ${midY} ${endX} ${to.y}`,
-      },
-    ];
-  }),
-);
-const ticks = computed(() =>
-  axisTicks(rangeStart.value, rangeEnd.value, dayWidth.value).map((tick) => ({ ...tick, x: xAt(tick.time) })),
-);
-/** MIN_MARK_PX expressed as time at a zoom. */
-function markSpanAt(width: number): number {
-  return (MIN_MARK_PX / width) * DAY;
+
+function dateLabel(date: string): string {
+  const day = localDate(date);
+  return `${day.getMonth() + 1}/${day.getDate()}`;
 }
 
-function gapAt(width: number): number {
-  return markSpanAt(width) / 4;
-}
-
-/** Drawn extents for row packing: a point is centered on its completion time; a bar starts at its start time. */
-function sessionBars(sessions: readonly TimelineSession[], width: number): SessionBar[] {
-  const markSpan = markSpanAt(width);
-  return sessions.map((session) => {
-    const completedTime = Date.parse(session.completedAt);
-    const startTime = Math.max(rangeStart.value, session.startedAt ? Date.parse(session.startedAt) : completedTime);
-    const start = session.startedAt ? startTime : completedTime - markSpan / 2;
-    const end = Math.max(completedTime, start + markSpan);
-    return { ...session, start, end, startTime, completedTime };
-  });
-}
-
-function clampDayWidth(width: number): number {
-  return Math.min(Math.max(width, MIN_DAY_WIDTH), MAX_DAY_WIDTH);
-}
-
-/** Stacked segments of a day column, bottom to top: passed, other, in progress, failed. */
-function columnSegments(lane: Lane, bucket: DayBucket): Array<{ key: string; y: number; height: number }> {
-  const bottom = lane.top + laneHeader + markerRow + columnHeight;
-  const scale = columnHeight / busiestDay.value;
-  let y = bottom;
-  return (
-    [
-      ["passed", bucket.passed],
-      ["other", bucket.other],
-      ["in_progress", bucket.inProgress],
-      ["failed", bucket.failed],
-    ] as const
-  ).flatMap(([key, count]) => {
-    if (count === 0) return [];
-    const height = Math.max(2, count * scale);
-    y -= height;
-    return [{ key, y, height }];
-  });
-}
-
-function bucketLabel(lane: Lane, bucket: DayBucket): string {
-  const date = new Date(bucket.day);
-  const parts = [
-    t("graph.passed", { passed: bucket.passed }),
-    t("graph.failedCount", { failed: bucket.failed }),
-    t("graph.inProgressCount", { count: bucket.inProgress }),
-    t("graph.other", { other: bucket.other }),
+/** What a day holds, naming the statuses that were counted as having no verification. */
+function dayLabel(day: TimelineDayStack): string {
+  const statuses = [
+    ...(["passed", "partial", "failed"] as const)
+      .filter((key) => day[key] > 0)
+      .map((key) => `${stackLabels[key]} ${day[key]}`),
+    ...day.unverifiedStatuses.map((entry) => `${verificationStatus[entry.status].label} ${entry.count}`),
+    ...(day.unverifiedUnread > 0 ? [t("graph.unverifiedNotLoaded", { count: day.unverifiedUnread })] : []),
+    ...day.eventKinds.map((kind) => knowledgeEventLabels[kind]),
   ];
-  return t("graph.sessionsZoomInToThis", {
-    name: lane.name,
-    month: date.getMonth() + 1,
-    day: date.getDate(),
-    total: bucket.total,
-    breakdown: parts.join(t("common.listSeparator")),
+  return t("graph.dayStack", {
+    // Starts with the date drawn under the bar, so the name holds the visible text.
+    day: `${dateLabel(day.date)} ${weekdayLabel(localDate(day.date))}`,
+    total: day.total,
+    breakdown: statuses.join(t("common.listSeparator")),
   });
 }
 
-function timeAt(x: number): number {
-  return rangeStart.value + (x / dayWidth.value) * DAY;
-}
-
-function xAt(time: number): number {
-  return ((time - rangeStart.value) / DAY) * dayWidth.value;
-}
-
-function barY(lane: Lane, bar: PackedSpan<SessionBar>): number {
-  return lane.top + laneHeader + markerRow + bar.row * rowHeight + barHeight / 2;
-}
-
-function sessionLabel(session: TimelineSession): string {
-  const status = verificationStatus[session.verificationStatus].label;
-  const end = formatDate(session.completedAt);
-  if (!session.startedAt) return t("graph.verification", { title: session.title, end, status });
-  return t("graph.toVerification", {
-    title: session.title,
-    start: formatDate(session.startedAt),
-    end,
-    status,
-  });
+function shownStatus(session: TimelineSession) {
+  return shownVerificationStatus[session.partiallyVerified ? "partial" : session.verificationStatus];
 }
 
 function openSession(sessionId: string): void {
   emit("open-session", sessionId);
 }
 
-function onScroll(): void {
-  scrollLeft.value = viewport.value?.scrollLeft ?? 0;
-}
-
-/** Sets the zoom and keeps `anchorTime` (default: the center of the viewport) at the same place on screen. */
-function zoomTo(width: number, anchorTime?: number): void {
-  autoFit.value = false;
-  pendingAnchor = anchorTime ?? timeAt(scrollLeft.value + viewportWidth.value / 2);
-  dayWidth.value = clampDayWidth(width);
-  void nextTick(applyPendingScroll);
-}
-
-/**
- * Centers `pendingAnchor` once the chart has its new width. Layout can lag the re-render by a frame or more, and a
- * scroll set before then is clamped to the old width, so the chart's ResizeObserver retries until it fits.
- */
-function applyPendingScroll(): void {
+/** Keeps the given day in the middle of the chart. */
+function centerOn(index: number): void {
   const element = viewport.value;
-  if (!element || pendingAnchor === undefined) return;
-  if (element.scrollWidth < Math.floor(chartWidth.value)) return;
-  const maxScroll = element.scrollWidth - element.clientWidth;
-  element.scrollLeft = Math.min(maxScroll, Math.max(0, xAt(pendingAnchor) - viewportWidth.value / 2));
-  pendingAnchor = undefined;
-  onScroll();
+  if (element) element.scrollLeft = Math.max(0, EDGE + (index + 0.5) * dayWidth.value - element.clientWidth / 2);
 }
 
-/**
- * Clicking a day column opens that day at a zoom where single Sessions are drawn, centered on the middle of that
- * lane's Sessions for the day so they are on screen even when they cluster late or early.
- */
-function zoomToDay(lane: Lane, day: number): void {
-  let first = Infinity;
-  let last = -Infinity;
-  for (const session of sessionsByProject.value.get(lane.id) ?? []) {
-    const completed = Date.parse(session.completedAt);
-    if (completed < day || completed >= day + DAY) continue;
-    first = Math.min(first, completed);
-    last = Math.max(last, completed);
-  }
-  const anchor = Number.isFinite(first) ? (first + last) / 2 : day + DAY / 2;
-  zoomTo(Math.max(viewportWidth.value / 2, detailMinWidth.value), anchor);
+async function zoomTo(width: number, anchor?: number): Promise<void> {
+  const element = viewport.value;
+  const center = anchor ?? (element ? (element.scrollLeft + element.clientWidth / 2 - EDGE) / dayWidth.value - 0.5 : 0);
+  const next = Math.min(Math.max(width, fitWidth.value), Math.max(MAX_DAY_WIDTH, fitWidth.value));
+  manualWidth.value = next > fitWidth.value ? next : 0;
+  await nextTick();
+  centerOn(center);
+}
+
+/** Choosing a day shows its records below and widens the days around it. */
+function openDay(date: string, index: number): void {
+  emit("select-day", date);
+  void zoomTo(Math.max(dayWidth.value, viewportWidth.value / OPENED_DAYS), index);
 }
 
 /** Fits after the viewport is measurable; hidden/list views must not supply a zero width. */
-function fitRange(): void {
-  autoFit.value = true;
+function measure(): void {
   const width = viewport.value?.clientWidth ?? 0;
-  if (width <= 0 || !timeline.value || props.view !== "chart") return;
+  if (width <= 0 || days.value.length === 0) return;
   viewportWidth.value = width;
-  dayWidth.value = fitDayWidth.value;
-  pendingAnchor = rangeEnd.value;
-  void nextTick(applyPendingScroll);
+  fitWidth.value = (width - EDGE * 2) / days.value.length;
+}
+
+function fitRange(): void {
+  manualWidth.value = 0;
+  measure();
+  if (viewport.value) viewport.value.scrollLeft = 0;
 }
 
 watch([() => timeline.value?.from, () => timeline.value?.to, projectId, () => props.view], fitRange, { flush: "post" });
@@ -372,22 +154,11 @@ watch(
   },
   { flush: "post" },
 );
-// The chart mounts once the first response arrives, after the observer exists.
-watch(chart, (element, previous) => {
-  if (previous) resizeObserver?.unobserve(previous);
-  if (element) resizeObserver?.observe(element);
-});
 
 onMounted(() => {
-  resizeObserver = new ResizeObserver(() => {
-    const width = viewport.value?.clientWidth ?? 0;
-    if (width <= 0) return;
-    viewportWidth.value = width;
-    if (autoFit.value) fitRange();
-    else applyPendingScroll();
-  });
+  resizeObserver = new ResizeObserver(measure);
   if (viewport.value) resizeObserver.observe(viewport.value);
-  if (chart.value) resizeObserver.observe(chart.value);
+  fitRange();
 });
 onBeforeUnmount(() => {
   resizeObserver?.disconnect();
@@ -396,49 +167,21 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-if="timeline" class="timeline">
-    <div v-if="view === 'chart'" class="timeline__tools">
-      <UiIconButton
-        :icon="PhMagnifyingGlassMinus"
-        :label="t('graph.zoomOutTimeline')"
-        :disabled="dayWidth <= MIN_DAY_WIDTH"
-        @click="zoomTo(dayWidth / 2)"
-      />
-      <UiIconButton
-        :icon="PhMagnifyingGlassPlus"
-        :label="t('graph.zoomTimeline')"
-        :disabled="dayWidth >= MAX_DAY_WIDTH"
-        @click="zoomTo(dayWidth * 2)"
-      />
-      <UiIconButton :icon="PhCornersOut" :label="t('graph.showWholePeriod')" @click="fitRange" />
-    </div>
-    <p v-if="view === 'chart'" class="timeline__legend" aria-hidden="true">
-      <span><i class="timeline__swatch timeline__swatch--passed" />{{ t("graph.verificationPassed") }}</span>
-      <span><i class="timeline__swatch timeline__swatch--failed" />{{ t("graph.verificationFailed") }}</span>
-      <span><i class="timeline__swatch timeline__swatch--in_progress" />{{ t("common.inProgress") }}</span>
-      <span><i class="timeline__swatch timeline__swatch--other" />{{ t("graph.notRunOrNotProvided") }}</span>
-      <span><i class="timeline__swatch timeline__swatch--created" />{{ t("graph.legendNewKnowledge") }}</span>
-      <span><i class="timeline__swatch timeline__swatch--confirmed" />{{ t("graph.legendConfirmed") }}</span>
-      <span><i class="timeline__swatch timeline__swatch--open" />{{ t("graph.legendSuperseded") }}</span>
-      <span
-        ><svg class="timeline__cross" viewBox="-6 -6 12 12" aria-hidden="true">
-          <path d="M -4 -4 L 4 4 M 4 -4 L -4 4" /></svg
-        >{{ t("graph.legendContradicted") }}</span
-      >
-      <span class="timeline__reading">{{
-        detailed ? t("graph.arcsSessionLinksDashedRelated") : t("graph.eachBarIsOneDay")
-      }}</span>
-    </p>
-    <div v-show="view === 'chart'" class="timeline__body">
-      <div class="timeline__names" :style="{ height: `${chartHeight}px` }">
-        <div
-          v-for="lane in lanes"
-          :key="lane.id"
-          class="timeline__name"
-          :style="{ top: `${lane.top}px`, height: `${lane.height}px` }"
-        >
-          <strong :title="lane.name">{{ lane.name }}</strong>
-          <span>{{ t("graph.sessions", { sessionCount: lane.count }) }}</span>
-        </div>
+    <template v-if="view === 'chart'">
+      <div class="timeline__tools">
+        <UiIconButton
+          :icon="PhMagnifyingGlassPlus"
+          :label="t('graph.zoomTimeline')"
+          :disabled="dayWidth >= MAX_DAY_WIDTH"
+          @click="zoomTo(dayWidth * 2)"
+        />
+        <UiIconButton
+          :icon="PhMagnifyingGlassMinus"
+          :label="t('graph.zoomOutTimeline')"
+          :disabled="!manualWidth"
+          @click="zoomTo(dayWidth / 2)"
+        />
+        <UiIconButton :icon="PhCornersOut" :label="t('graph.showWholePeriod')" @click="fitRange" />
       </div>
       <div
         ref="viewport"
@@ -446,107 +189,56 @@ onBeforeUnmount(() => {
         tabindex="0"
         role="region"
         :aria-label="t('graph.timelineChartScrollsHorizontallyThe')"
-        @scroll.passive="onScroll"
       >
-        <svg ref="chart" :width="chartWidth" :height="chartHeight" class="timeline__chart">
-          <rect
-            v-for="day in renderedWeekends"
-            :key="day"
-            class="timeline__weekend"
-            :x="xAt(day)"
-            :y="axisHeight"
-            :width="dayWidth"
-            :height="chartHeight - axisHeight"
-          />
-          <g class="timeline__axis">
-            <g v-for="tick in ticks" :key="tick.time" :class="{ 'is-minor': !tick.major }">
-              <line :x1="tick.x" :x2="tick.x" :y1="axisHeight - 6" :y2="chartHeight" />
-              <text :x="tick.x + 4" :y="axisHeight - 10">{{ tick.label }}</text>
-            </g>
-          </g>
-          <g v-for="lane in renderedLanes" :key="lane.id">
-            <rect class="timeline__lane" x="0" :y="lane.top" :width="chartWidth" :height="lane.height" />
-            <g
-              v-for="event in lane.events"
-              :key="`${event.knowledgeId}-${event.kind}-${event.at}`"
-              :class="`timeline__marker timeline__marker--${event.kind}`"
-              :transform="`translate(${xAt(Date.parse(event.at))} ${lane.top + laneHeader + markerRow / 2 - 2})`"
-            >
-              <title>
-                {{
-                  t("graph.knowledgeEventTooltip", {
-                    kind: knowledgeEventLabels[event.kind],
-                    title: event.title,
-                    date: formatDate(event.at),
-                  })
-                }}
-              </title>
-              <path v-if="event.kind === 'contradicted'" d="M -4 -4 L 4 4 M 4 -4 L -4 4" />
-              <path v-else d="M 0 -5 L 5 0 L 0 5 L -5 0 Z" />
-            </g>
-            <g
-              v-for="bucket in lane.buckets"
-              :key="bucket.day"
-              class="timeline__column"
-              role="button"
-              tabindex="0"
-              :aria-label="bucketLabel(lane, bucket)"
-              data-testid="timeline-day"
-              @click="zoomToDay(lane, bucket.day)"
-              @keydown.enter.prevent="zoomToDay(lane, bucket.day)"
-              @keydown.space.prevent="zoomToDay(lane, bucket.day)"
-            >
-              <title>{{ bucketLabel(lane, bucket) }}</title>
-              <rect
-                class="timeline__column-hit"
-                :x="xAt(bucket.day)"
-                :y="lane.top + laneHeader + markerRow"
-                :width="Math.max(dayWidth - 1, 2)"
-                :height="columnHeight"
+        <div class="timeline__chart" :style="chartStyle">
+          <component
+            :is="day.total > 0 || day.eventKinds.length > 0 ? 'button' : 'div'"
+            v-for="(day, index) in days"
+            :key="day.date"
+            class="timeline__day"
+            :type="day.total > 0 || day.eventKinds.length > 0 ? 'button' : undefined"
+            :title="day.total > 0 || day.eventKinds.length > 0 ? dayLabel(day) : undefined"
+            :aria-label="day.total > 0 || day.eventKinds.length > 0 ? dayLabel(day) : undefined"
+            :aria-pressed="day.total > 0 || day.eventKinds.length > 0 ? day.date === selectedDate : undefined"
+            :data-testid="day.total > 0 || day.eventKinds.length > 0 ? 'timeline-day' : undefined"
+            :data-date="day.date"
+            @click="(day.total > 0 || day.eventKinds.length > 0) && openDay(day.date, index)"
+          >
+            <span class="timeline__stack">
+              <template v-for="key in stackKeys" :key="key">
+                <i
+                  v-if="day[key] > 0"
+                  :class="`timeline__segment timeline__segment--${key}`"
+                  :data-count="day[key]"
+                  :style="{ height: `${(day[key] / busiest) * 88}%` }"
+                />
+              </template>
+            </span>
+            <span class="timeline__date">{{
+              (days.length - 1 - index) % labelStep === 0 ? dateLabel(day.date) : ""
+            }}</span>
+            <span v-if="marked" class="timeline__events">
+              <component
+                :is="eventIcons[kind]"
+                v-for="kind in day.eventKinds"
+                :key="kind"
+                :class="`timeline__event timeline__event--${kind}`"
+                :size="14"
+                aria-hidden="true"
               />
-              <rect
-                v-for="segment in columnSegments(lane, bucket)"
-                :key="segment.key"
-                :class="`timeline__segment timeline__segment--${segment.key}`"
-                :x="xAt(bucket.day) + columnInset"
-                :y="segment.y"
-                :width="columnWidth"
-                :height="segment.height"
-              />
-            </g>
-            <g
-              v-for="bar in lane.bars"
-              :key="bar.id"
-              :class="`timeline__bar timeline__bar--${bar.verificationStatus}`"
-              role="button"
-              tabindex="0"
-              :aria-label="sessionLabel(bar)"
-              data-testid="timeline-bar"
-              @click="openSession(bar.id)"
-              @keydown.enter.prevent="openSession(bar.id)"
-              @keydown.space.prevent="openSession(bar.id)"
-            >
-              <title>{{ sessionLabel(bar) }}</title>
-              <rect
-                v-if="bar.startedAt"
-                :x="xAt(bar.startTime)"
-                :y="barY(lane, bar) - barHeight / 2"
-                :width="Math.max(xAt(bar.completedTime) - xAt(bar.startTime), 6)"
-                :height="barHeight"
-                rx="3"
-              />
-              <circle v-else :cx="xAt(bar.completedTime)" :cy="barY(lane, bar)" :r="barHeight / 2 - 1" />
-            </g>
-          </g>
-          <path
-            v-for="arc in arcs"
-            :key="arc.key"
-            :class="['timeline__arc', { 'timeline__arc--related': arc.relation === 'related' }]"
-            :d="arc.d"
-          />
-        </svg>
+            </span>
+          </component>
+        </div>
       </div>
-    </div>
+      <p class="timeline__legend">
+        <span v-for="key in stackKeys" :key="key"
+          ><i :class="`timeline__swatch timeline__segment--${key}`" />{{ stackLabels[key] }}</span
+        >
+        <span v-for="(icon, kind) in eventIcons" :key="kind"
+          ><component :is="icon" :size="16" aria-hidden="true" />{{ knowledgeEventLabels[kind] }}</span
+        >
+      </p>
+    </template>
 
     <div v-if="view === 'list'" class="timeline__list" data-testid="timeline-list">
       <table v-for="group in groups" :key="group.day" class="timeline__table">
@@ -575,7 +267,7 @@ onBeforeUnmount(() => {
                 <UiButton variant="link" @click="openSession(entry.session.id)">
                   {{ entry.session.title }}
                 </UiButton>
-                <StatusLabel :status="verificationStatus[entry.session.verificationStatus]" :show-icon="false" />
+                <StatusLabel :status="shownStatus(entry.session)" :show-icon="false" />
               </template>
               <template v-else>{{ entry.event!.title }}</template>
             </td>
@@ -590,125 +282,13 @@ onBeforeUnmount(() => {
 .timeline__tools {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-2);
 }
 
-.timeline__legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  margin: 0;
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--border-muted);
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
-.timeline__swatch {
-  display: inline-block;
-  width: 14px;
-  height: 8px;
-  margin-right: 6px;
-  border-radius: var(--radius-xs);
-}
-
-.timeline__swatch--passed {
-  background: var(--success);
-}
-
-.timeline__swatch--failed {
-  background: var(--danger);
-}
-
-.timeline__swatch--in_progress {
-  background: var(--accent);
-}
-
-.timeline__swatch--other {
-  background: var(--fg-muted);
-}
-
-.timeline__swatch--created {
-  width: 9px;
-  height: 9px;
-  border-radius: 0;
-  background: var(--accent);
-  transform: rotate(45deg);
-}
-
-.timeline__swatch--confirmed {
-  width: 9px;
-  height: 9px;
-  border-radius: 0;
-  background: var(--success);
-  transform: rotate(45deg);
-}
-
-/* Superseded: the open diamond the chart draws. */
-.timeline__swatch--open {
-  width: 9px;
-  height: 9px;
-  border: 1px solid var(--fg-muted);
-  border-radius: 0;
-  background: var(--bg-canvas);
-  transform: rotate(45deg);
-}
-
-.timeline__cross {
-  width: 10px;
-  height: 10px;
-  margin-right: 6px;
-  vertical-align: -1px;
-  fill: none;
-  stroke: var(--fg-muted);
-  stroke-width: 1.6;
-}
-
-.timeline__reading {
-  margin-left: auto;
-}
-
-/* A bar takes the color of its verification result; not run and not supplied stay muted. */
-.timeline__bar {
-  color: var(--fg-muted);
-  cursor: pointer;
-}
-
-.timeline__bar--passed {
-  color: var(--success);
-}
-
-.timeline__bar--failed {
-  color: var(--danger);
-}
-
-.timeline__bar--in_progress {
-  color: var(--accent);
-}
-
-.timeline__bar rect,
-.timeline__bar circle {
-  fill: currentColor;
-  fill-opacity: 0.75;
-}
-
-.timeline__bar:hover rect,
-.timeline__bar:hover circle,
-.timeline__bar:focus-visible rect,
-.timeline__bar:focus-visible circle {
-  fill-opacity: 1;
-  stroke: var(--fg);
-  stroke-width: 1.5;
-}
-
-.timeline__bar:focus-visible {
-  outline: none;
-}
-
+/* A long period scrolls inside the chart, so the page never grows wider. */
 .timeline__viewport {
-  flex: 1;
   min-width: 0;
+  margin-top: var(--space-4);
   overflow-x: auto;
   overflow-y: hidden;
 }
@@ -719,149 +299,116 @@ onBeforeUnmount(() => {
 }
 
 .timeline__chart {
-  display: block;
-}
-
-.timeline__axis line {
-  stroke: var(--border-muted);
-}
-
-.timeline__axis .is-minor line {
-  stroke-dasharray: 2 4;
-}
-
-.timeline__column {
-  cursor: zoom-in;
-}
-
-.timeline__column-hit {
-  fill: transparent;
-}
-
-.timeline__column:hover .timeline__column-hit,
-.timeline__column:focus-visible .timeline__column-hit {
-  fill: var(--bg-muted);
-}
-
-.timeline__column:focus-visible {
-  outline: none;
-}
-
-.timeline__segment {
-  transition: opacity var(--duration-instant) ease-out;
-}
-
-.timeline__segment--passed {
-  fill: var(--success);
-}
-
-.timeline__segment--failed {
-  fill: var(--danger);
-}
-
-.timeline__segment--in_progress {
-  fill: var(--accent);
-}
-
-.timeline__segment--other {
-  fill: var(--fg-muted);
-}
-
-.timeline__axis text {
-  fill: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
-.timeline__weekend {
-  fill: var(--bg-muted);
-  fill-opacity: 0.55;
-}
-
-.timeline__body {
+  box-sizing: border-box;
   display: flex;
-  align-items: flex-start;
+  align-items: stretch;
 }
 
-/* Project names live outside the scrolling chart, so they stay put while it scrolls sideways. */
-.timeline__names {
-  position: relative;
-  flex: none;
-  width: 140px;
-  border-right: 1px solid var(--border-muted);
-}
-
-.timeline__name {
-  position: absolute;
-  right: 0;
-  left: 0;
+.timeline__day {
   display: flex;
+  flex: 1 1 0;
   flex-direction: column;
-  justify-content: center;
-  gap: 2px;
+  align-items: center;
   min-width: 0;
-  padding: 0 var(--space-3);
-  border-bottom: 1px solid var(--border-muted);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
   font-size: var(--text-sm);
 }
 
-.timeline__name strong {
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
+button.timeline__day {
+  cursor: pointer;
+}
+
+button.timeline__day:hover {
+  background: var(--bg-muted);
+}
+
+.timeline__day[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.timeline__stack {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  height: 128px;
+  padding-top: var(--space-1);
+}
+
+.timeline__stack .timeline__segment {
+  width: min(24px, 70%);
+  min-height: 2px;
+  border-radius: 2px;
+}
+
+/* The label of one day runs over its neighbours; it takes no width of its own. */
+.timeline__date {
+  display: grid;
+  justify-content: center;
+  width: 0;
+  height: 24px;
+  overflow: visible;
+  line-height: 24px;
   white-space: nowrap;
 }
 
-.timeline__name span {
+.timeline__events {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 20px;
+  color: var(--fg-muted);
+}
+
+.timeline__segment--passed {
+  background: var(--fg-muted);
+}
+
+.timeline__segment--partial {
+  background: repeating-linear-gradient(135deg, var(--fg-muted) 0 2px, transparent 2px 4px);
+}
+
+.timeline__segment--failed {
+  background: var(--danger);
+}
+
+.timeline__segment--unverified {
+  border: 1px solid var(--fg-muted);
+}
+
+.timeline__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-3) 0 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
 
-.timeline__lane {
-  fill: transparent;
-  stroke: var(--border-muted);
+.timeline__legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
-.timeline__marker path {
-  stroke: var(--bg-canvas);
-  stroke-width: 1;
-}
-
-.timeline__marker--created path {
-  fill: var(--accent);
-}
-
-.timeline__marker--confirmed path {
-  fill: var(--success);
-}
-
-/* Superseded events are quieter: an open neutral diamond. */
-.timeline__marker--superseded path {
-  fill: var(--bg-canvas);
-  stroke: var(--fg-muted);
-}
-
-/* Contradicted events are a cross, so the three kinds differ by shape and not only by color. */
-.timeline__marker--contradicted path {
-  fill: none;
-  stroke: var(--fg-muted);
-  stroke-width: 1.8;
-}
-
-.timeline__arc {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.4;
-  opacity: 0.8;
-}
-
-.timeline__arc--related {
-  stroke-dasharray: 4 3;
+.timeline__swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
 }
 
 .timeline__list {
   display: grid;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-3) 0;
 }
 
 .timeline__table {
