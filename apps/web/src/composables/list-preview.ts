@@ -19,6 +19,7 @@ export function watchListPreview(options: {
 
   function dismiss(): void {
     seen = null;
+    sessionsStore.previewDeclined = false;
     sessionsStore.dropPreview();
   }
 
@@ -30,6 +31,10 @@ export function watchListPreview(options: {
     if (!id) return dismiss();
     if (key === seen) return;
     seen = key;
+    if (sessionsStore.previewDeclined) {
+      sessionsStore.previewDeclined = false;
+      return;
+    }
     if (sessionsStore.turnedBack) {
       sessionsStore.turnedBack = false;
       return;
