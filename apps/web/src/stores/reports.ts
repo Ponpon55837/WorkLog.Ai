@@ -27,6 +27,7 @@ import { emptyPageInfo } from "./sessions";
 import { trendBars, trendPeriods, trendRequests, type TrendBar } from "../utils/report-trend";
 import { buildReportBuckets } from "../utils/report";
 import { queryKeys } from "./query-keys";
+import { useProjectsStore } from "./projects";
 import { useTodayStore } from "./today";
 import { locale, t } from "../i18n";
 
@@ -58,6 +59,7 @@ export const useReportsStore = defineStore("reports", () => {
   const reportDecisionsActive = ref(false);
   const reportPeriod = ref<ReportViewPeriod>("week");
   const todayStore = useTodayStore();
+  const projectsStore = useProjectsStore();
   const reportDate = ref(todayStore.today);
   const reportRange = ref<{ from: string; to: string }>({ from: "", to: "" });
   const reportProjectId = ref("");
@@ -260,12 +262,17 @@ export const useReportsStore = defineStore("reports", () => {
   });
   const reportBucketBars = computed<TrendBar[] | null>(() => bucketQuery.data.value ?? null);
 
-  const decisionScope = { status: "all" as const, limit: DECIDED_DECISION_LIMIT };
+  // The read holds the newest records only, so a chosen project asks for its own: other projects' would crowd them out.
+  const decisionScope = computed(() => ({
+    status: "all" as const,
+    limit: DECIDED_DECISION_LIMIT,
+    projectRoot: projectsStore.projects.find(({ id }) => id === reportProjectId.value)?.rootPath,
+  }));
   const decisionsQuery = useQuery<SessionDecisionListQueryResult>({
     // Under the decision list prefix, so a review anywhere refreshes who proposed what.
-    key: () => [...queryKeys.sessionDecisions.list, "report", decisionScope],
+    key: () => [...queryKeys.sessionDecisions.list, "report", decisionScope.value],
     enabled: computed(() => reportsActive.value && reportDecisionsActive.value),
-    query: ({ signal }) => useApi().client.listSessionDecisions(decisionScope, signal),
+    query: ({ signal }) => useApi().client.listSessionDecisions(decisionScope.value, signal),
   });
   const reportDecisionRecords = computed<SessionDecisionRecord[] | null>(() => {
     const result = decisionsQuery.data.value;
