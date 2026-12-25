@@ -16,6 +16,7 @@ import type {
   SessionDecisionRecord,
   SkippedReportResult,
   WorkReportPeriod,
+  WorkReport,
   WorkSessionRecord,
 } from "@work-intelligence/core";
 import {
@@ -39,7 +40,7 @@ import { createPageInfo } from "./pagination.js";
 import { windowScan } from "./query/scan-window.js";
 import { buildSourceReportEvidence, filterReportEvidence } from "./report-source-evidence.js";
 import { ReportBuilder } from "./report-builder.js";
-import { reportRisk, reportRiskFacts } from "./report-wording.js";
+import { reportRisk, reportRiskFacts, type ReportRiskFact } from "./report-wording.js";
 import { REPORT_SUMMARY_TEXT } from "./report-summary-text.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import { SESSION_NOT_IN_PROGRESS_SQL, type SessionListOptions } from "./session-repository.js";
@@ -273,21 +274,19 @@ export class ReportReadService {
     };
   }
 
-  public getReport(options: ReportReadOptions): ReportQueryResult | CalendarRangeIssue {
-    return this.readReport(options).report;
-  }
-
   /**
-   * The report and the range it covers, for a caller that reads more of the same period (the store's hotspot risks).
-   * The period's dates come from one place: `resolveCalendarRange` with the report rule.
+   * The report, with what a caller needs beside it: the range it covers, for reading more of the same period (the store's
+   * hotspot risks), and the facts its data risks were worded from, for wording them again in another language. The
+   * period's dates come from one place: `resolveCalendarRange` with the report rule.
    */
   public readReport(options: ReportReadOptions): {
     report: ReportQueryResult | CalendarRangeIssue;
     range?: ClosedCalendarRange;
+    risks?: ReportRiskFact[];
   } {
     const periods = options.calendar ? reportPeriodsFromCalendar(options.calendar) : reportPeriods(options);
     if (isCalendarRangeIssue(periods)) return { report: periods };
-    return { report: this.buildReport(options, periods), range: periods.range };
+    return { ...this.buildReport(options, periods), range: periods.range };
   }
 
   /**
@@ -319,9 +318,12 @@ export class ReportReadService {
     return project;
   }
 
-  private buildReport(options: ReportReadOptions, periods: ReportPeriods): ReportQueryResult {
+  private buildReport(
+    options: ReportReadOptions,
+    periods: ReportPeriods,
+  ): { report: ReportQueryResult; risks?: ReportRiskFact[] } {
     const tracked = this.trackedProject(options.projectId);
-    if (tracked && "outcome" in tracked) return tracked;
+    if (tracked && "outcome" in tracked) return { report: tracked };
     const project = tracked;
 
     const { period, range, previous } = periods;
@@ -422,9 +424,8 @@ export class ReportReadService {
       }
     }
 
-    const risks = reportRiskFacts(sessions, (sessionId) => snapshotsBySession.has(sessionId)).map((fact) =>
-      reportRisk(fact, "zh-TW"),
-    );
+    const riskFacts = reportRiskFacts(sessions, (sessionId) => snapshotsBySession.has(sessionId));
+    const risks = riskFacts.map((fact) => reportRisk(fact, "zh-TW"));
 
     const decisions: ReportDecision[] = eventRows
       .filter((event) => event.type === "note" || event.type === "closing")
@@ -472,7 +473,7 @@ export class ReportReadService {
           evidencePageInfo.page * evidencePageInfo.pageSize,
         );
 
-    return {
+    const report: WorkReport = {
       outcome: "report",
       period,
       range: { from: range.from, to: range.to },
@@ -511,6 +512,7 @@ export class ReportReadService {
       evidence: pageEvidence,
       evidencePageInfo,
     };
+    return { report, risks: riskFacts };
   }
 
   /**
@@ -689,7 +691,7 @@ export class ReportReadService {
     evidenceKind?: ReportEvidenceKind;
     evidenceQuery?: string;
   }): ReportExportResult {
-    const full = this.getReport({ ...options, includeAllEvidence: true });
+    const { report: full, risks = [] } = this.readReport({ ...options, includeAllEvidence: true });
     if (full.outcome !== "report") {
       return full;
     }
@@ -712,7 +714,7 @@ export class ReportReadService {
     const content =
       options.format === "json"
         ? JSON.stringify(report, null, 2) + "\n"
-        : this.reportBuilder.toMarkdown(report, filterNote);
+        : this.reportBuilder.toMarkdown(report, risks, options.language, filterNote);
 
     return {
       outcome: "report_export",

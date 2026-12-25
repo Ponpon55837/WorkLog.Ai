@@ -55,7 +55,8 @@ function download(
   return result;
 }
 
-const sourceSection = (content: string) => content.slice(content.indexOf("## 來源證據"), content.indexOf("\n---\n"));
+const sourceSection = (content: string) =>
+  content.slice(content.search(/^## (?:來源證據|Source evidence)$/m), content.indexOf("\n---\n"));
 
 describe("a report download says when its source evidence is filtered", () => {
   it("adds nothing without a filter", () => {

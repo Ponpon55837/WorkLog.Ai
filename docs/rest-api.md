@@ -295,6 +295,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 - REST：GET /api/reports/export?period=month&format=json&projectId=tracked-project-id
 - MCP：透過 `work_read` 執行 `work_export_report` operation，format 可填 markdown 或 json
 - markdown 會包含期間摘要、上一期比較、主要完成事項、Verification、風險、決策、跨期工作、「進行中（未計入完成）」、趨勢、專案分布與來源證據。
+- markdown 的標題、欄位、狀態、風險與來源證據文字依請求的語言（`?locale=zh-TW|en-US`，沒帶時依語言標頭、記錄的語言、系統語言）；專案名稱、Session 標題與摘要、檔案路徑、來源引用與 Agent 寫入的內容照原文。json 與回應的 `report` 只有 `periodSummary` 依語言，風險與來源證據固定是繁體中文。
 - json 會保留完整的 WorkReport 結構，適合後續自動化或外部保存。`inProgress` 為 `{ total, sessions }`：Verification 為 `in_progress` 的開工記錄不計入 `totals`，改列在這裡（`sessions` 最多 20 筆）；`totals.verification.in_progress` 固定為 0。
 - `completeness`（1.8.0 起）：本期超過 200 個 Session 時為 `partial`，`unresumable.window` 為 `report.sessions`；`sessionTruncation.currentPeriod` 由它推得，`sessionTruncation.previousPeriod` 只比較上一期的 Session 數。`sessionTruncation.currentPeriod` 與 `sessionTruncation.previousPeriod` 分別標示本期及上一期是否超過 200 個 Session；若為 `true`，來源明細、風險與決策清單為最新 200 筆的有界樣本；totals、verification 數量、專案分布、期間比較、`trends` 與 `timeSlots` 仍以完整期間的每個 Session 計算，各桶加總等於 `totals`。`sessions` 的長度與 `totals.sessions` 之差就是明細未列出的數量，Web 與 Markdown 以「顯示 N／共 M」標示。`timeSlots` 只在日報（`period` 為 `day`）回傳六個四小時時段，各含 `startHour`（0、4、…、20）、`sessions` 與 `events`，依 Session 完成時間的伺服器本機時間計算；其他期間為空陣列。Markdown 匯出會附上來源截短提醒，日報另有「時段分布」表。
 - 專案範圍仍遵守 tracked-only policy；unregistered、paused、ignored 會安靜回傳 skipped。

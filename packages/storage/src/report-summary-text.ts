@@ -1,4 +1,4 @@
-import type { ReportInsightKind, VerificationSummary } from "@work-intelligence/core";
+import type { ReportInsightKind, VerificationSummary, WorkReport } from "@work-intelligence/core";
 
 import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 
@@ -25,6 +25,71 @@ interface Wording {
 }
 
 type Worded<T> = Record<DisplayLanguage, (params: T) => Wording>;
+
+interface MarkdownParams {
+  title: void;
+  period: { period: WorkReport["period"] };
+  reportType: { value: string };
+  range: SummaryParams;
+  previousRange: SummaryParams;
+  scope: { value: string };
+  allProjects: void;
+  timeZone: { value: string };
+  coverageHeading: void;
+  currentCut: void;
+  previousCut: void;
+  listed: { shown: number; total: number };
+  coverageRule: void;
+  summaryHeading: void;
+  comparisonHeading: void;
+  metric: void;
+  thisPeriod: void;
+  previousPeriod: void;
+  change: void;
+  sessions: void;
+  events: void;
+  changedFiles: void;
+  oversizedRule: void;
+  completedHeading: void;
+  noCompleted: void;
+  verificationHeading: void;
+  status: void;
+  count: void;
+  passed: void;
+  passedWithGaps: void;
+  failed: void;
+  notRun: void;
+  notSupplied: void;
+  risksHeading: void;
+  noRisks: void;
+  riskSources: { count: number };
+  decisionsHeading: void;
+  noDecisions: void;
+  inProgressHeading: void;
+  inProgressRule: void;
+  moreInProgress: { count: number };
+  started: { at: string };
+  completed: { at: string };
+  updated: { at: string };
+  spanningHeading: void;
+  spanningRule: void;
+  startedEarlier: void;
+  continuedLater: void;
+  updatedInPeriod: void;
+  trendHeading: void;
+  date: void;
+  slotsHeading: void;
+  slot: void;
+  projectsHeading: void;
+  noProjects: void;
+  project: void;
+  sourceSessions: void;
+  evidenceHeading: void;
+  noEvidence: void;
+  sourceIds: { ids: readonly string[] };
+  aside: { text: string };
+  times: { parts: readonly string[] };
+}
 
 function counted(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
@@ -191,5 +256,273 @@ export const REPORT_EVIDENCE_TEXT: {
       label: "Changed files metadata",
       detail: `${counted(count, "file change", "file changes")} recorded; not the same as a Git commit.`,
     }),
+  },
+};
+
+/** Every fixed word of the basic report's Markdown, with the punctuation that puts a line together. */
+export const REPORT_MARKDOWN_TEXT: {
+  [K in keyof MarkdownParams]: Record<DisplayLanguage, (params: MarkdownParams[K]) => string>;
+} = {
+  title: {
+    "zh-TW": () => "Work Intelligence 工作報告",
+    "en-US": () => "Work Intelligence work report",
+  },
+  period: {
+    "zh-TW": ({ period }) =>
+      ({ day: "日報", week: "週報", month: "月報", quarter: "季報", year: "年報", custom: "自訂期間" })[period],
+    "en-US": ({ period }) =>
+      ({
+        day: "Daily",
+        week: "Weekly",
+        month: "Monthly",
+        quarter: "Quarterly",
+        year: "Yearly",
+        custom: "Custom period",
+      })[period],
+  },
+  reportType: {
+    "zh-TW": ({ value }) => `報告類型：${value}`,
+    "en-US": ({ value }) => `Report type: ${value}`,
+  },
+  range: {
+    "zh-TW": ({ from, to }) => `報告區間：${from} 至 ${to}`,
+    "en-US": ({ from, to }) => `Report period: ${from} to ${to}`,
+  },
+  previousRange: {
+    "zh-TW": ({ from, to }) => `上一期：${from} 至 ${to}`,
+    "en-US": ({ from, to }) => `Previous period: ${from} to ${to}`,
+  },
+  scope: {
+    "zh-TW": ({ value }) => `專案範圍：${value}`,
+    "en-US": ({ value }) => `Project scope: ${value}`,
+  },
+  allProjects: {
+    "zh-TW": () => "所有 tracked projects",
+    "en-US": () => "All tracked projects",
+  },
+  timeZone: {
+    "zh-TW": ({ value }) => `時區：${value}`,
+    "en-US": ({ value }) => `Time zone: ${value}`,
+  },
+  coverageHeading: {
+    "zh-TW": () => "資料範圍提醒",
+    "en-US": () => "Data coverage",
+  },
+  currentCut: {
+    "zh-TW": () => "本期符合條件的 Session 超過 200 筆，部分資料未納入報告。",
+    "en-US": () => "More than 200 Sessions match this period, so the report leaves some data out.",
+  },
+  previousCut: {
+    "zh-TW": () => "比較期間符合條件的 Session 超過 200 筆，部分資料未納入比較。",
+    "en-US": () => "More than 200 Sessions match the previous period, so the comparison leaves some data out.",
+  },
+  listed: {
+    "zh-TW": ({ shown, total }) => `Session 明細：顯示 ${shown}／共 ${total}。`,
+    "en-US": ({ shown, total }) => `Session details: ${shown} of ${total} shown.`,
+  },
+  coverageRule: {
+    "zh-TW": () =>
+      "期間摘要、上一期比較、專案分布、verification 統計、趨勢與時段涵蓋整個期間；完成事項、風險、決策與來源證據只依列出的 Session 計算。",
+    "en-US": () =>
+      "The period summary, comparison, project distribution, verification counts, trend and time slots cover the whole period; completed work, risks, decisions and source evidence come from the listed Sessions only.",
+  },
+  summaryHeading: {
+    "zh-TW": () => "期間摘要",
+    "en-US": () => "Period summary",
+  },
+  comparisonHeading: {
+    "zh-TW": () => "上一期比較",
+    "en-US": () => "Comparison with the previous period",
+  },
+  metric: {
+    "zh-TW": () => "指標",
+    "en-US": () => "Metric",
+  },
+  thisPeriod: {
+    "zh-TW": () => "本期",
+    "en-US": () => "This period",
+  },
+  previousPeriod: {
+    "zh-TW": () => "上一期",
+    "en-US": () => "Previous period",
+  },
+  change: {
+    "zh-TW": () => "差異",
+    "en-US": () => "Change",
+  },
+  sessions: {
+    "zh-TW": () => "Sessions",
+    "en-US": () => "Sessions",
+  },
+  events: {
+    "zh-TW": () => "Events",
+    "en-US": () => "Events",
+  },
+  changedFiles: {
+    "zh-TW": () => "Changed files",
+    "en-US": () => "Changed files",
+  },
+  oversizedRule: {
+    "zh-TW": () => "Changed files 不計入列出超過 20 個檔案的 Session，這類 Session 多半混入了無關的未提交變更。",
+    "en-US": () =>
+      "Changed files leaves out Sessions that list more than 20 files; most of those include unrelated uncommitted changes.",
+  },
+  completedHeading: {
+    "zh-TW": () => "主要完成事項",
+    "en-US": () => "Completed work",
+  },
+  noCompleted: {
+    "zh-TW": () => "這段期間沒有可彙整的完成工作。",
+    "en-US": () => "There is no completed work to summarize in this period.",
+  },
+  verificationHeading: {
+    "zh-TW": () => "Verification 狀態",
+    "en-US": () => "Verification status",
+  },
+  status: {
+    "zh-TW": () => "狀態",
+    "en-US": () => "Status",
+  },
+  count: {
+    "zh-TW": () => "筆數",
+    "en-US": () => "Count",
+  },
+  passed: {
+    "zh-TW": () => "Passed",
+    "en-US": () => "Passed",
+  },
+  passedWithGaps: {
+    "zh-TW": () => "Passed（部分驗證）",
+    "en-US": () => "Passed (partially verified)",
+  },
+  failed: {
+    "zh-TW": () => "Failed",
+    "en-US": () => "Failed",
+  },
+  notRun: {
+    "zh-TW": () => "Not run",
+    "en-US": () => "Not run",
+  },
+  notSupplied: {
+    "zh-TW": () => "Not supplied",
+    "en-US": () => "Not reported",
+  },
+  risksHeading: {
+    "zh-TW": () => "風險與待確認事項",
+    "en-US": () => "Risks and items to confirm",
+  },
+  noRisks: {
+    "zh-TW": () => "目前期間沒有資料型風險。",
+    "en-US": () => "No data risks in this period.",
+  },
+  riskSources: {
+    "zh-TW": ({ count }) => `來源 Session：${count}`,
+    "en-US": ({ count }) => `source Sessions: ${count}`,
+  },
+  decisionsHeading: {
+    "zh-TW": () => "決策與 Closing",
+    "en-US": () => "Decisions and closing notes",
+  },
+  noDecisions: {
+    "zh-TW": () => "這段期間沒有決策事件。",
+    "en-US": () => "No decision events in this period.",
+  },
+  inProgressHeading: {
+    "zh-TW": () => "進行中（未計入完成）",
+    "en-US": () => "In progress (not counted as completed)",
+  },
+  inProgressRule: {
+    "zh-TW": () => "這些是尚未完成的工作記錄（verification 為 in_progress），不計入上方的完成數字。",
+    "en-US": () =>
+      "These work records are not finished (verification is in_progress) and are not in the completed numbers above.",
+  },
+  moreInProgress: {
+    "zh-TW": ({ count }) => `另有 ${count} 筆未列出`,
+    "en-US": ({ count }) => `${count} more not listed`,
+  },
+  started: {
+    "zh-TW": ({ at }) => `開始 ${at}`,
+    "en-US": ({ at }) => `started ${at}`,
+  },
+  completed: {
+    "zh-TW": ({ at }) => `完成 ${at}`,
+    "en-US": ({ at }) => `completed ${at}`,
+  },
+  updated: {
+    "zh-TW": ({ at }) => `更新 ${at}`,
+    "en-US": ({ at }) => `updated ${at}`,
+  },
+  spanningHeading: {
+    "zh-TW": () => "跨期工作",
+    "en-US": () => "Cross-period work",
+  },
+  spanningRule: {
+    "zh-TW": () => "數字只計算這段期間完成的 Session；以下列出跨越期間邊界的工作，不重複計算。",
+    "en-US": () =>
+      "Numbers count only Sessions completed in this period; work that crosses the period boundary is listed here without double counting.",
+  },
+  startedEarlier: {
+    "zh-TW": () => "更早開始、在這段期間完成",
+    "en-US": () => "Started earlier, completed in this period",
+  },
+  continuedLater: {
+    "zh-TW": () => "在這段期間開始、之後才完成",
+    "en-US": () => "Started in this period, completed later",
+  },
+  updatedInPeriod: {
+    "zh-TW": () => "更早完成、在這段期間修改",
+    "en-US": () => "Completed earlier, edited in this period",
+  },
+  trendHeading: {
+    "zh-TW": () => "活動趨勢",
+    "en-US": () => "Activity trend",
+  },
+  date: {
+    "zh-TW": () => "日期",
+    "en-US": () => "Date",
+  },
+  slotsHeading: {
+    "zh-TW": () => "時段分布",
+    "en-US": () => "Time slots",
+  },
+  slot: {
+    "zh-TW": () => "時段",
+    "en-US": () => "Time slot",
+  },
+  projectsHeading: {
+    "zh-TW": () => "專案分布",
+    "en-US": () => "Project distribution",
+  },
+  noProjects: {
+    "zh-TW": () => "目前期間沒有 tracked project 資料。",
+    "en-US": () => "No tracked project data in this period.",
+  },
+  project: {
+    "zh-TW": () => "專案",
+    "en-US": () => "Project",
+  },
+  sourceSessions: {
+    "zh-TW": () => "Source sessions",
+    "en-US": () => "Source sessions",
+  },
+  evidenceHeading: {
+    "zh-TW": () => "來源證據",
+    "en-US": () => "Source evidence",
+  },
+  noEvidence: {
+    "zh-TW": () => "目前期間沒有可呈現的來源證據。",
+    "en-US": () => "No source evidence to show in this period.",
+  },
+  sourceIds: {
+    "zh-TW": ({ ids }) => `來源 Session IDs：${ids.length ? ids.join(", ") : "無"}`,
+    "en-US": ({ ids }) => `Source Session IDs: ${ids.length ? ids.join(", ") : "none"}`,
+  },
+  aside: {
+    "zh-TW": ({ text }) => `（${text}）`,
+    "en-US": ({ text }) => ` (${text})`,
+  },
+  times: {
+    "zh-TW": ({ parts }) => parts.join("，"),
+    "en-US": ({ parts }) => parts.join(", "),
   },
 };

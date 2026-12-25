@@ -1,11 +1,22 @@
-import type { ReportInsight, WorkSessionRecord } from "@work-intelligence/core";
+import type { ReportEvidence, ReportInsight, WorkReport, WorkSessionRecord } from "@work-intelligence/core";
 
 import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
-import { REPORT_RISK_TEXT, type ReportRiskCode } from "./report-summary-text.js";
+import { REPORT_EVIDENCE_TEXT, REPORT_RISK_TEXT, type ReportRiskCode } from "./report-summary-text.js";
 
 export interface ReportRiskFact {
   code: ReportRiskCode;
   sourceSessionIds: string[];
+}
+
+function reportEvidenceIn(item: ReportEvidence, session: WorkSessionRecord, language: DisplayLanguage): ReportEvidence {
+  if (item.kind === "handoff") return { ...item, ...REPORT_EVIDENCE_TEXT.handoff[language]() };
+  if (item.kind === "verification" && session.verification) {
+    return { ...item, ...REPORT_EVIDENCE_TEXT.verification[language](session.verification) };
+  }
+  if (item.kind === "changed-files") {
+    return { ...item, ...REPORT_EVIDENCE_TEXT.changedFiles[language]({ count: session.changedFiles.length }) };
+  }
+  return item;
 }
 
 /** The data risks of the listed Sessions, in the order the report gives them. */
@@ -31,4 +42,21 @@ export function reportRiskFacts(
 export function reportRisk({ code, sourceSessionIds }: ReportRiskFact, language: DisplayLanguage): ReportInsight {
   const { kind, wording } = REPORT_RISK_TEXT[code];
   return { kind, ...wording[language]({ count: sourceSessionIds.length }), sourceSessionIds };
+}
+
+/**
+ * The report with its risks and evidence worded in `language`, from facts and never from their text, so a user's words
+ * stay as written. In "zh-TW" it equals the report. Every evidence row belongs to a listed Session.
+ */
+export function reportInLanguage(
+  report: WorkReport,
+  risks: readonly ReportRiskFact[],
+  language: DisplayLanguage,
+): WorkReport {
+  const sessions = new Map(report.sessions.map((session) => [session.id, session]));
+  return {
+    ...report,
+    risks: risks.map((fact) => reportRisk(fact, language)),
+    evidence: report.evidence.map((item) => reportEvidenceIn(item, sessions.get(item.sessionId)!, language)),
+  };
 }
