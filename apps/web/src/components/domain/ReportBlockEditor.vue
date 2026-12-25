@@ -9,7 +9,7 @@ import {
   type ReportSummary,
 } from "@work-intelligence/core";
 import { ApiError } from "../../api/client";
-import { confirmAction } from "../../composables/useConfirm";
+import { mayDiscard } from "../../composables/useDraftGuard";
 import { useToast } from "../../composables/useToast";
 import { useReportPresentationStore } from "../../stores/report-presentation";
 import { errorMessage } from "../../utils/format";
@@ -86,17 +86,7 @@ function open(summary: ReportSummary, section: ReportSectionKey, ordinal: number
 }
 async function close(): Promise<void> {
   if (saving.value) return;
-  if (
-    dirty.value &&
-    !(await confirmAction({
-      title: t("presentation.discard"),
-      message: t("presentation.discardText"),
-      confirmLabel: t("presentation.discardButton"),
-      cancelLabel: t("presentation.keepEditing"),
-      danger: true,
-    }))
-  )
-    return;
+  if (!(await mayDiscard(dirty.value))) return;
   closeEdit();
 }
 function closeEdit(): void {

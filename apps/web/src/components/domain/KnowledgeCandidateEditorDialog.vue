@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { mayDiscard, useDraftBaseline } from "../../composables/useDraftGuard";
 import { useKnowledgeCandidates } from "../../composables/useKnowledgeCandidates";
 import { knowledgeKindLabels } from "../../utils/labels";
 import UiButton from "../ui/UiButton.vue";
@@ -16,6 +17,11 @@ const props = defineProps<{ projectRoot?: string }>();
 const { candidateEditor, candidateForm, candidateSaving, candidateError, closeCandidateEditor, saveCandidateEditor } =
   useKnowledgeCandidates();
 
+const changed = useDraftBaseline(
+  () => Boolean(candidateEditor.value),
+  () => candidateForm.value,
+);
+
 const kindOptions = Object.entries(knowledgeKindLabels).map(([value, label]) => ({
   value: value as keyof typeof knowledgeKindLabels,
   label,
@@ -25,6 +31,9 @@ const description = computed(() =>
     ? t("knowledge.sourceSessionTitle", { sessionTitle: candidateEditor.value.sessionTitle })
     : t("knowledge.candidatesProposedByTheAgent"),
 );
+async function requestClose(): Promise<void> {
+  if (!candidateSaving.value && (await mayDiscard(changed()))) closeCandidateEditor();
+}
 </script>
 
 <template>
@@ -34,7 +43,7 @@ const description = computed(() =>
     :description="description"
     size="lg"
     :busy="candidateSaving"
-    @close="closeCandidateEditor"
+    @close="requestClose"
   >
     <form
       id="knowledge-candidate-form"
@@ -59,7 +68,7 @@ const description = computed(() =>
       /></UiField>
     </form>
     <template #footer>
-      <UiButton :disabled="candidateSaving" @click="closeCandidateEditor">{{ t("common.cancel") }}</UiButton>
+      <UiButton :disabled="candidateSaving" @click="requestClose">{{ t("common.cancel") }}</UiButton>
       <UiButton variant="primary" type="submit" form="knowledge-candidate-form" :loading="candidateSaving">{{
         t("knowledge.acceptAndAddToKnowledge")
       }}</UiButton>

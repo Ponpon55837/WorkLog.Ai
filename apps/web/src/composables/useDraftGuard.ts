@@ -1,6 +1,32 @@
+import { watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, type RouteLocationNormalized } from "vue-router";
 import { confirmAction } from "./useConfirm";
 import { t } from "../i18n";
+
+/** True when there is nothing unsaved, or its user chose to give it up. */
+export async function mayDiscard(dirty: boolean): Promise<boolean> {
+  if (!dirty) return true;
+  return confirmAction({
+    title: t("presentation.discard"),
+    message: t("presentation.discardText"),
+    confirmLabel: t("presentation.discardButton"),
+    cancelLabel: t("presentation.keepEditing"),
+    danger: true,
+  });
+}
+
+/** Whether the draft differs from what it held when its editor opened. */
+export function useDraftBaseline(open: () => boolean, draft: () => unknown): () => boolean {
+  let opened = "";
+  watch(
+    open,
+    (value) => {
+      if (value) opened = JSON.stringify(draft());
+    },
+    { immediate: true },
+  );
+  return () => open() && JSON.stringify(draft()) !== opened;
+}
 
 /**
  * Asks before a navigation that would put another page or record in place of an unsaved draft. A change of address that
@@ -16,15 +42,9 @@ export function useDraftGuard(options: { dirty: () => boolean; discard: () => vo
   }
 
   async function mayLeave(): Promise<boolean> {
-    if (!options.dirty()) return true;
-    const confirmed = await confirmAction({
-      title: t("presentation.discard"),
-      message: t("presentation.discardText"),
-      confirmLabel: t("presentation.discardButton"),
-      cancelLabel: t("presentation.keepEditing"),
-      danger: true,
-    });
-    if (confirmed) options.discard();
+    const dirty = options.dirty();
+    const confirmed = await mayDiscard(dirty);
+    if (dirty && confirmed) options.discard();
     return confirmed;
   }
 

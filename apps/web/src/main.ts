@@ -7,12 +7,15 @@ import { z } from "zod";
 import App from "./App.vue";
 import { router } from "./router";
 import { usePreferencesStore } from "./stores/preferences";
+import { ignoreComposingKeys } from "./utils/composing-keys";
 import { gateHandoffRoute } from "./utils/port-handoff";
 import { localeReady } from "./i18n";
 import "@work-intelligence/ui-tokens/tokens.css";
 import "./styles/base.css";
 
 z.config({ jitless: true });
+
+ignoreComposingKeys();
 
 const pinia = createPinia();
 
