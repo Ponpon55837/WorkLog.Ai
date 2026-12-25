@@ -26,12 +26,19 @@ export function highlightSegments(text: string, query: string): HighlightSegment
     .filter((segment) => segment.text !== "");
 }
 
+/** Whether a cut at `index` would leave half of a character that takes two code units, such as an emoji. */
+function splitsPair(text: string, index: number): boolean {
+  return /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(text.slice(index - 1, index + 1));
+}
+
 /** One line around the first match, with ellipses where the text was cut. */
 export function matchExcerpt(text: string, terms: string[], before = 10, after = 56): string | undefined {
   const flat = text.replace(/\s+/g, " ").trim();
   const found = terms.length > 0 ? termPattern(terms).exec(flat) : null;
   if (!found) return undefined;
-  const start = Math.max(0, found.index - before);
-  const end = Math.min(flat.length, found.index + found[0].length + after);
+  let start = Math.max(0, found.index - before);
+  let end = Math.min(flat.length, found.index + found[0].length + after);
+  if (splitsPair(flat, start)) start -= 1;
+  if (splitsPair(flat, end)) end += 1;
   return `${start > 0 ? "…" : ""}${flat.slice(start, end)}${end < flat.length ? "…" : ""}`;
 }

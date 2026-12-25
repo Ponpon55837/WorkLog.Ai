@@ -2,6 +2,13 @@ import { describe, expect, it } from "vitest";
 import { highlightSegments, matchExcerpt, searchTerms } from "../../../apps/web/src/utils/highlight.js";
 
 describe("search highlighting", () => {
+  it("cuts no emoji in half at either end of an excerpt", () => {
+    const head = matchExcerpt("x😀abcdefgh needle", ["needle"])!;
+    expect(head).toBe("…😀abcdefgh needle");
+    const tail = matchExcerpt("needle abc😀 end", ["needle"], 10, 5)!;
+    expect(tail).toBe("needle abc😀…");
+  });
+
   it("ignores repeated and surrounding whitespace in the query", () => {
     expect(highlightSegments("fix parser", "  fix  parser fix ")).toEqual([
       { text: "fix", match: true },
