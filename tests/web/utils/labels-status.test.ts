@@ -4,10 +4,7 @@ import {
   changedFileSourceLabels,
   databaseBackupKindLabels,
   evidenceKindLabels,
-  graphEdgeKindLabels,
-  graphMetadataLabels,
   graphNodeKindLabels,
-  graphNodeKindOrder,
   insightKindLabels,
   knowledgeAuditActionLabels,
   knowledgeKindLabels,
@@ -97,10 +94,7 @@ describe("status and label maps", () => {
     expect(insightKindLabels.metadata).toBe("Metadata");
     expect(evidenceKindLabels.attached).toBe("Attached evidence");
     expect(knowledgeAuditActionLabels.restored).toBe(t("labels.restored"));
-    expect(graphNodeKindOrder).toEqual(["project", "session", "knowledge", "evidence", "file"]);
     expect(graphNodeKindLabels.file).toBe(t("labels.changedFiles"));
-    expect(graphEdgeKindLabels.session_link).toBe(t("labels.sessionLinks"));
-    expect(graphMetadataLabels.rootPath).toBe(t("labels.projectRoot"));
   });
 
   it("maps domain states to visuals and distinguishes missing from not-run verification", () => {
