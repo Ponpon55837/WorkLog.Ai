@@ -116,7 +116,7 @@ test("the result filter narrows the list, and previous and next move through wha
   await row(page, 3, tag).click();
   await expect(heading(page, 3, tag)).toBeVisible();
 
-  await page.getByRole("combobox", { name: "Verification" }).selectOption("failed");
+  await page.getByRole("combobox", { name: textIn("zh-TW", "common.verification") }).selectOption("failed");
   await expect(page).toHaveURL(/[?&]verification=failed/);
   await expect(page.getByTestId("session-row")).toHaveCount(2);
   await page.keyboard.press("Tab");
@@ -159,7 +159,7 @@ test("the page's actions stay where they are however long the list is", async ({
   const places = async () => {
     const search = page.getByRole("searchbox", { name: textIn("zh-TW", "sessions.searchWorkHistory") });
     const project = page.locator(".workbench__head .page-header__actions");
-    const result = page.getByRole("combobox", { name: "Verification" });
+    const result = page.getByRole("combobox", { name: textIn("zh-TW", "common.verification") });
     return Promise.all([search, project, result].map(async (target) => (await target.boundingBox())!.y));
   };
   await page.goto(`${url}&size=all`);
