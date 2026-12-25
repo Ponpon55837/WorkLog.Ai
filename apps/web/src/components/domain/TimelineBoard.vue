@@ -8,7 +8,7 @@ import { useProjectsStore } from "../../stores/projects";
 import { useGraphStore } from "../../stores/graph";
 import { useTimelineStore, type TimelineRange } from "../../stores/timeline";
 import { useTodayStore } from "../../stores/today";
-import { formatDate, formatTimeOfDay, localDate } from "../../utils/format";
+import { formatClock, formatDate, localDate } from "../../utils/format";
 import type { GraphTab } from "../../utils/graph-tabs";
 import { verificationStatus } from "../../utils/status";
 import {
@@ -198,7 +198,7 @@ onBeforeUnmount(() => timelineStore.setActive(false));
             <template v-if="entry.event"> · {{ knowledgeEventLabels[entry.event.kind] }}</template>
           </template>
           <template #side>
-            <time :datetime="entry.at" :title="formatDate(entry.at)">{{ formatTimeOfDay(entry.at) }}</time>
+            <time :datetime="entry.at" :title="formatDate(entry.at)">{{ formatClock(entry.at) }}</time>
           </template>
         </GraphRow>
       </template>

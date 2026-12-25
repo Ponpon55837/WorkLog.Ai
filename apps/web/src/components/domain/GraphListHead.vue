@@ -2,7 +2,6 @@
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
 import { PhFolder } from "@phosphor-icons/vue";
-import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useGraphStore } from "../../stores/graph";
 import { useProjectsStore } from "../../stores/projects";
 import type { GraphTab } from "../../utils/graph-tabs";
@@ -11,7 +10,6 @@ import PageToolbar from "../layout/PageToolbar.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiSegmentedControl from "../ui/UiSegmentedControl.vue";
-import GraphMoreMenu from "./GraphMoreMenu.vue";
 import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import { t } from "../../i18n";
 
@@ -23,8 +21,6 @@ const graphStore = useGraphStore();
 const { graphProjectId } = storeToRefs(graphStore);
 const projectsStore = useProjectsStore();
 const { initialDataFailed } = storeToRefs(projectsStore);
-
-const wide = useMediaQuery("(min-width: 768px)");
 
 const tabItems = [
   { value: "graph" as const, label: t("threads.tab") },
@@ -46,7 +42,6 @@ function retryProjectData(): void {
     <PageHeader>
       <template #actions>
         <ProjectFilterSelect v-model="projectChoice" :label="projectLabel" :icon="PhFolder" />
-        <GraphMoreMenu v-if="!wide" />
       </template>
     </PageHeader>
     <PageToolbar>
