@@ -348,6 +348,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 ## 系統狀態
 
+- 網頁把這些資料分在「管理」清單的系統狀態、Agent、偏好三節呈現（`/system-status?section=`）；這次改版沒有改端點、欄位或權限。
 - REST：GET `/api/system/status` 回傳程式版本與支援的 schema 版本；`database` 含目前資料庫路徑、檔案大小、可讀狀態與實際 schema 版本；`backups` 含備份可用狀態、最新自動備份、份數與總大小；`maintenance` 含最近一次維護結果與安全錯誤代碼；`userService` 唯讀回報目前使用者的登入服務管理器、安裝／執行／啟用狀態、服務設定路徑、資料庫、備份目錄與日誌路徑；`sseConnections` 是目前開啟的即時更新連線數；`sqlite` 是 `{ version, walResetFixed, fixedIn? }`，`version` 為執行環境 `SELECT sqlite_version()`，`walResetFixed` 為 false 代表該版本可能受 WAL-reset 資料庫損毀問題影響（修正於 3.51.3、3.50.7、3.44.6；Web 會顯示警告。官方 Node.js 24.24.0 以上都已修正，只有使用系統 SQLite 的 Node.js 可能出現）。 `agents.codex` 與 `agents.claudeCode` 顯示 MCP 註冊狀態（`registered`／`missing`／`unknown`）、skill 複本狀態及 hook 狀態；Codex TOML 無法解析時回報 `unknown`，不會修改設定檔；`mcp.restartRequired` 保留 A3 的重新連線判斷。
 - `desktop`（1.6.49 起）只在桌面 App 以子行程執行後端時出現，獨立執行（`pnpm start`、`work-intelligence start`）時沒有這個欄位：`{ managed: true, legacyService?: { running: "running"|"stopped"|"unknown", removeCommand?: string, fallbackRemoveCommand: string } }`。`legacyService` 由 App 透過私有的父子協定（`start` 訊息的選填 `desktop` 欄位，不使用環境變數）告知，代表舊的 pnpm bootstrap 登入服務也可能在使用同一份資料庫；Web 會顯示警告與移除指令。
 - POST `/api/desktop/open-agent-setup`（body `{}`，須 `application/json`）：在桌面模式只向 App 傳送 `{ "type": "open-agent-setup" }`，請它開啟 App 視窗的「Agent」分頁，回 202 `{ "ok": true }`；不會寫入任何 Agent 設定。每秒最多傳送一次，較密集的呼叫同樣回 202 但不再傳送。非桌面模式回 404 `not_found`。Host／Origin 檢查與其他路由相同。
