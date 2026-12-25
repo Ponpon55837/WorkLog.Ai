@@ -187,7 +187,7 @@ App 無法安全地改寫其中某個項目。按「預覽變更」會在「因�
 
 ### Agent 卡片說 plugin 已停止提供
 
-舊的 Claude Code 或 Codex plugin 還是啟用狀態。照卡片寫的指令移除它（在終端機執行，因為 plugin 只能用 Agent 自己的命令列移除），回到「Agent」分頁按「預覽變更」與「套用變更」。App 的設定已經存在時只要移除 plugin。步驟見 [plugin 指南](plugins.md#已停止提供)。只是停用 plugin、或設定檔裡還留著舊的 hook 信任紀錄，不會出現這則說明。
+舊的 Claude Code 或 Codex plugin 還是啟用狀態。照卡片寫的指令移除它（在終端機執行，因為 plugin 只能用 Agent 自己的命令列移除），回到「Agent」分頁按一次「預覽變更」，照預覽的內容套用。Claude Code 說找不到這個 plugin 時，改執行卡片寫的 `claude plugin disable …`。步驟見 [plugin 指南](plugins.md#已停止提供)。只是停用 plugin、或設定檔裡還留著舊的 hook 信任紀錄，不會出現這則說明。
 
 ### Claude Code 找不到 App 寫的設定
 

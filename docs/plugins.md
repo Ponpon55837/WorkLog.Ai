@@ -10,7 +10,10 @@ Work Intelligence 已停止提供 Claude Code 與 Codex 的 plugin，1.8.0 起�
 
 1. 打開桌面 App 的「Agent」分頁。啟用 plugin 的 Agent，卡片會寫出移除指令；指令裡 `@` 後面的名稱來自你的設定檔。
 2. 在終端機執行那個指令（plugin 只能用 Agent 自己的命令列移除）。一般的形式是 `claude plugin uninstall work-intelligence@worklog-ai` 或 `codex plugin remove work-intelligence@worklog-ai`；裝了不只一個時，卡片會一行列一個。
-3. 回到分頁按「預覽變更」，再按「套用變更」。App 的設定原本就在時，不必重做。
+   - Claude Code 說找不到這個 plugin 時（設定檔啟用了它，但沒有安裝紀錄），改執行卡片寫的 `claude plugin disable …`。
+   - plugin 裝在自訂資料夾（`CLAUDE_CONFIG_DIR` 或 `CODEX_HOME`）時，要在設了同一個變數的終端機執行，否則 Agent 的命令列看不到它。
+   - 名稱含有不能直接貼到終端機的字元時，卡片不給指令；打開卡片寫的設定檔，把它停用。
+3. 回到分頁按一次「預覽變更」，照預覽的內容套用。移除前只靠 plugin 提供的項目（例如保存提醒），這時才會寫入。
 4. 用 Codex 時，在 Codex 執行 `/hooks` 信任一次。
 
 > **給開發者與命令列使用者**：`pnpm check` 會列出同樣的指令；沒有桌面 App 時，移除後在 checkout 執行 `pnpm setup:agents`。
