@@ -666,11 +666,15 @@ function searchTermOf(path) {
   }
 }
 
+/** How long the sweep may go without moving a walk before the wait for its indexes gives up. */
+const SWEEP_STALL_MS = 120_000;
+
 function countDirty(path, { isProjectionCurrent, SEARCH }) {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     return {
       search: isProjectionCurrent(db, SEARCH) ? 0 : 1,
+      walks: JSON.stringify(db.prepare("SELECT name, position FROM projection_walks ORDER BY name").all()),
       relatedWork: db.prepare("SELECT count(*) AS n FROM related_work_dirty").get().n,
       relatedSession: db.prepare("SELECT session_id AS id FROM related_work_dirty LIMIT 1").get()?.id,
     };
@@ -757,9 +761,14 @@ async function runDesktop(source, workspace, term) {
     };
     const dirtyAtReady = countDirty(databasePath, projection);
     // A search before the sweep has built the index answers nothing: the wait for it is part of the whole wait.
-    const buildBy = performance.now() + 600_000;
-    while (countDirty(databasePath, projection).search !== 0) {
-      if (performance.now() > buildBy) throw new Error("The sweep did not build the search index in ten minutes.");
+    // A build takes time in proportion to the records, so only one that stands still is a fault, whatever the tier.
+    let moved = { walks: "", at: performance.now() };
+    for (;;) {
+      const { search, walks } = countDirty(databasePath, projection);
+      if (search === 0) break;
+      if (walks !== moved.walks) moved = { walks, at: performance.now() };
+      if (performance.now() - moved.at > SWEEP_STALL_MS)
+        throw new Error(`The sweep built no more of its indexes for ${SWEEP_STALL_MS / 1000} s.`);
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     const searchPath = `/api/search?q=${encodeURIComponent(term)}`;
