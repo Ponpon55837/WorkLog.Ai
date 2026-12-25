@@ -474,9 +474,16 @@ function seedKnowledgePages(targetStore, project) {
     for (const { id } of database.prepare("SELECT id FROM knowledge_pages WHERE project_id = ?").all(project.id)) {
       sectionsCheckedAtSave(databasePath, String(id));
     }
+    // Every section cites this Session, so naming it in each section's marks leaves every section to check, without
+    // writing a row of the shared seed.
     database
-      .prepare("UPDATE knowledge_pages SET sourced_through = ? WHERE project_id = ?")
-      .run("2025-09-01T00:00:00.000Z", project.id);
+      .prepare(
+        `UPDATE knowledge_pages SET source_marks_json =
+           (SELECT json_group_array(json_object('k', json_extract(value, '$.k'), 'stale', json_array(?)))
+            FROM json_each(source_marks_json))
+         WHERE project_id = ?`,
+      )
+      .run(source.id, project.id);
   } finally {
     database.close();
   }

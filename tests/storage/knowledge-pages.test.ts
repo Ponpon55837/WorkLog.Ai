@@ -1188,6 +1188,9 @@ describe("Knowledge pages", () => {
         }
         return focused.reviewToken;
       };
+      // A read that shows every section: what a write from it rewrites counts as checked.
+      const wholeToken = () =>
+        fullContext(store.getKnowledgePageContext({ projectRoot, slug: "architecture" })).reviewToken;
       const sectionUpdate = (key: string, change: SectionChange, reviewToken = currentToken()) =>
         store.saveKnowledgePage({ projectRoot, slug: "architecture", idempotencyKey: key, ...change, reviewToken });
       const page = () => {
@@ -1210,6 +1213,7 @@ describe("Knowledge pages", () => {
         rawPage,
         versionCount,
         currentToken,
+        wholeToken,
         sectionUpdate,
         page,
         headings,
@@ -1494,24 +1498,30 @@ describe("Knowledge pages", () => {
 
     describe("source review", () => {
       it("keeps an untouched section's review reasons while a replaced section's clear", () => {
-        const { a, b, sectionUpdate, touch, reviewHeadings } = sectionPage();
+        const { a, b, sectionUpdate, wholeToken, touch, reviewHeadings } = sectionPage();
         touch(a, "touch-a");
         touch(b, "touch-b");
         expect(reviewHeadings()).toEqual(["Feeding", "Hive layout", "Winter care"]);
 
-        sectionUpdate("review-replace", {
-          upsertSections: [{ heading: "Winter care", content: "Wrap the hive in frost.", sourceSessionIds: [b] }],
-        });
+        sectionUpdate(
+          "review-replace",
+          { upsertSections: [{ heading: "Winter care", content: "Wrap the hive in frost.", sourceSessionIds: [b] }] },
+          wholeToken(),
+        );
         expect(reviewHeadings()).toEqual(["Feeding", "Hive layout"]);
       });
 
       it("clears the reasons of a section added by a section update", () => {
-        const { a, sectionUpdate, touch, reviewHeadings } = sectionPage();
+        const { a, sectionUpdate, wholeToken, touch, reviewHeadings } = sectionPage();
         touch(a, "touch-a");
-        sectionUpdate("review-add", {
-          upsertSections: [{ heading: "Pests", content: "Check for mites.", sourceSessionIds: [a] }],
-          removeHeadings: ["Winter care"],
-        });
+        sectionUpdate(
+          "review-add",
+          {
+            upsertSections: [{ heading: "Pests", content: "Check for mites.", sourceSessionIds: [a] }],
+            removeHeadings: ["Winter care"],
+          },
+          wholeToken(),
+        );
         expect(reviewHeadings()).toEqual(["Feeding", "Hive layout"]);
       });
 
@@ -1531,7 +1541,7 @@ describe("Knowledge pages", () => {
       });
 
       it("keeps a page of unknown source state unknown for untouched sections only", () => {
-        const { db, b, sectionUpdate, rawPage, page } = sectionPage();
+        const { db, b, sectionUpdate, wholeToken, rawPage, page } = sectionPage();
         db.prepare("UPDATE knowledge_pages SET sourced_through = NULL, covered_through_completed_at = NULL").run();
         expect(page().reviewSections?.map((section) => section.sources[0]!.reasons)).toEqual([
           ["source_state_unknown"],
@@ -1539,9 +1549,11 @@ describe("Knowledge pages", () => {
           ["source_state_unknown"],
         ]);
 
-        sectionUpdate("unknown-baseline", {
-          upsertSections: [{ heading: "Winter care", content: "Wrap the hive in frost.", sourceSessionIds: [b] }],
-        });
+        sectionUpdate(
+          "unknown-baseline",
+          { upsertSections: [{ heading: "Winter care", content: "Wrap the hive in frost.", sourceSessionIds: [b] }] },
+          wholeToken(),
+        );
         expect(page().reviewSections?.map((section) => section.heading)).toEqual(["Hive layout", "Feeding"]);
         const stored = JSON.parse(rawPage().sections_json) as Array<Record<string, unknown>>;
         expect(stored.map((section) => section.sourcedThrough)).toEqual([null, undefined, null]);
@@ -1549,7 +1561,7 @@ describe("Knowledge pages", () => {
       });
 
       it("clears every stored baseline with a later full save", () => {
-        const { store, projectRoot, a, sectionUpdate, touch, currentToken, rawPage, reviewHeadings } = sectionPage();
+        const { store, projectRoot, a, sectionUpdate, touch, wholeToken, rawPage, reviewHeadings } = sectionPage();
         touch(a, "touch-a");
         sectionUpdate("stamp", { removeHeadings: ["Winter care"] });
         expect(rawPage().sections_json).toContain("sourcedThrough");
@@ -1559,7 +1571,7 @@ describe("Knowledge pages", () => {
           slug: "architecture",
           idempotencyKey: "clean-save",
           sections: [{ heading: "Hive layout", content: "Rewritten.", sourceSessionIds: [a] }],
-          reviewToken: currentToken(),
+          reviewToken: wholeToken(),
         });
         expect(rawPage().sections_json).not.toContain("sourcedThrough");
         expect(reviewHeadings()).toEqual([]);

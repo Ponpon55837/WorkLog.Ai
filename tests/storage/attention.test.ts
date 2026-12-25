@@ -352,6 +352,52 @@ describe("attention aggregate", () => {
   });
 });
 
+describe("a kind whose comparison read fails", () => {
+  // The list reads what a stored choice is compared by, then what the page's revisions are made of: either can fail.
+  it.each([
+    ["the facts of a hidden reminder", "knowledgeFacts", true],
+    ["the revisions of the page", "knowledgeStates", false],
+  ] as const)("leaves the list and is reported as failed when it cannot read %s", (_, broken, hidden) => {
+    const { store, project } = setup();
+    const item = {
+      id: "fictional-knowledge",
+      projectId: project.id,
+      title: "Fictional knowledge",
+      updatedAt: "2026-09-07T12:00:00.000Z",
+    };
+    const db = store["db"];
+    if (hidden)
+      db.prepare(
+        `INSERT INTO attention_preferences (id, project_id, kind, source_id, source_revision, state, revision, updated_at)
+         VALUES ('p', ?, 'knowledge', ?, '2:fictional', 'hidden', 1, ?)`,
+      ).run(project.id, item.id, item.updatedAt);
+    const read = () => new Map();
+    const service = new AttentionService(db, {
+      checkProjectById: () => ({ allowed: true, projectStatus: "tracked", canonicalRoot: "/fictional" }),
+      refreshRequests: () => {},
+      pages: () => ({ items: [], total: 0, examined: 0, factsOf: () => new Map(), revisionsOf: () => new Map() }),
+      knowledgeInDoubt: () => ({ items: [item as never], available: 1, unchecked: 0 }),
+      knowledgeInDoubtOf: () => undefined,
+      knowledgeInDoubtByKey: () => [],
+      knowledgeFacts: read,
+      knowledgeStates: read,
+      [broken]: () => {
+        throw new Error("private SQL body secret");
+      },
+    });
+
+    const result = service.list({ kind: "knowledge" });
+
+    expect(result).toMatchObject({
+      outcome: "attention",
+      items: [],
+      total: null,
+      groups: [{ kind: "knowledge", state: "failed", total: null }],
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
+  });
+});
+
 describe("attention display preferences", () => {
   it("names a decision's Session outside its target, which the revision a hidden reminder is kept by covers", () => {
     const { store, project, finalize } = setup();

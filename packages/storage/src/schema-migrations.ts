@@ -27,7 +27,7 @@ import {
 } from "./outstanding-item-membership.js";
 import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowledge-own-session.js";
 import { clearDerived } from "./projector/derived-tables.js";
-import { landSourceMarks } from "./knowledge-page-source-marks.js";
+import { landSourceMarks } from "./knowledge-page-source-landing.js";
 import { withoutTableTriggers } from "./table-triggers.js";
 
 /** What an upgrade is given beyond the database: the owner's readings of stored texts that denote no instant. */
@@ -2896,7 +2896,7 @@ const MIGRATIONS: SchemaMigration[] = [
   {
     version: 78,
     name: "attention-seen-records",
-    // Each page section is landed by the released rules (`knowledge-page-source-marks.ts`), so that nothing a page names
+    // Each page section is landed by the released rules (`knowledge-page-source-landing.ts`), so that nothing a page names
     // changes. The marks are local state written with the triggers off: they move no data revision or queue.
     sql: "ALTER TABLE knowledge_pages ADD COLUMN source_marks_json TEXT;",
     after: (db) => {
