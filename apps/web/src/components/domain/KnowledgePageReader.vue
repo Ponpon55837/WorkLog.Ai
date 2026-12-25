@@ -18,12 +18,11 @@ import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
 import { useSessionsStore } from "../../stores/sessions";
-import { errorMessage, formatDate, formatRelative } from "../../utils/format";
+import { errorMessage } from "../../utils/format";
 import { pageTextBlocks } from "../../utils/knowledge-page-text";
 import { knowledgePageReviewReasonLabels, knowledgePageStatusVisual } from "../../utils/status";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiButton from "../ui/UiButton.vue";
-import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
@@ -47,17 +46,13 @@ const props = defineProps<{
   /** The list is out of sight, so the toolbar offers the way back. */
   backable?: boolean;
 }>();
-const emit = defineEmits<{ previous: []; next: []; back: []; edit: [] }>();
-
-const authorLabels = { agent: "Agent", web: t("knowledge.editedByHand") } as const;
+const emit = defineEmits<{ previous: []; next: []; back: []; edit: []; history: [] }>();
 
 const pagesStore = useKnowledgePagesStore();
 const {
   openPage,
   sectionTarget,
   versions,
-  versionsLoading,
-  versionsError,
   sources,
   shownVersionId,
   shownVersion,
@@ -67,9 +62,6 @@ const {
   previousVersion,
   previousVersionLoading,
   comparing,
-  hasOlderVersions,
-  olderVersionsLoading,
-  olderVersionsError,
 } = storeToRefs(pagesStore);
 const sessionsStore = useSessionsStore();
 const { showToast } = useToast();
@@ -78,7 +70,6 @@ const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 const requesting = ref(false);
 const deleting = ref(false);
 const root = useTemplateRef<HTMLElement>("root");
-const historyFold = useTemplateRef<InstanceType<typeof UiDisclosure>>("historyFold");
 
 const project = computed(() => props.projects.find((item) => item.id === openPage.value?.projectId));
 const deletable = computed(() => Boolean(openPage.value && !isDefaultKnowledgePageSlug(openPage.value.slug)));
@@ -164,16 +155,8 @@ async function deletePage(): Promise<void> {
   }
 }
 
-function revealHistory(): void {
-  const details = historyFold.value?.$el as HTMLDetailsElement | undefined;
-  if (!details) return;
-  details.open = true;
-  details.scrollIntoView({ block: "nearest" });
-  details.querySelector("summary")?.focus({ preventScroll: true });
-}
-
 function onMenu(value: "history" | "delete"): void {
-  if (value === "history") revealHistory();
+  if (value === "history") emit("history");
   else void deletePage();
 }
 
@@ -333,45 +316,6 @@ defineExpose({ openAt });
         @open="openSource"
       />
     </section>
-
-    <UiDisclosure
-      ref="historyFold"
-      class="page-reader__history"
-      :icon="PhClockCounterClockwise"
-      :title="t('knowledge.versionHistory')"
-      :count="versionsLoading || hasOlderVersions ? undefined : versions.length"
-    >
-      <UiSkeleton v-if="versionsLoading" variant="text" :count="3" />
-      <UiFlash v-else-if="versionsError" tone="danger">{{ versionsError }}</UiFlash>
-      <ol v-else class="page-reader__versions">
-        <li v-for="version in versions" :key="version.id">
-          <button
-            type="button"
-            class="page-reader__version"
-            :aria-current="
-              (shownVersionId ?? undefined) === version.id || (!viewingOlder && version.version === openPage?.version)
-                ? 'true'
-                : undefined
-            "
-            @click="pagesStore.showVersion(version.id)"
-          >
-            <strong>{{ t("knowledge.version", { version: version.version }) }}</strong>
-            <span>{{ authorLabels[version.author] }}</span>
-            <time :datetime="version.createdAt" :title="formatDate(version.createdAt)">{{
-              formatRelative(version.createdAt)
-            }}</time>
-          </button>
-        </li>
-      </ol>
-      <UiFlash v-if="olderVersionsError" tone="danger">{{ olderVersionsError }}</UiFlash>
-      <UiButton
-        v-if="hasOlderVersions && !versionsLoading"
-        size="sm"
-        :loading="olderVersionsLoading"
-        @click="pagesStore.loadOlderVersions()"
-        >{{ t("knowledge.loadOlderVersions") }}</UiButton
-      >
-    </UiDisclosure>
   </article>
 </template>
 
@@ -402,7 +346,7 @@ defineExpose({ openAt });
 }
 
 .page-reader__title {
-  font-size: var(--text-xl);
+  font-size: var(--text-2xl);
   font-weight: 600;
   line-height: 1.4;
   overflow-wrap: anywhere;
@@ -423,11 +367,10 @@ defineExpose({ openAt });
 
 .page-reader__section {
   padding-block: var(--space-3);
-  border-bottom: 1px solid var(--border-muted);
 }
 
 .page-reader__section h3 {
-  font-size: var(--text-md);
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
@@ -465,46 +408,5 @@ defineExpose({ openAt });
 .page-reader__insufficient {
   color: var(--fg-muted);
   font-style: italic;
-}
-
-.page-reader__history {
-  margin-top: var(--space-4);
-}
-
-.page-reader__versions {
-  display: grid;
-  gap: var(--space-1);
-  margin: var(--space-2) 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.page-reader__version {
-  display: flex;
-  width: 100%;
-  gap: var(--space-3);
-  align-items: baseline;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border-muted);
-  border-radius: var(--radius);
-  background: none;
-  color: var(--fg);
-  font: inherit;
-  font-size: var(--text-sm);
-  text-align: start;
-  cursor: pointer;
-}
-
-.page-reader__version[aria-current="true"] {
-  border-color: var(--accent);
-}
-
-.page-reader__version span,
-.page-reader__version time {
-  color: var(--fg-muted);
-}
-
-.page-reader__version time {
-  margin-inline-start: auto;
 }
 </style>

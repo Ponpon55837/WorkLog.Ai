@@ -49,14 +49,24 @@ const shownIds = computed(() => (showAll.value ? props.sessionIds : props.sessio
 </template>
 
 <style scoped>
+/* Citations read as lines under their section, not as a card. */
 .page-sources {
   margin-top: var(--space-2);
+  border: 0;
+}
+
+.page-sources :deep(summary) {
+  padding-inline: 0;
+  border-bottom: 0;
+  background: none;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
 }
 
 .page-sources__list {
   display: grid;
   margin: 0;
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-1) 0;
   list-style: none;
 }
 

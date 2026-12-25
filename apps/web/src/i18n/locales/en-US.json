@@ -512,7 +512,6 @@
     "overlapList": "Similar records",
     "overlapRecordGone": "a record that no longer exists",
     "overlapSimilarity": "similarity {score}",
-    "proposed": "Proposed {value}",
     "rationale": "Rationale: {rationale}",
     "recordsFromSessionsThatReported": "Records from Sessions that reported it still holds or no longer holds after applying it, or confirmed here by hand",
     "references": "References",
@@ -777,7 +776,11 @@
     "pendingContent": "Item to confirm",
     "pendingActions": "Actions for this item",
     "proposedLabel": "Proposed",
-    "nothingAgentProcessed": "Nothing processed by the Agent"
+    "nothingAgentProcessed": "Nothing processed by the Agent",
+    "decisionSource": "The work this decision came from",
+    "candidateWillBeSaved": "Saved as this if accepted",
+    "candidateScope": "Where it applies",
+    "candidateOrigin": "Organized from this work"
   },
   "labels": {
     "agent": "Agent",

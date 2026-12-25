@@ -12,6 +12,7 @@ import UiSelect from "../ui/UiSelect.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import AgentHandoffNotice from "./AgentHandoffNotice.vue";
 import KnowledgePageEditorDialog from "./KnowledgePageEditorDialog.vue";
+import KnowledgePageHistory from "./KnowledgePageHistory.vue";
 import KnowledgePageReader from "./KnowledgePageReader.vue";
 import KnowledgePageRequestDialog from "./KnowledgePageRequestDialog.vue";
 import {
@@ -62,6 +63,7 @@ const {
 });
 
 const reader = useTemplateRef<InstanceType<typeof KnowledgePageReader>>("reader");
+const history = useTemplateRef<InstanceType<typeof KnowledgePageHistory>>("history");
 const requestDialogOpen = ref(false);
 const editorOpen = ref(false);
 const requesting = ref(false);
@@ -223,6 +225,7 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
         :editing="editorOpen"
         :backable="!wide"
         @edit="editorOpen = true"
+        @history="history?.reveal()"
         @previous="step(-1)"
         @next="step(1)"
         @back="backToList"
@@ -274,6 +277,7 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
           {{ section.heading }}
         </button>
       </nav>
+      <KnowledgePageHistory ref="history" />
     </template>
   </Workbench>
 
@@ -378,5 +382,10 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
   font-size: var(--text-sm);
   text-align: start;
   cursor: pointer;
+}
+
+.pages__rows :deep(.ui-box-row__leading) {
+  flex: 0 0 20px;
+  justify-content: center;
 }
 </style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, watch, useTemplateRef } from "vue";
 import { storeToRefs } from "pinia";
 import { PhBookOpen, PhCircleDashed, PhDotOutline, PhMagnifyingGlass, PhWarning, PhX } from "@phosphor-icons/vue";
 import {
@@ -18,6 +18,7 @@ import UiPagination from "../ui/UiPagination.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
+import KnowledgeRecordAside from "./KnowledgeRecordAside.vue";
 import KnowledgeReader from "./KnowledgeReader.vue";
 import { useKnowledgeRecordAction } from "../../composables/useKnowledgeRecordAction";
 import { useListReload } from "../../composables/useListReload";
@@ -27,7 +28,6 @@ import { useToast } from "../../composables/useToast";
 import { useKnowledgeStore } from "../../stores/knowledge";
 import { useKnowledgeKindCountsStore } from "../../stores/knowledge-kind-counts";
 import { useProjectsStore } from "../../stores/projects";
-import { formatDate, formatRelative } from "../../utils/format";
 import { knowledgeKindLabels, knowledgeStatusLabels } from "../../utils/labels";
 import { stalenessUncheckedCount } from "../../utils/knowledge-trust";
 import { knowledgeTrustVisual } from "../../utils/status";
@@ -115,6 +115,7 @@ const {
 });
 
 /** A record outside the loaded page is served by the history read of the same id. */
+const aside = useTemplateRef<InstanceType<typeof KnowledgeRecordAside>>("aside");
 const shown = computed(() => {
   const id = shownId.value;
   if (!id) return undefined;
@@ -394,24 +395,14 @@ onBeforeUnmount(() => {
         @previous="step(-1)"
         @next="step(1)"
         @back="backToList"
+        @reveal="aside?.reveal($event)"
       />
       <UiSkeleton v-else-if="shownId" variant="text" :count="6" />
       <UiEmptyState v-else :icon="PhBookOpen" :title="t('knowledge.chooseARecord')" />
     </template>
 
     <template v-if="shown" #side>
-      <dl class="entries__facts">
-        <dt>{{ t("common.project") }}</dt>
-        <dd>{{ shown.projectName ?? shown.projectId }}</dd>
-        <dt>{{ t("common.kind") }}</dt>
-        <dd>{{ knowledgeKindLabels[shown.kind] }}</dd>
-        <dt>{{ t("knowledge.updatedLabel") }}</dt>
-        <dd>
-          <time :datetime="shown.updatedAt" :title="formatDate(shown.updatedAt)">{{
-            formatRelative(shown.updatedAt)
-          }}</time>
-        </dd>
-      </dl>
+      <KnowledgeRecordAside ref="aside" :item="shown" />
     </template>
   </Workbench>
 </template>
@@ -473,20 +464,8 @@ onBeforeUnmount(() => {
   color: var(--attention);
 }
 
-.entries__facts {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-}
-
-.entries__facts dt {
-  margin-top: var(--space-3);
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
-.entries__facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
+.entries__rows :deep(.ui-box-row__leading) {
+  flex: 0 0 20px;
+  justify-content: center;
 }
 </style>

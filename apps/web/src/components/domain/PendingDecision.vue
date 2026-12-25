@@ -1,40 +1,32 @@
 <script setup lang="ts">
-import { PhArrowSquareOut } from "@phosphor-icons/vue";
+import { PhArrowSquareOut, PhSealQuestion } from "@phosphor-icons/vue";
 import type { SessionDecisionRecord } from "@work-intelligence/core";
-import { formatDate, formatRelative } from "../../utils/format";
 import UiButton from "../ui/UiButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import AgentReviewVerdict from "./AgentReviewVerdict.vue";
 import { t } from "../../i18n";
 
-defineProps<{ decision: SessionDecisionRecord; projectName: string; reviewed?: boolean }>();
+defineProps<{ decision: SessionDecisionRecord; reviewed?: boolean }>();
 const emit = defineEmits<{ source: [] }>();
 </script>
 
 <template>
   <div class="pending-record">
-    <div class="pending-record__labels">
-      <UiLabel tone="attention">{{ t("knowledge.agentAutonomousDecisions") }}</UiLabel>
-      <UiLabel v-if="decision.retiredAt" tone="neutral" data-testid="agent-decision-retired">{{
-        t("knowledge.decisionNoLongerInSummary")
-      }}</UiLabel>
-    </div>
-    <h2 class="pending-record__title">{{ decision.text }}</h2>
-    <p class="pending-record__meta">
-      {{ projectName }}
-      <template v-if="decision.sessionCompletedAt">
-        ·
-        <time :datetime="decision.sessionCompletedAt" :title="formatDate(decision.sessionCompletedAt)">{{
-          formatRelative(decision.sessionCompletedAt)
-        }}</time>
-      </template>
+    <p class="pending-record__kicker">
+      <PhSealQuestion :size="18" aria-hidden="true" />{{ t("knowledge.pendingDecisionsGroup") }}
     </p>
+    <h2 class="pending-record__title">{{ decision.text }}</h2>
+    <p class="pending-record__lead">{{ t("knowledge.agentAutonomousDecisions") }}</p>
+    <UiLabel v-if="decision.retiredAt" tone="neutral" data-testid="agent-decision-retired">{{
+      t("knowledge.decisionNoLongerInSummary")
+    }}</UiLabel>
     <AgentReviewVerdict
       v-if="reviewed"
       :verdict="decision.reviewStatus === 'pending' ? 'confirmed' : decision.reviewStatus"
       :reason="decision.reviewReason"
       :reviewed-at="decision.reviewedAt"
     />
+    <h3>{{ t("knowledge.decisionSource") }}</h3>
     <UiButton
       class="pending-record__source"
       size="sm"
@@ -53,24 +45,32 @@ const emit = defineEmits<{ source: [] }>();
   gap: var(--space-3);
 }
 
-.pending-record__labels {
+.pending-record__kicker {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.pending-record h3 {
+  margin-top: var(--space-4);
+  font-size: var(--text-lg);
+  font-weight: 600;
 }
 
 .pending-record__title {
-  font-size: var(--text-xl);
+  font-size: var(--text-2xl);
   font-weight: 600;
   line-height: 1.4;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.pending-record__meta {
+.pending-record__lead {
   margin: 0;
   color: var(--fg-muted);
-  font-size: var(--text-sm);
 }
 
 /* A long Session title wraps inside the button instead of widening the column. */

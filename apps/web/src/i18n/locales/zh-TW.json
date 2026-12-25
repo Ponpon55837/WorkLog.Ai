@@ -512,7 +512,6 @@
     "overlapList": "相似紀錄",
     "overlapRecordGone": "已不存在的紀錄",
     "overlapSimilarity": "相似度 {score}",
-    "proposed": "提出於 {value}",
     "rationale": "依據：{rationale}",
     "recordsFromSessionsThatReported": "Session 套用後回報仍有效、回報已不成立，或在這裡手動確認的紀錄",
     "references": "參考資料",
@@ -777,7 +776,11 @@
     "pendingContent": "待確認內容",
     "pendingActions": "這一筆的操作",
     "proposedLabel": "提出",
-    "nothingAgentProcessed": "沒有 Agent 處理過的項目"
+    "nothingAgentProcessed": "沒有 Agent 處理過的項目",
+    "decisionSource": "這個決策來自哪次工作",
+    "candidateWillBeSaved": "採納後會存成",
+    "candidateScope": "放在哪裡用",
+    "candidateOrigin": "從哪次工作整理出來"
   },
   "labels": {
     "agent": "Agent",
