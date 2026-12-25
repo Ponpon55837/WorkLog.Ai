@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  chmodSync,
   closeSync,
   existsSync,
   fsyncSync,
@@ -149,14 +150,28 @@ function renameWithRetry(from: string, to: string): void {
   }
 }
 
+function modeOf(path: string): number | undefined {
+  try {
+    return lstatSync(path).mode & 0o777;
+  } catch (error) {
+    if (JSON_OBJECT(error) && error.code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
 /**
+ * A file that exists keeps the permissions it has now; `mode` is for one that does not.
+ *
  * Narrows the check-to-rename window but cannot close it: neither POSIX nor Windows offers a compare-and-swap rename
  * (ADR-14).
  */
 export function writeAtomically(path: string, bytes: Buffer, mode: number, expectedFingerprint?: string): void {
   const temporaryPath = `${path}.work-intelligence.tmp-${randomUUID()}`;
   try {
-    writeSyncedFile(temporaryPath, bytes, mode);
+    const currentMode = modeOf(path);
+    writeSyncedFile(temporaryPath, bytes, currentMode ?? mode);
+    // The umask trims the mode a file is created with.
+    if (currentMode !== undefined) chmodSync(temporaryPath, currentMode);
     if (expectedFingerprint !== undefined && fingerprintOf(readCurrent(path)) !== expectedFingerprint) {
       throw new FingerprintMismatchError(path);
     }
