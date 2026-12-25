@@ -5,7 +5,7 @@ import { JSON_OBJECT, fingerprintOf, readCurrent, removeAtomically, sha256, writ
 import { getClaudeHookSpecs, getClaudeMcpSpec, getCodexHookSpecs } from "./hook-specs.js";
 import { blocksRemoval, equalValue, getPathValue, removeJsonSpec, serializeJson } from "./json-config.js";
 import { lossyRewriteOf } from "./lossless.js";
-import { parseManifest } from "./manifest.js";
+import { parseManifest, recordedClaudeMcpPath } from "./manifest.js";
 import { normalizePlanOptions, targetPath } from "./paths.js";
 import {
   CODEX_SERVER_PATH,
@@ -49,6 +49,7 @@ function ownedEntriesFor(
     repositoryRoot: homeDirectory,
     codexHomeDirectory: current.manifest.codexHomeDirectory ?? before.manifest.codexHomeDirectory,
     claudeConfigDirectory: current.manifest.claudeConfigDirectory ?? before.manifest.claudeConfigDirectory,
+    claudeMcpPath: recordedClaudeMcpPath(current.manifest.components.length ? current : before, homeDirectory),
   });
   const onThisFile = (entry: ManagedEntry): boolean =>
     comparable(targetPath(entry.id, options)) === comparable(item.path);

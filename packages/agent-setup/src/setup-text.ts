@@ -21,6 +21,7 @@ interface Params {
   adoptRequiresLauncher: void;
   missingBuild: { relativePath: string };
   directoriesChanged: void;
+  claudeMcpMoved: { from: string; to: string };
   claudeMcpLabel: void;
   codexMcpLabel: void;
   agentJsonLabel: void;
@@ -229,6 +230,12 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
       "安裝時使用的 CODEX_HOME 或 CLAUDE_CONFIG_DIR 已變更；請先用原設定解除安裝，避免操作到其他設定目錄。",
     "en-US": () =>
       "CODEX_HOME or CLAUDE_CONFIG_DIR has changed since the install; uninstall with the original settings first, so that another configuration directory is not touched.",
+  },
+  claudeMcpMoved: {
+    "zh-TW": ({ from, to }) =>
+      `之前的設定把 Claude Code 的 MCP 寫在 ${from}，Claude Code 現在讀的是 ${to}。請先移除設定（桌面 App 的「移除 Agent 設定」或 pnpm setup:agents --uninstall），再設定一次。`,
+    "en-US": ({ from, to }) =>
+      `The earlier setup wrote the Claude Code MCP entry to ${from}, and Claude Code now reads ${to}. Remove the setup first (“Remove Agent setup” in the desktop App, or pnpm setup:agents --uninstall), then set it up again.`,
   },
   claudeMcpLabel: { "zh-TW": () => "Claude MCP 註冊", "en-US": () => "Claude MCP registration" },
   codexMcpLabel: { "zh-TW": () => "Codex MCP 註冊", "en-US": () => "Codex MCP registration" },

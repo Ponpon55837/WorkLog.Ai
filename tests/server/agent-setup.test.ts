@@ -878,7 +878,8 @@ describe("Agent setup", () => {
     expect(existsSync(fixture.paths.codexLegacySkill)).toBe(false);
     expect(existsSync(join(claudeConfigDirectory, "settings.json"))).toBe(true);
     expect(existsSync(join(claudeConfigDirectory, "skills", "work-intelligence", "SKILL.md"))).toBe(true);
-    expect(existsSync(fixture.paths.claudeJson)).toBe(true);
+    expect(existsSync(join(claudeConfigDirectory, ".claude.json"))).toBe(true);
+    expect(existsSync(fixture.paths.claudeJson)).toBe(false);
     expect(existsSync(join(fixture.options.homeDirectory, ".codex"))).toBe(false);
     expect(existsSync(join(fixture.options.homeDirectory, ".claude"))).toBe(false);
     expect(

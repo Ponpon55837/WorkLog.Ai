@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   applyAgentSetupPlan,
+  claudeLocation,
   createAgentSetupPlan,
   isPlanCurrent,
   keptUnits,
@@ -115,13 +116,12 @@ export function defaultAgentSetupDependencies(
 ): AgentSetupCliDependencies {
   const homeDirectory = homedir();
   const codexHomeDirectory = process.env.CODEX_HOME?.trim();
-  const claudeConfigDirectory = process.env.CLAUDE_CONFIG_DIR?.trim();
   return {
     homeDirectory,
     repositoryRoot: REPOSITORY_ROOT,
     language: processLanguage(),
     ...(codexHomeDirectory ? { codexHomeDirectory } : {}),
-    ...(claudeConfigDirectory ? { claudeConfigDirectory } : {}),
+    ...claudeLocation(process.env),
     print,
     ...(confirm ? { confirm } : {}),
   };

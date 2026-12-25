@@ -24,6 +24,8 @@ export interface AgentCardView {
   readonly checkoutDisplay?: string;
   readonly checkoutMissing: boolean;
   readonly detected: boolean;
+  /** The Claude Code card only: the folder the App reads and writes for it. */
+  readonly claudeFolder?: { readonly display: string; readonly fromEnvironment: boolean };
   readonly adoptable: boolean;
   readonly notAdoptableReason?: string;
   /** The names of the units behind a conflict on this card. */
