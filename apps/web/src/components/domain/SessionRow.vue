@@ -19,6 +19,7 @@ import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiHighlightedText from "../ui/UiHighlightedText.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import StatusLabel from "./StatusLabel.vue";
+import { agentClientName } from "../../utils/agent-reads";
 import { t } from "../../i18n";
 
 const props = withDefaults(
@@ -105,7 +106,9 @@ function fieldLabel(field: MatchedField): string {
         ></template>
       </template>
       <template v-else-if="aside">
-        <template v-if="aside === 'agent' && session.agentClient"> · {{ session.agentClient }}</template>
+        <template v-if="aside === 'agent' && session.agentClient">
+          · {{ agentClientName(session.agentClient) }}</template
+        >
         <template v-if="aside === 'agent' && took"> · {{ took }}</template>
         <template v-if="aside === 'agent'"> · {{ t("common.files", { value: session.changedFiles.length }) }}</template>
       </template>
