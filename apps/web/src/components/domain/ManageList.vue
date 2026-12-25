@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
-import { PhWarning } from "@phosphor-icons/vue";
+import { PhPlus, PhWarning } from "@phosphor-icons/vue";
 import type { ProjectListRecord } from "@work-intelligence/core";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiGroupLabel from "../ui/UiGroupLabel.vue";
+import UiIconButton from "../ui/UiIconButton.vue";
 import { formatDate, formatDayTime } from "../../utils/format";
 import { manageEntries, type ManageSection } from "../../utils/manage";
 import { trackingStatus } from "../../utils/status";
@@ -18,7 +19,7 @@ const props = defineProps<{
   section: ManageSection;
   selectedProjectId: string;
 }>();
-const emit = defineEmits<{ pick: [projectId: string] }>();
+const emit = defineEmits<{ pick: [projectId: string]; add: [] }>();
 
 const policyDismissed = ref(readDismissed());
 /** The project row the keyboard was last on; the list is one tab stop, at that row. */
@@ -68,6 +69,10 @@ function dismissPolicy(): void {
     <UiFlash v-if="!policyDismissed" class="manage-list__policy" tone="accent" dismissible @dismiss="dismissPolicy">
       {{ t("manage.policy") }}
     </UiFlash>
+    <div class="manage-list__projects">
+      <h3>{{ t("common.project") }}</h3>
+      <UiIconButton :icon="PhPlus" class="manage-list__add" :label="t('common.addProject')" @click="emit('add')" />
+    </div>
     <ul v-if="projects.length > 0" class="manage-list__rows" :aria-label="t('projects.projectList')" @keydown="moveRow">
       <li v-for="project in projects" :key="project.id">
         <UiBoxRow
@@ -143,6 +148,23 @@ function dismissPolicy(): void {
 
 .manage-list__policy :deep(.ui-flash__icon) {
   display: none;
+}
+
+.manage-list__projects {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-4);
+}
+
+.manage-list__projects h3 {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.manage-list__add {
+  margin-left: auto;
 }
 
 .manage-list__warning {

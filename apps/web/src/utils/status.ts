@@ -145,7 +145,7 @@ export function agentMcpRegistrationVisual(state: AgentMcpRegistrationState): St
   if (state === "direct") return visual("attention", PhClock, "status.directRegistration");
   if (state === "other") return visual("attention", PhWarningCircle, "status.registeredOther");
   if (state === "unknown") return visual("attention", PhWarningCircle, "status.cannotConfirm");
-  return visual("attention", PhCircleDashed, "status.unregistered");
+  return visual("attention", PhCircleDashed, "status.notRegistered");
 }
 
 export const agentSkillCopyStatus: Record<AgentSkillCopyState, StatusVisual> = {

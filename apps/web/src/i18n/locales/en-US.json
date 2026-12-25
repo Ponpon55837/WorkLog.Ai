@@ -1868,6 +1868,7 @@
     "agentSeenButNoConnectionRecord": "Agent connected before, but no connection record is visible here",
     "noReconnectNeeded": "No reconnect needed",
     "notInstalled": "Not installed",
+    "notRegistered": "Not registered",
     "notSupported": "Not supported",
     "paused": "Paused",
     "possiblyStale": "Possibly stale",

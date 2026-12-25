@@ -1,13 +1,13 @@
 import {
   PhArchive,
-  PhClockCounterClockwise,
   PhDownloadSimple,
   PhEye,
   PhGauge,
   PhPulse,
-  PhRobot,
-  PhScan,
+  PhPlugs,
+  PhPuzzlePiece,
   PhSlidersHorizontal,
+  PhTrash,
 } from "@phosphor-icons/vue";
 import type { LocationQuery, RouteLocationRaw } from "vue-router";
 import type { IconComponent } from "../components/ui/types";
@@ -44,7 +44,7 @@ export const manageEntries: readonly ManageEntry[] = [
     group: "data",
     title: "projects.metadataBackfill",
     sub: "manage.backfillSub",
-    icon: PhScan,
+    icon: PhPuzzlePiece,
     to: { name: "projects", params: { tab: "backfill" } },
   },
   {
@@ -60,7 +60,7 @@ export const manageEntries: readonly ManageEntry[] = [
     group: "data",
     title: "projects.deletionHistory",
     sub: "manage.deletionSub",
-    icon: PhClockCounterClockwise,
+    icon: PhTrash,
     to: { name: "projects", params: { tab: "deletion-audit" } },
   },
   { key: "usage", group: "system", title: "nav.usage", sub: "manage.usageSub", icon: PhGauge, to: { name: "usage" } },
@@ -77,7 +77,7 @@ export const manageEntries: readonly ManageEntry[] = [
     group: "system",
     title: "systemStatus.agentConnections",
     sub: "manage.agentsSub",
-    icon: PhRobot,
+    icon: PhPlugs,
     to: { name: "system-status", query: { section: "agents" } },
   },
   {

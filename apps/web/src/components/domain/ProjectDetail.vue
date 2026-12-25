@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
-import { PhArchive, PhFolder, PhGitBranch, PhGitCommit, PhScan, PhTrash } from "@phosphor-icons/vue";
+import { PhArchive, PhFolder, PhGitBranch, PhGitCommit, PhPuzzlePiece, PhTrash } from "@phosphor-icons/vue";
 import type { ProjectListRecord, ProjectStatus } from "@work-intelligence/core";
 import ManagePage from "../layout/ManagePage.vue";
 import UiButton from "../ui/UiButton.vue";
@@ -130,7 +130,7 @@ async function changeStatus(status: ProjectStatus): Promise<void> {
       <h2>{{ t("manage.dataGroup") }}</h2>
       <p class="project-detail__links">
         <RouterLink :to="{ name: 'projects', params: { tab: 'backfill' }, query: { project: project.id } }">
-          <PhScan :size="16" aria-hidden="true" /> {{ t("projects.metadataBackfill") }}
+          <PhPuzzlePiece :size="16" aria-hidden="true" /> {{ t("projects.metadataBackfill") }}
         </RouterLink>
         <RouterLink :to="{ name: 'projects', params: { tab: 'backup' } }">
           <PhArchive :size="16" aria-hidden="true" /> {{ t("projects.dataBackup") }}

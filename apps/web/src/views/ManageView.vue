@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useRoute } from "vue-router";
 import { storeToRefs } from "pinia";
-import { PhCaretDown, PhCaretLeft, PhCaretUp, PhPlus } from "@phosphor-icons/vue";
+import { PhCaretDown, PhCaretLeft, PhCaretUp } from "@phosphor-icons/vue";
 import Workbench from "../components/layout/Workbench.vue";
 import PageHeader from "../components/layout/PageHeader.vue";
 import PageToolbar from "../components/layout/PageToolbar.vue";
@@ -169,10 +169,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       </button>
       <PageHeader v-if="!wide" :title="t('nav.manage')" />
       <h2 v-else class="manage__title">{{ t("nav.manage") }}</h2>
-      <div class="manage__projects">
-        <h3>{{ t("common.project") }}</h3>
-        <UiIconButton :icon="PhPlus" class="manage__add" :label="t('common.addProject')" @click="addOpen = true" />
-      </div>
     </template>
     <DeletionNotice v-if="!wide && !reading" />
     <ManageList
@@ -181,6 +177,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       :section="section"
       :selected-project-id="selectedProjectId"
       @pick="pickProject"
+      @add="addOpen = true"
     />
     <template #reader>
       <div ref="reader" class="manage__pane">
@@ -231,23 +228,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 .manage__title {
   font-size: var(--text-xl);
   font-weight: 700;
-}
-
-.manage__projects {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-}
-
-.manage__projects h3 {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.manage__add {
-  margin-left: auto;
 }
 
 .manage__spacer {
