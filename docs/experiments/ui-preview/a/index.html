@@ -2,8 +2,8 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<title>重塑預覽 A 工作台</title>
-<meta name="claude:search" content="工作記錄與知識庫介面重塑的方向 A「工作台」，左邊清單、右邊常駐閱讀區，可以實際點選與處理。頁面裡的專案、工作與知識全是虛構資料。">
+<title>工作台預覽</title>
+<meta name="claude:search" content="工作記錄與知識庫「工作台」介面的可操作預覽，包含今天、歷程、知識、關聯、報告與管理。頁面裡的專案、工作、知識與數字全是虛構資料。">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -313,6 +313,181 @@ textarea { display: block; width: 100%; min-height: 128px; padding: var(--s12); 
 }
 @media (pointer: coarse) { :root { --control: 44px; --action: 48px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+</style>
+<style>
+/* ═══ 第二輪：其餘頁面（報告、關聯、管理、歷程與知識的補齊、首次使用）═══
+   只新增樣式，不改上面的變數與骨架。顏色一律用既有變數。 */
+:root { --heat: 10px; --node: 48px; --chart: 128px; }
+
+/* 清單裡只給朗讀用的文字以清單為界，不撐高整頁 */
+.list-body { position: relative; }
+
+/* 清單上方的控制列 */
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8); margin-top: var(--s8); }
+.ctl .pick { flex: 1 1 96px; }
+.ctl .push-end, .group .push-end { margin-left: auto; }
+.group .push-end { order: 9; font-size: var(--t13); }
+.seg { display: flex; flex: 1 1 auto; gap: var(--s2); padding: var(--s2); border-radius: var(--r-row); background: var(--bg-raised); }
+.seg button { flex: 1 1 auto; min-height: var(--control); padding: 0 var(--s8); border: 0; border-radius: var(--r-control); background: transparent; color: var(--fg-muted); white-space: nowrap; }
+.seg button:hover { background: var(--hover); color: var(--fg); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: var(--w-medium); }
+.reader .seg { display: inline-flex; flex: 0 1 auto; }
+.list-head > .seg { margin-top: var(--s8); }
+.filters { flex-wrap: wrap; gap: var(--s8); }
+.filters .pick { flex: 1 1 96px; }
+.find input, .field input, .field select, .inline-date input { width: 100%; min-height: var(--action); padding: 0 var(--s12); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--bg-raised); }
+.find { display: block; flex: 1 1 100%; }
+.find input { min-height: var(--control); }
+.find input::placeholder, .field input::placeholder { color: var(--fg-muted); opacity: 1; }
+.inline-date { display: grid; flex: 1 1 0; min-width: 0; gap: var(--s2); font-size: var(--t13); color: var(--fg-muted); }
+.inline-date input { min-height: var(--control); color: var(--fg); padding: 0 var(--s8); }
+.chip { display: inline-flex; align-items: center; gap: var(--s4); min-height: var(--control); padding: 0 var(--s4) 0 var(--s8); border: 0; border-radius: var(--r-control); background: var(--accent-soft); font-size: var(--t13); }
+.chip svg { width: 16px; height: 16px; }
+.check { display: flex; align-items: center; gap: var(--s12); min-height: var(--control); }
+input[type="checkbox"] { flex: none; width: 16px; height: 16px; accent-color: var(--accent); }
+label.row { cursor: pointer; }
+label.row:has(:checked) { background: var(--accent-soft); }
+label.row input { justify-self: center; }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: var(--s8); margin-top: var(--s16); padding: 0 var(--s8); font-size: var(--t13); color: var(--fg-muted); }
+.pager > span { display: flex; align-items: center; }
+.pager .pick { flex: 0 0 112px; }
+
+/* 不完整、失敗的提示：靠近它說的數字或清單 */
+.caution { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--s8); margin-top: var(--s12); color: var(--fg-muted); }
+.caution > svg { color: var(--warn); }
+.caution.bad-one > svg { color: var(--bad); }
+.caution .actions { margin-top: var(--s8); }
+.list-body .caution { padding: 0 var(--s8); }
+
+/* 閱讀區共用 */
+.btn.danger { border-color: var(--bad); color: var(--bad); }
+.btn.danger:hover { background: var(--hover); }
+.lines { display: grid; }
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s12); min-height: 56px; padding: var(--s8) 0; }
+.line > svg { width: 16px; height: 16px; margin: 0 var(--s2); color: var(--fg-muted); }
+.line > svg.warn { color: var(--warn); }
+.line > svg.bad { color: var(--bad); }
+.line > .main { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.line > .main small { display: block; font-size: var(--t13); color: var(--fg-muted); }
+.line .btn { min-height: var(--control); padding: 0 var(--s12); }
+.line .btn.plain { padding: 0 var(--s8); }
+.line.off .main { color: var(--fg-muted); text-decoration: line-through; }
+a.line-link { border-radius: var(--r-control); }
+a.line-link:hover { text-decoration: underline; text-underline-offset: var(--s4); }
+.folds { margin-top: var(--s32); }
+.folds details + details { margin-top: var(--s4); }
+.folds .inside, .fold-in { padding: 0 0 var(--s16) var(--s32); }
+.kv { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: var(--s8) var(--s16); }
+.kv dt { color: var(--fg-muted); }
+.kv dd { overflow-wrap: anywhere; }
+/* 段落底下的來源比段落標題輕 */
+[data-fold^="src-"] summary { min-height: var(--control); font-size: var(--t13); font-weight: var(--w-normal); color: var(--fg-muted); }
+[data-fold^="src-"] summary svg { width: 16px; height: 16px; }
+[data-fold^="src-"] summary .num { margin-left: 0; font-size: inherit; }
+.menu { position: relative; }
+.menu summary { min-height: var(--control); margin: 0; font-size: var(--t14); font-weight: var(--w-medium); color: var(--fg-muted); }
+.menu[open] summary svg { rotate: none; }
+.menu summary svg { width: 16px; height: 16px; }
+.menu > div { position: absolute; z-index: 3; right: 0; top: calc(100% + var(--s4)); display: grid; min-width: 208px; padding: var(--s4); border-radius: var(--r-card); background: var(--bg-raised); outline: 1px solid var(--thread); }
+.actions .menu > div { right: auto; left: 0; }
+.menu button, .menu a { display: flex; align-items: center; min-height: var(--action); padding: 0 var(--s12); border: 0; border-radius: var(--r-control); background: transparent; text-align: left; white-space: nowrap; }
+.menu button:hover, .menu a:hover { background: var(--hover); }
+.menu .apart { margin-top: var(--s16); color: var(--bad); }
+.count-at { padding: 0 var(--s8); font-size: var(--t13); color: var(--fg-muted); }
+.command { display: flex; align-items: center; gap: var(--s12); margin-top: var(--s12); padding: var(--s8) var(--s8) var(--s8) var(--s16); border-radius: var(--r-row); background: var(--bg-base); }
+.command code { flex: 1; min-width: 0; }
+.command .btn { min-height: var(--control); padding: 0 var(--s12); }
+.field { display: grid; gap: var(--s4); margin-top: var(--s16); }
+.field > span { font-weight: var(--w-medium); }
+.field > small { font-size: var(--t13); color: var(--fg-muted); }
+.field select { appearance: none; padding-right: var(--s32); }
+.field .pick select { min-height: var(--action); }
+.field textarea { min-height: 96px; }
+.preview { max-height: 400px; overflow: auto; margin-top: var(--s16); padding: var(--s16); border-radius: var(--r-row); background: var(--bg-base); font: var(--t14)/var(--lh-read) var(--font); white-space: pre-wrap; overflow-wrap: anywhere; }
+.danger-zone { margin-top: var(--s64) !important; padding-top: var(--s24); border-top: 1px solid var(--thread); }
+.diff p { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--s8); padding: var(--s4) var(--s8); line-height: var(--lh-read); font-size: var(--t16); }
+.diff del { text-decoration: none; color: var(--fg-muted); }
+.diff p:has(ins) { background: var(--accent-soft); border-radius: var(--r-control); }
+.diff ins { text-decoration: none; }
+
+/* 數字與圖：只有失敗帶色，其餘靠形狀與明暗分辨 */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: var(--s24) var(--s16); }
+.stats b { display: block; font-size: var(--t24); font-weight: var(--w-medium); line-height: var(--lh-title); }
+.stats small { display: block; font-size: var(--t13); color: var(--fg-muted); }
+.split { display: flex; gap: var(--s2); height: 12px; margin-bottom: var(--s12); }
+.split i, .key i { border-radius: var(--s2); }
+.v-passed { background: var(--fg-muted); }
+.v-partial { background: repeating-linear-gradient(135deg, var(--fg-muted) 0 2px, transparent 2px 4px); }
+.v-failed { background: var(--bad); }
+.v-not_run { border: 1px solid var(--fg-muted); }
+.key { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s16); color: var(--fg-muted); font-size: var(--t13); }
+.key span { display: inline-flex; align-items: center; gap: var(--s8); }
+.key i { width: 12px; height: 12px; }
+.key svg { width: 16px; height: 16px; }
+.bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--s2); }
+.bars > * { display: grid; grid-template-rows: var(--chart) 24px; min-width: 0; padding: 0; border: 0; border-radius: var(--r-control); background: transparent; color: var(--fg-muted); font-size: var(--t13); text-align: center; }
+.bars > button:hover { background: var(--hover); }
+.bars > [aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.bars .stack { display: flex; flex-direction: column-reverse; align-items: center; gap: var(--s2); padding-top: var(--s4); }
+.bars .stack i { width: min(24px, 70%); border-radius: var(--s2); }
+.bars .lab { overflow: visible; white-space: nowrap; line-height: 24px; justify-self: center; width: 0; display: grid; justify-content: center; }
+.marks { min-height: 20px; }
+.marks svg { width: 16px; height: 16px; margin: 0 auto; }
+.meter { height: 4px; margin-top: var(--s4); border-radius: var(--s2); background: var(--bg-raised); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--fg-muted); }
+.heat { overflow-x: auto; padding: var(--s2) 0 var(--s8); }
+.heat > div { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, var(--heat)); grid-auto-columns: var(--heat); gap: var(--s2); width: max-content; }
+.heat button { padding: 0; border: 0; border-radius: var(--s2); background: var(--bg-raised); }
+.heat [data-n="1"] { background: color-mix(in srgb, var(--fg-muted) 40%, var(--bg-raised)); }
+.heat [data-n="2"] { background: color-mix(in srgb, var(--fg-muted) 70%, var(--bg-raised)); }
+.heat [data-n="3"] { background: var(--fg); }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: var(--s8) var(--s12) var(--s8) 0; text-align: left; font-weight: var(--w-normal); }
+th { font-size: var(--t13); color: var(--fg-muted); }
+td + td, th + th { text-align: right; font-variant-numeric: tabular-nums; padding-right: 0; }
+.scroll-x { overflow-x: auto; }
+
+/* 關聯圖：左到右長出去，不繞圈 */
+.gmap { position: relative; display: none; margin-top: var(--s24); }
+.gmap > svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--line); stroke-width: 1; }
+.gmap .inferred { stroke-dasharray: 4 4; }
+.gnode { position: absolute; width: 28%; height: var(--node); display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; gap: var(--s8); padding: 0 var(--s8); border-radius: var(--r-row); background: var(--bg-raised); font-size: var(--t13); line-height: var(--lh-title); }
+.gnode svg { width: 16px; height: 16px; color: var(--fg-muted); }
+.gnode span { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+a.gnode:hover { outline: 1px solid var(--line); }
+.gnode.center { background: var(--accent-soft); font-weight: var(--w-medium); }
+.key.with-map { display: none; }
+@container reader (min-width: 620px) { .gmap { display: block; } .key.with-map { display: flex; } .gmap-narrow { display: none; } }
+
+/* 工作裡的架構圖 */
+.dia { overflow: auto; margin-top: var(--s12); border-radius: var(--r-row); background: var(--bg-base); }
+.dia svg { width: auto; height: auto; max-width: none; margin: 0 auto; stroke: var(--line); }
+.dia.fit svg { width: 100%; }
+.dia rect { fill: var(--bg-raised); stroke: none; }
+.dia g[aria-pressed="true"] rect { fill: var(--accent-soft); stroke: var(--accent); }
+.dia g.dim, .dia path.dim { opacity: .3; }
+.dia text { fill: var(--fg); stroke: none; font: 14px var(--font); text-anchor: middle; dominant-baseline: central; }
+.dia g { cursor: pointer; }
+@media (max-width: 767px) {
+  .kv { grid-template-columns: 104px minmax(0, 1fr); }
+  .folds .inside, .fold-in { padding-left: 0; }
+  .menu > div { max-width: calc(100vw - var(--s32)); }
+}
+
+/* 鍵盤第一個停點；清單與閱讀區之間調寬 */
+.skip { position: fixed; z-index: 6; top: var(--s8); left: var(--s8); background: var(--bg-raised); }
+.skip:not(:focus) { width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
+.grip { grid-area: list; justify-self: end; z-index: 2; width: 8px; cursor: col-resize; touch-action: none; transition: background-color var(--d-button) var(--ease); }
+.grip:hover, .grip:focus-visible { background: var(--thread); outline-offset: 0; }
+.is-full .grip { display: none; }
+@media (max-width: 767px) { .grip { display: none; } }
+
+/* 標題、說明與下一塊之間的距離 */
+.doc h1 + .ctl, .doc h1 + .find, .doc h1 + .kicker + .ctl { margin-top: var(--s16); }
+.doc .lead + .kv { margin-top: var(--s24); }
+.doc .find + .pick, .doc .ctl + .lines, .doc .pick + .lines { margin-top: var(--s12); }
+.doc .pager { padding-inline: 0; }
+.doc .ctl + .bars, .doc .caution + .lines, .doc .lead + .lines, .doc .lead + .check { margin-top: var(--s16); }
 </style>
 </head>
 <body>
@@ -979,6 +1154,999 @@ addEventListener("hashchange", () => {
 });
 matchMedia("(min-width: 768px)").addEventListener("change", () => render());
 showWeek();
+render();
+</script>
+<script>
+/* ═══ 第二輪：其餘頁面 ═══
+   只新增，不改上一段。接合方式：
+   · 清單加進 LISTS，閱讀區加進 READERS，網址沿用 #畫面-項目
+   · find、renderList、renderReader 包一層再呼叫原本的
+   · 按鈕寫 data-do="動作:參數"，動作都在 DO；下拉寫 data-set，文字框寫 data-text，值存在 st
+   · 要填表或確認的事在閱讀區裡換成一張表（TASKS），不跳對話框；Esc 取消 */
+"use strict";
+
+// ── 補充的虛構資料 ───────────────────────────────────────────────────
+const X = {
+  // 每次工作在原資料之外的紀錄
+  work: {
+    s1: { branch: "feature/login-code", commits: ["3f9c2ab 登入改用驗證碼", "a71e004 移除密碼欄位"], redacted: 1, diagram: true,
+      evidence: [["測試", "單元測試 84 項通過", "npm test"], ["畫面", "三種信箱收到驗證碼的截圖", "shots/mail-3.png"], ["指令", "資料庫升級試跑", "migrate --dry-run"]],
+      gone: ["簡訊當作備用管道"], verifyLog: [["今天 13:10", "驗證通過 → 部分驗證", "補記：iPhone 還沒試"]] },
+    s5: { branch: "feature/cart-merge", commits: ["9be1170 登入時合併購物車"], evidence: [["測試", "兩個分頁同時操作：失敗", "npm test cart"], ["紀錄", "重複加入的操作順序", "logs/cart-merge.txt"]] },
+    s9: { branch: "main", commits: ["c0d18e2 忽略規則支援萬用字元"], evidence: [["測試", "120 條規則比對通過", "npm test ignore"]] },
+  },
+  voided: { id: "s11", project: "shop", title: "登入頁改版（重複記錄）", at: "2026-12-22T15:02", minutes: 20, agent: "Codex", verify: "not_run", summary: "和另一筆工作記了同一件事。", done: [], decisions: [], checks: [], gaps: [], files: ["src/auth/login-page.tsx"], filesTotal: 1, next: [], knowledge: [], related: ["s1"], noSections: true },
+  // 未結項：每次結案時留下、還沒做的事
+  open: [
+    ["o1", "cli", "補上 Windows 路徑過長的測試", "s9", "2026-12-19"], ["o2", "shop", "在 iPhone 上試自動帶入", "s1", "2026-12-25"],
+    ["o3", "shop", "解決兩個分頁重複加一次", "s5", "2026-12-24"], ["o4", "shop", "決定用哪一家金流", "s8", "2026-12-23"],
+    ["o5", "cal", "把時區對照表放進說明文件", "s7", "2026-12-24"], ["o6", "cal", "觸控時的拖曳範圍再放大", "s10", "2026-12-18"],
+    ["o7", "cli", "忽略規則的錯誤訊息加上行號", "s9", "2026-12-19"], ["o8", "cli", "接續失敗時提示要不要重傳", "s2", "2026-12-25"],
+    ["o9", "shop", "運費區塊在窄螢幕換行", "s4", "2026-12-24"], ["o10", "shop", "量一次行動網路的載入時間", "s4", "2026-12-24"],
+    ["o11", "cal", "刪掉舊的展開函式", "s3", "2026-12-25", "done", "使用者標記完成"], ["o12", "shop", "替信件範本加上預覽頁", "s6", "2026-12-24", "not_needed", "範本已合併成一份，直接看信件即可", "agent"],
+  ].map(([id, project, title, session, date, status = "pending", reason = "", by = ""]) => ({ id, project, title, session, date, status, reason, by })),
+  // Agent 已經替你看過的
+  reviews: [
+    { id: "v1", project: "shop", what: "決策", title: "運費改成畫面出來後才算", verdict: "確認", why: "和量測結果一致，之後兩次工作都沿用。", session: "s4" },
+    { id: "v2", project: "cal", what: "知識", title: "匯入時預設世界標準時間", verdict: "封存", why: "已經改成請使用者選時區，這條不再成立。", session: "s7", by: "k6" },
+    { id: "v3", project: "cli", what: "候選", title: "每次啟動都重新掃描整個資料夾", verdict: "不採納", why: "只發生過一次，不足以當成規則。", session: "s2" },
+  ],
+  know: {
+    k1: { tags: ["登入", "信件"], used: [["s6", "有用"]] },
+    k2: { tags: ["效能"], convention: true, used: [["s4", "有用"]] },
+    k3: { tags: ["購物車"], used: [["s4", "有用"], ["s5", "不成立"]], old: "購物車內容只在瀏覽器裡，清除資料就會消失。" },
+    k4: { tags: ["庫存"], unchecked: true, used: [["s8", "有用"]], old: "庫存從倉儲系統每十分鐘同步一次。" },
+    k5: { tags: ["時區"], convention: true, used: [["s7", "有用"]] },
+  },
+  archived: { id: "k20", project: "cal", kind: "事實", title: "匯入時預設世界標準時間", body: "沒有時區的事件一律當成世界標準時間。", applies: ["src/import/**"], status: "archived", confirms: 0, refutes: 2, sources: ["s7"], updated: "2026-12-24" },
+  page: { p1: { used: 92 }, p2: { fresh: "12 月 24 日之後又有 1 次工作改了結帳" }, p3: { doubt: "有 1 個來源工作的結論後來改過" }, p4: {} },
+  pageOld: "顧客可以用信箱加密碼登入，也可以改用驗證碼。",
+  events: [["2026-12-25", "k1", "new"], ["2026-12-25", "k5", "new"], ["2026-12-25", "k7", "new"], ["2026-12-24", "k2", "new"], ["2026-12-24", "k3", "refuted"], ["2026-12-24", "k6", "new"], ["2026-12-24", "k20", "replaced"], ["2026-12-19", "k8", "new"], ["2026-12-10", "k4", "confirmed"], ["2026-12-03", "k2", "confirmed"]],
+  // 常改的檔案：[路徑, 專案, 近期工作, 更早的次數, 更早沒通過的次數]
+  hot: [
+    ["src/cart/store.ts", "shop", ["s5", "s4"], 9, 3], ["src/checkout/page.tsx", "shop", ["s4"], 8, 0], ["src/recurrence/expand.ts", "cal", ["s3"], 7, 1],
+    ["src/auth/login-page.tsx", "shop", ["s1"], 5, 0], ["src/sync/resume.ts", "cli", ["s2"], 5, 1], ["src/import/ics.ts", "cal", ["s7"], 4, 0], ["src/ignore/match.ts", "cli", ["s9"], 3, 0], ["src/cart/merge.ts", "shop", ["s5"], 1, 0],
+  ],
+  oldTitles: ["調整欄位名稱", "補上空白時的說明", "修正重複讀取", "整理型別", "拆出共用函式", "處理斷線重試", "改善錯誤訊息", "減少不必要的重算", "第一版"],
+  projects: {
+    shop: { root: "/Users/demo/bay-books", state: "on", note: "線上書店", last: "今天 11:52", repo: "https://git.example.com/bay-books", git: "/Users/demo/bay-books", sessions: 128, gaps: 3 },
+    cal: { root: "/Users/demo/lark-calendar", state: "on", note: "團隊行事曆", last: "今天 09:40", repo: "", git: "/Users/demo/lark-calendar", sessions: 74, gaps: 0 },
+    cli: { root: "/Users/demo/tide-cli", state: "paused", note: "檔案同步工具", last: "今天 10:18", repo: "https://git.example.com/tide-cli", git: "", sessions: 61, gaps: 5, missing: true },
+  },
+  backups: [["b1", "今天 03:00", "42.1 MB", "自動"], ["b2", "昨天 03:00", "41.8 MB", "自動"], ["b3", "12 月 20 日 16:22", "40.9 MB", "手動"]],
+  reads: [["今天 13:42", "Claude", "shop", "找相關工作", 38, 6.2, "s1"], ["今天 11:05", "Codex", "cli", "讀單筆工作", 12, 3.1, "s9"], ["今天 09:02", "Claude", "cal", "讀單筆工作", 14, 4.4, "s7"], ["昨天 17:58", "Claude", "shop", "找相關工作", 41, 7.0, "s4"], ["昨天 14:20", "Codex", "shop", "讀知識頁", 9, 2.2, "s6"], ["昨天 11:11", "Codex", "cal", "找相關工作", 35, 5.8, "s10"]],
+  usage: { 7: { main: "210 萬", turns: 214, talks: 7, tools: "1,380", own: 7, read: "3,840 萬", write: "290 萬", days: [15, 28, 47, 10, 34, 52, 24] }, 30: { main: "870 萬", turns: 902, talks: 31, tools: "5,960", own: 6, read: "1.6 億", write: "1,210 萬", days: [20, 34, 18, 5, 2, 60, 65, 38, 29, 8, 3, 36, 40, 70, 33, 21, 6, 4, 27, 60, 39, 30, 12, 15, 28, 47, 10, 34, 52, 24] } },
+  // 本週整理好的報告
+  synth: {
+    title: "登入和結帳完成了，購物車合併先不上線", at: "今天 13:05",
+    summary: "書店的登入改用信箱驗證碼，結帳頁不再等運費。購物車合併在兩個分頁同時操作時會重複加一次，測試沒過，這版先不上線。行事曆修好換季差一小時的問題。",
+    blocks: [
+      { id: "x1", title: "已經可以用的", text: "驗證碼登入、結帳頁先顯示金額、重複事件換季不再偏移、同步中斷後接續。", from: ["s1", "s4", "s3", "s2"] },
+      { id: "x2", title: "還不能放心的", text: "購物車合併測試失敗。驗證碼登入還沒在 iPhone 實機上試過。", from: ["s5", "s1"] },
+      { id: "x3", title: "決定了什麼", text: "重複規則以當地時間為準。認不得的時區請使用者選，不猜。", from: ["s3", "s7"] },
+      { id: "x4", title: "接下來", text: "解決兩個分頁重複加一次，再決定用哪一家金流。", from: ["s5", "s8"] },
+    ],
+  },
+  diagram: {
+    groups: ["畫面", "服務", "資料"],
+    nodes: [["n1", "登入頁", 0, 90, 60], ["n2", "輸入驗證碼", 0, 90, 180], ["n3", "產生驗證碼", 1, 300, 60], ["n4", "核對驗證碼", 1, 300, 180], ["n5", "寄信", 1, 510, 60], ["n6", "驗證碼資料表", 2, 510, 180]],
+    edges: [["n1", "n3"], ["n3", "n5"], ["n3", "n6"], ["n2", "n4"], ["n4", "n6"]],
+    paths: { "索取驗證碼": ["n1", "n3", "n5", "n6"], "核對驗證碼": ["n2", "n4", "n6"] },
+    source: { n1: "src/auth/login-page.tsx", n2: "src/auth/login-page.tsx", n3: "src/auth/code.ts", n4: "src/auth/code.ts", n5: "src/mail/templates/code.html", n6: "db/migrations/031_login_codes.sql" },
+  },
+};
+// 沒有附上內容的日子也要有專案與驗證結果，圖表的數字才對得起來。用日期算出固定的虛構值
+const mix = (text) => [...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 100;
+const unitCache = {};
+function unitsOn(date) {
+  if (unitCache[date]) return unitCache[date];
+  const ago = daysAgo(date), known = sessionsOn(date);
+  const total = ago < 0 || ago > 400 ? 0 : ago < DATA.daily.length ? countOn(date) : Math.max(0, Math.floor(mix(date) / 18) - ([0, 6].includes(new Date(toMs(date)).getUTCDay()) ? 4 : 0));
+  const rest = Array.from({ length: Math.max(0, total - known.length) }, (_, i) => {
+    const a = mix(date + "p" + i), b = mix(i + "v" + date);
+    return { project: a < 50 ? "shop" : a < 78 ? "cal" : "cli", verify: b < 72 ? "passed" : b < 85 ? "partial" : b < 92 ? "failed" : "not_run" };
+  });
+  return (unitCache[date] = [...known, ...rest]);
+}
+
+// ── 這一段自己的狀態 ─────────────────────────────────────────────────
+const st = {
+  task: null, folds: new Set(), picked: new Set(), picking: false, page: {}, size: {}, asks: {}, voids: { s11: { why: "重複記錄", at: "12 月 22 日" } }, gone: new Set(),
+  agent: "", from: "", to: "", withVoid: false, moreFilters: false, todoStatus: "pending", todoHow: "",
+  kind: "", kstate: "", convention: "", pageState: "", snoozed: [], homeKind: "", homeFilter: false,
+  period: "week", anchor: TODAY, repFrom: "2026-12-14", repTo: TODAY, repSide: "agent", top: [], hidden: [], edited: {}, evKind: "", evText: "",
+  nodeText: "", nodeKind: "", shown: "12", limit: "500", inferred: false, graphSet: false, pathTo: "", span: 30, timeView: "chart", older: false,
+  hotText: "", hotBy: "file", hotSpan: "90", hotAll: false, links: {}, wrong: new Set(), dia: { zoom: 100, node: "", group: "", path: "" },
+  useDays: "7", useProjects: new Set(["shop", "cal", "cli"]), useFolders: [], useFrom: "2026-12-01", useTo: TODAY,
+  lang: "zh", editor: "", port: "4317", tip: true, scan: false, imported: "", strategy: "keep", readProject: "", readAgent: "",
+  demo: { offline: false, partial: false, conflict: false, trouble: "" }, startDone: new Set(), kextra: {}, pageVersion: {},
+};
+const isVoid = (id) => !!st.voids[id];
+const kx = (id) => ({ ...(X.know[id] || {}), ...(st.kextra[id] || {}) });
+
+// ── 小零件 ─────────────────────────────────────────────────────────
+const act = (label, does, cls = "", off = false) => `<button class="btn ${cls}" data-do="${does}" ${off ? "disabled" : ""}>${label}</button>`;
+const mini = (label, does, extra = "") => `<button class="link ${extra}" data-do="${does}">${label}</button>`;
+const choose = (key, label, options) => `<label class="pick"><span class="sr">${label}</span><select data-set="${key}">${options.map(([v, t]) => `<option value="${v}" ${String(st[key]) === String(v) ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>${icon("down")}</label>`;
+const seg = (key, label, options) => `<div class="seg" role="group" aria-label="${label}">${options.map(([v, t]) => `<button data-do="set:${key}=${v}" aria-pressed="${String(st[key]) === String(v)}">${t}</button>`).join("")}</div>`;
+const findBox = (key, label) => `<label class="find"><span class="sr">${label}</span><input data-text="${key}" value="${esc(st[key])}" placeholder="${label}" autocomplete="off" spellcheck="false"></label>`;
+const dateBox = (key, label) => `<label class="inline-date">${label}<input type="date" data-set="${key}" value="${st[key]}" max="${TODAY}"></label>`;
+const caution = (html, tone = "") => `<div class="caution ${tone}">${icon(tone ? "failed" : "stale")}<div>${html}</div></div>`;
+const fold = (id, title, count, html) => `<details data-fold="${id}" ${st.folds.has(id) ? "open" : ""}><summary>${icon("right")}${title}${count === "" ? "" : `<span class="num">${count}</span>`}</summary><div class="inside">${html}</div></details>`;
+const folds = (list) => `<div class="folds">${list.filter(Boolean).join("")}</div>`;
+const line = (name, main, sub = "", side = "", cls = "", tone = "") => `<li class="line ${cls}">${name ? icon(name, tone) : ""}<span class="main">${main}${sub ? `<small>${sub}</small>` : ""}</span>${side}</li>`;
+const lines = (items) => `<ul class="lines">${items.join("")}</ul>`;
+const openWork = (id, view = route().base) => { const s = find(id); return `<a class="line-link" href="#${view}-${id}" data-wander>${esc(s.title)}</a>`; };
+const kv = (pairs) => `<dl class="kv">${pairs.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
+const page = (kicker, title, body) => `<article>${kicker ? `<div class="kicker">${kicker}</div>` : ""}<h1 tabindex="-1">${title}</h1>${body}</article>`;
+const command = (text) => `<div class="command"><code>${esc(text)}</code><button class="btn" data-do="copy:${esc(text)}">複製</button></div>`;
+const menu = (label, items) => `<details class="menu"><summary>${label}${icon("down")}</summary><div>${items.filter(Boolean).map(([text, does, cls = ""]) => (does[0] === "#" ? `<a href="${does}" data-wander>${text}</a>` : `<button data-do="${does}" class="${cls}">${text}</button>`)).join("")}</div></details>`;
+const field = (name, label, value = "", { area, hint, options, type = "text" } = {}) => `<label class="field"><span>${label}</span>${area ? `<textarea name="${name}">${esc(value)}</textarea>` : options ? `<span class="pick"><select name="${name}">${options.map(([v, t]) => `<option value="${v}" ${v === value ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>${icon("down")}</span>` : `<input name="${name}" type="${type}" value="${esc(value)}" autocomplete="off">`}${hint ? `<small>${hint}</small>` : ""}</label>`;
+const valueOf = (name) => $("reader").querySelector(`[name="${name}"]`)?.value.trim() ?? "";
+const projectOptions = () => DATA.projects.map((p) => [p.id, p.name]);
+const buttons = (...html) => `<div class="actions">${html.filter(Boolean).join("")}</div>`;
+
+let undoLast = null;
+function say(text, undoing) {
+  toast(text);
+  undoLast = undoing || null;
+  if (undoing) $("toast").insertAdjacentHTML("beforeend", '<button class="btn" data-do="undo">復原</button>');
+}
+// 內嵌框裡常常不准寫剪貼簿；失敗時如實說，並把文字攤開讓人自己選
+async function copyText(text, what = "已複製") {
+  try { await navigator.clipboard.writeText(text); say(what); }
+  catch { st.task = { id: currentId, name: "manual", text }; currentId = ""; render({ focusTitle: true }); }
+}
+// 分頁：清單長時才需要，筆數由使用者選
+function paged(key, items, size = 10) {
+  const per = +(st.size[key] || size), last = Math.max(0, Math.ceil(items.length / per) - 1), at = Math.min(st.page[key] || 0, last);
+  const html = items.length <= Math.min(5, size) ? "" : `<div class="pager"><label class="pick"><span class="sr">每頁筆數</span><select data-size="${key}">${[5, 10, 20].map((n) => `<option value="${n}" ${n === per ? "selected" : ""}>每頁 ${n} 筆</option>`).join("")}</select>${icon("down")}</label><span class="num">${at * per + 1} 到 ${Math.min(items.length, (at + 1) * per)}，共 ${items.length} 筆
+    <button class="icon-btn" data-do="page:${key}=${at - 1}" aria-label="上一頁" ${at ? "" : "disabled"}>${icon("left")}</button><button class="icon-btn" data-do="page:${key}=${at + 1}" aria-label="下一頁" ${at < last ? "" : "disabled"}>${icon("right")}</button></span></div>`;
+  return { items: items.slice(at * per, (at + 1) * per), html };
+}
+
+// ── 請 Agent 做事：所有請求共用同一套流程（還沒請 → 等 Agent 來拿 → 取消或完成） ─────────
+function ask(key, title, sentence, label = "請 Agent 處理", primary = true) {
+  const state = st.asks[key];
+  if (!state) return buttons(act(label, `ask:${key}`, primary ? "primary" : ""));
+  if (state === "done") return `<div class="actions">${stateLabel("passed", "Agent 處理完了", "")}${act("再請一次", `ask:${key}`)}</div>`;
+  return `<div class="panel compare"><div>${stateLabel("not_run", `${title}：等 Agent 來拿`, "")}</div><p class="muted">把這句話貼給你的 Agent，它就會開始。完成後這裡會自己更新。</p>${command(sentence)}${buttons(act("取消請求", `ask-stop:${key}`), act("預覽：當作做完了", `ask-done:${key}`, "plain"))}</div>`;
+}
+
+// ── 找項目：先看這一段補的，再交給原本的 ────────────────────────────────────
+const CHAPTERS = [["r1", "總覽", "結論、數字、各段來源", "report"], ["r2", "工作", "完成了什麼、跨期的工作", "log"], ["r3", "趨勢", "和前幾期比、一年的熱度", "report"], ["r4", "風險", "沒驗過的、等你確認的", "stale"], ["r5", "原始紀錄", "一筆一筆列出來", "log"], ["r6", "證據", "測試、截圖、指令", "page"]];
+const MANAGE = [
+  ["資料", "m4", "備份與還原", "備份、匯出、匯入", "page"], ["資料", "m5", "補上缺的資料", "分支、提交、來源", "partial"], ["資料", "m6", "匯入舊紀錄", "從交接檔帶進來", "candidate"], ["資料", "m7", "刪除紀錄", "刪過哪些專案", "close"],
+  ["系統", "m2", "用量", "Agent 用了多少", "report"], ["系統", "m3", "系統狀態", "資料有沒有正常存進來", "passed"], ["系統", "m9", "Agent 連線", "安裝與重新連線", "graph"], ["系統", "m10", "Agent 讀過什麼", "讀了哪些工作、多久", "search"], ["系統", "m8", "偏好設定", "語言、編輯器、桌面 App", "manage"],
+  ["只在這份預覽", "m11", "看看出事時的畫面", "切換各種提示", "stale"],
+];
+const START = [["f1", "加入第一個專案", "選一個資料夾，沒加入的一律不讀"], ["f2", "開始記錄", "把專案設為記錄中"], ["f3", "連接 Agent", "讓它完成工作後存進來"], ["f4", "存下第一筆工作", "對 Agent 說一句話"]];
+const ASKS = { c1: ["整理未結項", "請 Agent 對照後來的工作，看哪些其實做完了"], c2: ["請 Agent 看待確認的內容", "先替你過一遍，你再看結果"], c3: ["整理知識候選", "從還沒整理過的工作找出值得留下的"], c4: ["新增一頁知識頁", "指定主題，請 Agent 寫"], c5: ["潮汐命令列還有 3 件沒做完", "結案時留下的事"] };
+function own(id) {
+  const kind = id[0];
+  if (kind === "r") { const c = byId(CHAPTERS.map(([id, title]) => ({ id, title })), id); return c && { type: "chapter", ...c }; }
+  if (kind === "m") { const m = MANAGE.find((x) => x[1] === id); return m && { type: "manage", id, title: m[2] }; }
+  if (kind === "f") { const f = START.find((x) => x[0] === id); return f && { type: "start", id, title: f[1] }; }
+  if (kind === "c") return ASKS[id] && { type: "asking", id, title: ASKS[id][0] };
+  if (kind === "j") { const p = DATA.projects[+id.slice(1) - 1]; return p && !st.gone.has(p.id) && { type: "project", ...p, pid: p.id, id, title: p.name, project: p.id }; }
+  if (kind === "o") { const o = byId(X.open, id); return o && { type: "todo", ...o }; }
+  if (kind === "v") { const v = byId(X.reviews, id); return v && { type: "verdict", ...v }; }
+  if (kind === "h") { const h = X.hot[+id.slice(1) - 1]; return h && { type: "file", id, title: h[0], path: h[0], project: h[1], recent: h[2], old: h[3], oldBad: h[4] }; }
+  if (id === "s11") return { type: "s", ...X.voided };
+  if (id === "k20") return { type: "k", ...X.archived };
+  if (kind === "a") { const a = byId(st.snoozed.map((x) => x.item), id); return a && { type: "a", ...a }; }
+  return null;
+}
+const baseFind = find;
+find = function (id) {
+  if (!id || st.gone.has(id)) return null;
+  const mine = own(id);
+  if (mine) return mine;
+  const x = baseFind(id);
+  if (x?.type === "k" && st.kextra[id]) return { ...x, ...st.kextra[id] };
+  if (x?.type === "s" && st.kextra[id]) return { ...x, ...st.kextra[id] };
+  return x;
+};
+const projectNode = (pid) => `j${DATA.projects.findIndex((p) => p.id === pid) + 1}`;
+
+// ── 重畫：保留焦點與游標 ───────────────────────────────────────────────
+function refresh() {
+  const el = document.activeElement, d = el?.dataset || {};
+  const key = ["do", "set", "text", "size"].find((k) => d[k]), caret = key === "text" ? el.selectionStart : 0;
+  render();
+  if (!key) return;
+  const again = document.querySelector(`[data-${key}="${CSS.escape(d[key])}"]`);
+  again?.focus({ preventScroll: true });
+  if (key === "text") again?.setSelectionRange(caret, caret);
+}
+const openTask = (name, extra = {}) => { st.task = { id: currentId, name, ...extra }; currentId = ""; render({ focusTitle: true }); };
+const closeTask = () => { st.task = null; currentId = ""; render({ focusTitle: true }); };
+
+const baseRenderList = renderList;
+renderList = function (r, spec) {
+  baseRenderList(r, spec);
+  if (st.demo.offline) $("listHead").insertAdjacentHTML("afterbegin", caution(`連不到本機服務，現在看到的是 14:30 的內容。 ${mini("重試", "retry")}`, "bad-one"));
+};
+const baseRenderReader = renderReader;
+renderReader = function (r, item, changed) {
+  if (st.task && item && st.task.id !== item.id) st.task = null;
+  baseRenderReader(r, item, changed);
+  const reader = $("reader");
+  if (!item) return;
+  if (st.task) { reader.querySelector(".doc").innerHTML = `<article>${TASKS[st.task.name](item, st.task)}</article>`; if (changed) reader.scrollTop = 0; }
+  else {
+    const at = rows.findIndex((x) => x.id === item.id), items = ITEM_MENU[item.type]?.(item);
+    reader.querySelector(".bar .gap").insertAdjacentHTML("afterend", `${at < 0 || r.view === "manage" || r.view === "report" ? "" : `<span class="count-at num">第 ${at + 1} 筆，${st.demo.partial ? "至少" : "共"} ${rows.length} 筆</span>`}${items && !["graph", "time"].includes(r.view) ? menu("更多", items) : ""}`);
+  }
+  // 熱度圖比畫面寬時，先看最近的
+  const heat = $("heat");
+  if (heat) heat.scrollLeft = heat.scrollWidth;
+  // 原本的檔案清單補上「開啟」，並說明它的來源
+  const files = reader.querySelector(".files");
+  if (files && item.type === "s") {
+    files.closest("details").dataset.fold = `files-${item.id}`;
+    if (st.folds.has(`files-${item.id}`)) files.closest("details").open = true;
+    files.insertAdjacentHTML("beforebegin", caution("這是 Agent 工作時回報的檔案，不等於 Git 提交的內容。"));
+    if (st.editor) files.querySelectorAll("li").forEach((li) => li.insertAdjacentHTML("beforeend", ` ${mini("在編輯器開啟", "open-file:" + li.textContent)}`));
+  }
+};
+
+// ── 清單 ──────────────────────────────────────────────────────────
+NAV.find((n) => n.view === "home").also = ["start"];
+NAV.find((n) => n.view === "log").also.push("todo");
+NAV.find((n) => n.view === "know").also.push("checked");
+Object.assign(NAV.find((n) => n.view === "graph"), { also: ["time", "hot"] });
+NAV.find((n) => n.view === "more").also.push("time", "hot");
+
+const tabs = (label, items, current) => `<nav class="tabs" aria-label="${label}">${items.map(([v, t]) => `<a href="#${v}" ${v === current ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</nav>`;
+const openTodos = () => X.open.filter((o) => o.status === "pending");
+const logTabs = (current) => tabs("歷程", [["log", "工作"], ["todo", `未結項 ${openTodos().length}`]], current);
+const graphTabs = (current) => tabs("關聯", [["graph", "關聯圖"], ["time", "時間軸"], ["hot", "常改的檔案"]], current);
+// 目前生效的篩選，一個一個能拿掉
+const chips = (list) => (list.filter(Boolean).length ? `<div class="ctl">${list.filter(Boolean).map(([text, key]) => `<button class="chip" data-do="unset:${key}" aria-label="移除篩選：${esc(text)}">${esc(text)}${icon("close")}</button>`).join("")}${mini("全部清除", "unset:" + list.filter(Boolean).map((x) => x[1]).join(","))}</div>` : "");
+const pickRow = (x, sub) => `<li><label class="row"><input type="checkbox" data-pick="${x.id}" ${st.picked.has(x.id) ? "checked" : ""}><span><div class="row-title">${esc(x.title)}</div><div class="row-sub">${esc(sub)}</div></span></label></li>`;
+// 批次：先勾，再決定。選取列貼在清單上方
+const pickBar = (key, pageIds, allIds, actions) => `<div class="ctl"><span class="num">選了 ${st.picked.size} 筆</span>${mini("選這一頁", `pick:${pageIds}`)}${allIds.length > pageIds.length ? mini(`選全部 ${allIds.length} 筆`, `pick:${allIds}`) : ""}${st.picked.size ? mini("清除", "pick:") : ""}${mini("離開批次", "picking", "push-end")}</div><div class="ctl">${actions.map(([label, result]) => `<button class="btn" data-do="batch:${key}=${result}" ${st.picked.size ? "" : "disabled"}>${label}</button>`).join("")}</div>`;
+
+const baseHome = LISTS.home;
+LISTS.home = () => {
+  const spec = baseHome(), todo = spec.groups[0];
+  if (todo?.rows.length && todo.title !== "今天完成") {
+    todo.title += mini("篩選", "homefilter", "push-end");
+    todo.rows = todo.rows.filter((x) => !st.homeKind || find(x.id).kind === st.homeKind);
+    if (!todo.rows.length) todo.empty = `<div class="empty">沒有這一類的事。${act("看全部類型", "unset:homeKind")}</div>`;
+    todo.count = todo.rows.length;
+    // 同一專案、同一種的很多件時收成一列，不把別的事擠掉
+    if (st.demo.partial) todo.rows.push({ id: "c5", icon: "open", iconLabel: "同一類的合併成一列", title: ASKS.c5[0], sub: "合併成一列，點開看前幾件", side: "3 件" });
+  }
+  if (st.homeFilter) spec.controls += `<div class="filters">${choose("homeKind", "類型", [["", "全部類型"], ...Object.entries(KINDS).map(([k, v]) => [k, v.label])])}</div>`;
+  if (st.demo.partial) spec.controls += caution(`只檢查了最近 200 筆工作，更早的可能還有要處理的。<a class="link" href="#todo">看全部未結項</a>`);
+  const away = st.snoozed.filter((x) => inProject(x.item));
+  if (away.length) spec.groups.splice(1, 0, { title: "延後或隱藏的", rows: away.map((x) => ({ ...plainAttention(x.item), done: true, sub: esc(`${projectName(x.item.project)} · ${x.how}`) })) });
+  return spec;
+};
+
+const baseLog = LISTS.log, baseDay = LISTS.day;
+const agents = () => [["", "全部 Agent"], ["Claude", "Claude"], ["Codex", "Codex"]];
+const workFits = (s) => (!st.agent || s.agent === st.agent) && (!st.from || s.at.slice(0, 10) >= st.from) && (!st.to || s.at.slice(0, 10) <= st.to) && (st.withVoid || !isVoid(s.id)) && !st.gone.has(s.id);
+function withWorkFilters(spec, day) {
+  const extra = st.withVoid && !day ? [find("s11")].filter((s) => s && inProject(s) && hasOutcome(s)) : [];
+  spec.groups = spec.groups.map((g) => ({ ...g, rows: g.rows.filter((x) => workFits(find(x.id))) }));
+  if (extra.filter(workFits).length) spec.groups.push({ title: "12 月 22 日 週二", rows: extra.map((s) => plainSession(s)) });
+  spec.groups = spec.groups.filter((g) => g.rows.length).map((g) => {
+    const found = g.rows.map((x) => find(x.id)), bad = found.filter((s) => s.verify === "failed").length, passed = found.filter((s) => s.verify === "passed").length;
+    g.rows = g.rows.map((x) => (isVoid(x.id) ? { ...x, done: true, sub: "已作廢 · " + x.sub } : x));
+    return { ...g, count: `${st.agent || st.from || st.to || !g.count ? `${g.rows.length} 筆` : g.count}${passed ? `，通過 ${passed}` : ""}${bad ? `，失敗 ${bad}` : ""}` };
+  });
+  spec.controls = logTabs("log") + spec.controls.replace(/<\/div>$/, `${choose("agent", "Agent", agents())}<button class="btn plain" data-do="set:moreFilters=${!st.moreFilters}" aria-expanded="${st.moreFilters}">${st.moreFilters ? "收起" : "更多"}</button></div>`)
+    + (st.moreFilters ? `<div class="ctl">${dateBox("from", "從")}${dateBox("to", "到")}</div><label class="check"><input type="checkbox" data-check="withVoid" ${st.withVoid ? "checked" : ""}>也顯示已作廢的工作</label>` : "")
+    + chips([st.agent && [st.agent, "agent"], st.from && [`${monthDay(st.from)}起`, "from"], st.to && [`到 ${monthDay(st.to)}`, "to"], st.withVoid && ["含已作廢", "withVoid"]]);
+  if (!spec.groups.length) spec.empty = `<div class="empty"><strong>沒有符合的工作</strong>${act("清除篩選", "unset:agent,from,to,withVoid")}</div>`;
+  return spec;
+}
+LISTS.log = () => withWorkFilters(baseLog());
+LISTS.day = () => { const empty = baseDay(); return empty.groups.length ? withWorkFilters(empty, true) : { ...empty, controls: logTabs("log") + empty.controls }; };
+
+const TODO_STATE = { pending: "還沒做", done: "已完成", not_needed: "不再需要" };
+LISTS.todo = () => {
+  const fits = X.open.filter((o) => inProject(o) && o.status === st.todoStatus && (!st.todoHow || (o.by === "agent") === (st.todoHow === "agent")) && (!st.from || o.date >= st.from) && (!st.to || o.date <= st.to));
+  const p = paged("todo", fits), row = (o) => ({ id: o.id, icon: o.status === "pending" ? "open" : "handled", iconLabel: TODO_STATE[o.status], title: esc(o.title), sub: esc(`${projectName(o.project)} · ${find(o.session)?.title || "來源工作已刪除"}`), side: `${+o.date.slice(5, 7)}/${+o.date.slice(8)}`, done: o.status !== "pending" });
+  const controls = logTabs("todo") + `<div class="filters ctl">${choose("todoStatus", "狀態", Object.entries(TODO_STATE))}${st.todoStatus === "not_needed" ? choose("todoHow", "結案方式", [["", "誰結案都算"], ["agent", "Agent 結案"], ["me", "你結案"]]) : ""}<button class="btn plain" data-do="set:moreFilters=${!st.moreFilters}" aria-expanded="${st.moreFilters}">日期</button>${st.todoStatus === "pending" && fits.length && !st.picking ? act("批次", "picking", "plain push-end") : ""}</div>`
+    + (st.moreFilters ? `<div class="ctl">${dateBox("from", "從")}${dateBox("to", "到")}</div>` : "") + chips([st.from && [`${monthDay(st.from)}起`, "from"], st.to && [`到 ${monthDay(st.to)}`, "to"]])
+    + (st.picking ? pickBar("todo", p.items.map((o) => o.id), fits.map((o) => o.id), [["標記完成", "done"], ["不再需要", "not_needed"]]) : "");
+  const foot = p.html + `<a class="week-total" href="#todo-c1"><span>請 Agent 整理，看哪些其實做完了</span>${icon("right")}</a>`;
+  return { heading: "工作歷程", controls, groups: st.picking ? [{ title: "", rows: [], empty: `<ul>${p.items.map((o) => pickRow(o, projectName(o.project))).join("")}</ul>` }] : fits.length ? [{ title: "", rows: p.items.map(row) }] : [], empty: st.picking ? "" : `<div class="empty"><strong>沒有${TODO_STATE[st.todoStatus]}的事</strong><a class="btn" href="#log">看工作</a></div>`, foot };
+};
+
+// 知識的三個分頁各加數量與篩選
+const countTabs = (html) => html.replace(">條目<", `>條目 ${knowledgeList().length}<`).replace(">知識頁<", `>知識頁 ${DATA.pages.length}<`).replace(">待確認<", `>待確認 ${pendingItems().filter((a) => a.kind !== "open").length}<`);
+const byWhom = (current) => `<div class="ctl"><div class="seg" role="group" aria-label="由誰處理">${[["pending", "等你決定"], ["checked", "Agent 處理過"]].map(([v, t]) => `<button data-do="go:${v}" aria-pressed="${v === current}">${t}</button>`).join("")}</div>${current === "pending" && !st.picking && pendingItems().some((a) => a.kind === "decision") ? act("批次", "picking", "plain") : ""}</div>`;
+const baseKnow = LISTS.know, basePages = LISTS.pages, basePending = LISTS.pending;
+LISTS.know = () => {
+  const spec = baseKnow(), k20 = find("k20");
+  if (st.kstate === "archived" || st.kextra.k20) if (k20 && inProject(k20)) { const g = spec.groups.find((x) => x.title === projectName("cal")); if (g) g.rows.push(plainKnowledge(k20)); else spec.groups.push({ title: projectName("cal"), rows: [plainKnowledge(k20)] }); }
+  const fits = (k) => (!st.kind || k.kind === st.kind) && (st.kstate ? k.status === st.kstate : k.status !== "archived") && (!st.convention || !!kx(k.id).convention);
+  spec.groups = spec.groups.map((g) => ({ ...g, rows: g.rows.map((x) => find(x.id)).filter(Boolean).filter(fits).map((k) => { const row = plainKnowledge(k); return { ...row, sub: kx(k.id).convention ? "專案慣例 · " + row.sub : row.sub, done: k.status === "archived" }; }) })).filter((g) => g.rows.length);
+  spec.controls = countTabs(spec.controls) + `<div class="ctl">${choose("kind", "種類", [["", "全部種類"], ...["決策", "慣例", "事實", "注意"].map((x) => [x, x])])}${choose("kstate", "狀態", [["", "使用中"], ["stale", "可能過時"], ["archived", "已封存"]])}${choose("convention", "專案慣例", [["", "不限慣例"], ["1", "專案慣例"]])}</div>`
+    + chips([st.kind && [st.kind, "kind"], st.kstate && [st.kstate === "stale" ? "可能過時" : "已封存", "kstate"], st.convention && ["專案慣例", "convention"]]) + (st.kind || st.kstate || st.convention ? "" : caution("有 1 條這次沒完成過時檢查，內容可能已經變了。 " + '<a class="link" href="#know-k4">看是哪一條</a>'));
+  spec.empty = `<div class="empty"><strong>沒有符合的知識</strong>${act("清除篩選", "unset:kind,kstate,convention")}</div>`;
+  const all = knowledgeList(), kinds = ["決策", "慣例", "事實", "注意"].map((x) => [x, all.filter((k) => k.kind === x).length]);
+  spec.foot = `<div class="empty">${kinds.map(([x, n]) => `${x} ${n} 條`).join("、")}${mini("新增一條", "task-on:k1=knowNew")}</div>`;
+  return spec;
+};
+LISTS.pages = () => {
+  const spec = basePages();
+  const state = (id) => { const x = X.page[id]; return st.asks["page-" + id] && st.asks["page-" + id] !== "done" ? "已要求更新" : x.fresh ? "有新資料" : x.doubt ? "來源要核對" : x.used > 90 ? "快寫滿了" : ""; };
+  spec.groups = spec.groups.map((g) => ({ ...g, rows: g.rows.filter((x) => find(x.id) && (!st.pageState || state(x.id) === st.pageState)).map((x) => ({ ...x, icon: state(x.id) ? "partial" : x.icon, side: state(x.id) || `第 ${(st.pageVersion[x.id] || find(x.id).version)} 版` })) })).filter((g) => g.rows.length);
+  spec.controls = countTabs(spec.controls) + `<div class="ctl">${choose("pageState", "狀態", [["", "全部狀態"], ["有新資料", "有新資料"], ["來源要核對", "來源要核對"], ["快寫滿了", "快寫滿了"], ["已要求更新", "已要求更新"]])}</div>`;
+  spec.empty = `<div class="empty"><strong>沒有符合的知識頁</strong>${act("清除篩選", "unset:pageState")}</div>`;
+  spec.foot = `<a class="week-total" href="#pages-c4"><span>新增一頁，請 Agent 寫</span>${icon("right")}</a>`;
+  return spec;
+};
+LISTS.pending = () => {
+  const spec = basePending(), decisions = pendingItems().filter((a) => a.kind === "decision" && inProject(a));
+  spec.controls = countTabs(spec.controls) + byWhom("pending") + (st.picking ? pickBar("decision", decisions.map((a) => a.id), decisions.map((a) => a.id), [["確認", "confirm"], ["推翻", "refute"]]) : "");
+  if (st.picking) spec.groups = [{ title: "等你確認的決策", rows: [], empty: `<ul>${decisions.map((a) => pickRow(a, `${projectName(a.project)} · ${a.why}`)).join("")}</ul>` }];
+  spec.foot = `<a class="week-total" href="#pending-c2"><span>請 Agent 先看一遍</span>${icon("right")}</a><a class="week-total" href="#pending-c3"><span>從還沒整理的工作找候選</span>${icon("right")}</a>`;
+  return spec;
+};
+LISTS.checked = () => ({ heading: "知識", controls: countTabs(knowTabs("pending")) + byWhom("checked"), groups: groupBy(X.reviews.filter(inProject), (v) => v.what, (x) => x, (v) => ({ id: v.id, icon: v.verdict === "推翻" ? "failed" : "handled", iconLabel: v.what, title: esc(v.title), sub: esc(`${projectName(v.project)} · ${v.why}`), side: v.verdict })), empty: `<div class="empty"><strong>這個專案沒有 Agent 處理過的內容</strong></div>` });
+
+const baseSearch = LISTS.search;
+if (baseSearch) LISTS.search = () => { const spec = baseSearch(); return spec.groups.length ? { ...spec, foot: (spec.foot || "") + caution("有 2 筆工作內容太長，只搜了標題，沒有搜全文。") } : spec; };
+
+// 報告：左邊選期間與章節，右邊讀那一章
+LISTS.report = () => ({
+  heading: "報告",
+  controls: seg("period", "期間", PERIODS) + (st.period === "custom" ? `<div class="ctl">${dateBox("repFrom", "從")}${dateBox("repTo", "到")}</div>`
+    : `<div class="week-bar ctl"><span class="num">${spanName(span())}</span><span class="push-end"><button class="icon-btn" data-do="period:-1" aria-label="前一期" title="前一期">${icon("left")}</button><button class="icon-btn" data-do="period:1" aria-label="後一期" title="後一期" ${span()[1] >= TODAY ? "disabled" : ""}>${icon("right")}</button></span></div><div class="ctl">${dateBox("anchor", `<span class="sr">跳到含這一天的那一期</span>`)}</div>`),
+  groups: [{ title: "", rows: CHAPTERS.map(([id, title, sub, ic]) => ({ id, icon: ic, title, sub, side: "" })) }],
+});
+
+const NODE_KIND = { s: "工作", k: "知識", p: "知識頁", j: "專案" };
+LISTS.graph = () => {
+  const all = [...DATA.sessions.filter((s) => !isVoid(s.id) && !st.gone.has(s.id)), ...knowledgeList(), ...DATA.pages, ...DATA.projects.map((p, i) => find(`j${i + 1}`)).filter(Boolean)].filter(inProject);
+  const fits = all.filter((x) => (!st.nodeKind || x.id[0] === st.nodeKind) && x.title.toLowerCase().includes(st.nodeText.trim().toLowerCase()));
+  // 最近看的放第一個，一進來就從它長出去
+  fits.sort((a, b) => (b.id === ui.lastSeen) - (a.id === ui.lastSeen));
+  return {
+    heading: "關聯", controls: graphTabs("graph") + `<div class="ctl">${findBox("nodeText", "找一筆當起點")}${choose("nodeKind", "類型", [["", "全部類型"], ...Object.entries(NODE_KIND)])}<button class="btn plain" data-do="set:graphSet=${!st.graphSet}" aria-expanded="${st.graphSet}">顯示設定</button></div>`
+      + (st.graphSet ? `<div class="ctl">${choose("shown", "圖上最多幾個", [["6", "圖上最多 6 個"], ["12", "圖上最多 12 個"], ["24", "圖上最多 24 個"]])}${choose("limit", "最多載入", [["500", "載入 500 筆"], ["2000", "載入 2,000 筆"]])}</div><label class="check"><input type="checkbox" data-check="inferred" ${st.inferred ? "checked" : ""}>也畫推測的關係（改過同一個資料夾）</label>${act("重新整理", "reload")}` : ""),
+    groups: groupBy(fits, (x) => x.id[0], (k) => NODE_KIND[k], (x) => ({ s: plainSession, k: plainKnowledge, p: plainPage, j: (p) => ({ id: p.id, icon: "manage", title: esc(p.title), sub: esc(p.path), side: "" }) })[x.id[0]](x)),
+    empty: `<div class="empty"><strong>找不到「${esc(st.nodeText)}」</strong>${act("清除搜尋", "unset:nodeText,nodeKind")}</div>`,
+    foot: st.limit === "500" ? caution(`只載入了最近 500 筆，更早的不在圖上。${mini("載入更多", "set:limit=2000")}`) : "",
+  };
+};
+LISTS.time = () => {
+  const from = toDate(toMs(TODAY) - (+st.span - 1) * DAY);
+  const items = DATA.sessions.filter((s) => inProject(s) && s.at.slice(0, 10) >= from && !isVoid(s.id));
+  return { heading: "關聯", controls: graphTabs("time") + `<div class="ctl">${choose("span", "期間", [["7", "最近 7 天"], ["14", "最近 14 天"], ["30", "最近 30 天"], ["90", "最近 90 天"]])}${seg("timeView", "圖或表", [["chart", "圖"], ["table", "表"]])}</div>`,
+    groups: groupBy(items, (s) => s.at.slice(0, 10), dayName, (s) => plainSession(s)), empty: `<div class="empty"><strong>這段期間沒有工作</strong>${act("看最近 90 天", "set:span=90")}</div>`,
+    foot: st.older ? "" : caution(`只顯示最新的 10 筆內容。${mini("載入較早的", "set:older=true")}`) };
+};
+const hotRows = () => {
+  const spanCut = { 30: .4, 90: 1, 365: 1 }[st.hotSpan];
+  const files = X.hot.map((h, i) => ({ id: `h${i + 1}`, path: h[0], project: h[1], n: h[2].length + Math.round(h[3] * spanCut), bad: h[2].filter((s) => find(s)?.verify === "failed").length + Math.round(h[4] * spanCut), last: h[2][0] })).filter(inProject);
+  if (st.hotBy === "file") return files;
+  const dirs = new Map();
+  for (const f of files) { const path = f.path.replace(/[^/]+$/, ""), d = dirs.get(path); dirs.set(path, d ? { ...d, n: d.n + f.n, bad: d.bad + f.bad } : { ...f, path }); }
+  return [...dirs.values()];
+};
+LISTS.hot = () => {
+  const items = hotRows().filter((f) => f.path.toLowerCase().includes(st.hotText.trim().toLowerCase())).sort((a, b) => b.n - a.n), most = Math.max(1, ...items.map((f) => f.n));
+  return { heading: "關聯", controls: graphTabs("hot") + `<div class="ctl">${findBox("hotText", "找檔名")}${choose("hotSpan", "期間", [["30", "最近 30 天"], ["90", "最近 90 天"], ["365", "最近一年"]])}${seg("hotBy", "依檔案或資料夾", [["file", "檔案"], ["dir", "資料夾"]])}</div>`,
+    groups: items.length ? [{ title: "改最多次的在上面", rows: items.map((f) => ({ id: f.id, icon: f.bad ? "failed" : "page", iconLabel: f.bad ? "有驗證失敗" : "", title: `<code>${esc(f.path)}</code>`, sub: `${esc(projectName(f.project))}${f.bad ? ` · ${f.bad} 次沒通過` : ""}<div class="meter"><i style="width:${(f.n / most) * 100}%"></i></div>`, side: `${f.n} 次` })) }] : [],
+    empty: `<div class="empty"><strong>找不到「${esc(st.hotText)}」</strong>${act("清除搜尋", "unset:hotText")}</div>` };
+};
+const projectState = (p) => (X.projects[p.id].state === "on" ? "記錄中" : X.projects[p.id].state === "paused" ? "已暫停" : "未註冊");
+LISTS.manage = () => ({
+  heading: "管理", plain: true, controls: st.tip ? `<div class="ctl muted"><span>沒加入的專案一律不讀、不記錄。</span>${mini("知道了", "unset:tip", "push-end")}</div>` : "",
+  groups: [{ title: "專案" + mini("加入專案", "task-on:j1=projectNew", "push-end"), rows: DATA.projects.map((p, i) => find(`j${i + 1}`)).filter(Boolean).map((p) => ({ id: p.id, icon: X.projects[p.pid].missing ? "stale" : "dot", tone: X.projects[p.pid].missing ? "warn" : "", iconLabel: X.projects[p.pid].missing ? "找不到資料夾" : "", title: esc(p.title), sub: esc(X.projects[p.pid].missing ? "資料夾不在這台電腦" : `最後存入 ${X.projects[p.pid].last}`), side: projectState({ id: p.pid }) })) },
+    ...groupBy(MANAGE, (m) => m[0], (x) => x, ([, id, title, sub, ic]) => ({ id, icon: id === "m3" && st.demo.trouble ? "stale" : ic, tone: id === "m3" && st.demo.trouble ? "warn" : "", title, sub: id === "m3" && st.demo.trouble ? TROUBLE[st.demo.trouble][0] : sub, side: "" }))],
+});
+LISTS.start = () => ({ heading: "開始使用", plain: true, controls: "", groups: [{ title: "四個步驟", rows: START.map(([id, title, sub]) => ({ id, icon: st.startDone?.has(id) ? "handled" : "open", iconLabel: st.startDone?.has(id) ? "完成" : "還沒做", title, sub, side: "", done: st.startDone?.has(id) })) }] });
+// 窄畫面的「更多」：每一項帶到那一頁的清單
+LISTS.more = () => ({ heading: "更多", plain: true, controls: "", groups: [{ title: "", rows: [], empty: `<ul>${[["report", "report", "報告", "日、週、月、季、年"], ["graph", "graph", "關聯", "關聯圖、時間軸、常改的檔案"], ["todo", "open", "未結項", "還沒做完的事"], ["manage", "manage", "管理", "專案、備份、用量、系統"]].map(([v, i, t, s]) => `<li><a class="row" href="#${v}">${icon(i)}<span><div class="row-title">${t}</div><div class="row-sub">${s}</div></span>${icon("right")}</a></li>`).join("")}</ul>` }] });
+
+// ── 期間與數字 ───────────────────────────────────────────────────────
+const PERIODS = [["day", "日"], ["week", "週"], ["month", "月"], ["quarter", "季"], ["year", "年"], ["custom", "自訂"]];
+const PERIOD_NAME = { day: "日報", week: "週報", month: "月報", quarter: "季報", year: "年報", custom: "自訂期間" };
+const monthsOf = { month: 1, quarter: 3, year: 12 };
+function span(anchor = st.anchor, period = st.period) {
+  if (period === "custom") return [st.repFrom, st.repTo];
+  if (period === "day") return [anchor, anchor];
+  if (period === "week") { const start = toMs(anchor) - ((new Date(toMs(anchor)).getUTCDay() + 6) % 7) * DAY; return [toDate(start), toDate(start + 6 * DAY)]; }
+  const [y, m] = anchor.split("-").map(Number), n = monthsOf[period], first = Math.floor((m - 1) / n) * n;
+  return [toDate(Date.UTC(y, first, 1)), toDate(Date.UTC(y, first + n, 0))];
+}
+const beforeSpan = ([from, to]) => (st.period === "custom" ? [toDate(toMs(from) - (toMs(to) - toMs(from)) - DAY), toDate(toMs(from) - DAY)] : span(toDate(toMs(from) - DAY)));
+const spanName = ([from, to]) => (st.period === "day" ? dayName(from) : st.period === "year" ? `${from.slice(0, 4)} 年` : st.period === "month" ? `${from.slice(0, 4)} 年 ${+from.slice(5, 7)} 月` : `${monthDay(from)}至 ${monthDay(to)}`);
+function daysIn([from, to]) { const out = []; for (let t = toMs(from); t <= Math.min(toMs(to), toMs(TODAY)); t += DAY) out.push(toDate(t)); return out; }
+const unitsIn = (range) => daysIn(range).flatMap(unitsOn).filter(inProject);
+const tally = (units) => Object.fromEntries(Object.keys(VERIFY).map((v) => [v, units.filter((u) => u.verify === v).length]));
+const worksIn = ([from, to]) => DATA.sessions.filter((s) => inProject(s) && !isVoid(s.id) && !st.gone.has(s.id) && s.at.slice(0, 10) >= from && s.at.slice(0, 10) <= to);
+const verifyBar = (units) => { const t = tally(units); return units.length ? `<div class="split" aria-hidden="true">${Object.entries(t).map(([v, n]) => (n ? `<i class="v-${v}" style="flex:${n}"></i>` : "")).join("")}</div><div class="key num">${Object.entries(t).map(([v, n]) => `<span><i class="v-${v}"></i>${VERIFY[v].label} ${n}</span>`).join("")}</div>` : '<p class="muted">這段期間沒有工作。</p>'; };
+const verifyKey = `<div class="key">${Object.entries(VERIFY).map(([v, x]) => `<span><i class="v-${v}"></i>${x.label}</span>`).join("")}</div>`;
+// 直條圖：每格一段期間；does 有值時可以點
+function bars(buckets, does, every = 1) {
+  const most = Math.max(1, ...buckets.map((b) => b.units.length));
+  return `<div class="bars">${buckets.map((b, i) => {
+    const t = tally(b.units), label = `${b.name}，${b.units.length} 筆${t.failed ? `，${t.failed} 筆失敗` : ""}`;
+    const inner = `<span class="stack">${Object.entries(t).map(([v, n]) => (n ? `<i class="v-${v}" style="height:${(n / most) * 88}%"></i>` : "")).join("")}</span><span class="lab num">${i % every ? "" : b.short}</span>`;
+    return does ? `<button data-do="${does(b)}" aria-label="${label}" title="${label}" aria-pressed="${!!b.on}">${inner}</button>` : `<div title="${label}">${inner}</div>`;
+  }).join("")}</div>`;
+}
+const dayBucket = (d) => ({ key: d, name: `${monthDay(d)} 週${weekday(d)}`, short: route().view === "report" && st.period === "week" ? weekday(d) : `${+d.slice(5, 7)}/${+d.slice(8)}`, units: unitsOn(d).filter(inProject) });
+function buckets(range) {
+  const days = daysIn(range);
+  if (days.length <= 31) return days.map(dayBucket);
+  const by = new Map(), monthly = days.length > 100;
+  for (const d of days) { const key = monthly ? d.slice(0, 7) + "-01" : span(d, "week")[0]; by.set(key, [...(by.get(key) || []), ...unitsOn(d).filter(inProject)]); }
+  return [...by].map(([key, units]) => ({ key, name: monthly ? `${+key.slice(5, 7)} 月` : `${monthDay(key)}那週`, short: monthly ? +key.slice(5, 7) + "月" : `${+key.slice(5, 7)}/${+key.slice(8)}`, units }));
+}
+const everyFor = (n) => (n > 60 ? 14 : n > 20 ? 5 : n > 12 ? 2 : 1);
+const difference = (a, b, name) => (a === b ? `和${name}一樣` : `比${name}${a > b ? "多" : "少"} ${Math.abs(a - b)} 筆`);
+const limitNote = (units) => (units.length > 200 ? caution(`這段期間超過 200 筆，明細與整理只涵蓋最近 200 筆，總數仍是全部。`) : "");
+const sourcesFold = (id, ids) => fold(id, "來源工作", ids.length, lines(ids.filter(find).map((s) => line(find(s).verify, openWork(s), "", "", "", VERIFY[find(s).verify].tone))));
+
+// ── 報告 ──────────────────────────────────────────────────────────
+const isSynthed = () => st.period === "week" && span()[1] >= TODAY && !ui.project;
+const plainReport = () => { const range = span(), works = worksIn(range); return `# ${PERIOD_NAME[st.period]}：${spanName(range)}\n\n## 完成的工作\n${works.map((s) => `- ${s.title}（${VERIFY[s.verify].label}）`).join("\n") || "- 沒有附上內容"}\n\n## 決定的事\n${works.flatMap((s) => s.decisions).map((d) => `- ${d.text}：${d.why}`).join("\n") || "- 沒有"}\n\n## 還沒驗的\n${works.flatMap((s) => s.gaps).map((g) => "- " + g).join("\n") || "- 沒有"}\n\n## 接下來\n${works.flatMap((s) => s.next).map((n) => "- " + n).join("\n") || "- 沒有"}`; };
+const shownBlocks = () => [...X.synth.blocks].filter((b) => !st.hidden.includes(b.id)).sort((a, b) => st.top.includes(b.id) - st.top.includes(a.id)).map((b) => ({ ...b, ...st.edited[b.id] }));
+const agentReport = () => `# ${X.synth.title}\n\n${X.synth.summary}\n\n${shownBlocks().map((b) => `## ${b.title}\n${b.text}`).join("\n\n")}`;
+const reportHead = (title) => { const range = span(); return `<div class="kicker">${PERIOD_NAME[st.period]} · ${spanName(range)}${ui.project ? " · " + esc(projectName(ui.project)) : ""}</div><h1 tabindex="-1">${title}</h1>`; };
+
+const CHAPTER = {
+  r1() {
+    const range = span(), units = unitsIn(range), before = unitsIn(beforeSpan(range)), works = worksIn(range), synthed = isSynthed(), changed = st.top.length + st.hidden.length + Object.keys(st.edited).length;
+    const exportMenu = menu("匯出", [["Markdown", "export:Markdown"], ["JSON", "export:JSON"]]);
+    const side = synthed ? `<div class="actions">${seg("repSide", "版本", [["agent", "整理版"], ["plain", "原始版"]])}</div>` : "";
+    let top;
+    if (synthed && st.repSide === "agent") {
+      top = `<h1 class="big" tabindex="-1">${X.synth.title}</h1><div class="meta">Agent 整理，${X.synth.at}${changed ? "，你調整過" : ""}</div>${side}<p class="lead">${X.synth.summary}</p>
+        ${buttons(act("複製整理版", "task:copyAgent", "primary"), act("複製原始版", "task:copyPlain"), exportMenu)}
+        ${shownBlocks().map((b) => `<section><div class="list-top"><h2>${esc(b.title)}</h2>${menu("調整", [[st.top.includes(b.id) ? "取消置頂" : "置頂", "block-top:" + b.id], ["編輯文字", "task:block=" + b.id], ["隱藏這段", "block-hide:" + b.id], st.edited[b.id] && ["還原原文", "block-reset:" + b.id]])}</div><p class="text">${esc(b.text)}</p>${sourcesFold("src-" + b.id, b.from)}</section>`).join("")}
+        ${st.hidden.length ? caution(`隱藏了 ${st.hidden.length} 段。${mini("還原全部調整", "block-reset:all")}`) : changed ? `<p class="lead">${mini("還原全部調整", "block-reset:all")}</p>` : ""}`;
+    } else {
+      top = `<h1 class="big" tabindex="-1">${works.length ? `${esc(works[0].title)}${works.length > 1 ? "等工作" : ""}` : units.length ? "這段期間的內容沒有附在虛構資料裡" : "這段期間沒有工作"}</h1>${side}
+        ${synthed || !units.length ? "" : `<p class="lead muted">這一期還沒整理成文章，下面是直接從紀錄列出來的。</p>`}
+        ${works.length ? section("完成的工作", points(works.map((s) => `${s.title}（${VERIFY[s.verify].label}）`))) + section("還沒驗的", works.some((s) => s.gaps.length) && points(works.flatMap((s) => s.gaps), "partial", "warn")) : ""}
+        ${buttons(act(synthed ? "複製原始版" : "複製這份報告", "task:copyPlain", synthed || !units.length ? "" : "primary"), exportMenu)}${synthed || !units.length ? "" : ask("report", "整理報告", `請整理「${spanName(range)}」的工作報告。`, "請 Agent 整理", false)}`;
+    }
+    const learned = X.events.filter((e) => e[0] >= range[0] && e[0] <= range[1] && find(e[1]) && inProject(find(e[1])));
+    const most = buckets(range).reduce((a, b) => (b.units.length > (a?.units.length ?? -1) ? b : a), null);
+    return `<div class="kicker">${PERIOD_NAME[st.period]} · ${spanName(range)}${ui.project ? " · " + esc(projectName(ui.project)) : ""}</div>${top}
+      ${section("數字", `<div class="stats num"><div><b>${units.length}</b>記錄下來的工作<small>${difference(units.length, before.length, "前一期")}</small></div><div><b>${learned.filter((e) => e[2] === "new").length}</b>留下的知識<small>從工作整理出來</small></div><div><b>${learned.filter((e) => e[2] === "refuted" || e[2] === "replaced").length}</b>修正的知識<small>不成立或被取代</small></div></div>${limitNote(units)}`)}
+      ${units.length ? section("驗證結果", verifyBar(units)) : ""}
+      ${st.period === "day" || !units.length ? "" : section("每天的工作量", bars(buckets(range), (b) => (daysIn(range).length <= 31 ? `open-day:${b.key}` : daysIn(range).length > 100 ? `open-month:${b.key}` : `open-week:${b.key}`), everyFor(buckets(range).length)) + `<p class="muted">最忙的是${most.name}。點一條看那一期的報告。</p>`)}
+      ${units.length ? section("各專案", projectShare(units)) : ""}
+      ${synthed ? folds([fold("rep-old", "整理的歷史版本", 2, lines([line("", "今天 13:05 的版本", "目前這份"), st.gone.has("ver1") ? "" : line("", "今天 10:30 的版本", "當時還沒有登入的工作", mini("移除", "drop:ver1"))])), fold("rep-edits", "你的調整紀錄", changed, changed ? lines([...st.top.map((b) => line("", `置頂「${byId(X.synth.blocks, b).title}」`)), ...st.hidden.map((b) => line("", `隱藏「${byId(X.synth.blocks, b).title}」`)), ...Object.keys(st.edited).map((b) => line("", `改寫「${byId(X.synth.blocks, b).title}」`))]) : '<p class="muted">還沒調整過。</p>'), fold("rep-again", "重新整理這份報告", "", `<p class="muted">重新產生時，現在這份會留著，直到新的完成。日期以台北時間計算。</p>${ask("report", "重新整理報告", "請重新整理這週的工作報告。", "重新產生", false)}`)]) : ""}`;
+  },
+  r2() {
+    const works = worksIn(span()), crossing = works.flatMap((s) => s.related.map(find).filter((x) => x && x.at.slice(0, 10) < span()[0]).map((x) => [s, x]));
+    return `${reportHead("完成了什麼")}${limitNote(unitsIn(span()))}
+      ${Object.entries(VERIFY).map(([v, x]) => section(x.label, (() => { const w = works.filter((s) => s.verify === v); return w.length && lines(w.map((s) => line(v, openWork(s.id), esc(s.done.join("、")), `<span class="muted">${when(s.at)}</span>`, "", x.tone))); })())).join("") || '<p class="lead muted">這段期間沒有附上內容的工作。</p>'}
+      ${section("接著更早的工作做的", crossing.length ? lines(crossing.map(([s, x]) => line("graph", `${openWork(s.id)}`, `接著 ${when(x.at)} 的「${esc(x.title)}」`))) : '<p class="muted">沒有跨期的工作。</p>')}`;
+  },
+  r3() {
+    const list = []; let range = span();
+    for (let i = 0; i < 8; i++) { const units = unitsIn(range); list.unshift({ key: range[0], name: st.period === "year" ? range[0].slice(0, 4) : spanName(range), short: st.period === "year" ? range[0].slice(0, 4) : `${+range[0].slice(5, 7)}/${+range[0].slice(8)}`, units }); range = beforeSpan(range); }
+    const days = Array.from({ length: 53 * 7 }, (_, i) => toDate(toMs(span(TODAY, "week")[1]) - (53 * 7 - 1 - i) * DAY));
+    const counts = days.map((d) => unitsOn(d).filter(inProject).length), top = counts.indexOf(Math.max(...counts));
+    return `${reportHead("和前幾期比")}
+      ${section("最近八期", bars(list, null) + verifyKey)}
+      ${folds([fold("trend-table", "用表格看", "", `<div class="scroll-x"><table><thead><tr><th>期間</th><th>工作</th><th>通過</th><th>失敗</th></tr></thead><tbody class="num">${list.map((b) => `<tr><td>${b.name}</td><td>${b.units.length}</td><td>${tally(b.units).passed}</td><td>${tally(b.units).failed}</td></tr>`).join("")}</tbody></table></div>`)])}
+      ${section("近 53 週", `<div class="heat" id="heat"><div>${days.map((d, i) => `<button data-do="open-day:${d}" data-n="${Math.min(3, Math.ceil(counts[i] / 2))}" tabindex="${d === TODAY ? 0 : -1}" ${d > TODAY ? 'disabled style="visibility:hidden"' : ""} aria-label="${monthDay(d)} 週${weekday(d)}，${counts[i]} 筆" title="${monthDay(d)}，${counts[i]} 筆"></button>`).join("")}</div></div><p class="muted num">一年共 ${counts.reduce((a, b) => a + b, 0)} 筆，越亮越多。最忙的是 ${days[top].slice(0, 4)} 年 ${monthDay(days[top])}，${counts[top]} 筆。點一天看那天的日報。</p>`)}`;
+  },
+  r4() {
+    const works = worksIn(span()), risky = works.filter((s) => s.verify !== "passed" && s.filesTotal), waits = works.flatMap((s) => decisionsOf(s).filter((d) => d.status === "待確認").map((d) => [s, d])), decided = works.flatMap((s) => decisionsOf(s).filter((d) => d.status !== "待確認").map((d) => [s, d]));
+    return `${reportHead(risky.length ? "有些改動還不能放心" : "沒有看到風險")}<p class="lead muted">從驗證結果與決策列出來的，不是 Agent 的判斷。</p>
+      ${section("改了東西但沒全部驗過", risky.length && lines(risky.map((s) => line(s.verify, openWork(s.id), esc(s.gaps.join("、")), "", "", VERIFY[s.verify].tone))))}
+      ${section("等你確認的決策", waits.length && lines(waits.map(([s, d]) => line("decision", esc(d.text), `來自 ${openWork(s.id)}`, d.item ? `<a class="btn" href="#${route().base}-${d.item.id}" data-wander>去決定</a>` : ""))))}
+      ${section("已經決定的", decided.length && lines(decided.map(([s, d]) => line(d.status === "已推翻" ? "failed" : "passed", esc(d.text), `${esc(d.origin)} · 來自 ${openWork(s.id)}`))))}`;
+  },
+  r5() {
+    const works = worksIn(span()), p = paged("raw", works, 5), total = unitsIn(span()).length;
+    return `${reportHead("每一筆工作")}${total > works.length ? caution(`這段期間共 ${total} 筆，虛構資料只附了 ${works.length} 筆的內容。`) : ""}${lines(p.items.map((s) => line(s.verify, openWork(s.id), esc(`${projectName(s.project)} · ${s.agent} · ${duration(s.minutes)}`), `<span class="muted num">${when(s.at)}</span>`, "", VERIFY[s.verify].tone)))}${p.html}`;
+  },
+  r6() {
+    const all = worksIn(span()).flatMap((s) => evidenceOf(s).map((e) => ({ s, kind: e[0], text: e[1], ref: e[2] }))), q = st.evText.trim().toLowerCase();
+    const fits = all.filter((e) => (!st.evKind || e.kind === st.evKind) && (e.text + e.ref + e.s.title).toLowerCase().includes(q)), p = paged("ev", fits, 5);
+    return `${reportHead("靠什麼說它做完了")}<div class="ctl">${findBox("evText", "找工作、來源或內容")}${choose("evKind", "類型", [["", "全部類型"], ["測試", "測試"], ["畫面", "畫面"], ["指令", "指令"], ["紀錄", "紀錄"]])}</div>
+      ${p.items.length ? lines(p.items.map((e) => line("page", esc(e.text), `<code>${esc(e.ref)}</code>`, `<span>${openWork(e.s.id)}</span>`))) + p.html : `<div class="empty"><strong>沒有符合的證據</strong>${act("清除篩選", "unset:evText,evKind")}</div>`}`;
+  },
+};
+const evidenceOf = (s) => X.work[s.id]?.evidence || s.checks.map((c) => ["測試", c, "npm test"]);
+const projectShare = (units) => lines(DATA.projects.map((p) => [p, units.filter((u) => u.project === p.id).length]).filter((x) => x[1]).map(([p, n]) => `<li class="line"><span class="main">${esc(p.name)}<span class="meter" style="display:block"><i style="width:${(n / units.length) * 100}%"></i></span></span><span class="num">${n} 筆</span></li>`));
+READERS.chapter = (c) => `<article>${CHAPTER[c.id]()}</article>`;
+
+// ── 關聯圖 ─────────────────────────────────────────────────────────
+function linksOf(id) {
+  if (id[0] === "j") return DATA.sessions.filter((s) => s.project === find(id).pid && !st.gone.has(s.id)).map((s) => ({ id: s.id, relation: "這個專案的工作" }));
+  const near = neighbours(id).filter((n) => find(n.id)), x = find(id);
+  (st.links[id] || []).forEach((l) => { if (!near.some((n) => n.id === l.id)) near.push(l); });
+  if (st.inferred && id[0] === "s") {
+    const dirs = x.files.map((f) => f.replace(/[^/]+$/, "")), files = (s) => s.files.some((f) => dirs.includes(f.replace(/[^/]+$/, "")));
+    DATA.sessions.filter((s) => s.id !== id && s.project === x.project && files(s) && !near.some((n) => n.id === s.id)).forEach((s) => near.push({ id: s.id, relation: "改過同一個資料夾", inferred: true }));
+  }
+  return near;
+}
+const NODE_ICON = { s: "log", k: "know", p: "page", j: "manage" };
+function graphMap(id) {
+  const cap = +st.shown, first = linksOf(id).slice(0, cap), seen = new Set([id, ...first.map((n) => n.id)]);
+  let used = first.length, total = linksOf(id).length;
+  const kids = first.map((n) => linksOf(n.id).filter((m) => { if (seen.has(m.id)) return false; seen.add(m.id); total++; return used++ < cap; }));
+  // 第三欄一格一格往下排，第二欄對齊自己的那幾格，中心對齊全部
+  const step = 64; let y = 0; const nodes = [], edges = [];
+  first.forEach((n, i) => { const rowsNeeded = Math.max(1, kids[i].length), mid = y + (rowsNeeded * step) / 2; nodes.push({ ...n, x: 36, y: mid }); kids[i].forEach((m, j) => { const my = y + (j + .5) * step; nodes.push({ ...m, x: 72, y: my }); edges.push([64, mid, 72, my, m.inferred]); }); n.mid = mid; y += rowsNeeded * step; });
+  const height = Math.max(y, step), mid = height / 2;
+  first.forEach((n) => edges.push([28, mid, 36, n.mid, n.inferred]));
+  const label = (n) => `${icon(NODE_ICON[n.id[0]])}<span>${esc(find(n.id).title)}</span>`;
+  if (!kids.some((k) => k.length)) nodes.forEach((n, i) => { n.x = 48; edges[i][2] = 48; });
+  const html = `<div class="gmap" style="height:${height}px"><svg viewBox="0 0 100 ${height}" preserveAspectRatio="none" aria-hidden="true">${edges.map(([x1, y1, x2, y2, guess]) => `<path class="${guess ? "inferred" : ""}" vector-effect="non-scaling-stroke" d="M${x1} ${y1}C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}"/>`).join("")}</svg>
+    <div class="gnode center" style="left:0;top:${mid - 24}px">${label({ id })}</div>${nodes.map((n) => `<a class="gnode" style="left:${n.x}%;top:${n.y - 24}px" href="#graph-${n.id}" data-wander title="${esc(find(n.id).title)}：${n.relation}">${label(n)}</a>`).join("")}</div>`;
+  return { html, count: Math.min(used, cap) + 1, edges: edges.length, hidden: Math.max(0, total - cap) };
+}
+// 兩筆之間最短怎麼連
+function pathBetween(a, b) {
+  const from = { [a]: "" }, queue = [a];
+  while (queue.length) { const id = queue.shift(); if (id === b) { const out = []; for (let x = b; x; x = from[x]) out.unshift(x); return out; } for (const n of linksOf(id)) if (!(n.id in from)) { from[n.id] = id; queue.push(n.id); } }
+  return null;
+}
+function graphReader(x) {
+  const near = linksOf(x.id), map = near.length ? graphMap(x.id) : null, home = { s: "log", k: "know", p: "pages", j: "manage" }[x.id[0]];
+  const others = [...DATA.sessions, ...knowledgeList(), ...DATA.pages].filter((o) => o.id !== x.id && find(o.id)), chain = st.pathTo && find(st.pathTo) && st.pathTo !== x.id ? pathBetween(x.id, st.pathTo) : "";
+  const about = x.summary || x.body || (x.sections ? x.sections[0].text : X.projects[x.pid]?.note);
+  return page(NODE_KIND[x.id[0]], esc(x.title), `<p class="lead">${esc(about)}</p>${buttons(`<a class="btn" href="#${home}-${x.id}" data-wander>${{ s: "讀整次工作", k: "讀這條知識", p: "讀這一頁", j: "管理這個專案" }[x.id[0]]}</a>`, x.project && x.id[0] !== "j" ? `<a class="btn plain" href="#graph-${projectNode(x.project)}" data-wander>${esc(projectName(x.project))}</a>` : "")}
+    ${map ? `${map.html}<div class="gmap-narrow">${section("連到這些", lines(near.map((n) => line(NODE_ICON[n.id[0]], openWork(n.id), n.relation))))}</div>
+      <div class="key num with-map" style="margin-top:var(--s16)"><span>畫了 ${map.count} 個、${map.edges} 條關係</span>${Object.entries(NODE_KIND).map(([k, t]) => `<span>${icon(NODE_ICON[k])}${t}</span>`).join("")}${st.inferred ? "<span>虛線是推測的</span>" : ""}</div>${map.hidden ? caution(`還有 ${map.hidden} 個沒畫出來。${mini("多畫一些", "set:shown=24")}`) : ""}
+      <div class="gmap" style="height:auto">${section("直接的關係", lines(near.map((n) => line(NODE_ICON[n.id[0]], openWork(n.id), n.relation))))}</div>` : '<p class="lead muted">還沒有連到其他工作或知識。</p>'}
+    ${section("和另一筆怎麼連起來", `<div class="ctl">${choose("pathTo", "另一筆", [["", "選另一筆"], ...others.map((o) => [o.id, o.title])])}</div>${chain === "" ? "" : chain ? lines(chain.map((id, i) => line(NODE_ICON[id[0]], id === x.id ? esc(x.title) : openWork(id), i ? linksOf(chain[i - 1]).find((n) => n.id === id)?.relation : "從這裡開始"))) : '<p class="lead muted">在目前載入的資料裡，兩筆沒有連起來。</p>'}`)}`);
+}
+
+// ── 時間軸 ─────────────────────────────────────────────────────────
+const EVENT = { new: ["candidate", "新增知識"], confirmed: ["passed", "知識被確認"], replaced: ["stale", "知識被取代"], refuted: ["close", "知識被推翻"] };
+function timeReader(s) {
+  const day = s.at.slice(0, 10), days = daysIn([toDate(toMs(TODAY) - (+st.span - 1) * DAY), TODAY]);
+  const eventsOn = (d) => X.events.filter((e) => e[0] === d && find(e[1]) && inProject(find(e[1])));
+  const list = days.map((d) => ({ ...dayBucket(d), on: d === day })), zoom = ["7", "14", "30", "90"], at = zoom.indexOf(String(st.span));
+  const chart = st.timeView === "table" ? `<div class="scroll-x"><table><thead><tr><th>日期</th><th>工作</th><th>失敗</th><th>知識變動</th></tr></thead><tbody class="num">${list.filter((b) => b.units.length).reverse().slice(0, 14).map((b) => `<tr><td>${b.name}</td><td>${b.units.length}</td><td>${tally(b.units).failed}</td><td>${eventsOn(b.key).length}</td></tr>`).join("")}</tbody></table></div>`
+    : `${bars(list, (b) => `time-day:${b.key}`, everyFor(list.length))}${+st.span <= 30 ? `<div class="bars marks" style="margin-top:var(--s4)">${days.map((d) => `<span style="display:block">${[...new Set(eventsOn(d).map((e) => e[2]))].map((k) => icon(EVENT[k][0])).join("")}</span>`).join("")}</div>` : ""}<div class="key" style="margin-top:var(--s12)">${verifyKey.replace(/^<div class="key">|<\/div>$/g, "")}${+st.span <= 30 ? Object.values(EVENT).map(([i, t]) => `<span>${icon(i)}${t}</span>`).join("") : ""}</div>`;
+  const works = DATA.sessions.filter((x) => x.at.startsWith(day) && inProject(x)), changes = eventsOn(day), total = unitsOn(day).filter(inProject).length;
+  return page(ui.project ? esc(projectName(ui.project)) : "全部專案", `最近 ${st.span} 天`, `<div class="ctl">${st.timeView === "chart" ? act("放大", `set:span=${zoom[at - 1]}`, "plain", at === 0) + act("縮小", `set:span=${zoom[at + 1]}`, "plain", at === 3) + act("顯示整段", "set:span=90", "plain") : ""}</div>${chart}
+    ${section(dayName(day), `${total > works.length ? `<p class="muted">共 ${total} 筆，虛構資料附了 ${works.length} 筆。</p>` : ""}${lines(works.map((x) => line(x.verify, `<a class="line-link" href="#log-${x.id}" data-wander>${esc(x.title)}</a>`, esc(firstSentence(x.summary)), `<span class="muted num">${x.at.slice(11)}</span>`, "", VERIFY[x.verify].tone)))}`)}
+    ${section("那天的知識變動", changes.length && lines(changes.map((e) => line(EVENT[e[2]][0], `<a class="line-link" href="#know-${e[1]}" data-wander>${esc(find(e[1]).title)}</a>`, EVENT[e[2]][1]))))}`);
+}
+
+// ── 常改的檔案 ───────────────────────────────────────────────────────
+READERS.file = (f) => {
+  const row = hotRows().find((x) => x.id === f.id) || { n: f.recent.length + f.old, bad: 0, path: f.path }, dir = st.hotBy === "dir", name = dir ? row.path : f.path;
+  const recents = dir ? [...new Set(X.hot.filter((h) => h[0].startsWith(name)).flatMap((h) => h[2]))] : f.recent;
+  const older = Array.from({ length: Math.max(0, row.n - recents.length) }, (_, i) => ({ title: X.oldTitles[i % X.oldTitles.length], date: toDate(toMs("2026-12-14") - (i * 8 + mix(f.path) % 6) * DAY), agent: mix(f.path + i) % 2 ? "Claude" : "Codex", verify: "passed" }));
+  // 更早沒通過的幾次平均分散，不集中在最近
+  const bad = Math.min(older.length, Math.max(0, row.bad - recents.filter((s) => find(s)?.verify === "failed").length));
+  for (let i = 0; i < bad; i++) older[Math.floor(((i + .5) * older.length) / bad)].verify = "failed";
+  const all = [...recents.map(find).filter(Boolean), ...older], shown = st.hotAll ? all : all.slice(0, 5);
+  return page(`${esc(projectName(f.project))} · ${{ 30: "最近 30 天", 90: "最近 90 天", 365: "最近一年" }[st.hotSpan]}`, `<code style="font-size:inherit">${esc(name)}</code>`, `<p class="lead">改了 <span class="num">${row.n}</span> 次${row.bad ? `，其中 <span class="num">${row.bad}</span> 次沒通過驗證` : "，沒有失敗過"}。</p>
+    ${section("驗證結果", verifyBar(all))}
+    ${section(st.hotAll ? "全部的工作" : "最近五次", lines(shown.map((s) => line(s.verify, s.id ? openWork(s.id) : esc(s.title), `${s.agent} · ${VERIFY[s.verify].label}`, `<span class="muted num">${monthDay(s.date || s.at.slice(0, 10))}</span>`, "", VERIFY[s.verify].tone))) + (all.length > 5 ? act(st.hotAll ? "只看最近五次" : `看全部 ${all.length} 次`, `set:hotAll=${!st.hotAll}`) : ""))}
+    <p class="muted" style="margin-top:var(--s16)">較早的幾次只附標題，沒有內容可以打開。</p>`);
+};
+
+// ── 工作、知識、知識頁、待處理：在原本的閱讀區後面補上其餘功能 ───────────────────────
+const append = (html, more) => html.replace("</article>", () => more + "</article>");
+const afterLead = (html, more) => html.replace(/(<p class="lead">[\s\S]*?<\/p>)/, (m) => m + more);
+const ITEM_MENU = {
+  s: (s) => [isVoid(s.id) ? "" : ["編輯", "task:workEdit"], ["複製連結", "copy-link"], ["複製成 Markdown", "copy-work"], ["新增關聯的工作", "task:link"], ["在關聯圖裡看", `#graph-${s.id}`], isVoid(s.id) ? ["還原", "unvoid"] : ["作廢", "task:void", "apart"]],
+  k: (k) => [k.id === "k90" ? "" : ["編輯", "task:knowEdit"], ["確認仍有效", "know-ok"], [kx(k.id).convention ? "取消專案慣例" : "設為專案慣例", "know-convention"], ["看變更歷史", "open-fold:k-log"], k.item ? ["看造成過時的工作", `#${route().base}-${k.item.session}`] : "", ["在關聯圖裡看", `#graph-${k.id}`], [k.status === "archived" ? "恢復" : "封存", "know-archive", "apart"]],
+  p: (p) => [["手動編輯", "task:pageEdit"], ["和上一版比較", "task:pageDiff"], ["看版本紀錄", "open-fold:p-log"], ["在關聯圖裡看", `#graph-${p.id}`], ["刪除這一頁", "task:pageDelete", "apart"]],
+  a: (a) => [a.kind === "decision" && ["存成知識", "task:decisionKeep"], a.kind === "candidate" && ["修改後採納", "task:candidateEdit"], ...(st.snoozed.some((x) => x.item.id === a.id) ? [["恢復提醒", "wake:" + a.id]] : [["明天再提醒", `snooze:${a.id}=延後到明天`], ["下週再提醒", `snooze:${a.id}=延後到下週`], ["不再提醒", `snooze:${a.id}=已隱藏`]])],
+};
+const inView = (type) => { const base = READERS[type]; return (x) => ({ graph: graphReader, time: type === "s" ? timeReader : null })[route().view]?.(x) || SHOW[type](x, base); };
+
+const SHOW = {
+  s(s, base) {
+    const w = X.work[s.id] || {}, voided = st.voids[s.id], end = s.at.slice(11).split(":").map(Number), begin = end[0] * 60 + end[1] - s.minutes, clock = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    const evidence = evidenceOf(s), linked = [...s.related.map((id) => ({ id, relation: "相關" })), ...(st.links[s.id] || [])].filter((l) => find(l.id) && !st.gone.has(`${s.id}~${l.id}`));
+    const cousins = DATA.sessions.filter((x) => x.id !== s.id && x.project === s.project && !linked.some((l) => l.id === x.id) && x.files.some((f) => s.files.some((g) => g.split("/")[1] === f.split("/")[1])));
+    const reads = X.reads.filter((r) => r[6] === s.id);
+    let html = base(s);
+    const facts = `<div><dt>分支</dt><dd><code>${w.branch || "main"}</code></dd></div>`;
+    html = html.replace("</dl>", () => facts + "</dl>");
+    const top = (voided ? caution(`這筆已作廢（${esc(voided.at)}）：${esc(voided.why || "沒有填原因")}。搜尋、報告與知識都不再用它。${buttons(act("還原", "unvoid"), act("永久刪除", "task:workDelete", "danger"))}`) : "")
+      + (w.redacted && !st.gone.has("mask") ? caution(`內容有 ${w.redacted} 處敏感資訊已經遮蔽，存進來之前就處理掉了。`) : "") + (s.noSections ? caution("這筆只有一段摘要，沒有分成成果、決策、驗證幾段。") : "");
+    html = afterLead(html, top);
+    if (s.gaps.length) html = html.replace(/<h3 [^>]*>還沒驗的<\/h3>/, (m) => m.replace("還沒驗的", "還沒驗的（完成當時）"));
+    const list = [
+      w.diagram && fold("w-dia", "圖表", 1, st.gone.has("dia1") ? lines([line("graph", "登入流程", "已作廢", mini("還原", "restore:dia1"), "off")]) : `<h3>登入流程</h3>${diagramSvg(false)}${buttons(act("展開閱讀", "task:diagram"), act("看原始碼", "task:diagramSource", "plain"), act("作廢這張圖", "drop:dia1", "plain"))}`),
+      evidence.length && fold("w-ev", "證據", evidence.length, lines(evidence.map((e, i) => { const id = `${s.id}e${i}`, wrong = st.wrong.has(id); return line("page", esc(e[1]), `${e[0]} · <code>${esc(e[2])}</code>`, mini(wrong ? "還原" : "標示有誤", `wrong:${id}`), wrong ? "off" : ""); }))),
+      s.filesTotal && fold("w-git", "Git 與來源", "", kv([["分支", `<code>${w.branch || "main"}</code>（由 Agent 回報）`], ["提交", (w.commits || ["沒有回報提交"]).map((c) => `<code>${esc(c)}</code>`).join("<br>")], ["儲存庫", X.projects[s.project].repo ? `<code>${esc(X.projects[s.project].repo)}</code>` : "還沒設定網址"]])),
+      s.decisions.length && fold("w-dec", "決策從哪裡來", s.decisions.length + (w.gone?.length || 0), lines([...s.decisions.map((d) => line("decision", esc(d.text), esc(d.origin))), ...(w.gone || []).map((d) => line("close", esc(d), "已經不在摘要裡，審核結果仍保留"))])),
+      fold("w-link", "關聯的工作", linked.length, (linked.length ? lines(linked.map((l) => line("log", openWork(l.id), l.relation, mini("移除", `unlink:${s.id}~${l.id}`)))) : "") + act("新增關聯", "task:link")),
+      cousins.length && fold("w-near", "可能相關", cousins.length, `<p class="muted">改過同一塊程式的工作。只是提示，可能不完整，也不代表有關聯。</p>${lines(cousins.map((x) => line("log", openWork(x.id), when(x.at))))}`),
+      fold("w-log", "過程紀錄", 3, `<h3>事件</h3>${lines([line("", "開始工作", clock(Math.max(0, begin))), line("", `改了 ${s.filesTotal} 個檔案`, clock(Math.max(0, begin) + Math.round(s.minutes / 2))), line("", "完成並存進來", clock(end[0] * 60 + end[1]))])}<h3>交接內容</h3><pre class="preview">${esc(`${s.title}\n${s.summary}`)}</pre>${w.verifyLog ? `<h3 style="margin-top:var(--s16)">驗證結果改過</h3>${lines(w.verifyLog.map((v) => line("", v[1], `${v[0]} · ${v[2]}`)))}` : ""}${voided ? `<h3>作廢紀錄</h3>${lines([line("", `作廢：${esc(voided.why || "沒有填原因")}`, voided.at)])}` : ""}`),
+      fold("w-meta", "時間與執行", "", kv([["資料夾", `<code>${esc(X.projects[s.project].root)}</code>`], ["Agent", `${esc(s.agent)}（模型：示範模型）`], ["開始", `${dayName(s.at.slice(0, 10))} ${clock(Math.max(0, begin))}`], ["完成", when(s.at)], ["最後更新", w.verifyLog ? w.verifyLog[0][0] : when(s.at)], ["執行狀態", "已完成"], ["編號", s.id]])),
+      reads.length && fold("w-read", "哪些 Agent 讀過", reads.length, lines(reads.map((r) => line("", r[1], `${r[0]} · ${r[3]}`)))),
+    ];
+    return append(html, folds(list));
+  },
+
+  k(k, base) {
+    const x = kx(k.id), html = base(k), log = [...(st.kextra[k.id]?.log || []), ...(x.old ? [["11 月 2 日", x.old, k.body]] : [])];
+    const top = (k.status === "archived" ? caution(`已封存，Agent 不會再讀到它。${mini("恢復", "know-archive")}`) : "") + (x.unchecked ? caution(`這次沒完成過時檢查，內容可能已經變了。${mini("確認仍有效", "know-ok")}`) : "");
+    const tags = section("標籤", `<p class="text">${[x.convention && "專案慣例", ...(x.tags || ["還沒有標籤"])].filter(Boolean).map(esc).join("、")}</p>`);
+    return append(html.replace(/(<\/div>)(<div class="panel compare">|\s*<section>)/, (m, a, b) => a + top + b), `${tags}${folds([
+      x.used && fold("k-used", "是哪些工作回報的", x.used.length, lines(x.used.map(([id, t]) => line(t === "有用" ? "passed" : "failed", openWork(id), `回報${t}`))) + (k.confirms + k.refutes > x.used.length ? `<p class="muted">其餘 ${k.confirms + k.refutes - x.used.length} 次沒有附在虛構資料裡。</p>` : "")),
+      fold("k-log", "變更歷史", log.length + 1, log.map(([at, a, b]) => `<h3>${at}</h3>${diff(a, b)}`).join("") + lines([line("", "從工作整理出來", `${(st.kextra[k.id]?.log?.length || x.old) ? "第一版" : dayName(k.updated)}`)])),
+    ])}`);
+  },
+
+  p(p, base) {
+    const x = X.page[p.id] || {}, version = st.pageVersion[p.id] || p.version, key = "page-" + p.id;
+    const top = (x.fresh ? caution(`${x.fresh}，這一頁還沒寫進去。`) : "") + (x.doubt ? caution(`${x.doubt}，讀到時請核對。`) : "") + (x.used > 90 ? caution(`字數用了 ${x.used}%，快寫滿了。再加內容前先刪掉過時的段落。`) : "") + ask(key, `更新「${p.title}」`, `請更新知識頁「${p.title}」。`, "要求 Agent 更新", false);
+    let html = base({ ...p, version });
+    html = html.replace(/(<\/h1><div class="meta">[\s\S]*?<\/div>)/, (m) => m + top);
+    return append(html, folds([fold("p-log", "版本紀錄", version, lines(Array.from({ length: Math.min(version, 4) }, (_, i) => version - i).map((v, i) => line("", `第 ${v} 版`, i ? "Agent 整理" : "目前這一版", i ? mini("看這一版", `task:pageOld=${v}`) : ""))) + (version > 4 ? '<p class="muted">更早的版本沒有附在虛構資料裡。</p>' : ""))]));
+  },
+
+  a(a, base) {
+    let html = base(a);
+    if (a.kind === "candidate") html = html.replace(/(從哪次工作整理出來)/, "從哪次工作整理出來").replace(/<h2>同一次工作已經留下的知識/, () => `<h2>和現有知識很像</h2>${caution(`和 <a class="link" href="#${route().base}-k5" data-wander>重複事件以當地時間展開</a> 相似 82%。是不是同一件事由你決定。`)}</section><section><h2>放在哪裡用</h2><p class="text">種類是慣例，用在 <code>src/recurrence/**</code>。</p></section><section><h2>同一次工作已經留下的知識`);
+    return html;
+  },
+};
+for (const type of "skpa") READERS[type] = inView(type);
+READERS.project = (p) => (route().view === "graph" ? graphReader(p) : projectReader(p));
+
+// 改前改後逐句比：刪掉的在前，新的有底色
+function diff(before, after) {
+  const cut = (t) => t.split(/(?<=。)/).filter(Boolean), a = cut(before), b = cut(after);
+  return `<div class="diff">${a.filter((x) => !b.includes(x)).map((x) => `<p><span class="muted">－<span class="sr">刪掉</span></span><del>${esc(x)}</del></p>`).join("")}${b.map((x) => (a.includes(x) ? `<p><span></span><span>${esc(x)}</span></p>` : `<p><span>＋<span class="sr">新增</span></span><ins>${esc(x)}</ins></p>`)).join("")}</div>`;
+}
+
+// ── 未結項、Agent 的處理結果、請求 ───────────────────────────────────────────
+READERS.todo = (o) => page(TODO_STATE[o.status], esc(o.title), `${o.reason ? `<p class="lead">${esc(o.reason)}</p>` : ""}<div class="meta">${esc(projectName(o.project))} · ${dayName(o.date)}留下${o.by === "agent" ? " · Agent 結案" : ""}</div>
+  ${o.status === "pending" ? buttons(act("標記完成", `todo:${o.id}=done`, "primary"), act("不再需要", "task:todoDrop")) : buttons(act("重新開啟", `todo:${o.id}=pending`))}
+  ${find(o.session) ? section("從哪次工作留下", `<p class="text">${esc(find(o.session).summary)}</p><div class="cite"><a class="link" href="#todo-${o.session}" data-wander>讀整次工作：${esc(find(o.session).title)}</a></div>`) : ""}`);
+READERS.verdict = (v) => page(`Agent 看過的${v.what}`, esc(v.title), `<div class="meta">${stateLabel(v.verdict === "推翻" ? "failed" : "passed", `Agent 的結果：${v.verdict}`, "")}</div><p class="lead">${esc(v.why)}</p>${buttons(v.overruled ? act("收回，照 Agent 的結果", "overrule") : act("推翻這個結果", "overrule"))}
+  ${v.by ? section("被哪一條取代", `<div class="cite"><a class="link" href="#checked-${v.by}" data-wander>${esc(find(v.by).title)}</a></div>`) : ""}${section("依據的工作", `<div class="cite"><a class="link" href="#checked-${v.session}" data-wander>${esc(find(v.session).title)}</a></div>`)}`);
+READERS.asking = (c) => {
+  if (c.id === "c5") { const all = X.open.filter((o) => o.project === "cli" && o.status === "pending"); return page("同一類的合併成一列", "潮汐命令列還沒做完的事", lines(all.slice(0, 5).map((o) => line("open", `<a class="line-link" href="#todo-${o.id}" data-wander>${esc(o.title)}</a>`, `${monthDay(o.date)}留下`))) + `<div class="actions"><a class="btn" href="#todo">看全部未結項</a></div>`); }
+  const pid = ui.project || "shop", name = projectName(pid);
+  const which = `<div class="ctl">${DATA.projects.map((p) => `<button class="btn" data-do="ask-project:${p.id}" aria-pressed="${p.id === pid}">${p.id === pid ? icon("passed") : ""}${esc(p.name)}</button>`).join("")}</div>`;
+  if (c.id === "c1") {
+    const closed = X.open.filter((o) => o.by === "agent" && o.status !== "pending");
+    return page("", "請 Agent 整理未結項", `<p class="lead">Agent 會對照後來的工作，把其實做完或不再需要的結掉，並寫下理由。你隨時可以重新開啟。</p>${section("哪個專案", which)}${ask("todo-" + pid, `整理「${name}」`, `請整理「${name}」的未結項。`, `整理「${esc(name)}」的 ${openTodos().filter((o) => o.project === pid).length} 件`)}
+      ${section("Agent 已經結掉的，請看一眼", closed.length ? lines(closed.map((o) => line("handled", esc(o.title), `${esc(o.reason)}<br>證據：${openWork(o.session)}`, act("重新開啟", `todo:${o.id}=pending`)))) + (closed.length > 1 ? act("全部重新開啟", "todo-reopen") : "") : '<p class="muted">目前沒有。</p>')}`);
+  }
+  if (c.id === "c2") {
+    const n = pendingItems().filter((a) => a.kind !== "open" && a.project === pid).length;
+    return page("", "請 Agent 先看一遍", `<p class="lead">決策、候選與可能過時的知識都會看。Agent 看完的放在「Agent 處理過」，你不同意可以推翻。</p>${section("哪個專案", which)}${ask("review-" + pid, `審查「${name}」`, `請審查「${name}」待確認的決策與知識。`, `請 Agent 看「${esc(name)}」的 ${n} 項`)}${caution("一次最多 50 項，超過的留在下一次請求。")}
+      ${section("可能要跟著改的知識頁", lines(DATA.pages.filter((p) => p.project === pid && find(p.id)).map((p) => line("page", openWork(p.id)))))}`);
+  }
+  if (c.id === "c3") return page("", "從工作裡找值得留下的", `<p class="lead">Agent 會讀還沒整理過的工作，提出知識候選，由你決定要不要採納。</p>${section("哪個專案", which)}${ask("tidy-" + pid, `整理「${name}」`, `請整理「${name}」的知識候選。`, `整理「${esc(name)}」，還有 ${{ shop: 12, cal: 6, cli: 9 }[pid]} 筆工作`)}`);
+  return page("", "新增一頁知識頁", st.asks.newpage ? ask("newpage", `撰寫「${st.newPage}」`, `請撰寫知識頁「${st.newPage}」。`) : `<p class="lead">寫下主題，Agent 會從紀錄裡整理成一頁，每段都附來源。</p>${field("project", "放在哪個專案", pid, { options: projectOptions() })}${field("title", "頁名", "")}${field("parts", "想要哪些段落", "", { hint: "用頓號分開，不填就由 Agent 決定" })}${field("note", "補充說明", "", { area: true })}${buttons(act("建立並請 Agent 寫", "newpage", "primary"))}`);
+};
+
+// ── 開始使用 ────────────────────────────────────────────────────────
+READERS.start = (f) => {
+  const body = {
+    f1: `<p class="lead">選一個你正在用 Agent 寫程式的資料夾。沒有加入的專案，一律不讀也不存。</p>${field("name", "專案名稱", "海灣書店")}${field("root", "資料夾", "/Users/demo/bay-books")}`,
+    f2: `<p class="lead">設為記錄中之後，Agent 在這個資料夾完成的工作才會存進來。隨時可以暫停。</p>${kv([["專案", "海灣書店"], ["資料夾", "<code>/Users/demo/bay-books</code>"], ["目前", st.startDone.has("f2") ? "記錄中" : "未註冊"]])}`,
+    f3: `<p class="lead">在專案資料夾執行這行，Agent 就知道怎麼把工作存進來。裝完請重新開啟 Agent。</p>${command("pnpm setup:agents")}<div class="cite"><a class="link" href="#start-m9" data-wander>看連線狀態</a></div>`,
+    f4: `<p class="lead">做完一件事之後，把這句話貼給 Agent。存進來後，它會出現在「今天」。</p>${command("請整理這次完成的工作、變更檔案與驗證結果，並保存第一筆工作記錄。")}<div class="cite"><a class="link" href="#log">看工作歷程</a></div>`,
+  }[f.id];
+  const at = START.findIndex((x) => x[0] === f.id), label = { f1: "加入專案", f2: "開始記錄", f3: "已經裝好了", f4: "完成" }[f.id];
+  return page(`第 ${at + 1} 步，共 4 步`, f.title, body + buttons(st.startDone.has(f.id) ? stateLabel("passed", "這一步完成了", "") : act(label, `start:${f.id}`, "primary")));
+};
+
+// ── 管理：專案 ───────────────────────────────────────────────────────
+function projectReader(p) {
+  const x = X.projects[p.pid];
+  return page("專案", esc(p.name), `<div class="meta"><code>${esc(x.root)}</code></div>
+    ${x.missing ? caution(`這個資料夾不在這台電腦上，舊的工作仍然看得到，但新的不會存進來。${buttons(act("重新指定位置", "task:projectFolder", "primary"))}`) : ""}
+    ${section("要不要記錄", `<div class="seg" role="group" aria-label="記錄狀態">${[["on", "記錄中"], ["paused", "暫停"], ["off", "未註冊"]].map(([v, t]) => `<button data-do="project-state:${v}" aria-pressed="${x.state === v}">${t}</button>`).join("")}</div><p class="text muted" style="margin-top:var(--s8)">${{ on: "Agent 在這個資料夾完成的工作會存進來。", paused: "暫時不存新的工作，舊的都留著。", off: "不讀也不存，Agent 看不到這個專案。" }[x.state]}</p>`)}
+    ${section("設定", lines([
+      line("", "說明", esc(x.note)), line("", "Git 來源", x.git ? `<code>${esc(x.git)}</code>${x.follow ? "，跟隨 worktree" : ""}` : "沒有可讀取的 Git，工作仍會存，但沒有分支與提交", act("設定", "task:projectGit")),
+      line("", "儲存庫網址", x.repo ? `<a class="link" href="${esc(x.repo)}" target="_blank" rel="noopener" data-out>${esc(x.repo)}</a>` : "還沒設定，提交編號不能點開", act("設定", "task:projectRepo")),
+      line("", `${x.sessions} 筆工作`, `最後存入 ${x.last}`, `<a class="btn" href="#log" data-do="project-log:${p.pid}">看工作</a>`)]))}
+    ${section("資料", lines([line("", "補上缺的資料", x.gaps ? `${x.gaps} 筆工作少了分支或提交` : "沒有缺", `<a class="btn" href="#manage-m5" data-wander>前往</a>`), line("", "備份與匯出", "", `<a class="btn" href="#manage-m4" data-wander>前往</a>`)]))}
+    <section class="danger-zone"><h2>永久刪除這個專案</h2><p class="text muted">刪掉它的 ${x.sessions} 筆工作、知識與知識頁，不能復原。你電腦上的程式碼不受影響。</p>${buttons(act("永久刪除…", "task:projectDelete", "danger"))}</section>`);
+}
+
+// ── 管理：其餘頁面 ─────────────────────────────────────────────────────
+const TROUBLE = {
+  mcp: ["Agent 需要重新連線", "程式更新後，還有 1 個 Agent 用著舊的連線。它現在讀寫的內容可能不完整。", "關掉再打開那個 Agent，或在它裡面重新連線。"],
+  engine: ["資料庫引擎的版本有損毀風險", "目前的版本在少數情況會寫壞資料庫。還沒發生，但請盡快更新。", "先立即備份，再更新到最新版。"],
+  disk: ["資料庫放在不安全的磁碟上", "網路磁碟或同步資料夾可能在寫到一半時中斷。", "把資料庫搬到這台電腦自己的磁碟。"],
+  paths: ["兩個路徑指向同一個資料庫", "兩個服務同時寫同一個檔案，紀錄可能互相蓋掉。", "只留一個服務，把另一個關掉。"],
+  upgrade: ["升級暫停了", "升級前的備份沒有成功，所以先停在舊版，資料沒有動。", "確認磁碟還有空間，再重新啟動。"],
+};
+const MANAGERS = {
+  m2() {
+    const u = X.usage[st.useDays === "30" ? 30 : 7], most = Math.max(...u.days), one = st.useProjects.size < 3, pairShared = !(st.useProjects.has("shop") && st.useProjects.has("cal"));
+    const dates = u.days.map((_, i) => toDate(toMs(TODAY) - (u.days.length - 1 - i) * DAY));
+    return page("", `${{ 7: "最近 7 天", 30: "最近 30 天", custom: "這段期間" }[st.useDays]}用了 ${u.main}`, `<p class="lead muted">輸入加輸出的 token，不含快取。只讀次數與總和，不讀訊息內容。</p>
+      <div class="ctl">${seg("useDays", "期間", [["7", "7 天"], ["30", "30 天"], ["custom", "自訂"]])}${act("複製給 Agent", "task:usageCopy")}</div>
+      ${st.useDays === "custom" ? `<div class="ctl">${dateBox("useFrom", "從")}${dateBox("useTo", "到")}</div>` : ""}
+      ${folds([fold("u-src", "算哪些專案", `${st.useProjects.size} 個`, `<label class="check"><input type="checkbox" data-use="all" ${one ? "" : "checked"}>全部專案</label>${DATA.projects.map((p) => `<label class="check"><input type="checkbox" data-use="${p.id}" ${st.useProjects.has(p.id) ? "checked" : ""}>${esc(p.name)}${p.id !== "cli" ? '<span class="muted">和另一個專案共用上層資料夾</span>' : ""}</label>`).join("")}${buttons(act("選取共用資料夾的整組", "use-pair"))}
+        <h3 style="margin-top:var(--s24)">手動加入資料夾</h3>${st.useFolders.length ? lines(st.useFolders.map((f, i) => line("", `<code>${esc(f)}</code>`, "", mini("移除", `use-drop:${i}`)))) : ""}${field("folder", "資料夾的完整路徑", "", { hint: "只留在這一頁，離開就清掉" })}${buttons(act("加入", "use-add"), act("重新掃描", "use-scan", "primary"))}`)])}
+      ${one || st.useFolders.length ? caution("選擇改過了，按「重新掃描」後數字才會更新。") : ""}${caution("有 1 個對話的紀錄讀不完整，數字可能比實際少。")}
+      ${section("每天", `<div class="bars num">${u.days.map((d, i) => `<div title="${monthDay(dates[i])}，${d} 萬"><span class="stack"><i class="v-passed" style="height:${(d / most) * 92}%"></i></span><span class="lab">${i % (u.days.length > 7 ? 5 : 1) ? "" : `${+dates[i].slice(5, 7)}/${+dates[i].slice(8)}`}</span></div>`).join("")}</div>`)}
+      ${section("用在哪裡", `<div class="stats num"><div><b>${u.turns}</b>輪次</div><div><b>${u.talks}</b>個對話</div><div><b>${u.tools}</b>次工具呼叫</div><div><b>${u.own}%</b>來自這個工具</div><div><b>${u.read}</b>快取讀取<small>不算進用量</small></div><div><b>${u.write}</b>快取寫入<small>不算進用量</small></div></div>`)}
+      ${section("目前的五小時區段", `<p class="text">Claude 還剩 <span class="num">3 小時 20 分</span>，每分鐘約 <span class="num">1,500</span>。</p><div class="meter" role="img" aria-label="已經過三分之一"><i style="width:33%"></i></div>`)}
+      ${folds([fold("u-kind", "依模型", 2, lines([line("", "示範模型 A", "Claude", '<span class="num">132 萬</span>'), line("", "示範模型 B", "Codex", '<span class="num">78 萬</span>')])), fold("u-talk", "依對話", u.talks, lines([line("", "登入改用驗證碼", "海灣書店", '<span class="num">62 萬</span>'), line("", "同步接續", "潮汐命令列", '<span class="num">41 萬</span>')]) + '<p class="muted">其餘沒有附在虛構資料裡。</p>'), fold("u-own", "這個工具的操作", 3, lines([line("", "找相關工作", "", '<span class="num">52 次</span>'), line("", "存工作", "", '<span class="num">31 次</span>'), line("", "讀知識", "", '<span class="num">13 次</span>')])), fold("u-tool", "其他工具", 2, lines([line("", "讀檔案", "", '<span class="num">610 次</span>'), line("", "執行指令", "", '<span class="num">388 次</span>')])), fold("u-mix", "用量的組成", 2, lines([line("", "輸入", "", '<span class="num">71%</span>'), line("", "輸出", "", '<span class="num">29%</span>')])), fold("u-share", "共用資料夾的對話", 2, `<p class="muted">在多個專案的上層資料夾開的對話，每個只算一次。</p>${lines([line(pairShared ? "stale" : "", "海灣書店與雲雀行事曆共用", pairShared ? "2 個對話沒算進總數，選取整組後才會算" : "2 個對話，已算進總數", "", "", pairShared ? "warn" : ""), line("", "海灣書店", "3 個對話，依改過的檔案判斷")])}`)])}`);
+  },
+  m3() {
+    const t = TROUBLE[st.demo.trouble];
+    return page("", t ? t[0] : "一切正常", `${t ? `<p class="lead">${t[1]}</p>${section("你可以做的事", `<p class="text">${t[2]}</p>${buttons(st.demo.trouble === "engine" ? act("立即備份", "backup", "primary") : act("重新檢查", "retry", "primary"))}`)}` : `<p class="lead">資料有存進來，最後一筆是今天 11:52。備份在今天 03:00 完成。</p>${buttons(act("重新檢查", "status-check"))}`}
+      ${section("現在的狀況", kv([["程式版本", "v1.7.36"], ["資料庫", "42.1 MB，格式第 77 版"], ["備份", `<a class="link" href="#manage-m4" data-wander>${X.backups.length} 份</a>`], ["即時連線", "3 個"], ["記錄範圍", "只讀寫你加入的專案，資料都在這台電腦"]]))}
+      ${folds([fold("y-auto", "登入時自動啟動", "", kv([["狀態", "已開啟"], ["服務", "由系統管理，執行中"], ["紀錄檔", "<code>/Users/demo/logs/worklog.log</code>"]])), fold("y-path", "檔案位置", "", kv([["資料庫", "<code>/Users/demo/worklog/main.sqlite</code>"], ["備份", "<code>/Users/demo/worklog/backups</code>"]])), fold("y-db", "資料庫維護", "", kv([["上次整理", "今天 03:02"], ["檢查結果", "沒有損毀"], ["磁碟", "這台電腦自己的磁碟"]])), fold("y-mcp", "Agent 的即時連線", 2, lines([line("", "Claude", "版本相同，14:28 還在用"), line(st.demo.trouble === "mcp" ? "stale" : "", "Codex", st.demo.trouble === "mcp" ? "用著舊版，需要重新連線" : "版本相同，11:05 用過", "", "", "warn")]))])}`);
+  },
+  m4() {
+    const preview = st.imported;
+    return page("", "備份與還原", `<p class="lead">每天自動備份一份，放在這台電腦。</p>${buttons(act("立即備份", "backup", "primary"), act("重新整理清單", "reload", "plain"))}
+      ${section("現有的備份", X.backups.length ? lines(X.backups.map((b) => line("", b[1], `${b[2]} · ${b[3]}`, mini("刪除", `task:backupDelete=${b[0]}`)))) : '<p class="muted">還沒有備份。</p>')}
+      ${section("匯出", `${field("scope", "範圍", "", { options: [["", "全部專案"], ...projectOptions()] })}${buttons(act("匯出 JSON", "export:JSON"), act("匯出整個資料庫", "export:資料庫"))}`)}
+      ${section("匯入", preview ? `<p class="text"><code>worklog-export.json</code>，裡面有 2 個專案。</p>${field("importScope", "範圍", "", { options: [["", "全部專案"], ["shop", "海灣書店"], ["cal", "雲雀行事曆"]] })}
+          <div class="field"><span>同一筆兩邊都有時</span>${seg("strategy", "合併方式", [["keep", "留現有的"], ["newer", "用較新的"], ["stop", "有衝突就停"]])}</div>
+          ${lines([line("", "新增 18 筆", "工作 12、知識 5、知識頁 1"), line("stale", "2 筆兩邊都改過", { keep: "會留現有的", newer: "會用較新的那份", stop: "先不匯入，等你決定" }[st.strategy], "", "", "warn"), line("stale", "雲雀行事曆的資料夾不在這台電腦", "可以先匯入，之後再指定", act("選新位置", "import-folder"), "", "warn")])}
+          ${folds([fold("i-more", "各類型明細", 3, kv([["工作", "新增 12，略過 40"], ["知識", "新增 5，衝突 2"], ["知識頁", "新增 1"]]))])}
+          ${buttons(st.strategy === "stop" ? act("改用較新的", "set:strategy=newer", "primary") : act("確認並匯入", "import-go", "primary"), act("重新預覽", "import-again"), act("放棄這個檔案", "set:imported="))}`
+        : `<p class="text muted">先預覽會改到什麼，確認後才寫入。</p>${buttons(act("選擇檔案…", "set:imported=file"))}`)}
+      ${folds([fold("b-cli", "用指令還原，或搬到新電腦", "", `<p class="text">先在新電腦裝好，關掉服務，再執行：</p>${command("pnpm db:restore --from backups/latest.sqlite")}`)])}`);
+  },
+  m5() {
+    const pid = ui.project || "cli", x = X.projects[pid], works = DATA.sessions.filter((s) => s.project === pid).slice(0, x.gaps ? 2 : 0);
+    return page("", "補上缺的資料", `<p class="lead">有些舊工作少了分支、提交或來源。Agent 會去查，查得到才補，不會自己猜。</p>
+      <div class="ctl">${DATA.projects.map((p) => `<button class="btn" data-do="ask-project:${p.id}" aria-pressed="${p.id === pid}">${p.id === pid ? icon("passed") : ""}${esc(p.name)}</button>`).join("")}</div>
+      ${st.scan ? (x.gaps ? `${section(`缺 ${x.gaps} 筆`, lines(works.map((s) => line("log", openWork(s.id), "缺提交編號"))) + (x.gaps > works.length ? `<p class="muted">其餘 ${x.gaps - works.length} 筆沒有附在虛構資料裡。</p>` : ""))}${ask("fill-" + pid, `補「${projectName(pid)}」的資料`, `請回補「${projectName(pid)}」缺少的分支與提交。`, "請 Agent 補")}` : '<p class="lead">這個專案沒有缺。</p>') + buttons(act("重新掃描", "scan", "plain")) : buttons(act("看看缺哪些", "scan", "primary"))}`);
+  },
+  m6: () => page("", "匯入舊紀錄", `<p class="lead">以前寫在專案資料夾裡的交接檔，可以帶進來變成工作紀錄。原檔不會改動。</p>${st.asks.handoff ? `${section("找到 3 份", lines(["2026-09-02 結帳改版", "2026-09-15 信件樣式", "2026-10-01 庫存同步"].map((t, i) => `<li class="line"><label class="check"><input type="checkbox" name="hand" value="${i}" checked>${t}</label></li>`)))}${buttons(act("匯入選取的", "hand-go", "primary"), act("全選", "hand-all"), act("清除", "hand-none"))}` : `<div class="ctl">${projectPicker()}</div>${buttons(act("找找看有沒有", "hand-find", "primary"))}`}`),
+  m7: () => page("", "刪除紀錄", `<p class="lead muted">只記時間與筆數，不留內容。</p>${lines([...(st.deleted || []).map((d) => line("", d[0], d[1])), line("", "11 月 14 日 10:20", "編號 7f2c · 工作 12、知識 3、知識頁 0"), line("", "9 月 3 日 18:41", "編號 19ab · 工作 4、知識 0、知識頁 0")])}`),
+  m8: () => page("", "偏好設定", `${section("介面語言", seg("lang", "介面語言", [["zh", "繁體中文"], ["en", "English"]]) + '<p class="text muted" style="margin-top:var(--s8)">只改介面文字，工作與報告維持原本的語言。</p>')}
+    ${section("用哪個編輯器開檔案", `<div class="ctl">${choose("editor", "編輯器", [["", "不使用"], ["vscode", "VS Code"], ["cursor", "Cursor"], ["zed", "Zed"]])}</div><p class="text muted" style="margin-top:var(--s8)">選了之後，工作裡的每個檔案旁邊會出現「在編輯器開啟」。</p>`)}
+    ${section("桌面 App", `${kv([["位址", `<code>http://127.0.0.1:${esc(st.port)}</code>`]])}${field("port", "連接埠", st.port, { hint: "改完會重新啟動，已連線的 Agent 要重新連線" })}${buttons(act("更改連接埠", "port"), `<a class="btn" href="#manage-m9" data-wander>設定 Agent</a>`)}`)}
+    ${section("鍵盤", kv([["J、K", "下一筆、上一筆"], ["Enter", "進到閱讀區"], ["Esc", "取消或返回"], ["F", "整頁閱讀"], ["/", "搜尋"], ["G 再按 D S O R K G P U Y", "今天、歷程、未結項、報告、知識、關聯、專案、用量、系統狀態"]]))}`),
+  m9: () => page("", "Agent 連線", `<p class="lead">在專案資料夾執行這行，會先列出要改的設定，你確認後才寫入。</p>${command("pnpm setup:agents")}
+    ${section("Claude", lines([line("passed", "已註冊"), line("passed", "使用說明已安裝"), line("passed", "完成時提醒存工作")]))}
+    ${section("Codex", lines([line("passed", "已註冊"), line("not_run", "使用說明還沒安裝", "Agent 還是能存，但不會主動讀相關工作"), line("not_run", "完成時提醒還沒安裝")]))}`),
+  m10() {
+    const fits = X.reads.filter((r) => (!st.readAgent || r[1] === st.readAgent) && (!st.readProject || r[2] === st.readProject)), p = paged("reads", fits, 5), by = groupBy(fits, (r) => r[3], (x) => x, (r) => r).map((g) => [g.title, g.rows]);
+    return page("", "Agent 讀過什麼", `<div class="ctl">${choose("readProject", "專案", [["", "全部專案"], ...projectOptions()])}${choose("readAgent", "Agent", agents())}</div>
+      ${section("各種讀取", `<div class="scroll-x"><table><thead><tr><th>動作</th><th>次數</th><th>平均耗時</th><th>平均大小</th></tr></thead><tbody>${by.map(([k, l]) => `<tr><td>${k}</td><td>${l.length}</td><td>${Math.round(l.reduce((a, r) => a + r[4], 0) / l.length)} 毫秒</td><td>${(l.reduce((a, r) => a + r[5], 0) / l.length).toFixed(1)} KB</td></tr>`).join("")}</tbody></table></div>`)}
+      ${section("最近讀的", lines(p.items.map((r) => line("log", openWork(r[6]), `${r[1]} · ${r[3]}`, `<span class="muted num">${r[0]}</span>`))) + p.html)}`);
+  },
+  m11: () => page("只在這份預覽", "看看出事時的畫面", `<p class="lead">正常時這些提示不會出現。打開後到對應的頁面看。</p>
+    <label class="check"><input type="checkbox" data-demo="offline" ${st.demo.offline ? "checked" : ""}>連不到本機服務</label><label class="check"><input type="checkbox" data-demo="partial" ${st.demo.partial ? "checked" : ""}>待處理很多，只檢查了一部分</label><label class="check"><input type="checkbox" data-demo="conflict" ${st.demo.conflict ? "checked" : ""}>編輯時，別人先存了新版</label>
+    <label class="field"><span>系統狀態</span><select data-demo="trouble"><option value="">一切正常</option>${Object.entries(TROUBLE).map(([k, t]) => `<option value="${k}" ${st.demo.trouble === k ? "selected" : ""}>${t[0]}</option>`).join("")}</select></label>
+    ${buttons(`<a class="btn" href="#home">看今天</a>`, `<a class="btn" href="#manage-m3">看系統狀態</a>`, `<a class="btn" href="#start">看第一次使用</a>`)}`),
+};
+READERS.manage = (m) => MANAGERS[m.id]();
+
+// ── 要填表或確認的事：在閱讀區裡換成一張表 ───────────────────────────────────────
+const task = (title, body, ...actions) => `<h1 tabindex="-1">${title}</h1>${body}${buttons(...actions, act("取消", "close"))}`;
+const affected = (id) => { const pages = DATA.pages.filter((p) => find(p.id) && p.sections.some((x) => x.sources.includes(id))), know = knowledgeList().filter((k) => k.sources.includes(id)); return { pages, know, inReport: X.synth.blocks.some((b) => b.from.includes(id)) }; };
+const conflictBox = (latest, mine) => `${caution("你編輯的時候，已經有人存了新的一版。先選要留哪一份，才能儲存。")}${section("最新的", `<p class="text">${esc(latest)}</p>${buttons(act("用最新的", "conflict:latest"))}`)}${section("你寫的", `<p class="text">${esc(mine)}</p>${buttons(act("留我的", "conflict:mine", "primary"), act("複製我的草稿", `copy:${esc(mine)}`))}`)}`;
+const TASKS = {
+  manual: (x, t) => `<h1 tabindex="-1">自己選起來複製</h1><p class="lead muted">這個畫面不能直接寫進剪貼簿，全選後按複製鍵即可。</p><label><span class="sr">要複製的文字</span><textarea id="manual" readonly style="min-height:320px">${esc(t.text)}</textarea></label>${buttons(act("全選", "select-all", "primary"), act("返回", "close"))}`,
+  workEdit: (s) => task("編輯這次工作", `${field("title", "標題", s.title)}${field("summary", "摘要", s.summary, { area: true })}${field("done", "成果", s.done.join("\n"), { area: true, hint: "一行一項，下面幾段相同" })}${field("scope", "範圍", s.files.map((f) => f.split("/")[1]).filter((x, i, a) => a.indexOf(x) === i).join("\n"), { area: true })}${field("decisions", "決策", s.decisions.map((d) => d.text).join("\n"), { area: true })}${field("checks", "驗證", s.checks.join("\n"), { area: true })}${field("next", "下一步", s.next.join("\n"), { area: true })}${field("verify", "驗證狀態", s.verify, { options: Object.entries(VERIFY).map(([k, v]) => [k, v.label]) })}${field("gaps", "還沒驗的", s.gaps.join("\n"), { area: true })}${X.work[s.id]?.redacted ? '<label class="check"><input type="checkbox" checked>遮蔽摘要裡的「sk-…9f2」</label>' : ""}`, act("儲存", "work-save", "primary")),
+  void: (s) => { const a = affected(s.id); return task(`作廢「${esc(s.title)}」`, `<p class="lead">作廢後，搜尋、報告與知識都不再用這筆。可以還原。</p>
+    ${section("會受影響的", a.pages.length || a.know.length || a.inReport ? lines([...a.pages.map((p) => line("page", openWork(p.id), "知識頁有段落引用它，會標成來源要核對")), ...a.know.map((k) => line("know", openWork(k.id), "知識的來源少一筆")), a.inReport ? line("report", "這週的週報", "引用它的段落會標示來源已作廢") : ""]) : '<p class="muted">沒有知識頁或報告引用它。</p>')}${field("why", "為什麼作廢", "", { area: true, hint: "可以不填，會留在作廢紀錄裡" })}`, act("作廢", "void-go", "danger")); },
+  workDelete: (s) => task("永久刪除這筆工作", `<p class="lead">「${esc(s.title)}」和它的證據、事件會刪掉，不能復原。已經做好的備份裡仍然有。</p>`, act("永久刪除", "work-gone", "danger")),
+  link: (s, t) => { const q = (t.q || "").toLowerCase(), taken = new Set([s.id, ...s.related, ...(st.links[s.id] || []).map((l) => l.id)]), found = DATA.sessions.filter((x) => !taken.has(x.id) && (x.title + x.summary).toLowerCase().includes(q)); return task("新增關聯的工作", `<label class="field"><span>找一筆工作</span><input data-taskfind value="${esc(t.q || "")}" placeholder="標題或摘要" autocomplete="off"></label><div style="margin-top:var(--s16)">${found.slice(0, 5).map((x, i) => `<label class="check"><input type="radio" name="other" value="${x.id}" ${i ? "" : "checked"}><span>${esc(x.title)}</span></label>`).join("") || '<p class="muted">找不到。</p>'}</div>${field("relation", "關係", "相關", { options: ["相關", "接續", "被取代", "修正"].map((x) => [x, x]) })}`, act("建立關聯", "link-go", "primary")); },
+  diagram: () => { const d = X.diagram, z = st.dia, n = z.node && d.nodes.find((x) => x[0] === z.node), near = n ? d.edges.filter((e) => e.includes(n[0])).map((e) => d.nodes.find((x) => x[0] === e.find((y) => y !== n[0]))) : [];
+    return `<h1 tabindex="-1">登入流程</h1><div class="ctl">${act("回到工作", "close")}${act("縮小", "dia-zoom:-25", "plain")}<span class="num">${z.zoom === "fit" ? "符合寬度" : z.zoom + "%"}</span>${act("放大", "dia-zoom:25", "plain")}${act("符合寬度", "dia-zoom:fit", "plain")}${act("原始尺寸", "dia-zoom:100", "plain")}</div>
+      <div class="ctl"><label class="pick"><span class="sr">群組</span><select data-dia="group"><option value="">模組全貌</option>${d.groups.map((g, i) => `<option value="${i}" ${z.group === String(i) ? "selected" : ""}>${g}</option>`).join("")}</select>${icon("down")}</label><label class="pick"><span class="sr">路徑</span><select data-dia="path"><option value="">全部路徑</option>${Object.keys(d.paths).map((p) => `<option ${z.path === p ? "selected" : ""}>${p}</option>`).join("")}</select>${icon("down")}</label></div>${diagramSvg(true)}
+      ${n ? section(n[1], `${kv([["群組", d.groups[n[2]]], ["檔案", `<code>${d.source[n[0]]}</code>`]])}<h3 style="margin-top:var(--s16)">直接相連</h3>${lines(near.map((m) => line("graph", mini(m[1], `dia-node:${m[0]}`))))}`) : '<p class="lead muted">點一個方塊，看它是什麼、連到誰。</p>'}${buttons(act("看原始碼", "task:diagramSource"))}`; },
+  diagramSource: () => { const text = X.diagram.edges.map(([a, b]) => `${X.diagram.nodes.find((n) => n[0] === a)[1]} --> ${X.diagram.nodes.find((n) => n[0] === b)[1]}`).join("\n"); return `<h1 tabindex="-1">登入流程的原始碼</h1><pre class="preview">${text}</pre>${buttons(act("複製原始碼", `copy:${text}`, "primary"), act("下載", "export:圖表原始碼"), act("返回", "close"))}`; },
+
+  knowNew: () => task("新增一條知識", knowForm({ title: "", body: "", kind: "事實", applies: [], project: ui.project || "shop" }, true), act("新增", "know-add", "primary")),
+  knowEdit: (k) => task("編輯這條知識", knowForm(k), act("儲存", "know-save", "primary")),
+  decisionKeep: (a) => task("把決策存成知識", knowForm({ title: a.title, body: `${byId(DATA.sessions, a.session).decisions.find((d) => d.status === "待確認").why}。`, kind: "決策", applies: ["src/auth/**"], project: a.project }), act("確認決策並存成知識", "decision-keep", "primary")),
+  candidateEdit: (a) => task("修改後採納", `${field("body", "內容", candidateText(a), { area: true })}<p class="muted" style="margin-top:var(--s8)">標題、種類與適用路徑採納後可以在知識裡再改。</p>`, act("採納", "candidate-go", "primary")),
+  pageEdit: (p, t) => (t.conflict ? `<h1 tabindex="-1">有新的一版</h1>${conflictBox(p.sections[0].text + "（Agent 剛更新）", t.mine)}${buttons(act("取消", "close"))}` : task(`編輯「${esc(p.title)}」`, `${X.page[p.id]?.used > 90 ? caution(`字數用了 ${X.page[p.id].used}%，超過上限就不能儲存。`) : ""}${field("title", "頁名", p.title)}${(t.parts || p.sections.map((s) => [s.heading, s.text])).map(([h, b], i) => `<section>${field("h" + i, `第 ${i + 1} 段的標題`, h)}${field("b" + i, "內容", b, { area: true })}${mini("移除這一段", `part-drop:${i}`)}</section>`).join("")}<p class="lead">${mini("加一段", "part-add")}</p>`, act("存成新的一版", "page-save", "primary"))),
+  pageDiff: (p) => { const v = st.pageVersion[p.id] || p.version; return `<h1 tabindex="-1">第 ${v - 1} 版到第 ${v} 版</h1><p class="lead muted">「${esc(p.sections[0].heading)}」這一段改過，其餘相同。</p>${diff(p.id === "p1" ? X.pageOld + "沒有密碼，也沒有忘記密碼。" : firstSentence(p.sections[0].text).split("，")[0] + "。", p.sections[0].text)}${buttons(act("關閉比較", "close", "primary"))}`; },
+  pageOld: (p, t) => `<h1 tabindex="-1">${esc(p.title)}</h1>${caution(`這是第 ${esc(t.arg)} 版，不是目前的內容。${mini("回到目前這一版", "close")}`)}<section><h2>${esc(p.sections[0].heading)}</h2><p class="text">${esc(p.id === "p1" ? X.pageOld : firstSentence(p.sections[0].text) + "。")}</p></section>`,
+  pageDelete: (p) => task(`刪除「${esc(p.title)}」`, `<p class="lead">這一頁和它的 ${p.version} 個版本都會刪掉，不能復原。來源工作與知識條目不受影響。</p>`, act("刪除這一頁", "page-gone", "danger")),
+  todoDrop: (o) => task("不再需要做這件事", `<p class="lead">「${esc(o.title)}」</p>${field("why", "為什麼", "", { hint: "寫一句，之後看得懂" })}`, act("結案", "todo-drop", "primary")),
+
+  copyAgent: () => copySheet("複製整理版", agentReport()),
+  copyPlain: () => copySheet("複製原始版", plainReport()),
+  block: (c, t) => { const b = { ...byId(X.synth.blocks, t.arg), ...st.edited[t.arg] }; return t.conflict ? `<h1 tabindex="-1">這一段剛剛更新過</h1>${conflictBox(byId(X.synth.blocks, t.arg).text, t.mine)}${buttons(act("取消", "close"))}` : task("編輯這一段", `${field("title", "標題", b.title)}${field("text", "內容", b.text, { area: true })}${sourcesFold("edit-src", b.from)}`, act("儲存", `block-save:${t.arg}`, "primary")); },
+  usageCopy: () => copySheet("複製給 Agent", `${{ 7: "最近 7 天", 30: "最近 30 天", custom: "自訂期間" }[st.useDays]}的 token 用量：${X.usage[st.useDays === "30" ? 30 : 7].main}（輸入加輸出，不含快取）。\n請看哪些對話用得最多，建議怎麼減少。`),
+
+  projectNew: () => task("加入專案", `<p class="lead">加入後才會讀這個資料夾，其他的一律不碰。</p>${field("name", "名稱", "")}${field("root", "資料夾", "", { hint: "例如 /Users/you/project" })}<p style="margin-top:var(--s8)">${mini("選擇資料夾…", "pick-folder")}</p>`, act("加入", "project-add", "primary")),
+  projectFolder: (p) => task("重新指定位置", `<p class="lead">告訴它「${esc(p.name)}」現在在哪裡，舊的工作會接上。</p>${field("root", "資料夾", X.projects[p.pid].root)}<p style="margin-top:var(--s8)">${mini("選擇資料夾…", "pick-folder")}</p>`, act("就用這裡", "project-folder", "primary")),
+  projectGit: (p) => task("Git 來源", `<p class="lead">從哪個資料夾讀分支與提交。</p>${field("root", "資料夾", X.projects[p.pid].git || X.projects[p.pid].root)}<p style="margin-top:var(--s8)">${mini("選擇資料夾…", "pick-folder")}</p><label class="check"><input type="checkbox" name="follow" ${X.projects[p.pid].follow ? "checked" : ""}>跟著 worktree 走（同時開好幾個工作目錄時）</label>`, act("使用這個資料夾", "project-git", "primary"), X.projects[p.pid].git && act("解除指定", "project-git-off")),
+  projectRepo: (p) => task("儲存庫網址", field("repo", "網址", X.projects[p.pid].repo, { hint: "設定後，工作裡的提交編號可以點開。留空就是清除" }), act("儲存", "project-repo", "primary")),
+  projectDelete: (p) => task(`永久刪除「${esc(p.name)}」`, `${caution(`會刪掉 ${X.projects[p.pid].sessions} 筆工作，以及它的知識與知識頁，不能復原。`, "bad-one")}<p class="lead">已經做好的備份裡仍然有這些資料，要一起清掉請到<a class="link" href="#manage-m4" data-wander>備份</a>刪除。你的程式碼不受影響。</p>${field("name", `輸入「${esc(p.name)}」確認`, "")}`, act("永久刪除", "project-gone", "danger")),
+  backupDelete: (m, t) => { const b = X.backups.find((x) => x[0] === t.arg); return task("刪除這份備份", `<p class="lead">${b[1]}，${b[2]}。刪掉後不能用它還原。</p>`, act("刪除備份", `backup-gone:${b[0]}`, "danger")); },
+};
+const copySheet = (title, text) => `<h1 tabindex="-1">${title}</h1><pre class="preview">${esc(text)}</pre>${buttons(act("複製", `copy:${esc(text)}`, "primary"), act("下載", "export:Markdown"), act("返回", "close"))}`;
+const knowForm = (k, withProject) => `${field("title", "標題", k.title)}${field("body", "內容", k.body, { area: true })}${field("kind", "種類", k.kind, { options: ["決策", "慣例", "事實", "注意"].map((x) => [x, x]) })}${field("applies", "用在哪些路徑", k.applies.join("、"))}${field("tags", "標籤", (kx(k.id).tags || []).join("、"))}${withProject ? field("project", "專案", k.project, { options: projectOptions() }) : ""}`;
+function diagramSvg(big) {
+  const d = X.diagram, z = st.dia, at = (id) => d.nodes.find((n) => n[0] === id), path = big && d.paths[z.path];
+  const on = (id) => (!path || path.includes(id)) && (!big || z.group === "" || String(at(id)[2]) === z.group), scale = big && z.zoom !== "fit" ? z.zoom / 100 : 1;
+  return `<div class="dia ${big && z.zoom !== "fit" ? "" : "fit"}"><svg viewBox="0 0 600 240" width="${600 * scale}" height="${240 * scale}" ${big ? "" : 'role="img" aria-label="登入流程：登入頁到產生驗證碼，再到寄信與資料表"'}>${d.edges.map(([a, b]) => { const [, , , x1, y1] = at(a), [, , , x2, y2] = at(b), v = x1 === x2; return `<path class="${on(a) && on(b) ? "" : "dim"}" d="${v ? `M${x1} ${y1 + 22}V${y2 - 22}` : `M${x1 + 66} ${y1}L${x2 - 66} ${y2}`}"/>`; }).join("")}${d.nodes.map(([id, name, , x, y]) => `<g class="${on(id) ? "" : "dim"}" ${big ? `tabindex="0" role="button" data-node="${id}" aria-pressed="${z.node === id}"` : ""}><rect x="${x - 66}" y="${y - 22}" width="132" height="44" rx="6"/><text x="${x}" y="${y}">${name}</text></g>`).join("")}</svg></div>`;
+}
+
+// ── 動作 ──────────────────────────────────────────────────────────
+const listOf = (text) => text.split(/[\n、]/).map((x) => x.trim()).filter(Boolean);
+const needs = (name, what) => { if (valueOf(name)) return true; say(`${what}不能空白`); $("reader").querySelector(`[name="${name}"]`).focus(); return false; };
+const set = (key, value) => { st[key] = value === "true" ? true : value === "false" ? false : value; };
+// 刪掉的東西從資料裡拿走，連同別處指向它的地方；專案留在原位，因為網址用它的順序
+const erase = (ids) => {
+  ids.forEach((id) => st.gone.add(id));
+  const gone = (x) => (Array.isArray(x) ? x.some((v) => ids.includes(v)) : ids.includes(x?.id ?? x) || ids.includes(x?.session) || ids.includes(x?.project));
+  const clean = (o) => { if (!o || typeof o !== "object" || o === DATA.projects) return; if (Array.isArray(o)) for (let i = o.length; i--;) if (Array.isArray(o[i]) ? o.every(Array.isArray) && gone(o[i]) : gone(o[i])) o.splice(i, 1); Object.values(o).forEach(clean); };
+  [DATA, X].forEach(clean);
+  Object.keys(unitCache).forEach((k) => delete unitCache[k]);
+};
+const drop = (ids, text) => { erase([ids].flat()); st.task = null; ui.trail = []; swap(route().base); say(text); };
+function finishTodo(id, status, reason = "") {
+  const o = byId(X.open, id), was = { ...o };
+  Object.assign(o, { status, reason, by: "" });
+  st.task = null; currentId = "";
+  // 首頁的同一件事一起結掉或打開
+  if (id === "o1") { if (status === "pending") delete handled.a4; else handled.a4 = { action: "finish", result: TODO_STATE[status] }; }
+  render({ focusTitle: true });
+  say(`${TODO_STATE[status]}：${o.title}`, () => { Object.assign(o, was); if (id === "o1") delete handled.a4; });
+}
+const DO = {
+  set(arg) { const at = arg.indexOf("="); set(arg.slice(0, at), arg.slice(at + 1)); if (["period", "span", "timeView"].includes(arg.slice(0, at))) st.page = {}; refresh(); },
+  unset(arg) { arg.split(",").forEach((k) => { st[k] = typeof st[k] === "boolean" ? false : ""; }); refresh(); },
+  go(arg) { st.picking = false; ui.trail = []; go(arg); },
+  page(arg) { const [k, n] = arg.split("="); st.page[k] = +n; refresh(); },
+  "open-day"(d) { st.period = "day"; st.anchor = d; ui.trail = []; go("report-r1"); },
+  "open-week"(d) { st.period = "week"; st.anchor = d; go("report-r1"); },
+  "open-month"(d) { st.period = "month"; st.anchor = d; go("report-r1"); },
+  "time-day"(d) { const s = DATA.sessions.find((x) => x.at.startsWith(d) && inProject(x)); if (s) { ui.trail = []; go(`time-${s.id}`); } else say(`${monthDay(d)}的 ${unitsOn(d).filter(inProject).length} 筆工作沒有附在虛構資料裡`); },
+  period(n) { const [from, to] = span(); st.anchor = toDate(+n < 0 ? toMs(from) - DAY : Math.min(toMs(to) + DAY, toMs(TODAY))); st.page = {}; refresh(); },
+  task(arg) { const at = arg.indexOf("="); at < 0 ? openTask(arg) : openTask(arg.slice(0, at), { arg: arg.slice(at + 1) }); },
+  "task-on"(arg) { const [id, name] = arg.split("="); if (!currentId) go(`${route().base}-${id}`); openTask(name); },
+  skip() { ($("reader").offsetWidth ? $("reader") : $("listBody").querySelector("a, button, input"))?.focus(); },
+  close: closeTask, copy: (t) => copyText(t), "select-all": () => $("manual").select(),
+  "copy-link": () => copyText(`${location.href.split("#")[0]}#log-${currentId}`, "已複製連結"),
+  "copy-work"() { const s = find(currentId); copyText(`# ${s.title}\n\n${s.summary}\n\n## 完成的事\n${s.done.map((x) => "- " + x).join("\n")}\n\n## 決策\n${s.decisions.map((d) => `- ${d.text}：${d.why}`).join("\n") || "- 沒有"}\n\n## 驗證（${VERIFY[s.verify].label}）\n${[...s.checks, ...s.gaps.map((g) => "還沒驗：" + g)].map((x) => "- " + x).join("\n") || "- 沒有"}`); },
+  undo() { undoLast?.(); undoLast = null; $("toast").hidden = true; currentId = ""; render({ focusTitle: true }); },
+  "open-fold"(id) { st.folds.add(id); const el = document.querySelector(`[data-fold="${id}"]`); if (el) { el.open = true; $("reader").scrollTop += el.getBoundingClientRect().top - $("reader").getBoundingClientRect().top - 72; el.querySelector("summary").focus({ preventScroll: true }); } },
+  "open-file": (f) => say(`正式版會用你的編輯器打開 ${f}`), export: (k) => say(`預覽不能下載。正式版會把 ${k} 存成檔案`), "pick-folder": () => say("預覽不能選資料夾，請直接輸入路徑"),
+  reload: () => { refresh(); say("已重新整理"); }, "status-check": () => say("剛剛檢查過，一切正常"),
+  retry() { if (st.demo.offline || st.demo.trouble) { st.demo.offline = false; st.demo.trouble = ""; refresh(); say("恢復正常了"); } },
+
+  homefilter() { st.homeFilter = !st.homeFilter; st.homeKind = ""; refresh(); },
+  snooze(arg) { const [id, how] = arg.split("="), at = DATA.attention.findIndex((a) => a.id === id); if (at < 0) return; const [item] = DATA.attention.splice(at, 1); st.snoozed.push({ item, how, at }); ui.trail = []; swap(route().base); render({ focusTitle: true }); say(`${how}：${item.title}`, () => DO.wake(id)); },
+  wake(id) { const at = st.snoozed.findIndex((x) => x.item.id === id); if (at < 0) return; const [x] = st.snoozed.splice(at, 1); DATA.attention.splice(x.at, 0, x.item); currentId = ""; render({ focusTitle: true }); },
+  picking() { st.picking = !st.picking; st.picked.clear(); refresh(); },
+  pick(ids) { st.picked = new Set(ids ? ids.split(",") : []); refresh(); },
+  batch(arg) {
+    const [what, result] = arg.split("="), ids = [...st.picked], n = ids.length; st.picking = false; st.picked.clear();
+    const was = ids.map((id) => ({ ...byId(X.open, id) }));
+    ids.forEach((id) => { if (what === "todo") Object.assign(byId(X.open, id), { status: result, by: "" }); else handled[id] = { action: result, result: result === "confirm" ? "已確認" : "已推翻" }; });
+    currentId = ""; render(); say(`處理了 ${n} 筆`, () => { was.forEach((o, i) => (what === "todo" ? Object.assign(byId(X.open, ids[i]), o) : delete handled[ids[i]])); });
+  },
+  todo(arg) { const [id, status] = arg.split("="); finishTodo(id, status); },
+  "todo-drop"() { if (needs("why", "理由")) finishTodo(currentId, "not_needed", valueOf("why")); },
+  "todo-reopen"() { X.open.filter((o) => o.by === "agent").forEach((o) => Object.assign(o, { status: "pending", by: "", reason: "" })); refresh(); say("都重新開啟了"); },
+  ask(k) { st.asks[k] = "waiting"; refresh(); }, "ask-stop"(k) { delete st.asks[k]; refresh(); say("已取消請求"); },
+  "ask-done"(k) { st.asks[k] = "done"; const p = k.match(/^page-(p\d)$/)?.[1]; if (p) { st.pageVersion[p] = (st.pageVersion[p] || find(p).version) + 1; X.page[p] = {}; } refresh(); },
+  "ask-project"(p) { ui.project = p; st.scan = false; refresh(); }, newpage() { if (!needs("title", "頁名")) return; st.newPage = valueOf("title"); st.asks.newpage = "waiting"; refresh(); },
+  overrule() { const v = X.reviews.find((x) => x.id === currentId); v.overruled = !v.overruled; v.was ??= v.verdict; v.verdict = v.overruled ? "推翻" : v.was; refresh(); },
+
+  "work-save"() { if (!needs("title", "標題")) return; const s = find(currentId), done = listOf(valueOf("done")); st.kextra[currentId] = { title: valueOf("title"), summary: valueOf("summary"), done, checks: listOf(valueOf("checks")), next: listOf(valueOf("next")), gaps: listOf(valueOf("gaps")), verify: valueOf("verify") }; Object.assign(byId(DATA.sessions, s.id) || {}, st.kextra[currentId]); closeTask(); say("已儲存"); },
+  "void-go"() { const id = currentId; st.voids[id] = { why: valueOf("why"), at: "今天 14:30" }; closeTask(); say("已作廢", () => { delete st.voids[id]; }); },
+  unvoid() { delete st.voids[currentId]; currentId = ""; render({ focusTitle: true }); say("已還原"); }, "work-gone": () => drop(currentId, "已永久刪除"),
+  "link-go"() { const other = $("reader").querySelector('[name="other"]:checked')?.value; if (!other) return say("先選一筆工作"); (st.links[currentId] ??= []).push({ id: other, relation: valueOf("relation") }); st.folds.add("w-link"); closeTask(); say("已建立關聯"); },
+  unlink(id) { const [a, b] = id.split("~"); if (st.links[a]?.some((l) => l.id === b)) st.links[a] = st.links[a].filter((l) => l.id !== b); else st.gone.add(id); refresh(); say("已移除關聯", () => st.gone.delete(id)); },
+  wrong(id) { st.wrong.has(id) ? st.wrong.delete(id) : st.wrong.add(id); refresh(); }, drop(id) { st.gone.add(id); refresh(); }, restore(id) { st.gone.delete(id); refresh(); },
+  "dia-zoom"(z) { st.dia.zoom = z === "fit" || z === "100" ? (z === "fit" ? "fit" : 100) : Math.max(50, Math.min(200, (st.dia.zoom === "fit" ? 100 : st.dia.zoom) + +z)); refresh(); }, "dia-node"(id) { st.dia.node = id; refresh(); },
+
+  "know-ok"() { const k = find(currentId); if (k.item && !handled[k.item.id]) return settle(k.item.id, "keep"); st.kextra[k.id] = { ...st.kextra[k.id], unchecked: false, confirms: k.confirms + 1 }; refresh(); say("已確認仍有效"); },
+  "know-convention"() { const id = currentId; st.kextra[id] = { ...st.kextra[id], convention: !kx(id).convention }; refresh(); say(kx(id).convention ? "已設為專案慣例，Agent 開工前會先讀到" : "已取消專案慣例"); },
+  "know-archive"() { const k = find(currentId), off = k.status === "archived"; st.kextra[k.id] = { ...st.kextra[k.id], status: off ? "active" : "archived" }; currentId = ""; render({ focusTitle: true }); say(off ? "已恢復" : "已封存"); },
+  "know-save"() { if (!needs("title", "標題") || !needs("body", "內容")) return; const k = find(currentId), body = valueOf("body"); st.kextra[k.id] = { ...st.kextra[k.id], title: valueOf("title"), body, kind: valueOf("kind"), applies: listOf(valueOf("applies")), tags: listOf(valueOf("tags")), updated: TODAY, log: [...(body === k.body ? [] : [["今天 14:30", k.body, body]]), ...(st.kextra[k.id]?.log || [])] }; st.folds.add("k-log"); closeTask(); say("已儲存"); },
+  "know-add"() { if (!needs("title", "標題") || !needs("body", "內容")) return; const id = `k${30 + DATA.knowledge.length}`; DATA.knowledge.unshift({ id, project: valueOf("project"), kind: valueOf("kind"), title: valueOf("title"), body: valueOf("body"), applies: listOf(valueOf("applies")), status: "active", confirms: 0, refutes: 0, sources: [], updated: TODAY }); X.know[id] = { tags: listOf(valueOf("tags")) }; st.task = null; go(`know-${id}`); say("已新增"); },
+  "decision-keep"() { const a = find(currentId); DATA.knowledge.unshift({ id: "k60", project: a.project, kind: valueOf("kind"), title: valueOf("title"), body: valueOf("body"), applies: listOf(valueOf("applies")), status: "active", confirms: 0, refutes: 0, sources: [a.session], updated: TODAY }); st.task = null; settle(a.id, "confirm"); },
+  "candidate-go"() { if (!needs("body", "內容")) return; const body = valueOf("body"); st.kextra.k90 = { body }; st.task = null; settle(currentId, "adopt"); },
+  "part-add"() { st.task.parts = [...partsNow(), ["", ""]]; refresh(); }, "part-drop"(i) { const parts = partsNow(); if (parts.length > 1) parts.splice(+i, 1); st.task.parts = parts; refresh(); },
+  "page-save"() { const p = DATA.pages.find((x) => x.id === currentId), parts = partsNow(); if (!needs("title", "頁名")) return; if (parts.some((x) => !x[0] || !x[1])) return say("每一段都要有標題和內容"); st.task.title = valueOf("title"); st.task.parts = parts; if (st.demo.conflict) { Object.assign(st.task, { conflict: true, mine: parts[0][1] }); currentId = ""; return render({ focusTitle: true }); } savePage(p, parts, valueOf("title")); },
+  conflict(keep) {
+    st.demo.conflict = false; const t = st.task;
+    if (t.name === "block") { if (keep === "mine") st.edited[t.arg] = { ...st.edited[t.arg], text: t.mine }; closeTask(); return say(keep === "mine" ? "留下你寫的" : "用了最新的"); }
+    const p = DATA.pages.find((x) => x.id === t.id); if (keep === "mine") savePage(p, t.parts, t.title); else { closeTask(); say("用了最新的，你的草稿沒有儲存"); }
+  },
+  "page-gone": () => drop(currentId, "已刪除這一頁"),
+
+  "block-top"(id) { st.top = st.top.includes(id) ? st.top.filter((x) => x !== id) : [...st.top, id]; refresh(); }, "block-hide"(id) { st.hidden.push(id); refresh(); say("已隱藏這一段", () => { st.hidden = st.hidden.filter((x) => x !== id); }); },
+  "block-reset"(id) { if (id === "all") { st.top = []; st.hidden = []; st.edited = {}; } else delete st.edited[id]; refresh(); say("已還原"); },
+  "block-save"(id) { if (!needs("title", "標題") || !needs("text", "內容")) return; const text = valueOf("text"), title = valueOf("title"); if (st.demo.conflict) { Object.assign(st.task, { conflict: true, mine: text }); currentId = ""; return render({ focusTitle: true }); } st.edited[id] = { title, text }; closeTask(); say("已儲存"); },
+
+  "use-pair"() { st.useProjects = new Set(["shop", "cal"]); refresh(); }, "use-add"() { const f = valueOf("folder"); if (!f.startsWith("/")) return say("請輸入完整路徑"); st.useFolders.push(f); refresh(); }, "use-drop"(i) { st.useFolders.splice(+i, 1); refresh(); }, "use-scan": () => say("正式版會重新掃描。預覽的數字不會變"),
+  backup() { X.backups.unshift([`b${X.backups.length + 9}`, "今天 14:30", "42.1 MB", "手動"]); refresh(); say("備份完成"); }, "backup-gone"(id) { X.backups = X.backups.filter((b) => b[0] !== id); closeTask(); say("已刪除備份"); },
+  "import-folder": () => say("預覽不能選資料夾"), "import-again": () => say("預覽結果沒有變"), "import-go"() { st.imported = ""; currentId = ""; render({ focusTitle: true }); say("匯入完成，新增 18 筆"); }, scan() { st.scan = true; refresh(); },
+  "hand-find"() { st.asks.handoff = "found"; refresh(); }, "hand-all": () => $("reader").querySelectorAll('[name="hand"]').forEach((x) => { x.checked = true; }), "hand-none": () => $("reader").querySelectorAll('[name="hand"]').forEach((x) => { x.checked = false; }),
+  "hand-go"() { const n = $("reader").querySelectorAll('[name="hand"]:checked').length; if (!n) return say("先選要匯入的"); delete st.asks.handoff; refresh(); say(`匯入了 ${n} 份`); },
+  port() { const n = +valueOf("port"); if (!(n >= 1024 && n <= 65535)) return say("連接埠要在 1024 到 65535 之間"); st.port = String(n); refresh(); say("已更改，正式版會重新啟動"); },
+  "project-state"(v) { X.projects[find(currentId).pid].state = v; refresh(); }, "project-log"(p) { ui.project = p; go("log"); },
+  "project-add"() { if (needs("name", "名稱") && needs("root", "資料夾")) { const name = valueOf("name"), id = "new" + DATA.projects.length; X.projects[id] = { root: valueOf("root"), state: "on", note: "剛加入", last: "還沒有", repo: "", git: valueOf("root"), sessions: 0, gaps: 0 }; DATA.projects.push({ id, name, path: valueOf("root").split("/").pop() }); st.task = null; go(`manage-j${DATA.projects.length}`); say("已加入，開始記錄"); } },
+  "project-folder"() { if (!needs("root", "資料夾")) return; Object.assign(X.projects[find(currentId).pid], { root: valueOf("root"), missing: false }); closeTask(); say("位置更新了"); },
+  "project-git"() { if (!needs("root", "資料夾")) return; Object.assign(X.projects[find(currentId).pid], { git: valueOf("root"), follow: $("reader").querySelector('[name="follow"]').checked }); closeTask(); say("已設定 Git 來源"); }, "project-git-off"() { X.projects[find(currentId).pid].git = ""; closeTask(); say("已解除"); },
+  "project-repo"() { const url = valueOf("repo"); if (url && !/^https:\/\//.test(url)) return say("網址要以 https:// 開頭"); X.projects[find(currentId).pid].repo = url; closeTask(); say("已儲存"); },
+  "project-gone"() { const p = find(currentId); if (valueOf("name") !== p.name) { say("名稱不一樣，沒有刪除"); return $("reader").querySelector('[name="name"]').focus(); } (st.deleted ??= []).unshift(["今天 14:30", `編號 c41d · 工作 ${X.projects[p.pid].sessions}`]); if (ui.project === p.pid) ui.project = ""; drop([p.pid, ...[...DATA.sessions, ...DATA.knowledge, ...DATA.pages, ...X.open].filter((x) => x.project === p.pid).map((x) => x.id)], "已永久刪除，紀錄在「刪除紀錄」"); },
+  start(id) { st.startDone.add(id); const next = START.find((x) => !st.startDone.has(x[0])); render(); if (next) go(`start-${next[0]}`); else say("都設定好了"); },
+};
+function partsNow() { const out = []; for (let i = 0; $("reader").querySelector(`[name="h${i}"]`); i++) out.push([valueOf("h" + i), valueOf("b" + i)]); return out; }
+function savePage(p, parts, title) { p.title = title; p.sections = parts.map(([heading, text], i) => ({ heading, text, sources: p.sections[i]?.sources || [] })); st.pageVersion[p.id] = (st.pageVersion[p.id] || p.version) + 1; closeTask(); say(`存成第 ${st.pageVersion[p.id]} 版`); }
+
+// ── 事件：一律先於原本的處理（capture），處理過的就不再往下傳 ─────────────────────────
+addEventListener("click", (e) => {
+  document.querySelectorAll(".menu[open]").forEach((m) => { if (!m.contains(e.target) || e.target.closest(".menu > div")) m.open = false; });
+  const el = e.target.closest("[data-do]"), node = e.target.closest("[data-node]");
+  if (e.target.closest("[data-out]")) { e.stopPropagation(); e.preventDefault(); return say("正式版會打開這個網址"); }
+  if (node) return DO["dia-node"](node.dataset.node);
+  if (!el || el.disabled) { if (e.target.closest("a[href^='#']")) { st.picking = false; if (st.task) { st.task = null; currentId = ""; } } return; }
+  e.preventDefault(); e.stopPropagation();
+  const at = el.dataset.do.indexOf(":"), name = at < 0 ? el.dataset.do : el.dataset.do.slice(0, at);
+  DO[name](at < 0 ? "" : el.dataset.do.slice(at + 1), el);
+}, true);
+addEventListener("change", (e) => {
+  const d = e.target.dataset;
+  if (d.set) { set(d.set, e.target.value); st.page = {}; if (d.set === "anchor" && !st.anchor) st.anchor = TODAY; }
+  else if (d.check) st[d.check] = e.target.checked;
+  else if (d.size) { st.size[d.size] = e.target.value; st.page[d.size] = 0; }
+  else if (d.pick) e.target.checked ? st.picked.add(d.pick) : st.picked.delete(d.pick);
+  else if (d.demo) st.demo[d.demo] = d.demo === "trouble" ? e.target.value : e.target.checked;
+  else if (d.dia) st.dia[d.dia] = e.target.value;
+  else if (d.use) { if (d.use === "all") st.useProjects = new Set(e.target.checked ? ["shop", "cal", "cli"] : []); else e.target.checked ? st.useProjects.add(d.use) : st.useProjects.delete(d.use); }
+  else return;
+  e.stopPropagation();
+  const again = Object.entries(d)[0]; render(); document.querySelector(`[data-${again[0]}="${CSS.escape(again[1])}"]`)?.focus({ preventScroll: true });
+}, true);
+// 注音、拼音還沒選字時不重畫，選好才找
+const typed = (e) => {
+  if (e.isComposing) return;
+  if (e.target.dataset?.text) { st[e.target.dataset.text] = e.target.value; st.page = {}; refresh(); }
+  else if (e.target.matches?.("[data-taskfind]")) { const at = e.target.selectionStart; st.task.q = e.target.value; render(); const box = document.querySelector("[data-taskfind]"); box.focus(); box.setSelectionRange(at, at); }
+};
+addEventListener("input", typed); addEventListener("compositionend", typed);
+addEventListener("toggle", (e) => { const id = e.target.dataset?.fold; if (id) e.target.open ? st.folds.add(id) : st.folds.delete(id); }, true);
+
+const JUMP = { d: "home", s: "log", o: "todo", r: "report", k: "know", g: "graph", p: "manage-j1", u: "manage-m2", y: "manage-m3" };
+let waitingForJump = 0;
+addEventListener("keydown", (e) => {
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  const typing = e.target.matches?.("input:not([type=checkbox], [type=radio]), textarea, select"), key = e.key.toLowerCase(), stop = () => { e.preventDefault(); e.stopPropagation(); };
+  const openMenu = document.querySelector(".menu[open]");
+  if (key === "escape" && openMenu) { stop(); openMenu.open = false; openMenu.querySelector("summary").focus(); }
+  else if (key === "escape" && st.task) { stop(); closeTask(); }
+  else if (key === "escape" && st.picking) { stop(); DO.picking(); }
+  else if (typing) return;
+  else if (Date.now() - waitingForJump < 1200 && JUMP[key]) { stop(); waitingForJump = 0; st.task = null; ui.trail = []; ui.full = false; go(JUMP[key]); }
+  else if (key === "g") { stop(); waitingForJump = Date.now(); }
+  else if ((key === "enter" || key === " ") && e.target.dataset?.node) { stop(); DO["dia-node"](e.target.dataset.node); document.querySelector(`[data-node="${st.dia.node}"]`)?.focus(); }
+  else if (e.target.closest?.(".heat") && key.startsWith("arrow")) {
+    stop();
+    const all = [...document.querySelectorAll(".heat button:not(:disabled)")], next = all[all.indexOf(e.target) + { arrowleft: -7, arrowright: 7, arrowup: -1, arrowdown: 1 }[key]];
+    if (next) { e.target.tabIndex = -1; next.tabIndex = 0; next.focus(); }
+  }
+}, true);
+
+// ── 調清單寬度：拖曳、左右鍵、雙擊還原。跳到內容：鍵盤第一個停點 ─────────────────────────
+document.body.insertAdjacentHTML("afterbegin", '<button class="btn skip" data-do="skip">跳到內容</button>');
+const listEl = document.querySelector(".list");
+listEl.insertAdjacentHTML("afterend", '<div class="grip" role="separator" aria-orientation="vertical" aria-label="清單寬度" aria-valuemin="280" aria-valuemax="560" tabindex="0"></div>');
+const grip = document.querySelector(".grip");
+const widen = (px) => {
+  if (px) document.documentElement.style.setProperty("--list-size", `${Math.round(Math.min(560, innerWidth / 2, Math.max(280, px)))}px`);
+  else document.documentElement.style.removeProperty("--list-size");
+  grip.setAttribute("aria-valuenow", Math.round(listEl.getBoundingClientRect().width));
+};
+widen();
+grip.addEventListener("pointerdown", (e) => { e.preventDefault(); grip.focus({ focusVisible: false }); grip.setPointerCapture(e.pointerId); });
+grip.addEventListener("pointermove", (e) => { if (grip.hasPointerCapture(e.pointerId)) widen(e.clientX - listEl.getBoundingClientRect().left); });
+grip.addEventListener("dblclick", () => widen());
+grip.addEventListener("keydown", (e) => { const by = { ArrowLeft: -16, ArrowRight: 16 }[e.key]; if (by) { e.preventDefault(); widen(listEl.getBoundingClientRect().width + by); } });
 render();
 </script>
 </body>
