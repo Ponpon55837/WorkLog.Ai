@@ -15,6 +15,7 @@ import {
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
+import { referenceGlobMatches } from "../helpers/glob-reference.js";
 
 const ORDINARY_PATTERNS = [
   "src/*.ts",
@@ -94,24 +95,6 @@ const HEAVY_RECORDS = Array.from({ length: 5 }, (_, record) =>
   HEAVY_PATTERNS.map((pattern) => `${"**".repeat(record)}${pattern}`),
 );
 
-function legacyGlobMatches(pattern: string, path: string): boolean {
-  let source = "";
-  for (let index = 0; index < pattern.length; index += 1) {
-    const char = pattern[index]!;
-    if (char === "*" && pattern[index + 1] === "*") {
-      source += ".*";
-      index += pattern[index + 2] === "/" ? 2 : 1;
-    } else if (char === "*") {
-      source += "[^/]*";
-    } else if (char === "?") {
-      source += "[^/]";
-    } else {
-      source += char.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-    }
-  }
-  return Boolean(path) && new RegExp(`^${source}$`).test(path);
-}
-
 const cleanups: Array<() => void> = [];
 
 function seeded(seed: number): () => number {
@@ -175,13 +158,13 @@ afterEach(() => {
 });
 
 describe("appliesTo glob matching", () => {
-  it("matches ordinary patterns exactly as the previous RegExp did", () => {
+  it("matches ordinary patterns exactly as the reference RegExp does", () => {
     for (const pattern of ORDINARY_PATTERNS)
       for (const path of ORDINARY_PATHS)
         expect([pattern, path, matchesAppliesTo(path, pattern)]).toEqual([
           pattern,
           path,
-          legacyGlobMatches(pattern, path),
+          referenceGlobMatches(pattern, path),
         ]);
   });
 
@@ -201,7 +184,38 @@ describe("appliesTo glob matching", () => {
     expect(appliesToStrength("src", "src/a.ts")).toBe(0.6);
   });
 
-  it("agrees with the previous RegExp on a fixed random table of star-heavy patterns", () => {
+  it("reads `**/` as whole folders only", () => {
+    const rows: Array<[string, string, boolean]> = [
+      ["src/**/index.ts", "src/index.ts", true],
+      ["src/**/index.ts", "src/a/b/index.ts", true],
+      ["src/**/index.ts", "src/myindex.ts", false],
+      ["src/**/index.ts", "src/a/myindex.ts", false],
+      ["**/auth.ts", "auth.ts", true],
+      ["**/auth.ts", "src/auth.ts", true],
+      ["**/auth.ts", "oauth.ts", false],
+      ["**/auth.ts", "src/oauth.ts", false],
+      ["a/**/**/b", "a/b", true],
+      ["a/**/**/b", "a/xb", false],
+      ["a**/b", "a/b", true],
+      ["a**/b", "ab", false],
+      ["a**/b", "ax/y/b", false],
+    ];
+    for (const [pattern, path, expected] of rows) {
+      expect([pattern, path, matchesAppliesTo(path, pattern)]).toEqual([pattern, path, expected]);
+    }
+  });
+
+  it("agrees with the reference RegExp on a fixed random table with `**/` segments", () => {
+    for (const [pattern, path] of randomGlobTable(20_261_225, 2_000, 8, 10)) {
+      expect([pattern, path, matchesAppliesTo(path, pattern)]).toEqual([
+        pattern,
+        path,
+        referenceGlobMatches(pattern, path),
+      ]);
+    }
+  });
+
+  it("agrees with the reference RegExp on a fixed random table of star-heavy patterns", () => {
     const random = seeded(20_261_112);
     const alphabet = ["a", "b", "/", "*", "**", "?", "."];
     const pathAlphabet = ["a", "b", "/", "."];
@@ -218,7 +232,7 @@ describe("appliesTo glob matching", () => {
       expect([pattern, path, compileAppliesTo(pattern)(path)]).toEqual([
         pattern,
         path,
-        legacyGlobMatches(pattern, path),
+        referenceGlobMatches(pattern, path),
       ]);
     }
   });
@@ -335,7 +349,7 @@ describe("appliesTo exact rejections", () => {
       expect([pattern, path, compileAppliesTo(pattern)(path)]).toEqual([
         pattern,
         path,
-        legacyGlobMatches(pattern, path),
+        referenceGlobMatches(pattern, path),
       ]);
   });
 
@@ -352,7 +366,7 @@ describe("appliesTo exact rejections", () => {
       const matcher = compileAppliesTo(pattern);
       const budget = createAppliesToBudget();
       expect([pattern, matcher(path, budget), budget.units]).toEqual([pattern, false, units]);
-      expect(legacyGlobMatches(pattern, path)).toBe(false);
+      expect(referenceGlobMatches(pattern, path)).toBe(false);
     }
     // A pair that reaches the simulation pays (tokens + 1) to set up and per middle character: `**`, `*` and "a/b".
     const budget = createAppliesToBudget();
@@ -364,12 +378,12 @@ describe("appliesTo exact rejections", () => {
 describe("appliesTo complexity bound", () => {
   it("matches globs above the star bound like the RegExp it replaced: the bound is a write limit only", () => {
     const allowed = "*a".repeat(16);
-    expect(matchesAppliesTo("a".repeat(16), allowed)).toBe(legacyGlobMatches(allowed, "a".repeat(16)));
+    expect(matchesAppliesTo("a".repeat(16), allowed)).toBe(referenceGlobMatches(allowed, "a".repeat(16)));
     expect(matchesAppliesTo("a".repeat(16), allowed)).toBe(true);
     // Adjacent stars of one kind fold into one, so they do not count twice.
     expect(matchesAppliesTo("src/a.ts", `src/${"*".repeat(40)}.ts`)).toBe(true);
     const overComplex = "*a".repeat(17);
-    expect(legacyGlobMatches(overComplex, "a".repeat(17))).toBe(true);
+    expect(referenceGlobMatches(overComplex, "a".repeat(17))).toBe(true);
     expect(matchesAppliesTo("a".repeat(17), overComplex)).toBe(true);
     expect(appliesToStrength(overComplex, "a".repeat(17))).toBe(0.8);
     expect(matchesAppliesTo("a".repeat(16), overComplex)).toBe(false);
