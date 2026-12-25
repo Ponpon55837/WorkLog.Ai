@@ -17,6 +17,7 @@ import {
 } from "../../packages/storage/src/later-change-index.js";
 import { normalizePath, pathMatchStrength, type PathContext } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { referenceGlobMatches } from "../helpers/glob-reference.js";
 import { withoutChangeLabels } from "../helpers/staleness-labels.js";
 import { isStampColumn } from "../helpers/stamp-invariant.js";
 
@@ -87,24 +88,6 @@ function insertSessions(store: WorkIntelligenceStore, db: DatabaseSync, root: st
   db.exec("COMMIT");
 }
 
-function globReference(pattern: string): RegExp {
-  let source = "";
-  for (let index = 0; index < pattern.length; index += 1) {
-    const character = pattern[index]!;
-    if (character === "*" && pattern[index + 1] === "*") {
-      source += ".*";
-      index += pattern[index + 2] === "/" ? 2 : 1;
-    } else if (character === "*") {
-      source += "[^/]*";
-    } else if (character === "?") {
-      source += "[^/]";
-    } else {
-      source += character.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-    }
-  }
-  return new RegExp(`^${source}$`);
-}
-
 interface ReferenceSignals {
   possiblyStale?: KnowledgeStaleness;
   broadChangesSince?: number;
@@ -127,7 +110,7 @@ function referenceStaleness(
     return (
       path !== "" &&
       patterns.some((pattern) =>
-        /[*?]/.test(pattern) ? globReference(pattern).test(path) : pathMatchStrength(path, pattern) > 0,
+        /[*?]/.test(pattern) ? referenceGlobMatches(pattern, path) : pathMatchStrength(path, pattern) > 0,
       )
     );
   };
