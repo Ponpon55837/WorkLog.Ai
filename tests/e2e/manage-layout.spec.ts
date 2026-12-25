@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import type { SystemStatus } from "../../packages/core/src/index.js";
 import { tt } from "./helpers/i18n.js";
+import { USAGE_PROJECTS, usageScanFixture } from "./helpers/usage-fixture.js";
 
 /** The right column of the management pages. Everything read here is synthetic, so the shared database is untouched. */
 const createdAt = "2031-01-01T00:00:00.000Z";
@@ -138,6 +139,31 @@ test("a status that cannot be read, or can no longer be read, is not normal", as
   await recheck(page).click();
   await expect(heading(page)).toHaveText(tt("manage.statusProblems", { count: 1 }));
   await expect(page.getByText(tt("systemStatus.couldNotLoadSystemStatus"))).toBeVisible();
+});
+
+test("usage says the number may be low whenever something could not be read", async ({ page }) => {
+  let unread: Partial<ReturnType<typeof usageScanFixture>> = {};
+  await page.route("**/api/usage/projects", (route: Route) => route.fulfill({ json: USAGE_PROJECTS }));
+  await page.route("**/api/usage/scan", (route: Route) =>
+    route.fulfill({
+      json: { ...usageScanFixture(), problems: [], unreadableFiles: 0, unattributedFiles: 0, ...unread },
+    }),
+  );
+  const note = page.getByText(tt("manage.usageMayBeLow"));
+  await page.goto("/usage");
+  await expect(heading(page)).toContainText("2.1M");
+  await expect(note).toHaveCount(0);
+
+  for (const missing of [
+    { unreadableFiles: 1 },
+    { unattributedFiles: 1 },
+    { problems: [{ projectId: "usage-p1", code: "unreadable_source" }] },
+  ]) {
+    unread = missing as typeof unread;
+    await page.reload();
+    await expect(heading(page)).toContainText("2.1M");
+    await expect(note, JSON.stringify(missing)).toBeVisible();
+  }
 });
 
 test("sections open from the keyboard and stay open, in place, after another reading @cross-browser", async ({

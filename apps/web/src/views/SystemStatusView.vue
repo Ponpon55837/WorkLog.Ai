@@ -13,6 +13,7 @@ import UiDisclosure from "../components/ui/UiDisclosure.vue";
 import UiField from "../components/ui/UiField.vue";
 import UiFlash from "../components/ui/UiFlash.vue";
 import UiGroupLabel from "../components/ui/UiGroupLabel.vue";
+import UiIconButton from "../components/ui/UiIconButton.vue";
 import UiSegmentedControl from "../components/ui/UiSegmentedControl.vue";
 import UiSelect from "../components/ui/UiSelect.vue";
 import UiSkeleton from "../components/ui/UiSkeleton.vue";
@@ -161,9 +162,12 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
     :lead="section === 'status' && status ? statusLead : undefined"
   >
     <template v-if="section === 'status' || section === 'agents'" #actions>
-      <UiButton :icon="PhArrowsClockwise" :disabled="loading" @click="refreshSystemStatus">{{
-        t("manage.checkAgain")
-      }}</UiButton>
+      <UiIconButton
+        :icon="PhArrowsClockwise"
+        :label="t('manage.checkAgain')"
+        :disabled="loading"
+        @click="refreshSystemStatus"
+      />
     </template>
 
     <UiFlash v-if="error" class="manage-section" tone="danger" :title="t('systemStatus.couldNotLoadSystemStatus')">
