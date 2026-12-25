@@ -1,45 +1,33 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount } from "vue";
+import { computed, onBeforeUnmount, reactive, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
-import {
-  PhPulse,
-  PhArchive,
-  PhRobot,
-  PhWarningCircle,
-  PhCheckCircle,
-  PhClock,
-  PhCode,
-  PhDatabase,
-  PhGlobe,
-  PhPower,
-  PhArrowsClockwise,
-  PhSlidersHorizontal,
-  PhWifiHigh,
-} from "@phosphor-icons/vue";
-import PageHeader from "../components/layout/PageHeader.vue";
-import PageToolbar from "../components/layout/PageToolbar.vue";
+import { PhWarningCircle, PhCheckCircle, PhArrowsClockwise } from "@phosphor-icons/vue";
+import ManagePage from "../components/layout/ManagePage.vue";
 import AgentReadsBox from "../components/domain/AgentReadsBox.vue";
 import StatusLabel from "../components/domain/StatusLabel.vue";
-import UiBox from "../components/ui/UiBox.vue";
 import UiBoxRow from "../components/ui/UiBoxRow.vue";
-import UiBoxTitle from "../components/ui/UiBoxTitle.vue";
 import UiButton from "../components/ui/UiButton.vue";
 import UiCopyButton from "../components/ui/UiCopyButton.vue";
+import UiDisclosure from "../components/ui/UiDisclosure.vue";
 import UiField from "../components/ui/UiField.vue";
 import UiFlash from "../components/ui/UiFlash.vue";
 import UiGroupLabel from "../components/ui/UiGroupLabel.vue";
-import UiIconButton from "../components/ui/UiIconButton.vue";
 import UiSegmentedControl from "../components/ui/UiSegmentedControl.vue";
 import UiSelect from "../components/ui/UiSelect.vue";
 import UiSkeleton from "../components/ui/UiSkeleton.vue";
-import UiStatCard from "../components/ui/UiStatCard.vue";
-import UiStatGrid from "../components/ui/UiStatGrid.vue";
 import { useDesktopLanguageStore } from "../stores/desktop-language";
 import { usePreferencesStore } from "../stores/preferences";
+import { useProjectsStore } from "../stores/projects";
 import { useSystemStatusStore } from "../stores/system-status";
 import { EDITOR_PROTOCOLS, editorProtocolLabels } from "../utils/code-links";
-import { formatBytes, formatDate } from "../utils/format";
+import { formatBytes, formatDate, formatRelative } from "../utils/format";
+import {
+  agentIssueCount as countAgentIssues,
+  HEALTH_FOLDS,
+  systemProblems,
+  type HealthFold,
+} from "../utils/system-health";
 import {
   agentConnectionGroups,
   agentSeenLeaseNoteKey,
@@ -54,24 +42,25 @@ import {
   type StatusVisual,
 } from "../utils/status";
 import { manageEntries, type SystemSection } from "../utils/manage";
-import { LOCALE_OPTIONS, t, type MessageKey } from "../i18n";
+import { LOCALE_OPTIONS, t } from "../i18n";
 
 /** The reader for /system-status: the status itself, or one of the sections chosen in the management list. */
 const props = defineProps<{ section: SystemSection }>();
 
 const SETUP_COMMAND = "pnpm setup:agents";
 const editorOptions = EDITOR_PROTOCOLS.map((value) => ({ value, label: editorProtocolLabels[value] }));
-const STORAGE_RISK_TITLES = {
-  network: "systemStatus.storageRiskNetwork",
-  removable: "systemStatus.storageRiskRemovable",
-  "cloud-sync": "systemStatus.storageRiskCloudSync",
-  "hard-link": "systemStatus.storageRiskHardLink",
-} as const satisfies Record<string, MessageKey>;
+const FOLD_TITLES = {
+  autostart: "systemStatus.startAutomaticallyAtLogin",
+  files: "manage.fileLocations",
+  maintenance: "manage.databaseMaintenance",
+  connections: "manage.liveConnections",
+} as const;
 
 const router = useRouter();
 const systemStatusStore = useSystemStatusStore();
 const { editor, locale } = storeToRefs(usePreferencesStore());
 const { changeLocale } = useDesktopLanguageStore();
+const { projects, projectsLoaded } = storeToRefs(useProjectsStore());
 const {
   systemStatus: status,
   systemStatusLoading: loading,
@@ -81,12 +70,49 @@ const {
 const { agentSetupOpening, portSettingsOpening } = storeToRefs(systemStatusStore);
 const { refreshSystemStatus, openDesktopAgentSetup, openDesktopPortSettings } = systemStatusStore;
 
+/** Sections that had something wrong at least once: they open, and a later reading does not close them. */
+const openedFolds = reactive(new Set<HealthFold>());
+
 const title = computed(() => t(manageEntries.find((entry) => entry.key === props.section)!.title));
+const problems = computed(() => (status.value ? systemProblems(status.value) : []));
+/** A failed reading is one more thing to deal with, even when an older one is still on screen. */
+const problemCount = computed(() => problems.value.length + (error.value ? 1 : 0));
+const conclusion = computed(() => {
+  if (!status.value) return error.value ? t("manage.statusUnreadable") : t("manage.statusChecking");
+  return problemCount.value === 0
+    ? t("manage.statusAllNormal")
+    : t("manage.statusProblems", { count: problemCount.value });
+});
+const lastWritten = computed(() =>
+  projects.value.reduce((latest, project) => {
+    const value = project.lastIngestedAt ?? "";
+    return value > latest ? value : latest;
+  }, ""),
+);
+const statusLead = computed(() => {
+  const sentences: string[] = [];
+  if (projectsLoaded.value) {
+    sentences.push(
+      lastWritten.value
+        ? t("manage.lastWorkStored", { time: formatDate(lastWritten.value) })
+        : t("manage.noWorkStored"),
+    );
+  }
+  const backup = status.value?.backups.latestAutomatic;
+  if (backup) sentences.push(t("manage.lastBackupDone", { time: formatDate(backup.createdAt) }));
+  return sentences.join("");
+});
+const folds = computed(() =>
+  HEALTH_FOLDS.map((key) => ({
+    key,
+    title: t(FOLD_TITLES[key]),
+    problems: problems.value.filter((problem) => problem.fold === key).length,
+    count: key === "connections" ? status.value?.mcp.activeProcesses : undefined,
+  })).sort((a, b) => Number(b.problems > 0) - Number(a.problems > 0)),
+);
 const mcpStatus = computed(() => (status.value ? mcpRuntimeStatusVisual(status.value.mcp) : undefined));
 const agentGroups = computed(() => (status.value ? agentConnectionGroups(status.value.agents) : []));
-const agentIssueCount = computed(() =>
-  agentGroups.value.reduce((count, group) => count + group.rows.filter((row) => !row.ok).length, 0),
-);
+const agentIssueCount = computed(() => (status.value ? countAgentIssues(status.value) : 0));
 const agentSummary = computed<StatusVisual>(() =>
   agentIssueCount.value === 0
     ? { tone: "success", icon: PhCheckCircle, label: t("systemStatus.allHealthy") }
@@ -106,50 +132,41 @@ const desktopLoginItemMismatched = computed(() =>
 );
 
 const desktopAddress = computed(() => `http://127.0.0.1:${status.value?.desktop?.activePort ?? window.location.port}`);
-const storageRisk = computed(() => status.value?.desktop?.storageRisk);
-const storageRiskTitle = computed(() => {
-  const risk = storageRisk.value?.risk;
-  return risk && risk !== "unknown" ? t(STORAGE_RISK_TITLES[risk]) : "";
-});
 
 /** Hands the App the current page path only: the query and hash stay behind. */
 function changePortInDesktopApp(): void {
   void openDesktopPortSettings(router.currentRoute.value.path);
 }
 
+watch(
+  folds,
+  (current) => {
+    for (const fold of current) if (fold.problems > 0) openedFolds.add(fold.key);
+  },
+  { immediate: true },
+);
+
 systemStatusStore.setSystemStatusActive(true);
 onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
 </script>
 
 <template>
-  <PageToolbar>
-    <PageHeader
-      :title="title"
-      :description="
-        section === 'status'
-          ? t(
-              status?.desktop?.managed
-                ? 'systemStatus.localServiceStatusDesktop'
-                : 'systemStatus.localServiceDatabaseBackupMaintenance',
-            )
-          : undefined
-      "
-    >
-      <template v-if="section === 'status' || section === 'agents'" #actions>
-        <UiIconButton
-          :icon="PhArrowsClockwise"
-          :disabled="loading"
-          :label="t('systemStatus.refreshStatus')"
-          @click="refreshSystemStatus"
-        />
-      </template>
-    </PageHeader>
-  </PageToolbar>
+  <ManagePage v-if="section === 'reads'" :title="title">
+    <AgentReadsBox />
+  </ManagePage>
 
-  <AgentReadsBox v-if="section === 'reads'" />
+  <ManagePage
+    v-else
+    :title="section === 'status' ? conclusion : title"
+    :lead="section === 'status' && status ? statusLead : undefined"
+  >
+    <template v-if="section === 'status' || section === 'agents'" #actions>
+      <UiButton :icon="PhArrowsClockwise" :disabled="loading" @click="refreshSystemStatus">{{
+        t("manage.checkAgain")
+      }}</UiButton>
+    </template>
 
-  <template v-else>
-    <UiFlash v-if="error" tone="danger" :title="t('systemStatus.couldNotLoadSystemStatus')">
+    <UiFlash v-if="error" class="manage-section" tone="danger" :title="t('systemStatus.couldNotLoadSystemStatus')">
       {{ error }}
       <template #actions
         ><UiButton size="sm" @click="refreshSystemStatus">{{ t("common.retry") }}</UiButton></template
@@ -159,300 +176,296 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
     <UiSkeleton v-if="loading && !status" variant="card" :count="4" :label="t('systemStatus.loadingSystemStatus')" />
 
     <template v-else-if="status && section === 'status'">
-      <UiFlash v-if="!status.sqlite.walResetFixed" tone="danger" :title="t('systemStatus.sqliteWalResetTitle')">
-        {{ t("systemStatus.sqliteWalResetBody", { version: status.sqlite.version }) }}
-      </UiFlash>
-      <UiFlash v-if="status.mcp.restartRequired" tone="attention" :title="t('systemStatus.mcpNeedsToReconnect')">
-        {{ status.mcp.message ?? t("systemStatus.theWorkIntelligenceMcpBuild") }}
-      </UiFlash>
-      <UiFlash
-        v-else-if="!status.mcp.monitoringAvailable"
-        tone="attention"
-        :title="t('systemStatus.cannotConfirmTheMcpBuild')"
-      >
-        {{ status.mcp.message ?? t("systemStatus.cannotConfirmTheMcpBuildOnDisk") }}
-      </UiFlash>
-      <div v-if="storageRisk" class="system-status__risk" data-testid="storage-risk">
-        <template v-if="storageRisk.risk === 'unknown'">
-          <p data-testid="storage-risk-unknown">{{ t("systemStatus.storageRiskUnknown") }}</p>
-        </template>
-        <UiFlash v-else tone="attention" :title="storageRiskTitle">
-          {{
-            storageRisk.risk === "hard-link"
-              ? t("systemStatus.storageRiskHardLinkBody")
-              : t("systemStatus.storageRiskBody")
-          }}
-          <template v-if="storageRisk.migrationBlocked">
-            {{ t("systemStatus.storageRiskMigrationBlocked") }}
-          </template>
-        </UiFlash>
-      </div>
-      <UiFlash v-if="agentIssueCount > 0" tone="attention">
-        {{ t("manage.agentIssues", { count: agentIssueCount }) }}
-        <template #actions>
-          <RouterLink :to="{ name: 'system-status', query: { section: 'agents' } }">{{
-            t("manage.goToAgents")
-          }}</RouterLink>
-        </template>
-      </UiFlash>
+      <section v-if="problems.length > 0" class="manage-section">
+        <h2>{{ t("manage.toHandle") }}</h2>
+        <ul class="system-status__problems" data-testid="status-problems">
+          <li
+            v-for="problem in problems"
+            :key="problem.key"
+            :data-testid="problem.key === 'storage' ? 'storage-risk' : `status-problem-${problem.key}`"
+          >
+            <PhWarningCircle :size="18" class="system-status__problem-icon" aria-hidden="true" />
+            <div>
+              <p
+                :data-testid="
+                  status.desktop?.storageRisk?.risk === 'unknown' && problem.key === 'storage'
+                    ? 'storage-risk-unknown'
+                    : undefined
+                "
+              >
+                {{ problem.text }}
+              </p>
+              <p v-if="problem.detail" class="manage-note">{{ problem.detail }}</p>
+              <RouterLink
+                v-if="problem.link === 'agents'"
+                :to="{ name: 'system-status', query: { section: 'agents' } }"
+                >{{ t("manage.goToAgents") }}</RouterLink
+              >
+              <RouterLink v-else-if="problem.link === 'backup'" :to="{ name: 'projects', params: { tab: 'backup' } }">{{
+                t("manage.goToBackups")
+              }}</RouterLink>
+            </div>
+          </li>
+        </ul>
+      </section>
 
-      <UiStatGrid class="system-status__stats">
-        <UiStatCard
-          :label="t('systemStatus.appVersion')"
-          :icon="PhPulse"
-          :value="`v${status.version}`"
-          :foot="t('systemStatus.supportsSchemaV', { schemaVersion: status.schemaVersion })"
-        />
-        <UiStatCard
-          :label="t('systemStatus.databaseSize')"
-          :icon="PhDatabase"
-          :value="
-            status.database.bytes === null ? t('systemStatus.unavailableValue') : formatBytes(status.database.bytes)
-          "
-          :foot="
-            t('systemStatus.databaseSchemaV', { value: status.database.schemaVersion ?? t('systemStatus.unknown') })
-          "
-        />
-        <UiStatCard
-          :label="t('systemStatus.backupsLabel')"
-          :icon="PhArchive"
-          :value="status.backups.available ? status.backups.count : t('systemStatus.unavailable')"
-          :suffix="t('systemStatus.backups')"
-          :foot="t('systemStatus.total', { value: formatBytes(status.backups.totalBytes) })"
-        />
-        <UiStatCard
-          :label="t('systemStatus.sseConnection')"
-          :icon="PhWifiHigh"
-          :value="status.sseConnections"
-          :suffix="t('systemStatus.open')"
-          :foot="t('systemStatus.liveUpdateConnectionsCurrentlyOpen')"
-        />
-      </UiStatGrid>
+      <section class="manage-section">
+        <h2>{{ t("manage.currentState") }}</h2>
+        <dl class="manage-kv" data-testid="status-now">
+          <dt>{{ t("systemStatus.appVersion") }}</dt>
+          <dd>
+            v{{ status.version }}
+            <span class="manage-note">{{ t("manage.supportsFormat", { version: status.schemaVersion }) }}</span>
+          </dd>
+          <dt>{{ t("systemStatus.database") }}</dt>
+          <dd>
+            {{
+              status.database.bytes === null ? t("systemStatus.unavailableValue") : formatBytes(status.database.bytes)
+            }}
+            · {{ t("manage.dataFormat", { version: status.database.schemaVersion ?? t("systemStatus.unknown") }) }}
+            <StatusLabel :status="databaseStatus" />
+          </dd>
+          <dt>{{ t("systemStatus.backupsLabel") }}</dt>
+          <dd>
+            <RouterLink v-if="status.backups.available" :to="{ name: 'projects', params: { tab: 'backup' } }">{{
+              t("manage.backupCount", { count: status.backups.count, size: formatBytes(status.backups.totalBytes) })
+            }}</RouterLink>
+            <template v-else>{{ t("systemStatus.thisDatabaseDoesNotSupport") }}</template>
+          </dd>
+          <dt>{{ t("manage.liveUpdates") }}</dt>
+          <dd>{{ t("manage.liveUpdateCount", { count: status.sseConnections }) }}</dd>
+          <dt>{{ t("manage.recordingScope") }}</dt>
+          <dd>{{ t("manage.recordingScopeText") }}</dd>
+        </dl>
+      </section>
 
-      <UiBox v-if="status.desktop?.managed" data-testid="user-service">
-        <template #header>
-          <UiBoxTitle :icon="PhPower" :title="t('systemStatus.startAutomaticallyAtLogin')" />
-          <StatusLabel :status="desktopLoginItemStatus" />
-        </template>
-        <template v-if="desktopLoginItem?.supported">
-          <UiBoxRow :title="t('systemStatus.appLoginItemChoice')" data-testid="app-login-item-choice">
-            <template #meta>{{
-              desktopLoginItem.desired ? t("systemStatus.appLoginItemOn") : t("systemStatus.appLoginItemOff")
-            }}</template>
-          </UiBoxRow>
-          <UiBoxRow :title="t('systemStatus.appLoginItemSystem')" data-testid="app-login-item-system">
-            <template #meta>{{
-              desktopLoginItem.system === "unknown"
-                ? t("systemStatus.appLoginItemUnknown")
-                : desktopLoginItem.system === "enabled"
-                  ? t("systemStatus.appLoginItemOn")
-                  : t("systemStatus.appLoginItemOff")
-            }}</template>
-          </UiBoxRow>
-        </template>
-        <p
-          v-if="desktopLoginItemMismatched"
-          class="system-status__row-note system-status__box-note"
-          data-testid="app-login-item-mismatch"
+      <div class="manage-section">
+        <UiDisclosure
+          v-for="fold in folds"
+          :key="fold.key"
+          flat
+          :title="fold.title"
+          :count="fold.count"
+          :hint="fold.problems > 0 ? t('manage.foldProblems', { count: fold.problems }) : undefined"
+          :open="openedFolds.has(fold.key)"
+          :data-testid="`status-fold-${fold.key}`"
         >
-          {{ t("systemStatus.appLoginItemMismatch") }}
-        </p>
-        <p v-if="desktopLoginItem?.supported" class="system-status__row-note system-status__box-note">
-          {{ t("systemStatus.appLoginItemChangeInApp") }}
-        </p>
-        <UiBoxRow :title="t('systemStatus.appDatabase')">
-          <template #meta
-            ><code class="system-status__location" data-testid="app-database-path">{{
-              status.database.path
-            }}</code></template
-          >
-        </UiBoxRow>
-        <UiBoxRow v-if="status.desktop.backupDirectory" :title="t('systemStatus.appBackupFolder')">
-          <template #meta
-            ><code class="system-status__location" data-testid="app-backup-directory">{{
-              status.desktop.backupDirectory
-            }}</code></template
-          >
-        </UiBoxRow>
-        <!-- The old Task Scheduler / LaunchAgent / systemd service is shown only when it is still there. -->
-        <div v-if="status.desktop?.legacyService" class="system-status__setup" data-testid="legacy-service-warning">
-          <UiFlash tone="attention">
-            {{ t("systemStatus.legacyServiceWarning") }}
-          </UiFlash>
-          <p v-if="status.desktop.legacyService.running === 'stopped'" data-testid="legacy-service-starts-at-login">
-            {{ t("systemStatus.legacyServiceStartsAtLogin") }}
-          </p>
-          <p data-testid="legacy-service-turn-off">{{ t("systemStatus.legacyServiceTurnOffInApp") }}</p>
-        </div>
-      </UiBox>
-      <UiBox v-else data-testid="user-service">
-        <template #header>
-          <UiBoxTitle :icon="PhPower" :title="t('systemStatus.startAutomaticallyAtLogin')" />
-          <StatusLabel v-if="userServiceStatus" :status="userServiceStatus" />
-        </template>
-        <UiBoxRow
-          :title="t('systemStatus.serviceManager')"
-          :meta="status.userService.manager ?? t('systemStatus.notSupportedOnThisPlatform')"
-        />
-        <UiBoxRow
-          :title="t('systemStatus.startAtLogin')"
-          :meta="
-            status.userService.enabled === null
-              ? t('systemStatus.cannotTell')
-              : status.userService.enabled
-                ? t('common.yes')
-                : t('common.no')
-          "
-        />
-        <UiBoxRow :title="t('systemStatus.serviceConfiguration')">
-          <template #meta>
-            <code class="system-status__location">{{
-              status.userService.configPath ?? t("systemStatus.notApplicable")
-            }}</code>
+          <template v-if="fold.key === 'autostart'">
+            <div v-if="status.desktop?.managed" data-testid="user-service">
+              <StatusLabel :status="desktopLoginItemStatus" />
+              <template v-if="desktopLoginItem?.supported">
+                <UiBoxRow :title="t('systemStatus.appLoginItemChoice')" data-testid="app-login-item-choice">
+                  <template #meta>{{
+                    desktopLoginItem.desired ? t("systemStatus.appLoginItemOn") : t("systemStatus.appLoginItemOff")
+                  }}</template>
+                </UiBoxRow>
+                <UiBoxRow :title="t('systemStatus.appLoginItemSystem')" data-testid="app-login-item-system">
+                  <template #meta>{{
+                    desktopLoginItem.system === "unknown"
+                      ? t("systemStatus.appLoginItemUnknown")
+                      : desktopLoginItem.system === "enabled"
+                        ? t("systemStatus.appLoginItemOn")
+                        : t("systemStatus.appLoginItemOff")
+                  }}</template>
+                </UiBoxRow>
+              </template>
+              <p
+                v-if="desktopLoginItemMismatched"
+                class="system-status__row-note system-status__box-note"
+                data-testid="app-login-item-mismatch"
+              >
+                {{ t("systemStatus.appLoginItemMismatch") }}
+              </p>
+              <p v-if="desktopLoginItem?.supported" class="system-status__row-note system-status__box-note">
+                {{ t("systemStatus.appLoginItemChangeInApp") }}
+              </p>
+              <UiBoxRow :title="t('systemStatus.appDatabase')">
+                <template #meta
+                  ><code class="system-status__location" data-testid="app-database-path">{{
+                    status.database.path
+                  }}</code></template
+                >
+              </UiBoxRow>
+              <UiBoxRow v-if="status.desktop.backupDirectory" :title="t('systemStatus.appBackupFolder')">
+                <template #meta
+                  ><code class="system-status__location" data-testid="app-backup-directory">{{
+                    status.desktop.backupDirectory
+                  }}</code></template
+                >
+              </UiBoxRow>
+              <!-- The old Task Scheduler / LaunchAgent / systemd service is shown only when it is still there. -->
+              <div
+                v-if="status.desktop?.legacyService"
+                class="system-status__setup"
+                data-testid="legacy-service-warning"
+              >
+                <UiFlash tone="attention">
+                  {{ t("systemStatus.legacyServiceWarning") }}
+                </UiFlash>
+                <p
+                  v-if="status.desktop.legacyService.running === 'stopped'"
+                  data-testid="legacy-service-starts-at-login"
+                >
+                  {{ t("systemStatus.legacyServiceStartsAtLogin") }}
+                </p>
+                <p data-testid="legacy-service-turn-off">{{ t("systemStatus.legacyServiceTurnOffInApp") }}</p>
+              </div>
+            </div>
+            <div v-else data-testid="user-service">
+              <StatusLabel v-if="userServiceStatus" :status="userServiceStatus" />
+              <UiBoxRow
+                :title="t('systemStatus.serviceManager')"
+                :meta="status.userService.manager ?? t('systemStatus.notSupportedOnThisPlatform')"
+              />
+              <UiBoxRow
+                :title="t('systemStatus.startAtLogin')"
+                :meta="
+                  status.userService.enabled === null
+                    ? t('systemStatus.cannotTell')
+                    : status.userService.enabled
+                      ? t('common.yes')
+                      : t('common.no')
+                "
+              />
+              <UiBoxRow :title="t('systemStatus.serviceConfiguration')">
+                <template #meta>
+                  <code class="system-status__location">{{
+                    status.userService.configPath ?? t("systemStatus.notApplicable")
+                  }}</code>
+                </template>
+              </UiBoxRow>
+              <UiBoxRow :title="t('systemStatus.serviceLog')">
+                <template #meta
+                  ><code class="system-status__location">{{ status.userService.logPath }}</code></template
+                >
+              </UiBoxRow>
+              <UiBoxRow :title="t('systemStatus.databaseUsedByTheService')">
+                <template #meta
+                  ><code class="system-status__location">{{ status.userService.databasePath }}</code></template
+                >
+              </UiBoxRow>
+              <UiBoxRow :title="t('systemStatus.serviceBackupFolder')">
+                <template #meta
+                  ><code class="system-status__location">{{ status.userService.backupDirectory }}</code></template
+                >
+              </UiBoxRow>
+            </div>
           </template>
-        </UiBoxRow>
-        <UiBoxRow :title="t('systemStatus.serviceLog')">
-          <template #meta
-            ><code class="system-status__location">{{ status.userService.logPath }}</code></template
-          >
-        </UiBoxRow>
-        <UiBoxRow :title="t('systemStatus.databaseUsedByTheService')">
-          <template #meta
-            ><code class="system-status__location">{{ status.userService.databasePath }}</code></template
-          >
-        </UiBoxRow>
-        <UiBoxRow :title="t('systemStatus.serviceBackupFolder')">
-          <template #meta
-            ><code class="system-status__location">{{ status.userService.backupDirectory }}</code></template
-          >
-        </UiBoxRow>
-      </UiBox>
-
-      <UiBox data-testid="mcp-connection">
-        <template #header>
-          <UiBoxTitle :icon="PhCode" :title="t('systemStatus.mcpConnection')" :count="status.mcp.activeProcesses" />
-          <StatusLabel v-if="mcpStatus" :status="mcpStatus" />
-        </template>
-        <UiBoxRow :title="t('systemStatus.reconnect')" data-testid="agent-mcp-reconnect">
-          <template #labels><StatusLabel :status="mcpReconnectStatusVisual(status.mcp)" /></template>
-          <template #meta>{{ status.mcp.message ?? t("systemStatus.usesTheMcpHeartbeatTo") }}</template>
-        </UiBoxRow>
-        <p
-          v-if="status.mcp.activeProcesses === 0 && status.mcp.agentObservedWithoutLease"
-          class="system-status__row-note system-status__box-note"
-          data-testid="mcp-agent-seen-without-lease"
-        >
-          {{ t(agentSeenLeaseNoteKey(status.mcp)) }}
-        </p>
-        <UiBoxRow
-          :title="t('systemStatus.processesWithAnUpdateAvailable')"
-          :meta="
-            t('systemStatus.updateAvailableProcessCount', {
-              updateAvailableProcesses: status.mcp.updateAvailableProcesses,
-            })
-          "
-        />
-        <UiBoxRow
-          :title="t('systemStatus.processesThatNeedToReconnect')"
-          :meta="t('systemStatus.outdatedProcessCount', { outdatedProcesses: status.mcp.outdatedProcesses })"
-        />
-      </UiBox>
-
-      <UiBox>
-        <template #header>
-          <UiBoxTitle :icon="PhDatabase" :title="t('systemStatus.database')" />
-          <StatusLabel :status="databaseStatus" />
-        </template>
-        <UiBoxRow :title="t('systemStatus.location')">
-          <template #meta
-            ><code class="system-status__location">{{ status.database.path }}</code></template
-          >
-        </UiBoxRow>
-        <UiBoxRow
-          :title="t('systemStatus.sizeAndSchema')"
-          :meta="`${status.database.bytes === null ? t('systemStatus.unavailableValue') : formatBytes(status.database.bytes)} · v${status.database.schemaVersion ?? t('systemStatus.unknown')}`"
-        />
-      </UiBox>
-
-      <UiBox>
-        <template #header
-          ><UiBoxTitle :icon="PhArchive" :title="t('systemStatus.backupsLabel')" :count="status.backups.count"
-        /></template>
-        <UiBoxRow
-          v-if="!status.backups.available"
-          :title="t('systemStatus.backupInformation')"
-          :meta="t('systemStatus.thisDatabaseDoesNotSupport')"
-        />
-        <UiBoxRow :title="t('systemStatus.latestAutomaticBackup')">
-          <template #meta>
-            <template v-if="status.backups.latestAutomatic">
-              <time :datetime="status.backups.latestAutomatic.createdAt">
-                {{ formatDate(status.backups.latestAutomatic.createdAt) }}
-              </time>
-              <code class="system-status__location">{{ status.backups.latestAutomatic.fileName }}</code>
-            </template>
-            <span v-else>{{ t("systemStatus.noAutomaticBackupsYet") }}</span>
+          <template v-else-if="fold.key === 'files'">
+            <UiBoxRow :title="t('systemStatus.location')">
+              <template #meta
+                ><code class="system-status__location">{{ status.database.path }}</code></template
+              >
+            </UiBoxRow>
+            <UiBoxRow :title="t('systemStatus.serviceBackupFolder')">
+              <template #meta
+                ><code class="system-status__location">{{
+                  status.desktop?.backupDirectory ?? status.userService.backupDirectory
+                }}</code></template
+              >
+            </UiBoxRow>
+            <UiBoxRow :title="t('systemStatus.latestAutomaticBackup')">
+              <template #meta>
+                <template v-if="status.backups.latestAutomatic">
+                  <time :datetime="status.backups.latestAutomatic.createdAt">
+                    {{ formatDate(status.backups.latestAutomatic.createdAt) }}
+                  </time>
+                  · {{ formatRelative(status.backups.latestAutomatic.createdAt) }}
+                  <code class="system-status__location">{{ status.backups.latestAutomatic.fileName }}</code>
+                </template>
+                <span v-else>{{ t("systemStatus.noAutomaticBackupsYet") }}</span>
+              </template>
+            </UiBoxRow>
           </template>
-        </UiBoxRow>
-      </UiBox>
-
-      <UiBox>
-        <template #header><UiBoxTitle :icon="PhClock" :title="t('systemStatus.latestDataMaintenance')" /></template>
-        <UiBoxRow v-if="status.maintenance" :title="t('systemStatus.maintenanceResult')">
-          <template #labels>
-            <StatusLabel :status="databaseMaintenanceStatus[status.maintenance.status]" />
-            <StatusLabel
-              v-if="status.maintenance.failureCode"
-              :status="databaseInspectionStatus.unhealthy"
-              :text="status.maintenance.failureCode"
+          <template v-else-if="fold.key === 'maintenance'">
+            <UiBoxRow v-if="status.maintenance" :title="t('systemStatus.maintenanceResult')">
+              <template #labels>
+                <StatusLabel :status="databaseMaintenanceStatus[status.maintenance.status]" />
+                <StatusLabel
+                  v-if="status.maintenance.failureCode"
+                  :status="databaseInspectionStatus.unhealthy"
+                  :text="status.maintenance.failureCode"
+                />
+              </template>
+              <template #meta>
+                {{ formatDate(status.maintenance.completedAt ?? status.maintenance.startedAt) }}
+              </template>
+              <p class="system-status__maintenance-meta">
+                {{
+                  t("systemStatus.backupSessionsKnowledge", {
+                    backupFileName: status.maintenance.backupFileName,
+                    indexedSessions: status.maintenance.indexedSessions,
+                    indexedKnowledge: status.maintenance.indexedKnowledge,
+                  })
+                }}
+              </p>
+            </UiBoxRow>
+            <UiBoxRow
+              v-if="status.database.reclaimableBytes !== undefined"
+              :title="t('systemStatus.reclaimableSpace')"
+              data-testid="reclaimable-space"
+            >
+              <template #labels>
+                <StatusLabel :status="reclaimVisual(status.database.reclaimSuggested)" />
+              </template>
+              <template #meta>{{ formatBytes(status.database.reclaimableBytes) }}</template>
+              <p v-if="status.desktop?.managed" class="system-status__maintenance-meta">
+                {{ t("systemStatus.reclaimInApp") }}
+              </p>
+            </UiBoxRow>
+            <UiBoxRow
+              v-if="!status.maintenance"
+              :title="t('systemStatus.noMaintenanceHistory')"
+              :meta="
+                t(
+                  status.desktop?.managed
+                    ? 'systemStatus.recentResultsAppearAfterMaintenance'
+                    : 'systemStatus.recentResultsAppearAfterRunning',
+                )
+              "
             />
           </template>
-          <template #meta>
-            {{ formatDate(status.maintenance.completedAt ?? status.maintenance.startedAt) }}
+          <template v-else>
+            <div data-testid="mcp-connection">
+              <StatusLabel v-if="mcpStatus" :status="mcpStatus" />
+              <UiBoxRow :title="t('systemStatus.reconnect')" data-testid="agent-mcp-reconnect">
+                <template #labels><StatusLabel :status="mcpReconnectStatusVisual(status.mcp)" /></template>
+                <template #meta>{{ status.mcp.message ?? t("systemStatus.usesTheMcpHeartbeatTo") }}</template>
+              </UiBoxRow>
+              <p
+                v-if="status.mcp.activeProcesses === 0 && status.mcp.agentObservedWithoutLease"
+                class="system-status__row-note system-status__box-note"
+                data-testid="mcp-agent-seen-without-lease"
+              >
+                {{ t(agentSeenLeaseNoteKey(status.mcp)) }}
+              </p>
+              <UiBoxRow
+                :title="t('systemStatus.processesWithAnUpdateAvailable')"
+                :meta="
+                  t('systemStatus.updateAvailableProcessCount', {
+                    updateAvailableProcesses: status.mcp.updateAvailableProcesses,
+                  })
+                "
+              />
+              <UiBoxRow
+                :title="t('systemStatus.processesThatNeedToReconnect')"
+                :meta="t('systemStatus.outdatedProcessCount', { outdatedProcesses: status.mcp.outdatedProcesses })"
+              />
+              <p>
+                <RouterLink :to="{ name: 'system-status', query: { section: 'agents' } }">{{
+                  t("manage.goToAgents")
+                }}</RouterLink>
+              </p>
+            </div>
           </template>
-          <p class="system-status__maintenance-meta">
-            {{
-              t("systemStatus.backupSessionsKnowledge", {
-                backupFileName: status.maintenance.backupFileName,
-                indexedSessions: status.maintenance.indexedSessions,
-                indexedKnowledge: status.maintenance.indexedKnowledge,
-              })
-            }}
-          </p>
-        </UiBoxRow>
-        <UiBoxRow
-          v-if="status.database.reclaimableBytes !== undefined"
-          :title="t('systemStatus.reclaimableSpace')"
-          data-testid="reclaimable-space"
-        >
-          <template #labels>
-            <StatusLabel :status="reclaimVisual(status.database.reclaimSuggested)" />
-          </template>
-          <template #meta>{{ formatBytes(status.database.reclaimableBytes) }}</template>
-          <p v-if="status.desktop?.managed" class="system-status__maintenance-meta">
-            {{ t("systemStatus.reclaimInApp") }}
-          </p>
-        </UiBoxRow>
-        <UiBoxRow
-          v-if="!status.maintenance"
-          :title="t('systemStatus.noMaintenanceHistory')"
-          :meta="
-            t(
-              status.desktop?.managed
-                ? 'systemStatus.recentResultsAppearAfterMaintenance'
-                : 'systemStatus.recentResultsAppearAfterRunning',
-            )
-          "
-        />
-      </UiBox>
+        </UiDisclosure>
+      </div>
+      <p v-if="status.desktop?.managed" class="manage-section manage-note">{{ t("manage.fullDiagnostics") }}</p>
     </template>
 
     <template v-else-if="status && section === 'agents'">
-      <UiBox data-testid="agent-connections">
-        <template #header>
-          <UiBoxTitle :icon="PhRobot" :title="t('systemStatus.agentConnections')" />
-          <StatusLabel :status="agentSummary" />
-        </template>
+      <div data-testid="agent-connections" class="system-status__agents">
+        <StatusLabel :status="agentSummary" />
         <div v-if="status.desktop?.managed" class="system-status__setup" data-testid="desktop-agent-setup">
           <div>
             <UiButton :disabled="agentSetupOpening" @click="openDesktopAgentSetup">{{
@@ -487,31 +500,26 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
             <p v-if="row.note" class="system-status__row-note">{{ row.note }}</p>
           </UiBoxRow>
         </template>
-      </UiBox>
+      </div>
     </template>
 
     <template v-else-if="status">
-      <UiBox id="preferences" data-testid="preferences">
-        <template #header
-          ><UiBoxTitle :icon="PhSlidersHorizontal" :title="t('systemStatus.personalPreferences')"
-        /></template>
-        <div class="system-status__preference">
-          <UiField group :label="t('common.language')" :hint="t('systemStatus.changesInterfaceTextOnlySessions')">
-            <UiSegmentedControl
-              :model-value="locale"
-              :options="LOCALE_OPTIONS"
-              :label="t('common.language')"
-              @update:model-value="changeLocale"
-            />
-          </UiField>
-          <UiField :label="t('systemStatus.openFilesInAnEditor')" :hint="t('systemStatus.onceChosenOpenInEditor')">
-            <UiSelect v-model="editor" :options="editorOptions" :label="t('systemStatus.openFilesInAnEditor')" />
-          </UiField>
-        </div>
-      </UiBox>
+      <section id="preferences" class="manage-section system-status__preference" data-testid="preferences">
+        <UiField group :label="t('common.language')" :hint="t('systemStatus.changesInterfaceTextOnlySessions')">
+          <UiSegmentedControl
+            :model-value="locale"
+            :options="LOCALE_OPTIONS"
+            :label="t('common.language')"
+            @update:model-value="changeLocale"
+          />
+        </UiField>
+        <UiField :label="t('systemStatus.openFilesInAnEditor')" :hint="t('systemStatus.onceChosenOpenInEditor')">
+          <UiSelect v-model="editor" :options="editorOptions" :label="t('systemStatus.openFilesInAnEditor')" />
+        </UiField>
+      </section>
 
-      <UiBox v-if="status.desktop?.managed" data-testid="desktop-port">
-        <template #header><UiBoxTitle :icon="PhGlobe" :title="t('systemStatus.desktopApp')" /></template>
+      <section v-if="status.desktop?.managed" class="manage-section" data-testid="desktop-port">
+        <h2>{{ t("systemStatus.desktopApp") }}</h2>
         <UiBoxRow :title="t('systemStatus.effectiveAddress')">
           <template #meta
             ><code class="system-status__location" data-testid="desktop-address">{{ desktopAddress }}</code></template
@@ -525,28 +533,35 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
             }}</UiButton>
           </div>
         </div>
-      </UiBox>
+      </section>
     </template>
-  </template>
+  </ManagePage>
 </template>
 
 <style scoped>
-.system-status__stats {
-  margin-bottom: var(--space-4);
+.system-status__problems {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.system-status__problems li {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.system-status__problem-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--attention);
 }
 
 .system-status__setup {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border-muted);
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
-.system-status__risk {
-  margin-bottom: var(--space-4);
+  padding: var(--space-3) 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
@@ -576,10 +591,10 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
   font-size: var(--text-sm);
 }
 
-/* A note placed between a box's rows rather than inside one: it takes the rows' own side padding. */
+/* A note placed between rows rather than inside one. */
 .system-status__box-note {
   margin: 0;
-  padding: var(--space-2) var(--space-4) var(--space-3);
+  padding: var(--space-2) 0 var(--space-3);
   border-top: 1px solid var(--border-muted);
   overflow-wrap: anywhere;
 }
@@ -595,8 +610,6 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
 .system-status__preference {
   display: grid;
   gap: var(--space-4);
-  max-width: 480px;
-  padding: var(--space-3) var(--space-4);
 }
 
 .system-status__maintenance-meta {

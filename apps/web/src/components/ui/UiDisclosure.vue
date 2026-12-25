@@ -3,13 +3,22 @@ import { PhCaretRight } from "@phosphor-icons/vue";
 import type { IconComponent } from "./types";
 import UiCounter from "./UiCounter.vue";
 
-withDefaults(defineProps<{ title: string; icon?: IconComponent; count?: number; hint?: string; open?: boolean }>(), {
-  open: false,
-});
+withDefaults(
+  defineProps<{
+    title: string;
+    icon?: IconComponent;
+    count?: number;
+    hint?: string;
+    open?: boolean;
+    /** A section of a reading column: no box around it. */
+    flat?: boolean;
+  }>(),
+  { icon: undefined, count: undefined, hint: undefined, open: false, flat: false },
+);
 </script>
 
 <template>
-  <details class="ui-disclosure" :open="open">
+  <details :class="['ui-disclosure', { 'ui-disclosure--flat': flat }]" :open="open">
     <summary>
       <PhCaretRight :size="18" class="ui-disclosure__chevron" aria-hidden="true" />
       <component :is="icon" v-if="icon" :size="18" class="ui-disclosure__icon" aria-hidden="true" />
@@ -75,5 +84,27 @@ summary::-webkit-details-marker {
 .ui-disclosure__hint {
   color: var(--fg-muted);
   font-size: var(--text-sm);
+}
+
+.ui-disclosure--flat {
+  border: 0;
+  overflow: visible;
+}
+
+.ui-disclosure--flat + .ui-disclosure--flat {
+  margin-top: var(--space-1);
+}
+
+.ui-disclosure--flat > summary,
+.ui-disclosure--flat[open] > summary {
+  min-height: 40px;
+  padding-inline: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+}
+
+.ui-disclosure--flat > .ui-disclosure__body {
+  padding-bottom: var(--space-4);
 }
 </style>

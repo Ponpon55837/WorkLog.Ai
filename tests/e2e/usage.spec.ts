@@ -34,6 +34,8 @@ for (const width of [1440, 375]) {
     await expect(page.getByRole("img", { name: textIn("zh-TW", "usage.trendLabel") })).toBeVisible();
     const blocks = page.getByTestId("usage-blocks");
     await expect(blocks).toContainText(textIn("zh-TW", "usage.blockTimeLeft"));
+    // Design change: models and conversations are a collapsed section of the reading column.
+    await page.getByText(textIn("zh-TW", "manage.usageByModel")).click();
     await expect(page.getByTestId("usage-models")).toContainText(textIn("zh-TW", "usage.modelUnlabelled"));
     await expect(page.getByTestId("usage-models").getByRole("row")).toHaveCount(4);
     await expect(page.getByTestId("usage-sessions").getByRole("row")).toHaveCount(3);
@@ -46,8 +48,9 @@ for (const width of [1440, 375]) {
     expect(overflow.y).toBeLessThanOrEqual(0);
 
     if (width >= 1440) {
-      await page.locator("main").evaluate((main) => main.scrollTo(0, main.scrollHeight));
-      await expect(page.getByTestId("usage-controls")).toBeInViewport();
+      // Design change: there is no side column of controls; what stays in place while reading is the toolbar.
+      await page.locator(".workbench__reader").evaluate((column) => column.scrollTo(0, column.scrollHeight));
+      await expect(page.getByRole("button", { name: textIn("zh-TW", "manage.nextItem") })).toBeInViewport();
     }
   });
 }
@@ -59,6 +62,8 @@ test("projects that share a folder are grouped, selectable as a whole, and show 
   await page.setViewportSize({ width: 375, height: 900 });
   await page.goto("/usage");
 
+  // Design change: the project picker is a collapsed section.
+  await page.getByText(textIn("zh-TW", "manage.usageProjects")).click();
   const group = page.getByTestId("usage-group");
   await expect(group).toContainText("Fictional Barn, Fictional Mill");
   await group.getByRole("button", { name: textIn("zh-TW", "usage.groupSelect") }).click();
@@ -87,37 +92,47 @@ test("the range and the scan button stay on screen however many projects are tra
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/usage");
 
+  // Design change: the range and the scan button are the page's action row, above the collapsed project picker.
+  const scan = page.getByRole("button", { name: textIn("zh-TW", "usage.scan") });
+  const range = page.getByRole("radiogroup", { name: textIn("zh-TW", "usage.range") });
+  await page.getByText(textIn("zh-TW", "manage.usageProjects")).click();
   const controls = page.getByTestId("usage-controls");
   await expect(controls.getByTestId("usage-project")).toHaveCount(30);
-  await expect(controls.getByRole("button", { name: textIn("zh-TW", "usage.scan") })).toBeInViewport({ ratio: 1 });
-  await expect(controls.getByRole("radiogroup", { name: textIn("zh-TW", "usage.range") })).toBeInViewport({ ratio: 1 });
+  await expect(scan).toBeInViewport({ ratio: 1 });
+  await expect(range).toBeInViewport({ ratio: 1 });
 
   await controls.getByTestId("usage-project").last().scrollIntoViewIfNeeded();
   await expect(controls.getByRole("checkbox", { name: "Fictional Field 30" })).toBeInViewport();
-  await expect(controls.getByRole("button", { name: textIn("zh-TW", "usage.scan") })).toBeInViewport({ ratio: 1 });
+  await expect(scan).toBeInViewport({ ratio: 1 });
 });
 
-test("the controls fill the side column and cards in one row end on the same line", async ({ page }) => {
+// Design change: one reading column replaces the side column and the rows of cards.
+test("the usage blocks stack in one column with the daily chart first", async ({ page }) => {
   await mockUsage(page, "ok");
-  // Design change: the management list takes a column, so the controls get a side column from a wider window.
   await page.setViewportSize({ width: 1800, height: 900 });
   await page.goto("/usage");
   await expect(page.getByTestId("usage-summary")).toBeVisible();
 
-  const edges = async (testId: string) => {
-    const box = await page.getByTestId(testId).boundingBox();
-    if (!box) throw new Error(`${testId} is not rendered`);
-    return { top: Math.round(box.y), bottom: Math.round(box.y + box.height) };
+  const box = async (testId: string) => {
+    const bounds = await page.getByTestId(testId).boundingBox();
+    if (!bounds) throw new Error(`${testId} is not rendered`);
+    return {
+      left: Math.round(bounds.x),
+      width: Math.round(bounds.width),
+      top: bounds.y,
+      end: bounds.y + bounds.height,
+    };
   };
   // Polled, because the cards settle a few pixels after their entrance.
   await expect(async () => {
-    const controls = await edges("usage-controls");
-    // The page ends where the row of key hints begins.
-    const floor = (await page.getByTestId("shell-key-hints").boundingBox())!.y;
-    expect(controls.bottom).toBeGreaterThan(floor - 48);
-    expect(controls.bottom).toBeLessThanOrEqual(floor);
-    expect(await edges("usage-blocks")).toEqual(await edges("usage-summary-main"));
-    expect(await edges("usage-composition")).toEqual(await edges("usage-trend"));
+    const trend = await box("usage-trend");
+    const main = await box("usage-summary-main");
+    const blocks = await box("usage-blocks");
+    expect(main.top).toBeGreaterThanOrEqual(trend.end);
+    expect(blocks.top).toBeGreaterThanOrEqual(main.end);
+    expect([main.left, main.width]).toEqual([trend.left, trend.width]);
+    expect([blocks.left, blocks.width]).toEqual([trend.left, trend.width]);
+    expect(trend.width).toBeLessThanOrEqual(640);
   }).toPass();
 });
 
