@@ -11,6 +11,7 @@ import UiStatCard from "../ui/UiStatCard.vue";
 import UiStatGrid from "../ui/UiStatGrid.vue";
 import UiButton from "../ui/UiButton.vue";
 import { formatReadableSummary, formatTimeOfDay, formatWeekdayTime } from "../../utils/format";
+import { partiallyVerifiedSessions } from "../../utils/session-list-links";
 import { t } from "../../i18n";
 
 const { report, reportComparisons } = defineProps<{
@@ -72,7 +73,7 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
         :value="verificationCounts.passed"
         :suffix="t('reports.passed', { sessions: report.totals.sessions })"
       >
-        <VerificationBreakdown :counts="verificationCounts" />
+        <VerificationBreakdown :counts="verificationCounts" :partial-list="partiallyVerifiedSessions(report)" />
       </UiStatCard>
     </UiStatGrid>
     <ReportPeriodBreakdown :report="report" @open="openSession" @show-all="emit('show-all')" />
