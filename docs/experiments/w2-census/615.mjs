@@ -1,0 +1,30 @@
+import { World, accept, copyOf, done, importInto, note, symptom, tick } from "./lib.mjs";
+
+const w = new World();
+const session = w.session("ci", { verification: { status: "failed" }, completedAt: "2029-12-20T08:00:00.000Z" });
+const REFERENCE = "https://example.invalid/ci/run/42";
+const attach = (summary, reference = REFERENCE) => {
+  tick();
+  return w.store.attachEvidence({ sessionId: session, kind: "test", reference, summary });
+};
+const rows = (world = w) => world.export().tables.evidence;
+const live = (world = w) => rows(world).filter((row) => !row.voided_at).map((row) => row.summary);
+const wrong = attach("CI passed").evidence.id;
+accept(2, "a plain resend is a duplicate", [attach("CI passed").duplicate, rows().length], [true, 1]);
+const other = attach("CI failed");
+note("the same reference with another summary, nothing voided", other.outcome);
+tick();
+w.store.setEvidenceVoid({ evidenceId: wrong, voided: true, reason: "Wrong summary." });
+const corrected = attach("CI failed");
+symptom("after the void the corrected summary is live evidence", live(), ["CI failed"]);
+accept(1, "the voided one stays with its reason", rows().filter((row) => row.id === wrong).map((row) => [row.summary, row.void_reason]), [["CI passed", "Wrong summary."]]);
+note("answer to the corrected attach", { outcome: corrected.outcome, duplicate: corrected.duplicate, summary: corrected.evidence?.summary, voided: corrected.evidence?.voided !== undefined });
+const late = attach("CI passed");
+accept(2, "a late resend of the first request does not revive it", live().includes("CI passed"), false);
+accept(2, "the answer to it does not read as attached", late.outcome === "evidence_attached" && late.warnings === undefined && late.evidence.voided === undefined, false);
+const next = attach("CI passed again", "https://example.invalid/ci/run/43");
+accept(3, "evidence of another run is attached", next.duplicate, false);
+const copy = copyOf(w);
+accept(3, "an import carries the same live evidence", live(copy).sort(), live().sort());
+accept(3, "a second import changes nothing", importInto(copy, w.export()).result.conflicts, 0);
+done(615);
