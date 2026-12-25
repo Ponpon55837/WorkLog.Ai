@@ -145,6 +145,10 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | POST     | `/api/sessions/:id/links`                        | 建立或更新 Session 關聯（`relatedSessionId`、`relation`：continues／related）；回應的 `links` 與 Session detail 相同，是第一頁分頁物件。不能建立時回 `invalid_link` 與 `code`：`same_session`、`related_not_found`、`related_not_tracked` |
 | DELETE   | `/api/sessions/:id/links`                        | 沒有指定另一個 Session，一律回 400 `invalid_input`；請改用下一列                        |
 | DELETE   | `/api/sessions/:id/links/:relatedId`             | 移除兩筆 Session 之間的關聯                                                           |
+| GET      | `/api/threads`                                   | 脈絡清單（見「脈絡」）：`projectId`、`q`、`cursor`、`limit`（1–100，預設 20） |
+| GET      | `/api/threads/:id`                               | 任一成員 id 所在的脈絡：時間線的列、各項筆數，以及還欠的事的第一頁 |
+| GET      | `/api/threads/:id/owed`                          | 還欠的事的後續頁：`cursor`、`limit`（1–100，預設 20） |
+| GET      | `/api/threads/:id/segment`                       | 收起的一段，一次一頁：`after`、`before`（兩端的 Session id，不含）、`cursor`、`limit`（1–100，預設 20） |
 | GET      | `/api/sessions/:id/void-impact`                  | 作廢前預覽（唯讀）：引用這筆 Session 的知識頁與現行版本報告。回 `{ outcome: "session_void_impact", sessionId, pages: { items: [{ id, slug, title, sections }], total }, reports: { items: [{ id, projectId?, title, period, rangeFrom, rangeTo }], count, completeness } }`；清單各最多 50 筆，`total`／`count` 是全部。報告資料超過查詢上限時 `completeness` 為 `partial`（`work_budget`），`count` 是下限。作廢會被拒絕或不會改變任何資料時（不存在、專案未追蹤、已作廢），回作廢本身會回的結果 |
 | PATCH    | `/api/sessions/:id/void`                         | 作廢（`voided: true` 與必填 `reason`）或還原（`voided: false`）Session，保留作廢紀錄 |
 | PATCH    | `/api/evidence/:id/void`                         | 標示 Evidence 為錯誤或還原，保留作廢紀錄                                              |
@@ -231,6 +235,20 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 - 專案不是 tracked 時回傳 `skipped`；無效的篩選或狀態回傳 `400 invalid_input`。找不到項目回傳 `not_found`，不揭露其他專案是否曾有該項目。
 - `PATCH /api/outstanding-items/batch` body 為 `{ "itemIds": ["id1", "id2"], "status": "completed" }`。ID 必須非空且不重複，每批最多 100；不存在或來源已作廢時整批回傳 `400 invalid_input`。含未啟用記錄的專案時整批 `skipped`，不讀內容、不部分更新。成功回傳 `outstanding_items_updated`，`updatedItemIds` 僅包含實際變更者；相同狀態不新增稽核。
 - 復原可傳 `status: "pending"` 與 `expectedStatus: "completed"`（或 `"not_needed"`）。任何一筆狀態已改變，整批回傳 `409 conflict` 並維持原狀；每筆狀態變更與稽核在同一個交易中完成。
+
+## 脈絡
+
+同一件事分幾次做完、用「接續」關聯串起來的一組 Session。四個路由都只讀取，每個請求在一個讀取交易內完成。
+
+- **上游與起點**：一筆的上游是它建立的有效接續關聯中、這台電腦最早收到的那一條所指的 Session（只看追蹤中專案的 Session）；反覆取上游直到沒有為止就是起點。遇到走過的 Session（環）就停止，從任何成員打開都是同一條脈絡。其他上游列在該列的 `alsoContinues`。
+- **成員**：起點相同的 Session。已作廢的照樣穿過，不顯示，另計在 `voidedCount`。顯示中的成員少於兩筆就不是脈絡。`startSessionId` 是完成時間最早的顯示成員，`latestSessionId` 是最新一筆；脈絡屬於最新一筆的專案。
+- **清單**（`threads_page`）：依最新一筆的完成時間由新到舊。`projectId` 依最新一筆的專案篩選；`q` 以不分大小寫的子字串比對起點與最新一筆的標題。每列有 `startSessionId`、`startTitle`、`latestSessionId`、`latestTitle`、`latestAt`、`projectId`、`projectName`、`sessionCount`、`voidedCount`、`owedCount`、`atLeast`。
+- **列**（`thread.rows`，依完成時間由舊到新，最多 23 列）：23 筆以內全部展開；超過時展開起點、最新一筆，以及依 `layer`、完成時間新到舊選出的 10 筆。`layer`：0 起點與最新；1 還欠事情（驗證 `failed`、`not_run`、`in_progress`，有待確認的決定，或有開著的未結項）；2 有被推翻的決定；3 有兩筆以上接在後面；4 留下使用中的知識；9 其他（不展開）。沒有提供驗證狀態不算還欠。
+- **收起的段**（`kind: "fold"`）：兩個展開列之間的兩筆以上（只隔一筆時直接列出）。`count`、`owedCount`（其中幾筆還有事）、`setbackCount`（驗證失敗或有被推翻決定的筆數）、`lastAt`、`allSmooth`（全部是第 9 層）。
+- **工作資料夾**（`workspace`）：`{ kind: "main" }`、`{ kind: "worktree", name }`、`{ kind: "unrecorded" }`；不回路徑。
+- **還欠的事**：`owed` 是逐件的清單（`kind`：`verification`、`decision`、`outstanding`），依所屬 Session 由新到舊，不受列數限制；`thread_owed_page` 帶 `total`。
+- **上限**：一個請求最多讀 2,000 筆關聯（清單另含走過的 Session）。清單讀不完時回 `partial`、`work_budget` 與 `nextCursor`，一頁可能少於 `limit` 或沒有任何一列。單一脈絡長到一個請求讀不完時，`atLeast: true`，各筆數是下限，owed 與 segment 的最後一頁為 `partial`、`work_budget`（不可續讀）。這種脈絡在清單中由每個「讀到的部分沒有更新成員」的 Session 列出：直線的脈絡只列一次，有分支的可能列出多次。
+- **結果**：`GET /api/threads/:id` 回 `thread` 或 `no_thread`（只有一筆）；Session 不存在或專案未追蹤回 404，`segment` 的 `after`／`before` 不是成員時也是 404。cursor 不適用回 200 `{ outcome: "invalid_cursor", reason }`。
 
 ## 未結項整理與人工審核
 
