@@ -3443,6 +3443,14 @@
       },
       "issue": "#659",
       "reason": "a context derives what each of its relevant lists leaves out from the reads it already makes (approved 12-26)"
+    },
+    {
+      "to": {
+        "rows": 24827,
+        "bytes": 1970527
+      },
+      "issue": "#659",
+      "reason": "a context names the best Session it leaves out of each list, read only when it fits (approved 12-26)"
     }
   ],
   "getContext (task only, inferred-path Knowledge)": [
@@ -3602,6 +3610,15 @@
       },
       "issue": "#659",
       "reason": "a context derives what each of its relevant lists leaves out from the reads it already makes (approved 12-26)"
+    },
+    {
+      "to": {
+        "executions": 146,
+        "rows": 27392,
+        "bytes": 2314752
+      },
+      "issue": "#659",
+      "reason": "a context names the best Session it leaves out of each list, read only when it fits (approved 12-26)"
     }
   ],
   "weighted appliesTo scan (2,000 Knowledge x 10 globs, 100 files)": [
@@ -5506,6 +5523,15 @@
       },
       "issue": "#659",
       "reason": "a context, recall and search say what they cut off, and a one-type search reads that type (approved 12-26)"
+    },
+    {
+      "to": {
+        "executions": 316,
+        "rows": 32835,
+        "bytes": 2371852
+      },
+      "issue": "#659",
+      "reason": "a context names the best Session it leaves out of each list, read only when it fits (approved 12-26)"
     }
   ],
   "searchKnowledge (staleness)": [

@@ -584,6 +584,27 @@ function withoutSearchTables(reads: ObservedRead[], searchTables: RegExp): Obser
   return reads.filter((read) => !searchTables.test(read.sql));
 }
 
+/**
+ * The title a context reads for its best Session left out: one row when the answer has room for it, none when not. The
+ * list of projects shares that room, so P decides whether it is read and never how much: a step of one, not a slope.
+ */
+const NAMES_LEFT_OUT = /^SELECT s\.id, s\.title FROM json_each\(\?\) ids CROSS JOIN sessions s /;
+
+/** The other reads of a context, once those of a title it had room for are held to one row in all. */
+function withoutNamedLeftOut(name: string, reads: ObservedRead[]): ObservedRead[] {
+  if (!name.startsWith("getContext (")) return reads;
+  const isNaming = (read: ObservedRead) => NAMES_LEFT_OUT.test(read.sql.replace(/\s+/g, " ").trim());
+  const naming = reads.filter(isNaming);
+  expect.soft(naming.length, `${name}: titles read for what is left out`).toBeLessThanOrEqual(1);
+  expect
+    .soft(
+      naming.reduce((rows, read) => rows + read.rows, 0),
+      `${name}: rows of those`,
+    )
+    .toBeLessThanOrEqual(1);
+  return reads.filter((read) => !isNaming(read));
+}
+
 /** The tables full-text and path search read, as `sqlite_schema` names them. */
 function searchTablesOf(path: string): RegExp {
   const db = new DatabaseSync(path, { readOnly: true });
@@ -760,7 +781,7 @@ describe("a read's work grows only with its scope (E1, E2)", () => {
     const files = [0, P, 2 * P].map((count) => copyOf(`e2-${count}`, (_store, db) => addEmptyTracked(db, count)));
     for (const [name, read] of Object.entries(READS)) {
       const [zero, one, two] = files.map((path, index) =>
-        withoutSearchTables(observe(read, path, index * P).reads, searchTables),
+        withoutNamedLeftOut(name, withoutSearchTables(observe(read, path, index * P).reads, searchTables)),
       );
       expect.soft(added(one!, two!), `E2 ${name}`).toEqual(added(zero!, one!));
     }
