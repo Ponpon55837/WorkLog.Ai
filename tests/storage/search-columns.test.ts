@@ -57,6 +57,6 @@ describe("the text columns of the search index", () => {
         }),
       )
       .digest("hex");
-    expect(fingerprint).toBe("686ae694e65e74a8c595cce6e89e6f71fc75d4a2d494bf46775193c889f338d1");
+    expect(fingerprint).toBe("81a80332835381a22cee85276d97055caa1f85615743d5c0d61aca56edb7495c");
   });
 });

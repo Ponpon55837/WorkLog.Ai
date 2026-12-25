@@ -23,6 +23,7 @@ import {
   hasAppliesToSql,
 } from "./applies-to-match.js";
 import {
+  CJK_CLASS,
   excerptAround,
   ftsTermExpression,
   normalizePath,
@@ -118,7 +119,7 @@ const ZERO_INFORMATION_CJK_WORDS = new Set([
   "呢",
   "吧",
 ]);
-const CJK_RUN = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]{3,}$/u;
+const CJK_RUN = new RegExp(`^[${CJK_CLASS}]{3,}$`, "u");
 const SOFTWARE_TERM_GROUPS = [
   ["endpoint", "API", "路由", "route"],
   ["慣例", "convention"],

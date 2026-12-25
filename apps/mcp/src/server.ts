@@ -1411,7 +1411,7 @@ export function createWorkIntelligenceMcpServer(
     run: (input) => {
       const result = store.searchForAgent(input.q, input.projectRoot, { from: input.from, to: input.to });
       if (result.outcome !== "search") return result;
-      const queryTerms = input.q.toLocaleLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? [];
+      const queryTerms = input.q.toLocaleLowerCase().match(/[\p{L}\p{M}\p{N}_-]+/gu) ?? [];
       const hits = result.hits.map(({ session, matchedIn, matchedVia, section, excerpt }) => {
         const summary = session.summary.toLocaleLowerCase();
         const excerptSource =
