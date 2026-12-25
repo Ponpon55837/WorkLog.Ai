@@ -7,7 +7,7 @@
 | --- | --- |
 | `history-<寬>`、`history-list-390` | 工作清單＋打開一筆工作（390 另有清單） |
 | `history-scrolled-<寬>` | 工作閱讀區捲到中段 |
-| `history-files-<寬>` | 捲到「改動的檔案」（實作一直展開；定案沒有這份清單） |
+| `history-files-<寬>` | 捲到「改動的檔案」段落（接在「接下來」後面，預設展開） |
 | `history-evidence-<寬>` | 展開「證據」 |
 | `outstanding-<寬>`、`outstanding-list-390` | 未結項＋打開一筆（390 另有清單） |
 
@@ -21,7 +21,7 @@
 | --- | --- | --- |
 | 網址 `/sessions`、`/worklog`、`/sessions/outstanding`、`?session=`、篩選與頁碼參數 | 不變 | WI「opens the Session panel from a ?session deep link」、HR 第 1、3 條 |
 | `/` 聚焦搜尋、`g` 組合鍵、`Ctrl/⌘+K` | 不變 | `navigation.spec.ts`、`command-palette.spec.ts` |
-| `J`／`K` | 歷程：Session 面板；未結項：閱讀區換筆 | `session-adjacent.spec.ts`、HR 第 1、8 條 |
+| `J`／`K` | 歷程：Session 面板；未結項：閱讀區換筆（手機沒有鍵盤提示） | `session-adjacent.spec.ts`、HR 第 1、8 條 |
 | `Esc` | 關閉面板，焦點回到開啟它的列或連結 | HR 第 1、7、8 條 |
 | `Enter`、`F`（新） | 清單上按 `Enter` 閱讀；`F` 切換整頁 | HR 第 1、2 條 |
 | 搜尋、專案、Agent、日期、作廢篩選、篩選籤、清除 | 清單欄上方；日期與作廢在「更多篩選」圖示內；Agent 有資料時才出現 | WI「highlights the matched words in Session search」、`date-presets.spec.ts`、HR 第 3 條 |
@@ -33,31 +33,33 @@
 | 新增關聯 | 右欄「關聯 Session」區塊內（不在三點選單） | WI「links two Sessions from the panel」 |
 | 還原、永久刪除（已作廢） | 正文上方提示列，不變 | WI「permanently deletes a voided Session」 |
 | 工作摘要、決策、未結項、架構圖、交接快照 | 中間欄 | `session-panel-sequence.spec.ts`、WI |
-| 專案、分支、時間、Agent、改動的檔案、關聯 | 右欄（不夠寬時接在內文後）；檔案保留 A／M／D／R | `apps/web` 單元測試 `session-verification-gaps`、WI「opens changed files in the chosen editor」 |
+| 專案、分支、時間、Agent | 右欄直排（閱讀區 900px 以下放標題下） |
+| 改動的檔案 | 「接下來」後面的段落，預設展開；有資料才顯示 A／M／D／R；來源與「不代表 Git commit」在滑過提示 | `apps/web` 單元測試 `session-verification-gaps`、WI「opens changed files in the chosen editor」 |
 | 證據、Agent 讀取紀錄 | 仍在中間欄（和施工圖不同） | WI |
-| 在編輯器開啟檔案 | 右欄檔案列的圖示按鈕 | WI「opens changed files in the chosen editor」 |
+| 在編輯器開啟檔案 | 「改動的檔案」每列的圖示按鈕 | WI「opens changed files in the chosen editor」 |
 | 拖曳調整面板寬度、記住 | 保留（停靠時也可拖） | WI「resizes the Session panel from its edge」 |
-| 未結項：狀態、結案方式、日期、批次、復原 | 未結項分頁清單欄；單筆操作在列上與閱讀區 | WI「filters outstanding nextSteps」「batches at most 100」「selects every matching open item」、OC |
-| 整理未結項（請 Agent） | 清單欄上方的圖示按鈕 | OC |
+| 未結項：狀態、結案方式、日期、批次、復原 | 未結項分頁清單欄；批次按清單圖示後才出現選取框；單筆操作與開啟來源工作在閱讀區 | WI「filters outstanding nextSteps」「batches at most 100」「selects every matching open item」、OC |
+| 整理未結項（請 Agent） | 清單欄上方的掃帚圖示按鈕 | OC |
 
 ## 和定案畫面不同的地方
 
-原因四類：資料拿不到、現有功能要保留、使用者後來的裁定（這裡沒有）、共用外框的事。
+原因四類：資料拿不到、現有功能要保留、使用者後來的裁定、共用外框的事。
 
 | 差異 | 原因 |
 | --- | --- |
-| 工作列第二行是第一項成果，定案是一句摘要 | 現有功能要保留（清單讀取沿用現有內容） |
-| 「決策」只有決策文字，沒有理由那一行 | 資料拿不到（決策沒有理由欄位） |
-| 改動的檔案在資訊卡裡列出，每列有 A／M／D／R、來源與開啟鈕，下面一行「不代表 Git commit」 | 現有功能要保留 |
-| 多出「可能相關」的提示文字，且預設展開 | 現有功能要保留（提示不點開就看得到） |
-| 「還沒驗的」下面多一行「之後可能已由其他工作補驗」 | 現有功能要保留 |
-| 未結項的狀態叫「待處理」，定案叫「還沒做」 | 共用外框的事（狀態文字全站共用，見 `outstandingItemStatusVisual`） |
-| 未結項列的第二行來源是可點的連結；選取框與批次列一直在 | 現有功能要保留 |
-| 只有一頁時不顯示翻頁鈕；筆數在左、每頁筆數在右 | 共用外框的事（`UiPagination`） |
-| 導覽列多同步鈕、歷程旁有未結項數量；清單欄上的專案選單在標題下方 | 共用外框的事（`AppShell`、`Workbench`） |
-| 390 寬的閱讀區用「×」關閉、底部一行 J／K 提示，定案是「‹ 清單」 | 共用外框的事（`UiSidePanel`） |
-| 390 寬的未結項不打開閱讀區，完成／不再需要放在清單列上；定案會打開一筆 | **未做**（沿用第一輪的手機版面，不屬四類原因） |
+| 「決策」沒有理由那一行 | 資料拿不到（決策沒有理由欄位） |
+| 合成資料沒有「哪些 Agent 讀過」與敏感資訊遮蔽提示 | 資料拿不到（有資料時照常顯示） |
 | 沒有「還有下一步」篩選、不能儲存篩選組合（#569） | 資料拿不到（清單查詢沒有參數；偏好設定沒有欄位） |
+| 摘要下多「範圍」，「還沒驗的」下多「之後可能已由其他工作補驗」 | 現有功能要保留 |
+| 未結項清單欄多一顆整理圖示（掃帚；原本和批次選取同圖示，已換掉） | 現有功能要保留 |
+| 已結案的列保留「由後續工作結案」這類標籤 | 現有功能要保留 |
+| 定案把收合段落排在內文前，實作排在內文後 | 使用者後來的裁定（定案這裡是示意頁的錯） |
+| 閱讀區不到 900px 時，專案等資料放在標題下 | 使用者後來的裁定 |
+| 清單第二行：有摘要用摘要（`summary`），沒有才用 `workSummary.outcomes[0]` | 照定案；寫明欄位 |
+| 專案、Agent 選單寫「所有…」，定案寫「全部…」；週範圍的日期沒有空格 | 共用外框的事（全站字串與 `TodayWeek`） |
+| 只有一頁時不顯示翻頁鈕；筆數在左、每頁筆數在右；390 寬清單底部保留這一列 | 共用外框的事（`UiPagination`、`Workbench`） |
+| 導覽列多同步鈕與歷程數量；390 寬未結項閱讀區下方仍有導覽列 | 共用外框的事（`AppShell`） |
+| 字重看起來比定案細 | 共用外框的事（定案頁與 App 的字型不同） |
 
 ## 量測
 
