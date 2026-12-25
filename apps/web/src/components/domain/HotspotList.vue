@@ -30,7 +30,11 @@ const maxCount = computed(() => Math.max(1, ...props.items.map((item) => item.se
           />
         </template>
         <template #title>
-          <ChangeMark v-if="item.recentSessions[0]?.change" :status="item.recentSessions[0].change" />
+          <ChangeMark
+            v-if="item.recentSessions[0]?.change"
+            class="hotspots__mark"
+            :status="item.recentSessions[0].change"
+          />
           <code class="hotspots__path">{{ item.path }}</code>
         </template>
         <template #meta>
@@ -61,6 +65,10 @@ const maxCount = computed(() => Math.max(1, ...props.items.map((item) => item.se
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.hotspots__mark {
+  margin-inline-end: var(--space-2);
 }
 
 .hotspots__path {

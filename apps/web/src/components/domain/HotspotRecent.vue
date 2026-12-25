@@ -25,7 +25,7 @@ const emit = defineEmits<{ "open-session": [sessionId: string]; "all-sessions": 
         <span class="hotspot-recent__body">
           <UiButton variant="link" @click="emit('open-session', session.id)">{{ session.title }}</UiButton>
           <span class="hotspot-recent__meta"
-            ><ChangeMark v-if="session.change" :status="session.change" />
+            ><ChangeMark v-if="session.change" class="hotspot-recent__mark" :status="session.change" />
             {{ shownVerificationStatus[session.verificationStatus].label }}</span
           >
         </span>
@@ -85,6 +85,10 @@ const emit = defineEmits<{ "open-session": [sessionId: string]; "all-sessions": 
 .hotspot-recent__meta {
   color: var(--fg-muted);
   font-size: var(--text-sm);
+}
+
+.hotspot-recent__mark {
+  margin-inline-end: var(--space-1);
 }
 
 .hotspot-recent__tone--success {
