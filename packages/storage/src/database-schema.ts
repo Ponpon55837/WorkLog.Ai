@@ -473,11 +473,11 @@ export const NAMED_READ_INDEXES = {
   },
   idx_search_paths_basename: {
     table: "search_paths",
-    sql: "CREATE INDEX idx_search_paths_basename ON search_paths(basename, doc_type)",
+    sql: "CREATE INDEX idx_search_paths_basename ON search_paths(project_id, basename, doc_type)",
   },
   idx_search_paths_path: {
     table: "search_paths",
-    sql: "CREATE INDEX idx_search_paths_path ON search_paths(path, doc_type)",
+    sql: "CREATE INDEX idx_search_paths_path ON search_paths(project_id, path, doc_type)",
   },
   idx_search_chunks_doc: {
     table: "search_chunks",
@@ -581,8 +581,9 @@ export function throughIndex(index: NamedReadIndex, alias: string): string {
 
 /**
  * A FROM-clause table read by its rowid, or a WITHOUT ROWID table by its primary key: `<table> <alias> NOT INDEXED`.
- * Without an index to use, that key is the planner's only seek, and it takes it over a scan in every statistics state;
- * such a key has no index `throughIndex` could name.
+ * On a rowid table that leaves the rowid as the only seek. On a WITHOUT ROWID table SQLite still takes a secondary
+ * index whose leading column a condition names, so such a condition is written `+alias.column`. Neither key has an
+ * index `throughIndex` could name.
  */
 export function byRowid(table: "search_chunks" | "search_paths", alias: string): string {
   return `${table} ${alias} NOT INDEXED`;

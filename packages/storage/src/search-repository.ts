@@ -53,9 +53,8 @@ import {
   givenTrackedProject,
   PROJECT_NAME_SQL,
   perTrackedProjectRow,
-  GIVEN_PROJECT_TRACKED_SQL,
   TRACKED_PROJECT_OF,
-  TRACKED_PROJECT_SQL,
+  leadingProjects,
 } from "./query/single-candidate.js";
 
 export { CHANGED_FILES_NORMAL } from "./search-documents.js";
@@ -398,7 +397,7 @@ export class SearchRepository {
         `SELECT (SELECT COUNT(*) FROM search_chunks WHERE project_id = $project) AS chunks,
            (SELECT COUNT(*) FROM search_fts f JOIN search_chunks c ON c.id = f.rowid
              WHERE c.project_id = $project) AS fts,
-           (SELECT COUNT(*) FROM search_paths WHERE project_id = $project) AS paths`,
+           (SELECT COUNT(*) FROM ${throughIndex("idx_search_paths_path", "sp")} WHERE sp.project_id = $project) AS paths`,
       )
       .get({ $project: projectId }) as { chunks: number; fts: number; paths: number };
   }
@@ -579,7 +578,7 @@ export class SearchRepository {
 
     const source = this.knowledgeScanSource(projectId);
     // The source confines the walk to the project.
-    const appliesToScope = this.scopeClause("k", { ...scope, types: undefined, projectId: undefined }, null);
+    const appliesToScope = this.scopeClause("k", { ...scope, types: undefined, projectId: undefined });
     const rows = this.db
       .prepare(
         `SELECT k.id, ${appliesToColumnSql("k.applies_to_json")} AS applies_to_json, ${KNOWLEDGE_PROJECT_COLUMNS}
@@ -625,19 +624,21 @@ export class SearchRepository {
       const basename = pathBasename(entry[0]);
       filesByBasename.set(basename, [...(filesByBasename.get(basename) ?? []), entry]);
     }
-    // Each basename's entries through the basename index, each Knowledge entry's row by its key; the tracked projects
-    // are a list each entry is checked against (docs/architecture.md, "資料庫沒有規劃器統計").
-    const referenceScope = this.scopeClause("sp", scope, TRACKED_PROJECT_SQL("sp"));
+    // The project leads, then each basename's entries through the basename index, each Knowledge entry's row by its key
+    // (docs/architecture.md, "資料庫沒有規劃器統計").
+    const referenceScope = this.scopeClause("sp", { ...scope, projectId: undefined });
     const references = this.db
       .prepare(
         `SELECT sp.doc_id, sp.path, sp.weight
-         FROM json_each(?) j
-         CROSS JOIN ${throughIndex("idx_search_paths_basename", "sp")} ON sp.basename = j.value
+         FROM ${leadingProjects("tracked", true)} CROSS JOIN json_each(?) wanted
+         CROSS JOIN ${throughIndex("idx_search_paths_basename", "sp")}
+           ON sp.project_id = tracked.value AND sp.basename = wanted.value
          LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON sp.doc_type = 'knowledge' AND k.id = sp.doc_id
          WHERE ${referenceScope.clause}
          ORDER BY sp.doc_date DESC, sp.doc_type, sp.doc_id, sp.path LIMIT ?`,
       )
       .all(
+        projectId,
         JSON.stringify([...filesByBasename.keys()]),
         ...referenceScope.parameters,
         WEIGHTED_REFERENCE_ROW_LIMIT + 1,
@@ -1007,7 +1008,7 @@ export class SearchRepository {
       return { idf, totalIdf };
     }
 
-    const { parameters, ...scope } = this.scopeClause("c", options, "");
+    const { parameters, ...scope } = this.scopeClause("c", options);
     const rows = this.db
       .prepare(scoredChunksSql(scope))
       .all(terms.map(ftsTermExpression).join(" OR "), ...parameters) as unknown as ScoredChunkRow[];
@@ -1069,7 +1070,7 @@ export class SearchRepository {
     accumulator: (type: DocType, id: string, projectId: string, date: string) => DocAccumulator,
     options: RecallOptions,
   ): void {
-    const { parameters, ...scope } = this.scopeClause("c", options, "");
+    const { parameters, ...scope } = this.scopeClause("c", options);
     const rows = this.db
       .prepare(scoredChunksSql(scope))
       .all(terms.map(ftsTermExpression).join(" OR "), ...parameters) as unknown as ScoredChunkRow[];
@@ -1093,8 +1094,9 @@ export class SearchRepository {
 
   /**
    * A path comparison depends only on the two texts, so each distinct stored path is judged once for every queried path,
-   * then the rows of the matching paths are read once: D seeks, D x P comparisons and the matched rows, never P x every
-   * row. Returns the comparisons left out, one per row in scope and queried path, for a path over the cap (a queried
+   * then the rows of the matching paths are read once. Every read is led by the projects in scope (A), so with D(p)
+   * distinct paths and M(p) matched rows of project p it costs O(sum over A of (D(p) + M(p)) + matched paths x |A|)
+   * and no row of a project outside the scope, plus D x P comparisons over the distinct paths D. Returns the comparisons left out, one per row in scope and queried path, for a path over the cap (a queried
    * path with its file name still matches it).
    */
   private scorePaths(
@@ -1104,15 +1106,18 @@ export class SearchRepository {
   ): number {
     const { candidates, overCap } = this.matchStoredPaths(queriedPaths, options);
     const best = queriedPaths.map(() => new Map<string, { row: PathRow; strength: number }>());
-    const scope = this.scopeClause("sp", options, TRACKED_PROJECT_SQL("sp"));
+    const scope = this.scopeClause("sp", { ...options, projectId: undefined });
+    const given = options.projectId ? [options.projectId] : [];
     const rows = this.db
       .prepare(
         `SELECT sp.doc_type, sp.doc_id, sp.project_id, sp.path, sp.weight, sp.doc_date
-         FROM json_each(?) wanted CROSS JOIN ${throughIndex("idx_search_paths_path", "sp")} ON sp.path = wanted.value
+         FROM ${leadingProjects("tracked", given.length > 0)} CROSS JOIN json_each(?) wanted
+         CROSS JOIN ${throughIndex("idx_search_paths_path", "sp")}
+           ON sp.project_id = tracked.value AND sp.path = wanted.value
          LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON sp.doc_type = 'knowledge' AND k.id = sp.doc_id
          WHERE ${scope.clause}`,
       )
-      .iterate(JSON.stringify([...candidates.keys()]), ...scope.parameters) as Iterable<PathRow>;
+      .iterate(...given, JSON.stringify([...candidates.keys()]), ...scope.parameters) as Iterable<PathRow>;
     for (const row of rows) {
       const key = docKey(row.doc_type, row.doc_id);
       for (const position of candidates.get(row.path) ?? []) {
@@ -1139,7 +1144,9 @@ export class SearchRepository {
   /**
    * The distinct stored paths that have the file name of a queried path or lie under it as a folder, each with the
    * positions of those queried paths, and for each path over the cap the queried paths it was not compared with. Read
-   * through the path index from one path to the next; a Knowledge-only search reads the Knowledge rows once instead.
+   * through the path index from one path to the next, once for each project in scope (without a given project every
+   * project, because the count of paths over the cap takes in those that are not tracked), a path several hold judged
+   * once; a Knowledge-only search reads the Knowledge rows once instead.
    */
   private matchStoredPaths(
     queriedPaths: string[],
@@ -1150,15 +1157,25 @@ export class SearchRepository {
       folder: asciiLowerCase(`${path}/`),
     }));
     const knowledgeOnly = options.types?.length === 1 && options.types[0] === "knowledge";
-    const keys = this.keyClauses("sp", options);
+    // The `+` keeps this read on the primary key's doc type, the Knowledge rows: `NOT INDEXED` does not keep a WITHOUT
+    // ROWID table off its indexes, and the project index would read every Session row of the project instead.
+    const keys = this.keyClauses("sp", { ...options, projectId: undefined });
+    if (options.projectId) {
+      keys.clauses.push("+sp.project_id = ?");
+      keys.parameters.push(options.projectId);
+    }
+    const given = options.projectId ? [options.projectId] : [];
     const paths = knowledgeOnly
       ? `SELECT DISTINCT sp.path AS p FROM ${byRowid("search_paths", "sp")} WHERE ${keys.clauses.join(" AND ")}`
-      : `WITH RECURSIVE walk(p) AS (
-           SELECT (SELECT sp.path FROM ${throughIndex("idx_search_paths_path", "sp")} ORDER BY sp.path LIMIT 1)
+      : `WITH RECURSIVE walk(project, p) AS (
+           SELECT tracked.value, (SELECT sp.path FROM ${throughIndex("idx_search_paths_path", "sp")}
+             WHERE sp.project_id = tracked.value ORDER BY sp.path LIMIT 1)
+           FROM ${leadingProjects("all", given.length > 0)}
            UNION ALL
-           SELECT (SELECT sp.path FROM ${throughIndex("idx_search_paths_path", "sp")}
-             WHERE sp.path > walk.p ORDER BY sp.path LIMIT 1) FROM walk WHERE walk.p IS NOT NULL)
-         SELECT p FROM walk WHERE p IS NOT NULL`;
+           SELECT walk.project, (SELECT sp.path FROM ${throughIndex("idx_search_paths_path", "sp")}
+             WHERE sp.project_id = walk.project AND sp.path > walk.p ORDER BY sp.path LIMIT 1)
+           FROM walk WHERE walk.p IS NOT NULL)
+         SELECT ${given.length > 0 ? "" : "DISTINCT "}p FROM walk WHERE p IS NOT NULL`;
     const candidates = new Map<string, number[]>();
     const overCap = new Map<string, number>();
     runListSearchScan(
@@ -1167,7 +1184,10 @@ export class SearchRepository {
       () => {
         const rows = this.db
           .prepare(`SELECT p, ${LIST_SEARCH_CHARGE_FUNCTION}(octet_length(p)) AS within FROM (${paths})`)
-          .iterate(...(knowledgeOnly ? keys.parameters : [])) as Iterable<{ p: string; within: number }>;
+          .iterate(...(knowledgeOnly ? keys.parameters : given)) as Iterable<{
+          p: string;
+          within: number;
+        }>;
         for (const { p: path, within } of rows) {
           const basename = pathBasename(path);
           const lowered = within ? asciiLowerCase(path) : "";
@@ -1189,19 +1209,21 @@ export class SearchRepository {
 
   private countRowsOfPaths(comparisons: Map<string, number>, options: RecallOptions): number {
     if (comparisons.size === 0) return 0;
-    const keys = this.keyClauses("sp", options);
-    // The counts callers have always had: SQLite tests a given project's tracked check before the rows only when a
-    // doc-type list drives the read, so only then does a project that is not tracked count nothing.
-    const given = options.types?.length ? options.projectId : undefined;
-    const clauses = [...keys.clauses, ...(given ? [GIVEN_PROJECT_TRACKED_SQL] : [])];
+    const keys = this.keyClauses("sp", { ...options, projectId: undefined });
+    // The counts callers have always had: a given project counts only while tracked when a doc-type list is given, and
+    // without a given project every project counts.
+    const given = options.projectId ? [options.projectId] : [];
+    const projects = leadingProjects(given.length > 0 && options.types?.length ? "tracked" : "all", given.length > 0);
     const rows = this.db
       .prepare(
         `SELECT sp.path, COUNT(*) AS n
-         FROM json_each(?) wanted CROSS JOIN ${throughIndex("idx_search_paths_path", "sp")} ON sp.path = wanted.value
-         ${clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : ""}
+         FROM ${projects} CROSS JOIN json_each(?) wanted
+         CROSS JOIN ${throughIndex("idx_search_paths_path", "sp")}
+           ON sp.project_id = tracked.value AND sp.path = wanted.value
+         ${keys.clauses.length > 0 ? `WHERE ${keys.clauses.join(" AND ")}` : ""}
          GROUP BY sp.path`,
       )
-      .all(JSON.stringify([...comparisons.keys()]), ...keys.parameters, ...(given ? [given] : [])) as Array<{
+      .all(...given, JSON.stringify([...comparisons.keys()]), ...keys.parameters) as Array<{
       path: string;
       n: number;
     }>;
@@ -1215,16 +1237,12 @@ export class SearchRepository {
     share: number,
   ): ScanCompleteness {
     const source = this.knowledgeScanSource(options.projectId);
-    const { clause, parameters } = this.scopeClause(
-      "k",
-      {
-        ...options,
-        types: undefined,
-        range: undefined,
-        projectId: undefined,
-      },
-      null,
-    );
+    const { clause, parameters } = this.scopeClause("k", {
+      ...options,
+      types: undefined,
+      range: undefined,
+      projectId: undefined,
+    });
     // The knowledge table has no doc_date: a Knowledge is dated by updated_at, as in the text and path matches.
     const { clauses: dateClauses, parameters: dateParameters } = rangeClauses("k.updated_at", options.range);
     const rows = this.db
@@ -1286,18 +1304,10 @@ export class SearchRepository {
 
   /**
    * The WHERE conjunction that scopes a search read, in the order SQLite tests it per row: the row's own key columns
-   * first (doc type, project, date: one column compare each), then `match` (the caller's content test, which calls
-   * functions), then the tracked-project check and the Knowledge status, which reach other rows. The check is `tracked`,
-   * or for a given project `GIVEN_PROJECT_TRACKED_SQL`; an empty `tracked` means the caller joins the row's
-   * project itself (`TRACKED_PROJECT_OF`), with or without a given project.
-   * `tracked` null leaves tracking to the caller (alias `k`).
+   * first (doc type, project, date: one column compare each), then the Knowledge status and kind, which reach another
+   * row. Tracking is the caller's: its joins lead with tracked projects or check the row's project (`TRACKED_PROJECT_OF`).
    */
-  private scopeClause(
-    alias: string,
-    options: RecallOptions,
-    tracked: string | null,
-    match: { sql: string; parameters: string[] } | null = null,
-  ): { clause: string; parameters: string[] } {
+  private scopeClause(alias: string, options: RecallOptions): { clause: string; parameters: string[] } {
     const { clauses: keys, parameters: keyParameters } = this.keyClauses(alias, options);
 
     const statuses = options.knowledgeStatuses;
@@ -1305,23 +1315,13 @@ export class SearchRepository {
       statuses ? `k.status IN (${statuses.map(() => "?").join(", ")})` : "k.status = 'active'",
       ...(options.kind ? ["k.kind = ?"] : []),
     ].join(" AND ");
-    const given = Boolean(tracked) && options.projectId !== undefined;
-    const trackedClause = given ? [GIVEN_PROJECT_TRACKED_SQL] : tracked ? [tracked] : [];
     const clauses = [
       ...keys,
-      ...(match ? [match.sql] : []),
-      ...trackedClause,
       alias === "k" ? knowledgeFilters : `(${alias}.doc_type = 'session' OR (${knowledgeFilters}))`,
     ];
     return {
       clause: clauses.join(" AND "),
-      parameters: [
-        ...keyParameters,
-        ...(match?.parameters ?? []),
-        ...(given ? [options.projectId!] : []),
-        ...(statuses ?? []),
-        ...(options.kind ? [options.kind] : []),
-      ],
+      parameters: [...keyParameters, ...(statuses ?? []), ...(options.kind ? [options.kind] : [])],
     };
   }
 
