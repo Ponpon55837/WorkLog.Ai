@@ -2416,6 +2416,8 @@
     "sourcesMissing": "{count} source is not on this computer|{count} sources are not on this computer",
     "sourcesUntracked": "{count} source is in a project that is not tracked|{count} sources are in a project that is not tracked",
     "sourcesUnknown": "Cannot tell whether {count} source changed after the report was started|Cannot tell whether {count} sources changed after the report was started",
+    "reviewBlock": "Review: sources changed",
+    "unmarkedUnknown": "Blocks without a mark cannot be confirmed either.",
     "openSources": "View sources"
   },
   "insights": {
