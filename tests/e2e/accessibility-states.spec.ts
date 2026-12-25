@@ -264,3 +264,18 @@ for (const locale of locales) {
     });
   });
 }
+
+for (const locale of locales) {
+  test(`command palette while it searches has no serious violations (${locale}) @accessibility`, async ({ page }) => {
+    await useLocale(page, locale);
+    // Never answered, so the palette stays in the searching state for the scan.
+    await page.route("**/api/sessions?*q=*", () => undefined);
+    await page.goto("/dashboard");
+    await page.getByRole("button", { name: textIn(locale, "layout.searchSessionsKnowledgeOrJump") }).click();
+    const palette = page.getByRole("dialog", { name: textIn(locale, "common.searchOrJumpToA") });
+    await palette.getByRole("combobox").fill("orchard");
+    await expect(palette.getByRole("status")).toHaveText(textIn(locale, "palette.searching"));
+
+    await expectNoSeriousViolations(page, `searching palette ${locale}`, ".palette");
+  });
+}

@@ -227,3 +227,33 @@ describe("shell stores", () => {
     expect(store.systemStatusError).toBe(t("format.theServiceIsTemporarilyUnavailable"));
   });
 });
+
+describe("command palette terms", () => {
+  it("names the term its results answer and keeps them when an earlier term answers late", async () => {
+    const answers = new Map<string, () => void>();
+    harness.setResponder(({ url }) => {
+      const term = url.searchParams.get("q")!;
+      if (url.pathname === "/api/knowledge") return { outcome: "knowledge", items: [] };
+      return new Promise((resolve) => answers.set(term, () => resolve({ items: [{ id: term }], pageInfo: {} })));
+    });
+    const store = useCommandPaletteStore();
+    store.setOpen(true);
+    store.setSearchTerm("alpha");
+    await vi.waitFor(() => expect(answers.has("alpha")).toBe(true));
+    expect(store.resultsTerm).toBe("alpha");
+    expect(store.searching).toBe(true);
+
+    store.setSearchTerm("bravo");
+    await vi.waitFor(() => expect(answers.has("bravo")).toBe(true));
+    answers.get("bravo")!();
+    await vi.waitFor(() => expect(store.searching).toBe(false));
+    answers.get("alpha")!();
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(store.resultsTerm).toBe("bravo");
+    expect(store.sessions.map(({ id }) => id)).toEqual(["bravo"]);
+    store.setOpen(false);
+    expect(store.searching).toBe(false);
+    expect(store.resultsTerm).toBe("");
+  });
+});

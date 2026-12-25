@@ -38,6 +38,9 @@ export const useCommandPaletteStore = defineStore("command-palette", () => {
 
   const sessions = computed(() => (enabled.value ? (searchQuery.data.value?.sessions ?? []) : []));
   const knowledge = computed(() => (enabled.value ? (searchQuery.data.value?.knowledge ?? []) : []));
+  /** The term `sessions` and `knowledge` answer; the input can be ahead of it. */
+  const resultsTerm = computed(() => searchTerm.value);
+  const searching = computed(() => enabled.value && !searchQuery.data.value && !searchQuery.error.value);
 
   function setOpen(value: boolean): void {
     isOpen.value = value;
@@ -48,5 +51,5 @@ export const useCommandPaletteStore = defineStore("command-palette", () => {
     searchTerm.value = value.trim();
   }
 
-  return { sessions, knowledge, setOpen, setSearchTerm };
+  return { sessions, knowledge, resultsTerm, searching, setOpen, setSearchTerm };
 });
