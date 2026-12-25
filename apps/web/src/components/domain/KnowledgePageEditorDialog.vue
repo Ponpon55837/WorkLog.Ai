@@ -3,7 +3,7 @@ import { computed, ref, watch } from "vue";
 import { PhPlus, PhTrash } from "@phosphor-icons/vue";
 import { KNOWLEDGE_PAGE_INSUFFICIENT, type KnowledgePageRecord } from "@work-intelligence/core";
 import { useClipboard } from "../../composables/useClipboard";
-import { useDraftGuard } from "../../composables/useDraftGuard";
+import { mayDiscard, useDraftGuard } from "../../composables/useDraftGuard";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
 import { errorMessage } from "../../utils/format";
@@ -308,8 +308,8 @@ function selectAll(event: Event): void {
   (event.target as HTMLTextAreaElement).select();
 }
 
-function close(): void {
-  if (!saving.value) emit("close");
+async function close(): Promise<void> {
+  if (!saving.value && (await mayDiscard(isDirty()))) emit("close");
 }
 
 async function save(): Promise<void> {
