@@ -222,12 +222,14 @@ function visibleMembers(explored: Explored): Node[] {
 
 const OWED_VERIFICATION: ReadonlySet<string> = new Set(["failed", "not_run", "in_progress"]);
 
-function owedThings(member: Node, facts: ThreadMemberFacts): Array<ThreadOwedThing & ThreadKeyRow> {
+/** What a member still owes; of what was left unverified only the latest's, as a later member may have seen to it. */
+function owedThings(member: Node, facts: ThreadMemberFacts, isLatest: boolean): Array<ThreadOwedThing & ThreadKeyRow> {
   const at = { sessionId: member.id, title: member.title, completedAt: member.completedAt };
   const key = { completed_at: member.completedAt, walk_seq: member.walkSeq };
   const status = facts.verification.get(member.id);
   const listed = [
     ...(status !== undefined && OWED_VERIFICATION.has(status) ? [{ kind: "verification" as const, text: status }] : []),
+    ...(isLatest ? facts.latestGaps : []).map((gap) => ({ kind: "gap" as const, text: gap })),
     ...[...(facts.pendingDecisions.get(member.id) ?? [])]
       .sort((a, b) => a.position - b.position)
       .map((decision) => ({ kind: "decision" as const, text: decision.text })),
@@ -362,16 +364,18 @@ function summaryOf(
   };
 }
 
-function factsOf(db: DatabaseSync, visible: readonly Node[]): ThreadMemberFacts {
+/** A walk cut short may not have read the thread's latest, and its counts are lower bounds: then no gaps are read. */
+function factsOf(db: DatabaseSync, explored: Explored, visible: readonly Node[]): ThreadMemberFacts {
   return readThreadMemberFacts(
     db,
     visible.map((member) => member.id),
+    explored.complete ? visible.at(-1)?.id : undefined,
   );
 }
 
 /** What the thread still owes, newest member first. */
 function owedOfThread(visible: readonly Node[], facts: ThreadMemberFacts): Array<ThreadOwedThing & ThreadKeyRow> {
-  return [...visible].reverse().flatMap((member) => owedThings(member, facts));
+  return [...visible].reverse().flatMap((member, place) => owedThings(member, facts, place === 0));
 }
 
 /** The members of a thread with their facts, oldest completion first. */
@@ -454,7 +458,7 @@ export function readThread(db: DatabaseSync, sessionId: string): ThreadResult {
     const opened = openThread(db, sessionId);
     if (typeof opened === "string") return { outcome: opened, sessionId };
     const { walk, explored, visible } = opened;
-    const facts = factsOf(db, visible);
+    const facts = factsOf(db, explored, visible);
     const things = owedOfThread(visible, facts);
     const owed = owedPage(db, sessionId, things, explored, {});
     if (owed.outcome !== undefined) throw new Error("A first page has no cursor to refuse.");
@@ -479,7 +483,7 @@ export function readThreadOwed(
     const { sessionId, ...paging } = request;
     const opened = openThread(db, sessionId);
     if (typeof opened === "string") return { outcome: "not_found", sessionId };
-    const things = owedOfThread(opened.visible, factsOf(db, opened.visible));
+    const things = owedOfThread(opened.visible, factsOf(db, opened.explored, opened.visible));
     const page = owedPage(db, sessionId, things, opened.explored, paging);
     if (page.outcome !== undefined) return page;
     return {
@@ -505,7 +509,7 @@ export function readThreadSegment(
     const lower = visible.findIndex((member) => member.id === request.after);
     const upper = visible.findIndex((member) => member.id === request.before);
     if (lower < 0 || upper < 0) return { outcome: "not_found", sessionId };
-    const members = membersOf(walk, explored, visible, factsOf(db, visible))
+    const members = membersOf(walk, explored, visible, factsOf(db, explored, visible))
       .map((member, place) => ({ ...member, completed_at: member.completedAt, walk_seq: visible[place]!.walkSeq }))
       .slice(lower + 1, upper);
     const filter: KeysetFilter = { sessionId, after: request.after, before: request.before };
@@ -612,7 +616,7 @@ export function readThreads(
       const { explored, visible } = verdict;
       const titles = [visible[0]!.title, visible[visible.length - 1]!.title];
       if (words && !titles.some((title) => title.toLowerCase().includes(words))) continue;
-      const facts = factsOf(db, visible);
+      const facts = factsOf(db, explored, visible);
       items.push(summaryOf(explored, visible, facts, owedOfThread(visible, facts).length));
     }
     const completeness: Completeness =
