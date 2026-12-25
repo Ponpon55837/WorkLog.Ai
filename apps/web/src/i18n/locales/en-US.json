@@ -314,7 +314,6 @@
     "timelineView": "Timeline view",
     "toVerification": "{title}, {start} to {end}, verification: {status}",
     "tryAnotherPeriodOrProject": "Try another period or project; Sessions appear on the timeline once completed.",
-    "usesOnlySavedStructuredData": "Uses only saved structured data; never reads source, handoffs or Git, and never guesses semantic relationships.",
     "verification": "{title}, {end}, verification: {status}",
     "verificationFailed": "Verification failed",
     "verificationPassed": "Verification passed",
@@ -329,7 +328,12 @@
     "loadingHotspotSessions": "Loading work records",
     "noHotspotWorkRecords": "No work records to list",
     "couldNotLoadHotspotSessions": "Could not load this hotspot's work records.",
-    "loadMoreWorkRecords": "Load more work records"
+    "loadMoreWorkRecords": "Load more work records",
+    "timelineReader": "Timeline content",
+    "timelineEntries": "Records in this period",
+    "dayKnowledge": "Knowledge changes that day",
+    "daySessions": "Sessions that day",
+    "hotspotReader": "Hotspot file content"
   },
   "knowledge": {
     "couldNotCheckKnowledgeProject": "Could not check the project this Knowledge belongs to, so it has not opened yet. The link is kept; reload the page later.",
@@ -924,7 +928,7 @@
     "projects": "Projects",
     "systemStatus": "System status",
     "usage": "Usage",
-    "workGraph": "Work graph",
+    "workGraph": "Connections",
     "workOverview": "Work overview",
     "workReports": "Work reports"
   },
@@ -2369,7 +2373,6 @@
     "backToList": "List",
     "position": "{index} of {total}",
     "positionAtLeast": "{index} of at least {total}",
-    "moreActions": "More actions",
     "previous": "Previous thread",
     "next": "Next thread",
     "reader": "Thread content",
@@ -2424,6 +2427,8 @@
     "couldNotLoadList": "Could not load the threads.",
     "couldNotLoadThread": "Could not load this thread.",
     "couldNotLoadMember": "Could not load this Session.",
-    "hotspotsTab": "Often changed files"
+    "hotspotsTab": "Often changed files",
+    "copyLink": "Copy link to this thread",
+    "linkCopied": "Thread link copied"
   }
 }
