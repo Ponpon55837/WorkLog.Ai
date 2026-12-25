@@ -203,6 +203,13 @@
             },
             "issue": "#659",
             "reason": "G17 (#659 U1): a connection reads its database identity at most once, so the cursor reads of one history page no longer read it per statement. Measured executions 7 -> 6 at 400 on Node 24.22.3 (read-budgets.test.ts, the known-growth ceiling gate)."
+          },
+          {
+            "to": {
+              "executions": 5
+            },
+            "issue": "#659",
+            "reason": "A page with no Knowledge to check for staleness no longer reads the write revision first: there is nothing to look up in the cache, and the next read that has a key compares the revision itself. The answers are the same. Measured executions 6 -> 5 at 400 on Node 24.24.0 and 26.15.1 (read-budgets.test.ts, the known-growth ceiling gate)."
           }
         ]
       }

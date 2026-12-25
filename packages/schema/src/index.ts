@@ -14,6 +14,7 @@ import {
   KNOWLEDGE_CONVENTION_ACTORS,
   KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS,
   KNOWLEDGE_FEEDBACK_KINDS,
+  SESSION_VERIFICATION_FILTERS,
   KNOWLEDGE_KINDS,
   KNOWLEDGE_STATUSES,
   METADATA_BACKFILL_REQUEST_STATUSES,
@@ -817,6 +818,7 @@ export const sessionsQuerySchema = z
     projectId: z.string().trim().min(1).max(200).optional(),
     agent: z.string().trim().min(1).max(100).optional(),
     voided: voidedFilterSchema.default("exclude"),
+    verification: z.enum(SESSION_VERIFICATION_FILTERS).optional(),
     from: calendarDateSchema.optional(),
     to: calendarDateSchema.optional(),
     timeZone: timeZoneSchema.optional(),
@@ -832,6 +834,7 @@ export const sessionsCursorQuerySchema = z
     projectId: z.string().trim().min(1).max(200).optional(),
     agent: z.string().trim().min(1).max(100).optional(),
     voided: voidedFilterSchema.default("exclude"),
+    verification: z.enum(SESSION_VERIFICATION_FILTERS).optional(),
     from: calendarDateSchema.optional(),
     to: calendarDateSchema.optional(),
     timeZone: timeZoneSchema.optional(),
@@ -1750,7 +1753,11 @@ export const knowledgeQuerySchema = z.object({
   pageSize: listPageSizeSchema.default(10),
 });
 
-export const restKnowledgeQuerySchema = knowledgeQuerySchema.extend({ convention: z.literal(true).optional() });
+export const restKnowledgeQuerySchema = knowledgeQuerySchema.extend({
+  convention: z.literal(true).optional(),
+  possiblyStale: z.literal(true).optional(),
+  unreported: z.literal(true).optional(),
+});
 
 /**
  * The Agent's Knowledge list: by cursor only. `limit` is at most L = floor((B - F) / w_min), the most items one answer

@@ -11,6 +11,7 @@ import type {
   SessionDetail,
   SessionListResult,
   SaveSessionEditsInput,
+  SessionVerificationFilter,
   SessionVoidedFilter,
   SetDiagramVoidInput,
   SetDiagramVoidResult,
@@ -83,6 +84,7 @@ export const useSessionsStore = defineStore("sessions", () => {
   const dateFrom = ref("");
   const dateTo = ref("");
   const voidedFilter = ref<SessionVoidedFilter>("exclude");
+  const verificationFilter = ref<SessionVerificationFilter | "">("");
   const linkCandidatesEnabled = ref(false);
   const linkCandidateSourceId = ref("");
   const linkCandidateSearchTerm = ref("");
@@ -94,7 +96,8 @@ export const useSessionsStore = defineStore("sessions", () => {
       selectedAgent.value ||
       dateFrom.value ||
       dateTo.value ||
-      voidedFilter.value !== "exclude",
+      voidedFilter.value !== "exclude" ||
+      verificationFilter.value,
     ),
   );
   const dateRangeIsValid = computed(() => !(dateFrom.value && dateTo.value && dateFrom.value > dateTo.value));
@@ -105,6 +108,7 @@ export const useSessionsStore = defineStore("sessions", () => {
       projectId: selectedProjectId.value || undefined,
       agent: selectedAgent.value || undefined,
       voided: voidedFilter.value,
+      verification: verificationFilter.value || undefined,
       from: dateFrom.value || undefined,
       to: dateTo.value || undefined,
       page: sessionPage.value,
@@ -418,6 +422,7 @@ export const useSessionsStore = defineStore("sessions", () => {
     dateFrom.value = "";
     dateTo.value = "";
     voidedFilter.value = "exclude";
+    verificationFilter.value = "";
   }
 
   function openLinkCandidates(sourceId: string, searchTerm = ""): void {
@@ -590,6 +595,7 @@ export const useSessionsStore = defineStore("sessions", () => {
       dateFrom.value = filter.from ?? "";
       dateTo.value = filter.to ?? "";
       voidedFilter.value = filter.voided ?? "exclude";
+      verificationFilter.value = filter.verification ?? "";
     }
     sessionPage.value = pageSize === "all" ? 1 : Math.floor((adjacent.position - 1) / pageSize) + 1;
   }
@@ -655,6 +661,7 @@ export const useSessionsStore = defineStore("sessions", () => {
     dateFrom,
     dateTo,
     voidedFilter,
+    verificationFilter,
     sessionFilterError,
     hasSessionFilters,
     selectedDetail,

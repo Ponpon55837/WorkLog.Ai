@@ -951,7 +951,7 @@ export class KnowledgeService {
     const limits = stalenessUnitLimits();
     return this.inDoubtResults.get(
       `${limits.history}:${limits.match}:${projectId ?? "*"}`,
-      () => this.readInDoubt(projectId, limits),
+      () => this.readInDoubt(projectId),
       (result) => result.unchecked === 0,
     );
   }
@@ -1160,13 +1160,11 @@ export class KnowledgeService {
     return { available, rows };
   }
 
-  private readInDoubt(projectId: string | undefined, limits: ReturnType<typeof stalenessUnitLimits>): InDoubtResult {
+  private readInDoubt(projectId: string | undefined): InDoubtResult {
     const { available, rows } = projectId ? this.inDoubtRowsOf(projectId) : this.inDoubtRowsAcross();
     const candidates = rows.map(toInDoubtCandidate);
-    const { results } = this.computeStaleness(
-      groupByProject(candidates.filter((candidate) => candidate.appliesTo.length > 0)),
-      limits,
-    );
+    // Through the per-item cache, so a page of these items in the same request reads its staleness from here.
+    const results = this.stalenessOf(groupByProject(candidates.filter((candidate) => candidate.appliesTo.length > 0)));
     const items: InDoubtKnowledge[] = [];
     let unchecked = 0;
     for (const candidate of candidates) {
