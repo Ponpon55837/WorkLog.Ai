@@ -5,7 +5,6 @@ import { storeToRefs } from "pinia";
 import {
   PhArrowCounterClockwise,
   PhCaretRight,
-  PhCheck,
   PhDotsThreeVertical,
   PhLightbulb,
   PhListChecks,
@@ -13,7 +12,6 @@ import {
   PhRobot,
   PhSealQuestion,
   PhWarning,
-  PhX,
   PhBookOpen,
 } from "@phosphor-icons/vue";
 import {
@@ -37,7 +35,7 @@ import AgentReviewFilter from "./AgentReviewFilter.vue";
 import AgentReviewRequestBox from "./AgentReviewRequestBox.vue";
 import AgentReviewVerdict from "./AgentReviewVerdict.vue";
 import KnowledgeCandidateRequests from "./KnowledgeCandidateRequests.vue";
-import KnowledgeRecordAside from "./KnowledgeRecordAside.vue";
+import RecordFacts from "./RecordFacts.vue";
 import KnowledgeReader from "./KnowledgeReader.vue";
 import PendingCandidate from "./PendingCandidate.vue";
 import PendingDecision from "./PendingDecision.vue";
@@ -66,6 +64,7 @@ import { useSessionDecisionsStore } from "../../stores/session-decisions";
 import { useSessionsStore } from "../../stores/sessions";
 import { formatDate, formatRelative, graphNodeLabel } from "../../utils/format";
 import { agentVerdictVisual, knowledgeKindVisual } from "../../utils/status";
+import { datedFact, knowledgeFacts, type RecordFact } from "../../utils/record-facts";
 import { t } from "../../i18n";
 
 const props = defineProps<{
@@ -75,6 +74,8 @@ const props = defineProps<{
   highlightId?: string;
   /** The older candidates address lists the candidates first. */
   candidatesFirst?: boolean;
+  /** Everything waiting for a decision, counted as the tab counts it: rows not loaded yet are included. */
+  total: number;
 }>();
 const projectId = defineModel<string>("projectId", { required: true });
 
@@ -164,7 +165,6 @@ const { list, shownId, index, hasPrevious, hasNext, wide, choose, step, back } =
 });
 
 const frame = useTemplateRef<InstanceType<typeof ReaderFrame>>("frame");
-const aside = useTemplateRef<InstanceType<typeof KnowledgeRecordAside>>("aside");
 const batch = ref(false);
 const batchBusy = ref(false);
 const revealedId = ref("");
@@ -180,16 +180,18 @@ const waitingCandidateRequests = computed(() => openCandidateRequests.value.leng
 const backlogTotal = computed(() =>
   candidateBacklog.value.reduce((total, entry) => total + entry.highValueSessions, 0),
 );
-/** The project and time beside the record; a Knowledge record brings its own. */
-const facts = computed(() => {
+/** Waiting records are numbered among everything waiting; what the Agent processed, among what is listed. */
+const readerTotal = computed(() => (agentView.value ? entries.value.length : props.total));
+/** The project and the time a decision or candidate was proposed; a Knowledge record brings its own. */
+const facts = computed<RecordFact[]>(() => {
   const entry = shown.value;
-  if (entry?.kind === "decision") {
-    return { project: projectName(entry.decision.projectId), at: entry.decision.sessionCompletedAt };
-  }
-  if (entry?.kind === "candidate") {
-    return { project: entry.candidate.projectName, at: entry.candidate.createdAt };
-  }
-  return undefined;
+  if (entry?.kind !== "decision" && entry?.kind !== "candidate") return [];
+  const project =
+    entry.kind === "decision"
+      ? projectName(entry.decision.projectId)
+      : (entry.candidate.projectName ?? projectName(entry.candidate.projectId));
+  const at = entry.kind === "decision" ? entry.decision.sessionCompletedAt : entry.candidate.createdAt;
+  return [{ label: t("common.project"), text: project }, ...(at ? [datedFact(t("knowledge.proposedLabel"), at)] : [])];
 });
 
 /** Choosing a project inside the request panel keeps that panel, even when it is only the default one. */
@@ -231,7 +233,7 @@ function rowTitle(entry: PendingEntry): string {
 function rowMeta(entry: PendingEntry): string {
   if (entry.kind === "decision") {
     const { decision } = entry;
-    const what = agentView.value ? decision.reviewReason : t("knowledge.agentAutonomousDecisions");
+    const what = agentView.value ? decision.reviewReason : t("knowledge.agentDecidedRow");
     return [projectName(decision.projectId), what].filter(Boolean).join(" · ");
   }
   if (entry.kind === "candidate") {
@@ -240,14 +242,21 @@ function rowMeta(entry: PendingEntry): string {
     return [candidate.projectName, what].filter(Boolean).join(" · ");
   }
   if (entry.kind === "stale") {
-    return [entry.item.projectName, entry.item.possiblyStale?.sessionTitle].filter(Boolean).join(" · ");
+    const stale = entry.item.possiblyStale;
+    const why = stale
+      ? t("knowledge.staleRowWhy", {
+          value: formatRelative(stale.completedAt),
+          paths: stale.paths.join(t("common.listSeparator")),
+        })
+      : undefined;
+    return [entry.item.projectName, why].filter(Boolean).join(" · ");
   }
   return [entry.record.knowledge.projectName, entry.record.reason].filter(Boolean).join(" · ");
 }
 
 function rowIcon(entry: PendingEntry) {
   if (entry.kind === "decision") return PhSealQuestion;
-  if (entry.kind === "candidate") return knowledgeKindVisual[entry.candidate.kind].icon;
+  if (entry.kind === "candidate") return PhLightbulb;
   return entry.kind === "stale" ? PhWarning : PhRobot;
 }
 
@@ -434,9 +443,6 @@ watch(
   },
   { immediate: true },
 );
-watch([projectId, agentView], ([scope, reviewed]) => knowledgeStore.setStaleKnowledgeActive(!reviewed, scope), {
-  immediate: true,
-});
 watch(
   () => (shown.value?.kind === "stale" ? shown.value.item : undefined),
   (item) => {
@@ -448,14 +454,13 @@ watch(
 
 onMounted(() => knowledgeStore.setConventionsActive(true));
 onBeforeUnmount(() => {
-  knowledgeStore.setStaleKnowledgeActive(false);
   knowledgeStore.setConventionsActive(false);
   knowledgeStore.closeKnowledgeHistory();
 });
 </script>
 
 <template>
-  <Workbench :reading="Boolean(chosen)" :reader-label="t('knowledge.pendingContent')">
+  <Workbench :reading="Boolean(chosen)" :reader-label="t('knowledge.pendingContent')" :fullable="Boolean(shown)">
     <template #head>
       <slot name="head" />
       <div class="pending__tools">
@@ -514,7 +519,7 @@ onBeforeUnmount(() => {
           <UiFlash v-if="sectionError(section.id)" tone="danger">{{ sectionError(section.id) }}</UiFlash>
           <UiSkeleton v-else-if="!isLoaded(section.id)" :count="2" :label="t('common.loading')" />
           <p v-else-if="section.entries.length === 0" class="pending__empty">{{ emptyText(section.id) }}</p>
-          <ul class="pending__rows">
+          <ul class="pending__rows knowledge-rows">
             <UiBoxRow
               v-for="entry in section.entries"
               :key="entry.key"
@@ -529,6 +534,9 @@ onBeforeUnmount(() => {
               :meta="rowMeta(entry)"
               @select="choose(entry.key)"
             >
+              <template #title
+                ><span class="knowledge-rows__title" :title="rowTitle(entry)">{{ rowTitle(entry) }}</span></template
+              >
               <template #leading>
                 <span v-if="selecting && entry.kind === 'decision'" class="pending__check">
                   <UiCheckbox
@@ -579,7 +587,7 @@ onBeforeUnmount(() => {
           </template>
         </section>
       </template>
-      <ul v-if="!agentView" class="pending__rows pending__asks">
+      <ul v-if="!agentView" class="pending__rows pending__asks knowledge-rows">
         <UiBoxRow
           tag="li"
           data-pending-key="ask-review"
@@ -621,7 +629,7 @@ onBeforeUnmount(() => {
         :convention-count="conventionCounts[shown.item.projectId] ?? 0"
         :convention-full="(conventionCounts[shown.item.projectId] ?? 0) >= KNOWLEDGE_CONVENTION_LIMIT"
         :position="position"
-        :total="entries.length"
+        :total="readerTotal"
         :has-previous="hasPrevious"
         :has-next="position < entries.length"
         :backable="!wide"
@@ -629,14 +637,13 @@ onBeforeUnmount(() => {
         @previous="step(-1)"
         @next="step(1)"
         @back="back"
-        @reveal="aside?.reveal($event)"
       />
       <ReaderFrame
         v-else-if="shown || shownId === ASK_REVIEW_KEY || shownId === ASK_CANDIDATES_KEY"
         ref="frame"
         :toolbar-label="t('knowledge.pendingActions')"
         :position="position"
-        :total="entries.length"
+        :total="readerTotal"
         :has-previous="hasPrevious"
         :has-next="shown ? position < entries.length : hasNext"
         :backable="!wide"
@@ -659,7 +666,6 @@ onBeforeUnmount(() => {
               data-primary
               size="sm"
               variant="primary"
-              :icon="PhCheck"
               :loading="isReviewing(shown.decision.id)"
               :disabled="selectionBusy || isReviewing(shown.decision.id)"
               @click="reviewOne(shown.decision, 'confirmed')"
@@ -667,30 +673,28 @@ onBeforeUnmount(() => {
             >
             <UiButton
               size="sm"
-              :icon="PhX"
               :disabled="selectionBusy || isReviewing(shown.decision.id)"
               @click="reviewOne(shown.decision, 'rejected')"
-              >{{ t("knowledge.reject") }}</UiButton
+              >{{ t("knowledge.overturn") }}</UiButton
             >
             <UiActionMenu
               icon-only
               :icon="PhDotsThreeVertical"
               icon-weight="bold"
               :label="t('knowledge.more')"
-              variant="button"
               align="end"
               :items="moreItems"
               @select="promote(shown.decision)"
             />
           </template>
           <template v-else-if="shown?.kind === 'candidate' && !agentView">
-            <UiButton data-primary size="sm" variant="primary" :icon="PhCheck" @click="accept(shown.candidate)">{{
+            <UiButton data-primary size="sm" variant="primary" @click="accept(shown.candidate)">{{
               t("knowledge.accept")
             }}</UiButton>
             <UiButton size="sm" :icon="PhPencilSimple" @click="openCandidateEditor(shown.candidate)">{{
               t("knowledge.editAndAccept")
             }}</UiButton>
-            <UiButton size="sm" :icon="PhX" @click="reject(shown.candidate)">{{ t("knowledge.reject") }}</UiButton>
+            <UiButton size="sm" @click="reject(shown.candidate)">{{ t("knowledge.reject") }}</UiButton>
           </template>
           <UiButton
             v-else-if="shown?.kind === 'decision'"
@@ -726,12 +730,14 @@ onBeforeUnmount(() => {
         <PendingDecision
           v-if="shown?.kind === 'decision'"
           :decision="shown.decision"
+          :facts="facts"
           :reviewed="agentView"
           @source="openSource(shown.decision.sessionId)"
         />
         <PendingCandidate
           v-else-if="shown?.kind === 'candidate'"
           :candidate="shown.candidate"
+          :facts="facts"
           :reviewed="agentView"
           @source="sessionsStore.openSessionDetail"
         />
@@ -764,18 +770,8 @@ onBeforeUnmount(() => {
       />
     </template>
 
-    <template v-if="shown?.kind === 'stale' || facts" #side>
-      <KnowledgeRecordAside v-if="shown?.kind === 'stale'" ref="aside" :item="shown.item" />
-      <dl v-else-if="facts" class="pending__facts">
-        <dt>{{ t("common.project") }}</dt>
-        <dd>{{ facts.project }}</dd>
-        <template v-if="facts.at">
-          <dt>{{ t("knowledge.proposedLabel") }}</dt>
-          <dd>
-            <time :datetime="facts.at" :title="formatDate(facts.at)">{{ formatRelative(facts.at) }}</time>
-          </dd>
-        </template>
-      </dl>
+    <template v-if="shown?.kind === 'stale' || facts.length > 0" #side>
+      <RecordFacts :facts="shown?.kind === 'stale' ? knowledgeFacts(shown.item) : facts" placement="beside" />
     </template>
   </Workbench>
 </template>
@@ -820,6 +816,12 @@ onBeforeUnmount(() => {
   z-index: 1;
 }
 
+/* The same width on every row, so the titles stop at one edge. */
+.pending__time {
+  min-width: 5em;
+  text-align: end;
+}
+
 .pending__time,
 .pending__count {
   color: var(--fg-muted);
@@ -853,26 +855,6 @@ onBeforeUnmount(() => {
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
-
-.pending__facts {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-}
-
-.pending__facts dt {
-  margin-top: var(--space-3);
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
-.pending__facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.pending__rows :deep(.ui-box-row__leading) {
-  flex: 0 0 20px;
-  justify-content: center;
-}
 </style>
+
+<style scoped src="./knowledge-rows.css"></style>

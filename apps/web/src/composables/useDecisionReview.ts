@@ -28,7 +28,7 @@ export function useDecisionReview() {
     return confirmAction({
       title: t("knowledge.rejectDecisionsTitle", { count }),
       message: t("knowledge.rejectDecisionsMessage", { count }),
-      confirmLabel: t("knowledge.reject"),
+      confirmLabel: t("knowledge.overturn"),
       danger: true,
     });
   }
