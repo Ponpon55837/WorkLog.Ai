@@ -221,6 +221,26 @@ export const REPORT_RISK_TEXT: Record<ReportRiskCode, { kind: ReportInsightKind;
     },
   };
 
+/** A hotspot among the report page's risks: a file that several of the period's Sessions changed. */
+export const REPORT_HOTSPOT_TEXT: Worded<{ path: string; sessions: number; failed: number; notRun: number }> = {
+  "zh-TW": ({ path, sessions, failed, notRun }) => ({
+    label: `熱點：${path}`,
+    detail:
+      `本期 ${sessions} 筆 Session 修改` +
+      (failed > 0 ? `，其中 ${failed} 筆驗證失敗` : "") +
+      (notRun > 0 ? `，${notRun} 筆未執行驗證` : "") +
+      "。",
+  }),
+  "en-US": ({ path, sessions, failed, notRun }) => ({
+    label: `Hotspot: ${path}`,
+    detail:
+      `Changed by ${counted(sessions, "Session", "Sessions")} in this period` +
+      (failed > 0 ? `, ${failed} with failed verification` : "") +
+      (notRun > 0 ? `, ${notRun} with verification not run` : "") +
+      ".",
+  }),
+};
+
 /** The fixed text of a Session's evidence; `event` and `attached` evidence holds none that differs by language. */
 export const REPORT_EVIDENCE_TEXT: {
   handoff: Worded<void>;
