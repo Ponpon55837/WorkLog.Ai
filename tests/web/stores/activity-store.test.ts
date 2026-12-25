@@ -6,6 +6,12 @@ import { useActivityStore } from "../../../apps/web/src/stores/activity.js";
 let harness: ReturnType<typeof createStoreHarness>;
 
 function responder({ url }: StoreRequest): unknown {
+  if (url.pathname === "/api/insights/timeline") {
+    return {
+      outcome: "timeline",
+      totals: { days: [{ date: "2030-06-24", sessions: 4, inProgress: 1 }] },
+    };
+  }
   return url.pathname === "/api/insights/activity"
     ? {
         outcome: "activity",
@@ -39,5 +45,16 @@ describe("activity store", () => {
     expect(params.get("to")).toBe("2030-06-30");
     expect(params.get("from")).toBe("2029-06-25");
     expect(store.days).toEqual([{ date: "2030-06-29", sessions: 2 }]);
+    expect(harness.count("/api/insights/timeline")).toBe(0);
+  });
+
+  it("counts this week's finished Sessions from the timeline's totals", async () => {
+    const store = useActivityStore();
+    expect(store.weekSessions).toBeUndefined();
+
+    store.setWeekActive(true);
+    await vi.waitFor(() => expect(store.weekSessions).toBe(3));
+    const params = harness.calls.at(-1)!.url.searchParams;
+    expect([params.get("from"), params.get("to"), params.get("limit")]).toEqual(["2030-06-24", "2030-06-30", "1"]);
   });
 });

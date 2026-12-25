@@ -40,7 +40,7 @@ import { isWaitingForAgent } from "../utils/attention";
 import { errorMessage, formatCalendar, formatClock, formatReadableSummary, localDate } from "../utils/format";
 import type { ListPageSize } from "../utils/labels";
 import { sessionVerificationVisual } from "../utils/status";
-import { completedToday, weekTotal } from "../utils/today";
+import { completedToday } from "../utils/today";
 import { t } from "../i18n";
 
 // The overview read returns this many of the newest records.
@@ -55,7 +55,7 @@ const route = useRoute();
 const projectsStore = useProjectsStore();
 const { dashboard, projects, recentSessions, initialDataReady } = storeToRefs(projectsStore);
 const activityStore = useActivityStore();
-const { days: activityDays, activityLoaded, activityError } = storeToRefs(activityStore);
+const { days: activityDays, activityLoaded, activityError, weekSessions } = storeToRefs(activityStore);
 const attentionStore = useAttentionStore();
 const { projectId, kind, view, page, pageSize, result, items, loaded, saving, openDecisionRequestAt } =
   storeToRefs(attentionStore);
@@ -98,7 +98,6 @@ const showFirstRunChecklist = computed(
   () => initialDataReady.value && (dashboard.value.trackedProjects === 0 || dashboard.value.finalizedSessions === 0),
 );
 const done = computed(() => completedToday(recentSessions.value, today.value, projectId.value, RECENT_LIMIT));
-const weekSessions = computed(() => weekTotal(activityDays.value, localDate(today.value)));
 const weekLink = computed(() => ({ name: "reports", query: { period: "week" } }));
 const selectedItem = computed(() => items.value.find((item) => item.id === selectedId.value) ?? lastSelected.value);
 const position = computed(() => rows.value.findIndex((item) => item.id === selectedId.value) + 1);
@@ -318,11 +317,13 @@ watch(showFirstRunChecklist, (visible) => systemStatusStore.setSystemStatusActiv
 
 onMounted(() => {
   activityStore.setActive(true);
+  activityStore.setWeekActive(true);
   attentionStore.setActive(true);
   window.addEventListener("keydown", onKeydown);
 });
 onBeforeUnmount(() => {
   activityStore.setActive(false);
+  activityStore.setWeekActive(false);
   attentionStore.setActive(false);
   systemStatusStore.setSystemStatusActive(false);
   window.removeEventListener("keydown", onKeydown);
@@ -416,7 +417,7 @@ onBeforeUnmount(() => {
         @page="page = $event"
       />
       <div class="today__foot">
-        <RouterLink v-if="activityLoaded && !activityError" class="today__week-link" :to="weekLink">
+        <RouterLink v-if="weekSessions !== undefined" class="today__week-link" :to="weekLink">
           <span>{{
             t(projectId ? "dashboard.weekTotalAllProjects" : "dashboard.weekTotal", { count: weekSessions })
           }}</span>
