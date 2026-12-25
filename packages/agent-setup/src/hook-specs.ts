@@ -7,12 +7,14 @@ import {
   invokesLauncherAction,
   invokesNodeScript,
   isLauncherMcpRegistration,
+  isLauncherShimCommand,
+  launcherHookWords,
   mcpRegistrationKind,
   normalizeConfigPath,
   referencesScriptPath,
   sameCall,
-  upgradeDirectMcpRegistration,
   type LauncherHook,
+  upgradeDirectMcpRegistration,
 } from "./commands.js";
 import {
   CLAUDE_HOOK_ACTION,
@@ -60,6 +62,12 @@ interface ReminderTarget {
  */
 function reminderPrograms(hook: Record<string, unknown>, target: ReminderTarget): string[] {
   if (typeof hook.command !== "string") return [];
+  // The App's PowerShell form says its program exactly; its quoting is not one the scan below can undo.
+  const call = hook.args === undefined ? launcherHookWords(hook.command) : undefined;
+  const [shim, action] = call?.words ?? [];
+  if (call?.called && call.words.length === 2 && action === target.action && isLauncherShimCommand(shim!)) {
+    return [shim!];
+  }
   // With `args` each part is one word, whatever it holds.
   const text = Array.isArray(hook.args)
     ? [hook.command, ...hook.args].map((part) => `"${part}"`).join(" ")
