@@ -14,6 +14,8 @@ import {
   type AgentSetupPlanOptions,
 } from "@work-intelligence/agent-setup";
 import { runAgentSetupCli } from "../../apps/server/src/agent-setup.js";
+import { allConflicts, unitConflicts } from "../agent-setup/conflicts.js";
+import { recordEntries, writtenUnits } from "../agent-setup/conflicts.js";
 
 interface Fixture {
   temporaryRoot: string;
@@ -141,7 +143,7 @@ function createFixture(repositoryDirectoryName = "repo with space's name"): Fixt
 
 function install(fixture: Fixture): ReturnType<typeof applyAgentSetupPlan> {
   const plan = createAgentSetupPlan(fixture.options);
-  expect(plan.conflicts).toEqual([]);
+  expect(allConflicts(plan)).toEqual([]);
   const result = applyAgentSetupPlan(plan);
   expect(result.applied).toBe(true);
   return result;
@@ -166,7 +168,7 @@ describe("Agent setup", () => {
     const { homeDirectory } = fixture.options;
     const plan = createAgentSetupPlan(fixture.options);
 
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(plan.mutations.length).toBeGreaterThan(0);
     expect(readdirSync(homeDirectory)).toEqual([]);
     expect(existsSync(fixture.paths.codexHome)).toBe(false);
@@ -204,7 +206,7 @@ describe("Agent setup", () => {
     writeJson(fixture.paths.claudeSettings, { enabledPlugins: { "work-intelligence@synthetic-market": true } });
     const plan = createAgentSetupPlan(fixture.options);
 
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(plan.actions.join("\n")).toContain("Claude Code 已啟用 work-intelligence plugin，略過手動註冊");
     expect(plan.actions.join("\n")).not.toContain("Codex 已啟用");
     const touched = plan.mutations.map((mutation) => mutation.path);
@@ -222,7 +224,7 @@ describe("Agent setup", () => {
     writeFileSync(fixture.paths.codexConfig, '[plugins."work-intelligence@synthetic-market"]\nenabled = true\n');
     const plan = createAgentSetupPlan(fixture.options);
 
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(plan.actions.join("\n")).toContain("Codex 已啟用 work-intelligence plugin，略過手動註冊");
     expect(plan.actions.join("\n")).not.toContain("Claude Code 已啟用");
     const touched = plan.mutations.map((mutation) => mutation.path);
@@ -271,7 +273,7 @@ describe("Agent setup", () => {
     const originalFiles = fixture.seedUserConfig();
     const plan = createAgentSetupPlan(fixture.options);
 
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     const result = applyAgentSetupPlan(plan);
     expect(result.applied).toBe(true);
     for (const mutation of plan.mutations) {
@@ -342,7 +344,7 @@ describe("Agent setup", () => {
     }
 
     const secondPlan = createAgentSetupPlan(fixture.options);
-    expect(secondPlan.conflicts).toEqual([]);
+    expect(allConflicts(secondPlan)).toEqual([]);
     expect(secondPlan.mutations).toEqual([]);
 
     expect(applyAgentSetupPlan(createAgentSetupPlan(fixture.options, "uninstall")).applied).toBe(true);
@@ -373,7 +375,7 @@ describe("Agent setup", () => {
     writeJson(fixture.paths.manifest, manifest);
 
     const upgradePlan = createAgentSetupPlan(fixture.options);
-    expect(upgradePlan.conflicts).toEqual([]);
+    expect(allConflicts(upgradePlan)).toEqual([]);
     expect(applyAgentSetupPlan(upgradePlan).applied).toBe(true);
 
     const updatedHooks = readJson(fixture.paths.codexHooks);
@@ -426,7 +428,7 @@ describe("Agent setup", () => {
     });
 
     const plan = createAgentSetupPlan(fixture.options);
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(plan.actions).toContain("保留既有 Codex MCP 註冊：已指向這個 Work Intelligence，不修改。");
     expect(plan.actions).toContain(
       "更新既有 Claude MCP 註冊：改用 MCP launcher，建置更新後不必重新連線；其餘自訂設定保留。",
@@ -468,7 +470,7 @@ describe("Agent setup", () => {
     ]);
 
     const secondPlan = createAgentSetupPlan(fixture.options);
-    expect(secondPlan.conflicts).toEqual([]);
+    expect(allConflicts(secondPlan)).toEqual([]);
     expect(secondPlan.mutations).toEqual([]);
   });
 
@@ -476,7 +478,7 @@ describe("Agent setup", () => {
     const fixture = createFixture();
     const launcherPath = join(fixture.options.repositoryRoot, "apps", "mcp", "dist", "launcher.js");
     const plan = createAgentSetupPlan(fixture.options);
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
 
     expect(object(readJson(fixture.paths.claudeJson).mcpServers)["work-intelligence"]).toEqual({
@@ -508,7 +510,7 @@ describe("Agent setup", () => {
     expect(readFileSync(fixture.paths.codexConfig, "utf8")).not.toContain("launcher.js");
 
     const plan = createAgentSetupPlan(fixture.options);
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
     expect(object(readJson(fixture.paths.claudeJson).mcpServers)["work-intelligence"]).toMatchObject({
       args: [launcherPath],
@@ -538,7 +540,7 @@ describe("Agent setup", () => {
     writeFileSync(fixture.paths.codexConfig, lines.join("\n"));
 
     const plan = createAgentSetupPlan(fixture.options);
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(plan.actions).toContain(
       "更新既有 Codex MCP 註冊：改用 MCP launcher，建置更新後不必重新連線；其餘自訂設定保留。",
     );
@@ -564,7 +566,7 @@ describe("Agent setup", () => {
     ].join("\n");
     writeFileSync(fixture.paths.codexConfig, config);
     const plan = createAgentSetupPlan(fixture.options);
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(plan.actions).toContain(
       "更新既有 Codex MCP 註冊：改用 MCP launcher，建置更新後不必重新連線；其餘自訂設定保留。",
     );
@@ -633,12 +635,13 @@ describe("Agent setup", () => {
     expect(plan.actions).not.toContain("保留既有 Claude Stop hook：已指向這個 Work Intelligence，不修改。");
     expect(plan.actions).not.toContain("更新既有 Codex PostToolUse hook 的 matcher，其餘自訂設定保留。");
     expect(plan.actions).not.toContain("保留既有 Codex Stop hook：已指向這個 Work Intelligence，不修改。");
-    expect(plan.conflicts).toContain("Claude MCP 註冊 已有不同設定，保留且拒絕覆寫。");
-    expect(plan.conflicts).toContainEqual(expect.stringContaining("已有手動寫的 mcp_servers.work-intelligence"));
-    expect(plan.conflicts).toContain("Claude Stop hook 有已自訂的相似設定，保留且拒絕新增重複項目。");
-    expect(plan.conflicts).toContain("Codex PostToolUse hook 有已自訂的相似設定，保留且拒絕新增重複項目。");
-    expect(plan.conflicts).toContain("Codex Stop hook 有已自訂的相似設定，保留且拒絕新增重複項目。");
-    expect(applyAgentSetupPlan(plan).applied).toBe(false);
+    expect(unitConflicts(plan)).toContain("Claude MCP 註冊 已有不同設定，保留且拒絕覆寫。");
+    expect(unitConflicts(plan)).toContainEqual(expect.stringContaining("已有手動寫的 mcp_servers.work-intelligence"));
+    expect(unitConflicts(plan)).toContain("Claude Stop hook 有已自訂的相似設定，保留且拒絕新增重複項目。");
+    expect(unitConflicts(plan)).toContain("Codex PostToolUse hook 有已自訂的相似設定，保留且拒絕新增重複項目。");
+    expect(unitConflicts(plan)).toContain("Codex Stop hook 有已自訂的相似設定，保留且拒絕新增重複項目。");
+    expect(writtenUnits(plan)).toEqual(["codexSkill", "codexLegacySkill", "claudeSkill"]);
+    expect(applyAgentSetupPlan(plan).applied).toBe(true);
   });
 
   it("still refuses a Work Intelligence registration that points to another repository", () => {
@@ -653,8 +656,8 @@ describe("Agent setup", () => {
     });
 
     const plan = createAgentSetupPlan(fixture.options);
-    expect(plan.conflicts).toContainEqual(expect.stringContaining("已有手動寫的 mcp_servers.work-intelligence"));
-    expect(plan.conflicts).toContain("Claude MCP 註冊 已有不同設定，保留且拒絕覆寫。");
+    expect(unitConflicts(plan)).toContainEqual(expect.stringContaining("已有手動寫的 mcp_servers.work-intelligence"));
+    expect(unitConflicts(plan)).toContain("Claude MCP 註冊 已有不同設定，保留且拒絕覆寫。");
   });
 
   it("keeps skill copies current by content hash and reports source drift as stale", () => {
@@ -685,7 +688,7 @@ describe("Agent setup", () => {
     expect(skillCopyStates(fixture)).toEqual({ codexSkill: "stale", codexLegacySkill: "stale", claudeSkill: "stale" });
 
     const updatePlan = createAgentSetupPlan(fixture.options);
-    expect(updatePlan.conflicts).toEqual([]);
+    expect(allConflicts(updatePlan)).toEqual([]);
     const skillPaths = [fixture.paths.codexSkill, fixture.paths.codexLegacySkill, fixture.paths.claudeSkill].sort();
     const skillBackups = updatePlan.mutations.filter(
       (mutation) => skillPaths.includes(mutation.path) && mutation.backupPath,
@@ -730,12 +733,12 @@ describe("Agent setup", () => {
     writeFileSync(fixture.paths.claudeSkill, "# Work Intelligence\n\nMy own notes.\n");
 
     const refused = createAgentSetupPlan(fixture.options);
-    expect(refused.conflicts).toEqual([expect.stringContaining("已有不同內容")]);
-    expect(refused.conflicts[0]).toContain(".claude");
+    expect(unitConflicts(refused)).toEqual([expect.stringContaining("已有不同內容")]);
+    expect(unitConflicts(refused)[0]).toContain(".claude");
 
     rmSync(fixture.paths.claudeSkill);
     const plan = createAgentSetupPlan(fixture.options);
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
     expect(skillCopyStates(fixture)).toEqual({
       codexSkill: "current",
@@ -774,10 +777,12 @@ describe("Agent setup", () => {
     writeFileSync(fixture.paths.codexConfig, toml);
 
     const plan = createAgentSetupPlan(fixture.options);
-    expect(plan.conflicts.some((conflict) => conflict.includes("mcp_servers"))).toBe(true);
-    expect(applyAgentSetupPlan(plan).applied).toBe(false);
+    expect(unitConflicts(plan).some((conflict) => conflict.includes("mcp_servers"))).toBe(true);
+    expect(writtenUnits(plan)).toEqual(["codexSkill", "codexLegacySkill", "claudeSkill", "claude-code"]);
+    expect(applyAgentSetupPlan(plan).applied).toBe(true);
     expect(readFileSync(fixture.paths.codexConfig, "utf8")).toBe(toml);
-    expect(existsSync(fixture.paths.manifest)).toBe(false);
+    expect(existsSync(fixture.paths.codexHooks)).toBe(false);
+    expect(recordEntries(readFileSync(fixture.paths.manifest, "utf8"), /^codex(?!.*Skill)/)).toEqual([]);
   });
 
   it.each([
@@ -793,7 +798,7 @@ describe("Agent setup", () => {
 
     expect(inspectCodexHooksFeature(fixture.options.homeDirectory, fixture.paths.codexHome)).toBe("disabled");
     const plan = createAgentSetupPlan(fixture.options);
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
     expect(existsSync(fixture.paths.codexHooks)).toBe(false);
     const manifest = readJson(fixture.paths.manifest);
@@ -840,7 +845,7 @@ describe("Agent setup", () => {
     writeFileSync(fixture.paths.codexConfig, `${edited}\n${approval}`);
 
     const plan = createAgentSetupPlan(fixture.options);
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(plan.mutations.some((mutation) => mutation.path === fixture.paths.codexConfig)).toBe(false);
   });
 
@@ -851,10 +856,11 @@ describe("Agent setup", () => {
     writeFileSync(fixture.paths.codexConfig, installed.replace('command = "node"', 'command = "fixture-node"'));
 
     const plan = createAgentSetupPlan(fixture.options);
-    expect(plan.conflicts).toContain(
+    expect(unitConflicts(plan)).toContain(
       "Codex config.toml 的 mcp_servers.work-intelligence.command 已在設定後被修改；保留且拒絕覆寫。",
     );
-    expect(applyAgentSetupPlan(plan).applied).toBe(false);
+    expect(writtenUnits(plan)).toEqual([]);
+    expect(applyAgentSetupPlan(plan).applied).toBe(true);
   });
 
   it("keeps canonical Codex skill in home with custom legacy Codex and Claude config roots", () => {
@@ -864,7 +870,7 @@ describe("Agent setup", () => {
     const options = { ...fixture.options, codexHomeDirectory, claudeConfigDirectory };
     const plan = createAgentSetupPlan(options);
 
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
     expect(existsSync(join(codexHomeDirectory, "config.toml"))).toBe(true);
     expect(existsSync(join(codexHomeDirectory, "skills", "work-intelligence", "SKILL.md"))).toBe(true);
@@ -895,7 +901,7 @@ describe("Agent setup", () => {
     const claudeConfigDirectory = join(fixture.temporaryRoot, "original-claude-root");
     const originalOptions = { ...fixture.options, codexHomeDirectory, claudeConfigDirectory };
     const originalPlan = createAgentSetupPlan(originalOptions);
-    expect(originalPlan.conflicts).toEqual([]);
+    expect(allConflicts(originalPlan)).toEqual([]);
     expect(applyAgentSetupPlan(originalPlan).applied).toBe(true);
     const manifestBytes = readFileSync(fixture.paths.manifest);
 
@@ -920,11 +926,11 @@ describe("Agent setup", () => {
     const codexHomeDirectory = join(fixture.temporaryRoot, "recorded-codex-root");
     const claudeConfigDirectory = join(fixture.temporaryRoot, "recorded-claude-root");
     const installPlan = createAgentSetupPlan({ ...fixture.options, codexHomeDirectory, claudeConfigDirectory });
-    expect(installPlan.conflicts).toEqual([]);
+    expect(allConflicts(installPlan)).toEqual([]);
     expect(applyAgentSetupPlan(installPlan).applied).toBe(true);
 
     const uninstallPlan = createAgentSetupPlan(fixture.options, "uninstall");
-    expect(uninstallPlan.conflicts).toEqual([]);
+    expect(allConflicts(uninstallPlan)).toEqual([]);
     expect(uninstallPlan.mutations.map((mutation) => mutation.path)).toContain(join(codexHomeDirectory, "config.toml"));
     expect(uninstallPlan.mutations.map((mutation) => mutation.path)).toContain(join(codexHomeDirectory, "hooks.json"));
     expect(uninstallPlan.mutations.map((mutation) => mutation.path)).toContain(
@@ -991,7 +997,7 @@ describe("Agent setup", () => {
     }
 
     const retryPlan = createAgentSetupPlan(fixture.options);
-    expect(retryPlan.conflicts).toEqual([]);
+    expect(allConflicts(retryPlan)).toEqual([]);
     expect(applyAgentSetupPlan(retryPlan).applied).toBe(true);
     expect(existsSync(fixture.paths.manifest)).toBe(true);
   });
@@ -1025,7 +1031,7 @@ describe("Agent setup", () => {
       ].map((path) => [path, readFileSync(path)]),
     );
     const uninstallPlan = createAgentSetupPlan(fixture.options, "uninstall");
-    expect(uninstallPlan.conflicts).toEqual([]);
+    expect(allConflicts(uninstallPlan)).toEqual([]);
     const failed = applyAgentSetupPlan(uninstallPlan, {
       beforeWrite: (mutation) => {
         if (mutation.path === fixture.paths.manifest) throw new Error("injected uninstall write failure");
@@ -1036,7 +1042,7 @@ describe("Agent setup", () => {
     for (const [path, bytes] of installedSnapshot) expect(readFileSync(path)).toEqual(bytes);
 
     const retryPlan = createAgentSetupPlan(fixture.options, "uninstall");
-    expect(retryPlan.conflicts).toEqual([]);
+    expect(allConflicts(retryPlan)).toEqual([]);
     expect(applyAgentSetupPlan(retryPlan).applied).toBe(true);
     expect(existsSync(fixture.paths.manifest)).toBe(false);
     expect(existsSync(fixture.paths.codexSkill)).toBe(false);
@@ -1057,7 +1063,7 @@ describe("Agent setup", () => {
     expect(object(finalCodexHooks.hooks).AddedLater).toBeDefined();
 
     const reinstallPlan = createAgentSetupPlan(fixture.options);
-    expect(reinstallPlan.conflicts).toEqual([]);
+    expect(allConflicts(reinstallPlan)).toEqual([]);
     expect(applyAgentSetupPlan(reinstallPlan).applied).toBe(true);
     expect(existsSync(fixture.paths.manifest)).toBe(true);
     expect(object(readJson(fixture.paths.claudeJson).mcpServers)["work-intelligence"]).toBeDefined();
@@ -1083,7 +1089,7 @@ describe("Agent setup", () => {
     });
 
     const plan = createAgentSetupPlan(fixture.options, "uninstall");
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(plan.mutations.map((mutation) => mutation.path)).toContain(fixture.paths.codexLegacySkill);
     expect(plan.mutations.map((mutation) => mutation.path)).not.toContain(fixture.paths.codexSkill);
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
@@ -1107,10 +1113,14 @@ describe("Agent setup", () => {
     const manifestBytes = readFileSync(fixture.paths.manifest);
 
     const plan = createAgentSetupPlan(fixture.options, "uninstall");
-    expect(plan.conflicts.some((conflict) => conflict.includes("修改"))).toBe(true);
-    expect(applyAgentSetupPlan(plan).applied).toBe(false);
+    expect(unitConflicts(plan).some((conflict) => conflict.includes("修改"))).toBe(true);
+    expect(writtenUnits(plan)).toEqual(["codexSkill", "codexLegacySkill", "claudeSkill", "claude-code"]);
+    expect(applyAgentSetupPlan(plan).applied).toBe(true);
     expect(readFileSync(fixture.paths.codexHooks)).toEqual(changedBytes);
-    expect(readFileSync(fixture.paths.manifest)).toEqual(manifestBytes);
+    const codexUnit = /^codex(?!.*Skill)/;
+    expect(recordEntries(readFileSync(fixture.paths.manifest, "utf8"), codexUnit)).toEqual(
+      recordEntries(manifestBytes.toString("utf8"), codexUnit),
+    );
   });
 
   it("refuses to uninstall a modified managed hook under an ordinary spaced repo path", () => {
@@ -1128,10 +1138,14 @@ describe("Agent setup", () => {
     const manifestBytes = readFileSync(fixture.paths.manifest);
 
     const plan = createAgentSetupPlan(fixture.options, "uninstall");
-    expect(plan.conflicts.some((conflict) => conflict.includes("修改"))).toBe(true);
-    expect(applyAgentSetupPlan(plan).applied).toBe(false);
+    expect(unitConflicts(plan).some((conflict) => conflict.includes("修改"))).toBe(true);
+    expect(writtenUnits(plan)).toEqual(["codexSkill", "codexLegacySkill", "claudeSkill", "claude-code"]);
+    expect(applyAgentSetupPlan(plan).applied).toBe(true);
     expect(readFileSync(fixture.paths.codexHooks)).toEqual(changedBytes);
-    expect(readFileSync(fixture.paths.manifest)).toEqual(manifestBytes);
+    const codexUnit = /^codex(?!.*Skill)/;
+    expect(recordEntries(readFileSync(fixture.paths.manifest, "utf8"), codexUnit)).toEqual(
+      recordEntries(manifestBytes.toString("utf8"), codexUnit),
+    );
   });
 
   it("does not duplicate a changed hook after the repository moves", () => {
@@ -1163,10 +1177,14 @@ describe("Agent setup", () => {
     const manifest = readFileSync(fixture.paths.manifest);
     const movedPlan = createAgentSetupPlan({ ...fixture.options, repositoryRoot: movedRepository });
 
-    expect(movedPlan.conflicts.length).toBeGreaterThan(0);
-    expect(applyAgentSetupPlan(movedPlan).applied).toBe(false);
+    expect(unitConflicts(movedPlan).length).toBeGreaterThan(0);
+    expect(writtenUnits(movedPlan)).toEqual(["claude-code"]);
+    expect(applyAgentSetupPlan(movedPlan).applied).toBe(true);
     expect(readFileSync(fixture.paths.codexHooks)).toEqual(changedHooks);
-    expect(readFileSync(fixture.paths.manifest)).toEqual(manifest);
+    const codexUnit = /^codex(?!.*Skill)/;
+    expect(recordEntries(readFileSync(fixture.paths.manifest, "utf8"), codexUnit)).toEqual(
+      recordEntries(manifest.toString("utf8"), codexUnit),
+    );
   });
 
   it("quotes POSIX paths with spaces and apostrophes and Windows paths with spaces", () => {

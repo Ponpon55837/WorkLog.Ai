@@ -244,9 +244,13 @@ describe("Agent setup preview and the App's database", () => {
 
     expect(ok).toBe(true);
     expect(preview?.conflicts).toEqual([]);
+    expect(preview?.kept).toEqual([]);
     expect(preview?.actions.join("\n")).toContain("env.WORK_INTELLIGENCE_DB：值就是 App 目前的資料庫");
 
     const unset = (await previewWith(null)).preview;
-    expect(unset?.conflicts.join("\n")).toContain("env.WORK_INTELLIGENCE_DB 讓 MCP 不使用 App 的資料庫");
+    expect(unset?.conflicts).toEqual([]);
+    expect(unset?.kept.flatMap((unit) => unit.reasons).join("\n")).toContain(
+      "env.WORK_INTELLIGENCE_DB 讓 MCP 不使用 App 的資料庫",
+    );
   });
 });

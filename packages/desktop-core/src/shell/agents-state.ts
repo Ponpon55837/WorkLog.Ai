@@ -26,6 +26,8 @@ export interface AgentCardView {
   readonly detected: boolean;
   readonly adoptable: boolean;
   readonly notAdoptableReason?: string;
+  /** The names of the units behind a conflict on this card. */
+  readonly keptUnits?: readonly string[];
   readonly otherDatabase?: {
     readonly display: string;
     readonly fromCheckoutDefault: boolean;
@@ -46,18 +48,29 @@ export interface AgentsFileChange {
   }[];
 }
 
+/** A unit setup leaves exactly as it is, and why. */
+export interface AgentsKeptUnit {
+  readonly label: string;
+  readonly reasons: readonly string[];
+}
+
 export interface AgentsPreview {
   readonly id: string;
   readonly mode: "install" | "uninstall";
   readonly adopt: boolean;
   readonly files: readonly AgentsFileChange[];
   readonly actions: readonly string[];
+  /** Conflicts that stop the whole batch. */
   readonly conflicts: readonly string[];
+  /** Units left alone while the others are written. */
+  readonly kept: readonly AgentsKeptUnit[];
 }
 
 export type AgentsResult =
-  | { readonly kind: "applied"; readonly changed: number }
-  | { readonly kind: "removed"; readonly changed: number }
+  /** `changed` counts units, not files. */
+  | { readonly kind: "applied"; readonly changed: number; readonly kept: readonly AgentsKeptUnit[] }
+  | { readonly kind: "removed"; readonly changed: number; readonly kept: readonly AgentsKeptUnit[] }
+  | { readonly kind: "changed-since-preview" }
   | { readonly kind: "undone" }
   | { readonly kind: "nothing-to-undo" }
   | { readonly kind: "failed"; readonly code: string; readonly manualRepairDisplay?: string };

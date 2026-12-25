@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyAgentSetupPlan, createAgentSetupPlan, type AgentSetupPlanOptions } from "@work-intelligence/agent-setup";
 import { createFixture, removeFixtures, type SetupFixture } from "./fixture.js";
+import { allConflicts, unitConflicts } from "./conflicts.js";
 
 const SHIM = "/home/synthetic/Work Intelligence/bin/work-intelligence-launcher";
 
@@ -32,7 +33,7 @@ describe("installing for selected Agents only", () => {
     const fixture = createFixture();
     const before = snapshot(fixture);
     const plan = createAgentSetupPlan(launcherOptions(fixture, { agents: ["claude-code"] }));
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
     const after = snapshot(fixture);
     expect(after.codexConfig).toBe(before.codexConfig);
@@ -45,7 +46,7 @@ describe("installing for selected Agents only", () => {
     const fixture = createFixture();
     const before = snapshot(fixture);
     const plan = createAgentSetupPlan(launcherOptions(fixture, { agents: ["codex"] }));
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
     const after = snapshot(fixture);
     expect(after.claudeJson).toBe(before.claudeJson);
@@ -57,9 +58,9 @@ describe("installing for selected Agents only", () => {
     const fixture = createFixture();
     rmSync(fixture.paths.codexConfig);
     mkdirSync(fixture.paths.codexConfig);
-    expect(createAgentSetupPlan(launcherOptions(fixture, {})).conflicts.length).toBeGreaterThan(0);
+    expect(unitConflicts(createAgentSetupPlan(launcherOptions(fixture, {}))).length).toBeGreaterThan(0);
     const plan = createAgentSetupPlan(launcherOptions(fixture, { agents: ["claude-code"] }));
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
     expect(snapshot(fixture).claudeJson).toContain("work-intelligence");
   });

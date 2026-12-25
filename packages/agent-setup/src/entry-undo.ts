@@ -4,6 +4,7 @@ import { MANIFEST_FILENAME } from "./constants.js";
 import { JSON_OBJECT, fingerprintOf, readCurrent, removeAtomically, sha256, writeAtomically } from "./files.js";
 import { getClaudeHookSpecs, getClaudeMcpSpec, getCodexHookSpecs } from "./hook-specs.js";
 import { equalValue, getPathValue, removeJsonSpec, serializeJson } from "./json-config.js";
+import { lossyRewriteOf } from "./lossless.js";
 import { parseManifest } from "./manifest.js";
 import { normalizePlanOptions, targetPath } from "./paths.js";
 import {
@@ -97,7 +98,7 @@ function undoJson(item: EntryUndoItem, entries: ManagedEntry[], options: AgentSe
   let root: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(bytes.toString("utf8"));
-    if (!JSON_OBJECT(parsed)) return "unsafe";
+    if (!JSON_OBJECT(parsed) || lossyRewriteOf(bytes, "json")) return "unsafe";
     root = parsed;
   } catch {
     return "unsafe";
@@ -153,7 +154,7 @@ function undoToml(
   loadBefore: () => Buffer | null,
 ): EntryUndoOutcome {
   const bytes = readCurrent(item.path);
-  if (bytes === null) return "unsafe";
+  if (bytes === null || lossyRewriteOf(bytes, "toml")) return "unsafe";
   const before = loadBefore();
   if (before !== null) {
     const config = parseTomlDocument(before.toString("utf8"));

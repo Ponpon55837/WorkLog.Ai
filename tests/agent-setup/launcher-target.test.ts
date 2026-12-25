@@ -10,6 +10,7 @@ import {
 } from "@work-intelligence/agent-setup";
 import { commandWords } from "../../packages/agent-setup/src/commands.js";
 import { createFixture, readJson, removeFixtures, writeJson, type SetupFixture } from "./fixture.js";
+import { allConflicts, unitConflicts } from "./conflicts.js";
 
 const WINDOWS_SHIM = "C:\\Users\\測試 使用者\\AppData\\Local\\Work Intelligence\\bin\\work-intelligence-launcher.cmd";
 const POSIX_SHIM = "/home/測試 使用者/Work Intelligence's/bin/work-intelligence-launcher";
@@ -42,7 +43,7 @@ describe.each([
     const fixture = createFixture();
     const options = launcherOptions(fixture, platform, shim);
     const plan = createAgentSetupPlan(options);
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
 
     expect(object(object(readJson(fixture.paths.claudeJson).mcpServers)["work-intelligence"])).toEqual({
@@ -70,7 +71,7 @@ describe.each([
 
     const again = createAgentSetupPlan(options);
     expect(again.mutations).toEqual([]);
-    expect(again.conflicts).toEqual([]);
+    expect(allConflicts(again)).toEqual([]);
     // The shim path is synthetic (a Windows path on a Linux host), so its existence is stated, not read.
     const inspection = inspectAgentRegistrations({ ...options, isFile: (path) => path === shim });
     expect(inspection.duplicates).toEqual([]);
@@ -87,7 +88,7 @@ describe.each([
     const options = launcherOptions(fixture, platform, shim);
     expect(applyAgentSetupPlan(createAgentSetupPlan(options)).applied).toBe(true);
     const removal = createAgentSetupPlan(options, "uninstall");
-    expect(removal.conflicts).toEqual([]);
+    expect(allConflicts(removal)).toEqual([]);
     expect(applyAgentSetupPlan(removal).applied).toBe(true);
     expect(object(readJson(fixture.paths.claudeJson).mcpServers)["work-intelligence"]).toBeUndefined();
     expect(object(readJson(fixture.paths.claudeJson).mcpServers).existing).toBeDefined();
@@ -107,7 +108,7 @@ describe("launcher target safety", () => {
       ...launcherOptions(fresh, "linux", POSIX_SHIM),
       repositoryRoot: join(fresh.temporaryRoot, "no-checkout"),
     });
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
   });
 
   it.each([
@@ -141,13 +142,13 @@ describe("launcher target safety", () => {
   it("accepts typographic double quotes in a POSIX shim path, which the hook command single-quotes", () => {
     const fixture = createFixture();
     const shim = "/home/a \u201cb\u201d \u201ec/bin/work-intelligence-launcher";
-    expect(createAgentSetupPlan(launcherOptions(fixture, "linux", shim)).conflicts).toEqual([]);
+    expect(allConflicts(createAgentSetupPlan(launcherOptions(fixture, "linux", shim)))).toEqual([]);
   });
 
   it("accepts a Windows drive path with a case-insensitive shim name", () => {
     const fixture = createFixture();
     const shim = "D:\\Users\\x\\bin\\Work-Intelligence-Launcher.CMD";
-    expect(createAgentSetupPlan(launcherOptions(fixture, "win32", shim)).conflicts).toEqual([]);
+    expect(allConflicts(createAgentSetupPlan(launcherOptions(fixture, "win32", shim)))).toEqual([]);
   });
 
   it("reports a missing App skill instead of installing an empty one", () => {
@@ -164,7 +165,7 @@ describe("launcher target safety", () => {
     const fixture = createFixture();
     expect(applyAgentSetupPlan(createAgentSetupPlan(fixture.options)).applied).toBe(true);
     const plan = createAgentSetupPlan(launcherOptions(fixture, "linux", POSIX_SHIM));
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
     expect(commandsOf(fixture.paths.claudeSettings, "Stop")).toHaveLength(1);
     expect(commandsOf(fixture.paths.claudeSettings, "Stop")[0]).toContain("work-intelligence-launcher");
@@ -176,7 +177,7 @@ describe("launcher target safety", () => {
     expect(applyAgentSetupPlan(createAgentSetupPlan(fixture.options)).applied).toBe(true);
     writeFileSync(fixture.paths.manifest, JSON.stringify({ version: 2, components: [] }));
     const plan = createAgentSetupPlan(launcherOptions(fixture, "linux", POSIX_SHIM));
-    expect(plan.conflicts.length).toBeGreaterThan(0);
+    expect(unitConflicts(plan).length).toBeGreaterThan(0);
     expect(plan.mutations.every((mutation) => !mutation.path.endsWith("settings.json"))).toBe(true);
   });
 
@@ -192,6 +193,6 @@ describe("launcher target safety", () => {
     });
     mkdirSync(dirname(fixture.paths.claudeSettings), { recursive: true });
     const plan = createAgentSetupPlan(fixture.options);
-    expect(plan.conflicts.join(" ")).toContain("Claude Stop hook");
+    expect(unitConflicts(plan).join(" ")).toContain("Claude Stop hook");
   });
 });

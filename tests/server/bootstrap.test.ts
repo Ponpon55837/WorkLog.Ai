@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SUPPORTED_NODE_RANGE } from "../../packages/shared/src/index.js";
 import {
@@ -59,6 +60,47 @@ describe("pnpm bootstrap", () => {
     expect(harness.questions).toHaveLength(2);
     expect(harness.output.join("\n")).toContain("pnpm start");
     expect(harness.output.join("\n")).toContain("或執行 pnpm track <資料夾>");
+  });
+
+  it.each([
+    ["zh-TW", "保留未動"],
+    ["en-US", "left untouched"],
+  ] as const)(
+    "goes on to the service and the diagnosis when setup:agents kept units, and says so (%s)",
+    async (...row) => {
+      const [language, words] = row;
+      const steps: string[] = [];
+      const harness = createHarness({
+        language,
+        runStep: (args) => {
+          steps.push(args.join(" "));
+          return args[0] === "setup:agents" ? 2 : 0;
+        },
+      });
+
+      expect(await runBootstrap(["--yes", "--service"], harness.dependencies)).toBe(0);
+
+      expect(steps).toEqual(["install", "build", "setup:agents", "service:install", "check"]);
+      expect(harness.errors).toEqual([]);
+      expect(harness.output.filter((line) => line.includes(words))).toHaveLength(2);
+      // 2 also follows a declined or non-interactive run, where nothing was written.
+      expect(harness.output.join("\n")).not.toMatch(/其他項目已處理|The others are done/);
+    },
+  );
+
+  // A recursive `pnpm --filter … exec` turns every failing code into 1, so the 2 would never reach bootstrap.
+  it("runs setup:agents in a way that passes its exit code through", () => {
+    const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
+      scripts: Record<string, string>;
+    };
+
+    expect(manifest.scripts["setup:agents"]).toBe("pnpm --dir apps/server exec tsx src/setup-agents.ts");
+  });
+
+  it("stops when another step ends with 2", async () => {
+    const harness = createHarness({ runStep: (args) => (args[0] === "build" ? 2 : 0) });
+
+    expect(await runBootstrap(["--yes"], harness.dependencies)).toBe(1);
   });
 
   it("tells an updated install that connected MCP sessions switch builds without reconnecting", async () => {

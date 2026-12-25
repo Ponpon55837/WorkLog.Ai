@@ -38,7 +38,7 @@
     "test:desktop-packaged": "node apps/desktop/scripts/run-packaged-smoke.mjs",
     "test:standalone": "node scripts/smoke-standalone.mjs",
     "test:start-smoke": "node scripts/smoke-start.mjs",
-    "setup:agents": "pnpm --filter @work-intelligence/server exec tsx src/setup-agents.ts",
+    "setup:agents": "pnpm --dir apps/server exec tsx src/setup-agents.ts",
     "eval:recall": "node apps/mcp/dist/eval-recall.js",
     "test:recall-eval:example": "node scripts/run-recall-eval-example.mjs",
     "test:path-search-mutants": "node scripts/path-search-mutants.mjs",

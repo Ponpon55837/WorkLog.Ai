@@ -40,8 +40,8 @@ describe("setup:agents output language", () => {
     const fixture = createFixture();
     const dependencies: AgentSetupCliDependencies = { ...fixture.options, language: "zh-TW", print: () => {} };
     expect(await run(dependencies, [], false)).toContain("已取消；設定未變更。");
-    expect(await run(dependencies, [])).toContain("Agent 設定完成。");
-    expect(await run(dependencies, ["--uninstall"])).toContain("Work Intelligence 設定已解除安裝。");
+    expect(await run(dependencies, [])).toContain("Agent 設定完成：已寫入 ");
+    expect(await run(dependencies, ["--uninstall"])).toContain("Work Intelligence 設定已解除安裝：已移除 ");
     expect(await run(dependencies, ["--nope"])).toBe("不支援的參數：--nope");
   });
 
@@ -59,10 +59,10 @@ describe("setup:agents output language", () => {
     outputs.push(await run(dependencies, []));
 
     expect(outputs[0]).toContain("Cancelled; no settings were changed.");
-    expect(outputs[1]).toContain("Agent setup is complete.");
-    expect(outputs[2]).toContain("The Work Intelligence settings were uninstalled.");
+    expect(outputs[1]).toContain("Agent setup is complete: ");
+    expect(outputs[2]).toContain("The Work Intelligence settings were uninstalled: ");
     expect(outputs[3]).toBe("Unsupported argument: --nope");
-    expect(outputs[4]).toContain("- Conflict: ");
+    expect(outputs[4]).toContain("- Left untouched: Claude Code MCP registration and hooks: ");
     expect(outputs.flatMap((text) => text.split("\n")).filter((line) => HAN.test(line))).toEqual([]);
     expect(readFileSync(fixture.paths.claudeSettings, "utf8")).toBe("{");
   });

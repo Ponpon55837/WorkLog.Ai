@@ -12,6 +12,7 @@ import {
   type AgentSetupPlanOptions,
 } from "@work-intelligence/agent-setup";
 import { createFixture, readJson, removeFixtures, writeJson, type SetupFixture } from "./fixture.js";
+import { allConflicts, unitConflicts } from "./conflicts.js";
 
 const WINDOWS_SHIM = String.raw`C:\Users\John Smith (Contoso)\AppData\Local\WI 中文\bin\work-intelligence-launcher.cmd`;
 const POSIX_SHIM = "/opt/WI (x) @y 中文/bin/work-intelligence-launcher";
@@ -47,7 +48,7 @@ function launcher(
 
 function apply(fixture: SetupFixture, options: AgentSetupPlanOptions, mode: "install" | "uninstall" = "install") {
   const plan = createAgentSetupPlan(options, mode);
-  if (plan.conflicts.length === 0) {
+  if (allConflicts(plan).length === 0) {
     applyAgentSetupTransaction(plan, { journalPath: fixture.paths.journal });
   }
   return plan;
@@ -107,12 +108,12 @@ describe("the Windows Claude Code launcher hook", () => {
 
     const again = apply(fixture, launcher(fixture));
 
-    expect(again.conflicts).toEqual([]);
+    expect(allConflicts(again)).toEqual([]);
     expect(again.mutations).toEqual([]);
     expect(readFileSync(fixture.paths.claudeSettings).equals(written)).toBe(true);
     // The command holds a newline; it must come back from the file as it was written, and removal must know it.
     expect(hooksOf(fixture.paths.claudeSettings, "Stop")).toEqual([powerShellHook]);
-    expect(apply(fixture, launcher(fixture), "uninstall").conflicts).toEqual([]);
+    expect(allConflicts(apply(fixture, launcher(fixture), "uninstall"))).toEqual([]);
     expect(readFileSync(fixture.paths.claudeSettings, "utf8")).not.toContain("finalize-reminder");
   });
 
@@ -126,7 +127,7 @@ describe("the Windows Claude Code launcher hook", () => {
 
     const plan = apply(fixture, launcher(fixture));
 
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     for (const event of CLAUDE_EVENTS) {
       expect(hooksOf(fixture.paths.claudeSettings, event), event).toEqual([powerShellHook]);
     }
@@ -143,7 +144,7 @@ describe("the Windows Claude Code launcher hook", () => {
 
     const plan = createAgentSetupPlan(launcher(fixture));
 
-    expect(plan.conflicts.join("\n")).toContain("Claude Stop hook 已在安裝後修改");
+    expect(unitConflicts(plan).join("\n")).toContain("Claude Stop hook 已在安裝後修改");
     expect(claudeState(launcher(fixture)).state).toBe("stale");
   });
 
@@ -153,7 +154,7 @@ describe("the Windows Claude Code launcher hook", () => {
 
     const plan = createAgentSetupPlan(launcher(fixture));
 
-    expect(plan.conflicts.join("\n")).toContain("Claude Stop hook 有已自訂的相似設定");
+    expect(unitConflicts(plan).join("\n")).toContain("Claude Stop hook 有已自訂的相似設定");
     expect(plan.actions.join("\n")).not.toContain("保留既有 Claude Stop hook");
     expect(claudeState(launcher(fixture)).state).toBe("stale");
   });
@@ -208,7 +209,7 @@ describe("the Windows Claude Code launcher hook", () => {
 
     const plan = apply(fixture, launcher(fixture));
 
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(readFileSync(fixture.paths.claudeSettings).equals(before)).toBe(true);
     expect(claudeState(launcher(fixture)).state).toBe("stale");
   });
@@ -232,7 +233,7 @@ describe("the Windows Claude Code launcher hook", () => {
     expect(hooksOf(fixture.paths.claudeSettings, "Stop")).toContainEqual(powerShellHook);
     const removal = apply(fixture, launcher(fixture), "uninstall");
 
-    expect(removal.conflicts).toEqual([]);
+    expect(allConflicts(removal)).toEqual([]);
     expect(readFileSync(fixture.paths.claudeSettings).toString()).toBe(bytes.toString());
   });
 });
@@ -307,8 +308,8 @@ describe("a hand-written old-form hook on the same shim", () => {
 
     const plan = apply(fixture, options);
 
-    expect(plan.conflicts.join("\n")).toContain("Claude Stop hook 有已自訂的相似設定");
-    expect(plan.conflicts.join("\n")).toContain("Claude PreCompact hook 有已自訂的相似設定");
+    expect(unitConflicts(plan).join("\n")).toContain("Claude Stop hook 有已自訂的相似設定");
+    expect(unitConflicts(plan).join("\n")).toContain("Claude PreCompact hook 有已自訂的相似設定");
     expect(readFileSync(fixture.paths.claudeSettings).equals(before)).toBe(true);
     expect(inspectAgentHooks({ ...options, shimPath })["claude-code"].state).toBe("stale");
   });
@@ -329,7 +330,7 @@ describe("a hand-written PowerShell hook on the same shim", () => {
       }),
     );
 
-    expect(plan.conflicts.join("\n")).toContain("Claude Stop hook 有已自訂的相似設定");
+    expect(unitConflicts(plan).join("\n")).toContain("Claude Stop hook 有已自訂的相似設定");
   });
 });
 

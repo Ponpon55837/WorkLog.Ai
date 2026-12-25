@@ -7,6 +7,7 @@ import {
   readAgentSetupJournal,
 } from "@work-intelligence/agent-setup";
 import { createFixture, removeFixtures } from "./fixture.js";
+import { allConflicts } from "./conflicts.js";
 
 afterEach(removeFixtures);
 
@@ -53,7 +54,7 @@ describe("removing Agent setup goes through the same plan, apply and undo path a
 
     const removal = createAgentSetupPlan(fixture.options, "uninstall");
     expect(removal.mode).toBe("uninstall");
-    expect(removal.conflicts).toEqual([]);
+    expect(allConflicts(removal)).toEqual([]);
     expect(removal.mutations.length).toBeGreaterThan(0);
 
     expect(applyAgentSetupTransaction(removal, { journalPath: fixture.paths.journal }).outcome).toBe("committed");

@@ -149,6 +149,8 @@ export function addJsonSpec(
   conflicts: string[],
   actions: string[],
   language: DisplayLanguage,
+  // Also receives each conflict that is only the user's own entry standing where setup never recorded one.
+  byHand: string[] = [],
 ): boolean {
   const label = spec.label(language);
   const previousIndex = entryIndex(entries, spec.id);
@@ -187,7 +189,9 @@ export function addJsonSpec(
       actions.push(SETUP_TEXT.upgradedExisting[language]({ label }));
       return true;
     }
-    conflicts.push(SETUP_TEXT.settingDiffers[language]({ label }));
+    const differs = SETUP_TEXT.settingDiffers[language]({ label });
+    conflicts.push(differs);
+    if (!previous) byHand.push(differs);
     return changed;
   }
 
@@ -242,7 +246,9 @@ export function addJsonSpec(
     return true;
   }
   if (arrayKey && spec.similar && array.some(spec.similar)) {
-    conflicts.push(SETUP_TEXT.similarCustom[language]({ label }));
+    const custom = SETUP_TEXT.similarCustom[language]({ label });
+    conflicts.push(custom);
+    if (!previous) byHand.push(custom);
     return false;
   }
   array.push(spec.expected);

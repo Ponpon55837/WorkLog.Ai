@@ -1,0 +1,43 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { applyAgentSetupPlan, createAgentSetupPlan, keptUnits } from "@work-intelligence/agent-setup";
+import { createFixture, readJson, removeFixtures, writeJson, type SetupFixture } from "./fixture.js";
+
+afterEach(removeFixtures);
+
+/** An install whose record says nothing about folders, and a CODEX_HOME that has since moved to a conflicting one. */
+function movedCodexHome(): { fixture: SetupFixture; codexHomeDirectory: string } {
+  const fixture = createFixture();
+  expect(applyAgentSetupPlan(createAgentSetupPlan(fixture.options)).applied).toBe(true);
+  const { codexHomeDirectory: _codex, claudeConfigDirectory: _claude, ...record } = readJson(fixture.paths.manifest);
+  writeJson(fixture.paths.manifest, record);
+  const moved = join(fixture.temporaryRoot, "moved-codex");
+  mkdirSync(moved, { recursive: true });
+  writeFileSync(join(moved, "config.toml"), '[mcp_servers.work-intelligence]\ncommand = "someone-else"\n');
+  return { fixture, codexHomeDirectory: moved };
+}
+
+describe("a record without folder fields", () => {
+  it("means the default folders, so an install elsewhere is refused and the record stays", () => {
+    const { fixture, codexHomeDirectory } = movedCodexHome();
+    const record = readFileSync(fixture.paths.manifest, "utf8");
+
+    const plan = createAgentSetupPlan({ ...fixture.options, codexHomeDirectory });
+
+    expect(plan.conflicts.join()).toContain("CODEX_HOME 或 CLAUDE_CONFIG_DIR 已變更");
+    expect(applyAgentSetupPlan(plan).applied).toBe(false);
+    expect(readFileSync(fixture.paths.manifest, "utf8")).toBe(record);
+  });
+
+  it("removes from the default folders, not from this run's", () => {
+    const { fixture, codexHomeDirectory } = movedCodexHome();
+
+    const removal = createAgentSetupPlan({ ...fixture.options, codexHomeDirectory }, "uninstall");
+
+    expect(keptUnits(removal)).toEqual([]);
+    expect(applyAgentSetupPlan(removal).applied).toBe(true);
+    expect(readFileSync(fixture.paths.codexConfig, "utf8")).not.toContain("work-intelligence");
+    expect(readFileSync(join(codexHomeDirectory, "config.toml"), "utf8")).toContain("someone-else");
+  });
+});
