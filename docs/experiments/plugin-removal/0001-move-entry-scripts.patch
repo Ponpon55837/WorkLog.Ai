@@ -1,0 +1,1525 @@
+diff --git a/.github/workflows/desktop-package.yml b/.github/workflows/desktop-package.yml
+index d5bbf833..e60b6872 100644
+--- a/.github/workflows/desktop-package.yml
++++ b/.github/workflows/desktop-package.yml
+@@ -18,7 +18,7 @@ on:
+       - "packages/core/**"
+       - "packages/project-policy/**"
+       - "packages/ui-tokens/**"
+-      - "plugins/**"
++      - "scripts/entry/**"
+       - "scripts/desktop-runtime-spike/**"
+       - "pnpm-lock.yaml"
+       - "pnpm-workspace.yaml"
+diff --git a/.github/workflows/desktop-smoke.yml b/.github/workflows/desktop-smoke.yml
+index d654790c..0c3b414b 100644
+--- a/.github/workflows/desktop-smoke.yml
++++ b/.github/workflows/desktop-smoke.yml
+@@ -17,7 +17,7 @@ on:
+       - "packages/core/**"
+       - "packages/project-policy/**"
+       - "packages/ui-tokens/**"
+-      - "plugins/**"
++      - "scripts/entry/**"
+       - "scripts/desktop-runtime-spike/**"
+       - "pnpm-lock.yaml"
+       - "pnpm-workspace.yaml"
+diff --git a/apps/desktop/src/main/agents.ts b/apps/desktop/src/main/agents.ts
+index fe3ab7a1..56bc7428 100644
+--- a/apps/desktop/src/main/agents.ts
++++ b/apps/desktop/src/main/agents.ts
+@@ -45,7 +45,7 @@ import {
+   type OperationCoordinator,
+   type SetupAgentId,
+ } from "@work-intelligence/desktop-core";
+-import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
+ import { configDirectory } from "@work-intelligence/shared/database-location";
+ import { runAgentOperation } from "./agent-operation.js";
+ import type { DesktopPaths } from "./config.js";
+diff --git a/apps/desktop/src/main/first-run.ts b/apps/desktop/src/main/first-run.ts
+index c056bc2b..be204b06 100644
+--- a/apps/desktop/src/main/first-run.ts
++++ b/apps/desktop/src/main/first-run.ts
+@@ -3,7 +3,7 @@ import { lstatSync } from "node:fs";
+ import { homedir } from "node:os";
+ import { dialog } from "electron";
+ import { findCheckoutRegistrations } from "@work-intelligence/agent-setup";
+-import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
+ import { leftoversWithoutDatabase } from "@work-intelligence/shared/database-path";
+ import type { UpgradeStop } from "@work-intelligence/schema";
+ import {
+diff --git a/apps/desktop/src/main/language.ts b/apps/desktop/src/main/language.ts
+index 6a127aec..dfbb04f3 100644
+--- a/apps/desktop/src/main/language.ts
++++ b/apps/desktop/src/main/language.ts
+@@ -6,10 +6,7 @@ import {
+   type RepairLanguageSection,
+ } from "@work-intelligence/desktop-core";
+ import type { DesktopFacts, ShellLanguagePreference } from "@work-intelligence/schema";
+-import {
+-  writeDisplayLanguage,
+-  type DisplayLanguage,
+-} from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
++import { writeDisplayLanguage, type DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
+ import type { DesktopPaths } from "./config.js";
+ import type { Logger } from "./log.js";
+ import type { ShellState } from "./state.js";
+diff --git a/apps/desktop/tests/desktop-smoke/desktop.spec.ts b/apps/desktop/tests/desktop-smoke/desktop.spec.ts
+index ed8565e4..6932e849 100644
+--- a/apps/desktop/tests/desktop-smoke/desktop.spec.ts
++++ b/apps/desktop/tests/desktop-smoke/desktop.spec.ts
+@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
+ import { realpathSync } from "node:fs";
+ import { dirname, join, sep } from "node:path";
+ import { fileURLToPath } from "node:url";
+-import { satisfiesNodeRange } from "../../../../plugins/work-intelligence/scripts/node-range.mjs";
++import { satisfiesNodeRange } from "../../../../scripts/entry/node-range.mjs";
+ import {
+   attachLog,
+   closeQuietly,
+diff --git a/apps/mcp/src/agent-resources.ts b/apps/mcp/src/agent-resources.ts
+index f8eaee2b..07ff5596 100644
+--- a/apps/mcp/src/agent-resources.ts
++++ b/apps/mcp/src/agent-resources.ts
+@@ -5,7 +5,7 @@ import { ResourceTemplate, type McpServer } from "@modelcontextprotocol/sdk/serv
+ import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+ import { architectureDiagramSchema } from "@work-intelligence/schema";
+ import { z } from "zod";
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { COMPLETENESS_RESOURCE_URI, completenessResource } from "./completeness-windows.js";
+ import { QUOTED_TEXT } from "./contracts.js";
+ 
+diff --git a/apps/mcp/src/build-compatibility.ts b/apps/mcp/src/build-compatibility.ts
+index 2cac944b..5bd07d71 100644
+--- a/apps/mcp/src/build-compatibility.ts
++++ b/apps/mcp/src/build-compatibility.ts
+@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+ import { mcpContractFingerprint } from "@work-intelligence/shared/mcp-contract-fingerprint";
+ import { LATEST_SCHEMA_VERSION } from "@work-intelligence/storage";
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { COMPLETENESS_RESOURCE_URI } from "./completeness-windows.js";
+ import { createWorkIntelligenceMcpServer } from "./server.js";
+ 
+diff --git a/apps/mcp/src/codex-finalize-reminder-core.ts b/apps/mcp/src/codex-finalize-reminder-core.ts
+index 306ceeb7..28e1e901 100644
+--- a/apps/mcp/src/codex-finalize-reminder-core.ts
++++ b/apps/mcp/src/codex-finalize-reminder-core.ts
+@@ -13,7 +13,7 @@ import {
+ import { tmpdir, userInfo } from "node:os";
+ import { resolve, sep } from "node:path";
+ import { readInstant } from "@work-intelligence/core";
+-import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import { processLanguage } from "../../../scripts/entry/display-language.mjs";
+ import {
+   compactedSessionReminder,
+   findTrackedRoot,
+diff --git a/apps/mcp/src/codex-finalize-reminder.ts b/apps/mcp/src/codex-finalize-reminder.ts
+index af3e4476..eb770733 100644
+--- a/apps/mcp/src/codex-finalize-reminder.ts
++++ b/apps/mcp/src/codex-finalize-reminder.ts
+@@ -1,4 +1,4 @@
+-import { gateHookEntry } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
++import { gateHookEntry } from "../../../scripts/entry/node-range.mjs";
+ 
+ // A thin shell for the Codex hook: on an unsupported Node.js it answers the event itself and ends with 0; otherwise it runs the hook.
+ gateHookEntry(import.meta.url);
+diff --git a/apps/mcp/src/contracts.ts b/apps/mcp/src/contracts.ts
+index 223f8a56..1ed5ace1 100644
+--- a/apps/mcp/src/contracts.ts
++++ b/apps/mcp/src/contracts.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ 
+ /**
+  * The language a report or a Knowledge page is written in. It completes the sentence of its contract below, so an entry
+diff --git a/apps/mcp/src/eval-recall.ts b/apps/mcp/src/eval-recall.ts
+index c139538f..403ff58f 100644
+--- a/apps/mcp/src/eval-recall.ts
++++ b/apps/mcp/src/eval-recall.ts
+@@ -1,6 +1,6 @@
+-import { gateEntry } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
++import { gateEntry } from "../../../scripts/entry/node-range.mjs";
+ 
+-// A thin shell: only built-ins and the Node.js gate are linked before the gate runs (see plugins/work-intelligence/scripts/node-range.mjs).
++// A thin shell: only built-ins and the Node.js gate are linked before the gate runs (see scripts/entry/node-range.mjs).
+ gateEntry(import.meta.url);
+ const { runEvalRecallProcess } = await import("./eval-recall-core.js");
+ await runEvalRecallProcess();
+diff --git a/apps/mcp/src/finalize-reminder-core.ts b/apps/mcp/src/finalize-reminder-core.ts
+index 7d348284..9645f43c 100644
+--- a/apps/mcp/src/finalize-reminder-core.ts
++++ b/apps/mcp/src/finalize-reminder-core.ts
+@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
+ import { readInstant } from "@work-intelligence/core";
+ import { openAttached } from "@work-intelligence/storage/database-open";
+ import { followedCheckout } from "@work-intelligence/storage/followed-checkout";
+-import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import { processLanguage, type DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { databasePathFor } from "./database-location.js";
+ import { readRegularTextFile } from "./regular-file-read.js";
+ import { REMINDER_TEXT } from "./reminder-text.js";
+diff --git a/apps/mcp/src/finalize-reminder.ts b/apps/mcp/src/finalize-reminder.ts
+index b884e4d4..0afb995d 100644
+--- a/apps/mcp/src/finalize-reminder.ts
++++ b/apps/mcp/src/finalize-reminder.ts
+@@ -1,4 +1,4 @@
+-import { gateHookEntry } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
++import { gateHookEntry } from "../../../scripts/entry/node-range.mjs";
+ 
+ // A thin shell for the Claude hook: on an unsupported Node.js it answers the event itself and ends with 0; otherwise it runs the hook.
+ gateHookEntry(import.meta.url);
+diff --git a/apps/mcp/src/index.ts b/apps/mcp/src/index.ts
+index cc00a4ef..eb7d9b3d 100644
+--- a/apps/mcp/src/index.ts
++++ b/apps/mcp/src/index.ts
+@@ -1,6 +1,6 @@
+-import { gateEntry } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
++import { gateEntry } from "../../../scripts/entry/node-range.mjs";
+ 
+-// A thin shell: only built-ins and the Node.js gate are linked before the gate runs (see plugins/work-intelligence/scripts/node-range.mjs).
++// A thin shell: only built-ins and the Node.js gate are linked before the gate runs (see scripts/entry/node-range.mjs).
+ gateEntry(import.meta.url);
+ // The build writes its identity into these two constants (scripts/runtime-build-finalizer.mjs); the real entry takes them from here.
+ const MCP_BUILD_DIST_HASH = "__WORK_INTELLIGENCE_BUILD_HASH__";
+diff --git a/apps/mcp/src/launcher.ts b/apps/mcp/src/launcher.ts
+index 7df16016..4267e001 100644
+--- a/apps/mcp/src/launcher.ts
++++ b/apps/mcp/src/launcher.ts
+@@ -15,7 +15,7 @@ import {
+   processLanguage,
+   readEnginesNode,
+   type DisplayLanguage,
+-} from "../../../plugins/work-intelligence/scripts/node-range.mjs";
++} from "../../../scripts/entry/node-range.mjs";
+ 
+ export interface McpSupervisorOptions {
+   entryPath: string;
+@@ -51,7 +51,7 @@ interface ServerConnection {
+ }
+ 
+ /** Bumped whenever the bytes `tsc` emits for this file change (tests/mcp/launcher-identity.test.ts). */
+-export const MCP_LAUNCHER_VERSION = 3;
++export const MCP_LAUNCHER_VERSION = 4;
+ /** @internal test-only */
+ export const MCP_LAUNCHER_ENVIRONMENT = {
+   path: "WORK_INTELLIGENCE_MCP_LAUNCHER_PATH",
+diff --git a/apps/mcp/src/process-text.ts b/apps/mcp/src/process-text.ts
+index 65846f0a..16cdcb3f 100644
+--- a/apps/mcp/src/process-text.ts
++++ b/apps/mcp/src/process-text.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ 
+ /** Codes, file names and command names are passed in or written as they are in every language. */
+ interface Params {
+diff --git a/apps/mcp/src/prompt-text.ts b/apps/mcp/src/prompt-text.ts
+index c0d598bf..a24da9f2 100644
+--- a/apps/mcp/src/prompt-text.ts
++++ b/apps/mcp/src/prompt-text.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ 
+ type ReportPeriod = "day" | "week" | "month" | "quarter" | "year";
+ 
+diff --git a/apps/mcp/src/reminder-text.ts b/apps/mcp/src/reminder-text.ts
+index d3aa8b44..30a55098 100644
+--- a/apps/mcp/src/reminder-text.ts
++++ b/apps/mcp/src/reminder-text.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ 
+ /** Dates, paths, command names and field names are passed in or written as they are in every language. */
+ interface Params {
+diff --git a/apps/mcp/src/server-language.ts b/apps/mcp/src/server-language.ts
+index c75ecadd..6a70f84b 100644
+--- a/apps/mcp/src/server-language.ts
++++ b/apps/mcp/src/server-language.ts
+@@ -1,4 +1,4 @@
+-import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import { processLanguage, type DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ 
+ let language: DisplayLanguage | undefined;
+ 
+diff --git a/apps/mcp/src/server.ts b/apps/mcp/src/server.ts
+index e7200b47..6f9b52bd 100644
+--- a/apps/mcp/src/server.ts
++++ b/apps/mcp/src/server.ts
+@@ -214,7 +214,7 @@ import {
+ } from "./request-receipt.js";
+ import { PROCESS_TEXT } from "./process-text.js";
+ import { PROMPT_TEXT } from "./prompt-text.js";
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { serverLanguage } from "./server-language.js";
+ import { countResponseChars, sessionTextResult, textResult } from "./result.js";
+ import { describeUnknownOperation, servedElsewhere } from "./unknown-operation.js";
+diff --git a/apps/server/src/agent-setup-text.ts b/apps/server/src/agent-setup-text.ts
+index 9abf7f5b..8527aae3 100644
+--- a/apps/server/src/agent-setup-text.ts
++++ b/apps/server/src/agent-setup-text.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ 
+ type NoParams = Record<never, never>;
+ 
+diff --git a/apps/server/src/agent-setup.ts b/apps/server/src/agent-setup.ts
+index 073597df..33da2961 100644
+--- a/apps/server/src/agent-setup.ts
++++ b/apps/server/src/agent-setup.ts
+@@ -10,7 +10,7 @@ import {
+   type AgentSetupPlanOptions,
+   type AgentSetupUnit,
+ } from "@work-intelligence/agent-setup";
+-import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import { processLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { AGENT_SETUP_CLI_TEXT } from "./agent-setup-text.js";
+ 
+ /** @internal test-only */
+diff --git a/apps/server/src/cli-args.ts b/apps/server/src/cli-args.ts
+index 3af17c79..d5ad935f 100644
+--- a/apps/server/src/cli-args.ts
++++ b/apps/server/src/cli-args.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import type { TextTable } from "./text-table.js";
+ 
+ export interface CliOptionSpec {
+diff --git a/apps/server/src/cli-core.ts b/apps/server/src/cli-core.ts
+index 60504e97..5eb23db5 100644
+--- a/apps/server/src/cli-core.ts
++++ b/apps/server/src/cli-core.ts
+@@ -40,7 +40,7 @@ import {
+   type RestorePathRemap,
+ } from "@work-intelligence/storage";
+ import { commandName } from "@work-intelligence/shared";
+-import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import { processLanguage, type DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { STANDALONE } from "@work-intelligence/shared/database-location";
+ import { isSideFileName } from "@work-intelligence/shared/sqlite-side-files";
+ import { createStorageRiskClassifier, upgradeAllowedAt } from "@work-intelligence/shared/storage-risk-node";
+diff --git a/apps/server/src/cli-text.ts b/apps/server/src/cli-text.ts
+index ff1497bb..9ceeeca4 100644
+--- a/apps/server/src/cli-text.ts
++++ b/apps/server/src/cli-text.ts
+@@ -1,5 +1,5 @@
+ import type { DatabaseBackupKind, ProjectDataImportConflictCategory } from "@work-intelligence/core";
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import type { TextTable } from "./text-table.js";
+ 
+ const BACKUP_KINDS: Record<DisplayLanguage, Record<DatabaseBackupKind, string>> = {
+diff --git a/apps/server/src/cli.ts b/apps/server/src/cli.ts
+index d12361fc..d08f23e0 100644
+--- a/apps/server/src/cli.ts
++++ b/apps/server/src/cli.ts
+@@ -1,6 +1,6 @@
+-import { gateEntry } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
++import { gateEntry } from "../../../scripts/entry/node-range.mjs";
+ 
+-// A thin shell: only built-ins and the Node.js gate are linked before the gate runs (see plugins/work-intelligence/scripts/node-range.mjs).
++// A thin shell: only built-ins and the Node.js gate are linked before the gate runs (see scripts/entry/node-range.mjs).
+ gateEntry(import.meta.url);
+ const { runDatabaseProcess } = await import("./cli-core.js");
+ await runDatabaseProcess();
+diff --git a/apps/server/src/database-busy-diagnosis.ts b/apps/server/src/database-busy-diagnosis.ts
+index 6dd57db0..0290ee17 100644
+--- a/apps/server/src/database-busy-diagnosis.ts
++++ b/apps/server/src/database-busy-diagnosis.ts
+@@ -3,7 +3,7 @@ import { commandName } from "@work-intelligence/shared";
+ import { getMcpRuntimeStatus } from "@work-intelligence/shared/mcp-runtime";
+ import { resolveServerPort } from "./server-port.js";
+ import { getUserServiceStatus, WINDOWS_TASK_NAME } from "./user-service.js";
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import type { TextTable } from "./text-table.js";
+ 
+ /** @internal test-only */
+diff --git a/apps/server/src/desktop-child.ts b/apps/server/src/desktop-child.ts
+index 90828181..e997e6d8 100644
+--- a/apps/server/src/desktop-child.ts
++++ b/apps/server/src/desktop-child.ts
+@@ -33,7 +33,7 @@ import {
+   type RevalidationFailureReason,
+ } from "./database-preflight.js";
+ import { StartApiError, startApi, type StartApiOptions, type StartedApi } from "./start-api.js";
+-import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import { processLanguage, type DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ 
+ export interface DesktopChildHost {
+   readonly pid: number;
+diff --git a/apps/server/src/doctor-core.ts b/apps/server/src/doctor-core.ts
+index c1334e4e..42851263 100644
+--- a/apps/server/src/doctor-core.ts
++++ b/apps/server/src/doctor-core.ts
+@@ -18,7 +18,7 @@ import type {
+   SystemAgentConnections,
+   UserServiceStatus,
+ } from "@work-intelligence/core";
+-import { satisfiesNodeRange, unsupportedNodeMessage } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
++import { satisfiesNodeRange, unsupportedNodeMessage } from "../../../scripts/entry/node-range.mjs";
+ import { DEFAULT_SERVER_PORT } from "./server-port.js";
+ import { getSqliteRuntimeStatus } from "./sqlite-runtime.js";
+ import { claudePluginEnabled, codexPluginEnabled } from "./agent-plugins.js";
+@@ -48,7 +48,7 @@ import {
+   type HookInstallation,
+   unknownHookInstallation,
+ } from "@work-intelligence/agent-setup";
+-import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import { processLanguage, type DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { DOCTOR_TEXT } from "./doctor-text.js";
+ 
+ const ROOT_DIRECTORY = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+diff --git a/apps/server/src/index.ts b/apps/server/src/index.ts
+index 67863006..7db9c431 100644
+--- a/apps/server/src/index.ts
++++ b/apps/server/src/index.ts
+@@ -1,6 +1,6 @@
+-import { gateEntry } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
++import { gateEntry } from "../../../scripts/entry/node-range.mjs";
+ 
+-// A thin shell: only built-ins and the Node.js gate are linked before the gate runs (see plugins/work-intelligence/scripts/node-range.mjs).
++// A thin shell: only built-ins and the Node.js gate are linked before the gate runs (see scripts/entry/node-range.mjs).
+ gateEntry(import.meta.url);
+ const { startApi } = await import("./start-api.js");
+ startApi();
+diff --git a/apps/server/src/listen-error.ts b/apps/server/src/listen-error.ts
+index 41e5a76a..454c14ac 100644
+--- a/apps/server/src/listen-error.ts
++++ b/apps/server/src/listen-error.ts
+@@ -1,5 +1,5 @@
+ import { commandName } from "@work-intelligence/shared";
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import type { TextTable } from "./text-table.js";
+ 
+ /** @internal test-only */
+diff --git a/apps/server/src/routes/router.ts b/apps/server/src/routes/router.ts
+index 2ca703f6..88139413 100644
+--- a/apps/server/src/routes/router.ts
++++ b/apps/server/src/routes/router.ts
+@@ -23,7 +23,7 @@ import {
+ import type { ExportOptions, WorkIntelligenceStore } from "@work-intelligence/storage";
+ import type { McpLeaseDiagnosis } from "@work-intelligence/shared/agent-observations";
+ import type { McpRuntimeStatus } from "@work-intelligence/shared/mcp-runtime";
+-import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
+ import { sendError, sendJson } from "../http.js";
+ import type { StagedImports } from "../staged-imports.js";
+ import type { UsageOperations } from "../usage-scan.js";
+diff --git a/apps/server/src/server.ts b/apps/server/src/server.ts
+index 94caf3aa..f4e16d23 100644
+--- a/apps/server/src/server.ts
++++ b/apps/server/src/server.ts
+@@ -28,7 +28,7 @@ import {
+   processLanguage,
+   writeDisplayLanguage,
+   type DisplayLanguage,
+-} from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++} from "../../../scripts/entry/display-language.mjs";
+ import { createFolderPicker } from "./folder-picker.js";
+ import { BackupWorkerOutOfMemoryError, BackupWorkerTimeoutError } from "./backup-worker-errors.js";
+ import { inspectAgentConnections } from "./doctor-core.js";
+diff --git a/apps/server/src/service-cli-core.ts b/apps/server/src/service-cli-core.ts
+index 627677e7..5bfc88ae 100644
+--- a/apps/server/src/service-cli-core.ts
++++ b/apps/server/src/service-cli-core.ts
+@@ -3,9 +3,9 @@ import { stdin, stdout } from "node:process";
+ import process from "node:process";
+ import { setTimeout as delay } from "node:timers/promises";
+ import { SUPPORTED_NODE_RANGE } from "@work-intelligence/shared";
+-import { unsupportedNodeMessage } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
++import { unsupportedNodeMessage } from "../../../scripts/entry/node-range.mjs";
+ import { APP_VERSION } from "@work-intelligence/shared/app-version";
+-import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import { processLanguage, type DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { resolveServerPort } from "./server-port.js";
+ import type { TextTable } from "./text-table.js";
+ import {
+diff --git a/apps/server/src/service-cli.ts b/apps/server/src/service-cli.ts
+index 54baa868..b38dfe2a 100644
+--- a/apps/server/src/service-cli.ts
++++ b/apps/server/src/service-cli.ts
+@@ -1,6 +1,6 @@
+-import { gateEntry } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
++import { gateEntry } from "../../../scripts/entry/node-range.mjs";
+ 
+-// A thin shell: only built-ins and the Node.js gate are linked before the gate runs (see plugins/work-intelligence/scripts/node-range.mjs).
++// A thin shell: only built-ins and the Node.js gate are linked before the gate runs (see scripts/entry/node-range.mjs).
+ gateEntry(import.meta.url);
+ const { runServiceProcess } = await import("./service-cli-core.js");
+ await runServiceProcess();
+diff --git a/apps/server/src/standalone-cli.ts b/apps/server/src/standalone-cli.ts
+index c3d0cda8..7c5343db 100644
+--- a/apps/server/src/standalone-cli.ts
++++ b/apps/server/src/standalone-cli.ts
+@@ -1,6 +1,6 @@
+ import { commandName, STANDALONE_COMMAND_NAME } from "@work-intelligence/shared";
+ import { APP_VERSION } from "@work-intelligence/shared/app-version";
+-import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import { processLanguage, type DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { DEFAULT_SERVER_PORT } from "./server-port.js";
+ import type { TextTable } from "./text-table.js";
+ 
+diff --git a/apps/server/src/start-api.ts b/apps/server/src/start-api.ts
+index 25009aea..9b8ff3a5 100644
+--- a/apps/server/src/start-api.ts
++++ b/apps/server/src/start-api.ts
+@@ -23,7 +23,7 @@ import {
+   type VerifiedDatabaseConfig,
+ } from "./database-preflight.js";
+ import type { DesktopHandlerOptions } from "./desktop-services.js";
+-import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import { processLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { describeListenError } from "./listen-error.js";
+ import type { TextTable } from "./text-table.js";
+ import { createApiHandler } from "./server.js";
+diff --git a/apps/server/src/startup-check.ts b/apps/server/src/startup-check.ts
+index 9182a976..d423b109 100644
+--- a/apps/server/src/startup-check.ts
++++ b/apps/server/src/startup-check.ts
+@@ -2,7 +2,7 @@ import type { SystemAgentConnections } from "@work-intelligence/core";
+ import { commandName } from "@work-intelligence/shared";
+ import { repositoryRoot as defaultRepositoryRoot } from "./config.js";
+ import { inspectAgentConnections } from "./doctor-core.js";
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import type { TextTable } from "./text-table.js";
+ 
+ /** @internal test-only */
+diff --git a/apps/server/src/text-table.ts b/apps/server/src/text-table.ts
+index 51fd9372..5697678c 100644
+--- a/apps/server/src/text-table.ts
++++ b/apps/server/src/text-table.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ 
+ /** The shape of every text table: an entry without one of the two languages does not type-check. */
+ export type TextTable = Record<string, Record<DisplayLanguage, (...params: never[]) => string>>;
+diff --git a/apps/server/src/track-cli.ts b/apps/server/src/track-cli.ts
+index b19b1541..aaf0ee7d 100644
+--- a/apps/server/src/track-cli.ts
++++ b/apps/server/src/track-cli.ts
+@@ -1,7 +1,7 @@
+ import { basename, resolve } from "node:path";
+ import { createInterface } from "node:readline/promises";
+ import type { ProjectRecord, ProjectStatus } from "@work-intelligence/core";
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { commandName } from "@work-intelligence/shared";
+ import { canonicalizeProjectRoot, isPathWithinProject, type WorkIntelligenceStore } from "@work-intelligence/storage";
+ import { cliDashHelp, checkCliArgs, type ParsedCliArgs } from "./cli-args.js";
+diff --git a/apps/server/src/usage-cli.ts b/apps/server/src/usage-cli.ts
+index e4f66159..28b5fbf9 100644
+--- a/apps/server/src/usage-cli.ts
++++ b/apps/server/src/usage-cli.ts
+@@ -1,5 +1,5 @@
+ import { resolve } from "node:path";
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import type { ProjectRecord } from "@work-intelligence/core";
+ import { commandName } from "@work-intelligence/shared";
+ import {
+diff --git a/apps/server/src/user-service.ts b/apps/server/src/user-service.ts
+index 72126e00..fdcaab48 100644
+--- a/apps/server/src/user-service.ts
++++ b/apps/server/src/user-service.ts
+@@ -13,12 +13,9 @@ import {
+   windowsSystemTool,
+ } from "@work-intelligence/shared/windows-system-tool";
+ import type { UserServiceManager, UserServiceState, UserServiceStatus } from "@work-intelligence/core";
+-import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+-import {
+-  unsupportedNodeMessage,
+-  UNSUPPORTED_NODE_EXIT_CODE,
+-} from "../../../plugins/work-intelligence/scripts/node-range.mjs";
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import { processLanguage } from "../../../scripts/entry/display-language.mjs";
++import { unsupportedNodeMessage, UNSUPPORTED_NODE_EXIT_CODE } from "../../../scripts/entry/node-range.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { USER_SERVICE_TEXT, type TaskFieldName } from "./user-service-text.js";
+ 
+ /** @internal test-only */
+diff --git a/packages/agent-setup/src/adopt.ts b/packages/agent-setup/src/adopt.ts
+index e9c0c602..113926e9 100644
+--- a/packages/agent-setup/src/adopt.ts
++++ b/packages/agent-setup/src/adopt.ts
+@@ -1,7 +1,7 @@
+ import { existsSync } from "node:fs";
+ import { isAbsolute, posix, win32 } from "node:path";
+ import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import {
+   commandForLauncherHook,
+   commandWords,
+diff --git a/packages/agent-setup/src/apply.ts b/packages/agent-setup/src/apply.ts
+index 6fb168dd..037cc6d3 100644
+--- a/packages/agent-setup/src/apply.ts
++++ b/packages/agent-setup/src/apply.ts
+@@ -5,7 +5,7 @@
+ import { randomUUID } from "node:crypto";
+ import { existsSync, readFileSync, rmSync, rmdirSync } from "node:fs";
+ import { basename, dirname, join, resolve, sep } from "node:path";
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import {
+   ABSENT_FINGERPRINT,
+   FingerprintMismatchError,
+diff --git a/packages/agent-setup/src/codex-mcp.ts b/packages/agent-setup/src/codex-mcp.ts
+index f3872d95..47e99de9 100644
+--- a/packages/agent-setup/src/codex-mcp.ts
++++ b/packages/agent-setup/src/codex-mcp.ts
+@@ -1,5 +1,5 @@
+ import { resolve } from "node:path";
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { databaseSelectorsIn, isAppDatabaseFile, removeCodexDatabaseEnv } from "./adopt.js";
+ import { upgradeDirectMcpRegistration } from "./commands.js";
+ import { LAUNCHER_MCP_ARGUMENT, MCP_LAUNCHER_RELATIVE_PATH } from "./constants.js";
+diff --git a/packages/agent-setup/src/diff.ts b/packages/agent-setup/src/diff.ts
+index 95573a21..5e456df1 100644
+--- a/packages/agent-setup/src/diff.ts
++++ b/packages/agent-setup/src/diff.ts
+@@ -1,5 +1,5 @@
+ /** Values that look like secrets are masked on every line shown, before and after. */
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { SETUP_TEXT } from "./setup-text.js";
+ import type { AgentSetupPlan } from "./types.js";
+ 
+diff --git a/packages/agent-setup/src/json-config.ts b/packages/agent-setup/src/json-config.ts
+index cd171ab3..1e75c871 100644
+--- a/packages/agent-setup/src/json-config.ts
++++ b/packages/agent-setup/src/json-config.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { JSON_OBJECT, displayPath, readRegularFile } from "./files.js";
+ import type { JsonMutationSpec, ManagedEntry } from "./types.js";
+ import { entryIndex, removeEntry, setEntry } from "./manifest.js";
+diff --git a/packages/agent-setup/src/manifest.ts b/packages/agent-setup/src/manifest.ts
+index 44025af6..2066e3fc 100644
+--- a/packages/agent-setup/src/manifest.ts
++++ b/packages/agent-setup/src/manifest.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { join } from "node:path";
+ import { JSON_OBJECT } from "./files.js";
+ import { MANIFEST_FILENAME } from "./constants.js";
+diff --git a/packages/agent-setup/src/plan.ts b/packages/agent-setup/src/plan.ts
+index 3d16149a..766f0fde 100644
+--- a/packages/agent-setup/src/plan.ts
++++ b/packages/agent-setup/src/plan.ts
+@@ -1,7 +1,7 @@
+ import { execFileSync } from "node:child_process";
+ import { existsSync } from "node:fs";
+ import { dirname, join, posix, resolve, win32 } from "node:path";
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { adoptClaudeMcp, adoptCodexToml, adoptHooks, createAdoptContext, type AdoptContext } from "./adopt.js";
+ import { mcpRegistrationKind, isLauncherMcpRegistration } from "./commands.js";
+ import {
+diff --git a/packages/agent-setup/src/setup-text.ts b/packages/agent-setup/src/setup-text.ts
+index d79cfacb..a7599479 100644
+--- a/packages/agent-setup/src/setup-text.ts
++++ b/packages/agent-setup/src/setup-text.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import type { AgentSetupUnitId, AgentSkillReason } from "./types.js";
+ 
+ type FileChange = "create" | "update" | "delete";
+diff --git a/packages/agent-setup/src/types.ts b/packages/agent-setup/src/types.ts
+index a5e9543f..06126677 100644
+--- a/packages/agent-setup/src/types.ts
++++ b/packages/agent-setup/src/types.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import type { AgentRegistrationDuplicate } from "./inspect.js";
+ 
+ export type AgentSetupComponentId =
+diff --git a/packages/desktop-core/src/integration/record.ts b/packages/desktop-core/src/integration/record.ts
+index 09ded836..72a28e71 100644
+--- a/packages/desktop-core/src/integration/record.ts
++++ b/packages/desktop-core/src/integration/record.ts
+@@ -17,7 +17,7 @@ const WINDOWS_VERBATIM_PREFIX = "\\\\?\\";
+ 
+ /**
+  * A same-user writer of this record is no new privilege boundary, but it must not widen one: readers refuse anything
+- * another user or a network share could control. The dependency-free reader is plugins/work-intelligence/scripts/desktop-integration.mjs.
++ * another user or a network share could control. The dependency-free reader is scripts/entry/desktop-integration.mjs.
+  */
+ 
+ /** Paths and a version only, never the database path or user data: any process of this user may read it. */
+@@ -76,7 +76,7 @@ export function integrationRecordPath(inputs: IntegrationDirectoryInputs): strin
+   return path.join(integrationConfigDirectory(inputs), INTEGRATION_RECORD_FILE_NAME);
+ }
+ 
+-/** Strict on purpose; plugins/work-intelligence/scripts/desktop-integration.mjs applies the same rules and tests feed both. */
++/** Strict on purpose; scripts/entry/desktop-integration.mjs applies the same rules and tests feed both. */
+ function recordSchema(platform: NodeJS.Platform) {
+   const paths = pathModule(platform);
+   const absolute = z
+diff --git a/packages/desktop-core/src/runtime/bundled-install.ts b/packages/desktop-core/src/runtime/bundled-install.ts
+index 2d3a7e1a..668b281c 100644
+--- a/packages/desktop-core/src/runtime/bundled-install.ts
++++ b/packages/desktop-core/src/runtime/bundled-install.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
+ import { createHash, randomBytes } from "node:crypto";
+ import { constants as fsConstants } from "node:fs";
+ import fs from "node:fs/promises";
+diff --git a/packages/desktop-core/src/runtime/desktop-database.ts b/packages/desktop-core/src/runtime/desktop-database.ts
+index 241e8e8a..78c2cb25 100644
+--- a/packages/desktop-core/src/runtime/desktop-database.ts
++++ b/packages/desktop-core/src/runtime/desktop-database.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
+ import fs from "node:fs";
+ import path from "node:path";
+ import { isSupportedDatabasePath } from "../settings/schema.js";
+diff --git a/packages/desktop-core/src/runtime/errors.ts b/packages/desktop-core/src/runtime/errors.ts
+index f47c6054..3f817820 100644
+--- a/packages/desktop-core/src/runtime/errors.ts
++++ b/packages/desktop-core/src/runtime/errors.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
+ import { RUNTIME_TEXT, type LocalizedText } from "./runtime-text.js";
+ 
+ export const RUNTIME_ERROR_CODES = [
+diff --git a/packages/desktop-core/src/runtime/install.ts b/packages/desktop-core/src/runtime/install.ts
+index d5dc7ccd..3a37cd83 100644
+--- a/packages/desktop-core/src/runtime/install.ts
++++ b/packages/desktop-core/src/runtime/install.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
+ import fs from "node:fs/promises";
+ import path from "node:path";
+ import { writeFileAtomic } from "../internal/atomic-file.js";
+diff --git a/packages/desktop-core/src/runtime/launch-consistency.ts b/packages/desktop-core/src/runtime/launch-consistency.ts
+index f5ecb844..93008914 100644
+--- a/packages/desktop-core/src/runtime/launch-consistency.ts
++++ b/packages/desktop-core/src/runtime/launch-consistency.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
+ import fs from "node:fs/promises";
+ import path from "node:path";
+ import { errorCode } from "../internal/error-code.js";
+diff --git a/packages/desktop-core/src/runtime/launcher-entry.ts b/packages/desktop-core/src/runtime/launcher-entry.ts
+index dfdcc1d2..2a99325a 100644
+--- a/packages/desktop-core/src/runtime/launcher-entry.ts
++++ b/packages/desktop-core/src/runtime/launcher-entry.ts
+@@ -1,7 +1,7 @@
+ import path from "node:path";
+ import process from "node:process";
+ import { fileURLToPath } from "node:url";
+-import { processLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
++import { processLanguage } from "../../../../scripts/entry/display-language.mjs";
+ import { resolveDesktopDatabase } from "./desktop-database.js";
+ import { createLease } from "./lease.js";
+ import { runLauncher, type LauncherHost } from "./launcher-main.js";
+diff --git a/packages/desktop-core/src/runtime/launcher-main.ts b/packages/desktop-core/src/runtime/launcher-main.ts
+index 6bbc0164..bd9419d5 100644
+--- a/packages/desktop-core/src/runtime/launcher-main.ts
++++ b/packages/desktop-core/src/runtime/launcher-main.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
+ import path from "node:path";
+ import { pathToFileURL } from "node:url";
+ import { MCP_LEASE_SCOPE_ENVIRONMENT } from "@work-intelligence/shared/mcp-runtime";
+diff --git a/packages/desktop-core/src/runtime/runtime-text.ts b/packages/desktop-core/src/runtime/runtime-text.ts
+index 25483513..d8ea4991 100644
+--- a/packages/desktop-core/src/runtime/runtime-text.ts
++++ b/packages/desktop-core/src/runtime/runtime-text.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
+ 
+ /** A sentence whose language is chosen where it is shown. */
+ export type LocalizedText = (language: DisplayLanguage) => string;
+diff --git a/packages/desktop-core/src/runtime/shims.ts b/packages/desktop-core/src/runtime/shims.ts
+index 1c7848cc..ab0aaab2 100644
+--- a/packages/desktop-core/src/runtime/shims.ts
++++ b/packages/desktop-core/src/runtime/shims.ts
+@@ -1,4 +1,4 @@
+-import type { DisplayLanguage } from "../../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../../scripts/entry/display-language.mjs";
+ import { RUNTIME_TEXT } from "./runtime-text.js";
+ 
+ export function renderLaunchFile(executable: string): string {
+diff --git a/packages/shared/src/index.ts b/packages/shared/src/index.ts
+index df999a5b..dedbf32f 100644
+--- a/packages/shared/src/index.ts
++++ b/packages/shared/src/index.ts
+@@ -1,4 +1,4 @@
+-import { readEnginesNode } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
++import { readEnginesNode } from "../../../scripts/entry/node-range.mjs";
+ export * from "./backup-name.js";
+ export { boundedEditDistance } from "./edit-distance.js";
+ export { portFailureCode, type PortFailureCode } from "./port-failure.js";
+@@ -15,7 +15,7 @@ export const MIGRATION_LOCK_BUSY_TIMEOUT_MS = 30_000;
+  * The supported Node.js range, read from the package.json three levels above this file: the root package.json in a
+  * checkout, and the one the builds write beside a bundle (with `engines.node` copied from the root). It is written in one
+  * place, the root `engines.node`. Empty when unreadable, which unsupportedNodeMessage refuses for every version. The entry points check the same
+- * value in their shells (plugins/work-intelligence/scripts/node-range.mjs) before this module loads.
++ * value in their shells (scripts/entry/node-range.mjs) before this module loads.
+  */
+ export const SUPPORTED_NODE_RANGE: string = readEnginesNode(new URL("../../../package.json", import.meta.url)) ?? "";
+ 
+diff --git a/packages/shared/src/mcp-runtime.ts b/packages/shared/src/mcp-runtime.ts
+index 2634bff4..3a3b7bef 100644
+--- a/packages/shared/src/mcp-runtime.ts
++++ b/packages/shared/src/mcp-runtime.ts
+@@ -68,9 +68,9 @@ const MCP_RUNTIME_PATHS = [
+   "packages/schema/dist",
+   "packages/shared/dist",
+   "packages/storage/dist",
+-  "plugins/work-intelligence/scripts/node-range.mjs",
+-  "plugins/work-intelligence/scripts/display-language.mjs",
+-  "plugins/work-intelligence/scripts/desktop-integration.mjs",
++  "scripts/entry/node-range.mjs",
++  "scripts/entry/display-language.mjs",
++  "scripts/entry/desktop-integration.mjs",
+ ] as const;
+ /**
+  * Standalone bundles inline every workspace package; `scripts/build-standalone.mjs` marks that layout by the
+diff --git a/packages/storage/src/database-connection.ts b/packages/storage/src/database-connection.ts
+index 5d6c17d8..d15b3e44 100644
+--- a/packages/storage/src/database-connection.ts
++++ b/packages/storage/src/database-connection.ts
+@@ -4,8 +4,8 @@ import type { DatabaseInitializationErrorCode, UpgradeStop } from "@work-intelli
+ import { commandName, SUPPORTED_NODE_RANGE } from "@work-intelligence/shared";
+ import { STANDALONE } from "@work-intelligence/shared/database-location";
+ import { leftoversWithoutDatabase } from "@work-intelligence/shared/database-path";
+-import { processLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
+-import { unsupportedNodeMessage } from "../../../plugins/work-intelligence/scripts/node-range.mjs";
++import { processLanguage } from "../../../scripts/entry/display-language.mjs";
++import { unsupportedNodeMessage } from "../../../scripts/entry/node-range.mjs";
+ import { defaultBackupDirectory, listDatabaseBackups } from "./backup.js";
+ import { openAttached, type DatabaseConnectionOptions } from "./database-open.js";
+ import { getAppliedSchemaVersions } from "./schema-migrations.js";
+diff --git a/packages/storage/src/report-builder.ts b/packages/storage/src/report-builder.ts
+index f373ced8..ad1484d8 100644
+--- a/packages/storage/src/report-builder.ts
++++ b/packages/storage/src/report-builder.ts
+@@ -1,6 +1,6 @@
+ import type { ReportMetricComparison, WorkReport } from "@work-intelligence/core";
+ import { calendarDateIn, reportMarkdownText } from "@work-intelligence/core";
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { REPORT_MARKDOWN_TEXT, sourceIdLines } from "./report-summary-text.js";
+ import { reportInLanguage, type ReportRiskFact } from "./report-wording.js";
+ 
+diff --git a/packages/storage/src/report-service.ts b/packages/storage/src/report-service.ts
+index 521805fb..3d4fa460 100644
+--- a/packages/storage/src/report-service.ts
++++ b/packages/storage/src/report-service.ts
+@@ -1,5 +1,5 @@
+ import type { DatabaseSync } from "node:sqlite";
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import type {
+   ProjectRecord,
+   ReportEvidenceKind,
+diff --git a/packages/storage/src/report-summary-text.ts b/packages/storage/src/report-summary-text.ts
+index cfc24c58..4a0cea4a 100644
+--- a/packages/storage/src/report-summary-text.ts
++++ b/packages/storage/src/report-summary-text.ts
+@@ -1,6 +1,6 @@
+ import type { ReportInsightKind, VerificationSummary, WorkReport } from "@work-intelligence/core";
+ 
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ 
+ interface SummaryParams {
+   from: string;
+diff --git a/packages/storage/src/report-synthesis-service.ts b/packages/storage/src/report-synthesis-service.ts
+index adeb43b7..38767400 100644
+--- a/packages/storage/src/report-synthesis-service.ts
++++ b/packages/storage/src/report-synthesis-service.ts
+@@ -1,6 +1,6 @@
+ import { createHash, randomUUID } from "node:crypto";
+ import type { DatabaseSync } from "node:sqlite";
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import {
+   REPORT_SECTION_KEYS,
+   calendarRangeIssue,
+diff --git a/packages/storage/src/report-wording.ts b/packages/storage/src/report-wording.ts
+index 4cbc5334..f296569f 100644
+--- a/packages/storage/src/report-wording.ts
++++ b/packages/storage/src/report-wording.ts
+@@ -1,6 +1,6 @@
+ import type { ReportEvidence, ReportInsight, WorkReport, WorkSessionRecord } from "@work-intelligence/core";
+ 
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import { REPORT_EVIDENCE_TEXT, REPORT_RISK_TEXT, type ReportRiskCode } from "./report-summary-text.js";
+ 
+ export interface ReportRiskFact {
+diff --git a/packages/storage/src/store.ts b/packages/storage/src/store.ts
+index f73ea417..9c3d007f 100644
+--- a/packages/storage/src/store.ts
++++ b/packages/storage/src/store.ts
+@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
+ import { existsSync } from "node:fs";
+ import { relative } from "node:path";
+ import type { DatabaseSync } from "node:sqlite";
+-import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
+ import {
+   listTextOf,
+   CALENDAR_RANGE_RULES,
+diff --git a/scripts/bootstrap-core.mjs b/scripts/bootstrap-core.mjs
+index a186215f..4c64933f 100644
+--- a/scripts/bootstrap-core.mjs
++++ b/scripts/bootstrap-core.mjs
+@@ -5,8 +5,8 @@ import { createInterface } from "node:readline/promises";
+ import process from "node:process";
+ import { fileURLToPath, pathToFileURL } from "node:url";
+ import { runPnpm } from "./run-pnpm.mjs";
+-import { processLanguage } from "../plugins/work-intelligence/scripts/display-language.mjs";
+-import { satisfiesNodeRange, unsupportedNodeMessage } from "../plugins/work-intelligence/scripts/node-range.mjs";
++import { processLanguage } from "./entry/display-language.mjs";
++import { satisfiesNodeRange, unsupportedNodeMessage } from "./entry/node-range.mjs";
+ 
+ // The logic of `pnpm bootstrap` (scripts/bootstrap.mjs starts it). Node built-ins only: it can run before `pnpm install`.
+ 
+diff --git a/scripts/build-plugin.mjs b/scripts/build-plugin.mjs
+index ba246464..5ec4b244 100644
+--- a/scripts/build-plugin.mjs
++++ b/scripts/build-plugin.mjs
+@@ -11,12 +11,9 @@ import { build } from "esbuild";
+ import { isMainModule } from "./main-module.mjs";
+ 
+ const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+-export const DESKTOP_INTEGRATION_SCRIPT = join(
+-  repositoryRoot,
+-  "plugins/work-intelligence/scripts/desktop-integration.mjs",
+-);
+-export const DISPLAY_LANGUAGE_SCRIPT = join(repositoryRoot, "plugins/work-intelligence/scripts/display-language.mjs");
+-export const NODE_RANGE_SCRIPT = join(repositoryRoot, "plugins/work-intelligence/scripts/node-range.mjs");
++export const DESKTOP_INTEGRATION_SCRIPT = join(repositoryRoot, "scripts/entry/desktop-integration.mjs");
++export const DISPLAY_LANGUAGE_SCRIPT = join(repositoryRoot, "scripts/entry/display-language.mjs");
++export const NODE_RANGE_SCRIPT = join(repositoryRoot, "scripts/entry/node-range.mjs");
+ const ENTRY_POINTS = ["index", "finalize-reminder", "codex-finalize-reminder"];
+ /** Copied beside the bundle at the paths apps/mcp/src/agent-resources.ts reads. */
+ export const AGENT_RESOURCES = [
+diff --git a/scripts/dashboard.mjs b/scripts/dashboard.mjs
+index 37329439..8420c757 100644
+--- a/scripts/dashboard.mjs
++++ b/scripts/dashboard.mjs
+@@ -62,9 +62,8 @@ async function openInBrowser(url) {
+ /** The refusal start.mjs would give this Node.js, or undefined. Optional like the desktop hand-off: a copy of this script without the plugin scripts beside it skips it. */
+ async function unsupportedNodeRefusal(root) {
+   try {
+-    const { readEnginesNode, unsupportedNodeMessage } =
+-      await import("../plugins/work-intelligence/scripts/node-range.mjs");
+-    const { processLanguage } = await import("../plugins/work-intelligence/scripts/display-language.mjs");
++    const { readEnginesNode, unsupportedNodeMessage } = await import("./entry/node-range.mjs");
++    const { processLanguage } = await import("./entry/display-language.mjs");
+     const range = readEnginesNode(join(root, "package.json"));
+     return unsupportedNodeMessage(range, process.versions.node, processLanguage());
+   } catch {
+@@ -107,7 +106,7 @@ async function ensureDashboard({ root = repositoryRoot, environment = process.en
+ async function handOffToDesktopApp(options) {
+   let integration;
+   try {
+-    integration = await import("../plugins/work-intelligence/scripts/desktop-integration.mjs");
++    integration = await import("./entry/desktop-integration.mjs");
+   } catch {
+     return false;
+   }
+diff --git a/scripts/desktop-runtime-spike/build.mjs b/scripts/desktop-runtime-spike/build.mjs
+index 814bd22c..aa05c5a6 100644
+--- a/scripts/desktop-runtime-spike/build.mjs
++++ b/scripts/desktop-runtime-spike/build.mjs
+@@ -7,7 +7,7 @@ import process from "node:process";
+ import console from "node:console";
+ import { pathToFileURL } from "node:url";
+ import { build } from "esbuild";
+-import { processLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
++import { processLanguage } from "../entry/display-language.mjs";
+ import { buildStandalone } from "../build-standalone.mjs";
+ import {
+   DEFAULT_ELECTRON_VERSION,
+diff --git a/scripts/desktop-runtime-spike/smoke.mjs b/scripts/desktop-runtime-spike/smoke.mjs
+index bda820d8..4b040e2d 100644
+--- a/scripts/desktop-runtime-spike/smoke.mjs
++++ b/scripts/desktop-runtime-spike/smoke.mjs
+@@ -23,12 +23,8 @@ import process from "node:process";
+ import console from "node:console";
+ import { pathToFileURL } from "node:url";
+ import { checkBundledSqlite } from "../check-sqlite-version.mjs";
+-import {
+-  readEnginesNode,
+-  UNSUPPORTED_NODE_EXIT_CODE,
+-  unsupportedNodeMessage,
+-} from "../../plugins/work-intelligence/scripts/node-range.mjs";
+-import { processLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
++import { readEnginesNode, UNSUPPORTED_NODE_EXIT_CODE, unsupportedNodeMessage } from "../entry/node-range.mjs";
++import { processLanguage } from "../entry/display-language.mjs";
+ import { median, parseSpikeArguments, platformTag, readJson, repositoryRoot } from "./common.mjs";
+ import {
+   McpSession,
+diff --git a/plugins/work-intelligence/scripts/desktop-integration.d.mts b/scripts/entry/desktop-integration.d.mts
+similarity index 100%
+rename from plugins/work-intelligence/scripts/desktop-integration.d.mts
+rename to scripts/entry/desktop-integration.d.mts
+diff --git a/plugins/work-intelligence/scripts/desktop-integration.mjs b/scripts/entry/desktop-integration.mjs
+similarity index 100%
+rename from plugins/work-intelligence/scripts/desktop-integration.mjs
+rename to scripts/entry/desktop-integration.mjs
+diff --git a/plugins/work-intelligence/scripts/display-language.d.mts b/scripts/entry/display-language.d.mts
+similarity index 100%
+rename from plugins/work-intelligence/scripts/display-language.d.mts
+rename to scripts/entry/display-language.d.mts
+diff --git a/plugins/work-intelligence/scripts/display-language.mjs b/scripts/entry/display-language.mjs
+similarity index 100%
+rename from plugins/work-intelligence/scripts/display-language.mjs
+rename to scripts/entry/display-language.mjs
+diff --git a/plugins/work-intelligence/scripts/node-range.d.mts b/scripts/entry/node-range.d.mts
+similarity index 100%
+rename from plugins/work-intelligence/scripts/node-range.d.mts
+rename to scripts/entry/node-range.d.mts
+diff --git a/plugins/work-intelligence/scripts/node-range.mjs b/scripts/entry/node-range.mjs
+similarity index 100%
+rename from plugins/work-intelligence/scripts/node-range.mjs
+rename to scripts/entry/node-range.mjs
+diff --git a/scripts/plugin-link.mjs b/scripts/plugin-link.mjs
+index 7339081d..4cb2d81e 100644
+--- a/scripts/plugin-link.mjs
++++ b/scripts/plugin-link.mjs
+@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
+ import process from "node:process";
+ import { fileURLToPath } from "node:url";
+ import { isMainModule } from "./main-module.mjs";
+-import { linkFilePath } from "../plugins/work-intelligence/scripts/desktop-integration.mjs";
++import { linkFilePath } from "./entry/desktop-integration.mjs";
+ 
+ const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+ 
+diff --git a/scripts/service-runner.mjs b/scripts/service-runner.mjs
+index 9f756391..3f88d2b5 100644
+--- a/scripts/service-runner.mjs
++++ b/scripts/service-runner.mjs
+@@ -3,7 +3,7 @@ import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
+ import { delimiter, dirname, join } from "node:path";
+ import process from "node:process";
+ import { clearInterval, setInterval } from "node:timers";
+-import { UNSUPPORTED_NODE_EXIT_CODE } from "../plugins/work-intelligence/scripts/node-range.mjs";
++import { UNSUPPORTED_NODE_EXIT_CODE } from "./entry/node-range.mjs";
+ 
+ // The fourth argument is the pnpm path. It is still accepted so service configs written by 1.7.31 and earlier keep
+ // starting, and the desktop App still recognises them, but it is no longer run: `pnpm start` is only
+diff --git a/scripts/smoke-standalone.mjs b/scripts/smoke-standalone.mjs
+index a5832ee9..6124573f 100644
+--- a/scripts/smoke-standalone.mjs
++++ b/scripts/smoke-standalone.mjs
+@@ -21,7 +21,7 @@ import { clearTimeout, setTimeout } from "node:timers";
+ import { gunzipSync } from "node:zlib";
+ import { buildStandalone } from "./build-standalone.mjs";
+ import { checkBundledSqlite } from "./check-sqlite-version.mjs";
+-import { writeDisplayLanguage } from "../plugins/work-intelligence/scripts/display-language.mjs";
++import { writeDisplayLanguage } from "./entry/display-language.mjs";
+ 
+ const results = [];
+ 
+diff --git a/scripts/standalone/node-range.d.mts b/scripts/standalone/node-range.d.mts
+index 75c55f16..73610b9c 100644
+--- a/scripts/standalone/node-range.d.mts
++++ b/scripts/standalone/node-range.d.mts
+@@ -1 +1 @@
+-export * from "../../plugins/work-intelligence/scripts/node-range.mjs";
++export * from "../entry/node-range.mjs";
+diff --git a/scripts/standalone/node-range.mjs b/scripts/standalone/node-range.mjs
+index 69eec2ce..6bd5d8b5 100644
+--- a/scripts/standalone/node-range.mjs
++++ b/scripts/standalone/node-range.mjs
+@@ -1,5 +1,5 @@
+ /**
+- * The import path `packages/storage` and the standalone bin's source use. The check itself is the one in the plugin
++ * The import path `packages/storage` and the standalone bin's source use. The check itself is the one in
+  * scripts; the standalone build copies that file, not this one.
+  */
+-export * from "../../plugins/work-intelligence/scripts/node-range.mjs";
++export * from "../entry/node-range.mjs";
+diff --git a/scripts/start.mjs b/scripts/start.mjs
+index 12705383..999d339b 100644
+--- a/scripts/start.mjs
++++ b/scripts/start.mjs
+@@ -3,8 +3,8 @@ import { error, warn } from "node:console";
+ import { dirname, resolve } from "node:path";
+ import { fileURLToPath, pathToFileURL } from "node:url";
+ import process from "node:process";
+-import { gateScriptEntry } from "../plugins/work-intelligence/scripts/node-range.mjs";
+-import { processLanguage } from "../plugins/work-intelligence/scripts/display-language.mjs";
++import { gateScriptEntry } from "./entry/node-range.mjs";
++import { processLanguage } from "./entry/display-language.mjs";
+ 
+ const TEXT = {
+   "zh-TW": {
+diff --git a/tests/agent-setup/language-scenarios.ts b/tests/agent-setup/language-scenarios.ts
+index 1fb361c3..cc3fa204 100644
+--- a/tests/agent-setup/language-scenarios.ts
++++ b/tests/agent-setup/language-scenarios.ts
+@@ -17,7 +17,7 @@ import {
+   codexDesiredValues,
+ } from "../../packages/agent-setup/src/codex-mcp.js";
+ import { checkoutHookScriptConflict } from "../../packages/agent-setup/src/plan.js";
+-import type { DisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../scripts/entry/display-language.mjs";
+ import { createFixture, readJson, writeJson, type SetupFixture } from "./fixture.js";
+ 
+ const SHIM = "/opt/Work Intelligence/bin/work-intelligence-launcher";
+diff --git a/tests/desktop-core/integration-record.test.ts b/tests/desktop-core/integration-record.test.ts
+index 37860c95..7e2ff1f0 100644
+--- a/tests/desktop-core/integration-record.test.ts
++++ b/tests/desktop-core/integration-record.test.ts
+@@ -12,10 +12,7 @@ import {
+   publishIntegrationRecord,
+   readIntegrationRecord,
+ } from "../../packages/desktop-core/src/integration/index.js";
+-import {
+-  configDirectory,
+-  parseDesktopIntegration,
+-} from "../../plugins/work-intelligence/scripts/desktop-integration.mjs";
++import { configDirectory, parseDesktopIntegration } from "../../scripts/entry/desktop-integration.mjs";
+ 
+ let directory = "";
+ 
+diff --git a/tests/desktop-core/state-files.test.ts b/tests/desktop-core/state-files.test.ts
+index 3513fe1d..f1ec4666 100644
+--- a/tests/desktop-core/state-files.test.ts
++++ b/tests/desktop-core/state-files.test.ts
+@@ -32,7 +32,7 @@ const STATE_FILES: readonly StateFile[] = [
+     name: "desktop-integration.json",
+     marker: /desktop-integration\.json|INTEGRATION_RECORD_FILE_NAME/,
+     writer: "packages/desktop-core/src/integration/record.ts",
+-    reader: "plugins/work-intelligence/scripts/desktop-integration.mjs",
++    reader: "scripts/entry/desktop-integration.mjs",
+   },
+   {
+     name: "desktop-settings.json",
+@@ -50,7 +50,7 @@ const STATE_FILES: readonly StateFile[] = [
+     name: "display-language.json",
+     marker: /display-language\.json|readDisplayLanguage|writeDisplayLanguage/,
+     writer: "apps/desktop/src/main/language.ts",
+-    reader: "plugins/work-intelligence/scripts/display-language.mjs",
++    reader: "scripts/entry/display-language.mjs",
+   },
+   {
+     name: "MCP process lease",
+diff --git a/tests/helpers/mcp-runtime-fixture.ts b/tests/helpers/mcp-runtime-fixture.ts
+index 99379bc0..05e01e22 100644
+--- a/tests/helpers/mcp-runtime-fixture.ts
++++ b/tests/helpers/mcp-runtime-fixture.ts
+@@ -30,13 +30,10 @@ export function createMcpRuntimeFixture(repositoryRoot: string): string {
+     join(repositoryRoot, "packages/shared/dist/mcp-runtime.js"),
+     'export const runtime = "shared-mcp-runtime";\n',
+   );
+-  mkdirSync(join(repositoryRoot, "plugins/work-intelligence/scripts"), { recursive: true });
+-  writeFileSync(
+-    join(repositoryRoot, "plugins/work-intelligence/scripts/node-range.mjs"),
+-    'export const runtime = "node-range";\n',
+-  );
++  mkdirSync(join(repositoryRoot, "scripts/entry"), { recursive: true });
++  writeFileSync(join(repositoryRoot, "scripts/entry/node-range.mjs"), 'export const runtime = "node-range";\n');
+   for (const module of ["display-language.mjs", "desktop-integration.mjs"])
+-    writeFileSync(join(repositoryRoot, "plugins/work-intelligence/scripts", module), "export const fixture = true;\n");
++    writeFileSync(join(repositoryRoot, "scripts/entry", module), "export const fixture = true;\n");
+   finalizeMcpRuntimeFixture(repositoryRoot);
+   return repositoryRoot;
+ }
+diff --git a/tests/mcp/build-compatibility-language.test.ts b/tests/mcp/build-compatibility-language.test.ts
+index d5885651..d6ad4ded 100644
+--- a/tests/mcp/build-compatibility-language.test.ts
++++ b/tests/mcp/build-compatibility-language.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect, it, vi } from "vitest";
+-import type { DisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../scripts/entry/display-language.mjs";
+ import { computeMcpCompatibility } from "../../apps/mcp/src/build-compatibility.js";
+ 
+ const process_ = vi.hoisted(() => ({ language: "zh-TW" as DisplayLanguage }));
+diff --git a/tests/mcp/hook-node-gate.test.ts b/tests/mcp/hook-node-gate.test.ts
+index aad59eef..8ff1c3b3 100644
+--- a/tests/mcp/hook-node-gate.test.ts
++++ b/tests/mcp/hook-node-gate.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, it } from "vitest";
+ import { readFileSync } from "node:fs";
+-import { hookResponseForUnsupportedNode as gate } from "../../plugins/work-intelligence/scripts/node-range.mjs";
++import { hookResponseForUnsupportedNode as gate } from "../../scripts/entry/node-range.mjs";
+ 
+ const RANGE = (
+   JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { engines: { node: string } }
+diff --git a/tests/mcp/launcher-identity.test.ts b/tests/mcp/launcher-identity.test.ts
+index c72a82d9..ebccb88f 100644
+--- a/tests/mcp/launcher-identity.test.ts
++++ b/tests/mcp/launcher-identity.test.ts
+@@ -14,6 +14,7 @@ const LAUNCHER_HASH_BY_VERSION: Record<number, string> = {
+   1: "007863e5dfd4d72cd21d5121e114249dc2706c485332e222a87a21da63e958d0",
+   2: "9b12249fae7c2f22e099bf729412c55f6bd5113dd272d7cae78ef9c27fc8f450",
+   3: "3dca2c05528b96495a1977b158eecb4528627d2ba501863cf4c7eb00ab7a44b8",
++  4: "3ff11ff14726d57aca998009edbbb08e738c69516dee4717ddb7a66899a1b1e9",
+ };
+ 
+ const mcpDirectory = resolve(dirname(fileURLToPath(import.meta.url)), "../../apps/mcp");
+diff --git a/tests/mcp/process-language-entry.test.ts b/tests/mcp/process-language-entry.test.ts
+index e84d9951..01d279cb 100644
+--- a/tests/mcp/process-language-entry.test.ts
++++ b/tests/mcp/process-language-entry.test.ts
+@@ -1,7 +1,7 @@
+ // The four lines index-main writes to stderr, in the process language (#724). Each failure is injected.
+ import { rmSync } from "node:fs";
+ import { describe, expect, it, vi } from "vitest";
+-import { writeDisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
++import { writeDisplayLanguage } from "../../scripts/entry/display-language.mjs";
+ import { PROCESS_TEXT } from "../../apps/mcp/src/process-text.js";
+ 
+ const lease = vi.hoisted(() => ({ fail: true }));
+diff --git a/tests/mcp/process-language.test.ts b/tests/mcp/process-language.test.ts
+index 296e3ff3..947b803c 100644
+--- a/tests/mcp/process-language.test.ts
++++ b/tests/mcp/process-language.test.ts
+@@ -16,13 +16,13 @@ import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
+ import { McpStoreAccess } from "../../apps/mcp/src/store-access.js";
+ import { supervisedRestartStatus } from "../../apps/mcp/src/supervision.js";
+ import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+-import { writeDisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
++import { writeDisplayLanguage } from "../../scripts/entry/display-language.mjs";
+ import {
+   exitUnlessSupportedNode,
+   gateHookEntry,
+   hookResponseForUnsupportedNode,
+   unsupportedNodeMessage,
+-} from "../../plugins/work-intelligence/scripts/node-range.mjs";
++} from "../../scripts/entry/node-range.mjs";
+ 
+ // The server process keeps the language it first read, so this file records English before anything asks.
+ writeDisplayLanguage("en-US");
+@@ -122,7 +122,7 @@ describe("the gate's language", () => {
+   const config = mkdtempSync(join(tmpdir(), "wi-gate-text-"));
+   afterAll(() => rmSync(config, { recursive: true, force: true }));
+   afterEach(() => vi.restoreAllMocks());
+-  const gate = fileURLToPath(new URL("../../plugins/work-intelligence/scripts/node-range.mjs", import.meta.url));
++  const gate = fileURLToPath(new URL("../../scripts/entry/node-range.mjs", import.meta.url));
+ 
+   it("is the recorded one in a fresh process", () => {
+     writeFileSync(join(config, "display-language.json"), '{"language":"en-US"}\n');
+diff --git a/tests/mcp/reminder-language.test.ts b/tests/mcp/reminder-language.test.ts
+index ef4c6a89..b7b3db51 100644
+--- a/tests/mcp/reminder-language.test.ts
++++ b/tests/mcp/reminder-language.test.ts
+@@ -8,7 +8,7 @@ import {
+   missingStartedAtReason,
+   reminderWithStart,
+ } from "../../apps/mcp/src/finalize-reminder-core.js";
+-import { writeDisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
++import { writeDisplayLanguage } from "../../scripts/entry/display-language.mjs";
+ import { hookSandbox } from "../helpers/hook-sandbox.js";
+ import { commands } from "../helpers/process-limit.js";
+ 
+diff --git a/tests/mcp/report-language.test.ts b/tests/mcp/report-language.test.ts
+index f5d37752..690293d4 100644
+--- a/tests/mcp/report-language.test.ts
++++ b/tests/mcp/report-language.test.ts
+@@ -6,7 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+ import { afterEach, describe, expect, it } from "vitest";
+ import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
+ import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+-import { processLanguage, writeDisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
++import { processLanguage, writeDisplayLanguage } from "../../scripts/entry/display-language.mjs";
+ 
+ const cleanups: Array<() => Promise<void> | void> = [];
+ 
+diff --git a/tests/scripts/service-runner.test.ts b/tests/scripts/service-runner.test.ts
+index e4ee15f8..a31ea5e1 100644
+--- a/tests/scripts/service-runner.test.ts
++++ b/tests/scripts/service-runner.test.ts
+@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import process from "node:process";
+ import { afterEach, describe, expect, it } from "vitest";
+-import { UNSUPPORTED_NODE_EXIT_CODE } from "../../plugins/work-intelligence/scripts/node-range.mjs";
++import { UNSUPPORTED_NODE_EXIT_CODE } from "../../scripts/entry/node-range.mjs";
+ 
+ const RUNNER = join(__dirname, "..", "..", "scripts", "service-runner.mjs");
+ // Every character here is legal in a file name on all three platforms and split or rewritten by cmd.exe or PowerShell.
+diff --git a/tests/server/agent-setup-language.test.ts b/tests/server/agent-setup-language.test.ts
+index 11d57c0b..5b731cd0 100644
+--- a/tests/server/agent-setup-language.test.ts
++++ b/tests/server/agent-setup-language.test.ts
+@@ -6,7 +6,7 @@ import {
+   runAgentSetupCli,
+   type AgentSetupCliDependencies,
+ } from "../../apps/server/src/agent-setup.js";
+-import { processLanguage, writeDisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
++import { processLanguage, writeDisplayLanguage } from "../../scripts/entry/display-language.mjs";
+ import { createFixture, removeFixtures } from "../agent-setup/fixture.js";
+ 
+ const HAN = /\p{Script=Han}/u;
+diff --git a/tests/server/cli-language-scenarios.ts b/tests/server/cli-language-scenarios.ts
+index 88f34ab6..a57a5dcb 100644
+--- a/tests/server/cli-language-scenarios.ts
++++ b/tests/server/cli-language-scenarios.ts
+@@ -18,7 +18,7 @@ import {
+   userServiceNodeProblem,
+ } from "../../apps/server/src/user-service.js";
+ import type { UserServiceStatus } from "../../packages/core/src/index.js";
+-import type { DisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
++import type { DisplayLanguage } from "../../scripts/entry/display-language.mjs";
+ 
+ const temporaryRoots: string[] = [];
+ 
+diff --git a/tests/server/dashboard.test.ts b/tests/server/dashboard.test.ts
+index 1d2766ab..3838b1c1 100644
+--- a/tests/server/dashboard.test.ts
++++ b/tests/server/dashboard.test.ts
+@@ -157,15 +157,12 @@ describe("pnpm dashboard", () => {
+     const home = temporaryDirectory();
+     const checkout = join(home, "old-node");
+     mkdirSync(join(checkout, "scripts"), { recursive: true });
+-    mkdirSync(join(checkout, "plugins/work-intelligence/scripts"), { recursive: true });
++    mkdirSync(join(checkout, "scripts/entry"), { recursive: true });
+     mkdirSync(join(checkout, "apps/server/dist"), { recursive: true });
+     mkdirSync(join(checkout, "apps/web/dist"), { recursive: true });
+     cpSync(dashboardScript, join(checkout, "scripts/dashboard.mjs"));
+     for (const module of ["node-range.mjs", "display-language.mjs", "desktop-integration.mjs"])
+-      cpSync(
+-        join(repositoryRoot, "plugins/work-intelligence/scripts", module),
+-        join(checkout, "plugins/work-intelligence/scripts", module),
+-      );
++      cpSync(join(repositoryRoot, "scripts/entry", module), join(checkout, "scripts/entry", module));
+     writeFileSync(join(checkout, "package.json"), JSON.stringify({ type: "module", engines: { node: ">=999.0.0" } }));
+     writeFileSync(join(checkout, "apps/server/dist/index.js"), "");
+     writeFileSync(join(checkout, "apps/web/dist/index.html"), "");
+diff --git a/tests/server/desktop-child-process.test.ts b/tests/server/desktop-child-process.test.ts
+index e90fdece..d5b69386 100644
+--- a/tests/server/desktop-child-process.test.ts
++++ b/tests/server/desktop-child-process.test.ts
+@@ -10,7 +10,7 @@ import {
+   verifyInstanceProof,
+ } from "../../packages/shared/src/instance-proof.js";
+ import { probeLoopbackPort } from "../../packages/shared/src/loopback-port.js";
+-import { writeDisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
++import { writeDisplayLanguage } from "../../scripts/entry/display-language.mjs";
+ import { BarrierSandbox, freePort, REPOSITORY_ROOT, type Waiter } from "../helpers/old-writer-barrier.js";
+ 
+ const ENTRY = "tests/helpers/desktop-child-entry.ts";
+diff --git a/tests/server/display-language.test.ts b/tests/server/display-language.test.ts
+index 0c583121..d8fddff8 100644
+--- a/tests/server/display-language.test.ts
++++ b/tests/server/display-language.test.ts
+@@ -4,7 +4,7 @@ import { join } from "node:path";
+ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+ import { createApiHandler, type ApiHandlerOptions } from "../../apps/server/src/server.js";
+-import { writeDisplayLanguage } from "../../plugins/work-intelligence/scripts/display-language.mjs";
++import { writeDisplayLanguage } from "../../scripts/entry/display-language.mjs";
+ 
+ // The server reads its allowed origins when it is loaded, and a built web app would leave the list empty.
+ vi.hoisted(() => {
+diff --git a/tests/server/node-entry-shells.test.ts b/tests/server/node-entry-shells.test.ts
+index 7d6b1f04..b58be045 100644
+--- a/tests/server/node-entry-shells.test.ts
++++ b/tests/server/node-entry-shells.test.ts
+@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
+ import { dirname, join } from "node:path";
+ import { transformSync } from "esbuild";
+ import { afterAll, describe, expect, it } from "vitest";
+-import { UNSUPPORTED_NODE_EXIT_CODE } from "../../plugins/work-intelligence/scripts/node-range.mjs";
++import { UNSUPPORTED_NODE_EXIT_CODE } from "../../scripts/entry/node-range.mjs";
+ 
+ const ROOT = new URL("../../", import.meta.url);
+ const read = (path: string): string => readFileSync(new URL(path, ROOT), "utf8");
+-const NODE_RANGE = "plugins/work-intelligence/scripts/node-range.mjs";
++const NODE_RANGE = "scripts/entry/node-range.mjs";
+ /** What the gate imports, so every installed layout carries it too. */
+ const GATE_IMPORTS = ["display-language.mjs", "desktop-integration.mjs"];
+ 
+@@ -78,12 +78,10 @@ function reachesOnlyBuiltIns(file: string, seen = new Set<string>()): string[] {
+   return staticImports(read(file)).flatMap((specifier) => {
+     if (specifier.startsWith("node:")) return [];
+     if (specifier.startsWith(".") && specifier.endsWith(".mjs")) {
+-      // The standalone bin's siblings are copied from the plugin scripts by the build.
++      // The standalone bin's siblings are copied from scripts/entry by the build.
+       const sibling = join(dirname(file), specifier).replaceAll("\\", "/");
+       return reachesOnlyBuiltIns(
+-        existsSync(new URL(sibling, ROOT))
+-          ? sibling
+-          : `plugins/work-intelligence/scripts/${specifier.replace(/^\.\//, "")}`,
++        existsSync(new URL(sibling, ROOT)) ? sibling : `scripts/entry/${specifier.replace(/^\.\//, "")}`,
+         seen,
+       );
+     }
+@@ -168,13 +166,10 @@ describe("a shell on a Node.js without node:sqlite", () => {
+     const name = file.split("/").pop()?.replace(/\.ts$/, ".js") ?? "";
+     const source = read(file);
+     mkdirSync(join(root, "apps/app/dist"), { recursive: true });
+-    mkdirSync(join(root, "plugins/work-intelligence/scripts"), { recursive: true });
++    mkdirSync(join(root, "scripts/entry"), { recursive: true });
+     cpSync(new URL(NODE_RANGE, ROOT), join(root, NODE_RANGE));
+     for (const module of GATE_IMPORTS)
+-      cpSync(
+-        new URL(`plugins/work-intelligence/scripts/${module}`, ROOT),
+-        join(root, `plugins/work-intelligence/scripts/${module}`),
+-      );
++      cpSync(new URL(`scripts/entry/${module}`, ROOT), join(root, `scripts/entry/${module}`));
+     writeFileSync(
+       join(root, "package.json"),
+       JSON.stringify({ type: "module", ...(engines === undefined ? {} : { engines: { node: engines } }) }),
+@@ -249,8 +244,7 @@ describe("a shell on a Node.js without node:sqlite", () => {
+     mkdirSync(join(root, "libexec/apps/server/dist"), { recursive: true });
+     cpSync(new URL("scripts/standalone/work-intelligence.mjs", ROOT), join(root, "bin/work-intelligence.mjs"));
+     cpSync(new URL(NODE_RANGE, ROOT), join(root, "bin/node-range.mjs"));
+-    for (const module of GATE_IMPORTS)
+-      cpSync(new URL(`plugins/work-intelligence/scripts/${module}`, ROOT), join(root, `bin/${module}`));
++    for (const module of GATE_IMPORTS) cpSync(new URL(`scripts/entry/${module}`, ROOT), join(root, `bin/${module}`));
+     writeFileSync(
+       join(root, "package.json"),
+       JSON.stringify({ type: "module", ...(engines === undefined ? {} : { engines: { node: engines } }) }),
+diff --git a/tests/server/node-range.test.ts b/tests/server/node-range.test.ts
+index 4964588e..fdff280c 100644
+--- a/tests/server/node-range.test.ts
++++ b/tests/server/node-range.test.ts
+@@ -8,7 +8,7 @@ import {
+   satisfiesNodeRange,
+   UNSUPPORTED_NODE_EXIT_CODE,
+   unsupportedNodeMessage,
+-} from "../../plugins/work-intelligence/scripts/node-range.mjs";
++} from "../../scripts/entry/node-range.mjs";
+ 
+ const read = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+ const ENGINES_NODE = (JSON.parse(read("package.json")) as { engines: { node: string } }).engines.node;
+@@ -151,7 +151,7 @@ describe("the gate sites use the one evaluator", () => {
+     const code = read("scripts/standalone/node-range.mjs")
+       .replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "")
+       .trim();
+-    expect(code).toBe('export * from "../../plugins/work-intelligence/scripts/node-range.mjs";');
++    expect(code).toBe('export * from "../entry/node-range.mjs";');
+   });
+ 
+   it("the builds copy engines.node beside each bundle, where its shells read it", () => {
+diff --git a/tests/server/plugin-bundle.test.ts b/tests/server/plugin-bundle.test.ts
+index 055a8dba..6e5505d7 100644
+--- a/tests/server/plugin-bundle.test.ts
++++ b/tests/server/plugin-bundle.test.ts
+@@ -228,7 +228,7 @@ describe("pnpm build:plugin", () => {
+       mkdirSync(join(extension, "scripts"));
+       cpSync(join(repositoryRoot, "scripts/mcpb-launch.mjs"), join(extension, "scripts/launch.mjs"));
+       cpSync(
+-        join(repositoryRoot, "plugins/work-intelligence/scripts/desktop-integration.mjs"),
++        join(repositoryRoot, "scripts/entry/desktop-integration.mjs"),
+         join(extension, "scripts/desktop-integration.mjs"),
+       );
+       const start = () =>
+diff --git a/tests/server/plugin.test.ts b/tests/server/plugin.test.ts
+index ba90a722..0daed6a0 100644
+--- a/tests/server/plugin.test.ts
++++ b/tests/server/plugin.test.ts
+@@ -25,10 +25,7 @@ import {
+   CODEX_PRE_TOOL_USE_MATCHER,
+   commandForAgentHook,
+ } from "@work-intelligence/agent-setup";
+-import {
+-  resolveDesktopLauncher,
+-  runDesktopLauncher,
+-} from "../../plugins/work-intelligence/scripts/desktop-integration.mjs";
++import { resolveDesktopLauncher, runDesktopLauncher } from "../../scripts/entry/desktop-integration.mjs";
+ import { claudePluginEnabled, codexPluginEnabled, collectDoctorFindings } from "../../apps/server/src/doctor-core.js";
+ import type { UserServiceStatus } from "../../packages/core/src/index.js";
+ 
+diff --git a/tests/shared/display-language.test.ts b/tests/shared/display-language.test.ts
+index 4265c23e..ca003856 100644
+--- a/tests/shared/display-language.test.ts
++++ b/tests/shared/display-language.test.ts
+@@ -2,11 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, s
+ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import { afterEach, beforeEach, describe, expect, it } from "vitest";
+-import {
+-  isDisplayLanguage,
+-  readDisplayLanguage,
+-  writeDisplayLanguage,
+-} from "../../plugins/work-intelligence/scripts/display-language.mjs";
++import { isDisplayLanguage, readDisplayLanguage, writeDisplayLanguage } from "../../scripts/entry/display-language.mjs";
+ import { execBounded } from "../helpers/bounded-process.js";
+ import { commands } from "../helpers/process-limit.js";
+ 
+@@ -63,7 +59,7 @@ describe("reading the display language", () => {
+   // In a process of its own, under a time limit: a blocking open of a FIFO would hang the test's own thread.
+   it.skipIf(!posix)("answers at once for a FIFO in the file's place", commands(2), () => {
+     execBounded("mkfifo", [file]);
+-    const module = new URL("../../plugins/work-intelligence/scripts/display-language.mjs", import.meta.url).href;
++    const module = new URL("../../scripts/entry/display-language.mjs", import.meta.url).href;
+     const code = `import { readDisplayLanguage } from ${JSON.stringify(module)}; console.log(String(readDisplayLanguage()));`;
+     const output = execBounded(process.execPath, ["--input-type=module", "-e", code], {
+       env: { ...process.env, ...environment },
+@@ -106,7 +102,7 @@ describe("writing the display language", () => {
+ });
+ 
+ describe("the language of a process without a request", () => {
+-  const module = new URL("../../plugins/work-intelligence/scripts/display-language.mjs", import.meta.url).href;
++  const module = new URL("../../scripts/entry/display-language.mjs", import.meta.url).href;
+   const code = `import { processLanguage, systemLanguage } from ${JSON.stringify(module)}; console.log(systemLanguage(), processLanguage());`;
+   // Intl reads the locale when the process starts, so each one is a process of its own.
+   const read = (LANG: string): string =>
+diff --git a/tests/shared/mcp-runtime-finalizer.test.mjs b/tests/shared/mcp-runtime-finalizer.test.mjs
+index 8a3e1d1d..3162f7b2 100644
+--- a/tests/shared/mcp-runtime-finalizer.test.mjs
++++ b/tests/shared/mcp-runtime-finalizer.test.mjs
+@@ -40,13 +40,10 @@ function createFixture() {
+     );
+   }
+   writeFileSync(join(root, "packages/shared/dist/mcp-runtime.js"), 'export const runtime = "shared-mcp-runtime";\n');
+-  mkdirSync(join(root, "plugins/work-intelligence/scripts"), { recursive: true });
+-  writeFileSync(
+-    join(root, "plugins/work-intelligence/scripts/node-range.mjs"),
+-    'export const runtime = "node-range";\n',
+-  );
++  mkdirSync(join(root, "scripts/entry"), { recursive: true });
++  writeFileSync(join(root, "scripts/entry/node-range.mjs"), 'export const runtime = "node-range";\n');
+   for (const module of ["display-language.mjs", "desktop-integration.mjs"])
+-    writeFileSync(join(root, "plugins/work-intelligence/scripts", module), "export const fixture = true;\n");
++    writeFileSync(join(root, "scripts/entry", module), "export const fixture = true;\n");
+   mkdirSync(join(root, "apps/mcp/dist"), { recursive: true });
+   writeFileSync(join(root, "apps/mcp/dist/build-compatibility.js"), "export const fixture = true;\n");
+   return root;
+diff --git a/tests/shared/mcp-runtime.test.ts b/tests/shared/mcp-runtime.test.ts
+index 30872076..867f8d38 100644
+--- a/tests/shared/mcp-runtime.test.ts
++++ b/tests/shared/mcp-runtime.test.ts
+@@ -174,10 +174,7 @@ describe("MCP runtime build identity and process leases", () => {
+     });
+ 
+     // Storage imports the Node.js version comparison from the checkout's scripts, outside every dist directory.
+-    writeFileSync(
+-      join(root, "plugins/work-intelligence/scripts/node-range.mjs"),
+-      'export const runtime = "node-range-b";\n',
+-    );
++    writeFileSync(join(root, "scripts/entry/node-range.mjs"), 'export const runtime = "node-range-b";\n');
+     const afterNodeRangeUpdate = finalizeFixtureBuild(root);
+     expect(afterNodeRangeUpdate.distHash).not.toBe(afterDependencyUpdate.distHash);
+     expect(getMcpRestartStatus(root, afterDependencyUpdate)).toMatchObject({ updateAvailable: true });
