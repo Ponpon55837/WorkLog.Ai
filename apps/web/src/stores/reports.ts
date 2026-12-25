@@ -171,7 +171,7 @@ export const useReportsStore = defineStore("reports", () => {
     key: () => [...queryKeys.reports.report, reportRequest()],
     enabled: reportsActive,
     placeholderData: samePeriodReport,
-    query: ({ signal }) => useApi().client.getReport(reportRequest(), signal),
+    query: ({ signal }) => useApi().client.getReport({ ...reportRequest(), knowledgeCounts: true }, signal),
   });
   const baseReport = computed<WorkReport | null>(() => {
     if (reportBlocked.value) return null;
