@@ -27,7 +27,7 @@ const emit = defineEmits<{
 const timeline = computed(() => threadTimeline(props.rows, props.folds, props.atLeast));
 
 /** The texts of what a member still owes, when the loaded part of the list holds all of them; else how many. */
-function owedText(member: ThreadMember, kind: "decision" | "outstanding", count: number): string {
+function owedText(member: ThreadMember, kind: "decision" | "outstanding" | "gap", count: number): string {
   const texts = props.owed.filter((item) => item.sessionId === member.sessionId && item.kind === kind);
   return texts.length === count
     ? texts.map((item) => item.text).join(t("common.listSeparator"))
@@ -59,9 +59,11 @@ function notes(member: ThreadMember): Note[] {
     const text = owedText(member, "outstanding", member.openItemCount);
     found.push({ label: t("threads.notDone"), text, tone: "attention" });
   }
-  const gaps = props.owed.filter((item) => item.sessionId === member.sessionId && item.kind === "gap");
-  if (gaps.length > 0) {
-    const text = gaps.map((item) => item.text).join(t("common.listSeparator"));
+  // The server counts the gaps only when the first page cannot hold them all.
+  const gapCount =
+    member.gapCount ?? props.owed.filter((item) => item.sessionId === member.sessionId && item.kind === "gap").length;
+  if (gapCount > 0) {
+    const text = owedText(member, "gap", gapCount);
     found.push({ label: t("threads.notVerified"), text, tone: "attention" });
   }
   if (member.knowledgeCount > 0) {
