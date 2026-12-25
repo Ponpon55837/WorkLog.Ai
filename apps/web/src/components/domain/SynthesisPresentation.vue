@@ -31,7 +31,6 @@ import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiLabel from "../ui/UiLabel.vue";
-import ReportCopyButton from "./ReportCopyButton.vue";
 import ReportBlockEditor from "./ReportBlockEditor.vue";
 import SynthesisBlock from "./SynthesisBlock.vue";
 import { t } from "../../i18n";
@@ -185,7 +184,6 @@ onBeforeUnmount(() => presentation.setSummary(""));
       </template>
     </UiFlash>
     <div v-if="data" ref="controls" class="synthesis-presentation__controls">
-      <ReportCopyButton size="sm" :summary-id="summary.id" :revision="data.revision" :disabled="saving" />
       <UiLabel>{{ t("presentation.revision", { revision: data.revision }) }}</UiLabel>
       <UiButton v-if="modified" size="sm" :disabled="saving" @click="reset">{{ t("presentation.reset") }}</UiButton>
     </div>

@@ -51,7 +51,6 @@ vi.mock("../../../apps/web/src/components/ui/UiIconButton.vue", () => uiStub("ic
 vi.mock("../../../apps/web/src/components/ui/UiLabel.vue", () => uiStub("label"));
 vi.mock("../../../apps/web/src/components/ui/UiSkeleton.vue", () => uiStub("skeleton"));
 vi.mock("../../../apps/web/src/components/domain/ReportBlockEditor.vue", () => uiStub("editor"));
-vi.mock("../../../apps/web/src/components/domain/ReportCopyButton.vue", () => uiStub("copy"));
 
 type HostNode = {
   type: string;

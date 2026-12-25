@@ -9,7 +9,7 @@ import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiGroupLabel from "../ui/UiGroupLabel.vue";
-import UiSplitLayout from "../ui/UiSplitLayout.vue";
+import UiStack from "../ui/UiStack.vue";
 import VirtualList from "../VirtualList.vue";
 import { formatDate } from "../../utils/format";
 import { partiallyVerifiedSessions } from "../../utils/session-list-links";
@@ -19,7 +19,7 @@ type SpanningListRow =
   | { kind: "group"; key: string; title: string }
   | { kind: "session"; key: string; sessionId: string; title: string; meta: string };
 
-const { report } = defineProps<{ report: WorkReport }>();
+const { report, scope } = defineProps<{ report: WorkReport; scope: string }>();
 const emit = defineEmits<{
   open: [session: WorkSessionRecord, list: readonly WorkSessionRecord[]];
   "open-report-session": [sessionId: string | undefined];
@@ -106,67 +106,66 @@ function openCompletedSession(session: WorkSessionRecord): void {
 </script>
 
 <template>
-  <UiSplitLayout id="report-panel-work" role="tabpanel" aria-labelledby="report-tab-work">
-    <template #main>
-      <UiBox sticky-header>
-        <template #header><UiBoxTitle :title="t('reports.mainOutcomes')" :count="report.totals.sessions" /></template>
-        <UiEmptyState
-          v-if="report.completedWork.length === 0"
-          compact
-          :icon="PhCheckCircle"
-          :title="t('reports.noWorkCompletedInThis')"
-        />
-        <VirtualList
-          v-else
-          :items="report.completedWork"
-          :item-key="(item) => item.id"
-          :enabled="true"
-          fit-viewport
-          fit-viewport-to-panel
-          :estimate-item-height="112"
-          :label="t('reports.reportOutcomesList')"
-        >
-          <template #default="{ item: session }">
-            <SessionRow :session="session" @open="openCompletedSession" />
-          </template>
-        </VirtualList>
-      </UiBox>
-    </template>
-    <template #aside>
-      <UiBox padded>
-        <template #header><UiBoxTitle :title="t('reports.verificationStatus')" /></template>
-        <VerificationBreakdown :counts="verificationCounts" :partial-list="partiallyVerifiedSessions(report)" />
-        <p class="reports__note">
-          {{ t("reports.notReportedMeansThereIs") }}
-        </p>
-      </UiBox>
-      <UiBox v-if="spanningCount > 0" data-testid="report-spanning">
-        <template #header><UiBoxTitle :title="t('reports.crossPeriodWork')" :count="spanningCount" /></template>
-        <VirtualList
-          :items="spanningRows"
-          :enabled="true"
-          fit-viewport
-          fit-viewport-to-panel
-          :estimate-item-height="64"
-          :label="t('reports.crossPeriodWorkList')"
-        >
-          <template #default="{ item }">
-            <UiGroupLabel v-if="item.kind === 'group'">{{ item.title }}</UiGroupLabel>
-            <UiBoxRow
-              v-else
-              clickable
-              :title="item.title"
-              :meta="item.meta"
-              @select="emit('open-report-session', item.sessionId)"
-            />
-          </template>
-        </VirtualList>
-        <p class="reports__spanning-note">
-          {{ t("reports.numbersCountOnlySessionsCompleted") }}
-        </p>
-      </UiBox>
-    </template>
-  </UiSplitLayout>
+  <UiStack id="report-panel-work" tag="section" role="tabpanel" aria-labelledby="report-tab-work">
+    <UiBox padded>
+      <template #header><UiBoxTitle :title="t('reports.verificationStatus')" /></template>
+      <VerificationBreakdown :counts="verificationCounts" :partial-list="partiallyVerifiedSessions(report)" />
+      <p class="reports__note">
+        {{ t("reports.notReportedMeansThereIs") }}
+      </p>
+    </UiBox>
+    <UiBox sticky-header>
+      <template #header><UiBoxTitle :title="t('reports.mainOutcomes')" :count="report.totals.sessions" /></template>
+      <UiEmptyState
+        v-if="report.completedWork.length === 0"
+        compact
+        :icon="PhCheckCircle"
+        :title="t('reports.noWorkCompletedInThis')"
+      />
+      <VirtualList
+        v-else
+        :items="report.completedWork"
+        :reset-key="scope"
+        :item-key="(item) => item.id"
+        :enabled="true"
+        fit-viewport
+        fit-viewport-to-panel
+        :estimate-item-height="112"
+        :label="t('reports.reportOutcomesList')"
+      >
+        <template #default="{ item: session }">
+          <SessionRow :session="session" @open="openCompletedSession" />
+        </template>
+      </VirtualList>
+    </UiBox>
+    <UiBox v-if="spanningCount > 0" data-testid="report-spanning">
+      <template #header><UiBoxTitle :title="t('reports.crossPeriodWork')" :count="spanningCount" /></template>
+      <VirtualList
+        :items="spanningRows"
+        :item-key="(item) => item.key"
+        :reset-key="scope"
+        :enabled="true"
+        fit-viewport
+        fit-viewport-to-panel
+        :estimate-item-height="64"
+        :label="t('reports.crossPeriodWorkList')"
+      >
+        <template #default="{ item }">
+          <UiGroupLabel v-if="item.kind === 'group'">{{ item.title }}</UiGroupLabel>
+          <UiBoxRow
+            v-else
+            clickable
+            :title="item.title"
+            :meta="item.meta"
+            @select="emit('open-report-session', item.sessionId)"
+          />
+        </template>
+      </VirtualList>
+      <p class="reports__spanning-note">
+        {{ t("reports.numbersCountOnlySessionsCompleted") }}
+      </p>
+    </UiBox>
+  </UiStack>
 </template>
 
 <style scoped>

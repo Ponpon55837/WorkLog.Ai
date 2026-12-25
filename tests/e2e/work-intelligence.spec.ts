@@ -267,6 +267,11 @@ async function expectPaginationVisibleWithinViewport(page: Page, sizeLabel: stri
   await expect(selector).toBeVisible();
   // A list that flows with the page (phone) puts its footer below the fold.
   await selector.scrollIntoViewIfNeeded();
+  // Design change: a report scrolls inside its reading column, and on a phone its footer wraps to a second row,
+  // so the whole footer is brought into view, not only the select in its first row.
+  if (page.viewportSize()!.width < 640) {
+    await selector.evaluate((element) => element.closest(".ui-box__footer")?.scrollIntoView({ block: "nearest" }));
+  }
   const bounds = await selector.evaluate((element) => {
     const footer = element.closest<HTMLElement>(".ui-box__footer, .workbench__foot");
     const main = element.closest<HTMLElement>("main");
@@ -1871,7 +1876,8 @@ test.describe("Work Intelligence browser regression", () => {
     await periods.getByRole("radio", { name: tt("common.week") }).click();
     await expect(breakdown).toContainText(tt("reports.byDay"));
 
-    await synthesis.getByRole("button", { name: tt("reports.regenerateSynthesis"), exact: true }).click();
+    // Design change: asking for a new synthesis is a report action in the toolbar above the reader.
+    await page.getByRole("button", { name: tt("reports.regenerateSynthesis"), exact: true }).click();
     await expect(synthesis).toContainText(tt("common.pending"));
     await expect(synthesis.getByRole("button", { name: tt("reports.cancelThisCleanup") })).toBeVisible();
     await expect(synthesis.getByRole("button", { name: tt("common.copyAgentInstruction") })).toBeVisible();
@@ -1917,7 +1923,13 @@ test.describe("Work Intelligence browser regression", () => {
     for (const width of [1440, 960, 375]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/reports");
-      await expect(page.getByTestId("report-breakdown")).toBeVisible();
+      // Design change: below 768px the chapters and the chapter being read are one column each.
+      const inOverview = async (check: () => Promise<void>) => {
+        if (width < 768) await page.getByRole("tab", { name: new RegExp(`^${tt("common.overview")}`) }).click();
+        await check();
+        if (width < 768) await page.getByRole("button", { name: tt("reports.backToChapters"), exact: true }).click();
+      };
+      await inOverview(() => expect(page.getByTestId("report-breakdown")).toBeVisible());
       const periodControl = page.getByTestId("report-period-date-control");
       const controlBounds = () =>
         periodControl.evaluate((element) => {
@@ -1954,18 +1966,20 @@ test.describe("Work Intelligence browser regression", () => {
       await expect(page).toHaveURL(
         /period=custom.*from=\d{4}-\d{2}-\d{2}.*to=\d{4}-\d{2}-\d{2}|period=custom.*to=.*from=/,
       );
-      await expect(
-        page.getByText(ttPattern("reports.periodSummary", { value: tt("common.customRange") })),
-      ).toBeVisible();
-      await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
-      await expect(page.getByText(tt("reports.chooseTheStartAndEnd"), { exact: true })).toHaveCount(0);
+      await inOverview(async () => {
+        await expect(
+          page.getByText(ttPattern("reports.periodSummary", { value: tt("common.customRange") })),
+        ).toBeVisible();
+        await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
+        await expect(page.getByText(tt("reports.chooseTheStartAndEnd"), { exact: true })).toHaveCount(0);
+      });
       expect(await controlBounds()).toEqual(defaultBounds);
 
       await periodControl.getByRole("button").click();
       const picker = page.getByRole("dialog", { name: tt("ui.chooseDateRange") });
       await expect(picker.getByRole("button", { name: tt("ui.anyDate"), exact: true })).toHaveCount(0);
       await picker.getByRole("button", { name: tt("ui.last7Days"), exact: true }).click();
-      await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
+      await inOverview(() => expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay")));
       expect(await controlBounds()).toEqual(defaultBounds);
 
       await periodControl.getByRole("button").click();
@@ -1974,16 +1988,19 @@ test.describe("Work Intelligence browser regression", () => {
       await expect(picker).toContainText(ttPattern("ui.startsChooseAnEndDate"));
       await calendarDays.nth(12).click();
       await expect(picker).toHaveCount(0);
-      await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
-      await expect(page.getByText(tt("reports.chooseTheStartAndEnd"), { exact: true })).toHaveCount(0);
+      await inOverview(async () => {
+        await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
+        await expect(page.getByText(tt("reports.chooseTheStartAndEnd"), { exact: true })).toHaveCount(0);
+      });
       expect(await controlBounds()).toEqual(defaultBounds);
     }
 
+    await page.getByRole("tab", { name: new RegExp(`^${tt("common.overview")}`) }).click();
     await expect(
       page.getByTestId("report-synthesis").getByRole("button", { name: tt("reports.askAgentToSynthesizeThis") }),
     ).toBeEnabled();
 
-    await page.goto(`/reports?period=custom&from=${reportDate}&to=${reportDate}`);
+    await page.goto(`/reports/overview?period=custom&from=${reportDate}&to=${reportDate}`);
     await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
     await expect(
       page.getByText(
@@ -1991,11 +2008,11 @@ test.describe("Work Intelligence browser regression", () => {
       ),
     ).toBeVisible();
 
-    await page.goto("/reports?period=custom");
+    await page.goto("/reports/overview?period=custom");
     await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
     await expect(page).toHaveURL(/period=custom.*from=\d{4}-\d{2}-\d{2}.*to=\d{4}-\d{2}-\d{2}/);
 
-    await page.goto(`/reports?period=custom&from=${reportDate}`);
+    await page.goto(`/reports/overview?period=custom&from=${reportDate}`);
     await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
     await expect(page).toHaveURL(/period=custom.*from=\d{4}-\d{2}-\d{2}.*to=\d{4}-\d{2}-\d{2}/);
   });
@@ -4483,6 +4500,12 @@ test.describe("Work Intelligence browser regression", () => {
       await expectBoundedVirtualList(page, tt("projects.metadataBackfillList"));
       await expectNoHorizontalOverflow(page);
 
+      // Design change: below 768px the chapters are a column of their own, left by going back.
+      const openChapter = async (name: string) => {
+        if (width < 768) await page.getByRole("button", { name: tt("reports.backToChapters"), exact: true }).click();
+        await page.getByRole("tab", { name }).click();
+      };
+
       await page.goto("/reports/work?period=week");
       const completedWorkList = await expectBoundedVirtualList(page, tt("reports.reportOutcomesList"));
       if (expectPanelFill) {
@@ -4496,14 +4519,14 @@ test.describe("Work Intelligence browser regression", () => {
       }
       await expectNoHorizontalOverflow(page);
 
-      await page.getByRole("tab", { name: tt("labels.trend") }).click();
+      await openChapter(tt("labels.trend"));
       const reportProjectsList = await expectBoundedVirtualList(page, tt("reports.reportProjectDistributionList"));
       if (expectPanelFill) {
         await expectPanelToFillViewport(reportProjectsList);
       }
       await expectNoHorizontalOverflow(page);
 
-      await page.getByRole("tab", { name: tt("labels.risks") }).click();
+      await openChapter(tt("labels.risks"));
       const reportRiskList = page.getByRole("list", { name: tt("reports.reportRisksList") });
       await expect(reportRiskList).toBeVisible();
       const reportDecisionList = await expectBoundedVirtualList(page, tt("reports.reportDecisionsList"));
@@ -4513,7 +4536,7 @@ test.describe("Work Intelligence browser regression", () => {
       }
       await expectNoHorizontalOverflow(page);
 
-      await page.getByRole("tab", { name: tt("labels.rawRecords") }).click();
+      await openChapter(tt("labels.rawRecords"));
       const reportSessionList = await expectBoundedVirtualList(page, tt("reports.rawReportRecordsList"));
       if (expectPanelFill) {
         await expectPanelToFillViewport(reportSessionList);
@@ -4523,7 +4546,7 @@ test.describe("Work Intelligence browser regression", () => {
       await expectUserScrollsListInternally(page, tt("reports.rawReportRecordsList"));
       await expectNoHorizontalOverflow(page);
 
-      await page.getByRole("tab", { name: tt("labels.evidence") }).click();
+      await openChapter(tt("labels.evidence"));
       const reportEvidenceList = await expectBoundedVirtualList(page, tt("reports.reportEvidenceList"));
       if (expectPanelFill) {
         await expectPanelToFillViewport(reportEvidenceList);
