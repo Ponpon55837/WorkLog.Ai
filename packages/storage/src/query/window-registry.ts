@@ -80,6 +80,18 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
       "Two scans, one for Knowledge and one for candidates, each binding LIMIT + 1; a cut sets `completeness` partial on the submit result, its replay and the Agent review context (#551).",
   },
   {
+    id: "voidImpact.reports",
+    file: "packages/storage/src/void-impact.ts",
+    constant: "VOID_IMPACT_ROW_BYTES_BUDGET",
+    limit: 104_857_600,
+    also: [{ constant: "VOID_IMPACT_SOURCE_BUDGET", limit: 40_000 }],
+    signal: "completeness",
+    resumable: false,
+    removedIn: "kept",
+    reason:
+      "The preview before a Session void reads every report of the project; past either budget it answers a lower bound with `work_budget` (#571). It never blocks the void.",
+  },
+  {
     id: "relatedWork.postings",
     file: "packages/storage/src/related-work-service.ts",
     constant: "POSTING_LIMIT",

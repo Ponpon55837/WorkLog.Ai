@@ -6,9 +6,11 @@ import UiDialog from "../ui/UiDialog.vue";
 import UiField from "../ui/UiField.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiTextarea from "../ui/UiTextarea.vue";
+import SessionVoidImpact from "./SessionVoidImpact.vue";
 import { t } from "../../i18n";
 
-const { voidTarget, voidReason, voidSaving, voidError, closeVoidDialog, submitVoid } = useRecordVoid();
+const { voidTarget, voidReason, voidSaving, voidError, impact, impactFailed, closeVoidDialog, submitVoid } =
+  useRecordVoid();
 
 const copy = {
   session: {
@@ -42,6 +44,12 @@ const current = computed(() => copy[voidTarget.value?.type ?? "session"]);
     <form id="record-void-form" class="record-void" @submit.prevent="submitVoid">
       <UiFlash v-if="voidError" tone="danger">{{ voidError }}</UiFlash>
       <p class="record-void__effect">{{ current.effect }}</p>
+      <SessionVoidImpact
+        v-if="voidTarget?.type === 'session'"
+        :impact="impact"
+        :failed="impactFailed"
+        @navigate="closeVoidDialog"
+      />
       <UiField :label="t('session.reasonLabel')" :hint="t('session.eGRecordedByMistake')"
         ><UiTextarea v-model="voidReason" :rows="3" :maxlength="1000" required autofocus
       /></UiField>
