@@ -43,6 +43,15 @@ function unwrapSchema(schema: z.ZodType): z.ZodType {
   }
 }
 
+/** Whether `schema` is an object, or a union with an object, that has `key`: where a caller sent it one level too high. */
+export function objectHoldsKey(schema: z.ZodType, key: string): boolean {
+  const base = unwrapSchema(schema);
+  if (base instanceof z.ZodUnion || base instanceof z.ZodDiscriminatedUnion) {
+    return base.options.some((option) => objectHoldsKey(publicSchema(option), key));
+  }
+  return base instanceof z.ZodObject && Object.hasOwn(base.shape, key);
+}
+
 function acceptsShape(schema: z.ZodType, value: unknown): boolean {
   const base = unwrapSchema(schema);
   if (base instanceof z.ZodUnion || base instanceof z.ZodDiscriminatedUnion) {

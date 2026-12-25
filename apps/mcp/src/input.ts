@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   namedUnrecognizedKeys,
+  objectHoldsKey,
   projectScopeValueSchemas,
   safeParseStrict,
   type UnrecognizedKeys,
@@ -25,10 +26,19 @@ const PENDING_PROJECT = "-";
 
 type ProjectKey = keyof typeof projectScopeValueSchemas;
 
+/** Operations that change one finalized Session: a key sent to one is often meant for another. */
+const SESSION_UPDATE_PREFIX = "work_update_session_";
+
+/** What the key hints read of an operation: its name and the keys it declares. */
+export interface OperationShape {
+  name: string;
+  inputShape: z.ZodObject["shape"];
+}
+
 /** Keys that agents tend to send in place of the one an operation uses; the first accepted candidate is named. */
 const CONFUSED_KEY_CANDIDATES: Readonly<Record<string, readonly string[]>> = {
   projectId: ["projectRoot"],
-  sessionId: ["projectRoot"],
+  sessionId: ["linkedSessionIds", "projectRoot"],
   q: ["task"],
   query: ["task"],
   id: ["itemId", "requestId", "knowledgeId", "sessionId", "evidenceId", "pageId"],
@@ -40,21 +50,54 @@ const CONFUSED_KEY_CANDIDATES: Readonly<Record<string, readonly string[]>> = {
   sessionPage: ["cursor"],
   evidencePage: ["cursor"],
   maxSessions: ["limit"],
+  task: ["q"],
+  path: ["paths"],
 };
+
+/** A candidate that, where it is accepted, is the only one named: the others it shares a key with do not take its value. */
+const SOLE_CANDIDATE = "linkedSessionIds";
 
 /** How to fill a key named in a hint, when its value comes from an earlier answer. */
 const CANDIDATE_SOURCE: Readonly<Record<string, string>> = {
   cursor: "the previous page's `completeness.nextCursor`; read again until there is none",
+  linkedSessionIds: "to read one Session use work_get_session",
 };
 
-function confusedKeyHints(keys: readonly string[], accepted: readonly string[]): string[] {
+/**
+ * Where a key this operation does not declare does go, looked up in the schemas: inside one of its own object fields,
+ * else to another Session update.
+ */
+export function placeOfKey(key: string, own: OperationShape, operations: Iterable<OperationShape>): string | undefined {
+  const fields = Object.entries(own.inputShape).filter(([, field]) => objectHoldsKey(field as z.ZodType, key));
+  if (fields.length > 0) {
+    const paths = fields.map(([name]) => `\`${name}.${key}\``).join(" or ");
+    return `\`${key}\` is not a key here: use ${paths}.`;
+  }
+  if (!own.name.startsWith(SESSION_UPDATE_PREFIX)) return undefined;
+  const others = [...operations]
+    .filter(
+      ({ name, inputShape }) =>
+        name !== own.name && name.startsWith(SESSION_UPDATE_PREFIX) && Object.hasOwn(inputShape, key),
+    )
+    .map(({ name }) => name);
+  return others.length ? `\`${key}\` is not a key here: ${others.join(" or ")} takes it.` : undefined;
+}
+
+function confusedKeyHints(
+  keys: readonly string[],
+  accepted: readonly string[],
+  placeOf: (key: string) => string | undefined,
+): string[] {
   return keys.flatMap((key) => {
+    const place = placeOf(key);
+    if (place !== undefined) return [place];
     const intended = (Object.hasOwn(CONFUSED_KEY_CANDIDATES, key) ? CONFUSED_KEY_CANDIDATES[key] : undefined)?.filter(
       (candidate) => accepted.includes(candidate),
     );
-    return intended?.length
+    const named = intended?.includes(SOLE_CANDIDATE) ? [SOLE_CANDIDATE] : intended;
+    return named?.length
       ? [
-          `\`${key}\` is not a key here: use ${intended
+          `\`${key}\` is not a key here: use ${named
             .map((name) => `\`${name}\`${Object.hasOwn(CANDIDATE_SOURCE, name) ? ` (${CANDIDATE_SOURCE[name]})` : ""}`)
             .join(" or ")}.`,
         ]
@@ -66,7 +109,11 @@ function inputError(message: string): z.ZodError {
   return new z.ZodError([{ code: CUSTOM_ISSUE_CODE, path: [], message }]);
 }
 
-export function parseMcpInput<T extends z.ZodType>(schema: T, input: unknown) {
+export function parseMcpInput<T extends z.ZodType>(
+  schema: T,
+  input: unknown,
+  describe: (finding: UnrecognizedKeys) => string = describeUnknownArguments,
+) {
   let serialized: string;
   try {
     serialized = JSON.stringify(input) ?? "";
@@ -81,7 +128,7 @@ export function parseMcpInput<T extends z.ZodType>(schema: T, input: unknown) {
     };
   }
 
-  return safeParseStrict(schema, input, describeUnknownArguments);
+  return safeParseStrict(schema, input, describe);
 }
 
 function aliasError(path: string, message: string): z.ZodError {
@@ -97,10 +144,12 @@ export function parseReadInput<T extends z.ZodType>(
   schema: T,
   shape: z.ZodObject["shape"],
   input: unknown,
+  describe?: (finding: UnrecognizedKeys) => string,
 ):
   | { success: true; data: z.infer<T>; pending?: { key: ProjectKey; given: Partial<Record<ProjectKey, string>> } }
   | { success: false; error: z.ZodError } {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) return parseMcpInput(schema, input);
+  if (typeof input !== "object" || input === null || Array.isArray(input))
+    return parseMcpInput(schema, input, describe);
   const args: Record<string, unknown> = { ...input };
   let pending: { key: ProjectKey; given: Partial<Record<ProjectKey, string>> } | undefined;
   for (const pair of PARAMETER_ALIASES) {
@@ -121,20 +170,24 @@ export function parseReadInput<T extends z.ZodType>(
     }
     delete args[alias];
   }
-  const parsed = parseMcpInput(schema, args);
+  const parsed = parseMcpInput(schema, args, describe);
   return parsed.success && pending ? { ...parsed, pending } : parsed;
 }
 
 /**
  * The MCP wording of one unknown-key finding. Names and path come from the schema package's one bounded naming
- * function; the hints look at every key (a table decides their text) and the accepted keys come from the schema.
+ * function; the hints look at every key and the accepted keys come from the schema. A hint comes from `placeOf`, which
+ * speaks for the top level only, else from the table of confused keys.
  */
-export function describeUnknownArguments({ path, keys, accepted = [] }: UnrecognizedKeys): string {
+export function describeUnknownArguments(
+  { path, keys, accepted = [] }: UnrecognizedKeys,
+  placeOf: (key: string) => string | undefined = () => undefined,
+): string {
   // A search word sent to a read that takes a task: the hint says which key, so the key list is left out.
   const taskForQuery = accepted.includes("task") && keys.every((key) => key === "q" || key === "query");
   return [
     "Unknown argument(s)" + namedUnrecognizedKeys(path, keys) + ". Unknown keys are rejected, not ignored.",
-    ...confusedKeyHints(keys, accepted),
+    ...confusedKeyHints(keys, accepted, path.length === 0 ? placeOf : () => undefined),
     ...(accepted.length && !taskForQuery ? ["Accepted keys: " + accepted.join(", ") + "."] : []),
   ].join(" ");
 }
