@@ -1379,6 +1379,7 @@ test.describe("Work Intelligence browser regression", () => {
     await firstEditor.getByRole("button", { name: tt("knowledge.viewLatestVersion") }).click();
     await latestHeld;
     await firstEditor.getByRole("button", { name: tt("common.cancel") }).click();
+    await page.getByRole("button", { name: tt("presentation.discardButton"), exact: true }).click();
     await expect(firstEditor).toBeHidden();
 
     await updateFromElsewhere(2, "Quay text v3 from elsewhere.", "Tide text v2 from elsewhere.");

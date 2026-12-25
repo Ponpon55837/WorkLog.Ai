@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { mayDiscard, useDraftBaseline } from "../../composables/useDraftGuard";
 import { useKnowledgeActions } from "../../composables/useKnowledge";
 import { knowledgeKindLabels, knowledgeStatusLabels } from "../../utils/labels";
 import UiButton from "../ui/UiButton.vue";
@@ -24,6 +25,11 @@ const {
   saveKnowledge,
 } = useKnowledgeActions();
 
+const changed = useDraftBaseline(
+  () => knowledgeEditorOpen.value,
+  () => knowledgeEditorForm.value,
+);
+
 const kindOptions = Object.entries(knowledgeKindLabels).map(([value, label]) => ({
   value: value as keyof typeof knowledgeKindLabels,
   label,
@@ -44,6 +50,9 @@ const description = computed(() => {
     value: knowledgeEditor.value?.projectName ?? t("knowledge.trackedProjectFallback"),
   });
 });
+async function requestClose(): Promise<void> {
+  if (!knowledgeEditorSaving.value && (await mayDiscard(changed()))) closeKnowledgeEditor();
+}
 </script>
 
 <template>
@@ -53,7 +62,7 @@ const description = computed(() => {
     :description="description"
     size="lg"
     :busy="knowledgeEditorSaving"
-    @close="closeKnowledgeEditor"
+    @close="requestClose"
   >
     <form id="knowledge-editor-form" class="knowledge-editor" @submit.prevent="saveKnowledge">
       <UiFlash v-if="knowledgeEditorError" tone="danger">{{ knowledgeEditorError }}</UiFlash>
@@ -94,7 +103,7 @@ const description = computed(() => {
       /></UiField>
     </form>
     <template #footer>
-      <UiButton :disabled="knowledgeEditorSaving" @click="closeKnowledgeEditor">{{ t("common.cancel") }}</UiButton>
+      <UiButton :disabled="knowledgeEditorSaving" @click="requestClose">{{ t("common.cancel") }}</UiButton>
       <UiButton variant="primary" type="submit" form="knowledge-editor-form" :loading="knowledgeEditorSaving">
         {{
           knowledgeEditorCreating
