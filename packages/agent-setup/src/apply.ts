@@ -10,6 +10,7 @@ import {
   ABSENT_FINGERPRINT,
   FingerprintMismatchError,
   UnsafeReadError,
+  comparablePath,
   ensureDirectory,
   fingerprintOf,
   readCurrent,
@@ -26,8 +27,16 @@ import {
 } from "./journal.js";
 import { MANIFEST_FILENAME } from "./constants.js";
 import { undoOwnedEntries } from "./entry-undo.js";
-import { parseManifest, recordedClaudeMcpPath } from "./manifest.js";
-import { knownTargetPaths, targetPath, type AgentSetupLocation } from "./paths.js";
+import {
+  manifestPath,
+  movedAgents,
+  operationLocations,
+  parseManifest,
+  recordBytes,
+  recordLocation,
+  type AgentLocations,
+} from "./manifest.js";
+import { knownTargetPaths, normalizePlanOptions, targetPath } from "./paths.js";
 import { SETUP_TEXT } from "./setup-text.js";
 import type { AgentSetupFileMutation, AgentSetupPlan } from "./types.js";
 
@@ -49,6 +58,7 @@ export type AgentSetupErrorCode =
   | "verify-mismatch"
   | "journal-corrupt-moved"
   | "journal-paths-invalid"
+  | "location-moved"
   | "journal-unreadable";
 
 export interface AgentSetupItemResult {
@@ -85,7 +95,10 @@ export interface AgentSetupRecoveryResult {
   corruptJournalPath?: string;
 }
 
-export type AgentSetupRecoveryLocation = AgentSetupLocation;
+/** Recovery and undo read every other folder from the records, never from the environment. */
+export interface AgentSetupRecoveryLocation {
+  homeDirectory: string;
+}
 
 export interface AgentSetupUndoResult {
   status: "nothing-to-undo" | "undone" | "needs-manual-repair" | "refused";
@@ -155,6 +168,7 @@ function loadFromBackup(item: AgentSetupJournalItem): Buffer | null {
 // Stops at the first item someone else changed: restoring older items around their edit could leave the configs inconsistent.
 function compensate(
   entries: CompensationEntry[],
+  recordAfter: Buffer | null,
   afterRestore?: AgentSetupUndoOptions["afterRestore"],
 ): CompensationReport {
   const statuses = entries.map((): AgentSetupCompensationStatus => "none");
@@ -177,7 +191,7 @@ function compensate(
           statuses[otherIndex] === "unchanged",
       );
       try {
-        statuses[index] = restoreManifest(entry, entries, statuses, configsDone);
+        statuses[index] = restoreManifest(entry, entries, statuses, configsDone, recordAfter);
       } catch (error) {
         statuses[index] = error instanceof FingerprintMismatchError ? "manual-repair" : "failed";
         if (!(error instanceof FingerprintMismatchError)) errors.push(error);
@@ -200,6 +214,7 @@ function compensate(
           item,
           entry.loadBefore,
           manifestEntry ? { path: manifestEntry.item.path, loadBefore: manifestEntry.loadBefore } : undefined,
+          recordAfter,
         );
         if (outcome === "restored") {
           statuses[index] = "restored";
@@ -243,12 +258,14 @@ function restoreManifest(
   entries: readonly CompensationEntry[],
   statuses: readonly AgentSetupCompensationStatus[],
   configsDone: boolean,
+  recordAfter: Buffer | null,
 ): AgentSetupCompensationStatus {
   const { item } = entry;
   const currentBytes = readCurrent(item.path);
   const current = fingerprintOf(currentBytes);
   if (current === item.beforeFingerprint) return "unchanged";
-  const currentManifest = parseManifest(currentBytes);
+  const homeDirectory = dirname(item.path);
+  const currentManifest = parseManifest(currentBytes, homeDirectory);
   if (current !== item.afterFingerprint && (currentBytes === null || currentManifest.conflict)) return "manual-repair";
   const before = entry.loadBefore();
   if (configsDone && current === item.afterFingerprint) {
@@ -256,15 +273,15 @@ function restoreManifest(
     else writeAtomically(item.path, before, item.mode, current);
     return "restored";
   }
-  const beforeManifest = parseManifest(before);
+  const beforeManifest = parseManifest(before, homeDirectory);
   if (currentManifest.conflict || beforeManifest.conflict) return "manual-repair";
-  const location: AgentSetupLocation = {
-    homeDirectory: dirname(item.path),
-    codexHomeDirectory: currentManifest.manifest.codexHomeDirectory ?? beforeManifest.manifest.codexHomeDirectory,
-    claudeConfigDirectory:
-      currentManifest.manifest.claudeConfigDirectory ?? beforeManifest.manifest.claudeConfigDirectory,
-    claudeMcpPath: recordedClaudeMcpPath(currentBytes ? currentManifest : beforeManifest, dirname(item.path)),
-  };
+  const locations = operationLocations(homeDirectory, before, recordAfter, currentBytes);
+  const location = normalizePlanOptions({
+    homeDirectory,
+    repositoryRoot: homeDirectory,
+    ...locations.codex,
+    ...locations.claude,
+  });
   const restoredPaths = new Set(
     entries.flatMap((other, index) =>
       other !== entry && (other.item.state === "planned" || ["restored", "unchanged"].includes(statuses[index] ?? ""))
@@ -286,9 +303,7 @@ function restoreManifest(
     removeAtomically(item.path, current);
     return configsDone ? "restored" : "not-attempted";
   }
-  // What is left of a removal has no folder fields; without them the next plan would accept any folders.
-  const manifest = { ...beforeManifest.manifest, ...currentManifest.manifest, components };
-  const next = Buffer.from(JSON.stringify(manifest, null, 2) + "\n", "utf8");
+  const next = recordBytes(locations, components, homeDirectory);
   if (fingerprintOf(next) !== current) writeAtomically(item.path, next, item.mode, current);
   return configsDone ? "restored" : "not-attempted";
 }
@@ -379,6 +394,7 @@ function runTransaction(plan: AgentSetupPlan, options: TransactionRunOptions): T
     })),
     createdDirectories: [],
   };
+  const record = plan.mutations.find((mutation) => basename(mutation.path) === MANIFEST_FILENAME);
   const persist = (): void => {
     if (!options.journalPath) return;
     journal.createdDirectories = [...createdDirectories];
@@ -386,6 +402,9 @@ function runTransaction(plan: AgentSetupPlan, options: TransactionRunOptions): T
   };
   let previousCommitted: AgentSetupJournal | undefined;
   if (options.journalPath) {
+    // The journal sits beside the record. A record the plan does not write is left as it is now.
+    const after = record ? record.after : readRecordFile(dirname(options.journalPath));
+    if (after) journal.recordAfter = after.toString("utf8");
     const previous = readAgentSetupJournal(options.journalPath);
     if (previous.status === "found" && previous.journal.state === "pending") return refuse("unfinished-journal");
     if (previous.status === "found" && previous.journal.state === "committed") previousCommitted = previous.journal;
@@ -508,6 +527,7 @@ function runTransaction(plan: AgentSetupPlan, options: TransactionRunOptions): T
 
   const report = compensate(
     journal.items.map((item, index) => ({ item, loadBefore: () => plan.mutations[index]?.before ?? null })),
+    record?.after ?? null,
   );
   applyCompensation(items, report);
   const rollbackErrors = [...report.errors];
@@ -541,12 +561,6 @@ export function applyAgentSetupTransaction(
   return runTransaction(plan, { ...options, verify: true }).result;
 }
 
-/** Windows paths compare case-insensitively; everything else byte for byte. */
-function comparablePath(path: string): string {
-  const absolute = resolve(path);
-  return process.platform === "win32" ? absolute.toLowerCase() : absolute;
-}
-
 function isInside(path: string, root: string, inclusive: boolean): boolean {
   return (inclusive && path === root) || path.startsWith(root.endsWith(sep) ? root : root + sep);
 }
@@ -561,32 +575,65 @@ function isBackupSibling(backupPath: string, path: string): boolean {
   );
 }
 
-// The journal is user-writable and recovery rewrites and deletes what it names, so only setup's own paths are followed.
-function journalPathsAreOurs(journal: AgentSetupJournal, location: AgentSetupRecoveryLocation): boolean {
+/** The record as it is, or null when there is none to read. */
+function readRecordFile(homeDirectory: string): Buffer | null {
+  try {
+    return readCurrent(manifestPath(homeDirectory));
+  } catch {
+    return null;
+  }
+}
+
+function recordBytesOfJournal(journal: AgentSetupJournal): Buffer | null {
+  return journal.recordAfter === undefined ? null : Buffer.from(journal.recordAfter, "utf8");
+}
+
+function manifestItemOf(journal: AgentSetupJournal, homeDirectory: string): AgentSetupJournalItem | undefined {
+  const target = comparablePath(manifestPath(homeDirectory));
+  return journal.items.find((item) => comparablePath(item.path) === target);
+}
+
+/**
+ * The journal is user-writable and recovery rewrites and deletes what it names, so it is followed only while every
+ * Agent's record still names the operation's location, and only under that location.
+ */
+function refusalOf(journal: AgentSetupJournal, location: AgentSetupRecoveryLocation): AgentSetupErrorCode | undefined {
   const homeDirectory = resolve(location.homeDirectory);
-  const home = comparablePath(homeDirectory);
-  const targets = [...knownTargetPaths(location)].map(comparablePath);
+  if (!journal.items.every((item) => item.backupPath === undefined || isBackupSibling(item.backupPath, item.path))) {
+    return "journal-paths-invalid";
+  }
+  const current = readRecordFile(homeDirectory);
+  const item = manifestItemOf(journal, homeDirectory);
+  let before = recordBytesOfJournal(journal) ?? current;
+  if (item) {
+    try {
+      before = fingerprintOf(current) === item.beforeFingerprint ? current : loadFromBackup(item);
+    } catch {
+      before = null;
+    }
+  }
+  const places: AgentLocations = operationLocations(homeDirectory, before, recordBytesOfJournal(journal), current);
+  const now = recordLocation(parseManifest(current, homeDirectory).manifest, homeDirectory);
+  if (movedAgents(now, places).length > 0) return "location-moved";
+
+  const folders = { homeDirectory, ...places.codex, ...places.claude };
+  const targets = [...knownTargetPaths(folders)].map(comparablePath);
   const known = new Set(targets);
   const roots = [
-    { path: home, inclusive: false },
-    { path: comparablePath(location.codexHomeDirectory ?? join(homeDirectory, ".codex")), inclusive: true },
-    { path: comparablePath(location.claudeConfigDirectory ?? join(homeDirectory, ".claude")), inclusive: true },
+    { path: comparablePath(homeDirectory), inclusive: false },
+    { path: comparablePath(folders.codexHomeDirectory ?? join(homeDirectory, ".codex")), inclusive: true },
+    { path: comparablePath(folders.claudeConfigDirectory ?? join(homeDirectory, ".claude")), inclusive: true },
   ];
-  const itemsAreOurs = journal.items.every(
-    (item) =>
-      known.has(comparablePath(item.path)) &&
-      (item.backupPath === undefined || isBackupSibling(item.backupPath, item.path)),
-  );
-  return (
-    itemsAreOurs &&
+  const ours =
+    journal.items.every((entry) => known.has(comparablePath(entry.path))) &&
     journal.createdDirectories.every((directory) => {
       const comparable = comparablePath(directory);
       return (
         roots.some((root) => isInside(comparable, root.path, root.inclusive)) &&
         targets.some((target) => isInside(target, comparable, false))
       );
-    })
-  );
+    });
+  return ours ? undefined : "journal-paths-invalid";
 }
 
 export function recoverAgentSetupJournal(
@@ -611,18 +658,22 @@ export function recoverAgentSetupJournal(
     compensation: "none",
   }));
   if (journal.state !== "pending") return { status: "already-final", operationId: journal.operationId, items };
-  if (!journalPathsAreOurs(journal, location)) {
+  const refusal = refusalOf(journal, location);
+  if (refusal) {
     journal.state = "needs-manual-repair";
     writeAgentSetupJournal(journalPath, journal);
     return {
       status: "needs-manual-repair",
-      code: "journal-paths-invalid",
+      code: refusal,
       operationId: journal.operationId,
       items,
     };
   }
 
-  const report = compensate(journal.items.map((item) => ({ item, loadBefore: () => loadFromBackup(item) })));
+  const report = compensate(
+    journal.items.map((item) => ({ item, loadBefore: () => loadFromBackup(item) })),
+    recordBytesOfJournal(journal),
+  );
   applyCompensation(items, report);
   if (report.complete) cleanUp(journal.items, journal.createdDirectories, []);
   journal.state = report.complete ? "compensated" : "needs-manual-repair";
@@ -655,7 +706,14 @@ export function undoAgentSetupOperation(
   const base = { operationId: journal.operationId, items };
   if (journal.state === "pending") return { status: "refused", code: "unfinished-journal", ...base };
   if (journal.state === "compensated") return { status: "nothing-to-undo", ...base };
-  if (!journalPathsAreOurs(journal, location)) return { status: "refused", code: "journal-paths-invalid", ...base };
+  const homeDirectory = resolve(location.homeDirectory);
+  const item = manifestItemOf(journal, homeDirectory);
+  // No record before the operation and none now: whatever it wrote has been removed since.
+  if (readRecordFile(homeDirectory) === null && (!item || item.beforeFingerprint === ABSENT_FINGERPRINT)) {
+    return { status: "nothing-to-undo", ...base };
+  }
+  const refusal = refusalOf(journal, location);
+  if (refusal) return { status: "refused", code: refusal, ...base };
 
   journal.state = "pending";
   try {
@@ -665,6 +723,7 @@ export function undoAgentSetupOperation(
   }
   const report = compensate(
     journal.items.map((item) => ({ item, loadBefore: () => loadFromBackup(item) })),
+    recordBytesOfJournal(journal),
     options.afterRestore,
   );
   applyCompensation(items, report);

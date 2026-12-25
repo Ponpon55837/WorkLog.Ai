@@ -44,7 +44,18 @@ describe("agent setup zh-TW messages the scenarios do not reach", () => {
 // The scenarios cannot reach every message (some guard states setup never writes), so each entry is also called here.
 describe("agent setup text table", () => {
   const sample = {
-    ...{ label: "L", path: "p", id: "i", variable: "V", location: "l", server: "s", root: "r", from: "a", to: "b" },
+    ...{
+      label: "L",
+      path: "p",
+      id: "i",
+      variable: "V",
+      location: "l",
+      server: "s",
+      root: "r",
+      from: "a",
+      to: "b",
+      agent: "A",
+    },
     ...{ event: "e", scriptPath: "s", relativePath: "r", reason: "why", database: "db", backup: "bak", unit: "codex" },
     ...{ names: ["A"], candidates: ["c"], keys: ["k"], differs: ["d"], missing: ["m"], parts: ["x"], matcher: "x" },
   };

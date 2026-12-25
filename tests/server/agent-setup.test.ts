@@ -896,7 +896,7 @@ describe("Agent setup", () => {
     ]);
   });
 
-  it("refuses to reinstall under different config roots recorded by the manifest", () => {
+  it("writes nothing under config roots other than the recorded ones", () => {
     const fixture = createFixture();
     const codexHomeDirectory = join(fixture.temporaryRoot, "original-codex-root");
     const claudeConfigDirectory = join(fixture.temporaryRoot, "original-claude-root");
@@ -913,10 +913,10 @@ describe("Agent setup", () => {
     };
     const changedPlan = createAgentSetupPlan(changedOptions);
 
-    expect(changedPlan.conflicts.some((conflict) => conflict.includes("CODEX_HOME 或 CLAUDE_CONFIG_DIR 已變更"))).toBe(
-      true,
-    );
-    expect(applyAgentSetupPlan(changedPlan).applied).toBe(false);
+    expect(changedPlan.conflicts).toEqual([]);
+    expect(changedPlan.units.every((unit) => unit.conflicts.join().includes("這次不寫入"))).toBe(true);
+    expect(changedPlan.mutations).toEqual([]);
+    applyAgentSetupPlan(changedPlan);
     expect(readFileSync(fixture.paths.manifest)).toEqual(manifestBytes);
     expect(existsSync(join(changedOptions.codexHomeDirectory, "config.toml"))).toBe(false);
     expect(existsSync(join(changedOptions.claudeConfigDirectory, "settings.json"))).toBe(false);

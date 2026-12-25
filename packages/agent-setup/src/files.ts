@@ -18,7 +18,7 @@ import {
   unlinkSync,
   writeSync,
 } from "node:fs";
-import { dirname, join, posix, win32 } from "node:path";
+import { dirname, join, posix, win32, resolve } from "node:path";
 import { SETUP_TEXT } from "./setup-text.js";
 import type { ReadFileResult } from "./types.js";
 
@@ -267,4 +267,10 @@ export function ensureDirectory(path: string, createdDirectories: Set<string>): 
   }
   mkdirSync(path, { recursive: true });
   for (const directory of missing) createdDirectories.add(directory);
+}
+
+/** Windows paths compare case-insensitively; everything else byte for byte. */
+export function comparablePath(path: string): string {
+  const absolute = resolve(path);
+  return process.platform === "win32" ? absolute.toLowerCase() : absolute;
 }
