@@ -185,6 +185,14 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "fixture": "117b8ac50c6f59563aee3ba83d9d0de8",
+        "sessions": 5000
+      },
+      "issue": "#659",
+      "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
     }
   ],
   "getContext (large report source request)": [
@@ -8195,6 +8203,126 @@
       },
       "issue": "#659",
       "reason": "the possibly-stale judgement goes through the per-item cache, which reads the data revision once before it answers: executions +1 where there is Knowledge to judge, fewer where the list is empty"
+    }
+  ],
+  "listSessionsPage (verification)": [
+    {
+      "to": {
+        "executions": 3,
+        "rows": 23,
+        "bytes": 14247,
+        "vmSteps": 85233,
+        "changes": 0,
+        "appliesToUnits": 0,
+        "result": "efa4787738cc0f22b409eff64c44b66e"
+      },
+      "issue": "#659",
+      "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
+    }
+  ],
+  "searchKnowledge (possibly stale only)": [
+    {
+      "to": {
+        "executions": 16,
+        "rows": 2587,
+        "bytes": 349856,
+        "vmSteps": 41640,
+        "changes": 0,
+        "appliesToUnits": 6719203,
+        "result": "ad9e48c9ab2d8b3368e8572c54a44090"
+      },
+      "issue": "#659",
+      "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
+    }
+  ],
+  "searchKnowledge (no feedback yet)": [
+    {
+      "to": {
+        "executions": 11,
+        "rows": 2559,
+        "bytes": 345329,
+        "vmSteps": 40729,
+        "changes": 0,
+        "appliesToUnits": 6671916,
+        "result": "ad9e48c9ab2d8b3368e8572c54a44090"
+      },
+      "issue": "#659",
+      "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
+    }
+  ],
+  "listThreads (first page)": [
+    {
+      "to": {
+        "executions": 508,
+        "rows": 458,
+        "bytes": 59142,
+        "vmSteps": 24428,
+        "changes": 0,
+        "appliesToUnits": 0,
+        "result": "7530ad362299d0f98950ba854e31141a"
+      },
+      "issue": "#659",
+      "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
+    }
+  ],
+  "getThread (30 Sessions)": [
+    {
+      "to": {
+        "executions": 65,
+        "rows": 94,
+        "bytes": 11679,
+        "vmSteps": 4661,
+        "changes": 0,
+        "appliesToUnits": 0,
+        "result": "77e37c0335820aaa76f65cfd6539e71a"
+      },
+      "issue": "#659",
+      "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
+    }
+  ],
+  "listThreadOwed (30 Sessions)": [
+    {
+      "to": {
+        "executions": 65,
+        "rows": 94,
+        "bytes": 11679,
+        "vmSteps": 4661,
+        "changes": 0,
+        "appliesToUnits": 0,
+        "result": "a6e4a50f7b9735a8238bdff25200b3a8"
+      },
+      "issue": "#659",
+      "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
+    }
+  ],
+  "listThreadSegment (30 Sessions)": [
+    {
+      "to": {
+        "executions": 65,
+        "rows": 94,
+        "bytes": 11679,
+        "vmSteps": 4661,
+        "changes": 0,
+        "appliesToUnits": 0,
+        "result": "7efd38ca8531e621affe5cd5e843b55c"
+      },
+      "issue": "#659",
+      "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
+    }
+  ],
+  "compareBackup (5,000 Sessions)": [
+    {
+      "to": {
+        "executions": 20,
+        "rows": 10180,
+        "bytes": 504150,
+        "vmSteps": 191906,
+        "changes": 0,
+        "appliesToUnits": 0,
+        "result": "339ac9eb3c1de349c9b5ef5edc2eb493"
+      },
+      "issue": "#659",
+      "reason": "new cases: the list filters, the work threads, the restore comparison and the Knowledge page text search; the thread copy joins the seeded data"
     }
   ]
 }

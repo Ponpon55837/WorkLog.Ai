@@ -218,6 +218,28 @@ export const READ_PATHS_COVERAGE = {
   "summarizeAgentReads (5,000 rows)": { case: "summarizeAgentReads" },
   createBackup: { outside: "a backup file, not a read of the store" },
   "exportTo (whole database)": { outside: "an export of the whole database through the API, not a read of the store" },
+  "listSessionsPage (verification)": {
+    gap: "the list filters, which the base version of this endpoint comparison does not have",
+  },
+  "searchKnowledge (possibly stale only)": {
+    gap: "the list filters, which the base version of this endpoint comparison does not have",
+  },
+  "searchKnowledge (no feedback yet)": {
+    gap: "the list filters, which the base version of this endpoint comparison does not have",
+  },
+  "listThreads (first page)": {
+    gap: "the work threads, which the base version of this endpoint comparison does not have",
+  },
+  "getThread (30 Sessions)": {
+    gap: "the work threads, which the base version of this endpoint comparison does not have",
+  },
+  "listThreadOwed (30 Sessions)": {
+    gap: "the work threads, which the base version of this endpoint comparison does not have",
+  },
+  "listThreadSegment (30 Sessions)": {
+    gap: "the work threads, which the base version of this endpoint comparison does not have",
+  },
+  "compareBackup (5,000 Sessions)": { outside: "a comparison of two database files, not a read of the store" },
   "exportProjectData (all projects)": { gap: "exportProjectData over all projects" },
   "previewProjectDataImport (all projects)": { gap: "previewProjectDataImport over all projects" },
   "importProjectData (all projects, already present)": { write: true },
