@@ -11,7 +11,6 @@ import DeletionNotice from "../components/domain/DeletionNotice.vue";
 import ManageList from "../components/domain/ManageList.vue";
 import ReaderFullButton from "../components/layout/ReaderFullButton.vue";
 import UiButton from "../components/ui/UiButton.vue";
-import UiCounter from "../components/ui/UiCounter.vue";
 import UiIconButton from "../components/ui/UiIconButton.vue";
 import ProjectsView from "./ProjectsView.vue";
 import SystemStatusView from "./SystemStatusView.vue";
@@ -27,7 +26,7 @@ import { t } from "../i18n";
 const route = useRoute();
 const wide = useMediaQuery("(min-width: 768px)");
 const projectsStore = useProjectsStore();
-const { projects, projectsLoaded, trackedProjects } = storeToRefs(projectsStore);
+const { projects, projectsLoaded } = storeToRefs(projectsStore);
 
 const reader = useTemplateRef<HTMLElement>("reader");
 const addOpen = ref(false);
@@ -172,10 +171,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       <h2 v-else class="manage__title">{{ t("nav.manage") }}</h2>
       <div class="manage__projects">
         <h3>{{ t("common.project") }}</h3>
-        <UiCounter v-if="projectsLoaded" :count="projects.length" />
-        <span v-if="projectsLoaded" class="manage__tracked">{{
-          t("projects.tracked", { length: trackedProjects.length })
-        }}</span>
         <UiIconButton :icon="PhPlus" class="manage__add" :label="t('common.addProject')" @click="addOpen = true" />
       </div>
     </template>
@@ -235,7 +230,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
 .manage__title {
   font-size: var(--text-xl);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .manage__projects {
@@ -249,11 +244,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   color: var(--fg-muted);
   font-size: var(--text-sm);
   font-weight: 600;
-}
-
-.manage__tracked {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
 }
 
 .manage__add {
