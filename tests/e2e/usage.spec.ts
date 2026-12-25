@@ -111,8 +111,10 @@ test("the controls fill the side column and cards in one row end on the same lin
   // Polled, because the cards settle a few pixels after their entrance.
   await expect(async () => {
     const controls = await edges("usage-controls");
-    expect(controls.bottom).toBeGreaterThan(900 - 48);
-    expect(controls.bottom).toBeLessThanOrEqual(900);
+    // The page ends where the row of key hints begins.
+    const floor = (await page.getByTestId("shell-key-hints").boundingBox())!.y;
+    expect(controls.bottom).toBeGreaterThan(floor - 48);
+    expect(controls.bottom).toBeLessThanOrEqual(floor);
     expect(await edges("usage-blocks")).toEqual(await edges("usage-summary-main"));
     expect(await edges("usage-composition")).toEqual(await edges("usage-trend"));
   }).toPass();

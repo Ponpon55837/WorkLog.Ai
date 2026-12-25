@@ -1,8 +1,18 @@
 /* Global base: reset, typography, focus and scrollbars. Component styles live in <style scoped>. */
-/* What the navigation takes from the window: nothing as the left rail, a row on top, or a bar at the bottom. */
+/*
+ * What the shell takes from the window: the navigation as a row on top or a bar at the bottom, and the row of key hints
+ * wherever there are keys to press.
+ */
 :root {
+  --shell-hints-height: 29px;
   --shell-top-height: 0px;
-  --shell-bottom-height: 0px;
+  --shell-bottom-height: var(--shell-hints-height);
+}
+
+@media (hover: none) and (pointer: coarse) {
+  :root {
+    --shell-hints-height: 0px;
+  }
 }
 
 @media (min-width: 768px) and (max-width: 1279px) {
@@ -299,7 +309,9 @@ svg[viewBox="0 0 256 256"] {
     animation-duration: 0.01ms !important;
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* Not merely short: any duration makes `visibility` turn over a level at a time, and focus is lost meanwhile. */
+    transition-delay: 0s !important;
+    transition-duration: 0s !important;
     scroll-behavior: auto !important;
   }
 }

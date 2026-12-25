@@ -10,12 +10,11 @@ import {
   PhFolder,
   PhLinkSimple,
   PhPencilSimple,
-  PhArrowsIn,
-  PhArrowsOut,
 } from "@phosphor-icons/vue";
 import type { SessionDetail } from "@work-intelligence/core";
 import type { VoidTarget } from "../../composables/useRecordVoid";
 import { sessionVerificationVisual } from "../../utils/status";
+import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
@@ -26,8 +25,6 @@ import { t } from "../../i18n";
 const props = defineProps<{
   detail: SessionDetail;
   position: { index: number; total: number };
-  /** Whether the docked panel takes the whole row; null when it covers the page and there is nothing to widen. */
-  full?: boolean | null;
 }>();
 
 const emit = defineEmits<{
@@ -38,7 +35,6 @@ const emit = defineEmits<{
   copyLink: [];
   copyMarkdown: [];
   close: [];
-  toggleFull: [];
 }>();
 
 const session = computed(() => props.detail.session);
@@ -58,13 +54,7 @@ const moreItems = computed(() => [
 <template>
   <UiSidePanelHeader :title="session.title" :close-label="t('common.close')" @close="emit('close')">
     <template #actions>
-      <UiIconButton
-        v-if="full !== null && full !== undefined"
-        :icon="full ? PhArrowsIn : PhArrowsOut"
-        :label="full ? t('session.exitFullPage') : t('session.fullPage')"
-        size="sm"
-        @click="emit('toggleFull')"
-      />
+      <ReaderFullButton />
       <UiIconButton
         :icon="PhCaretUp"
         :label="t('session.previousK')"

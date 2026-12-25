@@ -51,6 +51,6 @@ onBeforeUnmount(() => {
 }
 
 .page-toolbar:has(.ui-underline-nav) {
-  padding: 0;
+  padding: 0 0 var(--space-2);
 }
 </style>

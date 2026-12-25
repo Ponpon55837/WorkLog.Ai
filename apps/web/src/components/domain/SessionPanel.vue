@@ -7,6 +7,7 @@ import { useReaderDock, useReaderFull } from "../../composables/useReaderDock";
 import { useRecordVoid } from "../../composables/useRecordVoid";
 import { useSessionEditor } from "../../composables/useSessionEditor";
 import { useSessionLinks } from "../../composables/useSessionLinks";
+import { watchFullTarget, watchKeyHints } from "../../composables/useShellKeys";
 import { useToast } from "../../composables/useToast";
 import { useSessionsStore } from "../../stores/sessions";
 import { sessionMarkdown } from "../../utils/session-markdown";
@@ -27,6 +28,9 @@ const { closeSessionDetail, openAdjacentSession, commitPreview } = sessionsStore
 const { openSessionEditor } = useSessionEditor();
 const { openVoidDialog, restoreRecord, deleteVoidedSession } = useRecordVoid();
 const { openLinkDialog, removeLink } = useSessionLinks();
+
+watchFullTarget(() => Boolean(selectedDetail.value));
+watchKeyHints(() => (selectedDetail.value ? ["step", "back"] : []));
 
 const body = ref<HTMLElement | null>(null);
 
@@ -54,11 +58,6 @@ function copyMarkdown(): void {
   void useToast().copyWithToast(sessionMarkdown(selectedDetail.value), t("session.markdownCopied"));
 }
 
-function toggleFull(): void {
-  commitPreview();
-  full.value = !full.value;
-}
-
 function onKeydown(event: KeyboardEvent): void {
   if (!session.value || isDiagramOpen.value || event.metaKey || event.ctrlKey || event.altKey) {
     return;
@@ -71,8 +70,6 @@ function onKeydown(event: KeyboardEvent): void {
     openAdjacentSession(1);
   } else if (event.key === "k") {
     openAdjacentSession(-1);
-  } else if (event.key === "f" && dock.value) {
-    toggleFull();
   }
 }
 
@@ -95,11 +92,15 @@ watch(
   },
 );
 watch(
-  () => !selectedDetail.value || !dock.value,
-  (gone) => {
-    if (gone) full.value = false;
+  () => Boolean(selectedDetail.value),
+  (open) => {
+    if (!open) full.value = false;
   },
 );
+// Reading on the full page is choosing the record, as any other use of the panel is.
+watch(full, (on) => {
+  if (on) commitPreview();
+});
 
 onMounted(() => window.addEventListener("keydown", onKeydown));
 onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
@@ -112,6 +113,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     :width="760"
     storage-key="session"
     :dock="dock"
+    :full="full"
     :take-focus="!previewing"
     @close="closeSessionDetail"
   >
@@ -119,10 +121,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       <SessionPanelHeader
         :detail="selectedDetail"
         :position="position"
-        :full="dock ? full : null"
         @pointerdown="commitPreview"
         @focusin="commitPreview"
-        @toggle-full="toggleFull"
         @previous="openAdjacentSession(-1)"
         @next="openAdjacentSession(1)"
         @edit="openSessionEditor"

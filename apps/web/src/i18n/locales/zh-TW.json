@@ -962,8 +962,13 @@
     "mainMenu": "主選單",
     "policyGateEnabled": "Policy gate 已啟用",
     "projectsYouHaveNotExplicitly": "未明確加入的專案，不讀取、不保存。",
-    "searchSessionsKnowledgeOrJump": "搜尋 Session、Knowledge 或跳至頁面…",
-    "skipToMainContent": "跳至主要內容"
+    "searchSessionsKnowledgeOrJump": "搜尋工作、知識或頁面",
+    "skipToMainContent": "跳到內容",
+    "hintStep": "換筆",
+    "hintRead": "閱讀",
+    "hintBack": "返回",
+    "hintSearch": "搜尋",
+    "hintFull": "整頁"
   },
   "nav": {
     "today": "今天",
