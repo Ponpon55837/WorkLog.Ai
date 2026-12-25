@@ -2321,25 +2321,21 @@
     "jumpToNeedsAttention": "前往「待處理」",
     "waitingForAgent": "等待 Agent",
     "groupTitles": {
-      "decision": "{project} · {count} 筆待確認決策",
-      "knowledge": "{project} · {count} 筆 Knowledge 待核對",
-      "knowledgePage": "{project} · {count} 個知識頁待維護"
+      "decision": "還有 {count} 個決策要確認",
+      "knowledge": "還有 {count} 條知識要核對",
+      "knowledgePage": "還有 {count} 個知識頁要維護"
     },
-    "groupMeta": "{source} · {updated}",
-    "groupMetaWaiting": "其中 {waiting} 筆等待 Agent · {updated}",
-    "expandGroup": "看前 {count} 筆",
-    "collapseGroup": "收合",
+    "groupLatest": "最近：{when}",
+    "groupWaiting": "其中 {waiting} 筆等待 Agent",
     "groupMore": "還有 {count} 筆，請按「前往處理」查看",
     "partialNotice": "只檢查了 {examined}／{available} 筆來源，其餘項目不會列在這裡。",
     "viewAllInKnowledge": "前往工作知識查看全部",
     "groupTitlesPartial": {
-      "decision": "{project} · 待確認決策",
-      "knowledge": "{project} · Knowledge 待核對",
-      "knowledgePage": "{project} · 知識頁待維護"
+      "decision": "還有決策要確認",
+      "knowledge": "還有知識要核對",
+      "knowledgePage": "還有知識頁要維護"
     },
     "groupMoreUnknown": "還有更多，請按「前往處理」查看",
-    "groupMixed": "待處理",
-    "mergedRows": "本頁已合併為 {rows} 列",
     "viewAllOf": "前往查看全部{source}",
     "filters": "篩選",
     "readMore": "看完整說明",
@@ -2355,7 +2351,6 @@
     "detailFailed": "讀不到這一筆的內容。",
     "detail": {
       "verificationFailed": "這次工作的驗證沒有通過。",
-      "whyChoice": "核對後，內容還成立就按「仍然成立」，要改就按「更新內容」。",
       "gone": "這筆已經作廢或不存在。",
       "sessionVoided": "這次工作已經作廢。",
       "notVerified": "還沒驗的",

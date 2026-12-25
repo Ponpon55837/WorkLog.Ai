@@ -5,15 +5,20 @@ import type { IconComponent } from "../ui/types";
  * One row of a Today list: an icon that says what it is, a title, one line of why, and when. The title is the button;
  * its hit area covers the row, so controls in `actions` stay reachable above it.
  */
-defineProps<{
-  icon: IconComponent;
-  iconLabel: string;
-  iconTone?: string;
-  title: string;
-  sub: string;
-  side?: string;
-  selected?: boolean;
-}>();
+withDefaults(
+  defineProps<{
+    icon: IconComponent;
+    iconLabel: string;
+    iconTone?: string;
+    title: string;
+    sub: string;
+    side?: string;
+    selected?: boolean;
+    /** For a row whose title folds more rows open and shut. */
+    expanded?: boolean;
+  }>(),
+  { iconTone: undefined, side: undefined, expanded: undefined },
+);
 
 const emit = defineEmits<{ select: [] }>();
 </script>
@@ -25,7 +30,13 @@ const emit = defineEmits<{ select: [] }>();
       <component :is="icon" aria-hidden="true" />
     </span>
     <div class="today-row__main">
-      <button type="button" class="today-row__title" :aria-current="selected || undefined" @click="emit('select')">
+      <button
+        type="button"
+        class="today-row__title"
+        :aria-current="selected || undefined"
+        :aria-expanded="expanded"
+        @click="emit('select')"
+      >
         {{ title }}
       </button>
       <div class="today-row__sub">{{ sub }}</div>
