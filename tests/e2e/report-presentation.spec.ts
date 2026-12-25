@@ -115,7 +115,8 @@ for (const locale of ["zh-TW", "en-US"] as const)
           value: { writeText: () => Promise.reject(new Error("Fictional clipboard denial")) },
         }),
       );
-      await page.getByRole("button", { name: textIn(locale, "reportCopy.presentation"), exact: true }).click();
+      await page.getByRole("button", { name: textIn(locale, "reports.moreActions"), exact: true }).click();
+      await page.getByRole("menuitem", { name: textIn(locale, "reportCopy.presentation"), exact: true }).click();
       const copyDialog = page.getByRole("dialog", { name: textIn(locale, "reportCopy.presentation"), exact: true });
       const preview = copyDialog.getByRole("textbox", { name: textIn(locale, "reportCopy.preview"), exact: true });
       await expect(preview).toHaveValue(/Manually revised fictional outcome/);
@@ -272,13 +273,14 @@ test("ignores a slow comparison that arrives after the editor was cancelled and 
 
 test("copy preview keeps source failures distinct from empty content @cross-browser", async ({ page }) => {
   await page.goto(`/reports?period=week&date=2026-09-10&project=${projectId}`);
-  await expect(
-    page.getByRole("button", { name: textIn("zh-TW", "reportCopy.presentation"), exact: true }),
-  ).toBeVisible();
+  // Design change: copying the version on screen is the item of the toolbar's more-actions menu.
+  const more = page.getByRole("button", { name: textIn("zh-TW", "reports.moreActions"), exact: true });
+  await expect(more).toBeVisible();
   await page.route("**/presentation/export?**", (route) =>
     route.fulfill({ status: 404, json: { code: "not_found", error: "Fictional source unavailable" } }),
   );
-  await page.getByRole("button", { name: textIn("zh-TW", "reportCopy.presentation"), exact: true }).click();
+  await more.click();
+  await page.getByRole("menuitem", { name: textIn("zh-TW", "reportCopy.presentation"), exact: true }).click();
   const dialog = page.getByRole("dialog", { name: textIn("zh-TW", "reportCopy.presentation"), exact: true });
   await expect(dialog.getByRole("alert")).toBeVisible();
   await expect(dialog.getByRole("textbox")).toHaveCount(0);

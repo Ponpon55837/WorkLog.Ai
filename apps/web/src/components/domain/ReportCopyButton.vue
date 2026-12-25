@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { PhCheck, PhCopy, PhDownloadSimple } from "@phosphor-icons/vue";
+import { PhCheck, PhClipboardText, PhCopy, PhDotsThreeVertical, PhDownloadSimple } from "@phosphor-icons/vue";
 import UiButton from "../ui/UiButton.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
-import type { IconComponent } from "../ui/types";
+import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
@@ -16,7 +16,8 @@ import { downloadText } from "../../utils/download";
 import { errorMessage } from "../../utils/format";
 import { locale, t } from "../../i18n";
 
-const props = defineProps<{ summaryId?: string; revision?: number; disabled?: boolean; icon?: IconComponent }>();
+/** `menu` puts the copy in a kebab menu, for the toolbar action the agreed screen does not show. */
+const props = defineProps<{ summaryId?: string; revision?: number; disabled?: boolean; menu?: boolean }>();
 const presentation = useReportPresentationStore();
 const reports = useReportsStore();
 const { report, reportPeriod, reportDate, reportRange, reportProjectId, appliedEvidenceFilter, evidenceExportNote } =
@@ -102,7 +103,16 @@ watch(
 onBeforeUnmount(close);
 </script>
 <template>
-  <UiIconButton :icon="icon ?? PhCopy" :label="title" :disabled="unavailable" @click="prepare" />
+  <UiActionMenu
+    v-if="menu"
+    :label="t('reports.moreActions')"
+    :icon="PhDotsThreeVertical"
+    icon-only
+    align="end"
+    :items="[{ value: 'copy', label: title, icon: PhClipboardText, disabled: unavailable }]"
+    @select="prepare"
+  />
+  <UiIconButton v-else :icon="PhCopy" :label="title" :disabled="unavailable" @click="prepare" />
   <UiDialog :open="open" :title="title" :description="t('reportCopy.description')" size="lg" @close="close">
     <UiSkeleton v-if="loading" variant="text" :count="3" :label="t('reportCopy.loading')" />
     <UiFlash v-else-if="error" tone="danger"

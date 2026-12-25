@@ -1996,7 +1996,11 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(synthesis).toContainText("Browser regression report updated");
     // Design change: a finished synthesis is signed by its line under the title, not by a status badge.
     await expect(synthesis).toContainText(tt("reports.synthesizedByAgent"));
-    await expect(synthesis).toContainText(tt("common.statusOpenItems"));
+    // Design change: a section of one block is titled by the block; the category heads its menu.
+    const openItems = synthesis.locator('[data-section="nextSteps"]');
+    await openItems.getByRole("button", { name: tt("presentation.actions"), exact: true }).click();
+    await expect(page.getByRole("menu", { name: tt("common.statusOpenItems") })).toBeVisible();
+    await page.keyboard.press("Escape");
     // Design change: the sources of a block are a fold that lists them by name.
     await expect(
       synthesis
@@ -4676,6 +4680,8 @@ test.describe("Work Intelligence browser regression", () => {
       await expectNoHorizontalOverflow(page);
 
       await openChapter(tt("labels.risks"));
+      // Design change: the gaps of the records and the hotspots are a fold under the chapter's own lists.
+      await page.getByTestId("report-record-gaps").locator("summary").click();
       await expectListScrollsWithReader(page, tt("reports.reportRisksList"));
       await expectListScrollsWithReader(page, tt("reports.reportDecisionsList"));
       await expectNoHorizontalOverflow(page);

@@ -7,7 +7,6 @@ import ActivityHeatmap from "./ActivityHeatmap.vue";
 import UiBarChart from "../ui/UiBarChart.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
-import UiLabel from "../ui/UiLabel.vue";
 import UiMeter from "../ui/UiMeter.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
@@ -96,9 +95,10 @@ onBeforeUnmount(() => activity.setActive(false));
         :labels="trend.labels"
         :series="trend.series"
         :label="t('reports.completedSessionsAndEventsPer')"
+        :table-label="t('reports.asTable')"
       />
     </ReportSection>
-    <ReportSection :title="t('reports.projectDistribution')" :count="report.projects.length">
+    <ReportSection :title="t('reports.projectDistribution')">
       <p v-if="report.projects.length === 0" class="reports__note">{{ t("reports.noProjectData") }}</p>
       <div v-else role="list" :aria-label="t('reports.reportProjectDistributionList')">
         <div v-for="project in report.projects" :key="project.projectName" role="listitem">
@@ -112,24 +112,30 @@ onBeforeUnmount(() => activity.setActive(false));
             "
           >
             <template #leading><PhFolder :size="18" aria-hidden="true" /></template>
-            <template #trailing
-              ><UiLabel>{{ t("reports.sources", { length: project.sourceSessionIds.length }) }}</UiLabel></template
-            >
           </UiBoxRow>
         </div>
       </div>
     </ReportSection>
-    <ReportSection :title="t('dashboard.activityTitle')">
+    <ReportSection :title="t('reports.lastYear')">
       <UiFlash v-if="activityError" tone="danger">{{ activityError }}</UiFlash>
       <UiSkeleton v-else-if="!activityLoaded" variant="text" :count="3" :label="t('dashboard.activityLoading')" />
-      <ActivityHeatmap v-else :days="days" @select="emit('open-day', $event)" />
+      <ActivityHeatmap v-else plain :days="days" @select="emit('open-day', $event)" />
     </ReportSection>
   </UiStack>
 </template>
 
 <style scoped>
 .report-chapter {
-  gap: var(--space-6);
+  gap: var(--space-8);
+}
+
+/* The chart and its table belong to the article: no card padding, and no scroll of their own. */
+.report-chapter :deep(.ui-bar-chart) {
+  padding: 0;
+}
+
+.report-chapter :deep(.ui-bar-chart__data) {
+  max-height: none;
 }
 
 .reports__day-trend {

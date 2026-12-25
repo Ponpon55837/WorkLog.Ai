@@ -7,7 +7,6 @@ import {
   PhCaretRight,
   PhCaretUp,
   PhChartBar,
-  PhClipboardText,
   PhDownloadSimple,
   PhFolder,
   PhMagnifyingGlass,
@@ -256,15 +255,15 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       <template v-if="report">
         <div class="reports__toolbar" role="toolbar" :aria-label="t('reports.reportActions')">
           <UiIconButton v-if="!wide" :icon="PhCaretLeft" :label="t('reports.backToChapters')" @click="closeChapter" />
-          <!-- What only the overview has stands before the gap, so the others never move. -->
+          <span class="reports__toolbar-gap"></span>
+          <!-- Only the overview has it: at the start of the group it moves no other action. -->
           <ReportCopyButton
             v-if="shownPresentation"
-            :icon="PhClipboardText"
+            menu
             :summary-id="shownPresentation.summaryId"
             :revision="shownPresentation.revision"
             :disabled="presentationSaving"
           />
-          <span class="reports__toolbar-gap"></span>
           <ReportCopyButton />
           <UiActionMenu
             :label="t('common.export')"
@@ -409,7 +408,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   gap: var(--space-1);
   margin: 0 calc(-1 * var(--space-6)) var(--space-3);
   padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--border-muted);
   background: var(--bg-surface);
 }
 
@@ -427,7 +425,15 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   display: grid;
   gap: var(--space-4);
   min-width: 0;
-  max-width: 720px;
+  max-width: 640px;
+}
+
+/* The agreed reading column: 48px in from the pane's edge, the pane's own padding included. */
+@media (min-width: 640px) {
+  .reports__article {
+    box-sizing: content-box;
+    padding-inline: var(--space-6);
+  }
 }
 
 .reports__chapter {

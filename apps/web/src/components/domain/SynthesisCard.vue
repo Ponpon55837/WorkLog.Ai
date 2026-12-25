@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
 import { computed } from "vue";
-import { PhClockCounterClockwise, PhArrowCounterClockwise, PhSparkle, PhTrash } from "@phosphor-icons/vue";
+import { PhArrowCounterClockwise, PhSparkle, PhTrash } from "@phosphor-icons/vue";
 import type { WorkReportPeriod, ReportSummary } from "@work-intelligence/core";
 import { useActiveRequestWatch } from "../../composables/useActiveRequestWatch";
 import { useToast } from "../../composables/useToast";
@@ -212,7 +212,6 @@ function versionMeta(version: ReportSummary): string {
     <template v-if="summary">
       <UiDisclosure
         plain
-        :icon="PhClockCounterClockwise"
         :title="t('reports.pastVersions')"
         :count="history.length"
         data-testid="report-synthesis-history"
@@ -252,7 +251,7 @@ function versionMeta(version: ReportSummary): string {
         @open-sources="openSources"
       >
         <template #between>
-          <UiDisclosure plain :icon="PhSparkle" :title="t('reports.regenerateSection')" data-testid="report-regenerate">
+          <UiDisclosure plain :title="t('reports.regenerateSection')" data-testid="report-regenerate">
             <div class="synthesis__regenerate">
               <p class="synthesis__note">
                 {{ t("reports.regenerateKeeps") }}
@@ -297,10 +296,20 @@ function versionMeta(version: ReportSummary): string {
 
 .synthesis__title {
   margin: 0;
-  font-size: var(--text-2xl);
+  font-size: var(--text-3xl);
+  font-weight: 500;
+  line-height: 1.3;
+  text-wrap: balance;
   font-weight: 600;
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 639px) {
+  .synthesis__title {
+    font-size: var(--text-2xl);
+    font-weight: 600;
+  }
 }
 
 .synthesis__title:focus {
