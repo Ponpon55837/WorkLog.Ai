@@ -228,6 +228,25 @@ function unitOf(id: AgentSetupComponentId): AgentSetupUnitId {
 }
 
 /**
+ * folder(Agent) = a unit of it that the record holds is left alone ? the record's own field : this run's. A record
+ * without the field must not be pointed at another folder while what it lists there was not touched.
+ */
+function recordedFolders(
+  previous: SetupManifest,
+  units: readonly AgentSetupUnit[],
+  options: AgentSetupPlanOptions,
+): Pick<SetupManifest, "codexHomeDirectory" | "claudeConfigDirectory"> {
+  const held = (...ids: AgentSetupUnitId[]): boolean =>
+    units.some((unit) => ids.includes(unit.id) && unit.recorded && unit.conflicts.length > 0);
+  return {
+    codexHomeDirectory: held("codexLegacySkill", "codex") ? previous.codexHomeDirectory : options.codexHomeDirectory,
+    claudeConfigDirectory: held("claudeSkill", "claude-code")
+      ? previous.claudeConfigDirectory
+      : options.claudeConfigDirectory,
+  };
+}
+
+/**
  * write(unit) <=> the unit has no conflict. The unit is planned on a draft, and a draft with a conflict is dropped
  * whole: after a conflict its mutations and records are not usable (an unreadable JSON file is planned as empty).
  */
@@ -577,8 +596,7 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
 
   const nextManifest: SetupManifest = {
     version: 2,
-    codexHomeDirectory: options.codexHomeDirectory,
-    claudeConfigDirectory: options.claudeConfigDirectory,
+    ...recordedFolders(parsedManifest.manifest, plan.units, options),
     components,
   };
   const manifestAfter = components.length ? Buffer.from(JSON.stringify(nextManifest, null, 2) + "\n", "utf8") : null;
@@ -743,8 +761,7 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
         JSON.stringify(
           {
             version: 2,
-            codexHomeDirectory: options.codexHomeDirectory,
-            claudeConfigDirectory: options.claudeConfigDirectory,
+            ...recordedFolders(parsed.manifest, plan.units, options),
             components: remaining,
           },
           null,
