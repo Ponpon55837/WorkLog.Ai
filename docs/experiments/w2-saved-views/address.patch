@@ -1,0 +1,108 @@
+diff --git a/apps/web/src/stores/sessions.ts b/apps/web/src/stores/sessions.ts
+index 10357aeb..4c810f5e 100644
+--- a/apps/web/src/stores/sessions.ts
++++ b/apps/web/src/stores/sessions.ts
+@@ -22,6 +22,7 @@ import type {
+ } from "@work-intelligence/core";
+ import { ApiError } from "../api/client";
+ import type { SessionListFilter } from "../api/types";
++import { resolveDay } from "../utils/date-presets";
+ import { errorMessage } from "../utils/format";
+ import type { ListPageSize } from "../utils/labels";
+ import { useApi } from "../composables/useApi";
+@@ -30,6 +31,7 @@ import { useToast } from "../composables/useToast";
+ import { useQuery } from "../composables/useStoreQuery";
+ import { newest, placeAnswer } from "./cached-records";
+ import { queryKeys } from "./query-keys";
++import { useTodayStore } from "./today";
+ import { t } from "../i18n";
+ 
+ export const emptyPageInfo: PageInfo = {
+@@ -80,6 +82,7 @@ export const useSessionsStore = defineStore("sessions", () => {
+   const selectedAgent = ref("");
+   const sessionPage = ref(1);
+   const sessionPageSize = ref<ListPageSize>(20);
++  /** The days as the address has them: `YYYY-MM-DD` or `today-N`. Every reader but the address uses `dateRange`. */
+   const dateFrom = ref("");
+   const dateTo = ref("");
+   const voidedFilter = ref<SessionVoidedFilter>("exclude");
+@@ -97,7 +100,14 @@ export const useSessionsStore = defineStore("sessions", () => {
+       voidedFilter.value !== "exclude",
+     ),
+   );
+-  const dateRangeIsValid = computed(() => !(dateFrom.value && dateTo.value && dateFrom.value > dateTo.value));
++  const dateRange = computed(() => {
++    const today = () => useTodayStore().today;
++    return { from: resolveDay(dateFrom.value, today), to: resolveDay(dateTo.value, today) };
++  });
++  const dateRangeIsValid = computed(() => {
++    const { from, to } = dateRange.value;
++    return !(from && to && from > to);
++  });
+ 
+   function sessionListScope() {
+     return {
+@@ -105,8 +115,8 @@ export const useSessionsStore = defineStore("sessions", () => {
+       projectId: selectedProjectId.value || undefined,
+       agent: selectedAgent.value || undefined,
+       voided: voidedFilter.value,
+-      from: dateFrom.value || undefined,
+-      to: dateTo.value || undefined,
++      from: dateRange.value.from || undefined,
++      to: dateRange.value.to || undefined,
+       page: sessionPage.value,
+       pageSize: sessionPageSize.value,
+     };
+@@ -654,6 +664,7 @@ export const useSessionsStore = defineStore("sessions", () => {
+     sessionPageInfo,
+     dateFrom,
+     dateTo,
++    dateRange,
+     voidedFilter,
+     sessionFilterError,
+     hasSessionFilters,
+diff --git a/apps/web/src/utils/date-presets.ts b/apps/web/src/utils/date-presets.ts
+index f0a8741e..fdbd0b3b 100644
+--- a/apps/web/src/utils/date-presets.ts
++++ b/apps/web/src/utils/date-presets.ts
+@@ -3,6 +3,19 @@ import { localDate, startOfMonth, toDateInputValue } from "./format";
+ 
+ export type DatePresetKey = "all" | "today" | "yesterday" | "7d" | "month";
+ 
++const RELATIVE_DAY = /^today(?:-([1-9]\d{0,2}))?$/;
++
++/**
++ * An address may name a day as `today-N` (N local calendar days ago); any other text stays for the API to refuse.
++ * Today is asked for only then, so a fixed day never depends on it.
++ */
++export function resolveDay(value: string, today: () => string): string {
++  const match = RELATIVE_DAY.exec(value);
++  if (!match) return value;
++  const date = localDate(today());
++  return toDateInputValue(new Date(date.getFullYear(), date.getMonth(), date.getDate() - Number(match[1] ?? 0)));
++}
++
+ /** The range a preset stands for on the day `today` (`YYYY-MM-DD`). */
+ export function datePresetRange(key: DatePresetKey, today: string): DateRange {
+   const date = localDate(today);
+diff --git a/apps/web/src/views/SessionsView.vue b/apps/web/src/views/SessionsView.vue
+index f1aa393b..f5356b40 100644
+--- a/apps/web/src/views/SessionsView.vue
++++ b/apps/web/src/views/SessionsView.vue
+@@ -69,6 +69,7 @@ const {
+   sessionPageInfo,
+   dateFrom,
+   dateTo,
++  dateRange: resolvedDateRange,
+   voidedFilter,
+   sessionFilterError,
+   hasSessionFilters,
+@@ -179,7 +180,7 @@ const agentItems = computed(() => [
+   ...agentOptions.value.map((agent) => ({ value: agent, label: agent })),
+ ]);
+ const dateRange = computed({
+-  get: () => ({ from: dateFrom.value, to: dateTo.value }),
++  get: () => resolvedDateRange.value,
+   set: (range) => {
+     dateFrom.value = range.from;
+     dateTo.value = range.to;
