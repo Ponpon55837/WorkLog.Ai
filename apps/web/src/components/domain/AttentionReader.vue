@@ -5,19 +5,23 @@ import {
   PhBellZ,
   PhCaretDown,
   PhCaretUp,
-  PhCheck,
   PhDotsThreeVertical,
   PhEyeSlash,
-  PhX,
+  PhListMagnifyingGlass,
 } from "@phosphor-icons/vue";
-import type { AttentionItem, UpdateAttentionPreference } from "@work-intelligence/core";
+import { storeToRefs } from "pinia";
+import { useRouter } from "vue-router";
+import type { AttentionItem, KnowledgeRecord, UpdateAttentionPreference } from "@work-intelligence/core";
 import AttentionDetail from "./AttentionDetail.vue";
 import AttentionFacts from "./AttentionFacts.vue";
+import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
-import { attentionKindKeys, attentionReasonKey } from "../../utils/attention";
+import { useKnowledgeActions } from "../../composables/useKnowledge";
+import { useAttentionDetailStore } from "../../stores/attention-detail";
+import { attentionKindKeys, attentionReasonKey, attentionRoute } from "../../utils/attention";
 import { attentionKindIcons } from "../../utils/today";
 import { t } from "../../i18n";
 
@@ -28,7 +32,7 @@ const props = defineProps<{
   waiting: boolean;
   saving: boolean;
   reviewing: boolean;
-  /** Place among the rows on this page, from 1; 0 when the pointer is no longer listed. */
+  /** Place among everything the list shows, from 1; 0 when the pointer is no longer listed. */
   position: number;
   total: number;
   /** Offers the way back to the list, where the list is not beside the reader. */
@@ -39,14 +43,31 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   review: [reviewStatus: "confirmed" | "rejected"];
+  confirmKnowledge: [knowledge: KnowledgeRecord];
+  complete: [itemId: string];
   preference: [action: UpdateAttentionPreference["action"]];
   step: [delta: number];
   back: [];
   retry: [];
 }>();
 
+const router = useRouter();
+const { answer } = storeToRefs(useAttentionDetailStore());
+const { openKnowledgeEditor } = useKnowledgeActions();
+
+// What has been read can lag a step behind the pointer on screen, so it only counts when it is this pointer's.
+const knowledge = computed(() =>
+  answer.value?.kind === "knowledge" && answer.value.knowledge.id === props.item.sourceId
+    ? answer.value.knowledge
+    : undefined,
+);
+const openItem = computed(() => {
+  if (props.item.kind !== "outstanding" || answer.value?.kind !== "outstanding" || answer.value.total !== 1) return;
+  const [only] = answer.value.items;
+  return only?.projectId === props.item.projectId ? only : undefined;
+});
 const kind = computed(() => t(attentionKindKeys[props.item.kind]));
-const title = computed(() => props.item.title || kind.value);
+const title = computed(() => openItem.value?.text || props.item.title || kind.value);
 const reason = computed(() =>
   props.waiting
     ? t("attention.waitingForAgent")
@@ -61,7 +82,21 @@ const canReview = computed(
 );
 const restorable = computed(() => props.view === "suppressed" && Boolean(props.item.preference));
 const hideable = computed(() => props.view !== "suppressed" && Boolean(props.item.preference));
-const menuItems = computed(() => [{ value: "hide" as const, label: t("attention.hide"), icon: PhEyeSlash }]);
+// Where nothing in the text links to the list, the way there waits in the menu.
+const listLabel = computed(() => {
+  if (props.item.kind === "decision") return t("attention.detail.openDecisions");
+  if (props.item.kind === "knowledge") return t("attention.detail.openKnowledge");
+  return openItem.value ? t("attention.detail.openOutstanding") : "";
+});
+const menuItems = computed(() => [
+  ...(listLabel.value ? [{ value: "open" as const, label: listLabel.value, icon: PhListMagnifyingGlass }] : []),
+  ...(hideable.value ? [{ value: "hide" as const, label: t("attention.hide"), icon: PhEyeSlash }] : []),
+]);
+
+function choose(value: "open" | "hide"): void {
+  if (value === "hide") emit("preference", "hide");
+  else void router.push(attentionRoute(props.item));
+}
 </script>
 
 <template>
@@ -71,69 +106,90 @@ const menuItems = computed(() => [{ value: "hide" as const, label: t("attention.
         t("attention.backToList")
       }}</UiButton>
       <template v-if="canReview">
-        <UiButton
-          variant="primary"
-          :icon="PhCheck"
-          :loading="reviewing"
-          :disabled="reviewing"
-          @click="emit('review', 'confirmed')"
-          >{{ t("common.confirm") }}</UiButton
-        >
-        <UiButton :icon="PhX" :disabled="reviewing" @click="emit('review', 'rejected')">{{
+        <UiButton variant="primary" :loading="reviewing" :disabled="reviewing" @click="emit('review', 'confirmed')">{{
+          t("common.confirm")
+        }}</UiButton>
+        <UiButton :disabled="reviewing" @click="emit('review', 'rejected')">{{
           t("knowledge.overturnDecision")
         }}</UiButton>
       </template>
+      <template v-if="knowledge && view === 'visible'">
+        <UiButton
+          variant="primary"
+          :loading="reviewing"
+          :disabled="reviewing"
+          @click="emit('confirmKnowledge', knowledge)"
+          >{{ t("attention.stillHolds") }}</UiButton
+        >
+        <UiButton :disabled="reviewing" @click="openKnowledgeEditor(knowledge)">{{
+          t("attention.updateContent")
+        }}</UiButton>
+      </template>
+      <UiButton
+        v-if="openItem && view === 'visible'"
+        variant="primary"
+        :loading="reviewing"
+        :disabled="reviewing"
+        @click="emit('complete', openItem.id)"
+        >{{ t("attention.markDone") }}</UiButton
+      >
       <UiButton v-if="restorable" :disabled="saving" @click="emit('preference', 'restore')">{{
         t("attention.restore")
       }}</UiButton>
-      <span class="attention-reader__gap"></span>
-      <span v-if="position" class="attention-reader__position">{{
-        t("attention.position", { index: position, total })
-      }}</span>
-      <UiIconButton
-        v-if="hideable"
-        :icon="PhBellZ"
-        :label="t('attention.snooze')"
-        :disabled="saving"
-        @click="emit('preference', 'snooze')"
-      />
-      <UiActionMenu
-        v-if="hideable"
-        :label="t('attention.preferenceActions')"
-        :items="menuItems"
-        :icon="PhDotsThreeVertical"
-        icon-only
-        align="end"
-        @select="emit('preference', $event)"
-      />
-      <UiIconButton
-        :icon="PhCaretUp"
-        :label="t('attention.previous')"
-        :disabled="position <= 1"
-        @click="emit('step', -1)"
-      />
-      <UiIconButton
-        :icon="PhCaretDown"
-        :label="t('attention.next')"
-        :disabled="!position || position >= total"
-        @click="emit('step', 1)"
-      />
-    </div>
-    <div class="attention-reader__body">
-      <UiFlash v-if="error" tone="danger"
-        >{{ error
-        }}<template #actions
-          ><UiButton size="sm" @click="emit('retry')">{{ t("common.refresh") }}</UiButton></template
-        ></UiFlash
-      >
-      <UiFlash v-if="!position" tone="attention">{{ t("attention.leftTheList") }}</UiFlash>
-      <div class="attention-reader__kind">
-        <component :is="attentionKindIcons[item.kind]" :size="18" aria-hidden="true" />{{ kind }}
+      <!-- One group, so a narrow bar moves it down whole instead of splitting the arrows. -->
+      <div class="attention-reader__tools">
+        <span v-if="position" class="attention-reader__position">{{
+          t("attention.position", { index: position, total })
+        }}</span>
+        <UiIconButton
+          v-if="hideable"
+          :icon="PhBellZ"
+          :label="t('attention.snooze')"
+          :disabled="saving"
+          @click="emit('preference', 'snooze')"
+        />
+        <UiActionMenu
+          v-if="menuItems.length"
+          :label="t('attention.preferenceActions')"
+          :items="menuItems"
+          :icon="PhDotsThreeVertical"
+          icon-only
+          align="end"
+          @select="choose"
+        />
+        <UiIconButton
+          :icon="PhCaretUp"
+          :label="t('attention.previous')"
+          :disabled="position <= 1"
+          @click="emit('step', -1)"
+        />
+        <UiIconButton
+          :icon="PhCaretDown"
+          :label="t('attention.next')"
+          :disabled="!position || position >= total"
+          @click="emit('step', 1)"
+        />
+        <ReaderFullButton />
       </div>
-      <h2 class="attention-reader__title">{{ title }}</h2>
-      <p class="attention-reader__reason">{{ reason }}</p>
-      <AttentionFacts class="attention-reader__facts" :item="item" />
-      <AttentionDetail :item="item" />
+    </div>
+    <div class="attention-reader__columns">
+      <div class="attention-reader__body">
+        <UiFlash v-if="error" tone="danger"
+          >{{ error
+          }}<template #actions
+            ><UiButton size="sm" @click="emit('retry')">{{ t("common.refresh") }}</UiButton></template
+          ></UiFlash
+        >
+        <UiFlash v-if="!position" tone="attention">{{ t("attention.leftTheList") }}</UiFlash>
+        <div class="attention-reader__kind">
+          <component :is="attentionKindIcons[item.kind]" :size="18" aria-hidden="true" />{{ kind }}
+        </div>
+        <h2 class="attention-reader__title">{{ title }}</h2>
+        <p class="attention-reader__reason">{{ reason }}{{ t("common.sentenceEnd") }}</p>
+        <AttentionFacts class="attention-reader__facts" :item="item" />
+        <AttentionDetail :item="item" />
+      </div>
+      <aside class="attention-reader__side"><AttentionFacts :item="item" /></aside>
     </div>
   </article>
 </template>
@@ -153,8 +209,11 @@ const menuItems = computed(() => [{ value: "hide" as const, label: t("attention.
   background: var(--bg-surface);
 }
 
-.attention-reader__gap {
-  flex: 1;
+.attention-reader__tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
 }
 
 .attention-reader__position {
@@ -166,8 +225,11 @@ const menuItems = computed(() => [{ value: "hide" as const, label: t("attention.
 .attention-reader__body {
   display: grid;
   justify-items: start;
+  align-content: start;
   gap: var(--space-3);
+  width: 100%;
   max-width: 640px;
+  min-width: 0;
   margin: 0 auto;
   padding-top: var(--space-3);
   overflow-wrap: anywhere;
@@ -183,7 +245,8 @@ const menuItems = computed(() => [{ value: "hide" as const, label: t("attention.
 
 .attention-reader__title {
   margin: 0;
-  font-size: var(--text-2xl);
+  font-size: var(--text-3xl);
+  font-weight: 500;
   line-height: 1.3;
 }
 
@@ -193,16 +256,54 @@ const menuItems = computed(() => [{ value: "hide" as const, label: t("attention.
   font-size: var(--text-lg);
 }
 
-/* Where the reader splits, the facts stand in the column beside it instead. */
-@container workbench-reader (min-width: 900px) {
+.attention-reader__side {
+  display: none;
+}
+
+/* Wide enough, the facts stand beside the title and stay while the text scrolls; the toolbar spans both. */
+@container workbench-reader (min-width: 950px) {
+  .attention-reader__columns {
+    display: grid;
+    grid-template-columns: minmax(0, 640px) 176px;
+    justify-content: center;
+    column-gap: var(--space-8);
+  }
+
+  .attention-reader__side {
+    display: block;
+    position: sticky;
+    top: 56px;
+    align-self: start;
+    padding-top: var(--space-3);
+  }
+
+  .attention-reader__side :deep(.attention-facts) {
+    flex-direction: column;
+  }
+
   .attention-reader__facts {
     display: none;
   }
 }
 
+/* One row on a phone: the arrows stay beside the actions. */
 @media (max-width: 767px) {
+  .attention-reader__bar {
+    gap: var(--space-1);
+    padding-inline: var(--space-3);
+  }
+
+  .attention-reader__tools {
+    gap: var(--space-1);
+  }
+
   .attention-reader__position {
     display: none;
+  }
+
+  .attention-reader__title {
+    font-size: var(--text-2xl);
+    font-weight: 600;
   }
 }
 </style>

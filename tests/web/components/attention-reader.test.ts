@@ -70,7 +70,6 @@ describe("AttentionReader", () => {
     expect(html).toContain(t("common.confirm"));
     expect(html).toContain(t("knowledge.overturnDecision"));
     expect(html).toContain(t("attention.reasons.decisionPending"));
-    expect(html).toContain("&quot;decision&quot;:&quot;d1&quot;");
   });
 
   it("shows Waiting for Agent instead of Pending for a decision inside an Agent request", async () => {

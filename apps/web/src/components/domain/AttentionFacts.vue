@@ -3,7 +3,7 @@ import { computed } from "vue";
 import { storeToRefs } from "pinia";
 import type { AttentionItem } from "@work-intelligence/core";
 import { useProjectsStore } from "../../stores/projects";
-import { formatDate, formatRelative } from "../../utils/format";
+import { formatDate, formatPointerTime } from "../../utils/format";
 import { t } from "../../i18n";
 
 /** Where a pointer comes from and when it last changed; known from the pointer alone. */
@@ -17,6 +17,12 @@ const projectName = computed(
     projects.value.find((project) => project.id === props.item.projectId)?.name ||
     t("common.allTrackedProjects"),
 );
+// What a person is asked about was raised at a time; a record that already existed was updated.
+const timeLabel = computed(() =>
+  props.item.kind === "decision" || props.item.kind === "outstanding"
+    ? t("attention.raisedLabel")
+    : t("attention.updatedLabel"),
+);
 </script>
 
 <template>
@@ -26,9 +32,11 @@ const projectName = computed(
       <dd>{{ projectName }}</dd>
     </div>
     <div>
-      <dt>{{ t("attention.updatedLabel") }}</dt>
+      <dt>{{ timeLabel }}</dt>
       <dd>
-        <time :datetime="item.updatedAt" :title="formatDate(item.updatedAt)">{{ formatRelative(item.updatedAt) }}</time>
+        <time :datetime="item.updatedAt" :title="formatDate(item.updatedAt)">{{
+          formatPointerTime(item.updatedAt, true)
+        }}</time>
       </dd>
     </div>
     <div v-if="(item.count ?? 1) > 1">

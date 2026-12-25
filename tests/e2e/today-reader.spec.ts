@@ -40,6 +40,7 @@ async function finalize(
   root: string,
   title: string,
   extra: {
+    summary?: string;
     decisions?: string[];
     nextSteps?: string[];
     gaps?: string[];
@@ -51,7 +52,7 @@ async function finalize(
     projectRoot: root,
     idempotencyKey: `reader-${root}-${sequence++}`,
     title,
-    summary: "Fictional summary.",
+    summary: extra.summary ?? "Fictional summary.",
     changedFiles: ["src/fictional.ts"],
     verification: { status: "passed", ...(extra.gaps ? { gaps: extra.gaps } : {}) },
     contradictedKnowledgeIds: extra.contradicts ?? [],
@@ -137,25 +138,29 @@ test("reads out what each of the seven kinds points at, with one read each", asy
 
   await quiet(page);
   const reads = detailReads(page);
-  const expected: ReadonlyArray<readonly [string, RegExp, readonly string[]]> = [
-    ["decision", /^\/api\/sessions\//, ["Outcome of Fictional source", "Not tried on a fictional phone"]],
-    ["knowledge", /\/history$/, ["Body of the fictional rule.", "src/fictional.ts"]],
-    ["knowledge_page", /^\/api\/knowledge-pages$/, ["How does the fictional queue work?"]],
-    ["outstanding", /^\/api\/outstanding-items$/, ["Try the fictional phone", "Fictional source"]],
-    ["synthesis", /synthesis-requests\//, [tt("attention.detail.synthesis", { from: "", to: "", count: 2 }).slice(-4)]],
-    ["backfill", /metadata-requests$/, [tt("attention.detail.backfill", { count: 1 })]],
-    ["metadata", /preview$/, [tt("attention.detail.metadata", { count: 1 })]],
+  // A contradiction and a single open item also name the work behind them, which is its own read.
+  const work = /^\/api\/sessions\//;
+  const expected: ReadonlyArray<readonly [string, readonly RegExp[], readonly string[]]> = [
+    ["decision", [work], ["Fictional summary.", "Not tried on a fictional phone"]],
+    ["knowledge", [/\/history$/, work], ["Body of the fictional rule.", "src/fictional.ts", "Fictional source"]],
+    ["knowledge_page", [/^\/api\/knowledge-pages$/], ["How does the fictional queue work?"]],
+    ["outstanding", [/^\/api\/outstanding-items$/, work], ["Not tried on a fictional phone", "Fictional source"]],
+    [
+      "synthesis",
+      [/synthesis-requests\//],
+      [tt("attention.detail.synthesis", { from: "", to: "", count: 2 }).slice(-4)],
+    ],
+    ["backfill", [/metadata-requests$/], [tt("attention.detail.backfill", { count: 1 })]],
+    ["metadata", [/preview$/], [tt("attention.detail.metadata", { count: 1 })]],
   ];
-  for (const [kind, address, texts] of expected) {
+  for (const [kind, addresses, texts] of expected) {
     reads.length = 0;
     await page.goto(`/dashboard?attentionProject=${id}&attentionKind=${kind}`);
     await expect(rows(page), kind).toHaveCount(1);
     for (const text of texts) await expect(detail(page), kind).toContainText(text);
     await page.waitForLoadState("networkidle");
-    expect(
-      reads.map((path) => address.test(path)),
-      `${kind}: ${reads.join()}`,
-    ).toEqual([true]);
+    expect(reads.length, `${kind}: ${reads.join()}`).toBe(addresses.length);
+    for (const [index, address] of addresses.entries()) expect(reads[index], kind).toMatch(address);
     const result = await new AxeBuilder({ page }).include('[data-testid="attention-reader"]').analyze();
     expect(result.violations.map((violation) => `${kind} ${violation.id}: ${violation.nodes[0]?.html}`)).toEqual([]);
   }
@@ -177,7 +182,7 @@ test("counts every open item and leads to the rest", async ({ page, request }) =
   await expect(detail(page).getByRole("listitem")).toHaveCount(10);
   await expect(reader(page)).toContainText(tt("attention.reasons.open", { count: 12 }));
   await expect(
-    detail(page).getByRole("link", { name: tt("attention.detail.viewAllOutstanding", { count: 12 }) }),
+    detail(page).getByRole("link", { name: tt("attention.detail.toProjectOutstanding", { count: 12 }) }),
   ).toHaveAttribute("href", `/sessions/outstanding?itemProject=${id}`);
 });
 
@@ -187,7 +192,10 @@ test("keeps the actions still while the content arrives, and a late answer stays
 }) => {
   const { id, root } = await project(request, "Reader Order");
   for (const name of ["first", "second", "third"])
-    await finalize(request, root, `Source ${name}`, { decisions: [`Decision ${name}`] });
+    await finalize(request, root, `Source ${name}`, {
+      summary: `Summary of ${name}.`,
+      decisions: [`Decision ${name}`],
+    });
   await quiet(page);
   const held: Array<() => Promise<void>> = [];
   await page.route(/\/api\/sessions\/[^/?]+$/, (route) => void held.push(() => route.continue()));
@@ -201,14 +209,14 @@ test("keeps the actions still while the content arrives, and a late answer stays
   await rowButton(page, 1).click();
   await expect.poll(() => held.length).toBe(2);
   const title = (await rowButton(page, 1).textContent())!;
-  const shown = title.includes("second") ? "Outcome of Source second" : "Outcome of Source first";
+  const shown = title.includes("second") ? "Summary of second." : "Summary of first.";
   await held[1]!();
   await expect(detail(page)).toContainText(shown);
   // Released after the answer that is on screen; the page may have given the read up by then.
   await held[0]!();
   await page.waitForLoadState("networkidle");
   await expect(detail(page)).toContainText(shown);
-  await expect(detail(page)).not.toContainText("Outcome of Source third");
+  await expect(detail(page)).not.toContainText("Summary of third.");
   expect(await confirm(page).boundingBox()).toEqual(before);
   // One read for each of the two pointers that were selected, none for the third.
   expect(reads.filter((path) => path.startsWith("/api/sessions/"))).toHaveLength(2);
@@ -231,7 +239,7 @@ test("says when the content cannot be read, and the decision can still be settle
   await expect(reader(page).getByRole("button", { name: tt("knowledge.overturnDecision"), exact: true })).toBeEnabled();
   failing = false;
   await retry.click();
-  await expect(detail(page)).toContainText("Outcome of Unreadable source");
+  await expect(detail(page)).toContainText("Fictional summary.");
 
   failing = true;
   await page.reload();
@@ -259,15 +267,102 @@ test("puts the facts beside the text where the reader is wide, and under the tit
   await finalize(request, root, "Column source", { decisions: ["Column decision"] });
   const facts = page.locator('[data-testid="attention-facts"]:visible');
   const heading = reader(page).getByRole("heading", { level: 2 });
+  const rightmost = reader(page).getByRole("button", { name: tt("session.fullPage") });
   await page.setViewportSize({ width: 1800, height: 900 });
   await page.goto(`/dashboard?attentionProject=${id}&attentionKind=decision`);
   await expect(facts).toHaveCount(1);
   expect((await facts.boundingBox())!.x).toBeGreaterThan(
     (await detail(page).boundingBox())!.x + (await detail(page).boundingBox())!.width,
   );
+  // The toolbar spans the reader, so the facts begin beside the title and under the toolbar.
+  const button = (await rightmost.boundingBox())!;
+  const side = (await facts.boundingBox())!;
+  expect(button.x + button.width).toBeGreaterThan(side.x + side.width);
+  expect(side.y).toBeGreaterThan(button.y + button.height);
   await page.setViewportSize({ width: 1024, height: 900 });
   await expect(facts).toHaveCount(1);
   const narrow = (await facts.boundingBox())!;
   expect(narrow.y).toBeGreaterThan((await heading.boundingBox())!.y);
   expect(narrow.y).toBeLessThan((await detail(page).boundingBox())!.y);
+});
+
+test("settles knowledge and a single open item from the toolbar", async ({ page, request }) => {
+  const { id, root } = await project(request, "Reader Settle");
+  const saved = await post<{ knowledge: { id: string } }>(request, "/api/knowledge", {
+    projectRoot: root,
+    idempotencyKey: `reader-settle-${root}`,
+    kind: "gotcha",
+    title: "Doubted rule",
+    body: "Body of the doubted rule.",
+  });
+  await finalize(request, root, "Settle source", {
+    nextSteps: ["The only open step"],
+    contradicts: [saved.knowledge.id],
+  });
+  const button = (name: Parameters<typeof tt>[0]) => reader(page).getByRole("button", { name: tt(name), exact: true });
+
+  await page.goto(`/dashboard?attentionProject=${id}&attentionKind=knowledge`);
+  await button("attention.updateContent").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("textbox").first()).toHaveValue("Doubted rule");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await button("attention.stillHolds").click();
+  await expect(rows(page)).toHaveCount(0);
+
+  await page.goto(`/dashboard?attentionProject=${id}&attentionKind=outstanding`);
+  await expect(reader(page).getByRole("heading", { level: 2 })).toHaveText("The only open step");
+  await button("attention.markDone").click();
+  await expect(rows(page)).toHaveCount(0);
+  await page.getByRole("button", { name: tt("common.undo") }).click();
+  await expect(rows(page)).toHaveCount(1);
+});
+
+test("counts everything the list shows and reads on into today's work and back", async ({ page, request }) => {
+  const { id, root } = await project(request, "Reader Sequence");
+  await finalize(request, root, "Sequence source", { decisions: ["Sequence decision"] });
+  await finalize(request, root, "Sequence other");
+  await page.goto(`/dashboard?attentionProject=${id}&attentionKind=decision`);
+  const at = (index: number) => tt("attention.position", { index, total: 3 });
+  await expect(reader(page)).toContainText(at(1));
+  await expect(page.locator('[data-testid="attention-facts"]:visible')).toContainText(tt("common.today"));
+
+  const panel = page.getByTestId("ui-side-panel").or(page.locator(".ui-side-panel"));
+  await reader(page)
+    .getByRole("button", { name: tt("attention.next") })
+    .click();
+  await expect(panel).toContainText("2 / 3");
+  await page.keyboard.press("j");
+  await expect(panel).toContainText("3 / 3");
+  await page.keyboard.press("k");
+  await expect(panel).toContainText("2 / 3");
+  await panel.getByRole("button", { name: tt("session.previousK") }).click();
+  await expect(panel).toBeHidden();
+  await expect(reader(page)).toContainText(at(1));
+});
+
+test("keeps the filters folded, says what they narrow to and clears it", async ({ page, request }) => {
+  const { id, root } = await project(request, "Reader Filters");
+  await finalize(request, root, "Filter source", { decisions: ["Filter decision"] });
+  const box = page.getByTestId("attention-box");
+  const note = page.getByTestId("attention-filtered");
+
+  await page.goto(`/dashboard?attentionProject=${id}&attentionKind=knowledge`);
+  await expect(note).toContainText(tt("attention.kinds.knowledge"));
+  await expect(box.getByRole("combobox")).toHaveCount(0);
+  await expect(box.getByRole("button", { name: tt("attention.filtersOn") })).toHaveAttribute("aria-expanded", "false");
+  await note.getByRole("button", { name: tt("common.clearFilters") }).click();
+  await expect(note).toBeHidden();
+  await expect(rows(page)).toHaveCount(1);
+});
+
+test("opens the list a decision stands in from the menu", async ({ page, request }) => {
+  const { id, root } = await project(request, "Reader Menu");
+  await finalize(request, root, "Menu source", { decisions: ["Menu decision"] });
+  await page.goto(`/dashboard?attentionProject=${id}&attentionKind=decision`);
+  await reader(page)
+    .getByRole("button", { name: tt("attention.preferenceActions") })
+    .click();
+  await page.getByRole("menuitem", { name: tt("attention.detail.openDecisions") }).click();
+  await expect(page).toHaveURL(/\/knowledge\/decisions\?.*decision=/);
 });

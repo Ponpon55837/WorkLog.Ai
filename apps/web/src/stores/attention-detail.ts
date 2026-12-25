@@ -21,9 +21,9 @@ import { t } from "../i18n";
 /** What the reader says under a pointer: one record, or one page of records, of the source it points at. */
 type AttentionContent =
   | { kind: "decision"; detail: SessionDetail }
-  | { kind: "knowledge"; knowledge: KnowledgeRecord }
+  | { kind: "knowledge"; knowledge: KnowledgeRecord; reportedBy?: SessionDetail }
   | { kind: "knowledge_page"; page: KnowledgePageRecord }
-  | { kind: "outstanding"; items: OutstandingItem[]; total: number }
+  | { kind: "outstanding"; items: OutstandingItem[]; total: number; source?: SessionDetail }
   | { kind: "synthesis"; request: ReportSynthesisRequest }
   | { kind: "backfill"; request: MetadataBackfillRequest }
   | { kind: "metadata"; preview: MetadataBackfillPreview };
@@ -36,6 +36,16 @@ const OUTSTANDING_PAGE = 10;
 
 const gone = { kind: "gone" } as const;
 const off = { kind: "off" } as const;
+
+/** The work behind a sentence; a record that is gone only takes its link away. */
+async function readWork(sessionId: string, signal: AbortSignal): Promise<SessionDetail | undefined> {
+  try {
+    return await useApi().client.getSessionDetail(sessionId, signal);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return undefined;
+    throw error;
+  }
+}
 
 function isOpen(status: string): boolean {
   return status === "pending" || status === "processing" || status === "failed";
@@ -52,9 +62,13 @@ async function read(item: AttentionItem, projectRoot: string, signal: AbortSigna
   if (kind === "knowledge") {
     const result = await client.getKnowledgeHistory(sourceId, { projectRoot, limit: 1 }, signal);
     if (result.outcome === "skipped") return off;
-    return result.outcome === "knowledge_history" && result.knowledge.status === "active"
-      ? { kind, knowledge: result.knowledge }
-      : gone;
+    if (result.outcome !== "knowledge_history" || result.knowledge.status !== "active") return gone;
+    const reporter = result.knowledge.review?.sessionId;
+    return {
+      kind,
+      knowledge: result.knowledge,
+      ...(reporter ? { reportedBy: await readWork(reporter, signal) } : {}),
+    };
   }
   if (kind === "knowledge_page") {
     const result = await client.listKnowledgePages(projectRoot, signal);
@@ -68,7 +82,15 @@ async function read(item: AttentionItem, projectRoot: string, signal: AbortSigna
       signal,
     );
     if (result.outcome !== "outstanding_items") return off;
-    return result.pageInfo.total ? { kind, items: result.items, total: result.pageInfo.total } : gone;
+    if (!result.pageInfo.total) return gone;
+    // One item is read like a record: with what the work that left it had to say.
+    const [only] = result.pageInfo.total === 1 ? result.items : [];
+    return {
+      kind,
+      items: result.items,
+      total: result.pageInfo.total,
+      ...(only ? { source: await readWork(only.sourceSessionId, signal) } : {}),
+    };
   }
   // A request that has been answered or withdrawn is no longer waiting for anyone.
   if (kind === "synthesis") {

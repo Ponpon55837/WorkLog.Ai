@@ -87,6 +87,17 @@ async function backToList(page: Page, locale: Locale, width: number): Promise<vo
       .click();
 }
 
+// Design change: the two filters are folded behind one button until asked for.
+async function chooseView(
+  box: Locator,
+  locale: Locale,
+  view: "attention.suppressedView" | "attention.visibleView",
+): Promise<void> {
+  const toggle = box.locator(".attention__toggle");
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  await filterSelect(box, textIn(locale, "attention.view")).selectOption({ label: textIn(locale, view) });
+}
+
 test.beforeAll(async ({ request }) => {
   fixture = await seed(request);
 });
@@ -166,9 +177,13 @@ test("opens the exact Knowledge source despite duplicate titles, then restores n
 }) => {
   await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=knowledge`);
   const box = page.getByTestId("attention-box");
-  // Design change: a row opens the pointer beside the list, and the link to its source is in the reader.
+  // Design change: the reader settles the reminder itself, so the way to its record is in the reader's menu.
   await box.locator(`[data-row*="${fixture.knowledgeId}"]`).getByRole("button").click();
-  await page.getByTestId("attention-reader").locator(`a[href*="knowledge=${fixture.knowledgeId}"]`).click();
+  await page
+    .getByTestId("attention-reader")
+    .getByRole("button", { name: tt("attention.preferenceActions") })
+    .click();
+  await page.getByRole("menuitem", { name: tt("attention.detail.openKnowledge"), exact: true }).click();
   const panel = page.getByRole("dialog", { name: tt("knowledge.knowledgeChangeHistory") });
   await expect(panel).toBeVisible();
   await expect(panel).toContainText("First fictional rule");
@@ -257,9 +272,7 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       ).json()) as AttentionList;
       expect(source.total).toBe(40);
       expect(source.items.length).toBe(20);
-      await filterSelect(box, textIn(locale, "attention.view")).selectOption({
-        label: textIn(locale, "attention.suppressedView"),
-      });
+      await chooseView(box, locale, "attention.suppressedView");
       await expect(page).toHaveURL(/attentionView=suppressed/);
       reader = await openReader(page, locale, width);
       await expect(reader.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true })).toHaveCount(
@@ -278,16 +291,12 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       await reader.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true }).click();
       await backToList(page, locale, width);
       await expect(box).toContainText(textIn(locale, "attention.noSuppressed"));
-      await filterSelect(box, textIn(locale, "attention.view")).selectOption({
-        label: textIn(locale, "attention.visibleView"),
-      });
+      await chooseView(box, locale, "attention.visibleView");
       reader = await openReader(page, locale, width);
       await reader.getByRole("button", { name: textIn(locale, "attention.snooze"), exact: true }).click();
       await backToList(page, locale, width);
       await expect(box).toContainText(textIn(locale, "attention.suppressedCount", { count: 1 }));
-      await filterSelect(box, textIn(locale, "attention.view")).selectOption({
-        label: textIn(locale, "attention.suppressedView"),
-      });
+      await chooseView(box, locale, "attention.suppressedView");
       const hidden = (await (
         await request.get(`/api/attention?projectId=${fixture.projectId}&kind=decision&view=suppressed`)
       ).json()) as AttentionList;
@@ -320,13 +329,15 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       await page.goto(
         `/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision&attentionView=suppressed`,
       );
-      // Design change: restore and the source link are in the reader, which also states how long it is put off.
+      // Design change: restore is in the reader, which also states how long it is put off; the way to the record
+      // moved into the reader's menu.
       const reader = await openReader(page, locale, width);
       const restore = reader.getByRole("button", { name: textIn(locale, "attention.restore"), exact: true });
-      const open = reader.getByRole("link", { name: textIn(locale, "attention.openSource"), exact: true });
+      const open = reader.getByRole("button", { name: textIn(locale, "attention.preferenceActions") });
       const note = reader
         .locator("dt", { hasText: textIn(locale, "attention.snoozedLabel") })
-        .locator("xpath=following-sibling::dd");
+        .locator("xpath=following-sibling::dd")
+        .filter({ visible: true });
       await expect(restore).toBeVisible();
 
       // The width of the date depends on the machine's fonts, so longer texts stand in for wider ones.
