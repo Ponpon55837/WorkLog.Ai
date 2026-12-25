@@ -52,7 +52,10 @@ export type SessionEditorSaveInput = SaveSessionEditsInput;
  * What previous and next move through: the Sessions list under the filters the panel was opened from, whichever page a
  * Session is on, or a fixed list of ids (Sessions a page shows, a report's sources), which no filter can read again.
  */
-export type SessionOrigin = { kind: "filter"; filter: SessionListFilter } | { kind: "list"; ids: readonly string[] };
+/** `lead`: the entries of the same list that stand before the Sessions and are not Sessions themselves. */
+export type SessionOrigin =
+  | { kind: "filter"; filter: SessionListFilter }
+  | { kind: "list"; ids: readonly string[]; lead?: { count: () => number; back: () => void } };
 type OpenSessionOptions = { origin?: SessionOrigin; failureMessage?: string; evidenceId?: string; preview?: boolean };
 /** One request to show an attachment: each selection is a new request, so choosing the same one again shows it again. */
 export type EvidenceFocus = { evidenceId: string; request: number };
@@ -367,7 +370,9 @@ export const useSessionsStore = defineStore("sessions", () => {
   const position = computed(() => {
     if (origin.value.kind === "list") {
       const id = selectedDetail.value?.session.id;
-      return { index: id ? origin.value.ids.indexOf(id) : -1, total: origin.value.ids.length };
+      const index = id ? origin.value.ids.indexOf(id) : -1;
+      const before = origin.value.lead?.count() ?? 0;
+      return { index: index < 0 ? -1 : index + before, total: origin.value.ids.length + before };
     }
     const adjacent = adjacentQuery.data.value;
     return adjacent?.outcome === "adjacent"
@@ -673,8 +678,9 @@ export const useSessionsStore = defineStore("sessions", () => {
     const { ids } = origin.value;
     const index = ids.indexOf(fromId);
     const nextId = index >= 0 ? ids[index + step] : undefined;
+    if (index === 0 && step === -1 && origin.value.lead?.count()) return origin.value.lead.back();
     if (!nextId || (await showSessionDetail(nextId, { quietWhenMissing: true })) !== "missing") return;
-    origin.value = { kind: "list", ids: ids.filter((id) => id !== nextId) };
+    origin.value = { ...origin.value, ids: ids.filter((id) => id !== nextId) };
     await stepThroughList(fromId, step);
   }
 

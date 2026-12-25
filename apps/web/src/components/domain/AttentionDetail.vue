@@ -1,15 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, watchEffect } from "vue";
 import { storeToRefs } from "pinia";
-import { PhArrowRight } from "@phosphor-icons/vue";
+import { PhArrowRight, PhCircleHalf, PhXCircle } from "@phosphor-icons/vue";
 import type { AttentionItem } from "@work-intelligence/core";
-import StatusLabel from "./StatusLabel.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import { useAttentionDetailStore } from "../../stores/attention-detail";
 import { attentionRoute } from "../../utils/attention";
-import { formatDate, formatReadableSummary, formatRelative } from "../../utils/format";
-import { sessionVerificationVisual } from "../../utils/status";
+import { formatPointerDay, formatReadableSummary } from "../../utils/format";
 import { t } from "../../i18n";
 
 /** The part of a pointer that has to be read from its source; what the pointer itself says is above and already there. */
@@ -19,14 +17,28 @@ const detailStore = useAttentionDetailStore();
 const { answer, error } = storeToRefs(detailStore);
 
 const session = computed(() => (answer.value?.kind === "decision" ? answer.value.detail.session : undefined));
-const outcomes = computed(() => session.value?.workSummary?.outcomes ?? []);
-
-// The one link to where the pointer is settled; it says how many there are when not all of them are shown.
-const sourceLabel = computed(() =>
-  answer.value?.kind === "outstanding" && answer.value.total > answer.value.items.length
-    ? t("attention.detail.viewAllOutstanding", { count: answer.value.total })
-    : t("attention.openSource"),
+const failed = computed(() => session.value?.verification?.status === "failed");
+const single = computed(() =>
+  answer.value?.kind === "outstanding" && answer.value.total === 1 ? answer.value.items[0] : undefined,
 );
+const destination = computed(() => {
+  switch (props.item.kind) {
+    case "synthesis":
+      return t("attention.detail.toSynthesis");
+    case "backfill":
+      return t("attention.detail.toBackfill");
+    case "metadata":
+      return t("attention.detail.toMetadata");
+    case "knowledge_page":
+      return t("attention.detail.toPage");
+    case "outstanding":
+      return answer.value?.kind === "outstanding" && answer.value.total > 1
+        ? t("attention.detail.toProjectOutstanding", { count: answer.value.total })
+        : "";
+    default:
+      return "";
+  }
+});
 
 function sessionRoute(sessionId: string) {
   return { name: "sessions", query: { project: props.item.projectId, session: sessionId } };
@@ -51,35 +63,30 @@ onBeforeUnmount(() => detailStore.show(null));
     <template v-else-if="session">
       <UiFlash v-if="session.voided" tone="attention">{{ t("attention.detail.sessionVoided") }}</UiFlash>
       <section>
-        <h3>{{ t("attention.detail.whatWasDone") }}</h3>
-        <p class="attention-detail__note">
-          {{ session.title }} ·
-          <time :datetime="session.completedAt">{{ formatDate(session.completedAt) }}</time>
-        </p>
-        <ul v-if="outcomes.length">
-          <li v-for="(outcome, index) in outcomes" :key="index">{{ outcome }}</li>
-        </ul>
-        <p v-else class="attention-detail__text">{{ formatReadableSummary(session.summary) }}</p>
+        <h3>{{ t("attention.detail.fromWork") }}</h3>
+        <p class="attention-detail__text">{{ formatReadableSummary(session.summary) }}</p>
+        <UiButton variant="link" :to="sessionRoute(session.id)">{{
+          t("attention.detail.readSession", { title: session.title })
+        }}</UiButton>
       </section>
       <section data-testid="attention-gaps">
-        <h3>
-          {{ t("attention.detail.notVerified") }}
-          <StatusLabel :status="sessionVerificationVisual(session)" />
-        </h3>
-        <ul v-if="session.verification?.gaps?.length">
-          <li v-for="(gap, index) in session.verification.gaps" :key="index">{{ gap }}</li>
+        <h3>{{ t(failed ? "attention.detail.stillOpen" : "attention.detail.notVerified") }}</h3>
+        <ul v-if="session.verification?.gaps?.length" class="attention-detail__marked">
+          <li v-for="(gap, index) in session.verification.gaps" :key="index">
+            <component :is="failed ? PhXCircle : PhCircleHalf" weight="fill" :size="16" aria-hidden="true" />{{ gap }}
+          </li>
         </ul>
         <p v-else class="attention-detail__note">
           {{ t(session.verification?.gaps ? "attention.detail.noGaps" : "attention.detail.gapsNotStated") }}
         </p>
       </section>
-      <UiButton variant="link" :to="sessionRoute(session.id)" :trailing-icon="PhArrowRight">{{
-        t("attention.detail.readSession", { title: session.title })
-      }}</UiButton>
     </template>
 
     <template v-else-if="answer?.kind === 'knowledge'">
-      <p class="attention-detail__text">{{ answer.knowledge.body }}</p>
+      <section>
+        <h3>{{ t("attention.detail.content") }}</h3>
+        <p class="attention-detail__text">{{ answer.knowledge.body }}</p>
+      </section>
       <section>
         <h3>{{ t("knowledge.appliesToPaths") }}</h3>
         <ul v-if="answer.knowledge.appliesTo.length">
@@ -89,27 +96,39 @@ onBeforeUnmount(() => detailStore.show(null));
         </ul>
         <p v-else class="attention-detail__note">{{ t("attention.detail.noPaths") }}</p>
       </section>
-      <section v-if="answer.knowledge.review || answer.knowledge.possiblyStale || answer.knowledge.stalenessUnchecked">
-        <h3>{{ t("attention.detail.whyCheck") }}</h3>
-        <p v-if="answer.knowledge.review">
-          {{ t("knowledge.aSessionReportedThatThis", { value: formatRelative(answer.knowledge.review.at) }) }}
-        </p>
-        <p v-if="answer.knowledge.possiblyStale">
-          {{
-            t("knowledge.changed", {
-              sessionTitle: answer.knowledge.possiblyStale.sessionTitle,
-              when: formatRelative(answer.knowledge.possiblyStale.completedAt),
-            })
-          }}
-          <code>{{ answer.knowledge.possiblyStale.paths.join(t("common.listSeparator")) }}</code><template
-            v-if="answer.knowledge.possiblyStale.sessionCount > 1"
-            >{{
-              t("knowledge.sessionsChangedThesePathsSince", {
-                sessionCount: answer.knowledge.possiblyStale.sessionCount,
+      <section
+        v-if="answer.knowledge.review || answer.knowledge.possiblyStale || answer.knowledge.stalenessUnchecked"
+        data-testid="attention-why"
+      >
+        <h3>{{ t("attention.detail.whyStale") }}</h3>
+        <template v-if="answer.knowledge.review">
+          <p>
+            {{ t("attention.detail.staleReported", { when: formatPointerDay(answer.knowledge.review.at) }) }}
+          </p>
+          <UiButton v-if="answer.reportedBy" variant="link" :to="sessionRoute(answer.reportedBy.session.id)">{{
+            t("attention.detail.readSession", { title: answer.reportedBy.session.title })
+          }}</UiButton>
+        </template>
+        <template v-if="answer.knowledge.possiblyStale">
+          <p>
+            {{
+              t("attention.detail.staleChanged", {
+                when: formatPointerDay(answer.knowledge.possiblyStale.completedAt),
               })
-            }}</template
-          >{{ t("common.sentenceEnd") }}
-        </p>
+            }}
+            <code>{{ answer.knowledge.possiblyStale.paths.join(t("common.listSeparator")) }}</code><template
+              v-if="answer.knowledge.possiblyStale.sessionCount > 1"
+              >{{
+                t("knowledge.sessionsChangedThesePathsSince", {
+                  sessionCount: answer.knowledge.possiblyStale.sessionCount,
+                })
+              }}</template
+            >{{ t("common.sentenceEnd") }}
+          </p>
+          <UiButton variant="link" :to="sessionRoute(answer.knowledge.possiblyStale.sessionId)">{{
+            t("attention.detail.readSession", { title: answer.knowledge.possiblyStale.sessionTitle })
+          }}</UiButton>
+        </template>
         <p v-if="answer.knowledge.stalenessUnchecked">{{ t("knowledge.stalenessUncheckedReason") }}</p>
       </section>
     </template>
@@ -125,6 +144,26 @@ onBeforeUnmount(() => detailStore.show(null));
         <ul>
           <li v-for="section in answer.page.reviewSections" :key="section.heading">{{ section.heading }}</li>
         </ul>
+      </section>
+    </template>
+
+    <template v-else-if="answer?.kind === 'outstanding' && single">
+      <section v-if="answer.source?.session.verification?.gaps?.length">
+        <h3>{{ t("attention.detail.asItStood") }}</h3>
+        <ul class="attention-detail__marked">
+          <li v-for="(gap, index) in answer.source.session.verification.gaps" :key="index">
+            <PhCircleHalf weight="fill" :size="16" aria-hidden="true" />{{ gap }}
+          </li>
+        </ul>
+      </section>
+      <section>
+        <h3>{{ t("attention.detail.leftBy") }}</h3>
+        <p v-if="answer.source" class="attention-detail__text">
+          {{ formatReadableSummary(answer.source.session.summary) }}
+        </p>
+        <UiButton variant="link" :to="sessionRoute(single.sourceSessionId)">{{
+          t("attention.detail.readSession", { title: single.sourceSessionTitle })
+        }}</UiButton>
       </section>
     </template>
 
@@ -172,7 +211,10 @@ onBeforeUnmount(() => detailStore.show(null));
       </ul>
     </template>
 
-    <UiButton variant="link" :to="attentionRoute(item)" :trailing-icon="PhArrowRight">{{ sourceLabel }}</UiButton>
+    <!-- A decision, a piece of knowledge and a single open item are settled here; the rest name where to go. -->
+    <UiButton v-if="destination" variant="link" :to="attentionRoute(item)" :trailing-icon="PhArrowRight">{{
+      destination
+    }}</UiButton>
   </div>
 </template>
 
@@ -180,8 +222,11 @@ onBeforeUnmount(() => detailStore.show(null));
 .attention-detail {
   display: grid;
   justify-items: start;
-  gap: var(--space-4);
+  gap: var(--space-8);
   width: 100%;
+  margin-top: var(--space-4);
+  font-size: var(--text-lg);
+  line-height: 1.75;
 }
 
 .attention-detail section {
@@ -197,6 +242,7 @@ onBeforeUnmount(() => detailStore.show(null));
   gap: var(--space-2);
   margin: 0;
   font-size: var(--text-lg);
+  font-weight: 600;
 }
 
 .attention-detail p,
@@ -208,6 +254,22 @@ onBeforeUnmount(() => detailStore.show(null));
   display: grid;
   gap: var(--space-2);
   padding-left: var(--space-4);
+}
+
+.attention-detail ul.attention-detail__marked {
+  padding-left: 0;
+  list-style: none;
+}
+
+.attention-detail__marked li {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.attention-detail__marked svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--attention);
 }
 
 .attention-detail__note {

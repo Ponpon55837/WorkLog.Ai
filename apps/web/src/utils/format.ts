@@ -33,6 +33,28 @@ export function formatClock(value: string): string {
   );
 }
 
+/**
+ * When something on Today happened, as a day rather than "6 hours ago". In a list today's entry shows its time alone,
+ * the day being today; elsewhere (`named`) the time comes with the word.
+ */
+export function formatPointerTime(value: string, named = false, now = new Date()): string {
+  const date = new Date(value);
+  const days = dayIndex(now) - dayIndex(date);
+  if (days === 0) return named ? `${t("common.today")} ${formatClock(value)}` : formatClock(value);
+  if (days === 1) return t("common.yesterday");
+  return new Intl.DateTimeFormat(
+    intlLocale(),
+    date.getFullYear() === now.getFullYear()
+      ? { month: "numeric", day: "numeric" }
+      : { year: "numeric", month: "numeric", day: "numeric" },
+  ).format(date);
+}
+
+/** The day alone, to start a sentence with: today, yesterday, or the date. */
+export function formatPointerDay(value: string, now = new Date()): string {
+  return dayIndex(now) === dayIndex(new Date(value)) ? t("common.today") : formatPointerTime(value, false, now);
+}
+
 export function formatReadableSummary(value: string): string {
   const normalized = value.replace(/\r\n?/g, "\n").trim();
   if (!normalized) {

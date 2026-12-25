@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useRoute } from "vue-router";
 import { storeToRefs } from "pinia";
-import { PhArrowRight, PhChartBar, PhCheckCircle, PhMagnifyingGlass } from "@phosphor-icons/vue";
-import type { AttentionItem, UpdateAttentionPreference, WorkSessionRecord } from "@work-intelligence/core";
+import { PhArrowRight, PhCaretRight, PhChartBar, PhCheckCircle } from "@phosphor-icons/vue";
+import type {
+  AttentionItem,
+  KnowledgeRecord,
+  UpdateAttentionPreference,
+  WorkSessionRecord,
+} from "@work-intelligence/core";
 import { ATTENTION_KINDS } from "@work-intelligence/core";
 import Workbench from "../components/layout/Workbench.vue";
-import { openSearchKey } from "../components/layout/navigation";
 import AttentionBox from "../components/domain/AttentionBox.vue";
-import AttentionFacts from "../components/domain/AttentionFacts.vue";
 import AttentionReader from "../components/domain/AttentionReader.vue";
 import FirstRunChecklist from "../components/domain/FirstRunChecklist.vue";
 import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
@@ -21,12 +24,15 @@ import UiFlash from "../components/ui/UiFlash.vue";
 import UiIconButton from "../components/ui/UiIconButton.vue";
 import UiPagination from "../components/ui/UiPagination.vue";
 import { useDecisionReview } from "../composables/useDecisionReview";
+import { useKnowledgeActions } from "../composables/useKnowledge";
 import { useMediaQuery } from "../composables/useMediaQuery";
 import { enumQuery, pageQuery, stringQuery, useRouteQuery } from "../composables/useRouteQuery";
+import { watchKeyHints } from "../composables/useShellKeys";
 import { useToast } from "../composables/useToast";
 import { router } from "../router";
 import { useActivityStore } from "../stores/activity";
 import { useAttentionStore } from "../stores/attention";
+import { useOutstandingItemsStore } from "../stores/outstanding-items";
 import { useProjectsStore } from "../stores/projects";
 import { useSessionsStore } from "../stores/sessions";
 import { useSystemStatusStore } from "../stores/system-status";
@@ -47,7 +53,6 @@ const sizeOptions: readonly { value: ListPageSize; label: string }[] = [
 ];
 
 const route = useRoute();
-const openSearch = inject(openSearchKey, null);
 const projectsStore = useProjectsStore();
 const { dashboard, projects, recentSessions, initialDataReady } = storeToRefs(projectsStore);
 const activityStore = useActivityStore();
@@ -62,6 +67,8 @@ const { systemStatus, systemStatusLoading, systemStatusError } = storeToRefs(sys
 const { today } = storeToRefs(useTodayStore());
 const { showToast } = useToast();
 const { isReviewing, review } = useDecisionReview();
+const { confirmKnowledge } = useKnowledgeActions();
+const outstandingItemsStore = useOutstandingItemsStore();
 const wide = useMediaQuery("(min-width: 768px)");
 useRouteQuery("attentionView", view, enumQuery(["visible", "suppressed"], "visible"));
 useRouteQuery("attentionProject", projectId, stringQuery());
@@ -79,6 +86,8 @@ const dismissed = ref(false);
 const overview = ref(false);
 const reading = ref(false);
 const actionError = ref("");
+// The pointer whose source is being written, so its buttons cannot be pressed twice.
+const settling = ref<string | null>(null);
 
 const todayHeading = computed(() =>
   t("dashboard.todayHeading", {
@@ -93,6 +102,8 @@ const weekSessions = computed(() => weekTotal(activityDays.value, localDate(toda
 const weekLink = computed(() => ({ name: "reports", query: { period: "week" } }));
 const selectedItem = computed(() => items.value.find((item) => item.id === selectedId.value) ?? lastSelected.value);
 const position = computed(() => rows.value.findIndex((item) => item.id === selectedId.value) + 1);
+// The list reads on into today's finished work, and so do the position and the two arrows.
+const total = computed(() => rows.value.length + done.value.sessions.length);
 const openSessionId = computed(() => selectedDetail.value?.session.id);
 const readerItem = computed(() => (!overview.value && selectedId.value ? selectedItem.value : undefined));
 
@@ -108,8 +119,19 @@ function select(item: AttentionItem): void {
 function openSession(session: WorkSessionRecord): void {
   overview.value = false;
   void sessionsStore.openSessionDetail(session.id, {
-    origin: { kind: "list", ids: done.value.sessions.map((item) => item.id) },
+    origin: {
+      kind: "list",
+      ids: done.value.sessions.map((item) => item.id),
+      lead: { count: () => rows.value.length, back: backToPointers },
+    },
   });
+}
+
+function backToPointers(): void {
+  const last = rows.value.at(-1);
+  if (!last) return;
+  select(last);
+  void focusRow(last.id);
 }
 
 function showOverview(): void {
@@ -139,8 +161,12 @@ async function revealAttention(): Promise<void> {
 }
 
 function step(delta: number): void {
-  const next = rows.value[position.value - 1 + delta];
-  if (next && position.value) select(next);
+  if (!position.value) return;
+  const index = position.value - 1 + delta;
+  const next = rows.value[index];
+  if (next) return select(next);
+  const session = done.value.sessions[index - rows.value.length];
+  if (session) openSession(session);
 }
 
 /** The row that takes over from the one about to leave the list. */
@@ -158,6 +184,44 @@ async function reviewItem(item: AttentionItem, reviewStatus: "confirmed" | "reje
   const next = item.id === selectedId.value ? neighbor() : undefined;
   const applied = await review({ id: item.sourceId, projectId: item.projectId }, reviewStatus);
   if (applied && item.id === selectedId.value) moveTo(next);
+}
+
+async function settleKnowledge(item: AttentionItem, knowledge: KnowledgeRecord): Promise<void> {
+  if (settling.value) return;
+  const next = neighbor();
+  settling.value = item.id;
+  const applied = await confirmKnowledge(knowledge);
+  settling.value = null;
+  if (applied && item.id === selectedId.value) moveTo(next);
+}
+
+async function setItemStatus(itemId: string, status: "pending" | "completed"): Promise<boolean> {
+  const result = await outstandingItemsStore.batchUpdateStatusInChunks({
+    itemIds: [itemId],
+    status,
+    expectedStatus: status === "completed" ? "pending" : "completed",
+  });
+  if (result.failure) {
+    showToast(errorMessage(result.failure, t("outstanding.couldNotUpdateTheOpenItemPleaseTry")), "danger");
+  } else if (result.skippedItemIds.length) {
+    showToast(t("outstanding.itemNoLongerPending"), "default");
+  }
+  return result.updatedItemIds.length > 0;
+}
+
+async function reopenItem(itemId: string): Promise<void> {
+  if (await setItemStatus(itemId, "pending")) showToast(t("outstanding.openItemReopened"), "success");
+}
+
+async function completeItem(item: AttentionItem, itemId: string): Promise<void> {
+  if (settling.value) return;
+  const next = neighbor();
+  settling.value = item.id;
+  const applied = await setItemStatus(itemId, "completed");
+  settling.value = null;
+  if (!applied) return;
+  showToast(t("outstanding.markedAsDone"), "success", { label: t("common.undo"), run: () => reopenItem(itemId) });
+  if (item.id === selectedId.value) moveTo(next);
 }
 
 async function changePreference(item: AttentionItem, action: UpdateAttentionPreference["action"]): Promise<void> {
@@ -207,6 +271,8 @@ function onKeydown(event: KeyboardEvent): void {
   }
 }
 
+watchKeyHints(() => (wide.value && total.value > 0 && !openSessionId.value ? ["step", "read", "back"] : []));
+
 // A wide screen opens the first pointer without putting it in the address. A first run keeps the reader for its steps.
 watch(
   [rows, wide, loaded, initialDataReady, showFirstRunChecklist],
@@ -253,17 +319,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Workbench :reading="reading" :reader-label="t('dashboard.readerLabel')">
+  <Workbench :reading="reading" :reader-label="t('dashboard.readerLabel')" :fullable="Boolean(readerItem)">
     <template #head>
       <div class="today__heading">
         <h1>{{ todayHeading }}</h1>
         <ProjectFilterSelect v-model="projectId" />
-        <UiIconButton
-          v-if="openSearch && !wide"
-          :icon="PhMagnifyingGlass"
-          :label="t('layout.searchSessionsKnowledgeOrJump')"
-          @click="openSearch"
-        />
       </div>
       <UiFlash v-if="activityError" tone="danger">
         {{ activityError }}
@@ -303,7 +363,7 @@ onBeforeUnmount(() => {
     <section v-if="done.sessions.length || done.truncated" class="today__done">
       <div class="today__group">
         <h2>{{ t("dashboard.completedToday") }}</h2>
-        <UiButton size="sm" variant="invisible" :trailing-icon="PhArrowRight" :to="{ name: 'sessions' }">{{
+        <UiButton size="sm" variant="link" :trailing-icon="PhArrowRight" :to="{ name: 'sessions' }">{{
           t("dashboard.viewAll")
         }}</UiButton>
       </div>
@@ -347,7 +407,7 @@ onBeforeUnmount(() => {
           <span>{{
             t(projectId ? "dashboard.weekTotalAllProjects" : "dashboard.weekTotal", { count: weekSessions })
           }}</span>
-          <component :is="PhArrowRight" :size="18" aria-hidden="true" />
+          <component :is="PhCaretRight" :size="18" aria-hidden="true" />
         </RouterLink>
         <UiIconButton
           class="today__overview"
@@ -371,13 +431,15 @@ onBeforeUnmount(() => {
         :view="view"
         :waiting="isWaitingForAgent(readerItem, openDecisionRequestAt)"
         :saving="saving"
-        :reviewing="isReviewing(readerItem.sourceId)"
+        :reviewing="isReviewing(readerItem.sourceId) || settling === readerItem.id"
         :position="position"
-        :total="rows.length"
+        :total="total"
         :back="!wide"
         :error="actionError"
         @retry="retryPreference"
         @review="reviewItem(readerItem, $event)"
+        @confirm-knowledge="settleKnowledge(readerItem, $event)"
+        @complete="completeItem(readerItem, $event)"
         @preference="changePreference(readerItem, $event)"
         @step="step"
         @back="backToList"
@@ -398,10 +460,6 @@ onBeforeUnmount(() => {
         :title="t('dashboard.nothingSelected')"
         :description="t('dashboard.nothingSelectedDescription')"
       />
-    </template>
-
-    <template v-if="readerItem" #side>
-      <AttentionFacts class="today__facts" :item="readerItem" />
     </template>
   </Workbench>
 </template>
@@ -470,16 +528,5 @@ onBeforeUnmount(() => {
 
 .today__overview {
   margin-left: auto;
-}
-
-/* Narrower, the reader says the same under the title. */
-.today__facts {
-  flex-direction: column;
-}
-
-@container workbench-reader (max-width: 899px) {
-  .today__facts {
-    display: none;
-  }
 }
 </style>
