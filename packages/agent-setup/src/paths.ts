@@ -29,7 +29,7 @@ const COMPONENT_IDS: readonly AgentSetupComponentId[] = [
  * different folder for every folder Claude runs in, so there is no one place to write and the defaults stay.
  */
 export function claudeLocation(environment: NodeJS.ProcessEnv): { claudeConfigDirectory?: string } {
-  const directory = environment.CLAUDE_CONFIG_DIR?.trim();
+  const directory = environment.CLAUDE_CONFIG_DIR;
   return directory && isAbsolute(directory) ? { claudeConfigDirectory: directory } : {};
 }
 

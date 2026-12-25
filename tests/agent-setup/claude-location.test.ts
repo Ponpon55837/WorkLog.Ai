@@ -21,6 +21,9 @@ describe("CLAUDE_CONFIG_DIR", () => {
     expect(claudeLocation({})).toEqual({});
     expect(claudeLocation({ CLAUDE_CONFIG_DIR: "" })).toEqual({});
     expect(claudeLocation({ CLAUDE_CONFIG_DIR: "relative/dir" })).toEqual({});
+    expect(claudeLocation({ CLAUDE_CONFIG_DIR: "   " })).toEqual({});
+    // Claude Code uses the value as it is, so a space that is part of the folder's name stays.
+    expect(claudeLocation({ CLAUDE_CONFIG_DIR: "/srv/claude " })).toEqual({ claudeConfigDirectory: "/srv/claude " });
     expect(claudeLocation({ CLAUDE_CONFIG_DIR: "/srv/claude" })).toEqual({ claudeConfigDirectory: "/srv/claude" });
   });
 
