@@ -216,16 +216,6 @@ function versionMeta(version: ReportSummary): string {
           <time :datetime="summary.createdAt" :title="formatDate(summary.createdAt)">{{
             formatRelative(summary.createdAt)
           }}</time>
-          <UiButton
-            v-if="!isActive && !canRetry"
-            class="synthesis__rerun"
-            :disabled="!report || reportSynthesisLoading || !reportSynthesisLoaded || !!reportSynthesisError"
-            size="sm"
-            :icon="PhSparkle"
-            :loading="reportSynthesisCreating"
-            @click="createReportSynthesisRequest"
-            >{{ t("reports.regenerateSynthesis") }}</UiButton
-          >
         </div>
         <UiDisclosure
           v-if="history.length > 1"
@@ -330,10 +320,6 @@ function versionMeta(version: ReportSummary): string {
   gap: var(--space-2);
   color: var(--fg-muted);
   font-size: var(--text-sm);
-}
-
-.synthesis__rerun {
-  margin-left: auto;
 }
 
 .synthesis__versions {

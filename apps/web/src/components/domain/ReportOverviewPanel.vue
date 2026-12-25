@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { storeToRefs } from "pinia";
+import { computed, ref } from "vue";
 import type { ReportMetricComparison, WorkReport, WorkSessionRecord } from "@work-intelligence/core";
 import ReportPeriodBreakdown from "./ReportPeriodBreakdown.vue";
 import SynthesisCard from "./SynthesisCard.vue";
 import VerificationBreakdown from "./VerificationBreakdown.vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
+import UiSegmentedControl from "../ui/UiSegmentedControl.vue";
 import UiStack from "../ui/UiStack.vue";
 import UiStatCard from "../ui/UiStatCard.vue";
 import UiStatGrid from "../ui/UiStatGrid.vue";
 import UiButton from "../ui/UiButton.vue";
+import { useReportsStore } from "../../stores/reports";
 import { formatReadableSummary, formatTimeOfDay, formatWeekdayTime } from "../../utils/format";
 import { partiallyVerifiedSessions } from "../../utils/session-list-links";
 import { t } from "../../i18n";
@@ -23,7 +26,15 @@ const emit = defineEmits<{
   "show-all": [];
 }>();
 
+const { reportSynthesisSummary: summary } = storeToRefs(useReportsStore());
 const happeningLimit = 8;
+const versionOptions = [
+  { value: "agent" as const, label: t("reports.agentVersion") },
+  { value: "raw" as const, label: t("reports.rawVersion") },
+];
+const version = ref<"agent" | "raw">("agent");
+/** Without a saved synthesis there is one version, and the card above it offers to ask for one. */
+const rawShown = computed(() => !summary.value || version.value === "raw");
 
 const verificationCounts = computed(() => ({
   passed: report.totals.verification.passed,
@@ -52,7 +63,31 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
 
 <template>
   <UiStack id="report-panel-overview" tag="section" role="tabpanel" aria-labelledby="report-tab-overview">
-    <SynthesisCard />
+    <div v-if="summary">
+      <UiSegmentedControl v-model="version" :options="versionOptions" :label="t('reports.reportVersion')" />
+    </div>
+    <!-- Hidden, not removed: it watches a pending request and holds the report that the toolbar copies. -->
+    <SynthesisCard v-show="!summary || version === 'agent'" />
+    <UiBox v-if="rawShown">
+      <template #header>
+        <UiBoxTitle :title="t('reports.whatHappenedInThisPeriod')" />
+        <span class="reports__muted">{{
+          t("reports.comparisonPeriod", { from: report.previousRange.from, to: report.previousRange.to })
+        }}</span>
+      </template>
+      <p class="reports__summary">{{ formatReadableSummary(report.periodSummary) }}</p>
+      <ol v-if="happenings.length > 0" class="reports__happenings">
+        <li v-for="session in happenings" :key="session.id">
+          <time :datetime="session.completedAt">{{ momentLabel(session.completedAt) }}</time>
+          <span>{{ session.title }}</span>
+        </li>
+      </ol>
+      <template v-if="report.sessions.length > happeningLimit" #footer>
+        <UiButton variant="invisible" size="sm" @click="emit('show-all')">
+          {{ t("reports.seeAllSessionsInRaw", { length: report.sessions.length }) }}
+        </UiButton>
+      </template>
+    </UiBox>
     <UiStatGrid>
       <UiStatCard
         v-for="item in reportComparisons"
@@ -77,26 +112,6 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
       </UiStatCard>
     </UiStatGrid>
     <ReportPeriodBreakdown :report="report" @open="openSession" @show-all="emit('show-all')" />
-    <UiBox>
-      <template #header>
-        <UiBoxTitle :title="t('reports.whatHappenedInThisPeriod')" />
-        <span class="reports__muted">{{
-          t("reports.comparisonPeriod", { from: report.previousRange.from, to: report.previousRange.to })
-        }}</span>
-      </template>
-      <p class="reports__summary">{{ formatReadableSummary(report.periodSummary) }}</p>
-      <ol v-if="happenings.length > 0" class="reports__happenings">
-        <li v-for="session in happenings" :key="session.id">
-          <time :datetime="session.completedAt">{{ momentLabel(session.completedAt) }}</time>
-          <span>{{ session.title }}</span>
-        </li>
-      </ol>
-      <template v-if="report.sessions.length > happeningLimit" #footer>
-        <UiButton variant="invisible" size="sm" @click="emit('show-all')">
-          {{ t("reports.seeAllSessionsInRaw", { length: report.sessions.length }) }}
-        </UiButton>
-      </template>
-    </UiBox>
   </UiStack>
 </template>
 

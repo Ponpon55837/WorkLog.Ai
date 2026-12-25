@@ -3,6 +3,8 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { PhCheck, PhCopy, PhDownloadSimple } from "@phosphor-icons/vue";
 import UiButton from "../ui/UiButton.vue";
+import UiIconButton from "../ui/UiIconButton.vue";
+import type { IconComponent } from "../ui/types";
 import UiDialog from "../ui/UiDialog.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
@@ -14,10 +16,7 @@ import { downloadText } from "../../utils/download";
 import { errorMessage } from "../../utils/format";
 import { locale, t } from "../../i18n";
 
-const props = withDefaults(
-  defineProps<{ summaryId?: string; revision?: number; disabled?: boolean; size?: "md" | "sm" }>(),
-  { size: "md" },
-);
+const props = defineProps<{ summaryId?: string; revision?: number; disabled?: boolean; icon?: IconComponent }>();
 const presentation = useReportPresentationStore();
 const reports = useReportsStore();
 const { report, reportPeriod, reportDate, reportRange, reportProjectId, appliedEvidenceFilter, evidenceExportNote } =
@@ -103,7 +102,7 @@ watch(
 onBeforeUnmount(close);
 </script>
 <template>
-  <UiButton :size="size" :icon="PhCopy" :disabled="unavailable" @click="prepare">{{ title }}</UiButton>
+  <UiIconButton :icon="icon ?? PhCopy" :label="title" :disabled="unavailable" @click="prepare" />
   <UiDialog :open="open" :title="title" :description="t('reportCopy.description')" size="lg" @close="close">
     <UiSkeleton v-if="loading" variant="text" :count="3" :label="t('reportCopy.loading')" />
     <UiFlash v-else-if="error" tone="danger"

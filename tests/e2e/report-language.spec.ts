@@ -45,8 +45,11 @@ test("risks, evidence, the download and the preview follow the language picked o
   await searched;
   await expect(panel).toContainText("Changed files metadata");
 
-  await page.getByRole("banner").getByRole("button", { name: LANGUAGE_NAMES["zh-TW"] }).click();
-  await page.getByRole("menuitemradio", { name: LANGUAGE_NAMES["en-US"] }).click();
+  // The language is switched from the command palette: the title bar menu this used is gone (red at c23f6a2).
+  await page.keyboard.press("Control+k");
+  await page
+    .getByRole("option", { name: textIn("zh-TW", "palette.language", { language: LANGUAGE_NAMES["en-US"] }) })
+    .click();
   await expect(panel).toContainText("1 file change recorded");
 
   await page.locator("#report-tab-risks").click();
