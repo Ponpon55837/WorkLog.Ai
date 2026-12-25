@@ -170,6 +170,13 @@ export function searchTruth(db: DatabaseSync): SearchTruth {
     } catch {
       // Read as nothing.
     }
+    let gaps: unknown[] = [];
+    try {
+      const stored = (JSON.parse(row.verification_json ?? "null") as { gaps?: unknown } | null)?.gaps;
+      gaps = Array.isArray(stored) ? stored : [];
+    } catch {
+      // Read as nothing.
+    }
     const files = strings(row.changed_files_json);
     const share = files.length > 20 ? 20 / files.length : 1;
     const events = all("SELECT summary, occurred_at, rowid AS r FROM work_events WHERE session_id = ?", row.id!);
@@ -192,6 +199,7 @@ export function searchTruth(db: DatabaseSync): SearchTruth {
           weight: 1.5,
           content: Array.isArray(items) ? items.filter((item) => typeof item === "string").join("\n") : "",
         })),
+        { field: "verificationGaps", content: gaps.filter((gap) => typeof gap === "string").join("\n"), weight: 1.5 },
         { field: "changedFiles", content: files.join("\n"), weight: share },
         { field: "branch", content: row.git_branch ?? "", weight: 1 },
         {
