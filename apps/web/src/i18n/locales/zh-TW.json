@@ -1583,6 +1583,8 @@
     "clearEvidenceFilterAndPrepare": "清除篩選並重新產生"
   },
   "session": {
+    "exitFullPage": "回到清單（F）",
+    "fullPage": "整頁閱讀（F）",
     "addLink": "新增關聯",
     "addSessionLink": "新增 Session 關聯",
     "agentSOwnChoice": "Agent 自主選擇",
@@ -1797,11 +1799,12 @@
     "hidePrivateBlock": "遮蔽「{field}」中的 {text}"
   },
   "sessions": {
+    "moreFilters": "更多篩選",
+    "allResults": "全部結果",
     "daySummaryAllPassed": "{total} 筆 · 全部通過",
     "daySummaryFailed": "{total} 筆 · {failed} 筆驗證失敗",
     "daySummaryPassed": "{total} 筆 · {passed} 筆通過",
     "daySummaryTotal": "{total} 筆",
-    "everyFinishedTaskLeavesTraceable": "每一次完成，都留下可追溯的脈絡。",
     "couldNotLoadWorkHistory": "無法載入工作歷程。",
     "loadingWorkHistory": "正在載入工作歷程…",
     "newKnowledge": "新增 {count} 則 Knowledge",
@@ -1810,7 +1813,6 @@
     "noSessionsMatchTheFilters": "沒有符合條件的 Session",
     "searchWorkHistory": "搜尋工作歷程",
     "sessionsCompletedInTrackedProjects": "記錄中的專案完成 Session 後，會依時間出現在這裡。",
-    "showing": "顯示 {from}–{to}",
     "workHistoryList": "工作歷程清單",
     "workHistoryPerPage": "工作歷程每頁筆數",
     "workHistoryTabs": "工作歷程分頁"

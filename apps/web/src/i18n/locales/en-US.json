@@ -1583,6 +1583,8 @@
     "clearEvidenceFilterAndPrepare": "Clear filters and prepare again"
   },
   "session": {
+    "exitFullPage": "Back to the list (F)",
+    "fullPage": "Read full page (F)",
     "addLink": "Add link",
     "addSessionLink": "Add Session link",
     "agentSOwnChoice": "Agent's own choice",
@@ -1797,11 +1799,12 @@
     "hidePrivateBlock": "Hide {text} in “{field}”"
   },
   "sessions": {
+    "moreFilters": "More filters",
+    "allResults": "All results",
     "daySummaryAllPassed": "{total} Session · passed|{total} Sessions · all passed",
     "daySummaryFailed": "{total} Session · {failed} failed verification|{total} Sessions · {failed} failed verification",
     "daySummaryPassed": "{total} Sessions · {passed} passed",
     "daySummaryTotal": "{total} Session|{total} Sessions",
-    "everyFinishedTaskLeavesTraceable": "Every finished task leaves traceable context.",
     "couldNotLoadWorkHistory": "Could not load the work history.",
     "loadingWorkHistory": "Loading work history…",
     "newKnowledge": "{count} new Knowledge",
@@ -1810,7 +1813,6 @@
     "noSessionsMatchTheFilters": "No Sessions match the filters",
     "searchWorkHistory": "Search work history",
     "sessionsCompletedInTrackedProjects": "Sessions completed in tracked projects appear here in time order.",
-    "showing": "Showing {from}–{to}",
     "workHistoryList": "Work history list",
     "workHistoryPerPage": "Work history per page",
     "workHistoryTabs": "Work history tabs"

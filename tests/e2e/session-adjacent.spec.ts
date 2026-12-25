@@ -46,11 +46,13 @@ async function twelveSessions(request: APIRequestContext, tag: string) {
 }
 
 function heading(page: Page, batch: number, tag: string) {
-  return page.getByRole("dialog").getByRole("heading", { level: 2, name: `Review batch ${batch} ${tag}`, exact: true });
+  return page
+    .getByRole("region", { name: textIn("zh-TW", "session.sessionDetails") })
+    .getByRole("heading", { level: 2, name: `Review batch ${batch} ${tag}`, exact: true });
 }
 
 function place(page: Page, text: string) {
-  return page.getByRole("dialog").getByText(text, { exact: true });
+  return page.getByRole("region", { name: textIn("zh-TW", "session.sessionDetails") }).getByText(text, { exact: true });
 }
 
 async function openRow(page: Page, batch: number, tag: string) {
@@ -81,7 +83,7 @@ test("J and K cross the page boundary, and closing shows the page of the Session
   await expect(heading(page, 11, tag)).toBeVisible();
 
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: textIn("zh-TW", "session.sessionDetails") })).toHaveCount(0);
   await expect(page).toHaveURL(/[?&]page=2(?:&|$)/);
   await expect(page).not.toHaveURL(/[?&]session=/);
   await expect(page).toHaveURL(new RegExp(`[?&]project=${projectId}(?:&|$)`));
@@ -89,7 +91,7 @@ test("J and K cross the page boundary, and closing shows the page of the Session
   await expect(page.getByTestId("session-row")).toHaveCount(2);
   await expect(page.getByRole("button", { name: `Review batch 11 ${tag}`, exact: true })).toBeVisible();
   // The page does not bring the panel back.
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: textIn("zh-TW", "session.sessionDetails") })).toHaveCount(0);
 
   // Only the ends of the whole list stop a direction.
   await openRow(page, 12, tag);

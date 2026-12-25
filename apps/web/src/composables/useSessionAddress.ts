@@ -10,13 +10,13 @@ type Address = { session: string | null; evidence: string | null };
  * shell, before anything can open a Session, so a selection made before the lazily loaded panel mounts is never read as
  * "the address closed it". The address follows the selection; an address the user changes (a link, Back) opens that
  * Session at that attachment, and when it cannot open, the address goes back to what is still shown, so the address and
- * "Copy link" never name another one.
+ * "Copy link" never name another one. A previewed Session is not written to the address.
  */
 export function useSessionAddress(): void {
   const route = useRoute();
   const sessionsStore = useSessionsStore();
   const shown = computed<Address>(() => {
-    const session = sessionsStore.selectedDetail?.session.id ?? null;
+    const session = sessionsStore.previewing ? null : (sessionsStore.selectedDetail?.session.id ?? null);
     return { session, evidence: session ? (sessionsStore.evidenceFocus?.evidenceId ?? null) : null };
   });
 

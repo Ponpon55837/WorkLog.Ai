@@ -64,7 +64,8 @@ async function agentUpdateAndRead(sessionId: string, gaps: string[]): Promise<un
 test("shows which gaps each Verification update added and removed @cross-browser", async ({ page, request }, info) => {
   const sessionId = await seed(request, `main-${info.project.name}`, [SAFARI]);
   await page.goto(`/sessions?session=${sessionId}`);
-  const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+  // The case also narrows the window, where the same panel is a dialog, so it is found by element.
+  const panel = page.locator(".ui-side-panel");
   await panel.getByRole("button", { name: tt("session.editSession") }).click();
   const editor = page.getByRole("dialog", { name: tt("session.editSession") });
   await editor.getByLabel(tt("session.verificationGaps")).fill(WINDOWS);
@@ -125,7 +126,7 @@ test("keeps every row of a long history reachable by Tab", async ({ page, reques
   for (let index = 1; index <= 12; index += 1) await update(index);
 
   await page.goto(`/sessions?session=${sessionId}`);
-  const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+  const panel = page.getByRole("region", { name: tt("session.sessionDetails") });
   await panel.locator("summary", { hasText: tt("session.verificationChangeHistory") }).click();
   const list = panel.getByRole("list", { name: tt("session.verificationChangeHistoryList") });
   // Tab from the last row the list has rendered: the next row does not exist yet, so the list itself moves focus.
@@ -152,7 +153,7 @@ test("keeps an opened change on its own entry when a newer update arrives above 
   expect(response.ok()).toBe(true);
 
   await page.goto(`/sessions?session=${sessionId}`);
-  const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+  const panel = page.getByRole("region", { name: tt("session.sessionDetails") });
   await panel.locator("summary", { hasText: tt("session.verificationChangeHistory") }).click();
   const rows = panel.getByTestId("verification-gap-changes");
   await rows.locator("summary").click();

@@ -54,7 +54,7 @@ async function deleteSession(request: APIRequestContext, sessionId: string): Pro
 }
 
 function panelHeading(page: Page, title: string) {
-  return page.getByRole("dialog").getByRole("heading", { level: 2, name: title, exact: true });
+  return page.locator(".ui-side-panel").getByRole("heading", { level: 2, name: title, exact: true });
 }
 
 async function openReports(page: Page): Promise<void> {
@@ -86,7 +86,7 @@ test("Next from a Session opened in a single-project report stays in that report
     .getByRole("button", { name: `Rollover review beta ${tag}` })
     .click();
   await expect(panelHeading(page, `Rollover review beta ${tag}`)).toBeVisible();
-  await expect(page.getByRole("dialog").getByText(/^[12] \/ 2$/)).toBeVisible();
+  await expect(page.locator(".ui-side-panel").getByText(/^[12] \/ 2$/)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/[?&]session=/);
   // 2. In the same tab, open project A's report and one Session from the source evidence.
@@ -94,10 +94,10 @@ test("Next from a Session opened in a single-project report stays in that report
   await filterSelect(page, textIn("zh-TW", "common.project")).selectOption({ label: `Rollover Alpha ${tag}` });
   await page.getByRole("tab", { name: new RegExp(textIn("zh-TW", "labels.evidence")) }).click();
   await page.getByRole("tabpanel").getByText("Verification Passed").first().click();
-  const detail = page.getByRole("dialog").filter({ hasText: `Rollover review alpha ${tag}` });
+  const detail = page.locator(".ui-side-panel").filter({ hasText: `Rollover review alpha ${tag}` });
   await expect(detail).toBeVisible();
   // 3. Next and previous must not leave the report.
-  const beta = page.getByRole("dialog").filter({ hasText: `Rollover review beta ${tag}` });
+  const beta = page.locator(".ui-side-panel").filter({ hasText: `Rollover review beta ${tag}` });
   for (const key of ["j", "k"]) {
     await page.keyboard.press(key);
     await page.waitForTimeout(500);
