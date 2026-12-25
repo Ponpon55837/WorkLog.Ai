@@ -4,7 +4,7 @@ All values live in `packages/ui-tokens/tokens.css`. Components reference tokens 
 
 ## Color
 
-Two sets share the same token names: GitHub dark on `:root` (the default) and a softened light set on `:root[data-theme="light"]`. The page stays cool grey (~87% luminance, never paper white); cards, popovers and dialogs sit on a near-white `--bg-surface` one step above it; text colours are darkened so 12px Label text on its 10% tint still reaches 4.5:1 on every light surface.
+One set, GitHub dark, on `:root`.
 
 | Token | Use |
 |---|---|
@@ -53,7 +53,7 @@ Page sections already enter once through the shared page fade and the stat cards
 - `prefers-reduced-motion: reduce` turns every animation and transition off globally (`base.css`); do not add motion that bypasses it. Playwright runs with `reducedMotion: "reduce"`.
 - Stagger only small, fixed sets (dashboard stat cards, at most 5 steps of 40ms). Do not animate rows of virtualized lists: they remount while scrolling.
 - More keyframes in `base.css`: `wi-pop` (UiCounter when its value changes), `wi-progress` (the shell's indeterminate loading bar, shown 150ms late so fast loads never flash it). Shared `<Transition name="fade">` classes are for banners and notices that come and go.
-- A theme switch cross-fades colours for one `--duration-base` (`.is-theme-switching` on `<html>`, added by useAppearance); nothing else animates colour globally.
+- Nothing animates colour globally.
 
 ## Breakpoints
 

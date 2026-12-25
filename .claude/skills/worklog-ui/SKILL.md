@@ -1,6 +1,6 @@
 ---
 name: worklog-ui
-description: Use for changes to the Work Intelligence web UI (apps/web): pages, components, styles, layouts, lists, filters, dialogs and side panels, icons, copy and translations, light/dark theming, motion. Defines the design tokens, the ui/ component catalog, layout and detail-view rules, status-to-color mapping, and the data semantics the UI must show. Load it before editing a .vue or .css file under apps/web.
+description: Use for changes to the Work Intelligence web UI (apps/web): pages, components, styles, layouts, lists, filters, dialogs and side panels, icons, copy and translations, color tokens, motion. Defines the design tokens, the ui/ component catalog, layout and detail-view rules, status-to-color mapping, and the data semantics the UI must show. Load it before editing a .vue or .css file under apps/web.
 ---
 
 # Work Intelligence UI (pointer)

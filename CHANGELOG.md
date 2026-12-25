@@ -4,6 +4,10 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ## [Unreleased]
 
+### Removed
+
+- The light theme and “Follow system”: the web app and the desktop App window are always dark, whatever the operating system asks for. The header button, the two command palette entries and the Appearance setting are gone. A light choice saved by an earlier version is no longer read, and a port change from an earlier App that still sends one carries the other preferences over.
+
 ### Added
 
 - The report page shows the applied evidence filters on every tab, and the export menu and the report preview say when the source evidence is filtered and how many items are listed, with a button to clear the filters and prepare the preview again (#631). A filtered Markdown export states it under its source evidence, and the JSON carries `evidenceFilter`.

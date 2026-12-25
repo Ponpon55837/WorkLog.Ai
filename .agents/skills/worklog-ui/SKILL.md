@@ -1,15 +1,15 @@
 ---
 name: worklog-ui
-description: Use for changes to the Work Intelligence web UI (apps/web): pages, components, styles, layouts, lists, filters, dialogs and side panels, icons, copy and translations, light/dark theming, motion. Defines the design tokens, the ui/ component catalog, layout and detail-view rules, status-to-color mapping, and the data semantics the UI must show. Load it before editing a .vue or .css file under apps/web.
+description: Use for changes to the Work Intelligence web UI (apps/web): pages, components, styles, layouts, lists, filters, dialogs and side panels, icons, copy and translations, color tokens, motion. Defines the design tokens, the ui/ component catalog, layout and detail-view rules, status-to-color mapping, and the data semantics the UI must show. Load it before editing a .vue or .css file under apps/web.
 ---
 
 # Work Intelligence UI
 
-The web UI (`apps/web`, Vue 3 + vue-router + Vite) is a **GitHub (Primer-like)**, data-first tool UI with a dark and a light theme and a 繁體中文 / English interface. This skill is the single source of truth for how UI code must look and be built. The approved visual reference is [`assets/preview.html`](assets/preview.html) — open it in a browser when in doubt about look and feel. Every implemented component is live in the dev-only `/__ui` route. File placement, naming, comments and composable rules are in the companion [`worklog-web-code-style`](../worklog-web-code-style/SKILL.md) skill.
+The web UI (`apps/web`, Vue 3 + vue-router + Vite) is a **GitHub (Primer-like)**, data-first tool UI with a dark-only theme and a 繁體中文 / English interface. This skill is the single source of truth for how UI code must look and be built. The approved visual reference is [`assets/preview.html`](assets/preview.html) — open it in a browser when in doubt about look and feel. Every implemented component is live in the dev-only `/__ui` route. File placement, naming, comments and composable rules are in the companion [`worklog-web-code-style`](../worklog-web-code-style/SKILL.md) skill.
 
 ## Fixed decisions (do not re-ask the user)
 
-- Two themes, GitHub dark (default) and a softened light theme (cool grey surfaces, never paper white), chosen in the header or System status → 個人偏好 (跟隨系統 / 淺色 / 深色). Both are the same token names in `packages/ui-tokens/tokens.css` (`:root` and `:root[data-theme="light"]`); components never branch on the theme or use `prefers-color-scheme` themselves — `composables/useAppearance.ts` sets `data-theme`.
+- One theme, GitHub dark, whatever the system asks for. The tokens live in `packages/ui-tokens/tokens.css` (`:root`); components never use `prefers-color-scheme`.
 - GitHub/Primer visual language: Box lists, Label pills, Counter, UnderlineNav, SegmentedControl, ActionMenu.
 - Icons: `lucide-vue-next` only, 16px, `stroke-width` 1.75. No Unicode glyph icons (⌂ ◈ ▥ ✦ ◎ ≡ ⌕ ↻).
 - No English uppercase eyebrow beside titles: `PageHeader` and `UiBoxTitle` show the title only. Page headers are one compact row; data, not the title block, fills the first screen.
@@ -35,7 +35,7 @@ The web UI (`apps/web`, Vue 3 + vue-router + Vite) is a **GitHub (Primer-like)**
 - **Accessibility**: every icon-only button has `aria-label`; focus is always visible (`:focus-visible` accent outline); Dialog/SidePanel trap focus, close on Esc, restore focus to the trigger, lock background scroll.
 - **Data semantics are not styling choices.** Labels, status tones and which actions appear follow [references/domain-semantics.md](references/domain-semantics.md), not taste.
 - **Motion** uses the tokens and keyframes in tokens.md → Motion: entrances fade (and move a few pixels at most), exits are faster, and reduced motion turns it all off.
-- **Both themes, both languages**: a new color must exist in both token sets and reach WCAG AA (4.5:1 for 12–14px text, including Label text on its 8–10% tinted background). English copy runs about 1.5× longer than Chinese, so controls must wrap, truncate with a `title`, or scroll inside their own track — never widen the page.
+- **Both languages**: a new color is a token and reaches WCAG AA (4.5:1 for 12–14px text, including Label text on its 8–10% tinted background). English copy runs about 1.5× longer than Chinese, so controls must wrap, truncate with a `title`, or scroll inside their own track — never widen the page.
 - **Test hooks**: prefer role, label or `data-testid` in e2e specs (`tests/e2e/`). Some locators in them still use styling classes (`git grep -nE "locator\(['\"]\.[a-z]" -- tests/e2e`), so before renaming or removing a class, search `tests/e2e/` for it.
 
 ## Verification
@@ -51,4 +51,4 @@ In a browser, check at **1440 / 960 / 375** px widths:
 - [ ] All interactive elements reachable by keyboard with visible focus.
 - [ ] Status colors follow the mapping in [references/tokens.md](references/tokens.md#status-mapping).
 - [ ] Domain distinctions in [references/domain-semantics.md](references/domain-semantics.md) are visible (狀態／未結項 label, five verification states, Git separate from changed files, synthesis blocks cite sources).
-- [ ] Checked in both themes (header sun/moon button) and both languages (header language menu).
+- [ ] Checked in both languages (header language menu).
