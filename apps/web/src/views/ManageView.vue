@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useRoute } from "vue-router";
 import { storeToRefs } from "pinia";
-import { PhCaretDown, PhCaretLeft, PhCaretUp, PhPlus } from "@phosphor-icons/vue";
+import { PhCaretLeft, PhPlus } from "@phosphor-icons/vue";
 import Workbench from "../components/layout/Workbench.vue";
 import PageHeader from "../components/layout/PageHeader.vue";
 import PageToolbar from "../components/layout/PageToolbar.vue";
@@ -22,6 +22,7 @@ import { watchKeyHints } from "../composables/useShellKeys";
 import { router } from "../router";
 import { useProjectsStore } from "../stores/projects";
 import { manageEntries, projectsTabOf, systemSectionOf, type ManageSection, type SystemSection } from "../utils/manage";
+import UiStepButtons from "../components/ui/UiStepButtons.vue";
 import { t } from "../i18n";
 
 const route = useRoute();
@@ -221,13 +222,14 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
             t("manage.list")
           }}</UiButton>
           <span class="manage__spacer" />
-          <UiIconButton
-            :icon="PhCaretUp"
-            :label="t('manage.previousItem')"
-            :disabled="!neighbour(-1)"
-            @click="step(-1)"
+          <UiStepButtons
+            :previous-label="t('manage.previousItem')"
+            :next-label="t('manage.nextItem')"
+            :has-previous="Boolean(neighbour(-1))"
+            :has-next="Boolean(neighbour(1))"
+            @previous="step(-1)"
+            @next="step(1)"
           />
-          <UiIconButton :icon="PhCaretDown" :label="t('manage.nextItem')" :disabled="!neighbour(1)" @click="step(1)" />
           <ReaderFullButton />
         </PageToolbar>
         <DeletionNotice v-if="wide || reading" />

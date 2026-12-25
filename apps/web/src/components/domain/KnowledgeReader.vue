@@ -6,9 +6,7 @@ import {
   PhArrowLeft,
   PhArrowSquareOut,
   PhBookOpen,
-  PhCaretDown,
   PhCaretRight,
-  PhCaretUp,
   PhClockCounterClockwise,
   PhDotsThreeVertical,
   PhFileMagnifyingGlass,
@@ -34,6 +32,7 @@ import { knowledgeFacts } from "../../utils/record-facts";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import StatusLabel from "./StatusLabel.vue";
+import UiStepButtons from "../ui/UiStepButtons.vue";
 import { t, type MessageKey } from "../../i18n";
 
 export type KnowledgeAction = "edit" | "toggle-status" | "source" | "confirm" | "stale-source" | "convention";
@@ -171,17 +170,13 @@ function onMenu(value: KnowledgeAction | "history"): void {
           :items="menuItems"
           @select="onMenu"
         />
-        <UiIconButton
-          :icon="PhCaretUp"
-          :label="t('knowledge.previousRecord')"
-          :disabled="!hasPrevious"
-          @click="emit('previous')"
-        />
-        <UiIconButton
-          :icon="PhCaretDown"
-          :label="t('knowledge.nextRecord')"
-          :disabled="!hasNext"
-          @click="emit('next')"
+        <UiStepButtons
+          :previous-label="t('knowledge.previousRecord')"
+          :next-label="t('knowledge.nextRecord')"
+          :has-previous="hasPrevious"
+          :has-next="hasNext"
+          @previous="emit('previous')"
+          @next="emit('next')"
         />
         <ReaderFullButton />
       </ReaderTools>
