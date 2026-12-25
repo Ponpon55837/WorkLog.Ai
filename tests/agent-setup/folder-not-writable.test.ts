@@ -47,6 +47,19 @@ describe.skipIf(process.getuid?.() === 0)("a folder that cannot be written", () 
     expect(existsSync(fixture.paths.manifest)).toBe(true);
   });
 
+  it("is one that cannot be entered, though it can be written to", () => {
+    const fixture = createFixture();
+    const folder = join(fixture.temporaryRoot, "closed");
+    mkdirSync(folder);
+    if (process.platform === "win32") lock(folder);
+    else {
+      chmodSync(folder, 0o666);
+      locked.push(folder);
+    }
+
+    expect(folderBlockingWrites(folder)).toBe(folder);
+  });
+
   it("holds back a removal too", () => {
     const fixture = createFixture();
     expect(applyAgentSetupPlan(createAgentSetupPlan(fixture.options)).applied).toBe(true);

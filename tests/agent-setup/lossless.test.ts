@@ -102,6 +102,19 @@ describe("a file that cannot be rewritten without loss", () => {
     expect(readFileSync(fixture.paths.claudeJson, "utf8")).toBe(edited);
   });
 
+  it("is not rewritten when the uninstall takes a registration out of TOML", () => {
+    const fixture = createFixture();
+    expect(applyAgentSetupPlan(createAgentSetupPlan(fixture.options)).applied).toBe(true);
+    const edited = Buffer.concat([Buffer.from("# caf\xe9\n", "latin1"), readFileSync(fixture.paths.codexConfig)]);
+    writeFileSync(fixture.paths.codexConfig, edited);
+
+    const removal = createAgentSetupPlan(fixture.options, "uninstall");
+
+    expect(kept(removal)).toEqual(["codex"]);
+    expect(applyAgentSetupPlan(removal).applied).toBe(true);
+    expect(readFileSync(fixture.paths.codexConfig)).toEqual(edited);
+  });
+
   it.each([
     ["claudeJson", '{\n  "id": 9007199254740993,'],
     ["codexConfig", "# caf\xe9\n"],
