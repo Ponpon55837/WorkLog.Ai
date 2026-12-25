@@ -1,0 +1,186 @@
+{"sessions":1000,"kind":"general","searchPaths":5035,"sessionPaths":4994,"distinct":3771,"databaseMB":6.8984375,"searchPathsMB":1.05859375,"tails":20136,"tailsMB":1.5625,"tailsBuildMs":67.02954599999998,"nameIndexMB":0.33984375,"pathIndexMB":0.23828125}
+{"paths":"1","way":"a","ms":11.3,"pathMs":3.9,"share":0.341,"pathSteps":90646,"steps":101600,"runs":7}
+{"paths":"1","way":"b","ms":40.5,"pathMs":32.5,"share":0.803,"pathSteps":178869,"steps":189839,"runs":7}
+{"paths":"1","way":"c","ms":7.4,"pathMs":0.6,"share":0.076,"pathSteps":176,"steps":11146,"runs":7}
+{"paths":"1","way":"d","ms":26.1,"pathMs":19.2,"share":0.734,"pathSteps":35318,"steps":46288,"runs":7}
+{"paths":"1","way":"e","ms":28.8,"pathMs":22.6,"share":0.786,"pathSteps":137012,"steps":147982,"runs":7}
+{"paths":"10","way":"a","ms":48.4,"pathMs":41.7,"share":0.86,"pathSteps":906944,"steps":917898,"runs":7}
+{"paths":"10","way":"b","ms":43.9,"pathMs":37.1,"share":0.844,"pathSteps":179121,"steps":190091,"runs":7}
+{"paths":"10","way":"c","ms":12,"pathMs":2.3,"share":0.196,"pathSteps":2643,"steps":13613,"runs":7}
+{"paths":"10","way":"d","ms":21.3,"pathMs":14.6,"share":0.686,"pathSteps":36507,"steps":47477,"runs":7}
+{"paths":"10","way":"e","ms":28,"pathMs":22.3,"share":0.798,"pathSteps":137479,"steps":148449,"runs":7}
+{"paths":"20","way":"a","ms":103.2,"pathMs":96.4,"share":0.934,"pathSteps":1813477,"steps":1824431,"runs":7}
+{"paths":"20","way":"b","ms":42,"pathMs":35.1,"share":0.837,"pathSteps":179238,"steps":190208,"runs":7}
+{"paths":"20","way":"c","ms":8.5,"pathMs":2.3,"share":0.272,"pathSteps":4791,"steps":15761,"runs":7}
+{"paths":"20","way":"d","ms":26.1,"pathMs":19.6,"share":0.751,"pathSteps":36789,"steps":47759,"runs":7}
+{"paths":"20","way":"e","ms":39.3,"pathMs":31.7,"share":0.807,"pathSteps":137739,"steps":148709,"runs":7}
+{"paths":"100","way":"a","ms":574.3,"pathMs":566.2,"share":0.986,"pathSteps":9067994,"steps":9078948,"runs":6}
+{"paths":"100","way":"b","ms":44.7,"pathMs":36.2,"share":0.809,"pathSteps":183586,"steps":194556,"runs":7}
+{"paths":"100","way":"c","ms":15.4,"pathMs":9,"share":0.583,"pathSteps":34308,"steps":45278,"runs":7}
+{"paths":"100","way":"d","ms":23.9,"pathMs":18.1,"share":0.758,"pathSteps":43898,"steps":54868,"runs":7}
+{"paths":"100","way":"e","ms":35.5,"pathMs":29.4,"share":0.828,"pathSteps":145400,"steps":156370,"runs":7}
+{"paths":"1 folder","way":"a","ms":12.3,"pathMs":5.4,"share":0.44,"pathSteps":96245,"steps":107199,"runs":7}
+{"paths":"1 folder","way":"b","ms":37.6,"pathMs":31.5,"share":0.837,"pathSteps":186175,"steps":197145,"runs":7}
+{"paths":"1 folder","way":"c","ms":9.5,"pathMs":3.6,"share":0.384,"pathSteps":7245,"steps":18215,"runs":7}
+{"paths":"1 folder","way":"d","ms":21.3,"pathMs":12,"share":0.564,"pathSteps":39395,"steps":50365,"runs":7}
+{"paths":"1 folder","way":"e","ms":42.7,"pathMs":34.1,"share":0.798,"pathSteps":153158,"steps":164128,"runs":7}
+{"paths":"1 index.ts","way":"a","ms":10,"pathMs":4.9,"share":0.487,"pathSteps":90967,"steps":101921,"runs":7}
+{"paths":"1 index.ts","way":"b","ms":42.7,"pathMs":35,"share":0.82,"pathSteps":179923,"steps":190893,"runs":7}
+{"paths":"1 index.ts","way":"c","ms":8.6,"pathMs":1.2,"share":0.134,"pathSteps":964,"steps":11934,"runs":7}
+{"paths":"1 index.ts","way":"d","ms":22.2,"pathMs":14.7,"share":0.662,"pathSteps":36051,"steps":47021,"runs":7}
+{"paths":"1 index.ts","way":"e","ms":31.8,"pathMs":22.4,"share":0.705,"pathSteps":139461,"steps":150431,"runs":7}
+{"sessions":100000,"kind":"general","searchPaths":503429,"sessionPaths":499429,"distinct":21416,"databaseMB":488.734375,"searchPathsMB":105.5546875,"tails":2013712,"tailsMB":160.40234375,"tailsBuildMs":6461.0086200000005,"nameIndexMB":34.73828125,"pathIndexMB":24.6796875}
+{"paths":"1","way":"a","ms":862.9,"pathMs":509.7,"share":0.591,"pathSteps":9061829,"steps":9893163,"runs":4}
+{"paths":"1","way":"b","ms":632,"pathMs":317.7,"share":0.503,"pathSteps":1158765,"steps":1990115,"runs":5}
+{"paths":"1","way":"c","ms":318.5,"pathMs":1.2,"share":0.004,"pathSteps":672,"steps":832022,"runs":7}
+{"paths":"1","way":"d","ms":1236.2,"pathMs":896.9,"share":0.726,"pathSteps":3524280,"steps":4355630,"runs":3}
+{"paths":"1","way":"e","ms":529.7,"pathMs":200.6,"share":0.379,"pathSteps":771536,"steps":1602886,"runs":6}
+{"paths":"10","way":"a","ms":4638.9,"pathMs":4212.7,"share":0.908,"pathSteps":90654750,"steps":91486266,"runs":1}
+{"paths":"10","way":"b","ms":636.9,"pathMs":323.5,"share":0.508,"pathSteps":1176126,"steps":2007658,"runs":5}
+{"paths":"10","way":"c","ms":414.9,"pathMs":37.9,"share":0.091,"pathSteps":66975,"steps":898507,"runs":7}
+{"paths":"10","way":"d","ms":1348.8,"pathMs":1015.6,"share":0.753,"pathSteps":3610224,"steps":4441756,"runs":3}
+{"paths":"10","way":"e","ms":605.9,"pathMs":204.7,"share":0.338,"pathSteps":798923,"steps":1630455,"runs":5}
+{"paths":"20","way":"a","ms":11320.3,"pathMs":10860.3,"share":0.959,"pathSteps":181276640,"steps":182108196,"runs":1}
+{"paths":"20","way":"b","ms":664.9,"pathMs":325.1,"share":0.489,"pathSteps":1182826,"steps":2014398,"runs":5}
+{"paths":"20","way":"c","ms":373.4,"pathMs":46,"share":0.123,"pathSteps":93560,"steps":925132,"runs":7}
+{"paths":"20","way":"d","ms":1334.6,"pathMs":985.9,"share":0.739,"pathSteps":3620571,"steps":4452143,"runs":3}
+{"paths":"20","way":"e","ms":586.1,"pathMs":238.5,"share":0.407,"pathSteps":809640,"steps":1641212,"runs":6}
+{"paths":"100","way":"a","ms":51083.8,"pathMs":50429.8,"share":0.987,"pathSteps":906441476,"steps":907274456,"runs":1}
+{"paths":"100","way":"b","ms":997.1,"pathMs":643.7,"share":0.646,"pathSteps":1518426,"steps":2351422,"runs":4}
+{"paths":"100","way":"c","ms":799.1,"pathMs":494.7,"share":0.619,"pathSteps":1351537,"steps":2184533,"runs":4}
+{"paths":"100","way":"d","ms":1388.2,"pathMs":1087.8,"share":0.784,"pathSteps":4140752,"steps":4973748,"runs":3}
+{"paths":"100","way":"e","ms":1004.4,"pathMs":545.6,"share":0.543,"pathSteps":1332781,"steps":2165777,"runs":4}
+{"paths":"1 folder","way":"a","ms":1040.2,"pathMs":598.2,"share":0.575,"pathSteps":9629097,"steps":10462109,"runs":3}
+{"paths":"1 folder","way":"b","ms":1297.6,"pathMs":823.3,"share":0.635,"pathSteps":1562484,"steps":2395512,"runs":3}
+{"paths":"1 folder","way":"c","ms":904.5,"pathMs":485.5,"share":0.537,"pathSteps":724141,"steps":1557169,"runs":4}
+{"paths":"1 folder","way":"d","ms":1464.4,"pathMs":1081.3,"share":0.738,"pathSteps":3938857,"steps":4771885,"runs":3}
+{"paths":"1 folder","way":"e","ms":944.7,"pathMs":587.8,"share":0.622,"pathSteps":1426542,"steps":2259570,"runs":4}
+{"paths":"1 index.ts","way":"a","ms":843,"pathMs":483.3,"share":0.573,"pathSteps":9087299,"steps":9918855,"runs":5}
+{"paths":"1 index.ts","way":"b","ms":661.9,"pathMs":344.6,"share":0.521,"pathSteps":1223476,"steps":2055048,"runs":5}
+{"paths":"1 index.ts","way":"c","ms":345.1,"pathMs":41.6,"share":0.12,"pathSteps":71764,"steps":903336,"runs":7}
+{"paths":"1 index.ts","way":"d","ms":1309.6,"pathMs":981.5,"share":0.749,"pathSteps":3583009,"steps":4414581,"runs":3}
+{"paths":"1 index.ts","way":"e","ms":639.9,"pathMs":243.2,"share":0.38,"pathSteps":909897,"steps":1741469,"runs":5}
+{"sessions":20000,"kind":"general","searchPaths":100676,"sessionPaths":99875,"distinct":19332,"databaseMB":100.640625,"searchPathsMB":21.0859375,"tails":402700,"tailsMB":31.8828125,"tailsBuildMs":1366.1464420000002,"nameIndexMB":6.91015625,"pathIndexMB":4.8984375}
+{"paths":"1","way":"a","ms":174.7,"pathMs":100.8,"share":0.577,"pathSteps":1812215,"steps":1980632,"runs":7}
+{"paths":"1","way":"b","ms":267.7,"pathMs":208.9,"share":0.78,"pathSteps":939165,"steps":1107598,"runs":7}
+{"paths":"1","way":"c","ms":53.8,"pathMs":0.9,"share":0.017,"pathSteps":342,"steps":168775,"runs":7}
+{"paths":"1","way":"d","ms":281.5,"pathMs":214.3,"share":0.761,"pathSteps":704871,"steps":873304,"runs":7}
+{"paths":"1","way":"e","ms":199.6,"pathMs":132.3,"share":0.663,"pathSteps":697274,"steps":865707,"runs":7}
+{"paths":"10","way":"a","ms":719.6,"pathMs":668.5,"share":0.929,"pathSteps":18128980,"steps":18297468,"runs":5}
+{"paths":"10","way":"b","ms":292.4,"pathMs":232.6,"share":0.796,"pathSteps":942617,"steps":1111121,"runs":7}
+{"paths":"10","way":"c","ms":83.8,"pathMs":8.7,"share":0.104,"pathSteps":14632,"steps":183136,"runs":7}
+{"paths":"10","way":"d","ms":334.6,"pathMs":260.9,"share":0.78,"pathSteps":721202,"steps":889706,"runs":7}
+{"paths":"10","way":"e","ms":246.8,"pathMs":174.1,"share":0.706,"pathSteps":702852,"steps":871356,"runs":7}
+{"paths":"20","way":"a","ms":2250.3,"pathMs":2181.7,"share":0.97,"pathSteps":36251752,"steps":36420255,"runs":2}
+{"paths":"20","way":"b","ms":261.4,"pathMs":197.2,"share":0.754,"pathSteps":944022,"steps":1112541,"runs":7}
+{"paths":"20","way":"c","ms":67.3,"pathMs":9,"share":0.134,"pathSteps":21486,"steps":190005,"runs":7}
+{"paths":"20","way":"d","ms":251.4,"pathMs":202.6,"share":0.806,"pathSteps":723290,"steps":891809,"runs":7}
+{"paths":"20","way":"e","ms":184.2,"pathMs":124.5,"share":0.676,"pathSteps":705310,"steps":873829,"runs":7}
+{"paths":"100","way":"a","ms":8813.8,"pathMs":8719,"share":0.989,"pathSteps":181272897,"steps":181441704,"runs":1}
+{"paths":"100","way":"b","ms":417.4,"pathMs":322.4,"share":0.772,"pathSteps":1013173,"steps":1181996,"runs":7}
+{"paths":"100","way":"c","ms":215.1,"pathMs":125.4,"share":0.583,"pathSteps":291042,"steps":459865,"runs":7}
+{"paths":"100","way":"d","ms":366.5,"pathMs":294.8,"share":0.804,"pathSteps":829870,"steps":998693,"runs":7}
+{"paths":"100","way":"e","ms":274.6,"pathMs":208.6,"share":0.76,"pathSteps":814794,"steps":983617,"runs":7}
+{"paths":"1 folder","way":"a","ms":194.5,"pathMs":116.5,"share":0.599,"pathSteps":1923827,"steps":2092674,"runs":7}
+{"paths":"1 folder","way":"b","ms":366.1,"pathMs":288.9,"share":0.789,"pathSteps":1032868,"steps":1201731,"runs":7}
+{"paths":"1 folder","way":"c","ms":177.1,"pathMs":77.9,"share":0.44,"pathSteps":142645,"steps":311508,"runs":7}
+{"paths":"1 folder","way":"d","ms":341.6,"pathMs":254.7,"share":0.746,"pathSteps":786490,"steps":955353,"runs":7}
+{"paths":"1 folder","way":"e","ms":305.3,"pathMs":222.2,"share":0.728,"pathSteps":868654,"steps":1037517,"runs":7}
+{"paths":"1 index.ts","way":"a","ms":175.8,"pathMs":97.6,"share":0.555,"pathSteps":1816981,"steps":1985484,"runs":7}
+{"paths":"1 index.ts","way":"b","ms":304.6,"pathMs":234.6,"share":0.77,"pathSteps":954354,"steps":1122873,"runs":7}
+{"paths":"1 index.ts","way":"c","ms":82.6,"pathMs":8.7,"share":0.106,"pathSteps":13516,"steps":182035,"runs":7}
+{"paths":"1 index.ts","way":"d","ms":248.7,"pathMs":181.7,"share":0.731,"pathSteps":715855,"steps":884374,"runs":7}
+{"paths":"1 index.ts","way":"e","ms":210.1,"pathMs":128.7,"share":0.613,"pathSteps":732170,"steps":900689,"runs":7}
+{"sessions":1000,"kind":"same-name","searchPaths":5036,"sessionPaths":4995,"distinct":3874,"databaseMB":6.88671875,"searchPathsMB":1.04296875,"tails":20140,"tailsMB":1.55078125,"tailsBuildMs":63.95171300000004,"nameIndexMB":0.33203125,"pathIndexMB":0.23828125}
+{"paths":"1","way":"a","ms":14.9,"pathMs":5.6,"share":0.376,"pathSteps":90664,"steps":101618,"runs":7}
+{"paths":"1","way":"b","ms":42.9,"pathMs":35.3,"share":0.821,"pathSteps":183710,"steps":194680,"runs":7}
+{"paths":"1","way":"c","ms":6.7,"pathMs":0.6,"share":0.083,"pathSteps":176,"steps":11146,"runs":7}
+{"paths":"1","way":"d","ms":27.3,"pathMs":19.2,"share":0.703,"pathSteps":35325,"steps":46295,"runs":7}
+{"paths":"1","way":"e","ms":31,"pathMs":24.2,"share":0.78,"pathSteps":140720,"steps":151690,"runs":7}
+{"paths":"10","way":"a","ms":54.4,"pathMs":48.2,"share":0.885,"pathSteps":916652,"steps":927606,"runs":7}
+{"paths":"10","way":"b","ms":45.6,"pathMs":38.5,"share":0.845,"pathSteps":183868,"steps":194838,"runs":7}
+{"paths":"10","way":"c","ms":8.4,"pathMs":1.5,"share":0.183,"pathSteps":2312,"steps":13282,"runs":7}
+{"paths":"10","way":"d","ms":29.6,"pathMs":22.7,"share":0.766,"pathSteps":47053,"steps":58023,"runs":7}
+{"paths":"10","way":"e","ms":33.6,"pathMs":26.8,"share":0.797,"pathSteps":141016,"steps":151986,"runs":7}
+{"paths":"20","way":"a","ms":105.5,"pathMs":98.5,"share":0.934,"pathSteps":1823365,"steps":1834319,"runs":7}
+{"paths":"20","way":"b","ms":44,"pathMs":37,"share":0.841,"pathSteps":183985,"steps":194955,"runs":7}
+{"paths":"20","way":"c","ms":8.3,"pathMs":2.2,"share":0.266,"pathSteps":4460,"steps":15430,"runs":7}
+{"paths":"20","way":"d","ms":28.1,"pathMs":21.4,"share":0.759,"pathSteps":47335,"steps":58305,"runs":7}
+{"paths":"20","way":"e","ms":26.1,"pathMs":20.8,"share":0.795,"pathSteps":141276,"steps":152246,"runs":7}
+{"paths":"100","way":"a","ms":299.6,"pathMs":294.4,"share":0.983,"pathSteps":9108630,"steps":9119584,"runs":7}
+{"paths":"100","way":"b","ms":43.5,"pathMs":37,"share":0.85,"pathSteps":187778,"steps":198748,"runs":7}
+{"paths":"100","way":"c","ms":13.2,"pathMs":8,"share":0.607,"pathSteps":31942,"steps":42912,"runs":7}
+{"paths":"100","way":"d","ms":47.4,"pathMs":38.3,"share":0.808,"pathSteps":53410,"steps":64380,"runs":7}
+{"paths":"100","way":"e","ms":43.8,"pathMs":36,"share":0.821,"pathSteps":148086,"steps":159056,"runs":7}
+{"paths":"1 folder","way":"a","ms":17,"pathMs":7.8,"share":0.458,"pathSteps":96351,"steps":107305,"runs":7}
+{"paths":"1 folder","way":"b","ms":37.1,"pathMs":28.8,"share":0.776,"pathSteps":191171,"steps":202141,"runs":7}
+{"paths":"1 folder","way":"c","ms":7.8,"pathMs":3,"share":0.379,"pathSteps":7357,"steps":18327,"runs":7}
+{"paths":"1 folder","way":"d","ms":16.8,"pathMs":11.4,"share":0.682,"pathSteps":39466,"steps":50436,"runs":7}
+{"paths":"1 folder","way":"e","ms":30.1,"pathMs":24.2,"share":0.803,"pathSteps":157238,"steps":168208,"runs":7}
+{"paths":"1 index.ts","way":"a","ms":19,"pathMs":10.3,"share":0.54,"pathSteps":95619,"steps":106644,"runs":7}
+{"paths":"1 index.ts","way":"b","ms":52.8,"pathMs":44.8,"share":0.848,"pathSteps":199412,"steps":210453,"runs":7}
+{"paths":"1 index.ts","way":"c","ms":10.6,"pathMs":5,"share":0.47,"pathSteps":13952,"steps":24993,"runs":7}
+{"paths":"1 index.ts","way":"d","ms":28.1,"pathMs":18.7,"share":0.664,"pathSteps":46731,"steps":57772,"runs":7}
+{"paths":"1 index.ts","way":"e","ms":46.5,"pathMs":37.9,"share":0.816,"pathSteps":176690,"steps":187731,"runs":7}
+{"sessions":100000,"kind":"same-name","searchPaths":503527,"sessionPaths":499527,"distinct":22001,"databaseMB":488.0234375,"searchPathsMB":104.93359375,"tails":2014104,"tailsMB":158.921875,"tailsBuildMs":5928.100915999999,"nameIndexMB":34.27734375,"pathIndexMB":24.51953125}
+{"paths":"1","way":"a","ms":883.8,"pathMs":531.7,"share":0.602,"pathSteps":9063583,"steps":9894917,"runs":4}
+{"paths":"1","way":"b","ms":658,"pathMs":313.8,"share":0.477,"pathSteps":1186245,"steps":2017595,"runs":5}
+{"paths":"1","way":"c","ms":349.3,"pathMs":1.2,"share":0.003,"pathSteps":617,"steps":831967,"runs":7}
+{"paths":"1","way":"d","ms":1242.2,"pathMs":934.9,"share":0.753,"pathSteps":3524943,"steps":4356293,"runs":3}
+{"paths":"1","way":"e","ms":515.3,"pathMs":175.1,"share":0.34,"pathSteps":792285,"steps":1623635,"runs":6}
+{"paths":"10","way":"a","ms":4864.4,"pathMs":4489,"share":0.923,"pathSteps":91640842,"steps":92472334,"runs":1}
+{"paths":"10","way":"b","ms":761.3,"pathMs":358.4,"share":0.471,"pathSteps":1198656,"steps":2030164,"runs":5}
+{"paths":"10","way":"c","ms":354.8,"pathMs":23,"share":0.065,"pathSteps":48533,"steps":880041,"runs":7}
+{"paths":"10","way":"d","ms":1966.2,"pathMs":1577.8,"share":0.802,"pathSteps":4693676,"steps":5525184,"runs":2}
+{"paths":"10","way":"e","ms":505.3,"pathMs":199.7,"share":0.395,"pathSteps":811977,"steps":1643485,"runs":7}
+{"paths":"20","way":"a","ms":10436.1,"pathMs":9997.1,"share":0.958,"pathSteps":182279942,"steps":183111474,"runs":1}
+{"paths":"20","way":"b","ms":832.4,"pathMs":395.1,"share":0.475,"pathSteps":1204711,"steps":2036259,"runs":4}
+{"paths":"20","way":"c","ms":379.5,"pathMs":34.2,"share":0.09,"pathSteps":72753,"steps":904301,"runs":7}
+{"paths":"20","way":"d","ms":2241.9,"pathMs":1813.8,"share":0.809,"pathSteps":4703034,"steps":5534582,"runs":2}
+{"paths":"20","way":"e","ms":513.1,"pathMs":210.3,"share":0.41,"pathSteps":821705,"steps":1653253,"runs":6}
+{"paths":"100","way":"a","ms":47525.8,"pathMs":47196.1,"share":0.993,"pathSteps":910544332,"steps":911377008,"runs":1}
+{"paths":"100","way":"b","ms":930.1,"pathMs":600.8,"share":0.646,"pathSteps":1490316,"steps":2323008,"runs":4}
+{"paths":"100","way":"c","ms":973.2,"pathMs":559.4,"share":0.575,"pathSteps":1144571,"steps":1977263,"runs":4}
+{"paths":"100","way":"d","ms":3064.7,"pathMs":2619.5,"share":0.855,"pathSteps":5141708,"steps":5974400,"runs":2}
+{"paths":"100","way":"e","ms":844.7,"pathMs":488.2,"share":0.578,"pathSteps":1266927,"steps":2099619,"runs":4}
+{"paths":"1 folder","way":"a","ms":1103.3,"pathMs":791.8,"share":0.718,"pathSteps":9626997,"steps":10460033,"runs":3}
+{"paths":"1 folder","way":"b","ms":1027.6,"pathMs":703.3,"share":0.684,"pathSteps":1587811,"steps":2420863,"runs":3}
+{"paths":"1 folder","way":"c","ms":817.7,"pathMs":419.2,"share":0.513,"pathSteps":719261,"steps":1552313,"runs":4}
+{"paths":"1 folder","way":"d","ms":1378,"pathMs":1038.9,"share":0.754,"pathSteps":3936775,"steps":4769827,"runs":3}
+{"paths":"1 folder","way":"e","ms":1004.8,"pathMs":651,"share":0.648,"pathSteps":1444826,"steps":2277878,"runs":3}
+{"paths":"1 index.ts","way":"a","ms":1350.5,"pathMs":908.8,"share":0.673,"pathSteps":9562463,"steps":10397011,"runs":3}
+{"paths":"1 index.ts","way":"b","ms":1794.3,"pathMs":1313.5,"share":0.732,"pathSteps":1964986,"steps":2799550,"runs":2}
+{"paths":"1 index.ts","way":"c","ms":1124.4,"pathMs":732,"share":0.651,"pathSteps":1399844,"steps":2234408,"runs":3}
+{"paths":"1 index.ts","way":"d","ms":1617.4,"pathMs":1186,"share":0.733,"pathSteps":4675475,"steps":5510039,"runs":2}
+{"paths":"1 index.ts","way":"e","ms":1446.8,"pathMs":1069.1,"share":0.739,"pathSteps":2054761,"steps":2889325,"runs":3}
+{"sessions":20000,"kind":"same-name","searchPaths":100702,"sessionPaths":99901,"distinct":20610,"databaseMB":101.05078125,"searchPathsMB":20.95703125,"tails":402804,"tailsMB":31.578125,"tailsBuildMs":1461.507512,"nameIndexMB":6.80859375,"pathIndexMB":4.8671875}
+{"paths":"1","way":"a","ms":152.1,"pathMs":82.9,"share":0.545,"pathSteps":1812683,"steps":1981100,"runs":7}
+{"paths":"1","way":"b","ms":255.6,"pathMs":205.1,"share":0.802,"pathSteps":999231,"steps":1167664,"runs":7}
+{"paths":"1","way":"c","ms":49.8,"pathMs":0.8,"share":0.017,"pathSteps":342,"steps":168775,"runs":7}
+{"paths":"1","way":"d","ms":293.3,"pathMs":224.4,"share":0.765,"pathSteps":705053,"steps":873486,"runs":7}
+{"paths":"1","way":"e","ms":217.4,"pathMs":150.8,"share":0.694,"pathSteps":743462,"steps":911895,"runs":7}
+{"paths":"10","way":"a","ms":1052.5,"pathMs":988.2,"share":0.939,"pathSteps":18331254,"steps":18499671,"runs":3}
+{"paths":"10","way":"b","ms":261,"pathMs":207.9,"share":0.796,"pathSteps":1001742,"steps":1170175,"runs":7}
+{"paths":"10","way":"c","ms":72.8,"pathMs":5.7,"share":0.078,"pathSteps":11010,"steps":179443,"runs":7}
+{"paths":"10","way":"d","ms":413.8,"pathMs":349,"share":0.843,"pathSteps":942787,"steps":1111220,"runs":7}
+{"paths":"10","way":"e","ms":257,"pathMs":180.6,"share":0.703,"pathSteps":747554,"steps":915987,"runs":7}
+{"paths":"20","way":"a","ms":2378.4,"pathMs":2293.4,"share":0.964,"pathSteps":36458656,"steps":36627129,"runs":2}
+{"paths":"20","way":"b","ms":336.1,"pathMs":263.8,"share":0.785,"pathSteps":1003072,"steps":1171561,"runs":7}
+{"paths":"20","way":"c","ms":69.5,"pathMs":10.2,"share":0.147,"pathSteps":17589,"steps":186078,"runs":7}
+{"paths":"20","way":"d","ms":358.3,"pathMs":307.5,"share":0.858,"pathSteps":944760,"steps":1113249,"runs":7}
+{"paths":"20","way":"e","ms":214.7,"pathMs":155.1,"share":0.722,"pathSteps":749897,"steps":918386,"runs":7}
+{"paths":"100","way":"a","ms":9698.7,"pathMs":9620.4,"share":0.992,"pathSteps":182119186,"steps":182287913,"runs":1}
+{"paths":"100","way":"b","ms":398.2,"pathMs":322,"share":0.809,"pathSteps":1061779,"steps":1230522,"runs":7}
+{"paths":"100","way":"c","ms":168,"pathMs":97.3,"share":0.579,"pathSteps":248232,"steps":416975,"runs":7}
+{"paths":"100","way":"d","ms":597.6,"pathMs":523.6,"share":0.876,"pathSteps":1034248,"steps":1202991,"runs":6}
+{"paths":"100","way":"e","ms":299.1,"pathMs":220.7,"share":0.738,"pathSteps":843060,"steps":1011803,"runs":7}
+{"paths":"1 folder","way":"a","ms":234.7,"pathMs":143,"share":0.609,"pathSteps":1923217,"steps":2092064,"runs":7}
+{"paths":"1 folder","way":"b","ms":388.8,"pathMs":308,"share":0.792,"pathSteps":1093377,"steps":1262240,"runs":7}
+{"paths":"1 folder","way":"c","ms":172,"pathMs":74,"share":0.43,"pathSteps":141273,"steps":310136,"runs":7}
+{"paths":"1 folder","way":"d","ms":359.7,"pathMs":277.7,"share":0.772,"pathSteps":785888,"steps":954751,"runs":7}
+{"paths":"1 folder","way":"e","ms":323.8,"pathMs":232.1,"share":0.717,"pathSteps":917187,"steps":1086050,"runs":7}
+{"paths":"1 index.ts","way":"a","ms":249.9,"pathMs":168.7,"share":0.675,"pathSteps":1914215,"steps":2083270,"runs":7}
+{"paths":"1 index.ts","way":"b","ms":522.4,"pathMs":408.6,"share":0.782,"pathSteps":1188009,"steps":1357080,"runs":6}
+{"paths":"1 index.ts","way":"c","ms":235.6,"pathMs":156.7,"share":0.665,"pathSteps":284928,"steps":453999,"runs":7}
+{"paths":"1 index.ts","way":"d","ms":411.8,"pathMs":321,"share":0.779,"pathSteps":939139,"steps":1108210,"runs":7}
+{"paths":"1 index.ts","way":"e","ms":394.8,"pathMs":308.5,"share":0.781,"pathSteps":1089100,"steps":1258171,"runs":7}
