@@ -85,7 +85,11 @@ function choose(value: string): void {
       :key="item.name"
       :to="navTarget(item)"
       :data-testid="`nav-${item.name}`"
-      :title="item.label"
+      :title="
+        item.name === 'knowledge' && props.counts[item.name]
+          ? t('layout.knowledgeCounted', { count: props.counts[item.name]! })
+          : item.label
+      "
       :class="[
         'app-sidebar__item',
         { 'is-active': item.active, 'app-sidebar__item--wide': item.name === 'graph' || item.name === 'reports' },
