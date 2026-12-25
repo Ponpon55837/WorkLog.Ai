@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
+import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { useReportsStore } from "../../../apps/web/src/stores/reports.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
 import { viewerTimeZone } from "../../../apps/web/src/utils/time-zone.js";
@@ -175,6 +176,29 @@ describe("reports store", () => {
     expect(store.reportSynthesisError).not.toBe("");
     await store.createReportSynthesisRequest();
     expect(harness.count("/api/reports/synthesis-requests", "POST")).toBe(0);
+  });
+
+  it("asks for the decisions of the chosen project, which other projects' newer ones would crowd out", async () => {
+    harness.setResponder((request) =>
+      request.url.pathname === "/api/projects"
+        ? [{ id: "project-1", name: "Fiction", rootPath: "/tmp/fiction", status: "tracked" }]
+        : reportResponder(request),
+    );
+    const store = useReportsStore();
+    const lastRoot = () =>
+      harness.calls
+        .filter(({ url }) => url.pathname === "/api/session-decisions")
+        .at(-1)
+        ?.url.searchParams.get("projectRoot");
+    store.setReportDecisionsActive(true);
+    store.loadReport();
+    await vi.waitFor(() => expect(harness.count("/api/session-decisions")).toBeGreaterThan(0));
+    expect(lastRoot()).toBeNull();
+
+    await useProjectsStore().loadProjects();
+    store.reportProjectId = "project-1";
+    store.loadReport();
+    await vi.waitFor(() => expect(lastRoot()).toBe("/tmp/fiction"));
   });
 
   it("keys report, evidence, and source Session queries by their complete scopes", async () => {
