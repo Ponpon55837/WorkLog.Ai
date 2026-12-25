@@ -147,7 +147,7 @@ const sessionTarget = computed<VoidTarget>(() => ({
     </dd>
   </dl>
 
-  <WorkSummarySections :summary="session.workSummary" />
+  <WorkSummarySections :summary="session.workSummary" :next-step-statuses="detail.nextStepStatuses" />
 </template>
 
 <style scoped>

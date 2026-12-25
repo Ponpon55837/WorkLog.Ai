@@ -1,12 +1,17 @@
-import type { SessionDetail } from "@work-intelligence/core";
+import type { NextStepStatus, SessionDetail } from "@work-intelligence/core";
 import { t } from "../i18n";
 import { formatDate } from "./format";
 import { workSummarySectionLabels } from "./labels";
 import { sessionGitSource } from "./session-git";
-import { sessionVerificationVisual } from "./status";
+import { nextStepNote, nextStepStatusVisual, sessionVerificationVisual } from "./status";
 
 const MAX_LISTED_FILES = 20;
 const SHORT_SHA_LENGTH = 7;
+
+function withStatus(item: string, status: NextStepStatus | undefined): string {
+  if (!status) return item;
+  return `${item} — ${[nextStepStatusVisual[status].label, nextStepNote(status)].filter(Boolean).join(" · ")}`;
+}
 
 export function sessionMarkdown(detail: SessionDetail): string {
   const { session, project } = detail;
@@ -31,7 +36,9 @@ export function sessionMarkdown(detail: SessionDetail): string {
   if (summary) blocks.push(summary);
 
   for (const { key, label } of workSummarySectionLabels) {
-    const items = session.workSummary?.[key] ?? [];
+    const stored = session.workSummary?.[key] ?? [];
+    const items =
+      key === "nextSteps" ? stored.map((item, index) => withStatus(item, detail.nextStepStatuses?.[index])) : stored;
     if (items.length > 0) blocks.push(`## ${label}\n${items.map((item) => `- ${item}`).join("\n")}`);
   }
 
