@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join, posix, resolve, win32 } from "node:path";
+import { dirname, join, posix, resolve, win32 } from "node:path";
 import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { adoptClaudeMcp, adoptCodexToml, adoptHooks, createAdoptContext, type AdoptContext } from "./adopt.js";
 import { mcpRegistrationKind, isLauncherMcpRegistration } from "./commands.js";
@@ -15,6 +15,7 @@ import {
   displayPath,
   backupPathFor,
   fingerprintOf,
+  isFolderWritable,
   lineEndingNeutralSha256,
   readRegularFile,
   sha256,
@@ -232,6 +233,7 @@ function unitOf(id: AgentSetupComponentId): AgentSetupUnitId {
  */
 function planUnit(
   plan: AgentSetupPlan,
+  homeDirectory: string,
   components: ManagedEntry[],
   id: AgentSetupUnitId,
   build: (draft: AgentSetupPlan, components: ManagedEntry[], byHand: string[]) => void,
@@ -247,6 +249,15 @@ function planUnit(
   const recorded = components.some((entry) => unitOf(entry.id) === id);
   const byHand: string[] = [];
   build(draft, draftComponents, byHand);
+  // A folder that refuses the write would undo the other units with it, so it is this unit's conflict. A unit already
+  // left alone writes nothing, so its folders are not asked.
+  const written = draft.conflicts.length ? [] : draft.mutations;
+  for (const folder of new Set(written.map((mutation) => dirname(mutation.path)))) {
+    if (!isFolderWritable(folder)) {
+      const path = displayPath(folder, homeDirectory);
+      addConflict(draft, SETUP_TEXT.folderNotWritable[plan.language]({ path }));
+    }
+  }
   const { conflicts } = draft;
   const label = SETUP_TEXT.unitLabel[plan.language]({ unit: id });
   plan.units.push({
@@ -512,7 +523,7 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
 
   for (const id of ["codexSkill", "codexLegacySkill", "claudeSkill"] as const) {
     if (id === "claudeSkill" ? skipClaude : skipCodex) continue;
-    planUnit(plan, components, id, (draft, components) => {
+    planUnit(plan, homeDirectory, components, id, (draft, components) => {
       const path = targetPath(id, options);
       const current = readRegularFile(path);
       if (current.conflict) addConflict(draft, current.conflict(language));
@@ -533,13 +544,13 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
   }
 
   if (!skipCodex) {
-    planUnit(plan, components, "codex", (draft, components, byHand) => {
+    planUnit(plan, homeDirectory, components, "codex", (draft, components, byHand) => {
       const adopt = adoptContext && { ...adoptContext, plan: draft, components };
       planCodexUnit(draft, components, options, platform, adopt, byHand);
     });
   }
   if (!skipClaude) {
-    planUnit(plan, components, "claude-code", (draft, components, byHand) => {
+    planUnit(plan, homeDirectory, components, "claude-code", (draft, components, byHand) => {
       const adopt = adoptContext && { ...adoptContext, plan: draft, components };
       const claudeJsonPath = targetPath("claudeMcp", options);
       const claudeSettingsPath = targetPath("claudeStopHook", options);
@@ -723,7 +734,9 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
   for (const id of UNIT_IDS) {
     const entries = parsed.manifest.components.filter((entry) => unitOf(entry.id) === id);
     if (!entries.length) continue;
-    planUnit(plan, remaining, id, (draft, remaining) => planUnitRemoval(draft, remaining, entries, options));
+    planUnit(plan, homeDirectory, remaining, id, (draft, remaining) =>
+      planUnitRemoval(draft, remaining, entries, options),
+    );
   }
   const remainingManifest = remaining.length
     ? Buffer.from(
