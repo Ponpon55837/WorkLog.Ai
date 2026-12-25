@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { PhBookOpen } from "@phosphor-icons/vue";
 import { formatClock, formatDate } from "../../utils/format";
 import type { TimelineSession } from "@work-intelligence/core";
 import { shownVerificationStatus } from "../../utils/status";
-import { knowledgeEventLabels, type TimelineDayGroup } from "../../utils/timeline-entries";
+import { knowledgeEventIcons, knowledgeEventLabels, type TimelineDayGroup } from "../../utils/timeline-entries";
 import UiButton from "../ui/UiButton.vue";
 import { t } from "../../i18n";
 
@@ -49,7 +48,12 @@ function shownStatus(session: TimelineSession) {
       <h3>{{ t("graph.dayKnowledge") }}</h3>
       <ul>
         <li v-for="entry in events" :key="entry.key" :aria-current="entry.key === selectedKey || undefined">
-          <PhBookOpen :size="16" class="timeline-day__meta" aria-hidden="true" />
+          <component
+            :is="knowledgeEventIcons[entry.event!.kind]"
+            :size="16"
+            class="timeline-day__meta"
+            aria-hidden="true"
+          />
           <span class="timeline-day__body">
             <span>{{ entry.event!.title }}</span>
             <span class="timeline-day__meta"

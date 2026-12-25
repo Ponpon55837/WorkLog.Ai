@@ -1,3 +1,4 @@
+import { PhCheck, PhLightbulb, PhWarning, PhX } from "@phosphor-icons/vue";
 import type {
   TimelineKnowledgeEvent,
   TimelineKnowledgeEventKind,
@@ -28,6 +29,14 @@ export const knowledgeEventLabels: Record<TimelineKnowledgeEventKind, string> = 
   confirmed: t("graph.knowledgeConfirmed"),
   contradicted: t("graph.knowledgeContradicted"),
   superseded: t("graph.knowledgeSuperseded"),
+};
+
+/** One icon a kind, the same in the list, the day, the chart and its legend. */
+export const knowledgeEventIcons: Record<TimelineKnowledgeEventKind, typeof PhCheck> = {
+  created: PhLightbulb,
+  confirmed: PhCheck,
+  superseded: PhWarning,
+  contradicted: PhX,
 };
 
 /** The period's records, newest first, under the day each happened. */
