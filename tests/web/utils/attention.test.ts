@@ -6,7 +6,6 @@ import {
   attentionRoute,
   groupAttentionItems,
   isWaitingForAgent,
-  sharedAttentionReason,
 } from "../../../apps/web/src/utils/attention.js";
 
 function item(
@@ -36,6 +35,7 @@ describe("groupAttentionItems", () => {
       item("d2", "decision", "p1"),
       item("d3", "decision", "p2"),
       item("d4", "decision", "p1"),
+      item("d5", "decision", "p1"),
     ]);
     expect(entries.map((entry) => (entry.type === "group" ? `group:${entry.group.id}` : entry.item.sourceId))).toEqual([
       "group:decision:p1",
@@ -43,7 +43,12 @@ describe("groupAttentionItems", () => {
       "d3",
     ]);
     const group = entries[0];
-    expect(group?.type === "group" && group.group.items.map((entry) => entry.sourceId)).toEqual(["d1", "d2", "d4"]);
+    expect(group?.type === "group" && group.group.items.map((entry) => entry.sourceId)).toEqual([
+      "d1",
+      "d2",
+      "d4",
+      "d5",
+    ]);
   });
 
   it("never groups kinds that already stand for a whole project or request, or items without a project", () => {
@@ -57,6 +62,15 @@ describe("groupAttentionItems", () => {
     ]);
     expect(entries.every((entry) => entry.type === "item")).toBe(true);
     expect(entries).toHaveLength(6);
+  });
+
+  it("lists up to three pointers of one kind and project one by one", () => {
+    const entries = groupAttentionItems([
+      item("d1", "decision", "p1"),
+      item("d2", "decision", "p1"),
+      item("d3", "decision", "p1"),
+    ]);
+    expect(entries.map((entry) => entry.type)).toEqual(["item", "item", "item"]);
   });
 
   it("keeps a single pointer as a plain row", () => {
@@ -91,7 +105,7 @@ describe("attention routes", () => {
   });
 
   it("sends a group to its list page without pointing at one record", () => {
-    const [group] = groupAttentionItems([item("d1", "decision", "p1"), item("d2", "decision", "p1")]);
+    const [group] = groupAttentionItems(["d1", "d2", "d3", "d4"].map((id) => item(id, "decision", "p1")));
     expect(group?.type === "group" && attentionGroupRoute(group.group)).toEqual({
       name: "knowledge",
       params: { tab: "decisions" },
@@ -109,20 +123,5 @@ describe("attentionSourceRoute", () => {
     });
     expect(attentionSourceRoute("outstanding", "p1")).toMatchObject({ query: { itemProject: "p1" } });
     expect(attentionSourceRoute("synthesis")).toEqual({ name: "reports", query: {} });
-  });
-});
-
-describe("sharedAttentionReason", () => {
-  it("returns the reason every member shares and nothing when they differ", () => {
-    const stale = { ...item("k1", "knowledge", "p1"), reason: "stale" as const };
-    const review = { ...item("k2", "knowledge", "p1"), reason: "review" as const };
-    const group = (items: AttentionItem[]) => ({
-      id: "knowledge:p1",
-      kind: "knowledge" as const,
-      projectId: "p1",
-      items,
-    });
-    expect(sharedAttentionReason(group([stale, { ...stale, id: "knowledge:k3" }]))).toBe("stale");
-    expect(sharedAttentionReason(group([stale, review]))).toBeUndefined();
   });
 });
