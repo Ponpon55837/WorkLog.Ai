@@ -1,3 +1,5 @@
+import { knowledgePageHeadingKey } from "@work-intelligence/core";
+
 interface KnowledgePageMergeSection {
   heading: string;
   content: string;
@@ -77,10 +79,6 @@ export function splitSourceIds(value: string): string[] {
   ];
 }
 
-function headingKey(heading: string): string {
-  return heading.trim().toLowerCase();
-}
-
 function normalize(section: KnowledgePageMergeSection): NormalizedSection {
   return {
     heading: section.heading.trim(),
@@ -105,7 +103,7 @@ function sameSection(left: NormalizedSection, right: NormalizedSection): boolean
 function hasDuplicateKey(headings: string[]): boolean {
   const seen = new Set<string>();
   for (const heading of headings) {
-    const key = headingKey(heading);
+    const key = knowledgePageHeadingKey(heading);
     if (!key) continue;
     if (seen.has(key)) return true;
     seen.add(key);
@@ -176,7 +174,9 @@ function insertAfterPredecessor(
 function hasKeyCollision(sections: MergedKnowledgePageSection[]): boolean {
   const seen = new Set<string>();
   for (const section of sections) {
-    const keys = new Set([section.heading, section.headingConflict?.latest ?? ""].map(headingKey).filter(Boolean));
+    const keys = new Set(
+      [section.heading, section.headingConflict?.latest ?? ""].map(knowledgePageHeadingKey).filter(Boolean),
+    );
     for (const key of keys) {
       if (seen.has(key)) return true;
     }
@@ -228,10 +228,12 @@ export function mergeKnowledgePageDraft(
     draftByBase.set(section.baseIndex, draftIndex);
   }
 
-  const latestByKey = new Map(latest.map((section, index) => [headingKey(section.heading), index] as const));
+  const latestByKey = new Map(
+    latest.map((section, index) => [knowledgePageHeadingKey(section.heading), index] as const),
+  );
   const latestOfBase = new Map<number, number>();
   for (const [baseIndex, section] of base.entries()) {
-    const key = headingKey(section.heading);
+    const key = knowledgePageHeadingKey(section.heading);
     const latestIndex = latestByKey.get(key);
     if (key && latestIndex !== undefined) latestOfBase.set(baseIndex, latestIndex);
   }
