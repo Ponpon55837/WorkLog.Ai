@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { SessionVerificationFilter } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
-import { LIVE_DECISION_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
+import { gapTexts, LIVE_DECISION_SQL, SESSION_GAPS_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
 import { byIdList, PROJECT_COLUMN_SQL, TRACKED_PROJECT_IDS_SQL, idListJson } from "./single-candidate.js";
 
 /** A Session as a thread's walk holds it, with its project as it is now. */
@@ -82,10 +82,7 @@ export function readThreadMemberFacts(
   latestId: string | undefined,
 ): ThreadMemberFacts {
   const list = idListJson(sessionIds);
-  const gaps =
-    latestId === undefined
-      ? ""
-      : ", CASE WHEN s.id = ? AND json_valid(s.verification_json) THEN json_extract(s.verification_json, '$.gaps') END AS gaps";
+  const gaps = latestId === undefined ? "" : `, CASE WHEN s.id = ? THEN ${SESSION_GAPS_SQL("s")} END AS gaps`;
   const sessions = db
     .prepare(
       `SELECT s.id, ${SESSION_VERIFICATION_SQL("s")} AS status, s.checkout${gaps}
@@ -130,7 +127,7 @@ export function readThreadMemberFacts(
   }
   return {
     verification: new Map(sessions.map((row) => [row.id, row.status])),
-    latestGaps: sessions.flatMap((row) => (row.gaps?.startsWith("[") ? (JSON.parse(row.gaps) as string[]) : [])),
+    latestGaps: sessions.flatMap((row) => gapTexts(row.gaps)),
     checkout: new Map(sessions.flatMap((row) => (row.checkout === null ? [] : [[row.id, row.checkout]]))),
     openItems: grouped(items),
     pendingDecisions: grouped(
