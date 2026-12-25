@@ -237,6 +237,7 @@ function compensate(
   };
 }
 
+/** record(entry) = its file is restored ? the earlier record : the record as it is now. */
 function restoreManifest(
   entry: CompensationEntry,
   entries: readonly CompensationEntry[],
@@ -250,7 +251,7 @@ function restoreManifest(
   const currentManifest = parseManifest(currentBytes);
   if (current !== item.afterFingerprint && (currentBytes === null || currentManifest.conflict)) return "manual-repair";
   const before = entry.loadBefore();
-  if (configsDone) {
+  if (configsDone && current === item.afterFingerprint) {
     if (before === null) removeAtomically(item.path, current);
     else writeAtomically(item.path, before, item.mode, current);
     return "restored";
@@ -282,11 +283,11 @@ function restoreManifest(
   });
   if (!components.length) {
     removeAtomically(item.path, current);
-    return "not-attempted";
+    return configsDone ? "restored" : "not-attempted";
   }
   const next = Buffer.from(JSON.stringify({ ...currentManifest.manifest, components }, null, 2) + "\n", "utf8");
   if (fingerprintOf(next) !== current) writeAtomically(item.path, next, item.mode, current);
-  return "not-attempted";
+  return configsDone ? "restored" : "not-attempted";
 }
 
 function cleanUp(
