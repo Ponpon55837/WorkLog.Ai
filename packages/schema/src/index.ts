@@ -1256,6 +1256,8 @@ export const setSessionVoidInputSchemaBase = z.object({
 
 export const setSessionVoidInputSchema = setSessionVoidInputSchemaBase.superRefine(requireReasonWhenVoiding);
 
+export const sessionVoidImpactInputSchema = setSessionVoidInputSchemaBase.pick({ sessionId: true });
+
 export const setEvidenceVoidInputSchemaBase = z.object({
   evidenceId: z.string().trim().min(1).max(200),
   voided: z.boolean().default(true),

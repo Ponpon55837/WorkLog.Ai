@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nextTick } from "vue";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { useConfirmStore } from "../../../apps/web/src/stores/confirm.js";
 import { useKnowledgeCandidateEditorStore } from "../../../apps/web/src/stores/knowledge-candidate-editor.js";
@@ -22,6 +23,40 @@ afterEach(async () => {
 });
 
 describe("dialog and form stores", () => {
+  it("asks again what cites a Session each time the dialog opens, and shows nothing of the last answer meanwhile", async () => {
+    vi.useRealTimers();
+    const impact = { outcome: "session_void_impact", sessionId: "s1", pages: { items: [], total: 0 }, reports: {} };
+    const answers = [1, 2, 3].map(() => {
+      let resolve!: (answer: unknown) => void;
+      const promise = new Promise<unknown>((done) => (resolve = done));
+      return { promise, resolve };
+    });
+    let asked = 0;
+    harness.setResponder(() => answers[asked++]!.promise);
+    const store = useRecordVoidStore();
+    const open = () => (store.voidTarget = { type: "session", id: "s1", sessionId: "s1", title: "Heron" });
+    const shown = () => [store.impact, store.impactFailed];
+
+    open();
+    await vi.waitFor(() => expect(asked).toBe(1));
+    answers[0]!.resolve(impact);
+    await vi.waitFor(() => expect(shown()).toEqual([impact, false]));
+    store.$reset();
+    await nextTick();
+    open();
+    await vi.waitFor(() => expect(asked).toBe(2));
+    expect(shown()).toEqual([undefined, false]);
+    answers[1]!.resolve(new Response("{}", { status: 500 }));
+    await vi.waitFor(() => expect(shown()).toEqual([undefined, true]));
+    store.$reset();
+    await nextTick();
+    open();
+    await vi.waitFor(() => expect(asked).toBe(3));
+    expect(shown()).toEqual([undefined, false]);
+    answers[2]!.resolve(impact);
+    await vi.waitFor(() => expect(shown()).toEqual([impact, false]));
+  });
+
   it("reset every dialog to its closed, empty state", () => {
     const knowledge = useKnowledgeEditorStore();
     knowledge.knowledgeEditorCreating = true;

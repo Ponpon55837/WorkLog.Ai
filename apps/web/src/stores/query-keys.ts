@@ -67,6 +67,7 @@ export const queryKeys = {
     agents: ["sessions", "agents"] as const,
     detail: ["sessions", "detail"] as const,
     related: ["sessions", "related"] as const,
+    voidImpact: ["sessions", "void-impact"] as const,
     linkCandidates: ["sessions", "link-candidates"] as const,
   },
   agentReads: {

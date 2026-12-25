@@ -122,12 +122,14 @@ async function deleteVoidedSession(target: VoidTarget): Promise<void> {
 }
 
 export function useRecordVoid() {
-  const { voidTarget, voidReason, voidSaving, voidError } = storeToRefs(useRecordVoidStore());
+  const { voidTarget, voidReason, voidSaving, voidError, impact, impactFailed } = storeToRefs(useRecordVoidStore());
   return {
     voidTarget,
     voidReason,
     voidSaving,
     voidError,
+    impact,
+    impactFailed,
     openVoidDialog,
     closeVoidDialog,
     submitVoid,
