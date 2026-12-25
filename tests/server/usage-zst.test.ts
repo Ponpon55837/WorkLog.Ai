@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
@@ -49,6 +49,31 @@ describe("runUsageScan with compressed Codex rollouts", () => {
     );
     expect(outcome.report.total.assistantMessages).toBe(1);
     expect(outcome.report.total.tokens).toMatchObject({ input: 100, output: 10 });
+  });
+
+  it("answers how many older parent conversations were read", async () => {
+    const codex = join(base, "fork", "2026", "02", "01");
+    mkdirSync(codex, { recursive: true });
+    const childId = "cccccccc-0000-4000-8000-000000000003";
+    const parent = join(codex, `rollout-2026-02-01T12-00-00-${ID}.jsonl`);
+    writeFileSync(parent, text);
+    utimesSync(parent, new Date("2026-02-01T12:00:00Z"), new Date("2026-02-01T12:00:00Z"));
+    const child = text
+      .replaceAll("2026-02-01", "2026-02-03")
+      .replace(`"id":"${ID}"`, `"id":"${childId}","forked_from_id":"${ID}"`);
+    writeFileSync(join(codex, `rollout-2026-02-03T12-00-00-${childId}.jsonl`), child);
+    const outcome = await runUsageScan(
+      { projects: [{ id: "p", name: "x", root: ROOT }], manualFolders: [], since: "2026-02-02T00:00:00Z" },
+      { dirs: { claudeProjectsDir: join(base, "none"), codexSessionsDir: join(base, "fork") } },
+    );
+    const body = buildUsageResponse(outcome.report, {
+      problems: outcome.problems,
+      projectNames: ["x"],
+      range: { since: "2026-02-02T00:00:00Z", until: null },
+      durationMs: 1,
+      locale: "en",
+    });
+    expect(body.cache).toEqual({ reused: 0, appended: 0, parsed: 1, parentProbes: 1 });
   });
 
   it("reports a truncated archive as unreadable in the response, without hiding the other usage", async () => {

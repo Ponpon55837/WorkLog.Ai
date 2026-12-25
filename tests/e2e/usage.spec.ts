@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { textIn } from "./helpers/i18n.js";
+import { textIn, ttPattern } from "./helpers/i18n.js";
 import { USAGE_PROJECTS, usageScanFixture } from "./helpers/usage-fixture.js";
 
 async function mockUsage(page: Page, scan: "ok" | "error"): Promise<void> {
@@ -129,4 +129,14 @@ test("a failed scan shows an error with a retry that loads the result", async ({
   await page.route("**/api/usage/scan", (route) => route.fulfill({ json: usageScanFixture() }));
   await error.getByRole("button", { name: textIn("zh-TW", "common.retry") }).click();
   await expect(page.getByTestId("usage-summary")).toBeVisible();
+});
+
+test("the scan note says how many earlier parent conversations were read", async ({ page }) => {
+  const scan = usageScanFixture();
+  await page.route("**/api/usage/projects", (route) => route.fulfill({ json: USAGE_PROJECTS }));
+  await page.route("**/api/usage/scan", (route) =>
+    route.fulfill({ json: { ...scan, cache: { ...scan.cache, parentProbes: 2 } } }),
+  );
+  await page.goto("/usage");
+  await expect(page.getByText(ttPattern("usage.cacheNoteWithParents", { parentProbes: 2 }))).toBeVisible();
 });

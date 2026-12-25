@@ -201,35 +201,50 @@ function withoutCompressedTwins<T extends { file: string }>(plan: T[]): T[] {
   });
 }
 
-async function probeSkippedParents(state: ScanState, skipped: string[], options: UsageScanOptions): Promise<void> {
+async function probeSkippedParents(
+  state: ScanState,
+  skipped: string[],
+  options: UsageScanOptions,
+  counts: UsageCacheCounts,
+): Promise<void> {
   if (skipped.length === 0) return;
   const byId = new Map<string, string>();
   for (const file of skipped) {
-    const id = codexFileId(file);
-    if (id !== null && !byId.has(id)) byId.set(id, file);
+    const id = codexFileId(file)?.toLowerCase();
+    if (id !== undefined && !byId.has(id)) byId.set(id, file);
   }
   for (const fork of state.codexForks) {
     if (state.codexThreadTuples.has(fork.parent)) continue;
-    const parentFile = byId.get(fork.parent);
+    const parentId = fork.parent.toLowerCase();
+    const parentFile = byId.get(parentId);
     if (parentFile === undefined) continue;
-    byId.delete(fork.parent);
-    await extractFile(parentFile, {
+    byId.delete(parentId);
+    const probed = await extractFile(parentFile, {
       signal: options.signal,
       deadlineMs: options.deadlineMs,
       onCodexLine: codexParentProbe(state, fork.parent),
     });
+    counts.parentProbes += 1;
+    counts.parentProbeBytes += probed.bytesRead;
   }
 }
 
 export async function summarizeFiles(paths: string[], options: UsageScanOptions = {}): Promise<UsageReport> {
   const state = createState(options);
-  const counts: UsageCacheCounts = { reused: 0, appended: 0, parsed: 0, bytesRead: 0 };
+  const counts: UsageCacheCounts = {
+    reused: 0,
+    appended: 0,
+    parsed: 0,
+    bytesRead: 0,
+    parentProbes: 0,
+    parentProbeBytes: 0,
+  };
   const skipped: string[] = [];
   for (const { file, group } of await planFiles(paths, options)) {
     checkScanLimits(options.signal, options.deadlineMs);
     if (await scanFile(state, file, group, options, counts)) skipped.push(file);
   }
-  await probeSkippedParents(state, skipped, options);
+  await probeSkippedParents(state, skipped, options, counts);
   linkCodexCompactions(state);
   linkCodexForks(state);
   const { allocation, excluded } = allocateSessions(state);

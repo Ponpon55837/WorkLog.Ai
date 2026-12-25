@@ -180,6 +180,9 @@ export function formatTable(report: UsageReport): string {
     ...(report.unreadableFiles > 0
       ? [`unreadable compressed rollouts: ${report.unreadableFiles} (usage from them may be undercounted)`]
       : []),
+    ...(report.cache.parentProbes > 0
+      ? [`parent probes: ${report.cache.parentProbes} files, ${report.cache.parentProbeBytes} bytes`]
+      : []),
     `skipped lines: ${report.skippedLines}; lines by format: claude-code=${report.formats.claudeCodeLines}, codex=${report.formats.codexLines}`,
     ...(report.formats.codexLines > 0
       ? [

@@ -80,6 +80,10 @@ export interface UsageCacheCounts {
   appended: number;
   parsed: number;
   bytesRead: number;
+  /** Parent rollouts dated before `since` that were read only to remove replayed fork history; not in `parsed`. */
+  parentProbes: number;
+  /** Bytes those reads gave the parser (decompressed, like `bytesRead`). */
+  parentProbeBytes: number;
 }
 
 export type AllocationBasis = "projectRoot" | "filePaths" | "cwd";

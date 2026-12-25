@@ -107,7 +107,7 @@ export function usageScanFixture(now = new Date()): UsageScanResponse {
       { name: "Edit", calls: 120 },
     ],
     forAgentText: "Synthetic usage report",
-    cache: { reused: 1, appended: 0, parsed: 4 },
+    cache: { reused: 1, appended: 0, parsed: 4, parentProbes: 0 },
     allocation: {
       groups: [
         {
