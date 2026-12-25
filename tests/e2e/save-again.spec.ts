@@ -216,22 +216,24 @@ test("a Knowledge page edited again right after its save is stored @cross-browse
 test("a reminder put off again right after its save is stored @cross-browser", async ({ page, request }) => {
   await page.goto(`/dashboard?attentionProject=${projectId}&attentionKind=decision`);
   const box = page.getByTestId("attention-box");
-  const actions = box.getByRole("button", { name: tt("attention.preferenceActions"), exact: true });
+  // Design change: the reader holds the reminder's actions; snooze is an icon button and hide stays in the menu.
+  const reader = page.getByTestId("attention-reader");
+  const actions = reader.getByRole("button", { name: tt("attention.preferenceActions"), exact: true });
   await expect(actions).toHaveCount(1);
-  const act = async (label: string) => {
-    await actions.click();
-    await page.getByRole("menuitem", { name: label, exact: true }).click();
-  };
 
   const stored = await saveTwice(
     page,
     "/api/attention",
-    () => act(tt("attention.snooze")),
-    () => act(tt("attention.hide")),
+    () => reader.getByRole("button", { name: tt("attention.snooze"), exact: true }).click(),
+    async () => {
+      await actions.click();
+      await page.getByRole("menuitem", { name: tt("attention.hide"), exact: true }).click();
+    },
   );
 
   expect(stored).toBe(true);
   await expect(box).not.toContainText(tt("attention.preferenceFailed"));
+  await expect(reader).not.toContainText(tt("attention.preferenceFailed"));
   const hidden = await (await request.get(`/api/attention?projectId=${projectId}&view=suppressed`)).json();
   expect(hidden).toMatchObject({ items: [{ preference: { state: "hidden", revision: 2 } }] });
 });
