@@ -1686,7 +1686,8 @@ export interface ReportExport {
   filename: string;
   contentType: "application/json; charset=utf-8" | "text/markdown; charset=utf-8";
   content: string;
-  report: WorkReport;
+  /** `evidenceFilter` is present only when `evidence` was filtered; the JSON file is this object. */
+  report: WorkReport & { evidenceFilter?: { kind?: ReportEvidenceKind; query?: string } };
 }
 
 export type ReportExportResult = ReportExport | SkippedReportResult | CalendarRangeIssue;

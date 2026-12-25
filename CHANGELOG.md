@@ -6,6 +6,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Added
 
+- The report page shows the applied evidence filters on every tab, and the export menu and the report preview say when the source evidence is filtered and how many items are listed, with a button to clear the filters and prepare the preview again (#631). A filtered Markdown export states it under its source evidence, and the JSON carries `evidenceFilter`.
 - The dialog that voids a Session first says which Knowledge pages need a check and which reports will mark a voided source, with links to them (#571). It only informs: the void does not wait for it.
 - Each project row in the web app opens a Git source dialog (#706): choose the Git checkout that contains a project folder, see where the project sits inside it, clear that choice, or follow the repository's other worktrees. The row says which of these is in effect, and a Session says where its commit and branch were observed only when a checkout recorded them.
 
@@ -82,6 +83,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- An export of a report now uses the evidence search the list shows. Pressed right after typing, it could use words the list had not applied yet (#631).
 - The source-evidence search of a report finds every matching event and changed file of a Session, not only its first event and first three files (#638). Without a search term each Session still shows its first event; so does one where only its title or project name matches.
 - A path between two graph nodes found with derived relations (`includeDerived`) now says `partial` when only part of the graph was read: the path is real, but a shorter one may exist. Before, it was reported as complete (#659).
 - Knowledge candidates are no longer stored from, or accepted from, a voided Session. An Agent's submission keeps the other candidates and reports the ones it left out, and accepting one (by you or in an Agent review) writes nothing and leaves it pending with the reason; restore the Session to accept it. A candidate whose source Session was permanently deleted can still be accepted, as before. Rejecting still works, and Knowledge accepted before a Session was voided is not changed (#605).

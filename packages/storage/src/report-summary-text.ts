@@ -12,13 +12,14 @@ interface Params {
   summary: SummaryParams & { scope: string; sessions: number; events: number; changedFiles: number; note: string };
   emptySummary: SummaryParams;
   inProgressNote: { sessions: number };
+  evidenceFilterNote: { kind: boolean; keyword: boolean; count: number };
 }
 
 function counted(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-/** The fixed text of a report's `periodSummary`, one entry per language. An entry carries its own separators. */
+/** The report text that follows the language on screen, one entry per language. An entry carries its own separators. */
 export const REPORT_SUMMARY_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params: Params[K]) => string> } = {
   projectScope: {
     "zh-TW": ({ name }) => `專案「${name}」`,
@@ -47,5 +48,11 @@ export const REPORT_SUMMARY_TEXT: { [K in keyof Params]: Record<DisplayLanguage,
     "zh-TW": ({ sessions }) => `另有 ${sessions} 筆進行中的工作記錄，未計入完成。`,
     "en-US": ({ sessions }) =>
       ` ${counted(sessions, "more work record is", "more work records are")} in progress and not counted as completed.`,
+  },
+  evidenceFilterNote: {
+    "zh-TW": ({ kind, keyword, count }) =>
+      `已依${[keyword && "關鍵字", kind && "類型"].filter(Boolean).join("與")}篩選，列出 ${count} 筆。`,
+    "en-US": ({ kind, keyword, count }) =>
+      `Filtered by ${[keyword && "keyword", kind && "kind"].filter(Boolean).join(" and ")}: ${counted(count, "item", "items")} listed.`,
   },
 };
