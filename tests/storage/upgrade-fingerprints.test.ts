@@ -20,23 +20,20 @@ import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 /** A column the Attention revisions also read while set, standing for a later migration's (B32 round 7, M-1). */
 const hashReads = vi.hoisted(() => ({ column: undefined as string | undefined, failed: 0 }));
 
-vi.mock("../../packages/storage/src/attention-service.js", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../../packages/storage/src/attention-service.js")>();
-  class AttentionService extends original.AttentionService {
-    public override currentRevisions(kind: AttentionKind, projectId: string): Map<string, string> {
-      if (hashReads.column) {
-        const db = (this as unknown as { db: DatabaseSync }).db;
-        try {
-          db.prepare(`SELECT ${hashReads.column} FROM schema_migrations LIMIT 1`).all();
-        } catch (error) {
-          hashReads.failed += 1;
-          throw error;
-        }
+vi.mock("../../packages/storage/src/attention-legacy-revisions.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../packages/storage/src/attention-legacy-revisions.js")>();
+  const legacyRevisions: typeof original.legacyRevisions = (db, ...rest) => {
+    if (hashReads.column) {
+      try {
+        db.prepare(`SELECT ${hashReads.column} FROM schema_migrations LIMIT 1`).all();
+      } catch (error) {
+        hashReads.failed += 1;
+        throw error;
       }
-      return super.currentRevisions(kind, projectId);
     }
-  }
-  return { ...original, AttentionService };
+    return original.legacyRevisions(db, ...rest);
+  };
+  return { ...original, legacyRevisions };
 });
 
 const directories: string[] = [];
