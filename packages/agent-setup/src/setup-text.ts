@@ -585,9 +585,10 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
       `${path} has the same key twice, and rewriting would keep only the last one, so the file is kept as is. Remove the duplicate first.`,
   },
   lossyNumber: {
-    "zh-TW": ({ path }) => `${path} 有超出安全範圍的大數字，改寫會改變它的值；整個檔案保留原樣。`,
+    "zh-TW": ({ path }) =>
+      `${path} 裡有一個數字，改寫後會和原本寫的不一樣（例如太大或位數太多），整個檔案保留原樣。可以移除或改短那個數字；使用這個檔案的程式接受字串時，也可以改成字串。`,
     "en-US": ({ path }) =>
-      `${path} holds a number too large to rewrite without changing its value, so the file is kept as is.`,
+      `${path} holds a number that rewriting would change (for example too large, or with too many digits), so the file is kept as is. Remove or shorten that number; if the program that reads the file accepts a string there, you can make it one.`,
   },
   fileNotJsonObject: {
     "zh-TW": ({ path }) => `${path} 不是受支援的 JSON object，保留且拒絕修改。`,
