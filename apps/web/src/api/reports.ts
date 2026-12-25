@@ -9,6 +9,7 @@ import type {
   ReportSynthesisScopeType,
   ReportSummaryQueryResult,
   ReportSynthesisRequestListQueryResult,
+  ReportSynthesisRequestLookupResult,
   ReportSynthesisStateQueryResult,
   RetryReportSynthesisRequestResult,
 } from "@work-intelligence/core";
@@ -57,6 +58,7 @@ export interface ReportsApi {
     },
     signal?: AbortSignal,
   ): Promise<CreateReportSynthesisRequestResult>;
+  getReportSynthesisRequest(requestId: string, signal?: AbortSignal): Promise<ReportSynthesisRequestLookupResult>;
   retryReportSynthesisRequest(requestId: string, signal?: AbortSignal): Promise<RetryReportSynthesisRequestResult>;
   cancelReportSynthesisRequest(requestId: string, signal?: AbortSignal): Promise<CancelReportSynthesisRequestResult>;
   deleteReportSummary(summaryId: string, signal?: AbortSignal): Promise<DeleteReportSummaryResult>;
@@ -172,6 +174,13 @@ export function createReportsApi(client: ApiTransport): ReportsApi {
         "POST",
         { ...input, timeZone: viewerTimeZone() },
         signal,
+      );
+    },
+
+    getReportSynthesisRequest(requestId: string, signal?: AbortSignal): Promise<ReportSynthesisRequestLookupResult> {
+      return client.request<ReportSynthesisRequestLookupResult>(
+        `/api/reports/synthesis-requests/${encodeURIComponent(requestId)}`,
+        { signal },
       );
     },
 
