@@ -950,6 +950,24 @@
       "issue": "#659",
       "why": "The preview of a file orders Sessions completed at one instant by when this database took them in (walk_seq), the newest first; the base build orders them by id.",
       "digests": { "S": "36a1af5db3382cac22be17b3baa1d2fd6b724a1b44d60f2138a53dc8d091bea7" }
+    },
+    "[].items[].partialCount": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "An item of this build's answer counts its Sessions with passes with gaps (partial); the base build's has no such field.",
+      "digests": {
+        "S": "3bf0af3a021b4020fe5c1b9e9b66bf9bc4bbfcf2b79de1f070324b367e178ca0",
+        "M": "3bf0af3a021b4020fe5c1b9e9b66bf9bc4bbfcf2b79de1f070324b367e178ca0"
+      }
+    },
+    "[].items[].passedCount": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "An item of this build's answer counts its Sessions with passed verifications; the base build's has no such field.",
+      "digests": {
+        "S": "aa0870f16fdbff841e464d821900a045ac0ecff436eb61ebd26e43083534074f",
+        "M": "87caf14f740c889f9c8a27fb0356b330b38c72b4462894812a322b4a4ae6e220"
+      }
     }
   },
   "hotspots (directory)": {
@@ -977,6 +995,24 @@
         "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
+    },
+    "[].items[].partialCount": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "An item of this build's answer counts its Sessions with passes with gaps (partial); the base build's has no such field.",
+      "digests": {
+        "S": "3bf0af3a021b4020fe5c1b9e9b66bf9bc4bbfcf2b79de1f070324b367e178ca0",
+        "M": "3bf0af3a021b4020fe5c1b9e9b66bf9bc4bbfcf2b79de1f070324b367e178ca0"
+      }
+    },
+    "[].items[].passedCount": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "An item of this build's answer counts its Sessions with passed verifications; the base build's has no such field.",
+      "digests": {
+        "S": "eb87768a118d15b40267ddb10065039f05e59a909735f6a5c1224a949c885a7f",
+        "M": "bd7c810ce3d09bf6ee814a1aa079c812cec3f5dba74b8218d45dcb1e4964112a"
       }
     }
   },

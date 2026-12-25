@@ -20,7 +20,7 @@ export interface ThreadSessionRow {
 export interface ThreadMemberFacts {
   /** The verification a screen shows: `partial` is `passed` with gaps. */
   verification: Map<string, SessionVerificationFilter>;
-  /** What the latest member left unverified; empty while it is not known which member is the latest. */
+  /** What the latest member left unverified; empty where it was not asked for. */
   latestGaps: string[];
   checkout: Map<string, string>;
   openItems: Map<string, Array<{ position: number; text: string }>>;
@@ -82,17 +82,20 @@ export function readThreadMemberFacts(
   latestId: string | undefined,
 ): ThreadMemberFacts {
   const list = idListJson(sessionIds);
+  const gaps =
+    latestId === undefined
+      ? ""
+      : ", CASE WHEN s.id = ? AND json_valid(s.verification_json) THEN json_extract(s.verification_json, '$.gaps') END AS gaps";
   const sessions = db
     .prepare(
-      `SELECT s.id, ${SESSION_VERIFICATION_SQL("s")} AS status, s.checkout,
-         CASE WHEN s.id = ? AND json_valid(s.verification_json) THEN json_extract(s.verification_json, '$.gaps') END AS gaps
+      `SELECT s.id, ${SESSION_VERIFICATION_SQL("s")} AS status, s.checkout${gaps}
        FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
     )
-    .all(latestId ?? null, list) as Array<{
+    .all(...(latestId === undefined ? [] : [latestId]), list) as Array<{
     id: string;
     status: SessionVerificationFilter;
     checkout: string | null;
-    gaps: string | null;
+    gaps?: string | null;
   }>;
   const items = db
     .prepare(

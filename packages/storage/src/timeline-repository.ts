@@ -241,9 +241,12 @@ function positionOf(row: StreamRow): Position {
 /** A Session's completion as a key column of the totals' bounds. */
 const COMPLETED_AT: KeyColumnSql = { sql: "s.completed_at", direction: "asc", kind: "timestamp" };
 
-/** Counts over rows of one Session's `verification` each: worked out once per Session, in a subquery `LIMIT -1` keeps whole. */
-const COUNTS_SQL = `COUNT(*) AS sessions, COALESCE(SUM(verification IN ('passed', 'partial')), 0) AS passed,
-  COALESCE(SUM(verification = 'failed'), 0) AS failed, COALESCE(SUM(verification = 'partial'), 0) AS partial`;
+/**
+ * Counts over rows of one Session's `verification` each: worked out once per Session, in a subquery `LIMIT -1` keeps
+ * whole, and filtered on, which steps less than adding up a comparison per count.
+ */
+const COUNTS_SQL = `COUNT(*) AS sessions, COUNT(*) FILTER (WHERE verification IN ('passed', 'partial')) AS passed,
+  COUNT(*) FILTER (WHERE verification = 'failed') AS failed, COUNT(*) FILTER (WHERE verification = 'partial') AS partial`;
 
 export class TimelineRepository {
   public constructor(private readonly db: DatabaseSync) {}
@@ -473,7 +476,8 @@ export class TimelineRepository {
       .prepare(
         `SELECT ${COUNTS_SQL}
            FROM (SELECT ${SESSION_VERIFICATION_SQL("s")} AS verification
-             FROM json_each(?) scope_project ${sessionsOfScope} WHERE ${STARTED_BEFORE_SQL("s")} ${after.sql} LIMIT -1)`,
+             FROM json_each(?) scope_project ${sessionsOfScope} WHERE ${STARTED_BEFORE_SQL("s")} ${after.sql}
+             LIMIT -1)`,
       )
       .get(projects, end, end, ...after.parameters) as unknown as TimelineSessionCounts;
     const count = (sql: string) => (this.db.prepare(sql).get(projects, start, end) as { total: number }).total;
