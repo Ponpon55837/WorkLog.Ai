@@ -18,6 +18,7 @@ import { probeLoopbackPort, type LoopbackPortProbe } from "@work-intelligence/sh
 import { portFailureCode } from "@work-intelligence/shared/port-failure";
 import { createDatabaseIfMissing } from "./database-create.js";
 import {
+  compareBackupForApp,
   inspectBackups,
   listBackupProjectRoots,
   restoreFromBackup,
@@ -52,6 +53,7 @@ export interface DesktopChildDependencies {
   copyDatabase?: (source: string, target: string) => Promise<DatabaseCopyResult>;
   inspectBackups?: typeof inspectBackups;
   restoreFromBackup?: typeof restoreFromBackup;
+  compareBackup?: typeof compareBackupForApp;
   listBackupRoots?: typeof listBackupProjectRoots;
   maintain?: typeof maintainForApp;
   maintenanceHint?: typeof readMaintenanceHint;
@@ -199,6 +201,7 @@ const defaultDependencies: DesktopChildDependencies = {
   copyDatabase: copyDatabaseConsistently,
   inspectBackups,
   restoreFromBackup,
+  compareBackup: compareBackupForApp,
   listBackupRoots: listBackupProjectRoots,
   maintain: maintainForApp,
   maintenanceHint: readMaintenanceHint,
@@ -265,6 +268,8 @@ export class DesktopChild {
       this.inspectBackups(message);
     } else if (message.type === "restore-database") {
       this.restoreDatabase(message);
+    } else if (message.type === "backup-compare") {
+      this.compareBackup(message.source, message.databasePath);
     } else if (message.type === "backup-roots") {
       this.backupRoots(message.source);
     } else if (message.type === "maintain-database") {
@@ -287,6 +292,16 @@ export class DesktopChild {
     const busy = this.phase === "running" ? (this.api?.activity() ?? []) : [];
     const pendingImport = this.phase === "running" && (this.api?.hasPendingImport() ?? false);
     this.host.send({ type: "activity", requestId, busy, pendingImport }, () => undefined);
+  }
+
+  private compareBackup(source: string, databasePath: string): void {
+    if (this.phase !== "idle" || !this.dependencies.compareBackup) {
+      this.host.log("[desktop-child] dropped a backup-compare request: not a preview child");
+      this.host.send({ type: "backup-compare-result", status: "failed" }, () => undefined);
+      return;
+    }
+    const result = this.dependencies.compareBackup(source, databasePath);
+    this.host.send({ type: "backup-compare-result", ...result }, () => undefined);
   }
 
   private backupRoots(source: string): void {

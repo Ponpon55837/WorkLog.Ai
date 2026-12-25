@@ -39,6 +39,7 @@ describe("restore failure classification", () => {
     ["missing", "missing"],
     ["same-file", "same-file"],
     ["upgrade-not-allowed", "migration-blocked-by-storage"],
+    ["preview-changed", "preview-changed"],
     ["failed", "failed"],
   ])("maps the child's %s to %s", (status, reason) => {
     expect(restoreFailureOf(checked(status))).toBe(reason);
@@ -57,6 +58,7 @@ describe("restore failure classification", () => {
     ["missing", "failed"],
     ["same-file", "failed"],
     ["upgrade-not-allowed", "failed"],
+    ["preview-changed", "failed"],
     ["failed", "failed"],
   ])("a restore into a new file that ends %s is a copy that ends %s", (status, copy) => {
     expect(copyStatusOfRestore(checked(status))).toBe(copy);
@@ -135,6 +137,16 @@ describe("restore messages", () => {
         expect(text).not.toMatch(/pnpm|npm|terminal|終端|命令列|指令/i);
       }
     }
+  });
+
+  it("says a changed database or backup left the data alone, in both languages", () => {
+    const changed = { ok: false, reason: "preview-changed", dataIntact: true, backendRunning: true } as const;
+    expect(runFailureText(restoreMessages("zh-TW"), changed)).toBe(
+      "比較之後，目前的資料或備份檔有變動，所以沒有還原。請重新選擇備份並確認。 原本的資料庫沒有任何變更。",
+    );
+    expect(runFailureText(restoreMessages("en"), changed)).toBe(
+      "Your data or the backup file changed after the comparison, so nothing was restored. Choose the backup again and confirm. The original database was not changed.",
+    );
   });
 
   it("asks to close the Agents first, and says the data was not changed", () => {

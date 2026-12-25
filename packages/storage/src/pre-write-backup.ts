@@ -2,13 +2,12 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   backupBeforeWrite,
   backupFromSeparateReader,
-  readChangeRevisions,
   sameChangeRevisions,
   type BackupRetentionOptions,
-  type ChangeRevisions,
   type PendingBackup,
   type PreWriteBackupKind,
 } from "./backup.js";
+import { type ChangeRevisions, readChangeRevisions } from "./change-revisions.js";
 import { assertWriteLock } from "./database-open.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { runAfterImmediateTransaction, runImmediateTransaction } from "./sqlite-transaction.js";
