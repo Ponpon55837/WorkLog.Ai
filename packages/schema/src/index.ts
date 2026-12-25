@@ -140,6 +140,7 @@ export {
 export { flattenInputError } from "./union-errors.js";
 export {
   findUnrecognizedKeys,
+  objectFieldSchema,
   namedUnrecognizedKeys,
   safeParseStrict,
   unrecognizedKeysMessage,
@@ -560,7 +561,7 @@ export const updateSessionWorkSummaryInputSchema = updateSessionWorkSummaryInput
       context.addIssue({
         code: "custom",
         path: ["workSummary"],
-        message: "replace mode requires all five workSummary sections.",
+        message: 'replace mode requires all five workSummary sections; to change only some, send mode="patch".',
       });
     }
   },
