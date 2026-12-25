@@ -187,7 +187,7 @@ function choose(value: "open" | "hide"): void {
         <h2 class="attention-reader__title">{{ title }}</h2>
         <p class="attention-reader__reason">{{ reason }}{{ t("common.sentenceEnd") }}</p>
         <AttentionFacts class="attention-reader__facts" :item="item" />
-        <AttentionDetail :item="item" />
+        <AttentionDetail :item="item" :actions="Boolean(knowledge) && view === 'visible'" />
       </div>
       <aside class="attention-reader__side"><AttentionFacts :item="item" /></aside>
     </div>
