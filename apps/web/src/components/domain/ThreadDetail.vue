@@ -3,7 +3,7 @@ import { computed } from "vue";
 import { PhArrowRight, PhGitBranch } from "@phosphor-icons/vue";
 import type { SessionDetail, ThreadMember, ThreadOwedThing } from "@work-intelligence/core";
 import { formatDate, formatDuration } from "../../utils/format";
-import { verificationStatus } from "../../utils/status";
+import { shownVerificationStatus } from "../../utils/status";
 import UiIconButton from "../ui/UiIconButton.vue";
 import ChangedFileList from "./ChangedFileList.vue";
 import { t } from "../../i18n";
@@ -15,7 +15,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ open: [sessionId: string]; select: [sessionId: string] }>();
 
-const status = computed(() => verificationStatus[props.member.verificationStatus]);
+const status = computed(() => shownVerificationStatus[props.member.verificationStatus]);
 const duration = computed(() => {
   const session = props.detail?.session;
   return session?.startedAt ? formatDuration(session.startedAt, session.completedAt) : "";
