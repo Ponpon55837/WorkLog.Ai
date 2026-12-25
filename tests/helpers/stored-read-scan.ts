@@ -1,0 +1,136 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import ts from "typescript";
+
+/*
+ * What the two read ratchets count in the storage sources, keyed by file and enclosing function (never by line):
+ * - `parse`: a `JSON.parse` call, or a call of a reader helper. A helper is a function of these sources named `parse…`
+ *   that reaches `JSON.parse`, directly or through another helper, so a new caller of one counts like a new parse.
+ * - `sql`: a SQLite JSON function or operator in a string, except where its input is a bound parameter.
+ * - `searchPaths`: a string naming the `search_paths` table.
+ */
+
+export type ReadKind = "parse" | "sql" | "searchPaths";
+
+/** file → function → count; only functions with a count. */
+export type ReadCounts = Record<string, Record<string, number>>;
+
+export interface Source {
+  file: string;
+  text: string;
+}
+
+const HELPER_NAME = /^parsed?[A-Z]/;
+const SQL_READ =
+  /(?:\bjsonb?_(?:each|tree|extract|type|array_length|valid)\s*\((?!\s*(?:\?|@\w|:\w|\$[A-Za-z_]))|->>|->(?=\s*['?]))/g;
+// Its indexes too: a read through a named index does not spell the table.
+const SEARCH_PATHS = /search_paths/g;
+
+export function storageSources(repositoryRoot: string): Source[] {
+  const directory = join(repositoryRoot, "packages", "storage", "src");
+  return readdirSync(directory, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".ts"))
+    .sort()
+    .map((file) => ({
+      file: relative(repositoryRoot, join(directory, file)).split("\\").join("/"),
+      text: readFileSync(join(directory, file), "utf8"),
+    }));
+}
+
+function nameOf(node: ts.Node): string | undefined {
+  if (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) return node.name?.getText();
+  if (ts.isMethodDeclaration(node) || ts.isGetAccessorDeclaration(node)) return node.name.getText();
+  if (ts.isConstructorDeclaration(node)) return "constructor";
+  if (!ts.isVariableDeclaration(node) || !ts.isIdentifier(node.name)) return undefined;
+  const value = node.initializer;
+  const isFunction = value !== undefined && (ts.isArrowFunction(value) || ts.isFunctionExpression(value));
+  // A module constant names its own SQL; a local variable belongs to the function around it.
+  return isFunction || ts.isSourceFile(node.parent.parent.parent) ? node.name.text : undefined;
+}
+
+function walk(source: Source, visit: (node: ts.Node, owner: string) => void): void {
+  const tree = ts.createSourceFile(source.file, source.text, ts.ScriptTarget.Latest, true);
+  const descend = (node: ts.Node, owners: readonly string[]): void => {
+    const name = nameOf(node);
+    const next = name === undefined ? owners : [...owners, name];
+    visit(node, next.join(".") || "(module)");
+    ts.forEachChild(node, (child) => descend(child, next));
+  };
+  descend(tree, []);
+}
+
+function calledName(node: ts.Node): string | undefined {
+  if (!ts.isCallExpression(node)) return undefined;
+  const target = node.expression;
+  if (ts.isIdentifier(target)) return target.text;
+  if (!ts.isPropertyAccessExpression(target)) return undefined;
+  if (target.expression.getText() === "JSON" && target.name.text === "parse") return "JSON.parse";
+  return target.expression.kind === ts.SyntaxKind.ThisKeyword ? target.name.text : undefined;
+}
+
+function readerHelpers(sources: readonly Source[]): Set<string> {
+  const calls = new Map<string, Set<string>>();
+  for (const source of sources) {
+    walk(source, (node, owner) => {
+      const called = calledName(node);
+      if (called === undefined) return;
+      for (const name of owner.split(".")) {
+        if (!HELPER_NAME.test(name)) continue;
+        calls.set(name, (calls.get(name) ?? new Set()).add(called));
+      }
+    });
+  }
+  const helpers = new Set<string>(["JSON.parse"]);
+  for (let size = 0; size !== helpers.size;) {
+    size = helpers.size;
+    for (const [name, called] of calls) if ([...called].some((each) => helpers.has(each))) helpers.add(name);
+  }
+  return helpers;
+}
+
+function literalText(node: ts.Node): string | undefined {
+  return ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateLiteralToken(node)
+    ? node.text
+    : undefined;
+}
+
+export function scanStoredReads(sources: readonly Source[]): Record<ReadKind, ReadCounts> {
+  const found: Record<ReadKind, ReadCounts> = { parse: {}, sql: {}, searchPaths: {} };
+  const helpers = readerHelpers(sources);
+  for (const source of sources) {
+    const add = (kind: ReadKind, owner: string, count: number): void => {
+      if (count === 0) return;
+      const file = (found[kind][source.file] ??= {});
+      file[owner] = (file[owner] ?? 0) + count;
+    };
+    walk(source, (node, owner) => {
+      if (helpers.has(calledName(node) ?? "")) add("parse", owner, 1);
+      const text = literalText(node);
+      if (text === undefined) return;
+      // SQL comments quote expressions as prose.
+      const sql = text.replace(/--[^\n]*/g, "");
+      add("sql", owner, sql.match(SQL_READ)?.length ?? 0);
+      add("searchPaths", owner, sql.match(SEARCH_PATHS)?.length ?? 0);
+    });
+  }
+  return found;
+}
+
+export type ReadAllowlist = Record<string, Record<string, { count: number; reason: string }>>;
+
+/** Both directions: a count above its allowance is a new read, one below it a stale allowance. */
+export function ratchetProblems(kind: string, found: ReadCounts, allowed: ReadAllowlist): string[] {
+  const keys = new Set(
+    [found, allowed].flatMap((side) =>
+      Object.entries(side).flatMap(([file, functions]) => Object.keys(functions).map((name) => `${file} ${name}`)),
+    ),
+  );
+  return [...keys].sort().flatMap((key) => {
+    const [file, name] = key.split(" ") as [string, string];
+    const actual = found[file]?.[name] ?? 0;
+    const limit = allowed[file]?.[name]?.count ?? 0;
+    if (actual > limit) return [`${key}: ${kind} rose from ${limit} to ${actual}`];
+    if (actual < limit) return [`${key}: ${kind} fell from ${limit} to ${actual}; lower the allowlist`];
+    return [];
+  });
+}

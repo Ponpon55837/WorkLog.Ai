@@ -279,6 +279,13 @@ jobs:
         env:
           WI_REQUIRE_VM_STEPS: "1"
 
+      # A real schema 46 file (the equivalence base, built from this job's full history) upgraded by this build: the
+      # search index, the other projections and the time copies must equal a full rebuild (docs/testing.md,
+      # "升級量測"). About two minutes; here because this job has the history and every `Quality (<OS>)` requires it.
+      - name: Upgrade of an old database equals a full rebuild
+        run: node packages/storage/bench/upgrade-scale.bench.mjs --tier=S --variants=W --runs=1
+        timeout-minutes: 8
+
   # The two checks of the baseline's definition, on the Node the baseline was measured with. They are separate from
   # "Storage (Node 26)" so that a failing one is named on its own and the two run beside the storage suite, not after it.
   work-cold-stable:

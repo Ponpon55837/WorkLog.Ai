@@ -1,0 +1,940 @@
+{
+  "parse": {
+    "packages/storage/src/agent-read-audit-service.ts": {
+      "parseIds": {
+        "count": 1,
+        "reason": "read-audit rows: the stored ids of one audit entry"
+      },
+      "mapRow": {
+        "count": 2,
+        "reason": "read-audit rows: the stored ids of one audit entry"
+      }
+    },
+    "packages/storage/src/agent-review-service.ts": {
+      "parseStoredPages": {
+        "count": 1,
+        "reason": "stored pages, sections and verdicts of review requests and the Sessions under review"
+      },
+      "parseSection": {
+        "count": 1,
+        "reason": "stored pages, sections and verdicts of review requests and the Sessions under review"
+      },
+      "parseList": {
+        "count": 1,
+        "reason": "stored pages, sections and verdicts of review requests and the Sessions under review"
+      },
+      "AgentReviewService.buildItems": {
+        "count": 4,
+        "reason": "stored pages, sections and verdicts of review requests and the Sessions under review"
+      },
+      "AgentReviewService.sessionContext": {
+        "count": 2,
+        "reason": "stored pages, sections and verdicts of review requests and the Sessions under review"
+      },
+      "AgentReviewService.decide": {
+        "count": 3,
+        "reason": "stored pages, sections and verdicts of review requests and the Sessions under review"
+      },
+      "AgentReviewService.replay": {
+        "count": 1,
+        "reason": "stored pages, sections and verdicts of review requests and the Sessions under review"
+      },
+      "AgentReviewService.completionOf": {
+        "count": 1,
+        "reason": "stored pages, sections and verdicts of review requests and the Sessions under review"
+      },
+      "AgentReviewService.withKnowledgePages": {
+        "count": 1,
+        "reason": "stored pages, sections and verdicts of review requests and the Sessions under review"
+      }
+    },
+    "packages/storage/src/applies-to-match.ts": {
+      "storedAppliesTo": {
+        "count": 1,
+        "reason": "the stored appliesTo list of one Knowledge record"
+      }
+    },
+    "packages/storage/src/baseline-reattribution.ts": {
+      "concurrentSessionPaths": {
+        "count": 1,
+        "reason": "changed files of concurrent Sessions, for baseline reattribution"
+      }
+    },
+    "packages/storage/src/changed-files-confirmation.ts": {
+      "isChangedFilesMetadataConfirmed": {
+        "count": 1,
+        "reason": "the confirmation metadata of changed files"
+      }
+    },
+    "packages/storage/src/context-recall-service.ts": {
+      "parseJson": {
+        "count": 1,
+        "reason": "decisions and stored lists shown in a context block"
+      },
+      "ContextRecallService.getRecentDecisions": {
+        "count": 1,
+        "reason": "decisions and stored lists shown in a context block"
+      }
+    },
+    "packages/storage/src/database-maintenance.ts": {
+      "repairStoredTimes": {
+        "count": 1,
+        "reason": "the report a migration stored, and the index row count of maintenance"
+      }
+    },
+    "packages/storage/src/database-redaction.ts": {
+      "parsedJson": {
+        "count": 1,
+        "reason": "redaction rewrites stored JSON in place"
+      },
+      "liveTexts": {
+        "count": 2,
+        "reason": "redaction rewrites stored JSON in place"
+      },
+      "readAsList": {
+        "count": 1,
+        "reason": "redaction rewrites stored JSON in place"
+      },
+      "replaceListItems": {
+        "count": 1,
+        "reason": "redaction rewrites stored JSON in place"
+      }
+    },
+    "packages/storage/src/diagram-source-redaction.ts": {
+      "maskArchitectureDiagramSource": {
+        "count": 1,
+        "reason": "a deep copy through JSON to mask diagram sources"
+      }
+    },
+    "packages/storage/src/file-history-paths.ts": {
+      "renameHint": {
+        "count": 1,
+        "reason": "the rename list of one Session"
+      }
+    },
+    "packages/storage/src/file-history-service.ts": {
+      "FileHistoryService.digest": {
+        "count": 1,
+        "reason": "verification columns of the Sessions of a file history"
+      }
+    },
+    "packages/storage/src/graph-builder.ts": {
+      "verificationStatus": {
+        "count": 1,
+        "reason": "verification and Knowledge lists of graph nodes"
+      },
+      "knowledgeNode": {
+        "count": 1,
+        "reason": "verification and Knowledge lists of graph nodes"
+      }
+    },
+    "packages/storage/src/graph-path-search.ts": {
+      "GraphPathSearch.knowledgeNode": {
+        "count": 1,
+        "reason": "the stored fields of one graph node"
+      },
+      "GraphPathSearch.session": {
+        "count": 1,
+        "reason": "the stored fields of one graph node"
+      }
+    },
+    "packages/storage/src/knowledge-candidate-overlap.ts": {
+      "parseStoredOverlaps": {
+        "count": 1,
+        "reason": "the overlaps stored with a candidate"
+      }
+    },
+    "packages/storage/src/knowledge-candidates.ts": {
+      "parseList": {
+        "count": 1,
+        "reason": "stored lists of candidate requests and candidates"
+      },
+      "toRequest": {
+        "count": 1,
+        "reason": "stored lists of candidate requests and candidates"
+      },
+      "toCandidate": {
+        "count": 3,
+        "reason": "stored lists of candidate requests and candidates"
+      },
+      "contextSections": {
+        "count": 1,
+        "reason": "stored lists of candidate requests and candidates"
+      },
+      "KnowledgeCandidateService.replaySubmission": {
+        "count": 1,
+        "reason": "stored lists of candidate requests and candidates"
+      },
+      "KnowledgeCandidateService.withStoredOverlaps": {
+        "count": 1,
+        "reason": "stored lists of candidate requests and candidates"
+      }
+    },
+    "packages/storage/src/knowledge-history-pages.ts": {
+      "toKnowledgeChange": {
+        "count": 1,
+        "reason": "audit before and after values of one history page"
+      },
+      "toKnowledgeChange.values": {
+        "count": 1,
+        "reason": "audit before and after values of one history page"
+      }
+    },
+    "packages/storage/src/knowledge-mentions.ts": {
+      "knowledgeTextRows": {
+        "count": 1,
+        "reason": "the stored text of Knowledge rows searched for mentions"
+      }
+    },
+    "packages/storage/src/knowledge-page-export.ts": {
+      "firstPending": {
+        "count": 1,
+        "reason": "stored sections of pages being exported"
+      },
+      "exportedPageRow": {
+        "count": 1,
+        "reason": "stored sections of pages being exported"
+      }
+    },
+    "packages/storage/src/knowledge-page-import.ts": {
+      "sectionsOf": {
+        "count": 1,
+        "reason": "sections of pages being imported and the stored ones compared with them"
+      },
+      "isInProgress": {
+        "count": 1,
+        "reason": "sections of pages being imported and the stored ones compared with them"
+      },
+      "PageImport.sameContent": {
+        "count": 1,
+        "reason": "sections of pages being imported and the stored ones compared with them"
+      },
+      "PageImport.settle": {
+        "count": 1,
+        "reason": "sections of pages being imported and the stored ones compared with them"
+      }
+    },
+    "packages/storage/src/knowledge-page-progress.ts": {
+      "sessionFiles": {
+        "count": 1,
+        "reason": "the review basis of pages and the files of their source Sessions"
+      },
+      "parseBasis": {
+        "count": 1,
+        "reason": "the review basis of pages and the files of their source Sessions"
+      },
+      "basisDigest": {
+        "count": 1,
+        "reason": "the review basis of pages and the files of their source Sessions"
+      },
+      "shrinkReviewBases": {
+        "count": 3,
+        "reason": "the review basis of pages and the files of their source Sessions"
+      }
+    },
+    "packages/storage/src/knowledge-page-service.ts": {
+      "sessionPreview": {
+        "count": 1,
+        "reason": "stored sections, versions and review tokens of Knowledge pages"
+      },
+      "decodeReviewToken": {
+        "count": 1,
+        "reason": "stored sections, versions and review tokens of Knowledge pages"
+      },
+      "parseStoredSections": {
+        "count": 1,
+        "reason": "stored sections, versions and review tokens of Knowledge pages"
+      },
+      "publicSections": {
+        "count": 1,
+        "reason": "stored sections, versions and review tokens of Knowledge pages"
+      },
+      "previousBaselines": {
+        "count": 1,
+        "reason": "stored sections, versions and review tokens of Knowledge pages"
+      },
+      "toVersion": {
+        "count": 1,
+        "reason": "stored sections, versions and review tokens of Knowledge pages"
+      },
+      "KnowledgePageService.acknowledgeMaintenance": {
+        "count": 1,
+        "reason": "stored sections, versions and review tokens of Knowledge pages"
+      },
+      "KnowledgePageService.pagesCitingSessions": {
+        "count": 1,
+        "reason": "stored sections, versions and review tokens of Knowledge pages"
+      },
+      "KnowledgePageService.toRecords": {
+        "count": 2,
+        "reason": "stored sections, versions and review tokens of Knowledge pages"
+      },
+      "KnowledgePageService.replayedSave": {
+        "count": 2,
+        "reason": "stored sections, versions and review tokens of Knowledge pages"
+      },
+      "KnowledgePageService.saveSectionUpdate": {
+        "count": 1,
+        "reason": "stored sections, versions and review tokens of Knowledge pages"
+      },
+      "KnowledgePageService.passesUnlisted": {
+        "count": 1,
+        "reason": "stored sections, versions and review tokens of Knowledge pages"
+      },
+      "KnowledgePageService.advance": {
+        "count": 1,
+        "reason": "stored sections, versions and review tokens of Knowledge pages"
+      },
+      "KnowledgePageService.headingsChangedSince": {
+        "count": 2,
+        "reason": "stored sections, versions and review tokens of Knowledge pages"
+      },
+      "KnowledgePageService.moveByWebEdit": {
+        "count": 1,
+        "reason": "stored sections, versions and review tokens of Knowledge pages"
+      },
+      "KnowledgePageService.returnedSessions": {
+        "count": 1,
+        "reason": "stored sections, versions and review tokens of Knowledge pages"
+      },
+      "KnowledgePageService.newSessionSections": {
+        "count": 1,
+        "reason": "stored sections, versions and review tokens of Knowledge pages"
+      }
+    },
+    "packages/storage/src/knowledge-review-hint.ts": {
+      "selectNewlyInDoubt": {
+        "count": 1,
+        "reason": "stored review data of Knowledge newly in doubt"
+      }
+    },
+    "packages/storage/src/knowledge-service.ts": {
+      "toInDoubtCandidate": {
+        "count": 2,
+        "reason": "stored review and audit JSON of one Knowledge record"
+      },
+      "priorConfirmation": {
+        "count": 1,
+        "reason": "stored review and audit JSON of one Knowledge record"
+      },
+      "KnowledgeService.asksAsCreated": {
+        "count": 1,
+        "reason": "stored review and audit JSON of one Knowledge record"
+      }
+    },
+    "packages/storage/src/later-change-index.ts": {
+      "LaterChangeIndex.add": {
+        "count": 1,
+        "reason": "the changed files of one later Session"
+      }
+    },
+    "packages/storage/src/metadata-backfill-service.ts": {
+      "parseJson": {
+        "count": 1,
+        "reason": "verification columns that decide which Sessions want backfill"
+      },
+      "toMetadataBackfillRequest": {
+        "count": 1,
+        "reason": "verification columns that decide which Sessions want backfill"
+      }
+    },
+    "packages/storage/src/outstanding-cleanup-service.ts": {
+      "parseObject": {
+        "count": 1,
+        "reason": "work summaries of later Sessions in cleanup"
+      },
+      "OutstandingCleanupService.laterSession": {
+        "count": 2,
+        "reason": "work summaries of later Sessions in cleanup"
+      }
+    },
+    "packages/storage/src/outstanding-item-membership.ts": {
+      "rewrittenItems.stored": {
+        "count": 1,
+        "reason": "next steps of stored work summaries"
+      },
+      "maskedList": {
+        "count": 1,
+        "reason": "next steps of stored work summaries"
+      },
+      "listItemsOfSummary": {
+        "count": 1,
+        "reason": "next steps of stored work summaries"
+      }
+    },
+    "packages/storage/src/outstanding-item-relevance.ts": {
+      "storedPaths": {
+        "count": 1,
+        "reason": "the stored paths of one outstanding item"
+      }
+    },
+    "packages/storage/src/outstanding-item-service.ts": {
+      "OutstandingItemService.resolveForSession": {
+        "count": 1,
+        "reason": "the work summary of the Session that resolves an item"
+      }
+    },
+    "packages/storage/src/project-data-decision-sets.ts": {
+      "decisionsOf": {
+        "count": 1,
+        "reason": "decisions of the Sessions in an import or export"
+      }
+    },
+    "packages/storage/src/project-data-import-stream.ts": {
+      "ProjectDataImportStreamReader.completeCapture": {
+        "count": 2,
+        "reason": "the import file itself, parsed as it streams"
+      },
+      "ProjectDataImportStreamReader.parseValue": {
+        "count": 1,
+        "reason": "the import file itself, parsed as it streams"
+      },
+      "ProjectDataImportStreamReader.parseRow": {
+        "count": 1,
+        "reason": "the import file itself, parsed as it streams"
+      }
+    },
+    "packages/storage/src/project-data-spill.ts": {
+      "ProjectDataSpill.read": {
+        "count": 1,
+        "reason": "rows the import wrote to its own temporary file"
+      }
+    },
+    "packages/storage/src/project-data-stored-lists.ts": {
+      "parsedList": {
+        "count": 1,
+        "reason": "stored lists validated and compacted by import"
+      },
+      "validPresentationState": {
+        "count": 1,
+        "reason": "stored lists validated and compacted by import"
+      },
+      "compactStoredLists": {
+        "count": 1,
+        "reason": "stored lists validated and compacted by import"
+      },
+      "storedRowIssue": {
+        "count": 1,
+        "reason": "stored lists validated and compacted by import"
+      }
+    },
+    "packages/storage/src/project-data-transfer.ts": {
+      "citesAnySession": {
+        "count": 1,
+        "reason": "import validation and normalisation of stored JSON"
+      },
+      "normalizeReportRows": {
+        "count": 1,
+        "reason": "import validation and normalisation of stored JSON"
+      },
+      "normalizeUnorderedJson": {
+        "count": 1,
+        "reason": "import validation and normalisation of stored JSON"
+      },
+      "isInProgressRow": {
+        "count": 1,
+        "reason": "import validation and normalisation of stored JSON"
+      },
+      "isLocalFactEvent": {
+        "count": 1,
+        "reason": "import validation and normalisation of stored JSON"
+      }
+    },
+    "packages/storage/src/project-deletion-service.ts": {
+      "parseProjectDeletionCounts": {
+        "count": 1,
+        "reason": "the deletion audit and the rows that name a deleted Session"
+      },
+      "ProjectDeletionService.listProjectDeletionAudits": {
+        "count": 1,
+        "reason": "the deletion audit and the rows that name a deleted Session"
+      }
+    },
+    "packages/storage/src/projector/session-paths.ts": {
+      "readList": {
+        "count": 1,
+        "reason": "the path projection's parsers of the Session's stored JSON"
+      },
+      "verificationStatus": {
+        "count": 1,
+        "reason": "the path projection's parsers of the Session's stored JSON"
+      }
+    },
+    "packages/storage/src/query/cursor-codec.ts": {
+      "decodeCursor": {
+        "count": 1,
+        "reason": "the caller's cursor, not a stored column"
+      }
+    },
+    "packages/storage/src/query/graph-files.ts": {
+      "sessionFiles": {
+        "count": 1,
+        "reason": "changed files of Sessions, for the graph"
+      }
+    },
+    "packages/storage/src/related-work-service.ts": {
+      "paths": {
+        "count": 1,
+        "reason": "the stored paths related work compares"
+      },
+      "RelatedWorkService.get": {
+        "count": 1,
+        "reason": "the stored paths related work compares"
+      },
+      "RelatedWorkService.rebuildPaths": {
+        "count": 1,
+        "reason": "the stored paths related work compares"
+      }
+    },
+    "packages/storage/src/report-presentation-service.ts": {
+      "ReportPresentationService.base": {
+        "count": 1,
+        "reason": "stored presentation state and source ids of a report"
+      },
+      "ReportPresentationService.read": {
+        "count": 1,
+        "reason": "stored presentation state and source ids of a report"
+      }
+    },
+    "packages/storage/src/report-synthesis-service.ts": {
+      "parseJson": {
+        "count": 1,
+        "reason": "stored summaries and calendar of synthesis requests"
+      },
+      "storedCalendar": {
+        "count": 1,
+        "reason": "stored summaries and calendar of synthesis requests"
+      },
+      "toReportSynthesisRequest": {
+        "count": 1,
+        "reason": "stored summaries and calendar of synthesis requests"
+      },
+      "toReportSummary": {
+        "count": 8,
+        "reason": "stored summaries and calendar of synthesis requests"
+      }
+    },
+    "packages/storage/src/request-merge.ts": {
+      "planRequestEffects": {
+        "count": 1,
+        "reason": "the source ids of a request being merged"
+      }
+    },
+    "packages/storage/src/search-documents.ts": {
+      "parseStringArray": {
+        "count": 1,
+        "reason": "the search documents built from stored JSON; the search projection's source"
+      },
+      "parseSections": {
+        "count": 1,
+        "reason": "the search documents built from stored JSON; the search projection's source"
+      },
+      "workSummarySections": {
+        "count": 1,
+        "reason": "the search documents built from stored JSON; the search projection's source"
+      },
+      "changedFilesList": {
+        "count": 1,
+        "reason": "the search documents built from stored JSON; the search projection's source"
+      },
+      "stringList": {
+        "count": 1,
+        "reason": "the search documents built from stored JSON; the search projection's source"
+      },
+      "sessionDocument": {
+        "count": 1,
+        "reason": "the search documents built from stored JSON; the search projection's source"
+      },
+      "knowledgeDocument": {
+        "count": 1,
+        "reason": "the search documents built from stored JSON; the search projection's source"
+      }
+    },
+    "packages/storage/src/secret-redaction.ts": {
+      "redactJsonText": {
+        "count": 2,
+        "reason": "text checked for being JSON before masking"
+      }
+    },
+    "packages/storage/src/server-facts.ts": {
+      "readServerFact": {
+        "count": 1,
+        "reason": "local facts stored in event details"
+      }
+    },
+    "packages/storage/src/session-agent-read-service.ts": {
+      "changedFileList": {
+        "count": 1,
+        "reason": "stored lists of one Session in an Agent read"
+      },
+      "SessionAgentReadService.readInSnapshot": {
+        "count": 4,
+        "reason": "stored lists of one Session in an Agent read"
+      }
+    },
+    "packages/storage/src/session-record-codecs.ts": {
+      "parseWorkSummarySections": {
+        "count": 1,
+        "reason": "row-to-record mapping of stored JSON columns"
+      },
+      "toSession": {
+        "count": 5,
+        "reason": "row-to-record mapping of stored JSON columns"
+      },
+      "toEvent": {
+        "count": 1,
+        "reason": "row-to-record mapping of stored JSON columns"
+      },
+      "toVerificationUpdate": {
+        "count": 2,
+        "reason": "row-to-record mapping of stored JSON columns"
+      },
+      "toKnowledge": {
+        "count": 5,
+        "reason": "row-to-record mapping of stored JSON columns"
+      },
+      "toKnowledgeAudit": {
+        "count": 3,
+        "reason": "row-to-record mapping of stored JSON columns"
+      }
+    },
+    "packages/storage/src/session-record-service.ts": {
+      "SessionRecordService.applyVerification": {
+        "count": 1,
+        "reason": "stored verification and work summary before a write"
+      },
+      "SessionRecordService.applyWorkSummary": {
+        "count": 1,
+        "reason": "stored verification and work summary before a write"
+      }
+    },
+    "packages/storage/src/session-repository.ts": {
+      "SessionRepository.storedCallOf": {
+        "count": 1,
+        "reason": "verification and in-progress filters of the Session list, and a stored call"
+      }
+    },
+    "packages/storage/src/session-text-writes.ts": {
+      "readUpdateLogEntry": {
+        "count": 1,
+        "reason": "one update log entry"
+      }
+    },
+    "packages/storage/src/stored-json-shapes.ts": {
+      "redactChangedFilesProvenanceJson": {
+        "count": 2,
+        "reason": "redaction of stored provenance JSON"
+      }
+    },
+    "packages/storage/src/stored-json.ts": {
+      "parseJson": {
+        "count": 1,
+        "reason": "the shared readers of stored JSON columns"
+      },
+      "parseChangedFiles": {
+        "count": 1,
+        "reason": "the shared readers of stored JSON columns"
+      }
+    }
+  },
+  "sql": {
+    "packages/storage/src/activity-repository.ts": {
+      "ActivityRepository.dailySessions": {
+        "count": 1,
+        "reason": "SQL reads the elements of a bound list of days"
+      }
+    },
+    "packages/storage/src/attention-service.ts": {
+      "AttentionService.list": {
+        "count": 3,
+        "reason": "Attention source columns of Sessions and Knowledge; replaced in Phase 3"
+      },
+      "AttentionService.readKind.arrivals": {
+        "count": 1,
+        "reason": "Attention source columns of Sessions and Knowledge; replaced in Phase 3"
+      },
+      "AttentionService.readRows": {
+        "count": 2,
+        "reason": "Attention source columns of Sessions and Knowledge; replaced in Phase 3"
+      }
+    },
+    "packages/storage/src/changed-files-confirmation.ts": {
+      "changedFilesConfirmedSql": {
+        "count": 4,
+        "reason": "the confirmation metadata of changed files"
+      }
+    },
+    "packages/storage/src/context-recall-service.ts": {
+      "ContextRecallService.getRecentDecisions": {
+        "count": 4,
+        "reason": "decisions and stored lists shown in a context block"
+      }
+    },
+    "packages/storage/src/file-history-service.ts": {
+      "FileHistoryService.totalsOf": {
+        "count": 2,
+        "reason": "verification columns of the Sessions of a file history"
+      }
+    },
+    "packages/storage/src/hotspot-repository.ts": {
+      "HotspotRepository.hints": {
+        "count": 3,
+        "reason": "hotspot hints: the verification status of the Sessions behind a bound list of paths"
+      }
+    },
+    "packages/storage/src/knowledge-breadth.ts": {
+      "FOCUSED_SESSION_SQL": {
+        "count": 3,
+        "reason": "SQL over the changed files of the source Session"
+      }
+    },
+    "packages/storage/src/knowledge-candidate-backlog.ts": {
+      "LEGACY_DECISION_COUNT": {
+        "count": 3,
+        "reason": "decision entries of Sessions not yet covered by a candidate"
+      },
+      "loadUncoveredBacklogSessions": {
+        "count": 5,
+        "reason": "decision entries of Sessions not yet covered by a candidate"
+      }
+    },
+    "packages/storage/src/knowledge-candidate-overlap.ts": {
+      "resolveStoredOverlaps": {
+        "count": 2,
+        "reason": "the overlaps stored with a candidate"
+      }
+    },
+    "packages/storage/src/knowledge-candidates.ts": {
+      "trackedOpenRequestsSql": {
+        "count": 1,
+        "reason": "stored lists of candidate requests and candidates"
+      }
+    },
+    "packages/storage/src/knowledge-history-pages.ts": {
+      "changedValuesSql": {
+        "count": 1,
+        "reason": "audit before and after values of one history page"
+      }
+    },
+    "packages/storage/src/knowledge-page-progress.ts": {
+      "NOT_IN_PROGRESS": {
+        "count": 1,
+        "reason": "the review basis of pages and the files of their source Sessions"
+      },
+      "arrivalFilter": {
+        "count": 2,
+        "reason": "the review basis of pages and the files of their source Sessions"
+      }
+    },
+    "packages/storage/src/knowledge-repository.ts": {
+      "COMPACT_COLUMNS": {
+        "count": 2,
+        "reason": "compact list columns read from stored JSON"
+      }
+    },
+    "packages/storage/src/metadata-backfill-service.ts": {
+      "verificationValueFalsySql": {
+        "count": 6,
+        "reason": "verification columns that decide which Sessions want backfill"
+      },
+      "verificationStatusNotSuppliedSql": {
+        "count": 2,
+        "reason": "verification columns that decide which Sessions want backfill"
+      },
+      "verificationStatusNotRunSql": {
+        "count": 3,
+        "reason": "verification columns that decide which Sessions want backfill"
+      }
+    },
+    "packages/storage/src/project-data-export.ts": {
+      "CITES_SESSIONS_SQL": {
+        "count": 2,
+        "reason": "SQL that finds the Sessions a report cites"
+      }
+    },
+    "packages/storage/src/project-deletion-service.ts": {
+      "sourceSessionMatch": {
+        "count": 2,
+        "reason": "the deletion audit and the rows that name a deleted Session"
+      },
+      "countProjectReportSummaries": {
+        "count": 2,
+        "reason": "the deletion audit and the rows that name a deleted Session"
+      },
+      "makeDeletionCounts": {
+        "count": 2,
+        "reason": "the deletion audit and the rows that name a deleted Session"
+      },
+      "ProjectDeletionService.deleteProject": {
+        "count": 2,
+        "reason": "the deletion audit and the rows that name a deleted Session"
+      }
+    },
+    "packages/storage/src/query/calendar-range.ts": {
+      "dayBucketSql": {
+        "count": 2,
+        "reason": "day buckets built from a bound calendar"
+      }
+    },
+    "packages/storage/src/query/graph-files.ts": {
+      "CHANGED_FILES_ARRAY_SQL": {
+        "count": 2,
+        "reason": "changed files of Sessions, for the graph"
+      },
+      "CHANGED_FILE_EDGE_COUNT_SQL": {
+        "count": 1,
+        "reason": "changed files of Sessions, for the graph"
+      },
+      "fileNodeCountSql": {
+        "count": 1,
+        "reason": "changed files of Sessions, for the graph"
+      },
+      "hasLiveFile": {
+        "count": 1,
+        "reason": "changed files of Sessions, for the graph"
+      },
+      "sessionsOfFile": {
+        "count": 1,
+        "reason": "changed files of Sessions, for the graph"
+      }
+    },
+    "packages/storage/src/query/link-candidates.ts": {
+      "CONTINUES_FAILED_LINK_SQL": {
+        "count": 1,
+        "reason": "the verification status of a failed Session to continue"
+      }
+    },
+    "packages/storage/src/query/page-anchors.ts": {
+      "FILL_SQL": {
+        "count": 2,
+        "reason": "the anchors of one page"
+      }
+    },
+    "packages/storage/src/query/single-candidate.ts": {
+      "ID_PROJECT_MATCH": {
+        "count": 2,
+        "reason": "the project id of one row, matched by id"
+      },
+      "ofProject": {
+        "count": 1,
+        "reason": "the project id of one row, matched by id"
+      }
+    },
+    "packages/storage/src/related-work-service.ts": {
+      "RelatedWorkService.get": {
+        "count": 3,
+        "reason": "the stored paths related work compares"
+      }
+    },
+    "packages/storage/src/report-service.ts": {
+      "REPORT_VERIFICATION_JSON": {
+        "count": 1,
+        "reason": "verification columns of a report period"
+      },
+      "ReportReadService.getReportPeriodMetrics": {
+        "count": 4,
+        "reason": "verification columns of a report period"
+      }
+    },
+    "packages/storage/src/request-lists.ts": {
+      "REQUEST_LISTS": {
+        "count": 2,
+        "reason": "the stored source lists of requests"
+      }
+    },
+    "packages/storage/src/server-facts.ts": {
+      "readServerFact": {
+        "count": 2,
+        "reason": "local facts stored in event details"
+      },
+      "deleteLocalFacts": {
+        "count": 2,
+        "reason": "local facts stored in event details"
+      },
+      "deleteEventsExceptServerFacts": {
+        "count": 2,
+        "reason": "local facts stored in event details"
+      }
+    },
+    "packages/storage/src/session-agent-read-service.ts": {
+      "SessionAgentReadService.readInSnapshot": {
+        "count": 2,
+        "reason": "stored lists of one Session in an Agent read"
+      }
+    },
+    "packages/storage/src/session-receipt.ts": {
+      "changedFilesDifferSql.onlyIn": {
+        "count": 2,
+        "reason": "the changed files of a receipt"
+      }
+    },
+    "packages/storage/src/session-repository.ts": {
+      "sessionNotInProgressSql": {
+        "count": 2,
+        "reason": "verification and in-progress filters of the Session list, and a stored call"
+      },
+      "SessionRepository.buildFilter": {
+        "count": 6,
+        "reason": "verification and in-progress filters of the Session list, and a stored call"
+      }
+    },
+    "packages/storage/src/store.ts": {
+      "WorkIntelligenceStore.prepareChangedFileObservation": {
+        "count": 1,
+        "reason": "changed files and fingerprints read before a write"
+      },
+      "WorkIntelligenceStore.prepareBaselineFingerprint": {
+        "count": 1,
+        "reason": "changed files and fingerprints read before a write"
+      }
+    },
+    "packages/storage/src/stored-times.ts": {
+      "jsonFieldValuesSql": {
+        "count": 5,
+        "reason": "SQL of the upgrade that respells times inside stored JSON"
+      }
+    },
+    "packages/storage/src/timeline-repository.ts": {
+      "STATUS": {
+        "count": 1,
+        "reason": "verification status and gap count of timeline rows"
+      },
+      "GAPS": {
+        "count": 1,
+        "reason": "verification status and gap count of timeline rows"
+      },
+      "TimelineRepository.totals": {
+        "count": 1,
+        "reason": "verification status and gap count of timeline rows"
+      }
+    }
+  },
+  "searchPaths": {
+    "packages/storage/src/database-maintenance.ts": {
+      "indexedCounts": {
+        "count": 1,
+        "reason": "the report a migration stored, and the index row count of maintenance"
+      }
+    },
+    "packages/storage/src/hotspot-repository.ts": {
+      "HotspotRepository.hints": {
+        "count": 1,
+        "reason": "hotspot hints: the verification status of the Sessions behind a bound list of paths"
+      }
+    },
+    "packages/storage/src/search-repository.ts": {
+      "SearchRepository.projectRowCounts": {
+        "count": 1,
+        "reason": "reads of the path rows of the search index"
+      },
+      "SearchRepository.weightedKnowledgeRows": {
+        "count": 1,
+        "reason": "reads of the path rows of the search index"
+      },
+      "SearchRepository.scorePaths": {
+        "count": 2,
+        "reason": "reads of the path rows of the search index"
+      }
+    }
+  }
+}

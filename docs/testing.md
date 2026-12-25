@@ -544,6 +544,8 @@ pnpm build
 pnpm run bench:upgrade-scale -- --tier=L --report=upgrade-report-l.json   # 本機約 7 分鐘、暫存約 10 GiB
 ```
 
+CI 的「Storage (Node 26)」工作每次另跑 `--tier=S --variants=W --runs=1`（約兩分鐘；該工作有完整歷史，基準建置不必另外抓取，三個 `Quality (<OS>)` 都要求它通過）。digest 子行程除了搜尋與相關工作索引，也把搜尋以外的每個投影（`PROJECTIONS`）的資料表與彙總整表取 SHA、重建後再取一次，不同或沒有任何列就失敗。
+
 CI 在 L 級開關成立時（`scale-bench-l.yml`）（整合線 `claude/backend-redesign-1.8` 的每次推送，或其他分支推送的 head commit 標題含 `[scale-l]`，見下方 `wal-limit` 一段）以 `Upgrade of a schema 46 file at tier L` 工作執行，報告以 `upgrade-report-l` artifact 上傳，也印在工作記錄的 `=====BEGIN UPGRADE REPORT JSON=====` 與 `=====END UPGRADE REPORT JSON=====` 之間。這個量測只回報數字，不設門檻；會讓它失敗的檢查是第一次搜尋與完整重建的結果不同，以及 digest 與完整重建不同。
 
 升級的正確性由下列測試把關（合成資料）：
