@@ -35,6 +35,7 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
     "Only the newest 200 Sessions of the period are listed; counts still cover the period. Use a shorter period, or work_list_sessions with from, to and a cursor.",
   "voidImpact.reports": "Only the web preview before a Session void has it; no MCP answer does.",
   "knowledgePages.search": "Only the web command menu's Knowledge page search has it; no MCP answer does.",
+  "thread.walk": "Only the web's work threads have it; no MCP answer does.",
 };
 
 export function completenessResource(): string {
