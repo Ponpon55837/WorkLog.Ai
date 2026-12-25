@@ -283,6 +283,27 @@ describe("the search by file name", () => {
     expect(answer({ q: "b.ts" }).items.map((item) => item.path)).toEqual(["src/b.ts"]);
   });
 
+  it.each(["./src/deep", "/src/deep", ".//src//deep", "src\\\\deep", ".\\\\src\\\\deep"])(
+    "reads %s as the path it names",
+    (q) => {
+      const { session, answer, current } = world();
+      session(["src/deep/a.ts", "src/b.ts"]);
+      current();
+      expect(answer({ q, from: FROM }).items.map((item) => item.path)).toEqual(["src/deep/a.ts"]);
+    },
+  );
+
+  // Lower-casing a capital sigma gives the final form or not by the letter after it, so both forms are one here.
+  it.each(["ΟΔΟΣ", "οδος", "οδοσ"])("finds %s whichever sigma the stored key holds", (q) => {
+    const { session, answer, current } = world();
+    session(["docs/ΟΔΟΣ.ts", "ΟΔΟΣ/a.ts", "src/b.ts"]);
+    current();
+    for (const groupBy of ["file", "directory"] as const) {
+      const found = answer({ q, from: FROM, groupBy }).items.map((item) => item.path);
+      expect(found.sort(), groupBy).toEqual(groupBy === "file" ? ["docs/ΟΔΟΣ.ts", "ΟΔΟΣ/a.ts"] : ["ΟΔΟΣ"]);
+    }
+  });
+
   it("needs a start date over REST", () => {
     expect(hotspotQuerySchema.safeParse({ q: "a" }).success).toBe(false);
     expect(hotspotQuerySchema.safeParse({ q: "a", from: FROM }).success).toBe(true);
