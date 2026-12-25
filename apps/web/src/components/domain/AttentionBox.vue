@@ -40,8 +40,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [item: AttentionItem];
   review: [item: AttentionItem, reviewStatus: "confirmed" | "rejected"];
-  /** The pointers on screen, in reading order. */
-  rows: [items: AttentionItem[]];
+  /** The pointers on screen, in reading order, and the merged row when one heads the list. */
+  rows: [items: AttentionItem[], leadGroupId: string | undefined];
 }>();
 
 const openGroupIds = defineModel<string[]>("openGroupIds", { required: true });
@@ -124,6 +124,10 @@ const visibleRows = computed(() =>
     return isGroupOpen(entry.group) ? groupPreview(entry.group) : [];
   }),
 );
+const leadGroupId = computed(() => {
+  const first = entries.value[0];
+  return first?.type === "group" ? first.group.id : undefined;
+});
 const cardItem = computed(() => {
   const first = entries.value[0];
   return props.card && first?.type === "item" ? first.item : undefined;
@@ -231,7 +235,7 @@ function reveal(): void {
   box.value?.focus({ preventScroll: true });
 }
 
-watch(visibleRows, (rows) => emit("rows", rows), { immediate: true });
+watch([visibleRows, leadGroupId], ([rows, lead]) => emit("rows", rows, lead), { immediate: true });
 
 defineExpose({ reveal });
 </script>

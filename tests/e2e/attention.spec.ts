@@ -62,8 +62,11 @@ async function seed(request: APIRequestContext) {
 
 async function expandDecisionGroup(box: Locator): Promise<void> {
   const group = box.getByTestId("attention-group");
-  // A merged row opens on its title.
-  await group.locator(".today-row__title").first().click();
+  // A merged row opens on its title; one that heads the list on a wide screen is open already.
+  const title = group.locator(".today-row__title").first();
+  // The reader opens only after the page has chosen its first pointer, and with it what to unfold.
+  await expect(box.page().getByTestId("attention-reader")).toBeVisible();
+  if ((await title.getAttribute("aria-expanded")) !== "true") await title.click();
   await expect(group.getByRole("list")).toBeVisible();
 }
 
