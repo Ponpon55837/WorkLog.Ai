@@ -16,6 +16,11 @@ const SOURCES = import.meta.glob(["../../../apps/web/src/**/*.{ts,vue}", "!../..
   import: "default",
   eager: true,
 }) as Record<string, string>;
+const CATALOGS = import.meta.glob("../../../apps/web/src/i18n/locales/*.json", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
 const CJK = /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/;
 const KEY = /^[a-z][A-Za-z]*(\.[A-Za-z0-9]+)+$/;
 const DATA_MARKERS = new Set(["資料不足"]);
@@ -55,6 +60,23 @@ function collectStrings(code: string, found: string[]): void {
   }
 }
 
+/** `JSON.parse` keeps only the last of two equal names, so the text itself is read. */
+function duplicateKeys(json: string): string[] {
+  const objects: Set<string>[] = [];
+  const found: string[] = [];
+  for (const [token, name, colon] of json.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|[{}]/g)) {
+    if (token === "{") objects.push(new Set());
+    else if (token === "}") objects.pop();
+    else if (name && colon) {
+      const keys = objects.at(-1)!;
+      const key = JSON.parse(name) as string;
+      if (keys.has(key)) found.push(key);
+      keys.add(key);
+    }
+  }
+  return found;
+}
+
 function placeholders(text: string): string {
   return [...new Set(text.match(/\{\w+\}/g) ?? [])].sort().join();
 }
@@ -83,6 +105,11 @@ describe("message catalogs", () => {
   it("gives zh-TW and en-US the same keys", () => {
     expect(Object.keys(enUS).filter((key) => !(key in zhTW))).toEqual([]);
     expect(Object.keys(zhTW).filter((key) => !(key in enUS))).toEqual([]);
+  });
+
+  it("names no key twice in one object", () => {
+    expect(Object.keys(CATALOGS)).toHaveLength(2);
+    for (const [path, json] of Object.entries(CATALOGS)) expect(duplicateKeys(json), path).toEqual([]);
   });
 
   it("keeps every {placeholder} in both languages and leaves no message empty", () => {
