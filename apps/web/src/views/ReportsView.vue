@@ -161,6 +161,7 @@ const {
       v-model:kind="reportEvidenceKind"
       :report="report"
       :loading="reportEvidenceLoading"
+      :query="reportEvidenceQuery"
       @page="changeEvidencePage"
       @open="openReportEvidence"
     />
