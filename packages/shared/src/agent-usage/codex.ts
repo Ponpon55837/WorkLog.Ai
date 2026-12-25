@@ -593,7 +593,11 @@ export function handleCodexLine(state: ScanState, line: Raw): void {
   if (!handled) state.codexIgnoredLines += 1;
 }
 
-export function endCodexFile(state: ScanState): void {
+export function noteThreadRead(state: ScanState, thread: string, toEnd: boolean): void {
+  state.codexThreadRead.set(thread, toEnd && (state.codexThreadRead.get(thread) ?? true));
+}
+
+export function endCodexFile(state: ScanState, readToEnd: boolean): void {
   const ctx = state.file.codex;
   if (!ctx) return;
   state.file.codex = null;
@@ -621,6 +625,7 @@ export function endCodexFile(state: ScanState): void {
     ctx.metrics.turns = ctx.turnCounters.find((counter) => counter.count > 0)?.count ?? 0;
   }
   const thread = threadOf(state, ctx);
+  noteThreadRead(state, thread, readToEnd);
   const credited = state.codexThreadCredited.get(thread) ?? {
     input: 0,
     output: 0,
@@ -717,13 +722,19 @@ function removeReplayedCopy(
 export function linkCodexForks(state: ScanState): void {
   const emptied = new Set<UsageEvent>();
   for (const fork of state.codexForks) {
-    const tuples = state.codexThreadTuples.get(fork.parent);
     const session = state.sessions.get(fork.key);
-    if (!tuples || !session) continue;
+    if (!session) continue;
+    const tuples = state.codexThreadTuples.get(fork.parent);
     const parentIds = state.codexThreadResponseIds.get(fork.parent);
+    let replayed = 0;
     for (const candidate of fork.candidates) {
-      if (!isReplayedCopy(candidate, fork.forkTime, tuples, parentIds)) break;
+      if (!tuples || !isReplayedCopy(candidate, fork.forkTime, tuples, parentIds)) break;
+      replayed += 1;
       if (candidate.credited) removeReplayedCopy(state, session, candidate, emptied);
+    }
+    // A parent read to its end holds everything a fork can replay. Otherwise any usage left may be a replay.
+    if (state.codexThreadRead.get(fork.parent) !== true && fork.candidates.slice(replayed).some((c) => c.credited)) {
+      state.codexUnverifiedForks.push(fork.key);
     }
   }
   if (emptied.size > 0) state.events = state.events.filter((event) => !emptied.has(event));

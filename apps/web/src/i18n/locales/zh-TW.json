@@ -2125,6 +2125,8 @@
     "folderHint": "除了偵測到的來源，最多可再加入 {max} 個要掃描的絕對路徑資料夾。它們只留在此頁，不會出現在結果或複製的文字中。",
     "folderLabel": "資料夾 {index}",
     "folderPlaceholder": "資料夾絕對路徑",
+    "forkUnverifiedDescription": "有 {count} 段分叉對話找不到完整的父對話，重複的用量可能沒有扣除，這段期間的數字可能偏高。原始檔案不會被更動，下次掃描時會再試一次。",
+    "forkUnverifiedTitle": "部分分叉對話的用量可能重複",
     "groupClear": "取消整組",
     "groupHint": "Agent 對話是在這些專案的上層資料夾開啟的。每個對話會分給它實際處理的專案，其餘顯示為未分配。",
     "groupLabel": "共用資料夾",
@@ -2198,7 +2200,7 @@
     "trendLabel": "每日輸入與輸出 token，以同一刻度堆疊",
     "trendTitle": "每日趨勢",
     "unknownProject": "未知專案",
-    "unreadableDescription": "有 {count} 份壓縮的對話紀錄無法完整讀取，用量可能被低估。原始檔案不會被更動，下次掃描時會再試一次。",
+    "unreadableDescription": "有 {count} 份壓縮的對話紀錄無法完整讀取，用量可能不準確。原始檔案不會被更動，下次掃描時會再試一次。",
     "unreadableTitle": "部分對話無法完整讀取",
     "until": "結束"
   },

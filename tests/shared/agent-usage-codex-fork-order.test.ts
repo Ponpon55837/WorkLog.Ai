@@ -273,6 +273,7 @@ describe("Codex forked usage does not depend on scan order", () => {
     const report = await summarizeFiles(projects([[rollout(CHILD), child]]));
     expect(report.total.tokens).toMatchObject({ input: 150, output: 15 });
     expect(report.total.assistantMessages).toBe(2);
+    expect(report.codexForksUnverified).toBe(1);
   });
 
   it("keeps a counter reset that follows the replay", async () => {

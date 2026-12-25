@@ -140,3 +140,24 @@ test("the scan note says how many earlier parent conversations were read", async
   await page.goto("/usage");
   await expect(page.getByText(ttPattern("usage.cacheNoteWithParents", { parentProbes: 2 }))).toBeVisible();
 });
+
+test("forks without their complete parent raise a warning that is absent otherwise", async ({ page }) => {
+  await mockUsage(page, "ok");
+  await page.goto("/usage");
+  await expect(page.getByTestId("usage-summary")).toBeVisible();
+  await expect(page.getByTestId("usage-fork-unverified")).toHaveCount(0);
+
+  await page.unroute("**/api/usage/scan");
+  await page.route("**/api/usage/scan", (route) =>
+    route.fulfill({
+      json: { ...usageScanFixture(), unreadableFiles: 1, forkParents: { unreadableFiles: 1, unverifiedForks: 2 } },
+    }),
+  );
+  await page.reload();
+  await expect(page.getByTestId("usage-fork-unverified")).toContainText(
+    textIn("zh-TW", "usage.forkUnverifiedDescription", { count: 2 }),
+  );
+  await expect(page.getByTestId("usage-unreadable")).toContainText(
+    textIn("zh-TW", "usage.unreadableDescription", { count: 1 }),
+  );
+});
