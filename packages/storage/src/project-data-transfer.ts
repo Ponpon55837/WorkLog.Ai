@@ -189,10 +189,8 @@ const MAX_CONFLICT_ID_LENGTH = 200;
 
 /** Columns an import never compares: each side derives or chooses its own. Exported for tests: @internal test-only. */
 export const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
-  // content_updated_at only differs by the backfill; an update still takes the imported value (see keptLocalFields).
+  // Each machine masks and backfills its own; an update takes the imported time and the larger count.
   sessions: ["redaction_count", "content_updated_at"],
-  // Import always resets hide/snooze, so the local choice is kept.
-  attention_preferences: ["state", "snoozed_until"],
   // A copy without one (submitted before schema 33) is the same candidate.
   knowledge_candidates: ["overlaps_json"],
   // The convention is the user's choice on this machine; a copy from another machine never changes what Agents are shown.
@@ -200,10 +198,9 @@ export const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly str
   ...REQUEST_DERIVED_FIELDS,
 };
 
+/** What an update leaves as this machine has it. A Session's derived columns describe its text; see planExistingRow. */
 function keptLocalFields(table: ProjectDataTable): readonly string[] {
-  return (LOCAL_DERIVED_FIELDS[table] ?? []).filter(
-    (field) => !(table === "sessions" && field === "content_updated_at"),
-  );
+  return table === "sessions" ? [] : (LOCAL_DERIVED_FIELDS[table] ?? []);
 }
 
 /** Local-only columns: never exported, never part of the plan or digest. An added row takes this machine's value. */
@@ -2364,6 +2361,9 @@ function planExistingRow(
     for (const field of keptLocalFields(table)) {
       row[field] = projectDataColumnValue(table, current, field) ?? null;
     }
+    // Either side may have masked values the other never saw; the count only grows, so the larger one never says fewer.
+    if (table === "sessions")
+      row.redaction_count = Math.max(Number(current.redaction_count ?? 0), Number(row.redaction_count ?? 0));
     if (table === "knowledge" && withdrawConventionOnUpdate(current, full, row)) {
       onConventionWithdrawn(String(row.id), String(current.project_id));
     }
@@ -3031,6 +3031,11 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
         } else {
           plan(table, row, "conflict", dependencyError, "dependency");
         }
+        continue;
+      }
+      // A choice made here is about what was seen here, so this computer's row stays whole.
+      if (table === "attention_preferences" && (current || existingUniqueRow(db, table, row))) {
+        addPlan(table, row, "skip");
         continue;
       }
       if (current && table === "knowledge_feedback" && planFeedbackReversal(current, row, addPlan)) continue;
