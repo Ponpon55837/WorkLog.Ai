@@ -1608,6 +1608,57 @@ describe("Work Intelligence REST API", () => {
     expect(pending.body).toEqual({ outcome: "session_decisions", items: [], pendingCount: 0 });
   });
 
+  it("searches the text of tracked projects' Knowledge pages", async () => {
+    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-page-search-test-"));
+    const store = new WorkIntelligenceStore(":memory:");
+    const { server, baseUrl } = await startApi(store);
+    resources.push({ server, store, root });
+    const project = store.addProject("Page search API fixture", root);
+    store.updateProject(project.id, { status: "tracked" });
+    const finalized = store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "api-page-search",
+      title: "Page search API fixture",
+      summary: "Source for the page.",
+      workSummary: { outcomes: ["Page source."], scope: [], decisions: [], verification: [], nextSteps: [] },
+    });
+    if (finalized.outcome !== "finalized") throw new Error("Expected the API fixture Session to finalize.");
+    const requested = store.requestKnowledgePageUpdate({ projectRoot: root, slug: "architecture" });
+    if (requested.outcome !== "knowledge_page_update_requested") throw new Error("Expected a page.");
+    store.updateKnowledgePage({
+      pageId: requested.page.id,
+      sections: [{ heading: "Layout", content: "The quorum lives here.", sourceSessionIds: [finalized.session.id] }],
+    });
+
+    const found = await requestJson(baseUrl, "/api/knowledge-pages/search?q=quorum");
+    expect(found.body).toMatchObject({
+      outcome: "knowledge_page_search",
+      completeness: { state: "complete" },
+      items: [
+        {
+          pageId: requested.page.id,
+          projectName: "Page search API fixture",
+          titleMatched: false,
+          sections: [{ index: 0, heading: "Layout", headingUnique: true, excerpt: "The quorum lives here." }],
+        },
+      ],
+    });
+    for (const query of ["", "?q=", "?q=%20%20", `?q=${"a".repeat(201)}`]) {
+      expect((await requestJson(baseUrl, `/api/knowledge-pages/search${query}`)).status).toBe(400);
+    }
+    expect((await requestJson(baseUrl, `/api/knowledge-pages/search?q=${"a".repeat(200)}`)).status).toBe(200);
+
+    store.updateProject(project.id, { status: "paused" });
+    expect((await requestJson(baseUrl, "/api/knowledge-pages/search?q=quorum")).body).toMatchObject({ items: [] });
+
+    vi.spyOn(store, "searchKnowledgePages").mockImplementation(() => {
+      throw new Error("SQLITE: /private/path secret");
+    });
+    const failed = await requestJson(baseUrl, "/api/knowledge-pages/search?q=quorum");
+    expect(failed.status).toBe(500);
+    expect(JSON.stringify(failed.body)).not.toContain("secret");
+  });
+
   it("lists, requests, edits, and versions standing Knowledge pages through the Web API", async () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-knowledge-pages-test-"));
     const store = new WorkIntelligenceStore(":memory:");
