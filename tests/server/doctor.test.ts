@@ -1168,7 +1168,7 @@ describe("pnpm doctor read-only checks", () => {
       });
     });
 
-    it("names what to delete from the Codex plugin duplicate by where the hook points", async () => {
+    it("asks to remove the plugin and keep the global hooks, wherever they point", async () => {
       const home = agentHome();
       const shim = join(home.directory, "app", "bin", "work-intelligence-launcher");
       const script = resolve(home.repositoryRoot, "apps/mcp/dist/codex-finalize-reminder.js");
@@ -1193,14 +1193,15 @@ describe("pnpm doctor read-only checks", () => {
         const findings = await collectDoctorFindings(home);
         return findings.find((finding) => finding.title === "Codex plugin")?.recommendation;
       };
-      const launcher = await recommendationFor(
+      for (const command of [
         commandForLauncherHook(shim, "codex-finalize-reminder", "codex", process.platform).command,
-      );
-      expect(launcher).toContain("指向桌面 App 啟動器");
-      expect(launcher).not.toContain("codex-finalize-reminder.js");
-      const checkout = await recommendationFor(commandForAgentHook(script, process.platform));
-      expect(checkout).toContain("指向 apps/mcp/dist/codex-finalize-reminder.js");
-      expect(checkout).not.toContain("啟動器");
+        commandForAgentHook(script, process.platform),
+      ]) {
+        const recommendation = await recommendationFor(command);
+        expect(recommendation).toContain("codex plugin remove work-intelligence@fixture");
+        expect(recommendation).not.toContain("codex-finalize-reminder.js");
+        expect(recommendation).not.toContain("setup:agents");
+      }
     });
   });
 

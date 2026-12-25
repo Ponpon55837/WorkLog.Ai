@@ -10,30 +10,48 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return result.success ? result.data : undefined;
 }
 
+const PLUGIN_PREFIX = "work-intelligence@";
+
+function claudePluginKeys(settings: Record<string, unknown> | undefined): string[] {
+  return Object.entries(record(settings?.enabledPlugins) ?? {})
+    .filter(([key, value]) => key.startsWith(PLUGIN_PREFIX) && value === true)
+    .map(([key]) => key);
+}
+
+function codexPluginKeys(config: Record<string, unknown> | undefined): string[] {
+  return Object.entries(record(config?.plugins) ?? {})
+    .filter(([key, value]) => key.startsWith(PLUGIN_PREFIX) && record(value)?.enabled === true)
+    .map(([key]) => key);
+}
+
 export function claudePluginEnabled(settings: Record<string, unknown> | undefined): boolean {
-  const enabled = record(settings?.enabledPlugins);
-  return Object.entries(enabled ?? {}).some(([key, value]) => key.startsWith("work-intelligence@") && value === true);
+  return claudePluginKeys(settings).length > 0;
 }
 
 export function codexPluginEnabled(config: Record<string, unknown> | undefined): boolean {
-  return Object.entries(record(config?.plugins) ?? {}).some(
-    ([key, value]) => key.startsWith("work-intelligence@") && record(value)?.enabled === true,
-  );
+  return codexPluginKeys(config).length > 0;
 }
 
-export function readClaudePluginEnabled(claudeConfigDirectory: string): boolean {
+/** A command inside a sentence; several of them on lines of their own. */
+export function commandList(commands: readonly string[]): string {
+  return commands.length === 1 ? commands[0]! : `\n${commands.join("\n")}\n`;
+}
+
+/** One command per enabled key; the keys come from the Agent's own file, so a renamed marketplace is named right. */
+export function claudePluginRemoveCommands(claudeConfigDirectory: string): string[] {
   try {
-    return claudePluginEnabled(record(JSON.parse(readFileSync(join(claudeConfigDirectory, "settings.json"), "utf8"))));
+    const text = readFileSync(join(claudeConfigDirectory, "settings.json"), "utf8");
+    return claudePluginKeys(record(JSON.parse(text))).map((key) => `claude plugin uninstall ${key}`);
   } catch {
-    return false;
+    return [];
   }
 }
 
-export function readCodexPluginEnabled(codexHomeDirectory: string): boolean {
+export function codexPluginRemoveCommands(codexHomeDirectory: string): string[] {
   try {
     const text = readFileSync(join(codexHomeDirectory, "config.toml"), "utf8");
-    return codexPluginEnabled(parseTomlDocument(text));
+    return codexPluginKeys(parseTomlDocument(text)).map((key) => `codex plugin remove ${key}`);
   } catch {
-    return false;
+    return [];
   }
 }

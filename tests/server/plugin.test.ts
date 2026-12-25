@@ -871,7 +871,10 @@ describe("doctor with the Claude Code plugin", () => {
 
   it("counts the plugin as the Claude connection instead of asking for a manual registration", async () => {
     const findings = await claudeFindings(false);
-    expect(findings.find((finding) => finding.title === "Claude Code plugin")).toMatchObject({ severity: "ok" });
+    expect(findings.find((finding) => finding.title === "Claude Code plugin")).toMatchObject({
+      severity: "warning",
+      recommendation: expect.stringContaining("claude plugin uninstall work-intelligence@worklog-ai"),
+    });
     expect(findings.map((finding) => finding.title)).not.toContain("Claude MCP");
   });
 
@@ -879,9 +882,7 @@ describe("doctor with the Claude Code plugin", () => {
     const findings = await claudeFindings(true);
     expect(findings.find((finding) => finding.title === "Claude Code plugin")).toMatchObject({
       severity: "warning",
-      recommendation: expect.stringMatching(
-        /pnpm setup:agents --uninstall.*claude mcp remove work-intelligence --scope user/,
-      ),
+      recommendation: expect.stringContaining("claude plugin uninstall work-intelligence@worklog-ai"),
     });
   });
 });
@@ -948,7 +949,10 @@ describe("doctor with the Codex plugin", () => {
 
   it("counts the plugin as the Codex MCP and skill instead of asking for setup:agents", async () => {
     const findings = await codexFindings(false);
-    expect(findings.find((finding) => finding.title === "Codex plugin")).toMatchObject({ severity: "ok" });
+    expect(findings.find((finding) => finding.title === "Codex plugin")).toMatchObject({
+      severity: "warning",
+      recommendation: expect.stringContaining("codex plugin remove work-intelligence@worklog-ai"),
+    });
     expect(findings.map((finding) => finding.title)).not.toContain("Codex MCP");
     expect(findings.some((finding) => finding.title.includes("skill"))).toBe(false);
     expect(findings.map((finding) => finding.title)).not.toContain("Codex 全域 hook");
@@ -958,7 +962,7 @@ describe("doctor with the Codex plugin", () => {
     const findings = await codexFindings(true);
     expect(findings.find((finding) => finding.title === "Codex plugin")).toMatchObject({
       severity: "warning",
-      recommendation: expect.stringContaining("codex mcp remove work-intelligence"),
+      recommendation: expect.stringContaining("codex plugin remove work-intelligence@worklog-ai"),
     });
   });
 
@@ -966,7 +970,7 @@ describe("doctor with the Codex plugin", () => {
     const findings = await codexFindings(false, true);
     expect(findings.find((finding) => finding.title === "Codex plugin")).toMatchObject({
       severity: "warning",
-      recommendation: expect.stringContaining("codex-finalize-reminder.js"),
+      recommendation: expect.stringContaining("codex plugin remove work-intelligence@worklog-ai"),
     });
     expect(findings.map((finding) => finding.title)).not.toContain("Codex 全域 hook");
   });

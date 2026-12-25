@@ -1,6 +1,1 @@
-export {
-  claudePluginEnabled,
-  codexPluginEnabled,
-  readClaudePluginEnabled,
-  readCodexPluginEnabled,
-} from "@work-intelligence/agent-setup";
+export { claudePluginEnabled, codexPluginEnabled } from "@work-intelligence/agent-setup";

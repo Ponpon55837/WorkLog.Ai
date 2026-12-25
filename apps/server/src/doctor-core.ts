@@ -49,6 +49,9 @@ import {
   unknownHookInstallation,
   claudeLocation,
   targetPath,
+  commandList,
+  inspectAgentPlugins,
+  type AgentPlugin,
 } from "@work-intelligence/agent-setup";
 import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { DOCTOR_TEXT } from "./doctor-text.js";
@@ -154,14 +157,10 @@ interface AgentConnectionInspection {
   codexMcp: AgentMcpRegistrationState;
   claudeHooks: HookInstallation;
   codexHooks: HookInstallation;
-  claudeOwnHooks: HookInstallation;
-  codexOwnHooks: HookInstallation;
   skillFindings: AgentSetupFinding[];
   globalHooks: GlobalHookInspection;
   claudeHookExists: boolean;
   codexHookExists: boolean;
-  claudePluginEnabled: boolean;
-  codexPluginEnabled: boolean;
 }
 
 interface AgentConnectionInspectionOptions {
@@ -274,9 +273,6 @@ function inspectGlobalHookConfigs(
   inspection: GlobalHookInspection;
   claudeHooks: HookInstallation;
   codexHooks: HookInstallation;
-  claudeOwn: HookInstallation;
-  codexOwn: HookInstallation;
-  claudePlugin: boolean;
 } {
   const claudeSettingsFile = inspectJsonConfigFile(join(claudeConfigDirectory, "settings.json"));
   const codexSettingsFile = inspectJsonConfigFile(join(codexHomeDirectory, "hooks.json"));
@@ -316,9 +312,6 @@ function inspectGlobalHookConfigs(
             hooksDisabled: codexHooksFeature === "disabled",
             ...shim,
           }),
-    claudeOwn,
-    codexOwn,
-    claudePlugin,
   };
 }
 
@@ -346,16 +339,6 @@ function inspectClaudeMcpState(path: string): McpRegistrationInspection {
   const server = record(record(file.config?.mcpServers)?.["work-intelligence"]);
   if (!server) return none("missing");
   return mcpRegistrationOf(server);
-}
-
-function hookEntryTarget(installation: HookInstallation, script: string, language: DisplayLanguage): string {
-  const sources = new Set(installation.events.map((event) => (event.state === "installed" ? event.source : null)));
-  const launcher = sources.has("app");
-  const checkout = sources.has("checkout");
-  if (launcher && checkout) return DOCTOR_TEXT.hookTargetBoth[language](script);
-  if (launcher) return DOCTOR_TEXT.hookTargetLauncher[language]();
-  if (checkout) return DOCTOR_TEXT.hookTargetScript[language](script);
-  return DOCTOR_TEXT.hookTargetOwn[language]();
 }
 
 function hookTargetLabel(source: AgentRegistrationSource | null, language: DisplayLanguage): string {
@@ -400,6 +383,31 @@ function addMcpRegistrationFinding(
   } else {
     addFinding(findings, "warning", label, unknownDetail, unknownFix);
   }
+}
+
+/** A plugin is no longer provided, so an enabled one is always a warning. Whether its files still load is not known. */
+function addPluginFinding(
+  findings: DoctorFinding[],
+  title: string,
+  { commands, configured }: AgentPlugin,
+  setup: string,
+  language: DisplayLanguage,
+  trust = false,
+): void {
+  if (!commands.length) return;
+  const listed = commandList(commands);
+  const recommendation = configured
+    ? DOCTOR_TEXT.pluginBesideSetupFix[language](listed)
+    : DOCTOR_TEXT.pluginOnlyFix[language](listed, setup);
+  addFinding(
+    findings,
+    "warning",
+    title,
+    configured ? DOCTOR_TEXT.pluginBesideSetup[language]() : DOCTOR_TEXT.pluginOnly[language](),
+    trust
+      ? DOCTOR_TEXT.sentences[language]([recommendation, DOCTOR_TEXT.codexTrustAfterSwitch[language]()])
+      : recommendation,
+  );
 }
 
 function inspectAgentConnectionDetails(options: AgentConnectionInspectionOptions = {}): AgentConnectionInspection {
@@ -459,14 +467,10 @@ function inspectAgentConnectionDetails(options: AgentConnectionInspectionOptions
     codexMcp: codexMcp.state,
     claudeHooks,
     codexHooks,
-    claudeOwnHooks: globalHookConfigs.claudeOwn,
-    codexOwnHooks: globalHookConfigs.codexOwn,
     skillFindings,
     globalHooks,
     claudeHookExists,
     codexHookExists,
-    claudePluginEnabled: globalHookConfigs.claudePlugin,
-    codexPluginEnabled: codexPlugin,
   };
 }
 
@@ -1182,22 +1186,16 @@ export async function collectDoctorFindings(
   const { skillFindings, globalHooks, claudeHookExists, codexHookExists } = agentInspection;
   const claudeMcp = agentInspection.claudeMcp;
   const codexMcp = agentInspection.codexMcp;
-  const claudePlugin = agentInspection.claudePluginEnabled;
-  if (claudePlugin) {
-    const duplicated = claudeMcp === "registered" || claudeMcp === "direct" || globalHooks.claudeConfigured;
-    addFinding(
-      findings,
-      duplicated ? "warning" : "ok",
-      "Claude Code plugin",
-      duplicated ? DOCTOR_TEXT.claudePluginDuplicated[language]() : DOCTOR_TEXT.claudePluginOk[language](),
-      duplicated
-        ? DOCTOR_TEXT.claudePluginFix[language](
-            cmd("setup:agents"),
-            hookEntryTarget(agentInspection.claudeOwnHooks, "apps/mcp/dist/finalize-reminder.js", language),
-          )
-        : undefined,
-    );
-  }
+  const claude = claudeLocation(environment);
+  const codexHome = environment.CODEX_HOME?.trim();
+  const plugins = inspectAgentPlugins({
+    homeDirectory,
+    repositoryRoot,
+    ...claude,
+    ...(codexHome ? { codexHomeDirectory: codexHome } : {}),
+  });
+  const claudePlugin = plugins["claude-code"].commands.length > 0;
+  addPluginFinding(findings, "Claude Code plugin", plugins["claude-code"], cmd("setup:agents"), language);
   if (!(claudePlugin && claudeMcp === "missing")) {
     addMcpRegistrationFinding(
       findings,
@@ -1209,42 +1207,8 @@ export async function collectDoctorFindings(
       language,
     );
   }
-  const codexPlugin = agentInspection.codexPluginEnabled;
-  if (codexPlugin) {
-    const duplicateMcp = codexMcp === "registered" || codexMcp === "direct";
-    // The plugin brings the save-reminder hooks too; one still in hooks.json runs a second time.
-    const duplicateHook = globalHooks.codexConfigured || globalHooks.codexLegacyMatcher;
-    const duplicates = [
-      duplicateMcp ? DOCTOR_TEXT.codexDuplicateMcp[language]() : "",
-      duplicateHook ? DOCTOR_TEXT.codexDuplicateHook[language]() : "",
-    ].filter(Boolean);
-    addFinding(
-      findings,
-      duplicates.length ? "warning" : "ok",
-      "Codex plugin",
-      duplicates.length
-        ? DOCTOR_TEXT.codexPluginDuplicated[language](duplicates)
-        : DOCTOR_TEXT.codexPluginOk[language](),
-      duplicates.length
-        ? DOCTOR_TEXT.sentences[language](
-            [
-              DOCTOR_TEXT.codexKeepOne[language](),
-              duplicateMcp ? DOCTOR_TEXT.codexRemoveMcp[language]() : "",
-              duplicateHook
-                ? DOCTOR_TEXT.codexRemoveHook[language](
-                    hookEntryTarget(
-                      agentInspection.codexOwnHooks,
-                      "apps/mcp/dist/codex-finalize-reminder.js",
-                      language,
-                    ),
-                  )
-                : "",
-              DOCTOR_TEXT.pluginKeeps[language](),
-            ].filter(Boolean),
-          )
-        : DOCTOR_TEXT.codexTrustPlugin[language](),
-    );
-  }
+  const codexPlugin = plugins.codex.commands.length > 0;
+  addPluginFinding(findings, "Codex plugin", plugins.codex, cmd("setup:agents"), language, true);
   if (!(codexPlugin && codexMcp === "missing")) {
     addMcpRegistrationFinding(
       findings,

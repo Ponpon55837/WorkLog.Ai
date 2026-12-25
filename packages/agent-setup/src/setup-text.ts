@@ -28,8 +28,9 @@ interface Params {
   manifestLabel: void;
   claudeCompactHookLabel: void;
   codexCompactHookLabel: void;
-  claudePluginEnabled: void;
-  codexPluginEnabled: void;
+  pluginOnly: { agent: string; commands: string };
+  pluginBesideSetup: { commands: string };
+  codexTrustAfterSwitch: void;
   skillSourceMissing: { path: string };
   skillDiffers: { path: string };
   codexHooksDisabled: void;
@@ -252,15 +253,19 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
     "zh-TW": () => "Codex SessionStart（compact）hook",
     "en-US": () => "Codex SessionStart (compact) hook",
   },
-  claudePluginEnabled: {
-    "zh-TW": () => "Claude Code 已啟用 work-intelligence plugin，略過手動註冊（plugin 已提供 MCP、skill 與 hook）。",
-    "en-US": () =>
-      "Claude Code has the work-intelligence plugin enabled, so manual registration is skipped (the plugin already provides the MCP server, skill and hooks).",
+  pluginOnly: {
+    "zh-TW": ({ agent, commands }) =>
+      `${agent} 仍啟用已停止提供的 plugin，這次不寫入它的設定。請先執行 ${commands}，再重新預覽。`,
+    "en-US": ({ agent, commands }) =>
+      `${agent} still has the discontinued plugin enabled, so nothing is written for it this time. Run ${commands} first, then preview again.`,
   },
-  codexPluginEnabled: {
-    "zh-TW": () => "Codex 已啟用 work-intelligence plugin，略過手動註冊（plugin 已提供 MCP、skill 與 hook）。",
-    "en-US": () =>
-      "Codex has the work-intelligence plugin enabled, so manual registration is skipped (the plugin already provides the MCP server, skill and hooks).",
+  pluginBesideSetup: {
+    "zh-TW": ({ commands }) => `不需要變更 App 的設定；只要移除 plugin：${commands}`,
+    "en-US": ({ commands }) => `The App's settings need no change; just remove the plugin: ${commands}`,
+  },
+  codexTrustAfterSwitch: {
+    "zh-TW": () => "換過去後，請在 Codex 執行 /hooks 信任一次。",
+    "en-US": () => "After switching, run /hooks in Codex and trust the hooks once.",
   },
   skillSourceMissing: {
     "zh-TW": ({ path }) => `找不到可安裝的 work-intelligence skill：${path}。`,

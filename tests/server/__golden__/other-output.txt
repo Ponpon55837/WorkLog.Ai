@@ -29,7 +29,7 @@ Agent 設定預覽（尚未寫入）：
 ```
 #####
 Agent 設定預覽（尚未寫入）：
-- Claude Code 已啟用 work-intelligence plugin，略過手動註冊（plugin 已提供 MCP、skill 與 hook）。
+- Claude Code 仍啟用已停止提供的 plugin，這次不寫入它的設定。請先執行 claude plugin uninstall work-intelligence@fixture，再重新預覽。
 - 建立 Codex canonical user-scope skill：~/.agents/skills/work-intelligence/SKILL.md
 - 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 - 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）
@@ -41,7 +41,7 @@ Agent 設定預覽（尚未寫入）：
 - 建立 Agent JSON 設定：~/.codex/hooks.json
 - 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json
 Agent 設定完成：已寫入 3 項。
-- Claude Code 已啟用 work-intelligence plugin，略過手動註冊（plugin 已提供 MCP、skill 與 hook）。
+- Claude Code 仍啟用已停止提供的 plugin，這次不寫入它的設定。請先執行 claude plugin uninstall work-intelligence@fixture，再重新預覽。
 - 建立 Codex canonical user-scope skill：~/.agents/skills/work-intelligence/SKILL.md
 - 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
 - 更新 Codex MCP 註冊：~/.codex/config.toml（備份：~/.codex/config.toml.work-intelligence.backup-20260928T123456000Z-<HASH>）

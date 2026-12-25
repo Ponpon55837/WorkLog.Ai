@@ -11,12 +11,11 @@ import {
   describeAgentSetupMutations,
   findCheckoutRegistrations,
   inspectAgentHooks,
+  inspectAgentPlugins,
   inspectAgentRegistrations,
   isPlanCurrent,
   keptUnits,
   projectCodexHooksRunFinalize,
-  readClaudePluginEnabled,
-  readCodexPluginEnabled,
   readAgentSetupJournal,
   recoverAgentSetupJournal,
   targetPath,
@@ -200,19 +199,12 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     return other.find((entry) => entry.kind === "mcp") ?? other[0];
   }
 
-  function agentFolder(id: SetupAgentId): string {
-    return id === "codex" ? process.env.CODEX_HOME?.trim() || join(home, ".codex") : claudeFolder;
-  }
-
   function isDetected(id: SetupAgentId): boolean {
+    const folder = id === "codex" ? process.env.CODEX_HOME?.trim() || join(home, ".codex") : claudeFolder;
     return (
-      existsSync(agentFolder(id)) ||
+      existsSync(folder) ||
       (id === "claude-code" && existsSync(targetPath("claudeMcp", { homeDirectory: home, ...claude })))
     );
-  }
-
-  function pluginBringsHooks(id: SetupAgentId): boolean {
-    return id === "codex" ? readCodexPluginEnabled(agentFolder(id)) : readClaudePluginEnabled(agentFolder(id));
   }
 
   function cards(): AgentCardView[] {
@@ -232,6 +224,13 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
         return undefined;
       }
     })();
+    const plugins = (() => {
+      try {
+        return inspectAgentPlugins({ homeDirectory: home, ...claude, repositoryRoot: home, platform });
+      } catch {
+        return undefined;
+      }
+    })();
     const observations = readHostObservations(configDirectory());
     const currentContractFingerprint = readCurrentContractFingerprint(options.paths.runtimeRoot);
     return SETUP_AGENT_IDS.map((id: SetupAgentId): AgentCardView => {
@@ -243,6 +242,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
       const notRecognised = handWritten.find((entry) => !entry.recognised);
       const other = otherDatabaseOf(handWritten);
       const kept = keptAgents.get(id);
+      const plugin = plugins?.[id];
       const status = classifyAgentStatus({
         source: mcp?.source ?? "unknown",
         configWritten: mcp !== undefined,
@@ -269,12 +269,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
           ? { projectHooksNote: true as const }
           : {}),
         ...(hookInstallation ? { hookState: hookInstallation.state, hookSource: hookInstallation.source } : {}),
-        // A global hook next to the plugin's own hooks would run the reminder twice.
-        ...(hookInstallation?.state === "installed" &&
-        (hookInstallation.source === "app" || hookInstallation.source === "checkout") &&
-        pluginBringsHooks(id)
-          ? { pluginHooksDuplicate: true as const }
-          : {}),
+        ...(plugin?.commands.length ? { plugin } : {}),
         ...(firstRoot ? { checkoutDisplay: show(firstRoot) } : {}),
         detected: isDetected(id),
         ...(id === "claude-code"

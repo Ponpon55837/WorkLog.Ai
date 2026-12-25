@@ -46,6 +46,7 @@ describe("agent setup text table", () => {
   const sample = {
     ...{ label: "L", path: "p", id: "i", variable: "V", location: "l", server: "s", root: "r", from: "a", to: "b" },
     ...{ event: "e", scriptPath: "s", relativePath: "r", reason: "why", database: "db", backup: "bak", unit: "codex" },
+    ...{ agent: "Agent", commands: "c" },
     ...{ names: ["A"], candidates: ["c"], keys: ["k"], differs: ["d"], missing: ["m"], parts: ["x"], matcher: "x" },
   };
   const variants = [

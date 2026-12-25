@@ -190,7 +190,7 @@ function skillRow(title: string, location: string, state: AgentSkillCopyState): 
 const hookInstalledBySource: Record<AgentRegistrationSource, StatusVisual> = {
   app: visual("success", CircleCheck, "status.installedByApp"),
   checkout: visual("success", CircleCheck, "status.installedByCheckout"),
-  plugin: visual("success", CircleCheck, "status.installedByPlugin"),
+  plugin: visual("attention", TriangleAlert, "status.installedByPlugin"),
 };
 
 function hookRow(
@@ -203,8 +203,9 @@ function hookRow(
     title: t("status.globalHook"),
     location,
     status: owned ?? agentHookInstallStatus[state],
-    ok: state === "installed" || state === "disabled",
+    ok: (state === "installed" && source !== "plugin") || state === "disabled",
     ...(owned && source === "checkout" ? { note: t("status.checkoutHookKeepsWorking") } : {}),
+    ...(owned && source === "plugin" ? { note: t("status.pluginRemovalSteps") } : {}),
   };
 }
 

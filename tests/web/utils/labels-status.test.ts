@@ -329,10 +329,16 @@ describe("hotspotRiskVisual", () => {
       expect(row).toMatchObject({ ok: true, status: { tone: "success", label: t("status.installedByApp") } });
       expect(row?.note).toBeUndefined();
     }
+    // The plugin is discontinued: its hook is shown as something to act on, with no command in the App's window.
     for (const row of rowsFor("plugin")) {
-      expect(row).toMatchObject({ ok: true, status: { label: t("status.installedByPlugin") } });
-      expect(row?.note).toBeUndefined();
+      expect(row).toMatchObject({
+        ok: false,
+        status: { tone: "attention", label: t("status.installedByPlugin") },
+        note: t("status.pluginRemovalSteps"),
+      });
     }
+    expect(t("status.installedByPlugin")).toBe("plugin 已停止提供");
+    expect(t("status.pluginRemovalSteps")).toBe("到桌面 App 的 Agent 設定看移除步驟。");
     for (const row of rowsFor("checkout")) {
       expect(row).toMatchObject({
         ok: true,

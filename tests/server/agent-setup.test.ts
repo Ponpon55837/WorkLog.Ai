@@ -207,8 +207,8 @@ describe("Agent setup", () => {
     const plan = createAgentSetupPlan(fixture.options);
 
     expect(allConflicts(plan)).toEqual([]);
-    expect(plan.actions.join("\n")).toContain("Claude Code 已啟用 work-intelligence plugin，略過手動註冊");
-    expect(plan.actions.join("\n")).not.toContain("Codex 已啟用");
+    expect(plan.actions.join("\n")).toContain("Claude Code 仍啟用已停止提供的 plugin，這次不寫入它的設定");
+    expect(plan.actions.join("\n")).not.toContain("Codex 仍啟用");
     const touched = plan.mutations.map((mutation) => mutation.path);
     expect(touched).not.toContain(fixture.paths.claudeSkill);
     expect(touched).not.toContain(fixture.paths.claudeJson);
@@ -225,8 +225,8 @@ describe("Agent setup", () => {
     const plan = createAgentSetupPlan(fixture.options);
 
     expect(allConflicts(plan)).toEqual([]);
-    expect(plan.actions.join("\n")).toContain("Codex 已啟用 work-intelligence plugin，略過手動註冊");
-    expect(plan.actions.join("\n")).not.toContain("Claude Code 已啟用");
+    expect(plan.actions.join("\n")).toContain("Codex 仍啟用已停止提供的 plugin，這次不寫入它的設定");
+    expect(plan.actions.join("\n")).not.toContain("Claude Code 仍啟用");
     const touched = plan.mutations.map((mutation) => mutation.path);
     expect(touched).not.toContain(fixture.paths.codexSkill);
     expect(touched).not.toContain(fixture.paths.codexLegacySkill);
@@ -242,7 +242,7 @@ describe("Agent setup", () => {
     writeJson(fixture.paths.claudeSettings, { enabledPlugins: { "work-intelligence@synthetic-market": false } });
     const plan = createAgentSetupPlan(fixture.options);
 
-    expect(plan.actions.join("\n")).not.toContain("已啟用 work-intelligence plugin");
+    expect(plan.actions.join("\n")).not.toContain("已停止提供的 plugin");
     const touched = plan.mutations.map((mutation) => mutation.path);
     for (const path of [
       fixture.paths.claudeSkill,
@@ -264,7 +264,7 @@ describe("Agent setup", () => {
       enabledPlugins: { "work-intelligence@synthetic-market": true },
     });
     const uninstall = createAgentSetupPlan(fixture.options, "uninstall");
-    expect(uninstall.actions.join("\n")).not.toContain("已啟用 work-intelligence plugin");
+    expect(uninstall.actions.join("\n")).not.toContain("已停止提供的 plugin");
     expect(uninstall.mutations.map((mutation) => mutation.path)).toContain(fixture.paths.claudeSkill);
   });
 

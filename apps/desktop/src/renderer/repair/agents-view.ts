@@ -8,7 +8,12 @@ import type {
   SetupAgentId,
 } from "@work-intelligence/desktop-core";
 // The renderer bundle may only take values from browser-safe subpaths; the package root pulls in Node modules.
-import { canApplyPreview, hasUndiffableFile, isFileOpen } from "@work-intelligence/desktop-core/shell/agents-state";
+import {
+  agentPluginNotice,
+  canApplyPreview,
+  hasUndiffableFile,
+  isFileOpen,
+} from "@work-intelligence/desktop-core/shell/agents-state";
 import { agentRemoveMessages, agentsResultMessage } from "@work-intelligence/desktop-core/shell/agent-remove-i18n";
 import { formatMessage, shellMessages } from "@work-intelligence/desktop-core/shell/i18n";
 import { setupMessages, type SetupMessages } from "@work-intelligence/desktop-core/shell/setup-i18n";
@@ -85,7 +90,11 @@ function agentCard(
   }
   if (card.duplicateOldHook) body.append(hint(text.agentsDuplicateOldHook));
   if (card.projectHooksNote) body.append(hint(text.agentsProjectHooksNote));
-  if (card.pluginHooksDuplicate) body.append(hint(text.agentsPluginHooksDuplicate));
+  for (const line of agentPluginNotice(card, text)) {
+    const notice = hint(line);
+    notice.classList.add("commands");
+    body.append(notice);
+  }
   if (card.notAdoptableReason) body.append(hint(`${text.agentsNotAdoptable}${card.notAdoptableReason}`));
   if (card.otherDatabase) {
     const message = card.otherDatabase.fromCheckoutDefault ? text.agentsOtherDatabaseDefault : text.agentsOtherDatabase;
@@ -151,7 +160,7 @@ function previewBlock(
       element(
         "ul",
         { className: "list" },
-        preview.notes.map((line) => element("li", { text: line })),
+        preview.notes.map((line) => element("li", { className: "commands", text: line })),
       ),
     );
   }

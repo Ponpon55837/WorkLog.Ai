@@ -1,12 +1,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   applyAgentSetupPlan,
   createAgentSetupPlan,
   inspectAgentRegistrations,
+  inspectAgentPlugins,
   projectCodexHooksRunFinalize,
-  readCodexPluginEnabled,
   type AgentRegistrationInspection,
 } from "@work-intelligence/agent-setup";
 import { createFixture, readJson, removeFixtures, writeJson } from "./fixture.js";
@@ -181,7 +181,7 @@ describe("Codex trust state left behind by a removed plugin", () => {
       fixture.paths.codexConfig,
       '[hooks.state."work-intelligence@market:hooks/codex-hooks.json:stop:0:0"]\ntrusted_hash = "sha256:synthetic"\n',
     );
-    expect(readCodexPluginEnabled(dirname(fixture.paths.codexConfig))).toBe(false);
+    expect(inspectAgentPlugins(fixture.options).codex.commands).toEqual([]);
     expect(inspectAgentRegistrations(fixture.options).registrations).toEqual([]);
   });
 });

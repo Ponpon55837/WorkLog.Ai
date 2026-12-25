@@ -240,7 +240,7 @@ describe("Codex trust state left behind by a removed plugin", () => {
     );
 
     expect(codexCard(page)).toMatchObject({ hookState: "installed" });
-    expect(codexCard(page)?.pluginHooksDuplicate).toBeUndefined();
+    expect(codexCard(page)?.plugin).toBeUndefined();
   });
 });
 

@@ -30,7 +30,12 @@ const FORBIDDEN: readonly { readonly name: string; readonly pattern: RegExp }[] 
   { name: "shell command shape", pattern: SHELL_SHAPE },
 ];
 
-const ALLOWED: ReadonlyMap<string, string> = new Map();
+// Removing the discontinued plugin can only be done in the Agent's own command line, and the App never does it itself.
+const PLUGIN_REMOVAL = "plugin removal: the person removes their own plugin, the App does not change it";
+const ALLOWED: ReadonlyMap<string, string> = new Map([
+  [setupMessages("zh-TW").agentsPluginOnly, PLUGIN_REMOVAL],
+  [setupMessages("en").agentsPluginOnly, PLUGIN_REMOVAL],
+]);
 
 interface Found {
   readonly where: string;

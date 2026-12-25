@@ -98,7 +98,9 @@ export interface SetupMessages {
   readonly agentsAdoptInstead: string;
   readonly agentsDuplicateOldHook: string;
   readonly agentsProjectHooksNote: string;
-  readonly agentsPluginHooksDuplicate: string;
+  readonly agentsPluginOnly: string;
+  readonly agentsPluginBoth: string;
+  readonly agentsPluginCodexTrust: string;
   readonly agentsClaudeFolder: string;
   readonly agentsClaudeFolderFromEnvironment: string;
   readonly agentsOtherDatabase: string;
@@ -294,7 +296,7 @@ const zhTW: SetupMessages = {
   agentOwners: {
     "desktop-managed": "桌面 App",
     manual: "手動設定",
-    plugin: "plugin",
+    plugin: "plugin（已停止提供）",
     mcpb: "擴充套件",
     unknown: "無法判斷",
     none: "未設定",
@@ -302,7 +304,7 @@ const zhTW: SetupMessages = {
   agentHookInstalled: {
     app: "已安裝（由 App 管理）",
     checkout: "已安裝（由 checkout 管理）",
-    plugin: "已安裝（由 plugin 管理）",
+    plugin: "由已停止提供的 plugin 執行",
   },
   agentHookNotInstalled: { stale: "需要更新", missing: "未設定", disabled: "已停用", unknown: "無法判斷" },
   agentsHookCheckoutNote:
@@ -323,8 +325,11 @@ const zhTW: SetupMessages = {
   agentsClaudeFolder:
     "Claude Code 的設定資料夾：{path}。桌面 App 從桌面開啟時，通常讀不到你另外設定的環境變數 CLAUDE_CONFIG_DIR；如果你有設，請看使用說明「註冊到 Codex 與 Claude」。",
   agentsClaudeFolderFromEnvironment: "Claude Code 的設定資料夾（依 CLAUDE_CONFIG_DIR）：{path}。",
-  agentsPluginHooksDuplicate:
-    "這個 Agent 的 Work Intelligence plugin 自己帶有收尾提醒 hook，和 App 安裝的 hook 可能各提醒一次。App 不會改動你的 plugin；要避免重複，可以在 Agent 裡停用 plugin 的 hook。",
+  agentsPluginOnly:
+    "Work Intelligence 已停止提供 plugin，舊 plugin 不會再更新。請在終端機執行 {commands}，再回到這裡按「預覽變更」與「套用變更」。App 不會改動你的 plugin。",
+  agentsPluginBoth:
+    "plugin 與 App 的設定同時存在，工具或提醒會重複。plugin 已停止提供，請執行 {commands}；App 的設定保留，不必重做。",
+  agentsPluginCodexTrust: "換過去後，請在 Codex 執行 /hooks 信任一次。",
   agentsOtherDatabase:
     "這個原始碼目錄使用另一份資料庫：{path}。App 只接管使用同一份資料庫的設定，否則這個 Agent 的工作記錄會分散在兩個地方。",
   agentsOtherDatabaseDefault:
@@ -563,7 +568,7 @@ const en: SetupMessages = {
   agentOwners: {
     "desktop-managed": "Desktop App",
     manual: "Set up by hand",
-    plugin: "Plugin",
+    plugin: "Plugin (discontinued)",
     mcpb: "Extension",
     unknown: "Cannot tell",
     none: "Not set up",
@@ -571,7 +576,7 @@ const en: SetupMessages = {
   agentHookInstalled: {
     app: "Installed (managed by the App)",
     checkout: "Installed (managed by the checkout)",
-    plugin: "Installed (managed by the plugin)",
+    plugin: "Run by the discontinued plugin",
   },
   agentHookNotInstalled: {
     stale: "Needs an update",
@@ -598,8 +603,11 @@ const en: SetupMessages = {
   agentsClaudeFolder:
     "Claude Code settings folder: {path}. Opened from the desktop, the App usually cannot see a CLAUDE_CONFIG_DIR you set yourself; if you set one, see “Register with Codex and Claude” in the documentation.",
   agentsClaudeFolderFromEnvironment: "Claude Code settings folder (from CLAUDE_CONFIG_DIR): {path}.",
-  agentsPluginHooksDuplicate:
-    "This Agent's Work Intelligence plugin brings its own finalize-reminder hooks, so the reminder may fire once from the plugin and once from the App's hook. The App does not change your plugin; to avoid the duplicate, turn off the plugin's hooks in the Agent.",
+  agentsPluginOnly:
+    "Work Intelligence no longer provides the plugin, and the old one gets no more updates. Run {commands} in a terminal, then come back and choose “Preview changes” and “Apply changes”. The App does not change your plugin.",
+  agentsPluginBoth:
+    "Both the plugin and the App's settings are in place, so tools or reminders appear twice. The plugin is discontinued: run {commands}. Keep the App's settings; you do not need to redo them.",
+  agentsPluginCodexTrust: "After switching, run /hooks in Codex and trust the hooks once.",
   agentsOtherDatabase:
     "This source checkout uses another database: {path}. The App only takes over settings on the same database; otherwise this Agent's work would be recorded in two places.",
   agentsOtherDatabaseDefault:

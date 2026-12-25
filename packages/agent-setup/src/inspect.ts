@@ -10,7 +10,12 @@ import {
 } from "./hook-command.js";
 import { normalizePlanOptions, targetPath } from "./paths.js";
 import { inspectCodexHooksFeature } from "./plan.js";
-import { claudePluginEnabled, codexPluginEnabled } from "./plugins.js";
+import {
+  claudePluginEnabled,
+  claudePluginRemoveCommands,
+  codexPluginEnabled,
+  codexPluginRemoveCommands,
+} from "./plugins.js";
 import { codexServer, parseTomlDocument } from "./toml.js";
 import type { AgentSetupPlanOptions } from "./types.js";
 
@@ -181,6 +186,27 @@ export function inspectAgentRegistrations(options: AgentInspectOptions): AgentRe
   }
 
   return { registrations, duplicates: findDuplicates(registrations), unreadable };
+}
+
+export interface AgentPlugin {
+  /** The commands that remove the enabled plugin; none when there is no enabled plugin. */
+  commands: string[];
+  /** The Agent's own files also register Work Intelligence, as the App or setup does. */
+  configured: boolean;
+}
+
+/** The two facts the card, the setup preview and doctor word their plugin notice from. */
+export function inspectAgentPlugins(options: AgentInspectOptions): Record<"claude-code" | "codex", AgentPlugin> {
+  const normalized = normalizePlanOptions(options);
+  const { registrations } = inspectAgentRegistrations(options);
+  const plugin = (agent: AgentId, commands: string[]): AgentPlugin => ({
+    commands,
+    configured: registrations.some((entry) => entry.agent === agent && entry.source !== "plugin"),
+  });
+  return {
+    "claude-code": plugin("claude-code", claudePluginRemoveCommands(normalized.claudeConfigDirectory!)),
+    codex: plugin("codex", codexPluginRemoveCommands(normalized.codexHomeDirectory!)),
+  };
 }
 
 export function inspectAgentHooks(options: AgentHookInspectOptions): Record<"claude-code" | "codex", HookInstallation> {

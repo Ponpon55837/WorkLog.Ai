@@ -2,22 +2,6 @@ import type { UserServiceStatus } from "@work-intelligence/core";
 import type { TextTable } from "./text-table.js";
 
 export const DOCTOR_TEXT = {
-  hookTargetBoth: {
-    "zh-TW": (script: string) => `指向桌面 App 啟動器或 ${script}`,
-    "en-US": (script: string) => `pointing to the desktop App launcher or ${script}`,
-  },
-  hookTargetLauncher: {
-    "zh-TW": () => "指向桌面 App 啟動器",
-    "en-US": () => "pointing to the desktop App launcher",
-  },
-  hookTargetScript: {
-    "zh-TW": (script: string) => `指向 ${script}`,
-    "en-US": (script: string) => `pointing to ${script}`,
-  },
-  hookTargetOwn: {
-    "zh-TW": () => "屬於 Work Intelligence",
-    "en-US": () => "belonging to Work Intelligence",
-  },
   targetLauncher: {
     "zh-TW": () => "桌面 App 的啟動器",
     "en-US": () => "the desktop App launcher",
@@ -515,21 +499,26 @@ export const DOCTOR_TEXT = {
     "zh-TW": (standalone: boolean, start: string) => `${standalone ? "" : "在專案根目錄"}執行 ${start}。`,
     "en-US": (standalone: boolean, start: string) => `Run ${start}${standalone ? "" : " in the project root"}.`,
   },
-  claudePluginDuplicated: {
-    "zh-TW": () =>
-      "work-intelligence plugin 已啟用，但全域設定也註冊了 work-intelligence MCP 或 Stop hook；Agent 會看到兩份相同工具與提醒。",
+  pluginOnly: {
+    "zh-TW": () => "已啟用的 work-intelligence plugin 已停止提供。無法確認它的 MCP、skill 與 hook 是否還能載入。",
     "en-US": () =>
-      "The work-intelligence plugin is enabled, but the global configuration also registers the work-intelligence MCP or Stop hook; the Agent sees two copies of the same tools and reminders.",
+      "The enabled work-intelligence plugin is discontinued. Whether its MCP, skill and hooks still load cannot be confirmed.",
   },
-  claudePluginOk: {
-    "zh-TW": () => "work-intelligence plugin 已啟用，提供 MCP、skill 與 Stop hook。",
-    "en-US": () => "The work-intelligence plugin is enabled and provides the MCP, skill and Stop hook.",
+  pluginOnlyFix: {
+    "zh-TW": (commands: string, setup: string) => `執行 ${commands}，再用桌面 App 或 ${setup} 設定。`,
+    "en-US": (commands: string, setup: string) => `Run ${commands}, then set up with the desktop App or ${setup}.`,
   },
-  claudePluginFix: {
-    "zh-TW": (setup: string, hookTarget: string) =>
-      `保留一種接法即可：停用 plugin，或移除手動註冊。由 ${setup} 安裝的用 ${setup} --uninstall 移除（也會移除 Codex 的設定）；手動加入的請執行 claude mcp remove work-intelligence --scope user，並刪除 Claude settings.json 中${hookTarget}的 Stop hook。plugin 不會自動移除任何設定。`,
-    "en-US": (setup: string, hookTarget: string) =>
-      `Keep only one way of connecting: disable the plugin, or remove the manual registration. Remove what ${setup} installed with ${setup} --uninstall (this also removes the Codex configuration); for manual entries run claude mcp remove work-intelligence --scope user, and delete the Stop hook in the Claude settings.json ${hookTarget}. The plugin removes no configuration by itself.`,
+  pluginBesideSetup: {
+    "zh-TW": () => "plugin 與全域設定重複。",
+    "en-US": () => "The plugin duplicates the global configuration.",
+  },
+  pluginBesideSetupFix: {
+    "zh-TW": (commands: string) => `請移除 plugin（${commands}），保留全域設定。`,
+    "en-US": (commands: string) => `Remove the plugin (${commands}) and keep the global configuration.`,
+  },
+  codexTrustAfterSwitch: {
+    "zh-TW": () => "換過去後，請在 Codex 執行 /hooks 信任一次。",
+    "en-US": () => "After switching, run /hooks in Codex and trust the hooks once.",
   },
   claudeMcpFix: {
     "zh-TW": () => "依 docs/agent-setup.md 以 user scope 註冊 work-intelligence。",
@@ -543,46 +532,6 @@ export const DOCTOR_TEXT = {
   claudeMcpUnknownFix: {
     "zh-TW": (check: string) => `確認 .claude.json 存在且可讀、格式有效後重新執行 ${check}。`,
     "en-US": (check: string) => `Make sure .claude.json exists, is readable and is valid, then run ${check} again.`,
-  },
-  codexDuplicateMcp: {
-    "zh-TW": () => "config.toml 也註冊了 work-intelligence MCP",
-    "en-US": () => "config.toml also registers the work-intelligence MCP",
-  },
-  codexDuplicateHook: {
-    "zh-TW": () => "hooks.json 也設定了保存提醒 hook",
-    "en-US": () => "hooks.json also configures the save-reminder hooks",
-  },
-  codexPluginDuplicated: {
-    "zh-TW": (duplicates: readonly string[]) =>
-      `work-intelligence plugin 已啟用，但${duplicates.join("，")}；Agent 會看到兩份相同的工具或提醒。`,
-    "en-US": (duplicates: readonly string[]) =>
-      `The work-intelligence plugin is enabled, but ${duplicates.join(", and ")}; the Agent sees two copies of the same tools or reminders.`,
-  },
-  codexPluginOk: {
-    "zh-TW": () =>
-      "work-intelligence plugin 已啟用，提供 MCP、skill 與保存提醒 hook；hook 需在 Codex 的 /hooks 審查並信任才會執行。",
-    "en-US": () =>
-      "The work-intelligence plugin is enabled and provides the MCP, skill and save-reminder hooks; the hooks run only after being reviewed and trusted in /hooks in Codex.",
-  },
-  codexKeepOne: {
-    "zh-TW": () => "保留一種接法即可：停用 plugin，或移除手動設定。",
-    "en-US": () => "Keep only one way of connecting: disable the plugin, or remove the manual configuration.",
-  },
-  codexRemoveMcp: {
-    "zh-TW": () => "執行 codex mcp remove work-intelligence。",
-    "en-US": () => "Run codex mcp remove work-intelligence.",
-  },
-  codexRemoveHook: {
-    "zh-TW": (hookTarget: string) => `刪除 Codex hooks.json 中${hookTarget}的項目。`,
-    "en-US": (hookTarget: string) => `Delete the entries in the Codex hooks.json ${hookTarget}.`,
-  },
-  pluginKeeps: {
-    "zh-TW": () => "plugin 不會自動移除任何設定。",
-    "en-US": () => "The plugin removes no configuration by itself.",
-  },
-  codexTrustPlugin: {
-    "zh-TW": () => "在 Codex 執行 /hooks，檢視並信任 work-intelligence plugin 的 hooks。",
-    "en-US": () => "Run /hooks in Codex, then review and trust the hooks of the work-intelligence plugin.",
   },
   sentences: {
     "zh-TW": (parts: readonly string[]) => parts.join(""),

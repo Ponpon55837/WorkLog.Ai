@@ -195,6 +195,11 @@ h3 {
   font-size: var(--text-sm);
 }
 
+/* A command listed on its own line stays on its own line. */
+.commands {
+  white-space: pre-line;
+}
+
 .intro {
   font-size: var(--text-md);
 }
