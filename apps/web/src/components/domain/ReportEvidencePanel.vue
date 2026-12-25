@@ -14,9 +14,14 @@ import VirtualList from "../VirtualList.vue";
 import { evidenceKindLabels } from "../../utils/labels";
 import { t } from "../../i18n";
 
-const { report, loading } = defineProps<{
+const {
+  report,
+  loading,
+  query = "",
+} = defineProps<{
   report: WorkReport;
   loading: boolean;
+  query?: string;
 }>();
 const emit = defineEmits<{
   page: [page: number];
@@ -54,6 +59,9 @@ const evidenceLetters: Record<ReportEvidence["kind"], string> = {
           :items="evidenceKindItems"
         />
       </template>
+      <p v-if="!query.trim() && (kind === '' || kind === 'event')" class="reports__evidence-hint">
+        {{ t("reports.eventsShowOnlyTheFirst") }}
+      </p>
       <UiSkeleton v-if="loading && report.evidence.length === 0" />
       <UiEmptyState
         v-else-if="report.evidence.length === 0"
@@ -106,6 +114,14 @@ const evidenceLetters: Record<ReportEvidence["kind"], string> = {
 .reports__panel {
   display: grid;
   gap: var(--space-4);
+}
+
+.reports__evidence-hint {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border-muted);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
 }
 
 .reports__row-detail {
