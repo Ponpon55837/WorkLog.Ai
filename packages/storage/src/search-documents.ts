@@ -278,6 +278,7 @@ export const SEARCH_UNINDEXED_COLUMNS: Readonly<Record<string, readonly string[]
     "knowledge_pages.covered_through_completed_at",
     "knowledge_pages.covered_through_session_id",
     "knowledge_pages.review_basis_json",
+    "knowledge_pages.source_marks_json",
   ],
 };
 

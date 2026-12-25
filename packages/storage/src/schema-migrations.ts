@@ -27,6 +27,8 @@ import {
 } from "./outstanding-item-membership.js";
 import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowledge-own-session.js";
 import { clearDerived } from "./projector/derived-tables.js";
+import { landSourceMarks } from "./knowledge-page-source-marks.js";
+import { withoutTableTriggers } from "./table-triggers.js";
 
 /** What an upgrade is given beyond the database: the owner's readings of stored texts that denote no instant. */
 export interface SchemaMigrationContext {
@@ -2898,13 +2900,17 @@ const MIGRATIONS: SchemaMigration[] = [
   {
     version: 78,
     name: "attention-seen-records",
-    // Which choices still suppress is read before the SQL, by the released formula over the columns it was made for; what
-    // they store is written after it, by the present one. A column that the present formula derives is emptied between.
+    // The order is fixed. Which choices still suppress is read before the SQL, by the released formula over the values
+    // it was made for. Each page section is then landed by the released rules over the same values
+    // (`knowledge-page-source-marks.ts`), so that nothing a page names changes. Only then is each choice given its
+    // present form, over facts the present rule reads. The landing is local state written with the triggers off: it moves
+    // no data revision or queue.
     before: (db, context) => {
       pendingChoices.set(db, context.attentionChoices?.current(db));
     },
-    sql: "SELECT 1;",
+    sql: "ALTER TABLE knowledge_pages ADD COLUMN source_marks_json TEXT;",
     after: (db, context) => {
+      withoutTableTriggers(db, "knowledge_pages", () => landSourceMarks(db));
       context.attentionChoices?.carry(db, pendingChoices.get(db));
       pendingChoices.delete(db);
     },

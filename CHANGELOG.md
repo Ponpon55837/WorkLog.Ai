@@ -104,6 +104,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A Knowledge page section says its source needs a check when that source's content changed on this computer after the section was written, in every list and read. It no longer compares times, so a fast or slow clock on another computer, a link or a change of a file's source alone no longer decide it. A read token from before the upgrade is refused; read the page again.
+  知識頁某一段的來源要不要核對，改看該來源在這台電腦上是否於這段寫成之後改過內容，所有清單與讀取一致。不再比時間，另一台電腦的時鐘偏快偏慢、只建立連結或只改檔案來源都不再影響判斷。升級前拿到的讀取憑證會被拒絕，重新讀取即可。
 - The command menu says when the Session or Knowledge search failed or left out records too large to search, instead of "No matching items" (#582).
 - An import no longer applies a reminder's old snooze or hide to newer content (REST, Web, CLI). The row this computer already holds (same id, or same project, kind and source) is now kept whole; before, its snooze or hide was kept while the content version came from the file, so items never seen on this computer stayed hidden until the snooze ended. A reminder row this computer does not hold still arrives visible. Such a row is counted as skipped, and two computers choosing on their own is no longer reported as a conflict. Known limit: after an outstanding item is closed here, importing an older item not seen here can leave that project's postponed reminder hidden.
 - An import that updates a Session now takes the file's count of masked sensitive values together with its text. Before, the local count stayed, so a Session could say none were masked while its text showed a mask.

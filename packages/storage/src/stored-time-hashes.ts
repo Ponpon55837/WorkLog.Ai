@@ -11,6 +11,7 @@ import { OPEN_CLEANUP_REQUEST, OPEN_CLEANUP_SNAPSHOTS } from "./outstanding-clea
 import { ProjectRepository } from "./project-repository.js";
 import type { StoredTimeHashCarrier } from "./schema-migrations.js";
 import { quoteIdentifier } from "./stored-times.js";
+import { takeTableTriggers } from "./table-triggers.js";
 
 /*
  * Three hashes are stored over the text of stored times: an Attention preference's `source_revision` (it applies while
@@ -280,10 +281,7 @@ export function carryTimeHashesOverRespelling(
     const writes = new Map<string, StatementSync>();
     for (const { table, id, column, value } of spelledBefore) {
       if (!untriggered.has(table)) {
-        const triggers = db
-          .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?")
-          .all(table) as Array<{ name: string }>;
-        for (const trigger of triggers) db.exec(`DROP TRIGGER ${quoteIdentifier(trigger.name)}`);
+        takeTableTriggers(db, table);
         untriggered.add(table);
       }
       const key = JSON.stringify([table, column]);

@@ -62,7 +62,6 @@ import { parseChangedFiles, parseJson, parseWorkSummarySections } from "./sessio
 import { hasTerm, parseQueryWords, tokenize } from "./search-text.js";
 import {
   arrivalFilter,
-  CHANGED_REVISION_SQL,
   basisDigest,
   mayReturn,
   knownRevision,
@@ -89,6 +88,14 @@ import {
 import { byPosition, placeUnder, SessionsAfter, type PageWaiting } from "./knowledge-page-waiting.js";
 import type { ReminderFacts } from "./attention-facts.js";
 import { currentDataRevision } from "./session-receipt.js";
+import {
+  baselineOf,
+  parseMarks,
+  releasedSourceReasons,
+  sourceNeedsCheck,
+  voidReasons,
+  type SectionMark,
+} from "./knowledge-page-source-marks.js";
 import { runImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { throughIndex } from "./database-schema.js";
@@ -181,10 +188,14 @@ type PageRow = {
   covered_through_session_id: string | null;
   reviewed_through_revision: number;
   review_basis_json: string | null;
+  source_marks_json: string | null;
 };
 
 /** sourcedThrough: a string is that time, null is unknown, an absent key means the page's own sourced_through. */
 type StoredKnowledgePageSection = KnowledgePageSection & { sourcedThrough?: string | null };
+
+/** A stored section beside its mark while a write merges; `serializeStoredSections` never takes the mark. */
+type MarkedSection = StoredKnowledgePageSection & { mark?: SectionMark };
 
 interface SectionUpdate {
   upsertSections?: readonly KnowledgePageSection[];
@@ -310,9 +321,10 @@ type CitedSessionRow = SessionFileColumns & {
   id: string;
   project_id: string;
   title: string;
+  /** Selected for the released rule only (`ToRecordsOptions.released`). */
   content_updated_at: string;
   voided_at: string | null;
-  /** Compared by an Agent's read only, the one that asks for `CHANGED_REVISION_SQL`. */
+  /** `receipt_revision` for the released rule, `content_seq` for the present one. */
   changed_revision: number;
 };
 
@@ -523,22 +535,27 @@ interface ReviewTokenContent {
   unreturned?: CoveragePoint;
   /**
    * When the read started (`ReadPoint.at`). It bounds the baseline of the sections a save writes (#697).
-   * TODO(#659 Phase 2, P2-l): replace this time with the read's content-change revision bound and delete it.
+   * TODO(#659 Phase 2, P2-l): delete this time once no baseline is kept for the void and restore reasons.
    */
   readAt: string;
+  /**
+   * The data revision when the read started (`ReadPoint.revision`): the `k` of the sections a save writes from it, so
+   * a source changed after the read began is named, however late the save.
+   */
+  readRevision: number;
   window?: ShownWindow;
 }
 
 /** What one read vouches for, before the page's own identity is added to make its token. */
 type ReviewTokenRead = Pick<
   ReviewTokenContent,
-  "through" | "given" | "readStart" | "revision" | "readAt" | "window" | "unreturned"
+  "through" | "given" | "readStart" | "revision" | "readAt" | "readRevision" | "window" | "unreturned"
 > & { basis?: string };
 
 /** A token that still speaks for its page, with the Session ids in it resolved. */
 type CheckedReviewToken = Pick<
   ReviewTokenContent,
-  "through" | "given" | "readStart" | "revision" | "readAt" | "basis" | "unreturned"
+  "through" | "given" | "readStart" | "revision" | "readAt" | "readRevision" | "basis" | "unreturned"
 >;
 
 /** What a token-backed write did to the progress (`advance`). */
@@ -631,6 +648,7 @@ function encodeReviewToken(content: ReviewTokenContent): string {
     ...(content.readStart ? { rs: tokenKey(content.readStart) } : {}),
     ...(content.revision !== undefined ? { rv: content.revision } : {}),
     t: content.readAt,
+    sr: content.readRevision,
     // A window is only a way to shorten a later read, so one that starts at an over-long id is left out.
     ...(window && tokenRef(window.fromId) === window.fromId
       ? { fi: window.fromId, n: window.count, m: window.mask, d: window.digest }
@@ -666,7 +684,7 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
     return undefined;
   }
   if (typeof payload !== "object" || payload === null) return undefined;
-  const { p, v, vi, qd, bd, bk, at, id, g, rs, rv, t, fi, n, m, d } = payload as Record<string, unknown>;
+  const { p, v, vi, qd, bd, bk, at, id, g, rs, rv, t, sr, fi, n, m, d } = payload as Record<string, unknown>;
   const boundedText = (value: unknown): value is string =>
     typeof value === "string" && value.length <= REVIEW_TOKEN_FIELD_LIMIT;
   if (!boundedText(p) || p.length === 0 || !boundedText(at)) return undefined;
@@ -674,6 +692,8 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
   if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) return undefined;
   if (id !== undefined && (!boundedText(id) || id.length === 0)) return undefined;
   if (rv !== undefined && (typeof rv !== "number" || !Number.isSafeInteger(rv) || rv < 0)) return undefined;
+  // A token without the revision its read started at cannot say what it saw: the Agent reads again.
+  if (typeof sr !== "number" || !Number.isSafeInteger(sr) || sr < 0) return undefined;
   // A token's times are read like stored times: any spelling (an offset, no fraction) of an instant is that instant.
   // `''` is the start; a text that is no stored instant is no token, and a token without a read time (1.7's `kpr1.`)
   // is no token either: the Agent reads again (#697).
@@ -720,6 +740,7 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
     ...(readStart ? { readStart } : {}),
     ...(rv !== undefined ? { revision: rv } : {}),
     readAt: readAt.value,
+    readRevision: sr,
     ...(window ? { window } : {}),
   };
 }
@@ -790,10 +811,6 @@ function publicSection(section: StoredKnowledgePageSection): KnowledgePageSectio
   return { heading: section.heading, content: section.content, sourceSessionIds: section.sourceSessionIds };
 }
 
-function baselineOf(section: StoredKnowledgePageSection, pageSourcedThrough: string | null): string | null {
-  return "sourcedThrough" in section ? (section.sourcedThrough ?? null) : pageSourcedThrough;
-}
-
 /** A section's baseline as stored (`TIME_JSON_FIELDS`): null, or the stored spelling of an instant. */
 function storedBaseline(value: string | null | undefined): string | null {
   if (value === null || value === undefined) return null;
@@ -808,36 +825,55 @@ function storedBaseline(value: string | null | undefined): string | null {
  * sets it even below the baseline it replaces (no `max`: a retry of an older read would otherwise inherit a newer
  * read's baseline and hide what changed in between). `min` keeps a token from a fast clock or a forged one from setting
  * a baseline in the future. A section the write leaves alone keeps `C′ = C`; a write with no read behind it (a save
- * without a token) keeps it or makes it unknown (`previousBaselines`).
+ * without a token) keeps it or makes it unknown (`carriedSections`).
  */
 function readBaseline(readAt: string, now: string): string {
   return readAt < now ? readAt : now;
 }
 
 /**
- * C′ for each section of a write with no read behind it, which brings no new evidence, so a baseline only stays or
- * becomes unknown (null). A section has a predecessor only when its heading key occurs exactly once in the stored page
- * and exactly once in the written one (`n_old(k) = n_new(k) = 1`); it keeps that predecessor's baseline when it cites
- * none of the sources the predecessor did not cite already (`Sources_new ⊆ Sources_old`), else it is unknown (a renamed
- * or repeated heading, a moved or added citation, a new section). Two linear counts and a set subset check:
- * `O(n_old + n_new + r)` for `r` cited sources. `sections` are the sections as stored (after redaction), so the counts
- * see the headings the page will hold.
+ * C′ and the mark of each section of a write with no read behind it, which brings no new evidence, so a baseline only
+ * stays or becomes unknown (null). A section has a predecessor only when its heading key occurs exactly once in the
+ * stored page and exactly once in the written one (`n_old(k) = n_new(k) = 1`); it keeps that predecessor's baseline and
+ * mark when it cites none of the sources the predecessor did not cite already (`Sources_new ⊆ Sources_old`), else its
+ * baseline is unknown (a renamed or repeated heading, a moved or added citation, a new section) and its mark is new.
+ * Two linear counts and a set subset check: `O(n_old + n_new + r)` for `r` cited sources. `sections` are the sections
+ * as stored (after redaction), so the counts see the headings the page will hold.
  */
-function previousBaselines(row: PageRow, sections: readonly KnowledgePageSection[]): (string | null)[] {
-  const stored = parseStoredSections(row.sections_json);
+function carriedSections(
+  row: PageRow,
+  sections: readonly KnowledgePageSection[],
+  revision: number,
+): { baselines: (string | null)[]; marks: SectionMark[] } {
+  const stored = markedSections(row);
   const before = countHeadings(stored);
   const after = countHeadings(sections);
-  const predecessor = new Map<string, StoredKnowledgePageSection>();
+  const predecessor = new Map<string, MarkedSection>();
   for (const section of stored) {
     const key = knowledgePageHeadingKey(section.heading);
     if (before.get(key) === 1 && after.get(key) === 1) predecessor.set(key, section);
   }
-  return sections.map((section) => {
+  const carried = sections.map((section) => {
     const previous = predecessor.get(knowledgePageHeadingKey(section.heading));
-    if (previous === undefined) return null;
-    const sources = new Set(previous.sourceSessionIds);
-    return section.sourceSessionIds.every((id) => sources.has(id)) ? baselineOf(previous, row.sourced_through) : null;
+    const sources = new Set(previous?.sourceSessionIds);
+    return previous && section.sourceSessionIds.every((id) => sources.has(id)) ? previous : undefined;
   });
+  return {
+    baselines: carried.map((previous) => (previous ? baselineOf(previous, row.sourced_through) : null)),
+    marks: carried.map((previous, index) =>
+      previous?.mark
+        ? {
+            k: previous.mark.k,
+            stale: previous.mark.stale.filter((id) => sections[index]!.sourceSessionIds.includes(id)),
+          }
+        : { k: revision, stale: [] },
+    ),
+  };
+}
+
+function markedSections(row: PageRow): MarkedSection[] {
+  const marks = parseMarks(row.source_marks_json);
+  return parseStoredSections(row.sections_json).map((section, index) => ({ ...section, mark: marks[index] }));
 }
 
 /** How many sections carry each heading key. */
@@ -1206,7 +1242,7 @@ export class KnowledgePageService {
     pageIds: readonly string[],
   ): { items: KnowledgePageRecord[]; late: ReadonlyMap<string, readonly string[]> } {
     const late = new Map<string, string[]>();
-    return { items: this.toRecords(this.pageRows(projectId, pageIds), undefined, { late }), late };
+    return { items: this.toRecords(this.pageRows(projectId, pageIds), undefined, { late }, true), late };
   }
 
   private pageRows(projectId: string, pageIds: readonly string[]): PageRow[] {
@@ -1422,6 +1458,7 @@ export class KnowledgePageService {
               through,
               ...this.nothingListed(row),
               readAt: read.at,
+              readRevision: read.revision,
               basis: read.basis,
             },
             read.versionId,
@@ -1918,6 +1955,7 @@ export class KnowledgePageService {
     rows: readonly PageRow[],
     read?: ContextRead,
     out: { late?: Map<string, string[]>; basis?: Map<string, PageBasis> } = {},
+    released = false,
   ): KnowledgePageRecord[] {
     const readRevision = read?.revision ?? currentDataRevision(this.db);
     const coverageByPage = new Map(rows.map((row) => [row.id, sessionCoverage(row)]));
@@ -1977,9 +2015,12 @@ export class KnowledgePageService {
       );
       for (const source of this.db
         .prepare(
-          `SELECT s.id, s.project_id, s.title, COALESCE(s.content_updated_at, s.updated_at) AS content_updated_at,
-                  s.voided_at, s.changed_files_json, s.changed_files_confirmed,
-                  ${read ? CHANGED_REVISION_SQL("s") : "s.receipt_revision"} AS changed_revision
+          `SELECT s.id, s.project_id, s.title, s.voided_at, s.changed_files_json, s.changed_files_confirmed,
+                  ${
+                    released
+                      ? "COALESCE(s.content_updated_at, s.updated_at) AS content_updated_at, s.receipt_revision"
+                      : "s.content_seq"
+                  } AS changed_revision
            FROM ${byIdList("idx_sessions_id_project", "s")} ON ${ID_PROJECT_MATCH("s")}`,
         )
         .all(citedKeys) as unknown as CitedSessionRow[]) {
@@ -2037,31 +2078,25 @@ export class KnowledgePageService {
       }
       const newSessionCount = (position ? completions.length - start : 0) + lateSessionCount;
       const reviewSections: KnowledgePageReviewSection[] = [];
-      // Only a read names them: a Web edit or an import that kept such a source leaves the page as shown.
-      const known = read && knownRevision(row.reviewed_through_revision, parseBasis(row.review_basis_json));
-      for (const section of sections) {
+      const marks = released ? [] : parseMarks(row.source_marks_json);
+      for (const [index, section] of sections.entries()) {
         const baseline = baselineOf(section, row.sourced_through);
         const sources = [...new Set(section.sourceSessionIds)].flatMap((sourceSessionId) => {
           const source = citedSessions.get(sourceSessionId);
-          const reasons = new Set<KnowledgePageReviewReason>();
+          let reasons = new Set<KnowledgePageReviewReason>();
           if (!source || source.project_id !== row.project_id) {
             reasons.add("source_missing");
           } else {
-            if (!baseline) {
+            const events = voidEvents.get(sourceSessionId) ?? [];
+            if (released) {
+              reasons = releasedSourceReasons(source, baseline, events, undefined);
+            } else if (!baseline) {
               reasons.add("source_state_unknown");
-            } else if (
-              source.content_updated_at >= baseline ||
-              (known !== undefined && source.changed_revision > known)
-            ) {
+              voidReasons(reasons, source.voided_at, baseline, events);
+            } else if (sourceNeedsCheck(marks[index], sourceSessionId, source.changed_revision)) {
+              // Whether it needs a check is the marks' alone; the baseline only says what happened to it since.
               reasons.add("source_updated_after_save");
-            }
-            for (const event of voidEvents.get(sourceSessionId) ?? []) {
-              if (!baseline || event.occurred_at >= baseline) {
-                reasons.add(event.action === "voided" ? "source_voided_after_save" : "source_restored_after_save");
-              }
-            }
-            if (source.voided_at && (!baseline || source.voided_at >= baseline)) {
-              reasons.add("source_voided_after_save");
+              voidReasons(reasons, source.voided_at, baseline, events);
             }
           }
           return reasons.size > 0
@@ -2189,9 +2224,10 @@ export class KnowledgePageService {
       const read = this.checkReviewToken(current, token);
       if ("refusal" in read) return read.refusal;
       // A kept section carries its baseline; an upserted one has none yet.
-      const merged = mergeSections(parseStoredSections(current.sections_json), update, (section) => ({
+      const merged = mergeSections(markedSections(current), update, (section: MarkedSection) => ({
         ...publicSection(section),
         sourcedThrough: baselineOf(section, current.sourced_through),
+        mark: section.mark,
       }));
       if ("missingHeadings" in merged) {
         return {
@@ -2235,10 +2271,12 @@ export class KnowledgePageService {
         now,
         read.readStart,
       );
+      const written: SectionMark = { k: Math.min(token.readRevision, currentDataRevision(this.db)), stale: [] };
       this.db
         .prepare(
           `UPDATE knowledge_pages
-           SET sections_json = ?, version = ?, sourced_through = ?, last_author = 'agent', updated_at = ?
+           SET sections_json = ?, version = ?, sourced_through = ?, last_author = 'agent', updated_at = ?,
+             source_marks_json = ?
            WHERE id = ?`,
         )
         .run(
@@ -2252,6 +2290,7 @@ export class KnowledgePageService {
           version,
           now,
           now,
+          JSON.stringify(merged.sections.map((section: MarkedSection) => section.mark ?? written)),
           current.id,
         );
       let progress: ProgressResult = "advanced";
@@ -2689,6 +2728,7 @@ export class KnowledgePageService {
       ...(givenId ? { given: { completedAt: stale.given!.completedAt, id: givenId } } : {}),
       revision: current.reviewed_through_revision,
       readAt: stale.readAt,
+      readRevision: stale.readRevision,
       // The conflict passed nothing, so the retry is held to what the old token was held to.
       ...heldConditions(stale.basis, stale.unreturned && this.resolvedUnreturned(current.project_id, stale.unreturned)),
     };
@@ -2817,19 +2857,23 @@ export class KnowledgePageService {
         );
         // sourced_through is the save time; a Web edit is the user's own check, so its sections keep that default.
         // An Agent write sets each section's baseline from its read (`readBaseline`); with no read behind it, C′ = C
-        // or unknown (`previousBaselines`).
-        const readAt = read?.readAt;
-        const baselines =
+        // or unknown (`carriedSections`).
+        const revision = currentDataRevision(this.db);
+        const whole = (baseline: string, k: number) => ({
+          baselines: sections.map(() => baseline),
+          marks: sections.map((): SectionMark => ({ k, stale: [] })),
+        });
+        const { baselines, marks } =
           author === "web"
-            ? sections.map(() => now)
-            : readAt === undefined
-              ? previousBaselines(current, redactedSections.value)
-              : sections.map(() => readBaseline(readAt, now));
+            ? whole(now, revision)
+            : read
+              ? whole(readBaseline(read.readAt, now), Math.min(read.readRevision, revision))
+              : carriedSections(current, redactedSections.value, revision);
         this.db
           .prepare(
             `UPDATE knowledge_pages
            SET title = ?, sections_json = ?, version = ?, sourced_through = ?, update_requested_at = NULL,
-               last_author = ?, updated_at = ?, checked_through_session_id = NULL
+               last_author = ?, updated_at = ?, checked_through_session_id = NULL, source_marks_json = ?
            WHERE id = ?`,
           )
           .run(
@@ -2839,6 +2883,7 @@ export class KnowledgePageService {
             now,
             author,
             now,
+            JSON.stringify(marks),
             row.id,
           );
         const saved = redactedSections.value;
@@ -3134,7 +3179,17 @@ export class KnowledgePageService {
     window?: ShownWindow,
   ): KnowledgePageContext {
     const { through, given, readStart, revision, unreturned } = sessions;
-    const read = { through, given, readStart, revision, unreturned, readAt: point.at, basis: point.basis, window };
+    const read = {
+      through,
+      given,
+      readStart,
+      revision,
+      unreturned,
+      readAt: point.at,
+      readRevision: point.revision,
+      basis: point.basis,
+      window,
+    };
     return pageContext(page, mode, sessions, this.issueReviewToken(row, read, point.versionId));
   }
 
@@ -3215,6 +3270,7 @@ export class KnowledgePageService {
       ...(token.unreturned ? { unreturned: this.resolvedUnreturned(row.project_id, token.unreturned) } : {}),
       ...(token.revision !== undefined ? { revision: token.revision } : {}),
       readAt: token.readAt,
+      readRevision: token.readRevision,
     };
   }
 
@@ -3425,7 +3481,7 @@ export class KnowledgePageService {
       ...this.notListed(row, { shownRows: [] }, read),
       reviewToken: this.issueReviewToken(
         row,
-        { through: after, given, ...claim, readAt: read.at, basis: read.basis },
+        { through: after, given, ...claim, readAt: read.at, readRevision: read.revision, basis: read.basis },
         read.versionId,
       ),
       review: sections.length > 0 ? "sections" : unmappedSessions.length > 0 ? "new_sessions" : "none",
@@ -3455,6 +3511,7 @@ export class KnowledgePageService {
             given,
             ...claim,
             readAt: read.at,
+            readRevision: read.revision,
             basis: read.basis,
             window,
           },

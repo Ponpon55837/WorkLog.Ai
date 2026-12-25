@@ -3249,6 +3249,8 @@ describe("session content_updated_at transfer", () => {
     expect(contentTime(target, id)).toBe(localContent);
     expect(needsReview()).toBe(false);
 
+    // An edit changes what the Session says, not only its times: the page's sources are checked by this.
+    source.store.updateSessionSummary({ sessionId: id, idempotencyKey: "transfer-edit", summary: "Edited there." });
     setTimes(source.store, id, yearAfter, yearAfter);
     const edited = source.store.exportProjectData({ type: "project", projectId: source.projectId });
     target.importProjectData(read(edited, "newer-wins", source.root));

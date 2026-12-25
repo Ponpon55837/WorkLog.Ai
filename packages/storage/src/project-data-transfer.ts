@@ -88,6 +88,7 @@ import {
   supersededKnowledge,
   type PriorConfirmation,
 } from "./knowledge-service.js";
+import { MIGRATION_77_SESSION_CLASSES } from "./schema-migrations.js";
 import { VERSION_TIME_FIELDS, versionRank } from "./version-rank.js";
 import {
   applyRequestEffects,
@@ -1060,6 +1061,27 @@ function sameComparableColumns(
     return false;
   }
   return true;
+}
+
+/** Exported Session columns that say what a page is written from (the classes `content_seq` is generated from). */
+const PAGE_SOURCE_COLUMNS = projectDataExportTableColumns.sessions.filter(
+  (column) => MIGRATION_77_SESSION_CLASSES[column as keyof typeof MIGRATION_77_SESSION_CLASSES] === "value",
+);
+
+/**
+ * Whether the Session stored here says something else than `row`, the file's copy: a `value` column differs as
+ * `equalRows` compares it, or one of the two is voided and the other is not. O(columns) and one read by primary key.
+ */
+function sessionContentDiffers(db: DatabaseSync, row: ProjectDataRow): boolean {
+  const local = db
+    .prepare(`SELECT ${projectDataExportTableColumns.sessions.join(", ")} FROM sessions WHERE id = ?`)
+    .get(String(row.id)) as ProjectDataRow | undefined;
+  if (!local) return true;
+  if ((local.voided_at ?? null) === null) {
+    if ((row.voided_at ?? null) !== null) return true;
+  } else if ((row.voided_at ?? null) === null) return true;
+  const ignored = projectDataExportTableColumns.sessions.filter((column) => !PAGE_SOURCE_COLUMNS.includes(column));
+  return !equalRows("sessions", local, row, ignored);
 }
 
 /**
@@ -2903,7 +2925,9 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
 
   // The rows of the two tables a page is judged by are all planned before the pages (`TABLE_ORDER`).
   const pages: PagePlan = {
-    imports: new PageImport(db, rows.sessions, rows.session_links, input.bundle.schemaVersion),
+    imports: new PageImport(db, rows.sessions, rows.session_links, input.bundle.schemaVersion, (row) =>
+      sessionContentDiffers(db, row),
+    ),
     transfers: [],
   };
   for (const table of TABLE_ORDER) {
