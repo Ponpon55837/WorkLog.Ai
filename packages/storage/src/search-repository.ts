@@ -227,6 +227,16 @@ export interface RecallOptions {
   limit: number;
   extraPathKnowledge?: number;
   knowledgeConfidenceLimit?: number;
+  /** The best this many of each type are among the hits, past the limit when the other type fills it. */
+  floorPerType?: number;
+}
+
+/** Every match of a read, best first, by type, each with whether it counts as a "high" confidence hit. */
+interface RankedMatches {
+  session: Map<string, boolean>;
+  knowledge: Map<string, boolean>;
+  /** The hits that are there only for `floorPerType`. */
+  floor: Set<string>;
 }
 
 export interface ExtraPathKnowledge {
@@ -243,6 +253,8 @@ export interface WeightedPathKnowledge extends ExtraPathKnowledge {
 
 export interface RecallComputation {
   hits: RecallHit[];
+  /** Absent while the index cannot be read. */
+  matches?: RankedMatches;
   extraPathKnowledge?: ExtraPathKnowledge[];
   confidence: RecallConfidence;
   knowledgeConfidence: RecallConfidence;
@@ -430,9 +442,16 @@ export class SearchRepository {
       .map((term, index) => ({ term, idf: idf[index] ?? 0 }))
       .sort((left, right) => right.idf - left.idf)
       .map((entry) => entry.term);
-    const selected = this.preferKnowledgeOverSource(
-      this.reserveKnowledgeSlots(this.preferContinuations(ranked), options.limit),
-    );
+    const ordered = this.preferContinuations(ranked);
+    const page = this.reserveKnowledgeSlots(ordered, options.limit);
+    const floor = this.belowFloor(ordered, page, options.floorPerType ?? 0);
+    const selected = this.preferKnowledgeOverSource([...page, ...floor]);
+    const matches: RankedMatches = {
+      session: new Map(),
+      knowledge: new Map(),
+      floor: new Set(floor.map((entry) => entry.doc.id)),
+    };
+    for (const entry of ordered) matches[entry.doc.type].set(entry.doc.id, isConfidentEntry(entry));
     const returned = selected.flatMap((entry) => {
       const hit = this.toHit(entry.doc, entry.score, excerptTerms);
       return hit ? [{ entry, hit }] : [];
@@ -453,6 +472,7 @@ export class SearchRepository {
     const termHits = countTermHits(words, terms, docs.values());
     return {
       hits,
+      matches,
       ...(extraPathKnowledge.length > 0 ? { extraPathKnowledge } : {}),
       confidence,
       knowledgeConfidence,
@@ -903,6 +923,29 @@ export class SearchRepository {
       }
     }
     return [...kept, ...promoted];
+  }
+
+  private belowFloor(ordered: RankedDoc[], page: RankedDoc[], floor: number): RankedDoc[] {
+    if (floor === 0) return [];
+    const onPage = new Set(page);
+    return (["session", "knowledge"] as const).flatMap((type) =>
+      ordered
+        .filter((entry) => entry.doc.type === type)
+        .slice(0, floor)
+        .filter((entry) => !onPage.has(entry)),
+    );
+  }
+
+  /** The titles of these records, for the pointers to matches an answer left out. */
+  public titlesOf(type: DocType, ids: string[]): Map<string, string> {
+    if (type === "knowledge") return this.knowledgeTitles(ids);
+    return new Map(
+      (
+        this.db
+          .prepare(`SELECT s.id, s.title FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`)
+          .all(idListJson(ids)) as Array<{ id: string; title: string }>
+      ).map((row) => [row.id, row.title]),
+    );
   }
 
   private preferKnowledgeOverSource<T extends { doc: { type: DocType; id: string } }>(selected: T[]): T[] {
