@@ -83,6 +83,7 @@ export function createReportsApi(client: ApiTransport): ReportsApi {
           evidencePageSize: options.evidencePageSize === "all" ? 0 : options.evidencePageSize,
           evidenceKind: options.evidenceKind,
           evidenceQuery: options.evidenceQuery,
+          knowledgeCounts: options.knowledgeCounts,
           locale: options.locale,
         }),
         { signal },

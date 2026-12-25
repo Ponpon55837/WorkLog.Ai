@@ -992,7 +992,7 @@ export const reportQueryObjectSchema = z.object({
 });
 
 export const reportQuerySchema = reportQueryObjectSchema
-  .extend({ timeZone: timeZoneSchema.optional() })
+  .extend({ timeZone: timeZoneSchema.optional(), knowledgeCounts: z.boolean().optional() })
   .superRefine(checkCustomReportRange);
 const agentReportViewShape = {
   view: z.enum(["agent", "full"]).default("agent"),

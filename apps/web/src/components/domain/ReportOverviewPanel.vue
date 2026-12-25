@@ -108,6 +108,18 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
           <dd class="reports__delta">{{ deltaText(item.comparison) }}</dd>
           <dd v-if="item.foot" class="sr-only">{{ item.foot }}</dd>
         </div>
+        <template v-if="report.knowledge">
+          <div data-testid="report-stat-knowledge-kept">
+            <dt>{{ t("reports.knowledgeKept") }}</dt>
+            <dd class="reports__figure">{{ report.knowledge.created }}</dd>
+            <dd class="reports__delta">{{ t("reports.distilledFromWork") }}</dd>
+          </div>
+          <div data-testid="report-stat-knowledge-revised">
+            <dt>{{ t("reports.knowledgeRevised") }}</dt>
+            <dd class="reports__figure">{{ report.knowledge.revised }}</dd>
+            <dd class="reports__delta">{{ t("reports.contradictedOrSuperseded") }}</dd>
+          </div>
+        </template>
       </dl>
       <UiDisclosure flat :title="t('reports.moreNumbers')">
         <dl class="reports__stats">

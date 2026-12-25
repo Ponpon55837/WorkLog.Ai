@@ -2210,6 +2210,11 @@ describe("Work Intelligence REST API", () => {
     expect(sessions.body).toMatchObject({ outcome: "sessions", timeZone: "Asia/Taipei" });
     const report = await requestJson(baseUrl, `/api/reports?period=day&date=2026-09-10&timeZone=Asia/Taipei`);
     expect(report.body).toMatchObject({ outcome: "report", timezone: "Asia/Taipei" });
+    // The two Knowledge numbers are counted for a reader that asks: the Web report page.
+    expect(report.body).not.toHaveProperty("knowledge");
+    const counted = await requestJson(baseUrl, `/api/reports?period=day&date=2026-09-10&knowledgeCounts=true`);
+    expect(counted.body).toMatchObject({ outcome: "report", knowledge: { created: 0, revised: 0 } });
+    expect((await requestJson(baseUrl, `/api/reports?period=day&knowledgeCounts=yes`)).status).toBe(400);
     const tooLong = await requestJson(baseUrl, "/api/insights/timeline?from=2025-01-01&to=2026-09-30");
     expect(tooLong.status).toBe(400);
   });
