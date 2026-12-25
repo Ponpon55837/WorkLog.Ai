@@ -84,6 +84,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- An import no longer applies a reminder's old snooze or hide to newer content (REST, Web, CLI). The row this computer already holds (same id, or same project, kind and source) is now kept whole; before, its snooze or hide was kept while the content version came from the file, so items never seen on this computer stayed hidden until the snooze ended. A reminder row this computer does not hold still arrives visible. Such a row is counted as skipped, and two computers choosing on their own is no longer reported as a conflict. Known limit: after an outstanding item is closed here, importing an older item not seen here can leave that project's postponed reminder hidden.
 - An export of a report now uses the evidence search the list shows. Pressed right after typing, it could use words the list had not applied yet (#631).
 - A compressed Codex rollout damaged at its start, whose project cannot be told, is now counted in a notice on the usage page and in `usage:report`, instead of dropping out of a per-project scan without a word (#561).
 - Usage from a forked Codex conversation whose parent is missing, cut off or damaged is now flagged as possibly counted twice, on the usage page, in the CLI and in the copy-for-Agent text; before, a parent older than the date range that could not be read raised no warning (#562).
