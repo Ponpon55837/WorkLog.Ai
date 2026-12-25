@@ -6,8 +6,7 @@ import type { ProjectListRecord } from "@work-intelligence/core";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiGroupLabel from "../ui/UiGroupLabel.vue";
-import StatusLabel from "./StatusLabel.vue";
-import { formatDate, formatRelative } from "../../utils/format";
+import { formatDate, formatDayTime } from "../../utils/format";
 import { manageEntries, type ManageSection } from "../../utils/manage";
 import { trackingStatus } from "../../utils/status";
 import { t } from "../../i18n";
@@ -28,7 +27,6 @@ const tabStopId = computed(() => {
   const ids = props.projects.map((project) => project.id);
   return [focusedProjectId.value, props.selectedProjectId].find((id) => ids.includes(id)) ?? ids[0];
 });
-const hasMissingFolder = computed(() => props.projects.some((project) => project.folderStatus === "missing"));
 const groups = computed(() =>
   (["data", "system"] as const).map((group) => ({
     group,
@@ -70,7 +68,6 @@ function dismissPolicy(): void {
     <UiFlash v-if="!policyDismissed" class="manage-list__policy" tone="accent" dismissible @dismiss="dismissPolicy">
       {{ t("manage.policy") }}
     </UiFlash>
-    <p v-if="hasMissingFolder" class="manage-list__note">{{ t("projects.folderNotOnThisComputerHint") }}</p>
     <ul v-if="projects.length > 0" class="manage-list__rows" :aria-label="t('projects.projectList')" @keydown="moveRow">
       <li v-for="project in projects" :key="project.id">
         <UiBoxRow
@@ -102,11 +99,13 @@ function dismissPolicy(): void {
             <template v-else-if="project.lastIngestedAt"
               >{{ t("projects.lastWritten") }}
               <time :title="formatDate(project.lastIngestedAt)">{{
-                formatRelative(project.lastIngestedAt)
+                formatDayTime(project.lastIngestedAt)
               }}</time></template
             >
           </template>
-          <template #trailing><StatusLabel :status="trackingStatus[project.status]" :show-icon="false" /></template>
+          <template #trailing
+            ><span class="manage-list__state">{{ trackingStatus[project.status].label }}</span></template
+          >
         </UiBoxRow>
       </li>
     </ul>
@@ -172,6 +171,20 @@ function dismissPolicy(): void {
   font-size: var(--text-sm);
 }
 
+/* The chosen row is one filled, rounded block, and groups are not ruled off. */
+.manage-list__rows :deep(.ui-box-row.is-selected) {
+  box-shadow: none;
+}
+
+.manage-list :deep(.ui-group-label) {
+  border-top: 0;
+}
+
+.manage-list__state {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
 .manage-list__link {
   display: flex;
   gap: var(--space-3);
@@ -186,7 +199,6 @@ function dismissPolicy(): void {
 }
 
 .manage-list__link.is-selected {
-  box-shadow: inset 2px 0 0 var(--accent);
   background: var(--accent-soft);
 }
 

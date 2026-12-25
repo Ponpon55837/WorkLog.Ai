@@ -4,7 +4,7 @@ import { storeToRefs } from "pinia";
 import type { ProjectDataImportStrategy } from "@work-intelligence/core";
 import { useProjectDataTransferStore } from "../../stores/project-data-transfer";
 import { t, translatedRecord } from "../../i18n";
-import { formatDate } from "../../utils/format";
+import { formatDayTime } from "../../utils/format";
 import { projectDataTableLabels } from "../../utils/labels";
 import {
   importBreakdown,
@@ -66,7 +66,7 @@ onBeforeUnmount(() => setImportHistoryActive(false));
         <ul class="import-history__list">
           <li v-for="(item, index) in importHistory.items" :key="index" data-testid="project-import-history-item">
             <p class="import-history__head">
-              <time :datetime="item.importedAt">{{ formatDate(item.importedAt) }}</time>
+              <time :datetime="item.importedAt">{{ formatDayTime(item.importedAt) }}</time>
               <span v-if="!item.unreadable">{{
                 t("projects.importHistoryStrategy", {
                   strategy: item.strategy ? strategyLabels[item.strategy] : t("projects.importHistoryNotRecorded"),

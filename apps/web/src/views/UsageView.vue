@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { PhCopy, PhScan, PhWarning } from "@phosphor-icons/vue";
+import { PhCopy, PhWarning } from "@phosphor-icons/vue";
 import ManagePage from "../components/layout/ManagePage.vue";
 import type { UsageRange } from "@work-intelligence/core";
 import UsageBlockCard from "../components/domain/UsageBlockCard.vue";
@@ -14,7 +14,6 @@ import UsageTrend from "../components/domain/UsageTrend.vue";
 import UiButton from "../components/ui/UiButton.vue";
 import UiDialog from "../components/ui/UiDialog.vue";
 import UiDisclosure from "../components/ui/UiDisclosure.vue";
-import UiEmptyState from "../components/ui/UiEmptyState.vue";
 import UiFlash from "../components/ui/UiFlash.vue";
 import UiSegmentedControl from "../components/ui/UiSegmentedControl.vue";
 import UiSkeleton from "../components/ui/UiSkeleton.vue";
@@ -76,6 +75,11 @@ const readIncomplete = computed(
   () =>
     !!result.value && result.value.problems.length + result.value.unreadableFiles + result.value.unattributedFiles > 0,
 );
+/** One sentence under the title: what is counted, or why there is nothing to show. */
+const reason = computed(() => {
+  if (scanError.value) return scanError.value;
+  return isEmpty.value ? t("usage.emptyDescription") : t("manage.usageLead");
+});
 const exactTotal = computed(() => (result.value ? formatCount(result.value.tokens.primary) : undefined));
 const selectionChanged = computed(
   () => !!scannedControls.value && scannedControls.value !== JSON.stringify(controls.value),
@@ -135,7 +139,7 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
 </script>
 
 <template>
-  <ManagePage class="usage" :title="conclusion" :title-hint="exactTotal" :lead="t('manage.usageLead')">
+  <ManagePage class="usage" :title="conclusion" :title-hint="exactTotal" :lead="reason">
     <template #actions>
       <UiSegmentedControl
         :model-value="controls.range"
@@ -188,12 +192,9 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
     </p>
 
     <div class="manage-section usage__results">
-      <UiFlash v-if="scanError" tone="danger" :title="t('usage.errorTitle')" data-testid="usage-error">
-        {{ scanError }}
-        <template #actions
-          ><UiButton size="sm" :disabled="!canScan" @click="scan">{{ t("common.retry") }}</UiButton></template
-        >
-      </UiFlash>
+      <div v-if="scanError" data-testid="usage-error">
+        <UiButton :disabled="!canScan" @click="scan">{{ t("common.retry") }}</UiButton>
+      </div>
 
       <template v-if="scanning && !result">
         <UiSkeleton variant="card" :count="2" :label="t('usage.scanning')" />
@@ -243,15 +244,7 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
           {{ t("usage.forkUnverifiedDescription", { count: result.forkParents.unverifiedForks }) }}
         </UiFlash>
 
-        <UiEmptyState
-          v-if="isEmpty"
-          :icon="PhScan"
-          :title="t('usage.emptyTitle')"
-          :description="t('usage.emptyDescription')"
-          data-testid="usage-empty"
-        />
-
-        <template v-else>
+        <template v-if="!isEmpty">
           <UsageTrend class="manage-section" />
           <UsageSummary class="manage-section" />
           <UsageBlockCard class="manage-section" />

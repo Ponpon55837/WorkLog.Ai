@@ -23,10 +23,11 @@ import { usePreferencesStore } from "../stores/preferences";
 import { useProjectsStore } from "../stores/projects";
 import { useSystemStatusStore } from "../stores/system-status";
 import { EDITOR_PROTOCOLS, editorProtocolLabels } from "../utils/code-links";
-import { formatBytes, formatDate, formatDayTime, formatRelative } from "../utils/format";
+import { formatBytes, formatDayTime } from "../utils/format";
 import {
   agentIssueCount as countAgentIssues,
   HEALTH_FOLDS,
+  isFirstDay,
   systemProblems,
   type HealthFold,
 } from "../utils/system-health";
@@ -76,7 +77,8 @@ const { refreshSystemStatus, openDesktopAgentSetup, openDesktopPortSettings } = 
 const openedFolds = reactive(new Set<HealthFold>());
 
 const title = computed(() => t(manageEntries.find((entry) => entry.key === props.section)!.title));
-const problems = computed(() => (status.value ? systemProblems(status.value) : []));
+const firstDay = computed(() => projectsLoaded.value && isFirstDay(projects.value));
+const problems = computed(() => (status.value ? systemProblems(status.value, firstDay.value) : []));
 /** A failed reading is one more thing to deal with, even when an older one is still on screen. */
 const problemCount = computed(() => problems.value.length + (error.value ? 1 : 0));
 const conclusion = computed(() => {
@@ -102,6 +104,7 @@ const statusLead = computed(() => {
   }
   const backup = status.value?.backups.latestAutomatic;
   if (backup) sentences.push(t("manage.lastBackupDone", { time: formatDayTime(backup.createdAt) }));
+  else if (status.value?.backups.available && firstDay.value) sentences.push(t("manage.firstBackupTomorrow"));
   return sentences.join("");
 });
 const folds = computed(() =>
@@ -233,6 +236,9 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
           <dt>{{ t("systemStatus.appVersion") }}</dt>
           <dd>
             <span :title="t('manage.supportsFormat', { version: status.schemaVersion })">v{{ status.version }}</span>
+            <span v-if="status.mcp.updateAvailable" class="manage-note" data-testid="version-update">{{
+              t("manage.updateAvailableNote")
+            }}</span>
           </dd>
           <dt>{{ t("systemStatus.database") }}</dt>
           <dd>
@@ -240,7 +246,7 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
               status.database.bytes === null ? t("systemStatus.unavailableValue") : formatBytes(status.database.bytes)
             }}
             · {{ t("manage.dataFormat", { version: status.database.schemaVersion ?? t("systemStatus.unknown") }) }}
-            <StatusLabel :status="databaseStatus" />
+            <StatusLabel v-if="databaseStatus.tone !== 'success'" :status="databaseStatus" />
           </dd>
           <dt>{{ t("systemStatus.backupsLabel") }}</dt>
           <dd>
@@ -385,9 +391,8 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
               <template #meta>
                 <template v-if="status.backups.latestAutomatic">
                   <time :datetime="status.backups.latestAutomatic.createdAt">
-                    {{ formatDate(status.backups.latestAutomatic.createdAt) }}
+                    {{ formatDayTime(status.backups.latestAutomatic.createdAt) }}
                   </time>
-                  · {{ formatRelative(status.backups.latestAutomatic.createdAt) }}
                   <code class="system-status__location">{{ status.backups.latestAutomatic.fileName }}</code>
                 </template>
                 <span v-else>{{ t("systemStatus.noAutomaticBackupsYet") }}</span>
@@ -405,7 +410,7 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
                 />
               </template>
               <template #meta>
-                {{ formatDate(status.maintenance.completedAt ?? status.maintenance.startedAt) }}
+                {{ formatDayTime(status.maintenance.completedAt ?? status.maintenance.startedAt) }}
               </template>
               <p class="system-status__maintenance-meta">
                 {{

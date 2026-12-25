@@ -111,9 +111,10 @@ function connectionProblems(status: SystemStatus): HealthProblem[] {
   return [{ key: "mcp", text: visual.label, detail: t(agentSeenLeaseNoteKey(mcp)), fold: "connections" }];
 }
 
-function backupProblems(status: SystemStatus): HealthProblem[] {
+function backupProblems(status: SystemStatus, firstDay: boolean): HealthProblem[] {
   if (!status.backups.available) return [{ key: "backups", text: t("manage.backupsUnreadable"), link: "backup" }];
-  return status.backups.latestAutomatic
+  // A database made today has not had a day to back up yet.
+  return status.backups.latestAutomatic || firstDay
     ? []
     : [{ key: "backups", text: t("systemStatus.noAutomaticBackupsYet"), link: "backup" }];
 }
@@ -149,17 +150,25 @@ function autostartProblems(status: SystemStatus): HealthProblem[] {
  * Everything in a status reading that is wrong, unreadable or waiting for someone. "All normal" may only be said
  * when this is empty.
  */
-export function systemProblems(status: SystemStatus): HealthProblem[] {
+export function systemProblems(status: SystemStatus, firstDay = false): HealthProblem[] {
   const agents = agentIssueCount(status);
   return [
     ...databaseProblems(status),
     ...storageProblems(status),
     ...connectionProblems(status),
-    ...backupProblems(status),
+    ...backupProblems(status, firstDay),
     ...maintenanceProblems(status),
     ...autostartProblems(status),
     ...(agents > 0
       ? [{ key: "agents", text: t("manage.agentIssues", { count: agents }), link: "agents" as const }]
       : []),
   ];
+}
+
+/**
+ * Whether the database looks less than a day old: every project was added within the last day.
+ * The status does not say when the database was made, so the oldest project stands in for it.
+ */
+export function isFirstDay(projects: readonly { createdAt: string }[], now = Date.now()): boolean {
+  return projects.every((project) => now - new Date(project.createdAt).getTime() < 86_400_000);
 }

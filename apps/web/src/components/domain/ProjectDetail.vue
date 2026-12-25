@@ -8,12 +8,10 @@ import UiButton from "../ui/UiButton.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiSelect from "../ui/UiSelect.vue";
-import StatusLabel from "./StatusLabel.vue";
 import { useProjectsStore } from "../../stores/projects";
-import { formatDate, formatRelative } from "../../utils/format";
+import { formatDate, formatDayTime } from "../../utils/format";
 import { statusDescriptions, statusLabels } from "../../utils/labels";
 import { projectGitFollowText, projectGitSourceText } from "../../utils/session-git";
-import { trackingStatus } from "../../utils/status";
 import { t } from "../../i18n";
 
 /** One project: whether it is recorded, how it is set up, and the actions on it. */
@@ -50,6 +48,7 @@ async function changeStatus(status: ProjectStatus): Promise<void> {
 
     <UiFlash v-if="project.folderStatus === 'missing'" tone="attention">
       {{ t("projects.folderNotOnThisComputer") }}
+      <p class="project-detail__muted">{{ t("projects.folderNotOnThisComputerHint") }}</p>
       <template #actions>
         <UiButton
           size="sm"
@@ -67,7 +66,6 @@ async function changeStatus(status: ProjectStatus): Promise<void> {
     <section class="manage-section">
       <h2>{{ t("manage.recording") }}</h2>
       <div class="project-detail__row">
-        <StatusLabel :status="trackingStatus[project.status]" />
         <UiSelect
           :key="`${project.id}-${project.status}-${statusRevision}`"
           :model-value="project.status"
@@ -81,9 +79,7 @@ async function changeStatus(status: ProjectStatus): Promise<void> {
         {{ statusDescriptions[project.status] }}
         <template v-if="project.lastIngestedAt"
           >{{ t("projects.lastWritten") }}
-          <time :title="formatDate(project.lastIngestedAt)">{{
-            formatRelative(project.lastIngestedAt)
-          }}</time></template
+          <time :title="formatDate(project.lastIngestedAt)">{{ formatDayTime(project.lastIngestedAt) }}</time></template
         >
       </p>
     </section>

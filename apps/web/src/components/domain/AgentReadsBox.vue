@@ -16,7 +16,7 @@ import UiSkeleton from "../ui/UiSkeleton.vue";
 import { enumQuery, pageQuery, stringQuery, useRouteQuery } from "../../composables/useRouteQuery";
 import { useAgentReadsStore } from "../../stores/agent-reads";
 import { useSessionsStore } from "../../stores/sessions";
-import { formatCharacters, formatDate, formatMilliseconds } from "../../utils/format";
+import { formatCharacters, formatMilliseconds, formatDayTime } from "../../utils/format";
 import { agentReadActionKey } from "../../utils/agent-reads";
 import { listPageSizeOptions } from "../../utils/labels";
 import { t, type MessageKey } from "../../i18n";
@@ -196,7 +196,7 @@ onBeforeUnmount(() => agentReadsStore.setListActive(false));
             <UiLabel v-if="read.errorCode" tone="danger">{{ errorLabel(read.errorCode) }}</UiLabel>
           </template>
           <template #meta>
-            <time :datetime="read.at">{{ formatDate(read.at) }}</time>
+            <time :datetime="read.at">{{ formatDayTime(read.at) }}</time>
             <span>{{ t("systemStatus.agentReadsReturned", { count: read.returnedCount }) }}</span>
             <span v-if="read.durationMs !== undefined">{{
               t("systemStatus.agentReadsDuration", { value: formatMilliseconds(read.durationMs) })

@@ -5,7 +5,7 @@ import { PhCheckCircle, PhFolder, PhScan } from "@phosphor-icons/vue";
 import { useActiveRequestWatch } from "../../composables/useActiveRequestWatch";
 import { useToast } from "../../composables/useToast";
 import { metadataBackfillInstruction, useMetadataBackfillStore } from "../../stores/metadata-backfill";
-import { formatDate, formatRelative } from "../../utils/format";
+import { formatDate, formatDayTime } from "../../utils/format";
 import { metadataGapsOf, metadataGapStatus, requestStatus, verificationStatus } from "../../utils/status";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
@@ -170,7 +170,7 @@ const requestMessage = computed(() => {
               </template>
               <template #meta>
                 {{ item.projectName }} ·
-                <time :title="formatDate(item.completedAt)">{{ formatRelative(item.completedAt) }}</time>
+                <time :title="formatDate(item.completedAt)">{{ formatDayTime(item.completedAt) }}</time>
                 {{
                   t("projects.filesHandoffSnapshots", {
                     changedFilesCount: item.changedFilesCount,
