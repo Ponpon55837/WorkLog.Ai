@@ -101,6 +101,7 @@ describe("keyset callers", () => {
         "CLEANUP_REQUESTS_BY_REQUESTED",
         "FILE_HISTORY_SESSIONS",
         "GRAPH_WALK",
+        "HOTSPOT_SESSIONS",
         "KNOWLEDGE_AUDIT_BY_OCCURRED",
         "KNOWLEDGE_BY_UPDATED",
         "KNOWLEDGE_BY_WALK",
