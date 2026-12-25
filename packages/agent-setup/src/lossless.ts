@@ -2,7 +2,8 @@
 export type LossyRewrite = "lossyEncoding" | "lossyDuplicateKey" | "lossyNumber";
 
 // Strings first, so nothing inside one is read as a number or a brace. The text has already parsed as JSON.
-const JSON_TOKEN = /"(?:[^"\\]|\\.)*"(\s*:)?|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[{}]/g;
+// A string is matched a run at a time: one alternation per character overflows the stack at a few megabytes.
+const JSON_TOKEN = /"[^"\\]*(?:\\.[^"\\]*)*"(\s*:)?|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[{}]/g;
 
 /** The value a JSON number stands for: its sign, its digits without outer zeros, and the power of ten of the last. */
 function exactValue(number: string): string {

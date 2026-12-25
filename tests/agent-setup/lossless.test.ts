@@ -9,6 +9,7 @@ import {
   undoAgentSetupOperation,
   type AgentSetupPlan,
 } from "@work-intelligence/agent-setup";
+import { lossyRewriteOf } from "../../packages/agent-setup/src/lossless.js";
 import { createFixture, removeFixtures, type SetupFixture } from "./fixture.js";
 
 afterEach(removeFixtures);
@@ -77,6 +78,10 @@ describe("a file that cannot be rewritten without loss", () => {
     write(fixture, "claudeJson", Buffer.from(text + "\n"));
 
     expect(kept(createAgentSetupPlan(fixture.options))).toEqual([]);
+  });
+
+  it("is checked through a string of 60 MB", () => {
+    expect(lossyRewriteOf(Buffer.from(`{"a":"${"x".repeat(60_000_000)}","n":-0}`), "json")).toBe("lossyNumber");
   });
 
   it("is not rewritten by uninstall either", () => {
