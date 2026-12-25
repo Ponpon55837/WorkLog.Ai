@@ -82,7 +82,7 @@ function retryProjectData(): void {
 }
 
 /* The three tabs share the column's width. */
-.graph-head :deep(.ui-segmented) {
+.graph-head > :deep(.page-toolbar > .ui-segmented) {
   flex: 1 1 100%;
 }
 </style>
