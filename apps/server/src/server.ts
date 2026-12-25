@@ -13,6 +13,7 @@ import {
   databaseUnavailableReason,
   type DatabaseUnavailableReason,
   isDatabaseSchemaChangedError,
+  SessionContentTimeError,
   WorkIntelligenceStore,
   SWEEP_IDLE_MS,
 } from "@work-intelligence/storage";
@@ -446,6 +447,11 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
 
       if (isDatabaseSchemaChangedError(error)) {
         sendError(response, 503, SERVER_RESTART_REQUIRED_MESSAGE, undefined, "server_restart_required");
+        return;
+      }
+
+      if (error instanceof SessionContentTimeError) {
+        sendError(response, 409, error.message, undefined, error.code);
         return;
       }
 
