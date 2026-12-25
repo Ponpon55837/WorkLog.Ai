@@ -117,11 +117,11 @@ describe("t()", () => {
   });
 
   it("picks the singular English form for a count of one", () => {
-    expect(t("dashboard.activityTotal", { count: 1 })).toBe("近 53 週完成 1 個 Session");
+    expect(t("dashboard.activityTotal", { count: 1 })).toBe("近 53 週記錄 1 個 Session");
     locale.value = "en-US";
-    expect(t("dashboard.activityTotal", { count: 1 })).toBe("1 Session completed in the past 53 weeks");
-    expect(t("dashboard.activityTotal", { count: "1" })).toBe("1 Session completed in the past 53 weeks");
-    expect(t("dashboard.activityTotal", { count: 3 })).toBe("3 Sessions completed in the past 53 weeks");
+    expect(t("dashboard.activityTotal", { count: 1 })).toBe("1 Session recorded in the past 53 weeks");
+    expect(t("dashboard.activityTotal", { count: "1" })).toBe("1 Session recorded in the past 53 weeks");
+    expect(t("dashboard.activityTotal", { count: 3 })).toBe("3 Sessions recorded in the past 53 weeks");
   });
 
   it("gives words with two meanings their own keys", () => {

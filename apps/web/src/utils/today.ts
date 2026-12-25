@@ -20,10 +20,15 @@ export function weekDates(today: Date, shift = 0): Date[] {
   return Array.from({ length: 7 }, (_, index) => new Date(today.getFullYear(), today.getMonth(), monday + index));
 }
 
-/** Finished Sessions from Monday of this week up to today, by the activity read. */
-export function weekTotal(days: readonly { date: string; sessions: number }[], today: Date): number {
-  const dates = new Set(weekDates(today).map((date) => toDateInputValue(date)));
-  return days.reduce((sum, day) => sum + (dates.has(day.date) ? day.sessions : 0), 0);
+/** The first and last day of the week of `today`, as the timeline read takes them. */
+export function weekRange(today: Date): { from: string; to: string } {
+  const dates = weekDates(today);
+  return { from: toDateInputValue(dates[0]!), to: toDateInputValue(dates[6]!) };
+}
+
+/** Finished Sessions of the timeline's days: work still in progress is not finished, as in the weekly report. */
+export function weekTotal(days: readonly { sessions: number; inProgress?: number }[]): number {
+  return days.reduce((sum, day) => sum + day.sessions - (day.inProgress ?? 0), 0);
 }
 
 /**
