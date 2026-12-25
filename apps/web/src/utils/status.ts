@@ -363,11 +363,14 @@ export const agentReviewRequestVisual: Record<AgentReviewRequestStatus, StatusVi
   cancelled: visual("neutral", PhProhibit, "common.cancelled"),
 };
 
-export type AgentVerdictKind = "confirmed" | "rejected" | "promoted" | "accepted" | "confirm" | "archive" | "supersede";
+/** `overturned` is a decision that was rejected; `rejected` stays for a Knowledge candidate. */
+export type AgentVerdictKind =
+  "confirmed" | "rejected" | "overturned" | "promoted" | "accepted" | "confirm" | "archive" | "supersede";
 
 export const agentVerdictVisual: Record<AgentVerdictKind, StatusVisual> = {
   confirmed: visual("success", PhCheck, "common.confirmed"),
   rejected: visual("neutral", PhProhibit, "common.rejected"),
+  overturned: visual("neutral", PhProhibit, "status.decisionOverturned"),
   promoted: visual("success", PhBookOpen, "status.promotedToKnowledge"),
   accepted: visual("success", PhCheck, "status.accepted"),
   confirm: visual("success", PhCheck, "common.confirmed"),

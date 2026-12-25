@@ -46,15 +46,16 @@ async function finalize(
     gaps?: string[];
     contradicts?: string[];
     bare?: boolean;
+    failed?: boolean;
   } = {},
-): Promise<void> {
+): Promise<string> {
   const { session } = await post<{ session: { id: string } }>(request, "/api/work/finalize", {
     projectRoot: root,
     idempotencyKey: `reader-${root}-${sequence++}`,
     title,
     summary: extra.summary ?? "Fictional summary.",
     changedFiles: ["src/fictional.ts"],
-    verification: { status: "passed", ...(extra.gaps ? { gaps: extra.gaps } : {}) },
+    verification: { status: extra.failed ? "failed" : "passed", ...(extra.gaps ? { gaps: extra.gaps } : {}) },
     contradictedKnowledgeIds: extra.contradicts ?? [],
     workSummary: {
       outcomes: [`Outcome of ${title}`],
@@ -70,6 +71,7 @@ async function finalize(
     db.prepare("UPDATE sessions SET verification_json = NULL WHERE id = ?").run(session.id);
     db.close();
   }
+  return session.id;
 }
 
 /** The reads that fill the reader, by the address the browser asks. */
@@ -307,6 +309,7 @@ test("settles knowledge and a single open item from the toolbar", async ({ page,
   await expect(dialog.getByRole("textbox").first()).toHaveValue("Doubted rule");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+  await expect(reader(page).getByTestId("attention-why")).toContainText(tt("attention.detail.whyChoice"));
   await button("attention.stillHolds").click();
   await expect(rows(page)).toHaveCount(0);
 
@@ -316,6 +319,36 @@ test("settles knowledge and a single open item from the toolbar", async ({ page,
   await expect(rows(page)).toHaveCount(0);
   await page.getByRole("button", { name: tt("common.undo") }).click();
   await expect(rows(page)).toHaveCount(1);
+});
+
+test("says in a sentence that the work failed, and calls a rejected decision overturned", async ({ page, request }) => {
+  const passed = await project(request, "Reader Passed");
+  await finalize(request, passed.root, "Passed source", { decisions: ["Sound decision"], gaps: [] });
+  const failed = await project(request, "Reader Failed");
+  const sessionId = await finalize(request, failed.root, "Failed source", {
+    decisions: ["Doubtful decision"],
+    failed: true,
+  });
+  const sentence = tt("attention.detail.verificationFailed");
+
+  await page.goto(`/dashboard?attentionProject=${passed.id}&attentionKind=decision`);
+  await expect(reader(page).getByTestId("attention-gaps")).toContainText(tt("attention.detail.noGaps"));
+  await expect(reader(page)).not.toContainText(sentence);
+
+  await page.goto(`/dashboard?attentionProject=${failed.id}&attentionKind=decision`);
+  await expect(reader(page).getByTestId("attention-gaps")).toContainText(sentence);
+  await reader(page)
+    .getByRole("button", { name: tt("knowledge.overturnDecision"), exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: tt("knowledge.overturnDecision"), exact: true })
+    .click();
+  await expect(rows(page)).toHaveCount(0);
+  // The label sits in the record's folded decisions.
+  await page.goto(`/sessions?project=${failed.id}&session=${sessionId}`);
+  await expect(page.getByText(tt("status.decisionOverturned"), { exact: true }).first()).toBeAttached();
+  await expect(page.getByText(tt("common.rejected"), { exact: true })).toHaveCount(0);
 });
 
 test("counts everything the list shows and reads on into today's work and back", async ({ page, request }) => {

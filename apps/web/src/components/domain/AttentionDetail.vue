@@ -11,7 +11,8 @@ import { formatPointerDay, formatReadableSummary } from "../../utils/format";
 import { t } from "../../i18n";
 
 /** The part of a pointer that has to be read from its source; what the pointer itself says is above and already there. */
-const props = defineProps<{ item: AttentionItem }>();
+/** `actions`: the toolbar above offers "still true" and "update content" for this Knowledge. */
+const props = defineProps<{ item: AttentionItem; actions?: boolean }>();
 
 const detailStore = useAttentionDetailStore();
 const { answer, error } = storeToRefs(detailStore);
@@ -71,6 +72,7 @@ onBeforeUnmount(() => detailStore.show(null));
       </section>
       <section data-testid="attention-gaps">
         <h3>{{ t(failed ? "attention.detail.stillOpen" : "attention.detail.notVerified") }}</h3>
+        <p v-if="failed">{{ t("attention.detail.verificationFailed") }}</p>
         <ul v-if="session.verification?.gaps?.length" class="attention-detail__marked">
           <li v-for="(gap, index) in session.verification.gaps" :key="index">
             <component :is="failed ? PhXCircle : PhCircleHalf" weight="fill" :size="16" aria-hidden="true" />{{ gap }}
@@ -130,6 +132,7 @@ onBeforeUnmount(() => detailStore.show(null));
           }}</UiButton>
         </template>
         <p v-if="answer.knowledge.stalenessUnchecked">{{ t("knowledge.stalenessUncheckedReason") }}</p>
+        <p v-if="actions">{{ t("attention.detail.whyChoice") }}</p>
       </section>
     </template>
 

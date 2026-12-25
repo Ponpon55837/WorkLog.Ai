@@ -86,7 +86,8 @@ function revealHighlighted(): void {
   void nextTick(locate);
 }
 
-function verdictFor(item: SessionDecisionRecord): "confirmed" | "rejected" | "promoted" {
+function verdictFor(item: SessionDecisionRecord): "confirmed" | "overturned" | "promoted" {
+  if (item.reviewStatus === "rejected") return "overturned";
   return item.reviewStatus === "pending" ? "confirmed" : item.reviewStatus;
 }
 
