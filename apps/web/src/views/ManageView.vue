@@ -2,12 +2,15 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useRoute } from "vue-router";
 import { storeToRefs } from "pinia";
-import { PhArrowLeft, PhPlus } from "@phosphor-icons/vue";
+import { PhCaretDown, PhCaretLeft, PhCaretUp, PhPlus } from "@phosphor-icons/vue";
 import Workbench from "../components/layout/Workbench.vue";
 import PageHeader from "../components/layout/PageHeader.vue";
+import PageToolbar from "../components/layout/PageToolbar.vue";
 import AddProjectDialog from "../components/domain/AddProjectDialog.vue";
 import DeletionNotice from "../components/domain/DeletionNotice.vue";
 import ManageList from "../components/domain/ManageList.vue";
+import ReaderFullButton from "../components/layout/ReaderFullButton.vue";
+import UiButton from "../components/ui/UiButton.vue";
 import UiCounter from "../components/ui/UiCounter.vue";
 import UiIconButton from "../components/ui/UiIconButton.vue";
 import ProjectsView from "./ProjectsView.vue";
@@ -15,6 +18,7 @@ import SystemStatusView from "./SystemStatusView.vue";
 import UsageView from "./UsageView.vue";
 import { manageRouteNames } from "../components/layout/navigation";
 import { useMediaQuery } from "../composables/useMediaQuery";
+import { watchKeyHints } from "../composables/useShellKeys";
 import { router } from "../router";
 import { useProjectsStore } from "../stores/projects";
 import { manageEntries, projectsTabOf, systemSectionOf, type ManageSection, type SystemSection } from "../utils/manage";
@@ -55,6 +59,11 @@ function pickProject(projectId: string): void {
 }
 
 /** The reader's own column: it takes the focus itself, around the pane. */
+/** Takes the keyboard past the list to the reader. */
+function skipToReader(): void {
+  reader.value?.closest<HTMLElement>(".workbench__main")?.focus();
+}
+
 function readerColumn(): HTMLElement | null {
   return reader.value?.closest<HTMLElement>(".workbench__reader") ?? null;
 }
@@ -65,6 +74,22 @@ function itemKeys(): string[] {
 
 function currentKey(): string {
   return section.value === "registry" ? `project:${selectedProjectId.value}` : section.value;
+}
+
+/** The item `delta` places away in the list, if there is one. */
+function neighbour(delta: number): string | undefined {
+  const keys = itemKeys();
+  return keys[keys.indexOf(currentKey()) + delta];
+}
+
+function open(key: string): void {
+  if (key.startsWith("project:")) pickProject(key.slice("project:".length));
+  else void router.push(manageEntries.find((entry) => entry.key === key)!.to);
+}
+
+function step(delta: number): void {
+  const next = neighbour(delta);
+  if (next) open(next);
 }
 
 function itemElement(key: string): HTMLElement | null {
@@ -95,12 +120,10 @@ function onKeydown(event: KeyboardEvent): void {
   if (target instanceof Element && target.closest("input, textarea, select, [contenteditable='true']")) return;
   const key = event.key.toLowerCase();
   if (key === "j" || key === "k") {
-    const keys = itemKeys();
-    const next = keys[keys.indexOf(currentKey()) + (key === "j" ? 1 : -1)];
+    const next = neighbour(key === "j" ? 1 : -1);
     if (!next) return;
     event.preventDefault();
-    if (next.startsWith("project:")) pickProject(next.slice("project:".length));
-    else void router.push(manageEntries.find((entry) => entry.key === next)!.to);
+    open(next);
     void focusItem(next);
     return;
   }
@@ -133,13 +156,18 @@ watch(section, async () => {
   readerColumn()?.scrollTo({ top: 0 });
 });
 
+watchKeyHints(() => ["step", "read", "back"]);
+
 onMounted(() => window.addEventListener("keydown", onKeydown));
 onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 </script>
 
 <template>
-  <Workbench :reading="reading" :reader-label="sectionTitle">
+  <Workbench :reading="reading" :reader-label="sectionTitle" fullable>
     <template #head>
+      <button v-if="wide" type="button" class="manage__skip" @click="skipToReader">
+        {{ t("layout.skipToContent") }}
+      </button>
       <PageHeader v-if="!wide" :title="t('nav.manage')" />
       <h2 v-else class="manage__title">{{ t("nav.manage") }}</h2>
       <div class="manage__projects">
@@ -162,13 +190,20 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     />
     <template #reader>
       <div ref="reader" class="manage__pane">
-        <UiIconButton
-          v-if="!wide"
-          :icon="PhArrowLeft"
-          :label="t('manage.backToList')"
-          class="manage__back"
-          @click="backToList"
-        />
+        <PageToolbar>
+          <UiButton v-if="!wide" variant="invisible" size="sm" :icon="PhCaretLeft" @click="backToList">{{
+            t("manage.list")
+          }}</UiButton>
+          <span class="manage__spacer" />
+          <UiIconButton
+            :icon="PhCaretUp"
+            :label="t('manage.previousItem')"
+            :disabled="!neighbour(-1)"
+            @click="step(-1)"
+          />
+          <UiIconButton :icon="PhCaretDown" :label="t('manage.nextItem')" :disabled="!neighbour(1)" @click="step(1)" />
+          <ReaderFullButton />
+        </PageToolbar>
         <DeletionNotice v-if="wide || reading" />
         <UsageView v-if="routeName === 'usage'" />
         <SystemStatusView v-else-if="routeName === 'system-status'" :section="section as SystemSection" />
@@ -180,6 +215,25 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 </template>
 
 <style scoped>
+/* Shown only when the keyboard reaches it. */
+.manage__skip {
+  position: absolute;
+  z-index: 8;
+  top: var(--space-2);
+  left: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--fg);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.manage__skip:focus-visible {
+  clip-path: none;
+}
+
 .manage__title {
   font-size: var(--text-xl);
   font-weight: 600;
@@ -207,19 +261,19 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   margin-left: auto;
 }
 
-.manage__back {
-  margin-bottom: var(--space-2);
+.manage__spacer {
+  flex: 1;
 }
 
-/* The page toolbar sits on the reader's own surface and states its height to sticky box headers below it. */
+/* The toolbar starts where it sticks: without this it rides the reader's top padding for the first pixels. */
+.manage__pane {
+  margin-top: calc(-1 * var(--space-4));
+  /* For the frame after a resize the reader can be a sliver; nothing in it may widen the page. */
+  overflow-x: clip;
+}
+
+/* The page toolbar sits on the reader's own surface and states its height to sticky headers below it. */
 .manage__pane :deep(.page-toolbar) {
   background: var(--bg-surface);
-}
-
-.manage__pane :deep(.page-header) {
-  flex: 1 1 100%;
-  /* Without it the one-line description sets the width and pushes the actions out of the column. */
-  min-width: 0;
-  margin-bottom: 0;
 }
 </style>
