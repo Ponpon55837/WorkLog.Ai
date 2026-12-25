@@ -350,6 +350,7 @@ onBeforeUnmount(() => {
 /* A toolbar that reads as part of the page: no line sets it apart. */
 .ui-side-panel--plain-header > .ui-side-panel__header {
   border-bottom: 0;
+  background: inherit;
 }
 
 /*

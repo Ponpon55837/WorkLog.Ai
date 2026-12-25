@@ -170,6 +170,17 @@ onBeforeUnmount(release);
   padding-right: 0;
 }
 
+/* Phones: a one-line header carries the search button itself, so the box above it goes. */
+@media (max-width: 767px) {
+  .workbench__list:has(.page-header--one-line) > .workbench__find {
+    display: none;
+  }
+
+  .workbench__head :deep(.page-header--one-line .page-header__search) {
+    display: block;
+  }
+}
+
 /* What scrolls is also what its content is positioned against; see UiSidePanel. */
 .workbench__body,
 .workbench__reader,

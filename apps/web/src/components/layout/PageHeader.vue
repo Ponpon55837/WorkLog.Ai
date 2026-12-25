@@ -6,14 +6,19 @@ import UiIconButton from "../ui/UiIconButton.vue";
 import { openSearchKey } from "./navigation";
 import { t } from "../../i18n";
 
-const props = defineProps<{ title?: string; description?: string }>();
+const props = defineProps<{
+  title?: string;
+  description?: string;
+  /** A narrow list column: the title, its actions and the search button share one line, phones included. */
+  oneLine?: boolean;
+}>();
 const route = useRoute();
 const openSearch = inject(openSearchKey, null);
 const resolvedTitle = computed(() => props.title ?? (route.meta.title ? t(route.meta.title) : ""));
 </script>
 
 <template>
-  <header class="page-header">
+  <header :class="['page-header', { 'page-header--one-line': oneLine }]">
     <div class="page-header__copy">
       <h1>{{ resolvedTitle }}</h1>
       <p v-if="description || $slots.description" class="page-header__description" :title="description">
@@ -78,6 +83,18 @@ const resolvedTitle = computed(() => props.title ?? (route.meta.title ? t(route.
   display: none;
 }
 
+.page-header--one-line {
+  flex-wrap: nowrap;
+}
+
+.page-header--one-line .page-header__copy {
+  flex: 1 1 0;
+}
+
+.page-header--one-line .page-header__actions {
+  flex: 0 1 auto;
+}
+
 /* Below the width where the navigation becomes a bottom bar, search sits at the top of the page. */
 @media (max-width: 767px) {
   .page-header {
@@ -117,6 +134,18 @@ const resolvedTitle = computed(() => props.title ?? (route.meta.title ? t(route.
   /* Actions take their own full row so their controls keep a stable width. */
   .page-header__actions {
     flex: 1 1 100%;
+  }
+}
+
+/* Last, so it wins over the phone rules above. */
+@media (max-width: 767px) {
+  .page-header--one-line .page-header__search {
+    position: static;
+    order: 1;
+  }
+
+  .page-header--one-line h1 {
+    padding-right: 0;
   }
 }
 </style>
