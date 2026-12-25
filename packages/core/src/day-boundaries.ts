@@ -20,7 +20,8 @@ export interface DayBoundaries {
   end: string;
 }
 
-const IANA_NAME = /^(?:UTC|[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)+)$/;
+/** `Area/Location` or a slashless name such as `UTC` or `EST5EDT`; an offset (`+08:00`) starts with a sign. */
+const ZONE_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/;
 const CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DAY_MS = 86_400_000;
 /** Wider than any UTC offset in use (-12 to +14 hours), so a day's start always lies within this much of 00:00 UTC. */
@@ -100,7 +101,7 @@ export function calendarDaySpan(from: string, to: string): number {
 
 /** True for an IANA zone name this runtime knows, such as `Asia/Taipei` or `UTC`; fixed offsets are not zone names. */
 export function isTimeZone(value: string): boolean {
-  if (!IANA_NAME.test(value)) return false;
+  if (!ZONE_NAME.test(value)) return false;
   try {
     formatter(value);
     return true;
@@ -113,6 +114,15 @@ export function isTimeZone(value: string): boolean {
 export function canonicalTimeZone(value: string): string {
   if (!isTimeZone(value)) throw new RangeError(`Unknown time zone: ${value}`);
   return formatter(value).resolvedOptions().timeZone;
+}
+
+/**
+ * The zone of the machine or browser running this code, always a name `isTimeZone` accepts. Depending on `TZ`, `Intl`
+ * reports `+00:00`, `Etc/Unknown` or nothing at all for the host; each is read as `UTC`.
+ */
+export function localTimeZone(): string {
+  const name: string | undefined = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return name && name !== "Etc/Unknown" && isTimeZone(name) ? name : "UTC";
 }
 
 /** The calendar date of an instant in a zone. */

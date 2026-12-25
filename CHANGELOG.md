@@ -101,6 +101,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- **Unusual time zone settings no longer stop the upgrade (storage, Web, Agents).** With `TZ` set to `GMT`, `EST5EDT` or a value the system does not recognize, the 1.8 upgrade was cancelled, the server did not start, and dated pages failed. The local time zone is now always a name Work Intelligence accepts; a setting it cannot read counts as UTC. This came from 1.8 work and is in no released version.
+- **時區設定特殊時，升級和依日期的頁面不再失敗（儲存層、Web、Agent）。** `TZ` 設成 `GMT`、`EST5EDT` 或系統不認得的值時，1.8 的升級會取消、後端起不來，依日期的頁面也會出錯。現在本機時區一定是 Work Intelligence 接受的名稱；讀不出來的設定當作 UTC。這是 1.8 開發中造成的，已發行的版本沒有這個問題。
 - The command menu says when the Session or Knowledge search failed or left out records too large to search, instead of "No matching items" (#582).
 - An import no longer applies a reminder's old snooze or hide to newer content (REST, Web, CLI). The row this computer already holds (same id, or same project, kind and source) is now kept whole; before, its snooze or hide was kept while the content version came from the file, so items never seen on this computer stayed hidden until the snooze ended. A reminder row this computer does not hold still arrives visible. Such a row is counted as skipped, and two computers choosing on their own is no longer reported as a conflict. Known limit: after an outstanding item is closed here, importing an older item not seen here can leave that project's postponed reminder hidden.
 - An import that updates a Session now takes the file's count of masked sensitive values together with its text. Before, the local count stayed, so a Session could say none were masked while its text showed a mask.
