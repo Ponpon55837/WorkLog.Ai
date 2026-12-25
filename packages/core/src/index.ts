@@ -4813,13 +4813,17 @@ export interface HotspotQuery extends DateRange {
   limit?: number;
   /** Aggregate by file (default) or by the directory that contains it. */
   groupBy?: HotspotGroup;
+  /** Only files (or folders) whose path contains this text, in any case. REST asks for `from` with it. */
+  q?: string;
 }
 
 export interface HotspotSession {
   id: string;
   title: string;
   completedAt: string;
-  verificationStatus: ReportVerificationStatus;
+  verificationStatus: SessionVerificationFilter;
+  /** What this Session did to the file; missing for a folder, or when the Session did not record it. */
+  change?: ChangedFileChangeStatus;
 }
 
 export interface Hotspot {
@@ -4829,6 +4833,9 @@ export interface Hotspot {
   sessionCount: number;
   failedCount: number;
   notRunCount: number;
+  /** Passed without gaps, and passed with some; missing for files over all time, which the path index cannot tell. */
+  passedCount?: number;
+  partialCount?: number;
   lastChangedAt: string;
   recentSessions: HotspotSession[];
 }
