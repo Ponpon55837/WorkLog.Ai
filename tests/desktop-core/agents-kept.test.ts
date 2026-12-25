@@ -116,9 +116,7 @@ describe("Agent setup with a unit left alone", () => {
     const page = newPage();
     await page.apply(await agree(page));
     writeFileSync(join(home, ".claude", "skills", "work-intelligence", "SKILL.md"), "mine\n");
-    const manifest = join(home, ".work-intelligence-agent-setup.json");
-    const record = JSON.parse(readFileSync(manifest, "utf8")) as Record<string, unknown>;
-    writeFileSync(manifest, JSON.stringify({ ...record, codexHomeDirectory: join(root, "elsewhere") }));
+    writeFileSync(join(home, ".work-intelligence-agent-setup.json"), "not a record");
 
     await agree(page);
 

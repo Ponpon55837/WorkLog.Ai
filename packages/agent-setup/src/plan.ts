@@ -33,15 +33,17 @@ import {
 } from "./json-config.js";
 import { lossyRewriteOf } from "./lossless.js";
 import {
-  defaultClaudeMcpPath,
   entryIndex,
+  locationsOf,
   manifestPath,
+  movedAgentNotices,
   parseManifest,
   recordBytes,
+  recordLocation,
   removeEntry,
   setEntry,
 } from "./manifest.js";
-import { normalizePlanOptions, targetPath } from "./paths.js";
+import { normalizePlanOptions, resolvedFolders, targetPath } from "./paths.js";
 import { readClaudePluginEnabled, readCodexPluginEnabled } from "./plugins.js";
 import { SETUP_TEXT } from "./setup-text.js";
 import { codexHooksFeatureFromToml, codexWorkIntelligenceServer } from "./toml.js";
@@ -233,21 +235,6 @@ const UNIT_IDS: readonly AgentSetupUnitId[] = ["codexSkill", "codexLegacySkill",
 function unitOf(id: AgentSetupComponentId): AgentSetupUnitId {
   if (id === "codexSkill" || id === "codexLegacySkill" || id === "claudeSkill") return id;
   return id.startsWith("codex") ? "codex" : "claude-code";
-}
-
-/** A record that names no folder means the default one. Every release writes both, so only a hand edit leaves one out. */
-function readRecord(bytes: Buffer | null, homeDirectory: string): ReturnType<typeof parseManifest> {
-  const parsed = parseManifest(bytes);
-  if (!bytes) return parsed;
-  return {
-    ...parsed,
-    manifest: {
-      codexHomeDirectory: join(homeDirectory, ".codex"),
-      claudeConfigDirectory: join(homeDirectory, ".claude"),
-      claudeMcpPath: defaultClaudeMcpPath(homeDirectory),
-      ...parsed.manifest,
-    },
-  };
 }
 
 /**
@@ -499,22 +486,14 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
   const manifestTarget = manifestPath(homeDirectory);
   const manifestFile = readRegularFile(manifestTarget);
   if (manifestFile.conflict) addConflict(plan, manifestFile.conflict(language));
-  const parsedManifest = readRecord(manifestFile.bytes, homeDirectory);
+  const parsedManifest = parseManifest(manifestFile.bytes, homeDirectory);
   if (parsedManifest.conflict) addConflict(plan, parsedManifest.conflict(language));
-  const directoriesChanged =
-    parsedManifest.manifest.components.length > 0 &&
-    ((parsedManifest.manifest.codexHomeDirectory &&
-      parsedManifest.manifest.codexHomeDirectory !== options.codexHomeDirectory) ||
-      (parsedManifest.manifest.claudeConfigDirectory &&
-        parsedManifest.manifest.claudeConfigDirectory !== options.claudeConfigDirectory));
-  if (directoriesChanged) {
-    addConflict(plan, SETUP_TEXT.directoriesChanged[language]());
-  }
+  const recorded = recordLocation(parsedManifest.manifest, homeDirectory);
+  const here = locationsOf({ homeDirectory, ...resolvedFolders(options) });
+  // Writing a second copy where the Agent now reads would leave the recorded one behind, so that Agent is held back.
+  const moved = movedAgentNotices(parsedManifest.manifest, { homeDirectory, ...resolvedFolders(options) }, language);
   const components = parsedManifest.manifest.components;
   const platform = options.platform ?? process.platform;
-  // The recorded MCP entry is somewhere Claude Code no longer reads: writing a second one would leave it behind.
-  const recordedMcpPath = parsedManifest.manifest.claudeMcpPath;
-  const mcpMoved = components.some((entry) => entry.id === "claudeMcp") && recordedMcpPath !== options.claudeMcpPath;
   let adoptContext: AdoptContext | undefined;
   if (launcherTarget && options.adopt) {
     const labels = new Map<AgentSetupComponentId, string>(
@@ -548,6 +527,10 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
   if (codexPlugin) {
     plan.actions.push(SETUP_TEXT.codexPluginEnabled[language]());
   }
+  const unit = (id: AgentSetupUnitId, build: Parameters<typeof planUnit>[4]): void => {
+    const reason = moved[id.startsWith("codex") ? "codex" : "claude-code"];
+    planUnit(plan, homeDirectory, components, id, reason ? (draft) => addConflict(draft, reason) : build);
+  };
   const sourcePath = launcherTarget?.skillSourcePath ?? join(repositoryRoot, SKILL_SOURCE_RELATIVE_PATH);
   const sourceFile = readRegularFile(sourcePath);
   if (sourceFile.conflict || !sourceFile.bytes) {
@@ -562,7 +545,7 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
 
   for (const id of ["codexSkill", "codexLegacySkill", "claudeSkill"] as const) {
     if (id === "claudeSkill" ? skipClaude : skipCodex) continue;
-    planUnit(plan, homeDirectory, components, id, (draft, components) => {
+    unit(id, (draft, components) => {
       const path = targetPath(id, options);
       const current = readRegularFile(path);
       if (current.conflict) addConflict(draft, current.conflict(language));
@@ -583,25 +566,15 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
   }
 
   if (!skipCodex) {
-    planUnit(plan, homeDirectory, components, "codex", (draft, components, byHand) => {
+    unit("codex", (draft, components, byHand) => {
       const adopt = adoptContext && { ...adoptContext, plan: draft, components };
       planCodexUnit(draft, components, options, platform, adopt, byHand);
     });
   }
   if (!skipClaude) {
-    planUnit(plan, homeDirectory, components, "claude-code", (draft, components, byHand) => {
+    unit("claude-code", (draft, components, byHand) => {
       const adopt = adoptContext && { ...adoptContext, plan: draft, components };
       const claudeJsonPath = targetPath("claudeMcp", options);
-      if (mcpMoved && !directoriesChanged) {
-        addConflict(
-          draft,
-          SETUP_TEXT.claudeMcpMoved[language]({
-            from: displayPath(recordedMcpPath!, homeDirectory),
-            to: displayPath(claudeJsonPath, homeDirectory),
-          }),
-        );
-        return;
-      }
       const claudeSettingsPath = targetPath("claudeStopHook", options);
       planJsonFile(
         draft,
@@ -624,17 +597,8 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     });
   }
 
-  const manifestAfter = components.length
-    ? recordBytes(
-        {
-          codexHomeDirectory: options.codexHomeDirectory,
-          claudeConfigDirectory: options.claudeConfigDirectory,
-          claudeMcpPath: mcpMoved ? recordedMcpPath : options.claudeMcpPath,
-          components,
-        },
-        homeDirectory,
-      )
-    : null;
+  // location(a) = R(record, a) ?? E(a)
+  const manifestAfter = components.length ? recordBytes({ ...here, ...recorded }, components, homeDirectory) : null;
   stageMutation(
     plan,
     options,
@@ -779,14 +743,17 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
   const path = manifestPath(homeDirectory);
   const file = readRegularFile(path);
   if (file.conflict) addConflict(plan, file.conflict(language));
-  const parsed = readRecord(file.bytes, homeDirectory);
+  const parsed = parseManifest(file.bytes, homeDirectory);
   if (parsed.conflict) addConflict(plan, parsed.conflict(language));
-  options = normalizePlanOptions({
-    ...options,
-    codexHomeDirectory: parsed.manifest.codexHomeDirectory ?? options.codexHomeDirectory,
-    claudeConfigDirectory: parsed.manifest.claudeConfigDirectory ?? options.claudeConfigDirectory,
-    claudeMcpPath: parsed.manifest.claudeMcpPath ?? options.claudeMcpPath,
-  });
+  // Only the record says where to remove from; this run's folders are not asked.
+  const recorded = recordLocation(parsed.manifest, homeDirectory);
+  const {
+    codexHomeDirectory: _codexHome,
+    claudeConfigDirectory: _claudeFolder,
+    claudeMcpPath: _claudeMcp,
+    ...rest
+  } = options;
+  options = normalizePlanOptions({ ...rest, ...recorded.codex, ...recorded.claude });
   if (!file.bytes) {
     plan.actions.push(SETUP_TEXT.uninstallNoRecord[language]());
     return plan;
@@ -799,17 +766,7 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
       planUnitRemoval(draft, remaining, entries, options),
     );
   }
-  const remainingManifest = remaining.length
-    ? recordBytes(
-        {
-          codexHomeDirectory: options.codexHomeDirectory,
-          claudeConfigDirectory: options.claudeConfigDirectory,
-          claudeMcpPath: options.claudeMcpPath,
-          components: remaining,
-        },
-        homeDirectory,
-      )
-    : null;
+  const remainingManifest = remaining.length ? recordBytes(recorded, remaining, homeDirectory) : null;
   stageMutation(plan, options, path, SETUP_TEXT.manifestLabel[language](), file.bytes, remainingManifest, file.mode);
   if (!plan.actions.length && !keptUnits(plan).length) plan.actions.push(SETUP_TEXT.uninstallNothing[language]());
   return plan;

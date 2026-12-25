@@ -35,6 +35,11 @@ const JOURNAL_SCHEMA = z.object({
   startedAt: z.string(),
   items: z.array(JOURNAL_ITEM_SCHEMA),
   createdDirectories: z.array(z.string()),
+  /**
+   * The install record as this operation leaves it, written ahead: an operation interrupted before the record is, has
+   * no other word on the folders it was writing to.
+   */
+  recordAfter: z.string().optional(),
 });
 
 export type AgentSetupJournal = z.infer<typeof JOURNAL_SCHEMA>;

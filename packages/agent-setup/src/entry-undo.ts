@@ -1,11 +1,19 @@
-import { basename, dirname, resolve } from "node:path";
+import { basename, dirname } from "node:path";
 import { codexMcpRemovalOf } from "./codex-mcp.js";
 import { MANIFEST_FILENAME } from "./constants.js";
-import { JSON_OBJECT, fingerprintOf, readCurrent, removeAtomically, sha256, writeAtomically } from "./files.js";
+import {
+  JSON_OBJECT,
+  comparablePath,
+  fingerprintOf,
+  readCurrent,
+  removeAtomically,
+  sha256,
+  writeAtomically,
+} from "./files.js";
 import { getClaudeHookSpecs, getClaudeMcpSpec, getCodexHookSpecs } from "./hook-specs.js";
 import { blocksRemoval, equalValue, getPathValue, removeJsonSpec, serializeJson } from "./json-config.js";
 import { lossyRewriteOf } from "./lossless.js";
-import { parseManifest, recordedClaudeMcpPath } from "./manifest.js";
+import { operationLocations, parseManifest } from "./manifest.js";
 import { normalizePlanOptions, targetPath } from "./paths.js";
 import {
   CODEX_SERVER_PATH,
@@ -31,28 +39,26 @@ export type EntryUndoOutcome = "restored" | "unsafe";
 
 type AgentSetupLocation = Omit<AgentSetupPlanOptions, "language">;
 
-function comparable(path: string): string {
-  const absolute = resolve(path);
-  return process.platform === "win32" ? absolute.toLowerCase() : absolute;
-}
-
 function ownedEntriesFor(
   item: EntryUndoItem,
   manifestItem: EntryUndoManifestItem,
+  recordAfter: Buffer | null,
 ): { entries: ManagedEntry[]; options: AgentSetupLocation } | undefined {
-  const current = parseManifest(readCurrent(manifestItem.path));
-  const before = parseManifest(manifestItem.loadBefore());
-  if (current.conflict || before.conflict) return undefined;
   const homeDirectory = dirname(manifestItem.path);
+  const currentBytes = readCurrent(manifestItem.path);
+  const beforeBytes = manifestItem.loadBefore();
+  const current = parseManifest(currentBytes, homeDirectory);
+  const before = parseManifest(beforeBytes, homeDirectory);
+  if (current.conflict || before.conflict) return undefined;
+  const locations = operationLocations(homeDirectory, beforeBytes, recordAfter, currentBytes);
   const options = normalizePlanOptions({
     homeDirectory,
     repositoryRoot: homeDirectory,
-    codexHomeDirectory: current.manifest.codexHomeDirectory ?? before.manifest.codexHomeDirectory,
-    claudeConfigDirectory: current.manifest.claudeConfigDirectory ?? before.manifest.claudeConfigDirectory,
-    claudeMcpPath: recordedClaudeMcpPath(current.manifest.components.length ? current : before, homeDirectory),
+    ...locations.codex,
+    ...locations.claude,
   });
   const onThisFile = (entry: ManagedEntry): boolean =>
-    comparable(targetPath(entry.id, options)) === comparable(item.path);
+    comparablePath(targetPath(entry.id, options)) === comparablePath(item.path);
   // An owned entry gone from the manifest means this was an uninstall: nothing of ours to take out.
   if (
     before.manifest.components.some(
@@ -188,10 +194,11 @@ export function undoOwnedEntries(
   item: EntryUndoItem,
   loadBefore: () => Buffer | null,
   manifestItem: EntryUndoManifestItem | undefined,
+  recordAfter: Buffer | null,
 ): EntryUndoOutcome {
   if (!manifestItem || basename(item.path) === MANIFEST_FILENAME) return "unsafe";
   try {
-    const owned = ownedEntriesFor(item, manifestItem);
+    const owned = ownedEntriesFor(item, manifestItem, recordAfter);
     if (!owned) return "unsafe";
     const first = owned.entries[0];
     if (!first) return "unsafe";
