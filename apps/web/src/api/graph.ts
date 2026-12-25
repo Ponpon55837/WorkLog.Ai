@@ -7,6 +7,8 @@ import type {
   GraphQueryResult,
   HotspotQuery,
   HotspotResult,
+  HotspotSessionsQuery,
+  HotspotSessionsResult,
   TimelineQuery,
   TimelineResult,
 } from "@work-intelligence/core";
@@ -17,6 +19,7 @@ export interface GraphApi {
   getGraph(options?: GraphQuery, signal?: AbortSignal): Promise<GraphQueryResult>;
   getActivity(query: ActivityQuery, signal?: AbortSignal): Promise<ActivityResult>;
   getHotspots(options?: HotspotQuery, signal?: AbortSignal): Promise<HotspotResult>;
+  getHotspotSessions(query: HotspotSessionsQuery, signal?: AbortSignal): Promise<HotspotSessionsResult>;
   getGraphPath(query: GraphPathQuery, signal?: AbortSignal): Promise<GraphPathResult>;
   getTimeline(query?: TimelineQuery, signal?: AbortSignal): Promise<TimelineResult>;
 }
@@ -87,6 +90,22 @@ export function createGraphApi(client: ApiTransport): GraphApi {
           groupBy: options.groupBy,
           limit: options.limit,
           timeZone: options.from || options.to ? viewerTimeZone() : undefined,
+        }),
+        { signal },
+      );
+    },
+
+    getHotspotSessions(query: HotspotSessionsQuery, signal?: AbortSignal): Promise<HotspotSessionsResult> {
+      return client.request<HotspotSessionsResult>(
+        appendQuery("/api/insights/hotspots/sessions", {
+          projectId: query.projectId,
+          path: query.path,
+          from: query.from,
+          to: query.to,
+          // The zone the hotspot answer named, so the dates bound the same instants.
+          timeZone: query.timeZone,
+          cursor: query.cursor,
+          limit: query.limit,
         }),
         { signal },
       );
