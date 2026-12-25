@@ -335,6 +335,16 @@ onBeforeUnmount(() => {
   background: var(--bg-surface);
 }
 
+/*
+ * What scrolls is also what its content is positioned against. An absolutely positioned child (a `.sr-only` label)
+ * would otherwise stand outside the scroll box, and stretch the page until the whole of it can be scrolled.
+ */
+.ui-side-panel__content,
+.ui-side-panel__body,
+.ui-side-panel__side {
+  position: relative;
+}
+
 .ui-side-panel__content {
   flex: 1;
   min-height: 0;

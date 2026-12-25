@@ -88,3 +88,30 @@ test("puts the facts under the title until there is a column beside the text @cr
   expect(card).toBeGreaterThan(title);
   expect(card).toBeLessThan(await top(panel.getByTestId("session-work-summary")));
 });
+
+test("scrolling the reader to a section leaves the page and the list where they are @cross-browser", async ({
+  page,
+  request,
+}, info) => {
+  const sessionId = await seed(request, `still-${info.project.name}`);
+  for (let index = 0; index < 8; index += 1) {
+    const saved = await request.post(`/api/sessions/${sessionId}/evidence`, {
+      data: { kind: "test", reference: `npm test ${index}`, summary: `check ${index}` },
+    });
+    expect(saved.ok(), await saved.text()).toBe(true);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/sessions?session=${sessionId}`);
+  const title = page.getByRole("heading", { level: 1 });
+  const before = (await title.boundingBox())!.y;
+  const evidence = page.locator(".ui-side-panel summary", { hasText: tt("session.sectionEvidence") });
+  await evidence.click();
+  await expect(page.getByTestId("session-evidence").first()).toBeVisible();
+  await evidence.evaluate((element) => element.scrollIntoView({ block: "start" }));
+  const scrolled = await page.evaluate(() => [
+    document.scrollingElement!.scrollTop,
+    document.querySelector("main")!.scrollTop,
+  ]);
+  expect(scrolled).toEqual([0, 0]);
+  expect((await title.boundingBox())!.y).toBe(before);
+});

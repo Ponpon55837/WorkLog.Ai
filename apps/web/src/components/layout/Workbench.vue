@@ -170,6 +170,14 @@ onBeforeUnmount(release);
   padding-right: 0;
 }
 
+/* What scrolls is also what its content is positioned against; see UiSidePanel. */
+.workbench__body,
+.workbench__reader,
+.workbench__main,
+.workbench__side {
+  position: relative;
+}
+
 .workbench__body {
   flex: 1;
   min-height: 0;
