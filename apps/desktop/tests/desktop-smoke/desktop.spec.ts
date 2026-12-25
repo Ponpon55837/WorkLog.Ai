@@ -198,6 +198,7 @@ test("a missing database opens the repair window and creates nothing", async () 
     "restoreList",
     "restorePick",
     "restoreRun",
+    "restoreToLocal",
     "retryStart",
     "runMaintenance",
     "saveDiagnostics",
