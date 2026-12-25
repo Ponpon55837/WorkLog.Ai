@@ -28,6 +28,7 @@ import { byIdList, idListJson, givenTrackedProject, perTrackedProjectRow } from 
 import { keysetFilterOf, runKeysetMerged } from "./query/keyset.js";
 import { KNOWLEDGE_BY_UPDATED, type KnowledgeKeyRow } from "./query/keyset-specs.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
+import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 
 export interface KnowledgeCount {
   count: number;
@@ -86,6 +87,8 @@ interface KnowledgeRepositoryDependencies {
   listTrackedProjects(): ProjectRecord[];
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
+  /** The attention list's Knowledge: active, of tracked projects, needing review or possibly stale. */
+  inDoubt(projectId?: string): { items: ReadonlyArray<{ id: string }>; unchecked: number };
 }
 
 const SEARCHED_COLUMNS = ["title", "body", "tags_json", "references_json", "applies_to_json"] as const;
@@ -151,7 +154,7 @@ export class KnowledgeRepository {
     const scope = this.resolveScope(options);
     if ("outcome" in scope) return scope;
     const { project: scopedProject, projectId } = scope;
-    const { where, parameters, terms, warnings } = this.whereClause(options);
+    const { where, parameters, terms, warnings, unchecked } = this.whereClause(options, projectId);
     const pageSize = options.pageSize ?? options.limit ?? 50;
     const trackedProjects = this.dependencies.listTrackedProjects();
     const page =
@@ -168,6 +171,7 @@ export class KnowledgeRepository {
       pageInfo: page.pageInfo,
       ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
       ...(skipped > 0 ? { searchSkippedRecords: skipped } : {}),
+      ...(unchecked > 0 ? { stalenessUnchecked: unchecked } : {}),
     };
   }
 
@@ -197,13 +201,15 @@ export class KnowledgeRepository {
     const scope = this.resolveScope(options);
     if ("outcome" in scope) return scope;
     const { project, projectId } = scope;
-    const { where, parameters, terms, warnings } = this.whereClause(options);
+    const { where, parameters, terms, warnings } = this.whereClause(options, projectId);
     const projects = project ? [project] : this.dependencies.listTrackedProjects();
     const filter = keysetFilterOf({
       projectId,
       kind: options.kind,
       status: options.status ?? "active",
       convention: options.convention,
+      possiblyStale: options.possiblyStale || undefined,
+      unreported: options.unreported || undefined,
       terms,
     });
     const items = new WeakMap<ListedRow<Row>, Item>();
@@ -290,7 +296,7 @@ export class KnowledgeRepository {
   }
 
   public count(options: KnowledgeQuery & { status: KnowledgeStatus }): KnowledgeCount {
-    const { where, parameters, terms } = this.whereClause(options);
+    const { where, parameters, terms } = this.whereClause(options, options.projectId);
     const source = knowledgeSource(options.projectId);
     const countWhere = () =>
       (
@@ -382,11 +388,15 @@ export class KnowledgeRepository {
   }
 
   /** The conditions on the Knowledge row; its project is the source's (`knowledgeSource`). */
-  private whereClause(options: KnowledgeQuery): {
+  private whereClause(
+    options: KnowledgeQuery,
+    projectId: string | undefined,
+  ): {
     where: string;
     parameters: Array<string | number>;
     terms: string[];
     warnings: string[];
+    unchecked: number;
   } {
     const clauses: string[] = [];
     const parameters: Array<string | number> = [];
@@ -402,6 +412,19 @@ export class KnowledgeRepository {
       clauses.push("k.status = ?");
       parameters.push(status);
     }
+    let unchecked = 0;
+    // Staleness is compared in JavaScript, so its matches reach the statement as ids.
+    if (options.possiblyStale) {
+      const doubt = this.dependencies.inDoubt(projectId);
+      unchecked = doubt.unchecked;
+      clauses.push("k.id IN (SELECT value FROM json_each(?))");
+      parameters.push(idListJson(doubt.items.map((item) => item.id)));
+    }
+    if (options.unreported) {
+      clauses.push(`k.status = 'active' AND NOT EXISTS (SELECT 1
+        FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")}
+        WHERE f.knowledge_id = k.id AND ${LIVE_FEEDBACK_SQL("f")})`);
+    }
     // instr(LOWER(x), term) > 0 is LIKE '%term%' with wildcards escaped (LIKE folds ASCII only), without LIKE's
     // re-match from every stored position.
     const { terms, warnings } = parseListSearchTerms(options.query?.trim() || options.q?.trim() || "");
@@ -416,6 +439,6 @@ export class KnowledgeRepository {
       clauses.push(`(${termClauses.join(" AND ")})`);
       for (const term of terms) parameters.push(...SEARCHED_COLUMNS.map(() => term));
     }
-    return { where: clauses.join(" AND ") || "1", parameters, terms, warnings };
+    return { where: clauses.join(" AND ") || "1", parameters, terms, warnings, unchecked };
   }
 }

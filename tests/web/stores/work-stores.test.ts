@@ -95,6 +95,37 @@ describe("work data stores", () => {
     expect(harness.count("/api/insights/timeline")).toBe(0);
   });
 
+  it("asks for the chosen verification and Knowledge upkeep filters, and clears the former", async () => {
+    const sessions = useSessionsStore();
+    sessions.setSessionsListActive(true);
+    await vi.waitFor(() => expect(harness.count("/api/sessions")).toBe(1));
+    const lastQuery = (path: string) =>
+      harness.calls.filter(({ url }) => url.pathname === path).at(-1)?.url.searchParams;
+
+    sessions.verificationFilter = "not_run";
+    await vi.waitFor(() => expect(lastQuery("/api/sessions")?.get("verification")).toBe("not_run"));
+    expect(sessions.hasSessionFilters).toBe(true);
+    sessions.clearSessionFilters();
+    expect(sessions.verificationFilter).toBe("");
+    expect(sessions.hasSessionFilters).toBe(false);
+
+    const knowledge = useKnowledgeStore();
+    knowledge.setKnowledgeListActive(true);
+    knowledge.knowledgePossiblyStale = "only";
+    knowledge.knowledgeUnreported = "only";
+    // The kind counts read the same path without these two, so the list's request is found by them.
+    await vi.waitFor(() =>
+      expect(
+        harness.calls.some(
+          ({ url }) =>
+            url.searchParams.get("possiblyStale") === "true" && url.searchParams.get("unreported") === "true",
+        ),
+      ).toBe(true),
+    );
+    // A narrowed list also asks for the total without the conditions.
+    await vi.waitFor(() => expect(lastQuery("/api/knowledge")?.get("pageSize")).toBe("1"));
+  });
+
   it("keys Session list requests by every active filter and pagination value", async () => {
     const store = useSessionsStore();
     store.setSessionsListActive(true);

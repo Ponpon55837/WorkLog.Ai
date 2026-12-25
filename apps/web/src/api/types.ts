@@ -66,6 +66,7 @@ import type {
   KnowledgeQuery,
   ListOutstandingItemsInput,
   ReportPeriod,
+  SessionVerificationFilter,
   SessionVoidedFilter,
 } from "@work-intelligence/core";
 
@@ -83,6 +84,7 @@ export type SessionListRequest = {
   projectId?: string;
   agent?: string;
   voided?: SessionVoidedFilter;
+  verification?: SessionVerificationFilter;
   from?: string;
   to?: string;
   page?: number;
