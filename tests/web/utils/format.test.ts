@@ -10,6 +10,7 @@ import {
   formatDuration,
   formatFullDate,
   formatMilliseconds,
+  formatMonthDay,
   formatReadableSummary,
   formatRelative,
   formatReportTrendLabel,
@@ -163,6 +164,15 @@ describe("formatShortDay", () => {
     expect(formatShortDay(new Date(2026, 11, 24, 23).toISOString(), now)).toBe(t("common.yesterday"));
     expect(formatShortDay(new Date(2026, 11, 23).toISOString(), now)).not.toContain("2026");
     expect(formatShortDay(new Date(2025, 11, 23).toISOString(), now)).toContain("2025");
+  });
+});
+
+describe("formatMonthDay", () => {
+  const now = new Date(2026, 11, 25, 18, 0);
+
+  it("writes the date without a weekday, also for today, and the year only when it is another one", () => {
+    expect(formatMonthDay(new Date(2026, 11, 25, 9).toISOString(), now)).toBe("12 月 25 日");
+    expect(formatMonthDay(new Date(2025, 11, 3).toISOString(), now)).toBe("2025 年 12 月 3 日");
   });
 });
 

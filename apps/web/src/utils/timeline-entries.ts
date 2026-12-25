@@ -5,6 +5,7 @@ import type {
   TimelineSession,
 } from "@work-intelligence/core";
 import { formatShortDay } from "./format";
+import { timelineDate } from "./timeline-days";
 import { t } from "../i18n";
 
 export type TimelineView = "chart" | "list";
@@ -17,6 +18,7 @@ export interface TimelineEntry {
   event?: TimelineKnowledgeEvent;
 }
 export interface TimelineDayGroup {
+  date: string;
   day: string;
   entries: TimelineEntry[];
 }
@@ -52,7 +54,8 @@ export function timelineDayGroups(
   const groups: TimelineDayGroup[] = [];
   for (const entry of entries) {
     const day = formatShortDay(entry.at, today);
-    if (groups.at(-1)?.day !== day) groups.push({ day, entries: [] });
+    const date = timelineDate(entry.at);
+    if (groups.at(-1)?.date !== date) groups.push({ date, day, entries: [] });
     groups.at(-1)!.entries.push(entry);
   }
   return groups;

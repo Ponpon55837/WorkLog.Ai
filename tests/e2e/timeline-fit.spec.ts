@@ -67,9 +67,9 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       await expect
         .poll(() => viewport.evaluate((element) => element.scrollWidth - element.clientWidth))
         .toBeGreaterThan(100);
-      const manualWidth = await viewport.locator("svg").getAttribute("width");
+      const manualWidth = await viewport.locator(".timeline__chart").getAttribute("style");
       await page.setViewportSize({ width: 1280, height: 900 });
-      await expect(viewport.locator("svg")).toHaveAttribute("width", manualWidth ?? "");
+      await expect(viewport.locator(".timeline__chart")).toHaveAttribute("style", manualWidth ?? "");
       await timeline.getByRole("radio", { name: textIn(locale, "graph.tableView"), exact: true }).click();
       await expect(timeline.getByTestId("timeline-list")).toBeVisible();
       await timeline.getByRole("radio", { name: textIn(locale, "graph.chartView"), exact: true }).click();
@@ -84,3 +84,53 @@ for (const locale of ["zh-TW", "en-US"] as const) {
     });
   }
 }
+
+test("stacks each day by verification, one bar a day, and reads the chosen day below @cross-browser", async ({
+  page,
+  request,
+}) => {
+  const folder = mkdtempSync(join(tmpdir(), "timeline-stack-fictional-"));
+  const created = await request.post("/api/projects", { data: { name: "Timeline Stack", rootPath: folder } });
+  const { id } = (await created.json()) as { id: string };
+  expect((await request.patch(`/api/projects/${id}`, { data: { status: "tracked" } })).ok()).toBe(true);
+  const made: [string, { status: string; gaps?: string[] }][] = [
+    ["Clean pass", { status: "passed" }],
+    ["Pass with a gap", { status: "passed", gaps: ["Not tried on a phone"] }],
+    ["Second gap", { status: "passed", gaps: ["Not tried offline"] }],
+    ["Broken", { status: "failed" }],
+    ["Only read", { status: "not_run" }],
+  ];
+  for (const [title, verification] of made) {
+    const response = await request.post("/api/work/finalize", {
+      data: {
+        projectRoot: folder,
+        idempotencyKey: `timeline-stack-${folder}-${title}`,
+        title,
+        summary: "Saved fictional work",
+        changedFiles: [],
+        verification,
+      },
+    });
+    expect(response.ok()).toBe(true);
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/graph/timeline?project=${id}`);
+  const timeline = page.getByTestId("graph-timeline");
+  const day = timeline.getByTestId("timeline-day");
+  await expect(day).toHaveCount(1);
+  for (const [key, count] of [
+    ["passed", "1"],
+    ["partial", "2"],
+    ["failed", "1"],
+    ["unverified", "1"],
+  ]) {
+    await expect(day.locator(`.timeline__segment--${key}`)).toHaveAttribute("data-count", count!);
+  }
+  await expect(day).toHaveAttribute("aria-label", new RegExp(`${textIn("zh-TW", "common.notRun")} 1`));
+  await expect(day).toHaveAttribute("aria-pressed", "true");
+  await expect(timeline.getByTestId("timeline-detail")).toContainText("Pass with a gap");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect((await new AxeBuilder({ page }).include('[data-testid="graph-timeline"]').analyze()).violations).toEqual([]);
+  rmSync(folder, { recursive: true, force: true });
+});
