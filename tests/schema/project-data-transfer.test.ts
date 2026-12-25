@@ -365,7 +365,7 @@ describe("project data transfer schemas", () => {
       });
       return projectDataExportSchema.safeParse(bundle).success;
     };
-    const instants = reportCalendarInstants("Asia/Taipei", "day", { from: "2026-01-02", to: "2026-01-02" });
+    const instants = reportCalendarInstants("Asia/Taipei", "day", { from: "2026-01-02", to: "2026-01-02" })!;
     const calendar = serializeReportCalendar(instants);
     expect(calendared(calendar)).toBe(true);
     expect(calendared(calendar, null)).toBe(false);
