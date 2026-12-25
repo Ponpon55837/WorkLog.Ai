@@ -37,6 +37,51 @@ export const SESSIONS_BY_COMPLETED: KeysetSpec<SessionKeyRow> = {
   maxLimit: SESSION_DIGESTS_PAGE_LIMIT,
 };
 
+/** A row of a list that is computed from a thread's members: one member, and for owed things the thing's place in it. */
+export interface ThreadKeyRow extends SessionKeyRow {
+  readonly sub: number;
+}
+
+/**
+ * The thread list walks every Session newest completion first and gives a thread at its newest member, so its key is
+ * that of `SESSIONS_BY_COMPLETED`; its page is read by `readThreads`, which keeps the request's meter.
+ */
+export const THREADS_BY_LATEST: KeysetSpec<SessionKeyRow> = {
+  ...KEYSET_CURSOR_SHAPES.threadsList,
+  class: "display",
+  columns: [
+    { sql: "s.completed_at", direction: "desc", kind: "timestamp", read: (row) => row.completed_at },
+    { sql: "s.walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq },
+  ],
+  defaultLimit: 20,
+  maxLimit: 100,
+};
+
+/** What a thread still owes, newest member first, then the thing's place within it. */
+export const THREAD_OWED_BY_MEMBER: KeysetSpec<ThreadKeyRow> = {
+  ...KEYSET_CURSOR_SHAPES.threadOwed,
+  class: "display",
+  columns: [
+    { sql: "completed_at", direction: "desc", kind: "timestamp", read: (row) => row.completed_at },
+    { sql: "walk_seq", direction: "desc", kind: "integer", read: (row) => row.walk_seq },
+    { sql: "sub", direction: "asc", kind: "integer", read: (row) => row.sub },
+  ],
+  defaultLimit: 20,
+  maxLimit: 100,
+};
+
+/** The members a thread folds between two shown ones, oldest completion first, as the timeline of the thread reads. */
+export const THREAD_SEGMENT_BY_COMPLETED: KeysetSpec<SessionKeyRow> = {
+  ...KEYSET_CURSOR_SHAPES.threadSegment,
+  class: "display",
+  columns: [
+    { sql: "completed_at", direction: "asc", kind: "timestamp", read: (row) => row.completed_at },
+    { sql: "walk_seq", direction: "asc", kind: "integer", read: (row) => row.walk_seq },
+  ],
+  defaultLimit: 20,
+  maxLimit: 100,
+};
+
 /** Walk order of Sessions, newest arrival first. */
 export const SESSIONS_BY_WALK: KeysetSpec<WalkKeyRow> = {
   ...KEYSET_CURSOR_SHAPES.sessionsWalk,
