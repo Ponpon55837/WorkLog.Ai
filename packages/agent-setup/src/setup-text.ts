@@ -228,9 +228,9 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
   },
   locationMoved: {
     "zh-TW": ({ agent, from, to }) =>
-      `上次設定 ${agent} 時寫在 ${from}，這裡看到的是 ${to}，所以這次不寫入。如果 ${agent} 仍使用 ${from}，不用處理；確定已改用 ${to} 時，才按「移除 Agent 設定」（或執行 pnpm setup:agents --uninstall），再按一次預覽。`,
+      `上次設定 ${agent} 時寫在 ${from}，這裡看到的是 ${to}，所以這次不寫入。如果 ${agent} 仍使用 ${from}，不用處理；確定已改用 ${to} 時，才按「移除 Agent 設定」，再按一次預覽。`,
     "en-US": ({ agent, from, to }) =>
-      `The last setup wrote ${agent}'s settings in ${from}, and what is seen here is ${to}, so nothing is written this time. If ${agent} still uses ${from}, there is nothing to do. Only when you are sure it now uses ${to}, press "Remove Agent setup" (or run pnpm setup:agents --uninstall), then preview again.`,
+      `The last setup wrote ${agent}'s settings in ${from}, and what is seen here is ${to}, so nothing is written this time. If ${agent} still uses ${from}, there is nothing to do. Only when you are sure it now uses ${to}, press "Remove Agent setup", then preview again.`,
   },
   claudeMcpLabel: { "zh-TW": () => "Claude MCP 註冊", "en-US": () => "Claude MCP registration" },
   codexMcpLabel: { "zh-TW": () => "Codex MCP 註冊", "en-US": () => "Codex MCP registration" },

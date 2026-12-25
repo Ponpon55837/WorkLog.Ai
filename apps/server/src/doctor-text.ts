@@ -503,6 +503,10 @@ export const DOCTOR_TEXT = {
     "zh-TW": (agent: string) => `${agent} 設定位置`,
     "en-US": (agent: string) => `${agent} settings location`,
   },
+  movedFix: {
+    "zh-TW": (command: string) => `確定要移除上次寫入的設定時，執行 ${command}。`,
+    "en-US": (command: string) => `Once you are sure you want to remove what the last setup wrote, run ${command}.`,
+  },
   pluginOnly: {
     "zh-TW": () => "已啟用的 work-intelligence plugin 已停止提供。無法確認它的 MCP、skill 與 hook 是否還能載入。",
     "en-US": () =>
