@@ -137,9 +137,13 @@ export function resolveCalendarRange<Rule extends CalendarRangeRule>(
   if (to !== undefined && after === undefined && rule.ends === "closed")
     return calendarRangeIssue("not_a_date", "to", "to must be a calendar date before 9999-12-31.");
   const timeZone = canonicalTimeZone(zone);
+  // Only the first day of year 0000 can start before the first timestamp there is (east of UTC).
+  const start = from === undefined ? undefined : dayStartIn(timeZone, from);
+  if (from !== undefined && start === undefined)
+    return calendarRangeIssue("not_a_date", "from", "from must be a later calendar date in this time zone.");
   return {
     timeZone,
-    ...(from === undefined ? {} : { from, start: dayStartIn(timeZone, from)! }),
+    ...(from === undefined ? {} : { from, start }),
     ...(to === undefined ? {} : { to }),
     ...(after === undefined ? {} : { end: dayStartIn(timeZone, after)! }),
   } as RangeOf<Rule>;

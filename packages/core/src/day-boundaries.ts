@@ -161,9 +161,16 @@ export function addCalendarDays(date: string, days: number): string | undefined 
   return CALENDAR_DATE.test(result.slice(0, 10)) ? result.slice(0, 10) : undefined;
 }
 
+/** An instant as a UTC ISO timestamp; undefined outside years 0000-9999, where there is none. */
+function timestamp(ms: number): string | undefined {
+  const text = new Date(ms).toISOString();
+  return CALENDAR_DATE.test(text.slice(0, 10)) ? text : undefined;
+}
+
 /**
- * The first instant of a calendar date in a zone, as a UTC ISO timestamp; undefined for a string that is not a date.
- * Where a daylight saving change skips midnight the day starts at the change.
+ * The first instant of a calendar date in a zone, as a UTC ISO timestamp; undefined for a string that is not a date,
+ * and for a day that starts before year 0000 (the first day of year 0000 east of UTC). Where a daylight saving change
+ * skips midnight the day starts at the change.
  */
 export function dayStartIn(timeZone: string, date: string): string | undefined {
   const midnightUtc = parseDate(date);
@@ -172,7 +179,7 @@ export function dayStartIn(timeZone: string, date: string): string | undefined {
   // Two rounds settle the offset unless the day starts inside a change; the check below catches that case.
   const guess = midnightUtc - offsetAt(midnightUtc - offsetAt(midnightUtc));
   if (calendarDateIn(timeZone, guess) === date && calendarDateIn(timeZone, guess - 1000) < date) {
-    return new Date(guess).toISOString();
+    return timestamp(guess);
   }
   // The first second whose date is not before `date`.
   let low = Math.floor((midnightUtc - OFFSET_SPAN_MS) / 1000);
@@ -182,12 +189,13 @@ export function dayStartIn(timeZone: string, date: string): string | undefined {
     if (calendarDateIn(timeZone, middle * 1000) >= date) high = middle;
     else low = middle + 1;
   }
-  return new Date(low * 1000).toISOString();
+  return timestamp(low * 1000);
 }
 
 /**
- * Every day start from `from` to `to` (inclusive) and the range's exclusive end; undefined when a date is invalid. Each
- * day's start is computed on its own (`dayStartIn`), so it never depends on the path that reached it.
+ * Every day start from `from` to `to` (inclusive) and the range's exclusive end; undefined when a date is invalid or
+ * the first day has no start (`dayStartIn`; the days after it always do). Each day's start is computed on its own, so
+ * it never depends on the path that reached it.
  */
 export function dayBoundaries(timeZone: string, from: string, to: string): DayBoundaries | undefined {
   const first = parseDate(from);
@@ -195,6 +203,7 @@ export function dayBoundaries(timeZone: string, from: string, to: string): DayBo
   const after = addCalendarDays(to, 1);
   if (first === undefined || last === undefined || after === undefined || last < first) return undefined;
   const zone = canonicalTimeZone(timeZone);
+  if (dayStartIn(zone, from) === undefined) return undefined;
   const days: CalendarDayStart[] = [];
   for (let utc = first; utc <= last; utc += DAY_MS) {
     const date = new Date(utc).toISOString().slice(0, 10);

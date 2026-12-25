@@ -2279,7 +2279,7 @@ describe("report summary currency on import", () => {
     try {
       const add = (id: string, timeZone: string, createdAt: string) => {
         const calendar = serializeReportCalendar(
-          reportCalendarInstants(timeZone, "week", { from: "2026-09-14", to: "2026-09-20" }),
+          reportCalendarInstants(timeZone, "week", { from: "2026-09-14", to: "2026-09-20" })!,
         );
         insertRow(
           db,
