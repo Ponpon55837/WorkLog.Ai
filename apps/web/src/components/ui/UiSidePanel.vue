@@ -17,8 +17,21 @@ const props = withDefaults(
     takeFocus?: boolean;
     /** Over the page, take all of it; docked, the row decides. */
     full?: boolean;
+    /** How wide the panel must be for the side column to stand beside the body. */
+    split?: "medium" | "wide";
+    /** No line under the toolbar. */
+    plainHeader?: boolean;
   }>(),
-  { modal: true, width: 640, minWidth: 360, dock: null, takeFocus: true, full: false },
+  {
+    modal: true,
+    width: 640,
+    minWidth: 360,
+    dock: null,
+    takeFocus: true,
+    full: false,
+    split: "medium",
+    plainHeader: false,
+  },
 );
 
 const emit = defineEmits<{ close: []; resize: [width: number] }>();
@@ -29,6 +42,9 @@ const resizeStep = 32;
 const viewportMargin = 160;
 // Docked, the list beside the panel keeps at least this much; the stylesheet below holds the same number.
 const dockListWidth = 320;
+// The panel's width from which each `split` puts the side column beside the body; the container queries below hold the
+// same numbers.
+const splitWidths = { medium: 900, wide: 1100 };
 
 const storedWidth = readStoredWidth();
 // The width asked for; the one shown is this clamped to the room there is now.
@@ -37,6 +53,8 @@ const currentWidth = ref(clampWidth(wantedWidth));
 // Until someone picks a width, a docked panel takes what its row gives it.
 const sized = ref(storedWidth !== undefined);
 const shownWidth = ref(0);
+// Whether the side column stands beside the body now, for a caller that places something in one or the other.
+const beside = ref(false);
 let observer: ResizeObserver | undefined;
 const resizing = ref(false);
 
@@ -194,6 +212,7 @@ watch(
     if (!element || typeof ResizeObserver === "undefined") return;
     observer = new ResizeObserver(() => {
       shownWidth.value = element.offsetWidth;
+      beside.value = element.clientWidth >= splitWidths[props.split];
       fitWidth();
     });
     observer.observe(element);
@@ -222,6 +241,7 @@ onBeforeUnmount(() => {
           {
             'ui-side-panel--docked': !modal,
             'ui-side-panel--in-page': dock,
+            'ui-side-panel--plain-header': plainHeader,
             'ui-side-panel--full': full && !dock,
             'is-resizing': resizing,
           },
@@ -234,7 +254,7 @@ onBeforeUnmount(() => {
       >
         <div v-if="$slots.header" class="ui-side-panel__header"><slot name="header" /></div>
         <!-- Two scroll containers when there is room: scrolling the text cannot move the column beside it. -->
-        <div :class="['ui-side-panel__content', { 'ui-side-panel__content--split': $slots.side }]">
+        <div :class="['ui-side-panel__content', $slots.side && `ui-side-panel__content--split-${split}`]">
           <!-- WebKit does not put a scroll container in the Tab order by itself. -->
           <div
             class="ui-side-panel__body"
@@ -242,7 +262,7 @@ onBeforeUnmount(() => {
             :aria-label="$slots.side ? label : undefined"
             :tabindex="$slots.side ? 0 : undefined"
           >
-            <slot />
+            <slot :beside="beside" />
           </div>
           <div
             v-if="$slots.side"
@@ -251,7 +271,7 @@ onBeforeUnmount(() => {
             :aria-label="t('ui.sidePanelAside', { label })"
             tabindex="0"
           >
-            <slot name="side" />
+            <slot name="side" :beside="beside" />
           </div>
         </div>
         <div v-if="$slots.footer" class="ui-side-panel__footer"><slot name="footer" /></div>
@@ -317,6 +337,8 @@ onBeforeUnmount(() => {
   min-width: 0;
   /* Never below its own minimum, unless the row itself is narrower. */
   max-width: max(calc(100% - 320px), min(var(--panel-min-width), 100%));
+  /* The fill sets the reading area apart from the list; no line does. */
+  border-left: 0;
   background: var(--bg-surface);
   box-shadow: none;
 }
@@ -325,6 +347,22 @@ onBeforeUnmount(() => {
   padding: var(--space-4) var(--space-6);
   border-bottom: 1px solid var(--border);
   background: var(--bg-surface);
+}
+
+/* A toolbar that reads as part of the page: no line sets it apart. */
+.ui-side-panel--plain-header > .ui-side-panel__header {
+  border-bottom: 0;
+  background: inherit;
+}
+
+/*
+ * What scrolls is also what its content is positioned against. An absolutely positioned child (a `.sr-only` label)
+ * would otherwise stand outside the scroll box, and stretch the page until the whole of it can be scrolled.
+ */
+.ui-side-panel__content,
+.ui-side-panel__body,
+.ui-side-panel__side {
+  position: relative;
 }
 
 .ui-side-panel__content {
@@ -343,17 +381,86 @@ onBeforeUnmount(() => {
 }
 
 @container side-panel (min-width: 900px) {
-  .ui-side-panel__content--split {
+  .ui-side-panel__content--split-medium {
     display: grid;
     grid-template-rows: minmax(0, 1fr);
     grid-template-columns: minmax(0, 800px) clamp(320px, 36%, 520px);
     overflow: hidden;
   }
 
-  .ui-side-panel__content--split > * {
+  .ui-side-panel__content--split-medium > * {
     padding-top: var(--space-4);
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+}
+
+@container side-panel (min-width: 1100px) {
+  .ui-side-panel__content--split-wide {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 800px) clamp(320px, 36%, 520px);
+    overflow: hidden;
+  }
+
+  .ui-side-panel__content--split-wide > * {
+    padding-top: var(--space-4);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+/*
+ * A docked panel is the reading area: the text keeps the design's gutter, centred with a measure of 640px, or 864px
+ * once a facts column fits (640 + 48 + 176), and 1312px from 1100px. A page whose content wants the whole width sets --reader-measure.
+ * The toolbar starts 48px in at every width, where the page's actions line up.
+ */
+.ui-side-panel--in-page {
+  --reader-gutter: var(--space-12);
+}
+
+.ui-side-panel--in-page .ui-side-panel__header {
+  padding-right: var(--space-4);
+  padding-left: var(--space-12);
+}
+
+.ui-side-panel--in-page .ui-side-panel__body,
+.ui-side-panel--in-page .ui-side-panel__side {
+  padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 640px)) / 2);
+}
+
+/* A section left open at the end of the text already keeps its own distance from what stacks under it. */
+.ui-side-panel--in-page .ui-side-panel__body:has(+ .ui-side-panel__side):has(.ui-disclosure[open]:last-child) {
+  padding-bottom: var(--space-1);
+}
+
+@container side-panel (min-width: 900px) {
+  .ui-side-panel--in-page .ui-side-panel__body,
+  .ui-side-panel--in-page .ui-side-panel__side {
+    padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 864px)) / 2);
+  }
+
+  /* Two columns: the text's own right gutter is the gap between them. */
+  .ui-side-panel--in-page .ui-side-panel__content--split-medium > .ui-side-panel__side {
+    padding-left: 0;
+  }
+}
+
+/* Wide enough for the design's full column, the text stops moving in towards the middle. */
+@container side-panel (min-width: 1100px) {
+  .ui-side-panel--in-page .ui-side-panel__body,
+  .ui-side-panel--in-page .ui-side-panel__side {
+    padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 1312px)) / 2);
+  }
+
+  .ui-side-panel--in-page .ui-side-panel__content--split-wide > .ui-side-panel__side {
+    padding-left: 0;
+  }
+}
+
+@media (max-width: 1279px) {
+  .ui-side-panel--in-page {
+    --reader-gutter: var(--space-8);
   }
 }
 
@@ -435,6 +542,14 @@ onBeforeUnmount(() => {
   /* The panel is full screen on phones, so there is nothing to resize. */
   .ui-side-panel__resize {
     display: none;
+  }
+}
+
+/* A phone's reading toolbar sits near the edge, so that its icons line up with the text. */
+@media (max-width: 767px) {
+  .ui-side-panel--plain-header > .ui-side-panel__header {
+    padding-right: var(--space-1);
+    padding-left: var(--space-1);
   }
 }
 

@@ -8,6 +8,7 @@ import { datePresetRange, type DatePresetKey } from "../../utils/date-presets";
 import {
   formatDateRangeText,
   formatFullDate,
+  spaceDateNumbers,
   localDate,
   startOfMonth,
   toDateInputValue,
@@ -24,6 +25,8 @@ const props = withDefaults(
     allowAllDates?: boolean;
     selectionMode?: "range" | "single";
     dialogLabel?: string;
+    /** Only the calendar until a range is applied; the label stays the button's name. */
+    iconOnly?: boolean;
   }>(),
   {
     variant: "filter",
@@ -87,7 +90,7 @@ const triggerText = computed(() => {
 const highlighted = computed(() => applied.value && props.selectionMode === "range" && props.allowAllDates);
 
 const monthLabel = computed(() =>
-  new Intl.DateTimeFormat(intlLocale(), { year: "numeric", month: "long" }).format(month.value),
+  spaceDateNumbers(new Intl.DateTimeFormat(intlLocale(), { year: "numeric", month: "long" }).format(month.value)),
 );
 const days = computed(() => {
   const start = shift(month.value, -month.value.getDay());
@@ -154,16 +157,21 @@ watch(open, (value) => {
     :class="[
       'ui-date-range__trigger',
       `ui-date-range__trigger--${variant}`,
-      { 'is-applied': applied, 'is-highlighted': highlighted, 'is-open': open },
+      {
+        'is-applied': applied,
+        'is-highlighted': highlighted,
+        'is-open': open,
+        'is-icon-only': iconOnly && !applied,
+      },
     ]"
     aria-haspopup="dialog"
     :aria-expanded="open"
-    :title="applied ? triggerText : undefined"
+    :title="applied || iconOnly ? triggerText : undefined"
     @click="toggle"
   >
     <PhCalendarBlank v-if="variant === 'button'" :size="18" aria-hidden="true" />
-    <span>{{ triggerText }}</span>
-    <PhCaretDown :size="16" aria-hidden="true" />
+    <span :class="{ 'sr-only': iconOnly && !applied }">{{ triggerText }}</span>
+    <PhCaretDown v-if="!iconOnly || applied" :size="16" aria-hidden="true" />
   </button>
   <Teleport to="body">
     <div v-if="open" ref="panel" class="ui-date-range__panel" :style="style" role="dialog" :aria-label="dialogLabel">
@@ -261,19 +269,36 @@ watch(open, (value) => {
   color: var(--accent);
 }
 
-.ui-date-range__trigger--button.is-highlighted {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-}
-
 .ui-date-range__trigger--button {
   height: var(--control-height);
   padding: 0 var(--space-3);
-  border-color: var(--border);
-  background: var(--bg-surface);
+  background: var(--bg-muted);
   color: var(--fg);
   font-size: var(--text-md);
-  font-weight: 500;
+}
+
+.ui-date-range__trigger--button:hover,
+.ui-date-range__trigger--button.is-open {
+  background: color-mix(in srgb, var(--fg) 8%, var(--bg-muted));
+}
+
+.ui-date-range__trigger--button.is-highlighted {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* An icon among a list's other icon buttons is bare like them. */
+.ui-date-range__trigger--button.is-icon-only {
+  justify-content: center;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  padding: 0;
+  background: none;
+}
+
+.ui-date-range__trigger--button.is-icon-only:hover,
+.ui-date-range__trigger--button.is-icon-only.is-open {
+  background: var(--bg-muted);
 }
 
 .ui-date-range__trigger :deep(svg) {

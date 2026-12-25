@@ -3,13 +3,22 @@ import { PhCaretRight } from "@phosphor-icons/vue";
 import type { IconComponent } from "./types";
 import UiCounter from "./UiCounter.vue";
 
-withDefaults(defineProps<{ title: string; icon?: IconComponent; count?: number; hint?: string; open?: boolean }>(), {
-  open: false,
-});
+/** `plain` drops the box around the section, for a column that is already a list of them. */
+withDefaults(
+  defineProps<{
+    title: string;
+    icon?: IconComponent;
+    count?: number;
+    hint?: string;
+    open?: boolean;
+    plain?: boolean;
+  }>(),
+  { icon: undefined, count: undefined, hint: undefined, open: false, plain: false },
+);
 </script>
 
 <template>
-  <details class="ui-disclosure" :open="open">
+  <details :class="['ui-disclosure', { 'ui-disclosure--plain': plain }]" :open="open">
     <summary>
       <PhCaretRight :size="18" class="ui-disclosure__chevron" aria-hidden="true" />
       <component :is="icon" v-if="icon" :size="18" class="ui-disclosure__icon" aria-hidden="true" />
@@ -75,5 +84,30 @@ summary::-webkit-details-marker {
 .ui-disclosure__hint {
   color: var(--fg-muted);
   font-size: var(--text-sm);
+}
+
+.ui-disclosure--plain {
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+
+.ui-disclosure--plain + .ui-disclosure--plain {
+  margin-top: var(--space-1);
+}
+
+.ui-disclosure--plain > summary {
+  padding: var(--space-2) 0;
+  border-bottom: 0;
+  background: none;
+}
+
+/* Without a box the title is all that names the section, so it reads as a heading. */
+.ui-disclosure--plain > summary > .ui-disclosure__title {
+  font-size: var(--text-lg);
+}
+
+.ui-disclosure--plain > .ui-disclosure__body {
+  padding: 0 0 var(--space-4) var(--space-6);
 }
 </style>

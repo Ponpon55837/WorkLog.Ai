@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { textIn, tt, type MessageKey } from "./helpers/i18n.js";
+import { textIn, tt, type MessageKey, spacedDate } from "./helpers/i18n.js";
 
 const runId = randomUUID().slice(0, 8);
 // Midday in Taipei is the same calendar day for a server in any zone from UTC-4 to UTC+8.
@@ -22,7 +22,7 @@ const presets: ReadonlyArray<readonly [MessageKey, string, string]> = [
 
 // As the overview header writes it, in the zone the page runs in.
 const fullDay = (at: Date) =>
-  new Intl.DateTimeFormat("zh-TW", { dateStyle: "full", timeZone: "Asia/Taipei" }).format(at);
+  spacedDate(new Intl.DateTimeFormat("zh-TW", { dateStyle: "full", timeZone: "Asia/Taipei" }).format(at));
 
 let projectId = "";
 

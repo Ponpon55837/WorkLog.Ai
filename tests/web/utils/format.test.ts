@@ -166,7 +166,7 @@ describe("formatWeekdayTime", () => {
 describe("formatFullDate", () => {
   it("spells out the day in the current locale and keeps the unpadded day number", async () => {
     const value = new Date(2026, 10, 5);
-    expect(formatFullDate(value)).toBe("2026年11月5日");
+    expect(formatFullDate(value)).toBe("2026 年 11 月 5 日");
     locale.value = "en-US";
     await localeReady();
     expect(formatFullDate(value)).toBe("November 5, 2026");

@@ -76,7 +76,6 @@ const emit = defineEmits<{ select: [] }>();
 }
 
 .ui-box-row.is-selected {
-  box-shadow: inset 2px 0 0 var(--accent);
   background: var(--accent-soft);
 }
 
@@ -111,6 +110,10 @@ const emit = defineEmits<{ select: [] }>();
   font-weight: 500;
   text-align: left;
   overflow-wrap: anywhere;
+}
+
+.ui-box-row.is-selected .ui-box-row__link {
+  font-weight: 600;
 }
 
 .ui-box-row__link::after {
