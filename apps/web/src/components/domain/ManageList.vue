@@ -23,6 +23,12 @@ const props = defineProps<{
 const emit = defineEmits<{ pick: [projectId: string] }>();
 
 const policyDismissed = ref(readDismissed());
+/** The project row the keyboard was last on; the list is one tab stop, at that row. */
+const focusedProjectId = ref("");
+const tabStopId = computed(() => {
+  const ids = props.projects.map((project) => project.id);
+  return [focusedProjectId.value, props.selectedProjectId].find((id) => ids.includes(id)) ?? ids[0];
+});
 const hasMissingFolder = computed(() => props.projects.some((project) => project.folderStatus === "missing"));
 const groups = computed(() =>
   (["data", "system"] as const).map((group) => ({
@@ -40,6 +46,16 @@ function readDismissed(): boolean {
   }
 }
 
+/** Up and down move between the project rows. */
+function moveRow(event: KeyboardEvent): void {
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  const list = event.currentTarget as HTMLElement;
+  const buttons = [...list.querySelectorAll<HTMLButtonElement>("button")];
+  const next = buttons[buttons.indexOf(event.target as HTMLButtonElement) + (event.key === "ArrowDown" ? 1 : -1)];
+  event.preventDefault();
+  next?.focus();
+}
+
 function dismissPolicy(): void {
   policyDismissed.value = true;
   try {
@@ -52,17 +68,11 @@ function dismissPolicy(): void {
 
 <template>
   <nav class="manage-list" :aria-label="t('manage.listLabel')">
-    <UiFlash
-      v-if="!policyDismissed"
-      tone="accent"
-      :title="t('projects.defaultDeny')"
-      dismissible
-      @dismiss="dismissPolicy"
-    >
-      {{ t("projects.everyHandoffGitOrSource") }}
+    <UiFlash v-if="!policyDismissed" tone="accent" dismissible @dismiss="dismissPolicy">
+      {{ t("manage.policy") }}
     </UiFlash>
     <p v-if="hasMissingFolder" class="manage-list__note">{{ t("projects.folderNotOnThisComputerHint") }}</p>
-    <ul v-if="projects.length > 0" class="manage-list__rows" :aria-label="t('projects.projectList')">
+    <ul v-if="projects.length > 0" class="manage-list__rows" :aria-label="t('projects.projectList')" @keydown="moveRow">
       <li v-for="project in projects" :key="project.id">
         <UiBoxRow
           clickable
@@ -70,6 +80,8 @@ function dismissPolicy(): void {
           :selected="section === 'registry' && project.id === selectedProjectId"
           :data-manage-item="`project:${project.id}`"
           data-testid="project-row"
+          :button-tabindex="project.id === tabStopId ? 0 : -1"
+          @focusin="focusedProjectId = project.id"
           @select="emit('pick', project.id)"
         >
           <template #leading

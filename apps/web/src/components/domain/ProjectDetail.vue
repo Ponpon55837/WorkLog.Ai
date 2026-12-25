@@ -3,8 +3,7 @@ import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { PhArchive, PhFolder, PhGitBranch, PhGitCommit, PhScan, PhTrash } from "@phosphor-icons/vue";
 import type { ProjectListRecord, ProjectStatus } from "@work-intelligence/core";
-import PageHeader from "../layout/PageHeader.vue";
-import PageToolbar from "../layout/PageToolbar.vue";
+import ManagePage from "../layout/ManagePage.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
@@ -44,10 +43,7 @@ async function changeStatus(status: ProjectStatus): Promise<void> {
 </script>
 
 <template>
-  <article class="project-detail" data-testid="project-detail">
-    <PageToolbar>
-      <PageHeader :title="project.name" :description="t('projects.youDecideWhichProjectsAre')" />
-    </PageToolbar>
+  <ManagePage class="project-detail" :title="project.name" data-testid="project-detail">
     <p class="project-detail__path">
       <code>{{ project.rootPath }}</code>
     </p>
@@ -68,7 +64,7 @@ async function changeStatus(status: ProjectStatus): Promise<void> {
       {{ t("projects.cannotCheckTheFolder") }}
     </UiFlash>
 
-    <section class="project-detail__section">
+    <section class="manage-section">
       <h2>{{ t("manage.recording") }}</h2>
       <div class="project-detail__row">
         <StatusLabel :status="trackingStatus[project.status]" />
@@ -92,7 +88,7 @@ async function changeStatus(status: ProjectStatus): Promise<void> {
       </p>
     </section>
 
-    <section class="project-detail__section">
+    <section class="manage-section">
       <h2>{{ t("manage.settings") }}</h2>
       <div class="project-detail__row">
         <div class="project-detail__copy">
@@ -134,7 +130,7 @@ async function changeStatus(status: ProjectStatus): Promise<void> {
       </div>
     </section>
 
-    <section class="project-detail__section">
+    <section class="manage-section">
       <h2>{{ t("manage.dataGroup") }}</h2>
       <p class="project-detail__links">
         <RouterLink :to="{ name: 'projects', params: { tab: 'backfill' }, query: { project: project.id } }">
@@ -146,7 +142,7 @@ async function changeStatus(status: ProjectStatus): Promise<void> {
       </p>
     </section>
 
-    <section class="project-detail__section">
+    <section class="manage-section">
       <h2>{{ t("manage.dangerZone") }}</h2>
       <UiButton
         variant="danger"
@@ -157,29 +153,14 @@ async function changeStatus(status: ProjectStatus): Promise<void> {
         >{{ t("manage.permanentDeleteAction") }}</UiButton
       >
     </section>
-  </article>
+  </ManagePage>
 </template>
 
 <style scoped>
-.project-detail {
-  max-width: 45rem;
-}
-
 .project-detail__path {
-  margin: 0 0 var(--space-3);
+  margin: var(--space-3) 0;
   color: var(--fg-muted);
   overflow-wrap: anywhere;
-}
-
-.project-detail__section {
-  padding: var(--space-4) 0;
-  border-top: 1px solid var(--border-muted);
-}
-
-.project-detail__section h2 {
-  margin-bottom: var(--space-3);
-  font-size: var(--text-md);
-  font-weight: 600;
 }
 
 .project-detail__row {

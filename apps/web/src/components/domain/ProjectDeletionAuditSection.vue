@@ -36,7 +36,6 @@ function countEntries(
   <UiBox sticky-header data-testid="project-deletion-audit">
     <template #header>
       <UiBoxTitle :title="t('projects.deletedProjectRecords')" :icon="PhClockCounterClockwise" :count="items.length" />
-      <span class="project-deletion-audit__note">{{ t("projects.keepsOnlyTheTimeProject") }}</span>
     </template>
 
     <UiFlash v-if="error" tone="danger" :title="t('projects.couldNotLoadDeletionHistory')">
@@ -90,11 +89,6 @@ function countEntries(
 </template>
 
 <style scoped>
-.project-deletion-audit__note {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
 .project-deletion-audit__counts {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

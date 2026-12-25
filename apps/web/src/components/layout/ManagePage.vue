@@ -1,0 +1,97 @@
+<script setup lang="ts">
+/**
+ * The reader of a management page: a conclusion, one line about it, the usual actions, then the content.
+ * Content groups are `<section class="manage-section">` with an `h2`.
+ */
+defineProps<{ title: string; lead?: string }>();
+</script>
+
+<template>
+  <article class="manage-page">
+    <h1>{{ title }}</h1>
+    <p v-if="lead" class="manage-page__lead">{{ lead }}</p>
+    <div v-if="$slots.actions" class="manage-page__actions"><slot name="actions" /></div>
+    <slot />
+  </article>
+</template>
+
+<style scoped>
+.manage-page {
+  max-width: 40rem;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+
+.manage-page > h1 {
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.manage-page__lead {
+  margin-top: var(--space-3);
+  color: var(--fg-muted);
+}
+
+.manage-page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.manage-page :deep(.manage-section) {
+  margin-top: var(--space-6);
+}
+
+.manage-page :deep(.manage-section > h2) {
+  margin-bottom: var(--space-2);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.manage-page :deep(.manage-note) {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+/* Key and value pairs of the current state. */
+.manage-page :deep(.manage-kv) {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.manage-page :deep(.manage-kv dt) {
+  color: var(--fg-muted);
+}
+
+.manage-page :deep(.manage-kv dd) {
+  margin: 0;
+}
+
+/* The page is the frame: boxed groups drop their border and line up with the headings. */
+.manage-page :deep(.ui-box) {
+  border: 0;
+  border-radius: 0;
+}
+
+.manage-page :deep(.ui-box__header),
+.manage-page :deep(.ui-box__body--padded),
+.manage-page :deep(.ui-box__footer) {
+  padding-inline: 0;
+}
+
+/* Rows inside the column line up with the headings instead of sitting in a box. */
+.manage-page :deep(.ui-box-row) {
+  padding-inline: 0;
+}
+
+@media (max-width: 767px) {
+  .manage-page :deep(.manage-kv) {
+    grid-template-columns: 6.5rem minmax(0, 1fr);
+  }
+}
+</style>
