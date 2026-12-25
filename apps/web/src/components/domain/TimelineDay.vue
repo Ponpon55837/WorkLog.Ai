@@ -65,6 +65,7 @@ const events = computed(() => props.group.entries.filter((entry) => entry.event)
 }
 
 .timeline-day h3 {
+  font-weight: 600;
   font-size: var(--text-lg);
 }
 
@@ -83,13 +84,15 @@ const events = computed(() => props.group.entries.filter((entry) => entry.event)
   border-radius: var(--radius);
 }
 
-.timeline-day li[aria-current="true"] {
-  background: var(--accent-soft);
-}
-
 .timeline-day__body {
   display: grid;
   justify-items: start;
+}
+
+/* A title reads as a heading of its row, not as a link in running text. */
+.timeline-day__body :deep(.ui-button--link) {
+  color: var(--fg);
+  text-align: left;
 }
 
 .timeline-day__meta {

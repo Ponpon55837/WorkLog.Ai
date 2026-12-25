@@ -45,6 +45,7 @@ const emit = defineEmits<{ "open-session": [sessionId: string]; "all-sessions": 
 }
 
 .hotspot-recent h3 {
+  font-weight: 600;
   font-size: var(--text-lg);
 }
 
@@ -67,6 +68,12 @@ const emit = defineEmits<{ "open-session": [sessionId: string]; "all-sessions": 
 .hotspot-recent__body {
   display: grid;
   justify-items: start;
+}
+
+/* A title reads as a heading of its row, not as a link in running text. */
+.hotspot-recent__body :deep(.ui-button--link) {
+  color: var(--fg);
+  text-align: left;
 }
 
 .hotspot-recent__meta {

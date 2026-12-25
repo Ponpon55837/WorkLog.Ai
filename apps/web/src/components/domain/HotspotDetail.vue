@@ -4,7 +4,7 @@ import type { Hotspot } from "@work-intelligence/core";
 import { formatDate, formatRelative } from "../../utils/format";
 import { hotspotRateText } from "../../utils/hotspots";
 import UiDisclosure from "../ui/UiDisclosure.vue";
-import { hotspotRiskVisual, HOTSPOT_HIGH_FAILURE_RATE } from "../../utils/status";
+import { hotspotRiskVisual, HOTSPOT_HIGH_FAILURE_RATE, verificationStatus } from "../../utils/status";
 import UiMeter from "../ui/UiMeter.vue";
 import StatusLabel from "./StatusLabel.vue";
 import { t } from "../../i18n";
@@ -24,7 +24,7 @@ const legendNotes = {
 };
 
 const segments = computed(() => {
-  const other = props.item.sessionCount - props.item.failedCount;
+  const other = props.item.sessionCount - props.item.failedCount - props.item.notRunCount;
   return [
     { value: other, tone: "neutral" as const, label: t("graph.otherSegment") },
     {
@@ -32,6 +32,7 @@ const segments = computed(() => {
       tone: "danger" as const,
       label: t("graph.failedSegment"),
     },
+    { value: props.item.notRunCount, tone: "attention" as const, label: verificationStatus.not_run.label },
   ];
 });
 const sentence = computed(() => {
@@ -96,7 +97,19 @@ const sentence = computed(() => {
 }
 
 .hotspot-detail h3 {
+  font-weight: 600;
   font-size: var(--text-lg);
+}
+
+/* The reader has no boxes: the colour key folds away under its own line. */
+.hotspot-detail :deep(.ui-disclosure) {
+  border: 0;
+}
+
+.hotspot-detail :deep(.ui-disclosure > summary) {
+  padding-inline: 0;
+  border: 0;
+  background: none;
 }
 
 .hotspot-detail__legend {

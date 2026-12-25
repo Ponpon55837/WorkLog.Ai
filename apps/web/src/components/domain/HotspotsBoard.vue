@@ -181,6 +181,16 @@ onBeforeUnmount(() => {
   gap: var(--space-2);
 }
 
+/* The choice of view takes what the period select leaves of the line. */
+.hotspots-board__tools > :deep(.ui-segmented) {
+  display: flex;
+  flex: 1;
+}
+
+.hotspots-board__tools > :deep(.ui-segmented button) {
+  flex: 1;
+}
+
 .hotspots-board__count {
   display: flex;
   align-items: center;

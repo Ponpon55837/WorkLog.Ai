@@ -380,6 +380,7 @@ onBeforeUnmount(() => store.setActive(false));
 }
 
 .threads__heading {
+  font-weight: 600;
   font-size: var(--text-2xl);
   overflow-wrap: anywhere;
 }
