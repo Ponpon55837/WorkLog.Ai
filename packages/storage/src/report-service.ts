@@ -9,7 +9,6 @@ import type {
   ReportPeriod,
   ReportQueryResult,
   ReportDecision,
-  ReportInsight,
   ReportProjectSummary,
   ReportSpanningSession,
   ReportSpanningSessions,
@@ -39,6 +38,7 @@ import { createPageInfo } from "./pagination.js";
 import { windowScan } from "./query/scan-window.js";
 import { buildSourceReportEvidence, filterReportEvidence } from "./report-source-evidence.js";
 import { ReportBuilder } from "./report-builder.js";
+import { reportRisk, reportRiskFacts } from "./report-wording.js";
 import { REPORT_SUMMARY_TEXT } from "./report-summary-text.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import { SESSION_NOT_IN_PROGRESS_SQL, type SessionListOptions } from "./session-repository.js";
@@ -421,72 +421,9 @@ export class ReportReadService {
       }
     }
 
-    const risks: ReportInsight[] = [];
-    const verificationIds = new Map<ReportVerificationStatus, string[]>([
-      ["passed", []],
-      ["failed", []],
-      ["in_progress", []],
-      ["not_run", []],
-      ["not_supplied", []],
-    ]);
-    const partiallyVerifiedIds: string[] = [];
-    const missingHandoffIds: string[] = [];
-    const missingChangedFileIds: string[] = [];
-    for (const session of sessions) {
-      const status = session.verification?.status ?? "not_supplied";
-      const ids = verificationIds.get(status) ?? verificationIds.get("not_supplied")!;
-      ids.push(session.id);
-      if (status === "passed" && session.verification?.gaps?.length) partiallyVerifiedIds.push(session.id);
-      if (!snapshotsBySession.has(session.id)) missingHandoffIds.push(session.id);
-      if (session.changedFiles.length === 0) missingChangedFileIds.push(session.id);
-    }
-    const verificationRisks = [
-      {
-        status: "not_supplied",
-        label: "Verification 尚未回報",
-        detail: "沒有結構化 verification；不能只根據文件內容推測結果。",
-      },
-      {
-        status: "not_run",
-        label: "Verification 明確標示未執行",
-        detail: "由 Agent 明確回報 verification 尚未執行；Agent 應再確認是否能補回 passed 或 failed。",
-      },
-      { status: "failed", label: "Verification 失敗", detail: "回報 failed，請回到來源工作檢查驗證事件。" },
-    ] as const;
-    for (const risk of verificationRisks) {
-      const ids = verificationIds.get(risk.status)!;
-      if (ids.length)
-        risks.push({
-          kind: "verification",
-          label: risk.label,
-          detail: `${ids.length} 個 Session ${risk.detail}`,
-          sourceSessionIds: ids,
-        });
-    }
-    if (partiallyVerifiedIds.length) {
-      risks.push({
-        kind: "verification",
-        label: "Verification 部分驗證",
-        detail: `${partiallyVerifiedIds.length} 個 Session 回報 passed，但列出未驗證的範圍（verification.gaps）；這是當時的涵蓋範圍，之後可能已由其他 Session 補驗。`,
-        sourceSessionIds: partiallyVerifiedIds,
-      });
-    }
-    if (missingHandoffIds.length) {
-      risks.push({
-        kind: "metadata",
-        label: "Handoff snapshot 未保存",
-        detail: `${missingHandoffIds.length} 個 Session 沒有可追溯的 raw handoff snapshot。`,
-        sourceSessionIds: missingHandoffIds,
-      });
-    }
-    if (missingChangedFileIds.length) {
-      risks.push({
-        kind: "metadata",
-        label: "變更檔案 metadata 未提供",
-        detail: `${missingChangedFileIds.length} 個 Session 沒有 changed files metadata；請由 Agent 檢查工作樹後補回，這不代表工作沒有完成。`,
-        sourceSessionIds: missingChangedFileIds,
-      });
-    }
+    const risks = reportRiskFacts(sessions, (sessionId) => snapshotsBySession.has(sessionId)).map((fact) =>
+      reportRisk(fact, "zh-TW"),
+    );
 
     const decisions: ReportDecision[] = eventRows
       .filter((event) => event.type === "note" || event.type === "closing")
