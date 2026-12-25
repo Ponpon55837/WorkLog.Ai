@@ -1,4 +1,9 @@
-import { projectReportSummary, type ReportPresentation, type ReportSummary } from "@work-intelligence/core";
+import {
+  projectReportSummary,
+  reportMarkdownText,
+  type ReportPresentation,
+  type ReportSummary,
+} from "@work-intelligence/core";
 
 const labels = {
   "zh-TW": {
@@ -56,15 +61,6 @@ const labels = {
     },
   },
 };
-
-export function reportMarkdownText(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replace(/[\\`*_{}[\]()#+!|]/g, "\\$&")
-    .replace(/(^|\n)([-=~])/g, "$1\\$2");
-}
 
 export function reportPresentationMarkdown(
   summary: ReportSummary,

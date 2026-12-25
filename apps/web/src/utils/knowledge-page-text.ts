@@ -1,7 +1,7 @@
 type PageTextBlock =
   { kind: "paragraph"; text: string } | { kind: "list"; ordered: boolean; start: number; items: string[] };
 
-interface TextLine {
+export interface TextLine {
   text: string;
   bullet: boolean;
   number?: number;
@@ -72,7 +72,8 @@ function paragraphsOf(line: string): PageTextBlock[] {
     .map((text) => ({ kind: "paragraph", text }));
 }
 
-function parseLine(raw: string): TextLine {
+/** One stored line as the page reads it: its list marker, if it has one, and the text without it. */
+export function parseLine(raw: string): TextLine {
   const bullet = bulletPattern.exec(raw);
   if (bullet) return { text: bullet[1] ?? "", bullet: true };
   const numbered = numberedPattern.exec(raw);
