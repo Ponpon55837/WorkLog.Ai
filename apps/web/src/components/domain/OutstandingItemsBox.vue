@@ -623,6 +623,7 @@ section :deep(.ui-box-row) {
   }
 
   .outstanding-items__project {
+    flex: none;
     overflow: hidden;
     max-width: 45%;
     text-overflow: ellipsis;
