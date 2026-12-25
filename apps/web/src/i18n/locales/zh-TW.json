@@ -1093,7 +1093,9 @@
     "readerSource": "從哪次工作留下",
     "previousItem": "上一個未結項（K）",
     "nextItem": "下一個未結項（J）",
-    "readWholeSession": "讀整次工作：{title}"
+    "readWholeSession": "讀整次工作：{title}",
+    "leftOn": "{date}留下",
+    "notNeededShort": "不再需要"
   },
   "palette": {
     "language": "介面語言：{language}",
@@ -1814,7 +1816,9 @@
     "branch": "分支",
     "folder": "資料夾",
     "recordId": "編號",
-    "sectionTiming": "時間與執行"
+    "sectionTiming": "時間與執行",
+    "completedShort": "完成",
+    "ranBy": "執行"
   },
   "sessions": {
     "moreFilters": "更多篩選",

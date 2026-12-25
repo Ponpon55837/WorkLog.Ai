@@ -4,7 +4,8 @@ import { storeToRefs } from "pinia";
 import { PhCaretDown, PhCaretUp } from "@phosphor-icons/vue";
 import type { OutstandingItem, OutstandingItemStatus } from "@work-intelligence/core";
 import { useSourceSessionStore } from "../../stores/source-session";
-import { formatDate, formatReadableSummary, formatRelative } from "../../utils/format";
+import { useTodayStore } from "../../stores/today";
+import { formatDate, formatDayGroup, formatReadableSummary, localDate } from "../../utils/format";
 import { outstandingItemStatusVisual } from "../../utils/status";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiButton from "../ui/UiButton.vue";
@@ -29,6 +30,7 @@ const emit = defineEmits<{
 }>();
 
 const sourceStore = useSourceSessionStore();
+const { today } = storeToRefs(useTodayStore());
 const { session: source } = storeToRefs(sourceStore);
 
 const summary = computed(() => (source.value ? formatReadableSummary(source.value.summary).split("\n")[0] : ""));
@@ -54,7 +56,7 @@ watch(
           t("outstanding.markDoneAction")
         }}</UiButton>
         <UiButton :disabled="changing" @click="emit('update', 'not_needed')">{{
-          t("outstanding.markNotNeededAction")
+          t("outstanding.notNeededShort")
         }}</UiButton>
       </template>
       <UiButton v-else :disabled="changing" @click="emit('update', 'pending')">{{ t("outstanding.reopen") }}</UiButton>
@@ -82,7 +84,7 @@ watch(
       <p class="outstanding-reader__muted">
         {{ item.projectName }} ·
         <time :datetime="item.sourceSessionCompletedAt" :title="formatDate(item.sourceSessionCompletedAt)">{{
-          formatRelative(item.sourceSessionCompletedAt)
+          t("outstanding.leftOn", { date: formatDayGroup(item.sourceSessionCompletedAt, localDate(today)) })
         }}</time>
       </p>
       <h3 class="outstanding-reader__heading">{{ t("outstanding.readerSource") }}</h3>

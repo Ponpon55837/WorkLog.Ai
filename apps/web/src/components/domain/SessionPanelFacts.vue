@@ -29,7 +29,7 @@ const completedText = computed(() =>
         <dd>{{ detail.project.name }}</dd>
       </div>
       <div>
-        <dt>{{ t("common.completed") }}</dt>
+        <dt>{{ t("session.completedShort") }}</dt>
         <dd>
           <time :datetime="session.completedAt">{{ completedText }}</time>
         </dd>
@@ -39,7 +39,7 @@ const completedText = computed(() =>
         <dd>{{ formatDuration(session.startedAt, session.completedAt) }}</dd>
       </div>
       <div>
-        <dt>{{ t("common.agent") }}</dt>
+        <dt>{{ t("session.ranBy") }}</dt>
         <dd>{{ agentLabel || t("common.notReported") }}</dd>
       </div>
       <div v-if="session.gitBranch">

@@ -1093,7 +1093,9 @@
     "readerSource": "Left by this Session",
     "previousItem": "Previous open item (K)",
     "nextItem": "Next open item (J)",
-    "readWholeSession": "Read the whole session: {title}"
+    "readWholeSession": "Read the whole session: {title}",
+    "leftOn": "Left {date}",
+    "notNeededShort": "Not needed"
   },
   "palette": {
     "language": "Language: {language}",
@@ -1814,7 +1816,9 @@
     "branch": "Branch",
     "folder": "Folder",
     "recordId": "Record ID",
-    "sectionTiming": "Times and run"
+    "sectionTiming": "Times and run",
+    "completedShort": "Completed",
+    "ranBy": "Run by"
   },
   "sessions": {
     "moreFilters": "More filters",

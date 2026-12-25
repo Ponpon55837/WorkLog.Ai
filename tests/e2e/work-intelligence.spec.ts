@@ -2779,7 +2779,9 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(panel).toBeVisible();
 
     // The card holds the completion time; the other times wait in their section until asked for.
-    await expect(panel.getByTestId("session-facts").getByText(tt("common.completed"), { exact: true })).toBeVisible();
+    await expect(
+      panel.getByTestId("session-facts").getByText(tt("session.completedShort"), { exact: true }),
+    ).toBeVisible();
     await expect(panel.getByText(tt("session.started"), { exact: true })).toBeHidden();
     await panel.locator("summary", { hasText: tt("session.sectionTiming") }).click();
     await expect(panel.getByText(tt("session.started"), { exact: true })).toBeVisible();
