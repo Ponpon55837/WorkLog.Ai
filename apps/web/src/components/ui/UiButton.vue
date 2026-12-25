@@ -40,6 +40,17 @@ const classes = computed(() => [
   },
 ]);
 const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props.disabledReason : undefined));
+
+/**
+ * A loading button keeps the focus, which `disabled` would drop, so its presses are refused here. Not as a capture
+ * listener: this one merges with the caller's `@click` and runs first, while Vue skips a second listener's event
+ * when the clock has not moved since it was attached.
+ */
+function refuseWhileLoading(event: MouseEvent): void {
+  if (!props.loading) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}
 </script>
 
 <template>
@@ -54,10 +65,12 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
     v-else
     :type="type"
     :class="classes"
-    :disabled="disabled || loading"
+    :disabled="disabled && !loading"
+    :aria-disabled="loading || undefined"
     :aria-busy="loading || undefined"
     :aria-description="tooltip"
     :title="tooltip ?? (iconOnly ? label : undefined)"
+    @click="refuseWhileLoading"
   >
     <UiSpinner v-if="loading" :size="14" />
     <component :is="icon" v-else-if="icon" v-bind="iconProps" aria-hidden="true" />
@@ -103,7 +116,8 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
   text-decoration: none;
 }
 
-.ui-button:disabled {
+.ui-button:disabled,
+.ui-button[aria-disabled="true"] {
   cursor: not-allowed;
 }
 
