@@ -151,6 +151,9 @@ export const READ_PATHS_COVERAGE = {
     gap: 'the values the baseline passes (;from="2025-10-01",to="2026-09-30") are not literals in the case "getActivity", the fixture decides them',
   },
   "getHotspots (files)": { case: "hotspots (all time)" },
+  "getHotspotSessions (busiest file, second page)": {
+    gap: "no endpoint case pages one hotspot's Sessions; tests/storage/hotspot-sessions.test.ts holds the pages against the facts",
+  },
   "getHotspots (directories, month)": {
     gap: 'the values the baseline passes (;from="2026-03-01",groupBy="directory",limit=20,to="2026-03-31") are not literals in the case "hotspots (directory)", the fixture decides them',
   },

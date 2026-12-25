@@ -795,6 +795,18 @@ export const hotspotQuerySchema = z
   })
   .strict()
   .superRefine(checkCalendarRange(CALENDAR_RANGE_RULES.open));
+export const hotspotSessionsQuerySchema = z
+  .object({
+    projectId: z.string().trim().min(1).max(200),
+    // Not trimmed: a space can be part of a file name.
+    path: z.string().min(1).max(1_000),
+    cursor: cursorSchema.optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+    ...recallDateRangeFields,
+    timeZone: timeZoneSchema.optional(),
+  })
+  .strict()
+  .superRefine(checkCalendarRange(CALENDAR_RANGE_RULES.open));
 const listPageSizeSchema = z.union([z.literal(0), z.number().int().min(1).max(100)]);
 
 const voidedFilterSchema = z.enum(["exclude", "include", "only"]);

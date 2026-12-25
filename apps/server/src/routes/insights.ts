@@ -3,6 +3,7 @@ import {
   graphPathQuerySchema,
   graphQuerySchema,
   hotspotQuerySchema,
+  hotspotSessionsQuerySchema,
   searchQuerySchema,
   timelineQuerySchema,
 } from "@work-intelligence/schema";
@@ -92,6 +93,24 @@ export const insightRoutes: Route[] = [
         timeZone: textParam(url, "timeZone"),
       }),
       ({ store }, data) => store.getHotspots(data),
+    ),
+  },
+  {
+    method: "GET",
+    pattern: "/api/insights/hotspots/sessions",
+    handler: validatedRoute(
+      hotspotSessionsQuerySchema,
+      "Invalid hotspot Sessions query.",
+      ({ url }) => ({
+        projectId: textParam(url, "projectId"),
+        path: url.searchParams.get("path") ?? "",
+        cursor: url.searchParams.get("cursor") || undefined,
+        limit: numberParam(url, "limit"),
+        from: url.searchParams.get("from") || undefined,
+        to: url.searchParams.get("to") || undefined,
+        timeZone: textParam(url, "timeZone"),
+      }),
+      ({ store }, data) => store.getHotspotSessions(data),
     ),
   },
   {
