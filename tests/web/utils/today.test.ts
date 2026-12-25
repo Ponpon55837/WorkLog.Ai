@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkSessionRecord } from "../../../packages/core/src/index.js";
-import { completedToday, weekDates, weekTotal } from "../../../apps/web/src/utils/today.js";
+import { completedToday, weekDates, weekRange, weekTotal } from "../../../apps/web/src/utils/today.js";
 import { localDate, toDateInputValue } from "../../../apps/web/src/utils/format.js";
 
 const days = (dates: Date[]) => dates.map((date) => toDateInputValue(date));
@@ -26,13 +26,10 @@ describe("today's week", () => {
     expect(days(weekDates(localDate("2026-12-25"), 1))[0]).toBe("2026-12-14");
   });
 
-  it("adds up only this week's days", () => {
-    const activity = [
-      { date: "2026-12-20", sessions: 50 },
-      { date: "2026-12-21", sessions: 2 },
-      { date: "2026-12-25", sessions: 3 },
-    ];
-    expect(weekTotal(activity, localDate("2026-12-25"))).toBe(5);
+  it("counts the week's finished Sessions, without the ones still in progress", () => {
+    expect(weekRange(localDate("2026-12-25"))).toEqual({ from: "2026-12-21", to: "2026-12-27" });
+    expect(weekTotal([{ sessions: 2 }, { sessions: 3, inProgress: 2 }])).toBe(3);
+    expect(weekTotal([])).toBe(0);
   });
 });
 

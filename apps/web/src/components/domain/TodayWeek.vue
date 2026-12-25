@@ -7,7 +7,7 @@ import { formatCalendar, localDate, toDateInputValue, weekdayLabel } from "../..
 import { weekDates } from "../../utils/today";
 import { t } from "../../i18n";
 
-/** One Monday-to-Sunday week of finished Sessions, from the activity read; the page says what a day does. */
+/** One Monday-to-Sunday week of recorded Sessions, from the activity read; the page says what a day does. */
 const props = defineProps<{
   days: readonly ActivityDay[];
   today: string;

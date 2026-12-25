@@ -86,6 +86,21 @@ afterEach(() => {
 });
 
 describe("start records in reports", () => {
+  it("leaves the timeline's week, without the work in progress, at the weekly report's number", () => {
+    const { store, finalize, report, advance } = setup();
+    advance("2031-03-12T09:00:00.000Z");
+    finalize("done", { status: "passed" });
+    finalize("unchecked", undefined);
+    finalize("open", { status: "in_progress" });
+    const week = report("week", "2031-03-12");
+    const timeline = store.getTimeline({ from: "2031-03-10", to: "2031-03-16", limit: 1 });
+    if (timeline.outcome !== "timeline") throw new Error("Expected timeline");
+    expect(week.totals.sessions).toBe(2);
+    const { days } = timeline.totals!;
+    expect(sum(days.map((day) => day.sessions - (day.inProgress ?? 0)))).toBe(week.totals.sessions);
+    expect(sum(days.map((day) => day.sessions))).toBe(week.totals.sessions + 1);
+  });
+
   it("counts only the finished Session and lists the start record separately", () => {
     const { finalize, report, request, advance } = setup();
     const done = finalize("done", { status: "passed" });
