@@ -138,15 +138,11 @@ const view = computed<ListView>({
   },
 });
 const searchShown = computed(() => searchOpen.value || knowledgeQuery.value !== "");
-const hasFilters = computed(() =>
-  Boolean(
-    knowledgeQuery.value ||
-    knowledgeKind.value ||
-    knowledgeProjectId.value ||
-    knowledgeConvention.value ||
-    view.value !== "active",
-  ),
+/** What this column narrows itself; the project is chosen above it and shows there. */
+const narrowed = computed(() =>
+  Boolean(knowledgeQuery.value || knowledgeKind.value || knowledgeConvention.value || view.value !== "active"),
 );
+const hasFilters = computed(() => narrowed.value || Boolean(knowledgeProjectId.value));
 /** The counts cover project and status; they would mislead beside the two narrower views. */
 const countsShown = computed(() =>
   view.value === "active" || view.value === "archived" ? kindCounts.value : undefined,
@@ -312,7 +308,7 @@ onBeforeUnmount(() => {
           @click="toggleSearch"
         />
         <UiIconButton
-          v-if="hasFilters"
+          v-if="narrowed"
           class="entries__tool"
           :icon="PhX"
           :label="t('common.clearFilters')"

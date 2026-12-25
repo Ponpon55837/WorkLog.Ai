@@ -304,11 +304,15 @@ test.describe("Knowledge design", () => {
     const row = page.getByTestId("knowledge-row");
     await expect(row).toHaveCount(1);
     await expect(box).toHaveCount(0);
+    // A chosen project alone is not a filter of this column.
+    const clear = page.getByRole("button", { name: tt("common.clearFilters"), exact: true });
+    await expect(clear).toHaveCount(0);
 
     await icon.click();
     await expect(box).toBeFocused();
     await box.fill("nothing matches this");
     await expect(row).toHaveCount(0);
+    await expect(clear.first()).toBeVisible();
     await icon.click();
     await expect(box).toHaveCount(0);
     await expect(row).toHaveCount(1);
