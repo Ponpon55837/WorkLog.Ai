@@ -160,7 +160,7 @@ describe("B10: one action is one request", () => {
   });
 });
 
-describe("B8 (Web): the server's change event starts the pages over", () => {
+describe("B8 (Web): the server's change event reads the loaded pages again", () => {
   it("after the event the accumulated timeline equals a fresh read", async () => {
     const a = session("a", "2031-03-10T00:00:00.000Z");
     const m = session("m", "2031-03-12T00:00:00.000Z");
@@ -174,7 +174,9 @@ describe("B8 (Web): the server's change event starts the pages over", () => {
     const linkNA = { sessionId: "n", relatedSessionId: "a", relation: "related" };
     pages({ first: page([n], "d2"), d2: page([m], "d3"), d3: page([a], undefined, [linkNA]) });
     await invalidateActiveQueries();
-    await vi.waitFor(() => expect(store.timeline?.sessions.map((entry) => entry.id)).toEqual(["n"]));
+    // Design change: the one later page that was loaded is read again, so the list does not fall back to page one.
+    await vi.waitFor(() => expect(store.timeline?.sessions.map((entry) => entry.id)).toEqual(["n", "m"]));
+    expect(cursorsSent().slice(-2)).toEqual([null, "d2"]);
     while (store.timelineHasMore) await store.loadMoreTimeline();
     expect(cursorsSent().slice(-3)).toEqual([null, "d2", "d3"]);
     expect(store.timeline?.sessions.map((entry) => entry.id)).toEqual(["n", "m", "a"]);
