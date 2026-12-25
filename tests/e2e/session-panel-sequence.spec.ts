@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { goToPage } from "./helpers/nav.js";
 import { filterSelect } from "./helpers/filter-select.js";
 import { textIn } from "./helpers/i18n.js";
 
@@ -57,10 +58,8 @@ function panelHeading(page: Page, title: string) {
 }
 
 async function openReports(page: Page): Promise<void> {
-  // Below 640px the sidebar is a drawer behind the header's menu button.
-  const menu = page.getByRole("button", { name: textIn("zh-TW", "layout.openMainMenu") });
-  if (await menu.isVisible()) await menu.click();
-  await page.getByRole("link", { name: textIn("zh-TW", "nav.workReports") }).click();
+  // A narrow window holds Reports in the "More" menu of the bottom bar.
+  await goToPage(page, "zh-TW", "reports");
   // The Sessions page has a project filter of its own; wait until the report page holds the one to open.
   await expect(page.getByTestId("page-view")).toHaveAttribute("data-page", "reports");
 }
@@ -180,7 +179,7 @@ test("Back to the address of a Session deleted since puts the address back on th
     .click();
   await expect(page).toHaveURL(new RegExp(`[?&]session=${gone}(?:&|$)`));
   // In-app navigation adds a history entry; there the palette opens the other Session. The sidebar link is clicked
-  // through the DOM because on a phone the open panel covers the menu button.
+  // through the DOM because on a phone the open panel covers the navigation.
   await page.locator('nav a[href="/dashboard"]').first().dispatchEvent("click");
   await expect(page).not.toHaveURL(/[?&]session=/);
   await page.getByRole("button", { name: textIn("zh-TW", "layout.searchSessionsKnowledgeOrJump") }).click();

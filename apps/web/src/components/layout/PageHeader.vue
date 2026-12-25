@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, inject } from "vue";
 import { useRoute } from "vue-router";
+import { PhMagnifyingGlass } from "@phosphor-icons/vue";
+import UiIconButton from "../ui/UiIconButton.vue";
+import { openSearchKey } from "./navigation";
 import { t } from "../../i18n";
 
 const props = defineProps<{ title?: string; description?: string }>();
 const route = useRoute();
+const openSearch = inject(openSearchKey, null);
 const resolvedTitle = computed(() => props.title ?? (route.meta.title ? t(route.meta.title) : ""));
 </script>
 
@@ -15,6 +19,9 @@ const resolvedTitle = computed(() => props.title ?? (route.meta.title ? t(route.
       <p v-if="description || $slots.description" class="page-header__description" :title="description">
         <slot name="description">{{ description }}</slot>
       </p>
+    </div>
+    <div v-if="openSearch" class="page-header__search">
+      <UiIconButton :icon="PhMagnifyingGlass" :label="t('layout.searchSessionsKnowledgeOrJump')" @click="openSearch" />
     </div>
     <div v-if="$slots.actions" class="page-header__actions"><slot name="actions" /></div>
   </header>
@@ -65,6 +72,32 @@ const resolvedTitle = computed(() => props.title ?? (route.meta.title ? t(route.
   max-width: 100%;
   align-items: center;
   gap: var(--space-2);
+}
+
+.page-header__search {
+  display: none;
+}
+
+/* Below the width where the navigation becomes a bottom bar, search sits at the top of the page. */
+@media (max-width: 767px) {
+  .page-header {
+    position: relative;
+  }
+
+  .page-header__search {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: block;
+  }
+
+  .page-header h1 {
+    padding-right: var(--space-8);
+  }
+
+  .page-header__actions {
+    flex: 1 1 100%;
+  }
 }
 
 /*
