@@ -124,6 +124,15 @@ describe("t()", () => {
     expect(t("dashboard.activityTotal", { count: 3 })).toBe("3 Sessions completed in the past 53 weeks");
   });
 
+  it("counts each number of an English message on its own", () => {
+    locale.value = "en-US";
+    expect(t("manage.backupCount", { count: 1, size: "2.0 MB" })).toBe("1 backup · 2.0 MB in total");
+    expect(t("manage.agentsItemsToHandle", { count: 1 })).toBe("1 item needs attention.");
+    expect(t("reports.sessionsEvents", { sessionCount: 1, eventCount: 1 })).toBe("1 work item · 1 event");
+    expect(t("reports.sessionsEvents", { sessionCount: 2, eventCount: 1 })).toBe("2 work items · 1 event");
+    expect(t("knowledge.trustContradicted", { confirmed: 2, contradicted: 1 })).toContain("2 times and wrong 1 time.");
+  });
+
   it("gives words with two meanings their own keys", () => {
     locale.value = "en-US";
     expect(t("reports.unit.weeks")).toBe("weeks");

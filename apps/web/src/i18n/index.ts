@@ -128,11 +128,16 @@ function pluralForm(text: string, params: MessageParams): string {
 
 /**
  * Translates a message key and fills `{name}` placeholders. A message written as "one|other" picks its form from
- * the first number placeholder (Chinese messages have a single form).
+ * the first number placeholder (Chinese messages have a single form). Where a word follows another number,
+ * `{name:one|other}` picks it from that one.
  */
 export function t(key: MessageKey, params?: MessageParams): string {
   let text = catalogs[locale.value]?.[key] ?? fallbackCatalog[key] ?? key;
   if (!params) return text;
+  // Before the whole-message forms are split: these hold a bar of their own.
+  text = text.replace(/\{(\w+):([^|{}]*)\|([^{}]*)\}/g, (_match, name: string, one: string, other: string) =>
+    Number(params[name]) === 1 ? one : other,
+  );
   if (text.includes("|")) text = pluralForm(text, params);
   return text.replace(/\{(\w+)\}/g, (match, name: string) => (name in params ? String(params[name] ?? "") : match));
 }
