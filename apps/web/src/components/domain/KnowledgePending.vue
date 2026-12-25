@@ -1,0 +1,867 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, useTemplateRef, watch } from "vue";
+import { RouterLink } from "vue-router";
+import { storeToRefs } from "pinia";
+import {
+  PhArrowCounterClockwise,
+  PhCaretRight,
+  PhCheck,
+  PhDotsThreeVertical,
+  PhListChecks,
+  PhPencilSimple,
+  PhRobot,
+  PhSealQuestion,
+  PhWarning,
+  PhX,
+  PhBookOpen,
+} from "@phosphor-icons/vue";
+import {
+  KNOWLEDGE_CONVENTION_LIMIT,
+  type AgentReviewedKnowledge,
+  type KnowledgeCandidate,
+  type ProjectRecord,
+  type SessionDecisionRecord,
+} from "@work-intelligence/core";
+import Workbench from "../layout/Workbench.vue";
+import UiActionMenu from "../ui/UiActionMenu.vue";
+import UiBoxRow from "../ui/UiBoxRow.vue";
+import UiButton from "../ui/UiButton.vue";
+import UiCheckbox from "../ui/UiCheckbox.vue";
+import UiEmptyState from "../ui/UiEmptyState.vue";
+import UiFlash from "../ui/UiFlash.vue";
+import UiIconButton from "../ui/UiIconButton.vue";
+import UiSelectionBar from "../ui/UiSelectionBar.vue";
+import UiSkeleton from "../ui/UiSkeleton.vue";
+import AgentReviewFilter from "./AgentReviewFilter.vue";
+import AgentReviewRequestBox from "./AgentReviewRequestBox.vue";
+import AgentReviewVerdict from "./AgentReviewVerdict.vue";
+import KnowledgeCandidateRequests from "./KnowledgeCandidateRequests.vue";
+import KnowledgeReader from "./KnowledgeReader.vue";
+import PendingCandidate from "./PendingCandidate.vue";
+import PendingDecision from "./PendingDecision.vue";
+import ReaderFrame from "./ReaderFrame.vue";
+import StatusLabel from "./StatusLabel.vue";
+import { useActiveRequestWatch } from "../../composables/useActiveRequestWatch";
+import { useAgentReviewActions } from "../../composables/useAgentReviewActions";
+import { useDecisionReview } from "../../composables/useDecisionReview";
+import { useKnowledgeActions } from "../../composables/useKnowledge";
+import { useKnowledgeCandidates } from "../../composables/useKnowledgeCandidates";
+import { useKnowledgeRecordAction } from "../../composables/useKnowledgeRecordAction";
+import {
+  ASK_CANDIDATES_KEY,
+  ASK_REVIEW_KEY,
+  decisionKey,
+  usePendingEntries,
+  type PendingEntry,
+  type PendingSection,
+} from "../../composables/usePendingEntries";
+import { useRowSelection } from "../../composables/useRowSelection";
+import { useSelectedRecord } from "../../composables/useSelectedRecord";
+import { useToast } from "../../composables/useToast";
+import { useAgentReviewStore } from "../../stores/agent-review";
+import { useKnowledgeStore } from "../../stores/knowledge";
+import { useSessionDecisionsStore } from "../../stores/session-decisions";
+import { useSessionsStore } from "../../stores/sessions";
+import { formatDate, formatRelative, graphNodeLabel } from "../../utils/format";
+import { agentVerdictVisual, knowledgeKindVisual } from "../../utils/status";
+import { t } from "../../i18n";
+
+const props = defineProps<{
+  projects: readonly ProjectRecord[];
+  projectRoot?: string;
+  /** The decision the address names (`?decision=`). */
+  highlightId?: string;
+  /** The older candidates address lists the candidates first. */
+  candidatesFirst?: boolean;
+}>();
+const projectId = defineModel<string>("projectId", { required: true });
+
+const decisionStore = useSessionDecisionsStore();
+const { decisions, decisionsError } = storeToRefs(decisionStore);
+const knowledgeStore = useKnowledgeStore();
+const {
+  candidatesLoaded,
+  candidatesHasMore,
+  candidatesLoadingMore,
+  candidatesMoreError,
+  candidatesCheckedNothing,
+  candidateBacklog,
+  staleKnowledgeTotal,
+  staleKnowledgeError,
+  conventionCounts,
+} = storeToRefs(knowledgeStore);
+const agentReviewStore = useAgentReviewStore();
+const {
+  filter,
+  openRequests,
+  reviewedCandidatesLoaded,
+  reviewedCandidatesError,
+  reviewedCandidatesHasMore,
+  reviewedCandidatesLoadingMore,
+  reviewedCandidatesMoreError,
+  reviewedCandidatesCheckedNothing,
+  reviewedKnowledgeError,
+  reviewedKnowledgeHasMore,
+  reviewedKnowledgeLoadingMore,
+  reviewedKnowledgeMoreError,
+  reviewedKnowledgeCheckedNothing,
+} = storeToRefs(agentReviewStore);
+const {
+  openCandidateRequests,
+  candidatesError,
+  refreshCandidates,
+  wasStoppedByUser,
+  acceptCandidate,
+  rejectCandidate,
+  openCandidateEditor,
+} = useKnowledgeCandidates();
+const { agentView, settled, sections, entries, keys, heading } = usePendingEntries({
+  candidatesFirst: () => Boolean(props.candidatesFirst),
+});
+const { overturn } = useAgentReviewActions();
+const { isReviewing, review, reviewMany } = useDecisionReview();
+const { openAgentDecisionEditor } = useKnowledgeActions();
+const onKnowledgeAction = useKnowledgeRecordAction();
+const sessionsStore = useSessionsStore();
+const { showToast } = useToast();
+const { selectedIds, allSelected, clearSelection, selectItem, dropFromSelection } = useRowSelection(() =>
+  agentView.value ? [] : decisions.value.map((decision) => decision.id),
+);
+// A finished request leaves the open list, so a missing request means the Agent submitted its candidates, unless the user stopped it here.
+useActiveRequestWatch({
+  requests: () => openCandidateRequests.value,
+  check: () => refreshCandidates(props.projectRoot),
+  scope: () => props.projectRoot ?? "",
+  onSettled: (request, status) => {
+    const project = request.projectName;
+    if (status === "failed") {
+      showToast(
+        project
+          ? t("knowledge.knowledgeCandidateSynthesisForDid", { project })
+          : t("knowledge.knowledgeCandidateSynthesisDidNot"),
+        "danger",
+      );
+    } else if (!status && !wasStoppedByUser(request.id)) {
+      showToast(
+        project
+          ? t("knowledge.theAgentSubmittedKnowledgeCandidatesForPleaseReview", { project })
+          : t("knowledge.theAgentSubmittedKnowledgeCandidates"),
+        "success",
+      );
+    }
+  },
+});
+
+const chosen = ref("");
+const { list, shownId, index, hasPrevious, hasNext, wide, choose, step, back } = useSelectedRecord({
+  chosenId: chosen,
+  ids: () => keys.value,
+  scope: [projectId, filter, toRef(() => props.candidatesFirst)],
+  rowAttribute: "data-pending-key",
+  dropMissing: true,
+});
+
+const frame = useTemplateRef<InstanceType<typeof ReaderFrame>>("frame");
+const batch = ref(false);
+const batchBusy = ref(false);
+const revealedId = ref("");
+
+const shown = computed(() => entries.value.find((entry) => entry.key === shownId.value));
+const position = computed(() => (shown.value ? index.value + 1 : 0));
+const selecting = computed(() => batch.value && !agentView.value && decisions.value.length > 0);
+const selectionBusy = computed(() => batchBusy.value || selectedIds.value.some(isReviewing));
+const moreItems = computed(() => [
+  { value: "promote" as const, label: t("knowledge.turnIntoKnowledge"), icon: PhBookOpen },
+]);
+const waitingCandidateRequests = computed(() => openCandidateRequests.value.length);
+const backlogTotal = computed(() =>
+  candidateBacklog.value.reduce((total, entry) => total + entry.highValueSessions, 0),
+);
+/** The project and time beside the record; a Knowledge record brings its own. */
+const facts = computed(() => {
+  const entry = shown.value;
+  if (entry?.kind === "decision") {
+    return { project: projectName(entry.decision.projectId), at: entry.decision.sessionCompletedAt };
+  }
+  if (entry?.kind === "candidate") {
+    return { project: entry.candidate.projectName, at: entry.candidate.createdAt };
+  }
+  return undefined;
+});
+
+/** Choosing a project inside the request panel keeps that panel, even when it is only the default one. */
+function chooseReviewProject(value: string): void {
+  chosen.value = ASK_REVIEW_KEY;
+  projectId.value = value;
+}
+
+function projectName(id: string | undefined): string {
+  return props.projects.find((project) => project.id === id)?.name ?? t("knowledge.trackedProjectFallback");
+}
+
+function rootFor(id: string | undefined): string | undefined {
+  return props.projectRoot ?? props.projects.find((project) => project.id === id)?.rootPath;
+}
+
+function listedCount(section: PendingSection): number {
+  return section.id === "stale" ? staleKnowledgeTotal.value : section.entries.length;
+}
+
+function sectionTestid(id: PendingSection["id"]): string {
+  if (id === "decisions") return "agent-decision-review";
+  if (id === "candidates") return "knowledge-candidates";
+  return id === "stale" ? "knowledge-stale" : "agent-knowledge-review";
+}
+
+function rowTestid(entry: PendingEntry): string {
+  if (entry.kind === "decision") return "agent-decision-item";
+  if (entry.kind === "candidate") return "knowledge-candidate-row";
+  return entry.kind === "stale" ? "knowledge-stale-row" : "agent-knowledge-item";
+}
+
+function rowTitle(entry: PendingEntry): string {
+  if (entry.kind === "decision") return entry.decision.text;
+  if (entry.kind === "candidate") return entry.candidate.title;
+  return entry.kind === "stale" ? entry.item.title : entry.record.knowledge.title;
+}
+
+function rowMeta(entry: PendingEntry): string {
+  if (entry.kind === "decision") {
+    const { decision } = entry;
+    const what = agentView.value ? decision.reviewReason : t("knowledge.agentAutonomousDecisions");
+    return [projectName(decision.projectId), what].filter(Boolean).join(" · ");
+  }
+  if (entry.kind === "candidate") {
+    const { candidate } = entry;
+    const what = agentView.value ? candidate.reviewReason : candidate.rationale;
+    return [candidate.projectName, what].filter(Boolean).join(" · ");
+  }
+  if (entry.kind === "stale") {
+    return [entry.item.projectName, entry.item.possiblyStale?.sessionTitle].filter(Boolean).join(" · ");
+  }
+  return [entry.record.knowledge.projectName, entry.record.reason].filter(Boolean).join(" · ");
+}
+
+function rowIcon(entry: PendingEntry) {
+  if (entry.kind === "decision") return PhSealQuestion;
+  if (entry.kind === "candidate") return knowledgeKindVisual[entry.candidate.kind].icon;
+  return entry.kind === "stale" ? PhWarning : PhRobot;
+}
+
+function rowVerdict(entry: PendingEntry) {
+  if (!agentView.value) return undefined;
+  if (entry.kind === "reviewed") return agentVerdictVisual[entry.record.verdict];
+  if (entry.kind === "candidate") {
+    return agentVerdictVisual[entry.candidate.status === "accepted" ? "accepted" : "rejected"];
+  }
+  if (entry.kind !== "decision") return undefined;
+  const status = entry.decision.reviewStatus;
+  return agentVerdictVisual[status === "pending" ? "confirmed" : status];
+}
+
+function rowTime(entry: PendingEntry): string | undefined {
+  if (entry.kind === "decision") return entry.decision.sessionCompletedAt;
+  if (entry.kind === "candidate") return entry.candidate.createdAt;
+  return entry.kind === "stale" ? entry.item.possiblyStale?.completedAt : entry.record.reviewedAt;
+}
+
+function openSource(sessionId: string): void {
+  void sessionsStore.openSessionDetail(sessionId, { failureMessage: t("knowledge.decisionSourceLoadFailed") });
+}
+
+/** The record after the shown one, read before an answer takes the shown one out of the list. */
+function followingKey(): string | undefined {
+  return entries.value[index.value + 1]?.key;
+}
+
+/** Opens the next record with focus on its main action, or leaves focus on the list when none is left. */
+async function advance(next: string | undefined): Promise<void> {
+  if (next && keys.value.includes(next)) choose(next);
+  else chosen.value = "";
+  await nextTick();
+  if (shown.value) {
+    frame.value?.focusPrimary();
+  } else {
+    list.value?.focus();
+  }
+}
+
+function isListedPending(id: string): boolean {
+  return !agentView.value && decisions.value.some((decision) => decision.id === id);
+}
+
+async function reviewOne(decision: SessionDecisionRecord, verdict: "confirmed" | "rejected"): Promise<void> {
+  const next = followingKey();
+  if (await review(decision, verdict, rootFor(decision.projectId), isListedPending)) {
+    dropFromSelection([decision.id]);
+    await advance(next);
+  }
+}
+
+async function reviewSelected(verdict: "confirmed" | "rejected"): Promise<void> {
+  if (selectionBusy.value || selectedIds.value.length === 0) return;
+  const targets = decisions.value.filter((decision) => selectedIds.value.includes(decision.id));
+  const anchor = decisions.value.findIndex((decision) => decision.id === targets[0]?.id);
+  const after = decisions.value.slice(anchor).map((decision) => decision.id);
+  batchBusy.value = true;
+  try {
+    const done = new Set(
+      await reviewMany(targets, verdict, (id) => isListedPending(id) && selectedIds.value.includes(id)),
+    );
+    dropFromSelection([...done]);
+    const next = after.find((id) => !done.has(id));
+    if (next) {
+      await advance(decisionKey(next));
+    } else {
+      chosen.value = "";
+      await nextTick();
+      list.value?.focus();
+    }
+  } finally {
+    batchBusy.value = false;
+  }
+}
+
+function promote(decision: SessionDecisionRecord): void {
+  const project = props.projects.find((entry) => entry.id === decision.projectId);
+  if (!project) {
+    showToast(t("knowledge.couldNotFindTheTracked"), "danger");
+    return;
+  }
+  openAgentDecisionEditor(decision, project);
+}
+
+async function accept(candidate: KnowledgeCandidate): Promise<void> {
+  const next = followingKey();
+  if (await acceptCandidate(candidate, props.projectRoot)) await advance(next);
+}
+
+async function reject(candidate: KnowledgeCandidate): Promise<void> {
+  const next = followingKey();
+  if (await rejectCandidate(candidate, props.projectRoot)) await advance(next);
+}
+
+function overturnKnowledge(record: AgentReviewedKnowledge): void {
+  void overturn(
+    "knowledge",
+    record.knowledge.id,
+    rootFor(record.knowledge.projectId),
+    { requestId: record.requestId, knowledgeRevision: record.knowledgeRevision },
+    record.verdict,
+  );
+}
+
+function loadMore(section: PendingSection["id"]): void {
+  if (section === "knowledge") void agentReviewStore.loadMoreReviewedKnowledge();
+  else if (agentView.value) void agentReviewStore.loadMoreReviewedCandidates();
+  else void knowledgeStore.loadMoreCandidates();
+}
+
+function more(section: PendingSection["id"]) {
+  if (section === "knowledge") {
+    return {
+      has: reviewedKnowledgeHasMore.value,
+      loading: reviewedKnowledgeLoadingMore.value,
+      error: reviewedKnowledgeMoreError.value,
+      checkedNothing: reviewedKnowledgeCheckedNothing.value,
+      label: t("knowledge.loadMoreReviewedKnowledge"),
+      testid: "agent-knowledge",
+    };
+  }
+  if (section !== "candidates") return undefined;
+  return {
+    has: agentView.value ? reviewedCandidatesHasMore.value : candidatesHasMore.value,
+    loading: agentView.value ? reviewedCandidatesLoadingMore.value : candidatesLoadingMore.value,
+    error: agentView.value ? reviewedCandidatesMoreError.value : candidatesMoreError.value,
+    checkedNothing: agentView.value ? reviewedCandidatesCheckedNothing.value : candidatesCheckedNothing.value,
+    label: t("knowledge.loadMoreCandidates"),
+    testid: "knowledge-candidates",
+  };
+}
+
+function sectionError(section: PendingSection["id"]): string {
+  if (section === "decisions") return decisionsError.value;
+  if (section === "stale") return staleKnowledgeError.value;
+  if (section === "knowledge") return reviewedKnowledgeError.value;
+  return agentView.value ? reviewedCandidatesError.value : candidatesError.value;
+}
+
+function emptyText(section: PendingSection["id"]): string {
+  if (section === "decisions") {
+    return agentView.value ? t("knowledge.noAgentProcessedDecisions") : t("knowledge.noDecisionsToConfirm");
+  }
+  if (section === "knowledge") return t("knowledge.noAgentProcessedKnowledge");
+  return agentView.value ? t("knowledge.noAgentProcessedCandidates") : t("knowledge.noCandidatesToReviewPress");
+}
+
+function isLoaded(section: PendingSection["id"]): boolean {
+  if (section !== "candidates") return settled.value;
+  return agentView.value ? reviewedCandidatesLoaded.value : candidatesLoaded.value;
+}
+
+watch([filter, () => props.projectRoot], () => {
+  // A request panel stays open while its own project select changes what is listed.
+  if (chosen.value !== ASK_REVIEW_KEY) chosen.value = "";
+  batch.value = false;
+  clearSelection();
+});
+// A record answered or removed elsewhere leaves the list, and the reader goes back to the first one.
+watch(keys, (listed) => {
+  if (settled.value && chosen.value && !listed.includes(chosen.value)) chosen.value = "";
+});
+watch(
+  decisions,
+  (items) => {
+    const listed = new Set(items.map((decision) => decision.id));
+    selectedIds.value = selectedIds.value.filter((id) => listed.has(id));
+  },
+  { flush: "pre" },
+);
+watch(
+  [() => props.highlightId, keys],
+  async () => {
+    const id = props.highlightId;
+    if (!id || revealedId.value === id || !keys.value.includes(decisionKey(id))) return;
+    revealedId.value = id;
+    choose(decisionKey(id));
+    await nextTick();
+    const row = list.value?.querySelector<HTMLElement>(`[data-decision-id="${CSS.escape(id)}"] button`);
+    row?.scrollIntoView({ block: "center" });
+    row?.focus({ preventScroll: true });
+  },
+  { immediate: true },
+);
+watch([projectId, agentView], ([scope, reviewed]) => knowledgeStore.setStaleKnowledgeActive(!reviewed, scope), {
+  immediate: true,
+});
+watch(
+  () => (shown.value?.kind === "stale" ? shown.value.item : undefined),
+  (item) => {
+    const root = item && rootFor(item.projectId);
+    if (item && root) void knowledgeStore.loadKnowledgeHistory(item.id, root);
+    else knowledgeStore.closeKnowledgeHistory();
+  },
+);
+
+onMounted(() => knowledgeStore.setConventionsActive(true));
+onBeforeUnmount(() => {
+  knowledgeStore.setStaleKnowledgeActive(false);
+  knowledgeStore.setConventionsActive(false);
+  knowledgeStore.closeKnowledgeHistory();
+});
+</script>
+
+<template>
+  <Workbench :reading="Boolean(chosen)" :reader-label="t('knowledge.pendingContent')">
+    <template #head>
+      <slot name="head" />
+      <div class="pending__tools">
+        <AgentReviewFilter v-model="filter" />
+        <UiIconButton
+          v-if="!agentView && decisions.length > 0"
+          :icon="PhListChecks"
+          :label="t('knowledge.batchSelect')"
+          :aria-pressed="batch"
+          @click="((batch = !batch), clearSelection())"
+        />
+      </div>
+      <UiSelectionBar
+        v-if="selecting"
+        v-model="allSelected"
+        :label="t('knowledge.selectAllDecisionsInList')"
+        :select-text="t('knowledge.selectList')"
+        :group-label="t('knowledge.decisionBulkActions')"
+        :summary="t('knowledge.decisionsSelected', { count: selectedIds.length })"
+        :count="selectedIds.length"
+        :indeterminate="selectedIds.length > 0 && !allSelected"
+        :disabled="selectionBusy"
+        toolbar-testid="decision-batch-toolbar"
+        summary-testid="decision-selection-summary"
+      >
+        <UiButton variant="link" size="sm" :disabled="selectionBusy" @click="clearSelection">{{
+          t("knowledge.clearSelection")
+        }}</UiButton>
+        <UiButton size="sm" variant="primary" :disabled="selectionBusy" @click="reviewSelected('confirmed')">{{
+          t("knowledge.confirmSelected")
+        }}</UiButton>
+        <UiButton size="sm" :disabled="selectionBusy" @click="reviewSelected('rejected')">{{
+          t("knowledge.rejectSelected")
+        }}</UiButton>
+      </UiSelectionBar>
+    </template>
+
+    <div
+      id="knowledge-panel-decisions"
+      ref="list"
+      class="pending"
+      role="tabpanel"
+      aria-labelledby="knowledge-tab-decisions"
+      tabindex="-1"
+      data-testid="knowledge-pending"
+    >
+      <template v-for="section in sections" :key="section.id">
+        <section
+          v-if="section.id !== 'stale' || section.entries.length > 0 || sectionError(section.id)"
+          :data-testid="sectionTestid(section.id)"
+        >
+          <h2 class="pending__group">
+            {{ heading(section.id) }}
+            <span v-if="listedCount(section) > 0" class="pending__count">{{ listedCount(section) }}</span>
+          </h2>
+          <UiFlash v-if="sectionError(section.id)" tone="danger">{{ sectionError(section.id) }}</UiFlash>
+          <UiSkeleton v-else-if="!isLoaded(section.id)" :count="2" :label="t('common.loading')" />
+          <p v-else-if="section.entries.length === 0" class="pending__empty">{{ emptyText(section.id) }}</p>
+          <ul class="pending__rows">
+            <UiBoxRow
+              v-for="entry in section.entries"
+              :key="entry.key"
+              tag="li"
+              class="pending__row"
+              :data-testid="rowTestid(entry)"
+              :data-pending-key="entry.key"
+              :data-decision-id="entry.kind === 'decision' ? entry.decision.id : undefined"
+              clickable
+              :selected="entry.key === shownId"
+              :title="rowTitle(entry)"
+              :meta="rowMeta(entry)"
+              @select="choose(entry.key)"
+            >
+              <template #leading>
+                <span v-if="selecting && entry.kind === 'decision'" class="pending__check">
+                  <UiCheckbox
+                    :model-value="selectedIds.includes(entry.decision.id)"
+                    :label="t('knowledge.selectDecision', { text: graphNodeLabel(entry.decision.text, 48) })"
+                    :disabled="selectionBusy || isReviewing(entry.decision.id)"
+                    @update:model-value="selectItem(entry.decision.id, $event)"
+                  />
+                </span>
+                <component :is="rowIcon(entry)" v-else :size="18" aria-hidden="true" />
+              </template>
+              <template #trailing>
+                <StatusLabel v-if="rowVerdict(entry)" :status="rowVerdict(entry)!" />
+                <time v-else-if="rowTime(entry)" class="pending__time" :title="formatDate(rowTime(entry)!)">{{
+                  formatRelative(rowTime(entry)!)
+                }}</time>
+              </template>
+            </UiBoxRow>
+          </ul>
+          <RouterLink
+            v-if="section.id === 'stale' && staleKnowledgeTotal > section.entries.length"
+            class="pending__all"
+            :to="{
+              name: 'knowledge',
+              params: { tab: 'list' },
+              query: { possiblyStale: 'only', project: projectId || undefined },
+            }"
+            >{{ t("knowledge.seeAllMayBeStale", { count: staleKnowledgeTotal }) }}</RouterLink
+          >
+          <template v-if="more(section.id)">
+            <UiFlash v-if="more(section.id)!.error" tone="danger">{{ more(section.id)!.error }}</UiFlash>
+            <UiFlash
+              v-else-if="more(section.id)!.checkedNothing"
+              tone="attention"
+              :data-testid="`${more(section.id)!.testid}-checked-nothing`"
+              >{{ t("common.checkedRowsHeldNothing") }}</UiFlash
+            >
+            <UiButton
+              v-if="more(section.id)!.has"
+              class="pending__more"
+              size="sm"
+              variant="invisible"
+              :data-testid="`${more(section.id)!.testid}-more`"
+              :disabled="more(section.id)!.loading"
+              @click="loadMore(section.id)"
+              >{{ more(section.id)!.label }}</UiButton
+            >
+          </template>
+        </section>
+      </template>
+      <ul v-if="!agentView" class="pending__rows pending__asks">
+        <UiBoxRow
+          tag="li"
+          data-pending-key="ask-review"
+          clickable
+          :selected="shownId === ASK_REVIEW_KEY"
+          :title="t('knowledge.askReviewRow')"
+          :meta="openRequests.length > 0 ? t('knowledge.requestsWaiting', { count: openRequests.length }) : ''"
+          @select="choose(ASK_REVIEW_KEY)"
+        >
+          <template #trailing><PhCaretRight :size="16" aria-hidden="true" /></template>
+        </UiBoxRow>
+        <UiBoxRow
+          tag="li"
+          data-pending-key="ask-candidates"
+          clickable
+          :selected="shownId === ASK_CANDIDATES_KEY"
+          :title="t('knowledge.askCandidatesRow')"
+          :meta="
+            waitingCandidateRequests > 0
+              ? t('knowledge.requestsWaiting', { count: waitingCandidateRequests })
+              : backlogTotal > 0
+                ? t('knowledge.candidateBacklogCount', { n: backlogTotal })
+                : ''
+          "
+          @select="choose(ASK_CANDIDATES_KEY)"
+        >
+          <template #trailing><PhCaretRight :size="16" aria-hidden="true" /></template>
+        </UiBoxRow>
+      </ul>
+    </div>
+
+    <template #reader>
+      <KnowledgeReader
+        v-if="shown?.kind === 'stale'"
+        :key="shown.key"
+        :item="shown.item"
+        :convention-count="conventionCounts[shown.item.projectId] ?? 0"
+        :convention-full="(conventionCounts[shown.item.projectId] ?? 0) >= KNOWLEDGE_CONVENTION_LIMIT"
+        :position="position"
+        :total="entries.length"
+        :has-previous="hasPrevious"
+        :has-next="position < entries.length"
+        :backable="!wide"
+        @action="onKnowledgeAction"
+        @previous="step(-1)"
+        @next="step(1)"
+        @back="back"
+      />
+      <ReaderFrame
+        v-else-if="shown || shownId === ASK_REVIEW_KEY || shownId === ASK_CANDIDATES_KEY"
+        ref="frame"
+        :toolbar-label="t('knowledge.pendingActions')"
+        :position="position"
+        :total="entries.length"
+        :has-previous="hasPrevious"
+        :has-next="shown ? position < entries.length : hasNext"
+        :backable="!wide"
+        :data-testid="
+          shown?.kind === 'decision'
+            ? 'agent-decision-reader'
+            : shown?.kind === 'candidate'
+              ? 'knowledge-candidate'
+              : shown
+                ? 'agent-knowledge-reader'
+                : 'pending-request-reader'
+        "
+        @previous="step(-1)"
+        @next="step(1)"
+        @back="back"
+      >
+        <template #actions>
+          <template v-if="shown?.kind === 'decision' && !agentView">
+            <UiButton
+              data-primary
+              size="sm"
+              variant="primary"
+              :icon="PhCheck"
+              :loading="isReviewing(shown.decision.id)"
+              :disabled="selectionBusy || isReviewing(shown.decision.id)"
+              @click="reviewOne(shown.decision, 'confirmed')"
+              >{{ t("common.confirm") }}</UiButton
+            >
+            <UiButton
+              size="sm"
+              :icon="PhX"
+              :disabled="selectionBusy || isReviewing(shown.decision.id)"
+              @click="reviewOne(shown.decision, 'rejected')"
+              >{{ t("knowledge.reject") }}</UiButton
+            >
+            <UiActionMenu
+              icon-only
+              :icon="PhDotsThreeVertical"
+              icon-weight="bold"
+              :label="t('knowledge.more')"
+              variant="button"
+              align="end"
+              :items="moreItems"
+              @select="promote(shown.decision)"
+            />
+          </template>
+          <template v-else-if="shown?.kind === 'candidate' && !agentView">
+            <UiButton data-primary size="sm" variant="primary" :icon="PhCheck" @click="accept(shown.candidate)">{{
+              t("knowledge.accept")
+            }}</UiButton>
+            <UiButton size="sm" :icon="PhPencilSimple" @click="openCandidateEditor(shown.candidate)">{{
+              t("knowledge.editAndAccept")
+            }}</UiButton>
+            <UiButton size="sm" :icon="PhX" @click="reject(shown.candidate)">{{ t("knowledge.reject") }}</UiButton>
+          </template>
+          <UiButton
+            v-else-if="shown?.kind === 'decision'"
+            size="sm"
+            :icon="PhArrowCounterClockwise"
+            @click="
+              overturn('decision', shown.decision.id, rootFor(shown.decision.projectId), {
+                requestId: shown.decision.reviewRequestId,
+              })
+            "
+            >{{ t("knowledge.overturn") }}</UiButton
+          >
+          <UiButton
+            v-else-if="shown?.kind === 'candidate'"
+            size="sm"
+            :icon="PhArrowCounterClockwise"
+            @click="
+              overturn('candidate', shown.candidate.id, rootFor(shown.candidate.projectId), {
+                requestId: shown.candidate.reviewRequestId,
+              })
+            "
+            >{{ t("knowledge.overturn") }}</UiButton
+          >
+          <UiButton
+            v-else-if="shown?.kind === 'reviewed'"
+            size="sm"
+            :icon="PhArrowCounterClockwise"
+            @click="overturnKnowledge(shown.record)"
+            >{{ t("knowledge.overturn") }}</UiButton
+          >
+        </template>
+
+        <PendingDecision
+          v-if="shown?.kind === 'decision'"
+          :decision="shown.decision"
+          :project-name="projectName(shown.decision.projectId)"
+          :reviewed="agentView"
+          @source="openSource(shown.decision.sessionId)"
+        />
+        <PendingCandidate
+          v-else-if="shown?.kind === 'candidate'"
+          :candidate="shown.candidate"
+          :reviewed="agentView"
+          @source="sessionsStore.openSessionDetail"
+        />
+        <div v-else-if="shown?.kind === 'reviewed'" class="pending__reviewed">
+          <div><StatusLabel :status="knowledgeKindVisual[shown.record.knowledge.kind]" /></div>
+          <h2 class="pending__reviewed-title">{{ shown.record.knowledge.title }}</h2>
+          <AgentReviewVerdict
+            :verdict="shown.record.verdict"
+            :reason="shown.record.reason"
+            :reviewed-at="shown.record.reviewedAt"
+          />
+          <p v-if="shown.record.successor" class="pending__successor" data-testid="agent-knowledge-successor">
+            {{ t("knowledge.replacedBy", { title: shown.record.successor.title }) }}
+          </p>
+        </div>
+        <AgentReviewRequestBox
+          v-else-if="shownId === ASK_REVIEW_KEY"
+          :project-id="projectId"
+          :projects="projects"
+          @update:project-id="chooseReviewProject"
+        />
+        <KnowledgeCandidateRequests v-else :projects="projects" :project-root="projectRoot" />
+      </ReaderFrame>
+      <UiSkeleton v-else-if="!settled" variant="text" :count="6" />
+      <UiEmptyState
+        v-else
+        :icon="agentView ? PhRobot : PhSealQuestion"
+        :title="agentView ? t('knowledge.nothingAgentProcessed') : t('knowledge.chooseARecord')"
+        :description="agentView ? t('knowledge.agentProcessedDecisionsHint') : undefined"
+      />
+    </template>
+
+    <template v-if="facts" #side>
+      <dl class="pending__facts">
+        <dt>{{ t("common.project") }}</dt>
+        <dd>{{ facts.project }}</dd>
+        <template v-if="facts.at">
+          <dt>{{ t("knowledge.proposedLabel") }}</dt>
+          <dd>
+            <time :datetime="facts.at" :title="formatDate(facts.at)">{{ formatRelative(facts.at) }}</time>
+          </dd>
+        </template>
+      </dl>
+    </template>
+  </Workbench>
+</template>
+
+<style scoped>
+.pending__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.pending__group {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-2) var(--space-1);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.pending__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pending__asks {
+  margin-top: var(--space-4);
+}
+
+/* The browser skips drawing rows out of sight; unlike a virtualized list it keeps the scroll position on refetch. */
+.pending__row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}
+
+/* Above the row's stretched button, so ticking it does not open the record. */
+.pending__check {
+  position: relative;
+  z-index: 1;
+}
+
+.pending__time,
+.pending__count {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.pending__empty {
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.pending__all,
+.pending__more {
+  display: inline-block;
+  margin: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.pending__reviewed-title {
+  margin-top: var(--space-2);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pending__successor {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.pending__facts {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.pending__facts dt {
+  margin-top: var(--space-3);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.pending__facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+</style>

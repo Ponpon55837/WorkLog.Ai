@@ -1,75 +1,25 @@
 import { createSSRApp, h, reactive, ref } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  KnowledgeCandidate,
-  KnowledgeCandidateBacklog,
-  KnowledgeCandidateRequest,
-  ProjectRecord,
-} from "@work-intelligence/core";
-import KnowledgeCandidatesBox from "../../../apps/web/src/components/domain/KnowledgeCandidatesBox.vue";
+import type { KnowledgeCandidateBacklog, KnowledgeCandidateRequest, ProjectRecord } from "@work-intelligence/core";
+import KnowledgeCandidateRequests from "../../../apps/web/src/components/domain/KnowledgeCandidateRequests.vue";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 
-const candidates = ref<KnowledgeCandidate[]>([]);
 const openCandidateRequests = ref<KnowledgeCandidateRequest[]>([]);
 const candidateBacklog = ref<KnowledgeCandidateBacklog[]>([]);
 const candidatesLoaded = ref(true);
-const filter = ref("all");
 const candidateRequesting = ref(false);
 
-const candidateTotal = ref(0);
-const candidatesHasMore = ref(false);
-
 vi.mock("../../../apps/web/src/stores/knowledge", () => ({
-  useKnowledgeStore: () =>
-    reactive({
-      candidatesLoaded,
-      candidateBacklog,
-      candidateTotal,
-      candidatesHasMore,
-      candidatesLoadingMore: ref(false),
-      candidatesMoreError: ref(""),
-      candidatesCheckedNothing: ref(false),
-      loadMoreCandidates: vi.fn(),
-    }),
+  useKnowledgeStore: () => reactive({ candidatesLoaded, candidateBacklog }),
 }));
-vi.mock("../../../apps/web/src/stores/agent-review", () => ({
-  useAgentReviewStore: () =>
-    reactive({
-      filter,
-      reviewedCandidates: [],
-      reviewedCandidatesLoaded: true,
-      reviewedCandidatesError: "",
-      reviewedCandidateTotal: ref(0),
-      reviewedCandidatesHasMore: ref(false),
-      reviewedCandidatesLoadingMore: ref(false),
-      reviewedCandidatesMoreError: ref(""),
-      reviewedCandidatesCheckedNothing: ref(false),
-      loadMoreReviewedCandidates: vi.fn(),
-    }),
-}));
-vi.mock("../../../apps/web/src/stores/sessions", () => ({
-  useSessionsStore: () => ({ openSessionDetail: vi.fn() }),
-}));
-vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock("../../../apps/web/src/composables/useKnowledgeCandidates", () => ({
   useKnowledgeCandidates: () => ({
-    candidates,
     openCandidateRequests,
-    candidatesError: ref(""),
     candidateRequesting,
-    refreshCandidates: vi.fn(),
     requestCandidates: vi.fn(),
     cancelCandidateRequest: vi.fn(),
-    wasStoppedByUser: vi.fn(() => false),
-    acceptCandidate: vi.fn(),
-    rejectCandidate: vi.fn(),
-    openCandidateEditor: vi.fn(),
   }),
-}));
-vi.mock("../../../apps/web/src/composables/useActiveRequestWatch", () => ({ useActiveRequestWatch: vi.fn() }));
-vi.mock("../../../apps/web/src/composables/useAgentReviewActions", () => ({
-  useAgentReviewActions: () => ({ overturn: vi.fn() }),
 }));
 vi.mock("../../../apps/web/src/components/ui/UiActionMenu.vue", () => ({
   default: {
@@ -108,7 +58,7 @@ function menuItems(html: string): Array<Record<string, unknown>> {
 }
 
 async function render(): Promise<string> {
-  return renderToString(createSSRApp({ render: () => h(KnowledgeCandidatesBox, { projects }) }));
+  return renderToString(createSSRApp({ render: () => h(KnowledgeCandidateRequests, { projects }) }));
 }
 
 beforeAll(async () => {
@@ -117,17 +67,13 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  candidates.value = [];
-  candidateTotal.value = 0;
-  candidatesHasMore.value = false;
   openCandidateRequests.value = [];
   candidateBacklog.value = [];
   candidatesLoaded.value = true;
-  filter.value = "all";
   candidateRequesting.value = false;
 });
 
-describe("KnowledgeCandidatesBox backlog", () => {
+describe("KnowledgeCandidateRequests", () => {
   it("shows one row per project with high-value Sessions and an organize button each", async () => {
     candidateBacklog.value = [
       { projectId: "orchard", uncoveredSessions: 40, highValueSessions: 12 },
@@ -210,55 +156,5 @@ describe("KnowledgeCandidatesBox backlog", () => {
     candidateBacklog.value = [{ projectId: "orchard", uncoveredSessions: 40, highValueSessions: 12 }];
 
     expect(menuItems(await render())[1]).toEqual({ value: "harbor", label: "Harbor" });
-  });
-});
-
-describe("KnowledgeCandidatesBox list", () => {
-  function candidate(index: number): KnowledgeCandidate {
-    return {
-      id: `candidate-${index}`,
-      requestId: "request-1",
-      projectId: "orchard",
-      kind: "gotcha",
-      title: `Candidate ${index}`,
-      body: "Body",
-      tags: [],
-      references: [],
-      appliesTo: [],
-      rationale: "Rationale",
-      status: "proposed",
-      createdAt: "2030-01-01T00:00:00.000Z",
-    };
-  }
-
-  it("uses the fit-viewport list", async () => {
-    candidates.value = [1, 2, 3].map(candidate);
-
-    const html = await render();
-
-    expect(html).toContain("virtual-list-fit-viewport");
-    expect(html).toContain('role="list"');
-  });
-
-  it("lists even a single candidate in the fit-viewport list, unmeasured and not shared-fill", async () => {
-    candidates.value = [candidate(1)];
-
-    const html = await render();
-
-    expect(html).toContain('role="list"');
-    expect(html).not.toContain("virtual-list-fit-viewport-to-panel-shared-fill");
-  });
-
-  it("counts the list's total in the title and offers the next page while one remains", async () => {
-    candidates.value = [1, 2].map(candidate);
-    candidateTotal.value = 75;
-    candidatesHasMore.value = true;
-
-    const html = await render();
-
-    expect(html).toContain(t("knowledge.knowledgeCandidates", { length: 75 }));
-    expect(html).toContain('data-testid="knowledge-candidates-more"');
-    candidatesHasMore.value = false;
-    expect(await render()).not.toContain('data-testid="knowledge-candidates-more"');
   });
 });
