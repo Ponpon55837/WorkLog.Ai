@@ -40,9 +40,11 @@ import type {
   AgentSetupFinding,
   AgentSetupPlan,
   AgentSetupPlanOptions,
+  AgentSetupUnit,
+  AgentSetupUnitId,
   CodexHooksFeature,
   JsonMutationSpec,
-  ReadFileResult,
+  ManagedEntry,
   SetupManifest,
 } from "./types.js";
 
@@ -189,6 +191,63 @@ export function addConflict(plan: AgentSetupPlan, message: string): void {
   if (!plan.conflicts.includes(message)) plan.conflicts.push(message);
 }
 
+/** The units the plan leaves exactly as they are. */
+export function keptUnits(plan: Pick<AgentSetupPlan, "units">): AgentSetupUnit[] {
+  return plan.units.filter((unit) => unit.conflicts.length > 0);
+}
+
+const UNIT_IDS: readonly AgentSetupUnitId[] = ["codexSkill", "codexLegacySkill", "claudeSkill", "codex", "claude-code"];
+
+function unitOf(id: AgentSetupComponentId): AgentSetupUnitId {
+  if (id === "codexSkill" || id === "codexLegacySkill" || id === "claudeSkill") return id;
+  return id.startsWith("codex") ? "codex" : "claude-code";
+}
+
+/**
+ * write(unit) <=> the unit has no conflict. The unit is planned on a draft, and a draft with a conflict is dropped
+ * whole: after a conflict its mutations and records are not usable (an unreadable JSON file is planned as empty).
+ */
+function planUnit(
+  plan: AgentSetupPlan,
+  components: ManagedEntry[],
+  id: AgentSetupUnitId,
+  build: (draft: AgentSetupPlan, components: ManagedEntry[]) => void,
+): void {
+  const draft: AgentSetupPlan = {
+    ...plan,
+    actions: [],
+    conflicts: [],
+    mutations: [],
+    ...(plan.adopted ? { adopted: [] } : {}),
+  };
+  const draftComponents = [...components];
+  const recorded = components.some((entry) => unitOf(entry.id) === id);
+  build(draft, draftComponents);
+  const { conflicts } = draft;
+  const label = SETUP_TEXT.unitLabel[plan.language]({ unit: id });
+  plan.units.push({ id, label, recorded, changed: conflicts.length === 0 && draft.mutations.length > 0, conflicts });
+  if (conflicts.length) return;
+  plan.actions.push(...draft.actions);
+  plan.mutations.push(...draft.mutations);
+  plan.adopted?.push(...(draft.adopted ?? []));
+  components.splice(0, components.length, ...draftComponents);
+}
+
+/**
+ * Whether planning again now gives the same writes and the same units left alone. Every write path asks this right
+ * before writing: the transaction only fingerprints the files it writes, so a file of the same unit that needed no write
+ * could otherwise disappear after the preview and leave hooks without their registration.
+ */
+export function isPlanCurrent(plan: AgentSetupPlan, options: AgentSetupPlanOptions): boolean {
+  const outcomeOf = ({ conflicts, units, mutations }: AgentSetupPlan): string =>
+    JSON.stringify([
+      conflicts,
+      units,
+      mutations.map(({ path, beforeFingerprint, afterFingerprint }) => [path, beforeFingerprint, afterFingerprint]),
+    ]);
+  return outcomeOf(plan) === outcomeOf(createAgentSetupPlan(options, plan.mode));
+}
+
 function registrationKind(value: unknown, options: AgentSetupPlanOptions): "launcher" | "direct" | "other" {
   if (options.target?.kind === "launcher") {
     return isLauncherMcpRegistration(value, options.target.shimPath) ? "launcher" : "other";
@@ -196,10 +255,123 @@ function registrationKind(value: unknown, options: AgentSetupPlanOptions): "laun
   return mcpRegistrationKind(value, options.repositoryRoot);
 }
 
+function planJsonFile(
+  plan: AgentSetupPlan,
+  components: ManagedEntry[],
+  options: AgentSetupPlanOptions,
+  path: string,
+  specs: JsonMutationSpec[],
+  adopt?: (root: Record<string, unknown>) => boolean,
+): void {
+  const { language } = plan;
+  const { root, before, mode } = parseJsonFile(path, options.homeDirectory, plan.conflicts, language);
+  let changed = adopt?.(root) ?? false;
+  for (const spec of specs) {
+    changed = addJsonSpec(root, components, spec, plan.conflicts, plan.actions, language) || changed;
+  }
+  if (!changed) return;
+  stageMutation(plan, options, path, SETUP_TEXT.agentJsonLabel[language](), before, serializeJson(root, before), mode);
+}
+
+function planCodexUnit(
+  plan: AgentSetupPlan,
+  components: ManagedEntry[],
+  options: AgentSetupPlanOptions,
+  platform: NodeJS.Platform,
+  adoptContext: AdoptContext | undefined,
+): void {
+  const { language } = plan;
+  const tomlPath = targetPath("codexMcp", options);
+  const tomlFile = readRegularFile(tomlPath);
+  if (tomlFile.conflict) addConflict(plan, tomlFile.conflict(language));
+  const tomlText = tomlFile.bytes?.toString("utf8") ?? "";
+  const adoptedToml = adoptContext ? adoptCodexToml(tomlText, adoptContext, tomlPath) : undefined;
+  if (adoptedToml !== undefined) {
+    stageMutation(
+      plan,
+      options,
+      tomlPath,
+      SETUP_TEXT.codexMcpLabel[language](),
+      tomlFile.bytes,
+      Buffer.from(adoptedToml, "utf8"),
+      tomlFile.mode,
+    );
+  } else {
+    const recordedEntry = components[entryIndex(components, "codexMcp")];
+    const recorded = recordedEntry?.kind === "toml-keys" ? recordedEntry.expected : undefined;
+    const desired = codexDesiredValues(options);
+    // As in adopt.ts: setup follows the App's database unless it was asked to adopt without one.
+    const followsApp =
+      options.target?.kind === "launcher" && (!options.adopt || options.appDatabasePath !== undefined)
+        ? { ...(options.appDatabasePath !== undefined ? { appDatabase: options.appDatabasePath } : {}) }
+        : undefined;
+    const step = planCodexMcpInstall(
+      tomlText,
+      recorded,
+      desired,
+      (server) => registrationKind(server, options),
+      options.repositoryRoot,
+      followsApp,
+      language,
+    );
+    if (step.kind === "conflict") addConflict(plan, step.message);
+    if (step.kind === "write") {
+      stageMutation(
+        plan,
+        options,
+        tomlPath,
+        SETUP_TEXT.codexMcpLabel[language](),
+        tomlFile.bytes,
+        Buffer.from(step.next, "utf8"),
+        tomlFile.mode,
+      );
+    }
+    if (step.kind !== "conflict") {
+      plan.actions.push(...step.actions);
+      // Following the App, a recorded WORK_INTELLIGENCE_DB is out of the file once the step succeeds; otherwise it stays
+      // in both, so the record still proves the App wrote it.
+      const expected = { ...desired, ...(recorded?.env && !followsApp ? { env: recorded.env } : {}) };
+      if (step.owned && !equalValue(recorded, expected)) {
+        setEntry(components, {
+          id: "codexMcp",
+          kind: "toml-keys",
+          expected,
+          ...(recordedEntry?.adopted ? { adopted: true } : {}),
+        });
+      }
+    }
+  }
+
+  const codexFeature = codexHooksFeatureFromToml(tomlText);
+  if (codexFeature === "disabled") {
+    plan.actions.push(SETUP_TEXT.codexHooksDisabled[language]());
+  } else if (codexFeature === "unknown") {
+    plan.actions.push(SETUP_TEXT.codexHooksUnknown[language]());
+  }
+  if (codexFeature === "disabled" || codexFeature === "unknown") return;
+  const codexHooksPath = targetPath("codexStopHook", options);
+  planJsonFile(
+    plan,
+    components,
+    options,
+    codexHooksPath,
+    getCodexHookSpecs(options, platform),
+    adoptContext && ((root) => adoptHooks(root, "codex", adoptContext, codexHooksPath)),
+  );
+}
+
 /** @internal test-only */
 export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
   const { language } = options;
-  const plan: AgentSetupPlan = { mode: "install", language, actions: [], conflicts: [], mutations: [], findings: [] };
+  const plan: AgentSetupPlan = {
+    mode: "install",
+    language,
+    actions: [],
+    conflicts: [],
+    units: [],
+    mutations: [],
+    findings: [],
+  };
   options = normalizePlanOptions(options);
   const homeDirectory = options.homeDirectory;
   const repositoryRoot = options.repositoryRoot;
@@ -292,143 +464,53 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
 
   for (const id of ["codexSkill", "codexLegacySkill", "claudeSkill"] as const) {
     if (id === "claudeSkill" ? skipClaude : skipCodex) continue;
-    const path = targetPath(id, options);
-    const current = readRegularFile(path);
-    if (current.conflict) addConflict(plan, current.conflict(language));
-    const ownedIndex = entryIndex(components, id);
-    const owned = ownedIndex >= 0 ? components[ownedIndex] : undefined;
-    const currentHash = current.bytes ? sha256(current.bytes) : undefined;
-    if (currentHash === skillHash) {
-      if (owned?.kind === "file") setEntry(components, { id, kind: "file", expected: skillHash });
-      continue;
-    }
-    const ownedAndUnchanged = owned?.kind === "file" && currentHash === owned.expected;
-    if (current.bytes && !ownedAndUnchanged && !isPublishedSkillCopy(current.bytes)) {
-      addConflict(plan, SETUP_TEXT.skillDiffers[language]({ path: displayPath(path, homeDirectory) }));
-      continue;
-    }
-    stageMutation(plan, options, path, skillLabel(id), current.bytes, skillBytes, current.mode);
-    setEntry(components, { id, kind: "file", expected: skillHash });
-  }
-
-  const tomlPath = targetPath("codexMcp", options);
-  const tomlFile: ReadFileResult = skipCodex ? { bytes: null, mode: 0o600 } : readRegularFile(tomlPath);
-  if (tomlFile.conflict) addConflict(plan, tomlFile.conflict(language));
-  const tomlText = tomlFile.bytes?.toString("utf8") ?? "";
-  const adoptedToml = !skipCodex && adoptContext ? adoptCodexToml(tomlText, adoptContext, tomlPath) : undefined;
-  if (skipCodex) {
-    // A plugin registers the MCP server, or Codex was not selected; leave config.toml alone.
-  } else if (adoptedToml !== undefined) {
-    stageMutation(
-      plan,
-      options,
-      tomlPath,
-      SETUP_TEXT.codexMcpLabel[language](),
-      tomlFile.bytes,
-      Buffer.from(adoptedToml, "utf8"),
-      tomlFile.mode,
-    );
-  } else {
-    const recordedEntry = components[entryIndex(components, "codexMcp")];
-    const recorded = recordedEntry?.kind === "toml-keys" ? recordedEntry.expected : undefined;
-    const desired = codexDesiredValues(options);
-    // As in adopt.ts: setup follows the App's database unless it was asked to adopt without one.
-    const followsApp =
-      launcherTarget !== undefined && (!options.adopt || options.appDatabasePath !== undefined)
-        ? { ...(options.appDatabasePath !== undefined ? { appDatabase: options.appDatabasePath } : {}) }
-        : undefined;
-    const step = planCodexMcpInstall(
-      tomlText,
-      recorded,
-      desired,
-      (server) => registrationKind(server, options),
-      repositoryRoot,
-      followsApp,
-      language,
-    );
-    if (step.kind === "conflict") addConflict(plan, step.message);
-    if (step.kind === "write") {
-      stageMutation(
-        plan,
-        options,
-        tomlPath,
-        SETUP_TEXT.codexMcpLabel[language](),
-        tomlFile.bytes,
-        Buffer.from(step.next, "utf8"),
-        tomlFile.mode,
-      );
-    }
-    if (step.kind !== "conflict") {
-      plan.actions.push(...step.actions);
-      // Following the App, a recorded WORK_INTELLIGENCE_DB is out of the file once the step succeeds; otherwise it stays
-      // in both, so the record still proves the App wrote it.
-      const expected = { ...desired, ...(recorded?.env && !followsApp ? { env: recorded.env } : {}) };
-      if (step.owned && !equalValue(recorded, expected)) {
-        setEntry(components, {
-          id: "codexMcp",
-          kind: "toml-keys",
-          expected,
-          ...(recordedEntry?.adopted ? { adopted: true } : {}),
-        });
+    planUnit(plan, components, id, (draft, components) => {
+      const path = targetPath(id, options);
+      const current = readRegularFile(path);
+      if (current.conflict) addConflict(draft, current.conflict(language));
+      const owned = components[entryIndex(components, id)];
+      const currentHash = current.bytes ? sha256(current.bytes) : undefined;
+      if (currentHash === skillHash) {
+        if (owned?.kind === "file") setEntry(components, { id, kind: "file", expected: skillHash });
+        return;
       }
-    }
+      const ownedAndUnchanged = owned?.kind === "file" && currentHash === owned.expected;
+      if (current.bytes && !ownedAndUnchanged && !isPublishedSkillCopy(current.bytes)) {
+        addConflict(draft, SETUP_TEXT.skillDiffers[language]({ path: displayPath(path, homeDirectory) }));
+        return;
+      }
+      stageMutation(draft, options, path, skillLabel(id), current.bytes, skillBytes, current.mode);
+      setEntry(components, { id, kind: "file", expected: skillHash });
+    });
   }
 
-  const codexFeature = skipCodex ? "enabled" : codexHooksFeatureFromToml(tomlText);
-  if (codexFeature === "disabled") {
-    plan.actions.push(SETUP_TEXT.codexHooksDisabled[language]());
-  } else if (codexFeature === "unknown") {
-    plan.actions.push(SETUP_TEXT.codexHooksUnknown[language]());
+  if (!skipCodex) {
+    planUnit(plan, components, "codex", (draft, components) =>
+      planCodexUnit(draft, components, options, platform, adoptContext && { ...adoptContext, plan: draft, components }),
+    );
   }
-
-  const jsonFileChanges = new Map<
-    string,
-    { before: Buffer | null; mode: number; root: Record<string, unknown>; changed: boolean }
-  >();
-  const mutateJson = (path: string, specs: JsonMutationSpec[], adopt?: (root: Record<string, unknown>) => boolean) => {
-    const loaded = parseJsonFile(path, homeDirectory, plan.conflicts, language);
-    const changes = { before: loaded.before, mode: loaded.mode, root: loaded.root, changed: false };
-    changes.changed = adopt?.(loaded.root) ?? false;
-    for (const spec of specs)
-      changes.changed =
-        addJsonSpec(changes.root, components, spec, plan.conflicts, plan.actions, language) || changes.changed;
-    jsonFileChanges.set(path, changes);
-  };
-
   if (!skipClaude) {
-    const claudeJsonPath = targetPath("claudeMcp", options);
-    const claudeSettingsPath = targetPath("claudeStopHook", options);
-    mutateJson(
-      claudeJsonPath,
-      [getClaudeMcpSpec(options)],
-      adoptContext && ((root) => adoptClaudeMcp(root, adoptContext, claudeJsonPath)),
-    );
-    mutateJson(
-      claudeSettingsPath,
-      getClaudeHookSpecs(options, platform),
-      adoptContext && ((root) => adoptHooks(root, "claude-code", adoptContext, claudeSettingsPath)),
-    );
-  }
-  if (!skipCodex && codexFeature !== "disabled" && codexFeature !== "unknown") {
-    const codexHooksPath = targetPath("codexStopHook", options);
-    mutateJson(
-      codexHooksPath,
-      getCodexHookSpecs(options, platform),
-      adoptContext && ((root) => adoptHooks(root, "codex", adoptContext, codexHooksPath)),
-    );
-  }
-
-  for (const [path, file] of jsonFileChanges) {
-    if (file.changed)
-      stageMutation(
-        plan,
+    planUnit(plan, components, "claude-code", (draft, components) => {
+      const adopt = adoptContext && { ...adoptContext, plan: draft, components };
+      const claudeJsonPath = targetPath("claudeMcp", options);
+      const claudeSettingsPath = targetPath("claudeStopHook", options);
+      planJsonFile(
+        draft,
+        components,
         options,
-        path,
-        SETUP_TEXT.agentJsonLabel[language](),
-        file.before,
-        serializeJson(file.root, file.before),
-        file.mode,
+        claudeJsonPath,
+        [getClaudeMcpSpec(options)],
+        adopt && ((root) => adoptClaudeMcp(root, adopt, claudeJsonPath)),
       );
+      planJsonFile(
+        draft,
+        components,
+        options,
+        claudeSettingsPath,
+        getClaudeHookSpecs(options, platform),
+        adopt && ((root) => adoptHooks(root, "claude-code", adopt, claudeSettingsPath)),
+      );
+    });
   }
 
   const nextManifest: SetupManifest = {
@@ -447,33 +529,19 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     manifestAfter,
     manifestFile.mode,
   );
-  if (!plan.actions.length) plan.actions.push(SETUP_TEXT.installUpToDate[language]());
+  if (!plan.actions.length && !keptUnits(plan).length) plan.actions.push(SETUP_TEXT.installUpToDate[language]());
   plan.findings = inspectAgentRegistrations(options).duplicates;
   return plan;
 }
 
-/** @internal test-only */
-export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
-  const { language } = options;
-  const plan: AgentSetupPlan = { mode: "uninstall", language, actions: [], conflicts: [], mutations: [], findings: [] };
-  options = normalizePlanOptions(options);
-  if (options.adopt) addConflict(plan, SETUP_TEXT.adoptRequiresLauncher[language]());
-  const homeDirectory = options.homeDirectory;
-  const path = manifestPath(homeDirectory);
-  const file = readRegularFile(path);
-  if (file.conflict) addConflict(plan, file.conflict(language));
-  const parsed = parseManifest(file.bytes);
-  if (parsed.conflict) addConflict(plan, parsed.conflict(language));
-  options = normalizePlanOptions({
-    ...options,
-    codexHomeDirectory: parsed.manifest.codexHomeDirectory ?? options.codexHomeDirectory,
-    claudeConfigDirectory: parsed.manifest.claudeConfigDirectory ?? options.claudeConfigDirectory,
-  });
-  if (!file.bytes) {
-    plan.actions.push(SETUP_TEXT.uninstallNoRecord[language]());
-    return plan;
-  }
-  const remaining = [...parsed.manifest.components];
+function planUnitRemoval(
+  plan: AgentSetupPlan,
+  remaining: ManagedEntry[],
+  entries: readonly ManagedEntry[],
+  options: AgentSetupPlanOptions,
+): void {
+  const { language } = plan;
+  const { homeDirectory } = options;
   const changedJson = new Map<
     string,
     { before: Buffer | null; mode: number; root: Record<string, unknown>; changed: boolean }
@@ -493,7 +561,7 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
       plan.conflicts.push(SETUP_TEXT[conflict][language]({ label }));
     };
 
-  for (const entry of parsed.manifest.components) {
+  for (const entry of entries) {
     const target = targetPath(entry.id, options);
     if (entry.kind === "file") {
       const current = readRegularFile(target);
@@ -545,13 +613,10 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
       continue;
     }
     const platform = options.platform ?? process.platform;
+    // The record's ids are validated when it is read, and every hook id has a spec.
     const spec = [...getClaudeHookSpecs(options, platform), ...getCodexHookSpecs(options, platform)].find(
       (item) => item.id === entry.id,
-    );
-    if (!spec) {
-      addConflict(plan, SETUP_TEXT.unknownEntry[language]({ id: entry.id }));
-      continue;
-    }
+    )!;
     const targetFile = loadJson(target);
     targetFile.changed =
       removeJsonSpec(targetFile.root, remaining, entry, spec.path, spec.similar, conflictAs(spec.label(language))) ||
@@ -570,6 +635,43 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
         targetFile.mode,
       );
   }
+}
+
+/** @internal test-only */
+export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
+  const { language } = options;
+  const plan: AgentSetupPlan = {
+    mode: "uninstall",
+    language,
+    actions: [],
+    conflicts: [],
+    units: [],
+    mutations: [],
+    findings: [],
+  };
+  options = normalizePlanOptions(options);
+  if (options.adopt) addConflict(plan, SETUP_TEXT.adoptRequiresLauncher[language]());
+  const homeDirectory = options.homeDirectory;
+  const path = manifestPath(homeDirectory);
+  const file = readRegularFile(path);
+  if (file.conflict) addConflict(plan, file.conflict(language));
+  const parsed = parseManifest(file.bytes);
+  if (parsed.conflict) addConflict(plan, parsed.conflict(language));
+  options = normalizePlanOptions({
+    ...options,
+    codexHomeDirectory: parsed.manifest.codexHomeDirectory ?? options.codexHomeDirectory,
+    claudeConfigDirectory: parsed.manifest.claudeConfigDirectory ?? options.claudeConfigDirectory,
+  });
+  if (!file.bytes) {
+    plan.actions.push(SETUP_TEXT.uninstallNoRecord[language]());
+    return plan;
+  }
+  const remaining = [...parsed.manifest.components];
+  for (const id of UNIT_IDS) {
+    const entries = parsed.manifest.components.filter((entry) => unitOf(entry.id) === id);
+    if (!entries.length) continue;
+    planUnit(plan, remaining, id, (draft, remaining) => planUnitRemoval(draft, remaining, entries, options));
+  }
   const remainingManifest = remaining.length
     ? Buffer.from(
         JSON.stringify(
@@ -586,7 +688,7 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
       )
     : null;
   stageMutation(plan, options, path, SETUP_TEXT.manifestLabel[language](), file.bytes, remainingManifest, file.mode);
-  if (!plan.actions.length) plan.actions.push(SETUP_TEXT.uninstallNothing[language]());
+  if (!plan.actions.length && !keptUnits(plan).length) plan.actions.push(SETUP_TEXT.uninstallNothing[language]());
   return plan;
 }
 

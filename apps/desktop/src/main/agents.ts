@@ -11,6 +11,8 @@ import {
   findCheckoutRegistrations,
   inspectAgentHooks,
   inspectAgentRegistrations,
+  isPlanCurrent,
+  keptUnits,
   projectCodexHooksRunFinalize,
   readClaudePluginEnabled,
   readCodexPluginHooksPresent,
@@ -20,6 +22,8 @@ import {
   type AgentSetupPlan,
   type AgentSetupPlanOptions,
   type AgentSetupTransactionResult,
+  type AgentSetupUnit,
+  type AgentSetupUnitId,
   type CheckoutRegistration,
 } from "@work-intelligence/agent-setup";
 import {
@@ -33,6 +37,7 @@ import {
   type AgentCardView,
   type AgentRegistrationOwner,
   type AgentsActionResult,
+  type AgentsKeptUnit,
   type AgentSelfTestOutcome,
   type AgentsPreview,
   type AgentsResult,
@@ -71,6 +76,14 @@ export interface AgentsPageOptions {
 
 const SELF_TEST_TIMEOUT_MS = 15_000;
 
+const UNIT_AGENT: Record<AgentSetupUnitId, SetupAgentId> = {
+  codexSkill: "codex",
+  codexLegacySkill: "codex",
+  claudeSkill: "claude-code",
+  codex: "codex",
+  "claude-code": "claude-code",
+};
+
 export function commitAgentPlan(plan: AgentSetupPlan, journalPath: string): AgentSetupTransactionResult {
   return applyAgentSetupTransaction(plan, { journalPath });
 }
@@ -92,6 +105,8 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
   let pending: {
     readonly language: DisplayLanguage;
     readonly plan: AgentSetupPlan;
+    /** The plan's options read again, to plan once more right before writing. */
+    readonly options: () => AgentSetupPlanOptions;
     readonly view: AgentsPreview;
   } | null = null;
   let result: AgentsResult | null = null;
@@ -139,6 +154,30 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     };
   }
 
+  const keptViews = (units: readonly AgentSetupUnit[]): AgentsKeptUnit[] =>
+    units.map((unit) => ({ label: unit.label, reasons: unit.conflicts.map(show) }));
+
+  /**
+   * The Agents setup has written something for here and would now leave something of alone. It is planned again for every
+   * snapshot, so nothing about it is stored; an Agent never set up is not one, whatever its files hold.
+   */
+  function agentsWithKeptUnits(registrations: readonly CheckoutRegistration[]): ReadonlySet<SetupAgentId> {
+    if (!launcherReady()) return new Set();
+    try {
+      const plan = createAgentSetupPlan(planOptions(false, registrations), "install");
+      // A batch conflict (a missing shipped skill, an unreadable record) says nothing about one Agent's units.
+      if (plan.conflicts.length > 0) return new Set();
+      const configured = new Set(plan.units.filter((unit) => unit.recorded).map((unit) => UNIT_AGENT[unit.id]));
+      return new Set(
+        keptUnits(plan)
+          .map((unit) => UNIT_AGENT[unit.id])
+          .filter((agent) => configured.has(agent)),
+      );
+    } catch {
+      return new Set();
+    }
+  }
+
   function otherDatabaseOf(entries: readonly CheckoutRegistration[]): CheckoutRegistration | undefined {
     const other = entries.filter((entry) => entry.sameAsAppDatabase === false && entry.effectiveDatabase);
     return other.find((entry) => entry.kind === "mcp") ?? other[0];
@@ -169,6 +208,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
       }
     })();
     const checkout = checkoutRegistrations();
+    const keptAgents = agentsWithKeptUnits(checkout);
     const hookStates = (() => {
       try {
         return inspectAgentHooks({ homeDirectory: home, repositoryRoot: home, platform, shimPath });
@@ -190,7 +230,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
         source: mcp?.source ?? "unknown",
         configWritten: mcp !== undefined,
         configMatches: mcp?.source === "desktop-managed",
-        conflict: inspection.duplicates.some((entry) => entry.agent === id),
+        conflict: keptAgents.has(id) || inspection.duplicates.some((entry) => entry.agent === id),
         hookTrust: "not-applicable",
         runtime: launcherReady() ? "compatible" : "unknown",
         selfTest: selfTest.outcome,
@@ -254,6 +294,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
       })),
       actions: plan.actions.map(show),
       conflicts: plan.conflicts.map(show),
+      kept: keptViews(keptUnits(plan)),
     };
   }
 
@@ -313,33 +354,39 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
         if (!launcherReady())
           return { ok: false, reason: "failed", errorCode: "LAUNCHER_NOT_READY", state: snapshot() };
         const language = displayLanguageOf(state.locale);
-        const plan = createAgentSetupPlan(planOptions(adopt, checkoutRegistrations(), selected), "install");
+        const current = () => planOptions(adopt, checkoutRegistrations(), selected);
+        const plan = createAgentSetupPlan(current(), "install");
         const view = previewOf(plan, "install", adopt);
-        pending = { language, plan, view };
+        pending = { language, plan, options: current, view };
         result = null;
-        log(`[shell] agent setup preview adopt=${adopt} files=${view.files.length} conflicts=${view.conflicts.length}`);
+        log(
+          `[shell] agent setup preview adopt=${adopt} files=${view.files.length} conflicts=${view.conflicts.length} kept=${view.kept.length}`,
+        );
         return { ok: true, state: snapshot() };
       }),
     previewRemove: () =>
       exclusive(() => {
         // Removal needs no launcher: it only takes out what the setup manifest says setup wrote.
         const language = displayLanguageOf(state.locale);
-        const plan = createAgentSetupPlan(
-          { homeDirectory: home, repositoryRoot: home, platform, language },
-          "uninstall",
-        );
+        const current = () => ({ homeDirectory: home, repositoryRoot: home, platform, language });
+        const plan = createAgentSetupPlan(current(), "uninstall");
         const view = previewOf(plan, "uninstall", false);
-        pending = { language, plan, view };
+        pending = { language, plan, options: current, view };
         result = null;
-        log(`[shell] agent setup remove preview files=${view.files.length} conflicts=${view.conflicts.length}`);
+        log(
+          `[shell] agent setup remove preview files=${view.files.length} conflicts=${view.conflicts.length} kept=${view.kept.length}`,
+        );
         return { ok: true, state: snapshot() };
       }),
     apply: (previewId) =>
       exclusive(async () => {
         if (!pending || pending.view.id !== previewId) return { ok: false, reason: "invalid", state: snapshot() };
         if (pending.plan.conflicts.length > 0) return { ok: false, reason: "invalid", state: snapshot() };
-        const { plan, view } = pending;
-        const run = await runAgentOperation(options.coordinator, state.owner, () => commitAgentPlan(plan, journalPath));
+        const { plan, view, options: current } = pending;
+        // Planned again under the operation lock: a preview the files no longer match is refused whole.
+        const run = await runAgentOperation(options.coordinator, state.owner, () =>
+          isPlanCurrent(plan, current()) ? commitAgentPlan(plan, journalPath) : null,
+        );
         // Another operation (a start, a port change) holds the lock: nothing was written, and the preview stays usable.
         if (run.status === "busy") return { ok: false, reason: "busy", state: snapshot() };
         pending = null;
@@ -349,14 +396,20 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
           return { ok: false, reason: "failed", errorCode: "APPLY_FAILED", state: snapshot() };
         }
         const applied = run.value;
+        if (applied === null) {
+          log("[shell] agent setup refused: the files changed since the preview");
+          result = { kind: "changed-since-preview" };
+          return { ok: false, reason: "failed", errorCode: "externally-modified", state: snapshot() };
+        }
         log(
           `[shell] agent setup ${view.mode === "uninstall" ? "remove" : "apply"} ${applied.outcome}${applied.code ? ` ${applied.code}` : ""}`,
         );
         if (applied.outcome === "committed") {
-          result =
-            view.mode === "uninstall"
-              ? { kind: "removed", changed: plan.mutations.length }
-              : { kind: "applied", changed: plan.mutations.length };
+          result = {
+            kind: view.mode === "uninstall" ? "removed" : "applied",
+            changed: plan.units.filter((unit) => unit.changed).length,
+            kept: view.kept,
+          };
           selfTest = { outcome: "not-run" };
           return { ok: true, state: snapshot() };
         }

@@ -17,6 +17,7 @@ import { parseManifest } from "../../packages/agent-setup/src/manifest.js";
 import { parseTomlDocument } from "../../packages/agent-setup/src/toml.js";
 import type { CodexOwnedValues } from "../../packages/agent-setup/src/types.js";
 import { createFixture, readJson, removeFixtures, writeJson, type SetupFixture } from "./fixture.js";
+import { allConflicts, unitConflicts } from "./conflicts.js";
 
 const START = "# >>> Work Intelligence setup:agents >>>";
 const END = "# <<< Work Intelligence setup:agents <<<";
@@ -125,7 +126,7 @@ function variant(rnd: () => number, command: string, args: string[]): string {
 
 function commit(fixture: SetupFixture, mode: "install" | "uninstall" = "install"): AgentSetupPlan {
   const plan = createAgentSetupPlan(fixture.options, mode);
-  expect(plan.conflicts).toEqual([]);
+  expect(allConflicts(plan)).toEqual([]);
   expect(applyAgentSetupTransaction(plan, { journalPath: fixture.paths.journal }).outcome).toBe("committed");
   return plan;
 }
@@ -612,7 +613,7 @@ describe("Codex MCP ownership by key path: setting up Agents", () => {
 
     const plan = createAgentSetupPlan(fixture.options);
 
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(plan.mutations).toEqual([]);
   });
 
@@ -649,7 +650,7 @@ describe("Codex MCP ownership by key path: setting up Agents", () => {
 
     const plan = createAgentSetupPlan(fixture.options);
 
-    expect(plan.conflicts).toEqual([
+    expect(unitConflicts(plan)).toEqual([
       `Codex config.toml 的 mcp_servers.work-intelligence.${key} 已在設定後被修改；保留且拒絕覆寫。`,
     ]);
     expect(config(fixture)).toBe(text);
@@ -671,7 +672,7 @@ describe("Codex MCP ownership by key path: setting up Agents", () => {
     const edited = config(changed).replace('command = "node"', 'command = "/synthetic/my-node"');
     writeFileSync(changed.paths.codexConfig, edited);
     const removal = createAgentSetupPlan(changed.options, "uninstall");
-    expect(removal.conflicts).toContain(
+    expect(unitConflicts(removal)).toContain(
       "Codex config.toml 的 mcp_servers.work-intelligence.command 已在設定後被修改；保留且不解除安裝。",
     );
   });
@@ -758,7 +759,7 @@ describe("Codex MCP ownership by key path: setting up Agents", () => {
 
       const plan = createAgentSetupPlan(fixture.options);
 
-      expect(plan.conflicts.join("\n")).toContain(`已有手動寫的 mcp_servers.work-intelligence，其中 ${message}`);
+      expect(unitConflicts(plan).join("\n")).toContain(`已有手動寫的 mcp_servers.work-intelligence，其中 ${message}`);
       expect(config(fixture)).toBe(text);
       expect(existsSync(fixture.paths.manifest)).toBe(false);
     },
@@ -808,18 +809,18 @@ describe("Codex MCP ownership by key path: setting up Agents", () => {
       },
     };
     const installed = createAgentSetupPlan(options);
-    expect(installed.conflicts).toEqual([]);
+    expect(allConflicts(installed)).toEqual([]);
     expect(applyAgentSetupTransaction(installed, { journalPath: fixture.paths.journal }).outcome).toBe("committed");
     const message =
       "Codex config.toml 的 mcp_servers.work-intelligence.env.WORK_INTELLIGENCE_DB 讓 MCP 不使用 App 的資料庫，hooks 仍用 App 的資料庫；保留且拒絕覆寫。";
     const pinned = `${config(fixture)}env = { WORK_INTELLIGENCE_DB = "/elsewhere/other.sqlite" }\n`;
     writeFileSync(fixture.paths.codexConfig, pinned);
 
-    expect(createAgentSetupPlan(options).conflicts).toEqual([message]);
+    expect(unitConflicts(createAgentSetupPlan(options))).toEqual([message]);
     expect(config(fixture)).toBe(pinned);
 
     rmSync(fixture.paths.manifest);
-    expect(createAgentSetupPlan(options).conflicts).toEqual([message]);
+    expect(unitConflicts(createAgentSetupPlan(options))).toEqual([message]);
   });
 
   it("uninstalls a server whose command was deleted but whose args are still the App's (round-2 red team L3)", () => {
@@ -842,7 +843,7 @@ describe("Codex MCP ownership by key path: setting up Agents", () => {
 
     const plan = createAgentSetupPlan(fixture.options, "uninstall");
 
-    expect(plan.conflicts).toEqual([
+    expect(unitConflicts(plan)).toEqual([
       "Codex config.toml 的 mcp_servers.work-intelligence 寫法無法安全移除；保留且不解除安裝。",
     ]);
     expect(config(fixture)).toBe(text);
@@ -918,7 +919,7 @@ describe("Codex MCP: a WORK_INTELLIGENCE_DB that is the App's database (round-3 
 
     const plan = createAgentSetupPlan(options);
 
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(plan.actions).toContain(droppedRecorded);
     expect(applyAgentSetupTransaction(plan, { journalPath: fixture.paths.journal }).outcome).toBe("committed");
     const withoutVariable = text
@@ -969,7 +970,7 @@ describe("Codex MCP: a WORK_INTELLIGENCE_DB that is the App's database (round-3 
 
     const plan = createAgentSetupPlan(later);
 
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(plan.actions).toContain(droppedRecorded);
     expect(applyAgentSetupTransaction(plan, { journalPath: fixture.paths.journal }).outcome).toBe("committed");
     expect(config(fixture)).toBe(
@@ -1079,7 +1080,7 @@ describe("Codex MCP: a WORK_INTELLIGENCE_DB that is the App's database (round-3 
     const plan = createAgentSetupPlan({ ...options, adopt: { repositoryRoots: [fixture.options.repositoryRoot] } });
 
     expect(plan.adopted ?? []).toEqual([]);
-    expect(plan.conflicts.join("\n")).toContain("（env 設定了 WORK_INTELLIGENCE_HOME，資料庫位置不由 App 決定）");
+    expect(unitConflicts(plan).join("\n")).toContain("（env 設定了 WORK_INTELLIGENCE_HOME，資料庫位置不由 App 決定）");
     expect(plan.mutations.some((mutation) => mutation.path === fixture.paths.codexConfig)).toBe(false);
   });
 
@@ -1095,7 +1096,9 @@ describe("Codex MCP: a WORK_INTELLIGENCE_DB that is the App's database (round-3 
     const plan = createAgentSetupPlan({ ...options, adopt: { repositoryRoots: [fixture.options.repositoryRoot] } });
 
     expect(plan.adopted ?? []).toEqual([]);
-    expect(plan.conflicts.join("\n")).toContain("（env 設定了 WORK_INTELLIGENCE_CONFIG_DIR，資料庫位置不由 App 決定）");
+    expect(unitConflicts(plan).join("\n")).toContain(
+      "（env 設定了 WORK_INTELLIGENCE_CONFIG_DIR，資料庫位置不由 App 決定）",
+    );
     expect(plan.mutations.some((mutation) => mutation.path === fixture.paths.claudeJson)).toBe(false);
   });
 });

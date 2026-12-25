@@ -1,0 +1,90 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { runAgentSetupCli, type AgentSetupCliDependencies } from "../../apps/server/src/agent-setup.js";
+import { createFixture, removeFixtures, type SetupFixture } from "../agent-setup/fixture.js";
+
+afterEach(removeFixtures);
+
+async function run(
+  fixture: SetupFixture,
+  args: string[] = [],
+  whileAsked: () => void = () => {},
+): Promise<{ code: number; text: string }> {
+  const output: string[] = [];
+  const dependencies: AgentSetupCliDependencies = {
+    ...fixture.options,
+    print: (message) => output.push(message),
+    confirm: async () => {
+      whileAsked();
+      return true;
+    },
+  };
+  const code = await runAgentSetupCli(args, dependencies);
+  return { code, text: output.join("\n") };
+}
+
+function breakClaude(fixture: SetupFixture): void {
+  mkdirSync(dirname(fixture.paths.claudeSettings), { recursive: true });
+  writeFileSync(fixture.paths.claudeSettings, "{");
+}
+
+const KEPT = "- 保留未動：Claude Code 的 MCP 註冊與 hooks：";
+
+describe("setup:agents with units left alone", () => {
+  it("writes the rest, says how many of each, names the reason and ends with 1", async () => {
+    const fixture = createFixture();
+    breakClaude(fixture);
+
+    const first = await run(fixture);
+
+    expect(first.code).toBe(1);
+    expect(first.text).toContain("已寫入 4 項；1 項保留未動：");
+    expect(first.text).toContain(KEPT);
+    expect(first.text).not.toContain("整批衝突");
+    expect(existsSync(fixture.paths.codexSkill)).toBe(true);
+
+    const again = await run(fixture);
+    expect(again.code).toBe(1);
+    expect(again.text).toContain("已寫入 0 項；1 項保留未動：");
+    expect(again.text).toContain(KEPT);
+
+    const removal = await run(fixture, ["--uninstall"]);
+    expect(removal.code).toBe(0);
+    expect(removal.text).toContain("已移除 4 項。");
+  });
+
+  it("ends with 0 and reports no kept unit when nothing conflicts", async () => {
+    const fixture = createFixture();
+
+    const { code, text } = await run(fixture);
+
+    expect(code).toBe(0);
+    expect(text).toContain("Agent 設定完成：已寫入 5 項。");
+    expect(text).not.toContain("保留未動");
+  });
+
+  it("says a conflict of the whole run apart from a unit left alone", async () => {
+    const fixture = createFixture();
+    breakClaude(fixture);
+    writeFileSync(fixture.paths.manifest, "not a record");
+
+    const { code, text } = await run(fixture);
+
+    expect(code).toBe(1);
+    expect(text).toContain("整批衝突，沒有任何項目會寫入");
+    expect(text).not.toContain("已寫入");
+    expect(existsSync(fixture.paths.codexSkill)).toBe(false);
+  });
+
+  it("writes nothing when a file changes while the question is open", async () => {
+    const fixture = createFixture();
+
+    const { code, text } = await run(fixture, [], () => breakClaude(fixture));
+
+    expect(code).toBe(1);
+    expect(text).toContain("設定檔在預覽後已變更，沒有寫入任何檔案");
+    expect(existsSync(fixture.paths.codexSkill)).toBe(false);
+    expect(readFileSync(fixture.paths.claudeSettings, "utf8")).toBe("{");
+  });
+});

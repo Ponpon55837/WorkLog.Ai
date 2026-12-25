@@ -91,11 +91,28 @@ export interface AgentSetupAdoptedRegistration {
   effectiveDatabase?: string;
 }
 
+/** What is written or left as one: a skill file each, and an Agent's MCP registration together with its hooks. */
+export type AgentSetupUnitId = "codexSkill" | "codexLegacySkill" | "claudeSkill" | "codex" | "claude-code";
+
+export interface AgentSetupUnit {
+  id: AgentSetupUnitId;
+  /** The unit's name in the plan's language. */
+  label: string;
+  /** The install record held an entry of this unit before the plan: setup has written it on this computer. */
+  recorded: boolean;
+  /** The plan writes this unit's files. Never true for a unit with conflicts. */
+  changed: boolean;
+  /** Why the unit is left exactly as it is, its install record included. Empty when nothing stops it. */
+  conflicts: string[];
+}
+
 export interface AgentSetupPlan {
   mode: "install" | "uninstall";
   language: DisplayLanguage;
   actions: string[];
+  /** Conflicts of the whole batch: with any of them nothing is written. A unit's own conflicts are in `units`. */
   conflicts: string[];
+  units: AgentSetupUnit[];
   mutations: AgentSetupFileMutation[];
   // Informational: they never change `actions` or `conflicts`.
   findings: AgentRegistrationDuplicate[];
