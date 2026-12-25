@@ -1,3 +1,4 @@
+import { lowercaseSpans } from "@work-intelligence/core";
 export interface WindowedExcerpt {
   text: string;
   truncated: boolean;
@@ -51,13 +52,13 @@ function headOf(text: string, limit: number): WindowedExcerpt {
 export function windowExcerpt(text: string, terms: readonly string[], limit: number): WindowedExcerpt {
   if (text.length <= limit) return { text, truncated: false };
   const lower = text.toLowerCase();
-  if (lower.length !== text.length) return headOf(text, limit);
 
+  const spanOf = lowercaseSpans(text);
   const occurrences: Array<{ start: number; end: number }> = [];
   for (const term of terms) {
     if (!term) continue;
     for (let at = lower.indexOf(term); at >= 0; at = lower.indexOf(term, at + 1)) {
-      occurrences.push({ start: at, end: at + term.length });
+      occurrences.push(spanOf(at, at + term.length));
     }
   }
   if (occurrences.length === 0) return headOf(text, limit);

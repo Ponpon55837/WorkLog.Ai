@@ -27,6 +27,7 @@ export * from "./safe-text.js";
 export * from "./stored-json-shape.js";
 export * from "./time-columns.js";
 export * from "./usage.js";
+export * from "./lowercase-offsets.js";
 
 /** The request header naming the language the user picked in the web app ("zh-TW" or "en-US"). */
 export const DISPLAY_LANGUAGE_HEADER = "x-work-intelligence-locale";
