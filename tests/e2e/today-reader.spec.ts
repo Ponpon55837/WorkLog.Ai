@@ -175,7 +175,7 @@ test("counts every open item and leads to the rest", async ({ page, request }) =
   });
   await page.goto(`/dashboard?attentionProject=${id}&attentionKind=outstanding`);
   await expect(detail(page).getByRole("listitem")).toHaveCount(10);
-  await expect(detail(page)).toContainText(tt("attention.reasons.open", { count: 12 }));
+  await expect(reader(page)).toContainText(tt("attention.reasons.open", { count: 12 }));
   await expect(
     detail(page).getByRole("link", { name: tt("attention.detail.viewAllOutstanding", { count: 12 }) }),
   ).toHaveAttribute("href", `/sessions/outstanding?itemProject=${id}`);
