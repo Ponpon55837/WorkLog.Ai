@@ -171,3 +171,39 @@ describe("a Session read outside its detail query", () => {
     });
   }
 });
+
+describe("the next step statuses of a saved Session", () => {
+  const listed = (version: number, nextSteps: string[]) => ({
+    ...session(version),
+    workSummary: { nextSteps },
+  });
+
+  for (const [name, rewritten, expected] of [
+    ["keeps them while the list is the same", ["Step A"], ["completed"]],
+    ["drops them when the list was rewritten", ["Step B"], undefined],
+  ] as const) {
+    it(`${name}, until the re-read answers`, async () => {
+      harness = createStoreHarness(() => ({
+        session: listed(1, ["Step A"]),
+        links: { items: [] },
+        nextStepStatuses: ["completed"],
+      }));
+      await useSessionsStore().openSessionDetail("s1");
+      harness.setResponder(({ method }) =>
+        method === "GET"
+          ? never
+          : { outcome: "session_edits_saved", duplicate: false, session: listed(2, [...rewritten]) },
+      );
+
+      void useSessionsStore().saveSessionEdits({
+        sessionId: "s1",
+        baseVersion: "db.1",
+        idempotencyKey: "k",
+        summary: "x",
+      });
+
+      await vi.waitFor(() => expect(sessionShown()).toBe("db.2"));
+      expect(useSessionsStore().selectedDetail?.nextStepStatuses).toEqual(expected);
+    });
+  }
+});

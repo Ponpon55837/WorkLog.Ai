@@ -450,7 +450,12 @@ export const useSessionsStore = defineStore("sessions", () => {
     placeAnswer<SessionDetail>(
       queryCache,
       { key: [...queryKeys.sessions.detail, session.id], exact: true },
-      (shown) => ({ ...shown, session: newest(shown.session, session, (record) => record.writeRevision) }),
+      (shown) => {
+        const next = newest(shown.session, session, (record) => record.writeRevision);
+        // The statuses are by place in the list they were read with; a rewritten list waits for the re-read.
+        const sameList = String(next.workSummary?.nextSteps) === String(shown.session.workSummary?.nextSteps);
+        return { ...shown, session: next, nextStepStatuses: sameList ? shown.nextStepStatuses : undefined };
+      },
     );
   }
 
