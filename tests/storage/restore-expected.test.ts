@@ -8,7 +8,7 @@ import { compareBackup } from "../../packages/storage/src/backup-compare.js";
 import { restoreDatabase, RestoreDatabaseError } from "../../packages/storage/src/backup.js";
 import type { RestoreExpectation } from "../../packages/storage/src/restore-keys.js";
 import { stagingDirectoryOwner } from "../../packages/shared/src/database-path.js";
-import { CompareWorld, issueWorld, olderBackup, raw } from "../helpers/compare-world.js";
+import { CompareWorld, dropRevisionTable, issueWorld, olderBackup, raw } from "../helpers/compare-world.js";
 import { initializeStaging } from "../helpers/restore-world.js";
 
 const faults = vi.hoisted(() => ({ beforeCopy: undefined as (() => void) | undefined }));
@@ -284,5 +284,21 @@ describe("restoreDatabase with what the preview compared", () => {
     world.add();
     expect(attempt(world, source, undefined).error).toBeUndefined();
     expect(contentOf(world.path)).toBe(wanted);
+  });
+});
+
+describe("a current database that does not count its writes", () => {
+  it("is restored over after a later write, and the backup's bytes are still checked", () => {
+    const written = issueWorld(roots);
+    dropRevisionTable(written.world.path);
+    expectRestored(written.world, written.source, () =>
+      raw(written.world.path, (db) => db.exec("UPDATE sessions SET title = 'written after the comparison'")),
+    );
+
+    const swapped = issueWorld(roots);
+    dropRevisionTable(swapped.world.path);
+    expectRefusal(swapped.world, swapped.source, {
+      confirming: () => raw(swapped.source, (db) => db.exec("UPDATE sessions SET title = 'another backup'")),
+    });
   });
 });

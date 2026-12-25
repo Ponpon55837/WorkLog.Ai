@@ -4,10 +4,13 @@ import type { DatabaseSync } from "node:sqlite";
 import { readChangeRevisions } from "./change-revisions.js";
 import { openDatabaseConnection } from "./database-connection.js";
 
-/** What a restore was confirmed against: `source` is the backup's bytes, `current` the database it would replace. */
+/**
+ * What a restore was confirmed against: `source` is the backup's bytes, `current` the database it would replace.
+ * Without `current`, that database does not count its writes and later changes to it are not checked.
+ */
 export interface RestoreExpectation {
   readonly source: string;
-  readonly current: string;
+  readonly current?: string;
 }
 
 const CHUNK_BYTES = 1 << 20;
@@ -37,14 +40,16 @@ export function sourceKey(path: string): string {
  * Which database a reader has open and how many project-data writes it has had. Never the file's bytes (stopping the
  * service folds the WAL in) and never `audit_revision` (an Agent's read raises it).
  */
-export function currentKeyOf(reader: DatabaseSync): string {
+export function currentKeyOf(reader: DatabaseSync): string | undefined {
   const { databaseId, dataRevision } = readChangeRevisions(reader);
+  // A key must change with every write; with no revision to count them there is none.
+  if (databaseId === "") return undefined;
   // Bounded, so a key from a damaged file still fits the message that carries it.
   return `${databaseId.slice(0, 64)}:${dataRevision}`;
 }
 
-/** The key of the database at `path`, total: a missing or unreadable file has one too, so its rescue is bound alike. */
-export function currentKey(path: string): string {
+/** The key of the database at `path`; a missing or unreadable file has one too, so its rescue is bound alike. */
+export function currentKey(path: string): string | undefined {
   if (statSync(path, { throwIfNoEntry: false })?.isFile() !== true) return "absent";
   let reader: DatabaseSync | undefined;
   try {

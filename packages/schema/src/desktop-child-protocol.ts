@@ -190,7 +190,7 @@ export const DESKTOP_MAX_RESTORE_REMAPS = 500;
 /** The keys of `compareBackup`: the backup's bytes and the database it would replace. Never shown or logged. */
 const restoreExpectationSchema = z.strictObject({
   source: z.string().regex(/^[0-9a-f]{64}$/),
-  current: z.string().min(1).max(200),
+  current: z.string().min(1).max(200).optional(),
 });
 
 // Preview child only, read-only on both files.

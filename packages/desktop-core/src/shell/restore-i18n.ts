@@ -86,6 +86,7 @@ export interface RestoreMessages {
   readonly comparisonScope: string;
   readonly comparisonUnavailable: string;
   readonly comparisonReasons: Readonly<Record<RestoreNotComparedReason, string>>;
+  readonly comparisonUnchecked: string;
   readonly confirmButton: string;
   readonly cancelButton: string;
   readonly relocateTitle: string;
@@ -233,8 +234,9 @@ const zhTW: RestoreMessages = {
     "current-unreadable": "目前的資料庫讀不出來",
     "older-schema": "備份或目前的資料庫是較舊的格式",
     "different-lineage": "這份備份來自另一個資料庫",
-    timeout: "比較沒有完成，確認後的變動也不會被檢查",
+    timeout: "比較沒有完成",
   },
+  comparisonUnchecked: "確認後的變動不會被檢查。",
   confirmButton: "還原",
   cancelButton: "取消",
   relocateTitle: "專案資料夾的位置",
@@ -391,8 +393,9 @@ const en: RestoreMessages = {
     "current-unreadable": "the current database cannot be read",
     "older-schema": "the backup or the current database uses an older format",
     "different-lineage": "this backup comes from a different database",
-    timeout: "the comparison did not finish, and changes after you confirm will not be detected",
+    timeout: "the comparison did not finish",
   },
+  comparisonUnchecked: "Changes made after you confirm will not be detected.",
   confirmButton: "Restore",
   cancelButton: "Cancel",
   relocateTitle: "Project folder locations",
@@ -455,15 +458,17 @@ export function busyText(
 
 /** The lines the confirmation shows about what would be replaced. */
 export function comparisonText(messages: RestoreMessages, comparison: RestoreComparison): string {
-  if (comparison.kind === "not-compared") {
-    return formatMessage(messages.comparisonUnavailable, { reason: messages.comparisonReasons[comparison.reason] });
-  }
-  return [
-    formatMessage(messages.comparisonOnlyCurrent, { n: String(comparison.onlyCurrent) }),
-    formatMessage(messages.comparisonOnlyBackup, { n: String(comparison.onlyBackup) }),
-    formatMessage(messages.comparisonStateChanged, { n: String(comparison.stateChanged) }),
-    messages.comparisonScope,
-  ].join("\n");
+  const lines =
+    comparison.kind === "not-compared"
+      ? [formatMessage(messages.comparisonUnavailable, { reason: messages.comparisonReasons[comparison.reason] })]
+      : [
+          formatMessage(messages.comparisonOnlyCurrent, { n: String(comparison.onlyCurrent) }),
+          formatMessage(messages.comparisonOnlyBackup, { n: String(comparison.onlyBackup) }),
+          formatMessage(messages.comparisonStateChanged, { n: String(comparison.stateChanged) }),
+          messages.comparisonScope,
+        ];
+  if (comparison.currentUnchecked) lines.push(messages.comparisonUnchecked);
+  return lines.join("\n");
 }
 
 export function pickFailureText(messages: RestoreMessages, result: Extract<RestorePickResult, { ok: false }>): string {

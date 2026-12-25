@@ -173,6 +173,17 @@ export function issueWorld(roots: string[]): { world: CompareWorld; source: stri
   return { world, source, a, c };
 }
 
+/** A database from before migration 31: no `change_revisions`, so nothing in it counts its writes. */
+export function dropRevisionTable(path: string): void {
+  raw(path, (db) => {
+    const triggers = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%change_revisions%'")
+      .all() as unknown as { name: string }[];
+    for (const { name } of triggers) db.exec(`DROP TRIGGER "${name}"`);
+    db.exec("DROP TABLE change_revisions; DELETE FROM schema_migrations WHERE version >= 31");
+  });
+}
+
 /** A copy of a committed upgrade sample: opened in place it would get `-wal` and `-shm` files. */
 export function olderBackup(world: CompareWorld, fixture: string): string {
   const copy = join(world.root, "old.bak");

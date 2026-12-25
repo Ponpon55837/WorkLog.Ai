@@ -1681,7 +1681,7 @@ export function restoreDatabase(options: {
       }
       if (heldOutsideTheLock(name)) throw inUseError();
       // Under X and before `takeAside`: earlier misses writes made while the copy was built, later leaves no way back.
-      if (expected && currentKey(name) !== expected.current) throw previewChangedError();
+      if (expected?.current !== undefined && currentKey(name) !== expected.current) throw previewChangedError();
       const kept = options.targetMustBeNew ? undefined : takeAside(name);
       try {
         return swapIn(staging, name, options.databasePath, kept, options.backup, source, options.publishing);

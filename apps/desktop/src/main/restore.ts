@@ -136,13 +136,17 @@ interface Compared {
 
 function comparedOf(outcome: BackupCompareOutcome): Compared {
   const result = outcome.outcome === "checked" ? outcome.result : undefined;
-  if (!result || result.status === "failed") return { comparison: { kind: "not-compared", reason: "timeout" } };
+  const unchecked = { currentUnchecked: true } as const;
+  if (!result || result.status === "failed") {
+    return { comparison: { kind: "not-compared", reason: "timeout", ...unchecked } };
+  }
   const { expected } = result;
+  const unkeyed = expected.current === undefined ? unchecked : {};
   if (result.status === "not-comparable") {
-    return { comparison: { kind: "not-compared", reason: result.reason }, expected };
+    return { comparison: { kind: "not-compared", reason: result.reason, ...unkeyed }, expected };
   }
   const { onlyCurrent, onlyBackup, stateChanged } = result;
-  return { comparison: { kind: "compared", onlyCurrent, onlyBackup, stateChanged }, expected };
+  return { comparison: { kind: "compared", onlyCurrent, onlyBackup, stateChanged, ...unkeyed }, expected };
 }
 
 /** Where the previous database's files were kept under another name, as the child reported it. */

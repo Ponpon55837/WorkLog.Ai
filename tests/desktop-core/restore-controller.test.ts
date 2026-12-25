@@ -661,6 +661,20 @@ describe("comparing a backup before the confirmation", () => {
     expect(made.restoreRequests).toMatchObject([{ expected: EXPECTED }]);
   });
 
+  it("says later changes are not checked when the current database has no key", async () => {
+    const unkeyed = { source: EXPECTED.source };
+    const made = setup({
+      compare: answered({ status: "not-comparable", reason: "older-schema", expected: unkeyed }),
+    });
+    await made.controller.run(WINDOW, await firstListedId(made.controller));
+    expect((made.confirmations[0] as { comparison: unknown }).comparison).toEqual({
+      kind: "not-compared",
+      reason: "older-schema",
+      currentUnchecked: true,
+    });
+    expect(made.restoreRequests).toMatchObject([{ expected: unkeyed }]);
+  });
+
   it.each([
     ["the child answered that it failed", answered({ status: "failed" })],
     ["the child ran out of time", async () => ({ outcome: "failed", code: "REPAIR_REQUIRED", detail: "" })],
@@ -671,6 +685,7 @@ describe("comparing a backup before the confirmation", () => {
     expect((made.confirmations[0] as { comparison: unknown }).comparison).toEqual({
       kind: "not-compared",
       reason: "timeout",
+      currentUnchecked: true,
     });
     expect(made.restoreRequests[0]).not.toHaveProperty("expected");
     expect(made.comparing).toEqual([true, false]);
@@ -732,5 +747,19 @@ describe("the comparison's words", () => {
     const lines = reasons.map((reason) => comparisonText(messages, { kind: "not-compared", reason }));
     expect(new Set(lines).size).toBe(reasons.length);
     for (const line of lines) expect(line).not.toMatch(/\d|\{/);
+    const warning = messages.comparisonUnchecked;
+    expect(warning.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line).not.toContain(warning);
+    const unkeyed = comparisonText(messages, { kind: "not-compared", reason: "older-schema", currentUnchecked: true });
+    expect(unkeyed).toContain(warning);
+    expect(
+      comparisonText(messages, {
+        kind: "compared",
+        onlyCurrent: 0,
+        onlyBackup: 0,
+        stateChanged: 0,
+        currentUnchecked: true,
+      }),
+    ).toContain(warning);
   });
 });
