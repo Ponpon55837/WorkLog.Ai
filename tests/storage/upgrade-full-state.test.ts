@@ -271,7 +271,7 @@ describe("upgrading a database that holds every state", () => {
 
     expect(schemaVersion).toBeLessThan(LATEST_SCHEMA_VERSION);
     expect(db.prepare("SELECT MAX(version) AS v FROM schema_migrations").get()!.v).toBe(LATEST_SCHEMA_VERSION);
-    expect(new Set(vi.mocked(legacyRevisions).mock.calls.map(([, , kind]) => kind))).toEqual(new Set(ATTENTION_KINDS));
+    expect(new Set(vi.mocked(legacyRevisions).mock.calls.map(([, kind]) => kind))).toEqual(new Set(ATTENTION_KINDS));
     expect(openSnapshotFingerprints).toHaveBeenCalled();
     expect(reviewed.mock.calls.length > 0).toBe(reviews);
     expect(superseded).not.toBe("");

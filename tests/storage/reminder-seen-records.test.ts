@@ -1,12 +1,12 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AttentionItem, AttentionKind } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
-import { putBackLegacyRevisions } from "../helpers/legacy-attention-revisions.js";
+import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 /* A hidden reminder comes back only for something about it that the user has not seen (#725). */
 
@@ -156,8 +156,8 @@ function hive() {
   function upgraded(before?: (db: DatabaseSync) => void): void {
     store.close();
     const db = new DatabaseSync(path);
-    putBackLegacyRevisions(db);
-    db.prepare("DELETE FROM schema_migrations WHERE version = 78").run();
+    // Schema 56: the released revisions are read before migration 57 rewrites what they are taken over.
+    undoMigrationsAfter(db, 56);
     before?.(db);
     db.close();
     store = open();
@@ -374,6 +374,177 @@ describe("a choice is taken only for what is on screen", () => {
   });
 });
 
+describe("the same occurrence anew is a new record", () => {
+  const retitle = (h: Hive, sessionId: string) => {
+    h.tick();
+    h.must(h.store.updateSessionTitle({ sessionId, title: `Fictional retitle ${(keys += 1)}` }), "title_updated");
+  };
+  const setVoided = (h: Hive, sessionId: string, voided: boolean) => {
+    h.tick();
+    h.must(
+      h.store.setSessionVoid({ sessionId, voided, ...(voided ? { reason: "Fictional reason." } : {}) }),
+      "session_void_updated",
+    );
+  };
+
+  it("when a source is retitled again after the page was saved over the change that was hidden", () => {
+    const h = hive();
+    const source = h.session({ files: [FRAME] });
+    const page = h.writePage([source]);
+    retitle(h, source);
+    h.put("knowledge_page", page);
+    h.requestPage();
+    h.savePage([source]);
+    retitle(h, source);
+    expect(h.hidden("knowledge_page", page)).toBe(false);
+  });
+
+  it("when a source is voided again after it was restored and the page saved", () => {
+    const h = hive();
+    const source = h.session({ files: [FRAME] });
+    const page = h.writePage([source]);
+    setVoided(h, source, true);
+    h.put("knowledge_page", page);
+    setVoided(h, source, false);
+    h.requestPage();
+    h.savePage([source]);
+    setVoided(h, source, true);
+    expect(h.hidden("knowledge_page", page)).toBe(false);
+  });
+
+  it("when a source voided and restored before the page was hidden is voided again", () => {
+    const h = hive();
+    const source = h.session({ files: [FRAME] });
+    const page = h.writePage([source]);
+    setVoided(h, source, true);
+    setVoided(h, source, false);
+    h.put("knowledge_page", page);
+    setVoided(h, source, true);
+    expect(h.hidden("knowledge_page", page)).toBe(false);
+  });
+
+  it("when an item that was hidden is completed and reopened", () => {
+    const h = hive();
+    h.session({ items: ["a"] });
+    h.put("outstanding", h.projectId);
+    const { id } = database(h.store).prepare("SELECT id FROM outstanding_items").get() as { id: string };
+    h.tick();
+    h.store.updateOutstandingItemStatus(id, "completed");
+    h.tick();
+    h.store.updateOutstandingItemStatus(id, "pending");
+    expect(h.hidden("outstanding", h.projectId)).toBe(false);
+  });
+
+  it("when a Session is linked to a cited source after the page was hidden", () => {
+    const h = hive();
+    const [page, source] = hiddenPage(h, "waiting");
+    const other = h.session();
+    expect(h.hidden("knowledge_page", page)).toBe(true);
+    h.tick();
+    h.store.linkSessions({ sessionId: other, relatedSessionId: source, relation: "continues", linked: true });
+    expect(h.hidden("knowledge_page", page)).toBe(false);
+  });
+
+  it("when a record without details that was voided as it was hidden is restored", () => {
+    const h = hive();
+    const voided = h.session({ verified: false });
+    h.session({ verified: false });
+    setVoided(h, voided, true);
+    h.put("metadata", h.projectId);
+    setVoided(h, voided, false);
+    expect(h.hidden("metadata", h.projectId)).toBe(false);
+  });
+
+  it("when a source whose change was hidden is voided", () => {
+    const h = hive();
+    const source = h.session({ files: [FRAME] });
+    const page = h.writePage([source]);
+    retitle(h, source);
+    h.put("knowledge_page", page);
+    setVoided(h, source, true);
+    expect(h.hidden("knowledge_page", page)).toBe(false);
+  });
+});
+
+describe("choices made one after another from one read of the list", () => {
+  function two(h: Hive) {
+    const source = h.session({ files: [FRAME] });
+    const page = h.writePage([source]);
+    h.session({ items: ["a"], verified: false });
+    for (let i = 0; i < 3; i++) h.session();
+    const seen = [h.item("knowledge_page", page)!, h.item("outstanding", h.projectId)!] as const;
+    return { source, page, seen };
+  }
+
+  it("are both taken, also after another project was written to", () => {
+    const h = hive();
+    const { seen } = two(h);
+    h.must(h.click(seen[0]), "attention_preference");
+    const other = join(dirname(h.projectRoot), "orchard");
+    mkdirSync(other);
+    h.store.updateProject(h.store.addProject("Orchard", other).id, { status: "tracked" });
+    h.tick();
+    h.must(
+      h.store.finalizeSession({ projectRoot: other, idempotencyKey: "other", title: "Other", summary: "Other." }),
+      "finalized",
+    );
+    h.must(h.click(seen[1]), "attention_preference");
+  });
+
+  it.each([
+    ["a new Session about the page", (h: Hive) => void h.session({ files: [FRAME] })],
+    [
+      "a Session that arrives late about it",
+      (h: Hive) => void h.session({ files: [FRAME], completedAt: "2029-12-01T00:00:00.000Z" }),
+    ],
+    [
+      "a Session linked to its source",
+      (h: Hive, source: string) => {
+        const other = h.session({ completedAt: "2029-12-01T00:00:00.000Z" });
+        h.tick();
+        h.store.linkSessions({ sessionId: other, relatedSessionId: source, relation: "continues", linked: true });
+      },
+    ],
+  ])("is refused after %s", (_label, change) => {
+    const h = hive();
+    const { source, seen } = two(h);
+    change(h, source);
+    expect(() => h.click(seen[0])).toThrow("conflict");
+  });
+  it("is refused after an older Session's files are found to be the page's, with nothing new completed", () => {
+    const h = hive();
+    const source = h.session({ files: [FRAME] });
+    const page = h.writePage([source]);
+    const older = h.session();
+    for (let i = 0; i < 3; i++) h.session();
+    const seen = h.item("knowledge_page", page)!;
+    h.tick();
+    h.must(h.store.updateSessionMetadata({ sessionId: older, changedFiles: [FRAME] }), "updated");
+    expect(() => h.click(seen)).toThrow("conflict");
+  });
+
+  it("is refused after what it counted is gone", () => {
+    const h = hive();
+    const source = h.session({ files: [FRAME] });
+    const page = h.writePage([source]);
+    const older = h.session();
+    for (let i = 0; i < 3; i++) h.session();
+    h.session({ items: ["a"] });
+    h.session({ items: ["b"] });
+    const seenPage = h.item("knowledge_page", page)!;
+    const seenItems = h.item("outstanding", h.projectId)!;
+    h.tick();
+    h.store.setSessionVoid({ sessionId: older, voided: true, reason: "Fictional reason." });
+    expect(() => h.click(seenPage)).toThrow("conflict");
+    const { id } = database(h.store).prepare("SELECT id FROM outstanding_items WHERE text = 'a'").get() as {
+      id: string;
+    };
+    h.tick();
+    h.store.updateOutstandingItemStatus(id, "completed");
+    expect(() => h.click(seenItems)).toThrow("conflict");
+  });
+});
+
 describe("what is stored", () => {
   it("holds no id of a record", () => {
     const h = hive();
@@ -449,6 +620,8 @@ describe("Sessions nobody can place", () => {
     const unknown = h.session({ files: null });
     const page = h.writePage([cited, unknown]);
     h.requestPage();
+    // Counted where the facts are read: for a reminder with a choice.
+    h.put("knowledge_page", page);
     h.session({ files: ["docs/x.md"] });
     expect(h.item("knowledge_page", page)!.undetermined).toBe(1);
     h.session({ files: ["docs/x.md"], completedAt: "2029-12-31T00:00:00.000Z" });
@@ -502,14 +675,14 @@ describe("the upgrade from a release before 1.8", () => {
     let interrupted = false;
     expect(() =>
       h.upgraded((db) => {
-        db.exec(`CREATE TRIGGER fictional_interruption BEFORE UPDATE OF source_revision ON attention_preferences
+        db.exec(`CREATE TRIGGER fictional_interruption BEFORE INSERT ON schema_migrations WHEN NEW.version = 78
           BEGIN SELECT RAISE(ABORT, 'fictional interruption'); END`);
         interrupted = true;
       }),
     ).toThrow();
     expect(interrupted).toBe(true);
     const db = new DatabaseSync(h.path);
-    expect(db.prepare("SELECT MAX(version) AS v FROM schema_migrations").get()).toEqual({ v: 77 });
+    expect(db.prepare("SELECT MAX(version) AS v FROM schema_migrations").get()).toEqual({ v: 56 });
     db.exec("DROP TRIGGER fictional_interruption");
     db.close();
     const store = new WorkIntelligenceStore(h.path);

@@ -18,6 +18,7 @@ const allowlist = JSON.parse(
 
 /** Product reads of `session_links` go through query/link-candidates.ts; each other file is here for its own reason. */
 const SESSION_LINK_FILES = [
+  "attention-legacy-pages.ts", // 1.7.36's count of late Sessions, frozen for the upgrade
   "database-schema.ts", // index definitions
   "knowledge-page-import.ts", // the import planner reads the rows it is about to write
   "project-data-export.ts", // the export copies the table

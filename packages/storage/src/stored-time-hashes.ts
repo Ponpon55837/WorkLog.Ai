@@ -1,7 +1,6 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import type { AttentionKind, ProjectDataTable } from "@work-intelligence/core";
 import { AgentReviewService, OPEN_STATUS_LIST } from "./agent-review-service.js";
-import { SEEN_PREFIX } from "./attention-facts.js";
 import { legacyRevisions } from "./attention-legacy-revisions.js";
 import { AttentionService } from "./attention-service.js";
 import { KnowledgePageService } from "./knowledge-page-service.js";
@@ -9,14 +8,13 @@ import { KnowledgeService } from "./knowledge-service.js";
 import { openSnapshotFingerprints } from "./outstanding-cleanup-service.js";
 import { OPEN_CLEANUP_REQUEST, OPEN_CLEANUP_SNAPSHOTS } from "./outstanding-cleanup-requests.js";
 import { ProjectRepository } from "./project-repository.js";
-import type { StoredTimeHashCarrier } from "./schema-migrations.js";
+import type { AttentionChoiceCarrier, StoredTimeHashCarrier } from "./schema-migrations.js";
 import { quoteIdentifier } from "./stored-times.js";
-import { takeTableTriggers } from "./table-triggers.js";
+import { takeTableTriggers, withoutTableTriggers } from "./table-triggers.js";
 
 /*
- * Three hashes are stored over the text of stored times: an Attention preference's `source_revision` (it applies while
- * equal to its item's revision), a cleanup snapshot row's `source_fingerprint` and an Agent review item's `fingerprint`
- * (the item turns stale once either differs). Respelling a source time keeps its instant, so a hash that was current
+ * Two hashes are stored over the text of stored times and kept by this module: a cleanup snapshot row's
+ * `source_fingerprint` and an Agent review item's `fingerprint` (the item turns stale once either differs). Respelling a source time keeps its instant, so a hash that was current
  * before the respelling is set to the value its sources give after it, in the same transaction (B32 round 3, item 8).
  * A hash that was already out of date stays as it was.
  */
@@ -58,6 +56,7 @@ function readers(db: DatabaseSync) {
     knowledgeInDoubtOf: (projectId, id) => knowledge.inDoubtOf(projectId, id),
     knowledgeInDoubtByKey: (projectId, ids) => knowledge.inDoubtByKey(projectId, ids),
     knowledgeFacts: (items) => knowledge.reminderFacts(items),
+    knowledgeStates: (items) => knowledge.reminderStates(items),
     pages: (projectId) => pages.attentionPages(projectId),
     pagesByKey: (projectId, ids) => pages.remindersAmong(projectId, ids).factsOf(ids),
   });
@@ -84,11 +83,13 @@ interface StoredChoice {
   source_revision: string;
 }
 
-// A visible preference's revision has no effect (`AttentionService` applies one only while hidden or snoozed), one of
-// the present form holds no time, and `cleanup` has no reminder. Every project counts: a paused one keeps what its user
-// hid.
-const LEGACY_CHOICES = `attention_preferences
-  WHERE state <> 'visible' AND kind <> 'cleanup' AND substr(source_revision, 1, ${SEEN_PREFIX.length}) <> '${SEEN_PREFIX}'`;
+// What a choice holds from migration 57 to migration 78 when it still suppressed its reminder. No revision has this form,
+// so a database that never passes migration 57 with the released formula suppresses nothing.
+const KEPT = "1.7:kept";
+
+// A visible preference's revision has no effect (`AttentionService` applies one only while hidden or snoozed) and
+// `cleanup` has no reminder. Every project counts: a paused one keeps what its user hid.
+const LEGACY_CHOICES = `attention_preferences WHERE state <> 'visible' AND kind <> 'cleanup'`;
 
 function writeChoice(db: DatabaseSync, key: string, value: string): void {
   db.prepare("UPDATE attention_preferences SET source_revision = ? WHERE id = ?").run(value, key);
@@ -148,45 +149,43 @@ function byGroup(
   return values;
 }
 
-function legacyChoices(db: DatabaseSync): StoredChoice[] {
+function choicesWhere(db: DatabaseSync, condition: string): StoredChoice[] {
   return db
-    .prepare(`SELECT id, kind, project_id, source_id, source_revision FROM ${LEGACY_CHOICES}`)
+    .prepare(`SELECT id, kind, project_id, source_id, source_revision FROM ${LEGACY_CHOICES} AND ${condition}`)
     .all() as unknown as StoredChoice[];
 }
 
-const ATTENTION_PREFERENCES: HashHolder = {
-  table: "attention_preferences",
-  holds: (db) => db.prepare(`SELECT 1 FROM ${LEGACY_CHOICES} LIMIT 1`).get() !== undefined,
-  read(db) {
-    const choices = legacyChoices(db);
-    const services = readers(db);
-    const current = byGroup(db, choices, (kind, projectId, ids) => legacyRevisions(db, services, kind, projectId, ids));
-    return new Map(
-      choices.flatMap(({ id, source_revision: stored }) => {
-        const value = current.get(id);
-        return value === undefined ? [] : [[id, { stored, current: value }] as const];
-      }),
-    );
-  },
-  write: writeChoice,
-};
+/** Writes local state: no data revision, stamp or queue moves. */
+function writeChoices(db: DatabaseSync, values: ReadonlyMap<string, string>): void {
+  if (values.size === 0) return;
+  withoutTableTriggers(db, "attention_preferences", () => {
+    for (const [id, value] of values) writeChoice(db, id, value);
+  });
+}
 
 /**
- * The migration that gives stored choices their present form (#725). `current`, before anything the frozen formula reads
- * is emptied: the choices that still suppress their reminder. `carry`, after the last write: each of those stores what
- * the user would see now. Every other row is left as it is, and a revision of the old form suppresses nothing; so does
- * one whose facts cannot be read now.
+ * How stored choices take their present form (#725), in the two migrations that bound it. `current`, before migration 57
+ * rewrites anything the released formula reads: the choices whose stored revision is what 1.7.36 computes now, which
+ * `mark` then records. `carry`, after the last write: each marked one stores what the user would see now. Every other row
+ * is left as it is, and a revision of an old form suppresses nothing; so does a marked one whose facts cannot be read.
  */
-export const ATTENTION_CHOICES: StoredTimeHashCarrier = {
-  current: (db) => currentKeys(db, ATTENTION_PREFERENCES),
-  carry(db, current) {
-    const keys = current as ReadonlySet<string>;
-    if (keys.size === 0) return;
+export const ATTENTION_CHOICES: AttentionChoiceCarrier = {
+  current(db) {
+    const choices = choicesWhere(db, "1");
+    const released = byGroup(db, choices, (kind, projectId, ids) => legacyRevisions(db, kind, projectId, ids));
+    return new Set(choices.flatMap(({ id, source_revision: stored }) => (released.get(id) === stored ? [id] : [])));
+  },
+  mark(db, current) {
+    writeChoices(db, new Map([...(current as ReadonlySet<string>)].map((id) => [id, KEPT])));
+  },
+  carry(db) {
+    const choices = choicesWhere(db, `source_revision = '${KEPT}'`);
+    if (choices.length === 0) return;
     const { attention } = readers(db);
-    const choices = legacyChoices(db).filter(({ id }) => keys.has(id));
-    for (const [id, value] of byGroup(db, choices, (...group) => attention.seenRevisions(...group))) {
-      writeChoice(db, id, value);
-    }
+    writeChoices(
+      db,
+      byGroup(db, choices, (...group) => attention.seenRevisions(...group)),
+    );
   },
 };
 
@@ -212,7 +211,7 @@ const AGENT_REVIEW_ITEMS: HashHolder = {
   },
 };
 
-const HOLDERS = [ATTENTION_PREFERENCES, CLEANUP_SNAPSHOTS, AGENT_REVIEW_ITEMS] as const;
+const HOLDERS = [CLEANUP_SNAPSHOTS, AGENT_REVIEW_ITEMS] as const;
 
 type CurrentTimeHashes = ReadonlyArray<ReadonlySet<string>>;
 
@@ -259,7 +258,7 @@ export interface SpelledValue {
  * spelled-back state has to be written for them to be read.
  *
  * The carry rests on one premise: with the file's spellings back, the state a hash reads is the state the file's hash
- * was computed over. All three hashes read only rows of their holder's own project, so the premise holds exactly for
+ * was computed over. Both hashes read only rows of their holder's own project, so the premise holds exactly for
  * the holder rows of a project the import creates from one project of the file (`carriedIds`, chosen by the import):
  * the target held no row of it. A holder merged into an existing project reads target rows too (a Knowledge item's
  * later Sessions, compared as text against a respelled reference point, #659 red team p1b M-m1), and a hash the

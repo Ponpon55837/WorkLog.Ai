@@ -42,7 +42,7 @@ export interface SchemaMigrationContext {
    */
   timeHashes: StoredTimeHashCarrier | null;
   /** The hidden and snoozed reminders whose stored revision takes its present form; passed in and null as `timeHashes`. */
-  attentionChoices: StoredTimeHashCarrier | null;
+  attentionChoices: AttentionChoiceCarrier | null;
   /**
    * Archives Knowledge items with their audit rows (`archiveKnowledge`), passed in for the same reason: this module is
    * in the import graph of the export worker, which loads no schema package. `initializeWorkIntelligenceDatabase`
@@ -56,6 +56,15 @@ export interface StoredTimeHashCarrier {
   current(db: DatabaseSync): unknown;
   /** After it: those set to the value their respelled sources give. */
   carry(db: DatabaseSync, current: unknown): void;
+}
+
+export interface AttentionChoiceCarrier {
+  /** Before migration 57: the choices that still suppress their reminder, by the released formula. */
+  current(db: DatabaseSync): unknown;
+  /** After it: those marked so. */
+  mark(db: DatabaseSync, current: unknown): void;
+  /** After the last migration that changes what a reminder is about: each marked one given its present form. */
+  carry(db: DatabaseSync): void;
 }
 
 /** What a migration recorded about its own run, stored on its `schema_migrations` row (`report`, from migration 57). */
@@ -645,6 +654,7 @@ const pendingStoredTimes = new WeakMap<
   {
     held: Array<{ sql: string }>;
     hashes?: { carrier: StoredTimeHashCarrier; current: unknown };
+    choices?: { carrier: AttentionChoiceCarrier; current: unknown };
     rewritten: Map<string, number>;
   }
 >();
@@ -674,6 +684,9 @@ function beforeStoredTimes(db: DatabaseSync, context: SchemaMigrationContext): v
   const hashes = context.timeHashes
     ? { carrier: context.timeHashes, current: context.timeHashes.current(db) }
     : undefined;
+  const choices = context.attentionChoices
+    ? { carrier: context.attentionChoices, current: context.attentionChoices.current(db) }
+    : undefined;
   const tables = [
     ...new Set([...MIGRATION_57_TIME_COLUMNS, ...MIGRATION_57_TIME_JSON_FIELDS].map((entry) => entry.table)),
   ];
@@ -692,7 +705,7 @@ function beforeStoredTimes(db: DatabaseSync, context: SchemaMigrationContext): v
   db.exec(copies.create);
   const rewritten = respellStoredTimes(db, columns, fields, context.instantReadings);
   db.exec(copies.drop);
-  pendingStoredTimes.set(db, { held, hashes, rewritten });
+  pendingStoredTimes.set(db, { held, hashes, choices, rewritten });
 }
 
 /** Migration 57's SQL after its new column (and the trigger rebuild's): the generated instant triggers `db`'s tables take. */
@@ -848,6 +861,7 @@ function afterStoredTimes(db: DatabaseSync): SchemaMigrationReport {
   pendingStoredTimes.delete(db);
   // Before the held triggers are back, so neither step stamps a revision.
   pending.hashes?.carrier.carry(db, pending.hashes.current);
+  pending.choices?.carrier.mark(db, pending.choices.current);
   for (const trigger of pending.held) db.exec(trigger.sql);
   return {
     rewritten: Object.fromEntries([...pending.rewritten].sort(([left], [right]) => (left < right ? -1 : 1))),
@@ -887,8 +901,6 @@ function archiveBehindSuperseding(db: DatabaseSync, context: SchemaMigrationCont
     rows.map((row) => row.id),
   );
 }
-
-const pendingChoices = new WeakMap<DatabaseSync, unknown>();
 
 const MIGRATIONS: SchemaMigration[] = [
   {
@@ -2900,19 +2912,13 @@ const MIGRATIONS: SchemaMigration[] = [
   {
     version: 78,
     name: "attention-seen-records",
-    // The order is fixed. Which choices still suppress is read before the SQL, by the released formula over the values
-    // it was made for. Each page section is then landed by the released rules over the same values
-    // (`knowledge-page-source-marks.ts`), so that nothing a page names changes. Only then is each choice given its
-    // present form, over facts the present rule reads. The landing is local state written with the triggers off: it moves
-    // no data revision or queue.
-    before: (db, context) => {
-      pendingChoices.set(db, context.attentionChoices?.current(db));
-    },
+    // The order is fixed. Each page section is landed by the released rules (`knowledge-page-source-marks.ts`), so that
+    // nothing a page names changes. Only then is each choice migration 57 marked given its present form, over facts the
+    // present rule reads. Both are local state written with the triggers off: they move no data revision or queue.
     sql: "ALTER TABLE knowledge_pages ADD COLUMN source_marks_json TEXT;",
     after: (db, context) => {
       withoutTableTriggers(db, "knowledge_pages", () => landSourceMarks(db));
-      context.attentionChoices?.carry(db, pendingChoices.get(db));
-      pendingChoices.delete(db);
+      context.attentionChoices?.carry(db);
     },
   },
 ];

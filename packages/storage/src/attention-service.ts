@@ -40,6 +40,7 @@ export interface AttentionDependencies {
   knowledgeInDoubtOf(projectId: string, id: string): InDoubtKnowledge | undefined;
   knowledgeInDoubtByKey(projectId: string, ids: readonly string[]): InDoubtKnowledge[];
   knowledgeFacts(items: readonly InDoubtKnowledge[]): ReadonlyMap<string, ReminderFacts>;
+  knowledgeStates(items: readonly InDoubtKnowledge[]): ReadonlyMap<string, unknown>;
   pages(projectId?: string): PageReminders & { total: number };
   pagesByKey(projectId: string, ids: readonly string[]): ReadonlyMap<string, ReminderFacts>;
 }
@@ -57,14 +58,20 @@ type PointerRow = {
   period?: AttentionItem["target"]["period"];
   range_from?: string;
   range_to?: string;
+  /** For a kind counted per project: what changes when its records do (`KindReminders.states`). */
+  state?: string | number;
 };
 /** A listed reminder; the revision a client sends back is taken only for those it gets. */
 type Reminder = Omit<AttentionItem, "sourceRevision">;
-/** The reminders of one kind, and what those among them are compared by, read when asked and keyed by their id. */
+/**
+ * The reminders of one kind, and what those among them are compared by, read when asked and keyed by their id: `facts`
+ * against a stored choice, `states` for the revision a client sends back, which reads nothing the reminder is about.
+ */
 interface KindReminders {
   items: Reminder[];
   coverage: AttentionCoverage;
   facts(items: readonly Reminder[]): ReadonlyMap<string, ReminderFacts>;
+  states(items: readonly Reminder[]): ReadonlyMap<string, unknown>;
 }
 type PreferenceRow = {
   project_id: string;
@@ -85,7 +92,10 @@ const ROWS_BY_KEY: Record<Exclude<AttentionKind, "knowledge" | "knowledge_page">
     FROM ${byIdList("sqlite_autoindex_metadata_backfill_requests_1", "r")} ON r.id = ids.value WHERE r.project_id = ?`,
   decision: `SELECT d.id AS source_id, 'pending' AS reason
     FROM ${byIdList("sqlite_autoindex_session_decisions_1", "d")} ON d.id = ids.value WHERE d.project_id = ?`,
-  outstanding: `SELECT ids.value AS source_id, 'open' AS reason, json_group_array(o.id) AS source_ids
+  // An item that was reopened is a new record: its id and the time it last went back to pending.
+  outstanding: `SELECT ids.value AS source_id, 'open' AS reason,
+      json_group_array(o.id || '@' || COALESCE((SELECT MAX(e.created_at) FROM outstanding_item_events e
+        WHERE e.item_id = o.id AND e.to_status = 'pending' AND e.from_status IS NOT NULL), '')) AS source_ids
     FROM ${byIdList("idx_outstanding_items_project_status", "o")} ON o.project_id = ids.value AND o.status = 'pending'
     CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = o.source_session_id
     WHERE ids.value = ? AND s.voided_at IS NULL GROUP BY ids.value`,
@@ -202,6 +212,10 @@ export class AttentionService {
       : [];
     const byId = new Map(preferences.map((row) => [JSON.stringify([row.kind, row.project_id, row.source_id]), row]));
     const facts = new Map<string, ReminderFacts>();
+    const drop = (kind: AttentionKind, source: KindReminders): void => {
+      sources.delete(kind);
+      groups[groups.indexOf(source.coverage)] = failed(kind);
+    };
     /** Reads what `items` are compared by; a kind whose read fails leaves the list. */
     const readFacts = (items: readonly Reminder[]): boolean => {
       let whole = true;
@@ -211,15 +225,30 @@ export class AttentionService {
         try {
           for (const [id, found] of source.facts(wanted)) facts.set(id, found);
         } catch {
-          sources.delete(kind);
-          groups[groups.indexOf(source.coverage)] = failed(kind);
+          drop(kind, source);
           whole = false;
         }
       }
       return whole;
     };
     const currentTime = Date.now();
-    // What a reminder is about is read only for one with a choice to compare, or one on the page being answered.
+    const states = new Map<string, unknown>();
+    /** Reads what the revisions of `items` are made of; a kind whose read fails leaves the list. */
+    const readStates = (items: readonly Reminder[]): boolean => {
+      let whole = true;
+      for (const [kind, source] of sources) {
+        const wanted = items.filter((item) => item.kind === kind && !states.has(item.id));
+        if (wanted.length === 0) continue;
+        try {
+          for (const [id, found] of source.states(wanted)) states.set(id, found);
+        } catch {
+          drop(kind, source);
+          whole = false;
+        }
+      }
+      return whole;
+    };
+    // What a reminder is about is read only for one with a choice to compare.
     readFacts(
       all.filter((item) => {
         const stored = byId.get(item.id);
@@ -248,7 +277,7 @@ export class AttentionService {
       const pageInfo = createPageInfo(query.page, query.pageSize, visibleItems.length, 50);
       const shown = visibleItems.slice((pageInfo.page - 1) * pageInfo.pageSize, pageInfo.page * pageInfo.pageSize);
       // A kind that fails here changes what is on the page, so the page is taken again without it.
-      if (!readFacts(shown)) continue;
+      if (!readStates(shown)) continue;
       const minimumTotal = groups.reduce(
         (sum, group) => sum + (group.total ?? items.filter((item) => item.kind === group.kind).length),
         0,
@@ -261,7 +290,7 @@ export class AttentionService {
             ...item,
             ...(found?.undetermined ? { undetermined: found.undetermined } : {}),
             // One that was gone by the time it was read is refused when its choice arrives.
-            sourceRevision: sourceRevisionOf(item.id, found ?? { own: null, related: [] }),
+            sourceRevision: sourceRevisionOf(item.id, states.get(item.id) ?? null),
           };
         }),
         suppressedCount,
@@ -279,8 +308,8 @@ export class AttentionService {
       if (!decision.allowed) return refusal(decision, { projectId: input.projectId });
       const reminder = this.sourceReminder(input);
       if (!reminder) throw new AttentionPreferenceError("not_found");
-      const { id, facts } = reminder;
-      if (sourceRevisionOf(id, facts) !== input.sourceRevision) throw new AttentionPreferenceError("conflict");
+      const { id, state: seen, facts } = reminder;
+      if (sourceRevisionOf(id, seen) !== input.sourceRevision) throw new AttentionPreferenceError("conflict");
       const stored = this.db
         .prepare("SELECT revision FROM attention_preferences WHERE project_id=? AND kind=? AND source_id=?")
         .get(input.projectId, input.kind, input.sourceId) as { revision: number } | undefined;
@@ -342,18 +371,22 @@ export class AttentionService {
     );
   }
 
-  private sourceReminder(input: UpdateAttentionPreference): { id: string; facts: ReminderFacts } | undefined {
+  private sourceReminder(
+    input: UpdateAttentionPreference,
+  ): { id: string; state: unknown; facts: ReminderFacts } | undefined {
     if (input.kind === "knowledge") {
       const item = this.dependencies.knowledgeInDoubtOf(input.projectId, input.sourceId);
       const facts = item && this.dependencies.knowledgeFacts([item]).get(item.id);
-      return facts && { id: knowledgePointer(item).id, facts };
+      return (
+        facts && { id: knowledgePointer(item).id, state: this.dependencies.knowledgeStates([item]).get(item.id), facts }
+      );
     }
     const source = this.readKind(input.kind, input.projectId);
     const item = source.items.find(
       (candidate) => candidate.sourceId === input.sourceId && candidate.projectId === input.projectId,
     );
     const facts = item && source.facts([item]).get(item.id);
-    return facts && { id: item.id, facts };
+    return facts && { id: item.id, state: source.states([item]).get(item.id), facts };
   }
 
   private readKind(kind: AttentionKind, projectId?: string): KindReminders {
@@ -373,6 +406,15 @@ export class AttentionService {
         examined: rows.length,
         available: total,
       },
+      states: (items) =>
+        new Map(
+          items.map((item) => [
+            item.id,
+            counted
+              ? [item.count, rows.find((row) => row.source_id === item.sourceId)!.state]
+              : rowFacts(kind, item.reason).own,
+          ]),
+        ),
       // A project's count is compared by the records it is over, so those are read by key.
       facts: (items) =>
         new Map(
@@ -401,6 +443,16 @@ export class AttentionService {
       }
     const items = [...listed.values()].map(knowledgePointer);
     const complete = result.unchecked === 0;
+    /** The records of `wanted`, one the list's shared budget left out compared again by itself. */
+    const compared = (wanted: readonly Reminder[]): InDoubtKnowledge[] => {
+      const asked = wanted.map((item) => listed.get(item.sourceId)!);
+      const left = asked.filter((item) => item.stalenessUnchecked);
+      for (const project of new Set(left.map((item) => item.projectId))) {
+        const ids = left.filter((item) => item.projectId === project).map((item) => item.id);
+        for (const item of this.dependencies.knowledgeInDoubtByKey(project, ids)) listed.set(item.id, item);
+      }
+      return asked.map((item) => listed.get(item.id)!);
+    };
     return {
       items,
       coverage: {
@@ -411,15 +463,12 @@ export class AttentionService {
         available: result.available,
       },
       facts: (wanted) => {
-        const asked = wanted.map((item) => listed.get(item.sourceId)!);
-        const left = asked.filter((item) => item.stalenessUnchecked);
-        const found = new Map(asked.map((item) => [item.id, item]));
-        for (const project of new Set(left.map((item) => item.projectId))) {
-          const ids = left.filter((item) => item.projectId === project).map((item) => item.id);
-          for (const item of this.dependencies.knowledgeInDoubtByKey(project, ids)) found.set(item.id, item);
-        }
-        const facts = this.dependencies.knowledgeFacts([...found.values()]);
+        const facts = this.dependencies.knowledgeFacts(compared(wanted));
         return new Map(wanted.map((item) => [item.id, facts.get(item.sourceId)!]));
+      },
+      states: (wanted) => {
+        const states = this.dependencies.knowledgeStates(compared(wanted));
+        return new Map(wanted.map((item) => [item.id, states.get(item.sourceId)]));
       },
     };
   }
@@ -473,6 +522,10 @@ export class AttentionService {
         const facts = result.factsOf(wanted.map((item) => item.sourceId));
         return new Map(wanted.map((item) => [item.id, facts.get(item.sourceId)!]));
       },
+      states: (wanted) => {
+        const states = result.revisionsOf(wanted.map((item) => item.sourceId));
+        return new Map(wanted.map((item) => [item.id, states.get(item.sourceId)]));
+      },
     };
   }
 
@@ -517,7 +570,14 @@ export class AttentionService {
         ? `${perTrackedProject("idx_outstanding_items_project_status", "o", projectId !== undefined)}
           CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = o.source_session_id`
         : perTrackedProject("idx_sessions_project_voided_completed", "s", projectId !== undefined);
-      sql = `WITH counts AS (SELECT tracked.value AS project_id, (SELECT name FROM projects WHERE id = tracked.value) AS project_name, COUNT(*) AS count, MAX(s.completed_at) AS updated_at
+      // Besides the count: a record added or rewritten raises the newest write of the Sessions. Every change of an item's
+      // status adds an event, so the newest event tells a reopened item from the one that left; an item added adds a row.
+      const state = pending
+        ? `json_array(MAX(s.change_seq), MAX(o.rowid),
+            (SELECT MAX(e.rowid) FROM outstanding_item_events e WHERE e.project_id = tracked.value))`
+        : "MAX(s.change_seq)";
+      sql = `WITH counts AS (SELECT tracked.value AS project_id, (SELECT name FROM projects WHERE id = tracked.value) AS project_name, COUNT(*) AS count, MAX(s.completed_at) AS updated_at,
+          ${state} AS state
         FROM ${source} WHERE s.voided_at IS NULL AND ${condition}
         GROUP BY tracked.value) SELECT project_id AS source_id, *, '' AS title, '${pending ? "open" : "missing"}' AS reason, COUNT(*) OVER () AS total FROM counts ORDER BY updated_at DESC, source_id DESC LIMIT ?`;
     }
