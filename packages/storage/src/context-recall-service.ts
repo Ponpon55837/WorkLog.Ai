@@ -635,7 +635,7 @@ export class ContextRecallService {
       }
       project = decision.project;
     }
-    const result = this.searchIndex.recall({
+    const { matches: _matches, ...result } = this.searchIndex.recall({
       q: input.q,
       paths: input.paths,
       projectId: project?.id,
