@@ -23,7 +23,7 @@ defineProps<{ title: string; lead?: string }>();
 }
 
 .manage-page > h1 {
-  font-size: var(--text-xl);
+  font-size: var(--text-2xl);
   font-weight: 600;
   line-height: 1.3;
 }
@@ -47,7 +47,7 @@ defineProps<{ title: string; lead?: string }>();
 
 .manage-page :deep(.manage-section > h2) {
   margin-bottom: var(--space-2);
-  font-size: var(--text-md);
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
