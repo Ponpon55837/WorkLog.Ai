@@ -161,12 +161,12 @@ const cacheMultiple = computed(() =>
   border-radius: var(--radius-xs);
 }
 
-.usage-composition__swatch--accent {
-  background: var(--accent);
+.usage-composition__swatch--neutral {
+  background: var(--fg-muted);
 }
 
-.usage-composition__swatch--done {
-  background: var(--done);
+.usage-composition__swatch--neutral-soft {
+  background: color-mix(in srgb, var(--fg-muted) 45%, var(--bg-surface));
 }
 
 .usage-composition__swatch--diagram-5 {
