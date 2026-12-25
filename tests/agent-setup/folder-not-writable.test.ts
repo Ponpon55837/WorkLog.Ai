@@ -4,7 +4,7 @@ import { userInfo } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyAgentSetupPlan, createAgentSetupPlan, keptUnits } from "@work-intelligence/agent-setup";
-import { isFolderWritable } from "../../packages/agent-setup/src/files.js";
+import { folderBlockingWrites } from "../../packages/agent-setup/src/files.js";
 import { createFixture, removeFixtures } from "./fixture.js";
 
 const locked: string[] = [];
@@ -72,6 +72,8 @@ describe("something in the way of a folder", () => {
     const plan = createAgentSetupPlan(fixture.options);
 
     expect(keptUnits(plan).map((unit) => unit.id)).toEqual(["codexLegacySkill", "codex"]);
+    for (const unit of keptUnits(plan))
+      expect(unit.conflicts.join()).toContain(`資料夾 ${join("~", ".codex")} 無法寫入`);
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
     expect(existsSync(fixture.paths.claudeSettings)).toBe(true);
   });
@@ -81,6 +83,6 @@ describe("something in the way of a folder", () => {
     const file = join(fixture.temporaryRoot, "tool");
     writeFileSync(file, "", { mode: 0o755 });
 
-    expect(isFolderWritable(join(file, "inside"))).toBe(false);
+    expect(folderBlockingWrites(join(file, "inside"))).toBe(file);
   });
 });
