@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { PhLinkSimple } from "@phosphor-icons/vue";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiFlash from "../ui/UiFlash.vue";
@@ -33,7 +32,7 @@ watch(
 onBeforeUnmount(() => related.setSource(""));
 </script>
 <template>
-  <UiDisclosure :title="t('related.title')" :icon="PhLinkSimple" open plain data-testid="related-work">
+  <UiDisclosure :title="t('related.title')" open plain data-testid="related-work">
     <div class="related-work__content" data-testid="related-work-content">
       <p>{{ t("related.hint") }}</p>
       <UiFlash v-if="error" tone="danger"
