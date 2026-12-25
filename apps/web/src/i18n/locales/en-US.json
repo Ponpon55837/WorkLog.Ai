@@ -333,6 +333,7 @@
     "failedSegment": "Failed",
     "otherSegment": "Other (passed, partial, in progress or not supplied)",
     "noVerification": "No verification",
+    "restSegment": "In progress or no verification recorded",
     "unverifiedNotLoaded": "No verification {count} (work not loaded)",
     "dayStack": "{day}: {total} work items. {breakdown}",
     "dayNotLoaded": "This day’s records are not loaded yet. Load older records from the list.",
