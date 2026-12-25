@@ -1,7 +1,8 @@
 /**
- * The marks the upgrade gives the pages written before 1.8 (#659): `k` is the data revision now and `P` the sources the
- * released rules name now, a list's or an Agent read's, so a source is named after the upgrade exactly when 1.7.36 named
- * it. Those rules compared times; only the upgrade asks them.
+ * The marks the upgrade gives the pages written before 1.8 (#659): `k` is the data revision now and `P` the sources named
+ * by the rules below, which compare times; only the upgrade asks them. Every source 1.7.36 named, in a list or an Agent
+ * read, is in `P`. One more kind is: a cited source received here after the page's last review whose completion the page's
+ * position had already passed, which 1.7.36 named only where it could match the source to a section.
  *
  *   s ∈ P(σ) ⟺ s is here ∧ released(σ, s) ≠ ∅
  *   released = no baseline ∨ updated(s) > C ∨ (changed(s) > w ∧ s ≤ position) ∨ voided or restored after C
