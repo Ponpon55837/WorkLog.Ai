@@ -23,3 +23,24 @@ test("starts the weeks of the date menu on Monday @cross-browser", async ({ page
   await expect(days.first()).toHaveText("23");
   await expect(days.nth(6)).toHaveText("1");
 });
+
+test("keeps the date menu inside a short window, scrolling to the rest @cross-browser", async ({ page }) => {
+  for (const viewport of [
+    { width: 1093, height: 510 },
+    { width: 1280, height: 360 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const menu = await openDateMenu(page);
+    await expect
+      .poll(async () => {
+        const box = await menu.boundingBox();
+        return box ? box.y >= 0 && box.y + box.height <= viewport.height : false;
+      })
+      .toBe(true);
+    // The last day of the grid is the farthest thing down: scrolling the menu alone brings it into the window.
+    const last = menu.locator(".ui-date-range__grid button").last();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await last.click();
+  }
+});
