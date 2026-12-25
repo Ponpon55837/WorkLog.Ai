@@ -31,6 +31,8 @@ export const useProjectsStore = defineStore("projects", () => {
   const dashboardEnabled = ref(false);
   const projectsEnabled = ref(false);
   const deletionAuditsEnabled = ref(false);
+  /** Kept until dismissed or the next deletion, so leaving the page does not lose it. */
+  const deletionNotice = ref<ProjectDeletionNotice | null>(null);
 
   const dashboardQuery = useQuery({
     key: queryKeys.dashboard.summary,
@@ -332,17 +334,23 @@ export const useProjectsStore = defineStore("projects", () => {
     }
   }
 
+  function dismissDeletionNotice(): void {
+    deletionNotice.value = null;
+  }
+
   async function deleteProject(
     project: ProjectRecord,
     confirmationName: string,
   ): Promise<ProjectDeletionNotice | null> {
     const { showToast } = useToast();
+    deletionNotice.value = null;
     try {
       const result = await deleteProjectMutation.mutateAsync({ projectId: project.id, confirmationName });
       const { backupFileName, fileRewritten } = result;
       const message = t("projects.projectPermanentlyDeletedPreDeletion", { backupFileName });
-      showToast(withRewriteNote(message, fileRewritten), "success");
-      return { projectName: project.name, backupFileName, fileRewritten };
+      showToast(withRewriteNote(message, fileRewritten), "success", undefined, { persist: !fileRewritten });
+      deletionNotice.value = { projectName: project.name, backupFileName, fileRewritten };
+      return deletionNotice.value;
     } catch (error) {
       showToast(errorMessage(error, t("projects.theDeletionDidNotFinish")), "danger");
       return null;
@@ -374,5 +382,7 @@ export const useProjectsStore = defineStore("projects", () => {
     updateProjectLocation,
     updateProjectGitSource,
     deleteProject,
+    deletionNotice,
+    dismissDeletionNotice,
   };
 });
