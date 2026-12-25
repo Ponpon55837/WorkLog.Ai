@@ -53,7 +53,7 @@ export type SessionEditorSaveInput = SaveSessionEditsInput;
  * Session is on, or a fixed list of ids (Sessions a page shows, a report's sources), which no filter can read again.
  */
 export type SessionOrigin = { kind: "filter"; filter: SessionListFilter } | { kind: "list"; ids: readonly string[] };
-type OpenSessionOptions = { origin?: SessionOrigin; failureMessage?: string; evidenceId?: string };
+type OpenSessionOptions = { origin?: SessionOrigin; failureMessage?: string; evidenceId?: string; preview?: boolean };
 /** One request to show an attachment: each selection is a new request, so choosing the same one again shows it again. */
 export type EvidenceFocus = { evidenceId: string; request: number };
 type ShowOutcome = "shown" | "missing" | "failed" | "superseded";
@@ -74,6 +74,11 @@ export const useSessionsStore = defineStore("sessions", () => {
   let evidenceFocusRequests = 0;
   const origin = ref<SessionOrigin>({ kind: "list", ids: [] });
   let latestShow = 0;
+  /** The shown Session was put beside the list without being chosen: it stays out of the address. */
+  const previewing = ref(false);
+  /** Set when closing turned the list to the page of the record read: that page is not a new list to read from. */
+  const turnedBack = ref(false);
+  let previewRequest = 0;
   const listActive = ref(false);
   const searchTerm = ref("");
   const appliedSearchTerm = ref("");
@@ -330,8 +335,8 @@ export const useSessionsStore = defineStore("sessions", () => {
   /** Null while the list still shows placeholder data; consumers comparing against the list use this, not the typed filters. */
   const sessionsAppliedScope = computed(() => {
     if (sessionsQuery.isPlaceholderData.value || sessionsQuery.data.value === undefined) return null;
-    const { q, projectId, agent, voided } = sessionListScope();
-    return { q: q ?? "", projectId: projectId ?? "", agent: agent ?? "", voided };
+    const { q, projectId, agent, voided, verification } = sessionListScope();
+    return { q: q ?? "", projectId: projectId ?? "", agent: agent ?? "", voided, verification: verification ?? "" };
   });
   const sessionsSkippedRecords = computed(() => sessionsQuery.data.value?.searchSkippedRecords ?? 0);
   // Only a list that never loaded shows the error state; a failed refresh keeps the rows already shown.
@@ -386,6 +391,20 @@ export const useSessionsStore = defineStore("sessions", () => {
       if (loadedPage !== undefined && sessionPage.value !== loadedPage) {
         sessionPage.value = loadedPage;
       }
+    },
+  );
+
+  /** The list's filters as an origin: every page of the list as it is filtered now. */
+  function listFilter(): SessionListFilter {
+    const { page: _page, pageSize: _pageSize, ...filter } = sessionListScope();
+    return filter;
+  }
+
+  // The list can be refiltered beside an open Session: previous and next follow what it shows now.
+  watch(
+    () => JSON.stringify(listFilter()),
+    () => {
+      if (listActive.value && origin.value.kind === "filter") origin.value = { kind: "filter", filter: listFilter() };
     },
   );
 
@@ -513,9 +532,16 @@ export const useSessionsStore = defineStore("sessions", () => {
   }
 
   /** Opens a row of the Sessions list: previous and next then cover every page of the list as it is filtered now. */
-  async function openListedSession(sessionId: string): Promise<ShowOutcome | undefined> {
-    const { page: _page, pageSize: _pageSize, ...filter } = sessionListScope();
-    return await openSessionDetail(sessionId, { origin: { kind: "filter", filter } });
+  async function openListedSession(
+    sessionId: string,
+    options: { preview?: boolean } = {},
+  ): Promise<ShowOutcome | undefined> {
+    return await openSessionDetail(sessionId, { ...options, origin: { kind: "filter", filter: listFilter() } });
+  }
+
+  /** The reader took up the previewed Session: from here it is a chosen one. */
+  function commitPreview(): void {
+    previewing.value = false;
   }
 
   /**
@@ -528,6 +554,7 @@ export const useSessionsStore = defineStore("sessions", () => {
     options: OpenSessionOptions & { quietWhenMissing?: boolean } = {},
   ): Promise<ShowOutcome> {
     const request = ++latestShow;
+    if (options.preview) previewRequest = request;
     const from = options.origin ?? origin.value;
     const filter = from.kind === "filter" ? from.filter : null;
     try {
@@ -546,6 +573,7 @@ export const useSessionsStore = defineStore("sessions", () => {
       if (adjacent) queryCache.setQueryData(adjacentKey(filter, sessionId), adjacent);
       origin.value = from;
       selectedSessionId.value = sessionId;
+      previewing.value = Boolean(options.preview);
       evidenceFocus.value = options.evidenceId
         ? { evidenceId: options.evidenceId, request: ++evidenceFocusRequests }
         : null;
@@ -567,7 +595,15 @@ export const useSessionsStore = defineStore("sessions", () => {
   function dismissSessionDetail(): void {
     latestShow += 1;
     selectedSessionId.value = null;
+    previewing.value = false;
     evidenceFocus.value = null;
+  }
+
+  /** The list a preview belongs to is gone: the preview shown or still loading goes with it, a chosen Session stays. */
+  function dropPreview(): void {
+    if (previewing.value) dismissSessionDetail();
+    else if (previewRequest === latestShow && previewRequest !== 0) latestShow += 1;
+    previewRequest = 0;
   }
 
   /** The reader closes the panel: the Sessions list then shows the page of the Session read last. */
@@ -602,7 +638,9 @@ export const useSessionsStore = defineStore("sessions", () => {
       voidedFilter.value = filter.voided ?? "exclude";
       verificationFilter.value = filter.verification ?? "";
     }
-    sessionPage.value = pageSize === "all" ? 1 : Math.floor((adjacent.position - 1) / pageSize) + 1;
+    const page = pageSize === "all" ? 1 : Math.floor((adjacent.position - 1) / pageSize) + 1;
+    turnedBack.value = page !== sessionPage.value;
+    sessionPage.value = page;
   }
 
   function openAdjacentSession(step: 1 | -1): void {
@@ -691,6 +729,10 @@ export const useSessionsStore = defineStore("sessions", () => {
     closeLinkCandidates,
     openSessionDetail,
     openListedSession,
+    previewing,
+    turnedBack,
+    commitPreview,
+    dropPreview,
     dismissSessionDetail,
     closeSessionDetail,
     openAdjacentSession,
