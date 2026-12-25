@@ -65,7 +65,7 @@ import { useAttentionStore } from "../../stores/attention";
 import { useKnowledgeStore } from "../../stores/knowledge";
 import { useSessionDecisionsStore } from "../../stores/session-decisions";
 import { useSessionsStore } from "../../stores/sessions";
-import { errorMessage, formatDate, formatDayTime, graphNodeLabel } from "../../utils/format";
+import { errorMessage, formatDate, formatPointerDay, formatPointerTime, graphNodeLabel } from "../../utils/format";
 import { agentVerdictVisual, knowledgeKindVisual } from "../../utils/status";
 import { datedFact, knowledgeFacts, type RecordFact } from "../../utils/record-facts";
 import { t } from "../../i18n";
@@ -249,15 +249,17 @@ function rowMeta(entry: PendingEntry): string {
   }
   if (entry.kind === "stale") {
     const stale = entry.item.possiblyStale;
-    const why = stale
-      ? t("knowledge.staleRowWhy", {
-          value: formatDayTime(stale.completedAt),
-          paths: stale.paths.join(t("common.listSeparator")),
-        })
-      : undefined;
+    const why = stale ? staleWhy(stale.completedAt, stale.paths) : undefined;
     return [entry.item.projectName, why].filter(Boolean).join(" · ");
   }
   return [entry.record.knowledge.projectName, entry.record.reason].filter(Boolean).join(" · ");
+}
+
+/** Names the day only; a date in digits takes a space before the Chinese that follows it, a word does not. */
+function staleWhy(completedAt: string, paths: readonly string[]): string {
+  const value = formatPointerDay(completedAt);
+  const key = /\d$/.test(value) ? "knowledge.staleRowWhyDated" : "knowledge.staleRowWhy";
+  return t(key, { value, paths: paths.join(t("common.listSeparator")) });
 }
 
 function rowIcon(entry: PendingEntry) {
@@ -570,7 +572,7 @@ onBeforeUnmount(() => {
               <template #trailing>
                 <StatusLabel v-if="rowVerdict(entry)" :status="rowVerdict(entry)!" />
                 <time v-else-if="rowTime(entry)" class="pending__time" :title="formatDate(rowTime(entry)!)">{{
-                  formatDayTime(rowTime(entry)!)
+                  formatPointerTime(rowTime(entry)!)
                 }}</time>
               </template>
             </UiBoxRow>
