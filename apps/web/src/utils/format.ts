@@ -228,6 +228,12 @@ export function formatShortDay(value: string, now = new Date()): string {
     : t("format.fullDay", parts);
 }
 
+export function formatMonthDay(value: string, now = new Date()): string {
+  const date = new Date(value);
+  const parts = { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
+  return date.getFullYear() === now.getFullYear() ? t("format.monthDay", parts) : t("format.fullDay", parts);
+}
+
 export function formatShortDayTime(value: string, now = new Date()): string {
   return `${formatShortDay(value, now)} ${formatClock(value)}`;
 }

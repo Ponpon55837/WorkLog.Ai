@@ -224,7 +224,10 @@ onBeforeUnmount(() => store.setActive(false));
             <component
               :is="shownVerificationStatus[item.latestVerificationStatus].icon"
               :size="18"
-              :class="['threads__icon', `threads__icon--${shownVerificationStatus[item.latestVerificationStatus].tone}`]"
+              :class="[
+                'threads__icon',
+                `threads__icon--${shownVerificationStatus[item.latestVerificationStatus].tone}`,
+              ]"
               role="img"
               :aria-label="shownVerificationStatus[item.latestVerificationStatus].label"
             />
@@ -385,7 +388,7 @@ onBeforeUnmount(() => store.setActive(false));
 }
 
 .threads__icon--success {
-  color: var(--success);
+  color: var(--fg);
 }
 .threads__icon--attention {
   color: var(--attention);
