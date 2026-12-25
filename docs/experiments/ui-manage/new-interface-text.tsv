@@ -115,7 +115,7 @@ systemStatus.agentsInOtherProjectsNeed	在 Work Intelligence 的資料夾執行�
 systemStatus.agentsInOtherProjectsNeedDesktop	按上方的「在桌面 App 設定 Agent」，會先列出要改的設定，你確認後才寫入；完成後重新連線 Agent。
 systemStatus.appLoginItemChangeInApp	要變更登入時自動啟動，請到桌面 App 的「設定」分頁。
 systemStatus.backupSessionsKnowledge	備份 {backupFileName} · {indexedSessions} 筆工作 · {indexedKnowledge} 筆知識
-systemStatus.cannotConfirmTheMcpBuild	無法確認 連線程式的版本狀態
+systemStatus.cannotConfirmTheMcpBuild	無法確認連線程式的版本狀態
 systemStatus.cannotConfirmTheMcpBuildOnDisk	無法確認磁碟上連線程式的版本。
 systemStatus.changesInterfaceTextOnlySessions	只改介面文字，工作與報告維持原本的語言。
 systemStatus.copyCommand	複製
