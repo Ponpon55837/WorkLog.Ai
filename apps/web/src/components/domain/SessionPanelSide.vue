@@ -20,7 +20,7 @@ const emit = defineEmits<{
 
 <template>
   <div class="session-side">
-    <SessionPanelFacts v-if="showFacts" :detail="detail" />
+    <SessionPanelFacts v-if="showFacts" :detail="detail" boxed />
     <div>
       <SessionPanelActivity
         :detail="detail"
@@ -44,5 +44,12 @@ const emit = defineEmits<{
   display: grid;
   align-content: start;
   gap: var(--space-6);
+}
+
+/* Folded sections keep to the text's column while the facts stand beside it. */
+@container side-panel (min-width: 900px) and (max-width: 1099.98px) {
+  .session-side {
+    padding-right: calc(176px + var(--space-8));
+  }
 }
 </style>

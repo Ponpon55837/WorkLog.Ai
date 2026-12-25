@@ -39,10 +39,14 @@ const rows = computed(() => {
       };
     });
 });
+
+// Without any change type there is no column for one, rather than a row of empty boxes.
+const hasStatus = computed(() => rows.value.some((row) => row.status));
 </script>
 
 <template>
-  <div class="changed-files">
+  <!-- That the list is not a list of commits is said on hover, and to a screen reader. -->
+  <div class="changed-files" :title="t('session.changedFilesAreNotGit')">
     <VirtualList
       :items="rows"
       :enabled="rows.length > 10"
@@ -51,8 +55,9 @@ const rows = computed(() => {
       :label="t('session.sessionChangedFilesList')"
     >
       <template #default="{ item: row }">
-        <div class="changed-files__row">
+        <div class="changed-files__row" :title="`${row.sources} · ${t('session.changedFilesAreNotGit')}`">
           <span
+            v-if="hasStatus"
             :class="['changed-files__badge', row.status && `is-${row.status}`]"
             :title="row.status ? changedFileChangeStatusLabels[row.status] : t('session.changeTypeNotProvided')"
             ><span aria-hidden="true">{{ row.status ? statusLetter[row.status] : "·" }}</span
@@ -64,7 +69,7 @@ const rows = computed(() => {
             >{{ row.path
             }}<span v-if="row.previousPath" class="changed-files__prev"> ← {{ row.previousPath }}</span></code
           >
-          <span class="changed-files__source">{{ row.sources }}</span>
+          <span class="sr-only">{{ row.sources }}</span>
           <a
             v-if="row.editorUrl"
             class="changed-files__open"
@@ -79,15 +84,11 @@ const rows = computed(() => {
       </template>
     </VirtualList>
     <p v-if="!rows.length" class="changed-files__empty">{{ t("session.noFileMetadataProvidedYet") }}</p>
-    <p class="changed-files__note">{{ t("session.changedFilesAreNotGit") }}</p>
+    <p class="sr-only">{{ t("session.changedFilesAreNotGit") }}</p>
   </div>
 </template>
 
 <style scoped>
-.changed-files {
-  container: changed-files / inline-size;
-}
-
 .changed-files__open {
   display: inline-flex;
   padding: var(--space-1);
@@ -150,44 +151,9 @@ const rows = computed(() => {
   color: var(--fg-muted);
 }
 
-.changed-files__source,
-.changed-files__empty,
-.changed-files__note {
+.changed-files__empty {
+  padding: 6px var(--space-3);
   color: var(--fg-muted);
   font-size: var(--text-sm);
-}
-
-.changed-files__source {
-  flex: 0 0 auto;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-/* Beside a record the column is narrow: the sources take the line under the path. */
-@container changed-files (max-width: 519px) {
-  .changed-files__row {
-    flex-wrap: wrap;
-  }
-
-  .changed-files__path {
-    flex-basis: calc(100% - 64px);
-  }
-
-  .changed-files__source {
-    order: 1;
-    flex-basis: 100%;
-    padding-left: 24px;
-    text-align: left;
-  }
-}
-
-.changed-files__empty,
-.changed-files__note {
-  padding: 6px var(--space-3);
-}
-
-.changed-files__note {
-  border-top: 1px solid var(--border-muted);
-  color: var(--fg-muted);
 }
 </style>

@@ -8,7 +8,6 @@ import { hasVerificationGaps, sessionVerificationVisual } from "../../utils/stat
 import UiButton from "../ui/UiButton.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiLabel from "../ui/UiLabel.vue";
-import StatusLabel from "./StatusLabel.vue";
 import WorkSummarySections from "./WorkSummarySections.vue";
 import { t } from "../../i18n";
 
@@ -31,7 +30,9 @@ const sessionTarget = computed<VoidTarget>(() => ({
   <header class="session-panel__heading">
     <h2 class="session-panel__title">{{ session.title }}</h2>
     <div class="session-panel__state">
-      <StatusLabel :status="verification" />
+      <span :class="['session-panel__status', `is-${verification.tone}`]">
+        <component :is="verification.icon" :size="16" aria-hidden="true" />{{ verification.label }}
+      </span>
       <UiLabel v-if="session.voided" tone="danger" :icon="PhProhibit">{{ t("session.voidedLabel") }}</UiLabel>
     </div>
   </header>
@@ -57,17 +58,16 @@ const sessionTarget = computed<VoidTarget>(() => ({
     {{ t("session.sensitiveValuesRedacted", { redactionCount }) }}
   </p>
 
-  <WorkSummarySections :summary="session.workSummary" :verification="session.verification?.summary">
-    <section v-if="gaps.length" class="session-panel__gaps" data-testid="verification-gaps">
-      <h3>{{ t("session.verificationGapsAtFinish") }}</h3>
-      <ul>
-        <li v-for="(gap, index) in gaps" :key="index">{{ gap }}</li>
-      </ul>
-      <p v-if="hasVerificationGaps(session)" class="session-panel__gaps-note">
-        {{ t("session.partiallyVerifiedNote") }}
-      </p>
-    </section>
+  <WorkSummarySections
+    :summary="session.workSummary"
+    :verification="session.verification?.summary"
+    :gaps="gaps"
+    :gaps-note="hasVerificationGaps(session) ? t('session.partiallyVerifiedNote') : undefined"
+    :failed="session.verification?.status === 'failed'"
+  >
+    <template v-if="$slots.decisions" #decisions><slot name="decisions" /></template>
   </WorkSummarySections>
+  <slot name="after" />
 </template>
 
 <style scoped>
@@ -87,18 +87,29 @@ const sessionTarget = computed<VoidTarget>(() => ({
 .session-panel__state {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
 }
 
-.session-panel__gaps h3 {
-  margin-bottom: var(--space-2);
+.session-panel__status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   font-size: var(--text-md);
+  font-weight: 500;
 }
 
-.session-panel__gaps ul {
-  margin: 0;
-  padding-left: 20px;
-  line-height: 1.6;
+.session-panel__status.is-success {
+  color: var(--success);
+}
+.session-panel__status.is-attention {
+  color: var(--attention);
+}
+.session-panel__status.is-danger {
+  color: var(--danger);
+}
+.session-panel__status.is-neutral {
+  color: var(--fg-muted);
 }
 
 .session-panel__summary {
@@ -106,12 +117,6 @@ const sessionTarget = computed<VoidTarget>(() => ({
   font-size: var(--text-lg);
   line-height: 1.6;
   white-space: pre-line;
-}
-
-.session-panel__gaps-note {
-  margin-top: var(--space-2);
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
 }
 
 .session-panel__redaction {

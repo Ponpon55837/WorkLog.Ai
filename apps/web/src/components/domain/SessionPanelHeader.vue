@@ -3,6 +3,7 @@ import { computed } from "vue";
 import {
   PhProhibit,
   PhCaretDown,
+  PhCaretLeft,
   PhCaretUp,
   PhDotsThreeVertical,
   PhMarkdownLogo,
@@ -12,8 +13,11 @@ import {
 } from "@phosphor-icons/vue";
 import type { SessionDetail } from "@work-intelligence/core";
 import type { VoidTarget } from "../../composables/useRecordVoid";
+import { useMediaQuery } from "../../composables/useMediaQuery";
+import { useReaderDock } from "../../composables/useReaderDock";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiActionMenu from "../ui/UiActionMenu.vue";
+import UiButton from "../ui/UiButton.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import { t } from "../../i18n";
 
@@ -35,6 +39,9 @@ const emit = defineEmits<{
   close: [];
 }>();
 
+const dock = useReaderDock();
+const wide = useMediaQuery("(min-width: 768px)");
+
 const session = computed(() => props.detail.session);
 const sessionTarget = computed<VoidTarget>(() => ({
   type: "session",
@@ -50,7 +57,17 @@ const moreItems = computed(() => [
 
 <template>
   <div class="session-toolbar">
-    <span v-if="place" class="session-toolbar__place" :title="placeNote">{{ place }}</span>
+    <!-- A phone shows the record alone, so it says where going back goes. -->
+    <UiButton
+      v-if="!wide"
+      class="session-toolbar__back"
+      size="sm"
+      variant="invisible"
+      :icon="PhCaretLeft"
+      @click="emit('close')"
+      >{{ t("session.backToList") }}</UiButton
+    >
+    <span v-if="place && wide" class="session-toolbar__place" :title="placeNote">{{ place }}</span>
     <UiIconButton :icon="PhPencilSimple" :label="t('session.editSession')" size="sm" @click="emit('edit', session)" />
     <UiIconButton :icon="PhLinkSimple" :label="t('session.copyLink')" size="sm" @click="emit('copyLink')" />
     <UiIconButton :icon="PhMarkdownLogo" :label="t('session.copyMarkdown')" size="sm" @click="emit('copyMarkdown')" />
@@ -80,7 +97,8 @@ const moreItems = computed(() => [
       @click="emit('next')"
     />
     <ReaderFullButton />
-    <UiIconButton :icon="PhX" :label="t('common.close')" size="sm" @click="emit('close')" />
+    <!-- Beside its list the record needs no close button: the list is there, and Esc closes it. -->
+    <UiIconButton v-if="wide && !dock" :icon="PhX" :label="t('common.close')" size="sm" @click="emit('close')" />
   </div>
 </template>
 
@@ -91,6 +109,10 @@ const moreItems = computed(() => [
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-1);
+}
+
+.session-toolbar__back {
+  margin-right: auto;
 }
 
 .session-toolbar__place {

@@ -115,3 +115,18 @@ test("scrolling the reader to a section leaves the page and the list where they 
   expect(scrolled).toEqual([0, 0]);
   expect((await title.boundingBox())!.y).toBe(before);
 });
+
+test("stands the facts beside the article from a 900px reading area up @cross-browser", async ({
+  page,
+  request,
+}, info) => {
+  const sessionId = await seed(request, `column-${info.project.name}`);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/sessions?session=${sessionId}`);
+  const panel = page.locator(".ui-side-panel");
+  const facts = (await panel.getByTestId("session-facts").boundingBox())!;
+  const article = (await panel.getByTestId("session-work-summary").boundingBox())!;
+  expect(facts.x).toBeGreaterThanOrEqual(article.x + article.width);
+  expect(facts.y).toBeLessThan(article.y);
+  await expect(panel.getByTestId("session-changed-files")).toContainText("src/a.ts");
+});

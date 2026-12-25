@@ -24,6 +24,8 @@ const reasonLabel = computed(() =>
       }[data.value.reason]
     : "",
 );
+// Nothing to point at, and nothing that says the search fell short: the section is left out.
+const empty = computed(() => Boolean(data.value && !data.value.items.length && !data.value.coverage.partial));
 watch(
   () => props.sessionId,
   (id) => related.setSource(id),
@@ -32,7 +34,7 @@ watch(
 onBeforeUnmount(() => related.setSource(""));
 </script>
 <template>
-  <UiDisclosure :title="t('related.title')" open plain data-testid="related-work">
+  <UiDisclosure v-if="error || !empty" :title="t('related.title')" open plain data-testid="related-work">
     <div class="related-work__content" data-testid="related-work-content">
       <p>{{ t("related.hint") }}</p>
       <UiFlash v-if="error" tone="danger"

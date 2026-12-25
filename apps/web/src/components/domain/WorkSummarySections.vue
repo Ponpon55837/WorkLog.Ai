@@ -1,19 +1,30 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, useSlots } from "vue";
+import { PhCheck, PhCircleHalf, PhX } from "@phosphor-icons/vue";
 import type { WorkSummarySections } from "@work-intelligence/core";
 import { workSummarySectionLabels } from "../../utils/labels";
 import VirtualList from "../VirtualList.vue";
 import { t } from "../../i18n";
 
-/** `verification` is the one-line account of the checks; the default slot holds what was not checked. */
-const props = defineProps<{ summary?: WorkSummarySections; verification?: string }>();
+/** `verification` is the one-line account of the checks, `gaps` what was not checked. */
+const props = defineProps<{
+  summary?: WorkSummarySections;
+  verification?: string;
+  gaps: string[];
+  gapsNote?: string;
+  failed?: boolean;
+}>();
+const slots = useSlots();
 
-/** Only sections with something in them; the unchecked part follows the checks. */
+/** Only sections with something in them. */
 const sections = computed(() =>
   workSummarySectionLabels.map((section) => {
     const items = props.summary?.[section.key] ?? [];
-    const note = section.key === "verification" ? props.verification : undefined;
-    return { ...section, items, note, shown: items.length > 0 || Boolean(note) };
+    const checks = section.key === "verification";
+    const extra =
+      (checks && (Boolean(props.verification) || props.gaps.length > 0)) ||
+      (section.key === "decisions" && Boolean(slots.decisions));
+    return { ...section, items, checks, shown: items.length > 0 || extra };
   }),
 );
 </script>
@@ -24,24 +35,52 @@ const sections = computed(() =>
     <template v-for="section in sections" :key="section.key">
       <section v-if="section.shown" class="work-summary__section">
         <h3>{{ section.label }}</h3>
-        <p v-if="section.note" class="work-summary__note">{{ section.note }}</p>
-        <VirtualList
-          v-if="section.items.length > 4"
-          :items="section.items"
-          :enabled="true"
-          :estimate-item-height="56"
-          max-height="min(24vh, 240px)"
-          :label="t('session.list', { label: section.label })"
-        >
-          <template #default="{ item }">
-            <p class="work-summary__item">{{ item }}</p>
-          </template>
-        </VirtualList>
-        <ul v-else-if="section.items.length">
-          <li v-for="(item, index) in section.items" :key="index">{{ item }}</li>
-        </ul>
+        <slot v-if="section.key === 'decisions' && $slots.decisions" name="decisions" />
+        <template v-else>
+          <h4 v-if="section.checks && (section.items.length || verification)">{{ t("session.checked") }}</h4>
+          <p v-if="section.checks && verification" class="work-summary__note">{{ verification }}</p>
+          <VirtualList
+            v-if="section.items.length > 4"
+            :items="section.items"
+            :enabled="true"
+            :estimate-item-height="56"
+            max-height="min(24vh, 240px)"
+            :label="t('session.list', { label: section.label })"
+          >
+            <template #default="{ item }">
+              <p :class="['work-summary__item', { 'is-check': section.checks }]">
+                <component
+                  :is="failed ? PhX : PhCheck"
+                  v-if="section.checks"
+                  :size="14"
+                  :class="['work-summary__mark', { 'is-failed': failed }]"
+                  aria-hidden="true"
+                />{{ item }}
+              </p>
+            </template>
+          </VirtualList>
+          <ul v-else-if="section.items.length" :class="{ 'work-summary__marked': section.checks }">
+            <li v-for="(item, index) in section.items" :key="index">
+              <component
+                :is="failed ? PhX : PhCheck"
+                v-if="section.checks"
+                :size="14"
+                :class="['work-summary__mark', { 'is-failed': failed }]"
+                aria-hidden="true"
+              />{{ item }}
+            </li>
+          </ul>
+        </template>
+        <div v-if="section.checks && gaps.length" class="work-summary__gaps" data-testid="verification-gaps">
+          <h4>{{ failed ? t("session.stillUnsolved") : t("session.verificationGapsAtFinish") }}</h4>
+          <ul class="work-summary__marked">
+            <li v-for="(gap, index) in gaps" :key="index">
+              <PhCircleHalf :size="14" class="work-summary__mark is-gap" aria-hidden="true" />{{ gap }}
+            </li>
+          </ul>
+          <p v-if="gapsNote" class="work-summary__gaps-note">{{ gapsNote }}</p>
+        </div>
       </section>
-      <slot v-if="section.key === 'verification'" />
     </template>
   </div>
 </template>
@@ -81,6 +120,48 @@ const sections = computed(() =>
   margin: 0;
   padding: 2px 0 2px 20px;
   line-height: 1.6;
+}
+
+.work-summary__section h4 {
+  margin: 0 0 var(--space-1);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.work-summary__section ul.work-summary__marked {
+  padding-left: 0;
+  list-style: none;
+}
+
+.work-summary__marked li,
+.work-summary__item.is-check {
+  position: relative;
+  padding-left: 22px;
+}
+
+.work-summary__mark {
+  position: absolute;
+  top: 0.35em;
+  left: 0;
+}
+
+.work-summary__mark.is-gap {
+  color: var(--attention);
+}
+
+.work-summary__mark.is-failed {
+  color: var(--danger);
+}
+
+.work-summary__gaps {
+  margin-top: var(--space-4);
+}
+
+.work-summary__gaps-note {
+  margin: var(--space-2) 0 0;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
 }
 
 .work-summary__section li::marker {

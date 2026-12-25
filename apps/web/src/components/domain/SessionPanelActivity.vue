@@ -9,6 +9,7 @@ import { commitUrl } from "../../utils/code-links";
 import { evidenceFocusState } from "../../utils/evidence-focus";
 import { formatDate, formatRelative } from "../../utils/format";
 import { sessionGitSource } from "../../utils/session-git";
+import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
@@ -75,26 +76,13 @@ function decisionOriginLabel(origin: string): string {
   return t("session.sourceNotMarked");
 }
 
-function decisionStatusLabel(status: string): string {
+function evidenceKindLabel(kind: string): string {
   const labels: Record<string, string> = {
-    pending: t("common.unconfirmed"),
-    confirmed: t("common.confirmed"),
-    rejected: t("common.rejected"),
-    promoted: t("session.turnedIntoKnowledge"),
+    test: t("session.kindTest"),
+    screenshot: t("session.kindScreenshot"),
+    command: t("session.kindCommand"),
   };
-  return labels[status] ?? status;
-}
-
-function decisionOriginTone(origin: string): "accent" | "attention" | "neutral" {
-  if (origin === "user_requested") return "accent";
-  return origin === "agent_autonomous" ? "attention" : "neutral";
-}
-
-function decisionStatusTone(status: string): "success" | "attention" | "danger" | "done" {
-  if (status === "confirmed") return "success";
-  if (status === "rejected") return "danger";
-  if (status === "promoted") return "done";
-  return "attention";
+  return labels[kind] ?? kind;
 }
 
 watch(() => [evidenceFocus.value?.request, props.detail.session.id], showFocusedEvidence);
@@ -203,33 +191,30 @@ onMounted(showFocusedEvidence);
             :tabindex="evidenceFocus?.evidenceId === item.id ? -1 : undefined"
             data-testid="session-evidence"
           >
-            <div class="session-panel__item-head">
-              <UiLabel>{{ item.kind }}</UiLabel><UiLabel v-if="item.voided" tone="danger" :icon="PhProhibit">{{
+            <div class="session-panel__evidence">
+              <div>
+                <p v-if="item.summary">{{ item.summary }}</p>
+                <p class="session-panel__reference" :title="formatDate(item.capturedAt)">
+                  {{ evidenceKindLabel(item.kind) }} · <code>{{ item.reference }}</code>
+                </p>
+              </div>
+              <UiLabel v-if="item.voided" tone="danger" :icon="PhProhibit">{{
                 t("session.markedAsWrongLabel")
-              }}</UiLabel
-              ><time :title="formatDate(item.capturedAt)">{{ formatRelative(item.capturedAt) }}</time>
-              <UiIconButton
+              }}</UiLabel>
+              <UiButton
                 v-if="item.voided"
-                class="session-panel__item-action"
-                :icon="PhArrowCounterClockwise"
-                :label="t('session.restoreEvidence')"
                 size="sm"
+                variant="link"
                 @click="emit('restoreRecord', evidenceTarget(item))"
-              />
-              <UiIconButton
-                v-else
-                class="session-panel__item-action"
-                :icon="PhProhibit"
-                :label="t('session.markEvidenceAsWrong')"
-                size="sm"
-                @click="emit('voidRecord', evidenceTarget(item))"
-              />
+                >{{ t("session.restore") }}</UiButton
+              >
+              <UiButton v-else size="sm" variant="link" @click="emit('voidRecord', evidenceTarget(item))">{{
+                t("session.markWrongShort")
+              }}</UiButton>
             </div>
             <p v-if="item.voided" class="session-panel__void-reason">
               {{ t("session.reasonValue", { reason: item.voided.reason }) }}
             </p>
-            <p v-if="item.summary">{{ item.summary }}</p>
-            <code>{{ item.reference }}</code>
           </div>
         </template>
       </VirtualList>
@@ -262,26 +247,11 @@ onMounted(showFocusedEvidence);
       :title="t('session.decisionsAndSources')"
       :count="liveDecisions.length + retiredDecisions.length"
     >
-      <VirtualList
-        v-if="liveDecisions.length"
-        :items="liveDecisions"
-        :enabled="liveDecisions.length > 4"
-        :estimate-item-height="96"
-        max-height="min(38vh, 360px)"
-        :label="t('session.sessionDecisionsAndSourcesList')"
-      >
-        <template #default="{ item }">
-          <div class="session-panel__item" data-testid="session-decision">
-            <div class="session-panel__item-head">
-              <UiLabel :tone="decisionOriginTone(item.origin)">{{ decisionOriginLabel(item.origin) }}</UiLabel>
-              <UiLabel :tone="decisionStatusTone(item.reviewStatus)">{{
-                decisionStatusLabel(item.reviewStatus)
-              }}</UiLabel>
-            </div>
-            <p>{{ item.text }}</p>
-          </div>
-        </template>
-      </VirtualList>
+      <ul v-if="liveDecisions.length" class="session-panel__origins">
+        <li v-for="item in liveDecisions" :key="item.id">
+          {{ item.text }}<small>{{ decisionOriginLabel(item.origin) }}</small>
+        </li>
+      </ul>
       <div v-if="retiredDecisions.length" data-testid="session-retired-decisions">
         <h4 class="session-panel__subhead">{{ t("session.retiredDecisions") }}</h4>
         <p class="session-panel__note">{{ t("session.retiredDecisionsHint") }}</p>
@@ -295,10 +265,7 @@ onMounted(showFocusedEvidence);
           <template #default="{ item }">
             <div class="session-panel__item" data-testid="session-retired-decision">
               <div class="session-panel__item-head">
-                <UiLabel :tone="decisionOriginTone(item.origin)">{{ decisionOriginLabel(item.origin) }}</UiLabel>
-                <UiLabel :tone="decisionStatusTone(item.reviewStatus)">{{
-                  decisionStatusLabel(item.reviewStatus)
-                }}</UiLabel>
+                <span>{{ decisionOriginLabel(item.origin) }}</span>
               </div>
               <p>{{ item.text }}</p>
             </div>
@@ -365,6 +332,37 @@ onMounted(showFocusedEvidence);
 
 .session-panel__evidence-flash {
   margin-bottom: var(--space-3);
+}
+
+.session-panel__evidence {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.session-panel__evidence > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.session-panel__reference {
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+
+.session-panel__origins {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.session-panel__origins small {
+  display: block;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
 }
 
 .session-panel__item-head {

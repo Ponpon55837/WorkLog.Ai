@@ -2,12 +2,10 @@
 import { computed } from "vue";
 import type { SessionDetail } from "@work-intelligence/core";
 import { formatClock, formatDate, formatDayGroup, formatDuration } from "../../utils/format";
-import UiCounter from "../ui/UiCounter.vue";
-import ChangedFileList from "./ChangedFileList.vue";
 import { t } from "../../i18n";
 
-/** Which project, when, how long, by whom, on which branch and what it changed. */
-const props = defineProps<{ detail: SessionDetail }>();
+/** Which project, when, how long, by whom and on which branch; `boxed` when it heads the column of sections. */
+const props = defineProps<{ detail: SessionDetail; boxed?: boolean }>();
 
 const session = computed(() => props.detail.session);
 const agentLabel = computed(() =>
@@ -19,7 +17,7 @@ const completedText = computed(
 </script>
 
 <template>
-  <section class="session-facts" data-testid="session-facts">
+  <section :class="['session-facts', { 'is-boxed': boxed }]" data-testid="session-facts">
     <dl>
       <div>
         <dt>{{ t("common.project") }}</dt>
@@ -44,20 +42,19 @@ const completedText = computed(
         <dd class="mono">{{ session.gitBranch }}</dd>
       </div>
     </dl>
-    <template v-if="session.changedFiles.length">
-      <h3>{{ t("session.sectionChangedFiles") }} <UiCounter :count="session.changedFiles.length" /></h3>
-      <ChangedFileList :session="session" :project="detail.project" />
-    </template>
   </section>
 </template>
 
 <style scoped>
 .session-facts {
   min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.session-facts.is-boxed {
   padding: var(--space-4);
   border-radius: var(--radius-outer);
   background: var(--bg-muted);
-  font-size: var(--text-sm);
 }
 
 .session-facts dl {
@@ -79,13 +76,5 @@ const completedText = computed(
 
 .session-facts time {
   white-space: normal;
-}
-
-.session-facts h3 {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: var(--space-4) 0 var(--space-2);
-  font-size: var(--text-sm);
 }
 </style>

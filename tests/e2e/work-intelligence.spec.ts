@@ -547,7 +547,8 @@ test.describe("Work Intelligence browser regression", () => {
     const sessionPanel = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(sessionPanel).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`session=${sessionId}`));
-    await sessionPanel.getByRole("button", { name: tt("common.close"), exact: true }).click();
+    // Beside its list the record has no close button.
+    await sessionPanel.press("Escape");
     await expect(sessionPanel).toBeHidden();
 
     await primaryItem()
@@ -2101,7 +2102,7 @@ test.describe("Work Intelligence browser regression", () => {
 
     await expect(detail).toBeInViewport({ ratio: 1 });
     await expectNoHorizontalOverflow(page);
-    await page.getByRole("button", { name: tt("common.close"), exact: true }).click();
+    await page.getByRole("button", { name: tt("session.backToList"), exact: true }).click();
     await expect(detail).toBeHidden();
   });
 
@@ -2785,8 +2786,7 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(panel.getByText(tt("session.started"), { exact: true })).toBeHidden();
     await panel.locator("summary", { hasText: tt("session.sectionTiming") }).click();
     await expect(panel.getByText(tt("session.started"), { exact: true })).toBeVisible();
-    await expect(panel.locator("kbd")).toHaveCount(3);
-    await expect(panel.locator("kbd").first()).toBeHidden();
+    await expect(panel.locator("kbd")).toHaveCount(0);
     await context.close();
   });
 
