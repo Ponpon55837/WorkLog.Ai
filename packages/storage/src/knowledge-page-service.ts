@@ -1615,19 +1615,23 @@ export class KnowledgePageService {
       }));
   }
 
+  /** The published pages of a project whose sections cite one of these Sessions, with the headings that do. */
   public pagesCitingSessions(
     projectId: string,
     sessionIds: ReadonlySet<string>,
-  ): Array<{ slug: string; title: string }> {
+  ): Array<{ id: string; slug: string; title: string; sections: string[] }> {
     if (sessionIds.size === 0) return [];
     const rows = this.db
       .prepare(
-        "SELECT slug, title, sections_json FROM knowledge_pages WHERE project_id = ? AND version > 0 ORDER BY slug ASC",
+        "SELECT id, slug, title, sections_json FROM knowledge_pages WHERE project_id = ? AND version > 0 ORDER BY slug ASC",
       )
-      .all(projectId) as Array<{ slug: string; title: string; sections_json: string }>;
-    return rows
-      .filter((row) => citedSessionIds(parseStoredSections(row.sections_json)).some((id) => sessionIds.has(id)))
-      .map(({ slug, title }) => ({ slug, title }));
+      .all(projectId) as Array<{ id: string; slug: string; title: string; sections_json: string }>;
+    return rows.flatMap(({ id, slug, title, sections_json }) => {
+      const sections = parseStoredSections(sections_json)
+        .filter((section) => section.sourceSessionIds.some((sessionId) => sessionIds.has(sessionId)))
+        .map((section) => section.heading);
+      return sections.length > 0 ? [{ id, slug, title, sections }] : [];
+    });
   }
 
   public maintenanceHintForProject(projectId: string): string | undefined {
