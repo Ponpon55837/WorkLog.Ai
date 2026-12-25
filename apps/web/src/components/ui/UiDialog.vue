@@ -140,7 +140,7 @@ function requestClose(): void {
 }
 
 .ui-dialog__close:hover:not(:disabled) {
-  background: var(--bg-hover);
+  background: var(--bg-muted);
   color: var(--fg);
 }
 

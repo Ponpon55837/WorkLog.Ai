@@ -224,7 +224,7 @@ function ratioBar(ratio: number, label: string): { value: number; tone: "accent"
 
 .usage-breakdowns__muted {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .usage-breakdowns__table {
@@ -262,7 +262,7 @@ function ratioBar(ratio: number, label: string): { value: number; tone: "accent"
 
 .usage-breakdowns__table thead th {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
@@ -295,7 +295,7 @@ function ratioBar(ratio: number, label: string): { value: number; tone: "accent"
 .usage-breakdowns__sub {
   display: block;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .usage-breakdowns__sub.is-wrap {

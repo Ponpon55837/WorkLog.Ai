@@ -347,6 +347,6 @@ onBeforeUnmount(() => {
 .dashboard__project-meta {
   margin-top: 2px;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

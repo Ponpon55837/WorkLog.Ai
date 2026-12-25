@@ -130,6 +130,6 @@ function openSession(sessionId: string): void {
 .hotspot-sessions__list time,
 .hotspot-sessions__note {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

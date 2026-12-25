@@ -34,7 +34,7 @@ withDefaults(defineProps<{ icon?: IconComponent; title: string; description?: st
 
 .ui-empty__icon {
   margin-bottom: var(--space-2);
-  color: var(--fg-subtle);
+  color: var(--fg-muted);
 }
 
 .ui-empty strong {

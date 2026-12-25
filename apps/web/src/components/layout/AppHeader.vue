@@ -103,7 +103,7 @@ function onLocaleChange(next: Locale | undefined): void {
   border-radius: var(--radius);
   background: var(--fg);
   color: var(--bg-canvas);
-  font: 600 var(--text-xs) var(--font-mono);
+  font: 600 var(--text-sm) var(--font-mono);
   letter-spacing: 0.02em;
   text-decoration: none;
   transition: opacity var(--duration-instant) ease-out;
@@ -127,7 +127,7 @@ function onLocaleChange(next: Locale | undefined): void {
 }
 
 .app-header__sep {
-  color: var(--fg-subtle);
+  color: var(--fg-muted);
 }
 
 .app-header__page {
@@ -175,7 +175,7 @@ function onLocaleChange(next: Locale | undefined): void {
   align-items: center;
   gap: var(--space-2);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 

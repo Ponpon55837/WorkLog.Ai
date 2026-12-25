@@ -15,7 +15,7 @@ withDefaults(defineProps<{ count: number | string; tone?: "default" | "attention
   border-radius: var(--radius-pill);
   background: var(--neutral-soft);
   color: var(--fg);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 18px;
   text-align: center;

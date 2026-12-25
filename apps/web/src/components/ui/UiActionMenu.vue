@@ -169,7 +169,7 @@ watch(open, async (value) => {
 
 .ui-action-menu__trigger:hover,
 .ui-action-menu__trigger.is-open {
-  background: var(--bg-hover);
+  background: var(--bg-muted);
   color: var(--fg);
 }
 
@@ -249,7 +249,7 @@ watch(open, async (value) => {
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--border-muted);
   color: var(--fg);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
@@ -284,7 +284,7 @@ watch(open, async (value) => {
 .ui-action-menu__item:hover,
 .ui-action-menu__item:focus-visible {
   outline: none;
-  background: var(--bg-hover);
+  background: var(--bg-muted);
 }
 
 .ui-action-menu__check {
@@ -305,12 +305,12 @@ watch(open, async (value) => {
 
 .ui-action-menu__item-copy small {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .ui-action-menu__count {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .tone-success {

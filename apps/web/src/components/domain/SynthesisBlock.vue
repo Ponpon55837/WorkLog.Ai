@@ -57,7 +57,7 @@ function isInsufficient(detail: string): boolean {
 
 .synthesis-block__hint {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 400;
 }
 
@@ -102,7 +102,7 @@ function isInsufficient(detail: string): boolean {
   border-radius: var(--radius-pill);
   background: none;
   color: var(--accent);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 
@@ -113,6 +113,6 @@ function isInsufficient(detail: string): boolean {
 .synthesis-block__no-source {
   flex: 0 0 auto;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

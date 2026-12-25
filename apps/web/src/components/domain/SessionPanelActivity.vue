@@ -567,7 +567,7 @@ onMounted(showFocusedEvidence);
   align-items: center;
   gap: var(--space-2);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .session-panel__item-head strong {
@@ -634,7 +634,7 @@ onMounted(showFocusedEvidence);
 
 .session-panel__event time {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 

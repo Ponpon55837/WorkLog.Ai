@@ -132,7 +132,7 @@ function exact(value: number): string {
   gap: var(--space-1) var(--space-4);
   margin-bottom: var(--space-3);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .ui-stacked-bar__legend i {
@@ -158,7 +158,7 @@ function exact(value: number): string {
   height: 196px;
   margin-top: -8px;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   line-height: 16px;
   text-align: right;
@@ -248,7 +248,7 @@ function exact(value: number): string {
   flex: 1;
   min-width: 0;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   text-align: center;
   white-space: nowrap;
 }
@@ -279,7 +279,7 @@ function exact(value: number): string {
 .ui-stacked-bar__toggle {
   margin-top: var(--space-2);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -305,7 +305,7 @@ function exact(value: number): string {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   text-align: left;
 }
 
@@ -356,7 +356,7 @@ function exact(value: number): string {
   background: var(--danger);
 }
 .tone-neutral {
-  background: var(--fg-subtle);
+  background: var(--fg-muted);
 }
 .tone-diagram-5 {
   background: var(--diagram-tone-5);

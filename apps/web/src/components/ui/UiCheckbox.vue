@@ -24,7 +24,7 @@ const model = defineModel<boolean>({ required: true });
   width: var(--space-4);
   height: var(--space-4);
   margin: var(--space-1);
-  accent-color: var(--accent-emphasis);
+  accent-color: var(--accent);
   cursor: pointer;
 }
 .ui-checkbox:focus-visible {

@@ -123,12 +123,12 @@ const to = computed(() => attentionRoute(props.item));
 
 .attention-row--nested {
   padding-left: var(--space-6);
-  background: var(--bg-subtle);
+  background: var(--bg-canvas);
 }
 
 .attention-row__note {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 

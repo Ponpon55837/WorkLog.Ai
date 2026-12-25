@@ -43,11 +43,11 @@ provide(
 
 .ui-field__hint {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .ui-field__error {
   color: var(--danger);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

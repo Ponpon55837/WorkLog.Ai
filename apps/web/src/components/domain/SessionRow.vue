@@ -241,7 +241,7 @@ function fieldLabel(field: MatchedField): string {
 
   .session-row__time {
     min-width: 2.75rem;
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
   }
 }
 </style>

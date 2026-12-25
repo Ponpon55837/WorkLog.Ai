@@ -66,7 +66,7 @@ function declarationName(declaration: GapDeclaration): string {
 <style scoped>
 .gap-changes {
   margin: 0;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .gap-changes summary {

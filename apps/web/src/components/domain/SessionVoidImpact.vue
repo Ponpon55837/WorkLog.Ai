@@ -96,6 +96,6 @@ function reportLocation(report: VoidImpactReport) {
 
 .void-impact__meta {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

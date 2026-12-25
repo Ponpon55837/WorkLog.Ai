@@ -85,7 +85,7 @@ const rows = computed(() => {
   align-items: center;
   gap: var(--space-1);
   color: var(--accent);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 
@@ -102,7 +102,7 @@ const rows = computed(() => {
 }
 
 .changed-files__row:hover {
-  background: color-mix(in srgb, var(--bg-hover) 55%, var(--bg-surface));
+  background: color-mix(in srgb, var(--bg-muted) 55%, var(--bg-surface));
 }
 
 .changed-files__badge {
@@ -114,7 +114,7 @@ const rows = computed(() => {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
@@ -149,7 +149,7 @@ const rows = computed(() => {
 .changed-files__empty,
 .changed-files__note {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .changed-files__source {
