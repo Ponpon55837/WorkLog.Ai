@@ -1,0 +1,207 @@
+diff --git a/packages/core/src/index.ts b/packages/core/src/index.ts
+index b08b91dd..08bb7522 100644
+--- a/packages/core/src/index.ts
++++ b/packages/core/src/index.ts
+@@ -1267,6 +1267,7 @@ export interface RelaxedKnowledgeMatch {
+   excerpt: string;
+   excerptTruncated?: true;
+   possiblyStale?: true;
++  forked?: true;
+   staleReason?: "broad_applies_to";
+   broadChangesSince?: number;
+   needsReview?: true;
+@@ -3021,6 +3022,7 @@ export interface KnowledgeDigest {
+   tags: string[];
+   updatedAt: string;
+   possiblyStale?: boolean;
++  forked?: true;
+   staleReason?: "broad_applies_to";
+   broadChangesSince?: number;
+   needsReview?: boolean;
+@@ -3813,6 +3815,7 @@ export interface ContextOmission {
+     title?: string;
+     path?: string;
+     possiblyStale?: true;
++    forked?: true;
+     staleReason?: "broad_applies_to";
+     broadChangesSince?: number;
+     needsReview?: true;
+@@ -3872,6 +3875,7 @@ export interface RecallHit {
+   matchedPaths?: string[];
+   score: number;
+   possiblyStale?: boolean;
++  forked?: true;
+   staleReason?: "broad_applies_to";
+   broadChangesSince?: number;
+   needsReview?: boolean;
+@@ -3896,6 +3900,7 @@ export type ContextSupplementIndicator =
+       title: string;
+       includedBecause: Extract<ContextSupplementReason, { kind: "applied_knowledge" | "inferred_path" }>;
+       possiblyStale?: boolean;
++      forked?: true;
+       staleReason?: "broad_applies_to";
+       broadChangesSince?: number;
+       needsReview?: boolean;
+diff --git a/packages/storage/src/context-recall-service.ts b/packages/storage/src/context-recall-service.ts
+index a26d01e4..0778bec2 100644
+--- a/packages/storage/src/context-recall-service.ts
++++ b/packages/storage/src/context-recall-service.ts
+@@ -139,6 +139,7 @@ interface OmittedItem {
+   possiblyStale?: boolean;
+   staleReason?: StaleFlags["staleReason"];
+   broadChangesSince?: number;
++  forked?: true;
+   needsReview?: boolean;
+   pathKnowledge?: Pick<PathKnowledge, "title" | "path" | "rank">;
+ }
+@@ -151,6 +152,7 @@ interface PathKnowledge {
+   possiblyStale?: boolean;
+   staleReason?: StaleFlags["staleReason"];
+   broadChangesSince?: number;
++  forked?: true;
+   needsReview?: boolean;
+ }
+ 
+@@ -315,6 +317,7 @@ interface InferredKnowledge {
+   possiblyStale?: boolean;
+   staleReason?: StaleFlags["staleReason"];
+   broadChangesSince?: number;
++  forked?: true;
+   needsReview?: boolean;
+ }
+ 
+@@ -406,7 +409,7 @@ function demotePathEntry(omission: ContextOmission, id: string): void {
+   delete entry.title;
+   delete entry.path;
+   pathEntryRanks.get(omission)?.delete(id);
+-  if (!entry.possiblyStale && !entry.needsReview) {
++  if (!entry.possiblyStale && !entry.forked && !entry.needsReview) {
+     omission.entries = omission.entries!.filter((candidate) => candidate !== entry);
+     if (omission.entries.length === 0) delete omission.entries;
+     const ids = (omission.ids ??= []);
+@@ -438,7 +441,7 @@ function addPathEntry(omission: ContextOmission, item: OmittedItem): boolean {
+   }
+   entry.title = title;
+   entry.path = path;
+-  if (item.possiblyStale) Object.assign(entry, staleFlags(item));
++  if (item.possiblyStale || item.forked) Object.assign(entry, staleFlags(item));
+   if (item.needsReview) entry.needsReview = true;
+   ranks.set(item.id, rank);
+   entries.sort((left, right) => {
+@@ -478,14 +481,14 @@ function addOmission(context: ContextResult, section: string, item: OmittedItem,
+   const reasons = (omission.reasons ??= []);
+   if (!reasons.includes(item.reason)) reasons.push(item.reason);
+   if (item.pathKnowledge && addPathEntry(omission, item)) return;
+-  if (item.possiblyStale || item.needsReview) {
++  if (item.possiblyStale || item.forked || item.needsReview) {
+     const entries = (omission.entries ??= []);
+     let entry = entries.find((candidate) => candidate.id === item.id);
+     if (!entry) {
+       entry = { id: item.id };
+       entries.push(entry);
+     }
+-    if (item.possiblyStale) Object.assign(entry, staleFlags(item));
++    if (item.possiblyStale || item.forked) Object.assign(entry, staleFlags(item));
+     if (item.needsReview) entry.needsReview = true;
+     omission.ids = omission.ids?.filter((id) => id !== item.id);
+     if (omission.ids?.length === 0) delete omission.ids;
+@@ -991,7 +994,12 @@ export class ContextRecallService {
+           },
+           DEFAULT_KNOWLEDGE_READ_WITH,
+         );
+-        if (!pathKnowledge.pathKnowledge && !recentKnowledge.possiblyStale && !recentKnowledge.needsReview) {
++        if (
++          !pathKnowledge.pathKnowledge &&
++          !recentKnowledge.possiblyStale &&
++          !recentKnowledge.forked &&
++          !recentKnowledge.needsReview
++        ) {
+           const budgetOmitted = budgetOmittedRecentByContext.get(context) ?? new Set<string>();
+           budgetOmittedRecentByContext.set(context, budgetOmitted);
+           budgetOmitted.add(recentKnowledge.id);
+diff --git a/packages/storage/src/stale-flags.ts b/packages/storage/src/stale-flags.ts
+index 580c1086..4a26446a 100644
+--- a/packages/storage/src/stale-flags.ts
++++ b/packages/storage/src/stale-flags.ts
+@@ -2,12 +2,16 @@ export interface StaleFlags {
+   possiblyStale?: true;
+   staleReason?: "broad_applies_to";
+   broadChangesSince?: number;
++  /** Another active item replaced the same one, undecided; work_get_knowledge_history names it. */
++  forked?: true;
+ }
+ 
+ interface StaleSource {
+   possiblyStale?: boolean | { reason?: string };
+   staleReason?: string;
+   broadChangesSince?: number;
++  forkedWith?: object;
++  forked?: boolean;
+ }
+ 
+ export function staleFlags(source: StaleSource): StaleFlags {
+@@ -19,5 +23,6 @@ export function staleFlags(source: StaleSource): StaleFlags {
+     ...(source.broadChangesSince && source.broadChangesSince > 0
+       ? { broadChangesSince: source.broadChangesSince }
+       : {}),
++    ...(source.forkedWith || source.forked ? { forked: true as const } : {}),
+   };
+ }
+diff --git a/tests/storage/knowledge-forks.test.ts b/tests/storage/knowledge-forks.test.ts
+index ae0f22cf..5e250129 100644
+--- a/tests/storage/knowledge-forks.test.ts
++++ b/tests/storage/knowledge-forks.test.ts
+@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
+ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
+ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
++import { buildProjections } from "../helpers/build-projections.js";
+ import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
+ 
+ const stores: WorkIntelligenceStore[] = [];
+@@ -122,6 +123,25 @@ describe("two replacements of one Knowledge item", () => {
+     expect(asked(a)).toEqual([]);
+   });
+ 
++  it("tells an Agent that recalls or opens the context of one side", () => {
++    const m = machine("orchard");
++    const rule = record(m, "Old watering rule").id;
++    const x = record(m, "Watering at dawn", rule).id;
++    const flagged = () => {
++      buildProjections(m.store);
++      const recalled = m.store.recall({ projectRoot: m.root, q: "watering dawn" });
++      if (recalled.outcome !== "recall") throw new Error(recalled.outcome);
++      const context = m.store.getContext(m.root);
++      if (context.outcome !== "context") throw new Error(context.outcome);
++      return [recalled.hits, context.recentKnowledge].map((list) => list.find((item) => item.id === x)?.forked);
++    };
++    expect(flagged()).toEqual([undefined, undefined]);
++    const y = record(m, "Never watering at dawn", rule).id;
++    expect(flagged()).toEqual([true, true]);
++    keep(m, rule, [x, y]);
++    expect(flagged()).toEqual([undefined, undefined]);
++  });
++
+   it("asks again unless one decision covers every active replacement", () => {
+     const m = machine("orchard");
+     const rule = record(m, "Old rule").id;
+@@ -141,16 +161,17 @@ describe("two replacements of one Knowledge item", () => {
+     const rule = record(m, "Old rule").id;
+     const x = record(m, "X", rule).id;
+     const audits = () => m.db.prepare("SELECT COUNT(*) AS n FROM knowledge_audit").get();
+-    let before = audits();
++    const single = audits();
+     expect(keep(m, rule, [x])).toEqual({
+       outcome: "rejected",
+       reason: "fork_changed",
+       supersededId: rule,
+       knowledgeIds: [x],
+     });
++    expect(audits()).toEqual(single);
+     const y = record(m, "Y", rule).id;
+     const z = record(m, "Z", rule).id;
+-    before = audits();
++    const before = audits();
+     expect(keep(m, rule, [x, y])).toMatchObject({ reason: "fork_changed", knowledgeIds: [x, y, z].sort() });
+     expect(keep(m, "missing", [x, y])).toEqual({ outcome: "not_found", knowledgeId: "missing" });
+     expect(audits()).toEqual(before);

@@ -1,0 +1,676 @@
+diff --git a/apps/web/src/i18n/locales/en-US.json b/apps/web/src/i18n/locales/en-US.json
+index b0dead40..13d0af81 100644
+--- a/apps/web/src/i18n/locales/en-US.json
++++ b/apps/web/src/i18n/locales/en-US.json
+@@ -2240,7 +2240,8 @@
+       "requested": "Update requested",
+       "newData": "New data",
+       "open": "{count} open item|{count} open items",
+-      "missing": "metadata missing"
++      "missing": "metadata missing",
++      "forked": "replaced by more than one item"
+     },
+     "view": "Reminder view",
+     "visibleView": "Visible",
+diff --git a/apps/web/src/i18n/locales/zh-TW.json b/apps/web/src/i18n/locales/zh-TW.json
+index f8f747e3..a82a8d9e 100644
+--- a/apps/web/src/i18n/locales/zh-TW.json
++++ b/apps/web/src/i18n/locales/zh-TW.json
+@@ -2240,7 +2240,8 @@
+       "requested": "已要求更新",
+       "newData": "有新資料",
+       "open": "{count} 筆未結項",
+-      "missing": "metadata 缺漏"
++      "missing": "metadata 缺漏",
++      "forked": "有多條取代"
+     },
+     "view": "提醒顯示",
+     "visibleView": "目前顯示",
+diff --git a/apps/web/src/utils/attention.ts b/apps/web/src/utils/attention.ts
+index c0436ff6..36ea8614 100644
+--- a/apps/web/src/utils/attention.ts
++++ b/apps/web/src/utils/attention.ts
+@@ -36,6 +36,7 @@ export const attentionReasonKeys = {
+   new_data: "attention.reasons.newData",
+   open: "attention.reasons.open",
+   missing: "attention.reasons.missing",
++  forked: "attention.reasons.forked",
+ } as const satisfies Record<AttentionItem["reason"], MessageKey>;
+ 
+ /** Maps a known domain pointer to fixed application routes, never a source-provided URL. */
+diff --git a/packages/core/src/attention.ts b/packages/core/src/attention.ts
+index 738f052b..c32ec42e 100644
+--- a/packages/core/src/attention.ts
++++ b/packages/core/src/attention.ts
+@@ -11,7 +11,7 @@ export const ATTENTION_KINDS = [
+ ] as const;
+ export type AttentionKind = (typeof ATTENTION_KINDS)[number];
+ export type AttentionReason =
+-  "failed" | "pending" | "processing" | "review" | "stale" | "requested" | "new_data" | "open" | "missing";
++  "failed" | "pending" | "processing" | "review" | "stale" | "requested" | "new_data" | "open" | "missing" | "forked";
+ 
+ export interface AttentionQuery {
+   projectId?: string;
+@@ -41,6 +41,8 @@ export interface AttentionItem {
+     from?: string;
+     to?: string;
+     slug?: string;
++    /** The first active replacements of a `forked` item; `count` says how many there are. */
++    knowledgeIds?: string[];
+   };
+ }
+ 
+diff --git a/packages/core/src/index.ts b/packages/core/src/index.ts
+index 4c993c6b..b123fd9b 100644
+--- a/packages/core/src/index.ts
++++ b/packages/core/src/index.ts
+@@ -928,6 +928,22 @@ export interface KnowledgeRecord {
+   broadChangesSince?: number;
+   stalenessUnchecked?: true;
+   evidence?: KnowledgeEvidence;
++  forkedWith?: KnowledgeForkMark;
++}
++
++/** Other active Knowledge that replaced the same item, while nobody has said whether they stay side by side. */
++export interface KnowledgeForkMark {
++  /** At most three; `total` counts all. */
++  ids: string[];
++  total: number;
++}
++
++export interface KeepKnowledgeForkInput {
++  projectRoot: string;
++  /** The replaced item. */
++  supersededId: string;
++  /** Every replacement the person looked at. */
++  knowledgeIds: string[];
+ }
+ 
+ export const KNOWLEDGE_FEEDBACK_KINDS = ["applied", "contradicted", "manual_confirm"] as const;
+@@ -1098,6 +1114,13 @@ export interface KnowledgeUpdateNotFoundResult {
+ export type UpdateKnowledgeResult =
+   UpdatedKnowledgeResult | KnowledgeUpdateNotFoundResult | KnowledgeRestoreRejectedResult | KnowledgeSkippedResult;
+ 
++export type KeepKnowledgeForkResult =
++  | { outcome: "knowledge_fork_kept"; duplicate: boolean; supersededId: string; knowledgeIds: string[] }
++  /** The active replacements are not the ones sent; nothing was written. Fewer than two means there is no fork. */
++  | { outcome: "rejected"; reason: "fork_changed"; supersededId: string; knowledgeIds: string[] }
++  | KnowledgeUpdateNotFoundResult
++  | KnowledgeSkippedResult;
++
+ export interface KnowledgeSessionNotFoundResult {
+   outcome: "not_found";
+   sessionId: string;
+diff --git a/packages/schema/src/index.ts b/packages/schema/src/index.ts
+index dacf842c..dcb47e77 100644
+--- a/packages/schema/src/index.ts
++++ b/packages/schema/src/index.ts
+@@ -1410,6 +1410,7 @@ export const storedKnowledgeSnapshotSchema = z.object({
+   lastConfirmedAt: storedTimeSchema.optional(),
+   lastConfirmedSessionId: sessionReferenceSchema.optional(),
+   supersedesId: storedRecordIdSchema.optional(),
++  keptSuccessorIds: z.array(storedRecordIdSchema).optional(),
+   review: storedKnowledgeReviewSchema.optional(),
+   conventionConfirmedAt: storedTimeSchema.optional(),
+   conventionWithdrawal: z
+diff --git a/packages/storage/src/attention-service.ts b/packages/storage/src/attention-service.ts
+index 296197b7..e1dbefcb 100644
+--- a/packages/storage/src/attention-service.ts
++++ b/packages/storage/src/attention-service.ts
+@@ -17,6 +17,7 @@ import {
+ import { nowIso } from "@work-intelligence/shared";
+ import { runImmediateTransaction } from "./sqlite-transaction.js";
+ import { createPageInfo } from "./pagination.js";
++import { NAMED_LIMIT, type KnowledgeFork } from "./knowledge-forks.js";
+ import type { InDoubtKnowledge, InDoubtResult } from "./knowledge-service.js";
+ import {
+   byIdList,
+@@ -37,6 +38,7 @@ export interface AttentionDependencies {
+   refreshRequests(kind: "synthesis" | "backfill"): void;
+   knowledgeInDoubt(projectId?: string): InDoubtResult;
+   knowledgeInDoubtOf(projectId: string, id: string): InDoubtKnowledge | undefined;
++  knowledgeForks(projectId?: string): KnowledgeFork[];
+   pages(projectId?: string): {
+     items: KnowledgePageRecord[];
+     total: number;
+@@ -71,6 +73,7 @@ const SOURCE_LIMIT = 200;
+ const PRIORITY: Record<AttentionReason, number> = {
+   failed: 0,
+   review: 0,
++  forked: 0,
+   pending: 1,
+   stale: 2,
+   requested: 3,
+@@ -123,6 +126,24 @@ function knowledgePointer(item: InDoubtKnowledge): AttentionItem {
+   );
+ }
+ 
++/** Named by the replaced item, which is archived and so never in doubt itself; a new member makes a new revision. */
++function forkPointer(fork: KnowledgeFork): AttentionItem {
++  return pointer(
++    "knowledge",
++    {
++      source_id: fork.supersededId,
++      project_id: fork.projectId,
++      project_name: fork.projectName ?? null,
++      title: fork.title,
++      reason: "forked",
++      count: fork.memberIds.length,
++      updated_at: fork.latestAt,
++    },
++    { knowledgeIds: fork.memberIds.slice(0, NAMED_LIMIT) },
++    fork.memberIds,
++  );
++}
++
+ export class AttentionPreferenceError extends Error {
+   public constructor(public readonly code: "conflict" | "not_found") {
+     super(code);
+@@ -255,7 +276,7 @@ export class AttentionService {
+   public currentRevisions(kind: AttentionKind, projectId: string): Map<string, string> {
+     const items =
+       kind === "knowledge"
+-        ? this.dependencies.knowledgeInDoubt(projectId).items.map(knowledgePointer)
++        ? this.knowledgePointers(this.dependencies.knowledgeInDoubt(projectId), projectId)
+         : this.readKind(kind, projectId).items;
+     return new Map(items.map((item) => [item.sourceId, item.sourceRevision]));
+   }
+@@ -263,17 +284,25 @@ export class AttentionService {
+   private sourceItem(input: UpdateAttentionPreference): AttentionItem | undefined {
+     if (input.kind === "knowledge") {
+       const item = this.dependencies.knowledgeInDoubtOf(input.projectId, input.sourceId);
+-      return item && knowledgePointer(item);
++      if (item) return knowledgePointer(item);
++      const fork = this.dependencies
++        .knowledgeForks(input.projectId)
++        .find((each) => each.supersededId === input.sourceId);
++      return fork && forkPointer(fork);
+     }
+     return this.readKind(input.kind, input.projectId).items.find(
+       (candidate) => candidate.sourceId === input.sourceId && candidate.projectId === input.projectId,
+     );
+   }
+ 
++  private knowledgePointers(inDoubt: InDoubtResult, projectId?: string): AttentionItem[] {
++    return [...inDoubt.items.map(knowledgePointer), ...this.dependencies.knowledgeForks(projectId).map(forkPointer)];
++  }
++
+   private readKind(kind: AttentionKind, projectId?: string): { items: AttentionItem[]; coverage: AttentionCoverage } {
+     if (kind === "knowledge") {
+       const result = this.dependencies.knowledgeInDoubt(projectId);
+-      const items = result.items.map(knowledgePointer);
++      const items = this.knowledgePointers(result, projectId);
+       const complete = result.unchecked === 0;
+       return {
+         items,
+diff --git a/packages/storage/src/change-map.ts b/packages/storage/src/change-map.ts
+index fec93ee0..96bc61a3 100644
+--- a/packages/storage/src/change-map.ts
++++ b/packages/storage/src/change-map.ts
+@@ -36,7 +36,8 @@ export const NO_CHANGES: Readonly<Partial<Record<ProjectDataTable, string>>> = {
+   session_decisions: "part of its Session that no projection reads",
+   knowledge_page_versions: "earlier texts of a page; a projection reads the page row only",
+   session_diagrams: "no projection reads diagrams",
+-  knowledge_audit: "history of a change that also writes the knowledge row",
++  knowledge_audit:
++    "history of a change that also writes the knowledge row, or a decision on a fork, which no projection reads",
+   knowledge_candidate_requests: "a request's frozen inputs, not the grounds of a record",
+   report_synthesis_requests: "a request's frozen inputs, not the grounds of a record",
+   report_presentations: "how a report is shown; its references are on the report row",
+diff --git a/packages/storage/src/knowledge-forks.ts b/packages/storage/src/knowledge-forks.ts
+new file mode 100644
+index 00000000..ceb2587c
+--- /dev/null
++++ b/packages/storage/src/knowledge-forks.ts
+@@ -0,0 +1,128 @@
++import type { DatabaseSync } from "node:sqlite";
++import type { KnowledgeForkMark } from "@work-intelligence/core";
++import { throughIndex } from "./database-schema.js";
++import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
++
++/** The changed field, and the key of the snapshot, by which the history of a replaced item says which replacements a person kept side by side. */
++export const KEPT_SUCCESSORS_FIELD = "keptSuccessorIds";
++/** How many members an answer names. */
++export const NAMED_LIMIT = 3;
++
++export interface KnowledgeFork {
++  supersededId: string;
++  projectId: string;
++  projectName?: string;
++  title: string;
++  /** Every active direct replacement, sorted. */
++  memberIds: string[];
++  latestAt: string;
++}
++
++interface MemberRow {
++  superseded_id: string;
++  id: string;
++}
++
++/**
++ * The active direct replacements of each item of `supersededIds`: the set the whole rule is about. O(replacements of
++ * those items), by idx_knowledge_supersedes.
++ */
++export function activeReplacements(db: DatabaseSync, supersededIds: Iterable<string>): Map<string, string[]> {
++  const rows = db
++    .prepare(
++      `SELECT k.supersedes_id AS superseded_id, k.id
++       FROM json_each(?) ids
++       CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "p")} ON p.id = ids.value
++       CROSS JOIN ${throughIndex("idx_knowledge_supersedes", "k")} ON k.supersedes_id = p.id
++       WHERE k.status = 'active' AND k.project_id = p.project_id`,
++    )
++    .all(idListJson(supersededIds)) as unknown as MemberRow[];
++  const members = new Map<string, string[]>();
++  for (const { superseded_id: supersededId, id } of rows) {
++    const list = members.get(supersededId);
++    if (list) list.push(id);
++    else members.set(supersededId, [id]);
++  }
++  for (const list of members.values()) list.sort();
++  return members;
++}
++
++/** open(p) ⟺ |S(p)| ≥ 2 and no one decision of p's history covers S(p); O(history of the forked items). */
++export function openForks(db: DatabaseSync, members: ReadonlyMap<string, string[]>): Map<string, string[]> {
++  const forked = new Map([...members].filter(([, ids]) => ids.length >= 2));
++  if (forked.size === 0) return forked;
++  const kept = db
++    .prepare(
++      `SELECT a.knowledge_id, a.after_json -> '$.${KEPT_SUCCESSORS_FIELD}' AS kept
++       FROM ${byIdList("idx_knowledge_audit_knowledge_occurred", "a")} ON a.knowledge_id = ids.value
++       WHERE a.changed_fields_json = '["${KEPT_SUCCESSORS_FIELD}"]'`,
++    )
++    .all(idListJson(forked.keys())) as unknown as Array<{ knowledge_id: string; kept: string | null }>;
++  for (const row of kept) {
++    const seen = new Set(JSON.parse(row.kept ?? "[]") as string[]);
++    if (forked.get(row.knowledge_id)?.every((id) => seen.has(id))) forked.delete(row.knowledge_id);
++  }
++  return forked;
++}
++
++/** The mark of each active item that shares the item it replaced with another active one, undecided. */
++export function forkMarks(
++  db: DatabaseSync,
++  items: ReadonlyArray<{ id: string; status: string; supersedesId?: string | undefined }>,
++): Map<string, KnowledgeForkMark> {
++  const replacing = items.filter((item) => item.status === "active" && item.supersedesId !== undefined);
++  if (replacing.length === 0) return new Map();
++  const forks = openForks(db, activeReplacements(db, new Set(replacing.map((item) => item.supersedesId!))));
++  const marks = new Map<string, KnowledgeForkMark>();
++  for (const { id, supersedesId } of replacing) {
++    const others = forks.get(supersedesId!)?.filter((other) => other !== id);
++    if (others?.length) marks.set(id, { ids: others.slice(0, NAMED_LIMIT), total: others.length });
++  }
++  return marks;
++}
++
++/**
++ * Every undecided fork of the tracked projects. What replaces the same item sits side by side in
++ * idx_knowledge_supersedes, so the items replaced twice come from one walk of that index, without a row read.
++ */
++export function listForks(db: DatabaseSync, projectId?: string): KnowledgeFork[] {
++  const twice = db
++    .prepare(
++      `SELECT k.supersedes_id AS id FROM ${throughIndex("idx_knowledge_supersedes", "k")}
++       WHERE k.supersedes_id IS NOT NULL GROUP BY k.supersedes_id HAVING COUNT(*) >= 2`,
++    )
++    .all() as unknown as Array<{ id: string }>;
++  if (twice.length === 0) return [];
++  const forks = openForks(
++    db,
++    activeReplacements(
++      db,
++      twice.map((row) => row.id),
++    ),
++  );
++  if (forks.size === 0) return [];
++  const rows = db
++    .prepare(
++      `SELECT p.id, p.project_id, ${PROJECT_NAME_SQL("p")} AS project_name, p.title,
++         (SELECT MAX(k.created_at) FROM ${throughIndex("idx_knowledge_supersedes", "k")}
++           WHERE k.supersedes_id = p.id AND k.status = 'active' AND k.project_id = p.project_id) AS latest_at
++       FROM ${byIdList("sqlite_autoindex_knowledge_1", "p")} ON p.id = ids.value
++       WHERE (?2 IS NULL OR p.project_id = ?2) AND ${TRACKED_PROJECT_SQL("p")}
++       ORDER BY latest_at DESC, p.id`,
++    )
++    .all(idListJson(forks.keys()), projectId ?? null) as unknown as Array<{
++    id: string;
++    project_id: string;
++    project_name: string | null;
++    title: string;
++    latest_at: string;
++  }>;
++  return rows.map((row) => ({
++    supersededId: row.id,
++    projectId: row.project_id,
++    ...(row.project_name ? { projectName: row.project_name } : {}),
++    title: row.title,
++    memberIds: forks.get(row.id)!,
++    latestAt: row.latest_at,
++  }));
++}
+diff --git a/packages/storage/src/knowledge-service.ts b/packages/storage/src/knowledge-service.ts
+index 8d3410e4..83a6127f 100644
+--- a/packages/storage/src/knowledge-service.ts
++++ b/packages/storage/src/knowledge-service.ts
+@@ -36,6 +36,8 @@ import type {
+   SetKnowledgeConventionResult,
+   UpdatedKnowledgeResult,
+   KnowledgeFeedbackWarningCode,
++  KeepKnowledgeForkInput,
++  KeepKnowledgeForkResult,
+   UpdateKnowledgeInput,
+   UpdateKnowledgeResult,
+ } from "@work-intelligence/core";
+@@ -61,6 +63,14 @@ import {
+   type BreadthWindow,
+ } from "./knowledge-breadth.js";
+ import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
++import {
++  activeReplacements,
++  forkMarks,
++  KEPT_SUCCESSORS_FIELD,
++  listForks,
++  openForks,
++  type KnowledgeFork,
++} from "./knowledge-forks.js";
+ import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeText } from "./knowledge-mentions.js";
+ import { LaterChangeIndex, stalenessUnitLimits, type PatternCoverage } from "./later-change-index.js";
+ import type { PathContext } from "./search-text.js";
+@@ -935,13 +945,16 @@ export class KnowledgeService {
+   public withKnowledgeTrustMany(items: KnowledgeRecord[]): KnowledgeRecord[] {
+     const evidence = this.evidenceFor(items.map((item) => item.id));
+     const staleness = this.stalenessOf(groupByProject(items.filter((item) => item.appliesTo.length > 0)));
++    const forks = forkMarks(this.db, items);
+     return items.map((item) => {
+       const result = staleness.get(item.id);
+       const counts = evidence.get(item.id);
++      const forkedWith = forks.get(item.id);
+       return {
+         ...item,
+         ...(result === "unchecked" ? { stalenessUnchecked: true as const } : (result ?? {})),
+         ...(counts ? { evidence: counts } : {}),
++        ...(forkedWith ? { forkedWith } : {}),
+       };
+     });
+   }
+@@ -1608,6 +1621,44 @@ export class KnowledgeService {
+     return writeFor(this.db, decision, write);
+   }
+ 
++  /** A person's decision that the active replacements of one item stay side by side, written to that item's history. */
++  public keepKnowledgeFork(input: KeepKnowledgeForkInput): KeepKnowledgeForkResult {
++    const decision = this.dependencies.checkProjectRoot(input.projectRoot);
++    if (!decision.allowed || !decision.project) {
++      return refusal(decision, { projectRoot: decision.canonicalRoot });
++    }
++    const project = decision.project;
++    const { supersededId } = input;
++    const write = (): KeepKnowledgeForkResult =>
++      runImmediateSqlTransaction(this.db, (): KeepKnowledgeForkResult => {
++        const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(supersededId, project.id) as KnowledgeRow | undefined;
++        if (!row) return { outcome: "not_found", knowledgeId: supersededId };
++        const members = activeReplacements(this.db, [supersededId]);
++        const knowledgeIds = members.get(supersededId) ?? [];
++        const seen = [...new Set(input.knowledgeIds)].sort();
++        if (knowledgeIds.length < 2 || JSON.stringify(seen) !== JSON.stringify(knowledgeIds)) {
++          return { outcome: "rejected", reason: "fork_changed", supersededId, knowledgeIds };
++        }
++        const duplicate = !openForks(this.db, members).has(supersededId);
++        if (!duplicate) {
++          const occurredAt = nowIso();
++          this.insertKnowledgeAudit({
++            knowledge: { ...toKnowledge(row), ...{ [KEPT_SUCCESSORS_FIELD]: knowledgeIds } },
++            action: "updated",
++            changedFields: [KEPT_SUCCESSORS_FIELD],
++            occurredAt,
++          });
++          this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(occurredAt, project.id);
++        }
++        return { outcome: "knowledge_fork_kept", duplicate, supersededId, knowledgeIds };
++      });
++    return writeFor(this.db, decision, write);
++  }
++
++  public forks(projectId?: string): KnowledgeFork[] {
++    return listForks(this.db, projectId);
++  }
++
+   public setKnowledgeConvention(input: {
+     projectRoot: string;
+     knowledgeId: string;
+diff --git a/packages/storage/src/store.ts b/packages/storage/src/store.ts
+index 04da622b..e98423fe 100644
+--- a/packages/storage/src/store.ts
++++ b/packages/storage/src/store.ts
+@@ -225,6 +225,8 @@ import type {
+   UpdateSessionWorkSummaryInput,
+   UpdateSessionWorkSummaryResult,
+   UpdateSessionVerificationResult,
++  KeepKnowledgeForkInput,
++  KeepKnowledgeForkResult,
+   UpdateKnowledgeInput,
+   UpdateKnowledgeResult,
+   VerificationSummary,
+@@ -983,6 +985,7 @@ export class WorkIntelligenceStore {
+       },
+       knowledgeInDoubt: (projectId) => this.knowledgeService.inDoubt(projectId),
+       knowledgeInDoubtOf: (projectId, id) => this.knowledgeService.inDoubtOf(projectId, id),
++      knowledgeForks: (projectId) => this.knowledgeService.forks(projectId),
+       pages: (projectId) => this.knowledgePages.attentionPages(projectId),
+     });
+     this.contextRecallService = new ContextRecallService(this.db, this.searchIndex, {
+@@ -2149,6 +2152,10 @@ export class WorkIntelligenceStore {
+     return this.knowledgeService.updateKnowledge(input, actor);
+   }
+ 
++  public keepKnowledgeFork(input: KeepKnowledgeForkInput): KeepKnowledgeForkResult {
++    return this.knowledgeService.keepKnowledgeFork(input);
++  }
++
+   public setKnowledgeConvention(input: {
+     projectRoot: string;
+     knowledgeId: string;
+diff --git a/packages/storage/src/stored-json-shapes.ts b/packages/storage/src/stored-json-shapes.ts
+index 23089a7b..221a4540 100644
+--- a/packages/storage/src/stored-json-shapes.ts
++++ b/packages/storage/src/stored-json-shapes.ts
+@@ -87,6 +87,7 @@ const KNOWLEDGE_SNAPSHOT: StoredJsonShape = {
+     lastConfirmedAt: time,
+     lastConfirmedSessionId: reference,
+     supersedesId: recordId,
++    keptSuccessorIds: { item: recordId },
+     review: KNOWLEDGE_REVIEW,
+     conventionConfirmedAt: time,
+     conventionWithdrawal: {
+diff --git a/packages/storage/src/stored-time-hashes.ts b/packages/storage/src/stored-time-hashes.ts
+index 08e1a5d0..c664bea8 100644
+--- a/packages/storage/src/stored-time-hashes.ts
++++ b/packages/storage/src/stored-time-hashes.ts
+@@ -53,6 +53,7 @@ function readers(db: DatabaseSync) {
+     refreshRequests: () => undefined,
+     knowledgeInDoubt: (projectId) => knowledge.inDoubt(projectId),
+     knowledgeInDoubtOf: (projectId, id) => knowledge.inDoubtOf(projectId, id),
++    knowledgeForks: () => [],
+     pages: (projectId) => pages.attentionPages(projectId),
+   });
+   const reviews = new AgentReviewService(db, {
+diff --git a/tests/storage/knowledge-forks.test.ts b/tests/storage/knowledge-forks.test.ts
+new file mode 100644
+index 00000000..ae0f22cf
+--- /dev/null
++++ b/tests/storage/knowledge-forks.test.ts
+@@ -0,0 +1,171 @@
++import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import type { DatabaseSync } from "node:sqlite";
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
++import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
++import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
++
++const stores: WorkIntelligenceStore[] = [];
++const tempDirs: string[] = [];
++let keys = 0;
++
++beforeEach(() => {
++  vi.useFakeTimers({ toFake: ["Date"] });
++  vi.setSystemTime(Date.UTC(2030, 0, 1, 12));
++});
++
++afterEach(() => {
++  vi.useRealTimers();
++  for (const store of stores.splice(0)) store.close();
++  for (const directory of tempDirs.splice(0)) rmSync(directory, { recursive: true, force: true });
++});
++
++const tick = () => vi.setSystemTime(Date.now() + 60_000);
++
++function machine(name: string, projectId?: string) {
++  const parent = mkdtempSync(join(tmpdir(), "wi-forks-"));
++  tempDirs.push(parent);
++  const root = join(parent, name);
++  mkdirSync(root);
++  const store = new WorkIntelligenceStore(":memory:");
++  stores.push(store);
++  if (!projectId) {
++    projectId = store.addProject("Fork fixture", root).id;
++    store.updateProject(projectId, { status: "tracked" });
++  }
++  return { store, db: (store as unknown as { db: DatabaseSync }).db, root, projectId };
++}
++
++type Machine = ReturnType<typeof machine>;
++
++function record(m: Machine, title: string, supersedesId?: string) {
++  tick();
++  const result = m.store.recordKnowledge({
++    projectRoot: m.root,
++    idempotencyKey: `fork-${(keys += 1)}`,
++    kind: "gotcha",
++    title,
++    body: `${title} body.`,
++    ...(supersedesId ? { supersedesId } : {}),
++  });
++  if (result.outcome !== "knowledge_recorded") throw new Error(`Got ${result.outcome}.`);
++  return result.knowledge;
++}
++
++function setStatus(m: Machine, knowledgeId: string, status: "active" | "archived") {
++  tick();
++  return m.store.updateKnowledge({ projectRoot: m.root, knowledgeId, status }).outcome;
++}
++
++function keep(m: Machine, supersededId: string, knowledgeIds: string[]) {
++  tick();
++  return m.store.keepKnowledgeFork({ projectRoot: m.root, supersededId, knowledgeIds });
++}
++
++function send(from: Machine, to: Machine, path: ImportPath, strategy: "newer-wins" | "merge" = "newer-wins") {
++  tick();
++  const bundle = from.store.exportProjectData({ type: "project", projectId: from.projectId });
++  const remap = [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) }];
++  importThrough(path, to.store, bundle, { remap, strategy });
++  to.store.updateProject(to.projectId, { status: "tracked" });
++}
++
++function read(m: Machine, id: string) {
++  const items = m.store.searchKnowledge({ projectRoot: m.root, status: "active", limit: 50 }).items;
++  return items.find((item) => item.id === id);
++}
++
++function asked(m: Machine) {
++  const result = m.store.getAttention({ kind: "knowledge" });
++  if (result.outcome !== "attention") throw new Error(result.outcome);
++  return result.items.filter((item) => item.reason === "forked").map((item) => [item.sourceId, item.count]);
++}
++
++describe("two replacements of one Knowledge item", () => {
++  it.each(IMPORT_PATHS)("shows both sides on both computers and keeps a decision (%s)", (path) => {
++    const a = machine("orchard");
++    const rule = record(a, "Old rule").id;
++    const b = machine("orchard", a.projectId);
++    send(a, b, path);
++    const onA = record(a, "Rule of A", rule);
++    const onB = record(b, "Rule of B", rule);
++    expect([onA.forkedWith, onB.forkedWith]).toEqual([undefined, undefined]);
++    expect([asked(a), asked(b)]).toEqual([[], []]);
++
++    send(a, b, path);
++    send(b, a, path);
++    for (const m of [a, b]) {
++      expect(read(m, onA.id)?.forkedWith).toEqual({ ids: [onB.id], total: 1 });
++      expect(read(m, onB.id)?.forkedWith).toEqual({ ids: [onA.id], total: 1 });
++      expect(read(m, rule)).toBeUndefined();
++      expect(asked(m)).toEqual([[rule, 2]]);
++    }
++
++    expect(keep(a, rule, [onB.id, onA.id])).toMatchObject({ outcome: "knowledge_fork_kept", duplicate: false });
++    expect(keep(a, rule, [onA.id, onB.id])).toMatchObject({ outcome: "knowledge_fork_kept", duplicate: true });
++    expect([asked(a), asked(b)]).toEqual([[], [[rule, 2]]]);
++    send(a, b, path, "merge");
++    send(a, b, path);
++    expect(asked(b)).toEqual([]);
++    expect(read(b, onA.id)?.forkedWith).toBeUndefined();
++    const latest = b.store.getKnowledgeHistory({ projectRoot: b.root, knowledgeId: rule });
++    if (latest.outcome !== "knowledge_history") throw new Error(latest.outcome);
++    expect(latest.history.items[0]).toMatchObject({ changedFields: ["keptSuccessorIds"] });
++
++    const third = record(b, "Third rule", rule);
++    expect(third.forkedWith).toEqual({ ids: [onA.id, onB.id].sort(), total: 2 });
++    send(b, a, path);
++    expect([asked(a), asked(b)]).toEqual([[[rule, 3]], [[rule, 3]]]);
++    expect(setStatus(a, third.id, "archived")).toBe("knowledge_updated");
++    expect(asked(a)).toEqual([]);
++  });
++
++  it("asks again unless one decision covers every active replacement", () => {
++    const m = machine("orchard");
++    const rule = record(m, "Old rule").id;
++    const [x, y] = [record(m, "X", rule).id, record(m, "Y", rule).id];
++    keep(m, rule, [x, y]);
++    const z = record(m, "Z", rule).id;
++    setStatus(m, x, "archived");
++    expect(keep(m, rule, [y, z])).toMatchObject({ outcome: "knowledge_fork_kept", duplicate: false });
++    setStatus(m, x, "active");
++    expect(asked(m)).toEqual([[rule, 3]]);
++    setStatus(m, z, "archived");
++    expect(asked(m)).toEqual([]);
++  });
++
++  it("writes nothing for a list that is no longer the fork", () => {
++    const m = machine("orchard");
++    const rule = record(m, "Old rule").id;
++    const x = record(m, "X", rule).id;
++    const audits = () => m.db.prepare("SELECT COUNT(*) AS n FROM knowledge_audit").get();
++    let before = audits();
++    expect(keep(m, rule, [x])).toEqual({
++      outcome: "rejected",
++      reason: "fork_changed",
++      supersededId: rule,
++      knowledgeIds: [x],
++    });
++    const y = record(m, "Y", rule).id;
++    const z = record(m, "Z", rule).id;
++    before = audits();
++    expect(keep(m, rule, [x, y])).toMatchObject({ reason: "fork_changed", knowledgeIds: [x, y, z].sort() });
++    expect(keep(m, "missing", [x, y])).toEqual({ outcome: "not_found", knowledgeId: "missing" });
++    expect(audits()).toEqual(before);
++  });
++
++  it("ends when the others are archived and a new rule replaces the last one", () => {
++    const m = machine("orchard");
++    const rule = record(m, "Old rule").id;
++    const [x, y] = [record(m, "X", rule).id, record(m, "Y", rule).id];
++    setStatus(m, y, "archived");
++    const both = record(m, "Both", x);
++    expect(both.forkedWith).toBeUndefined();
++    expect(asked(m)).toEqual([]);
++    expect(m.store.searchKnowledge({ projectRoot: m.root, status: "active" }).items.map((i) => i.id)).toEqual([
++      both.id,
++    ]);
++  });
++});

@@ -1,0 +1,46 @@
+== 722 base 6132d54d
+  ok   a: both replacements are active, the old one archived 
+  FAIL a: "needs attention" lists the pair false
+  FAIL a: each replacement in the list names the other [false, false]
+  FAIL a: the Agent's read of one names the other [false, false]
+  note a: the old record's history names {"left": false, "right": false}
+  ok   b: both replacements are active, the old one archived 
+  FAIL b: "needs attention" lists the pair false
+  FAIL b: each replacement in the list names the other [false, false]
+  FAIL b: the Agent's read of one names the other [false, false]
+  note b: the old record's history names {"left": false, "right": false}
+  note replacing a replaced record on one computer {"outcome": "knowledge_recorded", "active": 2, "namesX": false}
+== 615 base 6132d54d
+  ok   a plain resend is a duplicate 
+  note the same reference with another summary, nothing voided "idempotency_conflict"
+  FAIL after the void the corrected summary is live evidence []
+  ok   the voided one stays with its reason 
+  note answer to the corrected attach {"outcome": "evidence_attached", "duplicate": true, "summary": "CI passed", "voided": true}
+  ok   a late resend of the first request does not revive it 
+  ok   the answer to it does not read as attached 
+  ok   evidence of another run is attached 
+  ok   an import carries the same live evidence 
+  ok   a second import changes nothing 
+== 722 with the patches
+  ok   a: both replacements are active, the old one archived 
+  ok   a: "needs attention" lists the pair 
+  ok   a: each replacement in the list names the other 
+  ok   a: the Agent's read of one names the other 
+  note a: the old record's history names {"left": false, "right": false}
+  ok   b: both replacements are active, the old one archived 
+  ok   b: "needs attention" lists the pair 
+  ok   b: each replacement in the list names the other 
+  ok   b: the Agent's read of one names the other 
+  note b: the old record's history names {"left": false, "right": false}
+  note replacing a replaced record on one computer {"outcome": "knowledge_recorded", "active": 2, "namesX": true}
+== 615 with the patches
+  ok   a plain resend is a duplicate 
+  note the same reference with another summary, nothing voided "idempotency_conflict"
+  FAIL after the void the corrected summary is live evidence []
+  ok   the voided one stays with its reason 
+  note answer to the corrected attach {"outcome": "evidence_voided", "summary": "CI passed", "voided": true}
+  ok   a late resend of the first request does not revive it 
+  ok   the answer to it does not read as attached 
+  ok   evidence of another run is attached 
+  ok   an import carries the same live evidence 
+  ok   a second import changes nothing 

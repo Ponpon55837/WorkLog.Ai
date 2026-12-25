@@ -1,0 +1,322 @@
+diff --git a/apps/mcp/src/server.ts b/apps/mcp/src/server.ts
+index e309577d..5a5095fb 100644
+--- a/apps/mcp/src/server.ts
++++ b/apps/mcp/src/server.ts
+@@ -1580,7 +1580,7 @@ export function createWorkIntelligenceMcpServer(
+   registerStoreTool("work_void_evidence", {
+     title: "Mark evidence as wrong or restore it",
+     description:
+-      "Mark an attached evidence reference as wrong (voided: true, with a reason) or restore it (voided: false). Voided evidence is left out of reports and the graph; every change is audited. The receipt says voidedAt; read the reason with work_get_session. Attach corrected evidence separately with work_attach_evidence. Non-tracked projects are skipped quietly.",
++      "Mark an attached evidence reference as wrong (voided: true, with a reason) or restore it (voided: false). Voided evidence is left out of reports and the graph; every change is audited. The receipt says voidedAt; read the reason with work_get_session. Correct it with work_attach_evidence (correctsVoidedAt). Non-tracked projects are skipped quietly.",
+     inputShape: setEvidenceVoidInputSchemaBase.shape,
+     schema: setEvidenceVoidInputSchema,
+     validationNotes: ["voided=true requires a non-empty reason; voided=false may omit it."],
+@@ -1594,7 +1594,7 @@ export function createWorkIntelligenceMcpServer(
+   registerStoreTool("work_attach_evidence", {
+     title: "Attach session evidence",
+     description:
+-      "Attach an explicit evidence reference to an existing tracked Session, such as a test result, command output, source document, or review link. Only the supplied reference and summary are stored; the referenced source is never read. Sensitive values are masked and counted. Read the evidence with work_get_session. The same session/kind/reference sent again is a duplicate; with another summary it is idempotency_conflict and nothing is written: use another reference. evidence_voided: that reference was marked wrong and nothing was written; restore it with work_void_evidence or use another reference. Non-tracked projects are skipped quietly.",
++      "Attach an explicit evidence reference to an existing tracked Session, such as a test result, command output, source document, or review link. Only the supplied reference and summary are stored; the referenced source is never read. Sensitive values are masked and counted. Read the evidence with work_get_session. The same session/kind/reference sent again is a duplicate; with another summary it is idempotency_conflict and nothing is written: use another reference. evidence_voided: that reference was marked wrong and nothing was written; to correct it send the same call with the right summary and correctsVoidedAt = its voidedAt, to restore it use work_void_evidence. Non-tracked projects are skipped quietly.",
+     inputShape: attachEvidenceInputSchema.shape,
+     schema: attachEvidenceInputSchema,
+     annotations: ADDITIVE_IDEMPOTENT,
+diff --git a/docs/mcp-tools.md b/docs/mcp-tools.md
+index 699a8ee6..2feb7889 100644
+--- a/docs/mcp-tools.md
++++ b/docs/mcp-tools.md
+@@ -582,7 +582,7 @@ finalize 之後，讓 Agent 把「這次工作直接驗證過」的未結項結
+ 作廢誤記錄或測試用的 Session（`sessionId`、`voided`、`reason`），或把錯誤的 Evidence 標示為錯誤（`evidenceId`、`voided`、`reason`）。`voided` 預設 `true`，作廢時必須提供 `reason`；傳 `voided: false` 則還原。兩者都是可還原的 soft-delete，每次變更都寫入作廢紀錄（Session 詳情的 `voidHistory`）。只在使用者要求或確認時作廢，不能用來隱藏真實但不想要的工作。
+ 
+ - 作廢的 Session 不會出現在 Session 列表（`work_list_sessions` 可用 `voided: "include"`／`"only"` 找回）、Dashboard、報告、圖譜、metadata 缺口、`work_get_context` 與 `work_recall`／`work_search`；`work_get_session` 仍可讀取，並帶 `session.voided`（時間與原因）。
+-- 標示錯誤的 Evidence 保留在 Session 詳情並附原因，但不再出現在報告與圖譜。正確的 Evidence 請另外用 `work_attach_evidence` 掛上。
++- 標示錯誤的 Evidence 保留在 Session 詳情並附原因，但不再出現在報告與圖譜。要更正同一個 reference，用 `work_attach_evidence` 帶 `correctsVoidedAt`。
+ - `work_void_evidence` 的回條只有 `evidence`（`id`、`capturedAt`，標示錯誤時另有 `voidedAt`）、`duplicate` 與遮蔽數量；參考、摘要與原因用 `work_get_session` 讀。`id` 太寬與不合格式的時間，標記方式同下一項。
+ - `work_void_session` 的回條不回顯紀錄與原因：`session` 是固定欄位（`id`、時間、`writeRevision`、`verificationStatus`、`changedFilesCount`，作廢中另有 `voidedAt`），有遮蔽時附 `redactions` 的各類數量；`duplicate: true` 表示早已是這個狀態、沒有寫入。原因與作廢紀錄用 `work_get_session` 讀 `session.voided` 與 `voidHistory`。`id` 超過 64 字元時改為 `idOmitted: "too_wide"`；存下的時間若不是標準格式顯示為 `other`。
+ - MCP 沒有永久刪除 Session 的工具。已作廢的 Session 只能由使用者在 Web 的 Session 面板永久刪除（`DELETE /api/sessions/:id`，會先備份）；Agent 不應建議或代為操作。
+@@ -601,7 +601,7 @@ Web 在 Session 面板渲染原生架構圖。歷史 Mermaid 與未知格式直
+ 
+ ## `work_attach_evidence`
+ 
+-將 Agent 已確認的測試結果、命令輸出、文件或 review 參考掛到既有 Session。這個工具只保存呼叫端提供的 `kind`、`reference` 與可選 `summary`，不會自行讀取或推測參考內容；Session 所屬專案仍必須是 `tracked`。相同 Session、kind 與 reference 重試時會回傳 `duplicate: true`，不會建立重複證據；`summary` 不同（包含一次有帶、一次沒帶）時回 `outcome: "idempotency_conflict"`，什麼都不寫入，若是新的觀察請用不同的 `reference`。比較的是去掉前後空白、遮蔽後的文字。已標示錯誤的證據回 `outcome: "evidence_voided"`，什麼都不寫入：要恢復原內容用 `work_void_evidence`，新的觀察請用不同的 `reference`。回條只有 `evidence`（`id`、`capturedAt`，已標示錯誤時另有 `voidedAt`）、`duplicate` 與遮蔽數量；內容用 `work_get_session` 讀。
++將 Agent 已確認的測試結果、命令輸出、文件或 review 參考掛到既有 Session。這個工具只保存呼叫端提供的 `kind`、`reference` 與可選 `summary`，不會自行讀取或推測參考內容；Session 所屬專案仍必須是 `tracked`。相同 Session、kind 與 reference 重試時會回傳 `duplicate: true`，不會建立重複證據；`summary` 不同（包含一次有帶、一次沒帶）時回 `outcome: "idempotency_conflict"`，什麼都不寫入，若是新的觀察請用不同的 `reference`。比較的是去掉前後空白、遮蔽後的文字。已標示錯誤的證據回 `outcome: "evidence_voided"`，什麼都不寫入：要更正就用同一個呼叫帶正確的 `summary` 與 `correctsVoidedAt`（回條的 `voidedAt`），原摘要與作廢原因留在 Session 的事件；要恢復原內容用 `work_void_evidence`，新的觀察請用不同的 `reference`。回條只有 `evidence`（`id`、`capturedAt`，已標示錯誤時另有 `voidedAt`）、`duplicate` 與遮蔽數量；內容用 `work_get_session` 讀。
+ 
+ ```json
+ {
+diff --git a/packages/core/src/index.ts b/packages/core/src/index.ts
+index 239313c7..b08b91dd 100644
+--- a/packages/core/src/index.ts
++++ b/packages/core/src/index.ts
+@@ -872,6 +872,8 @@ export interface AttachEvidenceInput {
+   kind: string;
+   reference: string;
+   summary?: string;
++  /** Corrects the voided record of this reference: the `voided.at` the caller read. */
++  correctsVoidedAt?: string;
+ }
+ 
+ export interface AttachedEvidenceResult {
+diff --git a/packages/schema/src/index.ts b/packages/schema/src/index.ts
+index dcb47e77..00ec6589 100644
+--- a/packages/schema/src/index.ts
++++ b/packages/schema/src/index.ts
+@@ -1292,6 +1292,7 @@ export const attachEvidenceInputSchema = z.object({
+   kind: z.string().trim().min(1).max(80),
+   reference: z.string().trim().min(1).max(1_000),
+   summary: z.string().trim().max(2_000).optional(),
++  correctsVoidedAt: z.iso.datetime().optional(),
+ });
+ 
+ export const knowledgeKindSchema = z.enum(KNOWLEDGE_KINDS);
+diff --git a/packages/storage/src/session-record-service.ts b/packages/storage/src/session-record-service.ts
+index 9bc56a51..9ce1fd5e 100644
+--- a/packages/storage/src/session-record-service.ts
++++ b/packages/storage/src/session-record-service.ts
+@@ -14,6 +14,7 @@ import type {
+   PrivateSelection,
+   PrivateSelectionField,
+   PrivateSelectionRejectedResult,
++  EvidenceRecord,
+   RedactionSummary,
+   SaveSessionEditsInput,
+   SaveSessionEditsResult,
+@@ -105,6 +106,7 @@ import {
+   type SentGit,
+   type StoredGit,
+ } from "./git-facts.js";
++import { advancedAtSql } from "./version-rank.js";
+ import { atWrite } from "./observation-stamp.js";
+ import { confirmedScope, type HeadObservation, type ConfirmedScope } from "./git-witness.js";
+ import {
+@@ -1830,6 +1832,54 @@ export class SessionRecordService {
+     });
+   }
+ 
++  /**
++   * The same observation, told right: the record keeps its id and reference, and a note of its Session keeps the text it
++   * had and why that was voided. The caller holds the write lock and has checked the project.
++   */
++  public correctVoidedEvidence(
++    current: EvidenceRow,
++    summary: string | undefined,
++    redactions: RedactionSummary,
++  ): EvidenceRecord {
++    const sessionId = current.session_id;
++    const row = this.db
++      .prepare(
++        `UPDATE evidence SET summary = ?2, voided_at = NULL, void_reason = NULL,
++           state_changed_at = ${advancedAtSql("evidence")} WHERE id = ?3 RETURNING *`,
++      )
++      .get(nowIso(), summary ?? null, current.id) as unknown as EvidenceRow & { state_changed_at: string };
++    const occurredAt = row.state_changed_at;
++    this.insertVoidAudit("evidence", row.id, sessionId, row.project_id, false, undefined, occurredAt);
++    // As for a title: the summary of the note names no text, so a report never quotes the voided one.
++    const details = redactStoredValue(
++      {
++        field: "evidence.summary",
++        evidenceId: row.id,
++        previous: current.summary,
++        next: row.summary,
++        voidReason: current.void_reason,
++      },
++      storedShape("work_events", "details_json"),
++    );
++    insertEvent(
++      this.db,
++      sessionId,
++      serverFact({
++        type: "note",
++        summary: "證據摘要已更正。",
++        details: details.value as Record<string, unknown>,
++        occurredAt,
++      }),
++      occurredAt,
++    );
++    this.db
++      .prepare("UPDATE sessions SET redaction_count = redaction_count + ? WHERE id = ?")
++      .run(redactions.total + details.redactions.total, sessionId);
++    this.touchSession(sessionId, occurredAt, { content: false });
++    this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(occurredAt, row.project_id);
++    return toEvidence(row);
++  }
++
+   private insertVoidAudit(
+     targetType: VoidTargetType,
+     targetId: string,
+diff --git a/packages/storage/src/store.ts b/packages/storage/src/store.ts
+index 21cb289a..228c3f64 100644
+--- a/packages/storage/src/store.ts
++++ b/packages/storage/src/store.ts
+@@ -2370,10 +2370,16 @@ export class WorkIntelligenceStore {
+         .get(input.sessionId, kind, reference) as EvidenceRow | undefined;
+       if (existing) {
+         if (existing.voided_at) {
++          const summary = summaryResult?.value || undefined;
++          if (input.correctsVoidedAt === existing.voided_at && summary !== (existing.summary ?? undefined)) {
++            const evidence = this.sessionRecords.correctVoidedEvidence(existing, summary, redactions);
++            return { outcome: "evidence_attached", duplicate: false, evidence, redactions };
++          }
+           return {
+             outcome: "evidence_voided",
+             evidence: toEvidence(existing),
+-            reason: "這個 reference 的證據已作廢，這次沒有寫入。要恢復原內容請取消作廢；新的觀察請用不同的 reference。",
++            reason:
++              "這個 reference 的證據已作廢，這次沒有寫入。要恢復原內容請取消作廢；要更正請帶 correctsVoidedAt 與正確摘要；新的觀察請用不同的 reference。",
+           };
+         }
+         // The same reference with another summary is another observation.
+diff --git a/tests/storage/evidence-correction.test.ts b/tests/storage/evidence-correction.test.ts
+new file mode 100644
+index 00000000..60263ad2
+--- /dev/null
++++ b/tests/storage/evidence-correction.test.ts
+@@ -0,0 +1,150 @@
++import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import type { DatabaseSync } from "node:sqlite";
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
++import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
++import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
++
++const stores: WorkIntelligenceStore[] = [];
++const tempDirs: string[] = [];
++const RIGHT = "2 FAILED after the retry";
++const WRONG = "12 passed on the first run";
++const SECRET = ["ghp", "Ab1".repeat(12)].join("_");
++
++beforeEach(() => {
++  vi.useFakeTimers({ toFake: ["Date"] });
++  vi.setSystemTime(Date.UTC(2030, 0, 1, 12));
++});
++
++afterEach(() => {
++  vi.useRealTimers();
++  for (const store of stores.splice(0)) store.close();
++  for (const directory of tempDirs.splice(0)) rmSync(directory, { recursive: true, force: true });
++});
++
++const tick = () => vi.setSystemTime(Date.now() + 60_000);
++
++function machine(projectId?: string) {
++  const parent = mkdtempSync(join(tmpdir(), "wi-correction-"));
++  tempDirs.push(parent);
++  const root = join(parent, "orchard");
++  mkdirSync(root);
++  const store = new WorkIntelligenceStore(join(parent, "data.sqlite"));
++  stores.push(store);
++  if (!projectId) {
++    projectId = store.addProject("orchard", root).id;
++    store.updateProject(projectId, { status: "tracked" });
++  }
++  return { store, db: (store as unknown as { db: DatabaseSync }).db, root, projectId };
++}
++
++type Machine = ReturnType<typeof machine>;
++
++function send(from: Machine, to: Machine, path: ImportPath) {
++  tick();
++  const bundle = from.store.exportProjectData({ type: "project", projectId: from.projectId });
++  const remap = [{ from: canonicalizeProjectRoot(from.root), to: canonicalizeProjectRoot(to.root) }];
++  importThrough(path, to.store, bundle, { remap, strategy: "newer-wins" });
++  to.store.updateProject(to.projectId, { status: "tracked" });
++}
++
++function voidedWorld() {
++  const m = machine();
++  const finalized = m.store.finalizeSession({
++    projectRoot: m.root,
++    idempotencyKey: "correction",
++    title: "Run the suite",
++    summary: "Ran it.",
++    changedFiles: [],
++    verification: { status: "passed" },
++  });
++  if (finalized.outcome !== "finalized") throw new Error(finalized.outcome);
++  const request = { sessionId: finalized.session.id, kind: "test", reference: "vitest:orchard" };
++  tick();
++  const attached = m.store.attachEvidence({ ...request, summary: WRONG });
++  if (attached.outcome !== "evidence_attached") throw new Error(attached.outcome);
++  tick();
++  const voided = m.store.setEvidenceVoid({ evidenceId: attached.evidence.id, voided: true, reason: "Misread." });
++  if (voided.outcome !== "evidence_void_updated") throw new Error(voided.outcome);
++  tick();
++  return { m, request, id: attached.evidence.id, voidedAt: voided.evidence.voided!.at };
++}
++
++const shown = (m: Machine, sessionId: string) =>
++  m.store.getSessionDetail(sessionId)!.evidence.map((e) => [e.summary, Boolean(e.voided)]);
++const notes = (m: Machine, sessionId: string) =>
++  m.store.getSessionDetail(sessionId)!.events.filter((event) => event.details?.field === "evidence.summary");
++const rows = (m: Machine) =>
++  JSON.stringify(
++    ["evidence", "void_audit", "work_events", "sessions"].map((t) => m.db.prepare(`SELECT * FROM ${t}`).all()),
++  );
++
++describe("correcting voided evidence", () => {
++  it("keeps the reference and the record, and the history of both texts", () => {
++    const { m, request, id, voidedAt } = voidedWorld();
++    expect(m.store.attachEvidence({ ...request, summary: RIGHT, correctsVoidedAt: voidedAt })).toMatchObject({
++      outcome: "evidence_attached",
++      duplicate: false,
++      evidence: { id, reference: request.reference, summary: RIGHT },
++    });
++    expect(shown(m, request.sessionId)).toEqual([[RIGHT, false]]);
++    expect(notes(m, request.sessionId)).toMatchObject([
++      { type: "note", details: { evidenceId: id, previous: WRONG, next: RIGHT, voidReason: "Misread." } },
++    ]);
++    const report = JSON.stringify(m.store.getReport({ language: "zh-TW", period: "day", date: "2030-01-01" }));
++    expect(report).toContain(RIGHT);
++    expect(report).not.toContain(WRONG);
++  });
++
++  it("answers every resend without reviving the voided text", () => {
++    const { m, request, id, voidedAt } = voidedWorld();
++    const correction = { ...request, summary: RIGHT, correctsVoidedAt: voidedAt };
++    const other = "2020-01-01T00:00:00.000Z";
++    const outcome = (sent: Parameters<typeof m.store.attachEvidence>[0]) => m.store.attachEvidence(sent).outcome;
++    let before = rows(m);
++    expect(outcome({ ...request, summary: WRONG, correctsVoidedAt: voidedAt })).toBe("evidence_voided");
++    expect(outcome({ ...correction, correctsVoidedAt: other })).toBe("evidence_voided");
++    expect(rows(m)).toBe(before);
++    m.store.attachEvidence(correction);
++    before = rows(m);
++    expect(m.store.attachEvidence(correction)).toMatchObject({ outcome: "evidence_attached", duplicate: true });
++    expect(outcome({ ...request, summary: WRONG })).toBe("idempotency_conflict");
++    expect(outcome({ ...correction, summary: "Third text" })).toBe("idempotency_conflict");
++    expect(rows(m)).toBe(before);
++    tick();
++    m.store.setEvidenceVoid({ evidenceId: id, voided: true, reason: "Wrong again." });
++    before = rows(m);
++    expect(outcome(correction)).toBe("evidence_voided");
++    expect(outcome({ ...correction, summary: WRONG })).toBe("evidence_voided");
++    expect(rows(m)).toBe(before);
++    expect(outcome({ ...request, reference: "vitest:other", summary: "ok" })).toBe("evidence_attached");
++  });
++
++  it.each(IMPORT_PATHS)("travels whole, and the later correction wins on both computers (%s)", (path) => {
++    const { m: a, request, voidedAt } = voidedWorld();
++    const b = machine(a.projectId);
++    send(a, b, path);
++    a.store.attachEvidence({ ...request, summary: RIGHT, correctsVoidedAt: voidedAt });
++    tick();
++    b.store.attachEvidence({ ...request, summary: "3 FAILED", correctsVoidedAt: voidedAt });
++    send(a, b, path);
++    send(b, a, path);
++    send(a, b, path);
++    for (const m of [a, b]) {
++      expect(shown(m, request.sessionId)).toEqual([["3 FAILED", false]]);
++      expect(notes(m, request.sessionId)).toHaveLength(2);
++      expect(m.store.attachEvidence({ ...request, summary: WRONG }).outcome).toBe("idempotency_conflict");
++    }
++  });
++
++  it("masks both texts of the note and leaves nothing after the Session is deleted", () => {
++    const { m, request, id, voidedAt } = voidedWorld();
++    m.store.attachEvidence({ ...request, summary: `Token ${SECRET}`, correctsVoidedAt: voidedAt });
++    expect(rows(m)).not.toContain(SECRET);
++    m.store.setSessionVoid({ sessionId: request.sessionId, voided: true, reason: "Fixture." });
++    m.store.deleteSession(request.sessionId);
++    expect(rows(m)).not.toContain(id);
++  });
++});

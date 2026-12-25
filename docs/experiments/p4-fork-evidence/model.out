@@ -1,0 +1,38 @@
+#722 rule, depth 6: states 23753, transitions 34450, counterexamples 0, states with an open fork 9689
+  not a counterexample to the decided rule: 6740 states where two branches of one replaced item are active but fewer than two direct replacements are, first: A:replace p ; A:replace p ; A:replace k1
+#722 rule from two earlier decisions, depth 5: states 22670, transitions 35333, counterexamples 0
+#722 wider rule (active branches), depth 6: states 24789, transitions 37412, counterexamples 0
+#722 wider rule from two earlier decisions, depth 5: states 23389, transitions 37094, counterexamples 0
+  red   the older replacement is archived by time on import -> F5 an import archives neither side of a fork [A:replace p ; A:replace p ; B->A]
+  red   any decision settles the fork for good -> F1 the fork shown is the fork there is [A:replace p ; A:replace p ; A:keep p ; A:replace p]
+  red   decisions are added up into one set -> F1 the fork shown is the fork there is [(two decisions) ; A:restore k1]
+  red   a pair decided anywhere settles that pair -> F1 the fork shown is the fork there is [(two decisions) ; A:restore k1 ; A:archive k2 ; A:keep p ; A:restore k2]
+  red   the set must be equal, not contained -> F1 the fork shown is the fork there is [A:replace p ; A:replace p ; A:replace p ; A:keep p ; A:replace k1]
+  red   archived replacements count -> F1 the fork shown is the fork there is [A:replace p ; A:replace p ; A:replace k1]
+  red   a fork needs three -> F1 the fork shown is the fork there is [A:replace p ; A:replace p]
+  red   decisions stay on this computer -> F1 the fork shown is the fork there is [A:replace p ; A:replace p ; A:keep p ; A->B]
+  red   only the last decision is kept -> F1 the fork shown is the fork there is [(two decisions) ; A:replace k3 ; A:restore k1]
+  red   a decision on an old list is stored for the new one -> F1 the fork shown is the fork there is [A:replace p ; A:replace p ; A:stale keep p]
+  red   the new rule replaces one side only -> F3 one new rule ends the question [A:replace p ; A:replace p ; A:replace p ; A:combine p]
+  red   only the newest member is told -> F4 every member names the others [A:replace p ; A:replace p]
+#615 shape A (same record, note of the Session), depth 7: states 1345, transitions 7616, counterexamples 0, states whose live text still differs after both imports 0
+  red   a voided match answers attached (today) -> E4 the answer says whether the text is live [A:attach passed ; A:void e1]
+  red   a plain resend revives the voided text -> E6 a plain resend writes nothing [A:attach passed ; A:void e1]
+  red   a live record can be corrected -> E2 the live text is the one last set by a person or Agent [A:attach passed ; A:correct live e1=failed]
+  red   a correction does not name the void it answers -> E7 a late correction request revives nothing [A:attach passed ; A:void e1 ; A:correct e1=failed ; A:void e1]
+  red   a correction leaves no history -> E5 the history holds the earlier text, the void and the new text [A:attach passed ; A:void e1 ; A:correct e1=failed]
+  red   the history holds the new text only -> E5 the history holds the earlier text, the void and the new text [A:attach passed ; A:void e1 ; A:correct e1=failed]
+  red   a correction does not move the change time -> E11 the later state wins on both computers [A:attach passed ; A:void e1 ; A->B newer-wins ; A:correct e1=failed ; A->B newer-wins]
+  red   a correction sent again is a conflict -> E8 a correction sent again names the live record [A:attach passed ; A:void e1 ; A:correct e1=failed]
+  red   an import takes the older copy -> E11 the later state wins on both computers [A:attach passed ; A->B newer-wins ; A:void e1 ; B->A newer-wins]
+  red   the history stays on this computer -> E10 the history of a correction travels [A:attach passed ; A:void e1 ; A:correct e1=failed ; A->B newer-wins]
+#615 shape B (new record naming the voided one), depth 7: states 8711, transitions 30208, counterexamples 0, states whose live text still differs after both imports 100, first: A:attach passed ; A:void e1 ; A->B newer-wins ; A:restore e1 ; B:correct e1=failed
+  red   a plain attach ignores the voided row -> E6 a plain resend writes nothing [A:attach passed ; A:void e1]
+  red   a second live row is allowed -> E1 one reference has at most one live text [A:attach passed ; A:correct live e1=failed]
+  red   a voided correction is forgotten -> E7 a late correction request revives nothing [A:attach passed ; A:void e1 ; A:correct e1=failed ; A:void e2]
+  red   an import adds a second live row -> E1 one reference has at most one live text [A:attach passed ; B:attach passed ; A->B newer-wins]
+  red   a correction does not name the void it answers -> E5 the history holds the earlier text, the void and the new text [A:attach passed ; A:void e1 ; A:correct e1=failed ; A:void e2 ; A:restore e1 ; A:void e1 ; A:correct e1=failed]
+  red   an import takes rows in id order -> E9 a second import changes nothing [A:attach passed ; A:void e1 ; A:correct e1=failed ; A->B newer-wins ; A:void e2 ; A:restore e1 ; A->B newer-wins]
+  red   an import takes the older copy -> E11 the later state wins on both computers [A:attach passed ; A->B newer-wins ; A:void e1 ; B->A newer-wins]
+  red   a correction sent again is a conflict -> E8 a correction sent again names the live record [A:attach passed ; A:void e1 ; A:correct e1=failed]
+CLEAN

@@ -1,0 +1,181 @@
+diff --git a/apps/mcp/src/item-receipt.ts b/apps/mcp/src/item-receipt.ts
+index 3658f77e..263ba6ef 100644
+--- a/apps/mcp/src/item-receipt.ts
++++ b/apps/mcp/src/item-receipt.ts
+@@ -64,6 +64,7 @@ const VOID_EVIDENCE_SHAPES = {
+ 
+ const ATTACH_EVIDENCE_SHAPES = {
+   evidence_attached: evidenceShape("evidence_attached"),
++  evidence_voided: { outcome: oneOf("evidence_voided"), evidence: EVIDENCE, server: SERVER },
+   idempotency_conflict: codeOnly("idempotency_conflict"),
+   not_found: NOT_FOUND,
+   skipped: SKIPPED,
+@@ -100,6 +101,13 @@ export function toEvidenceReceipt(result: AttachEvidenceResult, around: ReceiptS
+   if (result.outcome === "not_found") return notFoundReceipt(around);
+   if (result.outcome === "skipped") return skippedReceipt(result, around);
+   if (result.outcome === "idempotency_conflict") return codeReceipt(result.outcome, around);
++  if (result.outcome === "evidence_voided") {
++    const receipt = new Receipt(ATTACH_EVIDENCE_SHAPES.evidence_voided);
++    receipt.put("outcome", result.outcome);
++    putEvidence(receipt, result.evidence);
++    putServer(receipt, around.server);
++    return receipt.value;
++  }
+   const receipt = new Receipt(ATTACH_EVIDENCE_SHAPES.evidence_attached);
+   receipt.put("outcome", result.outcome);
+   receipt.put("duplicate", result.duplicate);
+diff --git a/apps/mcp/src/server.ts b/apps/mcp/src/server.ts
+index 5766a002..e309577d 100644
+--- a/apps/mcp/src/server.ts
++++ b/apps/mcp/src/server.ts
+@@ -1594,7 +1594,7 @@ export function createWorkIntelligenceMcpServer(
+   registerStoreTool("work_attach_evidence", {
+     title: "Attach session evidence",
+     description:
+-      "Attach an explicit evidence reference to an existing tracked Session, such as a test result, command output, source document, or review link. Only the supplied reference and summary are stored; the referenced source is never read. Sensitive values are masked and counted. Read the evidence with work_get_session. The same session/kind/reference sent again is a duplicate; with another summary it is idempotency_conflict and nothing is written: use another reference. Non-tracked projects are skipped quietly.",
++      "Attach an explicit evidence reference to an existing tracked Session, such as a test result, command output, source document, or review link. Only the supplied reference and summary are stored; the referenced source is never read. Sensitive values are masked and counted. Read the evidence with work_get_session. The same session/kind/reference sent again is a duplicate; with another summary it is idempotency_conflict and nothing is written: use another reference. evidence_voided: that reference was marked wrong and nothing was written; restore it with work_void_evidence or use another reference. Non-tracked projects are skipped quietly.",
+     inputShape: attachEvidenceInputSchema.shape,
+     schema: attachEvidenceInputSchema,
+     annotations: ADDITIVE_IDEMPOTENT,
+diff --git a/docs/mcp-tools.md b/docs/mcp-tools.md
+index 603c6274..699a8ee6 100644
+--- a/docs/mcp-tools.md
++++ b/docs/mcp-tools.md
+@@ -601,7 +601,7 @@ Web 在 Session 面板渲染原生架構圖。歷史 Mermaid 與未知格式直
+ 
+ ## `work_attach_evidence`
+ 
+-將 Agent 已確認的測試結果、命令輸出、文件或 review 參考掛到既有 Session。這個工具只保存呼叫端提供的 `kind`、`reference` 與可選 `summary`，不會自行讀取或推測參考內容；Session 所屬專案仍必須是 `tracked`。相同 Session、kind 與 reference 重試時會回傳 `duplicate: true`，不會建立重複證據；`summary` 不同（包含一次有帶、一次沒帶）時回 `outcome: "idempotency_conflict"`，什麼都不寫入，若是新的觀察請用不同的 `reference`。比較的是去掉前後空白、遮蔽後的文字。已標示錯誤的證據照舊回 `duplicate: true`。回條只有 `evidence`（`id`、`capturedAt`，已標示錯誤時另有 `voidedAt`）、`duplicate` 與遮蔽數量；內容用 `work_get_session` 讀。
++將 Agent 已確認的測試結果、命令輸出、文件或 review 參考掛到既有 Session。這個工具只保存呼叫端提供的 `kind`、`reference` 與可選 `summary`，不會自行讀取或推測參考內容；Session 所屬專案仍必須是 `tracked`。相同 Session、kind 與 reference 重試時會回傳 `duplicate: true`，不會建立重複證據；`summary` 不同（包含一次有帶、一次沒帶）時回 `outcome: "idempotency_conflict"`，什麼都不寫入，若是新的觀察請用不同的 `reference`。比較的是去掉前後空白、遮蔽後的文字。已標示錯誤的證據回 `outcome: "evidence_voided"`，什麼都不寫入：要恢復原內容用 `work_void_evidence`，新的觀察請用不同的 `reference`。回條只有 `evidence`（`id`、`capturedAt`，已標示錯誤時另有 `voidedAt`）、`duplicate` 與遮蔽數量；內容用 `work_get_session` 讀。
+ 
+ ```json
+ {
+diff --git a/packages/core/src/index.ts b/packages/core/src/index.ts
+index b123fd9b..239313c7 100644
+--- a/packages/core/src/index.ts
++++ b/packages/core/src/index.ts
+@@ -881,6 +881,13 @@ export interface AttachedEvidenceResult {
+   redactions?: RedactionSummary;
+ }
+ 
++/** The reference names a voided record: it stays voided and the text sent is not stored. */
++export interface EvidenceVoidedResult {
++  outcome: "evidence_voided";
++  evidence: EvidenceRecord;
++  reason: string;
++}
++
+ export interface EvidenceNotFoundResult {
+   outcome: "not_found";
+   sessionId: string;
+@@ -899,7 +906,7 @@ export interface ReplayConflictResult {
+ }
+ 
+ export type AttachEvidenceResult =
+-  AttachedEvidenceResult | EvidenceNotFoundResult | ReplayConflictResult | EvidenceSkippedResult;
++  AttachedEvidenceResult | EvidenceVoidedResult | EvidenceNotFoundResult | ReplayConflictResult | EvidenceSkippedResult;
+ 
+ export interface KnowledgeRecord {
+   id: string;
+diff --git a/packages/storage/src/store.ts b/packages/storage/src/store.ts
+index e98423fe..21cb289a 100644
+--- a/packages/storage/src/store.ts
++++ b/packages/storage/src/store.ts
+@@ -2369,9 +2369,16 @@ export class WorkIntelligenceStore {
+         .prepare("SELECT * FROM evidence WHERE session_id = ? AND kind = ? AND reference = ?")
+         .get(input.sessionId, kind, reference) as EvidenceRow | undefined;
+       if (existing) {
+-        // A voided record answers as it is; otherwise the same reference with another summary is another observation.
++        if (existing.voided_at) {
++          return {
++            outcome: "evidence_voided",
++            evidence: toEvidence(existing),
++            reason: "這個 reference 的證據已作廢，這次沒有寫入。要恢復原內容請取消作廢；新的觀察請用不同的 reference。",
++          };
++        }
++        // The same reference with another summary is another observation.
+         const stored = existing.summary ? redactText(existing.summary).value : undefined;
+-        if (!existing.voided_at && stored !== (summaryResult?.value || undefined)) {
++        if (stored !== (summaryResult?.value || undefined)) {
+           return {
+             outcome: "idempotency_conflict",
+             reason: "這筆紀錄已有相同 reference 的證據，內容不同；若是新的觀察請用不同的 reference。",
+diff --git a/tests/mcp/item-receipt-bound.test.ts b/tests/mcp/item-receipt-bound.test.ts
+index abf84be7..2fe1b86b 100644
+--- a/tests/mcp/item-receipt-bound.test.ts
++++ b/tests/mcp/item-receipt-bound.test.ts
+@@ -66,7 +66,13 @@ describe("static bounds", () => {
+     console.info(`Item receipt bounds (characters): ${JSON.stringify(ITEM_RECEIPT_BOUNDS)}`);
+     expect(ITEM_RECEIPT_BOUNDS).toEqual({
+       work_void_evidence: { evidence_void_updated: 718, not_found: 233, skipped: 253 },
+-      work_attach_evidence: { evidence_attached: 714, idempotency_conflict: 176, not_found: 233, skipped: 253 },
++      work_attach_evidence: {
++        evidence_attached: 714,
++        evidence_voided: 357,
++        idempotency_conflict: 176,
++        not_found: 233,
++        skipped: 253,
++      },
+       work_attach_diagram: { diagram_attached: 711, idempotency_conflict: 176, not_found: 233, skipped: 253 },
+       work_record_knowledge: { knowledge_recorded: 965, idempotency_conflict: 176, not_found: 233, skipped: 253 },
+       work_update_knowledge: { knowledge_updated: 946, rejected: 309, not_found: 233, skipped: 253 },
+@@ -141,6 +147,8 @@ describe("evidence", () => {
+     const voided = await call(world, "work_void_evidence", voiding);
+     expect(voided).toMatchObject({ duplicate: false, evidence: { id: evidenceId, voidedAt: expect.any(String) } });
+     expect(await call(world, "work_void_evidence", voiding)).toEqual({ ...voided, duplicate: true });
++    const refused = await call(world, "work_attach_evidence", { ...args, summary: "Another text." });
++    expect(refused).toEqual({ outcome: "evidence_voided", evidence: voided.evidence, server: first.server });
+     expect((await call(world, "work_void_evidence", { evidenceId, voided: false })).evidence).toEqual(first.evidence);
+ 
+     imported(world, "evidence", ["reference", "summary", "kind"], evidenceId);
+diff --git a/tests/mcp/write-receipt-bounds/sessions.ts b/tests/mcp/write-receipt-bounds/sessions.ts
+index c7595790..dc9ebf94 100644
+--- a/tests/mcp/write-receipt-bounds/sessions.ts
++++ b/tests/mcp/write-receipt-bounds/sessions.ts
+@@ -226,6 +226,17 @@ export const sessionCases: OperationCase[] = [
+     operation: "work_attach_evidence",
+     input: "kind 80, reference 1,000, summary 2,000 units",
+     paths: [
++      {
++        name: "attach again after the evidence was marked wrong",
++        outcome: "evidence_voided",
++        run: async (world) => {
++          const args = { sessionId: world.seedSession("evidence").id, kind: wide(80), reference: wide(1_000) };
++          const attached = world.store.attachEvidence(args);
++          if (attached.outcome !== "evidence_attached") throw new Error(attached.outcome);
++          world.store.setEvidenceVoid({ evidenceId: attached.evidence.id, voided: true, reason: wide(1_000) });
++          return world.call("work_attach_evidence", { ...args, summary: wide(2_000) });
++        },
++      },
+       {
+         name: "attach, then the same reference again",
+         outcome: "evidence_attached",
+diff --git a/tests/storage/replay-content.test.ts b/tests/storage/replay-content.test.ts
+index 9b52b226..822cf7f9 100644
+--- a/tests/storage/replay-content.test.ts
++++ b/tests/storage/replay-content.test.ts
+@@ -165,15 +165,19 @@ describe("work_attach_evidence sent again for the same reference", () => {
+     expect(env.stored()).toBe(before);
+   });
+ 
+-  it("answers for voided evidence as before, whatever the summary says", () => {
++  it("says that the reference is voided, whatever the summary says, and writes nothing", () => {
+     const env = world();
+     const attached = env.store.attachEvidence(evidence(env));
+     if (attached.outcome !== "evidence_attached") throw new Error("Expected evidence");
+     env.store.setEvidenceVoid({ evidenceId: attached.evidence.id, voided: true, reason: "Fixture." });
+-    expect(outcomeOf(env.store.attachEvidence({ ...evidence(env), summary: "3 FAILED" }))).toEqual([
+-      "evidence_attached",
+-      true,
+-    ]);
++    const before = env.stored();
++    for (const summary of ["3 FAILED", "12 passed", undefined]) {
++      expect(env.store.attachEvidence({ ...evidence(env), summary })).toMatchObject({
++        outcome: "evidence_voided",
++        evidence: { id: attached.evidence.id, summary: "12 passed", voided: { reason: "Fixture." } },
++      });
++    }
++    expect(env.stored()).toBe(before);
+   });
+ });
+ 

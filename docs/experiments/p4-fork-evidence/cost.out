@@ -1,0 +1,30 @@
+marks of a page of 50 replacements, no fork
+  1,000 rows: {"answer":0,"executions":1,"rows":50,"bytes":3600,"vmSteps":1115,"unbounded":0}
+  20,000 rows: {"answer":0,"executions":1,"rows":50,"bytes":3600,"vmSteps":1115,"unbounded":0}
+marks of a page of 50, 10 forked
+  1,000 rows: {"answer":10,"executions":2,"rows":60,"bytes":4320,"vmSteps":1332,"unbounded":0}
+  20,000 rows: {"answer":10,"executions":2,"rows":60,"bytes":4320,"vmSteps":1332,"unbounded":0}
+  1,000 rows, 1,000 history rows of one fork: {"answer":10,"executions":2,"rows":60,"bytes":4320,"vmSteps":6307,"unbounded":0}
+  1,000 rows, 20,000 history rows of one fork: {"answer":10,"executions":2,"rows":60,"bytes":4320,"vmSteps":101307,"unbounded":0}
+every open fork (needs attention)
+  1,000 rows: {"answer":10,"executions":4,"rows":40,"bytes":2960,"vmSteps":20510,"unbounded":1}
+  20,000 rows: {"answer":10,"executions":4,"rows":40,"bytes":2960,"vmSteps":381510,"unbounded":1}
+  1,000 rows, 1,000 history rows of one fork: {"answer":10,"executions":4,"rows":40,"bytes":2960,"vmSteps":25485,"unbounded":1}
+  1,000 rows, 20,000 history rows of one fork: {"answer":10,"executions":4,"rows":40,"bytes":2960,"vmSteps":120485,"unbounded":1}
+every open fork, wider rule (SQL sketch)
+  1,000 rows: {"answer":20,"executions":1,"rows":20,"bytes":1440,"vmSteps":20151,"unbounded":1}
+  20,000 rows: {"answer":20,"executions":1,"rows":20,"bytes":1440,"vmSteps":381151,"unbounded":1}
+active replacements of one item
+  1,000 rows: {"answer":1,"executions":1,"rows":2,"bytes":144,"vmSteps":51,"unbounded":0}
+  20,000 rows: {"answer":1,"executions":1,"rows":2,"bytes":144,"vmSteps":51,"unbounded":0}
+keep both
+  1,000 rows: {"answer":"knowledge_fork_kept","executions":7,"rows":5,"bytes":975,"vmSteps":855,"unbounded":0}
+  20,000 rows: {"answer":"knowledge_fork_kept","executions":7,"rows":5,"bytes":975,"vmSteps":855,"unbounded":0}
+  1,000 rows, 1,000 history rows of one fork: {"answer":"knowledge_fork_kept","executions":7,"rows":5,"bytes":979,"vmSteps":10805,"unbounded":0}
+  1,000 rows, 20,000 history rows of one fork: {"answer":"knowledge_fork_kept","executions":7,"rows":5,"bytes":979,"vmSteps":200805,"unbounded":0}
+attach over a voided reference
+  1,000 rows: {"answer":"evidence_voided","executions":5,"rows":5,"bytes":755,"vmSteps":143,"unbounded":0}
+  20,000 rows: {"answer":"evidence_voided","executions":5,"rows":5,"bytes":755,"vmSteps":143,"unbounded":0}
+correct the voided reference
+  1,000 rows: {"answer":"evidence_attached","executions":16,"rows":11,"bytes":1689,"vmSteps":2878,"unbounded":0}
+  20,000 rows: {"answer":"evidence_attached","executions":16,"rows":11,"bytes":1689,"vmSteps":2878,"unbounded":0}
