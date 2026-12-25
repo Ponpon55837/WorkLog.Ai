@@ -73,4 +73,9 @@ const summary = computed(() =>
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
+
+/* The link sits in a line of text, so colour alone would not set it apart. */
+.verification-breakdown__foot a {
+  text-decoration: underline;
+}
 </style>
