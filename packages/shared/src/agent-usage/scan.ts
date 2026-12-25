@@ -12,6 +12,7 @@ import {
   handleCodexLine,
   linkCodexCompactions,
   linkCodexForks,
+  noteThreadRead,
 } from "./codex.js";
 import { reduceClaudeRecords } from "./claude.js";
 import { CACHE_VERSION, type UsageCacheEntry } from "./cache.js";
@@ -164,7 +165,7 @@ async function scanFile(
   state.skippedLines += current.skippedLines + current.tail.skippedLines;
   reduceClaudeRecords(state, current.records);
   reduceClaudeRecords(state, current.tail.records);
-  endCodexFile(state);
+  endCodexFile(state, !unreadable);
   return false;
 }
 
@@ -210,15 +211,14 @@ async function probeSkippedParents(
   if (skipped.length === 0) return;
   const byId = new Map<string, string>();
   for (const file of skipped) {
-    const id = codexFileId(file)?.toLowerCase();
-    if (id !== undefined && !byId.has(id)) byId.set(id, file);
+    const id = codexFileId(file);
+    if (id !== null && !byId.has(id)) byId.set(id, file);
   }
   for (const fork of state.codexForks) {
     if (state.codexThreadTuples.has(fork.parent)) continue;
-    const parentId = fork.parent.toLowerCase();
-    const parentFile = byId.get(parentId);
+    const parentFile = byId.get(fork.parent);
     if (parentFile === undefined) continue;
-    byId.delete(parentId);
+    byId.delete(fork.parent);
     const probed = await extractFile(parentFile, {
       signal: options.signal,
       deadlineMs: options.deadlineMs,
@@ -226,6 +226,8 @@ async function probeSkippedParents(
     });
     counts.parentProbes += 1;
     counts.parentProbeBytes += probed.bytesRead;
+    if (probed.unreadable) state.unreadableParentFiles += 1;
+    noteThreadRead(state, fork.parent, !probed.unreadable);
   }
 }
 
@@ -271,6 +273,8 @@ export async function summarizeFiles(paths: string[], options: UsageScanOptions 
     total: { sessions: sessions.length, ...publicMetrics(state.total) },
     skippedLines: state.skippedLines,
     unreadableFiles: state.unreadableFiles,
+    unreadableParentFiles: state.unreadableParentFiles,
+    codexForksUnverified: state.codexUnverifiedForks.filter((key) => !excluded.has(key)).length,
     codexTokenMismatches: state.codexTokenMismatches,
     codexTokenSourceDisagreements: state.codexTokenSourceDisagreements,
     codexForkedSessions: state.codexForkedSessions,

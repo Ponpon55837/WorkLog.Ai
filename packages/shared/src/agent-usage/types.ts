@@ -128,8 +128,12 @@ export interface UsageReport {
   sessions: SessionUsage[];
   total: UsageMetrics & { sessions: number };
   skippedLines: number;
-  /** Compressed rollouts that could not be read to their end: their usage may be undercounted. */
+  /** Compressed rollouts that could not be read to their end: the usage may be inaccurate. */
   unreadableFiles: number;
+  /** Parent rollouts read only to remove replayed fork history that could not be read to their end. */
+  unreadableParentFiles: number;
+  /** Counted forks whose parent is missing or incomplete, with usage that may be replayed: usage may be overcounted. */
+  codexForksUnverified: number;
   codexTokenMismatches: number;
   codexTokenSourceDisagreements: number;
   codexForkedSessions: number;

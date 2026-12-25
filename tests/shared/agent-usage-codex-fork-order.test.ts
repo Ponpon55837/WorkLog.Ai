@@ -273,6 +273,7 @@ describe("Codex forked usage does not depend on scan order", () => {
     const report = await summarizeFiles(projects([[rollout(CHILD), child]]));
     expect(report.total.tokens).toMatchObject({ input: 150, output: 15 });
     expect(report.total.assistantMessages).toBe(2);
+    expect(report.codexForksUnverified).toBe(1);
   });
 
   it("keeps a counter reset that follows the replay", async () => {
@@ -308,5 +309,67 @@ describe("Codex forked usage does not depend on scan order", () => {
       expect(report.blocks).toHaveLength(1);
       expect(report.blocks[0]).toMatchObject({ firstActivity: DAY2 + 5000, tokens: { input: 50, output: 5 } });
     }
+  });
+
+  it.each([
+    ["in range", {}, { input: 350, output: 35 }],
+    ["outside the range", { since: at(DAY2, -3600) }, { input: 50, output: 5 }],
+  ])("matches a parent id written in capitals, the parent %s", async (_name, options, tokens) => {
+    const parent = [
+      meta(at(DAY1, 0), PARENT),
+      tokenCount(at(DAY1, 1), usage(100, 10)),
+      tokenCount(at(DAY1, 2), usage(300, 30), usage(200, 20)),
+    ];
+    const child = [
+      meta(at(DAY2, 0), CHILD, { forked_from_id: PARENT.toUpperCase() }),
+      tokenCount(at(DAY2, 1), usage(100, 10)),
+      tokenCount(at(DAY2, 2), usage(300, 30), usage(200, 20)),
+      tokenCount(at(DAY2, 3), usage(350, 35), usage(50, 5)),
+    ];
+    const dirs = projects([
+      [rollout(PARENT), parent],
+      [rollout(CHILD), child],
+    ]);
+    utimesSync(join(dirs[0]!, rollout(PARENT)), new Date(DAY1), new Date(DAY1));
+    const report = await summarizeFiles(dirs, options);
+    expect(report.total.tokens).toMatchObject(tokens);
+    expect(report.codexForksUnverified).toBe(0);
+  });
+
+  it("removes both copies when two forks write their parent's id in different cases", async () => {
+    const forkOf = (id: string, parentId: string) => [
+      meta(at(DAY2, 0), id, { forked_from_id: parentId }),
+      tokenCount(at(DAY2, 1), usage(100, 10)),
+      tokenCount(at(DAY2, 5), usage(150, 15), usage(50, 5)),
+    ];
+    const dirs = projects([
+      [rollout(PARENT.toUpperCase()), parentLines],
+      [rollout(CHILD), forkOf(CHILD, PARENT)],
+      [rollout(SIBLING), forkOf(SIBLING, PARENT.toUpperCase())],
+    ]);
+    utimesSync(join(dirs[0]!, rollout(PARENT.toUpperCase())), new Date(DAY1), new Date(DAY1));
+    const report = await summarizeFiles(dirs, { since: at(DAY2, -3600) });
+    expect(report.total.tokens).toMatchObject({ input: 100, output: 10 });
+    expect(report.codexForksUnverified).toBe(0);
+  });
+
+  it("links a compaction whose thread id is written in capitals", async () => {
+    const child = [
+      meta(at(DAY2, 0), CHILD),
+      {
+        timestamp: at(DAY2, 1),
+        type: "compacted",
+        payload: { latest_token_usage_record: { thread_id: PARENT.toUpperCase() } },
+      },
+      tokenCount(at(DAY2, 2), usage(100, 10)),
+    ];
+    const report = await summarizeFiles(
+      projects([
+        [rollout(PARENT), parentLines],
+        [rollout(CHILD), child],
+      ]),
+    );
+    expect(report).toMatchObject({ codexCompactionLinked: 1, codexCompactionCarryovers: 0 });
+    expect(report.total.tokens).toMatchObject({ input: 100, output: 10 });
   });
 });
