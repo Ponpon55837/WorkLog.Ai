@@ -7,6 +7,7 @@ import {
   PhCaretRight,
   PhCheck,
   PhDotsThreeVertical,
+  PhLightbulb,
   PhListChecks,
   PhPencilSimple,
   PhRobot,
@@ -36,6 +37,7 @@ import AgentReviewFilter from "./AgentReviewFilter.vue";
 import AgentReviewRequestBox from "./AgentReviewRequestBox.vue";
 import AgentReviewVerdict from "./AgentReviewVerdict.vue";
 import KnowledgeCandidateRequests from "./KnowledgeCandidateRequests.vue";
+import KnowledgeRecordAside from "./KnowledgeRecordAside.vue";
 import KnowledgeReader from "./KnowledgeReader.vue";
 import PendingCandidate from "./PendingCandidate.vue";
 import PendingDecision from "./PendingDecision.vue";
@@ -162,6 +164,7 @@ const { list, shownId, index, hasPrevious, hasNext, wide, choose, step, back } =
 });
 
 const frame = useTemplateRef<InstanceType<typeof ReaderFrame>>("frame");
+const aside = useTemplateRef<InstanceType<typeof KnowledgeRecordAside>>("aside");
 const batch = ref(false);
 const batchBusy = ref(false);
 const revealedId = ref("");
@@ -586,6 +589,7 @@ onBeforeUnmount(() => {
           :meta="openRequests.length > 0 ? t('knowledge.requestsWaiting', { count: openRequests.length }) : ''"
           @select="choose(ASK_REVIEW_KEY)"
         >
+          <template #leading><PhRobot :size="18" aria-hidden="true" /></template>
           <template #trailing><PhCaretRight :size="16" aria-hidden="true" /></template>
         </UiBoxRow>
         <UiBoxRow
@@ -603,6 +607,7 @@ onBeforeUnmount(() => {
           "
           @select="choose(ASK_CANDIDATES_KEY)"
         >
+          <template #leading><PhLightbulb :size="18" aria-hidden="true" /></template>
           <template #trailing><PhCaretRight :size="16" aria-hidden="true" /></template>
         </UiBoxRow>
       </ul>
@@ -624,6 +629,7 @@ onBeforeUnmount(() => {
         @previous="step(-1)"
         @next="step(1)"
         @back="back"
+        @reveal="aside?.reveal($event)"
       />
       <ReaderFrame
         v-else-if="shown || shownId === ASK_REVIEW_KEY || shownId === ASK_CANDIDATES_KEY"
@@ -720,7 +726,6 @@ onBeforeUnmount(() => {
         <PendingDecision
           v-if="shown?.kind === 'decision'"
           :decision="shown.decision"
-          :project-name="projectName(shown.decision.projectId)"
           :reviewed="agentView"
           @source="openSource(shown.decision.sessionId)"
         />
@@ -759,8 +764,9 @@ onBeforeUnmount(() => {
       />
     </template>
 
-    <template v-if="facts" #side>
-      <dl class="pending__facts">
+    <template v-if="shown?.kind === 'stale' || facts" #side>
+      <KnowledgeRecordAside v-if="shown?.kind === 'stale'" ref="aside" :item="shown.item" />
+      <dl v-else-if="facts" class="pending__facts">
         <dt>{{ t("common.project") }}</dt>
         <dd>{{ facts.project }}</dd>
         <template v-if="facts.at">
@@ -863,5 +869,10 @@ onBeforeUnmount(() => {
 .pending__facts dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+.pending__rows :deep(.ui-box-row__leading) {
+  flex: 0 0 20px;
+  justify-content: center;
 }
 </style>

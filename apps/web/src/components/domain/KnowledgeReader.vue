@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useTemplateRef } from "vue";
+import { computed } from "vue";
 import {
   PhArchive,
   PhArrowCounterClockwise,
@@ -19,17 +19,11 @@ import { KNOWLEDGE_CONVENTION_LIMIT, type KnowledgeRecord } from "@work-intellig
 import { formatDate, formatRelative } from "../../utils/format";
 import { knowledgeRoute } from "../../utils/knowledge-route";
 import { knowledgeChangeGroups, knowledgeStaleNotes, trustCells } from "../../utils/knowledge-trust";
-import {
-  knowledgeConventionVisual,
-  knowledgeKindVisual,
-  knowledgeStatusVisual,
-  knowledgeTrustVisual,
-} from "../../utils/status";
+import { knowledgeConventionVisual, knowledgeStatusVisual, knowledgeTrustVisual } from "../../utils/status";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
-import KnowledgeRecordHistory from "./KnowledgeRecordHistory.vue";
 import StatusLabel from "./StatusLabel.vue";
 import { t, type MessageKey } from "../../i18n";
 
@@ -52,6 +46,8 @@ const emit = defineEmits<{
   previous: [];
   next: [];
   back: [];
+  /** Asks for a fold of the column beside the record. */
+  reveal: [section: "feedback" | "history"];
 }>();
 
 const conventionReasonKeys = {
@@ -68,8 +64,6 @@ const conventionActorKeys = {
   agent: "knowledge.conventionByAgent",
   system: "knowledge.conventionBySystem",
 } as const satisfies Record<NonNullable<KnowledgeRecord["conventionWithdrawal"]>["by"], MessageKey>;
-
-const history = useTemplateRef<InstanceType<typeof KnowledgeRecordHistory>>("history");
 
 const stalenessUnchecked = computed(() => Boolean(props.item.stalenessUnchecked && !props.item.possiblyStale));
 const staleNotes = computed(() => knowledgeStaleNotes(props.item));
@@ -121,12 +115,8 @@ const menuItems = computed(() => [
     : { value: "toggle-status" as const, label: t("knowledge.restore"), icon: PhArrowCounterClockwise },
 ]);
 
-function reveal(section: "feedback" | "history"): void {
-  void history.value?.reveal(section);
-}
-
 function onMenu(value: KnowledgeAction | "history"): void {
-  if (value === "history") reveal("history");
+  if (value === "history") emit("reveal", "history");
   else emit("action", value, props.item);
 }
 </script>
@@ -161,7 +151,6 @@ function onMenu(value: KnowledgeAction | "history"): void {
 
     <h2 class="knowledge-reader__title">{{ item.title }}</h2>
     <div class="knowledge-reader__labels">
-      <StatusLabel :status="knowledgeKindVisual[item.kind]" />
       <StatusLabel v-if="item.conventionConfirmedAt" :status="knowledgeConventionVisual" />
       <StatusLabel v-if="item.status !== 'active'" :status="knowledgeStatusVisual[item.status]" />
       <StatusLabel v-if="item.review" :status="knowledgeTrustVisual.needsReview" />
@@ -230,7 +219,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
               contradicted: item.evidence.contradicted,
             })
           "
-          @click="reveal('feedback')"
+          @click="emit('reveal', 'feedback')"
           >{{
             t("knowledge.confirmedContradicted", {
               confirmed: item.evidence.confirmed,
@@ -282,8 +271,6 @@ function onMenu(value: KnowledgeAction | "history"): void {
         <span v-for="tag in item.tags" :key="tag">#{{ tag }}</span>
       </p>
     </template>
-
-    <KnowledgeRecordHistory ref="history" :key="item.id" :knowledge-id="item.id" />
   </article>
 </template>
 
@@ -314,10 +301,14 @@ function onMenu(value: KnowledgeAction | "history"): void {
 }
 
 .knowledge-reader__title {
-  font-size: var(--text-xl);
+  font-size: var(--text-2xl);
   font-weight: 600;
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+.knowledge-reader__labels:empty {
+  display: none;
 }
 
 .knowledge-reader__labels,
@@ -334,9 +325,9 @@ function onMenu(value: KnowledgeAction | "history"): void {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  padding: var(--space-4) var(--space-6);
+  border-radius: var(--radius-outer);
+  background: var(--bg-muted);
 }
 
 .knowledge-reader__body {
@@ -346,8 +337,8 @@ function onMenu(value: KnowledgeAction | "history"): void {
 }
 
 .knowledge-reader h3 {
-  margin-top: var(--space-3);
-  font-size: var(--text-md);
+  margin-top: var(--space-4);
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
