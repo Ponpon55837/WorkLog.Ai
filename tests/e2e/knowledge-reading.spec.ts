@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -337,6 +337,89 @@ test.describe("Knowledge reading", () => {
       });
     }
   }
+
+  test("downloads the version on screen as Markdown, fixed at the click", async ({ page }) => {
+    const slug = "tide-log";
+    const title = "潮汐紀錄";
+    const sessionIds: string[] = [];
+    for (const index of [1, 2]) {
+      const finalized = await page.request.post("/api/work/finalize", {
+        data: {
+          projectRoot: harbor.root,
+          idempotencyKey: `knowledge-download-${harbor.id}-${index}`,
+          title: `Fictional tide source ${index}`,
+          summary: "Fictional tide work.",
+          completedAt: "2024-01-15T00:00:00.000Z",
+          workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+          changedFiles: [],
+          verification: { status: "passed", summary: "Fictional browser verification." },
+        },
+      });
+      sessionIds.push(((await finalized.json()) as { session: { id: string } }).session.id);
+    }
+    const [first, second] = sessionIds as [string, string];
+    withAgentStore((store) => {
+      store.requestKnowledgePageUpdate({ projectRoot: harbor.root, slug, title, question: "When is slack water?" });
+      for (const [version, id] of [first, second].entries()) {
+        const saved = saveKnowledgePageAfterReading(store, {
+          projectRoot: harbor.root,
+          slug,
+          idempotencyKey: `knowledge-download-page-${harbor.id}-${version}`,
+          sections: [{ heading: `潮汐 ${version + 1}`, content: `第 ${version + 1} 版內容。`, sourceSessionIds: [id] }],
+        });
+        expect(saved).toMatchObject({ outcome: "knowledge_page_saved" });
+      }
+    });
+
+    await page.setViewportSize({ width: 375, height: 900 });
+    await page.addInitScript(() => localStorage.setItem("work-intelligence:theme", "dark"));
+    await page.goto(`/knowledge/pages?project=${harbor.id}`);
+    await page.getByTestId("knowledge-page-row").getByRole("button", { name: title, exact: true }).click();
+    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    const download = (version: number) =>
+      panel.getByRole("button", { name: tt("knowledge.downloadVersionMarkdown", { version }), exact: true });
+    const fileOfClick = async (version: number, meanwhile?: () => Promise<void>) => {
+      const event = page.waitForEvent("download");
+      await download(version).click();
+      await meanwhile?.();
+      const file = await event;
+      return { name: file.suggestedFilename(), text: readFileSync(await file.path(), "utf8") };
+    };
+
+    await expect(download(2)).toBeEnabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const current = await fileOfClick(2);
+    expect(current.name).toBe("knowledge-page-tide-log-v2.md");
+    expect(current.text).toContain("## 潮汐 2\n\n第 2 版內容。");
+    expect(current.text).toContain(`- \`${second}\` — Fictional tide source 2`);
+    expect(current.text).not.toContain(first);
+
+    const versionButton = (version: number) =>
+      panel.getByRole("button", { name: new RegExp(`^${tt("knowledge.version", { version })}`) });
+    await versionButton(1).click();
+    const older = await fileOfClick(1);
+    expect(older.name).toBe("knowledge-page-tide-log-v1.md");
+    expect(older.text).toContain(tt("knowledge.exportOlderVersion", { version: 1 }));
+    expect(older.text).toContain(`- \`${first}\` — Fictional tide source 1`);
+    expect(older.text).not.toContain("第 2 版內容");
+    expect(older.text).not.toContain(second);
+
+    await versionButton(2).click();
+    await expect(download(2)).toBeEnabled();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/knowledge-pages/*/versions/*", async (route) => {
+      await held;
+      await route.continue();
+    });
+    const switched = await fileOfClick(2, async () => {
+      await versionButton(1).click();
+      release();
+    });
+    expect(switched.name).toBe("knowledge-page-tide-log-v2.md");
+    expect(switched.text).toContain("第 2 版內容。");
+    expect(switched.text).not.toContain("第 1 版內容");
+  });
 
   test("creates a custom page in a project chosen inside the dialog", async ({ page, request }) => {
     await page.goto("/knowledge/pages");

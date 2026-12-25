@@ -16,6 +16,7 @@ import UiSidePanel from "../ui/UiSidePanel.vue";
 import UiSidePanelHeader from "../ui/UiSidePanelHeader.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import KnowledgePageDiff from "./KnowledgePageDiff.vue";
+import KnowledgePageDownloadButton from "./KnowledgePageDownloadButton.vue";
 import KnowledgePageEditorDialog from "./KnowledgePageEditorDialog.vue";
 import KnowledgePageLimitNotice from "./KnowledgePageLimitNotice.vue";
 import KnowledgePageSources from "./KnowledgePageSources.vue";
@@ -155,6 +156,11 @@ async function deletePage(): Promise<void> {
           <UiButton size="sm" :icon="Pencil" :disabled="viewingOlder" @click="editorOpen = true">{{
             t("knowledge.editedByHand")
           }}</UiButton>
+          <KnowledgePageDownloadButton
+            v-if="openPage"
+            :project-name="project?.name ?? openPage.projectId"
+            :source-titles="sourceTitles"
+          />
           <UiButton
             v-if="previousVersionId && shown"
             size="sm"
