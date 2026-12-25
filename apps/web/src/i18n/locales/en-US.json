@@ -117,7 +117,9 @@
     "indexBehind": "Updating: the index is catching up, so the newest records may be missing from these results.",
     "indexRebuilding": "Preparing: the index is being built. Results appear when it is done.",
     "indexSkipped": "Partly skipped: some records could not be read and are not counted.",
-    "indexNewerVersion": "Newer version: a newer Work Intelligence built this index. Update this app to see it."
+    "indexNewerVersion": "Newer version: a newer Work Intelligence built this index. Update this app to see it.",
+    "monthDay": "{month}/{day}",
+    "yearMonthDay": "{month}/{day}/{year}"
   },
   "dashboard": {
     "activityBusiest": "{count} Session on the busiest day, {date}|{count} Sessions on the busiest day, {date}",
@@ -1025,7 +1027,6 @@
     "markDone": "Mark done",
     "markDoneAction": "Mark done",
     "markNotNeeded": "Mark not needed",
-    "markNotNeededAction": "Mark not needed",
     "markedAsDone": "Marked as done.",
     "markedAsNoLongerNeeded": "Marked as no longer needed.",
     "nextstepsReportedByCompletedSessions": "nextSteps reported by completed Sessions are listed here automatically. Filter by project and update their tracking status.",
@@ -1036,7 +1037,6 @@
     "openItemReopened": "Open item reopened.",
     "openItemsList": "Open items list",
     "openItemsPerPage": "Open items per page",
-    "openSourceSession": "{sourceSessionTitle} · open source Session",
     "reopen": "Reopen",
     "reopenClosedItemsInBulk": "Reopen closed items in bulk",
     "reopenSelected": "Reopen selected",
@@ -1071,8 +1071,6 @@
     "selectAllMatching": "Select all {count} item|Select all {count} items",
     "clearSelection": "Clear selection",
     "undone": "Undid {count} item.|Undid {count} items.",
-    "markDoneItem": "Mark done: {text}",
-    "markNotNeededItem": "Mark not needed: {text}",
     "reopenItem": "Reopen: {text}",
     "openSourceSessionOf": "Open source Session: {text}",
     "openEvidenceOf": "Evidence {value}: {text}",
@@ -1095,7 +1093,9 @@
     "nextItem": "Next open item (J)",
     "readWholeSession": "Read the whole session: {title}",
     "leftOn": "Left {date}",
-    "notNeededShort": "Not needed"
+    "notNeededShort": "Not needed",
+    "notDone": "Not done yet",
+    "selectItems": "Select items"
   },
   "palette": {
     "language": "Language: {language}",

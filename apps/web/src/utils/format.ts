@@ -13,6 +13,24 @@ export function formatDate(value: string): string {
   }).format(new Date(value));
 }
 
+/** "Today 03:00", "Yesterday 03:00", then the date: how the management pages name a recent moment. */
+export function formatDayTime(value: string, now = new Date()): string {
+  const date = new Date(value);
+  const clock = formatClock(value);
+  const day = (moment: Date) => new Date(moment.getFullYear(), moment.getMonth(), moment.getDate()).getTime();
+  const daysAgo = Math.round((day(now) - day(date)) / 86_400_000);
+  if (daysAgo === 0) return `${t("common.today")} ${clock}`;
+  if (daysAgo === 1) return `${t("common.yesterday")} ${clock}`;
+  const parts = { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
+  const dayName = t(parts.year === now.getFullYear() ? "common.monthDay" : "common.yearMonthDay", parts);
+  return `${dayName} ${clock}`;
+}
+
+/** The date in digits alone, for the end of a narrow row. */
+export function formatShortDate(value: string): string {
+  return new Intl.DateTimeFormat(intlLocale(), { month: "numeric", day: "numeric" }).format(new Date(value));
+}
+
 export function formatTimeOfDay(value: string): string {
   return new Intl.DateTimeFormat(intlLocale(), { hour: "numeric", minute: "2-digit" }).format(new Date(value));
 }
@@ -197,18 +215,6 @@ export function formatRelative(value: string, now = new Date()): string {
 
 function dayIndex(date: Date): number {
   return Math.floor(new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() / 86_400_000);
-}
-
-/** Group label for date-grouped lists: 今天 / 昨天 / 9月20日（週六）. */
-/** A day without its time, the year only when it is not this one. */
-export function formatDay(value: string, now: Date): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  const sameYear = date.getFullYear() === now.getFullYear();
-  return new Intl.DateTimeFormat(
-    intlLocale(),
-    sameYear ? { month: "short", day: "numeric" } : { dateStyle: "medium" },
-  ).format(date);
 }
 
 export function formatDayGroup(value: string, now: Date): string {

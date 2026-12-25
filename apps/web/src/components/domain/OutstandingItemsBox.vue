@@ -2,14 +2,13 @@
 import UiSelect from "../ui/UiSelect.vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { PhCheck, PhProhibit, PhArrowCounterClockwise, PhSquare } from "@phosphor-icons/vue";
+import { PhListChecks, PhSquare } from "@phosphor-icons/vue";
 import type { OutstandingItem, OutstandingItemStatus, PageInfo } from "@work-intelligence/core";
 import Workbench from "../layout/Workbench.vue";
 import PageHeader from "../layout/PageHeader.vue";
 import OutstandingCleanupPanel from "./OutstandingCleanupPanel.vue";
 import OutstandingReader from "./OutstandingReader.vue";
 import ProjectFilterSelect from "./ProjectFilterSelect.vue";
-import StatusLabel from "./StatusLabel.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiCheckbox from "../ui/UiCheckbox.vue";
@@ -17,6 +16,7 @@ import UiDateRangeMenu from "../ui/UiDateRangeMenu.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFilterChips from "../ui/UiFilterChips.vue";
 import UiFlash from "../ui/UiFlash.vue";
+import UiIconButton from "../ui/UiIconButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import UiPagination from "../ui/UiPagination.vue";
 import UiSelectionBar from "../ui/UiSelectionBar.vue";
@@ -31,8 +31,7 @@ import { useRowSelection } from "../../composables/useRowSelection";
 import { useToast } from "../../composables/useToast";
 import { useOutstandingItemsStore, type OutstandingClosedFilter } from "../../stores/outstanding-items";
 import { useSessionsStore } from "../../stores/sessions";
-import { useTodayStore } from "../../stores/today";
-import { errorMessage, formatDate, formatDateRangeText, formatDay, localDate } from "../../utils/format";
+import { errorMessage, formatDateRangeText, formatDayTime, formatShortDate } from "../../utils/format";
 import { outstandingItemStatusLabels, type ListPageSize } from "../../utils/labels";
 import { outstandingItemStatusVisual } from "../../utils/status";
 import { filterChip } from "../../utils/filter-chips";
@@ -56,18 +55,16 @@ const closedFilter = defineModel<OutstandingClosedFilter>("closedFilter", { requ
 
 const outstandingItemsStore = useOutstandingItemsStore();
 const { showToast } = useToast();
-const narrow = useMediaQuery("(max-width: 639px)");
-// Below this the workbench shows one column, and the list keeps it.
+// Below this the workbench shows one column: the list, or the item opened from it.
 const wide = useMediaQuery("(min-width: 768px)");
 const { selectedDetail } = storeToRefs(useSessionsStore());
-const { today } = storeToRefs(useTodayStore());
 const { selectedIds, allSelected, clearSelection, selectItem, dropFromSelection } = useRowSelection(
   () => props.items.filter((item) => item.status === "pending").map((item) => item.id),
   { onClear: resetSelectionScope },
 );
 const { boxRef, listRef, restoreFocus, settleFocus } = useFocusRestore({
   rowIdAttribute: "data-item-id",
-  actionSelector: ".outstanding-items__actions button",
+  actionSelector: ".ui-box-row__link",
 });
 
 const projectChip = useProjectChip(projectId);
@@ -76,6 +73,10 @@ watchKeyHints(() => (wide.value && props.items.length > 0 ? ["step", "read"] : [
 
 const changingItemIds = ref<string[]>([]);
 const readingId = ref("");
+// The checkboxes and the bulk actions are there only while someone is selecting.
+const picking = ref(false);
+// On a phone the reader covers the list, so it waits for a tap.
+const opened = ref(false);
 // Where the item being read stood, so the one that takes its place is read next.
 const readingAt = ref(0);
 const selectedAcrossPages = ref(false);
@@ -281,6 +282,20 @@ async function selectAllMatching(): Promise<void> {
   }
 }
 
+function read(item: OutstandingItem): void {
+  readingId.value = item.id;
+  opened.value = true;
+}
+
+function togglePicking(): void {
+  picking.value = !picking.value;
+  if (!picking.value) clearSelection();
+}
+
+function statusIcon(item: OutstandingItem) {
+  return item.status === "pending" ? PhSquare : outstandingItemStatusVisual[item.status].icon;
+}
+
 function closedByLabel(item: OutstandingItem): string | undefined {
   if (item.status === "pending") return undefined;
   if (item.closedBy === "later_session") return t("outstanding.closedByLaterSession");
@@ -307,6 +322,13 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 watch([projectId, status, from, to, closedFilter], clearSelection);
+watch(status, () => (picking.value = false));
+watch(
+  () => reading.value,
+  (item) => {
+    if (!item) opened.value = false;
+  },
+);
 watch(
   [() => reading.value?.id, readingIndex],
   ([id, index]) => {
@@ -345,9 +367,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Workbench ref="boxRef" data-testid="outstanding-items-box" :fullable="Boolean(reading)">
+  <Workbench
+    ref="boxRef"
+    data-testid="outstanding-items-box"
+    :reading="!wide && opened && Boolean(reading)"
+    :fullable="Boolean(reading)"
+  >
     <template #head>
-      <PageHeader>
+      <PageHeader one-line>
         <template #actions><ProjectFilterSelect v-model="projectId" scope="all" /></template>
       </PageHeader>
       <slot name="tabs" />
@@ -368,12 +395,20 @@ onBeforeUnmount(() => {
           size="sm"
         />
         <UiDateRangeMenu v-model="dateRange" variant="button" icon-only :label="t('outstanding.sourceSessionDate')" />
+        <UiIconButton
+          v-if="status === 'pending' && items.length > 0"
+          :icon="PhListChecks"
+          :label="t('outstanding.selectItems')"
+          size="sm"
+          :aria-pressed="picking"
+          @click="togglePicking"
+        />
         <OutstandingCleanupPanel @open-session="emit('openSession', $event)" />
       </div>
       <UiFilterChips :chips="filterChips" clearable @remove="removeFilter" @clear="clearFilters" />
 
       <UiSelectionBar
-        v-if="status === 'pending' && items.length > 0"
+        v-if="picking && status === 'pending' && items.length > 0"
         v-model="allSelected"
         :label="t('outstanding.selectAllOpenItemsOn')"
         :select-text="t('outstanding.selectPage')"
@@ -446,84 +481,47 @@ onBeforeUnmount(() => {
             class="outstanding-items__row"
             data-testid="outstanding-item"
             :data-item-id="item.id"
-            :clickable="wide"
+            clickable
             :selected="wide && item.id === reading?.id"
-            @select="readingId = item.id"
+            @select="read(item)"
           >
             <template #leading>
               <UiCheckbox
+                v-if="picking && item.status === 'pending'"
                 :model-value="selectedIds.includes(item.id)"
                 :label="t('outstanding.selectOpenItem', { text: item.text })"
-                :disabled="item.status !== 'pending' || isChanging(item) || selectionBusy"
+                :disabled="isChanging(item) || selectionBusy"
                 @update:model-value="selectItem(item.id, $event)"
               />
+              <span
+                v-else
+                class="outstanding-items__state"
+                role="img"
+                :aria-label="outstandingItemStatusLabels[item.status]"
+              >
+                <component :is="statusIcon(item)" :size="18" aria-hidden="true" />
+              </span>
             </template>
             <template #title
               ><span :title="item.text">{{ item.text }}</span></template
             >
             <template #labels>
-              <StatusLabel v-if="item.status !== 'pending'" :status="outstandingItemStatusVisual[item.status]" />
               <UiLabel v-if="closedByLabel(item)" data-testid="outstanding-item-closed-by">{{
                 closedByLabel(item)
               }}</UiLabel>
             </template>
             <template #meta>
-              <span class="outstanding-items__project" :title="item.projectName">{{ item.projectName }}</span>
-              ·
-              <!-- This action opens the source Session panel while preserving the current filters. -->
-              <UiButton
-                variant="link"
-                truncate
-                class="outstanding-items__source"
-                :title="item.sourceSessionTitle"
-                :aria-label="t('outstanding.openSourceSession', { sourceSessionTitle: item.sourceSessionTitle })"
-                @click="emit('openSession', item.sourceSessionId)"
+              <span class="outstanding-items__meta" :title="`${item.projectName} · ${item.sourceSessionTitle}`"
+                >{{ item.projectName }} · {{ item.sourceSessionTitle }}</span
               >
-                {{ item.sourceSessionTitle }}
-              </UiButton>
             </template>
             <template #trailing>
               <time
                 class="outstanding-items__date"
                 :datetime="item.sourceSessionCompletedAt"
-                :title="formatDate(item.sourceSessionCompletedAt)"
-                >{{ formatDay(item.sourceSessionCompletedAt, localDate(today)) }}</time
+                :title="formatDayTime(item.sourceSessionCompletedAt)"
+                >{{ formatShortDate(item.sourceSessionCompletedAt) }}</time
               >
-              <div class="outstanding-items__actions">
-                <template v-if="item.status === 'pending'">
-                  <UiButton
-                    size="sm"
-                    :icon="PhCheck"
-                    :icon-only="!narrow"
-                    :label="t('outstanding.markDoneAction')"
-                    :aria-label="t('outstanding.markDoneItem', { text: item.text })"
-                    :loading="isChanging(item)"
-                    :disabled="isChanging(item)"
-                    @click="updateItemStatus(item, 'completed')"
-                  />
-                  <UiButton
-                    size="sm"
-                    :icon="PhProhibit"
-                    :icon-only="!narrow"
-                    :label="t('outstanding.markNotNeededAction')"
-                    :aria-label="t('outstanding.markNotNeededItem', { text: item.text })"
-                    :loading="isChanging(item)"
-                    :disabled="isChanging(item)"
-                    @click="updateItemStatus(item, 'not_needed')"
-                  />
-                </template>
-                <UiButton
-                  v-else
-                  size="sm"
-                  :icon="PhArrowCounterClockwise"
-                  :icon-only="!narrow"
-                  :label="t('outstanding.reopen')"
-                  :aria-label="t('outstanding.reopenItem', { text: item.text })"
-                  :loading="isChanging(item)"
-                  :disabled="isChanging(item)"
-                  @click="updateItemStatus(item, 'pending')"
-                />
-              </div>
             </template>
           </UiBoxRow>
         </template>
@@ -549,6 +547,7 @@ onBeforeUnmount(() => {
         @update="updateItemStatus(reading, $event)"
         @open-session="emit('openSession', $event)"
         @step="step"
+        @back="opened = false"
       />
     </template>
   </Workbench>
@@ -559,6 +558,11 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+}
+
+/* The status menu takes the line, the date and list buttons stand at its end. */
+.outstanding-items__filters > .ui-select {
+  flex: 1 1 0;
 }
 
 section {
@@ -576,11 +580,6 @@ section :deep(.ui-box-row) {
   z-index: 1;
 }
 
-/* The list column is narrow: the project select stays on the title's line. */
-.workbench__head :deep(.page-header__copy) {
-  flex-basis: 0;
-}
-
 .workbench__head :deep(.ui-filter-chips) {
   padding: var(--space-2) 0 0;
   border-bottom: 0;
@@ -595,94 +594,34 @@ section :deep(.ui-box-row) {
   padding-top: 0;
 }
 
-.outstanding-items__row :deep(.ui-box-row__text) {
-  display: -webkit-box;
+/* One line each, as in the design; the whole text is in the reader and on hover. */
+.outstanding-items__row :deep(.ui-box-row__link) {
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.outstanding-items__source {
-  position: relative;
-  z-index: 1;
-  max-width: min(32rem, 55vw);
-  vertical-align: bottom;
+.outstanding-items__row :deep(.ui-box-row__link span) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.outstanding-items__state {
+  display: inline-flex;
+  color: var(--fg-muted);
+}
+
+.outstanding-items__meta {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .outstanding-items__date {
   color: var(--fg-muted);
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
-}
-
-.outstanding-items__actions {
-  display: flex;
-  gap: var(--space-1);
-}
-
-/* With a mouse the two buttons appear on the row in use, over its date; they stay in the Tab order either way. */
-@media (hover: hover) and (min-width: 640px) {
-  .outstanding-items__row :deep(.ui-box-row__trailing) {
-    position: relative;
-  }
-
-  .outstanding-items__actions {
-    position: absolute;
-    top: 50%;
-    right: 0;
-    z-index: 1;
-    transform: translateY(-50%);
-    border-radius: var(--radius);
-    background: var(--bg-surface);
-    opacity: 0;
-  }
-
-  .outstanding-items__row:is(:hover, :focus-within) .outstanding-items__actions {
-    opacity: 1;
-  }
-
-  .outstanding-items__row:is(:hover, :focus-within) .outstanding-items__date {
-    visibility: hidden;
-  }
-}
-
-/* Beside the reader, which shows the whole item, a row is one line of text over one line of where it came from. */
-@media (min-width: 768px) {
-  .outstanding-items__row :deep(.ui-box-row__link) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .outstanding-items__row :deep(.ui-box-row__meta) {
-    display: flex;
-    gap: var(--space-1);
-  }
-
-  .outstanding-items__project {
-    flex: none;
-    overflow: hidden;
-    max-width: 45%;
-    text-overflow: ellipsis;
-  }
-
-  .outstanding-items__source {
-    min-width: 0;
-  }
-}
-
-@media (max-width: 639px) {
-  .outstanding-items__row {
-    flex-wrap: wrap;
-  }
-
-  .outstanding-items__row :deep(.ui-box-row__meta) {
-    white-space: normal;
-  }
-
-  .outstanding-items__row :deep(.ui-box-row__trailing) {
-    flex-basis: 100%;
-    justify-content: flex-end;
-  }
 }
 </style>

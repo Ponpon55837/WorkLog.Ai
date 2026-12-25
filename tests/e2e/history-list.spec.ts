@@ -91,15 +91,35 @@ test("a late answer for one open item never lands on another", async ({ page, re
   expect(reads.get(sessionIds[1]!)).toBe(1);
 });
 
-test("the row's two buttons are reached by keyboard and shown while the row has focus", async ({ page, request }) => {
+test("rows carry no actions, and checkboxes come only when selecting is asked for", async ({ page, request }) => {
   const { tag, projectId } = await seed(request, "actions", ["passed"]);
   await page.goto(`/sessions/outstanding?itemProject=${projectId}`);
   const row = page.getByTestId("outstanding-item");
-  const done = row.getByRole("button", {
-    name: textIn("zh-TW", "outstanding.markDoneItem", { text: `Item 0 ${tag}` }),
-  });
-  const actions = done.locator("xpath=..");
-  await expect(actions).toHaveCSS("opacity", "0");
-  await done.focus();
-  await expect(actions).toHaveCSS("opacity", "1");
+  await expect(row).toContainText(`Item 0 ${tag}`);
+  // The one button of a row is the row itself; done and not needed are in the reader.
+  await expect(row.getByRole("button")).toHaveCount(1);
+  await expect(row.getByRole("checkbox")).toHaveCount(0);
+  const select = page.getByRole("button", { name: textIn("zh-TW", "outstanding.selectItems") });
+  await select.click();
+  await expect(row.getByRole("checkbox")).toHaveCount(1);
+  await select.click();
+  await expect(row.getByRole("checkbox")).toHaveCount(0);
+});
+
+test("a phone opens an open item on a tap and comes back to the list @cross-browser", async ({
+  page,
+  request,
+}, info) => {
+  const { tag, projectId } = await seed(request, `phone-${info.project.name}`, ["passed"]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/sessions/outstanding?itemProject=${projectId}`);
+  const reader = page.getByTestId("outstanding-reader");
+  await expect(page.getByTestId("outstanding-item")).toContainText(`Item 0 ${tag}`);
+  await expect(reader).toHaveCount(0);
+  await page.getByTestId("outstanding-item").getByRole("button").click();
+  await expect(reader).toContainText(`Item 0 ${tag}`);
+  await expect(reader.getByRole("button", { name: textIn("zh-TW", "outstanding.markDoneAction") })).toBeVisible();
+  await reader.getByRole("button", { name: textIn("zh-TW", "session.backToList") }).click();
+  await expect(reader).toHaveCount(0);
+  await expect(page.getByTestId("outstanding-item")).toBeVisible();
 });

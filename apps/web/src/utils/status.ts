@@ -368,7 +368,7 @@ export const agentVerdictVisual: Record<AgentVerdictKind, StatusVisual> = {
 };
 
 export const outstandingItemStatusVisual: Record<OutstandingItemStatus, StatusVisual> = {
-  pending: visual("attention", PhCircleDashed, "common.pending"),
+  pending: visual("attention", PhCircleDashed, "outstanding.notDone"),
   completed: visual("success", PhCheckCircle, "common.completedStatus"),
   not_needed: visual("neutral", PhMinusCircle, "common.noLongerNeeded"),
 };

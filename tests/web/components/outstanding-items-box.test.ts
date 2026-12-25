@@ -87,43 +87,32 @@ beforeAll(async () => {
 });
 
 describe("OutstandingItemsBox", () => {
-  it("renders a pending row as content and meta with icon actions, without a status label", async () => {
+  it("renders a pending row as title, meta and date, with no actions, link or checkbox", async () => {
     const html = await render([item("a", "pending")]);
 
     expect(html).toContain("Follow up a");
-    expect(html).toContain("Orchard");
-    expect(html).toContain(t("outstanding.openSourceSession", { sourceSessionTitle: "Harvest planning" }));
-    expect(html).toContain(`title="${t("outstanding.markDoneAction")}"`);
-    expect(html).toContain(`title="${t("outstanding.markNotNeededAction")}"`);
-    // The status filter offers the same word; only the rows are meant here.
-    expect(html.replace(/<option[\s\S]*?<\/option>/g, "")).not.toContain(`>${t("common.pending")}<`);
-  });
-
-  it("shows the status label and a reopen action only when the filter is not pending", async () => {
-    const html = await render([item("b", "completed", { closedBy: "later_session" })], "completed");
-
-    expect(html).toContain(`>${t("common.completedStatus")}<`);
-    expect(html).toContain(t("outstanding.closedByLaterSession"));
-    expect(html).toContain(`title="${t("outstanding.reopen")}"`);
+    expect(html).toContain("Orchard · Harvest planning");
+    expect(html).toContain(`aria-label="${t("outstanding.notDone")}"`);
+    expect(html).toContain(">1/1</time>");
     expect(html).not.toContain(t("outstanding.markDoneAction"));
-    expect(html).not.toContain(t("outstanding.selectAllOpenItemsOn"));
+    expect(html).not.toContain(t("outstanding.notNeededShort"));
+    expect(html).not.toContain('type="checkbox"');
   });
 
-  it("keeps every checkbox usable while the list it shows is read again in the background", async () => {
-    const html = await render([item("a", "pending"), item("c", "pending")], "pending", true, true);
-
-    const boxes = html.match(/<input[^>]*type="checkbox"[^>]*>/g) ?? [];
-    expect(boxes.length).toBeGreaterThanOrEqual(3);
-    expect(boxes.filter((box) => /\sdisabled/.test(box))).toEqual([]);
-  });
-
-  it("keeps the batch toolbar out of the page until something is selected", async () => {
+  it("keeps the selection controls out until selecting is asked for", async () => {
     const html = await render([item("a", "pending"), item("c", "pending")]);
 
-    expect(html).toContain(t("outstanding.selectAllOpenItemsOn"));
-    expect(html).toContain(t("outstanding.selectPage"));
+    expect(html).toContain(`aria-label="${t("outstanding.selectItems")}"`);
+    expect(html).not.toContain(t("outstanding.selectPage"));
     expect(html).not.toContain("outstanding-batch-toolbar");
-    expect(html).not.toContain(t("outstanding.selectedCount", { count: 0 }));
+  });
+
+  it("names who closed an item and offers no selecting outside the pending list", async () => {
+    const html = await render([item("b", "completed", { closedBy: "later_session" })], "completed");
+
+    expect(html).toContain(`aria-label="${t("common.completedStatus")}"`);
+    expect(html).toContain(t("outstanding.closedByLaterSession"));
+    expect(html).not.toContain(t("outstanding.selectItems"));
   });
 
   it("hides the count until the first answer arrives", async () => {
@@ -132,22 +121,10 @@ describe("OutstandingItemsBox", () => {
     expect(await render([item("a", "pending")])).toMatch(/ui-pagination__summary[^>]*>[^<]*50/);
   });
 
-  it("names each icon action after its item and gives truncated text a title", async () => {
-    const html = await render([item("a", "pending"), item("b", "pending")]);
-
-    expect(html).toContain(`aria-label="${t("outstanding.markDoneItem", { text: "Follow up a" })}"`);
-    expect(html).toContain(`aria-label="${t("outstanding.markNotNeededItem", { text: "Follow up b" })}"`);
-    expect(html).toContain('title="Follow up a"');
-    expect(html).toContain('title="Orchard"');
-    expect(html).toContain('title="Harvest planning"');
-
-    const reopen = await render([item("c", "completed", { closedBy: "user" })], "completed");
-    expect(reopen).toContain(`aria-label="${t("outstanding.reopenItem", { text: "Follow up c" })}"`);
-  });
-
-  it("wraps the select-page checkbox and its words in one label", async () => {
+  it("gives truncated text a title", async () => {
     const html = await render([item("a", "pending")]);
 
-    expect(html).toMatch(/<label[^>]*><input[^>]*type="checkbox"[^>]*><span[^>]*>Select this page<\/span><\/label>/);
+    expect(html).toContain('title="Follow up a"');
+    expect(html).toContain('title="Orchard · Harvest planning"');
   });
 });

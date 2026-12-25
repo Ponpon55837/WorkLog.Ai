@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Locator } from "@playwright/test";
+import { tt } from "./helpers/i18n.js";
 
 let root = "";
 let projectId = "";
@@ -38,7 +39,7 @@ test.afterEach(async ({ request }) => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const action = (row: Locator): Locator => row.locator(".outstanding-items__actions button").first();
+const action = (row: Locator): Locator => row.locator(".ui-box-row__link");
 
 for (const width of [1280, 375]) {
   test(`focus stays on the next item when the old rows are drawn once more after a close ${width} @cross-browser`, async ({
@@ -60,15 +61,24 @@ for (const width of [1280, 375]) {
     const rows = page.getByTestId("outstanding-item");
     await expect(rows).toHaveCount(4);
     const nextId = (await rows.nth(1).getAttribute("data-item-id"))!;
+    const nextText = (await action(rows.nth(1)).innerText()).trim();
 
     drawOld = true;
+    const reader = page.getByTestId("outstanding-reader");
     await action(rows.first()).click();
-    await expect(action(rows.nth(1))).toBeFocused();
+    await reader.getByRole("button", { name: tt("outstanding.markDoneAction"), exact: true }).click();
+    // On a phone the reader covers the list, so there is no row to hold the focus; the page must not.
+    const focusKept = async (): Promise<void> => {
+      if (width >= 768) await expect(action(page.locator(`[data-item-id="${nextId}"]`))).toBeFocused();
+      else await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
+    };
+    await focusKept();
     drawOld = false;
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 
-    await expect(rows).toHaveCount(3);
-    await expect(action(page.locator(`[data-item-id="${nextId}"]`))).toBeFocused();
+    await expect(reader).toContainText(nextText);
+    if (width >= 768) await expect(rows).toHaveCount(3);
+    await focusKept();
   });
 }
 

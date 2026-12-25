@@ -1,16 +1,15 @@
 <script setup lang="ts">
 import { computed, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { PhCaretDown, PhCaretUp } from "@phosphor-icons/vue";
+import { PhCaretDown, PhCaretLeft, PhCaretUp } from "@phosphor-icons/vue";
 import type { OutstandingItem, OutstandingItemStatus } from "@work-intelligence/core";
+import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useSourceSessionStore } from "../../stores/source-session";
-import { useTodayStore } from "../../stores/today";
-import { formatDate, formatDayGroup, formatReadableSummary, localDate } from "../../utils/format";
+import { formatDayTime, formatReadableSummary, weekdayLabel } from "../../utils/format";
 import { outstandingItemStatusVisual } from "../../utils/status";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
-import StatusLabel from "./StatusLabel.vue";
 import { t } from "../../i18n";
 
 /** The open item chosen in the list, with what can be done about it. */
@@ -27,10 +26,11 @@ const emit = defineEmits<{
   update: [status: OutstandingItemStatus];
   openSession: [sessionId: string];
   step: [offset: number];
+  back: [];
 }>();
 
 const sourceStore = useSourceSessionStore();
-const { today } = storeToRefs(useTodayStore());
+const wide = useMediaQuery("(min-width: 768px)");
 const { session: source } = storeToRefs(sourceStore);
 
 const summary = computed(() => (source.value ? formatReadableSummary(source.value.summary).split("\n")[0] : ""));
@@ -40,6 +40,13 @@ const place = computed(() =>
     total: props.position.total,
   }),
 );
+
+const status = computed(() => outstandingItemStatusVisual[props.item.status]);
+// "December 19 Sat": the day the source Session left this behind.
+const leftDay = computed(() => {
+  const date = new Date(props.item.sourceSessionCompletedAt);
+  return `${t("common.monthDay", { month: date.getMonth() + 1, day: date.getDate() })} ${weekdayLabel(date)}`;
+});
 
 watch(
   () => props.item.sourceSessionId,
@@ -51,16 +58,23 @@ watch(
 <template>
   <div class="outstanding-reader" data-testid="outstanding-reader">
     <div class="outstanding-reader__bar">
-      <template v-if="item.status === 'pending'">
-        <UiButton variant="primary" :disabled="changing" @click="emit('update', 'completed')">{{
-          t("outstanding.markDoneAction")
+      <template v-if="wide">
+        <template v-if="item.status === 'pending'">
+          <UiButton variant="primary" :disabled="changing" @click="emit('update', 'completed')">{{
+            t("outstanding.markDoneAction")
+          }}</UiButton>
+          <UiButton :disabled="changing" @click="emit('update', 'not_needed')">{{
+            t("outstanding.notNeededShort")
+          }}</UiButton>
+        </template>
+        <UiButton v-else :disabled="changing" @click="emit('update', 'pending')">{{
+          t("outstanding.reopen")
         }}</UiButton>
-        <UiButton :disabled="changing" @click="emit('update', 'not_needed')">{{
-          t("outstanding.notNeededShort")
-        }}</UiButton>
+        <span class="outstanding-reader__place">{{ place }}</span>
       </template>
-      <UiButton v-else :disabled="changing" @click="emit('update', 'pending')">{{ t("outstanding.reopen") }}</UiButton>
-      <span class="outstanding-reader__place">{{ place }}</span>
+      <UiButton v-else variant="invisible" :icon="PhCaretLeft" class="outstanding-reader__back" @click="emit('back')">{{
+        t("session.backToList")
+      }}</UiButton>
       <UiIconButton
         :icon="PhCaretUp"
         :label="t('outstanding.previousItem')"
@@ -75,16 +89,27 @@ watch(
         :disabled="position.index >= position.count - 1"
         @click="emit('step', 1)"
       />
-      <ReaderFullButton />
+      <ReaderFullButton v-if="wide" />
+    </div>
+    <div v-if="!wide" class="outstanding-reader__bar">
+      <template v-if="item.status === 'pending'">
+        <UiButton variant="primary" :disabled="changing" @click="emit('update', 'completed')">{{
+          t("outstanding.markDoneAction")
+        }}</UiButton>
+        <UiButton :disabled="changing" @click="emit('update', 'not_needed')">{{
+          t("outstanding.notNeededShort")
+        }}</UiButton>
+      </template>
+      <UiButton v-else :disabled="changing" @click="emit('update', 'pending')">{{ t("outstanding.reopen") }}</UiButton>
     </div>
     <div class="outstanding-reader__body">
-      <StatusLabel :status="outstandingItemStatusVisual[item.status]" />
+      <p class="outstanding-reader__muted">{{ status.label }}</p>
       <span v-if="closedBy" class="outstanding-reader__muted">{{ closedBy }}</span>
       <h2 class="outstanding-reader__title">{{ item.text }}</h2>
       <p class="outstanding-reader__muted">
         {{ item.projectName }} ·
-        <time :datetime="item.sourceSessionCompletedAt" :title="formatDate(item.sourceSessionCompletedAt)">{{
-          t("outstanding.leftOn", { date: formatDayGroup(item.sourceSessionCompletedAt, localDate(today)) })
+        <time :datetime="item.sourceSessionCompletedAt" :title="formatDayTime(item.sourceSessionCompletedAt)">{{
+          t("outstanding.leftOn", { date: leftDay })
         }}</time>
       </p>
       <h3 class="outstanding-reader__heading">{{ t("outstanding.readerSource") }}</h3>
@@ -110,6 +135,10 @@ watch(
   color: var(--fg-muted);
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
+}
+
+.outstanding-reader__back {
+  margin-right: auto;
 }
 
 .outstanding-reader__body {

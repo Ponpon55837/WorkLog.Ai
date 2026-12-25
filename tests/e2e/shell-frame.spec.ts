@@ -91,7 +91,7 @@ test("F gives an open item the page and returns to the row, Esc included @cross-
   const row = page.getByTestId("outstanding-item").filter({ hasText: `Step 2 ${tag}` });
   await row.click();
   await expect(reader).toContainText(`Step 2 ${tag}`);
-  const box = row.getByRole("checkbox");
+  const box = row.locator(".ui-box-row__link");
   await box.focus();
   const beside = (await reader.boundingBox())!;
 
