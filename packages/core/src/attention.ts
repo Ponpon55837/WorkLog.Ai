@@ -28,6 +28,8 @@ export interface AttentionItem {
   projectId?: string;
   projectName?: string;
   title: string;
+  /** Of a decision, the Session it was made in. */
+  sessionId?: string;
   reason: AttentionReason;
   count?: number;
   updatedAt: string;
