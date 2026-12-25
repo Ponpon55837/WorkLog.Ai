@@ -1,7 +1,5 @@
 import { Buffer } from "node:buffer";
-import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -9,6 +7,7 @@ import { expect, test } from "@playwright/test";
 import type { ProjectDataExport } from "../../packages/core/dist/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
 import { tt, ttPattern } from "./helpers/i18n.js";
+import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
 
 const MIB = 1024 * 1024;
 // The Web UI used to refuse anything over 50 MiB; the file below is larger than that and stays under the 256 MiB cap.
@@ -18,71 +17,16 @@ const SUMMARY_BYTES = MIB;
 const projectName = `Large Import Fixture ${process.pid}`;
 
 // Runs its own API server and database: the import adds a project, and deleting it afterwards would leave a deletion audit other specs do not expect.
-let server: ChildProcess | undefined;
-let serverRoot = "";
+let server: OwnServer | undefined;
 let baseUrl = "";
 
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address();
-      probe.close(() =>
-        address && typeof address === "object" ? resolve(address.port) : reject(new Error("no port")),
-      );
-    });
-  });
-}
-
-async function waitForHealth(url: string, child: ChildProcess): Promise<void> {
-  const deadline = Date.now() + 60_000;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new Error(`The isolated API server exited with ${child.exitCode}.`);
-    try {
-      if ((await fetch(`${url}/api/health`)).ok) return;
-    } catch {
-      // Not listening yet; keep polling until the deadline.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error("Timed out waiting for the isolated API server.");
-}
-
 test.beforeAll(async () => {
-  serverRoot = mkdtempSync(join(tmpdir(), "work-intelligence-e2e-large-import-server-"));
-  const home = join(serverRoot, "home");
-  mkdirSync(home);
-  const port = await freePort();
-  server = spawn(process.execPath, ["tests/e2e/server.mjs"], {
-    stdio: "ignore",
-    env: {
-      ...process.env,
-      WORK_INTELLIGENCE_PORT: String(port),
-      WORK_INTELLIGENCE_DB: join(serverRoot, "work-intelligence.sqlite"),
-      WORK_INTELLIGENCE_BACKUP: "off",
-      WORK_INTELLIGENCE_BACKUP_DIR: join(serverRoot, "backups"),
-      WORK_INTELLIGENCE_ALLOWED_ORIGINS: "",
-      WORK_INTELLIGENCE_CONFIG_DIR: join(home, ".work-intelligence"),
-      HOME: home,
-      USERPROFILE: home,
-      APPDATA: join(home, "AppData", "Roaming"),
-      LOCALAPPDATA: join(home, "AppData", "Local"),
-      CODEX_HOME: join(home, ".codex"),
-      CLAUDE_CONFIG_DIR: join(home, ".claude"),
-    },
-  });
-  baseUrl = `http://127.0.0.1:${port}`;
-  await waitForHealth(baseUrl, server);
+  server = await startOwnServer("large-import");
+  baseUrl = server.url;
 });
 
 test.afterAll(async () => {
-  if (server && server.exitCode === null) {
-    const exited = new Promise((resolve) => server?.once("exit", resolve));
-    server.kill();
-    await exited;
-  }
-  rmSync(serverRoot, { recursive: true, force: true });
+  await server?.stop();
 });
 
 function writeLargeExport(directory: string, projectRoot: string): string {
