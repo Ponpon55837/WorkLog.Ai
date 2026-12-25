@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { PhStack } from "@phosphor-icons/vue";
-import UiBox from "../ui/UiBox.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
+import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiMeter from "../ui/UiMeter.vue";
 import { useUsageStore } from "../../stores/usage";
 import { formatCount, formatMultiple, formatPercent, formatTokens } from "../../utils/format";
@@ -62,8 +60,7 @@ const cacheMultiple = computed(() =>
 </script>
 
 <template>
-  <UiBox padded data-testid="usage-composition">
-    <template #header><UiBoxTitle :icon="PhStack" :title="t('usage.compositionTitle')" /></template>
+  <UiDisclosure flat :title="t('usage.compositionTitle')" :count="rows.length" data-testid="usage-composition">
     <template v-for="(row, index) in rows" :key="row.id">
       <p v-if="index === 1 && cacheMultiple" class="usage-composition__multiple">{{ cacheMultiple }}</p>
       <section class="usage-composition__row">
@@ -96,7 +93,7 @@ const cacheMultiple = computed(() =>
       </section>
     </template>
     <p class="usage-composition__note">{{ t("usage.reasoningNote") }}</p>
-  </UiBox>
+  </UiDisclosure>
 </template>
 
 <style scoped>
