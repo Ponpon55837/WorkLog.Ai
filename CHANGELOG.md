@@ -85,6 +85,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 ### Fixed
 
 - An export of a report now uses the evidence search the list shows. Pressed right after typing, it could use words the list had not applied yet (#631).
+- A compressed Codex rollout that cannot be read (damaged at its start, or without read permission), so its project cannot be told, is now counted in a notice on the usage page and in `usage:report`, instead of dropping out of a per-project scan without a word (#561).
 - Usage from a forked Codex conversation whose parent is missing, cut off or damaged is now flagged as possibly counted twice, on the usage page, in the CLI and in the copy-for-Agent text; before, a parent older than the date range that could not be read raised no warning (#562).
 - The source-evidence search of a report finds every matching event and changed file of a Session, not only its first event and first three files (#638). Without a search term each Session still shows its first event; so does one where only its title or project name matches.
 - A path between two graph nodes found with derived relations (`includeDerived`) now says `partial` when only part of the graph was read: the path is real, but a shorter one may exist. Before, it was reported as complete (#659).
