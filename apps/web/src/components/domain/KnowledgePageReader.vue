@@ -44,6 +44,8 @@ const props = defineProps<{
   hasNext: boolean;
   /** The editor is open, so a section asked for must not take the focus. */
   editing?: boolean;
+  /** The list is out of sight, so the toolbar offers the way back. */
+  backable?: boolean;
 }>();
 const emit = defineEmits<{ previous: []; next: []; back: []; edit: [] }>();
 
@@ -189,7 +191,7 @@ defineExpose({ openAt });
 <template>
   <article ref="root" class="page-reader" data-testid="knowledge-page-reader" :aria-label="t('common.knowledgePages')">
     <div class="page-reader__toolbar" role="toolbar" :aria-label="t('knowledge.recordActions')">
-      <UiIconButton :icon="PhArrowLeft" :label="t('knowledge.backToList')" @click="emit('back')" />
+      <UiIconButton v-if="backable" :icon="PhArrowLeft" :label="t('knowledge.backToList')" @click="emit('back')" />
       <UiButton
         size="sm"
         :icon="PhSparkle"
