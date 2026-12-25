@@ -106,7 +106,7 @@ async function places(page: Page): Promise<string> {
 
 const scrollToEnd = (page: Page) =>
   page.evaluate(() => {
-    for (const element of document.querySelectorAll(".workbench__reader, .workbench__body, .virtual-list")) {
+    for (const element of document.querySelectorAll(".workbench__reader, .workbench__body")) {
       element.scrollTop = element.scrollHeight;
     }
   });
@@ -117,7 +117,7 @@ test("the actions on the report and the reader's top stay put with 200 records @
   await filterSelect(page, tt("reports.rawReportRecordsPerPage")).selectOption("all");
   await expect(page.getByRole("tabpanel").getByRole("list")).toBeVisible();
   // "All" is one server page, at most 100 of the 200.
-  await expect(page.getByRole("tabpanel").getByRole("listitem").first()).toHaveAttribute("aria-setsize", "100");
+  await expect(page.getByRole("tabpanel").getByRole("listitem")).toHaveCount(100);
   const seen = new Set<string>([await places(page)]);
   for (const key of [
     "common.overview",
@@ -131,7 +131,7 @@ test("the actions on the report and the reader's top stay put with 200 records @
     await expect(page.getByRole("tabpanel")).toBeVisible();
     await expect.poll(() => places(page)).toBe([...seen][0]);
     if (key === "common.overview") {
-      await expect(toolbar(page).getByRole("button", { name: tt("reports.regenerateSynthesis") })).toBeVisible();
+      await expect(toolbar(page).getByRole("button", { name: tt("reportCopy.presentation") })).toBeVisible();
       await expect.poll(() => places(page)).toBe([...seen][0]);
     }
     await scrollToEnd(page);
@@ -144,7 +144,7 @@ test("a record written elsewhere keeps the page, the open Session and the readin
   page,
   request,
 }) => {
-  await page.setViewportSize({ width: 1440, height: 700 });
+  await page.setViewportSize({ width: 1440, height: 500 });
   await page.goto(address("/raw"));
   const panel = page.getByRole("tabpanel");
   const rows = panel.getByTestId("session-row");
@@ -153,12 +153,12 @@ test("a record written elsewhere keeps the page, the open Session and the readin
     await panel.getByRole("button", { name: tt("ui.nextPage"), exact: true }).click();
   }
   await expect(panel).toContainText(tt("ui.page", { page: 3, totalPages: RECORDS / 10 }));
-  const list = panel.getByRole("list");
-  await list.evaluate((element) => (element.scrollTop = 120));
-  expect(await list.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  // Design change: the list scrolls with the reader, so the reading position is that of the rows in the window.
+  // The rows fill the window, with room left below: a row arriving above can push the reading no further otherwise.
+  await rows.nth(1).evaluate((element) => element.scrollIntoView({ block: "start" }));
+  expect(await reader(page).evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
   const read = panel.getByRole("button", { name: (await rows.nth(2).getByRole("button").first().textContent())! });
-  // Measured inside the list: the 201st record also brings in the report's partial-coverage notice above it.
-  const place = async () => Math.round((await read.boundingBox())!.y - (await list.boundingBox())!.y);
+  const place = async () => Math.round((await read.boundingBox())!.y);
   const before = await place();
 
   const written = page.waitForResponse((response) => response.url().includes("/api/sessions?"));
@@ -224,7 +224,8 @@ test("on a narrow screen a chapter replaces the list, and leaving it gives the f
   await expect(page.getByRole("tabpanel")).toHaveCount(0);
   await chapter(page, tt("labels.work")).click();
   await expect(page.getByRole("tabpanel")).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: tt("labels.work"), exact: true })).toBeFocused();
+  // Design change: each chapter is headed by what it tells.
+  await expect(page.getByRole("heading", { level: 2, name: tt("reports.headWork"), exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("tabpanel")).toHaveCount(0);
   await expect(chapter(page, tt("labels.work"))).toBeFocused();
@@ -267,11 +268,16 @@ test("the summarized and original versions switch, and a past version is removed
   const card = page.getByTestId("report-synthesis");
   const versions = page.getByRole("radiogroup", { name: tt("reports.reportVersion") });
   await expect(card).toContainText("Fictional second version");
+  const synthesized = card.locator(".synthesis-presentation__body");
   await versions.getByRole("radio", { name: tt("reports.rawVersion") }).click();
-  await expect(card).toBeHidden();
-  await expect(page.getByRole("heading", { name: tt("reports.whatHappenedInThisPeriod") })).toBeVisible();
+  await expect(synthesized).toBeHidden();
+  await expect(page.getByRole("heading", { name: tt("reports.completedWork") })).toBeVisible();
+  // The version picked by hand stays picked across chapters.
+  await chapter(page, tt("labels.work")).click();
+  await chapter(page, tt("common.overview")).click();
+  await expect(versions.getByRole("radio", { name: tt("reports.rawVersion") })).toBeChecked();
   await versions.getByRole("radio", { name: tt("reports.agentVersion") }).click();
-  await expect(card).toBeVisible();
+  await expect(synthesized).toBeVisible();
 
   await card
     .locator("summary")

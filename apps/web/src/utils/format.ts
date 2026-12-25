@@ -129,6 +129,21 @@ export function formatDateRangeText(range: { from: string; to: string }): string
   return range.from === range.to ? format(range.from) : `${format(range.from || "…")} – ${format(range.to || "…")}`;
 }
 
+/** "12月21日至12月27日"; the year is written only when it is not this one. */
+export function formatPeriodRange(range: { from: string; to: string }, now = new Date()): string {
+  const day = (value: string) => {
+    const date = localDate(value);
+    return new Intl.DateTimeFormat(intlLocale(), {
+      ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+      month: "long",
+      day: "numeric",
+    }).format(date);
+  };
+  return range.from === range.to
+    ? day(range.from)
+    : t("reports.rangeText", { from: day(range.from), to: day(range.to) });
+}
+
 export function startOfMonth(value: Date): Date {
   return new Date(value.getFullYear(), value.getMonth(), 1);
 }
