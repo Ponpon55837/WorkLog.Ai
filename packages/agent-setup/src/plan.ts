@@ -227,22 +227,17 @@ function unitOf(id: AgentSetupComponentId): AgentSetupUnitId {
   return id.startsWith("codex") ? "codex" : "claude-code";
 }
 
-/**
- * folder(Agent) = a unit of it that the record holds is left alone ? the record's own field : this run's. A record
- * without the field must not be pointed at another folder while what it lists there was not touched.
- */
-function recordedFolders(
-  previous: SetupManifest,
-  units: readonly AgentSetupUnit[],
-  options: AgentSetupPlanOptions,
-): Pick<SetupManifest, "codexHomeDirectory" | "claudeConfigDirectory"> {
-  const held = (...ids: AgentSetupUnitId[]): boolean =>
-    units.some((unit) => ids.includes(unit.id) && unit.recorded && unit.conflicts.length > 0);
+/** A record that names no folder means the default one. Every release writes both, so only a hand edit leaves one out. */
+function readRecord(bytes: Buffer | null, homeDirectory: string): ReturnType<typeof parseManifest> {
+  const parsed = parseManifest(bytes);
+  if (!bytes) return parsed;
   return {
-    codexHomeDirectory: held("codexLegacySkill", "codex") ? previous.codexHomeDirectory : options.codexHomeDirectory,
-    claudeConfigDirectory: held("claudeSkill", "claude-code")
-      ? previous.claudeConfigDirectory
-      : options.claudeConfigDirectory,
+    ...parsed,
+    manifest: {
+      codexHomeDirectory: join(homeDirectory, ".codex"),
+      claudeConfigDirectory: join(homeDirectory, ".claude"),
+      ...parsed.manifest,
+    },
   };
 }
 
@@ -482,7 +477,7 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
   const manifestTarget = manifestPath(homeDirectory);
   const manifestFile = readRegularFile(manifestTarget);
   if (manifestFile.conflict) addConflict(plan, manifestFile.conflict(language));
-  const parsedManifest = parseManifest(manifestFile.bytes);
+  const parsedManifest = readRecord(manifestFile.bytes, homeDirectory);
   if (parsedManifest.conflict) addConflict(plan, parsedManifest.conflict(language));
   if (
     parsedManifest.manifest.components.length > 0 &&
@@ -596,7 +591,8 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
 
   const nextManifest: SetupManifest = {
     version: 2,
-    ...recordedFolders(parsedManifest.manifest, plan.units, options),
+    codexHomeDirectory: options.codexHomeDirectory,
+    claudeConfigDirectory: options.claudeConfigDirectory,
     components,
   };
   const manifestAfter = components.length ? Buffer.from(JSON.stringify(nextManifest, null, 2) + "\n", "utf8") : null;
@@ -737,7 +733,7 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
   const path = manifestPath(homeDirectory);
   const file = readRegularFile(path);
   if (file.conflict) addConflict(plan, file.conflict(language));
-  const parsed = parseManifest(file.bytes);
+  const parsed = readRecord(file.bytes, homeDirectory);
   if (parsed.conflict) addConflict(plan, parsed.conflict(language));
   options = normalizePlanOptions({
     ...options,
@@ -761,7 +757,8 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
         JSON.stringify(
           {
             version: 2,
-            ...recordedFolders(parsed.manifest, plan.units, options),
+            codexHomeDirectory: options.codexHomeDirectory,
+            claudeConfigDirectory: options.claudeConfigDirectory,
             components: remaining,
           },
           null,
