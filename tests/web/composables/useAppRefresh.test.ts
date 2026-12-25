@@ -2,10 +2,11 @@ import { useQueryCache } from "@pinia/colada";
 import { getActivePinia } from "pinia";
 import { nextTick } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { startAppRefreshEvents } from "../../../apps/web/src/composables/useAppRefresh.js";
+import { invalidateActiveQueries, startAppRefreshEvents } from "../../../apps/web/src/composables/useAppRefresh.js";
+import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
 import { updateApiConnection } from "../../../apps/web/src/composables/useApiConnection.js";
-import { createStoreHarness } from "../helpers/store-harness.js";
+import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 
 class EventSourceMock {
   public static instance: EventSourceMock | undefined;
@@ -77,5 +78,19 @@ describe("App refresh SSE events", () => {
 
     expect(invalidateQueries).toHaveBeenCalledOnce();
     expect(invalidateQueries).toHaveBeenCalledWith();
+  });
+});
+
+describe("App refresh button", () => {
+  it("rejects with the failure of a read it asked again, and resolves when every read answers", async () => {
+    let fail = false;
+    const harness = createStoreHarness(() => (fail ? jsonResponse({ error: "Fictional outage" }, 503) : []));
+    cleanup = harness.cleanup;
+    await useProjectsStore().loadProjects();
+
+    await expect(invalidateActiveQueries()).resolves.not.toThrow();
+
+    fail = true;
+    await expect(invalidateActiveQueries()).rejects.toThrow("Fictional outage");
   });
 });

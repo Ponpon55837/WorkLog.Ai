@@ -9,6 +9,7 @@ import { useApi } from "../composables/useApi";
 import { confirmAction } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
+import { placeAnswer } from "./cached-records";
 import { queryAnswer } from "./query-answer";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
@@ -128,16 +129,12 @@ export const useProjectsStore = defineStore("projects", () => {
     mutation: ({ projectId, change }: { projectId: string; change: ProjectGitSourceChange }) =>
       useApi().client.updateProjectGitSource(projectId, change),
     onSuccess: async (updated) => {
-      const key = queryKeys.projects.list;
-      const [reload] = await Promise.allSettled([queryCache.invalidateQueries({ key, exact: true })]);
-      // A reload that did not arrive leaves the old row, so the answer (which lacks list-only fields) is laid over it.
-      const list = queryCache.getQueryData<ProjectListRecord[]>(key);
-      if (reload.status === "rejected" && list) {
-        queryCache.setQueryData(
-          key,
-          list.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
-        );
-      }
+      const filters = { key: queryKeys.projects.list, exact: true };
+      // The answer lacks list-only fields, so it is laid over the row: a reload that fails must not leave the old one.
+      placeAnswer<ProjectListRecord[]>(queryCache, filters, (list) =>
+        list.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
+      );
+      await queryCache.invalidateQueries(filters);
     },
   });
   const deleteProjectMutation = useMutation({
