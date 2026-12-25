@@ -25,7 +25,7 @@ To update later, open the App’s **Settings** tab and select **Check for update
 ## Save your first Session in three steps
 
 1. **Choose a project.** Open the App and choose **Start with the defaults**, or **Keep using this data** if it finds an existing database. The Dashboard opens when setup finishes. Later, you can open it from the system tray with **Open Dashboard**. Under **Projects → Add project**, choose your folder and set it to **Tracked**. Only you can enable recording for a project.
-2. **Connect an Agent.** On the desktop App’s **Agent** tab, choose Codex or Claude Code. Select **Preview changes**, review the files, then select **Apply changes** and **Test the connection**. Open a new Agent conversation in the tracked project.
+2. **Connect an Agent.** On the desktop App’s **Agent** tab, choose Codex or Claude Code. Select **Preview changes**, review the files, then select **Apply changes**, open the three dots at the top right and choose **Test the connection**. Open a new Agent conversation in the tracked project.
 3. **Save and check the result.** After completing a task, ask “Please save this work in WorkLog.Ai, including what we tested and what’s still open.” In the Dashboard, open **Work history** and select the new Session.
 
 **What you should see.** The Session lists the outcome, the decisions, what was verified and what is still open. On the **Agent** tab, the card changes to **Connected** once the Agent has used a Work Intelligence tool.
@@ -177,10 +177,12 @@ Refresh the status, then find Codex and Claude Code under **Agent connections**.
 
 ### In the App window
 
+The tabs are on the left side of the window. Each page keeps its main buttons in the toolbar at the top, and the less frequent actions under the three dots at the right of it.
+
 | Tab | What you do there |
 | --- | --- |
 | **Status** | Check that the service and database are running. |
-| **Agent** | Connect Codex or Claude Code. **Undo the last change** puts the Agent’s files back. |
+| **Agent** | Connect Codex or Claude Code. **Undo the last change**, under the three dots, puts the Agent’s files back. |
 | **Settings** | Language, port, **Start at login**, **Check for updates** and **Change the backup location…**. |
 | **Data** | **Restore from backup**, **Maintain the database…** and **Check integrity**. |
 | **Diagnostics** | Preview the report, then **Export diagnostics…**. Personal paths, auth codes and e-mail addresses are masked. The App does not upload the file. |
