@@ -757,7 +757,15 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 1 筆現行項目含私密區塊，這次沒有處理。要一起整理，請把 sessions.work_summary_json 加進 --field。
 1 筆現行未結事項（或決策）跟著摘要一起更新。
 1 筆含未成對的私密標籤，無法判定範圍，沒有處理。
-整理前備份：before.sqlite。舊備份與舊匯出仍可能保留原始文字，請在備份管理中檢視。
+整理前備份：before.sqlite。這份備份與更早的備份、匯出檔仍可能保留原始文字；確認不需要後請自行刪除。
+## cli redact --apply -> 0
+整理完成：涉及 0 筆 Session；各類型遮蔽數量：0。
+資料庫檔案已重寫，遮蔽掉的內容已從資料庫檔案中清除（備份與匯出檔除外）。
+整理前備份：before.sqlite。這份備份與更早的備份、匯出檔仍可能保留原始文字；確認不需要後請自行刪除。
+## cli redact --apply -> 0
+整理完成：涉及 0 筆 Session；各類型遮蔽數量：0。
+資料列已遮蔽。檔案整理沒有完成，先前刪改留下的空間可能仍有舊內容；請騰出約資料庫大小兩倍的磁碟空間後執行 pnpm db:maintain。
+整理前備份：before.sqlite。這份備份與更早的備份、匯出檔仍可能保留原始文字；確認不需要後請自行刪除。
 ## cli backup extra -> 1
 [stderr] 錯誤：pnpm db:backup 不接受參數：extra
 

@@ -160,6 +160,8 @@ export async function cliTranscript(language: DisplayLanguage): Promise<string> 
   };
   await run(["redact", "--private-blocks", "--field=sessions.work_summary_json"], redacted(full));
   await run(["redact", "--private-blocks", "--all", "--apply"], redacted({ ...full, backupFileName: "before.sqlite" }));
+  await run(["redact", "--apply"], redacted({ ...empty, backupFileName: "before.sqlite", fileRewritten: true }));
+  await run(["redact", "--apply"], redacted({ ...empty, backupFileName: "before.sqlite", fileRewritten: false }));
 
   await run(["backup", "extra"]);
   await run(["backups"]);

@@ -3,8 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { maintainDatabase } from "../../packages/storage/src/database-maintenance.js";
+import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "../helpers/build-projections.js";
 
@@ -127,12 +128,74 @@ describe("deleted content and the database file", () => {
     expect(occurrences(databasePath, endOf(marker))).toBe(0);
   });
 
+  /** A stored secret: in a row, and in space freed without zeroing. */
+  function withStoredSecret() {
+    const made = fixture();
+    const secret = `ghp_${word()}`;
+    const sessionId = made.finalize(made.project("secret").root, word());
+    buildProjections(made.store);
+    made.close();
+    const earlier = new DatabaseSync(made.databasePath);
+    earlier.prepare("UPDATE sessions SET summary = ? WHERE id = ?").run(`Note ${secret}`, sessionId);
+    earlier.exec("CREATE TABLE scratch (text TEXT)");
+    const insert = earlier.prepare("INSERT INTO scratch (text) VALUES (?)");
+    for (let i = 0; i < 200; i += 1) insert.run(`${secret} `.repeat(20));
+    earlier.exec("DROP TABLE scratch");
+    earlier.close();
+    expect(occurrences(made.databasePath, secret)).toBeGreaterThan(1);
+    expect(occurrences(made.databasePath, endOf(secret))).toBeGreaterThan(1);
+    return { ...made, secret };
+  }
+
+  it("holds nothing of a secret once it is redacted", () => {
+    const { databasePath, backup, secret } = withStoredSecret();
+    // A preview writes nothing.
+    const before = readFileSync(databasePath);
+    expect(redactDatabase({ databasePath })).not.toHaveProperty("fileRewritten");
+    expect(readFileSync(databasePath).equals(before)).toBe(true);
+    const result = redactDatabase({ databasePath, apply: true, backup });
+    expect(result).toMatchObject({ redactions: { total: 1 }, fileRewritten: true });
+    expect(occurrences(databasePath, secret)).toBe(0);
+    expect(occurrences(databasePath, endOf(secret))).toBe(0);
+  });
+
+  it("answers that the file was not rewritten, with the rows masked, when the rewrite fails", () => {
+    const { databasePath, backup, secret } = withStoredSecret();
+    const exec = DatabaseSync.prototype.exec;
+    const spy = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql) {
+      if (sql === "VACUUM") throw new Error("database or disk is full");
+      return exec.call(this, sql);
+    });
+    try {
+      expect(redactDatabase({ databasePath, apply: true, backup })).toMatchObject({
+        mode: "applied",
+        redactions: { total: 1 },
+        fileRewritten: false,
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    const after = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      expect(after.prepare("SELECT summary FROM sessions").get()?.["summary"]).not.toContain(secret);
+    } finally {
+      after.close();
+    }
+    // What the failure left is what the next run, with nothing to mask, is for.
+    expect(occurrences(databasePath, secret)).toBeGreaterThan(0);
+    expect(redactDatabase({ databasePath, apply: true, backup })).toMatchObject({
+      redactions: { total: 0 },
+      fileRewritten: true,
+    });
+    expect(occurrences(databasePath, secret)).toBe(0);
+  });
+
   it("holds nothing of what an earlier connection removed once the database is maintained", () => {
     // Large enough that the index built again does not fill every page the old one leaves free.
     const made = withMarkedSession(1_000);
     const { databasePath, backup, marker, sessionId } = made;
     made.close();
-    // A connection that frees without zeroing, as earlier versions did.
+    // A connection that frees without zeroing.
     const earlier = new DatabaseSync(databasePath);
     earlier.prepare("DELETE FROM sessions WHERE id = ?").run(sessionId);
     earlier.close();
