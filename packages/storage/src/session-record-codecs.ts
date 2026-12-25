@@ -358,6 +358,26 @@ export function mergeChangedFileChanges(
   return [...byPath.values()];
 }
 
+/** A list sent without statuses or sources keeps what was stored for the files still listed, and nothing else. */
+function keepChangesForFiles(changes: ChangedFileChange[], files: string[]): ChangedFileChange[] {
+  const listed = new Set(files.map(changedFileIdentity));
+  return changes.filter((change) => listed.has(changedFileIdentity(change.path)));
+}
+
+export function withStoredProvenance(
+  changedFiles: { files: string[]; provenance: ChangedFileProvenance[] },
+  stored: ChangedFileProvenance[],
+): { files: string[]; provenance: ChangedFileProvenance[] } {
+  const byIdentity = new Map(stored.map((entry) => [changedFileIdentity(entry.path), entry]));
+  return {
+    files: changedFiles.files,
+    provenance: changedFiles.provenance.map((entry) => ({
+      ...(byIdentity.get(changedFileIdentity(entry.path)) ?? entry),
+      path: entry.path,
+    })),
+  };
+}
+
 export function normalizeChangedFiles(
   projectRoot: string,
   changedFiles: string[] | undefined,
@@ -457,6 +477,36 @@ export function excludeBaselineChangedFileChanges(
     }
     return [change];
   });
+}
+
+/**
+ * What a new list sent without statuses keeps of the stored ones: those of the files still listed that this write does
+ * not settle itself, and the old paths of the renames kept. A rename whose old path this write settles, or excludes as
+ * changed before the work, leaves only an added file. Stored sources are the caller's to lay over the result.
+ */
+export function carryStoredChanges(
+  projectRoot: string,
+  listed: { files: string[]; provenance: ChangedFileProvenance[] },
+  stored: ChangedFileChange[],
+  settled: { covered?: Set<string>; excluded?: Set<string> } = {},
+  pathResolver = createProjectPathResolver(projectRoot),
+): { changedFiles: { files: string[]; provenance: ChangedFileProvenance[] }; changes: ChangedFileChange[] } {
+  const covered = settled.covered ?? new Set<string>();
+  const excluded = settled.excluded ?? new Set<string>();
+  const changes = excludeBaselineChangedFileChanges(
+    keepChangesForFiles(stored, listed.files).filter((change) => !covered.has(changedFileIdentity(change.path))),
+    excluded,
+    { renameSources: new Set([...excluded, ...covered]) },
+  );
+  return {
+    changedFiles: normalizeChangedFiles(
+      projectRoot,
+      [...listed.files, ...changedFilePathsFromChanges(changes)],
+      listed.provenance,
+      pathResolver,
+    ),
+    changes,
+  };
 }
 
 export function mergeChangedFiles(

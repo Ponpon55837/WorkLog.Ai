@@ -53,6 +53,8 @@ import {
   mergeChangedFileChanges,
   normalizeChangedFiles,
   mergeChangedFiles,
+  carryStoredChanges,
+  withStoredProvenance,
   normalizeVerification,
   parseJson,
   parseWorkSummarySections,
@@ -69,7 +71,6 @@ import {
   toVoidAudit,
   toVerificationUpdate,
   toKnowledge,
-  changedFileIdentity,
   getChangedFileChangesFollowUp,
 } from "./session-record-codecs.js";
 import type {
@@ -160,11 +161,6 @@ import { refusal } from "./policy-helper.js";
 function heldPrefix(input: UpdateSessionMetadataInput, commitSha: string | null): CommitOid | undefined {
   const held = commitSha === null ? undefined : toCommitOid(commitSha);
   return input.git?.commitSha !== undefined && held?.startsWith(input.git.commitSha.toLowerCase()) ? held : undefined;
-}
-
-function keepChangesForFiles(changes: ChangedFileChange[], files: string[]): ChangedFileChange[] {
-  const listed = new Set(files.map(changedFileIdentity));
-  return changes.filter((change) => listed.has(changedFileIdentity(change.path)));
 }
 
 /**
@@ -707,18 +703,28 @@ export class SessionRecordService {
         .get(input.sessionId) as SessionRow | undefined;
       if (!held) return { answer: { outcome: "not_found" as const, sessionId: input.sessionId } };
       const current = toSession(held);
-      const normalizedChangedFiles = leavesChangedFiles
+      const listedChangedFiles = leavesChangedFiles
         ? { files: current.changedFiles, provenance: current.changedFilesProvenance }
         : changedFilesMode === "merge"
           ? mergeChangedFiles(root, current, incomingChangedFiles, sanitizedProvenance.value, pathResolver)
           : normalizeChangedFiles(root, incomingChangedFiles, sanitizedProvenance.value, pathResolver);
+      const replaces = !leavesChangedFiles && changedFilesMode !== "merge";
+      // A replacing list without statuses keeps the stored ones, as a completion does.
+      const carried =
+        replaces && input.changedFileChanges === undefined
+          ? carryStoredChanges(root, listedChangedFiles, current.changedFileChanges, {}, pathResolver)
+          : undefined;
+      const normalizedChangedFiles = replaces
+        ? withStoredProvenance(
+            carried?.changedFiles ?? listedChangedFiles,
+            input.changedFilesProvenance === undefined ? current.changedFilesProvenance : [],
+          )
+        : listedChangedFiles;
       const changedFileChanges = leavesChangedFiles
         ? current.changedFileChanges
         : changedFilesMode === "merge"
           ? mergeChangedFileChanges(root, current, incomingChangedFileChanges, pathResolver)
-          : input.changedFileChanges === undefined
-            ? keepChangesForFiles(current.changedFileChanges, normalizedChangedFiles.files)
-            : incomingChangedFileChanges;
+          : (carried?.changes ?? incomingChangedFileChanges);
       const updatedAt = nowIso();
       let nextCompletedAt = current.completedAt;
       const requestedCompletedAt = input.completedAtNow ? updatedAt : input.completedAt;

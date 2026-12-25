@@ -102,6 +102,24 @@ function dirtyBaseline(root: string): void {
 }
 
 describe("baseline paths re-edited during the work", () => {
+  it("stores a rename from a re-edited baseline path as an added file", async () => {
+    const { root, start, complete } = setup();
+    dirtyBaseline(root);
+    const startInput = await start(["src/a.ts"]);
+    write(root, "src/a.ts", "export const a = 2;\n");
+
+    const result = await complete(startInput, {
+      changedFiles: ["src/a.ts", "src/new.ts"],
+      changedFileChanges: [{ path: "src/new.ts", status: "renamed", previousPath: "src/a.ts" }],
+      baselineReEditedFiles: ["src/a.ts"],
+    });
+
+    expect(result.session.changedFileChanges).toEqual([
+      { path: "src/new.ts", status: "added" },
+      { path: "src/a.ts", status: "modified" },
+    ]);
+  });
+
   it("keeps A with evidence, never B, and C as before", async () => {
     const { root, start, complete, events, store } = setup();
     dirtyBaseline(root);
