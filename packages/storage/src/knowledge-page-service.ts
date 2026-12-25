@@ -115,7 +115,7 @@ import { writeFor } from "./observation-stamp.js";
 function focusedContext(
   page: KnowledgePageRecord,
   query: KnowledgePageContextQuery,
-  reviewToken: string,
+  tokenFor: (hidden: bigint) => string,
 ): KnowledgePageFocusedContext {
   const wanted = new Set((query.headings ?? []).map(knowledgePageHeadingKey));
   const terms = [...new Set(parseQueryWords(query.query ?? "").flatMap((word) => word.terms))];
@@ -128,6 +128,8 @@ function focusedContext(
   const threshold = Math.max(1, Math.ceil(Math.max(0, ...scores) / 2));
   const sections: KnowledgePageFocusedContext["sections"] = [];
   const otherSections: KnowledgePageFocusedContext["otherSections"] = [];
+  // `H`: the sections this read does not show while a source they cite needs a check.
+  let hidden = 0n;
   page.sections.forEach((section, index) => {
     if (wanted.has(knowledgePageHeadingKey(section.heading)) || scores[index]! >= threshold) {
       sections.push({
@@ -137,7 +139,13 @@ function focusedContext(
         ...(reviewHeadings.has(section.heading) ? { needsReview: true as const } : {}),
       });
     } else {
-      otherSections.push({ heading: section.heading, chars: section.content.length });
+      const flagged = reviewHeadings.has(section.heading);
+      if (flagged) hidden |= 1n << BigInt(index);
+      otherSections.push({
+        heading: section.heading,
+        chars: section.content.length,
+        ...(flagged ? { needsReview: true as const } : {}),
+      });
     }
   });
   return {
@@ -147,7 +155,7 @@ function focusedContext(
     page: pageSummary(page),
     sections,
     otherSections,
-    reviewToken,
+    reviewToken: tokenFor(hidden),
     sessionsOmitted: true,
     readFullWith: "work_get_knowledge_page_context without query and headings (also returns the Sessions)",
   };
@@ -544,19 +552,24 @@ interface ReviewTokenContent {
    * a source changed after the read began is named, however late the save.
    */
   readRevision: number;
+  /**
+   * `H`, one bit per section of the page at `version`: its content was not shown while a source it cites needed a
+   * check, so a write from this token cannot count that source as read. Absent when there is none.
+   */
+  hidden?: bigint;
   window?: ShownWindow;
 }
 
 /** What one read vouches for, before the page's own identity is added to make its token. */
 type ReviewTokenRead = Pick<
   ReviewTokenContent,
-  "through" | "given" | "readStart" | "revision" | "readAt" | "readRevision" | "window" | "unreturned"
+  "through" | "given" | "readStart" | "revision" | "readAt" | "readRevision" | "window" | "unreturned" | "hidden"
 > & { basis?: string };
 
 /** A token that still speaks for its page, with the Session ids in it resolved. */
 type CheckedReviewToken = Pick<
   ReviewTokenContent,
-  "through" | "given" | "readStart" | "revision" | "readAt" | "readRevision" | "basis" | "unreturned"
+  "through" | "given" | "readStart" | "revision" | "readAt" | "readRevision" | "basis" | "unreturned" | "hidden"
 >;
 
 /** What a token-backed write did to the progress (`advance`). */
@@ -650,6 +663,7 @@ function encodeReviewToken(content: ReviewTokenContent): string {
     ...(content.revision !== undefined ? { rv: content.revision } : {}),
     t: content.readAt,
     sr: content.readRevision,
+    ...(content.hidden ? { hs: content.hidden.toString(16) } : {}),
     // A window is only a way to shorten a later read, so one that starts at an over-long id is left out.
     ...(window && tokenRef(window.fromId) === window.fromId
       ? { fi: window.fromId, n: window.count, m: window.mask, d: window.digest }
@@ -685,7 +699,7 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
     return undefined;
   }
   if (typeof payload !== "object" || payload === null) return undefined;
-  const { p, v, vi, qd, bd, bk, at, id, g, rs, rv, t, sr, fi, n, m, d } = payload as Record<string, unknown>;
+  const { p, v, vi, qd, bd, bk, at, id, g, rs, rv, t, sr, hs, fi, n, m, d } = payload as Record<string, unknown>;
   const boundedText = (value: unknown): value is string =>
     typeof value === "string" && value.length <= REVIEW_TOKEN_FIELD_LIMIT;
   if (!boundedText(p) || p.length === 0 || !boundedText(at)) return undefined;
@@ -695,6 +709,7 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
   if (rv !== undefined && (typeof rv !== "number" || !Number.isSafeInteger(rv) || rv < 0)) return undefined;
   // A token without the revision its read started at cannot say what it saw: the Agent reads again.
   if (typeof sr !== "number" || !Number.isSafeInteger(sr) || sr < 0) return undefined;
+  if (hs !== undefined && (!boundedText(hs) || !/^[0-9a-f]+$/.test(hs))) return undefined;
   // A token's times are read like stored times: any spelling (an offset, no fraction) of an instant is that instant.
   // `''` is the start; a text that is no stored instant is no token, and a token without a read time (1.7's `kpr1.`)
   // is no token either: the Agent reads again (#697).
@@ -742,6 +757,7 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
     ...(rv !== undefined ? { revision: rv } : {}),
     readAt: readAt.value,
     readRevision: sr,
+    ...(hs !== undefined ? { hidden: BigInt(`0x${hs as string}`) } : {}),
     ...(window ? { window } : {}),
   };
 }
@@ -870,6 +886,57 @@ function carriedSections(
         : { k: revision, stale: [] },
     ),
   };
+}
+
+/** The heading keys of the sections `mask` names. */
+function maskedHeadings(sections: readonly { heading: string }[], mask: bigint | undefined): Set<string> {
+  return new Set(
+    sections.flatMap(({ heading }, index) =>
+      mask && mask & (1n << BigInt(index)) ? [knowledgePageHeadingKey(heading)] : [],
+    ),
+  );
+}
+
+/** The mask of the sections whose heading key is in `keys`. */
+function headingMask(sections: readonly { heading: string }[], keys: ReadonlySet<string>): bigint {
+  return sections.reduce(
+    (mask, { heading }, index) => (keys.has(knowledgePageHeadingKey(heading)) ? mask | (1n << BigInt(index)) : mask),
+    0n,
+  );
+}
+
+/**
+ * The `P` of each section a write sets from a read (#659), source by source: a read counts only what it showed. `π`
+ * is the section's predecessor, the one of its heading (once in the stored page and once in `sections`, as
+ * `carriedSections`), and `H` the sections the read did not show while they needed a check:
+ *
+ *   s ∈ P′(σ) ⟺ π cites s ? π ∈ H ∧ needsCheck(π, s)
+ *                          : ∃τ ∈ H citing s : needsCheck(τ, s)
+ *
+ * The second line also holds for a section the read showed: what it newly cites may have moved there from one it did
+ * not. `unread` holds, by heading key, the sources that need a check in each section of H, so with `H = ∅` every `P′`
+ * is empty. One pass over the two section lists.
+ */
+function readStale(
+  stored: readonly { heading: string; sourceSessionIds: readonly string[] }[],
+  sections: readonly KnowledgePageSection[],
+  unread: ReadonlyMap<string, ReadonlySet<string>>,
+): string[][] {
+  const before = countHeadings(stored);
+  const after = countHeadings(sections);
+  const elsewhere = new Set([...unread.values()].flatMap((ids) => [...ids]));
+  return sections.map((section) => {
+    const key = knowledgePageHeadingKey(section.heading);
+    const previous =
+      before.get(key) === 1 && after.get(key) === 1
+        ? stored.find((one) => knowledgePageHeadingKey(one.heading) === key)
+        : undefined;
+    const carried = new Set(previous?.sourceSessionIds);
+    const own = previous ? unread.get(key) : undefined;
+    return [...new Set(section.sourceSessionIds)].filter((id) =>
+      carried.has(id) ? own?.has(id) === true : elsewhere.has(id),
+    );
+  });
 }
 
 function markedSections(row: PageRow): MarkedSection[] {
@@ -1550,9 +1617,7 @@ export class KnowledgePageService {
     if (query.query !== undefined || query.headings !== undefined) {
       const through = this.reviewedPoint(row);
       return {
-        ...focusedContext(
-          page,
-          query,
+        ...focusedContext(page, query, (hidden) =>
           this.issueReviewToken(
             row,
             {
@@ -1561,6 +1626,7 @@ export class KnowledgePageService {
               readAt: read.at,
               readRevision: read.revision,
               basis: read.basis,
+              hidden,
             },
             read.versionId,
           ),
@@ -2365,7 +2431,10 @@ export class KnowledgePageService {
         now,
         read.readStart,
       );
-      const written: SectionMark = { k: Math.min(token.readRevision, currentDataRevision(this.db)), stale: [] };
+      const k = Math.min(token.readRevision, currentDataRevision(this.db));
+      const stored = parseStoredSections(current.sections_json);
+      const unread = this.unreadSources(current, maskedHeadings(stored, read.hidden));
+      const stale = readStale(stored, merged.sections, unread);
       this.db
         .prepare(
           `UPDATE knowledge_pages
@@ -2384,7 +2453,9 @@ export class KnowledgePageService {
           version,
           now,
           now,
-          JSON.stringify(merged.sections.map((section: MarkedSection) => section.mark ?? written)),
+          JSON.stringify(
+            merged.sections.map((section: MarkedSection, index) => section.mark ?? { k, stale: stale[index]! }),
+          ),
           current.id,
         );
       let progress: ProgressResult = "advanced";
@@ -2411,7 +2482,14 @@ export class KnowledgePageService {
       return {
         changes: merged.changes,
         redactions: redacted.redactions,
-        reviewToken: this.receiptToken(current, read, progress === "advanced"),
+        reviewToken: this.receiptToken(
+          current,
+          read,
+          progress === "advanced",
+          merged.sections.flatMap((section: MarkedSection, index) =>
+            section.mark ? [] : [{ heading: section.heading, unread: stale[index]!.length > 0 }],
+          ),
+        ),
         readStart: read.readStart,
         // Without a cursor only a read that no longer describes the page is worth saying.
         held: checked || progress === "stale" ? heldBy(progress) : undefined,
@@ -2446,14 +2524,26 @@ export class KnowledgePageService {
    * The same read's claims over the content a section update stored, so the Agent's own update does not cost it another
    * read. Call it in that write transaction, or it could vouch for content another process wrote since.
    */
-  private receiptToken(before: PageRow, read: CheckedReviewToken, advanced: boolean): string {
+  private receiptToken(
+    before: PageRow,
+    read: CheckedReviewToken,
+    advanced: boolean,
+    written: ReadonlyArray<{ heading: string; unread: boolean }> = [],
+  ): string {
     // A token that did not move the progress keeps what it failed on, so reissuing it clears no condition.
-    const { basis, unreturned, ...claims } = read;
+    const { basis, unreturned, hidden: unshown, ...claims } = read;
     const page = this.findPageById(before.id)!;
     const kept = advanced
       ? { ...claims, ...(this.passesUnlisted(page, before, claims.revision) ? NOTHING_LISTED : {}) }
       : { ...claims, ...heldConditions(basis, unreturned) };
-    return this.issueReviewToken(page, kept, this.currentVersionId(page));
+    // H′ = what this write set with a P′ ∪ what it did not write of H: rewriting over unread sources is not reading them.
+    const next = maskedHeadings(parseStoredSections(before.sections_json), unshown);
+    for (const { heading, unread } of written) {
+      if (unread) next.add(knowledgePageHeadingKey(heading));
+      else next.delete(knowledgePageHeadingKey(heading));
+    }
+    const hidden = headingMask(parseStoredSections(page.sections_json), next);
+    return this.issueReviewToken(page, { ...kept, hidden }, this.currentVersionId(page));
   }
 
   /**
@@ -2476,6 +2566,31 @@ export class KnowledgePageService {
     return (this.recordFor(row).reviewSections ?? []).some((section) =>
       keys.has(knowledgePageHeadingKey(section.heading)),
     );
+  }
+
+  /**
+   * The sources that need a check in the sections of `row` whose heading key is in `keys`, by that key; the missing
+   * ones are named without a mark, so they are left out.
+   */
+  private unreadSources(row: PageRow, keys: ReadonlySet<string>): Map<string, Set<string>> {
+    const unread = new Map<string, Set<string>>();
+    if (keys.size === 0) return unread;
+    for (const { heading, sources } of this.recordFor(row).reviewSections ?? []) {
+      const key = knowledgePageHeadingKey(heading);
+      if (!keys.has(key)) continue;
+      const ids = unread.get(key) ?? new Set<string>();
+      for (const { sourceSessionId, reasons } of sources)
+        if (!reasons.includes("source_missing")) ids.add(sourceSessionId);
+      unread.set(key, ids);
+    }
+    return unread;
+  }
+
+  /** Those of `keys` that name a section of `row` with a source that needs a check, as a mask over its sections. */
+  private flaggedMask(row: PageRow, keys: ReadonlySet<string>): bigint {
+    if (keys.size === 0) return 0n;
+    const flagged = (this.recordFor(row).reviewSections ?? []).map(({ heading }) => knowledgePageHeadingKey(heading));
+    return headingMask(parseStoredSections(row.sections_json), new Set(flagged.filter((key) => keys.has(key))));
   }
 
   private replayChecked(pageId: string, throughSessionId: string, token: ReviewTokenContent | undefined): boolean {
@@ -2826,26 +2941,37 @@ export class KnowledgePageService {
       // The conflict passed nothing, so the retry is held to what the old token was held to.
       ...heldConditions(stale.basis, stale.unreturned && this.resolvedUnreturned(current.project_id, stale.unreturned)),
     };
-    const reviewToken = this.issueReviewToken(current, read, this.currentVersionId(current), stale.questionDigest);
-    const changedHeadings =
-      stale.version < current.version ? this.headingsChangedSince(current, stale.version) : undefined;
+    const earlier = stale.version < current.version ? this.sectionsAtVersion(current.id, stale.version) : undefined;
+    const now = parseStoredSections(current.sections_json).map(publicSection);
+    const changedHeadings = earlier && changedSectionHeadings(earlier, now);
+    // The retry shows nothing new: what the read did not show and what was changed since are unshown. Without the
+    // version it read, every section is.
+    const unshown = new Set(
+      (earlier
+        ? [...maskedHeadings(earlier, stale.hidden), ...changedHeadings!]
+        : now.map(({ heading }) => heading)
+      ).map(knowledgePageHeadingKey),
+    );
+    const reviewToken = this.issueReviewToken(
+      current,
+      { ...read, hidden: this.flaggedMask(current, unshown) },
+      this.currentVersionId(current),
+      stale.questionDigest,
+    );
     return { reviewToken, ...(changedHeadings ? { changedHeadings } : {}) };
   }
 
-  private headingsChangedSince(current: PageRow, version: number): string[] | undefined {
-    const earlier =
+  /** The sections of a stored version of the page, or undefined when that version is not here. */
+  private sectionsAtVersion(pageId: string, version: number): KnowledgePageSection[] | undefined {
+    const json =
       version === 0
         ? "[]"
         : (
             this.db
               .prepare("SELECT sections_json FROM knowledge_page_versions WHERE page_id = ? AND version = ?")
-              .get(current.id, version) as { sections_json: string } | undefined
+              .get(pageId, version) as { sections_json: string } | undefined
           )?.sections_json;
-    if (earlier === undefined) return undefined;
-    return changedSectionHeadings(
-      parseJson<KnowledgePageSection[]>(earlier, []),
-      parseStoredSections(current.sections_json).map(publicSection),
-    );
+    return json === undefined ? undefined : parseJson<KnowledgePageSection[]>(json, []);
   }
 
   private insertVersion(
@@ -2957,11 +3083,21 @@ export class KnowledgePageService {
           baselines: sections.map(() => baseline),
           marks: sections.map((): SectionMark => ({ k, stale: [] })),
         });
+        const fromRead = (claimed: CheckedReviewToken) => {
+          const stored = parseStoredSections(current.sections_json);
+          const unread = this.unreadSources(current, maskedHeadings(stored, claimed.hidden));
+          const stale = readStale(stored, redactedSections.value, unread);
+          const { baselines, marks } = whole(
+            readBaseline(claimed.readAt, now),
+            Math.min(claimed.readRevision, revision),
+          );
+          return { baselines, marks: marks.map(({ k }, index): SectionMark => ({ k, stale: stale[index]! })) };
+        };
         const { baselines, marks } =
           author === "web"
             ? whole(now, revision)
             : read
-              ? whole(readBaseline(read.readAt, now), Math.min(read.readRevision, revision))
+              ? fromRead(read)
               : carriedSections(current, redactedSections.value, revision);
         this.db
           .prepare(
@@ -3365,6 +3501,7 @@ export class KnowledgePageService {
       ...(token.revision !== undefined ? { revision: token.revision } : {}),
       readAt: token.readAt,
       readRevision: token.readRevision,
+      ...(token.hidden ? { hidden: token.hidden } : {}),
     };
   }
 

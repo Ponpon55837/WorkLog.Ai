@@ -3571,7 +3571,8 @@ export interface KnowledgePageFocusedContext {
   };
   sections: Array<KnowledgePageSection & { needsReview?: true }>;
   reviewToken: string;
-  otherSections: Array<{ heading: string; chars: number }>;
+  /** `needsReview`: a source this section cites needs a check, and this read does not show the section. */
+  otherSections: Array<{ heading: string; chars: number; needsReview?: true }>;
   sessionsOmitted: true;
   readFullWith: string;
   size?: KnowledgePageSize;

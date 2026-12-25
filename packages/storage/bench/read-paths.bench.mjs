@@ -474,12 +474,16 @@ function seedKnowledgePages(targetStore, project) {
     for (const { id } of database.prepare("SELECT id FROM knowledge_pages WHERE project_id = ?").all(project.id)) {
       sectionsCheckedAtSave(databasePath, String(id));
     }
-    database
-      .prepare("UPDATE knowledge_pages SET sourced_through = ? WHERE project_id = ?")
-      .run("2025-09-01T00:00:00.000Z", project.id);
   } finally {
     database.close();
   }
+  // Every section cites this Session, so correcting it after the saves leaves every section to check.
+  const corrected = targetStore.updateSessionSummary({
+    sessionId: source.id,
+    idempotencyKey: "bench-page-source-correction",
+    summary: "Synthetic correction of a cited source.",
+  });
+  if (corrected.outcome !== "summary_updated") throw new Error(`Could not correct the source: ${corrected.outcome}`);
 }
 
 /**

@@ -288,6 +288,137 @@ describe("a section's sources are checked by the order of this database's writes
   });
 });
 
+describe("a read counts only the sections it showed", () => {
+  const SLUG_AT = (projectRoot: string) => ({ projectRoot, slug: SLUG });
+
+  function focused(here: ReturnType<typeof written>, headings: string[]) {
+    here.tick();
+    const result = here.store.getKnowledgePageContext({ ...SLUG_AT(here.projectRoot), headings });
+    if (result.outcome !== "knowledge_page_context" || !("focused" in result)) throw new Error("Expected a read.");
+    return result;
+  }
+
+  /** Hive B needs a check, and the read shows Hive A alone. */
+  function hiddenB() {
+    const here = written();
+    here.correct(here.second);
+    const read = focused(here, ["Hive A"]);
+    expect(read.sections.map((section) => section.heading)).toEqual(["Hive A"]);
+    return { ...here, token: read.reviewToken, read: here.read, focusedRead: read };
+  }
+
+  it("says which section it left out needs a check, and adds no field to the others", () => {
+    const { focusedRead } = hiddenB();
+    expect(focusedRead.otherSections).toEqual([{ heading: "Hive B", chars: expect.any(Number), needsReview: true }]);
+    const here = written();
+    expect(focused(here, ["Hive A"]).otherSections[0]).not.toHaveProperty("needsReview");
+  });
+
+  it.each([false, true])("keeps the check of a section it left out, through a save from it (upsert %s)", (upsert) => {
+    const { token, save, flagged, read, first, second } = hiddenB();
+    const next = sections(first, second, "rewritten");
+    save(upsert ? [next[1]!] : next, token, upsert);
+    expect(flagged()).toEqual({ "Hive B": [second] });
+    // A read that shows the section, saved again, checks it.
+    save(upsert ? [next[1]!] : next, read().reviewToken, upsert);
+    expect(flagged()).toEqual({});
+  });
+
+  it("keeps it through the receipt of a save from that read, also for a section the save added", () => {
+    const { token, save, flagged, first, second } = hiddenB();
+    const added = { heading: "Hive C", content: "Smoke first.", sourceSessionIds: [second] };
+    const receipt = save([added], token, true).reviewToken!;
+    expect(flagged()).toEqual({ "Hive B": [second], "Hive C": [second] });
+    const again = save([{ ...added, content: "Smoke twice." }], receipt, true).reviewToken!;
+    expect(flagged()).toEqual({ "Hive B": [second], "Hive C": [second] });
+    save([sections(first, second, "from the receipt")[1]!], again, true);
+    expect(flagged()).toEqual({ "Hive B": [second], "Hive C": [second] });
+  });
+
+  /** A save from `token`, refused for another write since its read; answers the retry's token. */
+  function refused(here: ReturnType<typeof written>, token: string, section: KnowledgePageSection): string {
+    here.tick();
+    const result = here.store.saveKnowledgePage({
+      ...SLUG_AT(here.projectRoot),
+      idempotencyKey: "refused",
+      upsertSections: [section],
+      reviewToken: token,
+    });
+    if (result.outcome !== "version_conflict") throw new Error(`Expected a conflict, got ${result.outcome}.`);
+    return result.reviewToken!;
+  }
+
+  it("keeps it through the retry of a refused save", () => {
+    const here = hiddenB();
+    const next = sections(here.first, here.second, "mine");
+    here.save([sections(here.first, here.second, "theirs")[0]!], here.read().reviewToken, true);
+    const retry = refused(here, here.token, next[1]!);
+    here.save([next[1]!], retry, true);
+    expect(here.flagged()).toEqual({ "Hive B": [here.second] });
+  });
+
+  it("counts a section another write changed since the read as not shown by the retry", () => {
+    const here = written();
+    const token = here.read().reviewToken;
+    here.save([sections(here.first, here.second, "theirs")[1]!], here.read().reviewToken, true);
+    here.correct(here.second);
+    const next = sections(here.first, here.second, "mine");
+    const retry = refused(here, token, next[1]!);
+    here.save([next[1]!], retry, true);
+    expect(here.flagged()).toEqual({ "Hive B": [here.second] });
+  });
+
+  it("keeps it when a save from that read renames and reorders the sections", () => {
+    const { token, save, flagged, first, second } = hiddenB();
+    const [a, b] = sections(first, second, "renamed");
+    save([{ ...b!, heading: "Hive Z" }, a!], token);
+    expect(flagged()).toEqual({ "Hive Z": [second] });
+  });
+
+  it("leaves a section rewritten over an unshown one its own unread sources alone", () => {
+    const here = written();
+    const { first, second } = here;
+    const a = (label: string) => ({ heading: "Hive A", content: `A ${label}.`, sourceSessionIds: [first, second] });
+    const b = (label: string) => ({ heading: "Hive B", content: `B ${label}.`, sourceSessionIds: [second] });
+    here.save([a("1"), b("1")], here.read().reviewToken);
+    here.correct(first);
+    here.correct(second);
+    // A is written again from a full read: it has read both. B still holds the second source unread.
+    here.save([a("2")], here.read().reviewToken, true);
+    here.correct(first);
+    expect(here.flagged()).toEqual({ "Hive A": [first], "Hive B": [second] });
+    here.save([a("3")], focused(here, ["Nothing"]).reviewToken, true);
+    expect(here.flagged()).toEqual({ "Hive A": [first], "Hive B": [second] });
+  });
+
+  it("refuses a token whose unshown sections are not a mask", () => {
+    const { token, projectRoot, store, first, second } = hiddenB();
+    const payload = JSON.parse(Buffer.from(token.slice(5), "base64url").toString("utf8")) as { hs: string };
+    expect(payload.hs).toBe("2");
+    for (const hs of [2, "", "x", "-1"]) {
+      const forged = `kpr3.${Buffer.from(JSON.stringify({ ...payload, hs }), "utf8").toString("base64url")}`;
+      expect(
+        store.saveKnowledgePage({
+          ...SLUG_AT(projectRoot),
+          idempotencyKey: `forged-${JSON.stringify(hs)}`,
+          sections: sections(first, second, "forged"),
+          reviewToken: forged,
+        }),
+      ).toMatchObject({ outcome: "invalid_review_token" });
+    }
+  });
+
+  it("shows every section that needs a check in a review-only read that answers small", () => {
+    const here = written();
+    here.correct(here.second);
+    here.tick();
+    const result = here.store.getKnowledgePageContext({ ...SLUG_AT(here.projectRoot), reviewOnly: true });
+    if (!("otherSections" in result) || !("sections" in result)) throw new Error("Expected the small answer.");
+    expect(result.sections.map((section) => section.heading)).toEqual(["Hive B"]);
+    expect(result.otherSections.map((section) => section.heading)).toEqual(["Hive A"]);
+  });
+});
+
 describe("a page taken from another computer's file", () => {
   /** `A` has the written page and `B` has received it once. */
   function pair() {
@@ -322,6 +453,52 @@ describe("a page taken from another computer's file", () => {
     a.correct(a.first, "A's later correction.");
     send(a, b);
     expect(b.flagged()).toEqual({ "Hive A": [a.first] });
+  });
+
+  it("names a source edited here, whose copy in the file is older than the section", () => {
+    const { a, b } = pair();
+    b.correct(a.second, "B's own correction.", b.store);
+    a.tick(HOUR);
+    a.save(sections(a.first, a.second, "rewritten on A"), a.read().reviewToken);
+    send(a, b);
+    expect(b.flagged()).toEqual({ "Hive B": [a.second] });
+  });
+
+  /** The file of `a` after it rewrote both sections, as `change` leaves it. */
+  function rewritten(a: ReturnType<typeof written>) {
+    a.tick(HOUR);
+    a.save(sections(a.first, a.second, "rewritten on A"), a.read().reviewToken);
+    return a.store.exportProjectData({ type: "project", projectId: a.projectId() });
+  }
+
+  it("names a source voided here and not in the file", () => {
+    const { a, b } = pair();
+    b.tick();
+    b.store.setSessionVoid({ sessionId: a.second, voided: true, reason: "Fictional." });
+    const file = rewritten(a);
+    expect(b.store.importProjectData({ bundle: file, strategy: "newer-wins" }).outcome).toBe("project_data_imported");
+    expect(b.marks()[1]!.stale).toEqual([a.second]);
+  });
+
+  it("names a source the file does not carry, though it is here", () => {
+    const { a, b } = pair();
+    const file = rewritten(a);
+    file.tables.sessions = file.tables.sessions.filter((row) => row.id !== a.second);
+    file.tables.work_events = file.tables.work_events.filter((row) => row.session_id !== a.second);
+    file.tables.outstanding_items = [];
+    expect(b.store.importProjectData({ bundle: file, strategy: "newer-wins" }).outcome).toBe("project_data_imported");
+    expect(b.marks()[1]!.stale).toEqual([a.second]);
+  });
+
+  it("puts no Session deleted here back among the ones to check", () => {
+    const { a, b } = pair();
+    b.tick();
+    b.store.setSessionVoid({ sessionId: a.second, voided: true, reason: "Fictional." });
+    b.store.deleteSession(a.second);
+    const file = rewritten(a);
+    expect(b.store.importProjectData({ bundle: file, strategy: "newer-wins" }).outcome).toBe("project_data_imported");
+    expect(b.page().sections[0]!.content).toContain("rewritten on A");
+    expect(b.marks().flatMap((mark) => mark.stale)).not.toContain(a.second);
   });
 
   it("names a source here when an import brings its edit, dated before the section was written", () => {
@@ -377,5 +554,64 @@ describe("the upgrade lands every section by the released rules", () => {
     ).r;
     expect(here.marks(upgraded).map((mark) => mark.k)).toEqual([revision, revision, revision, revision]);
     expect(here.marks(upgraded).map((mark) => mark.stale)).toEqual([[first], [], [], [voided]]);
+  });
+
+  /** The upgrade of `here` from schema 77, after `change` to the old database. */
+  function upgradedAfter(here: ReturnType<typeof written>, change: (db: DatabaseSync) => void = () => {}) {
+    const db = database(here.store);
+    undoMigrationsAfter(db, 77);
+    change(db);
+    here.store.close();
+    return here.open();
+  }
+
+  it("takes a changed revision only for a source the page's position has passed", () => {
+    const here = written();
+    const late = here.finalize("cited after the position");
+    here.save(
+      [{ heading: "Hive C", content: "Smoke first.", sourceSessionIds: [late] }],
+      here.read().reviewToken,
+      true,
+    );
+    expect(here.flagged()).toEqual({});
+    // As a page reviewed before any of its sources was written here.
+    const upgraded = upgradedAfter(here, (db) =>
+      db.exec("UPDATE knowledge_pages SET reviewed_through_revision = 0, review_basis_json = NULL"),
+    );
+    expect(here.flagged(upgraded)).toEqual({ "Hive A": [here.first], "Hive B": [here.second] });
+  });
+
+  it("leaves the baseline's own instant out, as the releases before 1.8 did", () => {
+    const here = written();
+    const upgraded = upgradedAfter(here, (db) =>
+      db.exec(
+        "UPDATE sessions SET content_updated_at = (SELECT json_extract(sections_json, '$[0].sourcedThrough') FROM knowledge_pages)",
+      ),
+    );
+    expect(here.flagged(upgraded)).toEqual({});
+  });
+
+  it("keeps what it named through a later save that reads nothing", () => {
+    const here = written();
+    here.correct(here.first);
+    const upgraded = upgradedAfter(here);
+    here.tick();
+    const saved = upgraded.saveKnowledgePage({
+      projectRoot: here.projectRoot,
+      slug: SLUG,
+      idempotencyKey: "unread",
+      sections: sections(here.first, here.second, "written without a read"),
+    });
+    expect(saved.outcome).toBe("knowledge_page_saved");
+    expect(here.flagged(upgraded)).toEqual({ "Hive A": [here.first] });
+  });
+
+  it("names a Session that is gone as missing, and holds it in no mark", () => {
+    const here = written();
+    here.store.setSessionVoid({ sessionId: here.second, voided: true, reason: "Fictional." });
+    here.store.deleteSession(here.second);
+    const upgraded = upgradedAfter(here);
+    expect(here.marks(upgraded).flatMap((mark) => mark.stale)).toEqual([]);
+    expect(here.flagged(upgraded)).toEqual({ "Hive B": [here.second] });
   });
 });
