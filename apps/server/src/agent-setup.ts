@@ -54,6 +54,7 @@ function printProjectInstructionSnippet(options: AgentSetupCliDependencies): voi
   options.print(`\n${AGENT_SETUP_CLI_TEXT.snippetHeading[language]({})}\n\`\`\`markdown\n${snippet}\n\`\`\``);
 }
 
+/** Ends with 0 when all is done, 2 when units were left alone and the rest is done, 1 on failure or nothing written. */
 export async function runAgentSetupCli(args: string[], dependencies: AgentSetupCliDependencies): Promise<number> {
   const { language } = dependencies;
   let mode: "install" | "uninstall" = "install";
@@ -61,22 +62,24 @@ export async function runAgentSetupCli(args: string[], dependencies: AgentSetupC
     if (argument === "--uninstall") mode = "uninstall";
     else return (dependencies.print(AGENT_SETUP_CLI_TEXT.unsupportedArgument[language]({ argument })), 1);
   }
-  let exitCode = 0;
+  let exitCode: number;
   try {
     const plan = createAgentSetupPlan(dependencies, mode);
     printPlan(plan, dependencies);
     const kept = keptUnits(plan).length;
-    // A refused batch and a unit left alone both end with 1; the lines above say which one it was.
-    if (plan.conflicts.length || kept) exitCode = 1;
+    const doneCode = kept ? 2 : 0;
     if (plan.conflicts.length) {
       // Nothing is written.
+      exitCode = 1;
     } else if (!plan.mutations.length) {
       if (kept) printOutcome(plan, dependencies);
+      exitCode = doneCode;
     } else if (
       !dependencies.confirm ||
       !(await dependencies.confirm(AGENT_SETUP_CLI_TEXT.confirmQuestion[language]({})))
     ) {
       dependencies.print(AGENT_SETUP_CLI_TEXT.cancelled[language]({}));
+      exitCode = kept ? 1 : 0;
     } else if (!isPlanCurrent(plan, dependencies)) {
       dependencies.print(AGENT_SETUP_CLI_TEXT.changedSincePreview[language]({}));
       exitCode = 1;
@@ -91,6 +94,7 @@ export async function runAgentSetupCli(args: string[], dependencies: AgentSetupC
       } else {
         printOutcome(plan, dependencies);
         for (const action of result.actions) dependencies.print(`- ${action}`);
+        exitCode = doneCode;
       }
     }
   } catch (error) {

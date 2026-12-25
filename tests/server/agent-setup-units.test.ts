@@ -10,6 +10,7 @@ async function run(
   fixture: SetupFixture,
   args: string[] = [],
   whileAsked: () => void = () => {},
+  answer = true,
 ): Promise<{ code: number; text: string }> {
   const output: string[] = [];
   const dependencies: AgentSetupCliDependencies = {
@@ -17,7 +18,7 @@ async function run(
     print: (message) => output.push(message),
     confirm: async () => {
       whileAsked();
-      return true;
+      return answer;
     },
   };
   const code = await runAgentSetupCli(args, dependencies);
@@ -32,20 +33,20 @@ function breakClaude(fixture: SetupFixture): void {
 const KEPT = "- 保留未動：Claude Code 的 MCP 註冊與 hooks：";
 
 describe("setup:agents with units left alone", () => {
-  it("writes the rest, says how many of each, names the reason and ends with 1", async () => {
+  it("writes the rest, says how many of each, names the reason and ends with 2", async () => {
     const fixture = createFixture();
     breakClaude(fixture);
 
     const first = await run(fixture);
 
-    expect(first.code).toBe(1);
+    expect(first.code).toBe(2);
     expect(first.text).toContain("已寫入 4 項；1 項保留未動：");
     expect(first.text).toContain(KEPT);
     expect(first.text).not.toContain("整批衝突");
     expect(existsSync(fixture.paths.codexSkill)).toBe(true);
 
     const again = await run(fixture);
-    expect(again.code).toBe(1);
+    expect(again.code).toBe(2);
     expect(again.text).toContain("已寫入 0 項；1 項保留未動：");
     expect(again.text).toContain(KEPT);
 
@@ -75,6 +76,27 @@ describe("setup:agents with units left alone", () => {
     expect(text).toContain("整批衝突，沒有任何項目會寫入");
     expect(text).not.toContain("已寫入");
     expect(existsSync(fixture.paths.codexSkill)).toBe(false);
+  });
+
+  it("ends with 1 when declined with a unit left alone, since nothing was written, and with 0 without one", async () => {
+    const kept = createFixture();
+    breakClaude(kept);
+
+    const declined = await run(kept, [], () => {}, false);
+
+    expect(declined.code).toBe(1);
+    expect(existsSync(kept.paths.codexSkill)).toBe(false);
+    expect((await run(createFixture(), [], () => {}, false)).code).toBe(0);
+  });
+
+  it("names each unit left alone again in the result, after the preview", async () => {
+    const fixture = createFixture();
+    breakClaude(fixture);
+
+    const { text } = await run(fixture);
+
+    const afterResult = text.slice(text.indexOf("項保留未動："));
+    expect(afterResult).toContain(KEPT);
   });
 
   it("writes nothing when a file changes while the question is open", async () => {
