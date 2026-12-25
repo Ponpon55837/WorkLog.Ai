@@ -12,7 +12,7 @@ const WINDOWS = "Windows 桌面端";
 const FIRST_GAP = "起點";
 const markup = `<b>粗體</b> **not bold**\n第二行 ${"x".repeat(260)}`;
 
-async function seed(request: APIRequestContext, key: string, gaps: string[]): Promise<string> {
+async function seed(request: APIRequestContext, key: string, gaps: string[], status = "passed"): Promise<string> {
   const project = await request.post("/api/projects", { data: { rootPath: projectRoot, name: "Gap history fixture" } });
   const { id } = (await project.json()) as { id: string };
   expect((await request.patch(`/api/projects/${id}`, { data: { status: "tracked" } })).ok()).toBe(true);
@@ -24,7 +24,7 @@ async function seed(request: APIRequestContext, key: string, gaps: string[]): Pr
       summary: "Synthetic gap history record.",
       workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
       changedFiles: [],
-      verification: { status: "passed", summary: "Unit tests.", gaps },
+      verification: { status, summary: "Unit tests.", gaps },
     },
   });
   expect(response.ok()).toBe(true);
@@ -164,4 +164,20 @@ test("keeps an opened change on its own entry when a newer update arrives above 
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).not.toHaveAttribute("open");
   await expect(rows.nth(1)).toHaveAttribute("open");
+});
+
+test("shows and keeps the gaps of a not_run record when only its title is saved", async ({ page, request }, info) => {
+  const sessionId = await seed(request, `not-run-${info.project.name}`, [SAFARI], "not_run");
+  await page.goto(`/sessions?session=${sessionId}`);
+  await page
+    .locator(".ui-side-panel")
+    .getByRole("button", { name: tt("session.editSession") })
+    .click();
+  const editor = page.getByRole("dialog", { name: tt("session.editSession") });
+  await expect(editor.getByLabel(tt("session.verificationGaps"))).toHaveValue(SAFARI);
+  await editor.getByLabel(tt("session.title"), { exact: true }).fill("Renamed");
+  await editor.getByRole("button", { name: tt("common.saveChanges") }).click();
+  await expect(editor).toBeHidden();
+  const detail = (await (await request.get(`/api/sessions/${sessionId}`)).json()) as { session: unknown };
+  expect(detail.session).toMatchObject({ title: "Renamed", verification: { status: "not_run", gaps: [SAFARI] } });
 });

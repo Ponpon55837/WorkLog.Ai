@@ -23,12 +23,13 @@ const countSentence = computed(() => {
   if (added && removed) return t("session.gapsAddedAndRemoved", { added, removed });
   return added ? t("session.gapsAddedCount", { added }) : t("session.gapsRemovedCount", { removed });
 });
-const removedNote = computed(() =>
-  // Gaps are only accepted with passed or failed, so any other status drops them.
-  props.entry.resulting.status === "passed" || props.entry.resulting.status === "failed"
-    ? t("session.gapsRemovedNote")
-    : t("session.gapsClearedByStatusNote"),
-);
+const removedNote = computed(() => {
+  // Before 1.8.0 a status other than passed or failed could not hold gaps, so those records lost them with it.
+  const { status, gaps } = props.entry.resulting;
+  return gaps === undefined && status !== "passed" && status !== "failed"
+    ? t("session.gapsClearedByStatusNote")
+    : t("session.gapsRemovedNote");
+});
 
 function declarationName(declaration: GapDeclaration): string {
   if (declaration === "undeclared") return t("session.gapsUndeclared");

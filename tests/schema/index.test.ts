@@ -107,12 +107,10 @@ describe("schema input boundaries", () => {
       expect(finalizeWith({ status: "passed", summary: "ok", gaps: ["實機未測"] }).success).toBe(true);
     });
 
-    it("rejects gaps with in_progress or not_run, naming the gaps field", () => {
+    it("accepts gaps with in_progress or not_run, so no status has to be misreported to keep them", () => {
       for (const status of ["in_progress", "not_run"]) {
-        const result = finalizeWith({ status, gaps: ["x"] });
-        expect(result.success).toBe(false);
-        expect(result.error?.issues[0]?.path).toContain("gaps");
-        expect(verificationSchema.safeParse({ status, gaps: [] }).success).toBe(false);
+        expect(finalizeWith({ status, gaps: ["x"] }).success).toBe(true);
+        expect(verificationSchema.parse({ status, gaps: [] })).toEqual({ status, gaps: [] });
       }
     });
 
@@ -128,24 +126,11 @@ describe("schema input boundaries", () => {
     });
 
     it("applies the same rules to the verification update and metadata inputs", () => {
-      expect(
-        updateSessionVerificationInputSchema.safeParse({
-          sessionId: "s1",
-          verification: { status: "not_run", gaps: ["x"] },
-        }).success,
-      ).toBe(false);
-      expect(
-        updateSessionMetadataInputSchema.safeParse({
-          sessionId: "s1",
-          verification: { status: "passed", gaps: ["x"] },
-        }).success,
-      ).toBe(true);
-      expect(
-        updateSessionMetadataInputSchema.safeParse({
-          sessionId: "s1",
-          verification: { status: "not_run", gaps: ["x"] },
-        }).success,
-      ).toBe(false);
+      for (const status of ["passed", "not_run"]) {
+        const input = { sessionId: "s1", verification: { status, gaps: ["x"] } };
+        expect(updateSessionVerificationInputSchema.safeParse(input).success).toBe(true);
+        expect(updateSessionMetadataInputSchema.safeParse(input).success).toBe(true);
+      }
     });
   });
 

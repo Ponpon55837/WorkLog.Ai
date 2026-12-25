@@ -1039,7 +1039,7 @@ describe("synthetic MCP response-size baseline", () => {
     expect(gapsText).not.toContain(gap);
     expect(gapsText.length).toBeLessThanOrEqual(RESPONSE_BUDGETS.finalizeReceipt);
 
-    const rejected = await client.callTool({
+    const notRun = await client.callTool({
       name: "work_write_idempotent",
       arguments: {
         operation: "work_finalize_session",
@@ -1050,7 +1050,7 @@ describe("synthetic MCP response-size baseline", () => {
         },
       },
     });
-    expect(rejected.isError).toBe(true);
+    expect(notRun.isError).toBeFalsy();
   });
 
   it("bounds the unreported Knowledge reminder of a finalize receipt to ids", async () => {
