@@ -2722,12 +2722,12 @@ const day = (at) => dayName(at.slice(0, 10)), hour = (at) => at.slice(11), opene
 const openOf = (t) => (opened[t.id] ||= new Set()), pickOf = (t) => t.works.find((w) => w.no === picked[t.id]) || t.last;
 const TREES = { "大檔案切成小塊上傳": { 4: "resume-upload", 5: "resume-upload", 6: "resume-upload", 8: "folder-sync" }, "Windows 可以安裝與執行": "windows-port" };
 const treeOf = (t, w) => { const x = TREES[t.title]; return typeof x === "string" ? x : x?.[w.no] || ""; };
-const treeTag = (name) => `<span class="tree" title="在 worktree ${name} 做的">${icon("x-branch")}${name}</span>`;
+const treeName = (name) => `<span class="tree">${icon("x-branch")}${name}</span>`;
 const small = (title, items) => (items.length ? `<h4>${title}</h4><ul>${items.map(([x, sub]) => `<li>${esc(x)}${sub ? `<small>${esc(sub)}</small>` : ""}</li>`).join("")}</ul>` : "");
 function detail(t, w) {
   const v = VERIFY[w.verify], up = w.up && t.works.find((x) => x.no === w.up), state = { p: "等你確認", c: "已確認", r: "後來推翻" };
   return `<div class="t-detail"><div class="state num">${icon(w.verify, w.verify === "failed" ? "bad" : w.verify === "partial" ? "warn" : "")}<span class="${v.tone}">${v.label}</span><span>${day(w.at)} ${hour(w.at)} · ${w.minutes} 分鐘</span></div>
-    <div class="list-top"><h3>${esc(w.title)}</h3><button class="icon-btn" data-do="th-read" title="讀整次工作" aria-label="讀整次工作">${icon("x-go")}</button></div><p>${esc(w.summary)}</p>${treeOf(t, w) ? small("在哪裡做的", [[`worktree ${treeOf(t, w)}`]]) : ""}${small("決定", w.decisions.map((d) => [d.text, `${d.by === "u" ? "你要求的" : "Agent 自己決定的"}，${state[d.state]}。${d.why || ""}`]))}
+    <div class="list-top"><h3>${esc(w.title)}</h3><button class="icon-btn" data-do="th-read" title="讀整次工作" aria-label="讀整次工作">${icon("x-go")}</button></div><p>${esc(w.summary)}</p>${treeOf(t, w) ? small("在哪裡做的", [[`另一個工作資料夾 ${treeOf(t, w)}`, "Git worktree，和主資料夾分開的一份程式碼"]]) : ""}${small("決定", w.decisions.map((d) => [d.text, `${d.by === "u" ? "你要求的" : "Agent 自己決定的"}，${state[d.state]}。${d.why || ""}`]))}
     ${small("沒做完", w.open.map((x) => [x]))}${small("還沒驗的", w.gaps.map((x) => [x]))}${small("留下的知識", w.knows.map((x) => [x]))}
     <h4>改動的檔案</h4><ul class="files with-change">${w.files.map(([how, path]) => `<li>${changeMark(how)}<span>${esc(path)}</span></li>`).join("")}</ul>
     ${up ? `<h4>接著哪一筆</h4><button class="link" data-do="th-pick:${t.id}=${up.no}">${esc(up.title)}</button>` : ""}</div>`;
@@ -2744,23 +2744,23 @@ function notes(t, w, before) {
 }
 function timeline(t) {
   const now = pickOf(t), list = rowsOf(t, openOf(t));
-  let last = "";
+  let last = "", place = "";
   return list.map((r, i) => {
-    const w = r.w || r.works[0], head = day(w.at) !== last ? `<div class="t-day">${day(w.at)}</div>` : "", edge = `${i ? "" : "first"} ${i === list.length - 1 ? "last" : ""}`;
-    last = day(w.at);
+    const w = r.w || r.works[0], from = place, here = typeof TREES[t.title] === "string" ? "" : treeOf(t, w), move = here === from ? "" : `<div class="t-move ${!from ? "in" : here ? "" : "out"}"><span>${here ? `從這裡改在另一個工作資料夾做${treeName(here)}` : "從這裡回到專案的主資料夾"}</span></div>`, head = `${day(w.at) !== last ? `<div class="t-day ${from ? "wt" : ""}">${day(w.at)}</div>` : ""}${move}`, edge = `${here ? "wt" : ""} ${i ? "" : "first"} ${i === list.length - 1 ? "last" : ""}`;
+    last = day(w.at); place = typeof TREES[t.title] === "string" ? "" : treeOf(t, r.w || r.works.at(-1));
     if (r.fold) {
       const owe = r.works.filter((x) => level(t, x) === 1).length, back = r.works.filter((x) => level(t, x) === 2).length, end = r.works.at(-1), on = openOf(t).has(r.fold);
       const what = owe || back ? `：${[owe && `${owe} 筆還有事`, back && `${back} 筆失敗或推翻過`].filter(Boolean).join("、")}` : "都順利";
       return `${head}<button class="t-row fold ${edge}" data-do="th-fold:${t.id}=${r.fold}" aria-expanded="${on}"><time class="num">${hour(w.at)}</time><span class="t-dot">${icon(on ? "down" : "x-more")}</span><span class="num">${on ? `收起這 ${r.works.length} 筆` : `中間 ${r.works.length} 筆${what}，到${day(end.at) === day(w.at) ? "" : " " + day(end.at)} ${hour(end.at)}`}</span></button>`;
     }
-    return `${head}<button class="t-row ${edge}" data-do="th-pick:${t.id}=${w.no}" aria-pressed="${w === now}"><time class="num">${hour(w.at)}</time><span class="t-dot ${w.verify === "failed" && w === t.last ? "bad" : ""}">${icon(w.verify)}</span><span><strong>${esc(w.title)}</strong>${typeof TREES[t.title] !== "string" && treeOf(t, w) ? treeTag(treeOf(t, w)) : ""}<span class="sr">，${VERIFY[w.verify].label}</span>${notes(t, w, t.works[t.works.indexOf(w) - 1])}</span></button>${w === now ? `<div class="t-inline">${detail(t, w)}</div>` : ""}`;
+    return `${head}<button class="t-row ${edge}" data-do="th-pick:${t.id}=${w.no}" aria-pressed="${w === now}"><time class="num">${hour(w.at)}</time><span class="t-dot ${w.verify === "failed" && w === t.last ? "bad" : ""}">${icon(w.verify)}</span><span><strong>${esc(w.title)}</strong><span class="sr">，${VERIFY[w.verify].label}</span>${notes(t, w, t.works[t.works.indexOf(w) - 1])}</span></button>${w === now ? `<div class="t-inline">${detail(t, w)}</div>` : ""}`;
   }).join("");
 }
 READERS.w = (t) => {
   const owed = t.works.flatMap((w) => owedOf(t, w).map(([a, b]) => ({ a, b, w }))).reverse(), all = st.owedAll === t.id, back = t.works.flatMap((w) => w.decisions).filter((d) => d.state === "r").length, star = t.root.below;
   const failed = t.works.filter((w) => w.verify === "failed").length;
   const say = `${t.works.length} 筆工作，停在 ${day(t.last.at)} ${hour(t.last.at)} 的「${esc(t.last.title)}」，${VERIFY[t.last.verify].label}。${owed.length ? `還欠 ${owed.length} 件。` : "沒有欠著的事。"}${failed ? `一路失敗過 ${failed} 次。` : ""}${back ? `推翻過 ${back} 個決定。` : ""}${star > 5 ? `其中 ${star} 筆都直接接在起點後面，彼此沒有先後。` : ""}`;
-  return `${page(`${esc(projectName(t.project))} · ${day(t.root.at) === day(t.last.at) ? day(t.last.at) : `${day(t.root.at)} 到 ${day(t.last.at)}`}`, esc(t.title), `<p class="lead num">${say}</p>${typeof TREES[t.title] === "string" ? `<p class="muted">都在 worktree ${treeTag(TREES[t.title])} 做的</p>` : ""}
+  return `${page(`${esc(projectName(t.project))} · ${day(t.root.at) === day(t.last.at) ? day(t.last.at) : `${day(t.root.at)} 到 ${day(t.last.at)}`}`, esc(t.title), `<p class="lead num">${say}</p>${typeof TREES[t.title] === "string" ? `<p class="muted">整件事都在另一個工作資料夾 ${treeName(TREES[t.title])} 做的</p>` : ""}
     ${owed.length ? `<div class="t-owed">${(all ? owed : owed.slice(0, 5)).map(({ a, b, w }) => `<button data-do="th-pick:${t.id}=${w.no}"><span>${a}</span><span>${esc(b)}</span><time class="num">${day(w.at)} ${hour(w.at)}</time></button>`).join("")}${owed.length > 5 && !all ? mini(`看全部 ${owed.length} 件`, `set:owedAll=${t.id}`) : ""}</div>` : ""}
     <div class="thread">${timeline(t)}</div>`)}<aside class="thread-side" aria-label="選中的工作">${detail(t, pickOf(t))}</aside>`;
 };
@@ -2828,9 +2828,13 @@ ITEM_MENU.k = (k) => noGraph(baseK(k)); ITEM_MENU.p = (p) => noGraph(baseP(p));
 summary > .badge { margin-right: auto; margin-left: 0; } h2.group > .badge { margin-left: var(--s8); }
 .tabs a { display: flex; align-items: center; justify-content: center; }
 [aria-current] > .badge { background: color-mix(in srgb, var(--accent) 24%, transparent); color: var(--accent); }
-.tree { display: inline-flex; align-items: center; gap: var(--s4); margin-left: var(--s8); padding: 0 var(--s8); border: 1px solid var(--line); border-radius: 999px; font: var(--w-normal) var(--t13)/20px var(--mono); color: var(--fg-muted); vertical-align: middle; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.tree svg { flex: none; width: 14px; height: 14px; }
-p > .tree { margin-left: var(--s4); }
+.tree { display: inline-flex; align-items: center; gap: var(--s4); max-width: 100%; margin: 0 var(--s4); padding: 0 var(--s8); border: 1px solid var(--line); border-radius: 999px; font: var(--w-normal) var(--t13)/20px var(--mono); color: var(--fg); vertical-align: middle; overflow-wrap: anywhere; }
+.tree svg { flex: none; width: 14px; height: 14px; color: var(--accent); }
+.t-move { position: relative; display: grid; grid-template-columns: 40px 20px minmax(0, 1fr); column-gap: var(--s8); padding: var(--s8) var(--s8) var(--s8) 0; font-size: var(--t13); color: var(--fg-muted); }
+.t-move::before { content: ""; position: absolute; left: 57px; top: 0; bottom: 0; width: 2px; background: var(--accent); }
+.t-move.in::before { background: linear-gradient(var(--thread) 18px, var(--accent) 0); } .t-move.out::before { background: linear-gradient(var(--accent) 18px, var(--thread) 0); }
+.t-move > span { grid-column: 3; }
+.t-row.wt::before, .thread .t-day.wt::before { background: var(--accent); }
 /* 整頁的動作 --bar-acts：左邊對齊文章，內容多長都不會動 */
 .bar { flex-wrap: wrap; }
 .bar-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8); margin: 0; }
