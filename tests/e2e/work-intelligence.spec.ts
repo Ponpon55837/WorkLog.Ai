@@ -4608,8 +4608,8 @@ test.describe("Work Intelligence browser regression", () => {
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/projects/import");
-      await expectBoundedVirtualList(page, tt("projects.handoffImportProjectList"));
-      // Design change: the import list is part of the reading column now, not a card that fills the viewport.
+      // Design change: one project select and one button, not a row with its own button for every project.
+      await expect(page.getByRole("button", { name: tt("projects.previewHandoffs") })).toHaveCount(1);
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/projects/backfill");
