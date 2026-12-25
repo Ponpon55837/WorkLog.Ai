@@ -6,6 +6,7 @@ import { usePopover } from "../../composables/usePopover";
 import { useTodayStore } from "../../stores/today";
 import { datePresetRange, type DatePresetKey } from "../../utils/date-presets";
 import {
+  formatCalendar,
   formatDateRangeText,
   formatFullDate,
   localDate,
@@ -14,7 +15,7 @@ import {
   weekdayLabel,
 } from "../../utils/format";
 import type { DateRange } from "./types";
-import { intlLocale, t, type MessageKey } from "../../i18n";
+import { t, type MessageKey } from "../../i18n";
 
 const props = withDefaults(
   defineProps<{
@@ -86,9 +87,7 @@ const triggerText = computed(() => {
 });
 const highlighted = computed(() => applied.value && props.selectionMode === "range" && props.allowAllDates);
 
-const monthLabel = computed(() =>
-  new Intl.DateTimeFormat(intlLocale(), { year: "numeric", month: "long" }).format(month.value),
-);
+const monthLabel = computed(() => formatCalendar(month.value, { year: "numeric", month: "long" }));
 const days = computed(() => {
   const start = shift(month.value, -month.value.getDay());
   const from = draftFrom.value || model.value.from;

@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
 import type { AttentionItem } from "@work-intelligence/core";
+import { useAttentionDetailStore } from "../../stores/attention-detail";
 import { useProjectsStore } from "../../stores/projects";
 import { formatDate, formatPointerTime } from "../../utils/format";
 import { t } from "../../i18n";
@@ -10,6 +11,14 @@ import { t } from "../../i18n";
 const props = defineProps<{ item: AttentionItem }>();
 
 const { projects } = storeToRefs(useProjectsStore());
+const { answer } = storeToRefs(useAttentionDetailStore());
+
+// Where a piece of knowledge applies is read with its record; only that record's answer counts.
+const paths = computed(() =>
+  answer.value?.kind === "knowledge" && answer.value.knowledge.id === props.item.sourceId
+    ? answer.value.knowledge.appliesTo
+    : undefined,
+);
 
 const projectName = computed(
   () =>
@@ -42,6 +51,13 @@ const timeLabel = computed(() =>
     <div v-if="(item.count ?? 1) > 1">
       <dt>{{ t("attention.countLabel") }}</dt>
       <dd>{{ item.count }}</dd>
+    </div>
+    <div v-if="paths">
+      <dt>{{ t("knowledge.appliesToPaths") }}</dt>
+      <dd v-for="pattern in paths" :key="pattern">
+        <code>{{ pattern }}</code>
+      </dd>
+      <dd v-if="!paths.length">{{ t("attention.detail.noPaths") }}</dd>
     </div>
     <div v-if="item.preference?.snoozedUntil">
       <dt>{{ t("attention.snoozedLabel") }}</dt>
