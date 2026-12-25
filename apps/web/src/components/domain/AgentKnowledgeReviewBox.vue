@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { Bot } from "lucide-vue-next";
+import { PhRobot } from "@phosphor-icons/vue";
 import type { AgentReviewedKnowledge, ProjectRecord } from "@work-intelligence/core";
 import AgentReviewFilter from "./AgentReviewFilter.vue";
 import AgentReviewVerdict from "./AgentReviewVerdict.vue";
@@ -43,7 +43,7 @@ function projectRootFor(item: AgentReviewedKnowledge): string | undefined {
   <UiBox data-testid="agent-knowledge-review" sticky-header>
     <template #header>
       <UiBoxTitle
-        :icon="Bot"
+        :icon="PhRobot"
         :title="t('knowledge.agentProcessedKnowledge')"
         :count="reviewedKnowledgeLoaded ? reviewedKnowledgeTotal : undefined"
       />
@@ -53,7 +53,7 @@ function projectRootFor(item: AgentReviewedKnowledge): string | undefined {
     <UiSkeleton v-else-if="!reviewedKnowledgeLoaded" :count="3" :label="t('knowledge.loadingKnowledge')" />
     <UiEmptyState
       v-else-if="reviewedKnowledge.length === 0"
-      :icon="Bot"
+      :icon="PhRobot"
       :title="t('knowledge.noAgentProcessedKnowledge')"
       :description="t('knowledge.agentProcessedKnowledgeHint')"
     />

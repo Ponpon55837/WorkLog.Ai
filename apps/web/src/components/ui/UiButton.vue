@@ -117,7 +117,7 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
   color: var(--fg-muted);
 }
 
-.ui-button.ui-button--disabled :deep(.lucide) {
+.ui-button.ui-button--disabled :deep(svg) {
   color: var(--fg-muted);
 }
 
@@ -127,7 +127,7 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
   background: transparent;
 }
 
-.ui-button :deep(.lucide) {
+.ui-button :deep(svg) {
   color: var(--fg-muted);
 }
 
@@ -157,7 +157,7 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
   background: color-mix(in srgb, var(--accent) 88%, var(--fg));
 }
 
-.ui-button--primary :deep(.lucide) {
+.ui-button--primary :deep(svg) {
   color: var(--fg-on-accent);
 }
 
@@ -177,7 +177,7 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
   color: var(--danger);
 }
 
-.ui-button--danger :deep(.lucide) {
+.ui-button--danger :deep(svg) {
   color: var(--danger);
 }
 
@@ -187,7 +187,7 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
   color: var(--fg-on-accent);
 }
 
-.ui-button--danger:hover:not(:disabled) :deep(.lucide) {
+.ui-button--danger:hover:not(:disabled) :deep(svg) {
   color: var(--fg-on-accent);
 }
 
@@ -222,7 +222,7 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
   transform: none;
 }
 
-.ui-button--link :deep(.lucide) {
+.ui-button--link :deep(svg) {
   color: inherit;
 }
 

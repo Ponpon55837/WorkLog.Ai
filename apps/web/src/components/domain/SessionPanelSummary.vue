@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { RotateCcw, Trash2 } from "lucide-vue-next";
+import { PhArrowCounterClockwise, PhTrash } from "@phosphor-icons/vue";
 import type { SessionDetail } from "@work-intelligence/core";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import type { VoidTarget } from "../../composables/useRecordVoid";
@@ -63,10 +63,10 @@ const sessionTarget = computed<VoidTarget>(() => ({
       })
     }}
     <template #actions
-      ><UiButton size="sm" :icon="RotateCcw" @click="emit('restoreRecord', sessionTarget)">{{
+      ><UiButton size="sm" :icon="PhArrowCounterClockwise" @click="emit('restoreRecord', sessionTarget)">{{
         t("session.restore")
       }}</UiButton
-      ><UiButton size="sm" variant="danger" :icon="Trash2" @click="emit('deleteRecord', sessionTarget)">{{
+      ><UiButton size="sm" variant="danger" :icon="PhTrash" @click="emit('deleteRecord', sessionTarget)">{{
         t("session.deletePermanently")
       }}</UiButton></template
     >

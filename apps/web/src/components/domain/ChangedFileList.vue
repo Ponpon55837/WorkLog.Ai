@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { SquareArrowOutUpRight } from "lucide-vue-next";
+import { PhArrowSquareOut } from "@phosphor-icons/vue";
 import type { ChangedFileChangeStatus, ProjectRecord, WorkSessionRecord } from "@work-intelligence/core";
 import { usePreferencesStore } from "../../stores/preferences";
 import { editorFileUrl, editorProtocolLabels } from "../../utils/code-links";
@@ -69,7 +69,7 @@ const rows = computed(() => {
             rel="noopener noreferrer"
             :aria-label="t('session.openIn', { value: editorProtocolLabels[editor], path: row.path })"
             data-testid="open-in-editor"
-            ><SquareArrowOutUpRight :size="14" aria-hidden="true" />{{ t("session.openInEditor") }}</a
+            ><PhArrowSquareOut :size="16" aria-hidden="true" />{{ t("session.openInEditor") }}</a
           >
         </div>
       </template>

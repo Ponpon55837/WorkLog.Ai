@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { FileText } from "lucide-vue-next";
+import { PhFileText } from "@phosphor-icons/vue";
 import type { HandoffImportPreviewItem } from "@work-intelligence/core";
 import { useHandoffImportStore } from "../../stores/handoff-import";
 import { verificationStatus } from "../../utils/status";
@@ -85,7 +85,7 @@ function filesText(item: HandoffImportPreviewItem): string {
       <UiEmptyState
         v-if="!handoffImportPreview.directoryFound"
         compact
-        :icon="FileText"
+        :icon="PhFileText"
         :title="t('projects.handoffFolderNotFound')"
         :description="
           t('projects.doesNotExistOrHas', {

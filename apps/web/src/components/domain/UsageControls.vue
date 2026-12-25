@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { FolderTree, Gauge, Plus, ScanSearch, Trash2 } from "lucide-vue-next";
+import { PhFolders, PhGauge, PhPlus, PhScan, PhTrash } from "@phosphor-icons/vue";
 import type { UsageProjectItem, UsageRange } from "@work-intelligence/core";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
@@ -110,7 +110,7 @@ function removeFolder(index: number): void {
 
 <template>
   <UiBox class="usage-controls" data-testid="usage-controls">
-    <template #header><UiBoxTitle :icon="Gauge" :title="t('usage.projects')" /></template>
+    <template #header><UiBoxTitle :icon="PhGauge" :title="t('usage.projects')" /></template>
     <UiFlash v-if="projectsError" tone="danger" :title="t('usage.errorTitle')">
       {{ projectsError }}
       <template #actions
@@ -135,7 +135,7 @@ function removeFolder(index: number): void {
           <UiBoxRow v-if="row.kind === 'group'" data-testid="usage-group">
             <template #title>{{ row.section.names }}</template>
             <template #labels
-              ><UiLabel tone="accent" :icon="FolderTree">{{ t("usage.groupLabel") }}</UiLabel></template
+              ><UiLabel tone="accent" :icon="PhFolders">{{ t("usage.groupLabel") }}</UiLabel></template
             >
             <template #meta>{{ t("usage.groupHint") }}</template>
             <template #trailing
@@ -179,7 +179,7 @@ function removeFolder(index: number): void {
       <UiEmptyState
         v-if="projects.length === 0"
         compact
-        :icon="Gauge"
+        :icon="PhGauge"
         :title="t('usage.noProjectsTitle')"
         :description="t('usage.noProjectsDescription')"
       />
@@ -230,11 +230,11 @@ function removeFolder(index: number): void {
             :maxlength="1024"
             @update:model-value="updateFolder(item.index, $event)"
           />
-          <UiIconButton :icon="Trash2" :label="item.removeLabel" @click="removeFolder(item.index)" />
+          <UiIconButton :icon="PhTrash" :label="item.removeLabel" @click="removeFolder(item.index)" />
         </div>
         <UiButton
           size="sm"
-          :icon="Plus"
+          :icon="PhPlus"
           :disabled="controls.manualFolders.length >= MAX_MANUAL_FOLDERS"
           @click="addFolder"
           >{{ t("usage.addFolder") }}</UiButton
@@ -245,7 +245,7 @@ function removeFolder(index: number): void {
       <UiButton
         variant="primary"
         class="usage-controls__scan"
-        :icon="ScanSearch"
+        :icon="PhScan"
         :loading="scanning"
         :disabled="!canScan"
         @click="emit('scan')"

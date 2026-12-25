@@ -23,7 +23,7 @@ const emit = defineEmits<{ select: [] }>();
     :class="['ui-stat', { 'ui-stat--compact': compact, 'ui-stat--featured': featured, 'ui-stat--action': actionTitle }]"
   >
     <div class="ui-stat__label">
-      <component :is="icon" v-if="icon" :size="16" :stroke-width="1.75" aria-hidden="true" />
+      <component :is="icon" v-if="icon" :size="18" aria-hidden="true" />
       <button v-if="actionTitle" type="button" class="ui-stat__action" :title="actionTitle" @click="emit('select')">
         {{ label }}
       </button>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { TrendingUp } from "lucide-vue-next";
+import { PhChartLineUp } from "@phosphor-icons/vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiStackedBarChart from "../ui/UiStackedBarChart.vue";
@@ -29,7 +29,7 @@ const hasDailyUsage = computed(() => (result.value?.daily.length ?? 0) > 0);
 
 <template>
   <UiBox data-testid="usage-trend">
-    <template #header><UiBoxTitle :icon="TrendingUp" :title="t('usage.trendTitle')" /></template>
+    <template #header><UiBoxTitle :icon="PhChartLineUp" :title="t('usage.trendTitle')" /></template>
     <UiStackedBarChart
       v-if="hasDailyUsage"
       fold-table

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from "lucide-vue-next";
+import { PhCalendarBlank, PhCaretDown, PhCaretLeft, PhCaretRight } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import { usePopover } from "../../composables/usePopover";
 import { useTodayStore } from "../../stores/today";
@@ -161,9 +161,9 @@ watch(open, (value) => {
     :title="applied ? triggerText : undefined"
     @click="toggle"
   >
-    <Calendar v-if="variant === 'button'" :size="16" :stroke-width="1.75" aria-hidden="true" />
+    <PhCalendarBlank v-if="variant === 'button'" :size="18" aria-hidden="true" />
     <span>{{ triggerText }}</span>
-    <ChevronDown :size="14" :stroke-width="1.75" aria-hidden="true" />
+    <PhCaretDown :size="16" aria-hidden="true" />
   </button>
   <Teleport to="body">
     <div v-if="open" ref="panel" class="ui-date-range__panel" :style="style" role="dialog" :aria-label="dialogLabel">
@@ -185,7 +185,7 @@ watch(open, (value) => {
             :aria-label="t('ui.previousMonth')"
             @click="month = new Date(month.getFullYear(), month.getMonth() - 1, 1)"
           >
-            <ChevronLeft :size="16" :stroke-width="1.75" aria-hidden="true" />
+            <PhCaretLeft :size="18" aria-hidden="true" />
           </button>
           <strong>{{ monthLabel }}</strong>
           <button
@@ -193,7 +193,7 @@ watch(open, (value) => {
             :aria-label="t('ui.nextMonth')"
             @click="month = new Date(month.getFullYear(), month.getMonth() + 1, 1)"
           >
-            <ChevronRight :size="16" :stroke-width="1.75" aria-hidden="true" />
+            <PhCaretRight :size="18" aria-hidden="true" />
           </button>
         </div>
         <div class="ui-date-range__weekdays" aria-hidden="true">
@@ -276,11 +276,11 @@ watch(open, (value) => {
   font-weight: 500;
 }
 
-.ui-date-range__trigger :deep(.lucide) {
+.ui-date-range__trigger :deep(svg) {
   color: var(--fg-muted);
 }
 
-.ui-date-range__trigger.is-highlighted :deep(.lucide) {
+.ui-date-range__trigger.is-highlighted :deep(svg) {
   color: var(--accent);
 }
 

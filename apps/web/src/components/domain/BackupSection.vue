@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { Archive, DatabaseBackup, Download, RefreshCw, Trash2, Upload } from "lucide-vue-next";
+import { PhArchive, PhDownloadSimple, PhArrowsClockwise, PhTrash, PhUploadSimple } from "@phosphor-icons/vue";
 import type { ProjectDataImportConflictCategory } from "@work-intelligence/core";
 import { useBackupsStore } from "../../stores/backups";
 import { useProjectDataTransferStore } from "../../stores/project-data-transfer";
@@ -308,19 +308,19 @@ onBeforeUnmount(() => {
     <UiBox>
       <template #header>
         <UiBoxTitle
-          :icon="Archive"
+          :icon="PhArchive"
           :title="t('projects.dataBackup')"
           :count="backupsLoaded ? backups.length : undefined"
         />
         <div class="backup-section__actions">
           <UiIconButton
-            :icon="RefreshCw"
+            :icon="PhArrowsClockwise"
             :label="t('projects.refreshBackupList')"
             size="sm"
             :loading="backupsLoading"
             @click="loadBackups"
           />
-          <UiButton size="sm" :icon="DatabaseBackup" :loading="backupCreating" @click="createBackup">{{
+          <UiButton size="sm" :icon="PhArchive" :loading="backupCreating" @click="createBackup">{{
             t("projects.backUpNow")
           }}</UiButton>
         </div>
@@ -341,7 +341,7 @@ onBeforeUnmount(() => {
       <UiEmptyState
         v-else-if="backups.length === 0 && !backupsLoading"
         compact
-        :icon="Archive"
+        :icon="PhArchive"
         :title="t('projects.noBackupsYet')"
         :description="t('projects.pressBackUpNowTo')"
       />
@@ -359,12 +359,12 @@ onBeforeUnmount(() => {
             :title="item.fileName"
             :meta="`${databaseBackupKindLabels[item.kind]} · ${formatRelative(item.createdAt)} · ${formatBytes(item.bytes)}`"
           >
-            <template #leading><Archive :size="16" :stroke-width="1.75" aria-hidden="true" /></template>
+            <template #leading><PhArchive :size="18" aria-hidden="true" /></template>
             <template #trailing>
               <div class="backup-section__row-actions">
                 <time :datetime="item.createdAt" class="backup-section__time">{{ formatDate(item.createdAt) }}</time>
                 <UiIconButton
-                  :icon="Trash2"
+                  :icon="PhTrash"
                   variant="danger"
                   size="sm"
                   :label="t('projects.deleteBackup', { fileName: item.fileName })"
@@ -381,7 +381,7 @@ onBeforeUnmount(() => {
 
     <UiBox padded>
       <template #header>
-        <UiBoxTitle :icon="Download" :title="t('projects.exportProjectDataTitle')" :count="projects.length" />
+        <UiBoxTitle :icon="PhDownloadSimple" :title="t('projects.exportProjectDataTitle')" :count="projects.length" />
       </template>
       <UiFlash v-if="transferError" tone="danger">{{ transferError }}</UiFlash>
       <p class="backup-section__hint backup-section__hint--first">{{ t("projects.jsonExportNotEncrypted") }}</p>
@@ -399,7 +399,7 @@ onBeforeUnmount(() => {
         </UiField>
         <UiButton
           class="transfer-controls__action"
-          :icon="Download"
+          :icon="PhDownloadSimple"
           :loading="portableExporting"
           :disabled="exportScope === 'project' && !exportProjectId"
           @click="exportPortableData"
@@ -411,7 +411,7 @@ onBeforeUnmount(() => {
 
     <UiBox padded>
       <template #header>
-        <UiBoxTitle :icon="Upload" :title="t('projects.importProjectDataTitle')" />
+        <UiBoxTitle :icon="PhUploadSimple" :title="t('projects.importProjectDataTitle')" />
       </template>
       <p class="backup-section__hint backup-section__hint--first">{{ t("projects.importMergesData") }}</p>
 
@@ -433,7 +433,7 @@ onBeforeUnmount(() => {
           :disabled="importLoading"
           @change="onImportFileChange"
         />
-        <UiButton ref="chooseButton" :icon="Upload" :disabled="importLoading" @click="chooseImportFile">{{
+        <UiButton ref="chooseButton" :icon="PhUploadSimple" :disabled="importLoading" @click="chooseImportFile">{{
           t("projects.chooseFile")
         }}</UiButton>
         <div class="transfer-drop__text">
@@ -690,10 +690,15 @@ onBeforeUnmount(() => {
 
     <UiBox padded>
       <template #header>
-        <UiBoxTitle :icon="Download" :title="t('projects.exportAllData')" />
-        <UiButton size="sm" variant="primary" :icon="Download" :loading="databaseExporting" @click="exportDatabase">{{
-          t("common.export")
-        }}</UiButton>
+        <UiBoxTitle :icon="PhDownloadSimple" :title="t('projects.exportAllData')" />
+        <UiButton
+          size="sm"
+          variant="primary"
+          :icon="PhDownloadSimple"
+          :loading="databaseExporting"
+          @click="exportDatabase"
+          >{{ t("common.export") }}</UiButton
+        >
       </template>
       <p>
         {{ t("projects.exportA") }} <code>.sqlite</code>

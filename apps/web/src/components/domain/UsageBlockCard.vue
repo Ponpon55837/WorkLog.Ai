@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { Timer } from "lucide-vue-next";
+import { PhTimer } from "@phosphor-icons/vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiMeter from "../ui/UiMeter.vue";
@@ -18,7 +18,7 @@ const blocks = computed(() => usageBlockRows(scanResult.value?.blocks ?? []));
 
 <template>
   <UiBox v-if="blocks.length > 0" padded class="usage-block" data-testid="usage-blocks">
-    <template #header><UiBoxTitle :icon="Timer" :title="t('usage.blockTitle')" /></template>
+    <template #header><UiBoxTitle :icon="PhTimer" :title="t('usage.blockTitle')" /></template>
     <section v-for="block in blocks" :key="block.agentLabel" class="usage-block__agent">
       <h3 class="usage-block__name">{{ block.agentLabel }}</h3>
       <p class="usage-block__label">{{ t("usage.blockTimeLeft") }}</p>

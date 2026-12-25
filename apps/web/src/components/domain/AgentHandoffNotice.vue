@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { X } from "lucide-vue-next";
+import { PhX } from "@phosphor-icons/vue";
 import UiButton from "../ui/UiButton.vue";
 import UiCommandBlock from "../ui/UiCommandBlock.vue";
 import StatusLabel from "./StatusLabel.vue";
@@ -38,7 +38,7 @@ const emit = defineEmits<{ cancel: [] }>();
         v-if="cancelLabel"
         variant="danger"
         size="sm"
-        :icon="X"
+        :icon="PhX"
         :loading="cancelLoading"
         :disabled="cancelDisabled"
         @click="emit('cancel')"

@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { useRoute } from "vue-router";
 import { storeToRefs } from "pinia";
-import { Languages, Menu, RefreshCw, Search } from "lucide-vue-next";
+import { PhTranslate, PhList, PhArrowsClockwise, PhMagnifyingGlass } from "@phosphor-icons/vue";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import { useDesktopLanguageStore } from "../../stores/desktop-language";
@@ -35,7 +35,7 @@ function onLocaleChange(next: Locale | undefined): void {
       :aria-label="t('layout.openMainMenu')"
       @click="emit('toggleMenu')"
     >
-      <Menu :size="16" :stroke-width="1.75" aria-hidden="true" />
+      <PhList :size="18" aria-hidden="true" />
     </button>
     <RouterLink :to="{ name: 'dashboard' }" class="app-header__logo"
       >WI<span class="sr-only"> {{ t("layout.workIntelligenceHome") }}</span></RouterLink
@@ -46,7 +46,7 @@ function onLocaleChange(next: Locale | undefined): void {
       <span class="app-header__page">{{ crumb }}</span>
     </div>
     <button class="app-header__search" type="button" :aria-keyshortcuts="searchShortcut" @click="emit('search')">
-      <Search :size="16" :stroke-width="1.75" aria-hidden="true" />
+      <PhMagnifyingGlass :size="18" aria-hidden="true" />
       <span class="app-header__search-text">{{ t("layout.searchSessionsKnowledgeOrJump") }}</span>
       <span class="app-header__keys" aria-hidden="true"
         ><kbd>{{ isMac ? "⌘" : "Ctrl" }}</kbd
@@ -63,13 +63,18 @@ function onLocaleChange(next: Locale | undefined): void {
       :label="localeLabel"
       :header="t('common.language')"
       :items="LOCALE_OPTIONS"
-      :icon="Languages"
+      :icon="PhTranslate"
       align="end"
       variant="button"
       hide-label-on-mobile
       @update:model-value="onLocaleChange"
     />
-    <UiIconButton :icon="RefreshCw" :label="t('common.refresh')" :loading="refreshing" @click="emit('refresh')" />
+    <UiIconButton
+      :icon="PhArrowsClockwise"
+      :label="t('common.refresh')"
+      :loading="refreshing"
+      @click="emit('refresh')"
+    />
   </header>
 </template>
 

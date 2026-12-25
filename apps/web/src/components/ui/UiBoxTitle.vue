@@ -6,7 +6,7 @@ defineProps<{ title: string; icon?: IconComponent; count?: number | string }>();
 
 <template>
   <div class="ui-box-title">
-    <component :is="icon" v-if="icon" :size="16" :stroke-width="1.75" class="ui-box-title__icon" aria-hidden="true" />
+    <component :is="icon" v-if="icon" :size="18" class="ui-box-title__icon" aria-hidden="true" />
     <h2 class="ui-box-title__text">{{ title }}</h2>
     <span v-if="count !== undefined" class="ui-box-title__count">{{ count }}</span>
     <slot />

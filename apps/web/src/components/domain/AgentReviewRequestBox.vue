@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
 import { storeToRefs } from "pinia";
-import { Bot } from "lucide-vue-next";
+import { PhRobot } from "@phosphor-icons/vue";
 import type { AgentReviewPendingProject, AgentReviewRequest, ProjectRecord } from "@work-intelligence/core";
 import AgentHandoffNotice from "./AgentHandoffNotice.vue";
 import ProjectFilterMenu from "./ProjectFilterMenu.vue";
@@ -125,7 +125,7 @@ function totalsText(request: AgentReviewRequest): string {
 <template>
   <UiBox data-testid="agent-review-request">
     <template #header>
-      <UiBoxTitle :icon="Bot" :title="t('knowledge.agentReviewTitle')" />
+      <UiBoxTitle :icon="PhRobot" :title="t('knowledge.agentReviewTitle')" />
     </template>
     <UiFlash v-if="requestError" tone="danger">{{ requestError }}</UiFlash>
     <UiFlash v-if="overviewError" tone="danger">

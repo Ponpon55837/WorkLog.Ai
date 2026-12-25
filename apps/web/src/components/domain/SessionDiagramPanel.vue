@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useRoute } from "vue-router";
-import { ArrowLeft } from "lucide-vue-next";
+import { PhArrowLeft } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import SessionDiagram from "./SessionDiagram.vue";
 import UiButton from "../ui/UiButton.vue";
@@ -38,7 +38,7 @@ function close(): void {
     <template #header>
       <UiSidePanelHeader :title="selectedDetail?.session.title ?? ''" :close-label="t('common.close')" @close="close">
         <template #leading>
-          <UiButton size="sm" :icon="ArrowLeft" @click="close">{{ t("session.backToSession") }}</UiButton>
+          <UiButton size="sm" :icon="PhArrowLeft" @click="close">{{ t("session.backToSession") }}</UiButton>
         </template>
       </UiSidePanelHeader>
     </template>
