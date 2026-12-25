@@ -8,6 +8,7 @@ import type {
   SessionListResult,
   SessionVoidedFilter,
   WorkSessionRecord,
+  SessionVerificationFilter,
 } from "@work-intelligence/core";
 import { REPORT_SOURCES_PAGE_LIMIT } from "@work-intelligence/schema";
 import {
@@ -160,6 +161,7 @@ export type SessionListOptions = {
   /** Changed within these days, more than a minute after finalize. */
   updatedIn?: CalendarRange;
   inProgress?: "exclude" | "only";
+  verification?: SessionVerificationFilter;
 };
 
 /** A Sessions list as a caller asks for it: calendar dates of one zone, resolved by the store into `completedIn`. */
@@ -180,6 +182,13 @@ export function sessionNotInProgressSql(row: string): string {
 }
 
 export const SESSION_NOT_IN_PROGRESS_SQL = sessionNotInProgressSql("s.");
+
+/** The `SessionVerificationFilter` of a row; a missing or unreadable verification is `not_supplied`, never `not_run`. */
+const SESSION_VERIFICATION_SQL = `CASE CASE WHEN json_valid(s.verification_json)
+    THEN json_extract(s.verification_json, '$.status') END
+  WHEN 'passed' THEN CASE WHEN json_array_length(s.verification_json, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
+  WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
+  ELSE 'not_supplied' END`;
 
 /**
  * The Sessions of a commit prefix, as the driving table: a range read of `idx_sessions_commit_sha`, and a second one for
@@ -926,6 +935,12 @@ export class SessionRepository {
       clauses.push(SESSION_NOT_IN_PROGRESS_SQL);
     } else if (options.inProgress === "only") {
       clauses.push(`NOT (${SESSION_NOT_IN_PROGRESS_SQL})`);
+    }
+
+    // Before the text search, so a row this rejects is not charged to the search's byte budget.
+    if (options.verification) {
+      clauses.push(`${SESSION_VERIFICATION_SQL} = ?`);
+      parameters.push(options.verification);
     }
 
     const { terms, warnings } = parseListSearchTerms(options.query ?? "");

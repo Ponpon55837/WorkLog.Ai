@@ -115,6 +115,8 @@ export function createKnowledgeApi(client: ApiTransport): KnowledgeApi {
           kind: options.kind,
           status: options.status,
           convention: options.convention ? "true" : undefined,
+          possiblyStale: options.possiblyStale ? "true" : undefined,
+          unreported: options.unreported ? "true" : undefined,
           page: options.page,
           pageSize: options.pageSize === "all" ? 0 : options.pageSize,
           limit: options.limit,
