@@ -269,6 +269,56 @@ test.describe("Knowledge design", () => {
     await expect(reader.getByText(tt("knowledge.updateRequested"), { exact: true })).toBeVisible();
   });
 
+  test("snoozes a decision's reminder from the bell and leaves the decision waiting", async ({ page, request }) => {
+    const fixture = await seedDecisions(request, "Snoozing", 1);
+    await page.goto(`/knowledge/decisions?project=${fixture.id}`);
+    await decisionRow(page, fixture.decisions[0]!).getByRole("button").click();
+    const bell = page.getByRole("button", { name: tt("attention.snooze"), exact: true });
+
+    await bell.click();
+    await expect(page.getByText(tt("knowledge.reminderSnoozed"))).toBeVisible();
+    const suppressed = await request.get(`/api/attention?projectId=${fixture.id}&kind=decision&view=suppressed`);
+    expect(await suppressed.json()).toMatchObject({ items: [{ preference: { state: "snoozed" } }] });
+    await expect(decisionRow(page, fixture.decisions[0]!)).toBeVisible();
+
+    await bell.click();
+    await expect(page.getByText(tt("knowledge.noReminderToSnooze"))).toBeVisible();
+  });
+
+  test("keeps the search behind its icon and drops the words when it closes", async ({ page, request }) => {
+    const { id, root } = await project(request, "Search");
+    const sessionId = await finalize(request, root, "search-source");
+    withAgentStore((store) => {
+      store.recordKnowledge({
+        projectRoot: root,
+        idempotencyKey: `knowledge-design-search-${id}`,
+        sessionId,
+        kind: "pattern",
+        title: "Fictional mooring habit",
+        body: "Fictional.",
+      });
+    });
+    await page.goto(`/knowledge/list?project=${id}`);
+    const box = page.getByRole("searchbox", { name: tt("knowledge.searchKnowledge") });
+    const icon = page.getByRole("button", { name: tt("knowledge.searchKnowledge"), exact: true });
+    const row = page.getByTestId("knowledge-row");
+    await expect(row).toHaveCount(1);
+    await expect(box).toHaveCount(0);
+
+    await icon.click();
+    await expect(box).toBeFocused();
+    await box.fill("nothing matches this");
+    await expect(row).toHaveCount(0);
+    await icon.click();
+    await expect(box).toHaveCount(0);
+    await expect(row).toHaveCount(1);
+
+    await row.getByRole("button").click();
+    const source = page.getByTestId("knowledge-source");
+    await expect(source).toContainText("Fictional work search-source");
+    await expect(source).toContainText(tt("knowledge.sourceWork"));
+  });
+
   for (const width of [1440, 1800, 1024, 390]) {
     test(`places the record facts for a ${width}px window`, async ({ page, request }) => {
       const { id, root } = await project(request, `Facts ${width}`);
@@ -288,6 +338,29 @@ test.describe("Knowledge design", () => {
       const heading = reader.getByRole("heading", { level: 2 });
       const facts = page.locator(".record-facts:visible");
       await expect(facts).toHaveCount(1);
+      // With a side column the tools stand above it, at the page's right end; without one they stay in the toolbar.
+      const tools = page.getByTestId("reader-tools");
+      await expect(reader.getByTestId("reader-tools")).toHaveCount(width >= 1440 ? 0 : 1);
+      // The shared frame leaves room right of the side column on a wide window, so the column's edge is the measure.
+      const column = width >= 1440 ? page.locator(".workbench__side") : reader;
+      const inset = width >= 1440 ? 24 : 0;
+      await expect
+        .poll(async () => {
+          const [box, around] = await Promise.all([tools.boundingBox(), column.boundingBox()]);
+          return Math.abs(around!.x + around!.width - inset - (box!.x + box!.width));
+        })
+        .toBeLessThan(1);
+      if (width >= 1440) {
+        // One line, above the facts and level with the toolbar over the text.
+        const [line, bar, below] = await Promise.all([
+          tools.boundingBox(),
+          reader.getByRole("toolbar").boundingBox(),
+          facts.boundingBox(),
+        ]);
+        expect(line!.height).toBeLessThan(56);
+        expect(Math.abs(line!.y + line!.height / 2 - (bar!.y + bar!.height / 2))).toBeLessThan(2);
+        expect(line!.y).toBeLessThan(below!.y);
+      }
       const [headingBox, factsBox, readerBox] = await Promise.all([
         heading.boundingBox(),
         facts.boundingBox(),

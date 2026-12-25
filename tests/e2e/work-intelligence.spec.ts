@@ -1168,7 +1168,8 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(row).toContainText(tt("knowledge.sourcesNeedChecking"));
     await row.getByRole("button").click();
     const panel = page.getByTestId("knowledge-page-reader");
-    await expect(panel).toContainText(tt("common.upToDate"));
+    // Design change: an up-to-date page wears no label.
+    await expect(panel).not.toContainText(tt("common.upToDate"));
     await expect(panel).toContainText("E2E build order");
     await expect(panel).toContainText("Build the shared packages first.");
     await expect(panel).toContainText(tt("status.theSourceSessionWasVoided"));
@@ -1585,7 +1586,8 @@ test.describe("Work Intelligence browser regression", () => {
       .getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) })
       .click();
     await expect(panel).toContainText("Body of version 1.");
-    await expect(compare).toHaveCount(0);
+    // Design change: the button keeps its place and is off where no earlier version exists.
+    await expect(compare).toBeDisabled();
     await versionsOf(panel)
       .getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 2 })) })
       .click();
@@ -1747,7 +1749,9 @@ test.describe("Work Intelligence browser regression", () => {
     await filterSelect(page, tt("common.status")).selectOption({ label: tt("knowledge.allStatuses") });
     const checkedRow = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E review checkpoint" });
     await checkedRow.getByRole("button").click();
-    await expect(reader).toContainText(tt("common.upToDate"));
+    // Design change: an up-to-date page wears no label.
+    await expect(reader).not.toContainText(tt("common.newDataAvailable"));
+    await expect(reader).not.toContainText(tt("common.upToDate"));
     if (checked.outcome !== "knowledge_page_checked" || !checked.page.checkedThrough) {
       throw new Error("Expected the check cursor to expose its reviewed Session time.");
     }

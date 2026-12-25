@@ -58,6 +58,7 @@
     "listSeparator": ", ",
     "loading": "Loading",
     "month": "Month",
+    "monthDay": "{month}/{day}",
     "newDataAvailable": "New data available",
     "no": "No",
     "noLongerNeeded": "No longer needed",
@@ -107,6 +108,7 @@
     "week": "Week",
     "workHistory": "Work history",
     "workKnowledge": "Work knowledge",
+    "yearMonthDay": "{month}/{day}/{year}",
     "yes": "Yes",
     "yesterday": "Yesterday",
     "searchSkippedRecords": "{count} record is too large to search and was skipped, so results may be incomplete; narrow the search.|{count} records are too large to search and were skipped, so results may be incomplete; narrow the search.",
@@ -828,7 +830,11 @@
     "trustNone": "No work has reported on this Knowledge yet.",
     "noTags": "No tags yet",
     "questionLabel": "Question",
-    "checkedLabel": "Checked"
+    "checkedLabel": "Checked",
+    "sourceWork": "Source work",
+    "reminderSnoozed": "Snoozed for seven days: Today stops reminding you; it stays listed here.",
+    "noReminderToSnooze": "Today has no reminder for this record to snooze; it may already be snoozed or hidden.",
+    "couldNotSnooze": "Could not snooze the reminder."
   },
   "labels": {
     "agent": "Agent",
@@ -982,7 +988,8 @@
     "hintRead": "Read",
     "hintBack": "Back",
     "hintSearch": "Search",
-    "hintFull": "Full page"
+    "hintFull": "Full page",
+    "knowledgeCounted": "Knowledge: {count} waiting for you (Agent decisions and knowledge candidates, not records that may be out of date)"
   },
   "nav": {
     "today": "Today",

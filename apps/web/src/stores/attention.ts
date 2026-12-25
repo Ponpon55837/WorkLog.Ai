@@ -112,6 +112,24 @@ export const useAttentionStore = defineStore("attention", () => {
   async function setPreference(input: UpdateAttentionPreference): Promise<void> {
     await preferenceMutation.mutateAsync(input);
   }
+  /**
+   * Snoozes the reminder that points at one record, found by paging its kind in its project; false when no reminder is
+   * listed for it, as after it was snoozed or hidden.
+   */
+  async function snoozeSource(kind: AttentionKind, project: string, sourceId: string): Promise<boolean> {
+    for (let at = 1; ; at += 1) {
+      const list = await useApi().client.getAttention({ projectId: project, kind, page: at, pageSize: 50 });
+      if (list.outcome !== "attention") return false;
+      const item = list.items.find((entry) => entry.sourceId === sourceId);
+      if (item) {
+        const { sourceRevision, preference } = item;
+        const expectedRevision = preference?.revision ?? 0;
+        await setPreference({ projectId: project, kind, sourceId, sourceRevision, expectedRevision, action: "snooze" });
+        return true;
+      }
+      if (at >= list.pageInfo.totalPages) return false;
+    }
+  }
   function setActive(value: boolean): void {
     active.value = value;
   }
@@ -129,6 +147,7 @@ export const useAttentionStore = defineStore("attention", () => {
     view,
     saving,
     setPreference,
+    snoozeSource,
     page,
     pageSize,
     result,
