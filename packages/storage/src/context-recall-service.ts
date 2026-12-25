@@ -1,4 +1,4 @@
-import { isIndexUnreadable, type BesideRead } from "./projector/read-gate.js";
+import type { BesideRead } from "./projector/read-gate.js";
 import type { HintAnswer } from "./hotspot-repository.js";
 import type { DatabaseSync } from "node:sqlite";
 import type {
@@ -63,7 +63,7 @@ import {
   toSessionDigest,
 } from "./digest.js";
 import type { SessionListOptions } from "./session-repository.js";
-import type { SearchRepository } from "./search-repository.js";
+import type { RankedMatches, RecallComputation, SearchRepository } from "./search-repository.js";
 import { windowExcerpt } from "./excerpt-window.js";
 import {
   LINK_READ_RANGES,
@@ -114,6 +114,10 @@ const CONTEXT_PATH_ENTRY_PATH_CHARS = 100;
 const PATH_KNOWLEDGE_READ_WITH = "work_get_file_history/work_search_knowledge";
 const DEFAULT_KNOWLEDGE_READ_WITH = "work_search_knowledge";
 const RANKED_BEYOND_REASON = "超出相關 Knowledge 上限";
+const MATCHED_LISTS = [
+  { type: "session", section: "relevant.sessions", readWith: 'work_recall types ["session"]' },
+  { type: "knowledge", section: "relevant.knowledge", readWith: 'work_recall types ["knowledge"]' },
+] as const;
 const DUPLICATE_REASON_PREFIX = "已列於";
 const CONTEXT_RECENT_SESSION_FLOOR = 3;
 const CONTEXT_PAGE_SECTION_LIMIT = 5;
@@ -306,6 +310,91 @@ const SESSION_SECTIONS: ReadonlySet<string> = new Set(["relevant.sessions", "rec
 /** The ids each context left out, with the section each was left out of. */
 const omittedIdsByContext = new WeakMap<ContextResult, Map<string, string>>();
 
+type MatchedType = (typeof MATCHED_LISTS)[number]["type"];
+
+/** All the matches behind a context's two relevant lists. */
+interface Matched extends RankedMatches {
+  approximate: boolean;
+  high: Record<MatchedType, number>;
+}
+
+const matchedByRelevant = new WeakMap<RelevantContext, Matched>();
+
+/** Not every fact was read, or not every query word searched: a count of matches may be off. */
+function isApproximate(read: Pick<RecallComputation, "completeness" | "termHitsTruncated">): boolean {
+  return read.completeness.state !== "complete" || read.termHitsTruncated === true;
+}
+
+function countHigh(matches: ReadonlyMap<string, boolean>): number {
+  let count = 0;
+  for (const high of matches.values()) if (high) count += 1;
+  return count;
+}
+
+/** The matches that are not shown, and the "high" ones among them: O(shown), however many match. */
+function leftOut(
+  matches: ReadonlyMap<string, boolean>,
+  high: number,
+  shown: ReadonlySet<string>,
+): { count: number; high: number } {
+  const left = { count: matches.size, high };
+  for (const id of shown) {
+    const match = matches.get(id);
+    if (match === undefined) continue;
+    left.count -= 1;
+    if (match) left.high -= 1;
+  }
+  return left;
+}
+
+/** The records of a type that the answer shows, in whichever list. */
+function shownIds(context: ContextResult, type: MatchedType): Set<string> {
+  const relevant = context.relevant!;
+  const supplements = (relevant.supplements ?? []).filter((item) => item.type === type);
+  const lists =
+    type === "session"
+      ? [relevant.sessions, context.recentSessions, supplements]
+      : [relevant.knowledge, context.recentKnowledge, supplements, context.conventions?.items ?? []];
+  return new Set(lists.flatMap((list) => list.map(({ id }) => id)));
+}
+
+/**
+ * Sets what each relevant list left out from all its matches and what the answer shows now. Run after every change to
+ * the answer, so no step that trims it keeps a count of its own.
+ */
+function countMatched(context: ContextResult): void {
+  const matched = context.relevant && matchedByRelevant.get(context.relevant);
+  if (!matched) return;
+  for (const { type, section, readWith } of MATCHED_LISTS) {
+    const shown = shownIds(context, type);
+    const left = leftOut(matched[type], matched.high[type], shown);
+    let omission = context.omitted?.find((candidate) => candidate.section === section);
+    if (left.count === 0) {
+      if (omission) context.omitted = context.omitted!.filter((candidate) => candidate !== omission);
+      if (context.omitted?.length === 0) delete context.omitted;
+      continue;
+    }
+    if (!omission) {
+      omission = { section, count: 0, readWith };
+      (context.omitted ??= []).push(omission);
+    }
+    omission.count = left.count;
+    omission.high = left.high;
+    if (matched.approximate) omission.approximate = true;
+    if (omission.ids?.some((id) => shown.has(id))) omission.ids = omission.ids.filter((id) => !shown.has(id));
+    if (omission.entries?.some((entry) => shown.has(entry.id))) {
+      omission.entries = omission.entries.filter((entry) => !shown.has(entry.id));
+    }
+    if (omission.ids?.length === 0) delete omission.ids;
+    if (omission.entries?.length === 0) delete omission.entries;
+    const more = left.count - (omission.ids?.length ?? 0) - (omission.entries?.length ?? 0);
+    if (more > 0) {
+      omission.moreIds = more;
+      omission.readWith = readWith;
+    } else delete omission.moreIds;
+  }
+}
+
 const pathKnowledgeByRelevant = new WeakMap<RelevantContext, PathKnowledge[]>();
 interface InferredKnowledge {
   id: string;
@@ -333,8 +422,6 @@ const EXCERPT_TRUNCATED_MARK = ',"excerptTruncated":true';
 const budgetOmittedRecentByContext = new WeakMap<ContextResult, Set<string>>();
 const pathKnowledgeByContext = new WeakMap<ContextResult, Map<string, PathKnowledge>>();
 const pathEntryRanks = new WeakMap<ContextOmission, Map<string, number>>();
-
-const beyondLimitIds = new WeakMap<ContextOmission, Set<string>>();
 
 type LinkSupplement = Extract<ContextSupplementIndicator, { type: "session" }>;
 
@@ -460,11 +547,6 @@ function addOmission(context: ContextResult, section: string, item: OmittedItem,
     context.omitted.push(omission);
   }
   omission.count += 1;
-  if (item.reason === RANKED_BEYOND_REASON) {
-    const beyond = beyondLimitIds.get(omission) ?? new Set<string>();
-    beyondLimitIds.set(omission, beyond);
-    beyond.add(item.id);
-  }
   let omittedIds = omittedIdsByContext.get(context);
   if (!omittedIds) {
     omittedIds = new Map();
@@ -821,7 +903,10 @@ export class ContextRecallService {
     };
     this.annotateOutstandingItemOmission(context);
     const fitted = this.fitContextBudget(this.deduplicateContext(context, focus), focus);
-    if (conventions) attachConventions(fitted, conventions);
+    if (conventions) {
+      attachConventions(fitted, conventions);
+      countMatched(fitted);
+    }
     return fitted;
   }
 
@@ -924,7 +1009,10 @@ export class ContextRecallService {
             CONTEXT_DEFAULT_BUDGET_FLOOR_CHARS,
             CONTEXT_DEFAULT_BUDGET_CHARS - dedupedDecisionHeaderChars(context.recentDecisions),
           );
-    const responseLength = () => servedLength(context);
+    const responseLength = () => {
+      countMatched(context);
+      return servedLength(context);
+    };
     let remainingReviewSources = CONTEXT_REVIEW_SOURCE_LIMIT;
     let remainingSourceIds = CONTEXT_SOURCE_SESSION_LIMIT;
     const sourceIdOrder = [
@@ -972,6 +1060,50 @@ export class ContextRecallService {
         "work_get_session",
       );
       return true;
+    };
+
+    const trimRelevantSession = (): boolean => {
+      const relevant = context.relevant;
+      const relevantSession = relevant && relevant.sessions.length > 1 ? relevant.sessions.pop() : undefined;
+      if (relevantSession) {
+        addOmission(
+          context,
+          "relevant.sessions",
+          { id: relevantSession.id, reason: "預算限制：較低排名 Session" },
+          "work_get_session",
+        );
+        return true;
+      }
+      return false;
+    };
+    const trimRelevantKnowledge = (): boolean => {
+      const relevant = context.relevant;
+      const relevantKnowledge = relevant && relevant.knowledge.length > 1 ? relevant.knowledge.pop() : undefined;
+      if (relevantKnowledge) {
+        addOmission(
+          context,
+          "relevant.knowledge",
+          {
+            id: relevantKnowledge.id,
+            reason: "預算限制：較低排名 Knowledge",
+            ...staleFlags(relevantKnowledge),
+            ...(relevantKnowledge.needsReview ? { needsReview: true } : {}),
+            ...pathKnowledgeItem(context, relevantKnowledge.id),
+          },
+          DEFAULT_KNOWLEDGE_READ_WITH,
+        );
+        return true;
+      }
+      return false;
+    };
+    /** A record shown only so that its type is not missing gives way before a pending item; one of each type stays. */
+    const trimFloor = (): boolean => {
+      const relevant = context.relevant;
+      const floor = relevant && matchedByRelevant.get(relevant)?.floor;
+      if (!relevant || !floor) return false;
+      const endsInFloor = (hits: readonly { id: string }[]) => hits.length > 1 && floor.has(hits.at(-1)!.id);
+      if (endsInFloor(relevant.knowledge)) return trimRelevantKnowledge();
+      return endsInFloor(relevant.sessions) && trimRelevantSession();
     };
 
     const trimNext = (): boolean => {
@@ -1029,6 +1161,7 @@ export class ContextRecallService {
         );
         return true;
       }
+      if (trimFloor()) return true;
       const outstandingItem = context.pendingOutstandingItems.pop();
       if (outstandingItem) {
         if (outstandingItem.textTruncated) {
@@ -1064,40 +1197,6 @@ export class ContextRecallService {
           "work_get_knowledge_page_context",
         );
         if (pageWithSections.sections.length === 0) relevant!.knowledgePages!.pop();
-        return true;
-      }
-      return false;
-    };
-    const trimRelevantSession = (): boolean => {
-      const relevant = context.relevant;
-      const relevantSession = relevant && relevant.sessions.length > 1 ? relevant.sessions.pop() : undefined;
-      if (relevantSession) {
-        addOmission(
-          context,
-          "relevant.sessions",
-          { id: relevantSession.id, reason: "預算限制：較低排名 Session" },
-          "work_get_session",
-        );
-        return true;
-      }
-      return false;
-    };
-    const trimRelevantKnowledge = (): boolean => {
-      const relevant = context.relevant;
-      const relevantKnowledge = relevant && relevant.knowledge.length > 1 ? relevant.knowledge.pop() : undefined;
-      if (relevantKnowledge) {
-        addOmission(
-          context,
-          "relevant.knowledge",
-          {
-            id: relevantKnowledge.id,
-            reason: "預算限制：較低排名 Knowledge",
-            ...staleFlags(relevantKnowledge),
-            ...(relevantKnowledge.needsReview ? { needsReview: true } : {}),
-            ...pathKnowledgeItem(context, relevantKnowledge.id),
-          },
-          DEFAULT_KNOWLEDGE_READ_WITH,
-        );
         return true;
       }
       return false;
@@ -1232,32 +1331,6 @@ export class ContextRecallService {
       }
       return false;
     };
-    const forgetBeyondLimitPointer = (): boolean => {
-      const omission = context.omitted?.find((candidate) => candidate.section === "relevant.knowledge");
-      const beyond = omission ? beyondLimitIds.get(omission) : undefined;
-      if (!omission || !beyond || beyond.size === 0) return false;
-      const flagged = new Set((omission.entries ?? []).map((entry) => entry.id));
-      const listed = (omission.ids ?? []).find((id) => beyond.has(id));
-      const hidden = [...beyond].find((id) => !flagged.has(id) && !(omission.ids ?? []).includes(id));
-      const id = listed ?? hidden;
-      if (id === undefined) return false;
-      if (listed !== undefined) {
-        omission.ids = omission.ids!.filter((candidate) => candidate !== id);
-        if (omission.ids.length === 0) delete omission.ids;
-      } else if ((omission.moreIds ?? 0) > 0) {
-        omission.moreIds! -= 1;
-        if (omission.moreIds === 0) delete omission.moreIds;
-      } else {
-        return false;
-      }
-      beyond.delete(id);
-      omission.count -= 1;
-      omittedIdsByContext.get(context)?.delete(id);
-      if (beyond.size === 0) omission.reasons = omission.reasons?.filter((reason) => reason !== RANKED_BEYOND_REASON);
-      if (omission.count === 0) context.omitted = context.omitted!.filter((candidate) => candidate !== omission);
-      if (context.omitted!.length === 0) delete context.omitted;
-      return true;
-    };
     const dropPathEntry = (): boolean => {
       const omission = context.omitted?.find((candidate) => candidate.section === "relevant.knowledge");
       const last = omission ? pathEntries(omission).at(-1) : undefined;
@@ -1282,10 +1355,7 @@ export class ContextRecallService {
     // a cut read's partial completeness is part of the text the fit measures, and stays as it is.
     const supplementRead = context.relevant ? this.readSupplementSources(context) : undefined;
     let trimmed = false;
-    while (
-      responseLength() > limit() &&
-      (shortenPathTitles() || trimNext() || shortenNext() || forgetBeyondLimitPointer() || trimLast())
-    ) {
+    while (responseLength() > limit() && (shortenPathTitles() || trimNext() || shortenNext() || trimLast())) {
       trimmed = true;
     }
 
@@ -1294,6 +1364,7 @@ export class ContextRecallService {
       const supplements = this.contextSupplementsFor(context, supplementRead);
       if (supplements.length > 0 && responseLength() <= limit()) this.fitSupplements(context, supplements, limit());
     }
+    if (responseLength() <= limit()) this.nameMatched(context, limit());
 
     if (responseLength() > limit()) {
       addOmission(
@@ -1325,6 +1396,7 @@ export class ContextRecallService {
         projectId,
         limit: 20,
         knowledgeConfidenceLimit: RELEVANT_LIMIT,
+        floorPerType: RELEVANT_LIMIT,
         ...(paths.length > 0 ? { extraPathKnowledge: CONTEXT_OMITTED_PATH_ENTRY_LIMIT + RELEVANT_LIMIT } : {}),
       },
       projectId && paths.length > 0 ? this.store.hotspotHints(projectId, paths) : undefined,
@@ -1400,9 +1472,9 @@ export class ContextRecallService {
       projectId && linkedSessionIds.length > 0
         ? this.continuedOutstandingItems(projectId, linkedSessionIds)
         : undefined;
-    // With an unreadable index nothing was looked for, so a hint about what did not match would mislead.
+    // Unless every record and every word was read, "nothing matched" is not known.
     const knowledgeHint =
-      !isIndexUnreadable(recalled.completeness) && knowledgeHits.length === 0 && pathKnowledge.length === 0
+      !isApproximate(recalled) && knowledgeHits.length === 0 && pathKnowledge.length === 0
         ? paths.length > 0
           ? KNOWLEDGE_HINT_PATHS
           : projectId
@@ -1440,6 +1512,14 @@ export class ContextRecallService {
         : {}),
     };
     if (pathKnowledge.length > 0) pathKnowledgeByRelevant.set(relevant, pathKnowledge);
+    if (recalled.matches) {
+      const { session, knowledge: ranked } = recalled.matches;
+      matchedByRelevant.set(relevant, {
+        ...recalled.matches,
+        approximate: isApproximate(recalled),
+        high: { session: countHigh(session), knowledge: countHigh(ranked) },
+      });
+    }
     let scanned = recalled.beside
       ? combineCompleteness(recalled.completeness, [recalled.beside.completeness as ScanCompleteness])
       : recalled.completeness;
@@ -1502,6 +1582,7 @@ export class ContextRecallService {
       else delete relevant.supplements;
       if (removed.length > 0) (context.omitted ??= []).push(contextSupplementOmission(removed, listRemovedIds));
       if (context.omitted?.length === 0) delete context.omitted;
+      countMatched(context);
     };
     const fits = (selectedCount: number, shortenCount: number, popCount: number): boolean => {
       apply(selectedCount, shortenCount, popCount);
@@ -1527,6 +1608,51 @@ export class ContextRecallService {
     context.recentKnowledge = baseRecent;
     if (baseOmitted) context.omitted = baseOmitted;
     else delete context.omitted;
+    countMatched(context);
+  }
+
+  /** In the room that is left, gives the titles of the best matches not shown, the two lists in turn. */
+  private nameMatched(context: ContextResult, limit: number): void {
+    const matched = context.relevant && matchedByRelevant.get(context.relevant);
+    if (!matched) return;
+    const lists = MATCHED_LISTS.flatMap(({ type, section }) => {
+      const omission = context.omitted?.find((candidate) => candidate.section === section);
+      if (!omission) return [];
+      const shown = shownIds(context, type);
+      const named = new Set([...(omission.ids ?? []), ...(omission.entries ?? []).map(({ id }) => id)]);
+      const ids: string[] = [];
+      for (const id of matched[type].keys()) {
+        if (ids.length + named.size >= CONTEXT_OMITTED_ID_LIMIT) break;
+        if (!shown.has(id) && !named.has(id)) ids.push(id);
+      }
+      if (ids.length === 0) return [];
+      const trusted = type === "knowledge" ? this.store.getKnowledgeWithTrustMany(ids) : undefined;
+      return [{ omission, ids, titles: this.searchIndex.titlesOf(type, ids), trusted }];
+    });
+    for (let rank = 0; rank < CONTEXT_OMITTED_ID_LIMIT; rank += 1) {
+      for (const { omission, ids, titles, trusted } of lists) {
+        const id = ids[rank];
+        const title = id === undefined ? undefined : titles.get(id);
+        if (id === undefined || title === undefined) continue;
+        const record = trusted?.get(id);
+        const before = omission.entries;
+        omission.entries = [
+          ...(before ?? []),
+          {
+            id,
+            title: truncateAtSentenceBoundary(title, CONTEXT_PATH_ENTRY_TITLE_CHARS).text,
+            ...staleFlags(record ?? {}),
+            ...(record?.review ? { needsReview: true as const } : {}),
+          },
+        ];
+        countMatched(context);
+        if (servedLength(context) <= limit) continue;
+        if (before) omission.entries = before;
+        else delete omission.entries;
+        countMatched(context);
+        return;
+      }
+    }
   }
 
   private forgetOmittedRecent(context: ContextResult, id: string): void {

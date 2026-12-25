@@ -232,7 +232,7 @@ export interface RecallOptions {
 }
 
 /** Every match of a read, best first, by type, each with whether it counts as a "high" confidence hit. */
-interface RankedMatches {
+export interface RankedMatches {
   session: Map<string, boolean>;
   knowledge: Map<string, boolean>;
   /** The hits that are there only for `floorPerType`. */

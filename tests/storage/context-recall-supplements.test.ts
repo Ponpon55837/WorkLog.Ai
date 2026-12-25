@@ -623,8 +623,9 @@ describe("task-aware context supplements", () => {
     if (result.outcome !== "context" || !result.relevant) throw new Error("Expected a focused context.");
     expect(result.relevant.sessions.map((hit) => hit.id)).toContain(source.id);
     const pathPointers = result.omitted?.find((omission) => omission.section === "relevant.knowledge");
-    // The pointers ranked beyond the limit were listed before the fit; the fit forgot every one of them.
-    expect(pathPointers?.reasons ?? []).not.toContain("超出相關 Knowledge 上限");
+    // The pointers ranked beyond the limit stay counted: every applied Knowledge not shown in full.
+    const inFull = new Set([...result.relevant.knowledge, ...result.recentKnowledge].map((hit) => hit.id));
+    expect(pathPointers?.count).toBe(knowledgeIds.filter((id) => !inFull.has(id)).length);
     // The fitted context excludes what it shows or lists; a read after the fit offers the source one applied Knowledge it
     // does not exclude, then one related link, in the source's two slots. Knowledge ids are never link endpoints, so
     // the related read's limit does not depend on which Knowledge the fit excluded.
