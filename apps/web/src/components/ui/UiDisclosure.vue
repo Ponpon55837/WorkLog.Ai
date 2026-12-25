@@ -102,6 +102,11 @@ summary::-webkit-details-marker {
   background: none;
 }
 
+/* Without a box the title is all that names the section, so it reads as a heading. */
+.ui-disclosure--plain > summary > .ui-disclosure__title {
+  font-size: var(--text-lg);
+}
+
 .ui-disclosure--plain > .ui-disclosure__body {
   padding: 0 0 var(--space-4) var(--space-6);
 }

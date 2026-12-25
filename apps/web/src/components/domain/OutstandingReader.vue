@@ -163,8 +163,8 @@ watch(
 }
 
 .outstanding-reader__heading {
-  margin: var(--space-6) 0 var(--space-1);
-  font-size: var(--text-md);
+  margin: var(--space-6) 0 var(--space-2);
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 

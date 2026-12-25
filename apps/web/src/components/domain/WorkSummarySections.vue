@@ -99,7 +99,7 @@ const sections = computed(() =>
 .work-summary__section h3 {
   margin-bottom: var(--space-2);
   color: var(--fg);
-  font-size: var(--text-md);
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
@@ -125,7 +125,7 @@ const sections = computed(() =>
 .work-summary__section h4 {
   margin: 0 0 var(--space-1);
   color: var(--fg-muted);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   font-weight: 500;
 }
 

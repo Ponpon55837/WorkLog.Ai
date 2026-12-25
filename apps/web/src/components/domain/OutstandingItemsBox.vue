@@ -532,7 +532,6 @@ onBeforeUnmount(() => {
       <UiPagination
         v-model:page-size="pageSize"
         :page-info="pageInfo"
-        compact
         :size-label="t('outstanding.openItemsPerPage')"
         @page="page = $event"
       />

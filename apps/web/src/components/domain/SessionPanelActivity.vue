@@ -395,7 +395,9 @@ onMounted(showFocusedEvidence);
 
 .session-panel__subhead {
   margin: var(--space-3) 0 var(--space-1);
-  font-size: var(--text-sm);
+  color: var(--fg-muted);
+  font-size: var(--text-md);
+  font-weight: 500;
 }
 
 .session-panel__note {

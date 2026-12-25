@@ -129,11 +129,7 @@ const entries = computed(() =>
 // A count only reads true when the whole filtered result sits on this page.
 const groupsComplete = computed(() => result.value?.total != null && (result.value.pageInfo.totalPages ?? 1) <= 1);
 const mergedRows = computed(() => (entries.value.length < items.value.length ? entries.value.length : 0));
-const sizeOptions: readonly { value: ListPageSize; label: string }[] = [
-  { value: 10, label: "10" },
-  { value: 20, label: "20" },
-  { value: 50, label: "50" },
-];
+const pageSizes: readonly ListPageSize[] = [10, 20, 50];
 
 function isWaiting(item: AttentionItem): boolean {
   return isWaitingForAgent(item, openDecisionRequestAt.value);
@@ -383,12 +379,12 @@ defineExpose({ reveal });
     <p v-if="mergedRows" class="attention__note" data-testid="attention-merged">
       {{ t("attention.mergedRows", { rows: mergedRows }) }}
     </p>
-    <template v-if="loaded && result && result.pageInfo.totalPages > 1" #footer>
+    <template v-if="loaded && result && result.pageInfo.total > 0" #footer>
       <UiPagination
         v-model:page-size="pageSize"
         :page-info="result.pageInfo"
         :size-label="t('attention.perPage')"
-        :page-size-options="sizeOptions"
+        :page-sizes="pageSizes"
         @page="page = $event"
       />
     </template>

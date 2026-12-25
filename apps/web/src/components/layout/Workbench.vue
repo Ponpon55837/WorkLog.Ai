@@ -139,7 +139,7 @@ onBeforeUnmount(release);
   height: 40px;
   margin: var(--space-3) var(--space-4) 0;
   padding: 0 var(--space-3);
-  border: 1px solid var(--border-muted);
+  border: 1px solid transparent;
   border-radius: var(--radius);
   background: var(--bg-muted);
   color: var(--fg-muted);
@@ -202,9 +202,19 @@ onBeforeUnmount(release);
   padding-bottom: 0;
 }
 
+/* A row's content, a group's name and the filters above them share one left edge. */
+.workbench__body :deep(.ui-box-row) {
+  padding-inline: var(--space-2);
+}
+
+.workbench__body :deep(.ui-group-label) {
+  padding: var(--space-3) var(--space-2) var(--space-1);
+  border-top: 0;
+  color: var(--fg-muted);
+}
+
 .workbench__foot {
-  padding: var(--space-2) var(--space-4);
-  border-top: 1px solid var(--border-muted);
+  padding: var(--space-2);
 }
 
 .workbench__reader {

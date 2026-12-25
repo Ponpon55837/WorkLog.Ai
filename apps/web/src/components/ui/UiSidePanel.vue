@@ -337,6 +337,8 @@ onBeforeUnmount(() => {
   min-width: 0;
   /* Never below its own minimum, unless the row itself is narrower. */
   max-width: max(calc(100% - 320px), min(var(--panel-min-width), 100%));
+  /* The fill sets the reading area apart from the list; no line does. */
+  border-left: 0;
   background: var(--bg-surface);
   box-shadow: none;
 }

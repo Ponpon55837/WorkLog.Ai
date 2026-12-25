@@ -465,7 +465,6 @@ onBeforeUnmount(() => {
       <UiPagination
         v-model:page-size="sessionPageSize"
         :page-info="sessionPageInfo"
-        compact
         :size-label="t('sessions.workHistoryPerPage')"
         @page="sessionPage = $event"
       />
@@ -525,12 +524,6 @@ section {
 section :deep(.ui-box-row) {
   border-top: 0;
   border-radius: var(--radius);
-}
-
-section :deep(.ui-group-label) {
-  border-top: 0;
-  background: none;
-  padding-top: var(--space-3);
 }
 
 .workbench__head :deep(.ui-filter-chips) {

@@ -112,6 +112,10 @@ const emit = defineEmits<{ select: [] }>();
   overflow-wrap: anywhere;
 }
 
+.ui-box-row.is-selected .ui-box-row__link {
+  font-weight: 600;
+}
+
 .ui-box-row__link::after {
   content: "";
   position: absolute;

@@ -263,19 +263,22 @@ watch(open, (value) => {
   color: var(--accent);
 }
 
-.ui-date-range__trigger--button.is-highlighted {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-}
-
 .ui-date-range__trigger--button {
   height: var(--control-height);
   padding: 0 var(--space-3);
-  border-color: var(--border);
-  background: var(--bg-surface);
+  background: var(--bg-muted);
   color: var(--fg);
   font-size: var(--text-md);
-  font-weight: 500;
+}
+
+.ui-date-range__trigger--button:hover,
+.ui-date-range__trigger--button.is-open {
+  background: color-mix(in srgb, var(--fg) 8%, var(--bg-muted));
+}
+
+.ui-date-range__trigger--button.is-highlighted {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .ui-date-range__trigger :deep(svg) {
