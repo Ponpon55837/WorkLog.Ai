@@ -255,8 +255,9 @@ export function calendarDaysSince(value: string, now = new Date()): number {
   return Math.max(0, dayIndex(now) - dayIndex(new Date(value)));
 }
 
+/** The number of the local calendar day: its date counted in UTC, where every day is as long as the next. */
 function dayIndex(date: Date): number {
-  return Math.floor(new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() / 86_400_000);
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
 }
 
 export function formatDayGroup(value: string, now: Date): string {
