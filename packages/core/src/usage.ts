@@ -178,6 +178,13 @@ export interface UsageScanProblem {
   problem: UsageProjectProblem;
 }
 
+export interface UsageForkParents {
+  /** Older parent conversations read only to remove replayed history that could not be read to their end. */
+  unreadableFiles: number;
+  /** Forked conversations whose parent is missing or incomplete; replayed usage may be counted twice. */
+  unverifiedForks: number;
+}
+
 export interface UsageScanResponse {
   totals: UsageTotals;
   tokens: UsageTokenSummary;
@@ -195,6 +202,7 @@ export interface UsageScanResponse {
   durationMs: number;
   range: { since: string | null; until: string | null };
   problems: UsageScanProblem[];
-  /** Compressed Codex conversation records that could not be read to their end; their usage may be undercounted. */
+  /** Compressed Codex conversation records that could not be read to their end; the usage may be inaccurate. */
   unreadableFiles: number;
+  forkParents: UsageForkParents;
 }

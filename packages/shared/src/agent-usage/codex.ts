@@ -480,19 +480,25 @@ function updateModel(ctx: CodexContext, payload: Raw): void {
   ctx.model = safeModelId(payload.model);
 }
 
+/** Conversation ids are UUIDs, which Codex may write in either case: every one is lowered where it is read. */
+function conversationId(value: unknown): string | null {
+  return typeof value === "string" && value !== "" ? value.toLowerCase() : null;
+}
+
 function handleCompacted(ctx: CodexContext, payload: Raw): void {
   const record = payload.latest_token_usage_record;
   if (ctx.hasTokenCount || ctx.compactedFrom !== null || !isRecord(record)) return;
-  const threadId = typeof record.thread_id === "string" && record.thread_id !== "" ? record.thread_id : null;
+  const threadId = conversationId(record.thread_id);
   if (threadId !== null && threadId !== ctx.metaId) ctx.compactedFrom = threadId;
 }
 
 function handleSessionMeta(state: ScanState, ctx: CodexContext, payload: Raw, time: number | null): void {
   if (ctx.metaSeen) return;
   ctx.metaSeen = true;
-  if (typeof payload.id === "string" && payload.id !== "") ctx.metaId = payload.id;
-  if (typeof payload.forked_from_id === "string" && payload.forked_from_id !== "") {
-    ctx.forkedFrom = payload.forked_from_id;
+  ctx.metaId = conversationId(payload.id);
+  const forkedFrom = conversationId(payload.forked_from_id);
+  if (forkedFrom !== null) {
+    ctx.forkedFrom = forkedFrom;
     ctx.forkTime = time;
     state.codexForkedSessions += 1;
   }
@@ -593,7 +599,11 @@ export function handleCodexLine(state: ScanState, line: Raw): void {
   if (!handled) state.codexIgnoredLines += 1;
 }
 
-export function endCodexFile(state: ScanState): void {
+export function noteThreadRead(state: ScanState, thread: string, toEnd: boolean): void {
+  state.codexThreadRead.set(thread, toEnd && (state.codexThreadRead.get(thread) ?? true));
+}
+
+export function endCodexFile(state: ScanState, readToEnd: boolean): void {
   const ctx = state.file.codex;
   if (!ctx) return;
   state.file.codex = null;
@@ -621,6 +631,7 @@ export function endCodexFile(state: ScanState): void {
     ctx.metrics.turns = ctx.turnCounters.find((counter) => counter.count > 0)?.count ?? 0;
   }
   const thread = threadOf(state, ctx);
+  noteThreadRead(state, thread, readToEnd);
   const credited = state.codexThreadCredited.get(thread) ?? {
     input: 0,
     output: 0,
@@ -717,20 +728,26 @@ function removeReplayedCopy(
 export function linkCodexForks(state: ScanState): void {
   const emptied = new Set<UsageEvent>();
   for (const fork of state.codexForks) {
-    const tuples = state.codexThreadTuples.get(fork.parent);
     const session = state.sessions.get(fork.key);
-    if (!tuples || !session) continue;
+    if (!session) continue;
+    const tuples = state.codexThreadTuples.get(fork.parent);
     const parentIds = state.codexThreadResponseIds.get(fork.parent);
+    let replayed = 0;
     for (const candidate of fork.candidates) {
-      if (!isReplayedCopy(candidate, fork.forkTime, tuples, parentIds)) break;
+      if (!tuples || !isReplayedCopy(candidate, fork.forkTime, tuples, parentIds)) break;
+      replayed += 1;
       if (candidate.credited) removeReplayedCopy(state, session, candidate, emptied);
+    }
+    // A parent read to its end holds everything a fork can replay. Otherwise any usage left may be a replay.
+    if (state.codexThreadRead.get(fork.parent) !== true && fork.candidates.slice(replayed).some((c) => c.credited)) {
+      state.codexUnverifiedForks.push(fork.key);
     }
   }
   if (emptied.size > 0) state.events = state.events.filter((event) => !emptied.has(event));
 }
 
 export function codexFileId(path: string): string | null {
-  return CODEX_FILE_ID.exec(basename(path))?.[1] ?? null;
+  return conversationId(CODEX_FILE_ID.exec(basename(path))?.[1]);
 }
 
 export function codexParentProbe(state: ScanState, thread: string): (line: Raw) => void {

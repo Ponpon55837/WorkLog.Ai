@@ -43,7 +43,9 @@ const LABELS = {
     unallocated: "shared (unallocated)",
     conversations: "conversations",
     notIncluded: "not in the totals above",
-    unreadable: "unreadable compressed rollouts: {count} (usage from them may be undercounted)",
+    unreadable: "unreadable compressed rollouts: {count} (the usage may be inaccurate)",
+    unverifiedForks:
+      "forked conversations without their complete parent conversation: {count} (replayed usage may be counted twice)",
 
     basisFilePaths: "file paths",
     allocatedTo: "allocated by",
@@ -79,7 +81,8 @@ const LABELS = {
     unallocated: "共用（未分配）",
     conversations: "個對話",
     notIncluded: "未計入上方總計",
-    unreadable: "無法完整讀取的壓縮對話紀錄：{count} 個（這些對話的用量可能被低估）",
+    unreadable: "無法完整讀取的壓縮對話紀錄：{count} 個（用量可能不準確）",
+    unverifiedForks: "找不到完整父對話的分叉對話：{count} 段（重播的用量可能沒有扣除，數字可能偏高）",
 
     basisFilePaths: "檔案路徑",
     allocatedTo: "判斷依據",
@@ -178,7 +181,12 @@ export function formatTable(report: UsageReport): string {
         ]),
     `work intelligence result chars: ${report.total.workIntelligenceToolResultChars}; unknown result chars: ${report.total.unknownToolResultChars}`,
     ...(report.unreadableFiles > 0
-      ? [`unreadable compressed rollouts: ${report.unreadableFiles} (usage from them may be undercounted)`]
+      ? [`unreadable compressed rollouts: ${report.unreadableFiles} (the usage may be inaccurate)`]
+      : []),
+    ...(report.unreadableParentFiles > 0 || report.codexForksUnverified > 0
+      ? [
+          `fork parents: unreadable files=${report.unreadableParentFiles}, unverified forks=${report.codexForksUnverified}${report.codexForksUnverified > 0 ? " (the usage may be overcounted)" : ""}`,
+        ]
       : []),
     ...(report.cache.parentProbes > 0
       ? [`parent probes: ${report.cache.parentProbes} files, ${report.cache.parentProbeBytes} bytes`]
@@ -265,6 +273,9 @@ export function formatForAgent(report: UsageReport, options: ForAgentOptions = {
     );
   }
   if (report.unreadableFiles > 0) out.push("", text.unreadable.replace("{count}", String(report.unreadableFiles)));
+  if (report.codexForksUnverified > 0) {
+    out.push("", text.unverifiedForks.replace("{count}", String(report.codexForksUnverified)));
+  }
   out.push(...sharedSourceLines(report, options, text));
   out.push("", `${text.topTools}:`);
   const tools = Object.entries(total.toolCallsByName)

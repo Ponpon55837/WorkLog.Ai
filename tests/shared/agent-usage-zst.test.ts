@@ -185,6 +185,87 @@ describe("Codex rollouts compressed to .jsonl.zst", () => {
     expect(formatTable(report)).toContain(`parent probes: 1 files, ${Buffer.byteLength(parent)} bytes`);
   });
 
+  describe("a fork whose compressed parent is cut off", () => {
+    const head = serialize([meta(at(DAY1, 0), PARENT)]);
+    const body = serialize([tokenCount(at(DAY1, 1), usage(100, 10))]);
+    const zstd = (text: string) => zstdCompressSync(Buffer.from(text));
+    const whole = Buffer.concat([zstd(head), zstd(body)]);
+    const cut = Buffer.concat([zstd(head), zstd(body).subarray(0, -8)]);
+    const fork = (id: string) =>
+      serialize([
+        meta(at(DAY2, 0), id, { forked_from_id: PARENT }),
+        tokenCount(at(DAY2, 1), usage(100, 10)),
+        tokenCount(at(DAY2, 5), usage(150, 15), usage(50, 5)),
+      ]);
+    const since = { since: at(DAY2, -3600) };
+
+    function setUp(parent: Buffer | null, forks = [CHILD]): string[] {
+      const files = forks.map((id) => writeRollout(newDir(), id, fork(id), false));
+      if (parent === null) return files;
+      const path = join(newDir(), `${rolloutName(PARENT)}.zst`);
+      writeFileSync(path, parent);
+      utimesSync(path, new Date(DAY1), new Date(DAY1));
+      return [path, ...files];
+    }
+
+    function flags(report: UsageReport) {
+      return {
+        input: report.total.tokens.input,
+        unreadableFiles: report.unreadableFiles,
+        unreadableParents: report.unreadableParentFiles,
+        unverified: report.codexForksUnverified,
+        probes: report.cache.parentProbes,
+      };
+    }
+
+    it.each([
+      ["whole", whole, since, { input: 50, unreadableFiles: 0, unreadableParents: 0, unverified: 0, probes: 1 }],
+      ["cut off", cut, since, { input: 150, unreadableFiles: 0, unreadableParents: 1, unverified: 1, probes: 1 }],
+      [
+        "cut off and in range",
+        cut,
+        {},
+        { input: 150, unreadableFiles: 1, unreadableParents: 0, unverified: 1, probes: 0 },
+      ],
+      ["missing", null, since, { input: 150, unreadableFiles: 0, unreadableParents: 0, unverified: 1, probes: 0 }],
+    ])("reports a %s parent in either scan order", async (_name, parent, options, expected) => {
+      const paths = setUp(parent);
+      for (const order of [paths, [...paths].reverse()]) {
+        expect(flags(await summarizeFiles(order, options))).toEqual(expected);
+      }
+    });
+
+    it("says in the CLI texts that the usage may be overcounted", async () => {
+      const report = await summarizeFiles(setUp(cut), since);
+      expect(formatTable(report)).toContain("fork parents: unreadable files=1, unverified forks=1");
+      expect(formatForAgent(report)).toContain("replayed usage may be counted twice");
+      expect(formatForAgent(report, { locale: "zh-TW" })).toContain("找不到完整父對話的分叉對話：1");
+    });
+
+    it("counts a parent shared by two forks once and both forks", async () => {
+      const report = await summarizeFiles(setUp(cut, [CHILD, OTHER]), since);
+      expect(flags(report)).toMatchObject({ unreadableParents: 1, unverified: 2 });
+    });
+
+    it("stays quiet when the cut came after every replayed request", async () => {
+      const late = Buffer.concat([zstd(head), zstd(body), zstd(body).subarray(0, -8)]);
+      const paths = setUp(late, []);
+      const replayOnly = serialize([
+        meta(at(DAY2, 0), CHILD, { forked_from_id: PARENT }),
+        tokenCount(at(DAY2, 1), usage(100, 10)),
+      ]);
+      paths.push(writeRollout(newDir(), CHILD, replayOnly, false));
+      expect(flags(await summarizeFiles(paths, since))).toMatchObject({ unreadableParents: 1, unverified: 0 });
+    });
+
+    it("stays quiet for a parent read to its end that never recorded usage", async () => {
+      const paths = setUp(zstd(head));
+      for (const options of [{}, since]) {
+        expect(flags(await summarizeFiles(paths, options))).toMatchObject({ unverified: 0 });
+      }
+    });
+  });
+
   it("counts the rest and reports the scan as incomplete when an archive is truncated", async () => {
     const dir = newDir();
     writeRollout(dir, PARENT, conversation(PARENT), false);
