@@ -19,8 +19,19 @@ const props = withDefaults(
     full?: boolean;
     /** How wide the panel must be for the side column to stand beside the body. */
     split?: "medium" | "wide";
+    /** No line under the toolbar. */
+    plainHeader?: boolean;
   }>(),
-  { modal: true, width: 640, minWidth: 360, dock: null, takeFocus: true, full: false, split: "medium" },
+  {
+    modal: true,
+    width: 640,
+    minWidth: 360,
+    dock: null,
+    takeFocus: true,
+    full: false,
+    split: "medium",
+    plainHeader: false,
+  },
 );
 
 const emit = defineEmits<{ close: []; resize: [width: number] }>();
@@ -230,6 +241,7 @@ onBeforeUnmount(() => {
           {
             'ui-side-panel--docked': !modal,
             'ui-side-panel--in-page': dock,
+            'ui-side-panel--plain-header': plainHeader,
             'ui-side-panel--full': full && !dock,
             'is-resizing': resizing,
           },
@@ -333,6 +345,11 @@ onBeforeUnmount(() => {
   padding: var(--space-4) var(--space-6);
   border-bottom: 1px solid var(--border);
   background: var(--bg-surface);
+}
+
+/* A toolbar that reads as part of the page: no line sets it apart. */
+.ui-side-panel--plain-header > .ui-side-panel__header {
+  border-bottom: 0;
 }
 
 /*
