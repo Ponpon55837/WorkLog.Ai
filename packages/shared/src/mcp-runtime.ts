@@ -17,6 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { configDirectory } from "./database-location.js";
+import { renameSyncWithRetry } from "./rename-retry.js";
 
 export interface McpBuildIdentity {
   version: string;
@@ -489,7 +490,8 @@ export function registerMcpLease(
   const heartbeatIntervalMs = Math.max(1_000, options.heartbeatIntervalMs ?? MCP_HEARTBEAT_INTERVAL_MS);
   let closed = false;
 
-  const writeLease = (): void => {
+  // Only the first write waits out a lock: after it the next heartbeat is the retry, and no timer blocks the server.
+  const writeLease = (move: (from: string, to: string) => void): void => {
     if (closed) return;
     const lease: McpProcessLease = {
       instanceId,
@@ -501,7 +503,7 @@ export function registerMcpLease(
     };
     try {
       writeFileSync(temporaryPath, JSON.stringify(lease), { encoding: "utf8", mode: 0o600 });
-      renameSync(temporaryPath, leasePath);
+      move(temporaryPath, leasePath);
       state.directoryWritable = true;
       delete state.failure;
       delete state.errorCode;
@@ -515,8 +517,8 @@ export function registerMcpLease(
     }
   };
 
-  writeLease();
-  const timer = setInterval(writeLease, heartbeatIntervalMs);
+  writeLease(renameSyncWithRetry);
+  const timer = setInterval(() => writeLease(renameSync), heartbeatIntervalMs);
   timer.unref();
 
   const cleanup = (): void => {

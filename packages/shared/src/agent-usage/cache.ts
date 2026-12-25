@@ -1,8 +1,9 @@
 import process from "node:process";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { isRecord } from "./metrics.js";
 import type { ClaudeRecord } from "./types.js";
+import { renameWithRetry } from "../rename-retry.js";
 
 /** Bump when the record or entry format changes; entries of another version are dropped on load. */
 export const CACHE_VERSION = 3;
@@ -66,7 +67,7 @@ export class UsageCache {
       await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
       const body = JSON.stringify({ version: CACHE_VERSION, entries: Object.fromEntries(this.entries) });
       await writeFile(temporary, body, { mode: 0o600 });
-      await rename(temporary, this.file);
+      await renameWithRetry(temporary, this.file);
       this.dirty = false;
     } catch {
       await rm(temporary, { force: true }).catch(() => undefined);

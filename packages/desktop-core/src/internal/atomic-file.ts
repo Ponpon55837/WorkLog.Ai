@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { renameWithRetry } from "@work-intelligence/shared";
 import { errorCode } from "./error-code.js";
 
 export interface AtomicFileHandle {
@@ -112,7 +113,7 @@ export async function writeTempFile(
 
 export async function renameInto(deps: AtomicFileDeps, from: string, to: string): Promise<void> {
   try {
-    await deps.rename(from, to);
+    await renameWithRetry(from, to, { rename: deps.rename });
   } catch (error) {
     throw new AtomicFileError("rename", `cannot rename ${from} to ${to}`, { cause: error });
   }
