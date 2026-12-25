@@ -21,12 +21,9 @@ export function formatDayTime(value: string, now = new Date()): string {
   const daysAgo = Math.round((day(now) - day(date)) / 86_400_000);
   if (daysAgo === 0) return `${t("common.today")} ${clock}`;
   if (daysAgo === 1) return `${t("common.yesterday")} ${clock}`;
-  const month = new Intl.DateTimeFormat(intlLocale(), {
-    year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
-    month: "short",
-    day: "numeric",
-  }).format(date);
-  return `${month} ${clock}`;
+  const parts = { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
+  const dayName = t(parts.year === now.getFullYear() ? "common.monthDay" : "common.yearMonthDay", parts);
+  return `${dayName} ${clock}`;
 }
 
 export function formatTimeOfDay(value: string): string {

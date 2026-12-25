@@ -279,7 +279,7 @@ export function mcpReconnectStatusVisual(status: SystemStatus["mcp"]): StatusVis
   if (status.restartRequired) return visual("attention", PhWarning, "status.reconnectNeeded");
   if (!status.monitoringAvailable) return visual("attention", PhWarningCircle, "status.cannotConfirm");
   if (status.updateAvailable) return visual("accent", PhWarningCircle, "status.updateAvailable");
-  if (status.activeProcesses === 0) return visual("attention", PhWarningCircle, "status.noConnectionsToConfirmYet");
+  if (status.activeProcesses === 0) return visual("neutral", PhCircleDashed, "status.noConnectionsToConfirmYet");
   return visual("success", PhCheckCircle, "status.noReconnectNeeded");
 }
 

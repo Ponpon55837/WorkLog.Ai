@@ -365,7 +365,7 @@ onBeforeUnmount(() => {
         </p>
         <ul class="backup-section__files">
           <li v-for="backup in backups" :key="backup.fileName">
-            <span>{{ formatDate(backup.createdAt) }}</span>
+            <span>{{ formatDayTime(backup.createdAt) }}</span>
             <code>{{ backup.fileName }}</code>
           </li>
         </ul>
@@ -373,7 +373,7 @@ onBeforeUnmount(() => {
     </section>
 
     <section class="manage-section">
-      <h2>{{ t("common.export") }} <UiCounter :count="projects.length" /></h2>
+      <h2>{{ t("common.export") }}</h2>
       <UiFlash v-if="transferError" tone="danger">{{ transferError }}</UiFlash>
       <p class="manage-note">{{ t("projects.jsonExportNotEncrypted") }}</p>
       <div class="transfer-controls">
@@ -399,10 +399,6 @@ onBeforeUnmount(() => {
         </UiButton>
         <UiButton :loading="databaseExporting" @click="exportDatabase">{{ t("projects.exportAllData") }}</UiButton>
       </div>
-      <p class="manage-note backup-section__hint">
-        {{ t("projects.exportA") }} <code>.sqlite</code>
-        {{ t("projects.fileContainingEveryProjectSession") }}
-      </p>
     </section>
 
     <section class="manage-section">
@@ -439,27 +435,29 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div class="transfer-controls transfer-controls--import">
-        <UiField v-if="importProjects.length > 1" :label="t('projects.importScope')">
-          <UiSelect v-model="importProjectId" :options="importProjectOptions" :label="t('projects.importScope')" />
-        </UiField>
-        <UiField :label="t('projects.importStrategy')">
-          <UiSelect
-            v-model="importStrategy"
-            :options="importStrategyOptions"
-            :label="t('projects.importStrategy')"
-            data-testid="project-import-strategy"
-          />
-        </UiField>
-      </div>
-      <div class="transfer-controls__footer">
-        <p class="backup-section__hint">
-          {{ t("projects.theFileIsPreviewedAs") }}
-        </p>
-        <UiButton :loading="importLoading" :disabled="!importFileName" @click="previewProjectDataImport">
-          {{ t("projects.previewAgain") }}
-        </UiButton>
-      </div>
+      <template v-if="importFileName">
+        <div class="transfer-controls transfer-controls--import">
+          <UiField v-if="importProjects.length > 1" :label="t('projects.importScope')">
+            <UiSelect v-model="importProjectId" :options="importProjectOptions" :label="t('projects.importScope')" />
+          </UiField>
+          <UiField :label="t('projects.importStrategy')">
+            <UiSelect
+              v-model="importStrategy"
+              :options="importStrategyOptions"
+              :label="t('projects.importStrategy')"
+              data-testid="project-import-strategy"
+            />
+          </UiField>
+        </div>
+        <div class="transfer-controls__footer">
+          <p class="backup-section__hint">
+            {{ t("projects.theFileIsPreviewedAs") }}
+          </p>
+          <UiButton :loading="importLoading" @click="previewProjectDataImport">
+            {{ t("projects.previewAgain") }}
+          </UiButton>
+        </div>
+      </template>
 
       <!-- The browser's fetch exposes no upload progress, so the wait is shown as an indeterminate state. -->
       <UiSkeleton
@@ -722,6 +720,11 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* Ordinary until pointed at; the confirmation is where deleting turns red. */
+.backup-section :deep(.ui-box-row__trailing .ui-icon-button:hover:not(:disabled)) {
+  color: var(--danger);
+}
+
 .backup-section__folder-status {
   max-width: 14rem;
   color: var(--fg-muted);
