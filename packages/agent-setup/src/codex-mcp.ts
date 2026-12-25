@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { databaseSelectorsIn, isAppDatabaseFile, removeCodexDatabaseEnv } from "./adopt.js";
-import { upgradeDirectMcpRegistration } from "./commands.js";
+import { sameCall, upgradeDirectMcpRegistration } from "./commands.js";
 import { LAUNCHER_MCP_ARGUMENT, MCP_LAUNCHER_RELATIVE_PATH } from "./constants.js";
 import { JSON_OBJECT } from "./files.js";
 import { equalValue } from "./json-config.js";
@@ -18,8 +18,9 @@ import type { AgentSetupPlanOptions, CodexMcpRecord, CodexOwnedValues } from "./
 
 export type CodexMcpInstallStep =
   | { kind: "conflict"; message: string }
-  | { kind: "keep"; owned: boolean; actions: string[] }
-  | { kind: "write"; next: string; owned: boolean; actions: string[] };
+  /** `follow`: the record takes these values instead of the wanted ones. */
+  | { kind: "keep"; owned: boolean; actions: string[]; follow?: CodexOwnedValues }
+  | { kind: "write"; next: string; owned: boolean; actions: string[]; follow?: CodexOwnedValues };
 
 export type CodexMcpRemovalStep =
   { kind: "gone" } | { kind: "remove"; next: string } | { kind: "keep"; message: string };
@@ -31,6 +32,7 @@ type KeyVerdict = "absent" | "desired" | "recorded" | "changed";
 const OWNED_KEYS: readonly OwnedKey[] = ["command", "args"];
 const DATABASE_ENV = "WORK_INTELLIGENCE_DB";
 const SERVER_LABEL = CODEX_SERVER_PATH.join(".");
+const CONFIG_NAME = "Codex config.toml";
 function keyNames(keys: readonly OwnedKey[]): string[] {
   return keys.map((key) => `${SERVER_LABEL}.${key}`);
 }
@@ -57,7 +59,8 @@ function verdictOf(
 }
 
 function otherDatabaseConflict(names: readonly string[], language: DisplayLanguage): string {
-  return SETUP_TEXT.codexOtherDatabase[language]({ keys: names.map((name) => `${SERVER_LABEL}.env.${name}`) });
+  const keys = names.map((name) => `${SERVER_LABEL}.env.${name}`);
+  return SETUP_TEXT.otherDatabase[language]({ path: CONFIG_NAME, keys });
 }
 
 /** Missing keys are named as missing, so a key is never said to differ when it is not there at all. */
@@ -110,9 +113,15 @@ function ownedKeysStep(
   registrationOf: (server: unknown) => "launcher" | "direct" | "other",
   repositoryRoot: string,
   language: DisplayLanguage,
+  adopted: boolean,
 ): CodexMcpInstallStep {
   if (!recorded && codexServer(config) !== undefined) {
     return handWrittenStep(text, config, server, desired, registrationOf(server), repositoryRoot, language);
+  }
+  // An entry setup took over that already holds what this run writes, in any quoting, is left as it is and followed.
+  if (adopted && sameCall(server, { ...desired }, "property")) {
+    const { command, args } = server as { command: string; args: string[] };
+    return { kind: "keep", owned: true, actions: [], follow: { command, args } };
   }
   const verdicts = OWNED_KEYS.map((key) => [key, verdictOf(server[key], desired[key], recorded, key)] as const);
   const changed = verdicts.filter(([, verdict]) => verdict === "changed").map(([key]) => key);
@@ -155,6 +164,7 @@ export function planCodexMcpInstall(
   repositoryRoot: string,
   followsApp: { appDatabase?: string } | undefined,
   language: DisplayLanguage,
+  adopted = false,
 ): CodexMcpInstallStep {
   const read = readServer(text);
   if (typeof read === "string") {
@@ -165,7 +175,17 @@ export function planCodexMcpInstall(
   if (server.url !== undefined) {
     return { kind: "conflict", message: SETUP_TEXT.codexUrlTransport[language]({ server: SERVER_LABEL }) };
   }
-  const step = ownedKeysStep(text, config, server, recorded, desired, registrationOf, repositoryRoot, language);
+  const step = ownedKeysStep(
+    text,
+    config,
+    server,
+    recorded,
+    desired,
+    registrationOf,
+    repositoryRoot,
+    language,
+    adopted,
+  );
   if (step.kind === "conflict" || !followsApp) return step;
   const appDatabase = followsApp.appDatabase;
   const database = JSON_OBJECT(server.env) ? server.env[DATABASE_ENV] : undefined;
@@ -188,9 +208,12 @@ export function planCodexMcpInstall(
     kind: "write",
     next,
     owned: step.owned,
+    ...(step.follow ? { follow: step.follow } : {}),
     actions: [
       ...(step.kind === "write" ? step.actions : []),
-      SETUP_TEXT[written ? "codexDroppedRecordedDatabase" : "codexDroppedAppDatabase"][language](names),
+      written
+        ? SETUP_TEXT.codexDroppedRecordedDatabase[language](names)
+        : SETUP_TEXT.droppedAppDatabase[language]({ ...names, path: CONFIG_NAME }),
     ],
   };
 }

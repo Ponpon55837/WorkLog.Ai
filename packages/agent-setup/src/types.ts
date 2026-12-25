@@ -112,6 +112,8 @@ export interface AgentSetupPlan {
   mode: "install" | "uninstall";
   language: DisplayLanguage;
   actions: string[];
+  /** The actions the user still has to act on although nothing is wrong enough to stop the write. */
+  notes: string[];
   /** Conflicts of the whole batch: with any of them nothing is written. A unit's own conflicts are in `units`. */
   conflicts: string[];
   units: AgentSetupUnit[];
@@ -158,13 +160,27 @@ export interface SetupManifest {
   components: ManagedEntry[];
 }
 
+export interface ReminderPlace {
+  /** At this run's target; otherwise our reminder somewhere else. */
+  here: boolean;
+  /** The launcher or script the reminder runs from, for messages. */
+  location: string;
+}
+
 export interface JsonMutationSpec {
   id: ManagedEntry["id"];
   kind: "property" | "array-item";
   path: string[];
   expected: unknown;
   label: (language: DisplayLanguage) => string;
-  similar?: (value: unknown) => boolean;
+  /** Hooks only: whether a hook or group runs this Agent's reminder, and from where; `at` replaces this run's target. */
+  place?: (value: unknown, at?: string) => ReminderPlace | undefined;
+  /** Hooks only: whether a group with this matcher fires when the reminder is needed. */
+  fires?: (matcher: unknown) => boolean;
+  /** Whether the server or hook is what this run writes, so the record of a taken-over entry may follow it. */
+  recordable?: (entry: Record<string, unknown>) => boolean;
+  /** The server's database selectors: `own` names one that is the App's database, `others` every other one. */
+  database?: (server: Record<string, unknown>) => { own?: string; others: string[] };
   // Kept as is and not recorded as setup-owned.
   equivalent?: (value: unknown) => boolean;
   upgrade?: (value: unknown) => unknown;

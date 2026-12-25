@@ -87,15 +87,16 @@ interface Params {
   codexKeepLauncher: void;
   codexUpgradedDirect: void;
   codexDroppedRecordedDatabase: { server: string; variable: string };
-  codexDroppedAppDatabase: { server: string; variable: string };
+  droppedAppDatabase: { path: string; server: string; variable: string };
   codexUnsafeDatabaseRemove: { server: string; variable: string };
   codexKeepDirect: void;
-  codexOtherDatabase: { keys: readonly string[] };
+  otherDatabase: { path: string; keys: readonly string[] };
   codexHandWritten: { server: string; differs: readonly string[]; missing: readonly string[] };
   codexKeysChanged: { keys: readonly string[] };
   codexKeysChangedKept: { keys: readonly string[] };
   fileNotJsonObject: { path: string };
   folderNotWritable: { path: string };
+  unitTooDeep: { unit: string };
   lossyEncoding: { path: string };
   lossyDuplicateKey: { path: string };
   lossyNumber: { path: string };
@@ -107,6 +108,9 @@ interface Params {
   hookModifiedNoDuplicate: { label: string };
   upgradedMatcher: { label: string };
   similarCustom: { label: string };
+  similarElsewhere: { label: string; path: string; location: string };
+  bothPlaces: { label: string; path: string; location: string };
+  matcherKept: { label: string; path: string; matcher: string };
   added: { label: string };
   removeChanged: { label: string };
   removeArrayChanged: { label: string };
@@ -518,11 +522,11 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
     "en-US": ({ server, variable }) =>
       `Remove ${server}.env.${variable} from Codex config.toml: the install record shows that the App wrote this value earlier; it follows the App's current database from now on.`,
   },
-  codexDroppedAppDatabase: {
-    "zh-TW": ({ server, variable }) =>
-      `移除 Codex config.toml 的 ${server}.env.${variable}：值就是 App 目前的資料庫，之後跟隨 App 的資料庫。`,
-    "en-US": ({ server, variable }) =>
-      `Remove ${server}.env.${variable} from Codex config.toml: the value is the App's current database; it follows the App's database from now on.`,
+  droppedAppDatabase: {
+    "zh-TW": ({ path, server, variable }) =>
+      `移除 ${path} 的 ${server}.env.${variable}：值就是 App 目前的資料庫，之後跟隨 App 的資料庫。`,
+    "en-US": ({ path, server, variable }) =>
+      `Remove ${server}.env.${variable} from ${path}: the value is the App's current database; it follows the App's database from now on.`,
   },
   codexUnsafeDatabaseRemove: {
     "zh-TW": ({ server, variable }) =>
@@ -536,11 +540,11 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
     "en-US": () =>
       "Keep the existing Codex MCP registration: it runs the server directly and cannot be rewritten safely; you need to reconnect after a build update, or change args to apps/mcp/dist/launcher.js by hand.",
   },
-  codexOtherDatabase: {
-    "zh-TW": ({ keys }) =>
-      `Codex config.toml 的 ${keys.join("、")} 讓 MCP 不使用 App 的資料庫，hooks 仍用 App 的資料庫；保留且拒絕覆寫。`,
-    "en-US": ({ keys }) =>
-      `${keys.join(", ")} in Codex config.toml makes MCP not use the App's database, while the hooks still use the App's database; kept as is and not overwritten.`,
+  otherDatabase: {
+    "zh-TW": ({ path, keys }) =>
+      `${path} 的 ${keys.join("、")} 讓 MCP 不使用 App 的資料庫，hooks 仍用 App 的資料庫；保留且拒絕覆寫。`,
+    "en-US": ({ path, keys }) =>
+      `${keys.join(", ")} in ${path} makes MCP not use the App's database, while the hooks still use the App's database; kept as is and not overwritten.`,
   },
   codexHandWritten: {
     "zh-TW": ({ server, differs, missing }) => {
@@ -573,6 +577,11 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
       `資料夾 ${path} 無法寫入；其中的項目保留原樣。請開放寫入權限；如果它是指向不存在位置的連結，請修好或移除它。`,
     "en-US": ({ path }) =>
       `The folder ${path} cannot be written, so what is in it is kept as is. Allow writing to it; if it is a link that leads nowhere, repair or remove it.`,
+  },
+  unitTooDeep: {
+    "zh-TW": ({ unit }) => `${unit} 的設定檔巢狀太深或內容太大，無法安全改寫，這次沒有變更。`,
+    "en-US": ({ unit }) =>
+      `The settings files of ${unit} are nested too deeply or are too large to rewrite safely; nothing was changed this time.`,
   },
   lossyEncoding: {
     "zh-TW": ({ path }) => `${path} 含有不是 UTF-8 的位元組，改寫會讓它們失真；整個檔案保留原樣。請改存成 UTF-8。`,
@@ -630,6 +639,24 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
     "zh-TW": ({ label }) => `${label} 有已自訂的相似設定，保留且拒絕新增重複項目。`,
     "en-US": ({ label }) =>
       `${label} has a similar customized setting, so it is kept as is and no duplicate entry is added.`,
+  },
+  similarElsewhere: {
+    "zh-TW": ({ label, path, location }) =>
+      `${label}：${path} 裡已經有一個指向另一個位置（${location}）的提醒，保留且拒絕新增重複項目。那個位置不再使用時，刪掉該 hook 後再執行一次。`,
+    "en-US": ({ label, path, location }) =>
+      `${label}: ${path} already has a reminder that points at another place (${location}), so it is kept and no duplicate entry is added. If that place is no longer used, delete that hook and run this again.`,
+  },
+  bothPlaces: {
+    "zh-TW": ({ label, path, location }) =>
+      `${label}：${path} 裡同時有指向這次位置和另一個位置（${location}）的提醒，兩個都保留不動。另一個位置不再使用時，刪掉指向它的 hook 後再執行一次。`,
+    "en-US": ({ label, path, location }) =>
+      `${label}: ${path} has reminders for both this place and another one (${location}), and both are left as they are. If the other place is no longer used, delete the hook that points at it and run this again.`,
+  },
+  matcherKept: {
+    "zh-TW": ({ label, path, matcher }) =>
+      `${label}：matcher 被改過，這個 hook 不會在該觸發的時候執行；matcher 保留不動。要讓它觸發，把 ${path} 裡這個 hook 的 matcher 改成 ${matcher}。`,
+    "en-US": ({ label, path, matcher }) =>
+      `${label}: the matcher was changed, so this hook does not run when it should; the matcher is left as it is. To make it run, set the matcher of this hook in ${path} to ${matcher}.`,
   },
   added: { "zh-TW": ({ label }) => `加入 ${label}。`, "en-US": ({ label }) => `Add ${label}.` },
   removeChanged: {

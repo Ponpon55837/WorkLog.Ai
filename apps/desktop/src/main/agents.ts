@@ -300,6 +300,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
         })),
       })),
       actions: plan.actions.map(show),
+      ...(plan.notes.length ? { notes: plan.notes.map(show) } : {}),
       conflicts: plan.conflicts.map(show),
       kept: keptViews(keptUnits(plan)),
     };

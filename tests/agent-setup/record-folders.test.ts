@@ -1,7 +1,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyAgentSetupPlan, createAgentSetupPlan, keptUnits } from "@work-intelligence/agent-setup";
+import {
+  applyAgentSetupPlan,
+  applyAgentSetupTransaction,
+  createAgentSetupPlan,
+  keptUnits,
+  undoAgentSetupOperation,
+} from "@work-intelligence/agent-setup";
 import { createFixture, readJson, removeFixtures, writeJson, type SetupFixture } from "./fixture.js";
 
 afterEach(removeFixtures);
@@ -39,5 +45,27 @@ describe("a record without folder fields", () => {
     expect(applyAgentSetupPlan(removal).applied).toBe(true);
     expect(readFileSync(fixture.paths.codexConfig, "utf8")).not.toContain("work-intelligence");
     expect(readFileSync(join(codexHomeDirectory, "config.toml"), "utf8")).toContain("someone-else");
+  });
+});
+
+describe("a removal undone only in part", () => {
+  it("still names its folders, so a run for other folders is refused", () => {
+    const fixture = createFixture();
+    const folders = {
+      codexHomeDirectory: join(fixture.temporaryRoot, "cx"),
+      claudeConfigDirectory: join(fixture.temporaryRoot, "cl"),
+    };
+    const options = { ...fixture.options, ...folders };
+    expect(applyAgentSetupPlan(createAgentSetupPlan(options)).applied).toBe(true);
+    const { journal: journalPath } = fixture.paths;
+    applyAgentSetupTransaction(createAgentSetupPlan(options, "uninstall"), { journalPath });
+    writeFileSync(join(folders.codexHomeDirectory, "config.toml"), 'model = "changed"\n');
+
+    const { homeDirectory } = options;
+    const undone = undoAgentSetupOperation(journalPath, { homeDirectory, ...folders });
+
+    expect(undone.status).toBe("needs-manual-repair");
+    expect(readJson(fixture.paths.manifest)).toMatchObject(folders);
+    expect(createAgentSetupPlan(fixture.options).conflicts.join()).toContain("CODEX_HOME 或 CLAUDE_CONFIG_DIR 已變更");
   });
 });
