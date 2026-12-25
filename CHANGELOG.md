@@ -101,6 +101,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Attaching evidence under a reference that was marked wrong now answers `evidence_voided` and writes nothing, instead of `evidence_attached` with `duplicate: true` (#615). / 用已作廢證據的 reference 再附加時，回答 `evidence_voided`、什麼都不寫入，不再回「已附加」。
 - A void or restore of evidence or a diagram always moves the item's time forward, so importing an older file no longer undoes a void made on a computer whose clock runs behind (#615). / 作廢或還原證據、圖表時，時間一定往後走；時鐘慢的電腦作廢之後，匯入舊檔不會再讓它復活。
 - The command menu says when the Session or Knowledge search failed or left out records too large to search, instead of "No matching items" (#582).
 - An import no longer applies a reminder's old snooze or hide to newer content (REST, Web, CLI). The row this computer already holds (same id, or same project, kind and source) is now kept whole; before, its snooze or hide was kept while the content version came from the file, so items never seen on this computer stayed hidden until the snooze ended. A reminder row this computer does not hold still arrives visible. Such a row is counted as skipped, and two computers choosing on their own is no longer reported as a conflict. Known limit: after an outstanding item is closed here, importing an older item not seen here can leave that project's postponed reminder hidden.

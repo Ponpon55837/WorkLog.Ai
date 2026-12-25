@@ -64,6 +64,7 @@ const VOID_EVIDENCE_SHAPES = {
 
 const ATTACH_EVIDENCE_SHAPES = {
   evidence_attached: evidenceShape("evidence_attached"),
+  evidence_voided: { outcome: oneOf("evidence_voided"), evidence: EVIDENCE, server: SERVER },
   idempotency_conflict: codeOnly("idempotency_conflict"),
   not_found: NOT_FOUND,
   skipped: SKIPPED,
@@ -100,6 +101,13 @@ export function toEvidenceReceipt(result: AttachEvidenceResult, around: ReceiptS
   if (result.outcome === "not_found") return notFoundReceipt(around);
   if (result.outcome === "skipped") return skippedReceipt(result, around);
   if (result.outcome === "idempotency_conflict") return codeReceipt(result.outcome, around);
+  if (result.outcome === "evidence_voided") {
+    const receipt = new Receipt(ATTACH_EVIDENCE_SHAPES.evidence_voided);
+    receipt.put("outcome", result.outcome);
+    putEvidence(receipt, result.evidence);
+    putServer(receipt, around.server);
+    return receipt.value;
+  }
   const receipt = new Receipt(ATTACH_EVIDENCE_SHAPES.evidence_attached);
   receipt.put("outcome", result.outcome);
   receipt.put("duplicate", result.duplicate);

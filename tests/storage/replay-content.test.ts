@@ -165,15 +165,19 @@ describe("work_attach_evidence sent again for the same reference", () => {
     expect(env.stored()).toBe(before);
   });
 
-  it("answers for voided evidence as before, whatever the summary says", () => {
+  it("says that the reference is voided, whatever the summary says, and writes nothing", () => {
     const env = world();
     const attached = env.store.attachEvidence(evidence(env));
     if (attached.outcome !== "evidence_attached") throw new Error("Expected evidence");
     env.store.setEvidenceVoid({ evidenceId: attached.evidence.id, voided: true, reason: "Fixture." });
-    expect(outcomeOf(env.store.attachEvidence({ ...evidence(env), summary: "3 FAILED" }))).toEqual([
-      "evidence_attached",
-      true,
-    ]);
+    const before = env.stored();
+    for (const summary of ["3 FAILED", "12 passed", undefined]) {
+      expect(env.store.attachEvidence({ ...evidence(env), summary })).toMatchObject({
+        outcome: "evidence_voided",
+        evidence: { id: attached.evidence.id, summary: "12 passed", voided: { reason: "Fixture." } },
+      });
+    }
+    expect(env.stored()).toBe(before);
   });
 });
 
