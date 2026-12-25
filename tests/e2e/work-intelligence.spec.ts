@@ -1776,7 +1776,7 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto(`/graph/hotspots?project=${projectId}`);
     const hotspots = page.getByTestId("graph-hotspots");
     const readme = hotspots.getByTestId("hotspot").filter({ hasText: "README.md" });
-    await expect(readme).toContainText(ttPattern("graph.sessions"));
+    await expect(readme).toContainText(ttPattern("graph.changeCount"));
     await expect(hotspots).toContainText(tt("graph.barSessionsThatChangedIt"));
     await readme.getByRole("button").click();
     const read = hotspots
@@ -2048,7 +2048,8 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto(`/graph?project=${projectId}`);
     await expect(page.getByRole("heading", { name: tt("nav.workGraph") }).first()).toBeVisible();
 
-    await page.getByRole("button", { name: tt("threads.findConnection") }).click();
+    await page.getByRole("button", { name: tt("threads.moreActions") }).click();
+    await page.getByRole("menuitem", { name: tt("threads.findConnection") }).click();
     const finder = page.getByTestId("graph-path");
     await finder.getByLabel(tt("threads.pathFrom")).selectOption({
       label: tt("graph.nodeKindAndLabel", {
@@ -2643,7 +2644,8 @@ test.describe("Work Intelligence browser regression", () => {
   // Node search and the derived relationships went with the canvas; threads.spec.ts searches the thread list.
   test("explains the relation between two records", async ({ page }) => {
     await page.goto(`/graph?project=${projectId}`);
-    await page.getByRole("button", { name: tt("threads.findConnection") }).click();
+    await page.getByRole("button", { name: tt("threads.moreActions") }).click();
+    await page.getByRole("menuitem", { name: tt("threads.findConnection") }).click();
     const pathSection = page.getByTestId("graph-path");
     await pathSection.getByLabel(tt("threads.pathFrom")).selectOption({
       label: tt("graph.nodeKindAndLabel", {
@@ -2682,7 +2684,7 @@ test.describe("Work Intelligence browser regression", () => {
     await page.keyboard.press("Escape");
     await expect(detail).toBeHidden();
 
-    await timeline.getByRole("radio", { name: tt("common.list") }).click();
+    await timeline.getByRole("radio", { name: tt("graph.tableView") }).click();
     const list = timeline.getByTestId("timeline-list");
     await expect(list.getByRole("button", { name: "Browser regression fixture session" }).first()).toBeVisible();
   });

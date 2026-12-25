@@ -61,7 +61,12 @@ useRouteQuery("member", linkedMember, stringQuery());
 
 const list = useTemplateRef<HTMLElement>("list");
 const content = useTemplateRef<HTMLElement>("content");
-const { reading, beside, back, toTop, openSession } = useReaderBoard({ content, list, step });
+const { reading, beside, back, toTop, enter, openSession } = useReaderBoard({
+  content,
+  list,
+  step,
+  readable: () => threads.value.length > 0,
+});
 const owedExpanded = ref(false);
 
 const position = computed(() => threads.value.findIndex((item) => item.startSessionId === selectedId.value));
@@ -132,10 +137,11 @@ function owedText(item: ThreadOwedThing): string {
   return `${item.title}（${status?.label ?? item.text}）`;
 }
 
-function open(sessionId: string): void {
+function open(sessionId: string, event: MouseEvent): void {
   store.openThread(sessionId);
   reading.value = true;
   toTop();
+  void enter(event);
 }
 
 function step(by: number): void {
@@ -165,7 +171,7 @@ onBeforeUnmount(() => store.setActive(false));
 </script>
 
 <template>
-  <Workbench :reading="reading" :reader-label="t('threads.reader')">
+  <Workbench :reading="reading" :reader-label="t('threads.reader')" :fullable="Boolean(thread)">
     <template #head>
       <GraphListHead v-model:tab="tab" :project-label="t('threads.chooseProject')">
         <UiTextInput
@@ -205,7 +211,7 @@ onBeforeUnmount(() => store.setActive(false));
             class="threads__row"
             :aria-current="item.startSessionId === selectedId || undefined"
             data-testid="thread-list-row"
-            @click="open(item.startSessionId)"
+            @click="open(item.startSessionId, $event)"
           >
             <span class="threads__title">{{ item.startTitle }}</span>
             <time class="threads__date" :datetime="item.latestAt">{{ formatDayGroup(item.latestAt, new Date()) }}</time>
@@ -217,6 +223,9 @@ onBeforeUnmount(() => store.setActive(false));
       <UiButton v-if="listHasMore" size="sm" :loading="listLoadingMore" @click="store.loadMoreList">{{
         t("threads.loadMore")
       }}</UiButton>
+      <p v-if="threads.length > 0 && !listHasMore" class="threads__note">
+        <RouterLink to="/sessions">{{ t("threads.elsewhere") }}</RouterLink>
+      </p>
     </div>
 
     <template #reader>
@@ -289,14 +298,16 @@ onBeforeUnmount(() => store.setActive(false));
     </template>
 
     <template v-if="beside && selectedMember && thread" #side>
-      <UiFlash v-if="memberError" tone="danger">{{ memberError }}</UiFlash>
-      <ThreadDetail
-        :member="selectedMember"
-        :detail="member"
-        :owed="owed"
-        @open="readMember"
-        @select="store.selectMember"
-      />
+      <div class="threads__aside">
+        <UiFlash v-if="memberError" tone="danger">{{ memberError }}</UiFlash>
+        <ThreadDetail
+          :member="selectedMember"
+          :detail="member"
+          :owed="owed"
+          @open="readMember"
+          @select="store.selectMember"
+        />
+      </div>
     </template>
   </Workbench>
 </template>
@@ -369,12 +380,13 @@ onBeforeUnmount(() => store.setActive(false));
 }
 
 .threads__heading {
-  font-size: var(--text-xl);
+  font-size: var(--text-2xl);
   overflow-wrap: anywhere;
 }
 
 .threads__lead {
   margin: var(--space-3) 0;
+  font-size: var(--text-lg);
   overflow-wrap: anywhere;
 }
 
@@ -407,6 +419,11 @@ onBeforeUnmount(() => store.setActive(false));
 
 .threads__owed time {
   color: var(--fg-muted);
+}
+
+/* The side column starts level with the text, under the reader's bar. */
+.threads__aside {
+  padding-top: var(--space-8);
 }
 
 .threads__inline {

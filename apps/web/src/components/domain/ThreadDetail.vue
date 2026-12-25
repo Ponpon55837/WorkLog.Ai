@@ -5,7 +5,6 @@ import type { SessionDetail, ThreadMember, ThreadOwedThing } from "@work-intelli
 import { formatDate, formatDuration } from "../../utils/format";
 import { verificationStatus } from "../../utils/status";
 import UiIconButton from "../ui/UiIconButton.vue";
-import UiLabel from "../ui/UiLabel.vue";
 import ChangedFileList from "./ChangedFileList.vue";
 import { t } from "../../i18n";
 
@@ -44,8 +43,8 @@ function reviewLabel(reviewStatus: string): string {
 <template>
   <section class="thread-detail" :aria-label="t('threads.memberDetail')" data-testid="thread-detail">
     <p class="thread-detail__state">
-      <component :is="status.icon" :size="16" aria-hidden="true" />
-      <span>{{ status.label }}</span>
+      <component :is="status.icon" :size="16" :class="`thread-detail__tone--${status.tone}`" aria-hidden="true" />
+      <span :class="`thread-detail__tone--${status.tone}`">{{ status.label }}</span>
       <span>{{ formatDate(member.completedAt) }}</span>
       <span v-if="duration">{{ duration }}</span>
     </p>
@@ -59,10 +58,9 @@ function reviewLabel(reviewStatus: string): string {
     </div>
     <template v-if="detail">
       <p v-if="detail.session.summary" class="thread-detail__text">{{ detail.session.summary }}</p>
-      <template v-if="member.workspace.kind !== 'unrecorded'">
+      <template v-if="member.workspace.kind === 'worktree'">
         <h4>{{ t("threads.where") }}</h4>
-        <p v-if="member.workspace.kind === 'main'" class="thread-detail__text">{{ t("threads.mainFolder") }}</p>
-        <p v-else class="thread-detail__text">
+        <p class="thread-detail__text">
           <PhGitBranch :size="14" aria-hidden="true" />
           <code>{{ member.workspace.name }}</code>
         </p>
@@ -72,8 +70,9 @@ function reviewLabel(reviewStatus: string): string {
         <ul>
           <li v-for="decision in detail.decisions" :key="decision.id">
             {{ decision.text }}
-            <UiLabel>{{ originLabel(decision.origin) }}</UiLabel>
-            <UiLabel>{{ reviewLabel(decision.reviewStatus) }}</UiLabel>
+            <span class="thread-detail__sub"
+              >{{ originLabel(decision.origin) }} · {{ reviewLabel(decision.reviewStatus) }}</span
+            >
           </li>
         </ul>
       </template>
@@ -129,6 +128,21 @@ function reviewLabel(reviewStatus: string): string {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  color: var(--fg-muted);
+}
+
+.thread-detail__tone--success {
+  color: var(--success);
+}
+.thread-detail__tone--attention {
+  color: var(--attention);
+}
+.thread-detail__tone--danger {
+  color: var(--danger);
+}
+
+.thread-detail__sub {
+  display: block;
   color: var(--fg-muted);
 }
 

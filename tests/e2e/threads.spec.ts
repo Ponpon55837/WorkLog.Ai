@@ -242,8 +242,23 @@ test("reads a thread on the full page and finds connections at any width, with o
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByLabel(tt("threads.search")).fill("zz-no-such-thread");
   await expect(listRows(page)).toHaveCount(0);
-  await page.getByRole("button", { name: tt("threads.findConnection") }).click();
+  await page.getByRole("button", { name: tt("threads.moreActions") }).click();
+  await page.getByRole("menuitem", { name: tt("threads.findConnection") }).click();
   await expect(page.getByTestId("graph-path")).toBeVisible();
+});
+
+test("chooses a record by its whole row, and reads and leaves by keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openLongThread(page);
+  const row = lineRows(page).nth(0);
+  await row.locator(".thread-line__time").click({ force: true });
+  await expect(row.locator(".thread-line__title")).toHaveAttribute("aria-pressed", "true");
+
+  const chosen = listRows(page).first();
+  await chosen.press("Enter");
+  await expect(page.locator(".workbench__main")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(chosen).toBeFocused();
 });
 
 // These come last: they add records, and the tests above count the threads.
