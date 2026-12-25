@@ -12,7 +12,6 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { copyOf17Database } from "../helpers/time-hash-fixture.js";
-import { putBackLegacyRevisions } from "../helpers/legacy-attention-revisions.js";
 
 const SAMPLE_46 = join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
 const stores: WorkIntelligenceStore[] = [];
@@ -289,17 +288,12 @@ function storedHashes(db: DatabaseSync): typeof STANDARD {
   } as typeof STANDARD;
 }
 
-function expectStillHidden(store: WorkIntelligenceStore): void {
+/** A choice 1.7 made is not read by this form: its reminder shows again, and the stored value stays as it was. */
+function expectShownAgain(store: WorkIntelligenceStore, before: typeof STANDARD): void {
   const attention = store.getAttention();
   if (attention.outcome !== "attention") throw new Error(attention.outcome);
-  expect(attention.items.map((item) => item.kind).filter((kind) => kind !== "metadata")).toEqual([]);
-}
-
-/** The stored hashes with each reminder choice, all in the present form, put back as the released formula gives it. */
-function releasedHashes(db: DatabaseSync): typeof STANDARD {
-  expect(Object.values(storedHashes(db).attention).map((value) => value.slice(0, 2))).toEqual(["2:", "2:", "2:", "2:"]);
-  putBackLegacyRevisions(db);
-  return storedHashes(db);
+  expect(attention.items.map((item) => item.kind)).toEqual(expect.arrayContaining(Object.keys(STANDARD.attention)));
+  expect(storedHashes(handle(store)).attention).toEqual(before.attention);
 }
 
 describe("the three hashes 1.7 stored over times (B30)", () => {
@@ -330,24 +324,27 @@ describe("the three hashes 1.7 stored over times (B30)", () => {
     raw.close();
     const store = open(copy.databasePath, join(copy.directory, "backups"));
     expect(reported(handle(store))).toEqual({});
-    // Current, not only unchanged: the items stay hidden.
-    expectStillHidden(store);
-    expect(releasedHashes(handle(store))).toEqual(STANDARD);
+    expect(storedHashes(handle(store))).toEqual(STANDARD);
+    expectShownAgain(store, STANDARD);
   });
 
   it("changes one over an offset time once, to the standard value, and reports the rewritten times", () => {
     const copy = copyOf17Database();
     const raw = new DatabaseSync(copy.databasePath, { readOnly: true });
-    expect(storedHashes(raw)).not.toEqual(STANDARD);
+    const before = storedHashes(raw);
+    expect(before).not.toEqual(STANDARD);
     raw.close();
     const store = open(copy.databasePath, join(copy.directory, "backups"));
     expect(reported(handle(store))).toMatchObject({ "sessions.completed_at": 1, "knowledge.last_confirmed_at": 1 });
-    expectStillHidden(store);
+    expectShownAgain(store, before);
     const upgraded = storedHashes(handle(store));
     stores.splice(stores.indexOf(store), 1);
     store.close();
     const reopened = open(copy.databasePath, join(copy.directory, "backups"));
     expect(storedHashes(handle(reopened))).toEqual(upgraded);
-    expect(releasedHashes(handle(reopened))).toEqual(STANDARD);
+    expect({ cleanup: upgraded.cleanup, review: upgraded.review }).toEqual({
+      cleanup: STANDARD.cleanup,
+      review: STANDARD.review,
+    });
   });
 });

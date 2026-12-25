@@ -537,7 +537,7 @@ describe("an older file imported into an empty database", () => {
 
     undoMigrationsAfter(a.db, 72);
     a.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(a.db, { timeHashes: null, attentionChoices: null });
+    applySchemaMigrations(a.db, { timeHashes: null });
     a.db.exec("COMMIT");
 
     expect(itemsOf(empty, sessionId)).toEqual(itemsOf(a, sessionId));
@@ -821,7 +821,7 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
   function upgrade(on: Machine) {
     undoMigrationsAfter(on.db, 72);
     on.db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(on.db, { timeHashes: null, attentionChoices: null });
+    applySchemaMigrations(on.db, { timeHashes: null });
     on.db.exec("COMMIT");
   }
 

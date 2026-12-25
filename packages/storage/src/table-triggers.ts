@@ -3,9 +3,9 @@ import { quoteIdentifier } from "./stored-times.js";
 
 /**
  * Drops every trigger on `table` and returns their SQL in the order they were made, so that running it again gives the
- * same triggers, firing in the same order. For a write of local state, or one a savepoint rolls back.
+ * same triggers, firing in the same order.
  */
-export function takeTableTriggers(db: DatabaseSync, table: string): string[] {
+function takeTableTriggers(db: DatabaseSync, table: string): string[] {
   const triggers = db
     .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ? ORDER BY rowid")
     .all(table) as Array<{ name: string; sql: string }>;
