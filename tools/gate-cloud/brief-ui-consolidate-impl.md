@@ -23,6 +23,13 @@
 5. L1 到 L6 照報告修；L7 只記錄，不修。
 
 ## 要做的（每項獨立提交）
+0. 先讓基準變綠（GitHub 上這個版本的檢查有八條紅，主會話已逐條看過原因）：
+   - `pnpm lint` 的排列檢查：`WorkSummarySections.vue` 用 `node scripts/sfc-layout.mjs --fix`。
+   - 工具按鈕右緣：定案在 1024、1440、1800 寬，最右邊的「整頁閱讀」離視窗右緣都是 16，內容欄才是 48（窄的 32）。成品的知識頁與脈絡把按鈕放進右欄，跟著內容縮了 48。改外框一處，五頁都是 16，`knowledge-design.spec.ts:327`（1440、1800）與 `threads.spec.ts:254` 改成直接量離視窗右緣 16，並和第 6 項放在同一個量測函式。
+   - `report-layout.spec.ts:191`：那時已寫入第二筆，總數是 RECORDS + 2，主會話換字串時寫錯。
+   - `today-reader.spec.ts:456`：位置現在寫成「第 2 筆，共 3 筆」，測試改讀語系鍵。
+   - `work-intelligence.spec.ts:3014`：報告頁不再有分頁列；淡出是 UiSegmentedControl 的行為，換到仍會溢出的真實頁面測；UiUnderlineNav 如果只剩包一層就併掉。
+   - `shell-frame.spec.ts:111`：`/projects?session=<id>` 現在打不開 Session。先查清楚是網址轉址時弄丟參數，還是管理頁改版後不再支援；從管理頁點得到 Session 的功能不能少。若真的已沒有「沒有欄位的頁面」會打開浮層，就刪掉那段用不到的程式和測試，並列出證據。
 1. 上面的裁定，每項一個提交，附會變紅的測試。日期測試用子行程設 TZ（GMT、Europe/London、America/Santiago、Africa/Cairo、Asia/Taipei），放在不拖慢整套的一支檔案。
 2. 重複收斂：`apps/web/src/utils/format.ts` 裡意思相同的日期函式併成一份（formatDayTime、formatPeriodDay、formatMonthDay、formatShortDay、formatShortDayTime、formatShortDate 逐一列「誰用、輸出長什麼樣」，輸出相同才併，不同的留著並說明）；allProjects 與 allTrackedProjects 文字相同就留一個；六頁各自的樣式、分頁、折疊、圖示寫法若有第二份就併進 ui 元件。先列清單再動手，刪掉的行數要大於新增。
 3. 報告頁：熱度圖日期走共用格式（12 月、2026 年 12 月 24 日），拿掉月份與星期標籤並靠左；下一期是未來時箭頭停用；專案選單拿掉資料夾圖示與框。報告「數字」裡的知識數與「最近八期」由另一條分支處理，不要碰。
