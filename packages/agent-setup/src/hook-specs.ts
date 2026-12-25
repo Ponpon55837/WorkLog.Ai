@@ -1,4 +1,4 @@
-import { posix, resolve } from "node:path";
+import { resolve } from "node:path";
 import { databaseSelectorsIn, isAppDatabaseFile } from "./adopt.js";
 import { JSON_OBJECT } from "./files.js";
 import {
@@ -7,7 +7,6 @@ import {
   invokesLauncherAction,
   invokesNodeScript,
   isLauncherMcpRegistration,
-  launcherHookWords,
   mcpRegistrationKind,
   normalizeConfigPath,
   referencesScriptPath,
@@ -32,6 +31,8 @@ import { SETUP_TEXT } from "./setup-text.js";
 import type { AgentSetupPlanOptions, JsonMutationSpec, ReminderPlace } from "./types.js";
 
 const DATABASE_ENV = "WORK_INTELLIGENCE_DB";
+// One path and nothing else: it starts as a path does, and no other path starts after a space in it.
+const ONE_PATH = /^(?:[\\/~$%]|[A-Za-z]:)(?!.*\s(?:[\\/~$%]|[A-Za-z]:))/;
 
 /** A spec is the same in every language; only its label is read in one. */
 type AgentSetupLocation = Omit<AgentSetupPlanOptions, "language">;
@@ -53,21 +54,33 @@ interface ReminderTarget {
 }
 
 /**
- * The launcher or script this Agent's reminder runs from: a word whose file name is the launcher's beside a word that
- * is the action, or a word that ends at the checkout's script. A word also stands for each of its own parts.
+ * The launchers and scripts this Agent's reminder runs from: the launcher's file name beside the action, or a path that
+ * ends at the checkout's script. A name counts where no other file-name character touches it, so no shell's quoting or
+ * operators have to be known.
  */
-function reminderProgram(hook: Record<string, unknown>, target: ReminderTarget): string | undefined {
-  if (typeof hook.command !== "string") return undefined;
-  const args = Array.isArray(hook.args) ? hook.args.filter((part): part is string => typeof part === "string") : [];
-  const written =
-    launcherHookWords(hook.command, target.platform)?.words ?? hook.command.replaceAll(/['"]/g, "").split(/\s+/);
-  // A word may hold a command for another shell, or touch an operator; a path with spaces still counts whole.
-  const words = [...written, ...args].flatMap((word) => [word, ...word.split(/[\s;&|()<>'"]+/)]);
-  const runsAction = words.includes(target.action);
-  const script = new RegExp(`(^|/)apps/mcp/dist/${target.script.replace(".js", "")}(\\.js)?$`);
-  return words
-    .map((word) => posix.normalize(word.replaceAll("\\", "/")))
-    .find((path) => (runsAction && LAUNCHER_SHIM_BASENAMES.has(posix.basename(path))) || script.test(path));
+function reminderPrograms(hook: Record<string, unknown>, target: ReminderTarget): string[] {
+  if (typeof hook.command !== "string") return [];
+  // With `args` each part is one word, whatever it holds.
+  const text = Array.isArray(hook.args)
+    ? [hook.command, ...hook.args].map((part) => `"${part}"`).join(" ")
+    : hook.command;
+  const slash = "[\"'`]?[\\\\/](?:\\.?[\\\\/])*[\"'`]?";
+  const script = ["apps", "mcp", "dist", `${target.script.replace(".js", "")}(?:\\.js)?`].join(slash);
+  const launchers = [...LAUNCHER_SHIM_BASENAMES].map((name) => name.replaceAll(".", "\\."));
+  const runsAction = new RegExp(`(?<![\\w-])${target.action}(?![\\w-])`).test(text);
+  const names = new RegExp(
+    `(?<![\\w.-])(?:${[script, ...(runsAction ? launchers : [])].join("|")})(?![\\w.-])`,
+    target.platform === "win32" ? "gi" : "g",
+  );
+  return [...text.matchAll(names)].map((match) => {
+    const before = text.slice(0, match.index);
+    // Between the quotes when that is one path, which may hold spaces; else the unbroken text before the name.
+    const run = before.split(/[\s"'`;&|()<>=]/).at(-1)!;
+    const quoted = before.split(/["'`]/).at(-1)!;
+    const closed = /^[\\^]*["'`]/.test(text.slice(match.index + match[0].length));
+    const head = closed && ONE_PATH.test(quoted) ? quoted : run;
+    return (head + match[0]).replaceAll(/["'`]/g, "");
+  });
 }
 
 /**
@@ -78,12 +91,13 @@ function reminderPlace(value: unknown, target: ReminderTarget, at?: string): Rem
   if (!JSON_OBJECT(value) && !Array.isArray(value)) return undefined;
   let elsewhere: ReminderPlace | undefined;
   if (JSON_OBJECT(value)) {
-    const program = reminderProgram(value, target);
-    const isAt = (path: string): boolean => !!program && normalizeConfigPath(program) === normalizeConfigPath(path);
-    if (at === undefined ? target.here(value) || isAt(target.path) : isAt(at)) {
-      return { here: true, location: program ?? target.path };
+    const programs = reminderPrograms(value, target);
+    const place = at ?? target.path;
+    const there = programs.find((program) => normalizeConfigPath(program) === normalizeConfigPath(place));
+    if (there !== undefined || (at === undefined && target.here(value))) {
+      return { here: true, location: there ?? programs[0] ?? place };
     }
-    if (program) elsewhere = { here: false, location: program };
+    if (programs[0] !== undefined) elsewhere = { here: false, location: programs[0] };
   }
   for (const item of Object.values(value)) {
     const found = reminderPlace(item, target, at);

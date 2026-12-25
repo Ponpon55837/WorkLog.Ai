@@ -70,6 +70,13 @@ describe("a reminder under a matcher of the user", () => {
     expect(stateOf(fixture, "claude-code", "PreToolUse")).toBe("installed");
   });
 
+  it("takes a comma in a Codex matcher for a pattern, not for a list", () => {
+    const fixture = written("codex", "PreToolUse", "Bash, mcp__work_intelligence__work_write_idempotent");
+
+    expect(allConflicts(apply(app(fixture, "codex")))).toHaveLength(1);
+    expect(groupsOf(fixture, "codex", "PreToolUse")).toHaveLength(1);
+  });
+
   it("is not called changed in a taken-over hook that still fires", () => {
     const fixture = createFixture();
     const script = resolve(fixture.options.repositoryRoot, "apps/mcp/dist/codex-finalize-reminder.js");

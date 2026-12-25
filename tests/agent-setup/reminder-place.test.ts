@@ -202,6 +202,8 @@ describe("telling this product's reminder from other commands", () => {
     ["cmd's command", `cmd /c "${SHIMS.linux.old} ${ACTION}"`],
     ["a redirection against the action", `${SHIMS.linux.old} ${ACTION}>>log`],
     ["a pipe against the action", `${SHIMS.linux.old} ${ACTION}|tee log`],
+    ["backquotes around it", `x=\`'${SHIMS.linux.old}' ${ACTION}\`; printf %s "$x"`],
+    ["a call after another shell's quoting", `cmd /c ^"${SHIMS.linux.old} ${ACTION}^"`],
     ["a path with spaces", `"/opt/My Apps (x86)/bin/work-intelligence-launcher" ${ACTION}`],
   ])("adds no second one beside %s", (_label, value) => {
     const fixture = stopWith(value);

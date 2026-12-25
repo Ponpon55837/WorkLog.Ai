@@ -284,9 +284,9 @@ function edit(home: Home, random: Random, system: System, places: readonly Place
   if ((kind === "wrap" || kind === "requote") && hook && !String(hook.command).includes("\n")) {
     hook.command = rewritten(String(hook.command), random, kind);
   }
-  // Requoted as well: an argument added to a taken-over hook whose command still equals the record is not judged.
+  // Wrapped as well: an argument added to a taken-over hook whose command still equals the record is not judged.
   if (kind === "args" && hook && !String(hook.command).includes("\n")) {
-    hook.command = rewritten(String(hook.command), random, "requote");
+    hook.command = rewritten(String(hook.command), random, "wrap");
     hook.args = ["--mine"];
   }
   if (kind === "delete-hook" && group) (root.hooks as Json)[event] = groups.filter((item) => item !== group);
