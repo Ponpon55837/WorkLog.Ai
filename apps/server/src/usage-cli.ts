@@ -207,6 +207,7 @@ export async function runUsageCommand(args: readonly string[], dependencies: Usa
         JSON.stringify(
           buildUsageResponse(outcome.report, {
             problems: outcome.problems,
+            unattributedFiles: outcome.unattributedFiles,
             projectNames: names,
             projectNamesById: namesById,
             range,
@@ -225,10 +226,11 @@ export async function runUsageCommand(args: readonly string[], dependencies: Usa
           ...(options.since ? { since: options.since } : {}),
           ...(options.until ? { until: options.until } : {}),
           locale,
+          unattributedFiles: outcome.unattributedFiles,
         }),
       );
     } else {
-      dependencies.log(formatTable(outcome.report));
+      dependencies.log(formatTable(outcome.report, { unattributedFiles: outcome.unattributedFiles }));
     }
     return 0;
   } catch (error) {

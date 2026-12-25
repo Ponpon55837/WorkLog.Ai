@@ -63,6 +63,7 @@ const SCAN: UsageScanResponse = {
   range: { since: "2026-11-16T00:00:00.000Z", until: null },
   problems: [{ projectId: "p2", problem: "none-found" }],
   unreadableFiles: 0,
+  unattributedFiles: 0,
   forkParents: { unreadableFiles: 0, unverifiedForks: 0 },
 };
 

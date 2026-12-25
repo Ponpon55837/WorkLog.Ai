@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import type { Readable } from "node:stream";
 import { Transform, pipeline } from "node:stream";
 import { createZstdDecompress } from "node:zlib";
+import { codexFileId } from "./codex.js";
 
 interface RolloutStreamOptions {
   /** Byte offset into a plain file; ignored for a compressed archive, which is always read from its first byte. */
@@ -135,6 +136,20 @@ class ZstdFrameWalker {
 /** Codex compresses inactive rollouts to `rollout-*.jsonl.zst` (Zstandard of the same bytes). */
 export function isCompressedRollout(path: string): boolean {
   return path.endsWith(COMPRESSED_SUFFIX);
+}
+
+/** While Codex compresses a rollout, the plain file and its archive coexist: the plain one is the one counted. */
+export function withoutCompressedTwins<T extends { file: string }>(plan: T[]): T[] {
+  const plainIds = new Set<string>();
+  for (const { file } of plan) {
+    const id = isCompressedRollout(file) ? null : codexFileId(file);
+    if (id !== null) plainIds.add(id.toLowerCase());
+  }
+  return plan.filter(({ file }) => {
+    if (!isCompressedRollout(file)) return true;
+    const id = codexFileId(file);
+    return id === null || !plainIds.has(id.toLowerCase());
+  });
 }
 
 /**

@@ -205,4 +205,6 @@ export interface UsageScanResponse {
   /** Compressed Codex conversation records that could not be read to their end; the usage may be inaccurate. */
   unreadableFiles: number;
   forkParents: UsageForkParents;
+  /** Damaged compressed Codex records, anywhere on this computer, whose project cannot be told. In no figure above. */
+  unattributedFiles: number;
 }

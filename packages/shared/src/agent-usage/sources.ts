@@ -5,7 +5,7 @@ import process from "node:process";
 import { checkScanLimits } from "./errors.js";
 import { isRecord } from "./metrics.js";
 import { ancestorsOf, foldPath, nativeSpelling, normalizePath } from "./paths.js";
-import { openRolloutStream } from "./rollout-stream.js";
+import { isCompressedRollout, openRolloutStream, withoutCompressedTwins } from "./rollout-stream.js";
 
 export interface UsageProjectInput {
   id: string;
@@ -36,6 +36,8 @@ export interface UsageSourceGroup {
 export interface UsageSources {
   projects: UsageProjectSources[];
   groups: UsageSourceGroup[];
+  /** Damaged Codex archives whose project cannot be told: in no project's sources. Paths stay in this process. */
+  unattributedCodexFiles: string[];
 }
 
 const WORKTREE_MARKER = "--claude-worktrees-";
@@ -47,6 +49,12 @@ const META_MAX_LINES = 20;
 const READ_CONCURRENCY = 16;
 
 type DirState = "ok" | "missing" | "denied";
+
+interface RolloutCwd {
+  cwd: string | null;
+  /** A compressed archive failed to read before saying which folder it belongs to. */
+  failed: boolean;
+}
 
 /** Claude Code's rule for a project folder name: every character that is not [A-Za-z0-9] becomes "-". */
 export function encodeClaudeProjectDir(root: string): string {
@@ -82,7 +90,7 @@ function stateOf(error: unknown): DirState {
   return code === "EACCES" || code === "EPERM" ? "denied" : "missing";
 }
 
-async function readRolloutCwd(path: string): Promise<string | null> {
+async function readRolloutCwd(path: string): Promise<RolloutCwd> {
   const stream = openRolloutStream(path, { encoding: "utf8", highWaterMark: 64 * 1024 });
   let buffered = "";
   let bytes = 0;
@@ -93,16 +101,16 @@ async function readRolloutCwd(path: string): Promise<string | null> {
       bytes += chunk.length;
       for (let newline = buffered.indexOf("\n"); newline !== -1; newline = buffered.indexOf("\n")) {
         const cwd = cwdOfMetaLine(buffered.slice(0, newline));
-        if (cwd !== undefined) return cwd;
+        if (cwd !== undefined) return { cwd, failed: false };
         buffered = buffered.slice(newline + 1);
         lines += 1;
-        if (lines >= META_MAX_LINES) return null;
+        if (lines >= META_MAX_LINES) return { cwd: null, failed: false };
       }
-      if (bytes > META_MAX_BYTES) return null;
+      if (bytes > META_MAX_BYTES) return { cwd: null, failed: false };
     }
-    return cwdOfMetaLine(buffered) ?? null;
+    return { cwd: cwdOfMetaLine(buffered) ?? null, failed: false };
   } catch {
-    return null;
+    return { cwd: null, failed: isCompressedRollout(path) };
   } finally {
     stream.destroy();
   }
@@ -142,8 +150,8 @@ async function listRollouts(
   return { state: await visit(dir), files };
 }
 
-async function readCwds(files: string[], signal: AbortSignal | undefined): Promise<Map<string, string | null>> {
-  const cwds = new Map<string, string | null>();
+async function readCwds(files: string[], signal: AbortSignal | undefined): Promise<Map<string, RolloutCwd>> {
+  const cwds = new Map<string, RolloutCwd>();
   for (let index = 0; index < files.length; index += READ_CONCURRENCY) {
     checkScanLimits(signal, undefined);
     await Promise.all(
@@ -187,7 +195,12 @@ export async function resolveUsageSources(
   }
   checkScanLimits(signal, undefined);
   const codex = await listRollouts(dirs.codexSessionsDir, signal);
-  const cwds = projects.length > 0 && codex.files.length > 0 ? await readCwds(codex.files, signal) : new Map();
+  const found = projects.length > 0 ? await readCwds(codex.files, signal) : new Map<string, RolloutCwd>();
+  const cwds = new Map([...found].map(([file, entry]) => [file, entry.cwd]));
+  // While Codex compresses a rollout, a half-written archive sits beside the plain file, which is the one counted.
+  const unattributedCodexFiles = withoutCompressedTwins(codex.files.map((file) => ({ file })))
+    .map(({ file }) => file)
+    .filter((file) => found.get(file)?.failed);
   const own = projects.map((project) => {
     const encoded = encodeClaudeProjectDir(project.root);
     const claudeFolders = claudeNames
@@ -203,6 +216,7 @@ export async function resolveUsageSources(
   const groups = sharedGroups(projects, own, claudeNames, codex.files, cwds, dirs, platform);
   const shared = new Set(groups.flatMap((group) => group.projectIds));
   return {
+    unattributedCodexFiles,
     groups,
     projects: own.map((entry) => ({
       ...entry,
