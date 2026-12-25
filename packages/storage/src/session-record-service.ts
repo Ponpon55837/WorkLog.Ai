@@ -105,6 +105,7 @@ import {
   type SentGit,
   type StoredGit,
 } from "./git-facts.js";
+import { advancedAtSql } from "./version-rank.js";
 import { atWrite } from "./observation-stamp.js";
 import { confirmedScope, type HeadObservation, type ConfirmedScope } from "./git-witness.js";
 import {
@@ -1816,10 +1817,19 @@ export class SessionRecordService {
       }
       const duplicate = Boolean(current.voided_at) === input.voided;
       if (!duplicate) {
-        const occurredAt = nowIso();
-        this.db
-          .prepare("UPDATE evidence SET voided_at = ?, void_reason = ?, state_changed_at = ? WHERE id = ?")
-          .run(input.voided ? occurredAt : null, input.voided ? (reason ?? null) : null, occurredAt, input.evidenceId);
+        const changedAt = advancedAtSql("evidence", "@now");
+        const { state_changed_at: occurredAt } = this.db
+          .prepare(
+            `UPDATE evidence SET voided_at = CASE WHEN @voided THEN ${changedAt} END, void_reason = @reason,
+               state_changed_at = ${changedAt}
+             WHERE id = @id RETURNING state_changed_at`,
+          )
+          .get({
+            now: nowIso(),
+            voided: input.voided ? 1 : 0,
+            reason: input.voided ? (reason ?? null) : null,
+            id: input.evidenceId,
+          }) as { state_changed_at: string };
         this.db
           .prepare("UPDATE sessions SET redaction_count = redaction_count + ? WHERE id = ?")
           .run(reasonResult.redactions.total, row.session_id);

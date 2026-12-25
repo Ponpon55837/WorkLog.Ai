@@ -196,17 +196,18 @@ export class DiagramService {
       if (duplicate) {
         return { outcome: "diagram_void_updated", duplicate, diagram: toDiagram(current) };
       }
-      const changedAt = nowIso();
-      const voidedAt = input.voided ? changedAt : null;
-      this.db
-        .prepare("UPDATE session_diagrams SET voided_at = ?, void_reason = ?, state_changed_at = ? WHERE id = ?")
-        .run(voidedAt, reason, changedAt, current.id);
-      this.dependencies.touchSession(current.session_id, changedAt);
-      return {
-        outcome: "diagram_void_updated",
-        duplicate,
-        diagram: toDiagram({ ...current, voided_at: voidedAt, void_reason: reason }),
+      const changedAt = advancedAtSql("session_diagrams", "@now");
+      const updated = this.db
+        .prepare(
+          `UPDATE session_diagrams SET voided_at = CASE WHEN @voided THEN ${changedAt} END, void_reason = @reason,
+             state_changed_at = ${changedAt}
+           WHERE id = @id RETURNING *`,
+        )
+        .get({ now: nowIso(), voided: input.voided ? 1 : 0, reason, id: current.id }) as unknown as DiagramRow & {
+        state_changed_at: string;
       };
+      this.dependencies.touchSession(updated.session_id, updated.state_changed_at);
+      return { outcome: "diagram_void_updated", duplicate, diagram: toDiagram(updated) };
     });
   }
 
