@@ -62,8 +62,13 @@ function reportEvidenceLink(page: Page, text: string) {
   return page.getByRole("tabpanel").locator(".ui-box-row", { hasText: text }).getByRole("button");
 }
 
+// Design change: from 768px the Session opens beside the report, as a region of the page instead of a dialog over it.
+function sessionPanel(page: Page) {
+  return page.locator(".ui-side-panel");
+}
+
 function focusedEvidence(page: Page) {
-  return page.getByRole("dialog").locator('[data-testid="session-evidence"][aria-current="true"]');
+  return sessionPanel(page).locator('[data-testid="session-evidence"][aria-current="true"]');
 }
 
 test("an attachment chosen in a report opens its Session at that attachment, from either one @cross-browser", async ({
@@ -73,9 +78,9 @@ test("an attachment chosen in a report opens its Session at that attachment, fro
   const tag = runTag();
   const { project, before, after } = await sessionWithTwoAttachments(request, tag);
   await openReportEvidence(page, project);
-  const evidenceSection = page
-    .getByRole("dialog")
-    .locator("details", { hasText: textIn("zh-TW", "session.sectionEvidence") });
+  const evidenceSection = sessionPanel(page).locator("details", {
+    hasText: textIn("zh-TW", "session.sectionEvidence"),
+  });
 
   // 1. The first attachment: the Session opens with its Evidence section open, at that attachment.
   await reportEvidenceLink(page, `Before the fix ${tag}.`).click();
@@ -105,9 +110,7 @@ test("an attachment chosen in a report opens its Session at that attachment, fro
   await page.getByRole("tabpanel").getByText("Verification Passed").first().click();
   await expect(page).toHaveURL(/[?&]session=/);
   await expect(page).not.toHaveURL(/[?&]evidence=/);
-  await expect(
-    page.getByRole("dialog").getByRole("heading", { level: 2, name: `Boundary check ${tag}` }),
-  ).toBeVisible();
+  await expect(sessionPanel(page).getByRole("heading", { level: 2, name: `Boundary check ${tag}` })).toBeVisible();
   await expect(focusedEvidence(page)).toHaveCount(0);
 });
 
@@ -117,7 +120,7 @@ test("an attachment voided or removed since is said so, and its Session still op
 }) => {
   const tag = runTag();
   const { sessionId, before, after } = await sessionWithTwoAttachments(request, tag);
-  const heading = page.getByRole("dialog").getByRole("heading", { level: 2, name: `Boundary check ${tag}` });
+  const heading = sessionPanel(page).getByRole("heading", { level: 2, name: `Boundary check ${tag}` });
   // Another tab or an Agent marks one wrong after the report or a copied link named it; reports drop it from then on,
   // so the address is how it is still reached.
   const voided = await request.patch(`/api/evidence/${after}/void`, {

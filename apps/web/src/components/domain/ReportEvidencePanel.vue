@@ -19,7 +19,9 @@ const {
   loading,
   unavailable = false,
   query = "",
+  scope,
 } = defineProps<{
+  scope: string;
   report: WorkReport;
   loading: boolean;
   /** No list for the applied filter: neither a count nor "nothing to show" would be true. */
@@ -72,6 +74,7 @@ const evidenceLetters: Record<ReportEvidence["kind"], string> = {
       <VirtualList
         v-else-if="report.evidence.length > 0"
         :items="report.evidence"
+        :reset-key="scope"
         :enabled="true"
         fit-viewport
         fit-viewport-to-panel

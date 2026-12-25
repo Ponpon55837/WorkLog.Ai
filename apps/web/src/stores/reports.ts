@@ -383,9 +383,13 @@ export const useReportsStore = defineStore("reports", () => {
     ];
   });
 
-  watch(synthesisQuery.data, () => {
-    selectedSummaryId.value = "";
-  });
+  // A picked version holds until the current one changes: a refetch that only repeats it must not take the reader back.
+  watch(
+    () => reportSynthesisState.value?.summary?.id,
+    () => {
+      selectedSummaryId.value = "";
+    },
+  );
   watch(
     () => (reportSessionsQuery.isPlaceholderData.value ? undefined : reportSessionsQuery.data.value?.pageInfo.page),
     (loadedPage) => {

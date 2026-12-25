@@ -11,7 +11,9 @@ import UiSkeleton from "../ui/UiSkeleton.vue";
 import VirtualList from "../VirtualList.vue";
 import { t } from "../../i18n";
 
-const { items, loading, pageInfo } = defineProps<{
+const { items, loading, pageInfo, scope } = defineProps<{
+  /** What the list shows, page included: a refetch under the same scope keeps the reading position. */
+  scope: string;
   items: WorkSessionRecord[];
   loading: boolean;
   pageInfo: PageInfo;
@@ -41,6 +43,7 @@ function openSession(session: WorkSessionRecord): void {
         v-else
         :items="items"
         :item-key="(item) => item.id"
+        :reset-key="scope"
         :enabled="true"
         fit-viewport
         fit-viewport-to-panel

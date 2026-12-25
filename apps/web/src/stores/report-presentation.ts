@@ -57,13 +57,17 @@ export const useReportPresentationStore = defineStore("report-presentation", () 
   const loading = computed(() => query.isLoading.value);
   const saving = computed(() => mutation.isLoading.value);
   const error = computed(() => (query.error.value ? errorMessage(query.error.value, t("presentation.failed")) : ""));
-  watch(data, (loaded) => {
-    historyGeneration.value += 1;
-    historyExtra.value = [];
-    historyLoadingMore.value = false;
-    historyError.value = "";
-    historyCursor.value = nextCursorOf(loaded?.history.completeness);
-  });
+  // Older revisions already loaded stay until there is a new revision: a refetch of the same one changes none of them.
+  watch(
+    () => data.value && `${data.value.summaryId}:${data.value.revision}`,
+    () => {
+      historyGeneration.value += 1;
+      historyExtra.value = [];
+      historyLoadingMore.value = false;
+      historyError.value = "";
+      historyCursor.value = nextCursorOf(data.value?.history.completeness);
+    },
+  );
 
   function setSummary(id: string): void {
     summaryId.value = id;

@@ -18,6 +18,7 @@ import { useReportsStore, type ReportViewPeriod } from "../stores/reports";
 import { useSessionsStore } from "../stores/sessions";
 import { useTodayStore } from "../stores/today";
 import { reportEvidenceTarget } from "../utils/evidence-focus";
+import { shiftReportDate } from "../utils/report-period";
 import { localDate, toDateInputValue } from "../utils/format";
 import { reportPeriodLabels, reportTabOptions, type ReportTab } from "../utils/labels";
 import { t } from "../i18n";
@@ -121,13 +122,37 @@ function createReportsViewModel() {
 
   const tab = computed<ReportTab>({
     get: () => (tabIds.includes(route.params.tab as ReportTab) ? (route.params.tab as ReportTab) : "overview"),
-    set: (value) =>
-      void router.replace({
-        name: "reports",
-        params: { tab: value === "overview" ? undefined : value },
-        query: route.query,
-      }),
+    set: (value) => void router.replace({ name: "reports", params: { tab: value }, query: route.query }),
   });
+
+  /** A chapter named in the address: on a narrow screen it shows instead of the list. */
+  const chapterOpen = computed(() => Boolean(route.params.tab));
+
+  function closeChapter(): void {
+    void router.replace({ name: "reports", params: { tab: undefined }, query: route.query });
+  }
+
+  const nextPeriodBlocked = computed(
+    () => reportPeriod.value === "custom" || (report.value?.range.to ?? "") >= todayStore.today,
+  );
+
+  function shiftPeriod(step: -1 | 1): void {
+    reportDate.value = shiftReportDate(reportPeriod.value, reportDate.value, step);
+  }
+
+  /** One navigation: writing the period and date as state would race the change of chapter. */
+  function openDay(date: string): void {
+    void router.replace({
+      name: "reports",
+      params: { tab: "overview" },
+      query: { ...route.query, period: "day", date },
+    });
+  }
+
+  /** What a list shows: a refetch under the same scope keeps the reading position. */
+  const listScope = computed(() =>
+    JSON.stringify([reportPeriod.value, reportDate.value, reportRange.value, reportProjectId.value]),
+  );
 
   const tabIcons = {
     overview: PhCalendarCheck,
@@ -138,10 +163,20 @@ function createReportsViewModel() {
     evidence: PhLinkSimple,
   } as const;
 
+  const chapterHints: Record<ReportTab, string> = {
+    overview: t("reports.chapterOverview"),
+    work: t("reports.chapterWork"),
+    trend: t("reports.chapterTrend"),
+    risks: t("reports.chapterRisks"),
+    raw: t("reports.chapterRaw"),
+    evidence: t("reports.chapterEvidence"),
+  };
+
   const tabs = computed(() =>
     reportTabOptions.map((option) => ({
       value: option.id,
       label: option.shortLabel,
+      hint: chapterHints[option.id],
       icon: tabIcons[option.id],
       count: tabCount(option.id),
     })),
@@ -264,6 +299,14 @@ function createReportsViewModel() {
     reportError,
     tab,
     tabs,
+    chapterOpen,
+    closeChapter,
+    nextPeriodBlocked,
+    shiftPeriod,
+    openDay,
+    listScope,
+    reportPage: reportSessionPage,
+    reportEvidencePage,
     reportEvidenceQuery,
     reportEvidenceLoading,
     reportEvidenceUnavailable,

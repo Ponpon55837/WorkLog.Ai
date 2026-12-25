@@ -73,6 +73,8 @@ for (const locale of ["zh-TW", "en-US"] as const)
       await page.addInitScript((locale) => localStorage.setItem("work-intelligence:locale", locale), locale);
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/reports?period=week&date=2026-09-10&project=${projectId}`);
+      // Design change: below 768px the chapter list shows first.
+      if (width < 768) await page.getByRole("tab", { name: textIn(locale, "common.overview") }).click();
       const box = page.getByTestId("synthesis-presentation");
       await expect(box.getByTestId("synthesis-block")).toHaveCount(4);
       const highlights = box.locator('[data-section="highlights"]');
@@ -114,7 +116,7 @@ for (const locale of ["zh-TW", "en-US"] as const)
           value: { writeText: () => Promise.reject(new Error("Fictional clipboard denial")) },
         }),
       );
-      await box.getByRole("button", { name: textIn(locale, "reportCopy.presentation"), exact: true }).click();
+      await page.getByRole("button", { name: textIn(locale, "reportCopy.presentation"), exact: true }).click();
       const copyDialog = page.getByRole("dialog", { name: textIn(locale, "reportCopy.presentation"), exact: true });
       const preview = copyDialog.getByRole("textbox", { name: textIn(locale, "reportCopy.preview"), exact: true });
       await expect(preview).toHaveValue(/Manually revised fictional outcome/);
@@ -280,14 +282,13 @@ test("ignores a slow comparison that arrives after the editor was cancelled and 
 
 test("copy preview keeps source failures distinct from empty content @cross-browser", async ({ page }) => {
   await page.goto(`/reports?period=week&date=2026-09-10&project=${projectId}`);
-  const box = page.getByTestId("synthesis-presentation");
   await expect(
-    box.getByRole("button", { name: textIn("zh-TW", "reportCopy.presentation"), exact: true }),
+    page.getByRole("button", { name: textIn("zh-TW", "reportCopy.presentation"), exact: true }),
   ).toBeVisible();
   await page.route("**/presentation/export?**", (route) =>
     route.fulfill({ status: 404, json: { code: "not_found", error: "Fictional source unavailable" } }),
   );
-  await box.getByRole("button", { name: textIn("zh-TW", "reportCopy.presentation"), exact: true }).click();
+  await page.getByRole("button", { name: textIn("zh-TW", "reportCopy.presentation"), exact: true }).click();
   const dialog = page.getByRole("dialog", { name: textIn("zh-TW", "reportCopy.presentation"), exact: true });
   await expect(dialog.getByRole("alert")).toBeVisible();
   await expect(dialog.getByRole("textbox")).toHaveCount(0);
@@ -385,6 +386,8 @@ for (const locale of ["zh-TW", "en-US"] as const) {
     await page.addInitScript((locale) => localStorage.setItem("work-intelligence:locale", locale), locale);
     await page.setViewportSize({ width: 375, height: 900 });
     await page.goto(`/reports?period=week&date=2026-09-10&project=${projectId}`);
+    // Design change: below 768px the chapter list shows first.
+    await page.getByRole("tab", { name: textIn(locale, "common.overview") }).click();
     const card = page.getByTestId("report-synthesis");
     await expect(card.getByTestId("report-source-coverage")).toContainText(textIn(locale, "reports.sourceCoverage"));
     const executive = card.locator(".synthesis-presentation__executive");
