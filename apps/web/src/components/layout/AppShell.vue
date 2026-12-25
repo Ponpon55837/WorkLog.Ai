@@ -120,7 +120,8 @@ watch(
   }
 }
 
-/* A Workbench page fills the window and its columns scroll, not the page. */
+/* A Workbench page fills the window and its columns scroll, not the page. It keeps the page's scrollbar gutter, so
+   moving between pages does not shift the content sideways. */
 .app-shell__content:has(.workbench) {
   display: flex;
   flex-direction: column;
