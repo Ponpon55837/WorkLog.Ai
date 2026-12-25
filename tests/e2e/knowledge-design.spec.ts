@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type APIResponse, type Page } from "@playwright/test";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
 import { tt } from "./helpers/i18n.js";
 
@@ -132,6 +132,11 @@ async function seedNoticePage(request: APIRequestContext): Promise<{ id: string 
   return { id };
 }
 
+/** The app cancels the read of a record it left, which disposes the response a route still holds. */
+function readBody(response: APIResponse): Promise<string> {
+  return response.text().catch(() => "");
+}
+
 async function tabCount(page: Page): Promise<number> {
   const text = await page.locator("#knowledge-tab-decisions").innerText();
   return Number(/\d+/.exec(text)?.[0]);
@@ -192,7 +197,7 @@ test.describe("Knowledge design", () => {
     await page.route("**/api/sessions/*", async (route) => {
       const response = await route.fetch();
       // The first decision's work is answered only after the second one has its own.
-      if ((await response.text()).includes("Fictional summary of Switching-1.")) {
+      if ((await readBody(response)).includes("Fictional summary of Switching-1.")) {
         asked = true;
         await held;
       }
@@ -225,7 +230,8 @@ test.describe("Knowledge design", () => {
     await page.route("**/api/sessions/*", async (route) => {
       const response = await route.fetch();
       // The second decision's work never arrives.
-      if (!(await response.text()).includes("Fictional summary of Slow-2.")) await route.fulfill({ response });
+      if (!(await readBody(response)).includes("Fictional summary of Slow-2."))
+        await route.fulfill({ response }).catch(() => undefined);
     });
     await page.goto(`/knowledge/decisions?project=${fixture.id}`);
     const summary = page.getByTestId("decision-work-summary");
