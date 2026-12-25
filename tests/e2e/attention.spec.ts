@@ -60,9 +60,10 @@ async function seed(request: APIRequestContext) {
   return { projectId: project.id, knowledgeId, root };
 }
 
-async function expandDecisionGroup(box: Locator, locale: Locale = "zh-TW"): Promise<void> {
+async function expandDecisionGroup(box: Locator): Promise<void> {
   const group = box.getByTestId("attention-group");
-  await group.getByRole("button", { name: textIn(locale, "attention.expandGroup", { count: 3 }) }).click();
+  // A merged row opens on its title.
+  await group.locator(".today-row__title").first().click();
   await expect(group.getByRole("list")).toBeVisible();
 }
 
@@ -152,9 +153,9 @@ test("folds one project's decisions per page and states no count the page cannot
   const box = page.getByTestId("attention-box");
   const group = box.getByTestId("attention-group");
   await expect(group).toHaveCount(1);
-  await expect(group).toContainText(tt("attention.groupTitlesPartial.decision", { project: "Attention Orchard" }));
+  await expect(group).toContainText(tt("attention.groupTitlesPartial.decision"));
+  await expect(group).toContainText("Attention Orchard");
   await expect(group).not.toContainText("40");
-  await expect(box.getByTestId("attention-merged")).toBeVisible();
   // Design change: the pages are turned from the fixed foot of the list, not from the end of the box.
   await expect(page.getByRole("button", { name: tt("ui.nextPage"), exact: true })).toBeVisible();
   await expandDecisionGroup(box);
@@ -168,7 +169,7 @@ test("folds one project's decisions per page and states no count the page cannot
 
 test("states the group count once the whole result fits on the page @cross-browser", async ({ page }) => {
   await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionSize=50`);
-  const title = tt("attention.groupTitles.decision", { project: "Attention Orchard", count: 40 });
+  const title = tt("attention.groupTitles.decision", { count: 40 });
   await expect(page.getByTestId("attention-box").getByTestId("attention-group").filter({ hasText: title })).toHaveCount(
     1,
   );
@@ -368,7 +369,7 @@ test("the actions of a project group stay inside the box beside any label en-US 
   await page.setViewportSize({ width: 375, height: 900 });
   await page.goto(`/dashboard?attentionProject=${fixture.projectId}`);
   const box = page.getByTestId("attention-box");
-  const expand = box.getByRole("button", { name: textIn("en-US", "attention.expandGroup", { count: 3 }) });
+  const expand = box.getByTestId("attention-group").locator(".today-row__title").first();
   await expect(expand).toBeVisible();
   // Design change: a group is a list row like the others, and its second line carries what the label used to.
   const row = box.getByTestId("attention-group").locator(".today-row").first();
