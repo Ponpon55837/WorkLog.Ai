@@ -141,20 +141,6 @@ onBeforeUnmount(() => {
     :desktop-managed="systemStatus?.desktop?.managed === true"
   />
 
-  <UiBox class="dashboard__activity" data-testid="dashboard-activity">
-    <template #header>
-      <UiBoxTitle :title="t('dashboard.activityTitle')" />
-    </template>
-    <UiFlash v-if="activityError" tone="danger">
-      {{ activityError }}
-      <template #actions
-        ><UiButton size="sm" @click="activityStore.reloadActivity()">{{ t("common.retry") }}</UiButton></template
-      >
-    </UiFlash>
-    <UiSkeleton v-else-if="!activityLoaded" variant="text" :count="3" :label="t('dashboard.activityLoading')" />
-    <ActivityHeatmap v-else :days="activityDays" @select="openDayReport" />
-  </UiBox>
-
   <AttentionBox v-if="attentionPlaced && attentionFirst" ref="attentionBox" class="dashboard__attention" />
 
   <DashboardCycle class="dashboard__cycle" />
@@ -212,6 +198,20 @@ onBeforeUnmount(() => {
       @select="attentionBox?.reveal()"
     />
   </UiStatGrid>
+
+  <UiBox class="dashboard__activity" data-testid="dashboard-activity">
+    <template #header>
+      <UiBoxTitle :title="t('dashboard.activityTitle')" />
+    </template>
+    <UiFlash v-if="activityError" tone="danger">
+      {{ activityError }}
+      <template #actions
+        ><UiButton size="sm" @click="activityStore.reloadActivity()">{{ t("common.retry") }}</UiButton></template
+      >
+    </UiFlash>
+    <UiSkeleton v-else-if="!activityLoaded" variant="text" :count="3" :label="t('dashboard.activityLoading')" />
+    <ActivityHeatmap v-else :days="activityDays" @select="openDayReport" />
+  </UiBox>
 
   <DashboardInsights class="dashboard__insights" />
 

@@ -221,8 +221,9 @@ defineExpose({ reveal });
 <template>
   <UiBox ref="box" tabindex="-1" class="attention" data-testid="attention-box">
     <template #header>
-      <UiBoxTitle :title="t('dashboard.needsAttention')" />
-      <UiCounter v-if="loaded && result?.minimumTotal" :count="countLabel" tone="attention" />
+      <UiBoxTitle :title="t('dashboard.needsAttention')">
+        <UiCounter v-if="loaded && result?.minimumTotal" :count="countLabel" tone="attention" />
+      </UiBoxTitle>
       <div class="attention__filters">
         <UiActionMenu
           v-model="view"
@@ -335,6 +336,7 @@ defineExpose({ reveal });
               }}</UiLabel>
               <UiButton
                 size="sm"
+                variant="invisible"
                 :icon="isGroupOpen(entry.group) ? ChevronDown : ChevronRight"
                 :aria-expanded="isGroupOpen(entry.group)"
                 @click="toggleGroup(entry.group)"
@@ -344,9 +346,13 @@ defineExpose({ reveal });
                     : t("attention.expandGroup", { count: groupPreview(entry.group).length })
                 }}</UiButton
               >
-              <UiButton size="sm" :to="attentionGroupRoute(entry.group)" :trailing-icon="ArrowRight">{{
-                t("attention.openSource")
-              }}</UiButton>
+              <UiButton
+                size="sm"
+                variant="invisible"
+                :to="attentionGroupRoute(entry.group)"
+                :trailing-icon="ArrowRight"
+                >{{ t("attention.openSource") }}</UiButton
+              >
             </template>
           </UiBoxRow>
           <ul v-if="isGroupOpen(entry.group)" class="attention__children" :aria-label="groupTitle(entry.group)">
@@ -439,6 +445,14 @@ defineExpose({ reveal });
   background: var(--bg-subtle);
   color: var(--fg-muted);
   font-size: var(--text-xs);
+}
+
+/* The list scrolls inside its box so the week's numbers stay reachable on the first screen. */
+@media (min-width: 960px) {
+  .attention__list {
+    max-height: min(46vh, 480px);
+    overflow-y: auto;
+  }
 }
 
 @media (max-width: 639px) {

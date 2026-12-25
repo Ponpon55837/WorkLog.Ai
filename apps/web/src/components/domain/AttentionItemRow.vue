@@ -105,7 +105,9 @@ const to = computed(() => attentionRoute(props.item));
         size="sm"
         @select="emit('preference', $event)"
       />
-      <UiButton size="sm" :to="to" :trailing-icon="ArrowRight">{{ t("attention.openSource") }}</UiButton>
+      <UiButton size="sm" variant="invisible" :to="to" :trailing-icon="ArrowRight">{{
+        t("attention.openSource")
+      }}</UiButton>
     </template>
   </UiBoxRow>
 </template>
