@@ -68,6 +68,8 @@ async function holdSearch(page: Page, term: string) {
 }
 
 async function openPalette(page: Page, locale: Locale = "zh-TW") {
+  // Today lays out as columns: its search box is in the list, and the navigation's own goes once the page is up.
+  await expect(page.locator(".workbench__find")).toBeVisible();
   await page.getByRole("button", { name: textIn(locale, "layout.searchSessionsKnowledgeOrJump") }).click();
   const dialog = page.getByRole("dialog", { name: textIn(locale, "common.searchOrJumpToA") });
   return { dialog, input: dialog.getByRole("combobox") };

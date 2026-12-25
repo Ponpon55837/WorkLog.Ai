@@ -74,6 +74,8 @@ test("choosing a Knowledge record in the palette opens that record, not every re
   const history = page.getByRole("dialog", { name: textIn("zh-TW", "knowledge.knowledgeChangeHistory") });
 
   await page.goto("/dashboard");
+  // Today lays out as columns: its search box is in the list, and the navigation's own goes once the page is up.
+  await expect(page.locator(".workbench__find")).toBeVisible();
   await choosePaletteOption(page, title, `Palette Alpha ${tag}`, 0);
   await expect(page).toHaveURL(new RegExp(`[?&]knowledge=${alpha.knowledgeId}(?:&|$)`));
   const url = new URL(page.url());
