@@ -20,6 +20,8 @@ export const queryKeys = {
   },
   commandPalette: {
     search: ["command-palette", "search"] as const,
+    /** Under `search`, so whatever refreshes the palette refreshes the page search with it. */
+    pageSearch: ["command-palette", "search", "pages"] as const,
   },
   projects: {
     list: ["projects"] as const,

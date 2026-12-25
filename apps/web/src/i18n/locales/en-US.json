@@ -1079,8 +1079,11 @@
     "open": "open ·",
     "pages": "Pages",
     "preferences": "Preferences",
-    "searchSessionsKnowledgeOrPages": "Search Sessions, Knowledge or pages…",
+    "searchSessionsKnowledgeOrPages": "Search Sessions, Knowledge, Knowledge pages or app pages…",
     "searching": "Searching Sessions and Knowledge…",
+    "searchingKnowledgePages": "Searching Knowledge pages…",
+    "knowledgePagesPartial": "Too many Knowledge pages to check them all. A less common word checks more of them.",
+    "knowledgePagesFailed": "The Knowledge page search failed. Other results are not affected.",
     "select": "select ·"
   },
   "projects": {

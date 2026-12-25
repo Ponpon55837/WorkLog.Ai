@@ -88,6 +88,7 @@ export const useProjectsStore = defineStore("projects", () => {
         queryCache.invalidateQueries({ key: queryKeys.views.reports }),
         queryCache.invalidateQueries({ key: queryKeys.outstandingItems.pendingTotal, exact: true }),
         queryCache.invalidateQueries({ key: queryKeys.outstandingItems.pendingByProject }),
+        queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
       ]);
     },
   });
@@ -155,6 +156,7 @@ export const useProjectsStore = defineStore("projects", () => {
         queryCache.invalidateQueries({ key: queryKeys.views.systemStatus, exact: true }),
         queryCache.invalidateQueries({ key: queryKeys.outstandingItems.pendingTotal, exact: true }),
         queryCache.invalidateQueries({ key: queryKeys.outstandingItems.pendingByProject }),
+        queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
       ]);
     },
   });

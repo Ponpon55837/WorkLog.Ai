@@ -36,11 +36,26 @@ export const useCommandPaletteStore = defineStore("command-palette", () => {
     },
   });
 
+  // Knowledge page text has its own request, sent after the other two have ended: it reads the pages themselves, and
+  // neither its time nor its failure is theirs.
+  const pageQuery = useQuery({
+    key: () => [...queryKeys.commandPalette.pageSearch, searchTerm.value],
+    enabled: () => enabled.value && Boolean(searchQuery.data.value || searchQuery.error.value),
+    query: ({ signal }) => useApi().client.searchKnowledgePages(searchTerm.value, signal),
+  });
+
   const sessions = computed(() => (enabled.value ? (searchQuery.data.value?.sessions ?? []) : []));
   const knowledge = computed(() => (enabled.value ? (searchQuery.data.value?.knowledge ?? []) : []));
   /** The term `sessions` and `knowledge` answer; the input can be ahead of it. */
   const resultsTerm = computed(() => searchTerm.value);
   const searching = computed(() => enabled.value && !searchQuery.data.value && !searchQuery.error.value);
+
+  const pageResult = computed(() => (enabled.value && !pageQuery.error.value ? pageQuery.data.value : undefined));
+  const knowledgePages = computed(() => pageResult.value?.items ?? []);
+  /** The search stopped at its budget, so a page not listed may still match. */
+  const knowledgePagesPartial = computed(() => pageResult.value?.completeness.state === "partial");
+  const knowledgePagesFailed = computed(() => enabled.value && Boolean(pageQuery.error.value));
+  const searchingKnowledgePages = computed(() => enabled.value && !pageQuery.data.value && !pageQuery.error.value);
 
   function setOpen(value: boolean): void {
     isOpen.value = value;
@@ -51,5 +66,16 @@ export const useCommandPaletteStore = defineStore("command-palette", () => {
     searchTerm.value = value.trim();
   }
 
-  return { sessions, knowledge, resultsTerm, searching, setOpen, setSearchTerm };
+  return {
+    sessions,
+    knowledge,
+    knowledgePages,
+    knowledgePagesPartial,
+    knowledgePagesFailed,
+    searchingKnowledgePages,
+    resultsTerm,
+    searching,
+    setOpen,
+    setSearchTerm,
+  };
 });

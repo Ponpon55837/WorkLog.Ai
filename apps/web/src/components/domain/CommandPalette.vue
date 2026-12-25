@@ -1,7 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { BookOpen, CornerDownLeft, Languages, ListChecks, Monitor, Moon, Search, Sun } from "lucide-vue-next";
+import {
+  BookMarked,
+  BookOpen,
+  CornerDownLeft,
+  Languages,
+  ListChecks,
+  Monitor,
+  Moon,
+  Search,
+  Sun,
+} from "lucide-vue-next";
 import { storeToRefs } from "pinia";
+import type { KnowledgePageSearchItem, KnowledgePageSearchSection } from "@work-intelligence/core";
 import { navItems, navTarget } from "../layout/navigation";
 import type { IconComponent } from "../ui/types";
 import { useBackdropClose } from "../../composables/useBackdropClose";
@@ -9,6 +20,7 @@ import { useFocusTrap } from "../../composables/useFocusTrap";
 import { router } from "../../router";
 import { useCommandPaletteStore } from "../../stores/command-palette";
 import { useDesktopLanguageStore } from "../../stores/desktop-language";
+import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
 import { usePreferencesStore } from "../../stores/preferences";
 import { useSessionsStore } from "../../stores/sessions";
 import { formatRelative } from "../../utils/format";
@@ -20,7 +32,16 @@ type PaletteItem = { id: string; group: string; label: string; hint?: string; ic
 const open = defineModel<boolean>("open", { required: true });
 
 const paletteStore = useCommandPaletteStore();
-const { sessions, knowledge, resultsTerm, searching } = storeToRefs(paletteStore);
+const {
+  sessions,
+  knowledge,
+  knowledgePages,
+  knowledgePagesPartial,
+  knowledgePagesFailed,
+  searchingKnowledgePages,
+  resultsTerm,
+  searching,
+} = storeToRefs(paletteStore);
 const { locale, resolvedTheme, theme } = storeToRefs(usePreferencesStore());
 const { changeLocale } = useDesktopLanguageStore();
 const backdropListeners = useBackdropClose(close);
@@ -38,6 +59,13 @@ const remoteTerm = computed(() => (query.value.trim().length >= 2 ? query.value.
 // Results of an earlier term must not be on screen: Enter and a click act on whatever is listed.
 const remoteReady = computed(() => remoteTerm.value !== "" && remoteTerm.value === resultsTerm.value);
 const remotePending = computed(() => remoteTerm.value !== "" && (!remoteReady.value || searching.value));
+// Said once the other two are on screen; until then the general searching line covers all of it.
+const pagesPending = computed(() => !remotePending.value && remoteReady.value && searchingKnowledgePages.value);
+const pagesNotice = computed(() => {
+  if (!remoteReady.value) return "";
+  if (knowledgePagesFailed.value) return t("palette.knowledgePagesFailed");
+  return knowledgePagesPartial.value ? t("palette.knowledgePagesPartial") : "";
+});
 const items = computed<PaletteItem[]>(() => {
   const term = query.value.trim().toLowerCase();
   const pages = navItems
@@ -96,7 +124,8 @@ const items = computed<PaletteItem[]>(() => {
     icon: BookOpen,
     run: () => void router.push(knowledgeRoute(item.projectId, item.id)),
   }));
-  return [...pages, ...preferences, ...sessionItems, ...knowledgeItems];
+  const pageItems = (remoteReady.value ? knowledgePages.value : []).flatMap(knowledgePageItems);
+  return [...pages, ...preferences, ...sessionItems, ...knowledgeItems, ...pageItems];
 });
 // The selection is an item, not a position: results arriving around it do not move it.
 const activeIndex = computed(() =>
@@ -109,6 +138,34 @@ const activeItem = computed(() => items.value[activeIndex.value]);
 
 function close(): void {
   open.value = false;
+}
+
+function openKnowledgePage(page: KnowledgePageSearchItem, section?: KnowledgePageSearchSection): void {
+  useKnowledgePagesStore().openFromSearch(page.pageId, section && { ...section, version: page.version });
+  // The project too, or the filter the page list has now could hide the page.
+  void router.push({
+    name: "knowledge",
+    params: { tab: "pages" },
+    query: { project: page.projectId, knowledgePage: page.pageId },
+  });
+}
+
+/** One row for the page when its title matched, then one for each matching section. */
+function knowledgePageItems(page: KnowledgePageSearchItem): PaletteItem[] {
+  const group = t("common.knowledgePages");
+  const id = `knowledge-page-${page.pageId}`;
+  const titleRow = { id, group, label: page.title, hint: page.projectName, icon: BookMarked };
+  return [
+    ...(page.titleMatched ? [{ ...titleRow, run: () => openKnowledgePage(page) }] : []),
+    ...page.sections.map((section) => ({
+      id: `${id}-${section.index}`,
+      group,
+      label: `${page.title} › ${section.heading}`,
+      hint: `${page.projectName} · ${section.excerpt}`,
+      icon: BookMarked,
+      run: () => openKnowledgePage(page, section),
+    })),
+  ];
 }
 
 function isGroupStart(index: number): boolean {
@@ -206,10 +263,16 @@ watch(
             </li>
           </template>
         </ul>
-        <p v-if="items.length === 0 && !remotePending" class="palette__empty" role="status">
+        <p
+          v-if="items.length === 0 && !remotePending && !pagesPending && !pagesNotice"
+          class="palette__empty"
+          role="status"
+        >
           {{ t("palette.noMatchingItems") }}
         </p>
         <p v-if="remotePending" class="palette__searching" role="status">{{ t("palette.searching") }}</p>
+        <p v-if="pagesPending" class="palette__searching" role="status">{{ t("palette.searchingKnowledgePages") }}</p>
+        <p v-if="pagesNotice" class="palette__searching" role="status">{{ pagesNotice }}</p>
         <div class="palette__footer">
           <kbd>↑</kbd><kbd>↓</kbd> {{ t("palette.select") }} <kbd>Enter</kbd> {{ t("palette.open") }} <kbd>Esc</kbd>
           {{ t("common.close") }}

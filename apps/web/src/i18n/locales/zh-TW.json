@@ -1079,8 +1079,11 @@
     "open": "開啟 ·",
     "pages": "頁面",
     "preferences": "偏好設定",
-    "searchSessionsKnowledgeOrPages": "搜尋 Session、Knowledge 或頁面…",
+    "searchSessionsKnowledgeOrPages": "搜尋 Session、Knowledge、知識頁或功能頁面…",
     "searching": "正在搜尋 Session 與 Knowledge…",
+    "searchingKnowledgePages": "正在搜尋知識頁…",
+    "knowledgePagesPartial": "知識頁太多，這次沒有全部查完。換一個較少見的詞可以查得更多。",
+    "knowledgePagesFailed": "知識頁搜尋失敗，其他結果不受影響。",
     "select": "選擇 ·"
   },
   "projects": {

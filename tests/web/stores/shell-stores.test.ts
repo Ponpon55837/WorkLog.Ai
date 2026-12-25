@@ -107,8 +107,15 @@ describe("shell stores", () => {
     expect(harness.calls).toHaveLength(0);
 
     store.setSearchTerm("  fix  ");
-    await vi.waitFor(() => expect(harness.calls).toHaveLength(2));
-    expect(harness.calls.map(({ url }) => url.pathname).sort()).toEqual(["/api/knowledge", "/api/sessions"]);
+    await vi.waitFor(() => expect(harness.calls).toHaveLength(3));
+    // The page search is sent last, after the other two have answered.
+    expect(
+      harness.calls
+        .slice(0, 2)
+        .map(({ url }) => url.pathname)
+        .sort(),
+    ).toEqual(["/api/knowledge", "/api/sessions"]);
+    expect(harness.calls[2]?.url.pathname).toBe("/api/knowledge-pages/search");
     expect(store.sessions).toEqual([]);
     expect(store.knowledge).toEqual([]);
     store.setOpen(false);
@@ -130,7 +137,7 @@ describe("shell stores", () => {
     });
     store.setOpen(true);
     store.setSearchTerm("first");
-    await vi.waitFor(() => expect(harness.calls).toHaveLength(2));
+    await vi.waitFor(() => expect(harness.calls).toHaveLength(3));
     expect(store.sessions).toHaveLength(1);
     expect(store.knowledge).toEqual([]);
 
@@ -140,7 +147,7 @@ describe("shell stores", () => {
         : shellResponder({ url, method: "GET", body: undefined, signal: undefined }),
     );
     store.setSearchTerm("second");
-    await vi.waitFor(() => expect(harness.calls).toHaveLength(4));
+    await vi.waitFor(() => expect(harness.calls).toHaveLength(6));
     expect(store.sessions).toEqual([]);
     expect(store.knowledge).toEqual([]);
   });

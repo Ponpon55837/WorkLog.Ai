@@ -88,6 +88,8 @@ When a later Session changes the files an entry applies to, or reports that it n
 | **Usage** | Token and tool-call totals read from the Claude Code and Codex logs on this computer. |
 | **System status** | MCP connections, reclaimable database space, and your preferences for theme, language and editor. |
 
+Press `Ctrl+K` (`⌘K` on macOS) on any page to search Sessions, Knowledge, the text of Knowledge pages and the app pages. A Knowledge page result opens at the matching section.
+
 ### Dashboard walkthroughs
 
 Expand a page to see its guided demo. The highlights show where to click.

@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
 import { textIn } from "./helpers/i18n.js";
 
@@ -24,17 +24,32 @@ async function seedProject(request: APIRequestContext, name: string) {
   const created = await request.post("/api/projects", { data: { name, rootPath: root } });
   const { id } = (await created.json()) as { id: string };
   expect((await request.patch(`/api/projects/${id}`, { data: { status: "tracked" } })).ok()).toBeTruthy();
-  return { id, name, root };
+  const finalized = await request.post("/api/work/finalize", {
+    data: {
+      projectRoot: root,
+      idempotencyKey: `page-search-source-${id}`,
+      title: `Source for ${name}`,
+      summary: "Fictional session.",
+      // Older than other specs' Sessions, so this one never reaches the top of shared lists.
+      completedAt: "2024-01-15T00:00:00.000Z",
+      changedFiles: [],
+      verification: { status: "passed" },
+      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+    },
+  });
+  expect(finalized.ok(), await finalized.text()).toBeTruthy();
+  const sourceId = ((await finalized.json()) as { session: { id: string } }).session.id;
+  return { id, name, root, sourceId };
 }
 
-function seedPage(root: string, title: string, sections: Section[]): string {
+function seedPage({ root, sourceId }: { root: string; sourceId: string }, title: string, sections: Section[]): string {
   return withAgentStore((store) => {
     store.requestKnowledgePageUpdate({ projectRoot: root, slug: "harbour-notes", title, question: "What is where?" });
     const saved = saveKnowledgePageAfterReading(store, {
       projectRoot: root,
       slug: "harbour-notes",
       idempotencyKey: `page-search-${title}`,
-      sections: sections.map((section) => ({ ...section, sourceSessionIds: [] })),
+      sections: sections.map((section) => ({ ...section, sourceSessionIds: [sourceId] })),
     });
     if (saved.outcome !== "knowledge_page_saved") throw new Error("Expected the fictional page to save.");
     return saved.page.id;
@@ -45,7 +60,7 @@ test("a link to a page that is not in the list says so and leaves the address cl
   const tag = runTag();
   const here = await seedProject(request, `Harbour ${tag}`);
   const other = await seedProject(request, `Orchard ${tag}`);
-  const pageId = seedPage(here.root, `Harbour notes ${tag}`, [{ heading: "Ropes", content: "Coil them." }]);
+  const pageId = seedPage(here, `Harbour notes ${tag}`, [{ heading: "Ropes", content: "Coil them." }]);
   const notice = page.getByText(textIn("zh-TW", "format.knowledgePageNotListed"));
   const panel = page.getByRole("dialog", { name: textIn("zh-TW", "common.knowledgePages") });
 
@@ -60,4 +75,111 @@ test("a link to a page that is not in the list says so and leaves the address cl
   await expect(panel).toBeVisible();
   await expect(panel.getByRole("heading", { name: "Ropes" })).toBeVisible();
   await expect(notice).toHaveCount(0);
+});
+
+// Long enough that the sections after the first two are below the fold.
+function harbourSections(word: string): Section[] {
+  const filler = Array.from({ length: 12 }, (_, line) => `- Routine mooring note ${line + 1}`).join("\n");
+  return [
+    ...["Ropes", "Fenders", "Lights", "Radio"].map((heading) => ({ heading, content: filler })),
+    { heading: "Winter", content: `${filler}\n- Drain the ${word} before the first frost. 冬季要排空淡水艙。` },
+    { heading: "Summer", content: filler },
+  ];
+}
+
+async function searchFromKeyboard(page: Page, term: string) {
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog", { name: textIn("zh-TW", "common.searchOrJumpToA") });
+  await palette.getByRole("combobox").fill(term);
+  return palette;
+}
+
+test("a word found only in a page's text opens that section from the keyboard", async ({ page, request }) => {
+  const tag = runTag();
+  const project = await seedProject(request, `Harbour ${tag}`);
+  const word = `bilgepump${tag}`;
+  seedPage(project, `Harbour notes ${tag}`, harbourSections(word));
+  const panel = page.getByRole("dialog", { name: textIn("zh-TW", "common.knowledgePages") });
+  const heading = panel.getByRole("heading", { name: "Winter" });
+  await page.goto("/dashboard");
+  await expect(
+    page.getByRole("button", { name: textIn("zh-TW", "layout.searchSessionsKnowledgeOrJump") }),
+  ).toBeVisible();
+
+  for (const term of [word, "淡水艙"]) {
+    const palette = await searchFromKeyboard(page, term);
+    const row = palette.getByRole("option", { name: new RegExp(`Harbour notes ${tag} › Winter`) });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText(project.name);
+    await expect(row).toContainText(term);
+    // Nothing else has this text, so the page's row is the selected one.
+    if (term === word) await expect(row).toHaveAttribute("aria-selected", "true");
+    else await row.hover();
+    await page.keyboard.press("Enter");
+
+    await expect(palette).toHaveCount(0);
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport();
+    await expect(page).toHaveURL(new RegExp(`/knowledge/pages\\?.*project=${project.id}`));
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(page).not.toHaveURL(/knowledgePage=/);
+  }
+});
+
+test("a page that changed after the search opens where its section is now, or says why it cannot", async ({
+  page,
+  request,
+}) => {
+  const tag = runTag();
+  const project = await seedProject(request, `Harbour ${tag}`);
+  const word = `bilgepump${tag}`;
+  const sections = harbourSections(word);
+  const pageId = seedPage(project, `Harbour notes ${tag}`, sections);
+  const panel = page.getByRole("dialog", { name: textIn("zh-TW", "common.knowledgePages") });
+  const rowName = new RegExp(`Harbour notes ${tag} › Winter`);
+  const save = async (next: Section[]) => {
+    const saved = await request.patch(`/api/knowledge-pages/${pageId}`, {
+      data: { sections: next.map((section) => ({ ...section, sourceSessionIds: [project.sourceId] })) },
+    });
+    expect(saved.ok(), await saved.text()).toBeTruthy();
+  };
+  const listed = async () => {
+    const palette = await searchFromKeyboard(page, word);
+    await expect(palette.getByRole("option", { name: rowName })).toHaveAttribute("aria-selected", "true");
+    return palette;
+  };
+  const winter = sections[4]!;
+  const others = sections.filter((section) => section !== winter);
+
+  await page.goto("/dashboard");
+  await expect(
+    page.getByRole("button", { name: textIn("zh-TW", "layout.searchSessionsKnowledgeOrJump") }),
+  ).toBeVisible();
+
+  // Moved: the section is found again by its heading.
+  await listed();
+  await save([winter, ...others]);
+  await page.keyboard.press("Enter");
+  await expect(panel.getByRole("heading", { name: "Winter" })).toBeFocused();
+  await expect(panel.getByRole("heading", { level: 3 }).first()).toHaveText("Winter");
+  await page.keyboard.press("Escape");
+
+  // Renamed: the page opens at the top, with a notice.
+  await listed();
+  await save([...others, { heading: "Cold season", content: winter.content }]);
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(textIn("zh-TW", "format.knowledgePageSectionMoved"))).toBeVisible();
+  await expect(panel.getByRole("heading", { name: "Ropes" })).toBeInViewport();
+  await page.keyboard.press("Escape");
+
+  // Paused: the project's pages are no longer listed.
+  await save(sections);
+  await page.reload();
+  await listed();
+  expect((await request.patch(`/api/projects/${project.id}`, { data: { status: "paused" } })).ok()).toBeTruthy();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(textIn("zh-TW", "format.knowledgePageGone"))).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await expect(page).not.toHaveURL(/knowledgePage=/);
 });
