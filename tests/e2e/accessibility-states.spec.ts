@@ -18,7 +18,7 @@ const locales: readonly Locale[] = ["zh-TW", "en-US"];
 const pages: ReadonlyArray<readonly [string, MessageKey]> = [
   ["/dashboard", "dashboard.todayHeading"],
   ["/sessions", "common.workHistory"],
-  ["/knowledge", "common.workKnowledge"],
+  ["/knowledge", "nav.knowledge"],
   ["/reports", "nav.workReports"],
   ["/graph", "nav.workGraph"],
   ["/projects", "common.project"],
