@@ -226,6 +226,22 @@ await Promise.all(scenarios.filter((name) => !name.endsWith("200")).map(async (s
   await next.page.close();
 }));
 
+// High contrast (Windows) draws no backgrounds: the open tab must still look different from the same tab when closed.
+{
+  const { page, frame } = await open({ scenario: "failed", tab: "data" });
+  await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+  for (const tab of await tabsOf(frame)) {
+    const drawn = [];
+    for (const shown of [tab, tab === "agent" ? "data" : "agent"]) {
+      await show(frame, shown);
+      await page.mouse.move(0, 0);
+      drawn.push((await (await frame.$(`[role=tab][data-tab=${tab}]`)).screenshot()).toString("base64"));
+    }
+    expect("高對比模式下看得出選取的分頁", drawn[0] !== drawn[1], tab);
+  }
+  await page.close();
+}
+
 // 4. The keyboard alone.
 const focused = (frame) => frame.evaluate(() => document.activeElement?.dataset?.id ?? document.activeElement?.dataset?.tab);
 async function tabTo(page, frame, wanted) {
@@ -241,6 +257,8 @@ async function arrowTo(page, frame, tab) {
   await settle(frame);
 }
 async function flow(name, run) {
+  // The current window has no three-dot menu and no layout for the comparison: nothing to walk there.
+  if (VERSION === "current") return;
   try {
     expect(name, true);
     process.stdout.write(`${name}：${await run()}\n`);

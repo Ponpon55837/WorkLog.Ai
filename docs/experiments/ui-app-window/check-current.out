@@ -1,0 +1,39 @@
+反例：同一支檢查對現況視窗跑（node check.mjs <現況 repair.css> current）
+list200/data：清單 8 對 200 筆，比對 8 個控制項：choose-database、open-database-folder、open-backups-folder、open-logs-folder、restore-choose、restore-refresh、maintenance-run、maintenance-check
+failed200/status：清單 14 對 600 筆，比對 7 個控制項：retry-start、choose-database、open-database-folder、open-backups-folder、open-logs-folder、restore-choose、restore-refresh
+failed200/data：清單 12 對 400 筆，比對 8 個控制項：choose-database、open-database-folder、open-backups-folder、open-logs-folder、restore-choose、restore-refresh、maintenance-run、maintenance-check
+setup200/setup：清單 4 對 200 筆，比對 4 個控制項：use-defaults、browse、later、launch-at-login
+樣式表 74 個 class；基本規則寫在兩處以上的（共用宣告＋自己的）：.shell-inner .panel .intro .error-item .error .diff .dialog-foot .preview-text
+畫面上有、樣式表沒有的 class：tab-label tab-badge--attention tab-badge--busy agent label--neutral btn--default update-current card-subhead diff-context preview-dialog
+樣式表有、所有狀態都沒出現的 class：diff-note manual-steps
+最低文字對比 5.07；檢查圖示按鈕 0 次；比對現況控制項 768 次
+
+通過  沒有水平捲動（610/610）
+失敗  最小字級 13（122/610）
+      starting/status/920x760/zh-TW: {"text":"啟動中","size":12,"ratio":6.053401637135169}
+      normal/status/920x760/en: {"text":"Managed by this app","size":12,"ratio":5.964184346137542}
+      starting/status/920x760/en: {"text":"Starting","size":12,"ratio":6.053401637135169}
+      normal/status/920x760/zh-TW: {"text":"由本 App 管理","size":12,"ratio":5.964184346137542}
+通過  文字對比至少 4.5（610/610）
+通過  每個圖示按鈕有 title 與 aria-label，每個按鈕有名稱（610/610）
+通過  選單每一項有圖示，三個點沒有文字，選單不超出視窗（610/610）
+失敗  切換分頁時標題與內容欄不動（372/594）
+      normal/agent/920x760/en: [{"x":45.5,"y":70},{"x":45.5,"y":128},{"x":12.5,"y":40,"width":880},{"x":12.5,"y":40,"width":880}]
+      starting/agent/920x760/zh-TW: [{"x":45.5,"y":70},{"x":45.5,"y":107},{"x":12.5,"y":40,"width":880},{"x":12.5,"y":40,"width":880}]
+      starting/agent/920x760/en: [{"x":45.5,"y":70},{"x":45.5,"y":128},{"x":12.5,"y":40,"width":880},{"x":12.5,"y":40,"width":880}]
+      normal/agent/920x760/zh-TW: [{"x":45.5,"y":70},{"x":45.5,"y":107},{"x":12.5,"y":40,"width":880},{"x":12.5,"y":40,"width":880}]
+失敗  清單 200 筆時按鈕位置不變（0/12）
+      data/920x760: 200 筆，移動 restore-choose,restore-refresh,maintenance-run,maintenance-check
+      data/720x560: 200 筆，移動 restore-choose,restore-refresh,maintenance-run,maintenance-check
+      data/1600x1000: 200 筆，移動 restore-choose,restore-refresh,maintenance-run,maintenance-check
+      status/920x760: 600 筆，移動 restore-choose,restore-refresh
+失敗  捲到清單最底時列上的按鈕不動（0/12）
+      data/920x760: 
+      data/720x560: 
+      data/1600x1000: 
+      status/920x760: 
+通過  現況的每個控制項在新版同一分頁都在（83/83）
+通過  高對比模式下看得出選取的分頁（5/5）
+通過  同一個 class 只有一種用途（82/82）
+通過  沒有連到外部（1/1）
+exit 1

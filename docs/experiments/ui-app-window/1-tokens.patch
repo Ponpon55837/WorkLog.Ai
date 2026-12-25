@@ -1,0 +1,92 @@
+diff --git a/packages/ui-tokens/tokens.css b/packages/ui-tokens/tokens.css
+index 8a491705..9c24754c 100644
+--- a/packages/ui-tokens/tokens.css
++++ b/packages/ui-tokens/tokens.css
+@@ -5,52 +5,52 @@
+   color-scheme: dark;
+ 
+   /* Surfaces */
+-  --bg-canvas: #0d1117;
+-  --bg-surface: #151b23;
+-  --bg-inset: #010409;
+-  --bg-subtle: #11161d;
+-  --bg-hover: #1c2128;
+-  --bg-muted: #21262d;
++  --bg-canvas: oklch(0.185 0.024 258);
++  --bg-surface: oklch(0.23 0.024 258);
++  --bg-inset: var(--bg-canvas);
++  --bg-subtle: var(--bg-canvas);
++  --bg-hover: oklch(0.285 0.024 258);
++  --bg-muted: oklch(0.285 0.024 258);
+   --bg-overlay: rgba(1, 4, 9, 0.6);
+ 
+   /* Borders */
+-  --border: #30363d;
+-  --border-muted: #242b34;
+-  --border-strong: #8b949e;
++  --border: oklch(0.43 0.024 258);
++  --border-muted: oklch(0.34 0.024 258);
++  --border-strong: oklch(0.63 0.024 258);
+   --border-on-emphasis: rgba(240, 246, 252, 0.1);
+ 
+   /* Text */
+-  --fg: #e6edf3;
+-  --fg-muted: #9198a1;
+-  --fg-subtle: #848d97;
+-  --fg-on-emphasis: #ffffff;
+-  --fg-on-accent: #0d1117;
++  --fg: oklch(0.94 0.008 258);
++  --fg-muted: oklch(0.77 0.019 258);
++  --fg-subtle: var(--fg-muted);
++  --fg-on-emphasis: var(--fg-on-accent);
++  --fg-on-accent: oklch(0.2 0.04 250);
+ 
+   /* Semantic */
+-  --accent: #4493f8;
+-  --accent-emphasis: #1f6feb;
+-  --accent-soft: rgba(68, 147, 248, 0.1);
+-  --accent-border: rgba(68, 147, 248, 0.4);
+-  --success: #3fb950;
+-  --success-emphasis: #238636;
+-  --success-soft: rgba(63, 185, 80, 0.1);
+-  --success-border: rgba(63, 185, 80, 0.4);
+-  --attention: #d29922;
+-  --attention-soft: rgba(210, 153, 34, 0.1);
+-  --attention-border: rgba(210, 153, 34, 0.4);
+-  --danger: #f85149;
+-  --danger-emphasis: #da3633;
+-  --danger-soft: rgba(248, 81, 73, 0.1);
+-  --danger-border: rgba(248, 81, 73, 0.4);
+-  --done: #a371f7;
+-  --done-soft: rgba(163, 113, 247, 0.1);
+-  --done-border: rgba(163, 113, 247, 0.4);
++  --accent: oklch(0.79 0.115 238);
++  --accent-emphasis: var(--accent);
++  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
++  --accent-border: color-mix(in srgb, var(--accent) 48%, transparent);
++  --success: oklch(0.8 0.13 150);
++  --success-emphasis: var(--success);
++  --success-soft: color-mix(in srgb, var(--success) 10%, transparent);
++  --success-border: color-mix(in srgb, var(--success) 48%, transparent);
++  --attention: oklch(0.83 0.14 82);
++  --attention-soft: color-mix(in srgb, var(--attention) 10%, transparent);
++  --attention-border: color-mix(in srgb, var(--attention) 48%, transparent);
++  --danger: oklch(0.72 0.17 25);
++  --danger-emphasis: var(--danger);
++  --danger-soft: color-mix(in srgb, var(--danger) 10%, transparent);
++  --danger-border: color-mix(in srgb, var(--danger) 48%, transparent);
++  --done: oklch(0.78 0.11 305);
++  --done-soft: color-mix(in srgb, var(--done) 10%, transparent);
++  --done-border: color-mix(in srgb, var(--done) 48%, transparent);
+   --neutral-soft: rgba(110, 118, 129, 0.4);
+   --attention-counter: rgba(187, 128, 9, 0.4);
+   /* Categorical diagram tones (architecture groups); AA as 12px text on their 8% tint over --bg-inset. */
+-  --diagram-tone-1: #4493f8;
+-  --diagram-tone-2: #ab7df8;
+-  --diagram-tone-3: #3fb950;
++  --diagram-tone-1: var(--accent);
++  --diagram-tone-2: var(--done);
++  --diagram-tone-3: var(--success);
+   --diagram-tone-4: #f0883e;
+   --diagram-tone-5: #f778ba;
+   --diagram-tone-6: #39c5cf;

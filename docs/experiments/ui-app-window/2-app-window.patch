@@ -1,0 +1,2782 @@
+diff --git a/apps/desktop/src/renderer/repair/agents-view.ts b/apps/desktop/src/renderer/repair/agents-view.ts
+index 107cdc36..8efd43e2 100644
+--- a/apps/desktop/src/renderer/repair/agents-view.ts
++++ b/apps/desktop/src/renderer/repair/agents-view.ts
+@@ -14,6 +14,7 @@ import { setupMessages, type SetupMessages } from "@work-intelligence/desktop-co
+ import { label, type Tone } from "./badge.js";
+ import { captureFocus, restoreSnapshot } from "./focus.js";
+ import { actions, button, cardBody, checkbox, element, facts, hint, path, section, setLanguage } from "./dom.js";
++import { pageBar, type MenuAction } from "./page-bar.js";
+ 
+ const REFRESH_MS = 5000;
+ 
+@@ -83,12 +84,8 @@ function agentCard(
+     body.append(
+       hint(formatMessage(message, { path: card.otherDatabase.display })),
+       actions(
+-        button(
+-          text.agentsUseOtherDatabase,
+-          `use-database-${card.id}`,
+-          !controls.busy,
+-          () => controls.useDatabase(card),
+-          true,
++        button(text.agentsUseOtherDatabase, `use-database-${card.id}`, !controls.busy, () =>
++          controls.useDatabase(card),
+         ),
+       ),
+       hint(text.agentsKeepCheckout),
+@@ -105,8 +102,6 @@ interface PreviewControls {
+   /** An Agent has a hand-written registration the App can take over, so a refused plain preview can point at that. */
+   readonly adoptInstead: boolean;
+   readonly acknowledge: (value: boolean) => void;
+-  readonly apply: () => void;
+-  readonly discard: () => void;
+ }
+ 
+ function previewBlock(
+@@ -164,18 +159,6 @@ function previewBlock(
+   if (hasUndiffableFile(preview)) {
+     content.push(checkbox(shell.agentsAckUndiffable, "ack-undiffable", acknowledged, !busy, controls.acknowledge));
+   }
+-  content.push(
+-    actions(
+-      button(
+-        removing ? removal.agentsRemoveApply : text.agentsApply,
+-        "apply",
+-        !busy && canApplyPreview(preview, acknowledged),
+-        controls.apply,
+-        true,
+-      ),
+-      button(text.agentsDiscard, "discard", !busy, controls.discard),
+-    ),
+-  );
+   const block = section(removing ? removal.agentsRemovePreviewHeading : text.agentsPreviewHeading, ...content);
+   block.id = "agents-preview";
+   return block;
+@@ -219,7 +202,72 @@ export function mountAgents(app: HTMLElement, say: (text: string) => void, api:
+     }
+   }
+ 
++  /** Two buttons at most: a plan on screen is applied or discarded, otherwise the next plan is drawn up. The rest is in the menu. */
++  function bar(state: AgentsState, text: SetupMessages, busy: boolean, agents: readonly SetupAgentId[]): HTMLElement {
++    const removal = agentRemoveMessages(state.locale);
++    const { moreActions, tabLabels } = shellMessages(state.locale);
++    const { preview } = state;
++    const adoptable = state.cards.some((card) => card.adoptable);
++    const canPreview = !busy && state.launcherReady && agents.length > 0;
++    const previewPlan = (adopt: boolean) => () => void act(() => api.agentsPreview(adopt, agents));
++    const plan: MenuAction = {
++      label: text.agentsPreview,
++      id: "preview",
++      icon: "preview",
++      enabled: canPreview,
++      onClick: previewPlan(false),
++    };
++    const adopt: MenuAction = {
++      label: text.agentsPreviewAdopt,
++      id: "preview-adopt",
++      icon: "preview",
++      enabled: canPreview,
++      onClick: previewPlan(true),
++    };
++    const main = adoptable ? adopt : plan;
++    const more: MenuAction[] = [
++      ...(preview ? [main] : []),
++      ...(adoptable ? [plan] : []),
++      {
++        label: text.agentsSelfTest,
++        id: "self-test",
++        icon: "check",
++        enabled: !busy && state.launcherReady,
++        onClick: () => void act(() => api.agentsSelfTest()),
++      },
++      {
++        label: text.agentsUndo,
++        id: "undo",
++        icon: "undo",
++        enabled: !busy && state.undoAvailable,
++        onClick: () => void act(() => api.agentsUndo()),
++      },
++      {
++        label: removal.agentsRemove,
++        id: "remove",
++        icon: "remove",
++        enabled: !busy,
++        onClick: () => void act(() => api.agentsRemovePreview()),
++        danger: true,
++      },
++    ];
++    const buttons = preview
++      ? [
++          button(text.agentsDiscard, "discard", !busy, () => void act(() => api.agentsDiscard())),
++          button(
++            preview.mode === "uninstall" ? removal.agentsRemoveApply : text.agentsApply,
++            "apply",
++            !busy && canApplyPreview(preview, acknowledged),
++            () => void act(() => api.agentsApply(preview.id, acknowledged)),
++            true,
++          ),
++        ]
++      : [button(main.label, main.id, main.enabled, main.onClick, true)];
++    return pageBar(tabLabels.agent, moreActions, buttons, more);
++  }
++
+   function render(state: AgentsState): void {
++    const opened = state.preview !== null && state.preview.id !== previewId;
+     if (state.preview?.id !== previewId) {
+       previewId = state.preview?.id;
+       chosen = new Map();
+@@ -234,22 +282,7 @@ export function mountAgents(app: HTMLElement, say: (text: string) => void, api:
+     const focus = captureFocus(app);
+     setLanguage(state.locale);
+     const busy = state.busy || working;
+-    const blocks: Node[] = [element("p", { className: "intro", text: text.agentsIntro })];
+-    if (!state.launcherReady) blocks.push(hint(text.agentsLauncherNotReady));
+-    blocks.push(
+-      ...state.cards.map((card) =>
+-        agentCard(card, text, {
+-          busy,
+-          selected: chosenAgents.includes(card.id),
+-          select: (picked, value) => {
+-            if (value) selection?.add(picked.id);
+-            else selection?.delete(picked.id);
+-            render(state);
+-          },
+-          useDatabase: (chosen) => void act(() => api.agentsUseCheckoutDatabase(chosen.id)),
+-        }),
+-      ),
+-    );
++    const blocks: Node[] = [bar(state, text, busy, chosenAgents)];
+     const outcome = resultText(state);
+     if (outcome) blocks.push(element("p", { className: "result", text: outcome }));
+     if (state.preview) {
+@@ -263,57 +296,30 @@ export function mountAgents(app: HTMLElement, say: (text: string) => void, api:
+             acknowledged = value;
+             render(state);
+           },
+-          apply: () => {
+-            const id = state.preview?.id;
+-            if (id) void act(() => api.agentsApply(id, acknowledged));
+-          },
+-          discard: () => void act(() => api.agentsDiscard()),
+         }),
+       );
+     }
+-    const adoptable = state.cards.some((card) => card.adoptable);
++    blocks.push(element("p", { className: "intro", text: text.agentsIntro }));
++    if (!state.launcherReady) blocks.push(hint(text.agentsLauncherNotReady));
+     blocks.push(
+-      section(
+-        text.agentsSelfTest,
+-        hint(selfTestText(state, text)),
+-        actions(
+-          button(
+-            text.agentsPreview,
+-            "preview",
+-            !busy && state.launcherReady && chosenAgents.length > 0,
+-            () => void act(() => api.agentsPreview(false, chosenAgents)),
+-            !adoptable,
+-          ),
+-          ...(adoptable
+-            ? [
+-                button(
+-                  text.agentsPreviewAdopt,
+-                  "preview-adopt",
+-                  !busy && state.launcherReady && chosenAgents.length > 0,
+-                  () => void act(() => api.agentsPreview(true, chosenAgents)),
+-                  true,
+-                ),
+-              ]
+-            : []),
+-          button(
+-            text.agentsSelfTest,
+-            "self-test",
+-            !busy && state.launcherReady,
+-            () => void act(() => api.agentsSelfTest()),
+-          ),
+-          button(
+-            agentRemoveMessages(state.locale).agentsRemove,
+-            "remove",
+-            !busy,
+-            () => void act(() => api.agentsRemovePreview()),
+-          ),
+-          button(text.agentsUndo, "undo", !busy && state.undoAvailable, () => void act(() => api.agentsUndo())),
+-        ),
++      ...state.cards.map((card) =>
++        agentCard(card, text, {
++          busy,
++          selected: chosenAgents.includes(card.id),
++          select: (picked, value) => {
++            if (value) selection?.add(picked.id);
++            else selection?.delete(picked.id);
++            render(state);
++          },
++          useDatabase: (chosen) => void act(() => api.agentsUseCheckoutDatabase(chosen.id)),
++        }),
+       ),
+     );
++    blocks.push(section(text.agentsSelfTest, hint(selfTestText(state, text))));
+     app.replaceChildren(...blocks);
+     app.setAttribute("aria-busy", busy ? "true" : "false");
+     restoreSnapshot(app, focus);
++    if (opened) app.querySelector("#agents-preview")?.scrollIntoView();
+   }
+ 
+   async function refresh(): Promise<void> {
+diff --git a/apps/desktop/src/renderer/repair/data-view.ts b/apps/desktop/src/renderer/repair/data-view.ts
+index a2c324f3..cb15abcd 100644
+--- a/apps/desktop/src/renderer/repair/data-view.ts
++++ b/apps/desktop/src/renderer/repair/data-view.ts
+@@ -5,17 +5,19 @@ import { setupMessages } from "@work-intelligence/desktop-core/shell/setup-i18n"
+ import { databaseLabel } from "./badge.js";
+ import type { ViewContext } from "./context.js";
+ import { actions, button, checkbox, element, facts, hint, path, section } from "./dom.js";
++import type { IconName } from "./icons.js";
+ import { maintenanceSection } from "./maintenance-view.js";
+-import { restoreSection } from "./restore-view.js";
++import { pageBar, type MenuAction } from "./page-bar.js";
++import { restoreButtons, restoreMenuActions, restoreSection, type RestoreViewHost } from "./restore-view.js";
+ import { storageRiskNote } from "./storage-risk-card.js";
+ import { migrationOffer } from "./view-model.js";
+ 
+-const DATA_ACTIONS: readonly RepairActionId[] = [
+-  "choose-database",
+-  "open-database-folder",
+-  "open-backups-folder",
+-  "open-logs-folder",
+-];
++const DATA_ACTIONS: Partial<Record<RepairActionId, IconName>> = {
++  "choose-database": "choose",
++  "open-database-folder": "folder",
++  "open-backups-folder": "backups",
++  "open-logs-folder": "logs",
++};
+ 
+ function formatBackup(state: RepairState, messages: ShellMessages): string {
+   const { lastBackup } = state;
+@@ -73,7 +75,7 @@ export function databasePath(state: RepairState, messages: ShellMessages): Node
+   return state.database.display === null ? messages.repairNoDatabase : path(state.database.display);
+ }
+ 
+-/** The database in use: its facts, the storage-risk note, and choose / open-folder actions. */
++/** The database in use: its facts, the storage-risk note, and what it needs the user to decide. */
+ export function databaseCard(ctx: ViewContext): HTMLElement {
+   const { state, messages } = ctx;
+   const content: Node[] = [
+@@ -99,14 +101,6 @@ export function databaseCard(ctx: ViewContext): HTMLElement {
+     content.push(storageRiskNote(state.database.storageRisk));
+     if (state.database.storageRisk.canCopyToLocal) content.push(actions(copyButton(ctx, undefined, offer === "copy")));
+   }
+-  const buttons = state.actions
+-    .filter((action) => DATA_ACTIONS.includes(action.id))
+-    .map((action) =>
+-      button(actionLabel(action.id, messages), action.id, action.enabled && !ctx.busy, () =>
+-        ctx.act.perform(action.id),
+-      ),
+-    );
+-  content.push(actions(...buttons));
+   return section(messages.repairDatabaseHeading, ...content);
+ }
+ 
+@@ -163,16 +157,41 @@ export function candidatesCard(ctx: ViewContext): HTMLElement | null {
+   return section(messages.repairCandidates, list);
+ }
+ 
+-/** 「從備份還原」: the backups of the database in use and a file chooser. Reachable while the database is missing too. */
+-export function restoreCard(ctx: ViewContext): HTMLElement {
+-  return restoreSection({
++/** Choose another database and open the folders, for the three dots of a page that shows the database. */
++export function dataMenu(ctx: ViewContext): MenuAction[] {
++  return ctx.state.actions.flatMap((action) => {
++    const icon = DATA_ACTIONS[action.id];
++    if (icon === undefined) return [];
++    return [
++      {
++        label: actionLabel(action.id, ctx.messages),
++        id: action.id,
++        icon,
++        enabled: action.enabled && !ctx.busy,
++        onClick: () => ctx.act.perform(action.id),
++      },
++    ];
++  });
++}
++
++function restoreHost(ctx: ViewContext): RestoreViewHost {
++  return {
+     api: ctx.act.api,
+     text: restoreMessages(ctx.state.locale),
+     locale: ctx.state.locale,
+     pageBusy: ctx.busy,
+     rerender: ctx.act.rerender,
+     refresh: ctx.act.refresh,
+-  });
++  };
++}
++
++export function restoreMenu(ctx: ViewContext): MenuAction[] {
++  return restoreMenuActions(restoreHost(ctx));
++}
++
++/** 「從備份還原」: the backups of the database in use. Reachable while the database is missing too. */
++export function restoreCard(ctx: ViewContext): HTMLElement {
++  return restoreSection(restoreHost(ctx));
+ }
+ 
+ /** 「整理資料庫」: absent until main has told the page about it. */
+@@ -194,9 +213,11 @@ export function dataPanel(ctx: ViewContext): Node[] {
+   const candidates = candidatesCard(ctx);
+   const maintenance = maintenanceCard(ctx);
+   return [
++    pageBar(ctx.messages.tabLabels.data, ctx.messages.moreActions, restoreButtons(restoreHost(ctx)), dataMenu(ctx)),
+     databaseCard(ctx),
+-    restoreCard(ctx),
+     ...(maintenance ? [maintenance] : []),
++    // The two lists come last: what can grow is below everything that stays.
+     ...(candidates ? [candidates] : []),
++    restoreCard(ctx),
+   ];
+ }
+diff --git a/apps/desktop/src/renderer/repair/diagnostics-tab.ts b/apps/desktop/src/renderer/repair/diagnostics-tab.ts
+index 7c0d4ba2..ba2717b7 100644
+--- a/apps/desktop/src/renderer/repair/diagnostics-tab.ts
++++ b/apps/desktop/src/renderer/repair/diagnostics-tab.ts
+@@ -1,24 +1,22 @@
+ import { diagnosticsMessages } from "@work-intelligence/desktop-core/shell/diagnostics-i18n";
+ import type { ViewContext } from "./context.js";
+-import { actions, button, hint, section } from "./dom.js";
++import { button, element } from "./dom.js";
++import { pageBar } from "./page-bar.js";
+ 
+ export function diagnosticsPanel(ctx: ViewContext): Node[] {
+   const { state, messages } = ctx;
+   const text = diagnosticsMessages(state.locale);
+   const action = state.actions.find((entry) => entry.id === "export-diagnostics");
+   return [
+-    section(
+-      messages.tabLabels.diagnostics,
+-      hint(text.tabIntro),
+-      actions(
+-        button(
+-          messages.actionExport,
+-          "export-diagnostics",
+-          (action?.enabled ?? true) && !ctx.busy,
+-          () => ctx.act.perform("export-diagnostics"),
+-          true,
+-        ),
++    pageBar(messages.tabLabels.diagnostics, messages.moreActions, [
++      button(
++        messages.actionExport,
++        "export-diagnostics",
++        (action?.enabled ?? true) && !ctx.busy,
++        () => ctx.act.perform("export-diagnostics"),
++        true,
+       ),
+-    ),
++    ]),
++    element("p", { className: "intro", text: text.tabIntro }),
+   ];
+ }
+diff --git a/apps/desktop/src/renderer/repair/dom.ts b/apps/desktop/src/renderer/repair/dom.ts
+index 4d089618..89feeb4c 100644
+--- a/apps/desktop/src/renderer/repair/dom.ts
++++ b/apps/desktop/src/renderer/repair/dom.ts
+@@ -1,6 +1,6 @@
+ // Text is always set as text, never as HTML.
+ 
+-export type ButtonVariant = "default" | "primary" | "danger" | "link";
++export type ButtonVariant = "default" | "primary" | "danger" | "link" | "icon" | "menu" | "menu-danger";
+ 
+ export function element<K extends keyof HTMLElementTagNameMap>(
+   tag: K,
+diff --git a/apps/desktop/src/renderer/repair/focus.ts b/apps/desktop/src/renderer/repair/focus.ts
+index 2118df59..c8e19d5c 100644
+--- a/apps/desktop/src/renderer/repair/focus.ts
++++ b/apps/desktop/src/renderer/repair/focus.ts
+@@ -2,6 +2,8 @@ export interface FocusSnapshot {
+   readonly selector: string;
+   readonly selectionStart: number | null;
+   readonly selectionEnd: number | null;
++  /** The id of the menu that is open. */
++  readonly menu: string | null;
+ }
+ 
+ const lastFocused = new WeakMap<HTMLElement, FocusSnapshot>();
+@@ -29,6 +31,7 @@ export function captureFocus(root: HTMLElement): FocusSnapshot | null {
+     selector,
+     selectionStart: text?.selectionStart ?? null,
+     selectionEnd: text?.selectionEnd ?? null,
++    menu: root.querySelector(":popover-open")?.id ?? null,
+   };
+   lastFocused.set(root, snapshot);
+   return snapshot;
+@@ -36,6 +39,7 @@ export function captureFocus(root: HTMLElement): FocusSnapshot | null {
+ 
+ export function restoreSnapshot(root: HTMLElement, snapshot: FocusSnapshot | null): void {
+   if (snapshot === null) return;
++  if (snapshot.menu !== null) root.querySelector<HTMLElement>(`#${CSS.escape(snapshot.menu)}`)?.showPopover();
+   const target = root.querySelector<HTMLElement>(snapshot.selector);
+   target?.focus();
+   if (target === null || document.activeElement !== target) {
+diff --git a/apps/desktop/src/renderer/repair/icons.ts b/apps/desktop/src/renderer/repair/icons.ts
+new file mode 100644
+index 00000000..ef8ec7a0
+--- /dev/null
++++ b/apps/desktop/src/renderer/repair/icons.ts
+@@ -0,0 +1,160 @@
++// Shapes from Lucide 1.0.0 (ISC License, https://lucide.dev), the icon set of the Web UI. They are bundled because this window
++// must draw without the service or the network. To add one, copy its shape from the same set.
++
++const SVG = "http://www.w3.org/2000/svg";
++
++type Shape = readonly [tag: string, attributes: Readonly<Record<string, string>>];
++
++const SHAPES = {
++  setup: [
++    ["path", { d: "M13 5h8" }],
++    ["path", { d: "M13 12h8" }],
++    ["path", { d: "M13 19h8" }],
++    ["path", { d: "m3 17 2 2 4-4" }],
++    ["path", { d: "m3 7 2 2 4-4" }],
++  ],
++  status: [
++    [
++      "path",
++      {
++        d: "M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2",
++      },
++    ],
++  ],
++  agent: [
++    ["path", { d: "M12 8V4H8" }],
++    ["rect", { width: "16", height: "12", x: "4", y: "8", rx: "2" }],
++    ["path", { d: "M2 14h2" }],
++    ["path", { d: "M20 14h2" }],
++    ["path", { d: "M15 13v2" }],
++    ["path", { d: "M9 13v2" }],
++  ],
++  settings: [
++    [
++      "path",
++      {
++        d: "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915",
++      },
++    ],
++    ["circle", { cx: "12", cy: "12", r: "3" }],
++  ],
++  data: [
++    ["ellipse", { cx: "12", cy: "5", rx: "9", ry: "3" }],
++    ["path", { d: "M3 5V19A9 3 0 0 0 21 19V5" }],
++    ["path", { d: "M3 12A9 3 0 0 0 21 12" }],
++  ],
++  diagnostics: [
++    ["path", { d: "M11 2v2" }],
++    ["path", { d: "M5 2v2" }],
++    ["path", { d: "M5 3H4a2 2 0 0 0-2 2v4a6 6 0 0 0 12 0V5a2 2 0 0 0-2-2h-1" }],
++    ["path", { d: "M8 15a6 6 0 0 0 12 0v-3" }],
++    ["circle", { cx: "20", cy: "10", r: "2" }],
++  ],
++  more: [
++    ["circle", { cx: "12", cy: "12", r: "1" }],
++    ["circle", { cx: "12", cy: "5", r: "1" }],
++    ["circle", { cx: "12", cy: "19", r: "1" }],
++  ],
++  refresh: [
++    ["path", { d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" }],
++    ["path", { d: "M21 3v5h-5" }],
++    ["path", { d: "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" }],
++    ["path", { d: "M8 16H3v5" }],
++  ],
++  choose: [
++    [
++      "path",
++      {
++        d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
++      },
++    ],
++    ["path", { d: "M14 2v5a1 1 0 0 0 1 1h5" }],
++    ["circle", { cx: "11.5", cy: "14.5", r: "2.5" }],
++    ["path", { d: "M13.3 16.3 15 18" }],
++  ],
++  folder: [
++    [
++      "path",
++      {
++        d: "m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2",
++      },
++    ],
++  ],
++  backups: [
++    ["circle", { cx: "15", cy: "19", r: "2" }],
++    [
++      "path",
++      {
++        d: "M20.9 19.8A2 2 0 0 0 22 18V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h5.1",
++      },
++    ],
++    ["path", { d: "M15 11v-1" }],
++    ["path", { d: "M15 17v-2" }],
++  ],
++  logs: [
++    ["path", { d: "M15 12h-5" }],
++    ["path", { d: "M15 8h-5" }],
++    ["path", { d: "M19 17V5a2 2 0 0 0-2-2H4" }],
++    [
++      "path",
++      {
++        d: "M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3",
++      },
++    ],
++  ],
++  restore: [
++    ["rect", { width: "20", height: "5", x: "2", y: "3", rx: "1" }],
++    ["path", { d: "M4 8v11a2 2 0 0 0 2 2h2" }],
++    ["path", { d: "M20 8v11a2 2 0 0 1-2 2h-2" }],
++    ["path", { d: "m9 15 3-3 3 3" }],
++    ["path", { d: "M12 12v9" }],
++  ],
++  check: [
++    [
++      "path",
++      {
++        d: "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
++      },
++    ],
++    ["path", { d: "m9 12 2 2 4-4" }],
++  ],
++  undo: [
++    ["path", { d: "M9 14 4 9l5-5" }],
++    ["path", { d: "M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" }],
++  ],
++  remove: [
++    ["path", { d: "m19 5 3-3" }],
++    ["path", { d: "m2 22 3-3" }],
++    ["path", { d: "M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z" }],
++    ["path", { d: "M7.5 13.5 10 11" }],
++    ["path", { d: "M10.5 16.5 13 14" }],
++    ["path", { d: "m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z" }],
++  ],
++  preview: [
++    [
++      "path",
++      {
++        d: "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z",
++      },
++    ],
++    ["path", { d: "M9 10h6" }],
++    ["path", { d: "M12 13V7" }],
++    ["path", { d: "M9 17h6" }],
++  ],
++} as const satisfies Record<string, readonly Shape[]>;
++
++export type IconName = keyof typeof SHAPES;
++
++/** Decorative: the control around it carries the name. */
++export function icon(name: IconName): SVGSVGElement {
++  const node = document.createElementNS(SVG, "svg");
++  node.setAttribute("class", "icon");
++  node.setAttribute("viewBox", "0 0 24 24");
++  node.setAttribute("aria-hidden", "true");
++  for (const [tag, attributes] of SHAPES[name] as readonly Shape[]) {
++    const shape = document.createElementNS(SVG, tag);
++    for (const [key, value] of Object.entries(attributes)) shape.setAttribute(key, value);
++    node.append(shape);
++  }
++  return node;
++}
+diff --git a/apps/desktop/src/renderer/repair/index.html b/apps/desktop/src/renderer/repair/index.html
+index db328e5c..75df2a0e 100644
+--- a/apps/desktop/src/renderer/repair/index.html
++++ b/apps/desktop/src/renderer/repair/index.html
+@@ -6,15 +6,12 @@
+     <title>Work Intelligence</title>
+     <link rel="stylesheet" href="tokens.css" />
+     <link rel="stylesheet" href="repair.css" />
+-    <!-- Not deferred on purpose: the script sets the theme before the first paint, then waits for the page to start. -->
+-    <script src="repair.js"></script>
++    <script src="repair.js" defer></script>
+   </head>
+   <body>
+     <header class="shell">
+-      <div class="shell-inner">
+-        <h1 id="app-title" class="sr-only"></h1>
+-        <div id="tabs"></div>
+-      </div>
++      <h1 id="app-title" class="sr-only"></h1>
++      <div id="tabs"></div>
+     </header>
+     <main id="app" class="page" aria-busy="true"></main>
+     <p id="status" class="status" role="status" aria-live="polite"></p>
+diff --git a/apps/desktop/src/renderer/repair/language-view.ts b/apps/desktop/src/renderer/repair/language-view.ts
+index e9a5b1a6..5664df45 100644
+--- a/apps/desktop/src/renderer/repair/language-view.ts
++++ b/apps/desktop/src/renderer/repair/language-view.ts
+@@ -34,26 +34,27 @@ async function change(host: LanguageViewHost, preference: RepairLanguageSection[
+ 
+ export function languageSection(host: LanguageViewHost, language: RepairLanguageSection): HTMLElement {
+   const { text } = host;
+-  const choices = element("fieldset", { className: "choices" }, [
+-    element("legend", { className: "field-label", text: text.label }),
+-    ...LANGUAGE_CHOICES.map((choice) => {
+-      const input = element("input", { className: "checkbox" });
+-      input.type = "radio";
+-      input.name = "language";
+-      input.value = choice;
+-      input.dataset.id = `language-${choice}`;
+-      input.checked = language.preference === choice;
+-      input.disabled = pending;
+-      input.addEventListener("change", () => {
+-        if (input.checked) void change(host, choice);
+-      });
+-      return element("label", { className: "check" }, [
+-        input,
+-        element("span", { text: languageChoiceLabel(text, choice, language.systemLocale) }),
+-      ]);
++  const select = element(
++    "select",
++    { className: "select" },
++    LANGUAGE_CHOICES.map((choice) => {
++      const option = element("option", { text: languageChoiceLabel(text, choice, language.systemLocale) });
++      option.value = choice;
++      option.selected = language.preference === choice;
++      return option;
+     }),
++  );
++  select.dataset.id = "language";
++  select.disabled = pending;
++  select.addEventListener("change", () => {
++    const choice = LANGUAGE_CHOICES.find((entry) => entry === select.value);
++    if (choice) void change(host, choice);
++  });
++  const field = element("label", { className: "field" }, [
++    element("span", { className: "field-label", text: text.label }),
++    select,
+   ]);
+-  const card = section(text.heading, hint(text.intro), choices, ...(failed ? [hint(text.failed)] : []));
++  const card = section(text.heading, hint(text.intro), field, ...(failed ? [hint(text.failed)] : []));
+   card.id = "language-section";
+   return card;
+ }
+diff --git a/apps/desktop/src/renderer/repair/maintenance-view.ts b/apps/desktop/src/renderer/repair/maintenance-view.ts
+index df0dd17a..473663e8 100644
+--- a/apps/desktop/src/renderer/repair/maintenance-view.ts
++++ b/apps/desktop/src/renderer/repair/maintenance-view.ts
+@@ -96,7 +96,7 @@ export function maintenanceSection(host: MaintenanceViewHost): HTMLElement {
+         "maintenance-run",
+         idle && !host.needsMigration,
+         () => void run(host, "maintain"),
+-        true,
++        host.maintenance.suggest,
+       ),
+       button(modeLabels(text, "check", working === "check"), "maintenance-check", idle, () => void run(host, "check")),
+     ),
+diff --git a/apps/desktop/src/renderer/repair/page-bar.ts b/apps/desktop/src/renderer/repair/page-bar.ts
+new file mode 100644
+index 00000000..f404c912
+--- /dev/null
++++ b/apps/desktop/src/renderer/repair/page-bar.ts
+@@ -0,0 +1,67 @@
++import { button, element, type ButtonVariant } from "./dom.js";
++import { icon, type IconName } from "./icons.js";
++
++export interface MenuAction {
++  readonly label: string;
++  readonly id: string;
++  readonly icon: IconName;
++  readonly enabled: boolean;
++  readonly onClick: () => void;
++  readonly danger?: boolean;
++}
++
++const MENU_ID = "page-menu";
++
++export function iconButton(
++  label: string,
++  id: string,
++  name: IconName,
++  enabled: boolean,
++  onClick: () => void,
++): HTMLButtonElement {
++  const node = button("", id, enabled, onClick, "icon");
++  node.title = label;
++  node.setAttribute("aria-label", label);
++  node.append(icon(name));
++  return node;
++}
++
++function menuItem(action: MenuAction, menu: HTMLElement): HTMLButtonElement {
++  const variant: ButtonVariant = action.danger ? "menu-danger" : "menu";
++  const node = button(
++    "",
++    action.id,
++    action.enabled,
++    () => {
++      // Closed first, so the focus is back on the three dots before the action redraws the page.
++      menu.hidePopover();
++      action.onClick();
++    },
++    variant,
++  );
++  node.append(icon(action.icon), element("span", { text: action.label }));
++  return node;
++}
++
++/** The page's title and its actions. It sticks to the top, above everything whose length can change. */
++export function pageBar(
++  title: string,
++  moreLabel: string,
++  actions: readonly Node[],
++  more: readonly MenuAction[] = [],
++): HTMLElement {
++  const bar = element("header", { className: "page-bar" }, [
++    element("h2", { className: "page-title", text: title }),
++    ...actions,
++  ]);
++  if (more.length > 0) {
++    const menu = element("div", { className: "page-menu" });
++    menu.id = MENU_ID;
++    menu.popover = "auto";
++    menu.append(...more.map((action) => menuItem(action, menu)));
++    const opener = iconButton(moreLabel, "page-more", "more", true, () => undefined);
++    opener.popoverTargetElement = menu;
++    bar.append(opener, menu);
++  }
++  return bar;
++}
+diff --git a/apps/desktop/src/renderer/repair/repair.css b/apps/desktop/src/renderer/repair/repair.css
+index 25922e98..11c05237 100644
+--- a/apps/desktop/src/renderer/repair/repair.css
++++ b/apps/desktop/src/renderer/repair/repair.css
+@@ -1,10 +1,11 @@
+-/* The App window. Every colour, size, radius, shadow and duration is a token of packages/ui-tokens/tokens.css (shipped next to
+- * this file and loaded before it): dark at :root, light at :root[data-theme="light"], which repair.ts sets from the system.
+- * The look follows the Web components in apps/web/src/components/ui (UiButton, UiBox, UiLabel, UiUnderlineNav, UiDialog,
+- * UiField, UiTextInput, UiCheckbox, UiFlash, UiCommandBlock, UiDisclosure). No raw colour value belongs in this file. */
++/* The App window: a rail of tabs and one reading surface, the frame of the Web UI. Every colour, size, radius, shadow and
++ * duration is a token of packages/ui-tokens/tokens.css (shipped next to this file and loaded before it). No raw colour value
++ * belongs in this file, and no text is smaller than --text-sm. */
+ 
+ * {
+   box-sizing: border-box;
++  scrollbar-width: thin;
++  scrollbar-color: var(--border) transparent;
+ }
+ 
+ html,
+@@ -15,11 +16,10 @@ body {
+ 
+ body {
+   display: grid;
+-  grid-template-rows: auto minmax(0, 1fr) auto;
++  grid-template: "tabs page" minmax(0, 1fr) "tabs status" auto / auto minmax(0, 1fr);
+   overflow: hidden;
+   background: var(--bg-canvas);
+   color: var(--fg);
+-  /* line-height 1.5 as the Web UI's body (apps/web/src/styles/base.css) */
+   font: var(--text-md) / 1.5 var(--font-sans);
+   font-synthesis: none;
+   -webkit-font-smoothing: antialiased;
+@@ -31,10 +31,16 @@ h3,
+ p,
+ dl,
+ dd,
+-ol {
++ol,
++ul {
+   margin: 0;
+ }
+ 
++h2 {
++  font-size: var(--text-lg);
++  font-weight: 600;
++}
++
+ h3 {
+   font-size: var(--text-md);
+   font-weight: 600;
+@@ -42,121 +48,98 @@ h3 {
+ 
+ :focus-visible {
+   outline: 2px solid var(--accent);
+-  outline-offset: 1px;
++  outline-offset: 2px;
+ }
+ 
+ .sr-only {
+   position: absolute;
+   width: 1px;
+   height: 1px;
+-  margin: -1px;
+-  padding: 0;
+-  border: 0;
+   overflow: hidden;
+   clip-path: inset(50%);
+   white-space: nowrap;
+ }
+ 
+-/* Tab strip (UiUnderlineNav) */
+-.shell {
+-  min-width: 0;
+-  border-bottom: 1px solid var(--border-muted);
+-  background: var(--bg-canvas);
++.icon {
++  flex: none;
++  width: 18px;
++  height: 18px;
++  fill: none;
++  stroke: currentColor;
++  stroke-width: 1.75;
++  stroke-linecap: round;
++  stroke-linejoin: round;
+ }
+ 
+-.shell-inner,
+-.panel {
+-  max-width: 880px;
+-  margin: 0 auto;
+-}
+-
+-.shell-inner {
+-  min-width: 0;
+-  padding: 0 var(--space-4);
++/* Rail */
++.shell {
++  grid-area: tabs;
++  min-height: 0;
++  padding: var(--space-3) var(--space-2);
++  overflow-y: auto;
+ }
+ 
+ .tablist {
+-  display: flex;
+-  gap: var(--space-2);
+-  min-width: 0;
+-  margin-bottom: -1px;
+-  overflow-x: auto;
+-  scrollbar-width: none;
++  display: grid;
++  gap: var(--space-1);
+ }
+ 
+ .tab {
+   position: relative;
+-  display: flex;
+-  flex: 0 0 auto;
+-  align-items: center;
+-  gap: var(--space-2);
+-  height: calc(var(--control-height) + var(--space-2));
+-  padding: 0 var(--space-2);
++  display: grid;
++  justify-items: center;
++  align-content: center;
++  gap: var(--space-1);
++  min-width: 56px;
++  min-height: 56px;
++  padding: 0 var(--space-1);
+   border: 0;
++  border-radius: var(--radius);
+   background: none;
+   color: var(--fg-muted);
+   font: inherit;
++  font-size: var(--text-sm);
+   white-space: nowrap;
+   cursor: pointer;
+-  transition: color var(--duration-instant) ease-out;
++  transition: background-color var(--duration-instant) var(--ease-standard);
+ }
+ 
+ .tab:hover {
++  background: var(--bg-muted);
+   color: var(--fg);
+ }
+ 
+-.tab::after {
+-  content: "";
+-  position: absolute;
+-  right: 0;
+-  bottom: 0;
+-  left: 0;
+-  height: 2px;
+-  border-radius: var(--radius);
+-  background: transparent;
+-  transition: background-color var(--duration-instant) ease-out;
+-}
+-
+-.tab:hover::after {
+-  background: var(--border);
+-}
+-
+ .tab.is-selected {
+-  color: var(--fg);
+-  font-weight: 500;
+-}
+-
+-.tab.is-selected::after,
+-.tab.is-selected:hover::after {
+-  background: var(--accent);
++  background: var(--accent-soft);
++  color: var(--accent);
+ }
+ 
+-.tab:focus-visible {
+-  outline-offset: -4px;
++.tab .icon {
++  width: 22px;
++  height: 22px;
+ }
+ 
+ .tab-badge {
+-  display: inline-flex;
+-  align-items: center;
++  position: absolute;
++  top: 6px;
++  right: 6px;
+ }
+ 
+-.tab-badge[hidden] {
+-  display: none;
++.tab-dot,
++.tab-spinner {
++  display: block;
++  width: 10px;
++  height: 10px;
++  border-radius: var(--radius-pill);
+ }
+ 
+ .tab-dot {
+-  width: var(--space-2);
+-  height: var(--space-2);
+-  border-radius: var(--radius-pill);
+   background: var(--attention);
+ }
+ 
+ .tab-spinner {
+-  width: var(--space-3);
+-  height: var(--space-3);
+   border: 2px solid var(--border);
+   border-top-color: var(--accent);
+-  border-radius: 50%;
+   animation: spin 0.8s linear infinite;
+ }
+ 
+@@ -166,22 +149,26 @@ h3 {
+   }
+ }
+ 
+-/* Page and panels */
++/* Reading surface. The bar and the content share one column. */
+ .page {
+-  min-height: 0;
++  grid-area: page;
++  min-width: 0;
+   overflow-y: auto;
++  border-radius: var(--radius-outer) 0 0 var(--radius-outer);
++  background: var(--bg-surface);
+   scrollbar-gutter: stable;
++  scroll-padding-top: 72px;
+ }
+ 
+ .panel,
+ .view-host {
+   display: grid;
+-  gap: var(--space-4);
++  gap: var(--space-8);
+   min-width: 0;
+ }
+ 
+ .panel {
+-  padding: var(--space-4);
++  padding: 0 max(var(--space-6), (100% - 720px) / 2) var(--space-12);
+   outline: none;
+ }
+ 
+@@ -189,105 +176,113 @@ h3 {
+   display: none;
+ }
+ 
+-.intro,
+-.hint {
+-  color: var(--fg-muted);
+-  font-size: var(--text-sm);
++.page-bar {
++  position: sticky;
++  z-index: 1;
++  top: 0;
++  display: flex;
++  align-items: center;
++  gap: var(--space-2);
++  min-height: 56px;
++  margin-bottom: calc(-1 * var(--space-4));
++  background: var(--bg-surface);
+ }
+ 
+-.intro {
+-  font-size: var(--text-md);
++.page-title {
++  margin-right: auto;
++  font-size: var(--text-xl);
++  line-height: 1.3;
+ }
+ 
+-/* Card (UiBox + UiBoxTitle) */
+-.card {
+-  min-width: 0;
++/* The three dots: the browser opens, places and closes the list. */
++[data-id="page-more"] {
++  anchor-name: --page-more;
++}
++
++.page-menu {
++  position: fixed;
++  position-anchor: --page-more;
++  position-area: bottom span-left;
++  min-width: 208px;
++  margin: var(--space-1) 0 0;
++  padding: var(--space-1);
+   border: 1px solid var(--border);
+   border-radius: var(--radius-outer);
+-  background: var(--bg-surface);
+-  overflow: clip;
+-  scroll-margin-top: var(--space-2);
++  background: var(--bg-muted);
++  box-shadow: var(--shadow-popover);
++  color: var(--fg);
+ }
+ 
+-.card-head {
+-  display: flex;
+-  flex-wrap: wrap;
+-  align-items: center;
+-  gap: var(--space-2) var(--space-3);
+-  min-height: 48px;
+-  padding: var(--space-2) var(--space-4);
+-  border-bottom: 1px solid var(--border-muted);
++/* Sections stand on the surface; only one that asks for something is raised. */
++.card {
++  display: grid;
++  gap: var(--space-3);
++  min-width: 0;
+ }
+ 
+ .card-head h2 {
+   display: flex;
+   flex-wrap: wrap;
+   align-items: center;
+-  gap: var(--space-2);
+-  min-width: 0;
+-  color: var(--fg);
+-  font-size: var(--text-md);
+-  font-weight: 600;
++  gap: var(--space-2) var(--space-3);
+ }
+ 
+ .card-body {
+   display: grid;
+   gap: var(--space-3);
+   min-width: 0;
+-  padding: var(--space-4);
+ }
+ 
+-.card--success {
+-  border-color: var(--success-border);
+-}
+-
+-.card--success .card-head {
+-  border-bottom-color: var(--success-border);
+-  background: var(--success-soft);
++.card--success,
++.card--attention,
++.card--danger {
++  padding: var(--space-4) var(--space-6);
++  border-radius: var(--radius-outer);
++  background: var(--bg-muted);
+ }
+ 
+-.card--success .card-head h2 {
++.card--success h2 {
+   color: var(--success);
+ }
+ 
+-.card--attention {
+-  border-color: var(--attention-border);
++.card--attention h2 {
++  color: var(--attention);
+ }
+ 
+-.card--attention .card-head {
+-  border-bottom-color: var(--attention-border);
+-  background: var(--attention-soft);
++.card--danger h2 {
++  color: var(--danger);
+ }
+ 
+-.card--attention .card-head h2 {
+-  color: var(--attention);
++/* Text */
++.hint,
++.facts dt {
++  color: var(--fg-muted);
+ }
+ 
+-.card--danger {
+-  border-color: var(--danger-border);
++.warning-text {
++  color: var(--attention);
+ }
+ 
+-.card--danger .card-head {
+-  border-bottom-color: var(--danger-border);
+-  background: var(--danger-soft);
++.success-text,
++.result {
++  color: var(--success);
+ }
+ 
+-.card--danger .card-head h2 {
+-  color: var(--danger);
++.path,
++.error-code {
++  color: var(--fg-muted);
++  font-family: var(--font-mono);
++  font-size: var(--text-sm);
++  overflow-wrap: anywhere;
+ }
+ 
+-/* Facts */
+ .facts {
+   display: grid;
+   grid-template-columns: max-content minmax(0, 1fr);
+-  gap: var(--space-2) var(--space-4);
++  gap: var(--space-2) var(--space-6);
+   align-items: baseline;
+ }
+ 
+-.facts dt {
+-  color: var(--fg-muted);
+-}
+-
+ .facts dd {
+   min-width: 0;
+   overflow-wrap: anywhere;
+@@ -302,26 +297,15 @@ h3 {
+   min-width: 0;
+ }
+ 
+-.path {
+-  font-family: var(--font-mono);
+-  font-size: var(--text-xs);
+-  overflow-wrap: anywhere;
+-}
+-
+-/* Label pill (UiLabel) */
+ .label {
+   display: inline-flex;
+-  align-items: center;
+   max-width: 100%;
+-  min-height: 20px;
+-  padding: 1px 7px;
+-  border: 1px solid transparent;
++  padding: 1px var(--space-2);
+   border-radius: var(--radius-pill);
+   background: var(--bg-muted);
+   color: var(--fg-muted);
+-  font-size: var(--text-xs);
++  font-size: var(--text-sm);
+   font-weight: 500;
+-  line-height: 1.3;
+   overflow-wrap: anywhere;
+ }
+ 
+@@ -345,9 +329,28 @@ h3 {
+   color: var(--danger);
+ }
+ 
+-/* Button (UiButton) */
+-.actions,
+-.dialog-foot {
++.flash,
++.status:not(:empty) {
++  padding: var(--space-3) var(--space-4);
++  border-radius: var(--radius);
++  background: var(--accent-soft);
++  overflow-wrap: anywhere;
++}
++
++.flash--danger {
++  background: var(--danger-soft);
++}
++
++.status {
++  grid-area: status;
++}
++
++.status:not(:empty) {
++  margin: var(--space-2) var(--space-4);
++}
++
++/* Buttons */
++.actions {
+   display: flex;
+   flex-wrap: wrap;
+   gap: var(--space-2);
+@@ -358,205 +361,194 @@ h3 {
+   align-items: center;
+   justify-content: center;
+   gap: var(--space-2);
++  justify-self: start;
+   max-width: 100%;
+   min-height: var(--control-height);
+-  padding: 6px var(--space-3);
+-  border: 1px solid var(--border);
++  padding: var(--space-1) var(--space-3);
++  border: 1px solid var(--border-strong);
+   border-radius: var(--radius);
+-  background: var(--bg-surface);
++  background: transparent;
+   color: var(--fg);
+   font: inherit;
+   font-weight: 500;
+-  line-height: 1.25;
+-  text-align: center;
++  line-height: 1.3;
+   cursor: pointer;
+-  transition:
+-    background-color var(--duration-instant) ease-out,
+-    border-color var(--duration-instant) ease-out,
+-    color var(--duration-instant) ease-out,
+-    transform var(--duration-instant) var(--ease-out);
+-}
+-
+-.btn:active:not(:disabled) {
+-  transform: scale(0.98);
++  transition: background-color var(--duration-instant) var(--ease-standard);
+ }
+ 
+ .btn:hover:not(:disabled) {
+-  border-color: var(--border-strong);
+   background: var(--bg-muted);
+ }
+ 
+-.btn:disabled {
+-  cursor: not-allowed;
++:is(.page-menu, .card--success, .card--attention, .card--danger) .btn:hover:not(:disabled) {
++  background: var(--border-muted);
++}
++
++:is(.btn, .select, .text-input, .checkbox):disabled {
++  cursor: default;
+   opacity: 0.5;
+ }
+ 
+-.btn--primary {
++.btn.btn--primary,
++.btn.btn--primary:hover:not(:disabled) {
+   border-color: var(--accent);
+   background: var(--accent);
+   color: var(--fg-on-accent);
+ }
+ 
+ .btn--primary:hover:not(:disabled) {
+-  border-color: transparent;
+-  background: color-mix(in srgb, var(--accent) 88%, var(--fg));
++  filter: brightness(1.08);
+ }
+ 
+-.btn--danger {
++.btn--danger,
++.btn--menu-danger {
+   color: var(--danger);
+ }
+ 
+-.btn--danger:hover:not(:disabled) {
+-  border-color: var(--danger-emphasis);
+-  background: var(--danger-emphasis);
+-  color: var(--fg-on-emphasis);
++.btn--icon,
++.btn--menu,
++.btn--menu-danger {
++  border-color: transparent;
++}
++
++.btn--icon {
++  flex: none;
++  width: var(--control-height);
++  padding: 0;
++  color: var(--fg-muted);
++}
++
++.btn--menu,
++.btn--menu-danger {
++  display: flex;
++  justify-content: flex-start;
++  gap: var(--space-3);
++  width: 100%;
++  min-height: 40px;
++  font-weight: 400;
++}
++
++.btn--menu-danger {
++  margin-top: var(--space-3);
+ }
+ 
+ .btn--link {
+   min-height: 0;
+   padding: 0;
+   border: 0;
+-  background: none;
+   color: var(--accent);
+   text-align: start;
++  text-decoration: underline;
++  text-decoration-color: var(--accent-border);
++  text-underline-offset: 4px;
+ }
+ 
+ .btn--link:hover:not(:disabled) {
+-  border-color: transparent;
+   background: none;
+-  text-decoration: underline;
+-}
+-
+-.btn--link:active:not(:disabled) {
+-  transform: none;
+-}
+-
+-/* Flash (UiFlash) and the status line */
+-.flash,
+-.status:not(:empty) {
+-  padding: var(--space-3) var(--space-4);
+-  border: 1px solid var(--accent-border);
+-  border-radius: var(--radius);
+-  background: var(--accent-soft);
+-  color: var(--fg);
+-  overflow-wrap: anywhere;
+-}
+-
+-.flash--danger,
+-.error-item,
+-.error {
+-  border-color: var(--danger-border);
+-  background: var(--danger-soft);
+-}
+-
+-.status {
+-  width: min(880px, calc(100% - var(--space-8)));
+-  margin: 0 auto var(--space-3);
+-}
+-
+-.status:empty {
+-  height: 0;
+-  margin: 0 auto;
+-}
+-
+-.warning-text {
+-  color: var(--attention);
+-}
+-
+-.success-text,
+-.result {
+-  color: var(--success);
++  text-decoration-color: currentColor;
+ }
+ 
+ /* Lists */
+ ul.list {
+   display: grid;
+   gap: var(--space-2);
+-  margin: 0;
+   padding: 0;
+   list-style: none;
+ }
+ 
++.error,
+ .error-item,
+-.error {
++.storage-risk {
+   display: grid;
+   gap: 2px;
+-  padding: var(--space-3);
+-  border-style: solid;
+-  border-width: 1px;
+-  border-radius: var(--radius);
+ }
+ 
+-.error-code {
+-  color: var(--fg-muted);
+-  font-family: var(--font-mono);
+-  font-size: var(--text-xs);
+-  overflow-wrap: anywhere;
++.error {
++  gap: var(--space-2);
++  color: var(--danger);
+ }
+ 
+ .candidate {
+   display: grid;
+   gap: var(--space-2);
+-  padding: var(--space-3);
+-  border: 1px solid var(--border-muted);
+-  border-radius: var(--radius);
+-  background: var(--bg-subtle);
++  padding: var(--space-3) 0;
++  border-top: 1px solid var(--border-muted);
+ }
+ 
+-.storage-risk {
+-  display: grid;
+-  gap: 2px;
++.backup {
++  grid-template-columns: minmax(0, 1fr) auto;
++  gap: 2px var(--space-4);
+ }
+ 
+-/* Fields (UiField, UiTextInput, UiCheckbox) */
++.backup > * {
++  grid-column: 1;
++}
++
++.backup > .btn {
++  grid-area: 1 / 2 / span 3;
++  align-self: center;
++}
++
++/* Fields */
+ .field {
+   display: grid;
+-  gap: 6px;
+-  min-width: 0;
++  gap: var(--space-1);
++  justify-items: start;
+ }
+ 
+ .field-label {
+-  color: var(--fg);
+-  font-size: var(--text-sm);
+-  font-weight: 600;
++  font-weight: 500;
+ }
+ 
+-.text-input {
+-  width: 100%;
+-  max-width: 12em;
++.text-input,
++.select {
++  min-width: 208px;
+   height: var(--control-height);
+   padding: 0 var(--space-3);
+-  border: 1px solid var(--border);
++  border: 1px solid var(--border-strong);
+   border-radius: var(--radius);
+-  background: var(--bg-surface);
++  background: var(--bg-muted);
+   color: var(--fg);
+   font: inherit;
+ }
+ 
+-.text-input:focus {
+-  outline: 0;
+-  border-color: var(--accent-emphasis);
+-  box-shadow: inset 0 0 0 1px var(--accent-emphasis);
++/* The same list as the Web UI's select; a browser engine without it keeps the system list. */
++.select,
++.select::picker(select) {
++  appearance: base-select;
+ }
+ 
+-.text-input:disabled {
+-  cursor: not-allowed;
+-  opacity: 0.5;
++.select {
++  align-items: center;
++  cursor: pointer;
+ }
+ 
+-/* A group of radio buttons (the 「語言」 card): the legend reads like a field label, without the fieldset frame. */
+-.choices {
+-  display: grid;
+-  gap: 6px;
+-  min-width: 0;
+-  margin: 0;
+-  padding: 0;
+-  border: 0;
++.select::picker-icon {
++  color: var(--fg-muted);
+ }
+ 
+-.choices > legend {
+-  margin-bottom: 2px;
+-  padding: 0;
++.select::picker(select) {
++  margin: var(--space-1) 0;
++  padding: var(--space-1);
++  border: 1px solid var(--border);
++  border-radius: var(--radius-outer);
++  background: var(--bg-muted);
++  box-shadow: var(--shadow-popover);
++}
++
++.select option {
++  min-height: var(--control-height);
++  align-items: center;
++  padding: 0 var(--space-3) 0 var(--space-2);
++  border-radius: var(--radius);
++}
++
++.select option:is(:hover, :focus-visible) {
++  background: var(--border-muted);
++}
++
++.select option:checked {
++  color: var(--accent);
+ }
+ 
+ .check {
+@@ -566,105 +558,75 @@ ul.list {
+ }
+ 
+ .checkbox {
+-  flex: 0 0 auto;
++  flex: none;
+   width: var(--space-4);
+   height: var(--space-4);
+   margin: 3px 0 0;
+-  accent-color: var(--accent-emphasis);
+-  cursor: pointer;
+-}
+-
+-.checkbox:focus-visible {
+-  outline: 2px solid var(--accent);
+-  outline-offset: 2px;
+-}
+-
+-.checkbox:disabled {
+-  cursor: default;
+-  opacity: 0.5;
+-}
+-
+-/* The detail lines of a disable preview (UiCommandBlock) */
+-.command-text {
+-  padding: var(--space-2) var(--space-3);
+-  border: 1px solid var(--border);
+-  border-radius: var(--radius);
+-  background: var(--bg-inset);
+-  color: var(--fg);
+-  font-family: var(--font-mono);
+-  font-size: var(--text-xs);
+-  overflow-wrap: anywhere;
+-  user-select: all;
+-}
+-
+-/* Disclosure (UiDisclosure) */
+-details {
+-  border: 1px solid var(--border);
+-  border-radius: var(--radius);
+-  overflow: hidden;
++  accent-color: var(--accent);
+ }
+ 
++/* Disclosure */
+ details > summary {
+   display: flex;
+   flex-wrap: wrap;
+   align-items: center;
+   gap: var(--space-2);
+-  padding: var(--space-2) var(--space-3);
+-  background: var(--bg-subtle);
+-  color: var(--fg);
+-  font-weight: 600;
++  min-height: var(--control-height);
++  margin: 0 calc(-1 * var(--space-2));
++  padding: var(--space-1) var(--space-2);
++  border-radius: var(--radius);
++  font-weight: 500;
+   cursor: pointer;
+   list-style: none;
+ }
+ 
+-details > summary::-webkit-details-marker {
+-  display: none;
++details > summary:hover {
++  background: var(--border-muted);
+ }
+ 
+ details > summary::before {
+   content: "";
+-  flex: 0 0 auto;
++  flex: none;
+   width: 6px;
+   height: 6px;
+-  margin: 0 var(--space-1) 0 3px;
++  margin: 0 var(--space-1);
+   border-right: 2px solid var(--fg-muted);
+   border-bottom: 2px solid var(--fg-muted);
+   transform: rotate(-45deg);
+-  transition: transform var(--duration-fast) var(--ease-out);
+ }
+ 
+ details[open] > summary::before {
+   transform: rotate(45deg);
+ }
+ 
+-details[open] > summary {
+-  border-bottom: 1px solid var(--border-muted);
+-}
+-
+-details:is(.advanced, .file) > :not(summary) {
+-  margin: var(--space-3);
++details > :not(summary) {
++  margin: var(--space-2) 0 var(--space-3) var(--space-4);
+ }
+ 
+-.file + .file {
+-  margin-top: var(--space-2);
+-}
+-
+-/* Diffs, release notes, legacy disable */
++/* Text that is shown as it is: diffs, release notes, commands, the diagnostics file */
+ .diff,
++.update-notes,
++.command-text,
+ .preview-text {
+-  margin: 0;
+-  padding: var(--space-2);
+-  overflow: auto;
+   border: 1px solid var(--border-muted);
+   border-radius: var(--radius);
+-  background: var(--bg-inset);
+-  font: var(--text-xs) / 1.45 var(--font-mono);
++  background: var(--bg-canvas);
++  color: var(--fg);
++  overflow-wrap: anywhere;
+ }
+ 
+-.diff {
++.diff,
++.command-text,
++.preview-text {
++  font: var(--text-sm) / 1.5 var(--font-mono);
++}
++
++.diff,
++.update-notes {
+   max-height: 320px;
++  padding: var(--space-2) var(--space-3);
++  overflow-y: auto;
+   white-space: pre-wrap;
+-  overflow-wrap: anywhere;
+ }
+ 
+ .diff span {
+@@ -686,36 +648,17 @@ details:is(.advanced, .file) > :not(summary) {
+   color: var(--fg-muted);
+ }
+ 
+-.update-notes {
+-  max-height: 14em;
+-  margin: 0;
+-  padding: var(--space-2) var(--space-3);
+-  overflow-y: auto;
+-  border: 1px solid var(--border);
+-  border-radius: var(--radius);
+-  background: var(--bg-subtle);
+-  overflow-wrap: anywhere;
+-  white-space: pre-wrap;
++.command-text {
++  padding: var(--space-1) var(--space-2);
++  user-select: all;
+ }
+ 
+ .update-newer {
+   font-weight: 600;
+ }
+ 
+-.legacy-disable {
+-  display: grid;
+-  gap: var(--space-2);
+-  padding-top: var(--space-3);
+-  border-top: 1px solid var(--border-muted);
+-}
+-
+-.legacy-disable .steps,
+-.manual-steps .steps {
+-  display: grid;
+-  gap: var(--space-2);
+-  padding-left: var(--space-6);
+-}
+-
++.steps,
++.legacy-disable,
+ .sources {
+   display: grid;
+   gap: var(--space-3);
+@@ -724,23 +667,22 @@ details:is(.advanced, .file) > :not(summary) {
+ .source {
+   display: grid;
+   gap: var(--space-3);
+-  min-width: 0;
+-  padding: var(--space-3) var(--space-4);
+-  border: 1px solid var(--border);
+-  border-radius: var(--radius-outer);
+-  background: var(--bg-surface);
++  padding: var(--space-4) 0;
++  border-top: 1px solid var(--border-muted);
+ }
+ 
+ .source.recommended {
+-  border-color: var(--accent-border);
++  padding: var(--space-4) var(--space-6);
++  border: 0;
++  border-radius: var(--radius-outer);
+   background: var(--accent-soft);
+ }
+ 
+-/* Dialog (UiDialog): the diagnostics preview, a native modal dialog in the overlay root */
++/* Dialog */
+ .dialog {
+   width: min(720px, calc(100vw - var(--space-8)));
+   max-height: calc(100vh - var(--space-8));
+-  padding: 0;
++  padding: var(--space-6);
+   border: 1px solid var(--border);
+   border-radius: var(--radius-outer);
+   background: var(--bg-surface);
+@@ -751,53 +693,58 @@ details:is(.advanced, .file) > :not(summary) {
+ .dialog[open] {
+   display: flex;
+   flex-direction: column;
++  gap: var(--space-4);
+ }
+ 
+ .dialog::backdrop {
+   background: var(--bg-overlay);
+ }
+ 
+-.dialog-head {
+-  padding: var(--space-4);
+-  border-bottom: 1px solid var(--border-muted);
+-}
+-
+-.dialog-head h2 {
+-  font-size: var(--text-lg);
+-  font-weight: 600;
+-}
+-
+ .dialog-body {
+   display: grid;
+-  flex: 1;
+   gap: var(--space-2);
+   min-height: 0;
+-  padding: var(--space-4);
+   overflow-y: auto;
+ }
+ 
+ .dialog-foot {
+-  align-items: center;
++  display: flex;
+   justify-content: flex-end;
+-  padding: var(--space-3) var(--space-4);
+-  border-top: 1px solid var(--border-muted);
++  gap: var(--space-2);
+ }
+ 
+ .preview-text {
+   width: 100%;
+   height: min(40vh, 360px);
+-  border-color: var(--border);
+-  color: var(--fg);
+-  resize: vertical;
++  padding: var(--space-2) var(--space-3);
++  resize: none;
++  outline-offset: -2px;
+   white-space: pre;
+ }
+ 
+-.preview-summary {
+-  display: grid;
+-  gap: var(--space-1);
+-}
+-
+ @media (max-width: 520px) {
++  body {
++    grid-template: "page" minmax(0, 1fr) "status" auto "tabs" auto / minmax(0, 1fr);
++  }
++
++  .shell {
++    padding: var(--space-1) var(--space-2);
++    overflow: auto hidden;
++  }
++
++  .tablist {
++    grid-auto-flow: column;
++  }
++
++  .page {
++    border-radius: 0;
++  }
++
++  .page-bar {
++    flex-wrap: wrap;
++    padding: var(--space-2) 0;
++  }
++
+   .facts {
+     grid-template-columns: minmax(0, 1fr);
+     gap: 2px;
+@@ -816,3 +763,12 @@ details:is(.advanced, .file) > :not(summary) {
+     animation: none !important;
+   }
+ }
++
++/* High contrast drops the backgrounds that say which tab is open and which one needs something. */
++@media (forced-colors: active) {
++  .tab.is-selected,
++  .tab-dot,
++  .flash--danger {
++    border: 1px solid;
++  }
++}
+diff --git a/apps/desktop/src/renderer/repair/repair.ts b/apps/desktop/src/renderer/repair/repair.ts
+index 2c616542..f6fab14c 100644
+--- a/apps/desktop/src/renderer/repair/repair.ts
++++ b/apps/desktop/src/renderer/repair/repair.ts
+@@ -10,7 +10,6 @@ import { mountAgents } from "./agents-view.js";
+ import { buildPanel, drawsFromRepairState } from "./panels.js";
+ import { mountSetup } from "./setup-view.js";
+ import { createTabStrip, tabButtonId, tabPanelId, type TabStripModel } from "./tabs.js";
+-import { followSystemTheme, LIGHT_SCHEME_QUERY } from "./theme.js";
+ import { restoreNotesScroll, saveNotesScroll } from "./update-view.js";
+ import { panelInputs } from "./view-model.js";
+ 
+@@ -28,9 +27,6 @@ interface MountedView {
+ 
+ const REFRESH_MS = 4000;
+ 
+-// Before anything is drawn, so the first paint has the right colours.
+-followSystemTheme(document.documentElement, window.matchMedia(LIGHT_SCHEME_QUERY));
+-
+ const riskTicked = new Set<string>();
+ const changes = createChangeTracker();
+ const panels = new Map<AppTab, HTMLElement>();
+diff --git a/apps/desktop/src/renderer/repair/restore-view.ts b/apps/desktop/src/renderer/repair/restore-view.ts
+index f0a92d3a..e8fbf45d 100644
+--- a/apps/desktop/src/renderer/repair/restore-view.ts
++++ b/apps/desktop/src/renderer/repair/restore-view.ts
+@@ -14,7 +14,8 @@ import {
+   runSuccessText,
+   type RestoreMessages,
+ } from "@work-intelligence/desktop-core/shell/restore-i18n";
+-import { actions, button, element, facts, hint, path, section } from "./dom.js";
++import { actions, button, element, hint, path, section } from "./dom.js";
++import { iconButton, type MenuAction } from "./page-bar.js";
+ 
+ type ListedOk = Extract<RestoreListResult, { ok: true }>;
+ type ListState =
+@@ -29,6 +30,8 @@ let answer: { readonly text: string; readonly ok: boolean } | null = null;
+ /** The backup whose restore was refused for its location: its id still holds, and the answer offers the way out. */
+ let blocked: RestoreBackupView | null = null;
+ let working = false;
++/** The backup being restored: only its row says so. */
++let running: RestoreBackupView | null = null;
+ 
+ export interface RestoreViewHost {
+   readonly api: RepairApi;
+@@ -67,6 +70,7 @@ async function choose(host: RestoreViewHost): Promise<void> {
+ async function restore(host: RestoreViewHost, backup: RestoreBackupView): Promise<void> {
+   if (working || backup.backupId === undefined) return;
+   working = true;
++  running = backup;
+   answer = null;
+   blocked = null;
+   host.rerender();
+@@ -74,6 +78,7 @@ async function restore(host: RestoreViewHost, backup: RestoreBackupView): Promis
+     .restoreRun(backup.backupId)
+     .catch((): RestoreRunResult => ({ ok: false, reason: "failed", dataIntact: true, backendRunning: true }));
+   working = false;
++  running = null;
+   if (result.ok) answer = { text: runSuccessText(host.text, result), ok: true };
+   else {
+     answer = {
+@@ -127,44 +132,75 @@ function when(host: RestoreViewHost, backup: RestoreBackupView): string {
+ 
+ function backupItem(host: RestoreViewHost, backup: RestoreBackupView, id: string): HTMLElement {
+   const { text } = host;
+-  const parts: Node[] = [
+-    element("div", { className: "candidate-head" }, [
+-      element("strong", { text: text.labels[backup.label] }),
+-      path(backup.fileName),
+-    ]),
+-    facts([text.factTime, when(host, backup)], [text.factSize, formatBackupSize(backup.bytes)]),
+-  ];
++  const details = [text.labels[backup.label], formatBackupSize(backup.bytes)];
+   if (backup.schemaVersion !== null && backup.projects !== null && backup.sessions !== null) {
+     const content = formatMessage(text.factContent, {
+       projects: String(backup.projects),
+       sessions: String(backup.sessions),
+     });
+-    parts.push(
+-      hint(`${formatMessage(text.factVersion, { version: String(backup.schemaVersion) })} · ${content}`, "div"),
+-    );
++    details.push(content, formatMessage(text.factVersion, { version: String(backup.schemaVersion) }));
+   }
++  const parts: Node[] = [
++    element("strong", { text: when(host, backup) }),
++    hint(details.join(" · "), "div"),
++    path(backup.fileName),
++  ];
+   if (backup.problem !== null) {
+     const reason = element("p", { className: "warning-text", text: text.problems[backup.problem] });
+     reason.dataset.id = `${id}-problem`;
+     parts.push(reason);
+   } else {
+     parts.push(
+-      actions(
+-        button(
+-          working ? text.restoring : text.restore,
+-          `${id}-run`,
+-          !working && !host.pageBusy && backup.backupId !== undefined,
+-          () => void restore(host, backup),
+-          true,
+-        ),
++      button(
++        running?.backupId === backup.backupId && running !== null ? text.restoring : text.restore,
++        `${id}-run`,
++        !working && !host.pageBusy && backup.backupId !== undefined,
++        () => void restore(host, backup),
+       ),
+     );
+   }
+-  const item = element("li", { className: "candidate" }, parts);
++  const item = element("li", { className: "candidate backup" }, parts);
+   item.dataset.id = id;
+   return item;
+ }
+ 
++function canChoose(host: RestoreViewHost): boolean {
++  return !working && !host.pageBusy && !(listState.kind === "ready" && listState.result.noDatabase === true);
++}
++
++function canReload(): boolean {
++  return !working && listState.kind !== "loading";
++}
++
++export function restoreButtons(host: RestoreViewHost): HTMLButtonElement[] {
++  const { text } = host;
++  return [
++    iconButton(text.refresh, "restore-refresh", "refresh", canReload(), () => void load(host)),
++    button(text.chooseFile, "restore-choose", canChoose(host), () => void choose(host)),
++  ];
++}
++
++/** The same two actions where the page's bar has another main action. */
++export function restoreMenuActions(host: RestoreViewHost): MenuAction[] {
++  const { text } = host;
++  return [
++    {
++      label: text.chooseFile,
++      id: "restore-choose",
++      icon: "restore",
++      enabled: canChoose(host),
++      onClick: () => void choose(host),
++    },
++    {
++      label: text.refresh,
++      id: "restore-refresh",
++      icon: "refresh",
++      enabled: canReload(),
++      onClick: () => void load(host),
++    },
++  ];
++}
++
+ /** The card. The first draw asks main for the list; later draws use what is held here. */
+ export function restoreSection(host: RestoreViewHost): HTMLElement {
+   const { text } = host;
+@@ -176,6 +212,19 @@ export function restoreSection(host: RestoreViewHost): HTMLElement {
+     warning.dataset.id = "restore-agents";
+     body.push(warning);
+   }
++  if (answer) {
++    const line = element("p", { className: answer.ok ? "success-text" : "warning-text", text: answer.text });
++    line.dataset.id = "restore-answer";
++    line.setAttribute("role", "status");
++    body.push(line);
++    const offered = blocked;
++    if (offered) {
++      const enabled = !working && !host.pageBusy;
++      body.push(
++        actions(button(text.toLocal, "restore-to-local", enabled, () => void restoreToLocal(host, offered), true)),
++      );
++    }
++  }
+   if (picked) {
+     const list = element("ul", { className: "list" });
+     list.append(backupItem(host, picked, "restore-picked"));
+@@ -191,30 +240,10 @@ export function restoreSection(host: RestoreViewHost): HTMLElement {
+       if (ready.backups.length > 0) {
+         const list = element("ul", { className: "list" });
+         ready.backups.forEach((backup, index) => list.append(backupItem(host, backup, `restore-item-${index}`)));
+-        body.push(element("h3", { className: "card-subhead", text: text.listHeading }), list);
++        body.push(element("h3", { text: text.listHeading }), list);
+       }
+     }
+   }
+-  const noDatabase = ready?.noDatabase === true;
+-  body.push(
+-    actions(
+-      button(text.chooseFile, "restore-choose", !working && !host.pageBusy && !noDatabase, () => void choose(host)),
+-      button(text.refresh, "restore-refresh", !working && listState.kind !== "loading", () => void load(host), "link"),
+-    ),
+-  );
+-  if (answer) {
+-    const line = element("p", { className: answer.ok ? "success-text" : "warning-text", text: answer.text });
+-    line.dataset.id = "restore-answer";
+-    line.setAttribute("role", "status");
+-    body.push(line);
+-    const offered = blocked;
+-    if (offered) {
+-      const enabled = !working && !host.pageBusy;
+-      body.push(
+-        actions(button(text.toLocal, "restore-to-local", enabled, () => void restoreToLocal(host, offered), true)),
+-      );
+-    }
+-  }
+   const card = section(text.heading, ...body);
+   card.id = "restore-section";
+   return card;
+diff --git a/apps/desktop/src/renderer/repair/settings-view.ts b/apps/desktop/src/renderer/repair/settings-view.ts
+index 7de3cff7..87768001 100644
+--- a/apps/desktop/src/renderer/repair/settings-view.ts
++++ b/apps/desktop/src/renderer/repair/settings-view.ts
+@@ -6,12 +6,13 @@ import { backupDirectorySection } from "./backup-directory-view.js";
+ import type { ViewContext } from "./context.js";
+ import { languageSection } from "./language-view.js";
+ import { loginItemSection } from "./login-item-view.js";
++import { pageBar } from "./page-bar.js";
+ import { portSection } from "./port-view.js";
+ import { updateSection } from "./update-view.js";
+ 
+ export function settingsPanel(ctx: ViewContext): Node[] {
+   const { state, act } = ctx;
+-  const blocks: Node[] = [];
++  const blocks: Node[] = [pageBar(ctx.messages.tabLabels.settings, ctx.messages.moreActions, [])];
+   if (state.language) {
+     blocks.push(
+       languageSection(
+diff --git a/apps/desktop/src/renderer/repair/setup-view.ts b/apps/desktop/src/renderer/repair/setup-view.ts
+index 749b8846..1ae8eaa8 100644
+--- a/apps/desktop/src/renderer/repair/setup-view.ts
++++ b/apps/desktop/src/renderer/repair/setup-view.ts
+@@ -7,6 +7,7 @@ import { captureFocus, restoreSnapshot } from "./focus.js";
+ import { legacyBlock } from "./legacy-block.js";
+ import { legacyDisableControls, legacyDisableOutcome, type LegacyDisableHost } from "./legacy-disable-view.js";
+ import { createSetupMemory } from "./setup-memory.js";
++import { pageBar } from "./page-bar.js";
+ import { storageRiskNote } from "./storage-risk-card.js";
+ import { listText, projectsText, workingText } from "./view-model.js";
+ 
+@@ -215,11 +216,13 @@ export function mountSetup(
+     setLanguage(state.locale);
+     const busy = state.busy || working;
+     const login = byId(app, LOGIN_ID) ? launchAtLogin() : state.defaults.launchAtLogin;
++    const shell = shellMessages(state.locale);
+     const blocks: Node[] = [];
+     memory.keepConsentFor(state.sources.flatMap((source) => [source.id, `risk:${source.id}`]));
+ 
+     if (state.phase === "done") {
+       blocks.push(
++        pageBar(shell.tabLabels.setup, shell.moreActions, []),
+         section(
+           text.setupHeading,
+           element("p", { className: "intro", text: text.setupDone }),
+@@ -250,6 +253,8 @@ export function mountSetup(
+                 : text.setupChooseIntro;
+     // The intro, the sources, the buttons, the checkbox and the advanced facts are one card (UiBox) with the page title.
+     const main: Node[] = [element("p", { className: "intro", text: intro })];
++    if (!state.canUseDefaults) main.push(hint(text.setupDetectingHint));
++    if (state.phase === "starting") main.push(hint(text.setupStarting));
+ 
+     if (state.errorCode) {
+       // Neither update button of the Status tab is on this page, so the hint names none (issue 677, round 3).
+@@ -279,16 +284,6 @@ export function mountSetup(
+       if (outcome) blocks.push(outcome);
+     }
+ 
+-    const recommended = state.sources.find((source) => source.id === state.recommendedId);
+-    if (state.phase !== "detecting" && recommended && state.screen === "existing") {
+-      main.push(sourceCard(state, recommended, text, true));
+-    }
+-    if (state.phase !== "detecting" && state.screen === "choose") {
+-      const list = element("div", { className: "sources" });
+-      for (const source of state.sources) list.append(sourceCard(state, source, text, false));
+-      main.push(list);
+-    }
+-
+     // The defaults are one click from the first paint; on the "existing" screen they are the second choice.
+     const primaryDefaults = state.screen === "new" || state.phase === "detecting";
+     const defaults = button(
+@@ -308,17 +303,23 @@ export function mountSetup(
+     ]);
+     advanced.open = memory.advancedOpen();
+     advanced.addEventListener("toggle", () => memory.setAdvancedOpen(advanced.open));
+-    main.push(
+-      actions(
+-        defaults,
+-        button(text.setupUseExisting, "browse", !busy, () => void act(() => api.setupChooseFile())),
++    blocks.unshift(
++      pageBar(shell.tabLabels.setup, shell.moreActions, [
+         button(text.setupLater, "later", !busy, () => void api.setupLater()),
+-      ),
+-      checkbox(text.setupLaunchAtLogin, LOGIN_ID, login, !busy),
+-      advanced,
++        button(text.setupUseExisting, "browse", !busy, () => void act(() => api.setupChooseFile())),
++        defaults,
++      ]),
+     );
+-    if (!state.canUseDefaults) main.push(hint(text.setupDetectingHint));
+-    if (state.phase === "starting") main.push(hint(text.setupStarting));
++    main.push(checkbox(text.setupLaunchAtLogin, LOGIN_ID, login, !busy), advanced);
++    const recommended = state.sources.find((source) => source.id === state.recommendedId);
++    if (state.phase !== "detecting" && recommended && state.screen === "existing") {
++      main.push(sourceCard(state, recommended, text, true));
++    }
++    if (state.phase !== "detecting" && state.screen === "choose") {
++      const list = element("div", { className: "sources" });
++      for (const source of state.sources) list.append(sourceCard(state, source, text, false));
++      main.push(list);
++    }
+     blocks.push(section(text.setupHeading, ...main));
+ 
+     app.replaceChildren(...blocks);
+diff --git a/apps/desktop/src/renderer/repair/status-view.ts b/apps/desktop/src/renderer/repair/status-view.ts
+index 0375e8d6..5b2f25a1 100644
+--- a/apps/desktop/src/renderer/repair/status-view.ts
++++ b/apps/desktop/src/renderer/repair/status-view.ts
+@@ -10,9 +10,10 @@ import {
+ import { setupMessages } from "@work-intelligence/desktop-core/shell/setup-i18n";
+ import { backendTone, databaseLabel, label, ownerTone } from "./badge.js";
+ import type { ViewContext } from "./context.js";
+-import { candidatesCard, databaseCard, databasePath, restoreCard } from "./data-view.js";
+-import { actions, button, cardBody, element, facts, hint, section } from "./dom.js";
++import { candidatesCard, databaseCard, databasePath, dataMenu, restoreCard, restoreMenu } from "./data-view.js";
++import { actions, button, element, facts, hint, section } from "./dom.js";
+ import { legacyBlock } from "./legacy-block.js";
++import { pageBar } from "./page-bar.js";
+ import {
+   startupFallbackMessages,
+   startupFallbackText,
+@@ -108,7 +109,12 @@ function serviceCard(ctx: ViewContext, blocking: boolean): HTMLElement {
+       ]),
+     ]);
+   }
+-  const retry = state.actions
++  return section(messages.repairServiceHeading, facts(...rows));
++}
++
++function startButtons(ctx: ViewContext): HTMLButtonElement[] {
++  const { state, messages } = ctx;
++  return state.actions
+     .filter((action) => action.id === "retry-start" || action.id === "start-anyway")
+     .map((action) =>
+       button(
+@@ -116,13 +122,10 @@ function serviceCard(ctx: ViewContext, blocking: boolean): HTMLElement {
+         action.id,
+         action.enabled && !ctx.busy,
+         () => ctx.act.perform(action.id),
+-        // While the database waits for an update, the update button on the database card is the main one.
+-        action.id !== "retry-start" || retryIsPrimary(state),
++        // One main button: while the database waits for an update it is the update button on the database card.
++        action.id === "retry-start" && retryIsPrimary(state),
+       ),
+     );
+-  const card = section(messages.repairServiceHeading, facts(...rows));
+-  if (retry.length > 0) cardBody(card).append(actions(...retry));
+-  return card;
+ }
+ 
+ function errorsCard(ctx: ViewContext): HTMLElement {
+@@ -160,20 +163,29 @@ function fallbackCard(state: RepairState): HTMLElement {
+ export function statusPanel(ctx: ViewContext): Node[] {
+   const { state, messages } = ctx;
+   const finished = [...(ctx.setupFinished ? [setupFinishedCard(ctx)] : []), ...recoveryCards(ctx)];
+-  if (state.recovered) return [...finished, recoveredCard(state, state.recovered, messages)];
++  const title = messages.tabLabels.status;
++  if (state.recovered) {
++    return [pageBar(title, messages.moreActions, []), ...finished, recoveredCard(state, state.recovered, messages)];
++  }
+   const blocking = isBlockingDatabase(state);
+-  const blocks: Node[] = [...finished, ...legacyCards(ctx)];
++  const more = blocking ? [...dataMenu(ctx), ...restoreMenu(ctx)] : [];
++  const blocks: Node[] = [
++    pageBar(title, messages.moreActions, startButtons(ctx), more),
++    ...finished,
++    ...legacyCards(ctx),
++  ];
+   if (state.owner === "NEEDS_REPAIR") {
+     blocks.push(element("p", { className: "flash flash--danger", text: messages.repairIntro }));
+   }
+   if (state.fallback) blocks.push(fallbackCard(state));
+   blocks.push(serviceCard(ctx, blocking));
+   if (blocking) {
+-    blocks.push(databaseCard(ctx), restoreCard(ctx));
+     const candidates = candidatesCard(ctx);
+-    if (candidates) blocks.push(candidates);
++    // Why it failed comes before the two lists, which can be long.
++    blocks.push(databaseCard(ctx), errorsCard(ctx), ...(candidates ? [candidates] : []), restoreCard(ctx));
++    return blocks;
+   }
+-  if (state.maintenance && !blocking) blocks.push(maintenanceSummary(state.locale, state.maintenance));
++  if (state.maintenance) blocks.push(maintenanceSummary(state.locale, state.maintenance));
+   blocks.push(errorsCard(ctx));
+   return blocks;
+ }
+diff --git a/apps/desktop/src/renderer/repair/tabs.ts b/apps/desktop/src/renderer/repair/tabs.ts
+index 41f4878e..bce875ec 100644
+--- a/apps/desktop/src/renderer/repair/tabs.ts
++++ b/apps/desktop/src/renderer/repair/tabs.ts
+@@ -1,6 +1,7 @@
+ import type { AppTab, AppTabBadge } from "@work-intelligence/desktop-core/shell/app-tabs";
+ import { stableKey } from "./diff.js";
+ import { element } from "./dom.js";
++import { icon } from "./icons.js";
+ 
+ export interface TabStripModel {
+   readonly tabs: readonly AppTab[];
+@@ -27,14 +28,16 @@ export function tabPanelId(tab: AppTab): string {
+ }
+ 
+ /**
+- * The index a key moves to (Left / Right wrap around, Home and End go to the ends), or null for any other key.
++ * The index a key moves to (the arrows wrap around, Home and End go to the ends), or null for any other key.
+  * @internal test-only
+  */
+ export function tabIndexForKey(key: string, index: number, count: number): number | null {
+   if (count <= 0) return null;
+   switch (key) {
++    case "ArrowDown":
+     case "ArrowRight":
+       return (index + 1) % count;
++    case "ArrowUp":
+     case "ArrowLeft":
+       return (index - 1 + count) % count;
+     case "Home":
+@@ -59,6 +62,7 @@ function badgeSlot(kind: "attention" | "busy"): HTMLElement {
+ 
+ function createButton(tab: AppTab): HTMLButtonElement {
+   const node = element("button", { className: "tab" }, [
++    icon(tab),
+     element("span", { className: "tab-label" }),
+     badgeSlot("attention"),
+     badgeSlot("busy"),
+@@ -96,6 +100,7 @@ function patchButton(button: HTMLButtonElement, tab: AppTab, model: TabStripMode
+ export function createTabStrip(onSelect: (tab: AppTab) => void): TabStrip {
+   const list = element("div", { className: "tablist" });
+   list.setAttribute("role", "tablist");
++  list.setAttribute("aria-orientation", "vertical");
+   const buttons = new Map<AppTab, HTMLButtonElement>();
+   let order: readonly AppTab[] = [];
+   let lastKey = "";
+diff --git a/apps/desktop/src/renderer/repair/theme.ts b/apps/desktop/src/renderer/repair/theme.ts
+deleted file mode 100644
+index 3bbfa4ae..00000000
+--- a/apps/desktop/src/renderer/repair/theme.ts
++++ /dev/null
+@@ -1,16 +0,0 @@
+-export type Theme = "light" | "dark";
+-
+-export const LIGHT_SCHEME_QUERY = "(prefers-color-scheme: light)";
+-
+-/** @internal test-only */
+-export function themeFor(prefersLight: boolean): Theme {
+-  return prefersLight ? "light" : "dark";
+-}
+-
+-export function followSystemTheme(root: HTMLElement, query: MediaQueryList): void {
+-  const apply = (): void => {
+-    root.dataset.theme = themeFor(query.matches);
+-  };
+-  apply();
+-  query.addEventListener("change", apply);
+-}
+diff --git a/apps/desktop/tests/desktop-smoke/agents.spec.ts b/apps/desktop/tests/desktop-smoke/agents.spec.ts
+index 01715fa6..196ca522 100644
+--- a/apps/desktop/tests/desktop-smoke/agents.spec.ts
++++ b/apps/desktop/tests/desktop-smoke/agents.spec.ts
+@@ -24,6 +24,7 @@ import {
+   waitForSnapshot,
+   windowCount,
+   type Sandbox,
++  chooseFromMenu,
+ } from "./helpers.js";
+ 
+ const JOURNAL_FILE = ".work-intelligence-agent-setup.journal.json";
+@@ -209,11 +210,11 @@ test("the Agent page previews, applies exactly the preview, passes the self-test
+   expect(readFileSync(join(home, ".codex", "config.toml"), "utf8")).toContain("[mcp_servers.other]");
+   expect(JSON.parse(readFileSync(join(home, JOURNAL_FILE), "utf8")).state).toBe("committed");
+ 
+-  await window.locator('[data-id="self-test"]').click();
++  await chooseFromMenu(window, "self-test");
+   await expect.poll(async () => (await agentsState(window)).selfTest.outcome, { timeout: 30_000 }).toBe("ok");
+ 
+   const undoStarted = Date.now();
+-  await window.locator('[data-id="undo"]').click();
++  await chooseFromMenu(window, "undo");
+   // Undo puts everything back, the manifest, the backups and the created files included; only the journal stays, as the
+   // record of what was undone, and says so.
+   await expect
+@@ -316,7 +317,7 @@ async function pageLocale(window: Page) {
+ /** Previews the removal and checks it is a removal preview that lists files and has no conflict. */
+ async function previewRemoval(window: Page, home: string): Promise<void> {
+   const before = tree(home, isAppData);
+-  await window.locator('[data-id="remove"]').click();
++  await chooseFromMenu(window, "remove");
+   await expect(window.locator("#agents-preview")).toBeVisible();
+   await expect(window.locator("#agents-preview")).toContainText(
+     agentRemoveMessages(await pageLocale(window)).agentsRemoveApply,
+@@ -361,7 +362,7 @@ test("「移除 Agent 設定」 previews what it would remove, removes only what
+ 
+   // The removal is one journaled operation like the install, so it can be undone: the setup is back.
+   await expect.poll(async () => (await agentsState(window)).undoAvailable, { timeout: 15_000 }).toBe(true);
+-  await window.locator('[data-id="undo"]').click();
++  await chooseFromMenu(window, "undo");
+   await expect.poll(() => existsSync(join(home, MANIFEST_FILE)), { timeout: 15_000, intervals: [25] }).toBe(true);
+   expect(JSON.parse(readFileSync(join(home, ".claude.json"), "utf8")).mcpServers).toHaveProperty("work-intelligence");
+ });
+@@ -397,7 +398,7 @@ test("after an Agent rewrote its config, 「移除 Agent 設定」 and the undo
+   // Bring the setup back, let the Agent rewrite the file again, and undo that install: only our entry goes.
+   await installThroughPage(window, home);
+   rewrite();
+-  await window.locator('[data-id="undo"]').click();
++  await chooseFromMenu(window, "undo");
+   await expect.poll(() => existsSync(join(home, MANIFEST_FILE)), { timeout: 15_000, intervals: [25] }).toBe(false);
+   expect(JSON.parse(readFileSync(join(home, ".claude.json"), "utf8"))).toEqual(expectedRest);
+   const toml = readFileSync(join(home, ".codex", "config.toml"), "utf8");
+diff --git a/apps/desktop/tests/desktop-smoke/crash-recovery.spec.ts b/apps/desktop/tests/desktop-smoke/crash-recovery.spec.ts
+index 4e3dcee1..b602f9b6 100644
+--- a/apps/desktop/tests/desktop-smoke/crash-recovery.spec.ts
++++ b/apps/desktop/tests/desktop-smoke/crash-recovery.spec.ts
+@@ -18,6 +18,7 @@ import {
+   shellText,
+   waitForManagedSnapshot,
+   type Sandbox,
++  chooseFromMenu,
+ } from "./helpers.js";
+ 
+ interface JournalRecord {
+@@ -182,7 +183,7 @@ test("a crash in the middle of a database switch keeps the previous database, cl
+       filePaths: [picked],
+     })) as typeof dialog.showOpenDialog;
+   }, otherDatabase);
+-  await window.locator('[data-id="choose-database"]').click();
++  await chooseFromMenu(window, "choose-database");
+   const confirm = window.locator('[data-id^="candidate:"]');
+   await expect(confirm).toHaveCount(1, { timeout: 30_000 });
+   await confirm.click();
+diff --git a/apps/desktop/tests/desktop-smoke/desktop.spec.ts b/apps/desktop/tests/desktop-smoke/desktop.spec.ts
+index 2da04917..dfd0d3cf 100644
+--- a/apps/desktop/tests/desktop-smoke/desktop.spec.ts
++++ b/apps/desktop/tests/desktop-smoke/desktop.spec.ts
+@@ -24,6 +24,7 @@ import {
+   waitForSnapshot,
+   type Sandbox,
+   openTab,
++  chooseFromMenu,
+ } from "./helpers.js";
+ 
+ let sandbox: Sandbox | undefined;
+@@ -354,7 +355,7 @@ test("the repair page previews a chosen database and confirms only one that is o
+           filePaths: [picked],
+         })) as typeof dialog.showOpenDialog;
+       }, path);
+-      await window.locator('[data-id="choose-database"]').click();
++      await chooseFromMenu(window, "choose-database");
+     };
+ 
+     await choose(join(donor.root, "nothing-here.sqlite"));
+diff --git a/apps/desktop/tests/desktop-smoke/helpers.ts b/apps/desktop/tests/desktop-smoke/helpers.ts
+index 9941e573..830baaa2 100644
+--- a/apps/desktop/tests/desktop-smoke/helpers.ts
++++ b/apps/desktop/tests/desktop-smoke/helpers.ts
+@@ -382,6 +382,12 @@ export async function openTab(window: Page, tab: AppTab): Promise<void> {
+   await expectTabShown(window, tab);
+ }
+ 
++/** An action behind the three dots of the open page. */
++export async function chooseFromMenu(window: Page, id: string): Promise<void> {
++  await window.locator('[data-id="page-more"]').click();
++  await window.locator(`#page-menu [data-id="${id}"]`).click();
++}
++
+ export async function markPage(window: Page): Promise<string> {
+   const marker = `marker-${Date.now()}-${Math.round(Math.random() * 1e9)}`;
+   await window.evaluate((value) => {
+diff --git a/apps/desktop/tests/desktop-smoke/language.spec.ts b/apps/desktop/tests/desktop-smoke/language.spec.ts
+index 3e08dcf1..1a0d534c 100644
+--- a/apps/desktop/tests/desktop-smoke/language.spec.ts
++++ b/apps/desktop/tests/desktop-smoke/language.spec.ts
+@@ -65,11 +65,11 @@ test("a language chosen on the Settings tab redraws the App at once and reaches
+   const window = await app.firstWindow({ timeout: 45_000 });
+   await expectTabShown(window, "settings");
+   await expectShellLanguage(app, window, "en");
+-  await expect(window.locator('[data-id="language-system"]')).toBeChecked();
++  await expect(window.locator('[data-id="language"]')).toHaveValue("system");
+   expect(savedLanguage(box)).toBeUndefined();
+   await expect.poll(() => dashboardLanguage(box.port)).toEqual({ preference: "system", locale: "en" });
+ 
+-  await window.locator('[data-id="language-zh-TW"]').check();
++  await window.locator('[data-id="language"]').selectOption("zh-TW");
+   await expectShellLanguage(app, window, "zh-TW");
+   await expect(window.locator("#language-section")).toContainText("語言");
+   expect(savedLanguage(box)).toBe("zh-TW");
+@@ -84,10 +84,10 @@ test("a language chosen on the Settings tab redraws the App at once and reaches
+   });
+   expect(answer.status).toBe(202);
+   await expectShellLanguage(app, window, "en");
+-  await expect(window.locator('[data-id="language-en"]')).toBeChecked();
++  await expect(window.locator('[data-id="language"]')).toHaveValue("en");
+   expect(savedLanguage(box)).toBe("en");
+ 
+-  await window.locator('[data-id="language-system"]').check();
++  await window.locator('[data-id="language"]').selectOption("system");
+   await expect.poll(() => savedLanguage(box)).toBeUndefined();
+   await expect.poll(() => dashboardLanguage(box.port)).toEqual({ preference: "system", locale: "en" });
+ });
+@@ -103,6 +103,6 @@ test("a damaged language file follows the system language and the App starts as
+   const window = await app.firstWindow({ timeout: 45_000 });
+   await expectTabShown(window, "settings");
+   await expectShellLanguage(app, window, "en");
+-  await expect(window.locator('[data-id="language-system"]')).toBeChecked();
++  await expect(window.locator('[data-id="language"]')).toHaveValue("system");
+   await expect.poll(() => dashboardLanguage(box.port)).toEqual({ preference: "system", locale: "en" });
+ });
+diff --git a/apps/desktop/tests/desktop-smoke/migration-interruption.spec.ts b/apps/desktop/tests/desktop-smoke/migration-interruption.spec.ts
+index 89be0839..51b22d78 100644
+--- a/apps/desktop/tests/desktop-smoke/migration-interruption.spec.ts
++++ b/apps/desktop/tests/desktop-smoke/migration-interruption.spec.ts
+@@ -22,6 +22,7 @@ import {
+   waitForManagedSnapshot,
+   waitForSnapshot,
+   type Sandbox,
++  chooseFromMenu,
+ } from "./helpers.js";
+ 
+ interface JournalRecord {
+@@ -99,7 +100,7 @@ test("a backend killed while it is held at the start of an approved update ends
+       })) as typeof dialog.showOpenDialog;
+     }, box.databasePath);
+     await openTab(window, "data");
+-    await window.locator('[data-id="choose-database"]').click();
++    await chooseFromMenu(window, "choose-database");
+     const confirm = window.locator('[data-id^="candidate:"]');
+     await expect(confirm).toHaveCount(1, { timeout: 30_000 });
+     await confirm.click();
+diff --git a/apps/desktop/tests/desktop-smoke/screenshots.spec.ts b/apps/desktop/tests/desktop-smoke/screenshots.spec.ts
+index c9badaec..6ae11984 100644
+--- a/apps/desktop/tests/desktop-smoke/screenshots.spec.ts
++++ b/apps/desktop/tests/desktop-smoke/screenshots.spec.ts
+@@ -20,8 +20,8 @@ import {
+ const here = dirname(fileURLToPath(import.meta.url));
+ const OUTPUT = resolve(here, "..", "..", "screenshots", process.platform);
+ 
+-type Scheme = "light" | "dark";
+-const SCHEMES: readonly Scheme[] = ["light", "dark"];
++type Scheme = "dark";
++const SCHEMES: readonly Scheme[] = ["dark"];
+ type Locale = "en" | "zh-TW";
+ 
+ let sandbox: Sandbox | undefined;
+@@ -57,7 +57,6 @@ async function pageLocale(window: Page): Promise<Locale> {
+ 
+ async function shoot(window: Page, state: string, tab: string, scheme: Scheme): Promise<void> {
+   await window.emulateMedia({ colorScheme: scheme });
+-  await expect.poll(() => window.evaluate(() => document.documentElement.dataset.theme)).toBe(scheme);
+   await window.evaluate(async () => {
+     await document.fonts.ready;
+     await new Promise((resolveFrame) => requestAnimationFrame(() => requestAnimationFrame(resolveFrame)));
+@@ -85,7 +84,7 @@ async function launchReady(locale: Locale): Promise<Page> {
+   return window;
+ }
+ 
+-test("screenshots: every tab of a running App in light and dark, and the diagnostics preview", async () => {
++test("screenshots: every tab of a running App and the diagnostics preview", async () => {
+   test.setTimeout(120_000);
+   const window = await launchReady("en");
+   for (const tab of ["status", "agent", "settings", "data", "diagnostics"] as const satisfies readonly AppTab[]) {
+diff --git a/apps/desktop/tests/desktop-smoke/shell-window.spec.ts b/apps/desktop/tests/desktop-smoke/shell-window.spec.ts
+index eacd54e3..40e6898a 100644
+--- a/apps/desktop/tests/desktop-smoke/shell-window.spec.ts
++++ b/apps/desktop/tests/desktop-smoke/shell-window.spec.ts
+@@ -475,27 +475,20 @@ test("an open diagnostics preview survives a tray tab request and a tab change;
+   expect(await pageMarker(window)).toBe(marker);
+ });
+ 
+-test("the theme follows the system setting: data-theme and a background token flip with the colour scheme", async () => {
++test("the window keeps its one theme whatever the system setting is", async () => {
+   const running = await startManaged();
+   const window = await showWindow(running);
+   const read = () =>
+     window.evaluate(() => ({
+-      theme: document.documentElement.dataset.theme,
+-      token: getComputedStyle(document.documentElement).getPropertyValue("--bg-canvas").trim(),
++      light: matchMedia("(prefers-color-scheme: light)").matches,
++      scheme: getComputedStyle(document.documentElement).colorScheme,
+       background: getComputedStyle(document.body).backgroundColor,
+     }));
+-  await window.emulateMedia({ colorScheme: "light" });
+-  await expect.poll(async () => (await read()).theme).toBe("light");
+-  const light = await read();
+   await window.emulateMedia({ colorScheme: "dark" });
+-  await expect.poll(async () => (await read()).theme).toBe("dark");
+   const dark = await read();
+-  expect(light.token).not.toBe("");
+-  expect(dark.token).not.toBe("");
+-  expect(dark.token).not.toBe(light.token);
+-  expect(dark.background).not.toBe(light.background);
+   await window.emulateMedia({ colorScheme: "light" });
+-  await expect.poll(async () => (await read()).background).toBe(light.background);
++  expect(await read()).toEqual({ ...dark, light: true });
++  expect(dark).toMatchObject({ light: false, scheme: "dark" });
+ });
+ 
+ test("the page's bridge refuses what main did not offer: an unknown tab id, and a tab the App does not have", async () => {
+diff --git a/apps/desktop/tests/packaged-smoke/screenshots.spec.ts b/apps/desktop/tests/packaged-smoke/screenshots.spec.ts
+index 97aa6aa9..4f5f0aaf 100644
+--- a/apps/desktop/tests/packaged-smoke/screenshots.spec.ts
++++ b/apps/desktop/tests/packaged-smoke/screenshots.spec.ts
+@@ -24,7 +24,7 @@ const require = createRequire(import.meta.url);
+ const here = dirname(fileURLToPath(import.meta.url));
+ const OUTPUT = resolve(here, "..", "..", "screenshots", process.platform);
+ const PAGE_FILES = ["index.html", "tokens.css", "repair.css", "repair.js"] as const;
+-const SCHEMES = ["light", "dark"] as const;
++const SCHEMES = ["dark"] as const;
+ type Scheme = (typeof SCHEMES)[number];
+ 
+ const BRIDGE_METHODS = [
+@@ -251,7 +251,6 @@ async function show(scenario: Scenario): Promise<Page> {
+ 
+ async function shoot(window: Page, scenario: Scenario, tab: string, scheme: Scheme): Promise<void> {
+   await window.emulateMedia({ colorScheme: scheme });
+-  await expect.poll(() => window.evaluate(() => document.documentElement.dataset.theme)).toBe(scheme);
+   await window.evaluate(async () => {
+     await document.fonts.ready;
+     await new Promise((resolveFrame) => requestAnimationFrame(() => requestAnimationFrame(resolveFrame)));
+@@ -270,7 +269,7 @@ async function selectTab(window: Page, tab: AppTab): Promise<void> {
+ 
+ const READY: readonly AppTab[] = ["status", "agent", "settings", "data", "diagnostics"];
+ 
+-test("packaged page screenshots: every tab in light and dark, and the diagnostics preview", async () => {
++test("packaged page screenshots: every tab and the diagnostics preview", async () => {
+   test.setTimeout(120_000);
+   const scenario: Scenario = {
+     state: "ready",
+diff --git a/packages/desktop-core/src/shell/i18n.ts b/packages/desktop-core/src/shell/i18n.ts
+index 47571068..78bf07cc 100644
+--- a/packages/desktop-core/src/shell/i18n.ts
++++ b/packages/desktop-core/src/shell/i18n.ts
+@@ -71,6 +71,7 @@ export interface ShellMessages {
+   readonly tabListLabel: string;
+   readonly tabAttentionLabel: string;
+   readonly tabBusyLabel: string;
++  readonly moreActions: string;
+   readonly statusOpenData: string;
+   readonly recoveryHeading: string;
+   readonly recoveryNotices: Readonly<Record<RecoveryNoticeKind, string>>;
+@@ -211,6 +212,7 @@ const zhTW: ShellMessages = {
+   tabListLabel: "Work Intelligence 分頁",
+   tabAttentionLabel: "需要處理",
+   tabBusyLabel: "進行中",
++  moreActions: "更多操作",
+   statusOpenData: "前往「資料」分頁",
+   recoveryHeading: "上次被中斷的操作",
+   recoveryNotices: {
+@@ -600,6 +602,7 @@ const en: ShellMessages = {
+   tabListLabel: "Work Intelligence sections",
+   tabAttentionLabel: "Needs attention",
+   tabBusyLabel: "In progress",
++  moreActions: "More actions",
+   statusOpenData: "Open the Data tab",
+   recoveryHeading: "An operation was interrupted last time",
+   recoveryNotices: {
+diff --git a/packages/desktop-core/src/shell/restore-i18n.ts b/packages/desktop-core/src/shell/restore-i18n.ts
+index c8792602..e2f9c492 100644
+--- a/packages/desktop-core/src/shell/restore-i18n.ts
++++ b/packages/desktop-core/src/shell/restore-i18n.ts
+@@ -24,8 +24,6 @@ export interface RestoreMessages {
+   readonly restore: string;
+   readonly restoring: string;
+   readonly labels: Readonly<Record<RestoreBackupLabel, string>>;
+-  readonly factTime: string;
+-  readonly factSize: string;
+   readonly factVersion: string;
+   readonly factContent: string;
+   readonly unknownTime: string;
+@@ -123,8 +121,6 @@ const zhTW: RestoreMessages = {
+     import: "匯入前備份",
+     picked: "你選擇的檔案",
+   },
+-  factTime: "備份時間",
+-  factSize: "大小",
+   factVersion: "資料庫版本 {version}",
+   factContent: "{projects} 個專案、{sessions} 筆 Session",
+   unknownTime: "不明",
+@@ -256,8 +252,6 @@ const en: RestoreMessages = {
+     import: "Backup before an import",
+     picked: "File you chose",
+   },
+-  factTime: "Backup time",
+-  factSize: "Size",
+   factVersion: "Database version {version}",
+   factContent: "{projects} projects, {sessions} sessions",
+   unknownTime: "Unknown",
+diff --git a/tests/desktop-core/language-view.test.ts b/tests/desktop-core/language-view.test.ts
+index b95f3fb9..61c9facd 100644
+--- a/tests/desktop-core/language-view.test.ts
++++ b/tests/desktop-core/language-view.test.ts
+@@ -8,10 +8,8 @@ interface FakeNode {
+   className?: string;
+   text?: string;
+   children: FakeNode[];
+-  type?: string;
+-  name?: string;
+   value?: string;
+-  checked?: boolean;
++  selected?: boolean;
+   disabled?: boolean;
+   dataset: Record<string, string>;
+   listeners: Record<string, () => void>;
+@@ -39,8 +37,14 @@ vi.mock("../../apps/desktop/src/renderer/repair/dom.js", () => ({
+ 
+ const { languageSection } = await import("../../apps/desktop/src/renderer/repair/language-view.js");
+ 
+-function radios(node: FakeNode): FakeNode[] {
+-  return node.children.flatMap((child) => (child.type === "radio" ? [child] : radios(child)));
++function find(node: FakeNode, tag: string): FakeNode[] {
++  return node.children.flatMap((child) => (child.tag === tag ? [child] : find(child, tag)));
++}
++
++function choose(card: FakeNode, value: string): void {
++  const [select] = find(card, "select") as [FakeNode];
++  select.value = value;
++  select.listeners.change?.();
+ }
+ 
+ function texts(node: FakeNode): string[] {
+@@ -55,12 +59,12 @@ function host(answer: { ok: boolean } = { ok: true }) {
+ }
+ 
+ describe("the 語言 card", () => {
+-  it("lists 跟隨系統 (naming the system's language), 繁體中文 and English, with the setting ticked", () => {
++  it("lists 跟隨系統 (naming the system's language), 繁體中文 and English, with the setting selected", () => {
+     const card = languageSection(host(), { preference: "zh-TW", systemLocale: "en" }) as unknown as FakeNode;
+-    expect(radios(card).map((radio) => [radio.dataset.id, radio.checked])).toEqual([
+-      ["language-system", false],
+-      ["language-zh-TW", true],
+-      ["language-en", false],
++    expect(find(card, "option").map((option) => [option.value, option.selected])).toEqual([
++      ["system", false],
++      ["zh-TW", true],
++      ["en", false],
+     ]);
+     expect(texts(card)).toEqual(
+       expect.arrayContaining(["Language", "Display language", "Follow system (English)", "繁體中文", "English"]),
+@@ -70,9 +74,7 @@ describe("the 語言 card", () => {
+   it("hands the choice to main and reads the state again, which carries the new language", async () => {
+     const view = host();
+     const card = languageSection(view, { preference: "system", systemLocale: "en" }) as unknown as FakeNode;
+-    const choice = radios(card).find((radio) => radio.value === "zh-TW") as FakeNode;
+-    choice.checked = true;
+-    choice.listeners.change?.();
++    choose(card, "zh-TW");
+     await vi.waitFor(() => expect(view.refresh).toHaveBeenCalled());
+     expect(view.api.setLanguage).toHaveBeenCalledWith("zh-TW");
+   });
+@@ -80,9 +82,7 @@ describe("the 語言 card", () => {
+   it("says so when the setting could not be saved", async () => {
+     const view = host({ ok: false });
+     const card = languageSection(view, { preference: "system", systemLocale: "en" }) as unknown as FakeNode;
+-    const choice = radios(card).find((radio) => radio.value === "en") as FakeNode;
+-    choice.checked = true;
+-    choice.listeners.change?.();
++    choose(card, "en");
+     await vi.waitFor(() => expect(view.refresh).toHaveBeenCalled());
+     const again = languageSection(view, { preference: "system", systemLocale: "en" }) as unknown as FakeNode;
+     expect(texts(again)).toContain(languageMessages("en").failed);
+diff --git a/tests/desktop-core/maintenance-view.test.ts b/tests/desktop-core/maintenance-view.test.ts
+index 5b685f22..d876f2ce 100644
+--- a/tests/desktop-core/maintenance-view.test.ts
++++ b/tests/desktop-core/maintenance-view.test.ts
+@@ -33,6 +33,11 @@ vi.mock("../../apps/desktop/src/renderer/repair/dom.js", () => {
+   };
+ });
+ 
++vi.mock("../../apps/desktop/src/renderer/repair/page-bar.js", () => ({
++  iconButton: () => ({ dataset: {} }),
++  pageBar: () => ({ dataset: {} }),
++}));
++
+ const { dataPanel } = await import("../../apps/desktop/src/renderer/repair/data-view.js");
+ 
+ const flatten = (nodes: readonly Node[]): Node[] =>
+diff --git a/tests/desktop-core/renderer-tabs.test.ts b/tests/desktop-core/renderer-tabs.test.ts
+index c08cbd98..9e6d5023 100644
+--- a/tests/desktop-core/renderer-tabs.test.ts
++++ b/tests/desktop-core/renderer-tabs.test.ts
+@@ -13,13 +13,18 @@ describe("the tab strip's keyboard model (WAI-ARIA tabs, automatic activation)",
+     expect(tabIndexForKey("ArrowLeft", 0, 5)).toBe(4);
+   });
+ 
++  it("moves the same way with the vertical arrows, the direction the strip is drawn in", () => {
++    expect(tabIndexForKey("ArrowDown", 4, 5)).toBe(0);
++    expect(tabIndexForKey("ArrowUp", 0, 5)).toBe(4);
++  });
++
+   it("Home and End go to the ends", () => {
+     expect(tabIndexForKey("Home", 3, 5)).toBe(0);
+     expect(tabIndexForKey("End", 1, 5)).toBe(4);
+   });
+ 
+   it("ignores every other key, and an empty strip", () => {
+-    for (const key of ["Enter", " ", "ArrowUp", "ArrowDown", "Tab", "a", "PageDown"]) {
++    for (const key of ["Enter", " ", "Tab", "a", "PageDown"]) {
+       expect(tabIndexForKey(key, 1, 5)).toBeNull();
+     }
+     expect(tabIndexForKey("ArrowRight", 0, 0)).toBeNull();
+diff --git a/tests/desktop-core/renderer-theme.test.ts b/tests/desktop-core/renderer-theme.test.ts
+deleted file mode 100644
+index 4f940e78..00000000
+--- a/tests/desktop-core/renderer-theme.test.ts
++++ /dev/null
+@@ -1,35 +0,0 @@
+-import { describe, expect, it, vi } from "vitest";
+-import { followSystemTheme, LIGHT_SCHEME_QUERY, themeFor } from "../../apps/desktop/src/renderer/repair/theme.js";
+-
+-function fakeQuery(matches: boolean) {
+-  let listener: (() => void) | undefined;
+-  const query = {
+-    matches,
+-    addEventListener: vi.fn((_type: string, next: () => void) => {
+-      listener = next;
+-    }),
+-  };
+-  return {
+-    query: query as unknown as MediaQueryList,
+-    change: (next: boolean) => ((query.matches = next), listener?.()),
+-  };
+-}
+-
+-describe("the theme follows the system", () => {
+-  it("is light only when the system prefers light", () => {
+-    expect(themeFor(true)).toBe("light");
+-    expect(themeFor(false)).toBe("dark");
+-    expect(LIGHT_SCHEME_QUERY).toBe("(prefers-color-scheme: light)");
+-  });
+-
+-  it("is set before anything is drawn and follows a change of the system setting", () => {
+-    const root = { dataset: {} as Record<string, string> } as unknown as HTMLElement;
+-    const { query, change } = fakeQuery(true);
+-    followSystemTheme(root, query);
+-    expect(root.dataset["theme"]).toBe("light");
+-    change(false);
+-    expect(root.dataset["theme"]).toBe("dark");
+-    change(true);
+-    expect(root.dataset["theme"]).toBe("light");
+-  });
+-});

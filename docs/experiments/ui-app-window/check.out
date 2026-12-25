@@ -1,0 +1,29 @@
+list200/data：清單 8 對 200 筆，比對 5 個控制項：restore-refresh、restore-choose、page-more、maintenance-run、maintenance-check
+failed200/status：清單 14 對 600 筆，比對 2 個控制項：retry-start、page-more
+failed200/data：清單 12 對 400 筆，比對 5 個控制項：restore-refresh、restore-choose、page-more、maintenance-run、maintenance-check
+setup200/setup：清單 4 對 200 筆，比對 4 個控制項：later、browse、use-defaults、launch-at-login
+只用鍵盤走完設定 Agent：預覽 → 套用（已更新 2 個檔案。請重新開啟 Agent。）→ 三個點 → 復原（已復原上次的變更。）
+只用鍵盤走完還原：還原 → 系統確認 → 已還原：12 個專案、1834 筆 Session。還原前的資料已備份為「work-intelligence-before-restore.sqlite」。
+只用鍵盤走完還原（含 #568 的比較與取消）：取消（已取消，沒有變更任何資料。）→ 再按一次 → 確認視窗（只在目前資料庫的工作記錄：12 筆（還原後不會保留）／只在備份的工作記錄：3 筆（還原後會回來）／驗證或作廢狀態會改變的工作記錄：5 筆）
+樣式表 75 個 class；基本規則寫在兩處以上的（共用宣告＋自己的）：.tab-dot .tab-spinner .panel .card--success .card--attention .btn--menu-danger .btn--icon .btn--menu .error .text-input .select .diff .command-text .preview-text .update-notes
+畫面上有、樣式表沒有的 class：tab-label tab-badge--attention tab-badge--busy intro agent label--neutral btn--default update-current advanced file diff-context preview-dialog dialog-head preview-summary
+樣式表有、所有狀態都沒出現的 class：diff-note
+最低文字對比 5.34；檢查圖示按鈕 384 次；比對現況控制項 768 次
+
+通過  沒有水平捲動（610/610）
+通過  最小字級 13（610/610）
+通過  文字對比至少 4.5（610/610）
+通過  每個圖示按鈕有 title 與 aria-label，每個按鈕有名稱（610/610）
+通過  選單每一項有圖示，三個點沒有文字，選單不超出視窗（610/610）
+通過  切換分頁時標題與內容欄不動（594/594）
+通過  清單 200 筆時按鈕位置不變（12/12）
+通過  捲到清單最底時列上的按鈕不動（12/12）
+通過  現況的每個控制項在新版同一分頁都在（83/83）
+通過  高對比模式下看得出選取的分頁（5/5）
+通過  只用鍵盤走完設定 Agent（1/1）
+通過  只用鍵盤走完還原（1/1）
+通過  只用鍵盤走完還原（含 #568 的比較與取消）（1/1）
+通過  #568 比較中那一列高度不變（1/1）
+通過  同一個 class 只有一種用途（88/88）
+通過  沒有連到外部（1/1）
+exit 0
