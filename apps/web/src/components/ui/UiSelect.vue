@@ -1,25 +1,35 @@
 <script setup lang="ts" generic="T extends string | number">
+import { computed } from "vue";
 import { PhCaretDown } from "@phosphor-icons/vue";
 import type { IconComponent, SelectOption } from "./types";
 import { useFieldDescription } from "./field";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     options: readonly SelectOption<T>[];
     label?: string;
     icon?: IconComponent;
     size?: "md" | "sm";
     disabled?: boolean;
+    /** A filter marks itself while it holds anything but this value. */
+    defaultValue?: T;
   }>(),
   { size: "md" },
 );
 
 const model = defineModel<T>({ required: true });
 const describedBy = useFieldDescription();
+const applied = computed(() => props.defaultValue !== undefined && model.value !== props.defaultValue);
 </script>
 
 <template>
-  <span :class="['ui-select', `ui-select--${size}`, { 'ui-select--with-icon': icon }]">
+  <span
+    :class="[
+      'ui-select',
+      `ui-select--${size}`,
+      { 'ui-select--with-icon': icon, 'ui-select--filter': defaultValue !== undefined, 'is-applied': applied },
+    ]"
+  >
     <component :is="icon" v-if="icon" :size="18" class="ui-select__icon" aria-hidden="true" />
     <select v-model="model" :aria-label="label" :aria-describedby="describedBy" :disabled="disabled">
       <option v-for="option in options" :key="String(option.value)" :value="option.value">{{ option.label }}</option>
@@ -75,6 +85,18 @@ const describedBy = useFieldDescription();
 .ui-select select:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+/* A list toolbar holds several: a long project name must not push the others off the line. */
+.ui-select--filter {
+  max-width: min(240px, 100%);
+}
+
+.ui-select.is-applied select {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .ui-select option {

@@ -1,11 +1,11 @@
 <script setup lang="ts">
+import UiSelect from "../ui/UiSelect.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { PhCheck, PhProhibit, PhArrowCounterClockwise, PhSquare } from "@phosphor-icons/vue";
 import type { OutstandingItem, OutstandingItemStatus, PageInfo } from "@work-intelligence/core";
 import OutstandingCleanupPanel from "./OutstandingCleanupPanel.vue";
-import ProjectFilterMenu from "./ProjectFilterMenu.vue";
+import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import StatusLabel from "./StatusLabel.vue";
-import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
@@ -298,23 +298,21 @@ onBeforeUnmount(() => selectAbort?.abort());
     <template #header>
       <UiBoxTitle :icon="PhSquare" :title="t('common.openItems')" :count="loaded ? pageInfo.total : undefined" />
       <div class="outstanding-items__filters">
-        <ProjectFilterMenu v-model="projectId" :header="t('common.filterProject')" align="end" scope="all" />
-        <UiActionMenu
+        <ProjectFilterSelect v-model="projectId" scope="all" />
+        <UiSelect
           v-model="status"
           :label="t('common.status')"
-          :header="t('outstanding.filterOpenItemStatus')"
           default-value="pending"
-          align="end"
-          :items="statusOptions"
+          :options="statusOptions"
+          size="sm"
         />
-        <UiActionMenu
+        <UiSelect
           v-if="status === 'not_needed'"
           v-model="closedFilter"
           :label="t('outstanding.closedFilterLabel')"
-          :header="t('outstanding.filterClosedBy')"
           default-value="all"
-          align="end"
-          :items="closedFilterOptions"
+          :options="closedFilterOptions"
+          size="sm"
         />
         <UiDateRangeMenu v-model="dateRange" :label="t('outstanding.sourceSessionDate')" />
         <OutstandingCleanupPanel @open-session="emit('openSession', $event)" />

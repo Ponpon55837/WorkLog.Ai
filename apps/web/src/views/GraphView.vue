@@ -16,7 +16,7 @@ import PageToolbar from "../components/layout/PageToolbar.vue";
 import GraphHotspotsBox from "../components/domain/GraphHotspotsBox.vue";
 import GraphTimelineBox from "../components/domain/GraphTimelineBox.vue";
 import GraphNodePanel from "../components/domain/GraphNodePanel.vue";
-import ProjectFilterMenu from "../components/domain/ProjectFilterMenu.vue";
+import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
 import UiBox from "../components/ui/UiBox.vue";
 import UiButton from "../components/ui/UiButton.vue";
 import UiEmptyState from "../components/ui/UiEmptyState.vue";
@@ -225,13 +225,10 @@ onBeforeUnmount(() => {
             class="graph__search"
             @keydown.enter.prevent="selectFirstMatch"
           />
-          <ProjectFilterMenu
+          <ProjectFilterSelect
+            :label="t('graph.chooseGraphProjectScope')"
             :model-value="graphProjectId"
             :icon="PhFolder"
-            variant="button"
-            size="sm"
-            :header="t('graph.chooseGraphProjectScope')"
-            :aria-label="t('graph.chooseGraphProjectScope')"
             @update:model-value="chooseProject"
           />
           <UiSelect

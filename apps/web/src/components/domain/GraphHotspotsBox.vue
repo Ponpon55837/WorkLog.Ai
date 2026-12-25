@@ -16,7 +16,7 @@ import UiSkeleton from "../ui/UiSkeleton.vue";
 import HotspotList from "./HotspotList.vue";
 import HotspotSessionsPanel from "./HotspotSessionsPanel.vue";
 import PendingNotice from "./PendingNotice.vue";
-import ProjectFilterMenu from "./ProjectFilterMenu.vue";
+import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import { t } from "../../i18n";
 
 const projectId = defineModel<string>("projectId", { required: true });
@@ -74,14 +74,7 @@ onBeforeUnmount(() => {
         :count="unsettled && hotspots.length === 0 ? undefined : hotspots.length"
       />
       <div class="graph-hotspots__tools">
-        <ProjectFilterMenu
-          v-model="projectId"
-          :icon="PhFolder"
-          variant="button"
-          size="sm"
-          :header="t('graph.chooseHotspotProjectScope')"
-          :aria-label="t('graph.chooseHotspotProjectScope')"
-        />
+        <ProjectFilterSelect :label="t('graph.chooseHotspotProjectScope')" v-model="projectId" :icon="PhFolder" />
         <UiSelect v-model="period" :options="periodOptions" size="sm" :label="t('graph.chooseHotspotPeriod')" />
         <UiSegmentedControl v-model="groupBy" size="sm" :options="groupOptions" :label="t('graph.hotspotGrouping')" />
       </div>

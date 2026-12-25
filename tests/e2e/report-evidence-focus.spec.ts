@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { filterMenu } from "./helpers/filter-menu.js";
+import { filterSelect } from "./helpers/filter-select.js";
 import { textIn } from "./helpers/i18n.js";
 
 const roots: string[] = [];
@@ -52,8 +52,7 @@ async function sessionWithTwoAttachments(request: APIRequestContext, tag: string
 async function openReportEvidence(page: Page, project: string): Promise<void> {
   await page.goto("/reports");
   await expect(page.getByTestId("page-view")).toHaveAttribute("data-page", "reports");
-  await filterMenu(page, textIn("zh-TW", "common.project")).click();
-  await page.getByRole("menuitemradio", { name: project, exact: true }).click();
+  await filterSelect(page, textIn("zh-TW", "common.project")).selectOption({ label: project });
   await page.getByRole("tab", { name: new RegExp(textIn("zh-TW", "labels.evidence")) }).click();
 }
 
