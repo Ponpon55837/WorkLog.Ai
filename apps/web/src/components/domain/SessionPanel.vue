@@ -4,7 +4,6 @@ import { storeToRefs } from "pinia";
 import { useRoute } from "vue-router";
 import { router } from "../../router";
 import { useReaderDock, useReaderFull } from "../../composables/useReaderDock";
-import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useRecordVoid } from "../../composables/useRecordVoid";
 import { useSessionEditor } from "../../composables/useSessionEditor";
 import { useSessionLinks } from "../../composables/useSessionLinks";
@@ -25,7 +24,6 @@ import { t } from "../../i18n";
 const route = useRoute();
 const dock = useReaderDock();
 const full = useReaderFull();
-const wide = useMediaQuery("(min-width: 768px)");
 const sessionsStore = useSessionsStore();
 const { selectedDetail, position, positionIsLowerBound, leftFilter, previewing } = storeToRefs(sessionsStore);
 const { closeSessionDetail, openAdjacentSession, commitPreview } = sessionsStore;
@@ -118,7 +116,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     :width="760"
     storage-key="session"
     :dock="dock"
-    :full="full"
     split="wide"
     plain-header
     :take-focus="!previewing"
@@ -189,13 +186,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         />
       </div>
     </template>
-
-    <!-- Over the page the shell's key hints are behind the panel; docked, they are in view. -->
-    <template v-if="!dock && wide" #footer>
-      <div class="session-panel__keys">
-        <kbd>J</kbd> / <kbd>K</kbd> {{ t("session.previousNext") }} <kbd>Esc</kbd> {{ t("common.close") }}
-      </div>
-    </template>
   </UiSidePanel>
 </template>
 
@@ -222,12 +212,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
   .session-panel > :deep(.session-facts dl) {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (hover: none) and (pointer: coarse) {
-  .session-panel__keys {
-    display: none;
   }
 }
 </style>
