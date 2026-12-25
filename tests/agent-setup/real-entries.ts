@@ -25,8 +25,7 @@ export const hostHook = (call: string): Record<string, unknown> =>
     : { type: "command", command: call };
 
 /** The launcher's path as the App quotes it on this computer. */
-export const quotedShim = (place: string): string =>
-  HOST === "win32" ? `"${shim(place, HOST)}"` : `'${shim(place, HOST)}'`;
+export const quotedShim = (place: string): string => `'${shim(place, HOST)}'`;
 
 function database(fixture: SetupFixture): string {
   const path = join(fixture.options.repositoryRoot, "data", "work-intelligence.sqlite");

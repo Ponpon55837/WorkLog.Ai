@@ -71,7 +71,7 @@ describe("classifyHookCommand", () => {
   it("recognises the launcher form with a Windows .cmd shim in a path with spaces", () => {
     const { command } = commandForLauncherHook(WINDOWS_SHIM, CLAUDE_ACTION, "claude-code", "win32");
     expect(command).toBe(
-      `\${PPID+true}\n\${PPID+exit}\n& "${WINDOWS_SHIM}" ${CLAUDE_ACTION}; if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }`,
+      `\${PPID+true}\n\${PPID+exit}\n& '${WINDOWS_SHIM}' ${CLAUDE_ACTION}; if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }`,
     );
 
     expect(classifyHookCommand(command, { platform: "win32" })).toEqual({
