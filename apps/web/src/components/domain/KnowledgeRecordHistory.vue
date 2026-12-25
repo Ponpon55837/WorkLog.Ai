@@ -171,6 +171,17 @@ defineExpose({ reveal });
   margin-top: var(--space-4);
 }
 
+/* Records about the record read as folds of the column, not as cards. */
+.history :deep(.ui-disclosure) {
+  border: 0;
+}
+
+.history :deep(summary) {
+  flex-wrap: wrap;
+  padding-inline: 0;
+  background: none;
+}
+
 .history__note {
   color: var(--fg-muted);
   font-size: var(--text-sm);
