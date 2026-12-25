@@ -41,7 +41,8 @@ import { windowHit, windowScan } from "./query/scan-window.js";
 import { compareSqlText } from "./sql-text-order.js";
 import type { DocType } from "./search-documents.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
-import { catchUpForRead, projectionReadState } from "./projector/read-gate.js";
+import { catchUpForRead, projectionReadState, type BesideRead } from "./projector/read-gate.js";
+import type { ProjectionDefinition } from "./projector/projector.js";
 import { SEARCH } from "./projector/search.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { continuationsAmong } from "./query/link-candidates.js";
@@ -359,8 +360,8 @@ export class SearchRepository {
   }
 
   /** One bounded try to apply what the index has not, before the transaction that reads it. */
-  public catchUp(): void {
-    catchUpForRead(this.db, [SEARCH], { readOnly: this.readOnly });
+  public catchUp(beside: readonly ProjectionDefinition[] = []): void {
+    catchUpForRead(this.db, [SEARCH, ...beside], { readOnly: this.readOnly });
   }
 
   /**
@@ -372,19 +373,15 @@ export class SearchRepository {
     projectId: string | undefined,
     unreadable: (completeness: PendingCompleteness) => T,
     read: (completeness: Completeness, behind: boolean) => T,
+    beside: readonly ProjectionDefinition[] = [],
   ): T {
-    this.catchUp();
+    this.catchUp(beside);
     return runReadTransaction(this.db, () => {
       const state = projectionReadState(this.db, [SEARCH], projectId === undefined ? "tracked" : [projectId]);
       const { completeness } = state;
       if (!state.readable) return unreadable(completeness as PendingCompleteness);
       return read(completeness, completeness.state === "pending" && completeness.reason === "behind");
     });
-  }
-
-  /** For a reader of `search_paths` outside this class: `empty` while the index may not be read. */
-  public readWhenReadable<T>(projectId: string | undefined, empty: T, read: () => T): T {
-    return this.readIndex(projectId, () => empty, read);
   }
 
   /** How many rows of the index a project has, for the record of its deletion. */
@@ -399,11 +396,14 @@ export class SearchRepository {
       .get({ $project: projectId }) as { chunks: number; fts: number; paths: number };
   }
 
-  public recall(options: RecallOptions): RecallComputation {
-    return this.readIndex<RecallComputation>(
+  /** `beside` is read whatever the state of the search index is. */
+  public recall<T = never>(options: RecallOptions, beside?: BesideRead<T>): RecallComputation & { beside?: T } {
+    const withBeside = (computed: RecallComputation) => (beside ? { ...computed, beside: beside.read() } : computed);
+    return this.readIndex(
       options.projectId,
-      (completeness) => ({ hits: [], confidence: "none", knowledgeConfidence: "none", completeness }),
-      (completeness, behind) => this.recallRows(options, completeness, behind),
+      (completeness) => withBeside({ hits: [], confidence: "none", knowledgeConfidence: "none", completeness }),
+      (completeness, behind) => withBeside(this.recallRows(options, completeness, behind)),
+      beside ? [beside.projection] : [],
     );
   }
 
