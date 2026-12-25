@@ -175,7 +175,7 @@ App 無法安全地改寫其中某個項目。按「預覽變更」會在「因�
 - **「有一個數字，改寫後會和原本寫的不一樣」**：例如很大的整數、小數位很多的數字、`1e-400` 或 `-0`。App 重新寫入檔案時會改掉它，所以不動這個檔案。任選一種做法：
   - 移除或改短那個數字（例如 `-0` 改成 `0`），再按「預覽變更」。
   - 使用這個檔案的程式接受字串時，把數字改成字串，再按「預覽變更」。不確定就不要改。
-  - 不改數字，自己把 Work Intelligence 的 MCP 加進 `~/.claude.json`：照[「Claude Desktop（進階，手動設定）」](agent-setup.md#claude-desktop進階手動設定)第 1 步找到 launcher 路徑，在 `mcpServers` 加入第 3 步那一段。這樣只有 MCP，沒有保存提醒 hook。
+  - 不改數字，自己把 Work Intelligence 的 MCP 加進 `~/.claude.json`（設了 `CLAUDE_CONFIG_DIR` 時是那個資料夾裡的 `.claude.json`）：照[「Claude Desktop（進階，手動設定）」](agent-setup.md#claude-desktop進階手動設定)第 1 步找到 launcher 路徑，在 `mcpServers` 加入第 3 步那一段。這樣只有 MCP，沒有保存提醒 hook。
 - **「資料夾無法寫入」**：訊息指出擋住寫入的那個資料夾。開放目前使用者對它的寫入權限；如果它是指向不存在位置的連結，修好或移除那個連結。再按「預覽變更」。
 - **有手動加入的 Work Intelligence 註冊**：按「改由桌面 App 管理…」。App 會先顯示差異，確認後把註冊改由 App 管理；復原後檔案會與接手前完全相同。
 - **「……已經有一個指向另一個位置（…）的提醒」**：設定檔裡有一個保存提醒指向別的資料夾（例如舊的安裝位置），安裝紀錄裡沒有它。那個位置不再使用時，刪掉訊息指出的設定檔裡那個 hook，再按「預覽變更」。
@@ -192,6 +192,10 @@ App 無法安全地改寫其中某個項目。按「預覽變更」會在「因�
 - **「……寫法無法安全移除」**：「移除 Agent 設定」找不到可以只刪掉這個伺服器的位置，例如整個 `mcp_servers` 寫在同一行的 `{ … }` 裡。把它改寫成 `[mcp_servers.work-intelligence]` 表格後再移除，或自己刪掉這個伺服器。
 - **「Work Intelligence 安裝紀錄的 Codex MCP 項目無法讀取」**：家目錄的 `.work-intelligence-agent-setup.json` 被改壞，App 讀不出它當初寫進 `config.toml` 的值，所以不修改任何設定。從備份還原這個檔案；或刪掉這個檔案裡 `codexMcp` 那一項，App 之後會把 `config.toml` 裡的註冊當成手動寫的處理。
 - **「Codex MCP 的安裝區塊已被修改；保留且拒絕覆寫。」**：這是 1.7.29 以前的訊息。那些版本用註解標記判斷這段設定，Codex 改寫檔案時刪掉標記就會誤報。更新到 1.7.30 以上後重新預覽即可，`config.toml` 不需要手動修改。
+
+### Claude Code 找不到 App 寫的設定
+
+Claude Code 卡片會顯示 App 使用的設定資料夾。你設了 `CLAUDE_CONFIG_DIR`、而卡片顯示的是別的資料夾時，App 寫的位置 Claude Code 不會讀。處理方式見[「Claude Code 的設定資料夾」](agent-setup.md#claude-code-的設定資料夾)。
 
 ### Agent 卡片顯示「已設定，待確認」
 

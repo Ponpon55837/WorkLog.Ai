@@ -106,6 +106,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 - An import that updates a Session now takes the file's count of masked sensitive values together with its text. Before, the local count stayed, so a Session could say none were masked while its text showed a mask.
 - The basic report's Markdown (download and **Copy basic report**) follows the language on screen: headings, columns, statuses, risks and source evidence. Project names, Session titles and summaries, file paths and references stay as written; the JSON export is unchanged (#626).
 - **Copy for Agent** on the usage page words its text in the interface language, not the browser's `Accept-Language`.
+- `CLAUDE_CONFIG_DIR` decides where setup, the App and `pnpm check` find Claude Code's `.claude.json`, `settings.json` and skills (#728).
 - An export of a report now uses the evidence search the list shows. Pressed right after typing, it could use words the list had not applied yet (#631).
 - A compressed Codex rollout that cannot be read (damaged at its start, or without read permission), so its project cannot be told, is now counted in a notice on the usage page and in `usage:report`, instead of dropping out of a per-project scan without a word (#561).
 - Usage from a forked Codex conversation whose parent is missing, cut off or damaged is now flagged as possibly counted twice, on the usage page, in the CLI and in the copy-for-Agent text; before, a parent older than the date range that could not be read raised no warning (#562).
