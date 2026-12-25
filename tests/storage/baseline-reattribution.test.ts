@@ -12,7 +12,7 @@ import { sanitizeBaselineFingerprint } from "../../packages/storage/src/baseline
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { fingerprintPlan, scopeOf } from "../helpers/git-scope.js";
 import { gitSpawn } from "../helpers/git-spawn.js";
-import { buildProjections } from "../helpers/build-projections.js";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
   (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
@@ -48,8 +48,7 @@ function setup() {
   for (const name of ["a", "b", "c"]) write(root, `src/${name}.ts`, `export const ${name} = 0;\n`);
   git(root, "add", ".");
   git(root, "commit", "-q", "-m", "initial");
-  const store = new WorkIntelligenceStore(":memory:");
-  buildProjections(store);
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
   const project = store.addProject("Baseline project", root);
   store.updateProject(project.id, { status: "tracked" });

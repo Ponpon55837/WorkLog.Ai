@@ -10,7 +10,7 @@ import type {
   VerificationStatus,
 } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { buildProjections } from "../helpers/build-projections.js";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -23,8 +23,7 @@ afterEach(() => {
 function setup(name = "Lighthouse") {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-file-history-"));
   tempDirs.push(root);
-  const store = new WorkIntelligenceStore(":memory:");
-  buildProjections(store);
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
   const project = track(store, name, root);
   let day = 0;

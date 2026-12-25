@@ -14,7 +14,7 @@ import {
 } from "../../packages/storage/src/applies-to-match.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
-import { buildProjections } from "../helpers/build-projections.js";
+import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 
 const ORDINARY_PATTERNS = [
   "src/*.ts",
@@ -142,8 +142,7 @@ function randomGlobTable(seed: number, rounds: number, maxPattern: number, maxPa
 }
 
 function syntheticStore(): { store: WorkIntelligenceStore; root: string; otherRoot: string } {
-  const store = new WorkIntelligenceStore(":memory:");
-  buildProjections(store);
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   const roots = ["wi-glob-a-", "wi-glob-b-"].map((prefix) => mkdtempSync(join(tmpdir(), prefix)));
   cleanups.push(
     () => roots.forEach((root) => rmSync(root, { recursive: true, force: true })),

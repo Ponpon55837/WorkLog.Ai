@@ -13,7 +13,7 @@ import {
 } from "../../packages/storage/src/applies-to-match.js";
 import { normalizePath } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { buildProjections } from "../helpers/build-projections.js";
+import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 
 const MAX_PATTERN = 1_000;
 const MAX_STARS = 16;
@@ -153,8 +153,7 @@ function legacyNormalizePath(raw: string, projects: Array<{ name: string; rootPa
 }
 
 function trackedStore(): { store: WorkIntelligenceStore; root: string; db: DatabaseSync } {
-  const store = new WorkIntelligenceStore(":memory:");
-  buildProjections(store);
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   const root = mkdtempSync(join(tmpdir(), "wi-budget-"));
   cleanups.push(
     () => rmSync(root, { recursive: true, force: true }),

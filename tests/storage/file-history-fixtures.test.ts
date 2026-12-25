@@ -12,7 +12,7 @@ import type {
 } from "../../packages/core/src/index.js";
 import type { SkippedResult } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { buildProjections } from "../helpers/build-projections.js";
+import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 import { FIXTURES, type Expected, type ListQuery, type Write } from "../helpers/file-history-fixtures.js";
 
 const PAGE_SIZES = [1, 2, 7, 10];
@@ -23,8 +23,7 @@ afterEach(() => {
 
 function driver() {
   const directory = mkdtempSync(join(tmpdir(), "file-history-cases-"));
-  const store = new WorkIntelligenceStore(":memory:");
-  buildProjections(store);
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   cleanups.push(() => {
     store.close();
     rmSync(directory, { recursive: true, force: true });
