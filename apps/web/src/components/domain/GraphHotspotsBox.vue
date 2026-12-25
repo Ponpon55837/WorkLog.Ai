@@ -2,8 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { Flame, FolderGit2 } from "lucide-vue-next";
-import type { HotspotGroup } from "@work-intelligence/core";
+import type { Hotspot, HotspotGroup } from "@work-intelligence/core";
 import { useHotspotsStore, type HotspotPeriod } from "../../stores/hotspots";
+import { useHotspotSessionsStore } from "../../stores/hotspot-sessions";
 import { useSessionsStore } from "../../stores/sessions";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
@@ -13,6 +14,7 @@ import UiSegmentedControl from "../ui/UiSegmentedControl.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import HotspotList from "./HotspotList.vue";
+import HotspotSessionsPanel from "./HotspotSessionsPanel.vue";
 import PendingNotice from "./PendingNotice.vue";
 import ProjectFilterMenu from "./ProjectFilterMenu.vue";
 import { t } from "../../i18n";
@@ -31,13 +33,21 @@ const periodOptions: { value: HotspotPeriod; label: string }[] = [
 ];
 
 const hotspotsStore = useHotspotsStore();
-const { groupBy, period, hotspots, hotspotsPending, hotspotsLoading, hotspotsError } = storeToRefs(hotspotsStore);
+const { groupBy, period, hotspots, hotspotsPeriod, hotspotsPending, hotspotsLoading, hotspotsError } =
+  storeToRefs(hotspotsStore);
+const hotspotSessionsStore = useHotspotSessionsStore();
 const sessionsStore = useSessionsStore();
 // With nothing listed, only an index that has read what it can may say there are none.
 const unsettled = computed(() => hotspotsPending.value !== undefined && hotspotsPending.value !== "skipped");
 
 function openSession(sessionId: string): void {
   void sessionsStore.openSessionDetail(sessionId, { failureMessage: t("graph.couldNotLoadTheSessionThatChangedThis") });
+}
+
+function showSessions(item: Hotspot): void {
+  const { projectId: project, projectName, path, sessionCount } = item;
+  const { from, to, timeZone } = hotspotsPeriod.value!;
+  hotspotSessionsStore.open({ projectId: project, projectName, path, sessionCount, from, to, timeZone });
 }
 
 watch(
@@ -49,7 +59,10 @@ watch(
 );
 
 onMounted(() => hotspotsStore.setActive(true));
-onBeforeUnmount(() => hotspotsStore.setActive(false));
+onBeforeUnmount(() => {
+  hotspotsStore.setActive(false);
+  hotspotSessionsStore.close();
+});
 </script>
 
 <template>
@@ -86,10 +99,13 @@ onBeforeUnmount(() => hotspotsStore.setActive(false));
       v-else-if="hotspots.length > 0"
       :items="hotspots"
       :show-project="!projectId"
+      :show-all-sessions="hotspotsPeriod?.groupBy === 'file'"
       :label="t('graph.hotspotFileList')"
       @open-session="openSession"
+      @all-sessions="showSessions"
     />
   </UiBox>
+  <HotspotSessionsPanel @open-session="openSession" />
 </template>
 
 <style scoped>

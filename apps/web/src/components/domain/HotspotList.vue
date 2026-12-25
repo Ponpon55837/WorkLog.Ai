@@ -9,10 +9,11 @@ import type { Tone } from "../ui/types";
 import StatusLabel from "./StatusLabel.vue";
 import { t } from "../../i18n";
 
-const props = withDefaults(defineProps<{ items: readonly Hotspot[]; showProject?: boolean; label: string }>(), {
-  showProject: false,
-});
-const emit = defineEmits<{ "open-session": [sessionId: string] }>();
+const props = withDefaults(
+  defineProps<{ items: readonly Hotspot[]; showProject?: boolean; showAllSessions?: boolean; label: string }>(),
+  { showProject: false, showAllSessions: false },
+);
+const emit = defineEmits<{ "open-session": [sessionId: string]; "all-sessions": [item: Hotspot] }>();
 
 const maxCount = computed(() => Math.max(1, ...props.items.map((item) => item.sessionCount)));
 const legend = [
@@ -78,6 +79,14 @@ function failureText(item: Hotspot): string {
             </li>
           </ul>
         </details>
+        <UiButton
+          v-if="showAllSessions"
+          class="hotspots__all"
+          variant="link"
+          data-testid="hotspot-all-sessions"
+          @click="emit('all-sessions', item)"
+          >{{ t("graph.viewHotspotWorkRecords") }}</UiButton
+        >
       </li>
     </ol>
   </div>
@@ -134,6 +143,11 @@ function failureText(item: Hotspot): string {
 
 .hotspots__meta strong {
   color: var(--fg);
+}
+
+.hotspots__all {
+  justify-self: start;
+  font-size: var(--text-xs);
 }
 
 .hotspots__sessions summary {

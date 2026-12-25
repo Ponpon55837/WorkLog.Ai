@@ -367,7 +367,15 @@
     "workIntelligenceStructuredWorkGraph": "Work Intelligence structured work graph",
     "workRelationshipsAppearHereOnce": "Work relationships appear here once tracked projects complete Sessions.",
     "zoomOutTimeline": "Zoom out timeline",
-    "zoomTimeline": "Zoom timeline"
+    "zoomTimeline": "Zoom timeline",
+    "viewHotspotWorkRecords": "View this hotspot's work records",
+    "hotspotWorkRecords": "Hotspot work records",
+    "closeHotspotWorkRecords": "Close hotspot work records",
+    "completedSince": "Completed since {from}",
+    "loadingHotspotSessions": "Loading work records",
+    "noHotspotWorkRecords": "No work records to list",
+    "couldNotLoadHotspotSessions": "Could not load this hotspot's work records.",
+    "loadMoreWorkRecords": "Load more work records"
   },
   "knowledge": {
     "couldNotCheckKnowledgeProject": "Could not check the project this Knowledge belongs to, so it has not opened yet. The link is kept; reload the page later.",

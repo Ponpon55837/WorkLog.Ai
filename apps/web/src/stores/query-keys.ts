@@ -87,6 +87,7 @@ export const queryKeys = {
   views: {
     graph: ["view", "graph"] as const,
     hotspots: ["view", "graph", "hotspots"] as const,
+    hotspotSessions: ["view", "graph", "hotspots", "sessions"] as const,
     timeline: ["view", "graph", "timeline"] as const,
     // Under the graph prefix on purpose: the timeline holds Knowledge events, and every Knowledge write already
     // invalidates `graph`, which refreshes the work-history day summaries too.
