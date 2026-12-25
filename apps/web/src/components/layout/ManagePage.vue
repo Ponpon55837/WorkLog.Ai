@@ -18,7 +18,6 @@ defineProps<{ title: string; titleHint?: string; lead?: string }>();
 <style scoped>
 .manage-page {
   max-width: 40rem;
-  margin-inline: auto;
   overflow-wrap: anywhere;
 }
 
@@ -87,6 +86,14 @@ defineProps<{ title: string; titleHint?: string; lead?: string }>();
 /* Rows inside the column line up with the headings instead of sitting in a box. */
 .manage-page :deep(.ui-box-row) {
   padding-inline: 0;
+}
+
+/* The column starts at the reader's left edge, as approved, with the same inset on every management page. */
+@media (min-width: 768px) {
+  .manage-page {
+    box-sizing: content-box;
+    padding-inline: var(--space-6);
+  }
 }
 
 @media (max-width: 767px) {

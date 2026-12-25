@@ -289,6 +289,26 @@ describe("agent connection rows", () => {
     expect(agentHookInstallStatus.stale).toMatchObject({ tone: "attention", label: t("status.updateNeeded") });
   });
 
+  it("says each part's state in words, with a second line for a missing guide", () => {
+    const [codex, claudeCode] = agentConnectionGroups({
+      codex: { mcpRegistered: "direct", canonicalSkill: "missing", legacySkill: "stale", hook: "missing" },
+      claudeCode: { mcpRegistered: "registered", skill: "current", hook: "installed" },
+    });
+    const lines = (group: typeof codex) => group?.rows.map((row) => [row.kind, row.text, row.note]);
+
+    expect(lines(codex)).toEqual([
+      ["registration", t("status.agentRegisteredDirectly"), undefined],
+      ["guide", t("status.agentPartMissing", { part: t("status.usageGuide") }), t("status.agentGuideMissingNote")],
+      ["compatibilityGuide", t("status.agentPartStale", { part: t("status.compatibilitySkill") }), undefined],
+      ["reminder", t("status.agentPartMissing", { part: t("status.globalHook") }), undefined],
+    ]);
+    expect(lines(claudeCode)).toEqual([
+      ["registration", t("status.registered"), undefined],
+      ["guide", t("status.agentPartInstalled", { part: t("status.usageGuide") }), undefined],
+      ["reminder", t("status.agentReminderInstalled"), undefined],
+    ]);
+  });
+
   it("names who manages a working hook and explains that a checkout's setup keeps working", () => {
     const rowsFor = (hookSource: "app" | "checkout" | "plugin") =>
       agentConnectionGroups({

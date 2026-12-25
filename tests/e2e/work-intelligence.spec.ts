@@ -2295,8 +2295,8 @@ test.describe("Work Intelligence browser regression", () => {
     const agentConnections = page.getByTestId("agent-connections");
     await expect(agentConnections.getByText("Codex", { exact: true })).toBeVisible();
     await expect(agentConnections.getByText("Claude Code", { exact: true })).toBeVisible();
-    await expect(agentConnections.getByText(tt("status.mcpRegistration"), { exact: true })).toHaveCount(2);
-    await expect(agentConnections.getByText(tt("status.globalHook"), { exact: true })).toHaveCount(2);
+    await expect(agentConnections.getByTestId("agent-registration")).toHaveCount(2);
+    await expect(agentConnections.getByTestId("agent-reminder")).toHaveCount(2);
     await page.getByTestId("manage-status").click();
     await expect(page.getByTestId("agent-mcp-reconnect")).toContainText(tt("systemStatus.reconnect"));
     await page.getByTestId("manage-agents").click();

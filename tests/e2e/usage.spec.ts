@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { textIn, ttPattern } from "./helpers/i18n.js";
-import { USAGE_PROJECTS, usageScanFixture } from "./helpers/usage-fixture.js";
+import { TEN_THOUSANDS, USAGE_PROJECTS, usageScanFixture } from "./helpers/usage-fixture.js";
 
 async function mockUsage(page: Page, scan: "ok" | "error"): Promise<void> {
   await page.route("**/api/usage/projects", (route) => route.fulfill({ json: USAGE_PROJECTS }));
@@ -23,8 +23,8 @@ for (const width of [1440, 375]) {
     await expect(summary).toBeVisible();
     await expect(summary).toContainText(textIn("zh-TW", "usage.whereTitle"));
     // Design change: the headline number is the page title, not a card.
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("2.1M");
-    await expect(summary).toContainText("38.4M");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(`210 ${TEN_THOUSANDS}`);
+    await expect(summary).toContainText(`3,840 ${TEN_THOUSANDS}`);
     await expect(summary).not.toContainText(/費用|額度|成本/);
 
     const composition = page.getByTestId("usage-composition");

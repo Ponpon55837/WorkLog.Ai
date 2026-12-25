@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { PhCheckCircle, PhFolder, PhScan } from "@phosphor-icons/vue";
+import { PhCheckCircle, PhFolder } from "@phosphor-icons/vue";
 import { useActiveRequestWatch } from "../../composables/useActiveRequestWatch";
 import { useToast } from "../../composables/useToast";
 import { metadataBackfillInstruction, useMetadataBackfillStore } from "../../stores/metadata-backfill";
@@ -75,7 +75,22 @@ const requestMessage = computed(() => {
 
 <template>
   <UiStack class="backfill">
-    <ProjectFilterSelect v-model="projectId" :icon="PhFolder" @update:model-value="requestId = ''" size="md" />
+    <ProjectFilterSelect
+      v-model="projectId"
+      :icon="PhFolder"
+      :all-label="t('projects.allProjects')"
+      @update:model-value="requestId = ''"
+      size="md"
+    />
+    <div class="backfill__scan">
+      <UiButton
+        :variant="preview?.items.length ? 'default' : 'primary'"
+        :loading="metadataBackfillLoading"
+        @click="previewMetadataBackfill"
+        >{{ preview ? t("projects.rescan") : t("projects.scanMetadataGaps") }}</UiButton
+      >
+    </div>
+    <p v-if="!preview" class="manage-note">{{ t("projects.theScanReadsOnlySession") }}</p>
     <UiFlash v-if="metadataBackfillError" tone="danger">{{ metadataBackfillError }}</UiFlash>
     <UiFlash v-if="metadataBackfillRequestError" tone="danger">{{ metadataBackfillRequestError }}</UiFlash>
 
@@ -109,21 +124,11 @@ const requestMessage = computed(() => {
       >
     </UiFlash>
 
-    <UiBox sticky-header>
+    <UiBox v-if="preview" sticky-header>
       <template #header>
-        <UiBoxTitle :title="t('projects.sessionsThatNeedBackfill')" :count="preview?.items.length" />
-        <UiButton size="sm" :icon="PhScan" :loading="metadataBackfillLoading" @click="previewMetadataBackfill">{{
-          preview ? t("projects.rescan") : t("projects.scanMetadataGaps")
-        }}</UiButton>
+        <UiBoxTitle :title="t('projects.sessionsThatNeedBackfill')" :count="preview.items.length" />
       </template>
-      <UiEmptyState
-        v-if="!preview"
-        compact
-        :icon="PhScan"
-        :title="t('projects.notScannedYet')"
-        :description="t('projects.theScanReadsOnlySession')"
-      />
-      <template v-else>
+      <template v-if="preview">
         <UiStatGrid class="backfill__stats">
           <UiStatCard
             :label="t('projects.needsBackfill')"
@@ -193,6 +198,10 @@ const requestMessage = computed(() => {
 </template>
 
 <style scoped>
+.backfill__scan {
+  display: flex;
+}
+
 .backfill__stats {
   padding: var(--space-4);
   border-bottom: 1px solid var(--border-muted);

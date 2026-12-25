@@ -169,6 +169,16 @@ watch(
   },
   { immediate: true },
 );
+// However the item was chosen (address, keys, a link elsewhere), the list shows it. Only a change of item moves the
+// list, so reading the same projects again leaves the scroll place alone.
+watch(
+  [currentKey, projectsLoaded, wide],
+  async () => {
+    await nextTick();
+    itemElement(currentKey())?.scrollIntoView({ block: "nearest" });
+  },
+  { immediate: true, flush: "post" },
+);
 watch(section, async () => {
   await nextTick();
   readerColumn()?.scrollTo({ top: 0 });

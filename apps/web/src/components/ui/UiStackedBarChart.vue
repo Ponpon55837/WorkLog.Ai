@@ -358,6 +358,10 @@ function exact(value: number): string {
 .tone-neutral {
   background: var(--fg-muted);
 }
+
+.tone-neutral-soft {
+  background: color-mix(in srgb, var(--fg-muted) 45%, var(--bg-surface));
+}
 .tone-diagram-5 {
   background: var(--diagram-tone-5);
 }

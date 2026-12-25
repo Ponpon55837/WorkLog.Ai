@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import { storeToRefs } from "pinia";
-import { PhEye } from "@phosphor-icons/vue";
+import { PhClockCounterClockwise, PhEye } from "@phosphor-icons/vue";
 import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiCounter from "../ui/UiCounter.vue";
@@ -17,7 +17,7 @@ import { enumQuery, pageQuery, stringQuery, useRouteQuery } from "../../composab
 import { useAgentReadsStore } from "../../stores/agent-reads";
 import { useSessionsStore } from "../../stores/sessions";
 import { formatCharacters, formatMilliseconds, formatDayTime } from "../../utils/format";
-import { agentReadActionKey } from "../../utils/agent-reads";
+import { agentClientName, agentReadActionKey } from "../../utils/agent-reads";
 import { listPageSizeOptions } from "../../utils/labels";
 import { t, type MessageKey } from "../../i18n";
 
@@ -55,7 +55,7 @@ useRouteQuery("readsSize", pageSize, enumQuery(pageSizes, 10));
 const hasErrors = computed(() => toolStats.value.some((stat) => stat.errorCount > 0));
 const agentFilterOptions = computed(() => [
   { value: "", label: t("systemStatus.agentReadsAllAgents") },
-  ...agentOptions.value.map((name) => ({ value: name, label: name })),
+  ...agentOptions.value.map((name) => ({ value: name, label: agentClientName(name) })),
 ]);
 
 function actionLabel(tool: string): string {
@@ -187,16 +187,21 @@ onBeforeUnmount(() => agentReadsStore.setListActive(false));
         :aria-label="t('systemStatus.agentReadsTitle')"
       >
         <UiBoxRow v-for="read in reads" :key="read.id">
+          <template #leading><PhClockCounterClockwise :size="16" aria-hidden="true" /></template>
           <template #title>
             <span :title="read.tool">{{ actionLabel(read.tool) }}</span>
           </template>
-          <template #labels>
-            <UiLabel tone="accent">{{ read.agentClient ?? t("systemStatus.agentReadsUnknownAgent") }}</UiLabel>
-            <UiLabel>{{ read.projectName ?? t("systemStatus.agentReadsNoProject") }}</UiLabel>
-            <UiLabel v-if="read.errorCode" tone="danger">{{ errorLabel(read.errorCode) }}</UiLabel>
+          <template v-if="read.errorCode" #labels>
+            <UiLabel tone="danger">{{ errorLabel(read.errorCode) }}</UiLabel>
           </template>
-          <template #meta>
-            <time :datetime="read.at">{{ formatDayTime(read.at) }}</time>
+          <template #trailing>
+            <time class="agent-reads__time" :datetime="read.at">{{ formatDayTime(read.at) }}</time>
+          </template>
+          <div class="agent-reads__facts">
+            <span>{{
+              read.agentClient ? agentClientName(read.agentClient) : t("systemStatus.agentReadsUnknownAgent")
+            }}</span>
+            <span>{{ read.projectName ?? t("systemStatus.agentReadsNoProject") }}</span>
             <span>{{ t("systemStatus.agentReadsReturned", { count: read.returnedCount }) }}</span>
             <span v-if="read.durationMs !== undefined">{{
               t("systemStatus.agentReadsDuration", { value: formatMilliseconds(read.durationMs) })
@@ -204,7 +209,7 @@ onBeforeUnmount(() => agentReadsStore.setListActive(false));
             <span v-if="read.responseChars !== undefined">{{
               t("systemStatus.agentReadsResponseSize", { value: formatCharacters(read.responseChars) })
             }}</span>
-          </template>
+          </div>
           <div v-if="read.sessionIds.length > 0 || read.knowledgeIds.length > 0" class="agent-reads__ids">
             <button
               v-for="sessionId in read.sessionIds"
@@ -293,6 +298,29 @@ onBeforeUnmount(() => agentReadsStore.setListActive(false));
   max-height: 420px;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.agent-reads__list :deep(.ui-box-row) {
+  padding-inline: 0;
+  border-top: 0;
+}
+
+.agent-reads__time {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.agent-reads__facts {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 2px;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.agent-reads__facts > span + span::before {
+  padding-inline: var(--space-1);
+  content: "·";
 }
 
 .agent-reads__ids {

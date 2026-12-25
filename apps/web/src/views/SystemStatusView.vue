@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, reactive, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
-import { PhWarningCircle, PhCheckCircle, PhArrowsClockwise } from "@phosphor-icons/vue";
+import { PhWarningCircle, PhArrowsClockwise, PhCheck, PhCircleDashed } from "@phosphor-icons/vue";
 import ManagePage from "../components/layout/ManagePage.vue";
 import AgentReadsBox from "../components/domain/AgentReadsBox.vue";
 import StatusLabel from "../components/domain/StatusLabel.vue";
@@ -12,7 +12,6 @@ import UiCopyButton from "../components/ui/UiCopyButton.vue";
 import UiDisclosure from "../components/ui/UiDisclosure.vue";
 import UiField from "../components/ui/UiField.vue";
 import UiFlash from "../components/ui/UiFlash.vue";
-import UiGroupLabel from "../components/ui/UiGroupLabel.vue";
 import UiIconButton from "../components/ui/UiIconButton.vue";
 import UiSegmentedControl from "../components/ui/UiSegmentedControl.vue";
 import UiSelect from "../components/ui/UiSelect.vue";
@@ -42,7 +41,6 @@ import {
   reclaimVisual,
   desktopLoginItemStatusVisual,
   userServiceStatusVisual,
-  type StatusVisual,
 } from "../utils/status";
 import { manageEntries, type SystemSection } from "../utils/manage";
 import { LOCALE_OPTIONS, t, type MessageKey } from "../i18n";
@@ -127,15 +125,16 @@ const mcpStatus = computed(() => (status.value ? mcpRuntimeStatusVisual(status.v
 /** Claude first, as the page lists them. */
 const agentGroups = computed(() => (status.value ? [...agentConnectionGroups(status.value.agents)].reverse() : []));
 const agentIssueCount = computed(() => (status.value ? countAgentIssues(status.value) : 0));
-const agentSummary = computed<StatusVisual>(() =>
+const agentLead = computed(() =>
   agentIssueCount.value === 0
-    ? { tone: "success", icon: PhCheckCircle, label: t("systemStatus.allHealthy") }
-    : {
-        tone: "attention",
-        icon: PhWarningCircle,
-        label: t("systemStatus.needAttention", { agentIssueCount: agentIssueCount.value }),
-      },
+    ? t("manage.agentsAllHealthy")
+    : t("manage.agentsItemsToHandle", { count: agentIssueCount.value }),
 );
+const pageLead = computed(() => {
+  if (!status.value) return undefined;
+  if (props.section === "status") return statusLead.value;
+  return props.section === "agents" ? agentLead.value : undefined;
+});
 const userServiceStatus = computed(() =>
   status.value ? userServiceStatusVisual(status.value.userService) : undefined,
 );
@@ -188,11 +187,7 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
     <AgentReadsBox />
   </ManagePage>
 
-  <ManagePage
-    v-else
-    :title="section === 'status' ? conclusion : title"
-    :lead="section === 'status' && status ? statusLead : undefined"
-  >
+  <ManagePage v-else :title="section === 'status' ? conclusion : title" :lead="pageLead">
     <template v-if="section === 'status' || section === 'agents'" #actions>
       <UiIconButton
         :icon="PhArrowsClockwise"
@@ -502,7 +497,6 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
 
     <template v-else-if="status && section === 'agents'">
       <div data-testid="agent-connections" class="system-status__agents">
-        <StatusLabel :status="agentSummary" />
         <div v-if="status.desktop?.managed" class="system-status__setup" data-testid="desktop-agent-setup">
           <div>
             <UiButton :disabled="agentSetupOpening" @click="openDesktopAgentSetup">{{
@@ -527,16 +521,22 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
             <UiCopyButton :text="SETUP_COMMAND" size="sm" :label="t('systemStatus.copyCommand')" />
           </div>
         </div>
-        <template v-for="group in agentGroups" :key="group.agent">
-          <UiGroupLabel>{{ group.agent }}</UiGroupLabel>
-          <UiBoxRow v-for="row in group.rows" :key="row.title" :title="row.title">
-            <template #labels><StatusLabel :status="row.status" /></template>
-            <template #meta
-              ><code class="system-status__location">{{ row.location }}</code></template
-            >
-            <p v-if="row.note" class="system-status__row-note">{{ row.note }}</p>
-          </UiBoxRow>
-        </template>
+        <section v-for="group in agentGroups" :key="group.agent" class="manage-section">
+          <h2>{{ group.agent }}</h2>
+          <ul class="system-status__parts">
+            <li v-for="row in group.rows" :key="row.kind" :data-testid="`agent-${row.kind}`">
+              <component :is="row.status.tone === 'success' ? PhCheck : PhCircleDashed" :size="16" aria-hidden="true" />
+              <div>
+                <p>{{ row.text }}</p>
+                <p v-if="row.note" class="manage-note">{{ row.note }}</p>
+                <p v-if="row.status.label !== row.text && row.status.tone === 'success'" class="manage-note">
+                  {{ row.status.label }}
+                </p>
+                <code class="system-status__location">{{ row.location }}</code>
+              </div>
+            </li>
+          </ul>
+        </section>
       </div>
     </template>
 
@@ -646,6 +646,28 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
   padding: var(--space-2) 0 var(--space-3);
   border-top: 1px solid var(--border-muted);
   overflow-wrap: anywhere;
+}
+
+.system-status__parts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.system-status__parts li {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.system-status__parts li > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--fg-muted);
+}
+
+.system-status__parts li > div {
+  min-width: 0;
 }
 
 .system-status__location {

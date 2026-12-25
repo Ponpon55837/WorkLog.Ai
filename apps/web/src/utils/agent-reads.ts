@@ -1,4 +1,4 @@
-import type { MessageKey } from "../i18n";
+import { t, type MessageKey } from "../i18n";
 
 /** What each reading tool does, in the words of the pages; the tool name itself is only a tooltip. */
 const ACTION_KEYS: Readonly<Record<string, MessageKey>> = {
@@ -28,4 +28,11 @@ const ACTION_KEYS: Readonly<Record<string, MessageKey>> = {
 
 export function agentReadActionKey(tool: string): MessageKey {
   return ACTION_KEYS[tool] ?? "systemStatus.agentReadActionOther";
+}
+
+/** The Agent's product name for the client name it connected with; a client the App does not know keeps its own. */
+export function agentClientName(client: string): string {
+  if (client.startsWith("claude")) return t("usage.agentClaudeCode");
+  if (client.startsWith("codex")) return t("usage.agentCodex");
+  return client;
 }
