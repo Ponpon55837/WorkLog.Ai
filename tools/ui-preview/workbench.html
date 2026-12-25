@@ -2722,7 +2722,7 @@ const day = (at) => dayName(at.slice(0, 10)), hour = (at) => at.slice(11), opene
 const openOf = (t) => (opened[t.id] ||= new Set()), pickOf = (t) => t.works.find((w) => w.no === picked[t.id]) || t.last;
 const TREES = { "大檔案切成小塊上傳": { 4: "resume-upload", 5: "resume-upload", 6: "resume-upload", 8: "folder-sync" }, "Windows 可以安裝與執行": "windows-port" };
 const treeOf = (t, w) => { const x = TREES[t.title]; return typeof x === "string" ? x : x?.[w.no] || ""; };
-const treeName = (name) => `<span class="tree">${icon("x-branch")}${name}</span>`;
+const treeName = (name) => `<span class="wt-name">${icon("x-branch")}${name}</span>`;
 const small = (title, items) => (items.length ? `<h4>${title}</h4><ul>${items.map(([x, sub]) => `<li>${esc(x)}${sub ? `<small>${esc(sub)}</small>` : ""}</li>`).join("")}</ul>` : "");
 function detail(t, w) {
   const v = VERIFY[w.verify], up = w.up && t.works.find((x) => x.no === w.up), state = { p: "等你確認", c: "已確認", r: "後來推翻" };
@@ -2828,12 +2828,13 @@ ITEM_MENU.k = (k) => noGraph(baseK(k)); ITEM_MENU.p = (p) => noGraph(baseP(p));
 summary > .badge { margin-right: auto; margin-left: 0; } h2.group > .badge { margin-left: var(--s8); }
 .tabs a { display: flex; align-items: center; justify-content: center; }
 [aria-current] > .badge { background: color-mix(in srgb, var(--accent) 24%, transparent); color: var(--accent); }
-.tree { display: inline-flex; align-items: center; gap: var(--s4); max-width: 100%; margin: 0 var(--s4); padding: 0 var(--s8); border: 1px solid var(--line); border-radius: 999px; font: var(--w-normal) var(--t13)/20px var(--mono); color: var(--fg); vertical-align: middle; overflow-wrap: anywhere; }
-.tree svg { flex: none; width: 14px; height: 14px; color: var(--accent); }
+.wt-name { display: inline-flex; align-items: center; gap: var(--s4); max-width: 100%; margin: 0 var(--s4); padding: 0 var(--s8); border: 1px solid var(--line); border-radius: 999px; font: var(--w-normal) var(--t13)/20px var(--mono); color: var(--fg); vertical-align: middle; overflow-wrap: anywhere; }
+.wt-name svg { flex: none; width: 14px; height: 14px; color: var(--accent); }
 .t-move { position: relative; display: grid; grid-template-columns: 40px 20px minmax(0, 1fr); column-gap: var(--s8); padding: var(--s8) var(--s8) var(--s8) 0; font-size: var(--t13); color: var(--fg-muted); }
 .t-move::before { content: ""; position: absolute; left: 57px; top: 0; bottom: 0; width: 2px; background: var(--accent); }
 .t-move.in::before { background: linear-gradient(var(--thread) 18px, var(--accent) 0); } .t-move.out::before { background: linear-gradient(var(--accent) 18px, var(--thread) 0); }
-.t-move > span { grid-column: 3; }
+.t-move .wt-name { margin: 0; }
+.t-move > span { grid-column: 3; justify-self: start; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4) var(--s8); padding: var(--s4) var(--s12); border-radius: var(--r-row); background: var(--accent-soft); color: var(--fg); }
 .t-row.wt::before, .thread .t-day.wt::before { background: var(--accent); }
 /* 整頁的動作 --bar-acts：左邊對齊文章，內容多長都不會動 */
 .bar { flex-wrap: wrap; }
