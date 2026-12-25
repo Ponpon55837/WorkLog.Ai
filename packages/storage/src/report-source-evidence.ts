@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ReportEvidence, ReportEvidenceKind, ReportSource, WorkSessionRecord } from "@work-intelligence/core";
 import { eventColumns } from "./session-record-codecs.js";
-import { verificationStatusLabel, type ReportEventRow } from "./report-utils.js";
+import { REPORT_EVIDENCE_TEXT } from "./report-summary-text.js";
+import type { ReportEventRow } from "./report-utils.js";
 import {
   byIdList,
   idListJson,
@@ -75,8 +76,7 @@ export function buildSourceReportEvidence(
         sessionTitle: session.title,
         projectName: session.projectName,
         kind: "handoff",
-        label: "Handoff snapshot",
-        detail: "Closing handoff 已保存為 raw snapshot。",
+        ...REPORT_EVIDENCE_TEXT.handoff["zh-TW"](),
         reference: snapshot.source_path ?? "captured handoff",
       });
     }
@@ -86,11 +86,7 @@ export function buildSourceReportEvidence(
         sessionTitle: session.title,
         projectName: session.projectName,
         kind: "verification",
-        label: `Verification ${verificationStatusLabel(session.verification.status)}`,
-        detail: [
-          session.verification.summary ?? "Agent 提供了 verification 狀態。",
-          ...(session.verification.gaps?.length ? [`未驗證範圍 ${session.verification.gaps.length} 項。`] : []),
-        ].join(" "),
+        ...REPORT_EVIDENCE_TEXT.verification["zh-TW"](session.verification),
       });
     }
     if (session.changedFiles.length) {
@@ -99,8 +95,7 @@ export function buildSourceReportEvidence(
         sessionTitle: session.title,
         projectName: session.projectName,
         kind: "changed-files",
-        label: "Changed files metadata",
-        detail: `記錄 ${session.changedFiles.length} 個檔案變更；不等同 Git commit。`,
+        ...REPORT_EVIDENCE_TEXT.changedFiles["zh-TW"]({ count: session.changedFiles.length }),
         reference: session.changedFiles.slice(0, 3).join(", "),
         files: session.changedFiles,
       });
