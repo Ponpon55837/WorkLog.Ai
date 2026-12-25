@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { PhCaretDown, PhCaretLeft, PhCaretUp } from "@phosphor-icons/vue";
+import { PhCaretLeft } from "@phosphor-icons/vue";
 import type { OutstandingItem, OutstandingItemStatus } from "@work-intelligence/core";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useSourceSessionStore } from "../../stores/source-session";
@@ -9,7 +9,7 @@ import { formatDayTime, formatReadableSummary, weekdayLabel } from "../../utils/
 import { outstandingItemStatusVisual } from "../../utils/status";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiButton from "../ui/UiButton.vue";
-import UiIconButton from "../ui/UiIconButton.vue";
+import UiStepButtons from "../ui/UiStepButtons.vue";
 import { t } from "../../i18n";
 
 /** The open item chosen in the list, with what can be done about it. */
@@ -75,19 +75,14 @@ watch(
       <UiButton v-else variant="invisible" :icon="PhCaretLeft" class="outstanding-reader__back" @click="emit('back')">{{
         t("session.backToList")
       }}</UiButton>
-      <UiIconButton
-        :icon="PhCaretUp"
-        :label="t('outstanding.previousItem')"
+      <UiStepButtons
+        :previous-label="t('outstanding.previousItem')"
+        :next-label="t('outstanding.nextItem')"
+        :has-previous="position.index > 0"
+        :has-next="position.index < position.count - 1"
         size="sm"
-        :disabled="position.index <= 0"
-        @click="emit('step', -1)"
-      />
-      <UiIconButton
-        :icon="PhCaretDown"
-        :label="t('outstanding.nextItem')"
-        size="sm"
-        :disabled="position.index >= position.count - 1"
-        @click="emit('step', 1)"
+        @previous="emit('step', -1)"
+        @next="emit('step', 1)"
       />
       <ReaderFullButton v-if="wide" />
     </div>
