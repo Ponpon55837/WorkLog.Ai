@@ -5,6 +5,9 @@ import { queryKeys } from "../stores/query-keys";
 import { useApi } from "./useApi";
 import { updateApiConnection, useApiConnection } from "./useApiConnection";
 
+/** How long after the server refused the change stream another one is opened. */
+const RECONNECT_DELAY_MS = 5_000;
+
 /** Invalidates every query, asks the enabled and observed ones again, and rejects when one of those reads fails. */
 export async function invalidateActiveQueries(): Promise<void> {
   const pinia = getActivePinia();
@@ -28,6 +31,7 @@ export function invalidateAgentReadQueries(): void {
 export function startAppRefreshEvents(): () => void {
   let source: EventSource | undefined;
   let stopped = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   const { client } = useApi();
   const { isApiOffline } = useApiConnection();
 
@@ -40,6 +44,12 @@ export function startAppRefreshEvents(): () => void {
       invalidate();
     }
   });
+
+  function disconnect(): void {
+    clearTimeout(retry);
+    source?.close();
+    source = undefined;
+  }
 
   function connect(): void {
     if (stopped || source || document.visibilityState !== "visible") {
@@ -54,7 +64,15 @@ export function startAppRefreshEvents(): () => void {
       () => updateApiConnection(true),
       () => document.visibilityState === "visible" && invalidateAgentReadQueries(),
     );
-    source.addEventListener("error", () => updateApiConnection(false));
+    const opened = source;
+    opened.addEventListener("error", () => {
+      updateApiConnection(false);
+      // A lost connection is retried by the browser; an answer that was not the stream closes it for good.
+      if (opened === source && opened.readyState === EventSource.CLOSED) {
+        disconnect();
+        retry = setTimeout(connect, RECONNECT_DELAY_MS);
+      }
+    });
   }
 
   function onVisibilityChange(): void {
@@ -64,8 +82,7 @@ export function startAppRefreshEvents(): () => void {
       invalidate();
       return;
     }
-    source?.close();
-    source = undefined;
+    disconnect();
   }
 
   document.addEventListener("visibilitychange", onVisibilityChange);
@@ -75,7 +92,6 @@ export function startAppRefreshEvents(): () => void {
     stopped = true;
     document.removeEventListener("visibilitychange", onVisibilityChange);
     stopWatchingConnection();
-    source?.close();
-    source = undefined;
+    disconnect();
   };
 }
