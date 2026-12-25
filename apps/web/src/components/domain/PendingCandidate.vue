@@ -26,10 +26,12 @@ function overlapLabel(overlap: KnowledgeCandidateOverlap): string {
 
 <template>
   <div class="pending-candidate">
-    <p class="pending-candidate__kicker">
-      <PhLightbulb :size="18" aria-hidden="true" />{{ t("knowledge.pendingCandidatesGroup") }}
-    </p>
-    <h2 class="pending-candidate__title">{{ candidate.title }}</h2>
+    <div class="reader-head">
+      <p class="reader-kicker">
+        <PhLightbulb :size="18" aria-hidden="true" />{{ t("knowledge.pendingCandidatesGroup") }}
+      </p>
+      <h2 class="reader-title reader-title--major">{{ candidate.title }}</h2>
+    </div>
     <p class="pending-candidate__rationale">
       {{ t("knowledge.rationale", { rationale: candidate.rationale }) }}
     </p>
@@ -42,7 +44,7 @@ function overlapLabel(overlap: KnowledgeCandidateOverlap): string {
     />
     <div class="pending-candidate__panel">
       <h3>{{ t("knowledge.candidateWillBeSaved") }}</h3>
-      <p class="pending-candidate__body">{{ candidate.body }}</p>
+      <p class="reader-text pending-candidate__body">{{ candidate.body }}</p>
     </div>
     <div
       v-if="!reviewed && candidate.overlaps?.length"
@@ -100,15 +102,6 @@ function overlapLabel(overlap: KnowledgeCandidateOverlap): string {
   gap: var(--space-3);
 }
 
-.pending-candidate__kicker {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: 0;
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
 .pending-candidate h3 {
   margin-top: var(--space-4);
   font-size: var(--text-lg);
@@ -128,17 +121,9 @@ function overlapLabel(overlap: KnowledgeCandidateOverlap): string {
   text-align: start;
 }
 
-.pending-candidate__title {
-  font-size: var(--text-2xl);
-  font-weight: 600;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
 .pending-candidate__body {
   margin-top: var(--space-2);
   color: var(--fg);
-  line-height: 1.8;
   white-space: pre-line;
 }
 

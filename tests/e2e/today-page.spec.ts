@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import { textIn, tt, ttPattern } from "./helpers/i18n.js";
+import { tt, ttPattern } from "./helpers/i18n.js";
+import { openOverview } from "./helpers/overview.js";
+import { startOwnServer } from "./helpers/own-server.js";
 
 const roots: string[] = [];
 
@@ -149,7 +151,7 @@ test("keeps the page's own controls in place and the reader still, however long 
   const controls = [
     page.getByRole("combobox").first(),
     page.getByRole("button", { name: tt("dashboard.previousWeek") }),
-    page.getByRole("button", { name: tt("dashboard.openOverview") }),
+    page.getByRole("link", { name: ttPattern("dashboard.weekTotal") }),
   ];
   const before = [];
   for (const control of controls) before.push(await box(control));
@@ -234,75 +236,86 @@ test("a write from another tab keeps the page, the selected pointer and where th
   expect(await list.evaluate((element) => element.scrollTop)).toBeGreaterThanOrEqual(scrolled);
 });
 
-test("says what was finished today and leads to the week, the day and the overview @cross-browser", async ({
-  page,
-  request,
-}) => {
-  const { id, root } = await project(request, "Today Done");
-  await finalize(request, root, "done-a", [], { status: "passed", gaps: ["Fictional gap"] });
-  await finalize(request, root, "done-b", []);
-  await page.goto(`/dashboard?attentionProject=${id}`);
-  const done = page.getByRole("list", { name: tt("dashboard.completedTodayList") });
-  await expect(done.getByTestId("session-row")).toHaveCount(2);
-  await expect(done).toContainText("Outcome of done-a");
+// The finished-today list is cut from the newest records of the whole database, so the tests that count it have one each.
+test.describe("with a database of its own", () => {
+  const ownTest = test.extend<{ ownUrl: string }>({
+    ownUrl: async ({ browserName: _browser }, use) => {
+      const server = await startOwnServer("today-page");
+      await use(server.url);
+      await server.stop();
+    },
+    baseURL: async ({ ownUrl }, use) => use(ownUrl),
+  });
 
-  await done.getByRole("button", { name: "Fictional work done-b" }).click();
-  await expect(
-    page.getByTestId("session-row").filter({ hasText: "done-b" }).locator('[aria-current="true"]'),
-  ).toHaveCount(1);
-  await expect(page).toHaveURL(/session=/);
-  await page.keyboard.press("Escape");
-  await expect(page).not.toHaveURL(/session=/);
+  ownTest(
+    "says what was finished today and leads to the week, the day and the overview @cross-browser",
+    async ({ page, request }) => {
+      const { id, root } = await project(request, "Today Done");
+      await finalize(request, root, "done-a", [], { status: "passed", gaps: ["Fictional gap"] });
+      await finalize(request, root, "done-b", []);
+      await page.goto(`/dashboard?attentionProject=${id}`);
+      const done = page.getByRole("list", { name: tt("dashboard.completedTodayList") });
+      await expect(done.getByTestId("session-row")).toHaveCount(2);
+      await expect(done).toContainText("Outcome of done-a");
 
-  const week = page.getByRole("link", { name: ttPattern("dashboard.weekTotalAllProjects") });
-  await expect(week).toHaveAttribute("href", "/reports?period=week");
+      await done.getByRole("button", { name: "Fictional work done-b" }).click();
+      await expect(
+        page.getByTestId("session-row").filter({ hasText: "done-b" }).locator('[aria-current="true"]'),
+      ).toHaveCount(1);
+      await expect(page).toHaveURL(/session=/);
+      await page.keyboard.press("Escape");
+      await expect(page).not.toHaveURL(/session=/);
 
-  const overview = page.getByRole("button", { name: tt("dashboard.openOverview") });
-  await overview.click();
-  await expect(page.getByTestId("dashboard-activity")).toBeVisible();
-  await expect(page.getByTestId("dashboard-insights")).toBeVisible();
-  await expect(page.getByTestId("partially-verified-sessions")).toHaveAttribute(
-    "href",
-    /\/sessions\?verification=partial&from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/,
+      const week = page.getByRole("link", { name: ttPattern("dashboard.weekTotalAllProjects") });
+      await expect(week).toHaveAttribute("href", "/reports?period=week");
+
+      await openOverview(page);
+      await expect(page.getByTestId("dashboard-activity")).toBeVisible();
+      await expect(page.getByTestId("dashboard-insights")).toBeVisible();
+      await expect(page.getByTestId("partially-verified-sessions")).toHaveAttribute(
+        "href",
+        /\/sessions\?verification=partial&from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/,
+      );
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("dashboard-activity")).toHaveCount(0);
+
+      const day = page.locator('[aria-current="date"]');
+      await day.click();
+      await expect(page).toHaveURL(/\/reports\?.*period=day/);
+
+      // The history list reads the link: the partly verified record is listed and the other is not.
+      await page.goto(`/dashboard?attentionProject=${id}`);
+      await openOverview(page);
+      await page.getByTestId("partially-verified-sessions").click();
+      await expect(page).toHaveURL(/\/sessions\?.*verification=partial/);
+      const listed = page.getByTestId("session-row");
+      await expect(listed.filter({ hasText: "Fictional work done-a" }).first()).toBeVisible();
+      await expect(listed.filter({ hasText: "Fictional work done-b" })).toHaveCount(0);
+    },
   );
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("dashboard-activity")).toHaveCount(0);
 
-  const day = page.locator('[aria-current="date"]');
-  await day.click();
-  await expect(page).toHaveURL(/\/reports\?.*period=day/);
+  ownTest(
+    "a merged row at the head of the list opens with its first record selected @cross-browser",
+    async ({ page, request }) => {
+      const { id, root } = await project(request, "Today Merged");
+      await finalize(request, root, "merged", decisions("Merged", 4));
+      await page.goto(`/dashboard?attentionProject=${id}`);
+      const group = page.getByTestId("attention-box").getByTestId("attention-group");
+      const title = group.getByRole("button", { name: tt("attention.groupTitles.decision", { count: 4 }) });
+      await expect(title).toHaveAttribute("aria-expanded", "true");
+      await expect(rows(page)).toHaveCount(3);
+      await expect(rowButton(page, 0)).toHaveAttribute("aria-current", "true");
+      const reader = page.getByTestId("attention-reader");
+      await expect(reader.getByRole("heading", { level: 2 })).toHaveText(await rowButton(page, 0).innerText());
+      // The three listed records and today's one finished work.
+      await expect(reader).toContainText(tt("attention.position", { index: 1, total: 4 }));
 
-  // The history list reads the link: the partly verified record is listed and the other is not.
-  await page.goto(`/dashboard?attentionProject=${id}`);
-  await overview.click();
-  await page.getByTestId("partially-verified-sessions").click();
-  await expect(page).toHaveURL(/\/sessions\?.*verification=partial/);
-  const listed = page.getByTestId("session-row");
-  await expect(listed.filter({ hasText: "Fictional work done-a" }).first()).toBeVisible();
-  await expect(listed.filter({ hasText: "Fictional work done-b" })).toHaveCount(0);
-});
-
-test("a merged row at the head of the list opens with its first record selected @cross-browser", async ({
-  page,
-  request,
-}) => {
-  const { id, root } = await project(request, "Today Merged");
-  await finalize(request, root, "merged", decisions("Merged", 4));
-  await page.goto(`/dashboard?attentionProject=${id}`);
-  const group = page.getByTestId("attention-box").getByTestId("attention-group");
-  const title = group.getByRole("button", { name: tt("attention.groupTitles.decision", { count: 4 }) });
-  await expect(title).toHaveAttribute("aria-expanded", "true");
-  await expect(rows(page)).toHaveCount(3);
-  await expect(rowButton(page, 0)).toHaveAttribute("aria-current", "true");
-  const reader = page.getByTestId("attention-reader");
-  await expect(reader.getByRole("heading", { level: 2 })).toHaveText(await rowButton(page, 0).innerText());
-  // The three listed records and today's one finished work.
-  await expect(reader).toContainText(tt("attention.position", { index: 1, total: 4 }));
-
-  // Folding it by hand stays folded.
-  await title.click();
-  await expect(title).toHaveAttribute("aria-expanded", "false");
-  await expect(rows(page)).toHaveCount(0);
+      // Folding it by hand stays folded.
+      await title.click();
+      await expect(title).toHaveAttribute("aria-expanded", "false");
+      await expect(rows(page)).toHaveCount(0);
+    },
+  );
 });
 
 for (const width of [1440, 390] as const) {
@@ -317,7 +330,7 @@ for (const width of [1440, 390] as const) {
       expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes[0]?.html}`)).toEqual([]);
     };
     await check();
-    await page.getByRole("button", { name: textIn("zh-TW", "dashboard.openOverview") }).click();
+    await openOverview(page);
     await expect(page.getByTestId("dashboard-insights")).toBeVisible();
     await check();
   });

@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useRoute } from "vue-router";
 import { storeToRefs } from "pinia";
-import { PhArrowRight, PhCaretRight, PhChartBar, PhCheckCircle } from "@phosphor-icons/vue";
+import { PhArrowRight, PhCaretRight, PhCheckCircle } from "@phosphor-icons/vue";
 import type {
   AttentionItem,
   KnowledgeRecord,
@@ -21,7 +21,6 @@ import TodayWeek from "../components/domain/TodayWeek.vue";
 import UiButton from "../components/ui/UiButton.vue";
 import UiEmptyState from "../components/ui/UiEmptyState.vue";
 import UiFlash from "../components/ui/UiFlash.vue";
-import UiIconButton from "../components/ui/UiIconButton.vue";
 import UiPagination from "../components/ui/UiPagination.vue";
 import { useDecisionReview } from "../composables/useDecisionReview";
 import { useKnowledgeActions } from "../composables/useKnowledge";
@@ -423,14 +422,11 @@ onBeforeUnmount(() => {
           }}</span>
           <component :is="PhCaretRight" :size="18" aria-hidden="true" />
         </RouterLink>
-        <UiIconButton
-          class="today__overview"
-          :icon="PhChartBar"
-          :label="t('dashboard.openOverview')"
-          size="sm"
-          :aria-expanded="overview"
-          @click="showOverview"
-        />
+        <!-- One column has no reader beside the list to carry the menu that opens the overview. -->
+        <button v-if="!wide" type="button" class="today__week-link today__overview-link" @click="showOverview">
+          <span>{{ t("dashboard.openOverview") }}</span>
+          <component :is="PhCaretRight" :size="18" aria-hidden="true" />
+        </button>
       </div>
     </template>
 
@@ -457,6 +453,7 @@ onBeforeUnmount(() => {
         @preference="changePreference(readerItem, $event)"
         @step="step"
         @back="backToList"
+        @overview="showOverview"
       />
       <FirstRunChecklist
         v-else-if="showFirstRunChecklist"
@@ -473,7 +470,11 @@ onBeforeUnmount(() => {
         :icon="PhCheckCircle"
         :title="t('dashboard.nothingSelected')"
         :description="t('dashboard.nothingSelectedDescription')"
-      />
+      >
+        <template #action>
+          <UiButton size="sm" @click="showOverview">{{ t("dashboard.openOverview") }}</UiButton>
+        </template>
+      </UiEmptyState>
     </template>
   </Workbench>
 </template>
@@ -490,6 +491,8 @@ onBeforeUnmount(() => {
 .today__heading h1 {
   margin: 0;
   font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: var(--control-height);
   white-space: nowrap;
 }
 
@@ -522,6 +525,7 @@ onBeforeUnmount(() => {
 
 .today__foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
 }
@@ -536,11 +540,14 @@ onBeforeUnmount(() => {
   color: var(--fg-muted);
 }
 
-.today__week-link:hover {
-  color: var(--fg);
+.today__overview-link {
+  flex-basis: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
 }
 
-.today__overview {
-  margin-left: auto;
+.today__week-link:hover {
+  color: var(--fg);
 }
 </style>

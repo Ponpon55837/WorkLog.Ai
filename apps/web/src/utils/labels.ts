@@ -8,7 +8,6 @@ import type {
   OutstandingItemStatus,
   ProjectDataTable,
   ProjectDeletionCounts,
-  ProjectStatus,
   ReportEvidence,
   SessionLinkDirection,
   SessionVoidedFilter,
@@ -199,13 +198,6 @@ export const workSummarySectionLabels: Array<{ key: keyof WorkSummarySections; l
   ],
   "label",
 );
-
-export const statusDescriptions: Record<ProjectStatus, string> = translatedRecord({
-  unregistered: "labels.notAuthorizedEveryIngestIs",
-  tracked: "labels.explicitlyAuthorizedHandoffsCanBe",
-  paused: "labels.trackingPausedExistingDataIs",
-  ignored: "labels.explicitlyExcludedNoNewWork",
-});
 
 export const changedFileSourceLabels: Record<ChangedFileSource, string> = translatedRecord({
   agent: "labels.agent",

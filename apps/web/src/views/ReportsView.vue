@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
-import { PhCaretLeft, PhCaretRight, PhChartBar, PhDownloadSimple, PhMagnifyingGlass } from "@phosphor-icons/vue";
+import { PhCaretLeft, PhCaretRight, PhChartBar, PhExport, PhMagnifyingGlass } from "@phosphor-icons/vue";
 import PageHeader from "../components/layout/PageHeader.vue";
 import ReaderFullButton from "../components/layout/ReaderFullButton.vue";
 import Workbench from "../components/layout/Workbench.vue";
@@ -185,7 +185,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     <template #head>
       <PageHeader class="reports__header" :title="t('nav.reports')">
         <template #actions>
-          <ProjectFilterSelect v-model="reportProjectId" size="md" />
+          <ProjectFilterSelect v-model="reportProjectId" />
         </template>
       </PageHeader>
       <UiSegmentedControl
@@ -261,7 +261,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
           <ReportCopyButton />
           <UiActionMenu
             :label="t('common.export')"
-            :icon="PhDownloadSimple"
+            :icon="PhExport"
             icon-only
             align="end"
             :items="exportItems"
@@ -280,9 +280,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
           <ReaderFullButton />
         </div>
         <div ref="article" class="reports__article">
-          <p class="reports__kicker">{{ kicker }}</p>
+          <p class="reader-kicker reports__kicker">{{ kicker }}</p>
           <template v-if="tab !== 'overview'">
-            <h2 class="reports__chapter" data-report-title tabindex="-1">{{ chapterTitle }}</h2>
+            <h2 class="reader-title reader-title--major reports__chapter" data-report-title tabindex="-1">
+              {{ chapterTitle }}
+            </h2>
             <ReportTruncationNotice :report="report" />
           </template>
           <UiTextInput
@@ -350,8 +352,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   display: flex;
 }
 
+/* Six choices share the column: their own padding gives way, so the English names fit without scrolling. */
 .reports__periods :deep(button) {
-  flex: 1;
+  flex: 1 1 auto;
+  padding-inline: var(--space-1);
 }
 
 .reports__period {
@@ -398,7 +402,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   align-items: center;
   gap: var(--space-1);
   margin: 0 calc(-1 * var(--space-6)) var(--space-3);
-  padding: var(--space-2) var(--space-4);
+  padding-inline: var(--space-4);
   background: var(--bg-surface);
 }
 
@@ -406,10 +410,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   flex: 1;
 }
 
+/* The kicker and the title under it read as one head, closer than the article's blocks. */
 .reports__kicker {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
+  margin-bottom: calc(var(--space-2) - var(--space-4));
 }
 
 .reports__article {
@@ -417,12 +420,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   gap: var(--space-4);
   min-width: 0;
   max-width: 640px;
-}
-
-.reports__chapter {
-  margin: 0;
-  font-size: var(--text-2xl);
-  font-weight: 600;
 }
 
 .reports__chapter:focus {

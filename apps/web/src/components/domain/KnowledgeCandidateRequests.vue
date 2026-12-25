@@ -75,6 +75,7 @@ function onRequest(projectId: string): void {
         @select="onRequest"
       />
     </div>
+    <p class="candidate-requests__about">{{ t("knowledge.candidateRequestsAbout") }}</p>
     <div v-if="openRows.length" class="candidate-requests__handoff" data-testid="knowledge-candidates-handoff">
       <AgentHandoffNotice
         :title="t('knowledge.candidateRequestsTitle')"
@@ -143,6 +144,14 @@ function onRequest(projectId: string): void {
   justify-content: space-between;
   gap: var(--space-2);
   padding-bottom: var(--space-2);
+}
+
+.candidate-requests__about {
+  margin: 0;
+  padding-bottom: var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
 }
 
 .candidate-requests__handoff {

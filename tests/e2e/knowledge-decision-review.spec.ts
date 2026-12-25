@@ -95,10 +95,9 @@ test.describe("Agent decision review", () => {
 
     const background = (locator: typeof confirm) => locator.evaluate((node) => getComputedStyle(node).backgroundColor);
     expect(await background(confirm)).not.toBe(await background(reject));
-    await expect(item.getByRole("button", { name: tt("knowledge.turnIntoKnowledge") })).toHaveCount(0);
-
-    await item.getByRole("button", { name: tt("knowledge.more") }).click();
-    await expect(page.getByRole("menuitem", { name: tt("knowledge.turnIntoKnowledge") })).toBeVisible();
+    // Saving it as Knowledge is one button of the toolbar, and the menu that held only it is gone.
+    await expect(item.getByRole("button", { name: tt("knowledge.turnIntoKnowledge") })).toHaveCount(1);
+    await expect(item.getByRole("button", { name: tt("knowledge.more") })).toHaveCount(0);
   });
 
   test("confirms at once without an undo and moves focus to the next decision", async ({ page, request }) => {
@@ -256,8 +255,11 @@ test.describe("Agent decision review", () => {
   }) => {
     const fixture = await seed(request, 1);
     await page.goto(`/knowledge/decisions?project=${fixture.projectId}`);
-    await (await open(page, fixture.texts[0]!)).getByRole("button", { name: tt("knowledge.more") }).click();
-    await page.getByRole("menuitem", { name: tt("knowledge.turnIntoKnowledge") }).click();
+    await (
+      await open(page, fixture.texts[0]!)
+    )
+      .getByRole("button", { name: tt("knowledge.turnIntoKnowledge") })
+      .click();
 
     const dialog = page.getByRole("dialog", { name: tt("knowledge.turnAgentDecisionIntoKnowledge") });
     await expect(dialog.getByLabel(tt("knowledge.title"))).toHaveValue("");

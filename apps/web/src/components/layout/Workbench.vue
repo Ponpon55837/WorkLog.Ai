@@ -13,6 +13,8 @@ import { t } from "../../i18n";
  */
 const props = withDefaults(
   defineProps<{
+    /** The side column holds only the record's facts, so it is that narrow and the toolbar spans it. */
+    facts?: boolean;
     /** Names the reader, and makes it a region the keyboard can scroll. */
     readerLabel?: string;
     /** On a narrow screen, show the reader instead of the list. */
@@ -22,7 +24,7 @@ const props = withDefaults(
     /** The reader slot holds something worth the whole page (F). A docked Session registers itself. */
     fullable?: boolean;
   }>(),
-  { readerLabel: undefined, reading: false, dockSession: true, fullable: false },
+  { facts: false, readerLabel: undefined, reading: false, dockSession: true, fullable: false },
 );
 
 const dock = useReaderDock();
@@ -65,13 +67,19 @@ onBeforeUnmount(release);
       >
         <PhMagnifyingGlass :size="16" aria-hidden="true" />
         <span>{{ t("layout.searchSessionsKnowledgeOrJump") }}</span>
-        <kbd aria-hidden="true">/</kbd>
+        <span class="workbench__find-key" aria-hidden="true">/</span>
       </button>
       <div v-if="$slots.head" class="workbench__head"><slot name="head" /></div>
       <div class="workbench__body"><slot /></div>
       <div v-if="$slots.foot" class="workbench__foot"><slot name="foot" /></div>
     </div>
-    <div v-if="readerShown" :class="['workbench__reader', { 'workbench__reader--split': $slots.side }]">
+    <div
+      v-if="readerShown"
+      :class="[
+        'workbench__reader',
+        { 'workbench__reader--split': $slots.side && !facts, 'workbench__reader--facts': $slots.side && facts },
+      ]"
+    >
       <!-- The columns stand in a box of their own: a container query cannot lay out the container it asks. -->
       <div class="workbench__columns">
         <div
@@ -151,7 +159,7 @@ onBeforeUnmount(release);
   color: var(--fg);
 }
 
-.workbench__find span {
+.workbench__find span:not(.workbench__find-key) {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -169,6 +177,23 @@ onBeforeUnmount(release);
 
 .workbench__head :deep(.page-header h1) {
   padding-right: 0;
+  line-height: var(--control-height);
+}
+
+/* A list's rows take the column's whole width; a scrollbar takes its own when there is one. */
+.workbench__body :deep(.virtual-list.virtual-list) {
+  scrollbar-gutter: auto;
+}
+
+/* What follows the title line starts 8px under it in every list. */
+.workbench__head :deep(.page-header) {
+  margin-bottom: var(--space-2);
+}
+
+/* The project choice is the same box in every list, whatever the project is called. */
+.workbench__head :deep(.project-filter) {
+  flex: none;
+  width: 144px;
 }
 
 /* Phones: a one-line header carries the search button itself, so the box above it goes. */
@@ -274,6 +299,35 @@ onBeforeUnmount(release);
 
   .workbench__reader--split > .workbench__columns > * {
     padding-top: var(--space-4);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+/*
+ * A column of facts stands at the right gutter, under the toolbar, and scrolls on its own; the text keeps clear of it
+ * by the design's 48px, and stops at its measure once there is more room than that.
+ */
+@container workbench-reader (min-width: 900px) {
+  .workbench__reader--facts > .workbench__columns {
+    position: relative;
+    height: 100%;
+  }
+
+  .workbench__reader--facts > .workbench__columns > .workbench__main {
+    --column-inset: max(var(--reader-gutter) + 176px + var(--space-12), 100cqw - var(--reader-gutter) - 800px);
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .workbench__reader--facts > .workbench__columns > .workbench__side {
+    position: absolute;
+    top: calc(var(--space-12) + var(--space-2));
+    right: 0;
+    bottom: 0;
+    width: calc(176px + var(--reader-gutter) + var(--space-1));
+    padding: calc(var(--space-4) + var(--space-1)) calc(var(--reader-gutter) + var(--space-1)) var(--space-8) 0;
     overflow-y: auto;
     overscroll-behavior: contain;
   }

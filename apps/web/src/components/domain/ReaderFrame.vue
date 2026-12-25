@@ -17,8 +17,6 @@ defineProps<{
   hasNext: boolean;
   /** Shows the way back to the list, for a screen that holds one column. */
   backable?: boolean;
-  /** The place in the side column for the right end of the toolbar. */
-  toolsTarget?: HTMLElement | null;
 }>();
 const emit = defineEmits<{ previous: []; next: []; back: [] }>();
 
@@ -37,7 +35,7 @@ defineExpose({ focusPrimary });
     <div ref="toolbar" class="reader-frame__toolbar" data-reader-bar role="toolbar" :aria-label="toolbarLabel">
       <UiIconButton v-if="backable" :icon="PhArrowLeft" :label="t('knowledge.backToList')" @click="emit('back')" />
       <slot name="actions" />
-      <ReaderTools :target="toolsTarget" :label="toolbarLabel">
+      <ReaderTools>
         <span class="reader-frame__position">
           <template v-if="position > 0">{{ t("knowledge.recordPosition", { position, total }) }}</template>
         </span>
@@ -72,9 +70,7 @@ defineExpose({ focusPrimary });
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  min-height: calc(var(--space-8) + 2 * var(--space-2));
   margin: calc(-1 * var(--space-4)) 0 0;
-  padding: var(--space-2) 0;
   background: var(--bg-surface);
 }
 

@@ -107,7 +107,7 @@ const tab = computed<KnowledgeTab>({
   set: (value) => void router.replace({ name: "knowledge", params: { tab: value }, query: route.query }),
 });
 
-/** Candidates and decisions wait in the same list; the older candidates address stays and lists them first. */
+/** Candidates and decisions wait in the same list; the older candidates address stays and opens it. */
 const headTab = computed<KnowledgeTab>({
   get: () => (tab.value === "candidates" ? "decisions" : tab.value),
   set: (value) => (tab.value = value),
@@ -254,7 +254,6 @@ onBeforeUnmount(() => {
     :projects="trackedProjects"
     :project-root="selectedProjectRoot"
     :highlight-id="targetedDecisionId"
-    :candidates-first="tab === 'candidates'"
     :total="waitingTotal"
   >
     <template #head>

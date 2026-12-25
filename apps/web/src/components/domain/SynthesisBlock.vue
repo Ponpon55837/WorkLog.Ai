@@ -36,7 +36,6 @@ function isInsufficient(detail: string): boolean {
       <UiDisclosure
         v-if="block.sourceSessionIds.length"
         flat
-        heading
         class="synthesis-block__sources"
         :title="t('reports.sourceWork')"
         :count="block.sourceSessionIds.length"

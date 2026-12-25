@@ -1,19 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, useTemplateRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { storeToRefs } from "pinia";
 import {
   PhArrowCounterClockwise,
   PhBellZ,
+  PhBookmarkSimple,
   PhCaretRight,
-  PhDotsThreeVertical,
   PhLightbulb,
   PhListChecks,
   PhPencilSimple,
   PhRobot,
   PhSealQuestion,
   PhWarning,
-  PhBookOpen,
 } from "@phosphor-icons/vue";
 import {
   KNOWLEDGE_CONVENTION_LIMIT,
@@ -23,7 +22,6 @@ import {
   type SessionDecisionRecord,
 } from "@work-intelligence/core";
 import Workbench from "../layout/Workbench.vue";
-import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiCheckbox from "../ui/UiCheckbox.vue";
@@ -56,7 +54,6 @@ import {
   type PendingEntry,
   type PendingSection,
 } from "../../composables/usePendingEntries";
-import { useReaderBeside } from "../../composables/useReaderBeside";
 import { useRowSelection } from "../../composables/useRowSelection";
 import { useSelectedRecord } from "../../composables/useSelectedRecord";
 import { useToast } from "../../composables/useToast";
@@ -75,8 +72,6 @@ const props = defineProps<{
   projectRoot?: string;
   /** The decision the address names (`?decision=`). */
   highlightId?: string;
-  /** The older candidates address lists the candidates first. */
-  candidatesFirst?: boolean;
   /** Everything waiting for a decision, counted as the tab counts it: rows not loaded yet are included. */
   total: number;
 }>();
@@ -121,9 +116,7 @@ const {
   rejectCandidate,
   openCandidateEditor,
 } = useKnowledgeCandidates();
-const { agentView, settled, sections, entries, keys, heading } = usePendingEntries({
-  candidatesFirst: () => Boolean(props.candidatesFirst),
-});
+const { agentView, settled, sections, entries, keys, heading } = usePendingEntries();
 const { overturn } = useAgentReviewActions();
 const attentionStore = useAttentionStore();
 const { isReviewing, review, reviewMany } = useDecisionReview();
@@ -158,13 +151,12 @@ useActiveRequestWatch({
     }
   },
 });
-const toolsTarget = useReaderBeside(useTemplateRef<HTMLElement>("tools"));
 
 const chosen = ref("");
 const { list, shownId, index, hasPrevious, hasNext, wide, choose, step, back } = useSelectedRecord({
   chosenId: chosen,
   ids: () => keys.value,
-  scope: [projectId, filter, toRef(() => props.candidatesFirst)],
+  scope: [projectId, filter],
   rowAttribute: "data-pending-key",
   dropMissing: true,
 });
@@ -179,9 +171,6 @@ const shown = computed(() => entries.value.find((entry) => entry.key === shownId
 const position = computed(() => (shown.value ? index.value + 1 : 0));
 const selecting = computed(() => batch.value && !agentView.value && decisions.value.length > 0);
 const selectionBusy = computed(() => batchBusy.value || selectedIds.value.some(isReviewing));
-const moreItems = computed(() => [
-  { value: "promote" as const, label: t("knowledge.turnIntoKnowledge"), icon: PhBookOpen },
-]);
 const waitingCandidateRequests = computed(() => openCandidateRequests.value.length);
 const backlogTotal = computed(() =>
   candidateBacklog.value.reduce((total, entry) => total + entry.highValueSessions, 0),
@@ -424,7 +413,15 @@ function emptyText(section: PendingSection["id"]): string {
     return agentView.value ? t("knowledge.noAgentProcessedDecisions") : t("knowledge.noDecisionsToConfirm");
   }
   if (section === "knowledge") return t("knowledge.noAgentProcessedKnowledge");
-  return agentView.value ? t("knowledge.noAgentProcessedCandidates") : t("knowledge.noCandidatesToReviewPress");
+  return t("knowledge.noAgentProcessedCandidates");
+}
+
+/** A group with nothing to show is left out; only the decisions and what the Agent processed say they are empty. */
+function isListed(section: PendingSection): boolean {
+  if (section.entries.length > 0 || sectionError(section.id)) return true;
+  if (section.id === "stale") return false;
+  if (section.id !== "candidates" || agentView.value) return true;
+  return !isLoaded(section.id) || candidatesHasMore.value || candidatesCheckedNothing.value;
 }
 
 function isLoaded(section: PendingSection["id"]): boolean {
@@ -481,7 +478,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Workbench :reading="Boolean(chosen)" :reader-label="t('knowledge.pendingContent')" :fullable="Boolean(shown)">
+  <Workbench facts :reading="Boolean(chosen)" :reader-label="t('knowledge.pendingContent')" :fullable="Boolean(shown)">
     <template #head>
       <slot name="head" />
       <div class="pending__tools">
@@ -529,10 +526,7 @@ onBeforeUnmount(() => {
       data-testid="knowledge-pending"
     >
       <template v-for="section in sections" :key="section.id">
-        <section
-          v-if="section.id !== 'stale' || section.entries.length > 0 || sectionError(section.id)"
-          :data-testid="sectionTestid(section.id)"
-        >
+        <section v-if="isListed(section)" :data-testid="sectionTestid(section.id)">
           <h2 class="pending__group">
             {{ heading(section.id) }}
             <span v-if="listedCount(section) > 0" class="pending__count">{{ listedCount(section) }}</span>
@@ -618,7 +612,6 @@ onBeforeUnmount(() => {
           :meta="openRequests.length > 0 ? t('knowledge.requestsWaiting', { count: openRequests.length }) : ''"
           @select="choose(ASK_REVIEW_KEY)"
         >
-          <template #leading><PhRobot :size="18" aria-hidden="true" /></template>
           <template #trailing><PhCaretRight :size="16" aria-hidden="true" /></template>
         </UiBoxRow>
         <UiBoxRow
@@ -636,7 +629,6 @@ onBeforeUnmount(() => {
           "
           @select="choose(ASK_CANDIDATES_KEY)"
         >
-          <template #leading><PhLightbulb :size="18" aria-hidden="true" /></template>
           <template #trailing><PhCaretRight :size="16" aria-hidden="true" /></template>
         </UiBoxRow>
       </ul>
@@ -654,7 +646,6 @@ onBeforeUnmount(() => {
         :has-previous="hasPrevious"
         :has-next="position < entries.length"
         :backable="!wide"
-        :tools-target="toolsTarget"
         @action="onKnowledgeAction"
         @previous="step(-1)"
         @next="step(1)"
@@ -678,7 +669,6 @@ onBeforeUnmount(() => {
         :has-previous="hasPrevious"
         :has-next="shown ? position < entries.length : hasNext"
         :backable="!wide"
-        :tools-target="toolsTarget"
         :data-testid="
           shown?.kind === 'decision'
             ? 'agent-decision-reader'
@@ -752,19 +742,15 @@ onBeforeUnmount(() => {
 
         <template v-if="shown?.kind === 'decision' && !agentView" #tools>
           <UiIconButton
+            :icon="PhBookmarkSimple"
+            :label="t('knowledge.turnIntoKnowledge')"
+            @click="promote(shown.decision)"
+          />
+          <UiIconButton
             :icon="PhBellZ"
             :label="t('attention.snooze')"
             :disabled="snoozing"
             @click="snooze('decision', shown.decision.projectId, shown.decision.id)"
-          />
-          <UiActionMenu
-            icon-only
-            :icon="PhDotsThreeVertical"
-            icon-weight="bold"
-            :label="t('knowledge.more')"
-            align="end"
-            :items="moreItems"
-            @select="promote(shown.decision)"
           />
         </template>
 
@@ -812,7 +798,6 @@ onBeforeUnmount(() => {
     </template>
 
     <template v-if="shown?.kind === 'stale' || facts.length > 0" #side>
-      <div ref="tools" class="reader-tools-target"></div>
       <RecordFacts :facts="shown?.kind === 'stale' ? knowledgeFacts(shown.item) : facts" placement="beside" />
     </template>
   </Workbench>
@@ -825,6 +810,15 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+}
+
+/* The choice of what to review fills the row; the batch button keeps its own width beside it. */
+.pending__tools :deep(.ui-segmented) {
+  flex: 1;
+}
+
+.pending__tools :deep(.ui-segmented button) {
+  flex: 1 0 auto;
 }
 
 .pending__group {
@@ -844,6 +838,11 @@ onBeforeUnmount(() => {
 
 .pending__asks {
   margin-top: var(--space-4);
+}
+
+/* Ways to ask the Agent, not records: their names are not set bold, chosen or not. */
+.pending__asks :deep(.ui-box-row__link) {
+  font-weight: 400;
 }
 
 /* The browser skips drawing rows out of sight; unlike a virtualized list it keeps the scroll position on refetch. */

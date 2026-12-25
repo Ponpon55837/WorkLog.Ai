@@ -21,10 +21,12 @@ const source = useSessionBrief(() => props.decision.sessionId);
 
 <template>
   <div class="pending-record">
-    <p class="pending-record__kicker">
-      <PhSealQuestion :size="18" aria-hidden="true" />{{ t("knowledge.pendingDecisionsGroup") }}
-    </p>
-    <h2 class="pending-record__title">{{ decision.text }}</h2>
+    <div class="reader-head">
+      <p class="reader-kicker">
+        <PhSealQuestion :size="18" aria-hidden="true" />{{ t("knowledge.pendingDecisionsGroup") }}
+      </p>
+      <h2 class="reader-title reader-title--major pending-record__title">{{ decision.text }}</h2>
+    </div>
     <p class="pending-record__lead">{{ t("knowledge.agentDecidedLead") }}</p>
     <RecordFacts :facts="facts" placement="under" />
     <UiLabel v-if="decision.retiredAt" tone="neutral" data-testid="agent-decision-retired">{{
@@ -37,7 +39,7 @@ const source = useSessionBrief(() => props.decision.sessionId);
       :reviewed-at="decision.reviewedAt"
     />
     <h3>{{ t("knowledge.decisionSource") }}</h3>
-    <p v-if="source.session.value" class="pending-record__summary" data-testid="decision-work-summary">
+    <p v-if="source.session.value" class="reader-text pending-record__summary" data-testid="decision-work-summary">
       {{ source.session.value.summary }}
     </p>
     <UiFlash v-else-if="source.failed.value" tone="attention">{{ t("knowledge.workSummaryUnavailable") }}</UiFlash>
@@ -49,7 +51,7 @@ const source = useSessionBrief(() => props.decision.sessionId);
     }}</UiButton>
     <template v-if="source.session.value?.verification?.gaps?.length">
       <h3>{{ t("knowledge.stillUnverified") }}</h3>
-      <ul class="pending-record__gaps" data-testid="decision-work-gaps">
+      <ul class="reader-text pending-record__gaps" data-testid="decision-work-gaps">
         <li v-for="(gap, index) in source.session.value.verification.gaps" :key="index">
           <PhCircleHalfFill :size="16" aria-hidden="true" /><span>{{ gap }}</span>
         </li>
@@ -65,15 +67,6 @@ const source = useSessionBrief(() => props.decision.sessionId);
   gap: var(--space-3);
 }
 
-.pending-record__kicker {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: 0;
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
 .pending-record h3 {
   margin-top: var(--space-4);
   font-size: var(--text-lg);
@@ -81,11 +74,7 @@ const source = useSessionBrief(() => props.decision.sessionId);
 }
 
 .pending-record__title {
-  font-size: var(--text-2xl);
-  font-weight: 500;
-  line-height: 1.4;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 .pending-record__lead {
@@ -95,7 +84,6 @@ const source = useSessionBrief(() => props.decision.sessionId);
 }
 
 .pending-record__summary {
-  line-height: 1.8;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }

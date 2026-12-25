@@ -140,7 +140,7 @@ function versionMeta(version: ReportSummary): string {
 
 <template>
   <div class="synthesis" data-testid="report-synthesis">
-    <h2 class="synthesis__title" data-report-title tabindex="-1">{{ title }}</h2>
+    <h2 class="reader-title reader-title--major synthesis__title" data-report-title tabindex="-1">{{ title }}</h2>
     <p v-if="summary" class="synthesis__meta">
       {{ t("reports.synthesizedByAgent")
       }}<time :datetime="summary.createdAt" :title="formatDate(summary.createdAt)">{{
@@ -295,21 +295,7 @@ function versionMeta(version: ReportSummary): string {
 }
 
 .synthesis__title {
-  margin: 0;
-  font-size: var(--text-3xl);
-  font-weight: 500;
-  line-height: 1.3;
   text-wrap: balance;
-  font-weight: 600;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-@media (max-width: 639px) {
-  .synthesis__title {
-    font-size: var(--text-2xl);
-    font-weight: 600;
-  }
 }
 
 .synthesis__title:focus {

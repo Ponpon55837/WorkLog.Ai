@@ -56,7 +56,6 @@ const tookText = computed(() => {
 <style scoped>
 .session-facts {
   min-width: 0;
-  font-size: var(--text-sm);
 }
 
 .session-facts.is-boxed {
@@ -74,6 +73,7 @@ const tookText = computed(() => {
 
 .session-facts dt {
   color: var(--fg-muted);
+  font-size: var(--text-sm);
 }
 
 /* A long branch or project name wraps; nothing here is cut off. */
