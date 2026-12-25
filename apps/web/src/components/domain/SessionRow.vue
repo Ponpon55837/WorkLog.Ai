@@ -9,6 +9,7 @@ import {
   formatRelative,
   wasUpdatedAfterFinalize,
   formatDuration,
+  formatDayTime,
 } from "../../utils/format";
 import { workSummarySectionLabels } from "../../utils/labels";
 import { sessionGitSource } from "../../utils/session-git";
@@ -45,6 +46,8 @@ const firstOutcome = computed(() => {
   const outcome = props.session.workSummary?.outcomes[0];
   return props.timeline ? summary || outcome : (outcome ?? summary);
 });
+/** What was done, as a report's work row says it. */
+const done = computed(() => props.session.workSummary?.outcomes.join(t("session.comma")) || firstOutcome.value);
 /** Empty without a start, and for an old record whose start is after its completion. */
 const took = computed(() => {
   const { startedAt, completedAt } = props.session;
@@ -68,7 +71,7 @@ function fieldLabel(field: MatchedField): string {
 
 <template>
   <UiBoxRow
-    :class="{ 'session-row--timeline': timeline }"
+    :class="{ 'session-row--timeline': timeline, 'session-row--aside': aside }"
     clickable
     :selected="selected"
     :data-session-id="session.id"
@@ -90,7 +93,8 @@ function fieldLabel(field: MatchedField): string {
         ><UiHighlightedText :text="session.title" :query="highlight" /></span
     ></template>
     <template #meta>
-      <span>{{ session.projectName }}</span>
+      <span v-if="aside === 'work'" :title="done">{{ done }}</span>
+      <span v-else>{{ session.projectName }}</span>
       <template v-if="timeline">
         <template v-if="createdKnowledge > 0">
           ·
@@ -103,10 +107,7 @@ function fieldLabel(field: MatchedField): string {
       <template v-else-if="aside">
         <template v-if="aside === 'agent' && session.agentClient"> · {{ session.agentClient }}</template>
         <template v-if="aside === 'agent' && took"> · {{ took }}</template>
-        <template v-if="aside === 'work' && firstOutcome">
-          · <span :title="firstOutcome">{{ firstOutcome }}</span></template
-        >
-        · {{ t("common.files", { value: session.changedFiles.length }) }}
+        <template v-if="aside === 'agent'"> · {{ t("common.files", { value: session.changedFiles.length }) }}</template>
       </template>
       <template v-else>
         ·
@@ -143,7 +144,7 @@ function fieldLabel(field: MatchedField): string {
         class="session-row__when"
         :datetime="session.completedAt"
         :title="formatDate(session.completedAt)"
-        >{{ formatRelative(session.completedAt) }}</time
+        >{{ formatDayTime(session.completedAt) }}</time
       >
       <StatusLabel v-if="!timeline && !aside" :status="verification" :show-icon="false" />
       <time
@@ -187,6 +188,11 @@ function fieldLabel(field: MatchedField): string {
 }
 .tone-neutral {
   color: var(--fg-muted);
+}
+
+/* In a report a pass is the ordinary case, so its mark is plain text. */
+.session-row--aside .tone-success {
+  color: var(--fg);
 }
 
 /* A fixed width keeps every title on one left edge, whatever the icon's own width. */

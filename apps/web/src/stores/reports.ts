@@ -14,6 +14,8 @@ import type {
   WorkReport,
   WorkReportPeriod,
   WorkSessionRecord,
+  SessionDecisionListQueryResult,
+  SessionDecisionRecord,
 } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
 import { confirmAction } from "../composables/useConfirm";
@@ -22,6 +24,7 @@ import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
 import { evidenceKindLabels, pageSizeToQuery, type ListPageSize } from "../utils/labels";
 import { emptyPageInfo } from "./sessions";
+import { trendBars, trendPeriods, trendRequests, type TrendBar } from "../utils/report-trend";
 import { queryKeys } from "./query-keys";
 import { useTodayStore } from "./today";
 import { locale, t } from "../i18n";
@@ -42,12 +45,19 @@ type ReportSynthesisInput = {
 };
 
 const MAX_CUSTOM_DAYS = 366;
+/** The most decision records one request returns. */
+export const DECIDED_DECISION_LIMIT = 200;
 
 export const useReportsStore = defineStore("reports", () => {
   const queryCache = useQueryCache();
   const reportsActive = ref(false);
+  /** Only the trend chapter reads the earlier periods. */
+  const reportTrendActive = ref(false);
+  /** Only the risks chapter reads the decision records. */
+  const reportDecisionsActive = ref(false);
   const reportPeriod = ref<ReportViewPeriod>("week");
-  const reportDate = ref(useTodayStore().today);
+  const todayStore = useTodayStore();
+  const reportDate = ref(todayStore.today);
   const reportRange = ref<{ from: string; to: string }>({ from: "", to: "" });
   const reportProjectId = ref("");
   const reportBlocked = ref(false);
@@ -191,6 +201,54 @@ export const useReportsStore = defineStore("reports", () => {
         : undefined;
     },
   });
+  function trendScope() {
+    const current = baseReport.value;
+    return {
+      period: current?.period,
+      from: current?.range.from,
+      to: current?.range.to,
+      today: todayStore.today,
+      projectId: reportProjectId.value || undefined,
+    };
+  }
+
+  const trendQuery = useQuery<TrendBar[]>({
+    // Under the graph prefix, so a change that refreshes the timeline refreshes these bars with it.
+    key: () => [...queryKeys.views.timeline, "report-trend", trendScope()],
+    enabled: computed(() => reportsActive.value && reportTrendActive.value && Boolean(baseReport.value)),
+    query: async ({ signal }) => {
+      const { period, from, to, today, projectId } = trendScope();
+      if (!period || !from || !to) throw new Error("A report must be loaded before its earlier periods.");
+      const periods = trendPeriods(period, { from, to });
+      const requests = trendRequests(periods, today);
+      const answers = await Promise.all(
+        requests.map(async (request) => {
+          try {
+            const result = await useApi().client.getTimeline({ ...request, projectId, limit: 1 }, signal);
+            return result.outcome === "timeline" ? (result.totals?.days ?? null) : null;
+          } catch (error) {
+            if (signal.aborted) throw error;
+            return null;
+          }
+        }),
+      );
+      return trendBars(periods, requests, answers);
+    },
+  });
+  const reportTrendBars = computed<TrendBar[] | null>(() => trendQuery.data.value ?? null);
+
+  const decisionScope = { status: "all" as const, limit: DECIDED_DECISION_LIMIT };
+  const decisionsQuery = useQuery<SessionDecisionListQueryResult>({
+    // Under the decision list prefix, so a review anywhere refreshes who proposed what.
+    key: () => [...queryKeys.sessionDecisions.list, "report", decisionScope],
+    enabled: computed(() => reportsActive.value && reportDecisionsActive.value),
+    query: ({ signal }) => useApi().client.listSessionDecisions(decisionScope, signal),
+  });
+  const reportDecisionRecords = computed<SessionDecisionRecord[] | null>(() => {
+    const result = decisionsQuery.data.value;
+    return result?.outcome === "session_decisions" ? result.items : null;
+  });
+
   const synthesisQuery = useQuery({
     key: () => [...queryKeys.reports.synthesis, synthesisScope()],
     enabled: computed(() => reportsActive.value && Boolean(baseReport.value)),
@@ -401,6 +459,14 @@ export const useReportsStore = defineStore("reports", () => {
 
   function setReportsActive(active: boolean): void {
     reportsActive.value = active;
+  }
+
+  function setReportTrendActive(active: boolean): void {
+    reportTrendActive.value = active;
+  }
+
+  function setReportDecisionsActive(active: boolean): void {
+    reportDecisionsActive.value = active;
   }
 
   function customRangeProblem(): string {
@@ -660,6 +726,10 @@ export const useReportsStore = defineStore("reports", () => {
     reportSynthesisIsActive,
     reportSynthesisCanRetry,
     reportComparisons,
+    reportTrendBars,
+    setReportTrendActive,
+    reportDecisionRecords,
+    setReportDecisionsActive,
     setReportsActive,
     loadReport,
     loadReportEvidence,

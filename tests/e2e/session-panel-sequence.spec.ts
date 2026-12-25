@@ -8,7 +8,7 @@ import { filterSelect } from "./helpers/filter-select.js";
 import { textIn } from "./helpers/i18n.js";
 
 // Design change: the page names the generated verification evidence with its result.
-const verificationPassed = `${textIn("zh-TW", "common.verification")}：${textIn("zh-TW", "common.passed")}`;
+const verificationPassed = textIn("zh-TW", "reports.groupPassed");
 
 const roots: string[] = [];
 test.afterAll(() => {
