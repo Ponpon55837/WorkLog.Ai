@@ -98,6 +98,7 @@ test("Next from a Session opened in a single-project report stays in that report
   await filterSelect(page, textIn("zh-TW", "common.project")).selectOption({ label: `Rollover Alpha ${tag}` });
   await page.getByRole("tab", { name: new RegExp(textIn("zh-TW", "labels.evidence")) }).click();
   await page.getByRole("tabpanel").getByText("Verification Passed").first().click();
+  // Design change: beside the report the Session panel is a region of the page, not a dialog over it.
   const detail = page.locator(".ui-side-panel").filter({ hasText: `Rollover review alpha ${tag}` });
   await expect(detail).toBeVisible();
   // 3. Next and previous must not leave the report.
