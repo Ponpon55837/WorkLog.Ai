@@ -5,10 +5,15 @@ import { queryKeys } from "../stores/query-keys";
 import { useApi } from "./useApi";
 import { updateApiConnection, useApiConnection } from "./useApiConnection";
 
-/** Invalidates only enabled queries; Pinia Colada refetches those with active observers. */
-export function invalidateActiveQueries(): Promise<unknown> {
+/** Invalidates every query, asks the enabled and observed ones again, and rejects when one of those reads fails. */
+export async function invalidateActiveQueries(): Promise<void> {
   const pinia = getActivePinia();
-  return pinia ? useQueryCache(pinia).invalidateQueries() : Promise.resolve();
+  if (!pinia) return;
+  const cache = useQueryCache(pinia);
+  await cache.invalidateQueries();
+  // Pinia Colada resolves even when a reload fails; the failure stays on the entry.
+  const [failed] = cache.getEntries({ active: true, status: "error" });
+  if (failed) throw failed.state.value.error;
 }
 
 export function invalidateAgentReadQueries(): void {
