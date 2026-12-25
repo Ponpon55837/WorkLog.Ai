@@ -10,7 +10,6 @@ import {
   PhDotsThreeVertical,
   PhGitDiff,
   PhPencilSimple,
-  PhSparkle,
   PhTrash,
 } from "@phosphor-icons/vue";
 import { isDefaultKnowledgePageSlug, KNOWLEDGE_PAGE_INSUFFICIENT, type ProjectRecord } from "@work-intelligence/core";
@@ -27,6 +26,10 @@ import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
+import ReaderFullButton from "../layout/ReaderFullButton.vue";
+import KnowledgePageHistory from "./KnowledgePageHistory.vue";
+import RecordFacts from "./RecordFacts.vue";
+import { knowledgePageFacts } from "../../utils/record-facts";
 import KnowledgePageDiff from "./KnowledgePageDiff.vue";
 import KnowledgePageDownloadButton from "./KnowledgePageDownloadButton.vue";
 import KnowledgePageLimitNotice from "./KnowledgePageLimitNotice.vue";
@@ -46,7 +49,7 @@ const props = defineProps<{
   /** The list is out of sight, so the toolbar offers the way back. */
   backable?: boolean;
 }>();
-const emit = defineEmits<{ previous: []; next: []; back: []; edit: []; history: [] }>();
+const emit = defineEmits<{ previous: []; next: []; back: []; edit: [] }>();
 
 const pagesStore = useKnowledgePagesStore();
 const {
@@ -70,6 +73,7 @@ const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 const requesting = ref(false);
 const deleting = ref(false);
 const root = useTemplateRef<HTMLElement>("root");
+const history = useTemplateRef<InstanceType<typeof KnowledgePageHistory>>("history");
 
 const project = computed(() => props.projects.find((item) => item.id === openPage.value?.projectId));
 const deletable = computed(() => Boolean(openPage.value && !isDefaultKnowledgePageSlug(openPage.value.slug)));
@@ -78,6 +82,11 @@ const viewingOlder = computed(() => shownVersionId.value !== null);
 const shown = computed(() => (viewingOlder.value ? shownVersion.value : (openPage.value ?? undefined)));
 const shownNumber = computed(
   () => versions.value.find((version) => version.id === shownVersionId.value)?.version ?? shownVersion.value?.version,
+);
+const facts = computed(() =>
+  openPage.value
+    ? knowledgePageFacts(openPage.value, project.value?.name ?? openPage.value.projectId, shown.value?.question ?? "")
+    : [],
 );
 const visibleSections = computed(() =>
   comparing.value && previousVersionId.value
@@ -156,7 +165,7 @@ async function deletePage(): Promise<void> {
 }
 
 function onMenu(value: "history" | "delete"): void {
-  if (value === "history") emit("history");
+  if (value === "history") void history.value?.reveal();
   else void deletePage();
 }
 
@@ -177,7 +186,6 @@ defineExpose({ openAt });
       <UiIconButton v-if="backable" :icon="PhArrowLeft" :label="t('knowledge.backToList')" @click="emit('back')" />
       <UiButton
         size="sm"
-        :icon="PhSparkle"
         :loading="requesting"
         :disabled="Boolean(openPage?.updateRequestedAt)"
         :disabled-reason="t('knowledge.pageRequestedReason')"
@@ -210,7 +218,6 @@ defineExpose({ openAt });
         :icon="PhDotsThreeVertical"
         icon-weight="bold"
         :label="t('knowledge.more')"
-        variant="button"
         align="end"
         :loading="deleting"
         :items="menuItems"
@@ -223,12 +230,12 @@ defineExpose({ openAt });
         @click="emit('previous')"
       />
       <UiIconButton :icon="PhCaretDown" :label="t('knowledge.nextRecord')" :disabled="!hasNext" @click="emit('next')" />
+      <ReaderFullButton />
     </div>
 
     <h2 class="page-reader__title">{{ shown?.title }}</h2>
-    <p class="page-reader__question">{{ shown?.question }}</p>
     <div v-if="openPage" class="page-reader__meta">
-      <StatusLabel :status="knowledgePageStatusVisual[openPage.status]" />
+      <StatusLabel v-if="openPage.status !== 'has_new_data'" :status="knowledgePageStatusVisual[openPage.status]" />
       <UiLabel v-if="openPage.needsReview" tone="danger">{{ t("knowledge.citedSourcesNeedChecking") }}</UiLabel>
       <UiLabel v-if="openPage.newSessionCount > 0" tone="accent">{{
         t("knowledge.newSessionsToAssessCount", { newSessionCount: openPage.newSessionCount })
@@ -258,6 +265,8 @@ defineExpose({ openAt });
     </UiFlash>
 
     <KnowledgePageLimitNotice v-if="!viewingOlder && openPage" :sections="openPage.sections" />
+
+    <RecordFacts :facts="facts" placement="under" />
 
     <UiSkeleton v-if="shownVersionLoading || previousVersionLoading" variant="text" :count="4" />
 
@@ -316,6 +325,7 @@ defineExpose({ openAt });
         @open="openSource"
       />
     </section>
+    <KnowledgePageHistory ref="history" />
   </article>
 </template>
 

@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { useRoute } from "vue-router";
-import { PhArticle, PhBookOpen, PhSealQuestion } from "@phosphor-icons/vue";
 import type { KnowledgeKind, KnowledgeStatus } from "@work-intelligence/core";
 import KnowledgeCandidateEditorDialog from "../components/domain/KnowledgeCandidateEditorDialog.vue";
 import KnowledgeEntries from "../components/domain/KnowledgeEntries.vue";
@@ -77,7 +76,8 @@ const { filter: reviewFilter } = storeToRefs(agentReviewStore);
 useRouteQuery("review", reviewFilter, enumQuery(["pending", "agent"] as const, "pending"));
 const decisionStore = useSessionDecisionsStore();
 const { pendingCount, decisionsLoaded, decisionsError } = storeToRefs(decisionStore);
-const { candidateTotal, candidatesLoaded, knowledgeLoaded } = storeToRefs(knowledgeStore);
+const { candidateTotal, candidatesLoaded, knowledgeLoaded, staleKnowledgeTotal, staleKnowledgeSettled } =
+  storeToRefs(knowledgeStore);
 const projectsStore = useProjectsStore();
 const { trackedProjects, projectsLoaded } = storeToRefs(projectsStore);
 const pagesStore = useKnowledgePagesStore();
@@ -120,25 +120,26 @@ const knowledgeTabCount = computed(() =>
     : t("common.filteredCount", { shown: knowledgePageInfo.value.total, total: knowledgeBaselineTotal.value }),
 );
 
+/** Decisions, Knowledge that may be out of date and candidates: the number the tab and the reader both show. */
+const waitingTotal = computed(() => pendingCount.value + staleKnowledgeTotal.value + candidateTotal.value);
+const waitingCounted = computed(() => decisionsLoaded.value && candidatesLoaded.value && staleKnowledgeSettled.value);
+
 // A tab shows its count only once that count has loaded; "0" before then would read as "nothing here".
 const tabs = computed(() => [
   {
     value: "list" as const,
     label: t("knowledge.entries"),
-    icon: PhBookOpen,
     count: knowledgeLoaded.value ? knowledgeTabCount.value : undefined,
   },
   {
     value: "pages" as const,
     label: t("common.knowledgePages"),
-    icon: PhArticle,
     count: pagesLoaded.value ? pages.value.length : undefined,
   },
   {
     value: "decisions" as const,
     label: t("knowledge.pendingTab"),
-    icon: PhSealQuestion,
-    count: decisionsLoaded.value && candidatesLoaded.value ? pendingCount.value + candidateTotal.value : undefined,
+    count: waitingCounted.value ? waitingTotal.value : undefined,
   },
 ]);
 // A bare /knowledge opens the decisions tab while something waits for review, once the counts are known; a failed
@@ -182,6 +183,17 @@ watch(
   { immediate: true },
 );
 
+watch(knowledgeProjectId, (projectId) => knowledgeStore.setStaleKnowledgeActive(true, projectId), { immediate: true });
+
+// The entries tab reads its own list; the other tabs read it for the count alone. After the flush, so that leaving
+// the entries tab cannot switch the read off again.
+watch(
+  tab,
+  (value) => {
+    if (value !== "list") knowledgeStore.setKnowledgeListActive(true);
+  },
+  { immediate: true, flush: "post" },
+);
 watch(
   () => !knowledgeProjectId.value || projectsLoaded.value,
   (ready) => pagesStore.setScopeReady(ready),
@@ -203,6 +215,8 @@ watch(
 onBeforeUnmount(() => {
   kindCountsStore.scope = null;
   knowledgeStore.setCandidatesActive(false);
+  knowledgeStore.setStaleKnowledgeActive(false);
+  knowledgeStore.setKnowledgeListActive(false);
 });
 onBeforeUnmount(() => {
   decisionStore.setListActive(false);
@@ -241,6 +255,7 @@ onBeforeUnmount(() => {
     :project-root="selectedProjectRoot"
     :highlight-id="targetedDecisionId"
     :candidates-first="tab === 'candidates'"
+    :total="waitingTotal"
   >
     <template #head>
       <KnowledgeHead v-model:tab="headTab" v-model:project-id="knowledgeProjectId" :tabs="tabs" />

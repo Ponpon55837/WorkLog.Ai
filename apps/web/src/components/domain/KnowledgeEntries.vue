@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, watch, useTemplateRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { PhBookOpen, PhCircleDashed, PhDotOutline, PhMagnifyingGlass, PhWarning, PhX } from "@phosphor-icons/vue";
 import {
@@ -18,7 +18,7 @@ import UiPagination from "../ui/UiPagination.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
-import KnowledgeRecordAside from "./KnowledgeRecordAside.vue";
+import RecordFacts from "./RecordFacts.vue";
 import KnowledgeReader from "./KnowledgeReader.vue";
 import { useKnowledgeRecordAction } from "../../composables/useKnowledgeRecordAction";
 import { useListReload } from "../../composables/useListReload";
@@ -31,6 +31,7 @@ import { useProjectsStore } from "../../stores/projects";
 import { knowledgeKindLabels, knowledgeStatusLabels } from "../../utils/labels";
 import { stalenessUncheckedCount } from "../../utils/knowledge-trust";
 import { knowledgeTrustVisual } from "../../utils/status";
+import { knowledgeFacts } from "../../utils/record-facts";
 import { t } from "../../i18n";
 
 /** The one status choice stands for a status and at most one of the two narrowing flags. */
@@ -115,7 +116,6 @@ const {
 });
 
 /** A record outside the loaded page is served by the history read of the same id. */
-const aside = useTemplateRef<InstanceType<typeof KnowledgeRecordAside>>("aside");
 const shown = computed(() => {
   const id = shownId.value;
   if (!id) return undefined;
@@ -146,7 +146,7 @@ const countsShown = computed(() =>
   view.value === "active" || view.value === "archived" ? kindCounts.value : undefined,
 );
 const kindItems = computed(() => [
-  { value: "" as const, label: t("common.allKinds") },
+  { value: "" as const, label: t("knowledge.allKinds") },
   ...kinds.map((kind) => ({
     value: kind,
     label: countsShown.value
@@ -272,7 +272,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Workbench :reading="Boolean(chosenId)" :reader-label="t('knowledge.recordContent')">
+  <Workbench :reading="Boolean(chosenId)" :reader-label="t('knowledge.recordContent')" :fullable="Boolean(shown)">
     <template #head>
       <slot name="head" />
       <form class="entries__search" role="search" @submit.prevent="reloadNow">
@@ -339,7 +339,7 @@ onBeforeUnmount(() => {
       <div v-else role="group" :aria-label="t('knowledge.workKnowledgeList')">
         <section v-for="group in grouped" :key="group.projectId">
           <h2 class="entries__group">{{ group.name }}</h2>
-          <ul class="entries__rows">
+          <ul class="entries__rows knowledge-rows">
             <UiBoxRow
               v-for="item in group.items"
               :key="item.id"
@@ -352,6 +352,9 @@ onBeforeUnmount(() => {
               :title="item.title"
               @select="choose(item.id)"
             >
+              <template #title
+                ><span class="knowledge-rows__title" :title="item.title">{{ item.title }}</span></template
+              >
               <template #leading>
                 <component :is="rowState(item).icon" :size="18" :class="rowState(item).tone" aria-hidden="true" />
               </template>
@@ -395,14 +398,13 @@ onBeforeUnmount(() => {
         @previous="step(-1)"
         @next="step(1)"
         @back="backToList"
-        @reveal="aside?.reveal($event)"
       />
       <UiSkeleton v-else-if="shownId" variant="text" :count="6" />
       <UiEmptyState v-else :icon="PhBookOpen" :title="t('knowledge.chooseARecord')" />
     </template>
 
     <template v-if="shown" #side>
-      <KnowledgeRecordAside ref="aside" :item="shown" />
+      <RecordFacts :facts="knowledgeFacts(shown)" placement="beside" />
     </template>
   </Workbench>
 </template>
@@ -463,9 +465,6 @@ onBeforeUnmount(() => {
 .knowledge-row__state--attention {
   color: var(--attention);
 }
-
-.entries__rows :deep(.ui-box-row__leading) {
-  flex: 0 0 20px;
-  justify-content: center;
-}
 </style>
+
+<style scoped src="./knowledge-rows.css"></style>

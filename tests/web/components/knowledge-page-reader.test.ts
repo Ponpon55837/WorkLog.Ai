@@ -51,6 +51,10 @@ vi.mock("../../../apps/web/src/stores/knowledge-pages", () => ({
       deleteOpenPage: vi.fn(),
     }),
 }));
+// The version list reads more of the store; these tests are about the page itself.
+vi.mock("../../../apps/web/src/components/domain/KnowledgePageHistory.vue", () => ({
+  default: { render: () => null },
+}));
 vi.mock("../../../apps/web/src/stores/sessions", () => ({ useSessionsStore: () => ({}) }));
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: () => undefined }) }));
 

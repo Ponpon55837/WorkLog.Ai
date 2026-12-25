@@ -1,6 +1,7 @@
 import { computed, nextTick, ref, watch, type Ref, type WatchSource } from "vue";
 import { useMediaQuery } from "./useMediaQuery";
 import { useRecordKeys } from "./useRecordKeys";
+import { watchKeyHints } from "./useShellKeys";
 
 /**
  * The record a list-and-reader page shows: the chosen one, or on a wide screen the first of the list. The first one is
@@ -69,6 +70,7 @@ export function useSelectedRecord(options: {
   );
 
   useRecordKeys({ step: (direction) => void step(direction), back: () => void back() });
+  watchKeyHints(() => (options.ids().length > 0 ? ["step", "read", "back"] : []));
 
   return { list, shownId, index, hasPrevious, hasNext, wide, choose, step, back };
 }

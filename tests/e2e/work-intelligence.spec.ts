@@ -33,7 +33,7 @@ const pageRoutes: ReadonlyArray<readonly [string, string | RegExp]> = [
   ["/sessions", tt("common.workHistory")],
   ["/sessions/outstanding", tt("common.workHistory")],
   ["/reports", tt("nav.workReports")],
-  ["/knowledge", tt("common.workKnowledge")],
+  ["/knowledge", tt("nav.knowledge")],
   ["/graph", tt("nav.workGraph")],
   ["/projects", tt("common.project")],
 ];
@@ -41,11 +41,11 @@ const accessibilityRoutes: ReadonlyArray<readonly [string, string | RegExp]> = [
   ...pageRoutes,
   ["/system-status", tt("nav.systemStatus")],
   ["/projects/backup", tt("common.project")],
-  ["/knowledge/pages", tt("common.workKnowledge")],
+  ["/knowledge/pages", tt("nav.knowledge")],
   ["/graph/hotspots", tt("nav.workGraph")],
   ["/graph/timeline", tt("nav.workGraph")],
-  ["/knowledge/candidates", tt("common.workKnowledge")],
-  ["/knowledge/decisions", tt("common.workKnowledge")],
+  ["/knowledge/candidates", tt("nav.knowledge")],
+  ["/knowledge/decisions", tt("nav.knowledge")],
 ];
 
 async function postJson<T>(request: APIRequestContext, endpoint: string, body: unknown): Promise<ApiResult<T>> {
@@ -1727,9 +1727,9 @@ test.describe("Work Intelligence browser regression", () => {
     // Design change: the counts and the checked-through time are beside the page, not on its row.
     await row.getByRole("button").click();
     const reader = page.getByTestId("knowledge-page-reader");
-    const checkedThrough = page.getByTestId("knowledge-page-checked");
+    const checkedThrough = page.locator(".record-facts:visible").getByTestId("knowledge-page-checked");
     await expect(reader).toContainText(ttPattern("knowledge.newSessionsToAssessCount"));
-    await expect(checkedThrough).toContainText(ttPattern("knowledge.checkedThrough"));
+    await expect(checkedThrough).toHaveAttribute("title", ttPattern("knowledge.checkedThroughValue"));
     await expect(checkedThrough).toHaveAttribute("datetime", sourcedThrough);
 
     await filterSelect(page, tt("common.status")).selectOption({ label: tt("common.newDataAvailable") });
@@ -1791,7 +1791,7 @@ test.describe("Work Intelligence browser regression", () => {
     const reports = page.getByTestId("knowledge-record-history");
     await panel
       .getByRole("button", {
-        name: ttPattern("knowledge.confirmedTimesContradictedTimesView", { confirmed: 1, contradicted: 0 }),
+        name: ttPattern("knowledge.trustUncontradicted", { confirmed: 1 }),
       })
       .click();
     const feedback = reports.getByTestId("knowledge-feedback");
@@ -1849,7 +1849,7 @@ test.describe("Work Intelligence browser regression", () => {
     const reports = page.getByTestId("knowledge-record-history");
     await panel
       .getByRole("button", {
-        name: ttPattern("knowledge.confirmedTimesContradictedTimesView", { confirmed: 1, contradicted: 0 }),
+        name: ttPattern("knowledge.trustUncontradicted", { confirmed: 1 }),
       })
       .click();
     const entries = reports.getByTestId("knowledge-feedback").getByRole("listitem");
@@ -2134,7 +2134,7 @@ test.describe("Work Intelligence browser regression", () => {
       .toBeLessThanOrEqual(1);
 
     await page.getByTestId("nav-knowledge").click();
-    await expect(page.getByRole("heading", { name: tt("common.workKnowledge") }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: tt("nav.knowledge") }).first()).toBeVisible();
     await page.getByRole("tab", { name: entriesTab }).click();
     await expect(page.getByRole("tab", { name: entriesTab })).toHaveAttribute("aria-selected", "true");
     const knowledgePageSize = page.getByLabel(tt("knowledge.knowledgePerPage"));
@@ -4135,8 +4135,8 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(knowledge).toContainText(editedBody);
     await knowledge.getByRole("button").click();
     const reader = page.getByTestId("knowledge-reader");
-    await expect(reader).toContainText("#E2E");
-    await expect(reader).toContainText("#reviewer-edited");
+    await expect(reader).toContainText("E2E");
+    await expect(reader).toContainText("reviewer-edited");
     await expect(reader).toContainText("e2e/work-intelligence.spec.ts");
 
     const accepted = withAgentStore((store) => store.listKnowledgeCandidates({ projectRoot, status: "accepted" }));

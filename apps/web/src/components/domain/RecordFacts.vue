@@ -1,0 +1,60 @@
+<script setup lang="ts">
+import type { RecordFact } from "../../utils/record-facts";
+
+/**
+ * The facts of the record being read. A page renders them twice, under the title and in the column beside the record;
+ * only the copy that fits the reader's width is shown.
+ */
+defineProps<{ facts: readonly RecordFact[]; placement: "under" | "beside" }>();
+</script>
+
+<template>
+  <dl :class="['record-facts', `record-facts--${placement}`]">
+    <div v-for="fact in facts" :key="fact.label">
+      <dt>{{ fact.label }}</dt>
+      <dd>
+        <time v-if="fact.datetime" :data-testid="fact.testid" :datetime="fact.datetime" :title="fact.title">{{
+          fact.text
+        }}</time>
+        <template v-else>{{ fact.text }}</template>
+      </dd>
+    </div>
+  </dl>
+</template>
+
+<style scoped>
+.record-facts {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.record-facts--under {
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+}
+
+.record-facts dt {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.record-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The width where Workbench puts the column beside the record. */
+.record-facts--beside {
+  display: none;
+}
+
+@container workbench-reader (min-width: 900px) {
+  .record-facts--under {
+    display: none;
+  }
+
+  .record-facts--beside {
+    display: grid;
+  }
+}
+</style>

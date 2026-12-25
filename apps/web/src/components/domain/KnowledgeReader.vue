@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, useTemplateRef } from "vue";
 import {
   PhArchive,
   PhArrowCounterClockwise,
@@ -21,7 +21,13 @@ import { knowledgeRoute } from "../../utils/knowledge-route";
 import { knowledgeChangeGroups, knowledgeStaleNotes, trustCells } from "../../utils/knowledge-trust";
 import { knowledgeConventionVisual, knowledgeStatusVisual, knowledgeTrustVisual } from "../../utils/status";
 import UiActionMenu from "../ui/UiActionMenu.vue";
+import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiButton from "../ui/UiButton.vue";
+import UiDisclosure from "../ui/UiDisclosure.vue";
+import KnowledgeRecordHistory from "./KnowledgeRecordHistory.vue";
+import RecordFacts from "./RecordFacts.vue";
+import { useSessionBrief } from "../../composables/useSessionBrief";
+import { knowledgeFacts } from "../../utils/record-facts";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import StatusLabel from "./StatusLabel.vue";
@@ -46,8 +52,6 @@ const emit = defineEmits<{
   previous: [];
   next: [];
   back: [];
-  /** Asks for a fold of the column beside the record. */
-  reveal: [section: "feedback" | "history"];
 }>();
 
 const conventionReasonKeys = {
@@ -64,6 +68,10 @@ const conventionActorKeys = {
   agent: "knowledge.conventionByAgent",
   system: "knowledge.conventionBySystem",
 } as const satisfies Record<NonNullable<KnowledgeRecord["conventionWithdrawal"]>["by"], MessageKey>;
+
+const source = useSessionBrief(() => props.item.sessionId ?? "");
+
+const history = useTemplateRef<InstanceType<typeof KnowledgeRecordHistory>>("history");
 
 const stalenessUnchecked = computed(() => Boolean(props.item.stalenessUnchecked && !props.item.possiblyStale));
 const staleNotes = computed(() => knowledgeStaleNotes(props.item));
@@ -114,9 +122,26 @@ const menuItems = computed(() => [
     ? { value: "toggle-status" as const, label: t("common.archive"), icon: PhArchive }
     : { value: "toggle-status" as const, label: t("knowledge.restore"), icon: PhArrowCounterClockwise },
 ]);
+const facts = computed(() => knowledgeFacts(props.item));
+const tags = computed(() => [
+  ...(props.item.conventionConfirmedAt ? [knowledgeConventionVisual.label] : []),
+  ...props.item.tags,
+]);
+const confirmed = computed(() => props.item.evidence?.confirmed ?? 0);
+const contradicted = computed(() => props.item.evidence?.contradicted ?? 0);
+const trustSentence = computed(() => {
+  if (confirmed.value + contradicted.value === 0) return t("knowledge.trustNone");
+  return contradicted.value === 0
+    ? t("knowledge.trustUncontradicted", { confirmed: confirmed.value })
+    : t("knowledge.trustContradicted", { confirmed: confirmed.value, contradicted: contradicted.value });
+});
+const sourceTitle = computed(() => {
+  if (source.session.value) return source.session.value.title;
+  return source.failed.value ? t("knowledge.sourceWorkUnavailable") : t("common.loading");
+});
 
 function onMenu(value: KnowledgeAction | "history"): void {
-  if (value === "history") emit("reveal", "history");
+  if (value === "history") void history.value?.reveal("history");
   else emit("action", value, props.item);
 }
 </script>
@@ -135,7 +160,6 @@ function onMenu(value: KnowledgeAction | "history"): void {
         :icon="PhDotsThreeVertical"
         icon-weight="bold"
         :label="t('knowledge.more')"
-        variant="button"
         align="end"
         :items="menuItems"
         @select="onMenu"
@@ -147,19 +171,29 @@ function onMenu(value: KnowledgeAction | "history"): void {
         @click="emit('previous')"
       />
       <UiIconButton :icon="PhCaretDown" :label="t('knowledge.nextRecord')" :disabled="!hasNext" @click="emit('next')" />
+      <ReaderFullButton />
     </div>
 
     <h2 class="knowledge-reader__title">{{ item.title }}</h2>
-    <div class="knowledge-reader__labels">
-      <StatusLabel v-if="item.conventionConfirmedAt" :status="knowledgeConventionVisual" />
-      <StatusLabel v-if="item.status !== 'active'" :status="knowledgeStatusVisual[item.status]" />
-      <StatusLabel v-if="item.review" :status="knowledgeTrustVisual.needsReview" />
-      <StatusLabel v-if="item.possiblyStale" :status="knowledgeTrustVisual.possiblyStale" />
-      <StatusLabel v-else-if="stalenessUnchecked" :status="knowledgeTrustVisual.stalenessUnchecked" />
-    </div>
-    <UiFlash v-if="item.status === 'archived'">{{ t("knowledge.knowledgeIsArchived") }}</UiFlash>
+    <RecordFacts :facts="facts" placement="under" />
+    <p class="knowledge-reader__body">{{ item.body }}</p>
 
+    <UiFlash v-if="item.status === 'archived'">
+      {{ t("knowledge.knowledgeIsArchived") }}
+      <template #actions
+        ><UiButton size="sm" @click="emit('action', 'toggle-status', item)">{{
+          t("knowledge.restore")
+        }}</UiButton></template
+      >
+    </UiFlash>
+    <div v-else-if="item.status !== 'active'">
+      <StatusLabel :status="knowledgeStatusVisual[item.status]" />
+    </div>
     <div v-if="item.review || item.possiblyStale" class="knowledge-reader__card">
+      <div>
+        <StatusLabel v-if="item.review" :status="knowledgeTrustVisual.needsReview" />
+        <StatusLabel v-if="item.possiblyStale" :status="knowledgeTrustVisual.possiblyStale" />
+      </div>
       <p v-if="item.review" class="knowledge-reader__reason knowledge-reader__reason--danger">
         {{ t("knowledge.aSessionReportedThatThis", { value: formatRelative(item.review.at) }) }}
       </p>
@@ -187,8 +221,11 @@ function onMenu(value: KnowledgeAction | "history"): void {
         <UiButton size="sm" @click="emit('action', 'edit', item)">{{ t("knowledge.updateContent") }}</UiButton>
       </div>
     </div>
-    <p v-if="stalenessUnchecked" class="knowledge-reader__reason" data-testid="knowledge-staleness-unchecked">
-      {{ t("knowledge.stalenessUncheckedReason") }}
+    <p v-if="stalenessUnchecked" class="knowledge-reader__reason">
+      <span data-testid="knowledge-staleness-unchecked">{{ t("knowledge.stalenessUncheckedReason") }}</span>
+      <UiButton variant="link" size="sm" @click="emit('action', 'confirm', item)">{{
+        t("knowledge.stillValid")
+      }}</UiButton>
     </p>
     <p v-if="conventionWithdrawalNote" class="knowledge-reader__reason" data-testid="convention-withdrawn">
       {{ conventionWithdrawalNote }}
@@ -203,38 +240,26 @@ function onMenu(value: KnowledgeAction | "history"): void {
     <p v-if="staleNotes.broadAppliesTo" class="knowledge-reader__note">{{ staleNotes.broadAppliesTo }}</p>
     <p v-if="staleNotes.broadChanges" class="knowledge-reader__note">{{ staleNotes.broadChanges }}</p>
 
-    <p class="knowledge-reader__body">{{ item.body }}</p>
-
-    <template v-if="item.evidence">
-      <h3>{{ t("knowledge.trust") }}</h3>
-      <span v-if="trustBar.length > 0" class="knowledge-reader__trust-bar" aria-hidden="true"
-        ><i v-for="(cell, index) in trustBar" :key="index" :class="`knowledge-reader__cell--${cell}`"></i
-      ></span>
-      <p>
-        <UiButton
-          variant="link"
-          :aria-label="
-            t('knowledge.confirmedTimesContradictedTimesView', {
-              confirmed: item.evidence.confirmed,
-              contradicted: item.evidence.contradicted,
-            })
-          "
-          @click="emit('reveal', 'feedback')"
-          >{{
-            t("knowledge.confirmedContradicted", {
-              confirmed: item.evidence.confirmed,
-              contradicted: item.evidence.contradicted,
-            })
-          }}</UiButton
-        >
-        <template v-if="item.lastConfirmedAt">
-          ·
-          <time :datetime="item.lastConfirmedAt" :title="formatDate(item.lastConfirmedAt)">{{
-            t("knowledge.confirmedValidAt", { value: formatRelative(item.lastConfirmedAt) })
-          }}</time>
-        </template>
-      </p>
-    </template>
+    <h3>{{ t("knowledge.trust") }}</h3>
+    <span v-if="trustBar.length > 0" class="knowledge-reader__trust-bar" aria-hidden="true"
+      ><i v-for="(cell, index) in trustBar" :key="index" :class="`knowledge-reader__cell--${cell}`"></i
+    ></span>
+    <p>
+      <UiButton
+        v-if="confirmed + contradicted > 0"
+        variant="link"
+        class="knowledge-reader__wrap"
+        @click="history?.reveal('feedback')"
+        >{{ trustSentence }}</UiButton
+      >
+      <span v-else class="knowledge-reader__muted">{{ trustSentence }}</span>
+      <template v-if="item.lastConfirmedAt">
+        ·
+        <time :datetime="item.lastConfirmedAt" :title="formatDate(item.lastConfirmedAt)">{{
+          t("knowledge.confirmedValidAt", { value: formatRelative(item.lastConfirmedAt) })
+        }}</time>
+      </template>
+    </p>
 
     <template v-if="item.appliesTo.length > 0">
       <h3>{{ t("knowledge.appliesToPaths") }}</h3>
@@ -244,33 +269,37 @@ function onMenu(value: KnowledgeAction | "history"): void {
         }}</code>
       </p>
     </template>
-    <template v-if="item.references.length > 0">
-      <h3>{{ t("knowledge.references") }}</h3>
-      <p class="knowledge-reader__codes">
-        <code v-for="reference in item.references" :key="reference">{{ reference }}</code>
-      </p>
-    </template>
     <template v-if="item.sessionId || item.supersedesId">
       <h3>{{ t("knowledge.origin") }}</h3>
       <p class="knowledge-reader__origin">
         <UiButton
           v-if="item.sessionId"
           variant="link"
-          :icon="PhArrowSquareOut"
+          class="knowledge-reader__wrap"
+          data-testid="knowledge-source"
+          :icon="PhClockCounterClockwise"
           @click="emit('action', 'source', item)"
-          >{{ t("knowledge.viewSourceSession") }}</UiButton
+          >{{ sourceTitle }}</UiButton
         >
         <RouterLink v-if="item.supersedesId" :to="knowledgeRoute(item.projectId, item.supersedesId)">{{
           t("knowledge.viewSupersededKnowledge")
         }}</RouterLink>
       </p>
     </template>
-    <template v-if="item.tags.length > 0">
-      <h3>{{ t("knowledge.tags") }}</h3>
+    <h3>{{ t("knowledge.tags") }}</h3>
+    <p>{{ tags.length > 0 ? tags.join(t("common.listSeparator")) : t("knowledge.noTags") }}</p>
+
+    <UiDisclosure
+      v-if="item.references.length > 0"
+      class="knowledge-reader__fold"
+      :title="t('knowledge.references')"
+      :count="item.references.length"
+    >
       <p class="knowledge-reader__codes">
-        <span v-for="tag in item.tags" :key="tag">#{{ tag }}</span>
+        <code v-for="reference in item.references" :key="reference">{{ reference }}</code>
       </p>
-    </template>
+    </UiDisclosure>
+    <KnowledgeRecordHistory ref="history" :key="item.id" :knowledge-id="item.id" />
   </article>
 </template>
 
@@ -295,7 +324,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
 }
 
 .knowledge-reader__position {
-  margin-inline-end: auto;
+  margin-inline-start: auto;
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
@@ -307,11 +336,6 @@ function onMenu(value: KnowledgeAction | "history"): void {
   overflow-wrap: anywhere;
 }
 
-.knowledge-reader__labels:empty {
-  display: none;
-}
-
-.knowledge-reader__labels,
 .knowledge-reader__card-actions,
 .knowledge-reader__origin,
 .knowledge-reader__codes {
@@ -340,6 +364,27 @@ function onMenu(value: KnowledgeAction | "history"): void {
   margin-top: var(--space-4);
   font-size: var(--text-lg);
   font-weight: 600;
+}
+
+/* A long sentence or Session title wraps inside its button. */
+.knowledge-reader__wrap {
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+}
+
+.knowledge-reader__muted {
+  color: var(--fg-muted);
+}
+
+.knowledge-reader__fold {
+  border: 0;
+}
+
+.knowledge-reader__fold :deep(summary) {
+  padding-inline: 0;
+  border-bottom: 0;
+  background: none;
 }
 
 .knowledge-reader__reason {
