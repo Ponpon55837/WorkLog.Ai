@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { Wrench } from "lucide-vue-next";
+import { PhWrench } from "@phosphor-icons/vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
@@ -140,7 +140,7 @@ function ratioBar(ratio: number, label: string): { value: number; tone: "accent"
 
     <UiBox data-testid="usage-operations">
       <template #header
-        ><UiBoxTitle :icon="Wrench" :title="t('usage.operations')" :count="operationRows.length"
+        ><UiBoxTitle :icon="PhWrench" :title="t('usage.operations')" :count="operationRows.length"
       /></template>
       <p v-if="operationRows.length === 0" class="usage-breakdowns__hint">{{ t("usage.operationsEmpty") }}</p>
       <table v-else class="usage-breakdowns__table">

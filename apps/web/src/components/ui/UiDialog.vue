@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, toRef } from "vue";
-import { X } from "lucide-vue-next";
+import { PhX } from "@phosphor-icons/vue";
 import { useBackdropClose } from "../../composables/useBackdropClose";
 import { useFocusTrap } from "../../composables/useFocusTrap";
 import { t } from "../../i18n";
@@ -61,7 +61,7 @@ function requestClose(): void {
               :disabled="busy"
               @click="requestClose"
             >
-              <X :size="16" :stroke-width="1.75" aria-hidden="true" />
+              <PhX :size="18" aria-hidden="true" />
             </button>
           </div>
           <div class="ui-dialog__body"><slot /></div>

@@ -164,8 +164,8 @@ kbd {
   border: 0;
 }
 
-/* Lucide icons render as inline SVG; keep them aligned and sized by default. */
-.lucide {
+/* The 256 viewBox is what tells an icon apart from a diagram, which must stay free to shrink. */
+svg[viewBox="0 0 256 256"] {
   flex: 0 0 auto;
 }
 

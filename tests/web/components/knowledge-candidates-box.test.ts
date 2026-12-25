@@ -141,7 +141,8 @@ describe("KnowledgeCandidatesBox backlog", () => {
     expect(html).toContain("Orchard");
     expect(html).toContain(t("knowledge.candidateBacklogCount", { n: 12 }));
     expect(html).toContain(t("knowledge.candidateBacklogCount", { n: 1 }));
-    expect(html).not.toContain("40");
+    // Icon path data is all digits, so the uncovered count is looked for outside the drawings.
+    expect(html.replace(/<svg[\s\S]*?<\/svg>/g, "")).not.toContain("40");
     expect(html).toContain(t("knowledge.organizeProjectLabel", { project: "Harbor" }));
   });
 

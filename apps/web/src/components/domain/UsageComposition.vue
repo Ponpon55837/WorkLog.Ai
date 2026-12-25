@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { Layers } from "lucide-vue-next";
+import { PhStack } from "@phosphor-icons/vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiMeter from "../ui/UiMeter.vue";
@@ -63,7 +63,7 @@ const cacheMultiple = computed(() =>
 
 <template>
   <UiBox padded data-testid="usage-composition">
-    <template #header><UiBoxTitle :icon="Layers" :title="t('usage.compositionTitle')" /></template>
+    <template #header><UiBoxTitle :icon="PhStack" :title="t('usage.compositionTitle')" /></template>
     <template v-for="(row, index) in rows" :key="row.id">
       <p v-if="index === 1 && cacheMultiple" class="usage-composition__multiple">{{ cacheMultiple }}</p>
       <section class="usage-composition__row">

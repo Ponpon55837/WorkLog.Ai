@@ -3,16 +3,16 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { RouterLink, useRoute } from "vue-router";
 import {
-  Archive,
-  FileInput,
-  FolderGit2,
-  GitBranch,
-  GitCommitHorizontal,
-  History,
-  Plus,
-  ScanSearch,
-  Trash2,
-} from "lucide-vue-next";
+  PhArchive,
+  PhDownloadSimple,
+  PhFolder,
+  PhGitBranch,
+  PhGitCommit,
+  PhClockCounterClockwise,
+  PhPlus,
+  PhScan,
+  PhTrash,
+} from "@phosphor-icons/vue";
 import type { ProjectRecord, ProjectStatus } from "@work-intelligence/core";
 import PageHeader from "../components/layout/PageHeader.vue";
 import PageToolbar from "../components/layout/PageToolbar.vue";
@@ -95,16 +95,16 @@ const hasMissingFolder = computed(() => projects.value.some((project) => project
 const metadataBackfillActive = computed(() => tab.value === "backfill");
 
 const tabs = computed(() => [
-  { value: "registry" as const, label: t("projects.projectList"), icon: FolderGit2, count: projects.value.length },
-  { value: "backfill" as const, label: t("projects.metadataBackfill"), icon: ScanSearch },
+  { value: "registry" as const, label: t("projects.projectList"), icon: PhFolder, count: projects.value.length },
+  { value: "backfill" as const, label: t("projects.metadataBackfill"), icon: PhScan },
   {
     value: "import" as const,
     label: t("projects.handoffImport"),
-    icon: FileInput,
+    icon: PhDownloadSimple,
     count: trackedProjects.value.length,
   },
-  { value: "backup" as const, label: t("projects.dataBackup"), icon: Archive },
-  { value: "deletion-audit" as const, label: t("projects.deletionHistory"), icon: History },
+  { value: "backup" as const, label: t("projects.dataBackup"), icon: PhArchive },
+  { value: "deletion-audit" as const, label: t("projects.deletionHistory"), icon: PhClockCounterClockwise },
 ]);
 /** Read from the list by id, so the dialog shows what a save just changed. */
 const gitSourceTarget = computed(() => projects.value.find((item) => item.id === gitSourceTargetId.value) ?? null);
@@ -180,7 +180,7 @@ onBeforeUnmount(() => {
 <template>
   <PageHeader :description="t('projects.youDecideWhichProjectsAre')">
     <template #actions>
-      <UiButton variant="primary" :icon="Plus" @click="addOpen = true">{{ t("common.addProject") }}</UiButton>
+      <UiButton variant="primary" :icon="PhPlus" @click="addOpen = true">{{ t("common.addProject") }}</UiButton>
     </template>
   </PageHeader>
 
@@ -234,18 +234,18 @@ onBeforeUnmount(() => {
     </UiFlash>
     <UiBox sticky-header>
       <template #header>
-        <UiBoxTitle :icon="FolderGit2" :title="t('common.allProjects')" :count="projects.length" />
+        <UiBoxTitle :icon="PhFolder" :title="t('common.allProjects')" :count="projects.length" />
         <span class="projects__tracked">{{ t("projects.tracked", { length: trackedProjects.length }) }}</span>
       </template>
       <p v-if="hasMissingFolder" class="projects__folder-note">{{ t("projects.folderNotOnThisComputerHint") }}</p>
       <UiEmptyState
         v-if="projectsLoaded && projects.length === 0"
-        :icon="FolderGit2"
+        :icon="PhFolder"
         :title="t('projects.noProjectsYet')"
         :description="t('projects.addYourFirstWorkspaceTo')"
       >
         <template #action
-          ><UiButton variant="primary" :icon="Plus" @click="addOpen = true">{{
+          ><UiButton variant="primary" :icon="PhPlus" @click="addOpen = true">{{
             t("common.addProject")
           }}</UiButton></template
         >
@@ -265,7 +265,7 @@ onBeforeUnmount(() => {
         <template #default="{ item: project }">
           <UiBoxRow :title="project.name" wrap-trailing data-testid="project-row">
             <template #leading
-              ><component :is="trackingStatus[project.status].icon" :size="16" :stroke-width="1.75" aria-hidden="true"
+              ><component :is="trackingStatus[project.status].icon" :size="18" aria-hidden="true"
             /></template>
             <template #labels><StatusLabel :status="trackingStatus[project.status]" :show-icon="false" /></template>
             <template #meta
@@ -325,14 +325,14 @@ onBeforeUnmount(() => {
               <UiButton
                 v-if="project.folderStatus === 'missing'"
                 size="sm"
-                :icon="FolderGit2"
+                :icon="PhFolder"
                 :label="t('projects.relocate', { name: project.name })"
                 @click="updateProjectLocation(project)"
                 >{{ t("projects.relocateAction") }}</UiButton
               >
               <UiButton
                 size="sm"
-                :icon="GitBranch"
+                :icon="PhGitBranch"
                 icon-only
                 :label="t('projects.setGitSourceLabel', { name: project.name })"
                 :data-git-source="project.id"
@@ -340,7 +340,7 @@ onBeforeUnmount(() => {
               />
               <UiButton
                 size="sm"
-                :icon="GitCommitHorizontal"
+                :icon="PhGitCommit"
                 icon-only
                 :label="t('projects.setRepositoryUrlLabel', { name: project.name })"
                 @click="repositoryTarget = project"
@@ -348,7 +348,7 @@ onBeforeUnmount(() => {
               <UiButton
                 variant="danger"
                 size="sm"
-                :icon="Trash2"
+                :icon="PhTrash"
                 icon-only
                 :label="t('projects.permanentlyDelete', { name: project.name })"
                 :disabled="deletingProjectId === project.id"
@@ -401,7 +401,7 @@ onBeforeUnmount(() => {
       <UiEmptyState
         v-if="projectsLoaded && trackedProjects.length === 0"
         compact
-        :icon="FileInput"
+        :icon="PhDownloadSimple"
         :title="t('projects.noTrackedProjects')"
         :description="t('projects.onlyTrackedProjectsCanPreview')"
       >
@@ -422,14 +422,14 @@ onBeforeUnmount(() => {
       >
         <template #default="{ item: project }">
           <UiBoxRow :title="project.name">
-            <template #leading><FolderGit2 :size="16" :stroke-width="1.75" aria-hidden="true" /></template>
+            <template #leading><PhFolder :size="18" aria-hidden="true" /></template>
             <template #meta
               ><code>{{ project.rootPath }}</code></template
             >
             <template #trailing>
               <UiButton
                 size="sm"
-                :icon="FileInput"
+                :icon="PhDownloadSimple"
                 :loading="handoffImportLoading && handoffImportProjectId === project.id"
                 @click="previewHandoffs(project)"
                 >{{ t("projects.previewHandoffs") }}</UiButton

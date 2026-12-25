@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { storeToRefs } from "pinia";
-import { Check, ExternalLink, Info, Pencil, Sparkles, X } from "lucide-vue-next";
+import { PhCheck, PhArrowSquareOut, PhInfo, PhPencilSimple, PhX, PhLightbulb } from "@phosphor-icons/vue";
 import type { KnowledgeCandidate, KnowledgeCandidateOverlap, ProjectRecord } from "@work-intelligence/core";
 import type { SelectOption } from "../ui/types";
 import { useActiveRequestWatch } from "../../composables/useActiveRequestWatch";
@@ -178,7 +178,7 @@ function onRequest(projectId: string): void {
   <UiBox class="knowledge-candidates" data-testid="knowledge-candidates">
     <template #header>
       <UiBoxTitle
-        :icon="Sparkles"
+        :icon="PhLightbulb"
         :title="
           shownLoaded
             ? t(isAgentView ? 'knowledge.agentProcessedCandidates' : 'knowledge.knowledgeCandidates', {
@@ -283,12 +283,7 @@ function onRequest(projectId: string): void {
       <template #default="{ item: candidate }">
         <UiBoxRow tag="article" wrap-trailing data-testid="knowledge-candidate">
           <template #leading>
-            <component
-              :is="knowledgeKindVisual[candidate.kind].icon"
-              :size="16"
-              :stroke-width="1.75"
-              aria-hidden="true"
-            />
+            <component :is="knowledgeKindVisual[candidate.kind].icon" :size="18" aria-hidden="true" />
           </template>
           <template #title>{{ candidate.title }}</template>
           <template #labels>
@@ -318,7 +313,7 @@ function onRequest(projectId: string): void {
             data-testid="knowledge-candidate-overlaps"
           >
             <p class="knowledge-candidates__overlaps-note">
-              <Info :size="16" :stroke-width="1.75" aria-hidden="true" />
+              <PhInfo :size="18" aria-hidden="true" />
               <span>{{ t("knowledge.overlapAdvisory") }}</span>
             </p>
             <ul class="knowledge-candidates__overlaps-list" :aria-label="t('knowledge.overlapList')">
@@ -343,7 +338,7 @@ function onRequest(projectId: string): void {
               v-if="candidate.sessionId"
               size="sm"
               variant="invisible"
-              :icon="ExternalLink"
+              :icon="PhArrowSquareOut"
               @click="openSessionDetail(candidate.sessionId)"
               >{{ candidate.sessionTitle ?? t("common.sourceSession") }}</UiButton
             >
@@ -354,13 +349,13 @@ function onRequest(projectId: string): void {
           </div>
           <template v-if="!isAgentView" #trailing>
             <div class="knowledge-candidates__actions">
-              <UiButton size="sm" variant="primary" :icon="Check" @click="acceptCandidate(candidate, projectRoot)">{{
+              <UiButton size="sm" variant="primary" :icon="PhCheck" @click="acceptCandidate(candidate, projectRoot)">{{
                 t("knowledge.accept")
               }}</UiButton>
-              <UiButton size="sm" :icon="Pencil" @click="openCandidateEditor(candidate)">{{
+              <UiButton size="sm" :icon="PhPencilSimple" @click="openCandidateEditor(candidate)">{{
                 t("knowledge.editAndAccept")
               }}</UiButton>
-              <UiButton size="sm" :icon="X" @click="rejectCandidate(candidate, projectRoot)">{{
+              <UiButton size="sm" :icon="PhX" @click="rejectCandidate(candidate, projectRoot)">{{
                 t("knowledge.reject")
               }}</UiButton>
             </div>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { storeToRefs } from "pinia";
-import { Download } from "lucide-vue-next";
+import { PhDownloadSimple } from "@phosphor-icons/vue";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
 import { t } from "../../i18n";
@@ -81,7 +81,7 @@ async function download(): Promise<void> {
 <template>
   <UiButton
     size="sm"
-    :icon="Download"
+    :icon="PhDownloadSimple"
     :loading="loading"
     :disabled="Boolean(disabledReason)"
     :disabled-reason="disabledReason"

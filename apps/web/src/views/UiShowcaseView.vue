@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import {
-  CircleCheck,
-  CircleDashed,
-  CircleX,
-  Download,
-  FolderGit2,
-  Inbox,
-  ListChecks,
-  Plus,
-  RefreshCw,
-  Search,
-  ShieldCheck,
-} from "lucide-vue-next";
+  PhCheckCircle,
+  PhCircleDashed,
+  PhXCircle,
+  PhDownloadSimple,
+  PhFolder,
+  PhTray,
+  PhListChecks,
+  PhPlus,
+  PhArrowsClockwise,
+  PhMagnifyingGlass,
+  PhShieldCheck,
+} from "@phosphor-icons/vue";
 import PageHeader from "../components/layout/PageHeader.vue";
 import UiActionMenu from "../components/ui/UiActionMenu.vue";
 import UiBox from "../components/ui/UiBox.vue";
@@ -90,8 +90,8 @@ async function tryConfirm(): Promise<void> {
 <template>
   <PageHeader :title="t('common.uiComponentShowcase')" :description="t('showcase.forDevelopmentCheckEveryUi')">
     <template #actions>
-      <UiButton :icon="Download">Default</UiButton>
-      <UiButton variant="primary" :icon="Plus">Primary</UiButton>
+      <UiButton :icon="PhDownloadSimple">Default</UiButton>
+      <UiButton variant="primary" :icon="PhPlus">Primary</UiButton>
     </template>
   </PageHeader>
 
@@ -106,9 +106,9 @@ async function tryConfirm(): Promise<void> {
         <UiButton variant="link">Link</UiButton>
         <UiButton loading>Loading</UiButton>
         <UiButton disabled>Disabled</UiButton>
-        <UiButton size="sm" :icon="RefreshCw">Small</UiButton>
-        <UiIconButton :icon="Search" :label="t('showcase.search')" />
-        <UiIconButton :icon="RefreshCw" :label="t('common.refresh')" variant="default" />
+        <UiButton size="sm" :icon="PhArrowsClockwise">Small</UiButton>
+        <UiIconButton :icon="PhMagnifyingGlass" :label="t('showcase.search')" />
+        <UiIconButton :icon="PhArrowsClockwise" :label="t('common.refresh')" variant="default" />
       </div>
     </UiBox>
 
@@ -117,9 +117,9 @@ async function tryConfirm(): Promise<void> {
       <div class="showcase__row">
         <UiLabel>Neutral</UiLabel>
         <UiLabel tone="accent">Accent</UiLabel>
-        <UiLabel tone="success" :icon="CircleCheck">{{ t("common.passed") }}</UiLabel>
-        <UiLabel tone="danger" :icon="CircleX">{{ t("common.failed") }}</UiLabel>
-        <UiLabel tone="attention" :icon="CircleDashed">{{ t("common.notReported") }}</UiLabel>
+        <UiLabel tone="success" :icon="PhCheckCircle">{{ t("common.passed") }}</UiLabel>
+        <UiLabel tone="danger" :icon="PhXCircle">{{ t("common.failed") }}</UiLabel>
+        <UiLabel tone="attention" :icon="PhCircleDashed">{{ t("common.notReported") }}</UiLabel>
         <UiLabel tone="done">{{ t("common.completedStatus") }}</UiLabel>
         <UiCounter :count="128" />
         <UiCounter :count="3" tone="attention" />
@@ -140,7 +140,7 @@ async function tryConfirm(): Promise<void> {
       <template #header><UiBoxTitle :title="t('showcase.input')" /></template>
       <div class="showcase__grid">
         <UiField :label="t('showcase.textLabel')" :hint="t('showcase.description')"
-          ><UiTextInput v-model="text" :icon="Search" :placeholder="t('showcase.searchPlaceholder')"
+          ><UiTextInput v-model="text" :icon="PhMagnifyingGlass" :placeholder="t('showcase.searchPlaceholder')"
         /></UiField>
         <UiField :label="t('showcase.menu')"
           ><UiSelect
@@ -170,14 +170,14 @@ async function tryConfirm(): Promise<void> {
           default-value="all"
           :items="[
             { value: 'all', label: t('showcase.all') },
-            { value: 'passed', label: t('common.passed'), icon: CircleCheck, tone: 'success' },
-            { value: 'failed', label: t('common.failed'), icon: CircleX, tone: 'danger' },
+            { value: 'passed', label: t('common.passed'), icon: PhCheckCircle, tone: 'success' },
+            { value: 'failed', label: t('common.failed'), icon: PhXCircle, tone: 'danger' },
           ]"
         />
         <UiActionMenu
           :label="t('common.export')"
           variant="button"
-          :icon="Download"
+          :icon="PhDownloadSimple"
           :items="[
             { value: 'md', label: 'Markdown' },
             { value: 'json', label: 'JSON' },
@@ -193,20 +193,20 @@ async function tryConfirm(): Promise<void> {
       :label="t('showcase.demoTabs')"
       id-prefix="showcase"
       :items="[
-        { value: 'overview', label: t('common.overview'), icon: Inbox },
-        { value: 'list', label: t('common.list'), icon: ListChecks, count: 24 },
+        { value: 'overview', label: t('common.overview'), icon: PhTray },
+        { value: 'list', label: t('common.list'), icon: PhListChecks, count: 24 },
       ]"
     />
 
     <UiStatGrid>
-      <UiStatCard :label="t('common.trackedProjects')" :icon="FolderGit2" :value="3" foot="explicit opt-in" />
+      <UiStatCard :label="t('common.trackedProjects')" :icon="PhFolder" :value="3" foot="explicit opt-in" />
       <UiStatCard
         :label="t('common.completedSessions')"
         :value="24"
         :delta="{ direction: 'up', text: '4' }"
         :foot="t('common.notTheSameAsGit')"
       />
-      <UiStatCard label="Verification" :icon="ShieldCheck" :value="21" :suffix="t('showcase.passedOf24')">
+      <UiStatCard label="Verification" :icon="PhShieldCheck" :value="21" :suffix="t('showcase.passedOf24')">
         <UiMeter
           :label="t('showcase.verificationBreakdown')"
           :segments="[
@@ -217,7 +217,7 @@ async function tryConfirm(): Promise<void> {
           ]"
         />
       </UiStatCard>
-      <UiStatCard :label="t('common.pending')" :icon="Inbox" :value="3" value-tone="attention" />
+      <UiStatCard :label="t('common.pending')" :icon="PhTray" :value="3" value-tone="attention" />
     </UiStatGrid>
 
     <UiStatGrid :columns="2">
@@ -267,7 +267,7 @@ async function tryConfirm(): Promise<void> {
 
     <UiBox>
       <template #header>
-        <UiBoxTitle title="128 Sessions" :icon="ListChecks" />
+        <UiBoxTitle title="128 Sessions" :icon="PhListChecks" />
         <UiActionMenu
           v-model="menu"
           :label="t('common.verification')"
@@ -286,7 +286,7 @@ async function tryConfirm(): Promise<void> {
         :meta="t('showcase.worklogAi12MinutesAgo')"
         @select="panelOpen = true"
       >
-        <template #leading><CircleCheck :size="16" class="c-success" /></template>
+        <template #leading><PhCheckCircle :size="18" class="c-success" /></template>
         <template #trailing
           ><UiLabel tone="success">{{ t("common.passed") }}</UiLabel></template
         >
@@ -300,7 +300,7 @@ async function tryConfirm(): Promise<void> {
     <UiBox><UiSkeleton /></UiBox>
     <UiBox
       ><UiEmptyState
-        :icon="Inbox"
+        :icon="PhTray"
         :title="t('common.allCaughtUp')"
         :description="t('showcase.nothingNeedsAttentionRightNow')"
         ><template #action

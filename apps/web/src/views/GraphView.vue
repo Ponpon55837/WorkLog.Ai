@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import { CalendarRange, Flame, FolderGit2, Search, SearchX, Share2, SlidersHorizontal } from "lucide-vue-next";
+import {
+  PhCalendarBlank,
+  PhFire,
+  PhFolder,
+  PhMagnifyingGlass,
+  PhTreeStructure,
+  PhSlidersHorizontal,
+} from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import type { GraphNode } from "@work-intelligence/core";
 import PageHeader from "../components/layout/PageHeader.vue";
@@ -81,9 +88,9 @@ const tab = computed<GraphTab>({
     void router.replace({ name: "graph", params: { tab: value === "graph" ? undefined : value }, query: route.query }),
 });
 const tabItems = [
-  { value: "graph" as const, label: t("graph.graph"), icon: Share2 },
-  { value: "timeline" as const, label: t("graph.timeline"), icon: CalendarRange },
-  { value: "hotspots" as const, label: t("common.hotspots"), icon: Flame },
+  { value: "graph" as const, label: t("graph.graph"), icon: PhTreeStructure },
+  { value: "timeline" as const, label: t("graph.timeline"), icon: PhCalendarBlank },
+  { value: "hotspots" as const, label: t("common.hotspots"), icon: PhFire },
 ];
 const kindOptions: { value: GraphNodeFilter; label: string }[] = [
   { value: "all", label: t("graph.allKinds") },
@@ -211,7 +218,7 @@ onBeforeUnmount(() => {
           <UiTextInput
             v-model="graphSearch"
             type="search"
-            :icon="Search"
+            :icon="PhMagnifyingGlass"
             size="sm"
             :placeholder="t('graph.searchNodeNames')"
             :label="t('graph.searchGraphNodes')"
@@ -220,7 +227,7 @@ onBeforeUnmount(() => {
           />
           <ProjectFilterMenu
             :model-value="graphProjectId"
-            :icon="FolderGit2"
+            :icon="PhFolder"
             variant="button"
             size="sm"
             :header="t('graph.chooseGraphProjectScope')"
@@ -235,7 +242,7 @@ onBeforeUnmount(() => {
           />
           <UiButton
             size="sm"
-            :icon="SlidersHorizontal"
+            :icon="PhSlidersHorizontal"
             :aria-expanded="settingsOpen"
             :aria-controls="settingsOpen ? 'graph-display-settings' : undefined"
             data-testid="graph-display-settings-toggle"
@@ -304,13 +311,13 @@ onBeforeUnmount(() => {
       />
       <UiEmptyState
         v-else-if="graph ? graph.nodes.length === 0 : !graphError"
-        :icon="Share2"
+        :icon="PhTreeStructure"
         :title="t('graph.nothingToVisualizeYet')"
         :description="t('graph.workRelationshipsAppearHereOnce')"
       />
       <UiEmptyState
         v-else-if="graphSearch.trim() && graphVisual.nodes.length === 0"
-        :icon="SearchX"
+        :icon="PhMagnifyingGlass"
         :title="t('graph.noMatchingNodes')"
         :description="t('graph.searchOnlyMatchesNodesAlready')"
       >

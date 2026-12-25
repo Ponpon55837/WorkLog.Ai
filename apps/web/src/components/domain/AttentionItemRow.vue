@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { ArrowRight, Check, MoreHorizontal, X } from "lucide-vue-next";
+import { PhArrowRight, PhCheck, PhDotsThreeVertical, PhX } from "@phosphor-icons/vue";
 import type { AttentionItem, UpdateAttentionPreference } from "@work-intelligence/core";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
@@ -80,13 +80,13 @@ const to = computed(() => attentionRoute(props.item));
       <template v-if="canReview">
         <UiButton
           size="sm"
-          :icon="Check"
+          :icon="PhCheck"
           :loading="reviewing"
           :disabled="reviewing"
           @click="emit('review', 'confirmed')"
           >{{ t("common.confirm") }}</UiButton
         >
-        <UiButton size="sm" :icon="X" :disabled="reviewing" @click="emit('review', 'rejected')">{{
+        <UiButton size="sm" :icon="PhX" :disabled="reviewing" @click="emit('review', 'rejected')">{{
           t("knowledge.reject")
         }}</UiButton>
       </template>
@@ -101,11 +101,11 @@ const to = computed(() => attentionRoute(props.item));
         v-else-if="item.preference"
         :label="t('attention.preferenceActions')"
         :items="preferenceActions"
-        :icon="MoreHorizontal"
+        :icon="PhDotsThreeVertical"
         size="sm"
         @select="emit('preference', $event)"
       />
-      <UiButton size="sm" :to="to" :trailing-icon="ArrowRight">{{ t("attention.openSource") }}</UiButton>
+      <UiButton size="sm" :to="to" :trailing-icon="PhArrowRight">{{ t("attention.openSource") }}</UiButton>
     </template>
   </UiBoxRow>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Undo2 } from "lucide-vue-next";
+import { PhArrowCounterClockwise } from "@phosphor-icons/vue";
 import type { AgentVerdictKind } from "../../utils/status";
 import StatusLabel from "./StatusLabel.vue";
 import UiButton from "../ui/UiButton.vue";
@@ -20,9 +20,13 @@ const emit = defineEmits<{ overturn: [] }>();
       <time v-if="reviewedAt" class="agent-review-verdict__time" :title="formatDate(reviewedAt)">{{
         formatRelative(reviewedAt)
       }}</time>
-      <UiButton class="agent-review-verdict__overturn" size="sm" :icon="Undo2" @click="emit('overturn')">{{
-        t("knowledge.overturn")
-      }}</UiButton>
+      <UiButton
+        class="agent-review-verdict__overturn"
+        size="sm"
+        :icon="PhArrowCounterClockwise"
+        @click="emit('overturn')"
+        >{{ t("knowledge.overturn") }}</UiButton
+      >
     </div>
     <p v-if="reason" class="agent-review-verdict__reason">{{ reason }}</p>
   </div>

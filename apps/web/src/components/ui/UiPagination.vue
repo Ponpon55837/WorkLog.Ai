@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { ChevronLeft, ChevronRight } from "lucide-vue-next";
+import { PhCaretLeft, PhCaretRight } from "@phosphor-icons/vue";
 import type { PageInfo } from "@work-intelligence/core";
 import { listPageSizeOptions, type ListPageSize } from "../../utils/labels";
 import UiButton from "./UiButton.vue";
@@ -41,13 +41,13 @@ function goTo(page: number): void {
       <UiSelect v-model="pageSize" :options="sizeOptions" :label="sizeLabel" size="sm" />
     </span>
     <span v-if="pageInfo.totalPages > 1" class="ui-pagination__pages">
-      <UiButton size="sm" :icon="ChevronLeft" :disabled="!pageInfo.hasPrevious" @click="goTo(pageInfo.page - 1)">{{
+      <UiButton size="sm" :icon="PhCaretLeft" :disabled="!pageInfo.hasPrevious" @click="goTo(pageInfo.page - 1)">{{
         t("ui.previousPage")
       }}</UiButton>
       <span>{{ t("ui.page", { page: pageInfo.page, totalPages: pageInfo.totalPages }) }}</span>
       <UiButton
         size="sm"
-        :trailing-icon="ChevronRight"
+        :trailing-icon="PhCaretRight"
         :disabled="!pageInfo.hasNext"
         @click="goTo(pageInfo.page + 1)"
         >{{ t("ui.nextPage") }}</UiButton

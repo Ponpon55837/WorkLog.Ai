@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { storeToRefs } from "pinia";
-import { BookMarked, Eye, FilePlus2, Sparkles } from "lucide-vue-next";
+import { PhArticle, PhEye, PhFilePlus, PhSparkle } from "@phosphor-icons/vue";
 import { KNOWLEDGE_PAGE_DEFAULTS, type KnowledgePageRecord, type ProjectRecord } from "@work-intelligence/core";
 import type { FilterChip } from "../ui/types";
 import { useProjectChip } from "../../composables/useProjectChip";
@@ -184,7 +184,7 @@ async function requestUpdate(row: PageRow): Promise<void> {
 <template>
   <UiBox class="knowledge-pages" sticky-header data-testid="knowledge-pages">
     <template #header>
-      <UiBoxTitle :icon="BookMarked" :title="t('knowledge.knowledgePages', { length: pages.length })" />
+      <UiBoxTitle :icon="PhArticle" :title="t('knowledge.knowledgePages', { length: pages.length })" />
       <div class="knowledge-pages__tools">
         <ProjectFilterMenu v-model="projectId" :header="t('common.filterProject')" align="end" />
         <UiActionMenu
@@ -197,7 +197,7 @@ async function requestUpdate(row: PageRow): Promise<void> {
         />
         <UiButton
           size="sm"
-          :icon="FilePlus2"
+          :icon="PhFilePlus"
           :disabled="projects.length === 0"
           :disabled-reason="t('projects.noTrackedProjects')"
           @click="requestDialogOpen = true"
@@ -219,13 +219,13 @@ async function requestUpdate(row: PageRow): Promise<void> {
     <UiSkeleton v-if="pagesLoading && rows.length === 0" :count="3" :label="t('knowledge.loadingKnowledgePages')" />
     <UiEmptyState
       v-else-if="rows.length === 0"
-      :icon="BookMarked"
+      :icon="PhArticle"
       :title="t('knowledge.noKnowledgePagesYet')"
       :description="t('knowledge.chooseAProjectToHave')"
     />
     <UiEmptyState
       v-else-if="filteredRows.length === 0"
-      :icon="BookMarked"
+      :icon="PhArticle"
       :title="t('knowledge.noKnowledgePagesWithThis')"
       :description="t('knowledge.changeTheStatusFilterTo')"
     />
@@ -245,7 +245,7 @@ async function requestUpdate(row: PageRow): Promise<void> {
           row.group.title
         }}</UiGroupLabel>
         <UiBoxRow tag="article" :clickable="isOpenable(row)" data-testid="knowledge-page-row" @select="openPage(row)">
-          <template #leading><BookMarked :size="16" :stroke-width="1.75" aria-hidden="true" /></template>
+          <template #leading><PhArticle :size="18" aria-hidden="true" /></template>
           <template #title>{{ row.title }}</template>
           <template #labels>
             <StatusLabel :status="knowledgePageStatusVisual[row.page?.status ?? 'missing']" />
@@ -287,13 +287,13 @@ async function requestUpdate(row: PageRow): Promise<void> {
           </template>
           <template #trailing>
             <div class="knowledge-pages__actions">
-              <UiButton v-if="isOpenable(row)" class="hide-sm" size="sm" :icon="Eye" @click="openPage(row)">{{
+              <UiButton v-if="isOpenable(row)" class="hide-sm" size="sm" :icon="PhEye" @click="openPage(row)">{{
                 t("knowledge.view")
               }}</UiButton>
               <UiButton
                 size="sm"
                 :variant="!row.page ? 'primary' : 'default'"
-                :icon="Sparkles"
+                :icon="PhSparkle"
                 :loading="requesting === row.key"
                 :disabled="Boolean(row.page?.updateRequestedAt)"
                 :disabled-reason="t('knowledge.pageRequestedReason')"

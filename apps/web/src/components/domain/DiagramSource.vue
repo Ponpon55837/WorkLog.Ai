@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Copy, Download, Maximize2 } from "lucide-vue-next";
+import { PhCopy, PhDownloadSimple, PhCornersOut } from "@phosphor-icons/vue";
 import type { SessionDiagramRecord } from "@work-intelligence/core";
 import UiButton from "../ui/UiButton.vue";
 import { useToast } from "../../composables/useToast";
@@ -36,14 +36,16 @@ function downloadSource(): void {
   <figure class="diagram-source" data-testid="session-diagram">
     <figcaption>
       <strong>{{ diagram.title }}</strong>
-      <UiButton v-if="!interactive" size="sm" :icon="Maximize2" @click="expand">{{
+      <UiButton v-if="!interactive" size="sm" :icon="PhCornersOut" @click="expand">{{
         t("session.expandDiagram")
       }}</UiButton>
     </figcaption>
     <p>{{ legacy ? t("session.legacyMermaidSource") : t("session.structuredDiagramSource") }}</p>
     <div class="diagram-source__actions">
-      <UiButton size="sm" :icon="Copy" @click="copySource">{{ t("session.copyDiagramSource") }}</UiButton>
-      <UiButton size="sm" :icon="Download" @click="downloadSource">{{ t("session.downloadDiagramSource") }}</UiButton>
+      <UiButton size="sm" :icon="PhCopy" @click="copySource">{{ t("session.copyDiagramSource") }}</UiButton>
+      <UiButton size="sm" :icon="PhDownloadSimple" @click="downloadSource">{{
+        t("session.downloadDiagramSource")
+      }}</UiButton>
     </div>
     <details :open="interactive">
       <summary>{{ t("session.viewSource") }}</summary>

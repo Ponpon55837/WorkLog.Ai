@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Ban, FileDiff } from "lucide-vue-next";
+import { PhProhibit, PhGitDiff } from "@phosphor-icons/vue";
 import type { WorkSessionRecord } from "@work-intelligence/core";
 import {
   formatClock,
@@ -68,8 +68,7 @@ function fieldLabel(field: MatchedField): string {
       <component
         :is="verification.icon"
         v-else
-        :size="16"
-        :stroke-width="1.75"
+        :size="18"
         :class="`tone-${verification.tone}`"
         :aria-label="`Verification ${verification.label}`"
       />
@@ -114,9 +113,9 @@ function fieldLabel(field: MatchedField): string {
       <template v-else>{{ t("sessions.matchedInEvents") }}</template>
     </p>
     <template #trailing>
-      <UiLabel v-if="session.voided" tone="danger" :icon="Ban">{{ t("session.voidedLabel") }}</UiLabel>
+      <UiLabel v-if="session.voided" tone="danger" :icon="PhProhibit">{{ t("session.voidedLabel") }}</UiLabel>
       <StatusLabel :status="verification" :show-icon="false" />
-      <UiLabel class="hide-sm" :icon="FileDiff">{{ session.changedFiles.length }}</UiLabel>
+      <UiLabel class="hide-sm" :icon="PhGitDiff">{{ session.changedFiles.length }}</UiLabel>
     </template>
   </UiBoxRow>
 </template>

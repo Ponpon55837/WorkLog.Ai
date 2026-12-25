@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, watch } from "vue";
 import { useRoute } from "vue-router";
-import { ListChecks, Search } from "lucide-vue-next";
+import { PhMagnifyingGlass, PhClockCounterClockwise, PhSquare } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import type { OutstandingItemStatus, WorkSessionRecord } from "@work-intelligence/core";
 import PageHeader from "../components/layout/PageHeader.vue";
@@ -216,13 +216,13 @@ const tabs = computed(() => [
   {
     value: "sessions" as const,
     label: t("common.workHistory"),
-    icon: ListChecks,
+    icon: PhClockCounterClockwise,
     count: sessionTabCount.value,
   },
   {
     value: "outstanding" as const,
     label: t("common.openItems"),
-    icon: ListChecks,
+    icon: PhSquare,
     count: pendingOutstandingTotal.value,
   },
 ]);
@@ -306,7 +306,7 @@ onBeforeUnmount(() => {
         v-model="searchTerm"
         class="sessions-search__input"
         type="search"
-        :icon="Search"
+        :icon="PhMagnifyingGlass"
         :label="t('sessions.searchWorkHistory')"
         :placeholder="t('common.searchTitleSummaryOrEvent')"
       />
@@ -336,7 +336,10 @@ onBeforeUnmount(() => {
   >
     <UiBox sticky-header>
       <template #header>
-        <UiBoxTitle :icon="ListChecks" :title="sessionsLoaded ? `${sessionPageInfo.total} Sessions` : 'Sessions'">
+        <UiBoxTitle
+          :icon="PhClockCounterClockwise"
+          :title="sessionsLoaded ? `${sessionPageInfo.total} Sessions` : 'Sessions'"
+        >
           <span v-if="sessionPageInfo.total" class="sessions__range">{{
             t("sessions.showing", { from: sessionPageInfo.from, to: sessionPageInfo.to })
           }}</span>
@@ -368,7 +371,7 @@ onBeforeUnmount(() => {
       <UiSkeleton v-if="sessionsLoading && !sessionsLoaded" :count="5" :label="t('sessions.loadingWorkHistory')" />
       <UiEmptyState
         v-else-if="sessionsLoaded && sessions.length === 0"
-        :icon="ListChecks"
+        :icon="PhClockCounterClockwise"
         :title="hasSessionFilters ? t('sessions.noSessionsMatchTheFilters') : t('common.noWorkRecordsYet')"
         :description="
           hasSessionFilters ? t('common.adjustTheSearchOrFilters') : t('sessions.sessionsCompletedInTrackedProjects')

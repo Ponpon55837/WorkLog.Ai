@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, watch } from "vue";
-import { Search } from "lucide-vue-next";
+import { PhMagnifyingGlass } from "@phosphor-icons/vue";
 import { useSessionLinks } from "../../composables/useSessionLinks";
 import { formatRelative } from "../../utils/format";
 import { sessionLinkOptions } from "../../utils/labels";
@@ -49,7 +49,7 @@ onBeforeUnmount(() => window.clearTimeout(timer));
       <UiTextInput
         v-model="linkQuery"
         type="search"
-        :icon="Search"
+        :icon="PhMagnifyingGlass"
         :label="t('session.searchForASessionTo')"
         :placeholder="t('common.searchTitleSummaryOrEvent')"
         autofocus

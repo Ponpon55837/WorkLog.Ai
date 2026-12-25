@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { ExternalLink } from "lucide-vue-next";
+import { PhArrowSquareOut } from "@phosphor-icons/vue";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import { t } from "../../i18n";
@@ -24,7 +24,7 @@ const shownIds = computed(() => (showAll.value ? props.sessionIds : props.sessio
           size="sm"
           variant="invisible"
           truncate
-          :icon="ExternalLink"
+          :icon="PhArrowSquareOut"
           :disabled="!titles.has(sessionId)"
           :title="titles.has(sessionId) ? undefined : t('knowledge.theSourceSessionIsVoided')"
           @click="emit('open', sessionId)"
