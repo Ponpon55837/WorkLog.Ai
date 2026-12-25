@@ -5,11 +5,11 @@ description: Use for changes to the Work Intelligence web UI (apps/web): pages, 
 
 # Work Intelligence UI
 
-The web UI (`apps/web`, Vue 3 + vue-router + Vite) is a **GitHub (Primer-like)**, data-first tool UI with a dark-only theme and a 繁體中文 / English interface. This skill is the single source of truth for how UI code must look and be built. The approved visual reference is [`assets/preview.html`](assets/preview.html) — open it in a browser when in doubt about look and feel. Every implemented component is live in the dev-only `/__ui` route. File placement, naming, comments and composable rules are in the companion [`worklog-web-code-style`](../worklog-web-code-style/SKILL.md) skill.
+The web UI (`apps/web`, Vue 3 + vue-router + Vite) is a **GitHub (Primer-like)**, data-first tool UI with a dark-only ink-blue theme and a 繁體中文 / English interface. This skill is the single source of truth for how UI code must look and be built. The approved visual reference is [`assets/preview.html`](assets/preview.html) — open it in a browser when in doubt about look and feel. Every implemented component is live in the dev-only `/__ui` route. File placement, naming, comments and composable rules are in the companion [`worklog-web-code-style`](../worklog-web-code-style/SKILL.md) skill.
 
 ## Fixed decisions (do not re-ask the user)
 
-- One theme, GitHub dark, whatever the system asks for. The tokens live in `packages/ui-tokens/tokens.css` (`:root`); components never use `prefers-color-scheme`.
+- One dark theme on an ink-blue neutral ramp, whatever the system asks for. The tokens live in `packages/ui-tokens/tokens.css` (`:root`); components never use `prefers-color-scheme`.
 - GitHub/Primer visual language: Box lists, Label pills, Counter, UnderlineNav, SegmentedControl, ActionMenu.
 - Icons: `lucide-vue-next` only, 16px, `stroke-width` 1.75. No Unicode glyph icons (⌂ ◈ ▥ ✦ ◎ ≡ ⌕ ↻).
 - No English uppercase eyebrow beside titles: `PageHeader` and `UiBoxTitle` show the title only. Page headers are one compact row; data, not the title block, fills the first screen.
