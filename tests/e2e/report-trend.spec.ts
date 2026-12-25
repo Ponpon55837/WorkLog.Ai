@@ -88,13 +88,44 @@ test("periods whose request failed say so instead of showing nothing done @cross
   }
 });
 
+test("the overview stacks each day, folds the other numbers and lists each project on a line @cross-browser", async ({
+  page,
+  request,
+}) => {
+  const { root, projectId } = await project(request);
+  await finalize(request, root, "Checked", "2026-09-09");
+  await finalize(request, root, "Broken", "2026-09-09", { status: "failed" });
+  await finalize(request, root, "Unrun", "2026-09-09", { status: "not_run" });
+
+  await page.goto(`/reports?period=week&date=2026-09-10&project=${projectId}`);
+  const chart = page.getByRole("group", { name: tt("reports.reportPeriodDistributionList") });
+  await expect(chart.getByRole("button")).toHaveCount(7);
+  const wednesday = chart.getByRole("button", { name: /9 月 9 日/ });
+  for (const kind of ["passed", "failed", "none"]) {
+    await expect(wednesday.locator(`.verify-mark--${kind}`)).toHaveCount(1);
+  }
+  const breakdown = page.getByTestId("report-breakdown");
+  await breakdown.getByText(tt("reports.asTable")).click();
+  const row = breakdown.getByRole("row", { name: /9 月 9 日/ });
+  await expect(row.getByRole("cell")).toHaveText(["3", "3", "1", "0", "1", "1"]);
+  await expect(page.getByRole("img", { name: new RegExp(`${tt("reports.notChecked")} 1`) })).toBeVisible();
+
+  const events = page.getByTestId("report-stat-events");
+  await expect(events).toBeHidden();
+  await page.getByText(tt("reports.moreNumbers")).click();
+  await expect(events).toBeVisible();
+
+  const projects = breakdown.getByRole("list", { name: tt("reports.reportProjectShareList") });
+  await expect(projects.getByRole("listitem")).toContainText(tt("reports.piecesCount", { count: 3 }));
+});
+
 test("a column of the period's distribution opens that day @cross-browser", async ({ page, request }) => {
   const { root, projectId } = await project(request);
   await finalize(request, root, "Only work", "2026-09-09");
 
   await page.goto(`/reports?period=week&date=2026-09-10&project=${projectId}`);
   const chart = page.getByRole("group", { name: tt("reports.reportPeriodDistributionList") });
-  await chart.getByRole("button", { name: /09\/09/ }).click();
+  await chart.getByRole("button", { name: /9 月 9 日/ }).click();
   await expect(page).toHaveURL(/period=day/);
   await expect(page).toHaveURL(/date=2026-09-09/);
 });
