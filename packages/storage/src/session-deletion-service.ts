@@ -12,6 +12,7 @@ import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { openRequestHolding, type ItemRequestKind } from "./request-settlement.js";
 import { rewriteFile } from "./sqlite-transaction.js";
+import { dropMarkedSource } from "./knowledge-page-source-marks.js";
 
 export type SessionDeletionErrorCode =
   | "session_not_found"
@@ -128,6 +129,8 @@ export class SessionDeletionService {
         this.db
           .prepare("UPDATE knowledge_pages SET checked_through_session_id = NULL WHERE checked_through_session_id = ?")
           .run(sessionId);
+        // A deleted Session leaves no mark behind; the citation itself stays in the page.
+        dropMarkedSource(this.db, sessionId);
         this.db
           .prepare("DELETE FROM agent_review_request_items WHERE source_session_id = ? AND item_kind = 'decision'")
           .run(sessionId);

@@ -60,7 +60,11 @@ const BACKFILLED_COLUMNS = [
   ].map((table) => `${table}.walk_seq`),
 ];
 /** Filled by migration 72 from the page's save time; compared apart. */
-const REWRITTEN_COLUMNS = ["knowledge_pages.covered_through_completed_at"];
+const REWRITTEN_COLUMNS = [
+  "knowledge_pages.covered_through_completed_at",
+  // Migration 78 lands every page's sections (`knowledge-page-source-marks.ts`).
+  "knowledge_pages.source_marks_json",
+];
 /** Columns a later migration dropped (56: `is_current`, read into replacement records). */
 const DROPPED_COLUMNS = ["report_summaries.is_current"];
 const TOKEN = "zebrafixturetoken";

@@ -93,8 +93,8 @@ describe("whether a cited source of a Knowledge page changed", () => {
     expect(subject.changedOnPage("B")).toEqual(changed);
   });
 
-  // The read stops short of its own point when its list is cut, so a change it did show is reported once more.
-  it("reports an edit once more after a save whose list of late records was cut", { timeout: 60_000 }, () => {
+  // The read's own point counts, not how far its list got: a change made before it is not reported again.
+  it("does not report an edit again after a save whose list of late records was cut", { timeout: 60_000 }, () => {
     const late = Array.from({ length: 80 }, (_, index): Step => [
       "A",
       -900 + index / 100,
@@ -106,6 +106,6 @@ describe("whether a cited source of a Knowledge page changed", () => {
       .run(SETUP)
       .run([PAGE, ...late, ["A", 5, "export", "f"], ["B", 10, "import", "f"], ["B", 20, ...EDIT]])
       .run([["B", 30, "writePage", ["s1"]]]);
-    expect(subject.changedOnPage("B")).toEqual(["s1"]);
+    expect(subject.changedOnPage("B")).toEqual([]);
   });
 });

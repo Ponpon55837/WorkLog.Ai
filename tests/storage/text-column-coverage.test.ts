@@ -36,6 +36,8 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
     "knowledge_page_versions.read_from_session_id",
     // What the page was last reviewed against: Session ids and the file paths their records list, written by the server.
     "knowledge_pages.review_basis_json",
+    // Each section's revision and the ids of the Sessions it still has to check, written by the server.
+    "knowledge_pages.source_marks_json",
     "metadata_backfill_requests.source_session_ids_json",
     "outstanding_item_events.actor_session_id",
     "project_deletion_audit.project_id",
