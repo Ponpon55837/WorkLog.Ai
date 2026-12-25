@@ -1,6 +1,11 @@
 import type { ApiErrorCode, WorkReport } from "@work-intelligence/core";
 import { intlLocale, t, translatedRecord, type MessageKey } from "../i18n";
 
+/** A deletion's completion message, saying so when the database file was not rewritten after it. */
+export function withRewriteNote(message: string, fileRewritten: boolean): string {
+  return fileRewritten ? message : `${message} ${t("common.databaseFileNotRewritten")}`;
+}
+
 export function formatDate(value: string): string {
   return new Intl.DateTimeFormat(intlLocale(), {
     dateStyle: "medium",
