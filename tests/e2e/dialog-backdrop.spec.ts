@@ -33,7 +33,8 @@ test.afterAll(() => {
 
 async function openDialog(page: Page): Promise<{ dialog: Locator; field: Locator }> {
   await page.goto(`/knowledge/pages?project=${projectId}`);
-  await page.getByRole("button", { name: tt("knowledge.customKnowledgePage") }).click();
+  // Design change: the button is the row below the list.
+  await page.getByRole("button", { name: tt("knowledge.newPageRow") }).click();
   const dialog = page.getByRole("dialog", { name: tt("knowledge.customKnowledgePage") });
   const field = dialog.getByLabel(tt("knowledge.title"), { exact: true });
   await field.fill(TYPED);

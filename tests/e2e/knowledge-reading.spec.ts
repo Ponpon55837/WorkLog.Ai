@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
 import { tt } from "./helpers/i18n.js";
+import { goToPage } from "./helpers/nav.js";
 
 type Fixture = { id: string; name: string; root: string; sourceTitles: string[] };
 
@@ -107,8 +108,9 @@ test.describe("Knowledge reading", () => {
     await expect(rows).toHaveCount(2);
 
     // The project names are also options of the native project filter; measure the group headings.
-    const harborLabel = await page.locator(".ui-group-label").filter({ hasText: harbor.name }).boundingBox();
-    const orchardLabel = await page.locator(".ui-group-label").filter({ hasText: orchard.name }).boundingBox();
+    // Design change: the group is a heading over its rows.
+    const harborLabel = await page.getByRole("heading", { level: 3, name: harbor.name }).boundingBox();
+    const orchardLabel = await page.getByRole("heading", { level: 3, name: orchard.name }).boundingBox();
     const [first, second] = await Promise.all([rows.nth(0).boundingBox(), rows.nth(1).boundingBox()]);
     expect(harborLabel!.y).toBeLessThan(first!.y);
     expect(first!.y).toBeLessThan(orchardLabel!.y);
@@ -123,21 +125,21 @@ test.describe("Knowledge reading", () => {
       exact: true,
     });
     await title.click();
-    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    const panel = page.getByTestId("knowledge-page-reader");
     await expect(panel).toContainText(SECTION_TEXT[0]!);
-    await expect(panel).toContainText(harbor.name);
+    // Design change: the project is named beside the page, and the reader stays; Escape returns to the row.
+    await expect(page.locator(".pages__facts")).toContainText(harbor.name);
     await page.keyboard.press("Escape");
-    await expect(panel).toBeHidden();
+    await expect(title).toBeFocused();
 
-    await title.focus();
     await page.keyboard.press("Enter");
-    await expect(panel).toBeVisible();
+    await expect(panel).toContainText(SECTION_TEXT[0]!);
   });
 
   test("shows a page's lines as separate paragraphs and list items", async ({ page }) => {
     await page.goto(`/knowledge/pages?project=${harbor.id}`);
     await pageRow(page, "").getByRole("button", { name: PAGE_TITLE, exact: true }).click();
-    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    const panel = page.getByTestId("knowledge-page-reader");
 
     await expect(panel.getByText(SECTION_TEXT[0]!, { exact: true })).toBeVisible();
     await expect(panel.getByText(SECTION_TEXT[1]!, { exact: true })).toBeVisible();
@@ -150,7 +152,7 @@ test.describe("Knowledge reading", () => {
   test("collapses a long source list to three and expands or hides it on demand", async ({ page }) => {
     await page.goto(`/knowledge/pages?project=${harbor.id}`);
     await pageRow(page, "").getByRole("button", { name: PAGE_TITLE, exact: true }).click();
-    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    const panel = page.getByTestId("knowledge-page-reader");
     const summary = panel.getByText(tt("knowledge.sourcesCount", { count: SOURCE_COUNT }), { exact: true });
     const sources = panel.locator("details").filter({ hasText: tt("knowledge.sourcesCount", { count: SOURCE_COUNT }) });
     const source = (index: number) => sources.getByRole("button", { name: harbor.sourceTitles[index]! });
@@ -171,7 +173,8 @@ test.describe("Knowledge reading", () => {
     await summary.click();
     await expect(source(0)).toBeVisible();
     await source(0).click();
-    await expect(page.getByRole("dialog", { name: tt("session.sessionDetails") })).toContainText(
+    // Design change: on a wide screen the Session docks beside the reader as a region.
+    await expect(page.getByRole("region", { name: tt("session.sessionDetails") })).toContainText(
       harbor.sourceTitles[0]!,
     );
   });
@@ -384,7 +387,7 @@ test.describe("Knowledge reading", () => {
     await page.addInitScript(() => localStorage.setItem("work-intelligence:theme", "dark"));
     await page.goto(`/knowledge/pages?project=${harbor.id}`);
     await page.getByTestId("knowledge-page-row").getByRole("button", { name: title, exact: true }).click();
-    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    const panel = page.getByTestId("knowledge-page-reader");
     const download = (version: number) =>
       panel.getByRole("button", { name: tt("knowledge.downloadVersionMarkdown", { version }), exact: true });
     const fileOfClick = async (version: number, meanwhile?: () => Promise<void>) => {
@@ -405,6 +408,8 @@ test.describe("Knowledge reading", () => {
 
     const versionButton = (version: number) =>
       panel.getByRole("button", { name: new RegExp(`^${tt("knowledge.version", { version })}`) });
+    // Design change: the version history is a fold under the page.
+    await panel.locator("summary", { hasText: tt("knowledge.versionHistory") }).click();
     await versionButton(1).click();
     const older = await fileOfClick(1);
     expect(older.name).toBe("knowledge-page-tide-log-v1.md");
@@ -432,7 +437,7 @@ test.describe("Knowledge reading", () => {
 
   test("creates a custom page in a project chosen inside the dialog", async ({ page, request }) => {
     await page.goto("/knowledge/pages");
-    const create = page.getByRole("button", { name: tt("knowledge.customKnowledgePage") });
+    const create = page.getByRole("button", { name: tt("knowledge.newPageRow") });
     await expect(create).toBeEnabled();
     await create.click();
     const dialog = page.getByRole("dialog", { name: tt("knowledge.customKnowledgePage") });
@@ -450,5 +455,28 @@ test.describe("Knowledge reading", () => {
     await expect(dialog).toBeHidden();
     const listed = await request.get("/api/knowledge-pages", { params: { projectRoot: orchard.root } });
     expect(JSON.stringify(await listed.json())).toContain("night-watch");
+  });
+
+  test("asks before a navigation drops an unsaved page draft", async ({ page }) => {
+    // Reached through the navigation, so that Back stays inside the app.
+    await page.goto(`/sessions`);
+    await goToPage(page, "zh-TW", "knowledge");
+    await page.getByRole("tab", { name: new RegExp(`^${tt("common.knowledgePages")}`) }).click();
+    await page.getByTestId("knowledge-page-row").filter({ hasText: PAGE_TITLE }).first().getByRole("button").click();
+    const reader = page.getByTestId("knowledge-page-reader");
+    await expect(reader).toContainText(SECTION_TEXT[0]!);
+    await reader.getByRole("button", { name: tt("knowledge.editedByHand") }).click();
+    const draft = page.getByRole("textbox", { name: tt("knowledge.title"), exact: true });
+    await draft.fill("Unsaved mooring title");
+
+    const question = page.getByRole("dialog").filter({ hasText: tt("presentation.discardText") });
+    await page.goBack();
+    await expect(question).toBeVisible();
+    await question.getByRole("button", { name: tt("presentation.keepEditing") }).click();
+    await expect(draft).toHaveValue("Unsaved mooring title");
+
+    await page.goBack();
+    await question.getByRole("button", { name: tt("presentation.discardButton") }).click();
+    await expect(draft).toHaveCount(0);
   });
 });
