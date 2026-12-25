@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { PhArrowRight, PhCheck, PhDotsThreeVertical, PhX } from "@phosphor-icons/vue";
+import { PhArrowRight, PhCheck, PhDotsThreeVertical, PhX, PhBellZ, PhEyeSlash } from "@phosphor-icons/vue";
 import type { AttentionItem, UpdateAttentionPreference } from "@work-intelligence/core";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
@@ -30,8 +30,8 @@ const emit = defineEmits<{
 const { projects } = storeToRefs(useProjectsStore());
 
 const preferenceActions = computed(() => [
-  { value: "snooze" as const, label: t("attention.snooze") },
-  { value: "hide" as const, label: t("attention.hide") },
+  { value: "snooze" as const, label: t("attention.snooze"), icon: PhBellZ },
+  { value: "hide" as const, label: t("attention.hide"), icon: PhEyeSlash },
 ]);
 const title = computed(() => props.item.title || t(attentionKindKeys[props.item.kind]));
 const meta = computed(() =>
@@ -102,6 +102,7 @@ const to = computed(() => attentionRoute(props.item));
         :label="t('attention.preferenceActions')"
         :items="preferenceActions"
         :icon="PhDotsThreeVertical"
+        icon-only
         size="sm"
         @select="emit('preference', $event)"
       />
