@@ -527,7 +527,7 @@ function knowledgeStaleness(
   };
 }
 
-function toInDoubtCandidate(row: InDoubtRow): InDoubtKnowledge {
+export function toInDoubtCandidate(row: InDoubtRow): InDoubtKnowledge {
   return {
     id: row.id,
     projectId: row.project_id,

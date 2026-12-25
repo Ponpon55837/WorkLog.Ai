@@ -1198,6 +1198,15 @@ export class KnowledgePageService {
     return this.reminders(this.pageRows(projectId, pageIds));
   }
 
+  /** What the reminders of releases before 1.8 were computed from; `late` as `LATE_CANDIDATE_LIMIT` cuts it. */
+  public recordsWithLate(
+    projectId: string,
+    pageIds: readonly string[],
+  ): { items: KnowledgePageRecord[]; late: ReadonlyMap<string, readonly string[]> } {
+    const late = new Map<string, string[]>();
+    return { items: this.toRecords(this.pageRows(projectId, pageIds), undefined, { late }), late };
+  }
+
   private pageRows(projectId: string, pageIds: readonly string[]): PageRow[] {
     return this.db
       .prepare(
