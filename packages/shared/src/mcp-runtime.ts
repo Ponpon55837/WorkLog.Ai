@@ -8,7 +8,6 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
   statSync,
   unlinkSync,
@@ -17,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { configDirectory } from "./database-location.js";
+import { renameSyncWithRetry } from "./rename-retry.js";
 
 export interface McpBuildIdentity {
   version: string;
@@ -501,7 +501,7 @@ export function registerMcpLease(
     };
     try {
       writeFileSync(temporaryPath, JSON.stringify(lease), { encoding: "utf8", mode: 0o600 });
-      renameSync(temporaryPath, leasePath);
+      renameSyncWithRetry(temporaryPath, leasePath);
       state.directoryWritable = true;
       delete state.failure;
       delete state.errorCode;

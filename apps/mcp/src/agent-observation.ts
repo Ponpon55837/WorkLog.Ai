@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
@@ -9,6 +9,7 @@ import {
   mcpContractFingerprint,
   SELFTEST_CLIENT_NAME,
 } from "@work-intelligence/shared/mcp-contract-fingerprint";
+import { renameWithRetry } from "@work-intelligence/shared";
 
 export interface AgentObservation {
   clientName: string;
@@ -148,7 +149,7 @@ export class AgentObservationRecorder {
       // Read again right before the rename, so an entry another process added while this one was writing is kept.
       const latest = mergedContent(await readAgentObservations(directory), observation);
       if (latest !== first) await writeFile(temporary, latest, { mode: 0o600 });
-      await rename(temporary, target);
+      await renameWithRetry(temporary, target);
     } catch (error) {
       await rm(temporary, { force: true });
       throw error;

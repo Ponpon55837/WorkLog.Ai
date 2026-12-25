@@ -11,7 +11,6 @@ import {
   readdirSync,
   readSync,
   realpathSync,
-  renameSync,
   rmSync,
   statSync,
   unlinkSync,
@@ -31,6 +30,7 @@ import {
   parseDatabaseBackupFileName,
   type BackupNameKind,
   toLocalCalendarDate,
+  renameSyncWithRetry,
 } from "@work-intelligence/shared";
 import {
   KEPT_SET_MARK,
@@ -47,7 +47,6 @@ import { readDatabaseLineageId } from "./database-lineage.js";
 import { assertWriteLock, type DatabaseName, databaseName, holdDatabaseName } from "./database-open.js";
 import { remapPathPrefix } from "./project-path-remap.js";
 import { clearDerived } from "./projector/derived-tables.js";
-import { renameSyncWithRetry } from "./rename-retry.js";
 import { currentKey, type RestoreExpectation, sourceKey } from "./restore-keys.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { isDatabaseBusyError, isNotDatabaseError } from "./sqlite-errors.js";
@@ -271,7 +270,7 @@ function publishNoClobber(staging: string, target: string): void {
   try {
     closeSync(reservation);
     reservationOpen = false;
-    renameSync(staging, target);
+    renameSyncWithRetry(staging, target);
   } catch (error) {
     if (reservationOpen) {
       try {

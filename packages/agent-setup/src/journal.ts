@@ -1,19 +1,10 @@
-import {
-  closeSync,
-  existsSync,
-  fsyncSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeSync,
-} from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { JOURNAL_FILENAME } from "./constants.js";
 import { syncDirectory } from "./files.js";
+import { renameSyncWithRetry } from "@work-intelligence/shared";
 
 const JOURNAL_ITEM_SCHEMA = z.object({
   path: z.string(),
@@ -79,7 +70,7 @@ export function writeAgentSetupJournal(journalPath: string, journal: AgentSetupJ
     } finally {
       closeSync(descriptor);
     }
-    renameSync(temporaryPath, journalPath);
+    renameSyncWithRetry(temporaryPath, journalPath);
   } catch (error) {
     rmSync(temporaryPath, { force: true });
     throw error;
@@ -92,7 +83,7 @@ export function moveAgentSetupJournalAside(journalPath: string, now: Date = new 
   let candidate = root;
   for (let suffix = 1; existsSync(candidate); suffix += 1) candidate = `${root}-${suffix}`;
   try {
-    renameSync(journalPath, candidate);
+    renameSyncWithRetry(journalPath, candidate);
     return candidate;
   } catch {
     return null;
