@@ -97,12 +97,29 @@ async function getPendingOutstandingTotal(request: APIRequestContext): Promise<n
   return result.pageInfo.total;
 }
 
+/** Design change: asking for candidates is a row under the list, opened beside it. */
+async function openCandidateRequests(page: Page): Promise<Locator> {
+  await page
+    .getByTestId("knowledge-pending")
+    .getByRole("button", { name: tt("knowledge.askCandidatesRow") })
+    .click();
+  return page.getByTestId("knowledge-candidate-requests");
+}
+
+/** Design change: a candidate's row opens it beside the list, where its actions are. */
+async function openCandidate(page: Page, title: string): Promise<Locator> {
+  await page.getByTestId("knowledge-candidate-row").filter({ hasText: title }).getByRole("button").click();
+  const reader = page.getByTestId("knowledge-candidate");
+  await expect(reader).toContainText(title);
+  return reader;
+}
+
 async function submitKnowledgeCandidateForReview(
   page: Page,
   input: { title: string; body: string; rationale: string },
 ): Promise<string> {
   await page.goto("/knowledge/candidates");
-  const candidates = page.getByTestId("knowledge-candidates");
+  const candidates = await openCandidateRequests(page);
   await candidates.getByRole("button", { name: tt("knowledge.synthesizeCandidates") }).click();
   await page.getByRole("menuitem", { name: "Browser Regression Fixture" }).click();
   await expect(candidates.getByTestId("knowledge-candidates-open-request")).toBeVisible();
@@ -139,7 +156,7 @@ async function submitKnowledgeCandidateForReview(
     return candidate.id;
   });
 
-  await expect(page.getByTestId("knowledge-candidate").filter({ hasText: input.title })).toBeVisible({
+  await expect(page.getByTestId("knowledge-candidate-row").filter({ hasText: input.title })).toBeVisible({
     timeout: 15_000,
   });
   return candidateId;
@@ -907,10 +924,15 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto("/knowledge/decisions");
     const panel = page.getByTestId("agent-decision-review");
     const decision = (text: string) => panel.getByTestId("agent-decision-item").filter({ hasText: text });
+    const reader = page.getByTestId("agent-decision-reader");
+    // Design change: a row opens the decision beside the list, where its source and actions are.
+    const open = async (text: string) => {
+      await decision(text).getByRole("button").click();
+      await expect(reader).toContainText(text);
+    };
 
-    await decision("Promote this Agent choice into Knowledge.")
-      .getByRole("button", { name: "Browser regression fixture session" })
-      .click();
+    await open("Promote this Agent choice into Knowledge.");
+    await reader.getByRole("button", { name: "Browser regression fixture session" }).click();
     const sessionPanel = sessionPanelOf(page, tt("session.sessionDetails"));
     const sessionDecisions = sessionPanel.getByTestId("session-decision");
     await expect(sessionDecisions.filter({ hasText: tt("session.agentSOwnChoice") })).toHaveCount(3);
@@ -920,12 +942,14 @@ test.describe("Work Intelligence browser regression", () => {
 
     const confirmed = decision("Confirm this Agent choice in the Web review queue.");
     await expect(confirmed).toBeVisible();
-    await confirmed.getByRole("button", { name: tt("common.confirm") }).click();
+    await open("Confirm this Agent choice in the Web review queue.");
+    await reader.getByRole("button", { name: tt("common.confirm") }).click();
     await expect(confirmed).toHaveCount(0);
 
     const promoted = decision("Promote this Agent choice into Knowledge.");
     await expect(promoted).toBeVisible();
-    await promoted.getByRole("button", { name: tt("knowledge.more") }).click();
+    await open("Promote this Agent choice into Knowledge.");
+    await reader.getByRole("button", { name: tt("knowledge.more") }).click();
     await page.getByRole("menuitem", { name: tt("knowledge.turnIntoKnowledge") }).click();
     const dialog = page.getByRole("dialog", { name: tt("knowledge.turnAgentDecisionIntoKnowledge") });
     await expect(dialog).toBeVisible();
@@ -941,7 +965,8 @@ test.describe("Work Intelligence browser regression", () => {
 
     const rejected = decision("Reject this Agent choice in the Web review queue.");
     await expect(rejected).toBeVisible();
-    await rejected.getByRole("button", { name: tt("knowledge.reject") }).click();
+    await open("Reject this Agent choice in the Web review queue.");
+    await reader.getByRole("button", { name: tt("knowledge.reject") }).click();
     await page
       .getByRole("dialog", { name: tt("knowledge.rejectDecisionsTitle", { count: 1 }) })
       .getByRole("button", { name: tt("knowledge.reject") })
@@ -988,6 +1013,11 @@ test.describe("Work Intelligence browser regression", () => {
     });
 
     await page.goto("/knowledge/decisions");
+    // Design change: asking for a review is a row under the list, opened beside it.
+    await page
+      .getByTestId("knowledge-pending")
+      .getByRole("button", { name: tt("knowledge.askReviewRow") })
+      .click();
     const box = page.getByTestId("agent-review-request");
     const projectName = "Browser Regression Fixture";
     const ask = box.getByRole("button", { name: tt("knowledge.agentReviewAskProjectLabel", { project: projectName }) });
@@ -1039,19 +1069,23 @@ test.describe("Work Intelligence browser regression", () => {
 
     const panel = page.getByTestId("agent-decision-review");
     await expect(panel.getByTestId("agent-decision-item").filter({ hasText: "E2E review: keep" })).toHaveCount(0);
-    await panel.getByRole("radio", { name: tt("knowledge.reviewFilterAgent") }).click();
+    // Design change: one switch above the list covers every group.
+    await page.getByRole("radio", { name: tt("knowledge.reviewFilterAgent") }).click();
     const processed = panel.getByTestId("agent-decision-item").filter({ hasText: "E2E review: keep" });
     await expect(processed).toContainText("The Session shows the budget held.");
-    await expect(processed.getByRole("button", { name: tt("knowledge.turnIntoKnowledge") })).toHaveCount(0);
+    await processed.getByRole("button").click();
+    const reader = page.getByTestId("agent-decision-reader");
+    await expect(reader).toContainText("The Session shows the budget held.");
+    await expect(reader.getByRole("button", { name: tt("knowledge.more") })).toHaveCount(0);
 
-    await processed.getByRole("button", { name: tt("knowledge.overturn") }).click();
+    await reader.getByRole("button", { name: tt("knowledge.overturn") }).click();
     await page
       .getByRole("dialog")
       .getByRole("button", { name: tt("knowledge.overturn") })
       .click();
     await expect(processed).toHaveCount(0);
 
-    await panel.getByRole("radio", { name: tt("knowledge.reviewFilterPending") }).click();
+    await page.getByRole("radio", { name: tt("knowledge.reviewFilterPending") }).click();
     const back = panel.getByTestId("agent-decision-item").filter({ hasText: "E2E review: keep" });
     await expect(back).toBeVisible();
     const confirmReject = () =>
@@ -1059,11 +1093,15 @@ test.describe("Work Intelligence browser regression", () => {
         .getByRole("dialog", { name: tt("knowledge.rejectDecisionsTitle", { count: 1 }) })
         .getByRole("button", { name: tt("knowledge.reject") })
         .click();
-    await back.getByRole("button", { name: tt("knowledge.reject") }).click();
+    await back.getByRole("button").click();
+    await expect(reader).toContainText("E2E review: keep");
+    await reader.getByRole("button", { name: tt("knowledge.reject") }).click();
     await confirmReject();
     await expect(back).toHaveCount(0);
     const rest = panel.getByTestId("agent-decision-item").filter({ hasText: "E2E review: skip" });
-    await rest.getByRole("button", { name: tt("knowledge.reject") }).click();
+    await rest.getByRole("button").click();
+    await expect(reader).toContainText("E2E review: skip");
+    await reader.getByRole("button", { name: tt("knowledge.reject") }).click();
     await confirmReject();
     await expect(rest).toHaveCount(0);
     expect(decisionId).toBeTruthy();
@@ -3852,7 +3890,7 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("shows Agent-proposed Knowledge as soon as the Agent submits it, and accepts it", async ({ page }) => {
     await page.goto("/knowledge/candidates");
-    const candidates = page.getByTestId("knowledge-candidates");
+    const candidates = await openCandidateRequests(page);
     await candidates.getByRole("button", { name: tt("knowledge.synthesizeCandidates") }).click();
     await expect(page.getByRole("menu")).toContainText(tt("knowledge.chooseAProjectToSynthesize"));
     await page.getByRole("menuitem", { name: "Browser Regression Fixture" }).click();
@@ -3883,7 +3921,7 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(
       page.getByText(ttPattern("knowledge.theAgentSubmittedKnowledgeCandidatesForPleaseReview")),
     ).toBeVisible({ timeout: 15_000 });
-    const candidate = candidates.getByTestId("knowledge-candidate").filter({ hasText: "E2E candidate" });
+    const candidate = await openCandidate(page, "E2E candidate");
     await candidate.getByRole("button", { name: tt("knowledge.accept"), exact: true }).click();
     await expect(page.getByText(tt("knowledge.addedToKnowledge"))).toBeVisible();
     await page.getByRole("tab", { name: entriesTab }).click();
@@ -3916,13 +3954,15 @@ test.describe("Work Intelligence browser regression", () => {
     const row = page.getByTestId("knowledge-row").filter({ hasText: title });
     await expect(row).toContainText(tt("status.possiblyStale"));
 
-    // Design change: the count is a badge on the tab, and asking the Agent to review moved off this tab.
+    // Design change: what the Agent processed is listed with what waits, on the pending tab.
     await expect(page.getByRole("tab", { name: entriesTab })).toBeInViewport();
+    await page.getByRole("tab", { name: tt("knowledge.pendingTab") }).click();
     await expect(page.getByTestId("agent-knowledge-review")).toHaveCount(0);
     await page.getByRole("radio", { name: tt("knowledge.reviewFilterAgent") }).click();
     await expect(page.getByTestId("agent-knowledge-review")).toBeInViewport();
     await expect(page.getByTestId("knowledge-row")).toHaveCount(0);
-    await page.getByRole("radio", { name: tt("knowledge.reviewFilterAllKnowledge") }).click();
+    await page.getByRole("radio", { name: tt("knowledge.reviewFilterPending") }).click();
+    await page.getByRole("tab", { name: entriesTab }).click();
     await row.getByRole("button").click();
     const reader = page.getByTestId("knowledge-reader");
     await reader
@@ -4067,8 +4107,7 @@ test.describe("Work Intelligence browser regression", () => {
     });
 
     const candidates = page.getByTestId("knowledge-candidates");
-    const candidate = candidates.getByTestId("knowledge-candidate").filter({ hasText: originalTitle });
-    await expect(candidate).toBeVisible();
+    const candidate = await openCandidate(page, originalTitle);
     await candidate.getByRole("button", { name: tt("knowledge.editAndAccept"), exact: true }).click();
 
     const editor = page.getByRole("dialog", { name: tt("knowledge.editAndAcceptKnowledgeCandidate") });
@@ -4083,7 +4122,7 @@ test.describe("Work Intelligence browser regression", () => {
     await editor.getByRole("button", { name: tt("knowledge.acceptAndAddToKnowledge") }).click();
 
     await expect(page.getByText(tt("knowledge.addedToKnowledge"))).toBeVisible();
-    await expect(candidates.getByTestId("knowledge-candidate").filter({ hasText: originalTitle })).toHaveCount(0);
+    await expect(candidates.getByTestId("knowledge-candidate-row").filter({ hasText: originalTitle })).toHaveCount(0);
     await page.getByRole("tab", { name: entriesTab }).click();
     const knowledge = page.getByTestId("knowledge-row").filter({ hasText: editedTitle });
     await expect(knowledge).toBeVisible();
@@ -4124,7 +4163,7 @@ test.describe("Work Intelligence browser regression", () => {
       rationale: "Candidate fixture for the overlap advisory.",
     });
 
-    const candidate = page.getByTestId("knowledge-candidate").filter({ hasText: title });
+    const candidate = await openCandidate(page, title);
     const advisory = candidate.getByTestId("knowledge-candidate-overlaps");
     await expect(advisory).toBeVisible();
     await expect(advisory).toHaveAttribute("role", "note");
@@ -4144,8 +4183,7 @@ test.describe("Work Intelligence browser regression", () => {
     });
 
     const candidates = page.getByTestId("knowledge-candidates");
-    const candidate = candidates.getByTestId("knowledge-candidate").filter({ hasText: title });
-    await expect(candidate).toBeVisible();
+    const candidate = await openCandidate(page, title);
     await candidate.getByRole("button", { name: tt("knowledge.reject"), exact: true }).click();
 
     const confirmation = page.getByRole("dialog", { name: tt("knowledge.rejectThisCandidate") });
@@ -4153,7 +4191,7 @@ test.describe("Work Intelligence browser regression", () => {
     await confirmation.getByRole("button", { name: tt("knowledge.reject"), exact: true }).click();
 
     await expect(page.getByText(tt("knowledge.candidateRejected"))).toBeVisible();
-    await expect(candidates.getByTestId("knowledge-candidate").filter({ hasText: title })).toHaveCount(0);
+    await expect(candidates.getByTestId("knowledge-candidate-row").filter({ hasText: title })).toHaveCount(0);
     await page.getByRole("tab", { name: entriesTab }).click();
     await expect(page.locator("#knowledge-panel-list")).toBeVisible();
     await expect(page.getByTestId("knowledge-row").filter({ hasText: title })).toHaveCount(0);
@@ -4488,10 +4526,14 @@ test.describe("Work Intelligence browser regression", () => {
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/knowledge/candidates");
-      const candidateList = await expectBoundedVirtualList(page, tt("knowledge.knowledgeCandidateList"));
-      if (expectPanelFill) {
-        await expectPanelToFillViewport(candidateList);
-      }
+      // Design change: the candidates are rows of the list column, which scrolls on its own inside the viewport.
+      await expect(page.getByTestId("knowledge-candidate-row").first()).toBeAttached();
+      const column = page.locator(".workbench__body");
+      await expect(column).toHaveCSS("overflow-y", "auto");
+      expect(await column.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+      expect(await column.evaluate((element) => element.getBoundingClientRect().bottom <= window.innerHeight + 1)).toBe(
+        true,
+      );
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/projects");

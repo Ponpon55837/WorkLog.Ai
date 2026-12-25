@@ -18,14 +18,12 @@ import UiPagination from "../ui/UiPagination.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
-import AgentReviewFilter from "./AgentReviewFilter.vue";
-import KnowledgeReader, { type KnowledgeAction } from "./KnowledgeReader.vue";
-import { useKnowledgeActions } from "../../composables/useKnowledge";
+import KnowledgeReader from "./KnowledgeReader.vue";
+import { useKnowledgeRecordAction } from "../../composables/useKnowledgeRecordAction";
 import { useListReload } from "../../composables/useListReload";
 import { useProjectGroups } from "../../composables/useProjectGroups";
 import { useSelectedRecord } from "../../composables/useSelectedRecord";
 import { useToast } from "../../composables/useToast";
-import { useAgentReviewStore } from "../../stores/agent-review";
 import { useKnowledgeStore } from "../../stores/knowledge";
 import { useKnowledgeKindCountsStore } from "../../stores/knowledge-kind-counts";
 import { useProjectsStore } from "../../stores/projects";
@@ -67,15 +65,7 @@ const kindCountsStore = useKnowledgeKindCountsStore();
 const { counts: kindCounts } = storeToRefs(kindCountsStore);
 const projectsStore = useProjectsStore();
 const { projectsLoaded } = storeToRefs(projectsStore);
-const { filter: reviewFilter } = storeToRefs(useAgentReviewStore());
-const {
-  setKnowledgeStatus,
-  openKnowledgeSession,
-  openKnowledgeStaleSession,
-  confirmKnowledge,
-  setKnowledgeConvention,
-  openKnowledgeEditor,
-} = useKnowledgeActions();
+const onAction = useKnowledgeRecordAction();
 
 const kinds = Object.keys(knowledgeKindLabels) as KnowledgeKind[];
 
@@ -258,22 +248,6 @@ async function openShown(): Promise<void> {
   }
 }
 
-function onAction(action: KnowledgeAction, item: KnowledgeRecord): void {
-  if (action === "confirm") {
-    void confirmKnowledge(item);
-  } else if (action === "stale-source") {
-    void openKnowledgeStaleSession(item);
-  } else if (action === "edit") {
-    openKnowledgeEditor(item);
-  } else if (action === "convention") {
-    void setKnowledgeConvention(item, !item.conventionConfirmedAt);
-  } else if (action === "source") {
-    void openKnowledgeSession(item);
-  } else {
-    void setKnowledgeStatus(item, item.status === "active" ? "archived" : "active");
-  }
-}
-
 watch(
   [shownId, chosenId, knowledgeProjectId, projectsLoaded, knowledgeLoaded],
   (next, previous) => {
@@ -322,7 +296,6 @@ onBeforeUnmount(() => {
           size="sm"
         />
       </div>
-      <AgentReviewFilter v-model="reviewFilter" :pending-label="t('knowledge.reviewFilterAllKnowledge')" />
     </template>
 
     <div
@@ -364,7 +337,7 @@ onBeforeUnmount(() => {
       </UiEmptyState>
       <div v-else role="group" :aria-label="t('knowledge.workKnowledgeList')">
         <section v-for="group in grouped" :key="group.projectId">
-          <h3 class="entries__group">{{ group.name }}</h3>
+          <h2 class="entries__group">{{ group.name }}</h2>
           <ul class="entries__rows">
             <UiBoxRow
               v-for="item in group.items"
@@ -451,8 +424,12 @@ onBeforeUnmount(() => {
   margin-bottom: var(--space-2);
 }
 
+.entries__filters {
+  flex-wrap: wrap;
+}
+
 .entries__filters > * {
-  flex: 1 1 0;
+  flex: 1 1 auto;
 }
 
 .entries__search-input {
