@@ -67,6 +67,8 @@ export const REPAIR_CHANNELS = {
   restorePick: "restore:pick",
   restoreRun: "restore:run",
   restoreToLocal: "restore:to-local",
+  restoreCancelCompare: "restore:cancel-compare",
+  restoreComparing: "restore:comparing",
   selectTab: "app:select-tab",
   updateChanged: "update:changed",
 } as const;
@@ -134,6 +136,7 @@ export const repairInputSchemas = {
   restorePick: z.strictObject({}),
   restoreRun: z.strictObject({ backupId: z.uuid() }),
   restoreToLocal: z.strictObject({ backupId: z.uuid() }),
+  restoreCancelCompare: z.strictObject({}),
 } as const;
 
 export interface LegacyDisablePreview {
@@ -308,6 +311,8 @@ export interface RepairApi {
   restorePick(): Promise<RestorePickResult>;
   restoreRun(backupId: string): Promise<RestoreRunResult>;
   restoreToLocal(backupId: string): Promise<RestoreToLocalResult>;
+  restoreCancelCompare(): Promise<{ readonly ok: boolean }>;
+  onRestoreComparing(listener: (active: boolean) => void): void;
   onUpdateChanged(listener: () => void): void;
 }
 

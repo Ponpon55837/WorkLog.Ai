@@ -8,6 +8,7 @@ import { element, setLanguage } from "./dom.js";
 import { captureFocus, forgetFocus, restoreSnapshot } from "./focus.js";
 import { mountAgents } from "./agents-view.js";
 import { buildPanel, drawsFromRepairState } from "./panels.js";
+import { setRestoreComparing } from "./restore-view.js";
 import { mountSetup } from "./setup-view.js";
 import { createTabStrip, tabButtonId, tabPanelId, type TabStripModel } from "./tabs.js";
 import { restoreNotesScroll, saveNotesScroll } from "./update-view.js";
@@ -308,6 +309,10 @@ async function start(): Promise<void> {
   });
   // Main tells the page when an update check starts or ends (the tray item starts one without the page), so it shows at once.
   api.onUpdateChanged(() => void refresh());
+  api.onRestoreComparing((active) => {
+    setRestoreComparing(active);
+    renderPanel(true);
+  });
   const [selection, state] = await Promise.all([
     api.getTab().catch(() => undefined),
     api.getState().catch(() => undefined),

@@ -2,6 +2,8 @@ import { StringDecoder } from "node:string_decoder";
 import {
   DESKTOP_CHILD_PROTOCOL_VERSION,
   type DesktopBackendActivity,
+  type DesktopBackupCompareResultMessage,
+  type DesktopRestoreExpectation,
   type DesktopCopyResultMessage,
   type DesktopFacts,
   type DesktopHelloMessage,
@@ -122,6 +124,11 @@ export type BackupInspectOutcome =
  * `failed`: the request never reached the child (database untouched). `unknown`: sent but no verdict came, so the
  * database may or may not have been replaced: the caller must look at the files.
  */
+export type BackupCompareOutcome =
+  | { readonly outcome: "checked"; readonly result: DesktopBackupCompareResultMessage }
+  | { readonly outcome: "cancelled" }
+  | { readonly outcome: "failed"; readonly code: BackendErrorCode; readonly detail: string };
+
 export type DatabaseRestoreOutcome =
   | { readonly outcome: "checked"; readonly result: DesktopRestoreResultMessage }
   | { readonly outcome: "failed"; readonly code: BackendErrorCode; readonly detail: string }
@@ -169,6 +176,8 @@ interface ActiveChild {
   readonly kind: "backend" | "preview";
   databaseIdentity?: DatabaseIdentity;
   healthTimer?: unknown;
+  /** In read-only synchronous work: it cannot hear `shutdown` or SIGTERM and loses nothing when killed. */
+  killOnEnd?: boolean;
 }
 
 const DESKTOP_IPC_ARGV = ["--desktop-ipc"] as const;
@@ -424,9 +433,25 @@ export class BackendSupervisor {
     readonly backupDirectory?: string;
     readonly remap?: readonly { readonly from: string; readonly to: string }[];
     readonly targetMustBeNew?: boolean;
+    readonly expected?: DesktopRestoreExpectation;
   }): Promise<DatabaseRestoreOutcome> {
     const generation = this.previewGeneration;
     return this.enqueuePreview(() => this.runRestore(request, generation));
+  }
+
+  /**
+   * The read-only comparison shown before a restore. `signal` answers `cancelled` at once; the preview child is then
+   * ended as any other, and the queue starts nothing else before it has.
+   */
+  compareBackup(source: string, databasePath: string, signal?: AbortSignal): Promise<BackupCompareOutcome> {
+    const generation = this.previewGeneration;
+    let abort = (): void => undefined;
+    const cancelled = new Promise<BackupCompareOutcome>((resolve) => {
+      abort = () => resolve({ outcome: "cancelled" });
+      signal?.addEventListener("abort", abort, { once: true });
+    });
+    const run = this.enqueuePreview(() => this.runCompare(source, databasePath, generation, cancelled, signal));
+    return Promise.race([run, cancelled]).finally(() => signal?.removeEventListener("abort", abort));
   }
 
   backupRoots(source: string, databasePath: string): Promise<BackupRootsOutcome> {
@@ -586,6 +611,49 @@ export class BackendSupervisor {
     }
   }
 
+  private async runCompare(
+    source: string,
+    databasePath: string,
+    generation: number,
+    cancelled: Promise<BackupCompareOutcome>,
+    signal: AbortSignal | undefined,
+  ): Promise<BackupCompareOutcome> {
+    let child: ActiveChild | undefined;
+    try {
+      if (signal?.aborted) return { outcome: "cancelled" };
+      if (generation !== this.previewGeneration) {
+        throw new BackendFailure("REPAIR_REQUIRED", "the comparison was cancelled because the backend was stopped");
+      }
+      child = await this.spawnChild(
+        { port: 0, databasePath },
+        this.deps.randomRunId(),
+        this.deps.randomChallenge(),
+        "preview",
+      );
+      const active = child;
+      // This child has no other request: it was spawned for this one and the queue holds the rest back.
+      active.killOnEnd = true;
+      const answer = async (): Promise<BackupCompareOutcome> => {
+        this.verifyHello(await active.channel.expect("hello", this.timeouts.helloMs), active);
+        await active.channel.send({ type: "backup-compare", source, databasePath });
+        const result = await active.channel.expect("backup-compare-result", this.timeouts.quickCheckMs);
+        active.killOnEnd = false;
+        return { outcome: "checked", result };
+      };
+      if (signal?.aborted) return { outcome: "cancelled" };
+      return await Promise.race([answer(), cancelled]);
+    } catch (error) {
+      const failure = describeUnexpected(error);
+      return { outcome: "failed", code: failure.code, detail: failure.detail };
+    } finally {
+      if (child) {
+        const ended = await this.terminate(child);
+        this.previews.delete(child);
+        if (!ended.exited) this.log("a preview child did not exit after it was asked to stop and killed");
+      }
+    }
+  }
+
   private async runRestore(
     request: {
       readonly source: string;
@@ -594,6 +662,7 @@ export class BackendSupervisor {
       readonly backupDirectory?: string;
       readonly remap?: readonly { readonly from: string; readonly to: string }[];
       readonly targetMustBeNew?: boolean;
+      readonly expected?: DesktopRestoreExpectation;
     },
     generation: number,
   ): Promise<DatabaseRestoreOutcome> {
@@ -618,6 +687,7 @@ export class BackendSupervisor {
         ...(request.targetMustBeNew ? { targetMustBeNew: true as const } : {}),
         ...(request.backupDirectory ? { backupDirectory: request.backupDirectory } : {}),
         ...(request.remap && request.remap.length > 0 ? { remap: request.remap.map((entry) => ({ ...entry })) } : {}),
+        ...(request.expected ? { expected: request.expected } : {}),
       });
       sent = true;
       // No timer: a restoring child is never killed because it takes long.
@@ -1142,13 +1212,14 @@ export class BackendSupervisor {
     let exit = channel.exitInfo;
     let graceful = false;
     let forced = false;
-    if (!exit) {
+    const ask = !active.killOnEnd;
+    if (!exit && ask) {
       await channel.send({ type: "shutdown" }).catch(() => undefined);
       exit = await this.within(channel.exited, this.timeouts.gracefulMs);
       graceful = exit !== undefined && exit.exitCode === 0 && exit.signal === null;
     }
     // Windows has no SIGTERM: kill() is TerminateProcess, so it is the one and only escalation there.
-    if (!exit && platform !== "win32") {
+    if (!exit && ask && platform !== "win32") {
       this.tryKill(child, "SIGTERM");
       exit = await this.within(channel.exited, this.timeouts.terminateMs);
     }

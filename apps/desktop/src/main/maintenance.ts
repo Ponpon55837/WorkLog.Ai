@@ -236,6 +236,8 @@ export function createMaintenance(options: MaintenanceOptions): MaintenanceContr
       const late = await busyNow();
       if (late) return failure(mode, "busy", { busy: late });
     }
+    // The App may have changed databases meanwhile. No await between this and the lock that keeps the path.
+    if (state.databasePath() !== databasePath) return failure(mode, "cancelled");
     // Tested and set in one synchronous step: another action may have taken the lock during the awaits above.
     if (state.busy) return failure(mode, "busy", { busy: { source: "page-action" } });
     state.busy = true;

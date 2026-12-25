@@ -497,6 +497,13 @@ function runShell(configInputs: DesktopConfigInputs): void {
     storage,
     backend,
     agentsRunning: async () => (await countActiveAgentLeases(paths.runtimeRoot)) > 0,
+    comparing: (active) => {
+      try {
+        window.contents()?.send(REPAIR_CHANNELS.restoreComparing, active);
+      } catch {
+        // The window went away: it is told again the next time it asks.
+      }
+    },
     ...createRestoreDialogs({
       state,
       window,
