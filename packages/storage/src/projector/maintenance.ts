@@ -16,9 +16,11 @@ import {
 import { hasSqliteBusyCode } from "../sqlite-errors.js";
 import {
   isProjectionCurrent,
+  projectionStanding,
   queuedAbove,
   resetProjection,
   runProjectionSlice,
+  unreadableReason,
   type ProjectionDefinition,
 } from "./projector.js";
 import { gapAfter } from "./sweep.js";
@@ -124,7 +126,7 @@ const REBUILD_SLICE_MS = 50;
 const BUSY_PAUSES = 600;
 
 /**
- * Resets the named projections (all of those given when none is named) and runs their slices until each is current. It
+ * Resets the named projections (all of those given when none is named) and runs their slices until each can be read. It
  * takes no maintenance lock: other processes go on writing, and a slice that finds the write lock taken is tried again.
  */
 export function rebuildProjections({
@@ -160,19 +162,16 @@ export function rebuildProjections({
 }
 
 /**
- * Resets one projection on an open database and runs its slices until it is current; false when a newer build holds it.
- * `alone`: the caller keeps every other process out, so no slice waits for them to have a turn.
+ * Resets one projection on an open database and runs its slices until the walk over every owner has ended, which is when
+ * its rows can be read; false when a newer build holds it. The work is bounded by the owners there are, however fast
+ * others write: what they write meanwhile is queued above the checkpoint the reset took, and is the sweep's, like any
+ * other change. `alone`: the caller keeps every other process out, so no slice waits for them to have a turn.
  */
 export function rebuildProjectionOn(
   db: DatabaseSync,
   projection: ProjectionDefinition,
   { alone = false }: { alone?: boolean } = {},
 ): boolean {
-  const newer = (): boolean => {
-    const row = db.prepare("SELECT version FROM projection_state WHERE name = ?").get(projection.name) as
-      { version: number } | undefined;
-    return (row?.version ?? 0) > projection.version;
-  };
   const wait = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   let pauses = 0;
   const pause = (): void => {
@@ -189,9 +188,9 @@ export function rebuildProjectionOn(
     }
   }
   pauses = 0;
-  while (!isProjectionCurrent(db, projection)) {
-    // A newer process took it over: it can never become current for this build.
-    if (newer()) return false;
+  for (;;) {
+    const reason = unreadableReason(projectionStanding(db, projection), projection);
+    if (reason !== "rebuilding") return reason === undefined;
     for (const work of ["changes", "walk"] as const) {
       const started = performance.now();
       if (runProjectionSlice(db, projection, work, { maxEntities: 500, budgetMs: REBUILD_SLICE_MS }).busy) {
@@ -203,5 +202,4 @@ export function rebuildProjectionOn(
       if (!alone) wait(gapAfter(performance.now() - started));
     }
   }
-  return true;
 }
