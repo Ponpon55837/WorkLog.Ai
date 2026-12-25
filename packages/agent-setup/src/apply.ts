@@ -26,7 +26,7 @@ import {
 } from "./journal.js";
 import { MANIFEST_FILENAME } from "./constants.js";
 import { undoOwnedEntries } from "./entry-undo.js";
-import { parseManifest } from "./manifest.js";
+import { parseManifest, recordedClaudeMcpPath } from "./manifest.js";
 import { knownTargetPaths, targetPath, type AgentSetupLocation } from "./paths.js";
 import { SETUP_TEXT } from "./setup-text.js";
 import type { AgentSetupFileMutation, AgentSetupPlan } from "./types.js";
@@ -263,6 +263,7 @@ function restoreManifest(
     codexHomeDirectory: currentManifest.manifest.codexHomeDirectory ?? beforeManifest.manifest.codexHomeDirectory,
     claudeConfigDirectory:
       currentManifest.manifest.claudeConfigDirectory ?? beforeManifest.manifest.claudeConfigDirectory,
+    claudeMcpPath: recordedClaudeMcpPath(currentBytes ? currentManifest : beforeManifest, dirname(item.path)),
   };
   const restoredPaths = new Set(
     entries.flatMap((other, index) =>

@@ -850,7 +850,7 @@ describe("doctor with the Claude Code plugin", () => {
       mkdirSync(dirname(launcher), { recursive: true });
       writeFileSync(launcher, "");
       writeFileSync(
-        join(home, ".claude.json"),
+        join(home, ".claude/.claude.json"),
         JSON.stringify({ mcpServers: { "work-intelligence": { command: "node", args: [launcher] } } }),
       );
     }

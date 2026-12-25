@@ -229,3 +229,25 @@ describe("a preview that leaves something for the user to do", () => {
     expect(preview.notes).toEqual([expect.stringContaining("Claude PreToolUse hook")]);
   });
 });
+
+describe("the App with CLAUDE_CONFIG_DIR set", () => {
+  it("writes, reads and shows the folder Claude Code reads, and no other", async () => {
+    const custom = join(root, "claude custom");
+    vi.stubEnv("CLAUDE_CONFIG_DIR", custom);
+    const page = newPage();
+    await page.apply(await agree(page));
+
+    expect(existsSync(join(custom, ".claude.json"))).toBe(true);
+    expect(existsSync(join(custom, "settings.json"))).toBe(true);
+    expect(existsSync(join(home, ".claude.json"))).toBe(false);
+    expect(existsSync(join(home, ".claude"))).toBe(false);
+    const card = page.snapshot().cards.find((entry) => entry.id === "claude-code");
+    expect(card).toMatchObject({ mcp: "desktop-managed", hookState: "installed", detected: true });
+    expect(card?.claudeFolder?.fromEnvironment).toBe(true);
+
+    await page.apply(await agree(page, true));
+    expect(JSON.parse(readFileSync(join(custom, ".claude.json"), "utf8"))).not.toHaveProperty(
+      "mcpServers.work-intelligence",
+    );
+  });
+});

@@ -50,6 +50,28 @@ export function manifestPath(homeDirectory: string): string {
   return join(homeDirectory, MANIFEST_FILENAME);
 }
 
+/** A record names the Claude MCP file only when it is not this one, which is also where every earlier release wrote. */
+export function defaultClaudeMcpPath(homeDirectory: string): string {
+  return join(homeDirectory, ".claude.json");
+}
+
+export function recordedClaudeMcpPath({ manifest }: { manifest: SetupManifest }, homeDirectory: string): string {
+  return manifest.claudeMcpPath ?? defaultClaudeMcpPath(homeDirectory);
+}
+
+export function recordBytes(record: Omit<SetupManifest, "version">, homeDirectory: string): Buffer {
+  const { codexHomeDirectory, claudeConfigDirectory, claudeMcpPath, components } = record;
+  const moved = claudeMcpPath !== undefined && claudeMcpPath !== defaultClaudeMcpPath(homeDirectory);
+  const manifest: SetupManifest = {
+    version: 2,
+    codexHomeDirectory,
+    claudeConfigDirectory,
+    ...(moved ? { claudeMcpPath } : {}),
+    components,
+  };
+  return Buffer.from(JSON.stringify(manifest, null, 2) + "\n", "utf8");
+}
+
 /** `conflict` is turned into text where it is shown. */
 export function parseManifest(bytes: Buffer | null): {
   manifest: SetupManifest;
@@ -65,7 +87,8 @@ export function parseManifest(bytes: Buffer | null): {
       (parsed.version !== 1 && parsed.version !== 2) ||
       !Array.isArray(parsed.components) ||
       (parsed.codexHomeDirectory !== undefined && typeof parsed.codexHomeDirectory !== "string") ||
-      (parsed.claudeConfigDirectory !== undefined && typeof parsed.claudeConfigDirectory !== "string")
+      (parsed.claudeConfigDirectory !== undefined && typeof parsed.claudeConfigDirectory !== "string") ||
+      (parsed.claudeMcpPath !== undefined && typeof parsed.claudeMcpPath !== "string")
     ) {
       return {
         manifest: { version: 2, components: [] },
@@ -131,6 +154,7 @@ export function parseManifest(bytes: Buffer | null): {
         ...(typeof parsed.claudeConfigDirectory === "string"
           ? { claudeConfigDirectory: parsed.claudeConfigDirectory }
           : {}),
+        ...(typeof parsed.claudeMcpPath === "string" ? { claudeMcpPath: parsed.claudeMcpPath } : {}),
         components,
       },
     };

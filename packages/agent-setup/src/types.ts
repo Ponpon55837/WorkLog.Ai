@@ -65,6 +65,8 @@ export interface AgentSetupPlanOptions {
   appDatabasePath?: string;
   codexHomeDirectory?: string;
   claudeConfigDirectory?: string;
+  /** Where the Claude MCP entry is: derived from the folder above, or read from the install record. */
+  claudeMcpPath?: string;
   agents?: readonly ("codex" | "claude-code")[];
   now?: Date;
   platform?: NodeJS.Platform;
@@ -157,6 +159,8 @@ export interface SetupManifest {
   version: 2;
   codexHomeDirectory?: string;
   claudeConfigDirectory?: string;
+  /** Where the Claude MCP entry is: derived from the folder above, or read from the install record. */
+  claudeMcpPath?: string;
   components: ManagedEntry[];
 }
 
