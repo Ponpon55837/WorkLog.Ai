@@ -58,6 +58,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
   const importNotice = ref("");
   const importResult = ref<ProjectDataImportResult | null>(null);
   const transferError = ref("");
+  const importHistoryActive = ref(false);
   let uploadRequestId = 0;
   let uploadAbort: AbortController | null = null;
   let previewedChoices = "";
@@ -72,9 +73,28 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     },
   });
 
+  const importHistoryQuery = useQuery({
+    key: queryKeys.projects.importHistory,
+    enabled: () => importHistoryActive.value,
+    query: ({ signal }) => useApi().client.getImportHistory(signal),
+  });
+
+  const importHistory = computed(() => importHistoryQuery.data.value);
+  const importHistoryError = computed(() => {
+    const error = importHistoryQuery.error.value;
+    return error ? errorMessage(error, t("projects.couldNotLoadImportHistory")) : "";
+  });
   const importProjects = computed(() => importHeader.value?.projects ?? []);
   const importPreview = computed(() => (importPreviewVisible.value ? (importPreviewQuery.data.value ?? null) : null));
   const importLoading = computed(() => importPreviewLoading.value || importApplying.value || importUploading.value);
+
+  function setImportHistoryActive(active: boolean): void {
+    importHistoryActive.value = active;
+  }
+
+  function loadImportHistory(): void {
+    void importHistoryQuery.refetch();
+  }
 
   function cancelImportPreview(): void {
     importPreviewRequestId.value += 1;
@@ -244,6 +264,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
       queryCache.invalidateQueries({ key: queryKeys.projects.metadataBackfillPreview, exact: true }),
       queryCache.invalidateQueries({ key: queryKeys.projects.handoffImportPreview }),
       queryCache.invalidateQueries({ key: queryKeys.projects.projectDataImportPreview, exact: true }),
+      queryCache.invalidateQueries({ key: queryKeys.projects.importHistory, exact: true }),
       queryCache.invalidateQueries({ key: queryKeys.sessions.list }),
       queryCache.invalidateQueries({ key: queryKeys.sessions.detail }),
       queryCache.invalidateQueries({ key: queryKeys.sessions.linkCandidates }),
@@ -420,6 +441,10 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     importError,
     importNotice,
     importResult,
+    importHistory,
+    importHistoryError,
+    setImportHistoryActive,
+    loadImportHistory,
     loadImportFile,
     refuseMultipleImportFiles,
     clearImportResult,

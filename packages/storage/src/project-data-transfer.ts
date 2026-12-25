@@ -3649,6 +3649,8 @@ export class ProjectDataTransferService {
         keptLocal: preview.keptLocal,
         renumbered: preview.renumbered,
         replacedLocal: preview.replacedLocal,
+        changed,
+        backedUp: backupFileName !== undefined,
       });
       this.db
         .prepare(

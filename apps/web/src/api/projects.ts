@@ -5,6 +5,7 @@ import type {
   ProjectRecord,
   ProjectListRecord,
   ProjectDataExportScope,
+  ProjectDataImportHistory,
   ProjectDataImportInput,
   ProjectDataImportPreview,
   ProjectDataImportResult,
@@ -39,6 +40,7 @@ export interface ProjectsApi {
     options: ProjectDataStagedImportOptions,
   ): Promise<ProjectDataImportResult>;
   discardStagedProjectDataImport(stagingId: string, options?: { keepalive?: boolean }): Promise<void>;
+  getImportHistory(signal?: AbortSignal): Promise<ProjectDataImportHistory>;
   getDashboard(signal?: AbortSignal): Promise<DashboardSummary>;
   listProjects(signal?: AbortSignal): Promise<ProjectListRecord[]>;
   listProjectDeletionAudits(signal?: AbortSignal): Promise<ProjectDeletionAuditRecord[]>;
@@ -86,6 +88,10 @@ export function createProjectsApi(client: ApiTransport): ProjectsApi {
         body: file,
         signal,
       });
+    },
+
+    getImportHistory(signal?: AbortSignal): Promise<ProjectDataImportHistory> {
+      return client.request<ProjectDataImportHistory>("/api/import/history", { signal });
     },
 
     previewStagedProjectDataImport(
