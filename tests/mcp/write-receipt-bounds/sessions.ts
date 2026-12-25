@@ -227,6 +227,17 @@ export const sessionCases: OperationCase[] = [
     input: "kind 80, reference 1,000, summary 2,000 units",
     paths: [
       {
+        name: "attach again after the evidence was marked wrong",
+        outcome: "evidence_voided",
+        run: async (world) => {
+          const args = { sessionId: world.seedSession("evidence").id, kind: wide(80), reference: wide(1_000) };
+          const attached = world.store.attachEvidence(args);
+          if (attached.outcome !== "evidence_attached") throw new Error(attached.outcome);
+          world.store.setEvidenceVoid({ evidenceId: attached.evidence.id, voided: true, reason: wide(1_000) });
+          return world.call("work_attach_evidence", { ...args, summary: wide(2_000) });
+        },
+      },
+      {
         name: "attach, then the same reference again",
         outcome: "evidence_attached",
         run: async (world) => {

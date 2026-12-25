@@ -1815,6 +1815,11 @@ export class SessionRecordService {
       if (!current) {
         return { outcome: "not_found", evidenceId: input.evidenceId };
       }
+      // Read again under the write lock: the project may have been paused since the read above.
+      const allowedNow = this.dependencies.checkProjectById(current.project_id);
+      if (!allowedNow.allowed) {
+        return refusal(allowedNow, { evidenceId: input.evidenceId });
+      }
       const duplicate = Boolean(current.voided_at) === input.voided;
       if (!duplicate) {
         // The row and its audit record take the time of this version; the work was written now.

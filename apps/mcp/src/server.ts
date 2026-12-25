@@ -1594,7 +1594,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_attach_evidence", {
     title: "Attach session evidence",
     description:
-      "Attach an explicit evidence reference to an existing tracked Session, such as a test result, command output, source document, or review link. Only the supplied reference and summary are stored; the referenced source is never read. Sensitive values are masked and counted. Read the evidence with work_get_session. The same session/kind/reference sent again is a duplicate; with another summary it is idempotency_conflict and nothing is written: use another reference. Non-tracked projects are skipped quietly.",
+      "Attach an explicit evidence reference to an existing tracked Session, such as a test result, command output, source document, or review link. Only the supplied reference and summary are stored; the referenced source is never read. Sensitive values are masked and counted. Read the evidence with work_get_session. The same session/kind/reference sent again is a duplicate; with another summary it is idempotency_conflict and nothing is written: use another reference. evidence_voided: that reference was marked wrong and nothing was written; restore it with work_void_evidence or use another reference. Non-tracked projects are skipped quietly.",
     inputShape: attachEvidenceInputSchema.shape,
     schema: attachEvidenceInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,

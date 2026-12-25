@@ -66,7 +66,13 @@ describe("static bounds", () => {
     console.info(`Item receipt bounds (characters): ${JSON.stringify(ITEM_RECEIPT_BOUNDS)}`);
     expect(ITEM_RECEIPT_BOUNDS).toEqual({
       work_void_evidence: { evidence_void_updated: 718, not_found: 233, skipped: 253 },
-      work_attach_evidence: { evidence_attached: 714, idempotency_conflict: 176, not_found: 233, skipped: 253 },
+      work_attach_evidence: {
+        evidence_attached: 714,
+        evidence_voided: 357,
+        idempotency_conflict: 176,
+        not_found: 233,
+        skipped: 253,
+      },
       work_attach_diagram: { diagram_attached: 711, idempotency_conflict: 176, not_found: 233, skipped: 253 },
       work_record_knowledge: { knowledge_recorded: 965, idempotency_conflict: 176, not_found: 233, skipped: 253 },
       work_update_knowledge: { knowledge_updated: 946, rejected: 309, not_found: 233, skipped: 253 },
@@ -141,6 +147,8 @@ describe("evidence", () => {
     const voided = await call(world, "work_void_evidence", voiding);
     expect(voided).toMatchObject({ duplicate: false, evidence: { id: evidenceId, voidedAt: expect.any(String) } });
     expect(await call(world, "work_void_evidence", voiding)).toEqual({ ...voided, duplicate: true });
+    const refused = await call(world, "work_attach_evidence", { ...args, summary: "Another text." });
+    expect(refused).toEqual({ outcome: "evidence_voided", evidence: voided.evidence, server: first.server });
     expect((await call(world, "work_void_evidence", { evidenceId, voided: false })).evidence).toEqual(first.evidence);
 
     imported(world, "evidence", ["reference", "summary", "kind"], evidenceId);

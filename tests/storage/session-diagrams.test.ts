@@ -335,11 +335,16 @@ describe("Session diagrams", () => {
     try {
       const earlierVoid = "2026-01-02T03:04:05.000Z";
       // Another writer voids the diagram between setVoid's first read and its transaction.
+      let landed = false;
       const service = new DiagramService(reader, {
         checkProjectById: () => {
-          writer
-            .prepare("UPDATE session_diagrams SET voided_at = ?, void_reason = ? WHERE id = ?")
-            .run(earlierVoid, "Voided elsewhere.", diagram!.id);
+          // Only the check before the transaction: the one inside it runs while the reader holds the write lock.
+          if (!landed) {
+            writer
+              .prepare("UPDATE session_diagrams SET voided_at = ?, void_reason = ? WHERE id = ?")
+              .run(earlierVoid, "Voided elsewhere.", diagram!.id);
+            landed = true;
+          }
           return { allowed: true, projectStatus: "tracked", canonicalRoot: root };
         },
         touchSession: () => undefined,
