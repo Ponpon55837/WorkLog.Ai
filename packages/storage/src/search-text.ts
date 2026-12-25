@@ -240,6 +240,14 @@ function stripLineAnchor(value: string): string {
   return value;
 }
 
+/**
+ * `value` after `prefix`, compared ignoring case; undefined when it does not start so. The cut is the prefix's own
+ * length: lowercasing can lengthen a string (`İ`), so a lowercased length would cut too much.
+ */
+export function afterPrefix(value: string, prefix: string): string | undefined {
+  return value.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase() ? value.slice(prefix.length) : undefined;
+}
+
 export function normalizePath(raw: string, projects: PathContext[] = []): string {
   let value = raw.trim();
   if (value.includes("\\")) value = value.replace(/\\/g, "/");
