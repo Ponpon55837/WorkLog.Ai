@@ -55,7 +55,7 @@ async function serveStatus(
   current: () => SystemStatus | undefined,
   addedAt = "2020-01-01T00:00:00.000Z",
 ): Promise<void> {
-  await page.route("**/api/events", (route: Route) => route.abort());
+  await page.route("**/api/events", () => undefined);
   // The test database was made today; how old the projects are decides whether a backup is already due.
   await page.route("**/api/projects", (route: Route) =>
     route.fulfill({
@@ -233,7 +233,7 @@ test("sections open from the keyboard and stay open, in place, after another rea
 });
 
 test("200 backups and 200 projects leave the toolbar where it is @cross-browser", async ({ page }) => {
-  await page.route("**/api/events", (route: Route) => route.abort());
+  await page.route("**/api/events", () => undefined);
   await page.route("**/api/backups", (route: Route) =>
     route.fulfill({
       json: {
@@ -304,7 +304,7 @@ test("no management section is wider than the window @cross-browser", async ({ p
 
 test("Tab reaches a skip link, and the arrow keys walk the projects", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 800 });
-  await page.route("**/api/events", (route: Route) => route.abort());
+  await page.route("**/api/events", () => undefined);
   await page.route("**/api/projects", (route: Route) =>
     route.fulfill({
       json: [0, 1, 2].map((index) => ({
