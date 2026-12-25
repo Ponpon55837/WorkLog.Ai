@@ -2340,6 +2340,7 @@ describe("Work Intelligence REST API", () => {
     expect(deleted.status).toBe(200);
     expect(deleted.body).toMatchObject({
       outcome: "project_deleted",
+      fileRewritten: true,
       backupFileName: expect.stringMatching(/pre-delete-.*\.sqlite$/),
       deletedCounts: { projects: 1 },
     });

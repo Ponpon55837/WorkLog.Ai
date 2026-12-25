@@ -3,7 +3,7 @@ import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type { DashboardSummary, ProjectListRecord, ProjectRecord, ProjectStatus } from "@work-intelligence/core";
 import type { ProjectGitSourceChange } from "../api/projects";
-import { errorMessage } from "../utils/format";
+import { errorMessage, withRewriteNote } from "../utils/format";
 import { statusLabels } from "../utils/labels";
 import { useApi } from "../composables/useApi";
 import { confirmAction } from "../composables/useConfirm";
@@ -14,7 +14,7 @@ import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
 type ProjectInput = { name: string; rootPath: string };
-type ProjectDeletionNotice = { projectName: string; backupFileName: string };
+type ProjectDeletionNotice = { projectName: string; backupFileName: string; fileRewritten: boolean };
 type TrackedProjectLookup =
   { outcome: "tracked"; project: ProjectRecord } | { outcome: "not_tracked" } | { outcome: "unchecked" };
 
@@ -337,11 +337,10 @@ export const useProjectsStore = defineStore("projects", () => {
     const { showToast } = useToast();
     try {
       const result = await deleteProjectMutation.mutateAsync({ projectId: project.id, confirmationName });
-      showToast(
-        t("projects.projectPermanentlyDeletedPreDeletion", { backupFileName: result.backupFileName }),
-        "success",
-      );
-      return { projectName: project.name, backupFileName: result.backupFileName };
+      const { backupFileName, fileRewritten } = result;
+      const message = t("projects.projectPermanentlyDeletedPreDeletion", { backupFileName });
+      showToast(withRewriteNote(message, fileRewritten), "success");
+      return { projectName: project.name, backupFileName, fileRewritten };
     } catch (error) {
       showToast(errorMessage(error, t("projects.theDeletionDidNotFinish")), "danger");
       return null;

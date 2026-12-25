@@ -25,6 +25,8 @@ const page = {
 
 let harness: ReturnType<typeof createStoreHarness>;
 
+let fileRewritten: boolean;
+
 function summary(version: number) {
   return { id: `v${version}`, version, title: `${page.title} ${version}`, author: "web", createdAt: page.createdAt };
 }
@@ -79,12 +81,19 @@ function responder({ url, method }: StoreRequest): unknown {
     return { outcome: "knowledge_page_updated", page: { ...page, version: 3 } };
   }
   if (url.pathname === "/api/knowledge-pages/page-1" && method === "DELETE") {
-    return { outcome: "knowledge_page_deleted", pageId: "page-1", projectId: "project-1", slug: page.slug };
+    return {
+      outcome: "knowledge_page_deleted",
+      pageId: "page-1",
+      projectId: "project-1",
+      slug: page.slug,
+      fileRewritten,
+    };
   }
   return {};
 }
 
 beforeEach(() => {
+  fileRewritten = true;
   harness = createStoreHarness(responder);
   mocks.showToast.mockClear();
   mocks.confirmAction.mockReset().mockResolvedValue(true);
@@ -226,6 +235,19 @@ describe("Knowledge pages store", () => {
     expect(store.openPageId).toBeNull();
     expect(mocks.showToast).toHaveBeenCalledWith(t("knowledge.knowledgePageDeleted", { title: page.title }), "success");
     await vi.waitFor(() => expect(harness.count("/api/knowledge-pages")).toBeGreaterThan(listCalls));
+  });
+
+  it("says so when the file was not rewritten after the deletion", async () => {
+    fileRewritten = false;
+    const store = useKnowledgePagesStore();
+    store.setListActive(true);
+    store.showPage("page-1");
+    await vi.waitFor(() => expect(store.openPage?.id).toBe("page-1"));
+
+    await store.deleteOpenPage();
+
+    const message = t("knowledge.knowledgePageDeleted", { title: page.title });
+    expect(mocks.showToast).toHaveBeenCalledWith(`${message} ${t("common.databaseFileNotRewritten")}`, "success");
   });
 
   it("asks nothing and deletes nothing when the page is gone, says so in the interface language and closes it", async () => {

@@ -113,7 +113,7 @@ describe("Session title and permanent deletion API", () => {
       `/api/sessions/${sessionId}`,
       { method: "DELETE", body: { confirm: true } },
     );
-    expect(deleted).toMatchObject({ status: 200, body: { outcome: "session_deleted" } });
+    expect(deleted).toMatchObject({ status: 200, body: { outcome: "session_deleted", fileRewritten: true } });
     expect(deleted.body.backupFileName).toMatch(/^work-intelligence-pre-session-delete-\d{8}T\d{6}Z\.sqlite$/);
 
     expect((await requestJson(baseUrl, `/api/sessions/${sessionId}`)).status).toBe(404);
