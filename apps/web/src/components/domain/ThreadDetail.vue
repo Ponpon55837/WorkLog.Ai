@@ -100,7 +100,7 @@ function reviewLabel(reviewStatus: string): string {
       </template>
       <template v-if="detail.session.changedFiles.length > 0">
         <h4>{{ t("threads.changedFiles") }} <UiCounter :count="detail.session.changedFiles.length" /></h4>
-        <ChangedFileList :session="detail.session" :project="detail.project" plain />
+        <ChangedFileList :session="detail.session" :project="detail.project" />
       </template>
       <template v-if="detail.knowledge.length > 0">
         <h4>{{ t("threads.leftKnowledge") }}</h4>

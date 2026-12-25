@@ -2199,7 +2199,7 @@ test.describe("Work Intelligence browser regression", () => {
     const workSummary = page.getByTestId("session-work-summary");
     await expect(workSummary).toContainText(tt("labels.outcomes"));
     await expect(workSummary).toContainText("The browser fixture remains readable.");
-    await expect(workSummary).toContainText(tt("common.statusOpenItems"));
+    await expect(workSummary).toContainText(tt("session.nextUp"));
 
     await expect(detail).toBeInViewport({ ratio: 1 });
     await expectNoHorizontalOverflow(page);
@@ -2893,25 +2893,21 @@ test.describe("Work Intelligence browser regression", () => {
     const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(panel).toBeVisible();
 
-    const times = panel.getByTestId("session-times-summary");
-    await expect(times).toBeVisible();
-    await expect(times).not.toContainText("·");
-    await expect(panel.getByText(tt("common.completedStatus"), { exact: true })).toBeVisible();
-    await expect(panel.getByText(tt("common.verification"), { exact: true })).toBeVisible();
-    const more = panel.getByText(tt("session.startedAndLastUpdated"));
-    await expect(more).toBeVisible();
+    // The card holds the completion time; the other times wait in their section until asked for.
+    await expect(panel.getByTestId("session-facts").getByText(tt("common.completed"), { exact: true })).toBeVisible();
     await expect(panel.getByText(tt("session.started"), { exact: true })).toBeHidden();
-    await more.click();
+    await panel.locator("summary", { hasText: tt("session.sectionTiming") }).click();
     await expect(panel.getByText(tt("session.started"), { exact: true })).toBeVisible();
     await expect(panel.locator("kbd")).toHaveCount(3);
     await expect(panel.locator("kbd").first()).toBeHidden();
     await context.close();
   });
 
-  test("shows the J/K keyboard hint with a mouse and keeps every time visible on desktop", async ({ page }) => {
+  test("names the J/K keys with a mouse and keeps every time one press away on desktop", async ({ page }) => {
     await page.goto(`/sessions?session=${sessionId}`);
     const panel = sessionPanelOf(page, tt("session.sessionDetails"));
-    await expect(panel.locator("kbd").first()).toBeVisible();
+    await expect(page.getByTestId("shell-key-hints").locator('[data-hint="step"]')).toBeVisible();
+    await panel.locator("summary", { hasText: tt("session.sectionTiming") }).click();
     await expect(panel.getByText(tt("session.started"), { exact: true })).toBeVisible();
     await expect(panel.getByText(tt("session.lastUpdated"), { exact: true })).toBeVisible();
   });
@@ -3137,6 +3133,7 @@ test.describe("Work Intelligence browser regression", () => {
     const response = await page.goto(`/sessions?session=${diagramSessionId}`);
     expect(response?.headers()["content-security-policy"]).toContain("script-src 'self'");
     const panel = sessionPanelOf(page, tt("session.sessionDetails"));
+    await panel.locator("summary", { hasText: tt("common.diagram") }).click();
     const embedded = panel.getByTestId("session-diagram").filter({ hasText: "WorkLog architecture" });
     const expand = embedded.getByRole("button", { name: tt("session.expandDiagram") });
     await expand.click();
@@ -3293,6 +3290,9 @@ test.describe("Work Intelligence browser regression", () => {
     });
     await page.goto(`/sessions?session=${id}`);
     await sessionPanelOf(page, tt("session.sessionDetails"))
+      .locator("summary", { hasText: tt("common.diagram") })
+      .click();
+    await sessionPanelOf(page, tt("session.sessionDetails"))
       .getByRole("button", { name: tt("session.expandDiagram") })
       .click();
     const reader = page.getByRole("dialog", { name: tt("session.diagramReader") });
@@ -3386,6 +3386,7 @@ test.describe("Work Intelligence browser regression", () => {
     const response = await page.goto(`/sessions?session=${id}`);
     expect(response?.headers()["content-security-policy"]).toContain("style-src-elem 'self'");
     const panel = sessionPanelOf(page, tt("session.sessionDetails"));
+    await panel.locator("summary", { hasText: tt("common.diagram") }).click();
     const flow = panel.getByTestId("session-diagram").filter({ hasText: "E2E historical flow" });
     await expect(flow).toContainText(tt("session.legacyMermaidSource"));
     const expand = flow.getByRole("button", { name: tt("session.expandDiagram") });

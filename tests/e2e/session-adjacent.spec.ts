@@ -51,6 +51,10 @@ function heading(page: Page, batch: number, tag: string) {
     .getByRole("heading", { level: 2, name: `Review batch ${batch} ${tag}`, exact: true });
 }
 
+function position(index: number, total: number) {
+  return textIn("zh-TW", "session.readerPosition", { index, total });
+}
+
 function place(page: Page, text: string) {
   return page.getByRole("region", { name: textIn("zh-TW", "session.sessionDetails") }).getByText(text, { exact: true });
 }
@@ -71,14 +75,14 @@ test("J and K cross the page boundary, and closing shows the page of the Session
   const { projectId } = await twelveSessions(request, tag);
   await page.goto(`/sessions?project=${projectId}&q=${tag}&size=10`);
   await openRow(page, 10, tag);
-  await expect(place(page, "10 / 12")).toBeVisible();
+  await expect(place(page, position(10, 12))).toBeVisible();
 
   await page.keyboard.press("j");
   await expect(heading(page, 11, tag)).toBeVisible();
-  await expect(place(page, "11 / 12")).toBeVisible();
+  await expect(place(page, position(11, 12))).toBeVisible();
   await page.keyboard.press("k");
   await expect(heading(page, 10, tag)).toBeVisible();
-  await expect(place(page, "10 / 12")).toBeVisible();
+  await expect(place(page, position(10, 12))).toBeVisible();
   await page.getByRole("button", { name: textIn("zh-TW", "session.nextJ") }).click();
   await expect(heading(page, 11, tag)).toBeVisible();
 

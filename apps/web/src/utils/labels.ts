@@ -196,7 +196,7 @@ export const workSummarySectionLabels: Array<{ key: keyof WorkSummarySections; l
     { key: "scope", label: "labels.scope" },
     { key: "decisions", label: "common.decisions" },
     { key: "verification", label: "common.verification" },
-    { key: "nextSteps", label: "common.statusOpenItems" },
+    { key: "nextSteps", label: "session.nextUp" },
   ],
   "label",
 );

@@ -4,6 +4,7 @@ import { storeToRefs } from "pinia";
 import { useRoute } from "vue-router";
 import { router } from "../../router";
 import { useReaderDock, useReaderFull } from "../../composables/useReaderDock";
+import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useRecordVoid } from "../../composables/useRecordVoid";
 import { useSessionEditor } from "../../composables/useSessionEditor";
 import { useSessionLinks } from "../../composables/useSessionLinks";
@@ -11,9 +12,11 @@ import { watchFullTarget, watchKeyHints } from "../../composables/useShellKeys";
 import { useToast } from "../../composables/useToast";
 import { useSessionsStore } from "../../stores/sessions";
 import { sessionMarkdown } from "../../utils/session-markdown";
+import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiSidePanel from "../ui/UiSidePanel.vue";
-import SessionAgentReads from "./SessionAgentReads.vue";
-import SessionPanelActivity from "./SessionPanelActivity.vue";
+import ChangedFileList from "./ChangedFileList.vue";
+import SessionDecisions from "./SessionDecisions.vue";
+import SessionPanelFacts from "./SessionPanelFacts.vue";
 import SessionPanelHeader from "./SessionPanelHeader.vue";
 import SessionPanelSide from "./SessionPanelSide.vue";
 import SessionPanelSummary from "./SessionPanelSummary.vue";
@@ -22,6 +25,7 @@ import { t } from "../../i18n";
 const route = useRoute();
 const dock = useReaderDock();
 const full = useReaderFull();
+const wide = useMediaQuery("(min-width: 768px)");
 const sessionsStore = useSessionsStore();
 const { selectedDetail, position, positionIsLowerBound, leftFilter, previewing } = storeToRefs(sessionsStore);
 const { closeSessionDetail, openAdjacentSession, commitPreview } = sessionsStore;
@@ -40,8 +44,9 @@ const positionText = computed(() => {
   const { index, total } = position.value;
   if (index < 0) return "";
   const more = positionIsLowerBound.value ? "+" : "";
-  return `${index + 1}${more} / ${total}${more}`;
+  return t("session.readerPosition", { index: `${index + 1}${more}`, total: `${total}${more}` });
 });
+const decisions = computed(() => selectedDetail.value?.decisions.filter((item) => !item.retiredAt) ?? []);
 const isDiagramOpen = computed(() =>
   selectedDetail.value?.diagrams.some((item) => item.id === route.query.diagram && !item.voided),
 );
@@ -114,6 +119,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     storage-key="session"
     :dock="dock"
     :full="full"
+    split="wide"
+    plain-header
     :take-focus="!previewing"
     @close="closeSessionDetail"
   >
@@ -121,6 +128,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       <SessionPanelHeader
         :detail="selectedDetail"
         :position="position"
+        :place="positionText"
+        :place-note="positionIsLowerBound ? t('session.positionIsALowerBound') : undefined"
         @pointerdown="commitPreview"
         @focusin="commitPreview"
         @previous="openAdjacentSession(-1)"
@@ -133,36 +142,57 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       />
     </template>
 
-    <div
-      v-if="selectedDetail && session"
-      ref="body"
-      class="session-panel"
-      @pointerdown="commitPreview"
-      @focusin="commitPreview"
-    >
-      <SessionPanelSummary
-        :detail="selectedDetail"
-        @restore-record="restoreRecord"
-        @delete-record="deleteVoidedSession"
-      />
-      <SessionPanelActivity :detail="selectedDetail" @void-record="openVoidDialog" @restore-record="restoreRecord" />
-      <SessionAgentReads />
-    </div>
-
-    <template v-if="selectedDetail && session" #side>
-      <div @pointerdown="commitPreview" @focusin="commitPreview">
-        <SessionPanelSide :detail="selectedDetail" @add-link="openLinkDialog" @remove-link="removeLink" />
+    <template #default="{ beside }">
+      <div
+        v-if="selectedDetail && session"
+        ref="body"
+        class="session-panel"
+        @pointerdown="commitPreview"
+        @focusin="commitPreview"
+      >
+        <SessionPanelSummary
+          :detail="selectedDetail"
+          @restore-record="restoreRecord"
+          @delete-record="deleteVoidedSession"
+        >
+          <!-- Without a column beside the text, the facts stand under the title. -->
+          <SessionPanelFacts v-if="!beside" :detail="selectedDetail" />
+          <template v-if="decisions.length" #decisions>
+            <SessionDecisions :decisions="decisions" :project-root="selectedDetail.project.rootPath" />
+          </template>
+          <template v-if="session.changedFiles.length" #after>
+            <UiDisclosure
+              :key="session.id"
+              plain
+              open
+              :title="t('session.sectionChangedFiles')"
+              :count="session.changedFiles.length"
+              data-testid="session-changed-files"
+            >
+              <ChangedFileList :session="session" :project="selectedDetail.project" />
+            </UiDisclosure>
+          </template>
+        </SessionPanelSummary>
       </div>
     </template>
 
-    <template #footer>
-      <div class="session-panel__footer">
-        <span class="session-panel__keys"
-          ><kbd>J</kbd> / <kbd>K</kbd> {{ t("session.previousNext") }} <kbd>Esc</kbd> {{ t("common.close") }}</span
-        >
-        <span v-if="positionText" :title="positionIsLowerBound ? t('session.positionIsALowerBound') : undefined">{{
-          positionText
-        }}</span>
+    <template v-if="selectedDetail && session" #side="{ beside }">
+      <div @pointerdown="commitPreview" @focusin="commitPreview">
+        <SessionPanelSide
+          :detail="selectedDetail"
+          :show-facts="beside"
+          @add-link="openLinkDialog"
+          @remove-link="removeLink"
+          @void-record="openVoidDialog"
+          @restore-record="restoreRecord"
+        />
+      </div>
+    </template>
+
+    <!-- Over the page the shell's key hints are behind the panel; docked, they are in view. -->
+    <template v-if="!dock && wide" #footer>
+      <div class="session-panel__keys">
+        <kbd>J</kbd> / <kbd>K</kbd> {{ t("session.previousNext") }} <kbd>Esc</kbd> {{ t("common.close") }}
       </div>
     </template>
   </UiSidePanel>
@@ -174,10 +204,24 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   gap: var(--space-6);
 }
 
-.session-panel__footer {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-2);
+/* From this width the facts stand in a column of their own beside the text; UiSidePanel splits from 1100px. */
+@container side-panel (min-width: 900px) and (max-width: 1099.98px) {
+  .session-panel {
+    position: relative;
+    min-height: 320px;
+    padding-right: calc(176px + var(--space-12));
+  }
+
+  .session-panel > :deep(.session-facts) {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 176px;
+  }
+
+  .session-panel > :deep(.session-facts dl) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (hover: none) and (pointer: coarse) {
