@@ -1429,6 +1429,7 @@ export const knowledgePageListQuerySchema = z
     projectId: z.string().trim().min(1).max(200).optional(),
   })
   .strict();
+export const knowledgePageSearchQuerySchema = z.object({ q: z.string().trim().min(1).max(200) }).strict();
 export const requestKnowledgePageUpdateInputSchema = z
   .object({
     projectRoot: z.string().trim().min(1).max(1_000),

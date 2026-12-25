@@ -318,4 +318,15 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     reason:
       "The load bound of a stored appliesTo list; every list a write or an import stores is within it (an import checks the import bound on the stored, compact value), so only a hand-edited row, or one an older version imported, is above it and not loaded, beside whatever cut the appliesTo scan. Phase 3 drops it: knowledge_applies reads no stored list, and such a row becomes a projection skip with its ID. In `unresumable`, `examined` is the number of such rows and `limit` the byte bound.",
   },
+  {
+    id: "knowledgePages.search",
+    file: "packages/storage/src/knowledge-page-search.ts",
+    constant: "PAGE_SEARCH_WORK_BUDGET",
+    limit: 12_000_000,
+    signal: "completeness",
+    resumable: false,
+    removedIn: "kept",
+    reason:
+      "The command menu's text search of the current Knowledge pages reads them row by row on one meter (characters read, tokenized text 12 more each); past it the answer is `work_budget` partial and lists what it found. A menu read has nowhere to continue from: another word narrows it.",
+  },
 ];

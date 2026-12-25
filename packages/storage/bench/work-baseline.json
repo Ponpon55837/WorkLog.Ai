@@ -8127,5 +8127,20 @@
       "issue": "#659",
       "reason": "new case: the second page of a hotspot's Sessions, 2*limit+5 rows whatever the data"
     }
+  ],
+  "searchKnowledgePages (words in page text)": [
+    {
+      "to": {
+        "executions": 1,
+        "rows": 4,
+        "bytes": 12237,
+        "vmSteps": 99,
+        "changes": 0,
+        "appliesToUnits": 0,
+        "result": "b3637171f5a9fb3f6acf5975ca219ff4"
+      },
+      "issue": "#659",
+      "reason": "the possibly-stale judgement goes through the per-item cache, which reads the data revision once before it answers: executions +1 where there is Knowledge to judge, fewer where the list is empty"
+    }
   ]
 }
