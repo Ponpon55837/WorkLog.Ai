@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { PhBookOpen } from "@phosphor-icons/vue";
-import { formatDate, formatTimeOfDay } from "../../utils/format";
+import { formatClock, formatDate } from "../../utils/format";
 import { verificationStatus } from "../../utils/status";
 import { knowledgeEventLabels, type TimelineDayGroup } from "../../utils/timeline-entries";
 import UiButton from "../ui/UiButton.vue";
@@ -35,7 +35,7 @@ const events = computed(() => props.group.entries.filter((entry) => entry.event)
             <span class="timeline-day__meta">{{ entry.projectName }}</span>
           </span>
           <time class="timeline-day__meta" :datetime="entry.at" :title="formatDate(entry.at)">{{
-            formatTimeOfDay(entry.at)
+            formatClock(entry.at)
           }}</time>
         </li>
       </ul>

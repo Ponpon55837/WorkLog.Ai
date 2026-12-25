@@ -9,7 +9,12 @@ import { changedFileChangeStatusLabels, changedFileSourceLabels } from "../../ut
 import VirtualList from "../VirtualList.vue";
 import { t } from "../../i18n";
 
-const props = defineProps<{ session: WorkSessionRecord; project?: ProjectRecord }>();
+const props = defineProps<{
+  session: WorkSessionRecord;
+  project?: ProjectRecord;
+  /** Only the paths: no source of each, no note, no mark for a change nothing was said about. */
+  plain?: boolean;
+}>();
 
 const statusLetter: Record<ChangedFileChangeStatus, string> = { added: "A", modified: "M", deleted: "D", renamed: "R" };
 
@@ -53,6 +58,7 @@ const rows = computed(() => {
       <template #default="{ item: row }">
         <div class="changed-files__row">
           <span
+            v-if="!plain || row.status"
             :class="['changed-files__badge', row.status && `is-${row.status}`]"
             :title="row.status ? changedFileChangeStatusLabels[row.status] : t('session.changeTypeNotProvided')"
             ><span aria-hidden="true">{{ row.status ? statusLetter[row.status] : "·" }}</span
@@ -64,7 +70,7 @@ const rows = computed(() => {
             >{{ row.path
             }}<span v-if="row.previousPath" class="changed-files__prev"> ← {{ row.previousPath }}</span></code
           >
-          <span class="changed-files__source">{{ row.sources }}</span>
+          <span v-if="!plain" class="changed-files__source">{{ row.sources }}</span>
           <a
             v-if="row.editorUrl"
             class="changed-files__open"
@@ -79,7 +85,7 @@ const rows = computed(() => {
       </template>
     </VirtualList>
     <p v-if="!rows.length" class="changed-files__empty">{{ t("session.noFileMetadataProvidedYet") }}</p>
-    <p class="changed-files__note">{{ t("session.changedFilesAreNotGit") }}</p>
+    <p v-if="!plain" class="changed-files__note">{{ t("session.changedFilesAreNotGit") }}</p>
   </div>
 </template>
 
