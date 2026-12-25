@@ -5,14 +5,12 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { observeHead } from "../../packages/storage/src/git-witness.js";
-import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import {
   assertNoWriteTransaction,
   GitInsideWriteTransactionError,
   runAfterImmediateTransaction,
   runImmediateTransaction,
 } from "../../packages/storage/src/sqlite-transaction.js";
-import { carryTimeHashesOverRespelling } from "../../packages/storage/src/stored-time-hashes.js";
 import { scopeOf } from "../helpers/git-scope.js";
 
 describe("immediate transaction nesting", () => {
@@ -251,34 +249,6 @@ describe("a transaction the engine rolled back", () => {
       expect(rows()).toEqual([]);
     } finally {
       db.close();
-    }
-  });
-});
-
-describe("the savepoint of a respelled import", () => {
-  it("lets a full disk be the error thrown", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-full-disk-"));
-    const file = join(directory, "data.db");
-    const store = new WorkIntelligenceStore(file);
-    const projectId = store.addProject("Synthetic orchard", directory).id;
-    store.close();
-    const db = new DatabaseSync(file);
-    try {
-      const { page_count: pages } = db.prepare("PRAGMA page_count").get() as { page_count: number };
-      db.exec(`PRAGMA max_page_count = ${pages}`);
-      const value = "x".repeat(4_000_000);
-      expect(() =>
-        runImmediateTransaction(db, () =>
-          carryTimeHashesOverRespelling(db, () => ["synthetic"], [
-            { table: "projects", id: projectId, column: "name", value },
-          ]),
-        ),
-      ).toThrow(/database or disk is full/);
-
-      expect(db.prepare("SELECT name FROM projects").get()?.name).toBe("Synthetic orchard");
-    } finally {
-      db.close();
-      rmSync(directory, { recursive: true, force: true });
     }
   });
 });

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { openSnapshotFingerprints } from "../../packages/storage/src/outstanding-cleanup-service.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { copyOf17Database, hashOutcomes } from "../helpers/time-hash-fixture.js";
+import { copyOf17Database, hashOutcomes, TIME_HASH_FACTS } from "../helpers/time-hash-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { EXERCISED_MIGRATION, INTERRUPTED_UPGRADE_FROM } from "../helpers/schema-versions.js";
 
@@ -48,8 +48,9 @@ describe("the reads an upgrade makes before its schema is whole", () => {
     const store = new WorkIntelligenceStore(copy.databasePath, { backup: { directory: join(copy.directory, "b") } });
     later.column = undefined;
     stores.push(store);
+    // The reminders 1.7 hid show again: a choice of that release is not read.
     expect(hashOutcomes(store)).toEqual({
-      visibleKinds: [],
+      visibleKinds: TIME_HASH_FACTS.hiddenKinds,
       cleanupStale: [false],
       reviewStates: ["decision: open", "knowledge: open"],
     });

@@ -52,7 +52,7 @@
   },
   "packages/storage/src/knowledge-page-service.ts": {
     "selectStar": {
-      "count": 4,
+      "count": 3,
       "reason": "Knowledge page rows by id, slug or project"
     },
     "windows": {
@@ -65,18 +65,6 @@
     "offset": {
       "count": 1,
       "reason": "Web page-number list (class B); Phase 1 adds cursor mode"
-    }
-  },
-  "packages/storage/src/attention-legacy-knowledge.ts": {
-    "offset": {
-      "count": 1,
-      "reason": "the 1.7.36 breadth probe, frozen for the upgrade of hidden reminders; runs once, at migration 57"
-    }
-  },
-  "packages/storage/src/attention-legacy-pages.ts": {
-    "orCursors": {
-      "count": 1,
-      "reason": "the 1.7.36 late Session query, frozen for the upgrade of hidden reminders; runs once, at migration 57"
     }
   },
   "packages/storage/src/knowledge-service.ts": {

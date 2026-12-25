@@ -1262,20 +1262,6 @@ export class KnowledgePageService {
     return { ...this.reminders(rows), total };
   }
 
-  /** The reminders of the named pages of one project, whatever the project's status. */
-  public remindersAmong(projectId: string, pageIds: readonly string[]): PageReminders {
-    return this.reminders(this.pageRows(projectId, pageIds));
-  }
-
-  private pageRows(projectId: string, pageIds: readonly string[]): PageRow[] {
-    return this.db
-      .prepare(
-        `SELECT k.* FROM ${byIdList("sqlite_autoindex_knowledge_pages_1", "k")} ON k.id = ids.value
-         WHERE k.project_id = ?`,
-      )
-      .all(idListJson(pageIds), projectId) as PageRow[];
-  }
-
   private reminders(rows: readonly PageRow[]): PageReminders {
     const basis = new Map<string, PageBasis>();
     const late = new Map<string, string[]>();

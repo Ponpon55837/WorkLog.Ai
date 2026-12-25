@@ -183,7 +183,7 @@ describe("importing project data with cross-project references", () => {
     const file = withExportColumnsOf(db, () => store.exportProjectData({ type: "all" }));
     const upgrade = () => {
       db.exec("BEGIN IMMEDIATE");
-      applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
+      applySchemaMigrations(db, { timeHashes: null });
       db.exec("COMMIT");
       const row = db.prepare("SELECT report FROM schema_migrations WHERE version = 61").get() as { report: string };
       return { bundle: store.exportProjectData({ type: "all" }), report: JSON.parse(row.report) as unknown };
@@ -275,7 +275,7 @@ describe("importing project data with cross-project references", () => {
 
     // (b) Upgraded in place: the same rows, and its own export moves to another 1.8 whole.
     db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
+    applySchemaMigrations(db, { timeHashes: null });
     db.exec("COMMIT");
     const report = db.prepare("SELECT report FROM schema_migrations WHERE version = 61").get() as { report: string };
     expect(JSON.parse(report.report)).toEqual({ knowledgeSessionCleared: 2 });
@@ -389,7 +389,7 @@ describe("importing project data with cross-project references", () => {
       expect(imported(file, removedIn(projectIds[index]!))).toEqual([own, own]);
     });
     db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
+    applySchemaMigrations(db, { timeHashes: null });
     db.exec("COMMIT");
     expect(
       ruleRows(

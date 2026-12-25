@@ -1000,7 +1000,6 @@ export class WorkIntelligenceStore {
       knowledgeFacts: (items) => this.knowledgeService.reminderFacts(items),
       knowledgeStates: (items) => this.knowledgeService.reminderStates(items),
       pages: (projectId) => this.knowledgePages.attentionPages(projectId),
-      pagesByKey: (projectId, ids) => this.knowledgePages.remindersAmong(projectId, ids).factsOf(ids),
     });
     this.contextRecallService = new ContextRecallService(this.db, this.searchIndex, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),

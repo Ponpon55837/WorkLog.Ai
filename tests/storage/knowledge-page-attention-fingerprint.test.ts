@@ -1,13 +1,10 @@
-import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { KnowledgePageContext } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { putBackLegacyRevisions } from "../helpers/legacy-attention-revisions.js";
 
 const SLUG = "architecture";
 const PAST = "2026-01-01T10:00:00.000Z";
@@ -134,46 +131,5 @@ describe("the attention revision of a Knowledge page", () => {
     for (let index = 0; index < 3; index += 1) finalize(PAST);
 
     expect(item()).toMatchObject({ reason: "new_data", count: 3 });
-  });
-
-  it("freezes the text released versions stored when nothing waits late or at the position's instant", () => {
-    const { store, finalize, hide, markAll } = hiddenPage();
-    markAll();
-    const later = ["2026-02-01T10:00:00.000Z", "2026-02-02T10:00:00.000Z", "2026-02-03T10:00:00.000Z"].map(finalize);
-    const db = (store as unknown as { db: DatabaseSync }).db;
-    const page = db
-      .prepare(
-        `SELECT kp.*, s.completed_at AS checked_at FROM knowledge_pages kp JOIN sessions s ON s.id = kp.checked_through_session_id`,
-      )
-      .get() as Record<string, string | number>;
-    const { updated } = db
-      .prepare(
-        `SELECT MAX(COALESCE(content_updated_at, updated_at)) AS updated FROM sessions
-         WHERE id IN (SELECT value FROM json_each(?))`,
-      )
-      .get(JSON.stringify(later)) as { updated: string };
-    const kind = "knowledge_page";
-    const target = { kind, sourceId: page.id, projectId: page.project_id, slug: SLUG };
-    // As version 1.7.36 computes it (`attention-service.ts` there).
-    const released = [
-      JSON.stringify([kind, page.project_id, page.id]),
-      "new_data",
-      3,
-      page.updated_at,
-      target,
-      [
-        page.version,
-        page.updated_at,
-        { sessionId: page.checked_through_session_id, completedAt: page.checked_at },
-        null,
-        JSON.stringify([3, updated, later.sort().at(-1)]),
-      ],
-    ];
-
-    hide();
-    putBackLegacyRevisions(db);
-    expect(db.prepare("SELECT source_revision AS r FROM attention_preferences").get()).toEqual({
-      r: createHash("sha256").update(JSON.stringify(released)).digest("hex"),
-    });
   });
 });

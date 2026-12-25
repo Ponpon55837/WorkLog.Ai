@@ -42,7 +42,6 @@ export interface AttentionDependencies {
   knowledgeFacts(items: readonly InDoubtKnowledge[]): ReadonlyMap<string, ReminderFacts>;
   knowledgeStates(items: readonly InDoubtKnowledge[]): ReadonlyMap<string, unknown>;
   pages(projectId?: string): PageReminders & { total: number };
-  pagesByKey(projectId: string, ids: readonly string[]): ReadonlyMap<string, ReminderFacts>;
 }
 
 type PointerRow = {
@@ -84,22 +83,16 @@ type PreferenceRow = {
 };
 const SOURCE_LIMIT = 200;
 const MISSING_DETAILS = "(s.changed_files_confirmed = 0 OR s.verification_json IS NULL)";
-/** The rows of the kinds read from their own table, by key: each binds the id list, then the project. */
-const ROWS_BY_KEY: Record<Exclude<AttentionKind, "knowledge" | "knowledge_page">, string> = {
-  synthesis: `SELECT r.id AS source_id, r.status AS reason
-    FROM ${byIdList("sqlite_autoindex_report_synthesis_requests_1", "r")} ON r.id = ids.value WHERE r.project_id = ?`,
-  backfill: `SELECT r.id AS source_id, r.status AS reason
-    FROM ${byIdList("sqlite_autoindex_metadata_backfill_requests_1", "r")} ON r.id = ids.value WHERE r.project_id = ?`,
-  decision: `SELECT d.id AS source_id, 'pending' AS reason
-    FROM ${byIdList("sqlite_autoindex_session_decisions_1", "d")} ON d.id = ids.value WHERE d.project_id = ?`,
+/** The records each counted reminder is about, by key: each binds the id list, then the project. */
+const ROWS_BY_KEY: Record<"outstanding" | "metadata", string> = {
   // An item that was reopened is a new record: its id and the time it last went back to pending.
-  outstanding: `SELECT ids.value AS source_id, 'open' AS reason,
+  outstanding: `SELECT ids.value AS source_id,
       json_group_array(o.id || '@' || COALESCE((SELECT MAX(e.created_at) FROM outstanding_item_events e
         WHERE e.item_id = o.id AND e.to_status = 'pending' AND e.from_status IS NOT NULL), '')) AS source_ids
     FROM ${byIdList("idx_outstanding_items_project_status", "o")} ON o.project_id = ids.value AND o.status = 'pending'
     CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = o.source_session_id
     WHERE ids.value = ? AND s.voided_at IS NULL GROUP BY ids.value`,
-  metadata: `SELECT ids.value AS source_id, 'missing' AS reason, json_group_array(s.id) AS source_ids
+  metadata: `SELECT ids.value AS source_id, json_group_array(s.id) AS source_ids
     FROM ${byIdList("idx_sessions_project_voided_completed", "s")} ON s.project_id = ids.value
     WHERE ids.value = ? AND s.voided_at IS NULL AND ${MISSING_DETAILS} GROUP BY ids.value`,
 };
@@ -343,30 +336,20 @@ export class AttentionService {
     });
   }
 
-  /**
-   * What the choice stored for each of `ids` would hold if it were made now, by source id. Read by key, so neither a
-   * paused project nor the limit of a list leaves one out; one without a reminder is absent.
-   */
-  public seenRevisions(kind: AttentionKind, projectId: string, ids: readonly string[]): Map<string, string> {
-    return new Map([...this.factsByKey(kind, projectId, ids)].map(([id, facts]) => [id, seenRevisionOf(facts)]));
-  }
-
   /** By source id. */
-  private factsByKey(
-    kind: AttentionKind,
+  private countedFactsByKey(
+    kind: keyof typeof ROWS_BY_KEY,
     projectId: string,
     ids: readonly string[],
   ): ReadonlyMap<string, ReminderFacts> {
-    if (kind === "knowledge")
-      return this.dependencies.knowledgeFacts(this.dependencies.knowledgeInDoubtByKey(projectId, ids));
-    if (kind === "knowledge_page") return this.dependencies.pagesByKey(projectId, ids);
-    const rows = this.db.prepare(ROWS_BY_KEY[kind]).all(idListJson(ids), projectId) as Array<
-      Pick<PointerRow, "source_id" | "reason"> & { source_ids?: string }
-    >;
+    const rows = this.db.prepare(ROWS_BY_KEY[kind]).all(idListJson(ids), projectId) as Array<{
+      source_id: string;
+      source_ids: string;
+    }>;
     return new Map(
-      rows.map(({ source_id: sourceId, reason, source_ids: about }) => [
+      rows.map(({ source_id: sourceId, source_ids: about }) => [
         sourceId,
-        about === undefined ? rowFacts(kind, reason) : { own: [], related: JSON.parse(about) as string[] },
+        { own: [], related: JSON.parse(about) as string[] },
       ]),
     );
   }
@@ -394,7 +377,7 @@ export class AttentionService {
     if (kind === "knowledge_page") return this.pageReminders(projectId);
     const rows = this.readRows(kind, projectId);
     const total = rows[0]?.total ?? 0;
-    const counted = kind === "outstanding" || kind === "metadata";
+    const counted = kind === "outstanding" || kind === "metadata" ? kind : undefined;
     return {
       items: rows.map((row) =>
         pointer(kind, row, row.period ? { period: row.period, from: row.range_from, to: row.range_to } : {}),
@@ -420,7 +403,7 @@ export class AttentionService {
         new Map(
           items.flatMap((item) => {
             const found = counted
-              ? this.factsByKey(kind, item.projectId!, [item.sourceId]).get(item.sourceId)
+              ? this.countedFactsByKey(counted, item.projectId!, [item.sourceId]).get(item.sourceId)
               : rowFacts(kind, item.reason);
             return found ? [[item.id, found] as const] : [];
           }),

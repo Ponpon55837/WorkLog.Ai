@@ -546,7 +546,6 @@ export const NAMED_READ_INDEXES = {
   sqlite_autoindex_session_decisions_1: { table: "session_decisions", origin: "pk" },
   sqlite_autoindex_agent_read_audit_records_1: { table: "agent_read_audit_records", origin: "pk" },
   sqlite_autoindex_agent_read_audit_1: { table: "agent_read_audit", origin: "pk" },
-  sqlite_autoindex_knowledge_pages_1: { table: "knowledge_pages", origin: "pk" },
   sqlite_autoindex_report_summaries_1: { table: "report_summaries", origin: "pk" },
   sqlite_autoindex_report_synthesis_requests_1: { table: "report_synthesis_requests", origin: "pk" },
   // UNIQUE(idempotency_key), the table's second constraint.

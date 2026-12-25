@@ -67,14 +67,7 @@ import {
   type ItemSetPlan,
 } from "./project-data-item-sets.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
-import {
-  importedForm,
-  importedRow,
-  respelledKey,
-  spelledBack,
-  type RespelledTimes,
-  type SessionLists,
-} from "./project-data-stored-lists.js";
+import { importedForm, importedRow, type SessionLists } from "./project-data-stored-lists.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { NEXT_RECEIPT_REVISION_SQL, receiptRevisionAssignment } from "./session-receipt.js";
 import { deleteLocalFacts, LOCAL_FACT_KEYS } from "./server-facts.js";
@@ -103,7 +96,6 @@ import {
 } from "./request-merge.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
-import { carryTimeHashesOverRespelling, type SpelledValue } from "./stored-time-hashes.js";
 
 export { ProjectDataTransferError, type ProjectDataTransferErrorCode };
 
@@ -395,8 +387,6 @@ export class ValidatedProjectDataImport {
     public readonly redactions: RedactionSummary,
     /** Stored times the file wrote another way, counted over the whole file as `redactions` are (`importedRow`). */
     public readonly instantsRewritten: number,
-    /** The times the file spelled another way, row by row, to carry the stored hashes over them. */
-    public readonly respelledTimes: RespelledTimes,
     /** The Session lists masking changed, for the planner to place item rows by (`planItemSets`). */
     public readonly lists: SessionLists,
     private readonly spill?: ProjectDataSpill,
@@ -408,11 +398,10 @@ export class ValidatedProjectDataImport {
     input: ProjectDataImportInput,
     redactions: RedactionSummary,
     instantsRewritten: number,
-    respelledTimes: RespelledTimes,
     lists: SessionLists,
     spill: ProjectDataSpill,
   ): ValidatedProjectDataImport {
-    return new ValidatedProjectDataImport(input, redactions, instantsRewritten, respelledTimes, lists, spill);
+    return new ValidatedProjectDataImport(input, redactions, instantsRewritten, lists, spill);
   }
 
   public static validate(value: unknown): ValidatedProjectDataImport {
@@ -435,7 +424,6 @@ export class ValidatedProjectDataImport {
     // Each row through the one row pipeline the streamed import runs, so both store and digest the same text.
     const tally = new SessionRedactionTally();
     let instantsRewritten = 0;
-    const respelledTimes: RespelledTimes = new Map();
     const lists: SessionLists = new Map();
     const tables = Object.fromEntries(
       PROJECT_DATA_TABLES.map((table) => [
@@ -447,7 +435,6 @@ export class ValidatedProjectDataImport {
           tally.add(table, row, imported.row, imported.redactions);
           instantsRewritten += imported.instantsRewritten;
           if (imported.lists) lists.set(String(imported.row.id), imported.lists);
-          if (imported.respelled.length > 0) respelledTimes.set(respelledKey(table, row), imported.respelled);
           return imported.row;
         }),
       ]),
@@ -457,7 +444,6 @@ export class ValidatedProjectDataImport {
       { ...parsed.data, bundle: { ...parsed.data.bundle, tables } },
       tally.total,
       instantsRewritten,
-      respelledTimes,
       lists,
     );
   }
@@ -478,7 +464,6 @@ export class ValidatedProjectDataImport {
       { bundle: this.input.bundle, ...parsed.data },
       this.redactions,
       this.instantsRewritten,
-      this.respelledTimes,
       this.lists,
       this.spill,
       this.content,
@@ -549,8 +534,6 @@ interface TransferPlan {
   instantsRewritten: number;
   knowledgeSessionCleared: number;
   openRequestsNotCarried: ProjectDataCounts;
-  /** The file's spelling of each time the plan respelled, by table and row id, to carry the hashes over it. */
-  respelledTimes: RespelledTimes;
   pages: PagePlan;
   digest: string;
 }
@@ -2161,41 +2144,6 @@ function fillStateChangedAt(
   }
 }
 
-/**
- * The projects this import adds that exactly one project of the file maps to: the target holds no row of such a
- * project, and the file's rows in it are one project of the file, so with the file's spellings back the state a hash
- * of the project reads is the file's own. A project the file merges into an existing one, or two projects of the file
- * made one (the same root), mixes rows the file's hashes were not computed over. One pass over the project map.
- */
-function projectsCreatedFromOne(plan: TransferPlan): Set<string> {
-  const sources = new Map<string, number>();
-  for (const target of plan.projectIds.values()) sources.set(target, (sources.get(target) ?? 0) + 1);
-  return new Set(
-    plan.rows.projects.flatMap(({ row, disposition }) =>
-      disposition === "add" && sources.get(String(row.id)) === 1 ? [String(row.id)] : [],
-    ),
-  );
-}
-
-/**
- * Each written respelled time with the file's spelling put back (`spelledBack`), for `carryTimeHashesOverRespelling`:
- * a single lazy pass that reads a streamed row's set-aside values back only when the carrier asks for its values.
- */
-function* spelledAsBundled(plan: TransferPlan): Generator<SpelledValue> {
-  for (const table of PROJECT_DATA_TABLES) {
-    for (const { row, disposition } of plan.rows[table]) {
-      if (disposition !== "add" && disposition !== "update") continue;
-      const times = plan.respelledTimes.get(respelledKey(table, row));
-      if (times === undefined) continue;
-      const written = hydrateRow(row);
-      for (const time of times) {
-        const value = spelledBack(time, written[time.column]);
-        if (value !== undefined) yield { table, id: String(row.id), column: time.column, value };
-      }
-    }
-  }
-}
-
 /** The same rule as migration 47: a decided candidate always has a decision time, which its list orders by. */
 function fillDecidedAt(table: ProjectDataTable, row: ProjectDataRow): void {
   if (table === "knowledge_candidates" && row.status !== "proposed" && (row.decided_at ?? null) === null) {
@@ -3280,7 +3228,6 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
       takesCitation(citationsEmptied.get(String(row.id)), disposition, existingRowsById.knowledge.get(String(row.id))),
     ).length,
     openRequestsNotCarried,
-    respelledTimes: validated.respelledTimes,
     pages,
   };
 }
@@ -3657,15 +3604,6 @@ export class ProjectDataTransferService {
       revertConfirmations(this.db, plan.reversedConfirmations);
       // After every planned row is in place and before nothing else moves a receipt revision.
       const transferred = plan.pages.imports.settle(plan.pages.transfers);
-      // The bundle's hashes over the times it spelled another way stay current, as migration 57 keeps a file's (MF-B),
-      // for the holder rows of a project the import creates from one project of the file (#659 M-m1).
-      const created = projectsCreatedFromOne(plan);
-      carryTimeHashesOverRespelling(
-        this.db,
-        (table) =>
-          written(table).flatMap((entry) => (created.has(String(entry.row.project_id)) ? [String(entry.row.id)] : [])),
-        spelledAsBundled(plan),
-      );
       archiveKnowledge(this.db, plan.supersededKnowledge);
       const preview = previewFromPlan(plan);
       const importedAt = nowIso();

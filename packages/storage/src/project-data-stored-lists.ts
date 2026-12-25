@@ -28,33 +28,6 @@ interface StoredListIssue {
   message: string;
 }
 
-/**
- * A stored time the file spelled another way, kept as the file's spelling of that column's time only, never the
- * column's text. A JSON column's respelled times are not kept: no hash an import carries reads them (#659 red team
- * mfix L-b, pinned by a test in import-respelled-times).
- */
-interface RespelledTime {
-  readonly column: string;
-  readonly entry: TimeColumnEntry;
-  readonly spelling: string;
-}
-
-/** Per table and row id (`respelledKey`), the times `importedRow` respelled in that row. */
-export type RespelledTimes = Map<string, readonly RespelledTime[]>;
-
-export function respelledKey(table: ProjectDataTable, row: ProjectDataRow): string {
-  return JSON.stringify([table, String(row.id)]);
-}
-
-/**
- * The file's spelling of a respelled time, or undefined when `stored` no longer holds its stored value. Time spellings
- * pass `readInstant`'s pattern only, so nothing the masker would change is ever spelled back.
- */
-export function spelledBack(time: RespelledTime, stored: unknown): string | undefined {
-  const read = readStoredTime(time.entry, time.spelling);
-  return read.kind === "stored" && read.value === stored ? time.spelling : undefined;
-}
-
 /** The items of one list before and after the import masked it, place by place. */
 interface RewrittenList {
   before: string[];
@@ -95,8 +68,6 @@ export type ImportedRow =
       row: ProjectDataRow;
       redactions: RedactionSummary;
       instantsRewritten: number;
-      /** Each column it respelled to a text, for the import to carry the hashes over (`carryTimeHashesOverRespelling`). */
-      respelled: RespelledTime[];
       /** A Session row's lists where masking changed them (`rewrittenList`). */
       lists?: RewrittenLists;
       issue?: undefined;
@@ -138,15 +109,11 @@ const TABLE_TIMES = new Map<string, { columns: Array<[string, TimeColumnEntry]>;
  * differs" compare instants, and importing the same old file again changes nothing. The same row when nothing changes.
  * The row checker has already refused a value with no stored value, so one it leaves stays for that refusal.
  */
-function storedTimesForm(
-  table: ProjectDataTable,
-  row: ProjectDataRow,
-): { row: ProjectDataRow; rewritten: number; respelled: RespelledTime[] } {
+function storedTimesForm(table: ProjectDataTable, row: ProjectDataRow): { row: ProjectDataRow; rewritten: number } {
   const times = TABLE_TIMES.get(table);
-  if (times === undefined) return { row, rewritten: 0, respelled: [] };
+  if (times === undefined) return { row, rewritten: 0 };
   let stored = row;
   let rewritten = 0;
-  const respelled: RespelledTime[] = [];
   const set = (column: string, value: ProjectDataRow[string]) => {
     if (stored === row) stored = { ...row };
     stored[column] = value;
@@ -158,7 +125,6 @@ function storedTimesForm(
     if (read.kind !== "stored" || read.value === value) continue;
     set(column, read.value);
     rewritten += 1;
-    if (typeof read.value === "string") respelled.push({ column, entry, spelling: value });
   }
   for (const field of times.json) {
     const value = row[field.column];
@@ -168,7 +134,7 @@ function storedTimesForm(
     set(field.column, read.value);
     rewritten += read.rewritten;
   }
-  return { row: stored, rewritten, respelled };
+  return { row: stored, rewritten };
 }
 
 function parsedList(value: ProjectDataRow[string] | undefined): unknown[] | undefined {
@@ -258,8 +224,7 @@ export function importedForm(
  * the stream sets any long value aside: stored times in their stored value (`storedTimesForm`), then the list in its
  * one spelling and masking (`importedForm`), then `storedRowIssue` on exactly the row that will be stored. `redactions`
  * counts what that masking hid. The respelling runs first so that the refusal bounds see the
- * stored text: a respelled baseline lengthens a page's sections by seven characters each. `respelled` keeps the file's
- * spelling of each time respelled to a text (`spelledBack`).
+ * stored text: a respelled baseline lengthens a page's sections by seven characters each.
  */
 export function importedRow(table: ProjectDataTable, input: ProjectDataRow, index: number): ImportedRow {
   const timed = storedTimesForm(table, importedGitFacts(table, input));
@@ -278,7 +243,6 @@ export function importedRow(table: ProjectDataTable, input: ProjectDataRow, inde
     row: stored.row,
     redactions: stored.redactions,
     instantsRewritten: timed.rewritten,
-    respelled: timed.respelled,
   };
 }
 

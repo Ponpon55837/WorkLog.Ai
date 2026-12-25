@@ -38,8 +38,8 @@ function schema67(): DatabaseSync {
     (77, 'session-paths', 'fixture'),
     -- Migration 78 adds a column to knowledge_pages, which this file does not test.
     (78, 'attention-seen-records', 'fixture')`);
-  applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
-  restoreStoredTimeTriggers(db, { timeHashes: null, attentionChoices: null });
+  applySchemaMigrations(db, { timeHashes: null });
+  restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name LIKE 'held back%'");
   return db;
 }
@@ -55,7 +55,7 @@ function world67(): DatabaseSync {
 function upgrade(db: DatabaseSync): void {
   db.exec("INSERT INTO schema_migrations (version, name, applied_at) VALUES (70, 'held back', '')");
   db.exec("BEGIN IMMEDIATE");
-  applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
+  applySchemaMigrations(db, { timeHashes: null });
   db.exec("COMMIT");
 }
 
