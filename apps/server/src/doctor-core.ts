@@ -49,6 +49,7 @@ import {
   unknownHookInstallation,
   claudeLocation,
   targetPath,
+  inspectMovedAgents,
 } from "@work-intelligence/agent-setup";
 import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { DOCTOR_TEXT } from "./doctor-text.js";
@@ -1182,6 +1183,22 @@ export async function collectDoctorFindings(
   const { skillFindings, globalHooks, claudeHookExists, codexHookExists } = agentInspection;
   const claudeMcp = agentInspection.claudeMcp;
   const codexMcp = agentInspection.codexMcp;
+  const claude = claudeLocation(environment);
+  const codexHome = environment.CODEX_HOME?.trim();
+  const moved = inspectMovedAgents({
+    homeDirectory,
+    repositoryRoot,
+    language,
+    ...claude,
+    ...(codexHome ? { codexHomeDirectory: codexHome } : {}),
+  });
+  for (const [agent, name] of [
+    ["claude-code", "Claude Code"],
+    ["codex", "Codex"],
+  ] as const) {
+    const notice = moved[agent];
+    if (notice) addFinding(findings, "warning", DOCTOR_TEXT.movedTitle[language](name), notice);
+  }
   const claudePlugin = agentInspection.claudePluginEnabled;
   if (claudePlugin) {
     const duplicated = claudeMcp === "registered" || claudeMcp === "direct" || globalHooks.claudeConfigured;

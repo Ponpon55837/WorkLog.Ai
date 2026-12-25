@@ -515,6 +515,10 @@ export const DOCTOR_TEXT = {
     "zh-TW": (standalone: boolean, start: string) => `${standalone ? "" : "在專案根目錄"}執行 ${start}。`,
     "en-US": (standalone: boolean, start: string) => `Run ${start}${standalone ? "" : " in the project root"}.`,
   },
+  movedTitle: {
+    "zh-TW": (agent: string) => `${agent} 設定位置`,
+    "en-US": (agent: string) => `${agent} settings location`,
+  },
   claudePluginDuplicated: {
     "zh-TW": () =>
       "work-intelligence plugin 已啟用，但全域設定也註冊了 work-intelligence MCP 或 Stop hook；Agent 會看到兩份相同工具與提醒。",
