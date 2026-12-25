@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { Eye } from "lucide-vue-next";
+import { PhEye } from "@phosphor-icons/vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import { useAgentReadsStore } from "../../stores/agent-reads";
 import { formatDate } from "../../utils/format";
@@ -13,7 +13,7 @@ const { sessionReads } = storeToRefs(useAgentReadsStore());
   <UiDisclosure
     v-if="sessionReads && sessionReads.total > 0"
     :title="t('session.agentReads')"
-    :icon="Eye"
+    :icon="PhEye"
     :count="sessionReads.total"
     :hint="t('session.agentReadsHint')"
     data-testid="session-agent-reads"

@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Ban, ChevronDown, ChevronUp, ClipboardCopy, FileDiff, FolderGit2, Link, Pencil } from "lucide-vue-next";
+import {
+  PhProhibit,
+  PhCaretDown,
+  PhCaretUp,
+  PhMarkdownLogo,
+  PhGitDiff,
+  PhFolder,
+  PhLinkSimple,
+  PhPencilSimple,
+} from "@phosphor-icons/vue";
 import type { SessionDetail } from "@work-intelligence/core";
 import type { VoidTarget } from "../../composables/useRecordVoid";
 import { sessionVerificationVisual } from "../../utils/status";
@@ -39,36 +48,36 @@ const sessionTarget = computed<VoidTarget>(() => ({
   <UiSidePanelHeader :title="session.title" :close-label="t('common.close')" @close="emit('close')">
     <template #actions>
       <UiIconButton
-        :icon="ChevronUp"
+        :icon="PhCaretUp"
         :label="t('session.previousK')"
         size="sm"
         :disabled="position.index <= 0"
         @click="emit('previous')"
       />
       <UiIconButton
-        :icon="ChevronDown"
+        :icon="PhCaretDown"
         :label="t('session.nextJ')"
         size="sm"
         :disabled="position.index < 0 || position.index >= position.total - 1"
         @click="emit('next')"
       />
-      <UiIconButton :icon="Pencil" :label="t('session.editSession')" size="sm" @click="emit('edit', session)" />
+      <UiIconButton :icon="PhPencilSimple" :label="t('session.editSession')" size="sm" @click="emit('edit', session)" />
       <UiIconButton
         v-if="!session.voided"
-        :icon="Ban"
+        :icon="PhProhibit"
         :label="t('session.voidSession')"
         size="sm"
         @click="emit('voidRecord', sessionTarget)"
       />
-      <UiIconButton :icon="Link" :label="t('session.copyLink')" size="sm" @click="emit('copyLink')" />
-      <UiIconButton :icon="ClipboardCopy" :label="t('session.copyMarkdown')" size="sm" @click="emit('copyMarkdown')" />
+      <UiIconButton :icon="PhLinkSimple" :label="t('session.copyLink')" size="sm" @click="emit('copyLink')" />
+      <UiIconButton :icon="PhMarkdownLogo" :label="t('session.copyMarkdown')" size="sm" @click="emit('copyMarkdown')" />
     </template>
     <div class="session-panel__labels">
       <StatusLabel :status="verification" />
       <UiLabel class="mono">{{ session.id.slice(0, 8) }}</UiLabel>
-      <UiLabel :icon="FolderGit2">{{ detail.project.name }}</UiLabel>
-      <UiLabel :icon="FileDiff">{{ t("common.files", { value: session.changedFiles.length }) }}</UiLabel>
-      <UiLabel v-if="session.voided" tone="danger" :icon="Ban">{{ t("session.voidedLabel") }}</UiLabel>
+      <UiLabel :icon="PhFolder">{{ detail.project.name }}</UiLabel>
+      <UiLabel :icon="PhGitDiff">{{ t("common.files", { value: session.changedFiles.length }) }}</UiLabel>
+      <UiLabel v-if="session.voided" tone="danger" :icon="PhProhibit">{{ t("session.voidedLabel") }}</UiLabel>
     </div>
   </UiSidePanelHeader>
 </template>

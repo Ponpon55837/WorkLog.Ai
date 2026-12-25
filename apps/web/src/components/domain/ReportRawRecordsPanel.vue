@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FileText } from "lucide-vue-next";
+import { PhFileText } from "@phosphor-icons/vue";
 import type { PageInfo, WorkSessionRecord } from "@work-intelligence/core";
 import type { ListPageSize } from "../../utils/labels";
 import SessionRow from "./SessionRow.vue";
@@ -31,7 +31,12 @@ function openSession(session: WorkSessionRecord): void {
     <UiBox sticky-header>
       <template #header><UiBoxTitle :title="t('common.rawWorkRecords')" :count="pageInfo.total" /></template>
       <UiSkeleton v-if="loading && items.length === 0" />
-      <UiEmptyState v-else-if="items.length === 0" compact :icon="FileText" :title="t('reports.noRawSessionsInThis')" />
+      <UiEmptyState
+        v-else-if="items.length === 0"
+        compact
+        :icon="PhFileText"
+        :title="t('reports.noRawSessionsInThis')"
+      />
       <VirtualList
         v-else
         :items="items"

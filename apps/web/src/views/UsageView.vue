@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { Copy, ScanSearch } from "lucide-vue-next";
+import { PhCopy, PhScan } from "@phosphor-icons/vue";
 import PageHeader from "../components/layout/PageHeader.vue";
 import UsageBreakdowns from "../components/domain/UsageBreakdowns.vue";
 import UsageComposition from "../components/domain/UsageComposition.vue";
@@ -93,7 +93,7 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
 <template>
   <PageHeader :description="t('usage.description')">
     <template #actions>
-      <UiButton :icon="Copy" :disabled="!result" data-testid="usage-copy-for-agent" @click="previewOpen = true">{{
+      <UiButton :icon="PhCopy" :disabled="!result" data-testid="usage-copy-for-agent" @click="previewOpen = true">{{
         t("usage.copyForAgent")
       }}</UiButton>
     </template>
@@ -158,7 +158,7 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
 
           <UiEmptyState
             v-if="isEmpty"
-            :icon="ScanSearch"
+            :icon="PhScan"
             :title="t('usage.emptyTitle')"
             :description="t('usage.emptyDescription')"
             data-testid="usage-empty"
@@ -195,7 +195,7 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
     />
     <template #footer>
       <UiButton @click="previewOpen = false">{{ t("common.close") }}</UiButton>
-      <UiButton variant="primary" :icon="Copy" data-testid="usage-copy-confirm" @click="copyPreview">{{
+      <UiButton variant="primary" :icon="PhCopy" data-testid="usage-copy-confirm" @click="copyPreview">{{
         t("usage.copyForAgent")
       }}</UiButton>
     </template>

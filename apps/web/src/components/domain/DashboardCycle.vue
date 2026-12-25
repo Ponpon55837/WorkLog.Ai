@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import { storeToRefs } from "pinia";
-import { ArrowRight } from "lucide-vue-next";
+import { PhArrowRight } from "@phosphor-icons/vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiButton from "../ui/UiButton.vue";
@@ -53,7 +53,7 @@ onBeforeUnmount(() => store.setCycleActive(false));
             {{ sessions }}<small>{{ t("dashboard.cycleSessionUnit", { count: sessions }) }}</small>
           </div>
         </div>
-        <ArrowRight class="cycle__arrow" :size="16" :stroke-width="1.75" aria-hidden="true" />
+        <PhArrowRight class="cycle__arrow" :size="18" aria-hidden="true" />
         <div class="cycle__stage cycle__stage--emphasis">
           <div class="cycle__label">{{ t("dashboard.cycleSettle") }}</div>
           <div class="cycle__value">
@@ -63,7 +63,7 @@ onBeforeUnmount(() => store.setCycleActive(false));
             {{ t("dashboard.cyclePagesNote", { count: cycleRevisedPages }) }}
           </div>
         </div>
-        <ArrowRight class="cycle__arrow" :size="16" :stroke-width="1.75" aria-hidden="true" />
+        <PhArrowRight class="cycle__arrow" :size="18" aria-hidden="true" />
         <div class="cycle__stage">
           <div class="cycle__label">{{ t("dashboard.cycleCorrect") }}</div>
           <div class="cycle__value">

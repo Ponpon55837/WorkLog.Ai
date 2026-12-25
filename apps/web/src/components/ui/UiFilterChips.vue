@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref } from "vue";
-import { X } from "lucide-vue-next";
+import { PhX } from "@phosphor-icons/vue";
 import type { FilterChip } from "./types";
 import UiButton from "./UiButton.vue";
 import { t } from "../../i18n";
@@ -33,7 +33,7 @@ async function remove(key: string, index: number): Promise<void> {
         :aria-label="t('ui.removeFilter', { filter: chip.label })"
         @click="remove(chip.key, index)"
       >
-        <X :size="12" :stroke-width="2" aria-hidden="true" />
+        <PhX :size="14" aria-hidden="true" />
       </button>
     </span>
     <UiButton v-if="clearable" variant="link" size="sm" @click="emit('clear')">{{ t("common.clearFilters") }}</UiButton>

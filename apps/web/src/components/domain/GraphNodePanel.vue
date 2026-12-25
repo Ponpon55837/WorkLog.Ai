@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { ArrowLeft, ArrowRight, BookOpen, FolderGit2, ListChecks, Route } from "lucide-vue-next";
+import { PhArrowLeft, PhArrowRight, PhBookOpen, PhFolder, PhPath, PhClockCounterClockwise } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import type { GraphEdge, GraphNode } from "@work-intelligence/core";
 import UiButton from "../ui/UiButton.vue";
@@ -114,13 +114,13 @@ watch(
       </dl>
 
       <div class="node-panel__actions">
-        <UiButton v-if="node.sessionId" size="sm" :icon="ListChecks" @click="openGraphSession(node)">{{
+        <UiButton v-if="node.sessionId" size="sm" :icon="PhClockCounterClockwise" @click="openGraphSession(node)">{{
           t("graph.viewSessionDetails")
         }}</UiButton>
-        <UiButton v-if="node.kind === 'knowledge'" size="sm" :icon="BookOpen" @click="openGraphKnowledge(node)">{{
+        <UiButton v-if="node.kind === 'knowledge'" size="sm" :icon="PhBookOpen" @click="openGraphKnowledge(node)">{{
           t("graph.maintainKnowledge")
         }}</UiButton>
-        <UiButton v-if="node.kind === 'project'" size="sm" :icon="FolderGit2" @click="openGraphProject">{{
+        <UiButton v-if="node.kind === 'project'" size="sm" :icon="PhFolder" @click="openGraphProject">{{
           t("graph.manageProjects")
         }}</UiButton>
       </div>
@@ -129,7 +129,7 @@ watch(
         <h3 class="node-panel__heading">{{ t("graph.findConnectionsToOtherNodes") }}</h3>
         <form class="node-panel__path-form" @submit.prevent="explainPath">
           <UiSelect v-model="pathTarget" :options="targetOptions" size="sm" :label="t('graph.chooseANodeToFind')" />
-          <UiButton type="submit" size="sm" :icon="Route" :disabled="!pathTarget" :loading="graphPathLoading">{{
+          <UiButton type="submit" size="sm" :icon="PhPath" :disabled="!pathTarget" :loading="graphPathLoading">{{
             t("graph.findPath")
           }}</UiButton>
         </form>
@@ -164,9 +164,8 @@ watch(
           <template #default="{ item: relation }">
             <button type="button" class="node-panel__relation" @click="selectGraphNode(relation.relatedNode)">
               <component
-                :is="relation.direction === 'outgoing' ? ArrowRight : ArrowLeft"
-                :size="16"
-                :stroke-width="1.75"
+                :is="relation.direction === 'outgoing' ? PhArrowRight : PhArrowLeft"
+                :size="18"
                 aria-hidden="true"
               />
               <span class="node-panel__relation-copy">
@@ -292,7 +291,7 @@ watch(
   background: var(--bg-muted);
 }
 
-.node-panel__relation :deep(.lucide) {
+.node-panel__relation :deep(svg) {
   color: var(--fg-muted);
 }
 

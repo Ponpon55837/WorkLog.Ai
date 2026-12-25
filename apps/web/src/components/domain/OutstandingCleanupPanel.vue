@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import { ExternalLink, Link2, ListChecks, RotateCcw } from "lucide-vue-next";
+import { PhArrowSquareOut, PhLinkSimple, PhListChecks, PhArrowCounterClockwise } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import type { OutstandingCleanupProposal } from "@work-intelligence/core";
 import AgentHandoffNotice from "./AgentHandoffNotice.vue";
@@ -227,7 +227,7 @@ onBeforeUnmount(() => cleanupStore.setActive(false));
 </script>
 
 <template>
-  <UiButton size="sm" :icon="ListChecks" @click="panelMode = 'review'">{{ t("outstanding.tidyOpenItems") }}</UiButton>
+  <UiButton size="sm" :icon="PhListChecks" @click="panelMode = 'review'">{{ t("outstanding.tidyOpenItems") }}</UiButton>
   <UiSidePanel :open="isOpen" :label="t('outstanding.tidyOpenItems')" :width="720" @close="close">
     <template #header>
       <UiSidePanelHeader
@@ -436,7 +436,7 @@ onBeforeUnmount(() => cleanupStore.setActive(false));
                   <div class="outstanding-cleanup__row-actions">
                     <UiButton
                       size="sm"
-                      :icon="ExternalLink"
+                      :icon="PhArrowSquareOut"
                       icon-only
                       :label="t('common.sourceSession')"
                       :aria-label="t('outstanding.openSourceSessionOf', { text: item.itemText })"
@@ -446,7 +446,7 @@ onBeforeUnmount(() => cleanupStore.setActive(false));
                       v-for="(id, index) in item.evidenceSessionIds"
                       :key="id"
                       size="sm"
-                      :icon="Link2"
+                      :icon="PhLinkSimple"
                       icon-only
                       :label="t('outstanding.evidence', { value: index + 1 })"
                       :aria-label="t('outstanding.openEvidenceOf', { value: index + 1, text: item.itemText })"
@@ -455,7 +455,7 @@ onBeforeUnmount(() => cleanupStore.setActive(false));
                     <UiButton
                       v-if="item.itemStatus !== 'pending'"
                       size="sm"
-                      :icon="RotateCcw"
+                      :icon="PhArrowCounterClockwise"
                       icon-only
                       :label="t('outstanding.reopen')"
                       :aria-label="t('outstanding.reopenItem', { text: item.itemText })"

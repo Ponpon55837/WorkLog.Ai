@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { FolderOpen } from "lucide-vue-next";
+import { PhFolderOpen } from "@phosphor-icons/vue";
 import type { ProjectListRecord } from "@work-intelligence/core";
 import type { ProjectGitSourceChange } from "../../api/projects";
 import { useProjectsStore } from "../../stores/projects";
@@ -134,7 +134,7 @@ watch(
         >
           <div class="git-source__folder">
             <UiTextInput v-model="folder" :placeholder="t('projects.workspaceRootPlaceholder')" mono />
-            <UiButton :icon="FolderOpen" :loading="pickingFolder" :disabled="saving" @click.prevent="pickFolder">{{
+            <UiButton :icon="PhFolderOpen" :loading="pickingFolder" :disabled="saving" @click.prevent="pickFolder">{{
               t("projects.chooseFolder")
             }}</UiButton>
           </div>

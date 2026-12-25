@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { ArrowRight, ChartColumn, CircleCheckBig, FolderGit2, Inbox, ListChecks, ShieldCheck } from "lucide-vue-next";
+import {
+  PhArrowRight,
+  PhChartBar,
+  PhCheckCircle,
+  PhFolder,
+  PhTray,
+  PhShieldCheck,
+  PhClockCounterClockwise,
+} from "@phosphor-icons/vue";
 import type { WorkSessionRecord } from "@work-intelligence/core";
 import PageHeader from "../components/layout/PageHeader.vue";
 import AttentionBox from "../components/domain/AttentionBox.vue";
@@ -130,8 +138,8 @@ onBeforeUnmount(() => {
     :description="t('dashboard.projectsTracked', { today: todayText, trackedProjects: dashboard.trackedProjects })"
   >
     <template #actions>
-      <UiButton :icon="ChartColumn" :to="{ name: 'reports' }">{{ t("dashboard.thisWeekSReport") }}</UiButton>
-      <UiButton :icon="ListChecks" :to="{ name: 'sessions' }">{{ t("dashboard.allSessions") }}</UiButton>
+      <UiButton :icon="PhChartBar" :to="{ name: 'reports' }">{{ t("dashboard.thisWeekSReport") }}</UiButton>
+      <UiButton :icon="PhClockCounterClockwise" :to="{ name: 'sessions' }">{{ t("dashboard.allSessions") }}</UiButton>
     </template>
   </PageHeader>
 
@@ -169,7 +177,7 @@ onBeforeUnmount(() => {
     <UiStatCard
       featured
       :label="t('dashboard.sessionsCompletedThisWeek')"
-      :icon="CircleCheckBig"
+      :icon="PhCheckCircle"
       :value="
         weekReportFailed
           ? t('attention.unavailable')
@@ -184,7 +192,7 @@ onBeforeUnmount(() => {
     </UiStatCard>
     <UiStatCard
       :label="t('dashboard.verificationThisWeek')"
-      :icon="ShieldCheck"
+      :icon="PhShieldCheck"
       :value="
         weekReportFailed
           ? t('attention.unavailable')
@@ -198,13 +206,13 @@ onBeforeUnmount(() => {
     </UiStatCard>
     <UiStatCard
       :label="t('common.trackedProjects')"
-      :icon="FolderGit2"
+      :icon="PhFolder"
       :value="dashboard.trackedProjects"
       :foot="`${t('dashboard.explicitOptIn')}${pausedCount ? t('dashboard.paused', { pausedCount }) : ''}`"
     />
     <UiStatCard
       :label="t('common.pending')"
-      :icon="Inbox"
+      :icon="PhTray"
       :value="
         attentionFailed
           ? t('attention.unavailable')
@@ -228,14 +236,14 @@ onBeforeUnmount(() => {
       <UiBox>
         <template #header>
           <UiBoxTitle :title="t('dashboard.recentlyCompletedWork')" />
-          <UiButton size="sm" variant="invisible" :trailing-icon="ArrowRight" :to="{ name: 'sessions' }">{{
+          <UiButton size="sm" variant="invisible" :trailing-icon="PhArrowRight" :to="{ name: 'sessions' }">{{
             t("dashboard.viewAll")
           }}</UiButton>
         </template>
         <UiEmptyState
           v-if="dashboardLoaded && recentSessions.length === 0"
           compact
-          :icon="ListChecks"
+          :icon="PhClockCounterClockwise"
           :title="t('common.noWorkRecordsYet')"
           :description="t('dashboard.addAProjectOnThe')"
         >
@@ -269,7 +277,7 @@ onBeforeUnmount(() => {
         <UiEmptyState
           v-if="projectsLoaded && projects.length === 0"
           compact
-          :icon="FolderGit2"
+          :icon="PhFolder"
           :title="t('dashboard.noProjectsYet')"
         />
         <VirtualList
@@ -285,11 +293,7 @@ onBeforeUnmount(() => {
           <template #default="{ item: project }">
             <UiBoxRow :title="project.name">
               <template #leading
-                ><component
-                  :is="trackingStatus[project.status].icon"
-                  :size="16"
-                  :stroke-width="1.75"
-                  aria-hidden="true"
+                ><component :is="trackingStatus[project.status].icon" :size="18" aria-hidden="true"
               /></template>
               <template #meta
                 ><code class="dashboard__path">{{ project.rootPath }}</code></template

@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { CalendarRange, FolderGit2, Maximize2, ZoomIn, ZoomOut } from "lucide-vue-next";
+import {
+  PhCalendarBlank,
+  PhFolder,
+  PhCornersOut,
+  PhMagnifyingGlassPlus,
+  PhMagnifyingGlassMinus,
+} from "@phosphor-icons/vue";
 import type { TimelineKnowledgeEvent, TimelineKnowledgeEventKind, TimelineSession } from "@work-intelligence/core";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useSessionsStore } from "../../stores/sessions";
@@ -485,11 +491,11 @@ onBeforeUnmount(() => {
 <template>
   <UiBox class="timeline" sticky-header data-testid="graph-timeline">
     <template #header>
-      <UiBoxTitle :icon="CalendarRange" :title="t('graph.timeline')" :count="timeline ? timelineSessionTotal : 0" />
+      <UiBoxTitle :icon="PhCalendarBlank" :title="t('graph.timeline')" :count="timeline ? timelineSessionTotal : 0" />
       <div class="timeline__tools">
         <ProjectFilterMenu
           v-model="projectId"
-          :icon="FolderGit2"
+          :icon="PhFolder"
           variant="button"
           size="sm"
           :header="t('graph.chooseTimelineProjectScope')"
@@ -505,18 +511,18 @@ onBeforeUnmount(() => {
         />
         <template v-if="view === 'chart'">
           <UiIconButton
-            :icon="ZoomOut"
+            :icon="PhMagnifyingGlassMinus"
             :label="t('graph.zoomOutTimeline')"
             :disabled="dayWidth <= MIN_DAY_WIDTH"
             @click="zoomTo(dayWidth / 2)"
           />
           <UiIconButton
-            :icon="ZoomIn"
+            :icon="PhMagnifyingGlassPlus"
             :label="t('graph.zoomTimeline')"
             :disabled="dayWidth >= MAX_DAY_WIDTH"
             @click="zoomTo(dayWidth * 2)"
           />
-          <UiIconButton :icon="Maximize2" :label="t('graph.showWholePeriod')" @click="fitRange" />
+          <UiIconButton :icon="PhCornersOut" :label="t('graph.showWholePeriod')" @click="fitRange" />
         </template>
       </div>
     </template>
@@ -536,7 +542,7 @@ onBeforeUnmount(() => {
     <UiSkeleton v-if="timelineLoading && !timeline" variant="card" :count="2" :label="t('graph.loadingTheTimeline')" />
     <UiEmptyState
       v-else-if="isEmpty"
-      :icon="CalendarRange"
+      :icon="PhCalendarBlank"
       :title="t('graph.noRecordsInThisPeriod')"
       :description="t('graph.tryAnotherPeriodOrProject')"
     />

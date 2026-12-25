@@ -2,7 +2,14 @@
 import { useRoute } from "vue-router";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { ArrowRight, ChevronDown, ChevronRight, CircleCheckBig, Filter, FolderGit2 } from "lucide-vue-next";
+import {
+  PhArrowRight,
+  PhCaretDown,
+  PhCaretRight,
+  PhCheckCircle,
+  PhSlidersHorizontal,
+  PhFolder,
+} from "@phosphor-icons/vue";
 import { ATTENTION_KINDS, type AttentionItem, type UpdateAttentionPreference } from "@work-intelligence/core";
 import AttentionItemRow from "./AttentionItemRow.vue";
 import ProjectFilterMenu from "./ProjectFilterMenu.vue";
@@ -228,16 +235,16 @@ defineExpose({ reveal });
           v-model="view"
           :label="t('attention.view')"
           :items="viewItems"
-          :icon="Filter"
+          :icon="PhSlidersHorizontal"
           default-value="visible"
           size="sm"
         />
-        <ProjectFilterMenu v-model="projectId" :icon="FolderGit2" size="sm" />
+        <ProjectFilterMenu v-model="projectId" :icon="PhFolder" size="sm" />
         <UiActionMenu
           v-model="kind"
           :label="t('common.kind')"
           :items="kindItems"
-          :icon="Filter"
+          :icon="PhSlidersHorizontal"
           default-value=""
           size="sm"
         />
@@ -278,7 +285,7 @@ defineExpose({ reveal });
           v-if="partialCoverage.source"
           size="sm"
           :to="attentionSourceRoute(partialCoverage.source, projectId || undefined)"
-          :trailing-icon="ArrowRight"
+          :trailing-icon="PhArrowRight"
           >{{
             partialCoverage.inKnowledge
               ? t("attention.viewAllInKnowledge")
@@ -297,7 +304,7 @@ defineExpose({ reveal });
     <UiEmptyState
       v-else-if="loaded && !entries.length"
       compact
-      :icon="hasIncomplete || suppressedCount || view === 'suppressed' ? undefined : CircleCheckBig"
+      :icon="hasIncomplete || suppressedCount || view === 'suppressed' ? undefined : PhCheckCircle"
       :title="
         hasIncomplete
           ? t('attention.unknownEmpty')
@@ -335,7 +342,7 @@ defineExpose({ reveal });
               }}</UiLabel>
               <UiButton
                 size="sm"
-                :icon="isGroupOpen(entry.group) ? ChevronDown : ChevronRight"
+                :icon="isGroupOpen(entry.group) ? PhCaretDown : PhCaretRight"
                 :aria-expanded="isGroupOpen(entry.group)"
                 @click="toggleGroup(entry.group)"
                 >{{
@@ -344,7 +351,7 @@ defineExpose({ reveal });
                     : t("attention.expandGroup", { count: groupPreview(entry.group).length })
                 }}</UiButton
               >
-              <UiButton size="sm" :to="attentionGroupRoute(entry.group)" :trailing-icon="ArrowRight">{{
+              <UiButton size="sm" :to="attentionGroupRoute(entry.group)" :trailing-icon="PhArrowRight">{{
                 t("attention.openSource")
               }}</UiButton>
             </template>

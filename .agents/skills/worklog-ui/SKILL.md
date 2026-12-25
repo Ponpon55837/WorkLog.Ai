@@ -11,7 +11,7 @@ The web UI (`apps/web`, Vue 3 + vue-router + Vite) is a **GitHub (Primer-like)**
 
 - One dark theme on an ink-blue neutral ramp, whatever the system asks for. The tokens live in `packages/ui-tokens/tokens.css` (`:root`); components never use `prefers-color-scheme`.
 - GitHub/Primer visual language: Box lists, Label pills, Counter, UnderlineNav, SegmentedControl, ActionMenu.
-- Icons: `lucide-vue-next` only, 16px, `stroke-width` 1.75. No Unicode glyph icons (⌂ ◈ ▥ ✦ ◎ ≡ ⌕ ↻).
+- Icons: `@phosphor-icons/vue` only, named imports, bold weight (provided once in `main.ts`), 18px in lists and buttons. Filled variants only through `components/ui/filledIcons.ts`. The same meaning uses the same icon everywhere. No Unicode glyph icons (⌂ ◈ ▥ ✦ ◎ ≡ ⌕ ↻).
 - No English uppercase eyebrow beside titles: `PageHeader` and `UiBoxTitle` show the title only. Page headers are one compact row; data, not the title block, fills the first screen.
 - Reading details → right **SidePanel**; forms and confirmations → centered **Dialog**.
 - Backend, MCP and HTTP API contracts are out of scope. Never add an endpoint to make a UI work; hide the block instead.

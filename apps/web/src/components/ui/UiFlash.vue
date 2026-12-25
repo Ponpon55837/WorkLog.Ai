@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from "lucide-vue-next";
+import { PhWarningCircle, PhCheckCircle, PhInfo, PhWarning, PhX } from "@phosphor-icons/vue";
 import { t } from "../../i18n";
 
 const props = withDefaults(
@@ -14,13 +14,13 @@ const props = withDefaults(
 
 const emit = defineEmits<{ dismiss: [] }>();
 const icon = computed(
-  () => ({ accent: Info, success: CircleCheck, attention: TriangleAlert, danger: CircleAlert })[props.tone],
+  () => ({ accent: PhInfo, success: PhCheckCircle, attention: PhWarning, danger: PhWarningCircle })[props.tone],
 );
 </script>
 
 <template>
   <div :class="['ui-flash', `ui-flash--${tone}`]" :role="tone === 'danger' ? 'alert' : 'status'">
-    <component :is="icon" :size="16" :stroke-width="1.75" class="ui-flash__icon" aria-hidden="true" />
+    <component :is="icon" :size="18" class="ui-flash__icon" aria-hidden="true" />
     <div class="ui-flash__body">
       <strong v-if="title">{{ title }}</strong>
       <slot />
@@ -33,7 +33,7 @@ const icon = computed(
       :aria-label="t('ui.dismiss')"
       @click="emit('dismiss')"
     >
-      <X :size="16" :stroke-width="1.75" aria-hidden="true" />
+      <PhX :size="18" aria-hidden="true" />
     </button>
   </div>
 </template>

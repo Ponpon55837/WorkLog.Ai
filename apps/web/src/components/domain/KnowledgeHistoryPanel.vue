@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ExternalLink, History } from "lucide-vue-next";
+import { PhArrowSquareOut, PhClockCounterClockwise } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import { useKnowledgeActions } from "../../composables/useKnowledge";
 import { useKnowledgeStore } from "../../stores/knowledge";
@@ -94,7 +94,7 @@ function openFeedbackSession(sessionId: string): void {
             v-if="entry.sessionId"
             size="sm"
             variant="invisible"
-            :icon="ExternalLink"
+            :icon="PhArrowSquareOut"
             @click="openFeedbackSession(entry.sessionId)"
             >{{ entry.sessionTitle ?? `Session ${entry.sessionId.slice(0, 8)}` }}</UiButton
           >
@@ -118,7 +118,7 @@ function openFeedbackSession(sessionId: string): void {
     <UiEmptyState
       v-else-if="knowledgeHistory.length === 0"
       compact
-      :icon="History"
+      :icon="PhClockCounterClockwise"
       :title="t('knowledge.noChangeHistory')"
       :description="t('knowledge.thisKnowledgeMayPredateAudit')"
     />

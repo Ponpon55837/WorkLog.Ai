@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Shapes } from "lucide-vue-next";
+import { PhShapes } from "@phosphor-icons/vue";
 import type { KnowledgeKind, KnowledgeStatus } from "@work-intelligence/core";
 import { knowledgeKindLabels, knowledgeStatusLabels } from "../../utils/labels";
 import { knowledgeKindVisual } from "../../utils/status";
@@ -24,7 +24,7 @@ const total = computed(() => kinds.reduce((sum, kind) => sum + (props.counts?.[k
 <template>
   <UiBox data-testid="knowledge-kind-overview">
     <template #header>
-      <UiBoxTitle :icon="Shapes" :title="t('knowledge.kindOverview')" />
+      <UiBoxTitle :icon="PhShapes" :title="t('knowledge.kindOverview')" />
     </template>
     <UiSkeleton v-if="!counts" :count="5" variant="text" />
     <ul v-else class="kind-overview">

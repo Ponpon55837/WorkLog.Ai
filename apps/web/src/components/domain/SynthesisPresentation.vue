@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
-import { History, MoreHorizontal, Pencil, Pin } from "lucide-vue-next";
+import { PhClockCounterClockwise, PhDotsThreeVertical, PhPencilSimple, PhPushPinSimple } from "@phosphor-icons/vue";
 import {
   cloneReportPresentationState,
   emptyReportPresentation,
@@ -190,11 +190,11 @@ onBeforeUnmount(() => presentation.setSummary(""));
       @open-sources="emit('openSources', $event)"
     >
       <template #actions
-        ><Pin v-if="section.pinned" :size="14" aria-hidden="true" /><UiActionMenu
+        ><PhPushPinSimple v-if="section.pinned" :size="16" aria-hidden="true" /><UiActionMenu
           v-if="data && !saving"
           :label="t('presentation.actions')"
           :header="t(keys[section.key])"
-          :icon="MoreHorizontal"
+          :icon="PhDotsThreeVertical"
           size="sm"
           :items="options(section.key)"
           @select="change(section.key, $event)"
@@ -203,14 +203,18 @@ onBeforeUnmount(() => presentation.setSummary(""));
         ><UiLabel v-if="block.edited" tone="attention">{{ t("presentation.edited") }}</UiLabel
         ><UiIconButton
           v-if="data"
-          :icon="Pencil"
+          :icon="PhPencilSimple"
           :label="t('presentation.edit', { title: block.title })"
           size="sm"
           :disabled="saving"
           @click="edit(section.key, ordinal)"
       /></template>
     </SynthesisBlock>
-    <UiDisclosure v-if="history.length" :title="t('presentation.history')" :icon="History" :count="history.length"
+    <UiDisclosure
+      v-if="history.length"
+      :title="t('presentation.history')"
+      :icon="PhClockCounterClockwise"
+      :count="history.length"
       ><ul class="synthesis-presentation__history">
         <li v-for="item in history" :key="item.revision">
           {{ t("presentation.revision", { revision: item.revision }) }} · {{ formatDate(item.createdAt) }} · Web
