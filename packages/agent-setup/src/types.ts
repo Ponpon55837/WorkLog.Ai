@@ -156,7 +156,7 @@ export type ManagedEntry = (
 };
 
 export interface SetupManifest {
-  version: 2;
+  version: 2 | 3;
   codexHomeDirectory?: string;
   claudeConfigDirectory?: string;
   /** Where the Claude MCP entry is: derived from the folder above, or read from the install record. */

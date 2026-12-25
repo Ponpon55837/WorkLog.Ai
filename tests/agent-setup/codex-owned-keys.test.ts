@@ -1104,19 +1104,18 @@ describe("Codex MCP: a WORK_INTELLIGENCE_DB that is the App's database (round-3 
 });
 
 describe("Codex MCP record migration (acceptance 8)", () => {
+  const readRecord = (bytes: Buffer): ReturnType<typeof parseManifest> => parseManifest(bytes, "/home/synthetic");
   const manifest = (components: unknown[]): Buffer => Buffer.from(JSON.stringify({ version: 2, components }));
 
   it("reads an old block record as its command and args and keeps the adopted flag", () => {
-    const parsed = parseManifest(
-      manifest([{ id: "codexMcp", kind: "toml-block", expected: block(SHIM), adopted: true }]),
-    );
+    const parsed = readRecord(manifest([{ id: "codexMcp", kind: "toml-block", expected: block(SHIM), adopted: true }]));
     expect(parsed.conflict).toBeUndefined();
     expect(parsed.manifest.components).toEqual([{ id: "codexMcp", kind: "toml-keys", expected: D, adopted: true }]);
   });
 
   it("keeps the WORK_INTELLIGENCE_DB an old adoption wrote in its block as the App's value (round-4 red team M1)", () => {
     const old = `${START}\n[mcp_servers.work-intelligence]\ncommand = ${JSON.stringify(SHIM)}\nargs = ["mcp"]\nenv = { FOO = "bar", WORK_INTELLIGENCE_DB = "/synthetic/data/app.sqlite" }\n${END}\n`;
-    const parsed = parseManifest(manifest([{ id: "codexMcp", kind: "toml-block", expected: old, adopted: true }]));
+    const parsed = readRecord(manifest([{ id: "codexMcp", kind: "toml-block", expected: old, adopted: true }]));
     const entry = {
       id: "codexMcp",
       kind: "toml-keys",
@@ -1126,7 +1125,7 @@ describe("Codex MCP record migration (acceptance 8)", () => {
 
     expect(parsed.conflict).toBeUndefined();
     expect(parsed.manifest.components).toEqual([entry]);
-    expect(parseManifest(manifest([entry])).manifest.components).toEqual([entry]);
+    expect(readRecord(manifest([entry])).manifest.components).toEqual([entry]);
   });
 
   it.each([
@@ -1134,18 +1133,18 @@ describe("Codex MCP record migration (acceptance 8)", () => {
     ["a non-string path", { WORK_INTELLIGENCE_DB: 1 }],
     ["no database", {}],
   ])("refuses a new record whose env holds %s", (_name, env) => {
-    const parsed = parseManifest(manifest([{ id: "codexMcp", kind: "toml-keys", expected: { ...D, env } }]));
+    const parsed = readRecord(manifest([{ id: "codexMcp", kind: "toml-keys", expected: { ...D, env } }]));
     expect(parsed.conflict?.("zh-TW")).toContain("未知項目");
   });
 
   it("refuses an old block that no longer parses instead of dropping the ownership it held", () => {
-    const parsed = parseManifest(manifest([{ id: "codexMcp", kind: "toml-block", expected: "[mcp_servers\n" }]));
+    const parsed = readRecord(manifest([{ id: "codexMcp", kind: "toml-block", expected: "[mcp_servers\n" }]));
     expect(parsed.conflict?.("zh-TW")).toBe("Work Intelligence 安裝紀錄的 Codex MCP 項目無法讀取；保留且拒絕修改。");
     expect(parsed.manifest.components).toEqual([]);
   });
 
   it("refuses a new record whose values are not a command and string args", () => {
-    const parsed = parseManifest(
+    const parsed = readRecord(
       manifest([{ id: "codexMcp", kind: "toml-keys", expected: { command: SHIM, args: [1] } }]),
     );
     expect(parsed.conflict?.("zh-TW")).toContain("未知項目");

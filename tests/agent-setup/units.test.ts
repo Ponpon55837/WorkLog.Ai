@@ -134,13 +134,6 @@ const BATCH_CONFLICTS: readonly (readonly [string, (fixture: SetupFixture) => Pa
       return {};
     },
   ],
-  [
-    "a record that belongs to other config folders",
-    (fixture) => {
-      install(fixture);
-      return { codexHomeDirectory: join(fixture.temporaryRoot, "another-codex") };
-    },
-  ],
 ];
 
 describe("a batch conflict holds back every unit", () => {

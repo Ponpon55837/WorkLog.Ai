@@ -506,12 +506,17 @@ describe("recovery refuses a journal that names files setup does not own", () =>
     const plan = createAgentSetupPlan(options);
     const target = plan.mutations.find((mutation) => mutation.path.startsWith(codexHomeDirectory));
     if (!target) throw new Error("fixture plan has no Codex target");
-    const journal = { ...pendingJournal({ ...plan, mutations: [target] }), createdDirectories: [codexHomeDirectory] };
+    // The journal names the record the operation was writing, which is what says where its files are.
+    const record = plan.mutations.find((mutation) => mutation.path === fixture.paths.manifest);
+    const journal = {
+      ...pendingJournal({ ...plan, mutations: [target] }),
+      createdDirectories: [codexHomeDirectory],
+      recordAfter: record!.after!.toString("utf8"),
+    };
     writeFileSync(fixture.paths.journal, JSON.stringify(journal));
 
     const recovery = recoverAgentSetupJournal(fixture.paths.journal, {
       homeDirectory: options.homeDirectory,
-      codexHomeDirectory,
     });
 
     expect(recovery.code).toBeUndefined();

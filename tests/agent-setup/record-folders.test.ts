@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   applyAgentSetupPlan,
@@ -25,15 +25,20 @@ function movedCodexHome(): { fixture: SetupFixture; codexHomeDirectory: string }
 }
 
 describe("a record without folder fields", () => {
-  it("means the default folders, so an install elsewhere is refused and the record stays", () => {
+  it("means the default folders, so an install elsewhere leaves Codex and its record alone", () => {
     const { fixture, codexHomeDirectory } = movedCodexHome();
     const record = readFileSync(fixture.paths.manifest, "utf8");
 
     const plan = createAgentSetupPlan({ ...fixture.options, codexHomeDirectory });
 
-    expect(plan.conflicts.join()).toContain("CODEX_HOME 或 CLAUDE_CONFIG_DIR 已變更");
-    expect(applyAgentSetupPlan(plan).applied).toBe(false);
-    expect(readFileSync(fixture.paths.manifest, "utf8")).toBe(record);
+    expect(
+      keptUnits(plan)
+        .flatMap((unit) => unit.conflicts)
+        .join(),
+    ).toContain(`上次設定 Codex 時寫在 ~${sep}.codex`);
+    expect(plan.mutations.map((mutation) => mutation.path)).not.toContain(join(codexHomeDirectory, "config.toml"));
+    applyAgentSetupPlan(plan);
+    expect(readJson(fixture.paths.manifest).components).toEqual(JSON.parse(record).components);
   });
 
   it("removes from the default folders, not from this run's", () => {
@@ -49,7 +54,7 @@ describe("a record without folder fields", () => {
 });
 
 describe("a removal undone only in part", () => {
-  it("still names its folders, so a run for other folders is refused", () => {
+  it("still names its folders, so a run for other folders writes nothing for those Agents", () => {
     const fixture = createFixture();
     const folders = {
       codexHomeDirectory: join(fixture.temporaryRoot, "cx"),
@@ -66,6 +71,12 @@ describe("a removal undone only in part", () => {
 
     expect(undone.status).toBe("needs-manual-repair");
     expect(readJson(fixture.paths.manifest)).toMatchObject(folders);
-    expect(createAgentSetupPlan(fixture.options).conflicts.join()).toContain("CODEX_HOME 或 CLAUDE_CONFIG_DIR 已變更");
+    const elsewhere = createAgentSetupPlan(fixture.options);
+    expect(elsewhere.units.filter((unit) => unit.changed)).toEqual([]);
+    expect(
+      keptUnits(elsewhere)
+        .flatMap((unit) => unit.conflicts)
+        .join(),
+    ).toContain(folders.codexHomeDirectory);
   });
 });

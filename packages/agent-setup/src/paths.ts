@@ -79,13 +79,25 @@ export function normalizePlanOptions<T extends Omit<AgentSetupPlanOptions, "lang
   };
 }
 
+/** The three folders of normalised options, which always hold them. */
+export function resolvedFolders(options: AgentSetupLocation): {
+  codexHomeDirectory: string;
+  claudeConfigDirectory: string;
+  claudeMcpPath: string;
+} {
+  const { codexHomeDirectory, claudeConfigDirectory, claudeMcpPath } = normalizePlanOptions({
+    repositoryRoot: options.homeDirectory,
+    ...options,
+  });
+  return {
+    codexHomeDirectory: codexHomeDirectory!,
+    claudeConfigDirectory: claudeConfigDirectory!,
+    claudeMcpPath: claudeMcpPath!,
+  };
+}
+
 export function knownTargetPaths(location: AgentSetupLocation): Set<string> {
   const homeDirectory = resolve(location.homeDirectory);
-  const normalized = {
-    homeDirectory,
-    codexHomeDirectory: resolve(location.codexHomeDirectory ?? join(homeDirectory, ".codex")),
-    claudeConfigDirectory: resolve(location.claudeConfigDirectory ?? join(homeDirectory, ".claude")),
-    claudeMcpPath: resolve(claudeMcpPath({ ...location, homeDirectory })),
-  };
+  const normalized = { homeDirectory, ...resolvedFolders(location) };
   return new Set([manifestPath(homeDirectory), ...COMPONENT_IDS.map((id) => targetPath(id, normalized))]);
 }
