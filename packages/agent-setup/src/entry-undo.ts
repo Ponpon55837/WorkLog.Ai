@@ -3,7 +3,7 @@ import { codexMcpRemovalOf } from "./codex-mcp.js";
 import { MANIFEST_FILENAME } from "./constants.js";
 import { JSON_OBJECT, fingerprintOf, readCurrent, removeAtomically, sha256, writeAtomically } from "./files.js";
 import { getClaudeHookSpecs, getClaudeMcpSpec, getCodexHookSpecs } from "./hook-specs.js";
-import { equalValue, getPathValue, removeJsonSpec, serializeJson } from "./json-config.js";
+import { blocksRemoval, equalValue, getPathValue, removeJsonSpec, serializeJson } from "./json-config.js";
 import { lossyRewriteOf } from "./lossless.js";
 import { parseManifest } from "./manifest.js";
 import { normalizePlanOptions, targetPath } from "./paths.js";
@@ -110,7 +110,7 @@ function undoJson(item: EntryUndoItem, entries: ManagedEntry[], options: AgentSe
     if (!spec) return "unsafe";
     let conflicted = false;
     changed =
-      removeJsonSpec(root, [...entries], entry, spec.path, spec.similar, () => {
+      removeJsonSpec(root, [...entries], entry, spec.path, blocksRemoval(spec, entry), () => {
         conflicted = true;
       }) || changed;
     if (conflicted) return "unsafe";

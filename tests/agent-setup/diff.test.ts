@@ -6,6 +6,7 @@ function planOf(...changes: [before: string | null, after: string | null][]): Ag
     mode: "install",
     language: "zh-TW",
     actions: [],
+    notes: [],
     conflicts: [],
     units: [],
     findings: [],

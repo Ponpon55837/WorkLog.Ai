@@ -60,6 +60,8 @@ export interface AgentsPreview {
   readonly adopt: boolean;
   readonly files: readonly AgentsFileChange[];
   readonly actions: readonly string[];
+  /** What the user still has to do although the preview can be applied; shown even with nothing to write. */
+  readonly notes?: readonly string[];
   /** Conflicts that stop the whole batch. */
   readonly conflicts: readonly string[];
   /** Units left alone while the others are written. */

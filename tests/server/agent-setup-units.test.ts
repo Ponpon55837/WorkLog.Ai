@@ -55,6 +55,20 @@ describe("setup:agents with units left alone", () => {
     expect(removal.text).toContain("已移除 4 項。");
   });
 
+  it("keeps a unit whose settings file is too deep to rewrite, and ends with 2", async () => {
+    const fixture = createFixture();
+    mkdirSync(dirname(fixture.paths.claudeSettings), { recursive: true });
+    const settings = `{"x":${"[".repeat(8000)}${"]".repeat(8000)}}`;
+    writeFileSync(fixture.paths.claudeSettings, settings);
+
+    const { code, text } = await run(fixture);
+
+    expect(code).toBe(2);
+    expect(text).toContain(KEPT);
+    expect(text).toContain("巢狀太深或內容太大");
+    expect(readFileSync(fixture.paths.claudeSettings, "utf8") === settings).toBe(true);
+  });
+
   it("ends with 0 and reports no kept unit when nothing conflicts", async () => {
     const fixture = createFixture();
 

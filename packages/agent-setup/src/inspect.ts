@@ -131,7 +131,12 @@ export function inspectAgentRegistrations(options: AgentInspectOptions): AgentRe
     return undefined;
   };
   const addHooks = (agent: AgentId, path: string, root: Record<string, unknown> | undefined): void => {
-    for (const source of hookSources(root, options.platform)) add(agent, "hook", source, path);
+    try {
+      for (const source of hookSources(root, options.platform)) add(agent, "hook", source, path);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      unreadable.push(path);
+    }
   };
 
   const codexConfigPath = targetPath("codexMcp", normalized);

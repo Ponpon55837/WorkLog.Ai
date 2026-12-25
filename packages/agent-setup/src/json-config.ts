@@ -4,6 +4,12 @@ import type { JsonMutationSpec, ManagedEntry } from "./types.js";
 import { entryIndex, removeEntry, setEntry } from "./manifest.js";
 import { SETUP_TEXT } from "./setup-text.js";
 
+/** The fields that point an entry at Work Intelligence; in an entry setup took over, every other field is the user's. */
+const POINTER_FIELDS: Readonly<Record<JsonMutationSpec["kind"], readonly string[]>> = {
+  property: ["command", "args"],
+  "array-item": ["command", "shell"],
+};
+
 export function equalValue(left: unknown, right: unknown): boolean {
   return stableJson(left) === stableJson(right);
 }
@@ -142,13 +148,166 @@ export function serializeJson(root: Record<string, unknown>, source: Buffer | nu
   return Buffer.from(JSON.stringify(root, null, jsonIndent(source)).replaceAll("\n", newline) + ending, "utf8");
 }
 
+function samePointer(
+  left: Record<string, unknown>,
+  right: Record<string, unknown>,
+  kind: JsonMutationSpec["kind"],
+): boolean {
+  return POINTER_FIELDS[kind].every((field) => equalValue(left[field], right[field]));
+}
+
+function setPointer(
+  entry: Record<string, unknown>,
+  from: Record<string, unknown>,
+  kind: JsonMutationSpec["kind"],
+): void {
+  for (const field of POINTER_FIELDS[kind]) {
+    if (from[field] === undefined) delete entry[field];
+    else entry[field] = structuredClone(from[field]);
+  }
+}
+
+/** The entry itself for a property; for a hook group, the one hook the record holds. */
+function pointerHolder(expected: unknown): Record<string, unknown> | undefined {
+  const holder: unknown = JSON_OBJECT(expected) && Array.isArray(expected.hooks) ? expected.hooks[0] : expected;
+  return JSON_OBJECT(holder) ? holder : undefined;
+}
+
+/**
+ * Removal and undo are blocked only by a reminder that runs the program setup recorded, whatever this run would write;
+ * one that runs another program is not setup's to judge.
+ */
+export function blocksRemoval(spec: JsonMutationSpec, entry: ManagedEntry): ((value: unknown) => boolean) | undefined {
+  const at = spec.place?.(pointerHolder(entry.expected))?.location;
+  return at === undefined ? undefined : (value) => spec.place?.(value, at)?.here === true;
+}
+
+function hooksIn(array: readonly unknown[]): Record<string, unknown>[] {
+  return array
+    .flatMap((item): unknown[] => (JSON_OBJECT(item) && Array.isArray(item.hooks) ? item.hooks : [item]))
+    .filter(JSON_OBJECT);
+}
+
+/**
+ * An entry setup took over stays the user's; setup owns its pointer fields only. With E the record and `here` what
+ * runs from this run's target: ours = those matching E, away = ours - here. Undefined leaves it to the ordinary rules.
+ */
+function planAdoptedEntry(
+  candidates: readonly Record<string, unknown>[],
+  entries: ManagedEntry[],
+  previous: ManagedEntry,
+  spec: JsonMutationSpec,
+): { kind: "settled" | "changed" | "copies" } | { kind: "bothPlaces"; location: string } | undefined {
+  const desired = pointerHolder(spec.expected);
+  const recorded = pointerHolder(previous.expected);
+  if (!desired || !recorded) return undefined;
+  const here = candidates.filter((item) =>
+    spec.kind === "property" ? spec.equivalent?.(item) : spec.place?.(item)?.here,
+  );
+  const ours = candidates.filter((item) => samePointer(item, recorded, spec.kind));
+  const away = ours.filter((item) => !here.includes(item));
+  const record = (from: Record<string, unknown>): void => {
+    const expected = structuredClone(previous.expected);
+    setPointer(pointerHolder(expected)!, from, spec.kind);
+    if (!equalValue(expected, previous.expected)) setEntry(entries, { ...previous, expected } as ManagedEntry);
+  };
+  if (!ours.length) {
+    const [only] = here;
+    // Only what this run would write is recorded: the next move would overwrite what the user wrote around it.
+    if (!only || here.length > 1 || !spec.recordable?.(only)) return undefined;
+    record(only);
+    return { kind: "settled" };
+  }
+  const [only] = away;
+  if (!only) return { kind: "settled" };
+  const location = here.length > 0 ? spec.place?.(only)?.location : undefined;
+  if (location !== undefined) return { kind: "bothPlaces", location };
+  if (away.length > 1) return { kind: "copies" };
+  setPointer(only, desired, spec.kind);
+  record(desired);
+  return { kind: "changed" };
+}
+
+/**
+ * A group of a taken-over entry keeps the user's matcher. The one product form that has been replaced is upgraded, and
+ * a matcher that no longer fires is said, as the status check reports that event missing.
+ */
+function followMatcher(
+  array: unknown[],
+  entries: ManagedEntry[],
+  spec: JsonMutationSpec,
+  actions: string[],
+  notes: string[],
+  language: DisplayLanguage,
+  file: string,
+): boolean {
+  const label = spec.label(language);
+  const index = array.findIndex((item) => spec.upgrade?.(item) !== undefined);
+  if (index >= 0) {
+    array[index] = spec.upgrade?.(array[index]);
+    const entry = entries[entryIndex(entries, spec.id)];
+    if (entry?.kind === "json-array-item" && JSON_OBJECT(entry.expected)) {
+      const { matcher } = spec.expected as Record<string, unknown>;
+      setEntry(entries, { ...entry, expected: { ...entry.expected, matcher } });
+    }
+    actions.push(SETUP_TEXT.upgradedMatcher[language]({ label }));
+    return true;
+  }
+  const groups = array.filter((item) => spec.place?.(item)?.here).filter(JSON_OBJECT);
+  const { fires } = spec;
+  if (!fires || !groups.length || groups.some((group) => fires(group.matcher))) return false;
+  const { matcher } = spec.expected as { matcher: string };
+  const note = SETUP_TEXT.matcherKept[language]({ label, path: file, matcher });
+  actions.push(note);
+  notes.push(note);
+  return false;
+}
+
+/**
+ * The App's database decides for an entry it took over: a `WORK_INTELLIGENCE_DB` naming that same file is dropped
+ * from the entry and its record, and any other selector is a conflict.
+ */
+function followAppDatabase(
+  current: Record<string, unknown>,
+  entries: ManagedEntry[],
+  spec: JsonMutationSpec,
+  conflicts: string[],
+  actions: string[],
+  language: DisplayLanguage,
+  file: string,
+): boolean {
+  const database = spec.database?.(current);
+  if (!database) return false;
+  const server = spec.path.join(".");
+  if (database.others.length) {
+    const keys = database.others.map((name) => `${server}.env.${name}`);
+    conflicts.push(SETUP_TEXT.otherDatabase[language]({ path: file, keys }));
+    return false;
+  }
+  const { own } = database;
+  if (!own) return false;
+  const entry = entries[entryIndex(entries, spec.id)];
+  const recorded = structuredClone(entry?.kind === "json-property" ? entry.expected : undefined);
+  for (const value of [current, recorded]) {
+    if (!JSON_OBJECT(value) || !JSON_OBJECT(value.env)) continue;
+    delete value.env[own];
+    if (Object.keys(value.env).length === 0) delete value.env;
+  }
+  if (entry?.kind === "json-property") setEntry(entries, { ...entry, expected: recorded });
+  actions.push(SETUP_TEXT.droppedAppDatabase[language]({ path: file, server, variable: own }));
+  return true;
+}
+
 export function addJsonSpec(
   root: Record<string, unknown>,
   entries: ManagedEntry[],
   spec: JsonMutationSpec,
   conflicts: string[],
   actions: string[],
+  notes: string[],
   language: DisplayLanguage,
+  /** The settings file as messages name it. */
+  file: string,
   // Also receives each conflict that is only the user's own entry standing where setup never recorded one.
   byHand: string[] = [],
 ): boolean {
@@ -166,6 +325,13 @@ export function addJsonSpec(
       setEntry(entries, { id: spec.id as "claudeMcp", kind: "json-property", expected: spec.expected });
       return true;
     }
+    if (previous?.adopted && JSON_OBJECT(current)) {
+      const step = planAdoptedEntry([current], entries, previous, spec);
+      if (step) {
+        const dropped = followAppDatabase(current, entries, spec, conflicts, actions, language, file);
+        return step.kind === "changed" || dropped;
+      }
+    }
     if (equalValue(current, spec.expected)) {
       if (previous?.kind === "json-property" && !equalValue(previous.expected, spec.expected)) {
         setEntry(entries, { ...previous, expected: spec.expected });
@@ -173,8 +339,6 @@ export function addJsonSpec(
       return false;
     }
     if (previous?.kind === "json-property" && equalValue(current, previous.expected)) {
-      // An adopted hand-written entry already points at the target and keeps its own extra keys.
-      if (previous.adopted && spec.equivalent?.(current)) return false;
       setPathValue(root, spec.path, spec.expected);
       setEntry(entries, { id: spec.id as "claudeMcp", kind: "json-property", expected: spec.expected });
       return true;
@@ -195,7 +359,6 @@ export function addJsonSpec(
     return changed;
   }
 
-  const arrayKey = spec.path.at(-1);
   if (getPathValue(root, spec.path) === undefined) {
     if (!setPathValue(root, spec.path, [])) {
       conflicts.push(SETUP_TEXT.settingUnsupported[language]({ label }));
@@ -207,6 +370,21 @@ export function addJsonSpec(
     conflicts.push(SETUP_TEXT.notArray[language]({ label }));
     return false;
   }
+  if (previous?.adopted) {
+    const step = planAdoptedEntry(hooksIn(array), entries, previous, spec);
+    if (step?.kind === "bothPlaces") {
+      conflicts.push(SETUP_TEXT.bothPlaces[language]({ label, path: file, location: step.location }));
+      return false;
+    }
+    if (step?.kind === "copies") {
+      conflicts.push(SETUP_TEXT.hookModifiedNoDuplicate[language]({ label }));
+      return false;
+    }
+    if (step) {
+      const upgraded = followMatcher(array, entries, spec, actions, notes, language, file);
+      return step.kind === "changed" || upgraded;
+    }
+  }
   const exact = array.findIndex((item) => equalValue(item, spec.expected));
   if (exact >= 0) {
     if (previous?.kind === "json-array-item" && !equalValue(previous.expected, spec.expected)) {
@@ -215,13 +393,8 @@ export function addJsonSpec(
     return false;
   }
   if (previous?.kind === "json-array-item") {
-    // An adopted hook that shares its group with the user's own hooks stays exactly as it is.
-    if (previous.adopted && !array.some((item) => equalValue(item, previous.expected))) {
-      if (findOwnedHook(array, previous.expected)) return false;
-    }
     const ownedIndex = array.findIndex((item) => equalValue(item, previous.expected));
     if (ownedIndex >= 0) {
-      if (previous.adopted && spec.similar?.(array[ownedIndex])) return false;
       array.splice(ownedIndex, 1, spec.expected);
       setEntry(entries, {
         id: spec.id as ManagedEntry["id"],
@@ -245,8 +418,13 @@ export function addJsonSpec(
     actions.push(SETUP_TEXT.upgradedMatcher[language]({ label }));
     return true;
   }
-  if (arrayKey && spec.similar && array.some(spec.similar)) {
-    const custom = SETUP_TEXT.similarCustom[language]({ label });
+  const reminders = array.flatMap((item) => spec.place?.(item) ?? []);
+  const [reminder] = reminders;
+  if (reminder) {
+    const elsewhere = !previous && !reminders.some((found) => found.here);
+    const custom = elsewhere
+      ? SETUP_TEXT.similarElsewhere[language]({ label, path: file, location: reminder.location })
+      : SETUP_TEXT.similarCustom[language]({ label });
     conflicts.push(custom);
     if (!previous) byHand.push(custom);
     return false;
