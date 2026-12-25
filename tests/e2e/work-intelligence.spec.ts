@@ -208,11 +208,30 @@ async function expectPanelToFillViewport(list: Locator): Promise<void> {
   }
 }
 
+/** A workbench column has no card to measure: it ends where the page does, and the page does not scroll. */
+async function expectColumnToFillViewport(list: Locator): Promise<void> {
+  await expect
+    .poll(() =>
+      list.evaluate((element) => {
+        const main = document.querySelector<HTMLElement>("#main");
+        const column = element.closest<HTMLElement>(".workbench__list");
+        if (!main || !column) return NaN;
+        return Math.max(
+          Math.abs(main.getBoundingClientRect().bottom - column.getBoundingClientRect().bottom),
+          main.scrollHeight - main.clientHeight,
+        );
+      }),
+    )
+    .toBeLessThanOrEqual(1);
+}
+
 async function expectListToMeetPagination(list: Locator): Promise<void> {
   await expect
     .poll(() =>
       list.evaluate((element) => {
-        const footer = element.closest<HTMLElement>(".ui-box")?.querySelector<HTMLElement>(".ui-box__footer");
+        const footer =
+          element.closest<HTMLElement>(".ui-box")?.querySelector<HTMLElement>(".ui-box__footer") ??
+          element.closest<HTMLElement>(".workbench__list")?.querySelector<HTMLElement>(".workbench__foot");
         return footer ? Math.abs(footer.getBoundingClientRect().top - element.getBoundingClientRect().bottom) : NaN;
       }),
     )
@@ -249,7 +268,7 @@ async function expectPaginationVisibleWithinViewport(page: Page, sizeLabel: stri
   // A list that flows with the page (phone) puts its footer below the fold.
   await selector.scrollIntoViewIfNeeded();
   const bounds = await selector.evaluate((element) => {
-    const footer = element.closest<HTMLElement>(".ui-box__footer");
+    const footer = element.closest<HTMLElement>(".ui-box__footer, .workbench__foot");
     const main = element.closest<HTMLElement>("main");
     const pagination = footer?.querySelector<HTMLElement>(".ui-pagination");
     if (!footer || !main) {
@@ -283,6 +302,11 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
     document: document.documentElement.scrollWidth,
   }));
   expect(dimensions.document).toBeLessThanOrEqual(dimensions.viewport + 1);
+}
+
+// The Session panel: beside the work history it is a region, over any other page a dialog. Found by element and name.
+function sessionPanelOf(page: Page, label: string): Locator {
+  return page.locator(`.ui-side-panel[aria-label="${label}"]`);
 }
 
 test.describe("Work Intelligence browser regression", () => {
@@ -520,7 +544,7 @@ test.describe("Work Intelligence browser regression", () => {
         name: tt("outstanding.openSourceSession", { sourceSessionTitle: "Browser regression fixture session" }),
       })
       .click();
-    const sessionPanel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const sessionPanel = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(sessionPanel).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`session=${sessionId}`));
     await sessionPanel.getByRole("button", { name: tt("common.close"), exact: true }).click();
@@ -879,7 +903,7 @@ test.describe("Work Intelligence browser regression", () => {
     await decision("Promote this Agent choice into Knowledge.")
       .getByRole("button", { name: "Browser regression fixture session" })
       .click();
-    const sessionPanel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const sessionPanel = sessionPanelOf(page, tt("session.sessionDetails"));
     const sessionDecisions = sessionPanel.getByTestId("session-decision");
     await expect(sessionDecisions.filter({ hasText: tt("session.agentSOwnChoice") })).toHaveCount(3);
     await expect(sessionDecisions.filter({ hasText: tt("session.sourceNotMarked") })).toHaveCount(1);
@@ -1476,7 +1500,7 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(panel).toContainText("Body of version 1.");
     await panel.getByRole("button", { name: tt("knowledge.closeComparison") }).click();
 
-    // A version from "load older", then another client saves: the first page refetches and drops the older pages.
+    // A version from "load older", then another client saves: the first page and the older page are read again.
     await panel.getByRole("button", { name: tt("knowledge.loadOlderVersions") }).click();
     await panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) }).click();
     await expect(panel).toContainText("Body of version 1.");
@@ -1492,9 +1516,12 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(
       panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 52 })) }),
     ).toBeVisible();
-    await expect(
-      panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 2 })) }),
-    ).toHaveCount(0);
+    // Design change: a refetch keeps what "load older" loaded, so the two oldest versions are still listed.
+    for (const version of [2, 1]) {
+      await expect(
+        panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version })) }),
+      ).toHaveCount(1);
+    }
     await expect(panel).toContainText("Body of version 2.");
     await compare.click();
     await expect(panel).toContainText("Body of version 1.");
@@ -1670,7 +1697,7 @@ test.describe("Work Intelligence browser regression", () => {
     const feedback = panel.getByTestId("knowledge-feedback");
     await expect(feedback).toContainText(tt("knowledge.confirmedBySession"));
     await feedback.getByRole("button", { name: confirmingTitle }).click();
-    await expect(page.getByRole("dialog", { name: tt("session.sessionDetails") })).toContainText(confirmingTitle);
+    await expect(sessionPanelOf(page, tt("session.sessionDetails"))).toContainText(confirmingTitle);
   });
 
   test("lists a withdrawn confirmation in the history as withdrawn and counts only the standing one @cross-browser", async ({
@@ -1747,7 +1774,7 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(hotspots).toContainText(tt("graph.barSessionsThatChangedIt"));
     await readme.getByText(ttPattern("graph.lastSessions")).click();
     await readme.getByRole("button", { name: "Browser regression fixture session" }).click();
-    await expect(page.getByRole("dialog", { name: tt("session.sessionDetails") })).toBeVisible();
+    await expect(sessionPanelOf(page, tt("session.sessionDetails"))).toBeVisible();
     await page.keyboard.press("Escape");
 
     await page.getByRole("tab", { name: ttPattern("graph.graph") }).click();
@@ -2388,7 +2415,7 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("opens the Session panel from a ?session deep link and closes it", async ({ page }) => {
     await page.goto(`/sessions?session=${sessionId}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(panel).toBeVisible();
     await expect(panel).toContainText("Browser regression fixture session");
     await expect(panel).toContainText(tt("session.changedFilesAreNotGit"));
@@ -2415,7 +2442,7 @@ test.describe("Work Intelligence browser regression", () => {
     expect(result.redactions.total).toBe(2);
 
     await page.goto(`/sessions?session=${result.session.id}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(
       panel.getByRole("status").filter({ hasText: tt("session.sensitiveValuesRedacted", { redactionCount: 2 }) }),
     ).toHaveText(tt("session.sensitiveValuesRedacted", { redactionCount: 2 }));
@@ -2441,7 +2468,7 @@ test.describe("Work Intelligence browser regression", () => {
     const editableId = editable.session.id;
 
     await page.goto(`/sessions?session=${editableId}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(panel).toContainText("Original editable summary.");
     await panel.getByRole("button", { name: tt("session.editSession") }).click();
 
@@ -2498,7 +2525,7 @@ test.describe("Work Intelligence browser regression", () => {
     const targetId = target.session.id;
 
     await page.goto(`/sessions?session=${targetId}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     await panel.getByRole("button", { name: tt("session.voidSession") }).click();
     const dialog = page.getByRole("dialog", { name: tt("session.voidSession") });
     await dialog.getByLabel(tt("session.reasonLabel")).fill("Recorded while testing.");
@@ -2541,7 +2568,7 @@ test.describe("Work Intelligence browser regression", () => {
     expect(voided.ok()).toBe(true);
 
     await page.goto(`/sessions?session=${targetId}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(panel).toContainText(tt("session.thisSessionIsVoided"));
     await panel.getByRole("button", { name: tt("session.deletePermanently") }).click();
     const confirm = page.getByRole("dialog", { name: tt("session.deleteSessionPermanently") });
@@ -2591,7 +2618,7 @@ test.describe("Work Intelligence browser regression", () => {
     });
 
     await page.goto(`/sessions?session=${build.session.id}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     const links = panel.getByTestId("session-links");
     await links.getByText(tt("session.linkedSessions")).click();
     await links.getByRole("button", { name: tt("session.addLink") }).click();
@@ -2610,7 +2637,7 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("resizes the Session panel from its edge and remembers the width", async ({ page }) => {
     await page.goto(`/sessions?session=${sessionId}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(panel).toBeVisible();
     const handle = panel.getByRole("separator", { name: tt("ui.resize", { label: tt("session.sessionDetails") }) });
     const before = (await panel.boundingBox())?.width ?? 0;
@@ -2673,7 +2700,7 @@ test.describe("Work Intelligence browser regression", () => {
     const bar = timeline.getByRole("button", { name: /Browser regression fixture session/ }).first();
     await expect(bar).toBeVisible();
     await bar.click();
-    const detail = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const detail = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(detail).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(detail).toBeHidden();
@@ -2740,7 +2767,7 @@ test.describe("Work Intelligence browser regression", () => {
     });
     const page = await context.newPage();
     await page.goto(`/sessions?session=${sessionId}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(panel).toBeVisible();
 
     const times = panel.getByTestId("session-times-summary");
@@ -2760,7 +2787,7 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("shows the J/K keyboard hint with a mouse and keeps every time visible on desktop", async ({ page }) => {
     await page.goto(`/sessions?session=${sessionId}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(panel.locator("kbd").first()).toBeVisible();
     await expect(panel.getByText(tt("session.started"), { exact: true })).toBeVisible();
     await expect(panel.getByText(tt("session.lastUpdated"), { exact: true })).toBeVisible();
@@ -2889,7 +2916,7 @@ test.describe("Work Intelligence browser regression", () => {
       .selectOption({ label: "VS Code" });
 
     await page.goto(`/sessions?session=${sessionId}`);
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     const open = panel.getByTestId("open-in-editor").first();
     await expect(open).toHaveAttribute("href", /^vscode:\/\/file\/.+README\.md$/);
     await expect(open).toHaveAttribute("rel", "noopener noreferrer");
@@ -2994,7 +3021,7 @@ test.describe("Work Intelligence browser regression", () => {
     });
     const response = await page.goto(`/sessions?session=${diagramSessionId}`);
     expect(response?.headers()["content-security-policy"]).toContain("script-src 'self'");
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     const embedded = panel.getByTestId("session-diagram").filter({ hasText: "WorkLog architecture" });
     const expand = embedded.getByRole("button", { name: tt("session.expandDiagram") });
     await expand.click();
@@ -3150,8 +3177,7 @@ test.describe("Work Intelligence browser regression", () => {
       return result.session.id;
     });
     await page.goto(`/sessions?session=${id}`);
-    await page
-      .getByRole("dialog", { name: tt("session.sessionDetails") })
+    await sessionPanelOf(page, tt("session.sessionDetails"))
       .getByRole("button", { name: tt("session.expandDiagram") })
       .click();
     const reader = page.getByRole("dialog", { name: tt("session.diagramReader") });
@@ -3244,7 +3270,7 @@ test.describe("Work Intelligence browser regression", () => {
     });
     const response = await page.goto(`/sessions?session=${id}`);
     expect(response?.headers()["content-security-policy"]).toContain("style-src-elem 'self'");
-    const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+    const panel = sessionPanelOf(page, tt("session.sessionDetails"));
     const flow = panel.getByTestId("session-diagram").filter({ hasText: "E2E historical flow" });
     await expect(flow).toContainText(tt("session.legacyMermaidSource"));
     const expand = flow.getByRole("button", { name: tt("session.expandDiagram") });
@@ -4409,7 +4435,7 @@ test.describe("Work Intelligence browser regression", () => {
       } else {
         const sessionList = await expectBoundedVirtualList(page, tt("sessions.workHistoryList"));
         if (expectPanelFill) {
-          await expectPanelToFillViewport(sessionList);
+          await expectColumnToFillViewport(sessionList);
           await expectListToMeetPagination(sessionList);
         }
       }
@@ -4507,7 +4533,7 @@ test.describe("Work Intelligence browser regression", () => {
       await expectNoHorizontalOverflow(page);
 
       await page.goto(`/sessions?session=${detailSessionId}`);
-      const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+      const panel = sessionPanelOf(page, tt("session.sessionDetails"));
       await expect(panel).toBeVisible();
       await expectBoundedVirtualList(page, tt("session.list", { label: tt("labels.outcomes") }));
       await expectBoundedVirtualList(page, tt("session.sessionChangedFilesList"));
@@ -4597,7 +4623,7 @@ test.describe("Work Intelligence browser regression", () => {
     const id = fixture.session.id;
     for (const status of ["in_progress", "passed", "in_progress", "failed"] as const) {
       await page.goto(`/sessions?session=${id}`);
-      const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
+      const panel = sessionPanelOf(page, tt("session.sessionDetails"));
       await panel.getByRole("button", { name: tt("session.editSession") }).click();
       const editor = page.getByRole("dialog", { name: tt("session.editSession") });
       await editor.getByLabel(tt("session.verificationStatus")).selectOption(status);
@@ -4643,7 +4669,7 @@ test.describe("Work Intelligence browser regression", () => {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate((locale) => localStorage.setItem("work-intelligence:locale", locale), locale);
       await page.goto(`/sessions?session=${id}`);
-      const panel = page.getByRole("dialog", { name: textIn(locale, "session.sessionDetails") });
+      const panel = sessionPanelOf(page, textIn(locale, "session.sessionDetails"));
       await expect(panel).toContainText(textIn(locale, "common.inProgress"));
       await expect(panel).toContainText("<script>fixture</script>");
       expect(await panel.locator("script").count()).toBe(0);

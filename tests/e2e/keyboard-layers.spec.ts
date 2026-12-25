@@ -38,8 +38,12 @@ test.afterAll(() => {
   if (root) rmSync(root, { recursive: true, force: true });
 });
 
+// A wide screen reads the record beside the list; below 768px it covers the page, the layering these two cases are about.
+const covering = { width: 700, height: 800 };
+
 /** Opens the void dialog over one Session, leaves its field, and lets `j` swap the panel underneath and take focus. */
 async function moveFocusUnderDialog(page: Page): Promise<{ panel: Locator; dialog: Locator }> {
+  await page.setViewportSize(covering);
   await page.goto(`/sessions?q=${tag}`);
   const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
   await page.getByTestId("session-row").getByRole("button", { name: titles[1] }).click();
@@ -58,6 +62,7 @@ async function moveFocusUnderDialog(page: Page): Promise<{ panel: Locator; dialo
 test("@cross-browser focus moved right after the first dialog of a page opened stays where it went", async ({
   page,
 }) => {
+  await page.setViewportSize(covering);
   await page.goto(`/sessions?q=${tag}`);
   const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
   await page.getByTestId("session-row").getByRole("button", { name: titles[1] }).click();
@@ -129,6 +134,8 @@ test("@cross-browser Esc closes the palette over a menu and leaves the menu open
 
 test("@cross-browser Esc closes the date menu after Tab moved to the next filter", async ({ page }) => {
   await page.goto("/sessions");
+  // The date and void filters sit behind "more filters".
+  await page.getByRole("button", { name: tt("sessions.moreFilters") }).click();
   const trigger = page.locator('button[aria-haspopup="dialog"]').filter({ hasText: tt("ui.date") });
   await trigger.focus();
   await page.keyboard.press("Enter");

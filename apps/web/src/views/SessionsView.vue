@@ -1,30 +1,36 @@
 <script setup lang="ts">
 import UiSelect from "../components/ui/UiSelect.vue";
-import { computed, onBeforeUnmount, watch } from "vue";
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { useRoute } from "vue-router";
-import { PhMagnifyingGlass, PhClockCounterClockwise, PhSquare } from "@phosphor-icons/vue";
+import { PhMagnifyingGlass, PhClockCounterClockwise, PhSquare, PhSlidersHorizontal } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
-import type { OutstandingItemStatus, WorkSessionRecord } from "@work-intelligence/core";
+import {
+  SESSION_VERIFICATION_FILTERS,
+  type OutstandingItemStatus,
+  type SessionVerificationFilter,
+  type WorkSessionRecord,
+} from "@work-intelligence/core";
 import PageHeader from "../components/layout/PageHeader.vue";
 import PageToolbar from "../components/layout/PageToolbar.vue";
+import Workbench from "../components/layout/Workbench.vue";
 import OutstandingItemsBox from "../components/domain/OutstandingItemsBox.vue";
 import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
 import SessionRow from "../components/domain/SessionRow.vue";
 import type { FilterChip } from "../components/ui/types";
-import UiBox from "../components/ui/UiBox.vue";
-import UiBoxTitle from "../components/ui/UiBoxTitle.vue";
 import UiButton from "../components/ui/UiButton.vue";
 import UiDateRangeMenu from "../components/ui/UiDateRangeMenu.vue";
 import UiEmptyState from "../components/ui/UiEmptyState.vue";
 import UiFilterChips from "../components/ui/UiFilterChips.vue";
 import UiFlash from "../components/ui/UiFlash.vue";
 import UiGroupLabel from "../components/ui/UiGroupLabel.vue";
+import UiIconButton from "../components/ui/UiIconButton.vue";
 import UiPagination from "../components/ui/UiPagination.vue";
 import UiSkeleton from "../components/ui/UiSkeleton.vue";
 import UiTextInput from "../components/ui/UiTextInput.vue";
 import UiUnderlineNav from "../components/ui/UiUnderlineNav.vue";
 import VirtualList from "../components/VirtualList.vue";
 import { useMediaQuery } from "../composables/useMediaQuery";
+import { openBesideList, watchListPreview } from "../composables/list-preview";
 import { useProjectChip } from "../composables/useProjectChip";
 import { useListReload } from "../composables/useListReload";
 import { enumQuery, pageQuery, stringQuery, useRouteQuery } from "../composables/useRouteQuery";
@@ -43,6 +49,7 @@ import {
 } from "../utils/labels";
 import { localDayOf, sessionDayRange, type SessionDaySummary } from "../utils/session-day-insights";
 import { filterChip } from "../utils/filter-chips";
+import { verificationStatus, sessionVerificationVisual } from "../utils/status";
 import { t } from "../i18n";
 
 type SessionsTab = "sessions" | "outstanding";
@@ -70,11 +77,13 @@ const {
   dateFrom,
   dateTo,
   voidedFilter,
+  verificationFilter,
+  selectedDetail,
   sessionFilterError,
   hasSessionFilters,
 } = storeToRefs(sessionsStore);
 const { loadSessions, retrySessions, clearSessionFilters, setSessionsListActive } = sessionsStore;
-const { openSessionDetail, openListedSession } = sessionsStore;
+const { openSessionDetail } = sessionsStore;
 const { dashboard } = storeToRefs(useProjectsStore());
 const dayInsightsStore = useSessionDayInsightsStore();
 const { insights: dayInsights } = storeToRefs(dayInsightsStore);
@@ -108,6 +117,11 @@ useRouteQuery(
     voidedFilterOptions.map((option) => option.value),
     "exclude",
   ),
+);
+useRouteQuery(
+  "verification",
+  verificationFilter,
+  enumQuery<SessionVerificationFilter | "">(["", ...SESSION_VERIFICATION_FILTERS], ""),
 );
 useRouteQuery("page", sessionPage, pageQuery());
 useRouteQuery(
@@ -144,7 +158,7 @@ useRouteQuery(
 const { reloadNow } = useListReload({
   load: loadSessions,
   page: sessionPage,
-  filters: [selectedProjectId, selectedAgent, dateFrom, dateTo, voidedFilter, sessionPageSize],
+  filters: [selectedProjectId, selectedAgent, dateFrom, dateTo, voidedFilter, verificationFilter, sessionPageSize],
   search: searchTerm,
 });
 
@@ -161,6 +175,9 @@ useListReload({
   ],
 });
 const projectChip = useProjectChip(selectedProjectId);
+const listTop = useTemplateRef<HTMLElement>("listTop");
+// Date and void filters sit behind "more"; a link that sets one opens it.
+const moreFilters = ref(false);
 
 const tab = computed<SessionsTab>({
   get: () => {
@@ -174,10 +191,31 @@ const tab = computed<SessionsTab>({
       query: route.query,
     }),
 });
+// The list on screen: its filters and its page. A refresh keeps it; anything else is another list.
+const listKey = computed<string>((previous) => {
+  const applied = sessionsAppliedScope.value;
+  return applied
+    ? JSON.stringify([applied, dateFrom.value, dateTo.value, sessionPage.value, sessionPageSize.value])
+    : (previous ?? "");
+});
 const agentItems = computed(() => [
   { value: "", label: t("common.allAgents") },
   ...agentOptions.value.map((agent) => ({ value: agent, label: agent })),
 ]);
+// `partial` is passed with stated gaps, the same judgement the rows show.
+const verificationItems = computed(() => [
+  { value: "" as const, label: t("sessions.allResults") },
+  ...SESSION_VERIFICATION_FILTERS.map((value) => ({
+    value,
+    label:
+      value === "partial"
+        ? sessionVerificationVisual({ verification: { status: "passed", gaps: [value] } }).label
+        : verificationStatus[value].label,
+  })),
+]);
+const moreShown = computed(
+  () => moreFilters.value || Boolean(dateFrom.value || dateTo.value) || voidedFilter.value !== "exclude",
+);
 const dateRange = computed({
   get: () => ({ from: dateFrom.value, to: dateTo.value }),
   set: (range) => {
@@ -190,6 +228,10 @@ const sessionFilterChips = computed(() => {
   const applied = sessionsAppliedScope.value?.q;
   if (applied) chips.push(filterChip("q", t("ui.searchFilter"), applied));
   if (projectChip.value) chips.push(projectChip.value);
+  if (verificationFilter.value) {
+    const result = verificationItems.value.find((item) => item.value === verificationFilter.value);
+    chips.push(filterChip("verification", "Verification", result?.label ?? verificationFilter.value));
+  }
   if (selectedAgent.value) chips.push(filterChip("agent", t("common.agent"), selectedAgent.value));
   if (dateFrom.value || dateTo.value) {
     chips.push(filterChip("date", t("ui.date"), formatDateRangeText(dateRange.value)));
@@ -204,7 +246,12 @@ const sessionTabCount = computed(() => {
   if (!sessionsLoaded.value) return undefined;
   const total = sessionPageInfo.value.total;
   const narrowed = Boolean(
-    sessionsAppliedScope.value?.q || selectedProjectId.value || selectedAgent.value || dateFrom.value || dateTo.value,
+    sessionsAppliedScope.value?.q ||
+    selectedProjectId.value ||
+    selectedAgent.value ||
+    verificationFilter.value ||
+    dateFrom.value ||
+    dateTo.value,
   );
   const all = dashboard.value.finalizedSessions;
   return narrowed && voidedFilter.value === "exclude" && all > total
@@ -231,8 +278,13 @@ function removeSessionFilter(key: string): void {
   if (key === "q") searchTerm.value = "";
   else if (key === "project") selectedProjectId.value = "";
   else if (key === "agent") selectedAgent.value = "";
+  else if (key === "verification") verificationFilter.value = "";
   else if (key === "date") dateRange.value = { from: "", to: "" };
   else voidedFilter.value = "exclude";
+}
+
+function openSession(session: WorkSessionRecord): void {
+  void openBesideList(session.id);
 }
 
 function dayGroupAt(index: number): string | undefined {
@@ -263,10 +315,6 @@ function daySummaryOf(session: WorkSessionRecord): string | undefined {
     : t("sessions.daySummaryTotal", { total: summary.total });
 }
 
-function openSession(session: WorkSessionRecord): void {
-  void openListedSession(session.id);
-}
-
 watch(
   tab,
   (selectedTab) => {
@@ -282,12 +330,25 @@ watch(
   () => {
     const applied = sessionsAppliedScope.value;
     const comparable =
-      tab.value === "sessions" && applied && !applied.agent && !applied.q && applied.voided === "exclude";
+      tab.value === "sessions" &&
+      applied &&
+      !applied.agent &&
+      !applied.q &&
+      !applied.verification &&
+      applied.voided === "exclude";
     const range = comparable ? sessionDayRange(sessions.value.map((item) => item.completedAt)) : null;
     dayInsightsStore.scope = range && applied ? { ...range, projectId: applied.projectId } : null;
   },
   { immediate: true },
 );
+
+// On a narrow screen the column scrolls, not the list: another list starts at its top there too.
+watch(listKey, () => listTop.value?.parentElement?.scrollTo?.({ top: 0 }));
+watchListPreview({
+  active: () => tab.value === "sessions",
+  listKey: () => (sessionsAppliedScope.value ? listKey.value : null),
+  firstId: () => sessions.value[0]?.id,
+});
 
 onBeforeUnmount(() => {
   dayInsightsStore.scope = null;
@@ -297,63 +358,48 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <PageHeader :description="t('sessions.everyFinishedTaskLeavesTraceable')" />
-
-  <PageToolbar>
-    <UiUnderlineNav v-model="tab" :items="tabs" :label="t('sessions.workHistoryTabs')" id-prefix="sessions" />
-    <form v-if="tab === 'sessions'" class="sessions-search" role="search" @submit.prevent="reloadNow">
-      <UiTextInput
-        v-model="searchTerm"
-        class="sessions-search__input"
-        type="search"
-        :icon="PhMagnifyingGlass"
-        :label="t('sessions.searchWorkHistory')"
-        :placeholder="t('common.searchTitleSummaryOrEvent')"
-      />
-    </form>
-  </PageToolbar>
-
-  <UiFlash v-if="sessionFilterError && tab === 'sessions'" tone="danger">{{ sessionFilterError }}</UiFlash>
-  <UiFlash v-else-if="sessionsError && tab === 'sessions'" tone="danger" data-testid="sessions-error">
-    {{ sessionsError }}
-    <template #actions
-      ><UiButton size="sm" @click="retrySessions">{{ t("common.retry") }}</UiButton></template
-    >
-  </UiFlash>
-  <UiFlash
-    v-else-if="sessionsSkippedRecords > 0 && tab === 'sessions'"
-    tone="attention"
-    data-testid="sessions-search-incomplete"
-  >
-    {{ t("common.searchSkippedRecords", { count: sessionsSkippedRecords }) }}
-  </UiFlash>
-
-  <section
-    v-if="tab === 'sessions'"
-    id="sessions-panel-sessions"
-    role="tabpanel"
-    aria-labelledby="sessions-tab-sessions"
-  >
-    <UiBox sticky-header>
-      <template #header>
-        <UiBoxTitle
-          :icon="PhClockCounterClockwise"
-          :title="sessionsLoaded ? `${sessionPageInfo.total} Sessions` : 'Sessions'"
-        >
-          <span v-if="sessionPageInfo.total" class="sessions__range">{{
-            t("sessions.showing", { from: sessionPageInfo.from, to: sessionPageInfo.to })
-          }}</span>
-        </UiBoxTitle>
-        <div class="sessions__filters">
-          <ProjectFilterSelect v-model="selectedProjectId" scope="all" />
-          <UiSelect
-            v-if="agentOptions.length > 0"
-            v-model="selectedAgent"
-            :label="t('common.agent')"
-            default-value=""
-            :options="agentItems"
-            size="sm"
+  <Workbench v-if="tab === 'sessions'">
+    <template #head>
+      <PageHeader>
+        <template #actions><ProjectFilterSelect v-model="selectedProjectId" scope="all" /></template>
+      </PageHeader>
+      <PageToolbar>
+        <UiUnderlineNav v-model="tab" :items="tabs" :label="t('sessions.workHistoryTabs')" id-prefix="sessions" />
+        <form class="sessions-search" role="search" @submit.prevent="reloadNow">
+          <UiTextInput
+            v-model="searchTerm"
+            class="sessions-search__input"
+            type="search"
+            :icon="PhMagnifyingGlass"
+            :label="t('sessions.searchWorkHistory')"
+            :placeholder="t('common.searchTitleSummaryOrEvent')"
           />
+        </form>
+      </PageToolbar>
+      <div class="sessions__filters">
+        <UiSelect
+          v-model="verificationFilter"
+          label="Verification"
+          default-value=""
+          :options="verificationItems"
+          size="sm"
+        />
+        <UiSelect
+          v-if="agentOptions.length > 0"
+          v-model="selectedAgent"
+          :label="t('common.agent')"
+          default-value=""
+          :options="agentItems"
+          size="sm"
+        />
+        <UiIconButton
+          :icon="PhSlidersHorizontal"
+          :label="t('sessions.moreFilters')"
+          size="sm"
+          :aria-expanded="moreShown"
+          @click="moreFilters = !moreShown"
+        />
+        <template v-if="moreShown">
           <UiDateRangeMenu v-model="dateRange" />
           <UiSelect
             v-model="voidedFilter"
@@ -362,10 +408,22 @@ onBeforeUnmount(() => {
             :options="voidedFilterOptions"
             size="sm"
           />
-        </div>
-      </template>
-
+        </template>
+      </div>
       <UiFilterChips :chips="sessionFilterChips" clearable @remove="removeSessionFilter" @clear="clearSessionFilters" />
+      <UiFlash v-if="sessionFilterError" tone="danger">{{ sessionFilterError }}</UiFlash>
+      <UiFlash v-else-if="sessionsError" tone="danger" data-testid="sessions-error">
+        {{ sessionsError }}
+        <template #actions
+          ><UiButton size="sm" @click="retrySessions">{{ t("common.retry") }}</UiButton></template
+        >
+      </UiFlash>
+      <UiFlash v-else-if="sessionsSkippedRecords > 0" tone="attention" data-testid="sessions-search-incomplete">
+        {{ t("common.searchSkippedRecords", { count: sessionsSkippedRecords }) }}
+      </UiFlash>
+    </template>
+
+    <section id="sessions-panel-sessions" ref="listTop" role="tabpanel" aria-labelledby="sessions-tab-sessions">
       <UiSkeleton v-if="sessionsLoading && !sessionsLoaded" :count="5" :label="t('sessions.loadingWorkHistory')" />
       <UiEmptyState
         v-else-if="sessionsLoaded && sessions.length === 0"
@@ -383,10 +441,9 @@ onBeforeUnmount(() => {
         v-else-if="sessions.length > 0"
         :items="sessions"
         :item-key="(item) => item.id"
+        :reset-key="listKey"
         :enabled="!narrow"
-        :fit-viewport="!narrow"
-        :fit-viewport-to-panel="!narrow"
-        :fill-available-space="!narrow"
+        max-height="100%"
         :label="t('sessions.workHistoryList')"
       >
         <template #default="{ item, index }">
@@ -394,42 +451,50 @@ onBeforeUnmount(() => {
           <SessionRow
             :session="item"
             timeline
+            :selected="selectedDetail?.session.id === item.id"
             :highlight="sessionsAppliedScope?.q"
             :created-knowledge="sessionsCreatedKnowledge[item.id]"
             @open="openSession"
           />
         </template>
       </VirtualList>
+    </section>
 
-      <template v-if="sessionsLoaded && sessionPageInfo.total > 0" #footer>
-        <UiPagination
-          v-model:page-size="sessionPageSize"
-          :page-info="sessionPageInfo"
-          :size-label="t('sessions.workHistoryPerPage')"
-          @page="sessionPage = $event"
-        />
-      </template>
-    </UiBox>
-  </section>
-  <section v-else id="sessions-panel-outstanding" role="tabpanel" aria-labelledby="sessions-tab-outstanding">
-    <OutstandingItemsBox
-      v-model:project-id="outstandingProjectId"
-      v-model:status="outstandingStatus"
-      v-model:page="outstandingPage"
-      v-model:page-size="outstandingPageSize"
-      v-model:from="outstandingFrom"
-      v-model:to="outstandingTo"
-      v-model:closed-filter="outstandingClosedFilter"
-      :items="outstandingItems"
-      :page-info="outstandingPageInfo"
-      :loading="outstandingLoading"
-      :loaded="outstandingLoaded"
-      :error="outstandingError"
-      @retry="reloadOutstandingItems"
-      @open-session="openSessionDetail"
-      @show-sessions="tab = 'sessions'"
-    />
-  </section>
+    <template v-if="sessionsLoaded && sessionPageInfo.total > 0" #foot>
+      <UiPagination
+        v-model:page-size="sessionPageSize"
+        :page-info="sessionPageInfo"
+        :size-label="t('sessions.workHistoryPerPage')"
+        @page="sessionPage = $event"
+      />
+    </template>
+  </Workbench>
+
+  <template v-else>
+    <PageHeader />
+    <PageToolbar>
+      <UiUnderlineNav v-model="tab" :items="tabs" :label="t('sessions.workHistoryTabs')" id-prefix="sessions" />
+    </PageToolbar>
+    <section id="sessions-panel-outstanding" role="tabpanel" aria-labelledby="sessions-tab-outstanding">
+      <OutstandingItemsBox
+        v-model:project-id="outstandingProjectId"
+        v-model:status="outstandingStatus"
+        v-model:page="outstandingPage"
+        v-model:page-size="outstandingPageSize"
+        v-model:from="outstandingFrom"
+        v-model:to="outstandingTo"
+        v-model:closed-filter="outstandingClosedFilter"
+        :items="outstandingItems"
+        :page-info="outstandingPageInfo"
+        :loading="outstandingLoading"
+        :loaded="outstandingLoaded"
+        :error="outstandingError"
+        @retry="reloadOutstandingItems"
+        @open-session="openSessionDetail"
+        @show-sessions="tab = 'sessions'"
+      />
+    </section>
+  </template>
 </template>
 
 <style scoped>
@@ -443,14 +508,34 @@ onBeforeUnmount(() => {
   flex: 1;
 }
 
-.sessions__range {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
 .sessions__filters {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+}
+
+section {
+  height: 100%;
+}
+
+section :deep(.ui-box-row) {
+  border-top: 0;
+  border-radius: var(--radius);
+}
+
+section :deep(.ui-group-label) {
+  border-top: 0;
+  background: none;
+  padding-top: var(--space-3);
+}
+
+/* The list column is narrow: the project select stays on the title's line. */
+.workbench__head :deep(.page-header__copy) {
+  flex-basis: 0;
+}
+
+.workbench__head :deep(.ui-filter-chips) {
+  padding: var(--space-2) 0 0;
+  border-bottom: 0;
 }
 </style>
