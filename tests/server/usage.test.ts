@@ -574,6 +574,22 @@ describe("db usage (pnpm usage:report)", () => {
     for (const secret of [fixture.home, CANARY, FAKE_CWD, "fictional-branch"]) expect(output).not.toContain(secret);
   });
 
+  it.each([
+    [["--json"], '"unattributedFiles": 1'],
+    [["--for-agent"], "whose project cannot be told: 1"],
+    [[], "unattributed unreadable compressed rollouts on this computer: 1"],
+  ])("tells the number of damaged archives no project can claim with %j", async (flags, expected) => {
+    const fixture = createFixture();
+    const codex = fixture.context.dirs.codexSessionsDir;
+    mkdirSync(codex, { recursive: true });
+    writeFileSync(join(codex, "rollout-2026-02-01T12-00-00-damaged.jsonl.zst"), "not zstd");
+    const { messages, dependencies } = setup(fixture, join(fixture.projectRoot, "src"));
+
+    expect(await runDatabaseCli(["usage", ...flags], dependencies)).toBe(0);
+
+    expect(messages.log.join("\n")).toContain(expected);
+  });
+
   it("prints the same JSON fields as the Dashboard with --json", async () => {
     const fixture = createFixture();
     const { messages, dependencies } = setup(fixture, tmpdir());

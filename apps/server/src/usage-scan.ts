@@ -1,3 +1,4 @@
+import { stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import {
   UsageCache,
@@ -40,6 +41,8 @@ export interface UsageScanInput {
 export interface UsageScanOutcome {
   report: UsageReport;
   problems: Array<{ projectId: string; problem: UsageSourceProblem }>;
+  /** Unreadable Codex archives on this computer that no project could claim; see `UsageSources`. */
+  unattributedFiles: number;
 }
 
 export interface UsageScanContext {
@@ -67,6 +70,21 @@ export function defaultUsageScanContext(dataDirectory: string | undefined): Usag
 
 export function isScannableFolder(folder: string): boolean {
   return isAbsolute(folder) && !folder.includes("\0");
+}
+
+/** A file last written before `since` holds nothing in range, the same rule the scan applies to the files it reads. */
+async function countWrittenSince(files: string[], since: string | undefined): Promise<number> {
+  if (since === undefined) return files.length;
+  const from = Date.parse(since);
+  const written = await Promise.all(
+    files.map((file) =>
+      stat(file).then(
+        (info) => info.mtimeMs >= from,
+        () => false,
+      ),
+    ),
+  );
+  return written.filter(Boolean).length;
 }
 
 export async function runUsageSources(
@@ -129,6 +147,7 @@ export async function runUsageScan(
   }
   return {
     report,
+    unattributedFiles: await countWrittenSince(sources.unattributedCodexFiles, input.since),
     problems: own.flatMap((entry) => (entry.problem ? [{ projectId: entry.projectId, problem: entry.problem }] : [])),
   };
 }

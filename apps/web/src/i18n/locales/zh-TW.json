@@ -2199,6 +2199,8 @@
     "trendEmpty": "這段期間沒有每日 token 資料。",
     "trendLabel": "每日輸入與輸出 token，以同一刻度堆疊",
     "trendTitle": "每日趨勢",
+    "unattributedDescription": "有 {count} 份壓縮的 Codex 對話紀錄無法讀取，所以判斷不了屬於哪個專案，沒有計入任何專案的用量。若這段期間的數字偏低，可能和這些檔案有關。",
+    "unattributedTitle": "有對話紀錄無法判斷屬於哪個專案",
     "unknownProject": "未知專案",
     "unreadableDescription": "有 {count} 份壓縮的對話紀錄無法完整讀取，用量可能不準確。原始檔案不會被更動，下次掃描時會再試一次。",
     "unreadableTitle": "部分對話無法完整讀取",

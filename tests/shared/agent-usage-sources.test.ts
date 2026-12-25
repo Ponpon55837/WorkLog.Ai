@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { zstdCompressSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   defaultUsageSourceDirs,
@@ -8,6 +9,7 @@ import {
   formatForAgent,
   formatTable,
   resolveProjectSources,
+  resolveUsageSources,
   summarizeFiles,
   UsageScanAbortedError,
 } from "../../packages/shared/src/agent-usage/index.js";
@@ -260,5 +262,31 @@ describe("resolveProjectSources rollout reading", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("damaged compressed rollouts", () => {
+  it("are listed when they fail before naming a folder and have no plain twin", async () => {
+    const dir = join(base, "damaged");
+    mkdirSync(dir, { recursive: true });
+    const name = (id: string) => join(dir, `rollout-2026-03-01T00-00-00-${id}.jsonl`);
+    const good = `${JSON.stringify(meta(root))}\n`;
+    const cut = zstdCompressSync(Buffer.from(good)).subarray(0, 12);
+    const own = name("aaaaaaaa-0000-4000-8000-000000000001");
+    writeFileSync(own, good);
+    const bad = `${name("aaaaaaaa-0000-4000-8000-000000000002")}.zst`;
+    writeFileSync(bad, cut);
+    writeFileSync(`${own}.zst`, cut);
+    writeFileSync(name("aaaaaaaa-0000-4000-8000-000000000003"), "not json\n".repeat(30));
+    writeFileSync(
+      `${name("aaaaaaaa-0000-4000-8000-000000000004")}.zst`,
+      zstdCompressSync(Buffer.from("{}\n".repeat(30))),
+    );
+    const sources = await resolveUsageSources([{ id: "p1", name: "Mine", root }], {
+      claudeProjectsDir: join(base, "none"),
+      codexSessionsDir: dir,
+    });
+    expect(sources.unattributedCodexFiles).toEqual([bad]);
+    expect(sources.projects[0]?.codexFiles).toEqual([own]);
   });
 });

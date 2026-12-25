@@ -6,6 +6,7 @@ export interface ForAgentOptions {
   since?: string;
   until?: string;
   locale?: "en" | "zh-TW";
+  unattributedFiles?: number;
 }
 
 const TOP_SESSIONS = 10;
@@ -47,6 +48,8 @@ const LABELS = {
     unverifiedForks:
       "forked conversations without their complete parent conversation: {count} (replayed usage may be counted twice)",
 
+    unattributed:
+      "unreadable compressed Codex rollouts on this computer whose project cannot be told: {count} (counted in no project)",
     basisFilePaths: "file paths",
     allocatedTo: "allocated by",
   },
@@ -84,6 +87,7 @@ const LABELS = {
     unreadable: "無法完整讀取的壓縮對話紀錄：{count} 個（用量可能不準確）",
     unverifiedForks: "找不到完整父對話的分叉對話：{count} 段（重播的用量可能沒有扣除，數字可能偏高）",
 
+    unattributed: "這台電腦上無法讀取、所以判斷不了專案的 Codex 壓縮紀錄：{count} 個（沒有計入任何專案）",
     basisFilePaths: "檔案路徑",
     allocatedTo: "判斷依據",
   },
@@ -114,7 +118,7 @@ function sortedOperations(metrics: UsageMetrics): [string, { calls: number; resu
   );
 }
 
-export function formatTable(report: UsageReport): string {
+export function formatTable(report: UsageReport, options: Pick<ForAgentOptions, "unattributedFiles"> = {}): string {
   const rows = [
     [
       "session",
@@ -182,6 +186,11 @@ export function formatTable(report: UsageReport): string {
     `work intelligence result chars: ${report.total.workIntelligenceToolResultChars}; unknown result chars: ${report.total.unknownToolResultChars}`,
     ...(report.unreadableFiles > 0
       ? [`unreadable compressed rollouts: ${report.unreadableFiles} (the usage may be inaccurate)`]
+      : []),
+    ...(options.unattributedFiles
+      ? [
+          `unattributed unreadable compressed rollouts on this computer: ${options.unattributedFiles} (counted in no project)`,
+        ]
       : []),
     ...(report.unreadableParentFiles > 0 || report.codexForksUnverified > 0
       ? [
@@ -275,6 +284,9 @@ export function formatForAgent(report: UsageReport, options: ForAgentOptions = {
   if (report.unreadableFiles > 0) out.push("", text.unreadable.replace("{count}", String(report.unreadableFiles)));
   if (report.codexForksUnverified > 0) {
     out.push("", text.unverifiedForks.replace("{count}", String(report.codexForksUnverified)));
+  }
+  if (options.unattributedFiles) {
+    out.push("", text.unattributed.replace("{count}", String(options.unattributedFiles)));
   }
   out.push(...sharedSourceLines(report, options, text));
   out.push("", `${text.topTools}:`);

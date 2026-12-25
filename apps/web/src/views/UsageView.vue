@@ -139,6 +139,15 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
           </UiFlash>
 
           <UiFlash
+            v-if="result.unattributedFiles > 0"
+            tone="attention"
+            :title="t('usage.unattributedTitle')"
+            data-testid="usage-unattributed"
+          >
+            {{ t("usage.unattributedDescription", { count: result.unattributedFiles }) }}
+          </UiFlash>
+
+          <UiFlash
             v-if="result.forkParents.unverifiedForks > 0"
             tone="attention"
             :title="t('usage.forkUnverifiedTitle')"

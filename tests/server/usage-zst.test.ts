@@ -68,6 +68,7 @@ describe("runUsageScan with compressed Codex rollouts", () => {
     );
     const body = buildUsageResponse(outcome.report, {
       problems: outcome.problems,
+      unattributedFiles: outcome.unattributedFiles,
       projectNames: ["x"],
       range: { since: "2026-02-02T00:00:00Z", until: null },
       durationMs: 1,
@@ -107,6 +108,7 @@ describe("runUsageScan with compressed Codex rollouts", () => {
     );
     const body = buildUsageResponse(outcome.report, {
       problems: outcome.problems,
+      unattributedFiles: outcome.unattributedFiles,
       projectNames: ["x"],
       range: { since: null, until: null },
       durationMs: 1,
@@ -115,5 +117,38 @@ describe("runUsageScan with compressed Codex rollouts", () => {
     expect(body.unreadableFiles).toBe(1);
     expect(body.tokens.input).toBeGreaterThanOrEqual(100);
     expect(body.forAgentText).toContain("unreadable compressed rollouts: 1");
+  });
+
+  it("answers only the number of damaged archives that no project can claim", async () => {
+    const codex = join(base, "claim", "2026", "02", "01");
+    mkdirSync(codex, { recursive: true });
+    writeFileSync(join(codex, `rollout-2026-02-01T12-00-00-${ID}.jsonl`), text);
+    const dirs = { claudeProjectsDir: join(base, "none"), codexSessionsDir: join(base, "claim") };
+    const scan = async (since?: string) => {
+      const outcome = await runUsageScan(
+        { projects: [{ id: "p", name: "x", root: ROOT }], manualFolders: [], ...(since ? { since } : {}) },
+        { dirs },
+      );
+      return buildUsageResponse(outcome.report, {
+        problems: outcome.problems,
+        unattributedFiles: outcome.unattributedFiles,
+        projectNames: ["x"],
+        range: { since: since ?? null, until: null },
+        durationMs: 1,
+        locale: "en",
+      });
+    };
+    const clean = await scan();
+    const bad = join(codex, "rollout-2026-02-01T12-00-00-bbbbbbbb-0000-4000-8000-000000000002.jsonl.zst");
+    writeFileSync(bad, zstdCompressSync(Buffer.from(text)).subarray(0, 20));
+    utimesSync(bad, new Date("2026-02-01T12:00:00Z"), new Date("2026-02-01T12:00:00Z"));
+    const body = await scan();
+    expect(clean.unattributedFiles).toBe(0);
+    expect(body).toEqual({ ...clean, unattributedFiles: 1, forAgentText: body.forAgentText });
+    expect(body.forAgentText).toContain("whose project cannot be told: 1");
+    expect(JSON.stringify(body)).not.toContain("rollout-");
+    expect(JSON.stringify(body)).not.toContain(base);
+    expect((await scan("2026-02-01T11:00:00Z")).unattributedFiles).toBe(1);
+    expect((await scan("2026-02-02T00:00:00Z")).unattributedFiles).toBe(0);
   });
 });

@@ -161,3 +161,19 @@ test("forks without their complete parent raise a warning that is absent otherwi
     textIn("zh-TW", "usage.unreadableDescription", { count: 1 }),
   );
 });
+
+test("damaged records of no known project raise a warning that is absent otherwise", async ({ page }) => {
+  await mockUsage(page, "ok");
+  await page.goto("/usage");
+  await expect(page.getByTestId("usage-summary")).toBeVisible();
+  await expect(page.getByTestId("usage-unattributed")).toHaveCount(0);
+
+  await page.unroute("**/api/usage/scan");
+  await page.route("**/api/usage/scan", (route) =>
+    route.fulfill({ json: { ...usageScanFixture(), unattributedFiles: 3 } }),
+  );
+  await page.reload();
+  await expect(page.getByTestId("usage-unattributed")).toContainText(
+    textIn("zh-TW", "usage.unattributedDescription", { count: 3 }),
+  );
+});
