@@ -42,6 +42,13 @@ export const useHotspotsStore = defineStore("hotspots", () => {
   });
 
   const hotspots = computed(() => (query.data.value?.outcome === "hotspots" ? query.data.value.items : []));
+  /** The dates and grouping the listed numbers were read for. */
+  const hotspotsPeriod = computed(() => {
+    const result = query.data.value;
+    if (result?.outcome !== "hotspots") return undefined;
+    const { from, to, timeZone, groupBy: grouping } = result;
+    return { from, to, timeZone, groupBy: grouping };
+  });
   const hotspotsPending = computed<PendingReason | undefined>(() => {
     const result = query.data.value;
     if (result?.outcome !== "hotspots" || result.completeness.state !== "pending") return undefined;
@@ -66,5 +73,15 @@ export const useHotspotsStore = defineStore("hotspots", () => {
     if (active && passing && status === "idle") retry = setTimeout(() => void query.refetch(), RETRY_MS);
   });
 
-  return { projectId, groupBy, period, hotspots, hotspotsPending, hotspotsLoading, hotspotsError, setActive };
+  return {
+    projectId,
+    groupBy,
+    period,
+    hotspots,
+    hotspotsPeriod,
+    hotspotsPending,
+    hotspotsLoading,
+    hotspotsError,
+    setActive,
+  };
 });
