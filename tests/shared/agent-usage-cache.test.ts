@@ -56,7 +56,14 @@ describe("UsageCache persistence", () => {
     await second.load();
     expect(second.size).toBe(1);
     const warm = await summarizeFiles([log], { cache: second });
-    expect(warm.cache).toEqual({ reused: 1, appended: 0, parsed: 0, bytesRead: 0 });
+    expect(warm.cache).toEqual({
+      reused: 1,
+      appended: 0,
+      parsed: 0,
+      bytesRead: 0,
+      parentProbes: 0,
+      parentProbeBytes: 0,
+    });
   });
 
   it("does not rewrite the file when nothing changed", async () => {

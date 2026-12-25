@@ -139,6 +139,8 @@ export interface UsageCacheCounts {
   reused: number;
   appended: number;
   parsed: number;
+  /** Older parent conversations read only to remove replayed fork history; not in `parsed`. */
+  parentProbes: number;
 }
 
 export const USAGE_ALLOCATION_BASES = ["projectRoot", "filePaths", "cwd"] as const;

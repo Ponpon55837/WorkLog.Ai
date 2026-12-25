@@ -25,7 +25,10 @@ Options:
   --until <ISO>   only lines at or before this timestamp
   --json          machine-readable output
   --debug-shape   print per line type the key paths and JS types (no values) instead of a report
-  --help          show this help`;
+  --help          show this help
+
+In --json, "cache" counts what the parser read: parsed + appended + parentProbes files and bytesRead + parentProbeBytes
+bytes (decompressed). A parent probe is a rollout dated before --since, read only to remove history a fork replays.`;
 
 function parseArgs(argv) {
   const options = { paths: [], json: false, help: false, debugShape: false };

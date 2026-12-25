@@ -2094,6 +2094,7 @@
     "blockTimeLeft": "距區段結束",
     "blockTitle": "5 小時區段",
     "cacheNote": "快取：重用 {reused}、增量 {appended}、重新解析 {parsed}。掃描耗時 {duration}。",
+    "cacheNoteWithParents": "快取：重用 {reused}、增量 {appended}、重新解析 {parsed}，另補讀 {parentProbes} 份較早的父對話。掃描耗時 {duration}。",
     "cacheReadMultiple": "快取讀取為主要用量的 {multiple} 倍",
     "calls": "{count} 次呼叫",
     "compositionCache": "快取（不計入）",

@@ -151,7 +151,12 @@ export function buildUsageResponse(
       ...(extra.range.until ? { until: extra.range.until } : {}),
       locale: extra.locale,
     }),
-    cache: { reused: report.cache.reused, appended: report.cache.appended, parsed: report.cache.parsed },
+    cache: {
+      reused: report.cache.reused,
+      appended: report.cache.appended,
+      parsed: report.cache.parsed,
+      parentProbes: report.cache.parentProbes,
+    },
     allocation: allocationOf(report),
     durationMs: extra.durationMs,
     range: extra.range,
