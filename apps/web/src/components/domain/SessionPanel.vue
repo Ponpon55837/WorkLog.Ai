@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { useRoute } from "vue-router";
+import { useReaderDock } from "../../composables/useReaderDock";
 import { useRecordVoid } from "../../composables/useRecordVoid";
 import { useSessionEditor } from "../../composables/useSessionEditor";
 import { useSessionLinks } from "../../composables/useSessionLinks";
@@ -16,6 +17,7 @@ import SessionPanelSummary from "./SessionPanelSummary.vue";
 import { t } from "../../i18n";
 
 const route = useRoute();
+const dock = useReaderDock();
 const sessionsStore = useSessionsStore();
 const { selectedDetail, position, positionIsLowerBound, leftFilter } = storeToRefs(sessionsStore);
 const { closeSessionDetail, openAdjacentSession } = sessionsStore;
@@ -70,8 +72,10 @@ watch(
     body.value?.closest(".ui-side-panel__body")?.scrollTo({ top: 0 });
     // The panel stays open while one Session replaces another; focus left on a control that went away must stay inside,
     // or Esc and the Tab trap no longer reach the panel.
-    const dialog = body.value?.closest<HTMLElement>("[role='dialog']");
-    if (dialog && !dialog.contains(document.activeElement)) dialog.focus();
+    const panel = body.value?.closest<HTMLElement>(".ui-side-panel");
+    // Docked, focus may be on the list, which it has every right to be.
+    const lost = dock.value ? document.activeElement === document.body : !panel?.contains(document.activeElement);
+    if (panel && lost) panel.focus();
   },
 );
 
@@ -85,6 +89,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     :label="t('session.sessionDetails')"
     :width="760"
     storage-key="session"
+    :dock="dock"
     @close="closeSessionDetail"
   >
     <template v-if="selectedDetail && session" #header>
