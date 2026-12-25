@@ -2115,6 +2115,7 @@
     "resize": "調整{label}寬度",
     "scrollableList": "可捲動清單",
     "showingOf": "顯示 {from}–{to}，共 {total} 筆",
+    "sidePanelAside": "{label}的補充資訊",
     "startsChooseAnEndDate": "起始 {draftFrom}，請選擇結束日期",
     "thisBrowserDoesNotAllow": "目前瀏覽器不允許使用剪貼簿 API，請手動複製文字。",
     "trendChartValues": "趨勢圖數值表",
