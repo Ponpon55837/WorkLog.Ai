@@ -1,7 +1,10 @@
 import type { ReportMetricComparison, WorkReport } from "@work-intelligence/core";
 import { calendarDateIn } from "@work-intelligence/core";
 
+import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { reportMarkdownText } from "./report-presentation-export.js";
+import { REPORT_MARKDOWN_TEXT } from "./report-summary-text.js";
+import { reportInLanguage, type ReportRiskFact } from "./report-wording.js";
 
 function markdownInline(value: string | number | undefined): string {
   return reportMarkdownText(
@@ -11,19 +14,13 @@ function markdownInline(value: string | number | undefined): string {
   );
 }
 
-function reportMetricMarkdown(label: string, metric: ReportMetricComparison): string {
-  const delta = metric.delta > 0 ? "+" + metric.delta : String(metric.delta);
-  return "| " + label + " | " + metric.current + " | " + metric.previous + " | " + delta + " |";
+function markdownTable(columns: string[], rows: (string | number)[][]): string[] {
+  return [
+    `| ${columns.join(" | ")} |`,
+    `| ${["---", ...columns.slice(1).map(() => "---:")].join(" | ")} |`,
+    ...rows.map((row) => `| ${row.join(" | ")} |`),
+  ];
 }
-
-const reportPeriodNames: Record<string, string> = {
-  day: "日報",
-  week: "週報",
-  month: "月報",
-  quarter: "季報",
-  year: "年報",
-  custom: "自訂期間",
-};
 
 export class ReportBuilder {
   public filenamePart(value: string): string {
@@ -35,232 +32,214 @@ export class ReportBuilder {
     return normalized || "all-projects";
   }
 
-  public toMarkdown(report: WorkReport, evidenceNote?: string): string {
-    const projectLabel = report.project?.name ?? "所有 tracked projects";
+  /** `report` is the stored "zh-TW" wording; `risks` are the facts its risks were worded from. */
+  public toMarkdown(
+    report: WorkReport,
+    risks: readonly ReportRiskFact[],
+    language: DisplayLanguage,
+    evidenceNote?: string,
+  ): string {
+    const t = <K extends keyof typeof REPORT_MARKDOWN_TEXT>(
+      key: K,
+      ...params: Parameters<(typeof REPORT_MARKDOWN_TEXT)[K][DisplayLanguage]>
+    ): string => (REPORT_MARKDOWN_TEXT[key][language] as (...args: unknown[]) => string)(...params);
+    const shown = reportInLanguage(report, risks, language);
+    const aside = (text: string) => t("aside", { text });
+    const change = (label: string, { current, previous, delta }: ReportMetricComparison) => [
+      label,
+      current,
+      previous,
+      delta > 0 ? `+${delta}` : delta,
+    ];
+    const when = (item: { startedAt?: string; updatedAt: string }, completedAt?: string) =>
+      aside(
+        t("times", {
+          parts: [
+            ...(item.startedAt ? [t("started", { at: item.startedAt })] : []),
+            ...(completedAt === undefined ? [] : [t("completed", { at: completedAt })]),
+            t("updated", { at: item.updatedAt }),
+          ],
+        }),
+      );
     const lines: string[] = [
-      "# Work Intelligence 工作報告",
+      `# ${t("title")}`,
       "",
-      "- 報告類型：" + (reportPeriodNames[report.period] ?? report.period),
-      "- 報告區間：" + report.range.from + " 至 " + report.range.to,
-      "- 上一期：" + report.previousRange.from + " 至 " + report.previousRange.to,
-      "- 專案範圍：" + markdownInline(projectLabel),
-      "- 時區：" + report.timezone,
+      `- ${t("reportType", { value: t("period", { period: report.period }) })}`,
+      `- ${t("range", report.range)}`,
+      `- ${t("previousRange", report.previousRange)}`,
+      `- ${t("scope", { value: markdownInline(report.project?.name ?? t("allProjects")) })}`,
+      `- ${t("timeZone", { value: report.timezone })}`,
       "",
     ];
 
-    if (report.sessionTruncation.currentPeriod || report.sessionTruncation.previousPeriod) {
-      lines.push("## 資料範圍提醒", "");
-      if (report.sessionTruncation.currentPeriod) {
-        lines.push("本期符合條件的 Session 超過 200 筆，部分資料未納入報告。", "");
-      }
-      if (report.sessionTruncation.previousPeriod) {
-        lines.push("比較期間符合條件的 Session 超過 200 筆，部分資料未納入比較。", "");
-      }
-      if (report.sessionTruncation.currentPeriod) {
-        lines.push("Session 明細：顯示 " + report.sessions.length + "／共 " + report.totals.sessions + "。", "");
-      }
-      lines.push(
-        "期間摘要、上一期比較、專案分布、verification 統計、趨勢與時段涵蓋整個期間；完成事項、風險、決策與來源證據只依列出的 Session 計算。",
-        "",
-      );
+    const { currentPeriod, previousPeriod } = report.sessionTruncation;
+    if (currentPeriod || previousPeriod) {
+      lines.push(`## ${t("coverageHeading")}`, "");
+      if (currentPeriod) lines.push(t("currentCut"), "");
+      if (previousPeriod) lines.push(t("previousCut"), "");
+      if (currentPeriod) lines.push(t("listed", { shown: report.sessions.length, total: report.totals.sessions }), "");
+      lines.push(t("coverageRule"), "");
     }
 
     lines.push(
-      "## 期間摘要",
+      `## ${t("summaryHeading")}`,
       "",
       report.periodSummary,
       "",
-      "## 上一期比較",
+      `## ${t("comparisonHeading")}`,
       "",
-      "| 指標 | 本期 | 上一期 | 差異 |",
-      "| --- | ---: | ---: | ---: |",
-      reportMetricMarkdown("Sessions", report.comparison.sessions),
-      reportMetricMarkdown("Events", report.comparison.events),
-      reportMetricMarkdown("Changed files", report.comparison.changedFiles),
+      ...markdownTable(
+        [t("metric"), t("thisPeriod"), t("previousPeriod"), t("change")],
+        [
+          change(t("sessions"), report.comparison.sessions),
+          change(t("events"), report.comparison.events),
+          change(t("changedFiles"), report.comparison.changedFiles),
+        ],
+      ),
       "",
-      "Changed files 不計入列出超過 20 個檔案的 Session，這類 Session 多半混入了無關的未提交變更。",
+      t("oversizedRule"),
       "",
-      "## 主要完成事項",
+      `## ${t("completedHeading")}`,
       "",
     );
 
     if (report.sessions.length === 0) {
-      lines.push("這段期間沒有可彙整的完成工作。", "");
+      lines.push(t("noCompleted"), "");
     } else {
       for (const session of report.sessions) {
-        const projectSuffix = session.projectName ? " · " + markdownInline(session.projectName) : "";
+        const projectSuffix = session.projectName ? ` · ${markdownInline(session.projectName)}` : "";
+        const day = calendarDateIn(report.timezone, session.completedAt);
         lines.push(
-          "- **" +
-            markdownInline(session.title) +
-            "** — " +
-            markdownInline(session.summary) +
-            "（" +
-            calendarDateIn(report.timezone, session.completedAt) +
-            projectSuffix +
-            "）",
+          `- **${markdownInline(session.title)}** — ${markdownInline(session.summary)}${aside(day + projectSuffix)}`,
         );
       }
       lines.push("");
     }
 
+    const { verification, passedWithGaps } = report.totals;
     lines.push(
-      "## Verification 狀態",
+      `## ${t("verificationHeading")}`,
       "",
-      "| 狀態 | 筆數 |",
-      "| --- | ---: |",
-      "| Passed | " + report.totals.verification.passed + " |",
-      ...(report.totals.passedWithGaps > 0 ? ["| Passed（部分驗證） | " + report.totals.passedWithGaps + " |"] : []),
-      "| Failed | " + report.totals.verification.failed + " |",
-      "| Not run | " + report.totals.verification.not_run + " |",
-      "| Not supplied | " + report.totals.verification.not_supplied + " |",
+      ...markdownTable(
+        [t("status"), t("count")],
+        [
+          [t("passed"), verification.passed],
+          ...(passedWithGaps > 0 ? [[t("passedWithGaps"), passedWithGaps]] : []),
+          [t("failed"), verification.failed],
+          [t("notRun"), verification.not_run],
+          [t("notSupplied"), verification.not_supplied],
+        ],
+      ),
       "",
     );
 
-    lines.push("## 風險與待確認事項", "");
-    if (report.risks.length === 0) {
-      lines.push("目前期間沒有資料型風險。", "");
+    lines.push(`## ${t("risksHeading")}`, "");
+    if (shown.risks.length === 0) {
+      lines.push(t("noRisks"), "");
     } else {
-      for (const risk of report.risks) {
-        lines.push(
-          "- **" +
-            markdownInline(risk.label) +
-            "** — " +
-            markdownInline(risk.detail) +
-            "（來源 Session：" +
-            risk.sourceSessionIds.length +
-            "）",
-        );
+      for (const risk of shown.risks) {
+        const sources = aside(t("riskSources", { count: risk.sourceSessionIds.length }));
+        lines.push(`- **${markdownInline(risk.label)}** — ${markdownInline(risk.detail)}${sources}`);
       }
       lines.push("");
     }
 
-    lines.push("## 決策與 Closing", "");
+    lines.push(`## ${t("decisionsHeading")}`, "");
     if (report.decisions.length === 0) {
-      lines.push("這段期間沒有決策事件。", "");
+      lines.push(t("noDecisions"), "");
     } else {
       for (const decision of report.decisions) {
         lines.push(
-          "- **" +
-            markdownInline(decision.summary) +
-            "** — " +
-            markdownInline(decision.sessionTitle) +
-            "（" +
-            decision.occurredAt +
-            "）",
+          `- **${markdownInline(decision.summary)}** — ${markdownInline(decision.sessionTitle)}${aside(decision.occurredAt)}`,
         );
       }
       lines.push("");
     }
 
     if (report.inProgress.total > 0) {
-      lines.push(
-        "## 進行中（未計入完成）",
-        "",
-        "這些是尚未完成的工作記錄（verification 為 in_progress），不計入上方的完成數字。",
-        "",
-      );
-      for (const item of report.inProgress.sessions) {
-        const started = item.startedAt ? "開始 " + item.startedAt + "，" : "";
-        lines.push("- " + markdownInline(item.title) + "（" + started + "更新 " + item.updatedAt + "）");
+      const { total, sessions } = report.inProgress;
+      lines.push(`## ${t("inProgressHeading")}`, "", t("inProgressRule"), "");
+      for (const item of sessions) {
+        lines.push(`- ${markdownInline(item.title)}${when(item)}`);
       }
-      if (report.inProgress.total > report.inProgress.sessions.length) {
-        lines.push("- 另有 " + (report.inProgress.total - report.inProgress.sessions.length) + " 筆未列出");
+      if (total > sessions.length) {
+        lines.push(`- ${t("moreInProgress", { count: total - sessions.length })}`);
       }
       lines.push("");
     }
 
-    const spanningGroups = [
-      ["更早開始、在這段期間完成", report.spanning.startedEarlier],
-      ["在這段期間開始、之後才完成", report.spanning.continuedLater],
-      ["更早完成、在這段期間修改", report.spanning.updatedInPeriod],
-    ] as const;
-    if (spanningGroups.some(([, items]) => items.length > 0)) {
-      lines.push("## 跨期工作", "", "數字只計算這段期間完成的 Session；以下列出跨越期間邊界的工作，不重複計算。", "");
-      for (const [title, items] of spanningGroups) {
-        if (items.length === 0) {
-          continue;
-        }
-        lines.push("### " + title, "");
-        for (const item of items) {
-          const started = item.startedAt ? "開始 " + item.startedAt + "，" : "";
-          lines.push(
-            "- " +
-              markdownInline(item.title) +
-              "（" +
-              started +
-              "完成 " +
-              item.completedAt +
-              "，更新 " +
-              item.updatedAt +
-              "）",
-          );
+    const spanningGroups = (["startedEarlier", "continuedLater", "updatedInPeriod"] as const).filter(
+      (key) => report.spanning[key].length > 0,
+    );
+    if (spanningGroups.length > 0) {
+      lines.push(`## ${t("spanningHeading")}`, "", t("spanningRule"), "");
+      for (const key of spanningGroups) {
+        lines.push(`### ${t(key)}`, "");
+        for (const item of report.spanning[key]) {
+          lines.push(`- ${markdownInline(item.title)}${when(item, item.completedAt)}`);
         }
         lines.push("");
       }
     }
 
-    lines.push("## 活動趨勢", "", "| 日期 | Sessions | Events |", "| --- | ---: | ---: |");
-    for (const trend of report.trends) {
-      lines.push("| " + trend.date + " | " + trend.sessions + " | " + trend.events + " |");
-    }
-    lines.push("");
+    lines.push(
+      `## ${t("trendHeading")}`,
+      "",
+      ...markdownTable(
+        [t("date"), t("sessions"), t("events")],
+        report.trends.map((trend) => [trend.date, trend.sessions, trend.events]),
+      ),
+      "",
+    );
 
     if (report.timeSlots.length > 0) {
-      lines.push("## 時段分布", "", "| 時段 | Sessions | Events |", "| --- | ---: | ---: |");
-      for (const slot of report.timeSlots) {
-        const label =
-          String(slot.startHour).padStart(2, "0") + ":00–" + String(slot.startHour + 3).padStart(2, "0") + ":59";
-        lines.push("| " + label + " | " + slot.sessions + " | " + slot.events + " |");
-      }
-      lines.push("");
+      const hour = (value: number) => String(value).padStart(2, "0");
+      lines.push(
+        `## ${t("slotsHeading")}`,
+        "",
+        ...markdownTable(
+          [t("slot"), t("sessions"), t("events")],
+          report.timeSlots.map((slot) => [
+            `${hour(slot.startHour)}:00–${hour(slot.startHour + 3)}:59`,
+            slot.sessions,
+            slot.events,
+          ]),
+        ),
+        "",
+      );
     }
 
-    lines.push("## 專案分布", "");
+    lines.push(`## ${t("projectsHeading")}`, "");
     if (report.projects.length === 0) {
-      lines.push("目前期間沒有 tracked project 資料。", "");
+      lines.push(t("noProjects"), "");
     } else {
-      lines.push("| 專案 | Sessions | Events | Source sessions |", "| --- | ---: | ---: | ---: |");
-      for (const project of report.projects) {
-        lines.push(
-          "| " +
-            markdownInline(project.projectName) +
-            " | " +
-            project.sessionCount +
-            " | " +
-            project.eventCount +
-            " | " +
-            project.sourceSessionIds.length +
-            " |",
-        );
+      lines.push(
+        ...markdownTable(
+          [t("project"), t("sessions"), t("events"), t("sourceSessions")],
+          report.projects.map((project) => [
+            markdownInline(project.projectName),
+            project.sessionCount,
+            project.eventCount,
+            project.sourceSessionIds.length,
+          ]),
+        ),
+        "",
+      );
+    }
+
+    lines.push(`## ${t("evidenceHeading")}`, "", ...(evidenceNote ? [evidenceNote, ""] : []));
+    if (shown.evidence.length === 0) {
+      lines.push(t("noEvidence"), "");
+    } else {
+      for (const evidence of shown.evidence) {
+        const reference = evidence.reference ? ` · ${markdownInline(evidence.reference)}` : "";
+        const source = aside(markdownInline(evidence.sessionTitle) + reference);
+        lines.push(`- **${markdownInline(evidence.label)}** — ${markdownInline(evidence.detail)}${source}`);
       }
       lines.push("");
     }
 
-    lines.push("## 來源證據", "", ...(evidenceNote ? [evidenceNote, ""] : []));
-    if (report.evidence.length === 0) {
-      lines.push("目前期間沒有可呈現的來源證據。", "");
-    } else {
-      for (const evidence of report.evidence) {
-        const reference = evidence.reference ? " · " + markdownInline(evidence.reference) : "";
-        lines.push(
-          "- **" +
-            markdownInline(evidence.label) +
-            "** — " +
-            markdownInline(evidence.detail) +
-            "（" +
-            markdownInline(evidence.sessionTitle) +
-            reference +
-            "）",
-        );
-      }
-      lines.push("");
-    }
-
-    lines.push(
-      "---",
-      "",
-      "來源 Session IDs：" + (report.sourceSessionIds.length ? report.sourceSessionIds.join(", ") : "無"),
-    );
-    return lines.join("\n") + "\n";
+    lines.push("---", "", t("sourceIds", { ids: report.sourceSessionIds }));
+    return `${lines.join("\n")}\n`;
   }
 }

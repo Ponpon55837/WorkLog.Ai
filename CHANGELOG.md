@@ -84,6 +84,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- The basic report's Markdown (download and **Copy basic report**) follows the language on screen: headings, columns, statuses, risks and source evidence. Project names, Session titles and summaries, file paths and references stay as written; the JSON export is unchanged (#626).
 - An export of a report now uses the evidence search the list shows. Pressed right after typing, it could use words the list had not applied yet (#631).
 - A compressed Codex rollout damaged at its start, whose project cannot be told, is now counted in a notice on the usage page and in `usage:report`, instead of dropping out of a per-project scan without a word (#561).
 - Usage from a forked Codex conversation whose parent is missing, cut off or damaged is now flagged as possibly counted twice, on the usage page, in the CLI and in the copy-for-Agent text; before, a parent older than the date range that could not be read raised no warning (#562).
