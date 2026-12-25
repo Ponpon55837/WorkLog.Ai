@@ -2193,6 +2193,8 @@
     "trendEmpty": "No daily token data in this range.",
     "trendLabel": "Daily input and output tokens, stacked on one scale",
     "trendTitle": "Daily trend",
+    "unattributedDescription": "{count} compressed Codex conversation record could not be read from the start, so its project cannot be told and it is counted in no project. If the numbers for this period look low, this file may be why.|{count} compressed Codex conversation records could not be read from the start, so their projects cannot be told and they are counted in no project. If the numbers for this period look low, these files may be why.",
+    "unattributedTitle": "Some conversation records belong to no known project",
     "unknownProject": "Unknown project",
     "unreadableDescription": "{count} compressed conversation record could not be fully read, so usage may be inaccurate. The original file is kept and will be tried again on the next scan.|{count} compressed conversation records could not be fully read, so usage may be inaccurate. The original files are kept and will be tried again on the next scan.",
     "unreadableTitle": "Some conversations could not be fully read",

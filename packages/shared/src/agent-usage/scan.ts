@@ -19,7 +19,7 @@ import { CACHE_VERSION, type UsageCacheEntry } from "./cache.js";
 import { checkScanLimits } from "./errors.js";
 import { extractFile, type ExtractResult } from "./extract.js";
 import { isRecord, mergeMetrics, publicMetrics } from "./metrics.js";
-import { isCompressedRollout, openRolloutStream } from "./rollout-stream.js";
+import { isCompressedRollout, openRolloutStream, withoutCompressedTwins } from "./rollout-stream.js";
 import { createState, type ScanState } from "./state.js";
 import type { ShapeReport, UsageCacheCounts, UsageReport, UsageScanOptions } from "./types.js";
 
@@ -186,20 +186,6 @@ async function planFiles(
     }
   }
   return withoutCompressedTwins(plan);
-}
-
-/** While Codex compresses a rollout, the plain file and its archive coexist: the plain one is the one counted. */
-function withoutCompressedTwins<T extends { file: string }>(plan: T[]): T[] {
-  const plainIds = new Set<string>();
-  for (const { file } of plan) {
-    const id = isCompressedRollout(file) ? null : codexFileId(file);
-    if (id !== null) plainIds.add(id.toLowerCase());
-  }
-  return plan.filter(({ file }) => {
-    if (!isCompressedRollout(file)) return true;
-    const id = codexFileId(file);
-    return id === null || !plainIds.has(id.toLowerCase());
-  });
 }
 
 async function probeSkippedParents(

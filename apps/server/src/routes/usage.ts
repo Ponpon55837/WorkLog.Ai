@@ -131,6 +131,7 @@ async function scanUsage(context: RouteContext): Promise<void> {
       200,
       buildUsageResponse(outcome.report, {
         problems: outcome.problems,
+        unattributedFiles: outcome.unattributedFiles,
         projectNames: projects.map((project) => project.name),
         projectNamesById: Object.fromEntries(tracked.map((project) => [project.id, project.name])),
         range: { since: since ?? null, until: until ?? null },

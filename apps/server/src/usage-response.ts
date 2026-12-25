@@ -118,6 +118,7 @@ export function buildUsageResponse(
   report: UsageReport,
   extra: {
     problems: UsageScanResponse["problems"];
+    unattributedFiles: number;
     projectNames: string[];
     projectNamesById?: Record<string, string>;
     range: UsageScanResponse["range"];
@@ -150,6 +151,7 @@ export function buildUsageResponse(
       ...(extra.range.since ? { since: extra.range.since } : {}),
       ...(extra.range.until ? { until: extra.range.until } : {}),
       locale: extra.locale,
+      unattributedFiles: extra.unattributedFiles,
     }),
     cache: {
       reused: report.cache.reused,
@@ -162,6 +164,7 @@ export function buildUsageResponse(
     range: extra.range,
     problems: extra.problems,
     unreadableFiles: report.unreadableFiles,
+    unattributedFiles: extra.unattributedFiles,
     forkParents: { unreadableFiles: report.unreadableParentFiles, unverifiedForks: report.codexForksUnverified },
   };
 }

@@ -143,6 +143,7 @@ export function usageScanFixture(now = new Date()): UsageScanResponse {
     range: { since: new Date(now.getTime() - 7 * 86_400_000).toISOString(), until: null },
     problems: [],
     unreadableFiles: 0,
+    unattributedFiles: 0,
     forkParents: { unreadableFiles: 0, unverifiedForks: 0 },
   };
 }
