@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { posix, resolve } from "node:path";
 import { databaseSelectorsIn, isAppDatabaseFile } from "./adopt.js";
 import { JSON_OBJECT } from "./files.js";
 import {
@@ -52,22 +52,22 @@ interface ReminderTarget {
   here: (hook: Record<string, unknown>) => boolean;
 }
 
-/** The launcher or script a command names, when it runs this Agent's reminder in any wrapping or quoting. */
+/**
+ * The launcher or script this Agent's reminder runs from: a word whose file name is the launcher's beside a word that
+ * is the action, or a word that ends at the checkout's script. A word also stands for each of its own parts.
+ */
 function reminderProgram(hook: Record<string, unknown>, target: ReminderTarget): string | undefined {
   if (typeof hook.command !== "string") return undefined;
   const args = Array.isArray(hook.args) ? hook.args.filter((part): part is string => typeof part === "string") : [];
-  const text = [hook.command, ...args]
-    .join(" ")
-    .replaceAll("\\", "/")
-    .replace(/\/{2,}/g, "/");
-  const scriptMarker = `/apps/mcp/dist/${target.script}`;
-  const launcher = [...LAUNCHER_SHIM_BASENAMES].find((name) => text.includes(name));
-  const runsAction = new RegExp(`(?<![\\w-])${target.action}(?![\\w-])`).test(text);
-  const marker =
-    launcher !== undefined && runsAction ? launcher : text.includes(scriptMarker) ? target.script : undefined;
-  if (marker === undefined) return undefined;
-  const words = launcherHookWords(hook.command, target.platform)?.words ?? [];
-  return [...words, ...args].find((word) => word.includes(marker)) ?? hook.command;
+  const written =
+    launcherHookWords(hook.command, target.platform)?.words ?? hook.command.replaceAll(/['"]/g, "").split(/\s+/);
+  // A word may hold a command for another shell, or touch an operator; a path with spaces still counts whole.
+  const words = [...written, ...args].flatMap((word) => [word, ...word.split(/[\s;&|()<>'"]+/)]);
+  const runsAction = words.includes(target.action);
+  const script = new RegExp(`(^|/)apps/mcp/dist/${target.script.replace(".js", "")}(\\.js)?$`);
+  return words
+    .map((word) => posix.normalize(word.replaceAll("\\", "/")))
+    .find((path) => (runsAction && LAUNCHER_SHIM_BASENAMES.has(posix.basename(path))) || script.test(path));
 }
 
 /**

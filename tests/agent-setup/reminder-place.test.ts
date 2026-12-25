@@ -181,3 +181,43 @@ describe("what blocks a removal, from each real entry point", () => {
     expect(hooks.Stop ?? []).toHaveLength(blocked ? 1 : 0);
   });
 });
+
+describe("telling this product's reminder from other commands", () => {
+  const stopWith = (value: string) => {
+    const fixture = createFixture();
+    writeJson(fixture.paths.claudeSettings, { hooks: { Stop: [{ hooks: [command(value)] }] } });
+    return fixture;
+  };
+  const HEAD_GONE = `& "${SHIMS.linux.old}" ${ACTION}; if (-not $?) { exit 1 }`;
+
+  it.each([
+    ["a relative script after cd", "cd /srv/old && node apps/mcp/dist/finalize-reminder.js"],
+    ["pnpm exec", "pnpm --dir /srv/old exec node apps/mcp/dist/finalize-reminder.js"],
+    ["a dot segment", "node /srv/old/apps/./mcp/dist/finalize-reminder.js"],
+    ["a half-quoted path", 'node "/srv/old/apps/mcp"/dist/finalize-reminder.js'],
+    ["no extension", "node /srv/old/apps/mcp/dist/finalize-reminder"],
+    ["the PowerShell tail without its head", HEAD_GONE],
+    ["brackets around it", `( ${SHIMS.linux.old} ${ACTION})`],
+    ["another shell's command", `bash -c "'${SHIMS.linux.old}' ${ACTION}"`],
+    ["cmd's command", `cmd /c "${SHIMS.linux.old} ${ACTION}"`],
+    ["a redirection against the action", `${SHIMS.linux.old} ${ACTION}>>log`],
+    ["a pipe against the action", `${SHIMS.linux.old} ${ACTION}|tee log`],
+    ["a path with spaces", `"/opt/My Apps (x86)/bin/work-intelligence-launcher" ${ACTION}`],
+  ])("adds no second one beside %s", (_label, value) => {
+    const fixture = stopWith(value);
+
+    expect(allConflicts(apply(app(fixture)))).toHaveLength(1);
+    expect(groupsOf(fixture, "Stop")).toHaveLength(1);
+  });
+
+  it.each([
+    ["a program with a longer name", `acme-work-intelligence-launcher-lite ${ACTION}`],
+    ["a copy of a script's backup", "cp /x/apps/mcp/dist/finalize-reminder.js.bak /y"],
+    ["a folder that only ends like ours", "node /srv/myapps/mcp/dist/finalize-reminder.js"],
+  ])("takes %s for something else", (_label, value) => {
+    const fixture = stopWith(value);
+
+    expect(allConflicts(apply(app(fixture)))).toEqual([]);
+    expect(groupsOf(fixture, "Stop")).toHaveLength(2);
+  });
+});
