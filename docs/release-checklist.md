@@ -73,7 +73,7 @@ $env:WORK_INTELLIGENCE_BACKUP_DIR = "C:\wi-e3-validation\backups"
 ```
 
 1. 在驗收資料庫建立一個測試專案和一筆容易辨認的測試 Session。執行 `pnpm db:backup`，再執行 `pnpm db:backups`，確認備份清單列出剛建立的備份。
-2. 執行 `pnpm db:export <快照.sqlite>` 另存整份 SQLite 快照；另以 Web「專案 → 資料備份」或 `pnpm db:export --project <測試專案名稱> --out <專案.json>` 匯出可攜式 JSON。
+2. 執行 `pnpm db:export <快照.sqlite>` 另存整份 SQLite 快照；另以 Web「管理 → 備份與還原」或 `pnpm db:export --project <測試專案名稱> --out <專案.json>` 匯出可攜式 JSON。
 3. 在快照完成後再新增一筆辨識用 Session，停止 server，並關閉會啟動 MCP 的 Codex／Claude 工作階段。執行 `pnpm db:restore <快照.sqlite>`；還原完成後重新啟動，確認快照內的測試 Session 存在，而快照之後新增的 Session 不存在。確認還原前的目標資料庫備份仍可在備份清單中找到。
 4. 為匯入準備乾淨的驗收資料庫及另一個測試專案。先執行 `pnpm db:import <專案.json> --dry-run`，確認預覽列出預期新增項目且沒有寫入；再依互動提示確認匯入。
 5. 確認匯入的測試專案與 Session 可讀取、找不到的專案路徑依預覽重新指定或略過後以暫停狀態加入，且目標資料庫原有的測試記錄未被覆寫。
