@@ -107,7 +107,7 @@ export const useReportsStore = defineStore("reports", () => {
 
   function evidenceScope() {
     return {
-      ...reportScope(),
+      ...reportRequest(),
       evidencePage: reportEvidencePage.value,
       evidencePageSize: reportEvidencePageSize.value,
       ...appliedEvidenceFilter.value,

@@ -6,6 +6,7 @@ import type { WorkReport } from "../../packages/core/src/index.js";
 import { ReportBuilder } from "../../packages/storage/src/report-builder.js";
 import { reportRiskFacts } from "../../packages/storage/src/report-wording.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { builtBeforeReads } from "../helpers/build-projections.js";
 
 type Language = "zh-TW" | "en-US";
 
@@ -25,7 +26,7 @@ afterEach(() => {
 function setup() {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-markdown-language-"));
   roots.push(root);
-  const store = new WorkIntelligenceStore(":memory:");
+  const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
   const project = store.addProject("Fictional 果園", root);
   store.updateProject(project.id, { status: "tracked" });
@@ -272,5 +273,41 @@ describe("the basic report's Markdown follows the language", () => {
     );
 
     for (const line of expected) expect(content).toContain(line);
+  });
+});
+
+describe("the report page's risks and evidence follow the language", () => {
+  function page(store: WorkIntelligenceStore, language: Language, evidenceQuery?: string) {
+    const result = store.getReport({ ...WEEK, language, evidenceQuery, includeAllEvidence: true });
+    if (result.outcome !== "report") throw new Error(result.outcome);
+    return result;
+  }
+
+  it("words risks, hotspots and evidence in English from the same Sessions", () => {
+    const store = setup();
+    const zh = page(store, "zh-TW");
+    const en = page(store, "en-US");
+    const fixed = (report: WorkReport) =>
+      [...report.risks, ...report.evidence.filter((item) => item.kind !== "event")].map(
+        ({ label, detail }) => `${label} | ${detail}`,
+      );
+
+    expect(withoutUserWords(fixed(en).join("\n"))).not.toMatch(HAN);
+    expect(zh.risks.map((risk) => risk.label)).toContain("熱點：src/a.ts");
+    expect(en.risks.map((risk) => risk.label)).toContain("Hotspot: src/a.ts");
+    expect(en.risks.map((risk) => risk.sourceSessionIds)).toEqual(zh.risks.map((risk) => risk.sourceSessionIds));
+    expect(en.evidence.map((item) => [item.sessionId, item.kind, item.reference])).toEqual(
+      zh.evidence.map((item) => [item.sessionId, item.kind, item.reference]),
+    );
+  });
+
+  it("keeps the same evidence for a keyword in both languages", () => {
+    const store = setup();
+    const zh = page(store, "zh-TW", "檔案變更");
+    const en = page(store, "en-US", "檔案變更");
+
+    expect(en.evidence).toHaveLength(zh.evidence.length);
+    expect(en.evidence.length).toBeGreaterThan(0);
+    expect(en.evidence.map((item) => item.detail)).toContain("2 file changes recorded; not the same as a Git commit.");
   });
 });

@@ -305,6 +305,8 @@ import { MetadataBackfillService, type MetadataBackfillObservation } from "./met
 import { MetadataBackfillRepository } from "./metadata-backfill-repository.js";
 import { ReportReadService, type ReportReadOptions } from "./report-service.js";
 import { reportSources } from "./report-source-evidence.js";
+import { REPORT_HOTSPOT_TEXT } from "./report-summary-text.js";
+import { reportInLanguage } from "./report-wording.js";
 import { ReportSynthesisService } from "./report-synthesis-service.js";
 import { ReportSynthesisRequestRepository } from "./report-synthesis-request-repository.js";
 import {
@@ -1595,8 +1597,10 @@ export class WorkIntelligenceStore {
   public getReport(options: ReportReadOptions): ReportQueryResult {
     this.hotspots.catchUp(this.readOnly);
     return runReadTransaction(this.db, () => {
-      const { report, range } = this.reportReader.readReport(options);
-      return report.outcome === "report" ? this.withHotspotRisks(report, range) : report;
+      const { report, range, risks = [] } = this.reportReader.readReport(options);
+      if (report.outcome !== "report") return report;
+      const { language } = options;
+      return this.withHotspotRisks(reportInLanguage(report, risks, language), range, language);
     });
   }
 
@@ -1604,7 +1608,7 @@ export class WorkIntelligenceStore {
    * `report` with the period's hotspots among its risks, in the caller's read transaction, after it tried to catch the
    * path index up. While the index is not current the report says so; unreadable, it adds no hotspot risk.
    */
-  private withHotspotRisks(report: WorkReport, range: HotspotOptions["range"]): WorkReport {
+  private withHotspotRisks(report: WorkReport, range: HotspotOptions["range"], language: DisplayLanguage): WorkReport {
     const hotspots = this.hotspots.hotspots({
       projectId: report.project?.id,
       range,
@@ -1615,12 +1619,12 @@ export class WorkIntelligenceStore {
       .filter((hotspot) => hotspot.sessionCount >= REPORT_HOTSPOT_MIN_SESSIONS)
       .map((hotspot): ReportInsight => ({
         kind: "hotspot",
-        label: `熱點：${hotspot.path}`,
-        detail:
-          `本期 ${hotspot.sessionCount} 筆 Session 修改` +
-          (hotspot.failedCount > 0 ? `，其中 ${hotspot.failedCount} 筆驗證失敗` : "") +
-          (hotspot.notRunCount > 0 ? `，${hotspot.notRunCount} 筆未執行驗證` : "") +
-          "。",
+        ...REPORT_HOTSPOT_TEXT[language]({
+          path: hotspot.path,
+          sessions: hotspot.sessionCount,
+          failed: hotspot.failedCount,
+          notRun: hotspot.notRunCount,
+        }),
         sourceSessionIds: hotspot.recentSessions.map((session) => session.id),
       }));
     return {
@@ -1664,7 +1668,7 @@ export class WorkIntelligenceStore {
     if (options.cursor === undefined) {
       const period = this.reportReader.readReport(options);
       if (period.report.outcome !== "report") return period.report;
-      report = this.withHotspotRisks(period.report, period.range);
+      report = this.withHotspotRisks(period.report, period.range, "zh-TW");
     }
     const filter = { evidenceKind: options.evidenceKind, evidenceQuery: options.evidenceQuery };
     // Each Session's sources are read once, whether a weight or the page reads them first.
