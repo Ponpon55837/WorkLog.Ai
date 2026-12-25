@@ -10,7 +10,7 @@ import {
   type AgentSetupPlanOptions,
   type AgentSetupUnitId,
 } from "@work-intelligence/agent-setup";
-import { createFixture, removeFixtures, writeJson, type SetupFixture } from "./fixture.js";
+import { createFixture, readJson, removeFixtures, writeJson, type SetupFixture } from "./fixture.js";
 import { allConflicts, recordEntries, writtenUnits } from "./conflicts.js";
 
 afterEach(removeFixtures);
@@ -315,5 +315,51 @@ describe("a preview that no longer describes this run", () => {
     write(fixture.paths.skillSource, "# Work Intelligence\n\nA newer skill.\n");
 
     expect(isPlanCurrent(plan, fixture.options)).toBe(false);
+  });
+});
+
+describe("a unit counts as kept for hand-written entries only when every reason is one setup never wrote", () => {
+  const byUnit = (plan: AgentSetupPlan): [AgentSetupUnitId, boolean][] =>
+    keptUnits(plan).map((unit) => [unit.id, unit.keptForHandWritten]);
+
+  it("does when the hand-written registration is the only reason, not when another file is broken too", () => {
+    const fixture = createFixture();
+    write(fixture.paths.codexConfig, FOREIGN_CODEX);
+    expect(byUnit(createAgentSetupPlan(fixture.options))).toEqual([["codex", true]]);
+
+    write(fixture.paths.codexHooks, "{");
+
+    expect(byUnit(createAgentSetupPlan(fixture.options))).toEqual([["codex", false]]);
+  });
+
+  it.each([
+    [
+      "the Codex registration",
+      "codex",
+      ({ paths }: SetupFixture) =>
+        write(paths.codexConfig, read(paths.codexConfig)!.replace('command = "node"', 'command = "mine"')),
+    ],
+    [
+      "the Claude registration",
+      "claude-code",
+      ({ paths }: SetupFixture) => writeJson(paths.claudeJson, FOREIGN_CLAUDE),
+    ],
+    [
+      "a Claude hook",
+      "claude-code",
+      ({ paths }: SetupFixture) => {
+        const settings = readJson(paths.claudeSettings) as { hooks: { Stop: { hooks: Record<string, string>[] }[] } };
+        const hook = settings.hooks.Stop[0]!.hooks[0]!;
+        hook.type = "mine";
+        hook.command = `true; ${hook.command}`;
+        writeJson(paths.claudeSettings, settings);
+      },
+    ],
+  ] as const)("does not once setup had written it: %s", (_name, unit, change) => {
+    const fixture = createFixture();
+    install(fixture);
+    change(fixture);
+
+    expect(byUnit(createAgentSetupPlan(fixture.options))).toEqual([[unit, false]]);
   });
 });
