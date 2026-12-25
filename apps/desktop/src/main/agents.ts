@@ -12,6 +12,7 @@ import {
   findCheckoutRegistrations,
   inspectAgentHooks,
   inspectAgentRegistrations,
+  inspectMovedAgents,
   isPlanCurrent,
   keptUnits,
   projectCodexHooksRunFinalize,
@@ -236,6 +237,14 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
         return undefined;
       }
     })();
+    const moved = (() => {
+      try {
+        const language = displayLanguageOf(state.locale);
+        return inspectMovedAgents({ homeDirectory: home, ...claude, repositoryRoot: home, platform, language });
+      } catch {
+        return {};
+      }
+    })();
     const observations = readHostObservations(configDirectory());
     const currentContractFingerprint = readCurrentContractFingerprint(options.paths.runtimeRoot);
     return SETUP_AGENT_IDS.map((id: SetupAgentId): AgentCardView => {
@@ -247,6 +256,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
       const notRecognised = handWritten.find((entry) => !entry.recognised);
       const other = otherDatabaseOf(handWritten);
       const kept = keptAgents.get(id);
+      const movedNotice = id in moved ? moved[id as keyof typeof moved] : undefined;
       const status = classifyAgentStatus({
         source: mcp?.source ?? "unknown",
         configWritten: mcp !== undefined,
@@ -279,6 +289,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
         pluginBringsHooks(id)
           ? { pluginHooksDuplicate: true as const }
           : {}),
+        ...(movedNotice ? { movedNotice: show(movedNotice) } : {}),
         ...(firstRoot ? { checkoutDisplay: show(firstRoot) } : {}),
         detected: isDetected(id),
         ...(id === "claude-code"
@@ -372,7 +383,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     snapshot,
     recover: () => {
       try {
-        const recovery = recoverAgentSetupJournal(journalPath, { homeDirectory: home, ...claude });
+        const recovery = recoverAgentSetupJournal(journalPath, { homeDirectory: home });
         if (recovery.status !== "none" && recovery.status !== "already-final") {
           log(`[shell] agent setup journal recovery: ${recovery.status}`);
         }
@@ -460,7 +471,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     undo: () =>
       exclusive(() => {
         pending = null;
-        const undone = undoAgentSetupOperation(journalPath, { homeDirectory: home, ...claude });
+        const undone = undoAgentSetupOperation(journalPath, { homeDirectory: home });
         log(`[shell] agent setup undo ${undone.status}${undone.code ? ` ${undone.code}` : ""}`);
         if (undone.status === "undone") result = { kind: "undone" };
         else if (undone.status === "nothing-to-undo") result = { kind: "nothing-to-undo" };
