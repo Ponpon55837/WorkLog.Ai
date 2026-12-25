@@ -93,6 +93,9 @@ export const READ_PATHS_COVERAGE = {
   "finalizeSession (related pending reminder)": { write: true },
   "finalizeSession (changed files, Knowledge review)": { write: true },
   "listKnowledgePages (staleness)": { case: "knowledgePages.list" },
+  "searchKnowledgePages (words in page text)": {
+    gap: "a Knowledge page text search, which the base version of this endpoint comparison does not have",
+  },
   "finalizeSession (knowledge page reminder)": { write: true },
   "MCP guarded finalize (schema check)": { write: true },
   "getMcpRuntimeStatus (cached identity)": { outside: "runtime lease files, not the store" },

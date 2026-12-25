@@ -6,6 +6,7 @@ import {
   KNOWLEDGE_PAGE_MAX_CONTENT_CHARS,
   KNOWLEDGE_PAGE_MAX_SECTIONS,
   KNOWLEDGE_PAGE_SECTION_SOURCE_LIMIT,
+  knowledgePageHeadingKey,
   knowledgePageLimits,
   readInstant,
   type KnowledgePageAuthor,
@@ -104,7 +105,7 @@ function focusedContext(
   query: KnowledgePageContextQuery,
   reviewToken: string,
 ): KnowledgePageFocusedContext {
-  const wanted = new Set((query.headings ?? []).map((heading) => heading.trim().toLowerCase()));
+  const wanted = new Set((query.headings ?? []).map(knowledgePageHeadingKey));
   const terms = [...new Set(parseQueryWords(query.query ?? "").flatMap((word) => word.terms))];
   const reviewHeadings = new Set((page.reviewSections ?? []).map((section) => section.heading));
   const scores = page.sections.map((section) => {
@@ -116,7 +117,7 @@ function focusedContext(
   const sections: KnowledgePageFocusedContext["sections"] = [];
   const otherSections: KnowledgePageFocusedContext["otherSections"] = [];
   page.sections.forEach((section, index) => {
-    if (wanted.has(section.heading.trim().toLowerCase()) || scores[index]! >= threshold) {
+    if (wanted.has(knowledgePageHeadingKey(section.heading)) || scores[index]! >= threshold) {
       sections.push({
         heading: section.heading,
         content: section.content,
@@ -824,11 +825,11 @@ function previousBaselines(row: PageRow, sections: readonly KnowledgePageSection
   const after = countHeadings(sections);
   const predecessor = new Map<string, StoredKnowledgePageSection>();
   for (const section of stored) {
-    const key = headingKey(section.heading);
+    const key = knowledgePageHeadingKey(section.heading);
     if (before.get(key) === 1 && after.get(key) === 1) predecessor.set(key, section);
   }
   return sections.map((section) => {
-    const previous = predecessor.get(headingKey(section.heading));
+    const previous = predecessor.get(knowledgePageHeadingKey(section.heading));
     if (previous === undefined) return null;
     const sources = new Set(previous.sourceSessionIds);
     return section.sourceSessionIds.every((id) => sources.has(id)) ? baselineOf(previous, row.sourced_through) : null;
@@ -838,7 +839,8 @@ function previousBaselines(row: PageRow, sections: readonly KnowledgePageSection
 /** How many sections carry each heading key. */
 function countHeadings(sections: readonly { heading: string }[]): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const { heading } of sections) counts.set(headingKey(heading), (counts.get(headingKey(heading)) ?? 0) + 1);
+  for (const { heading } of sections)
+    counts.set(knowledgePageHeadingKey(heading), (counts.get(knowledgePageHeadingKey(heading)) ?? 0) + 1);
   return counts;
 }
 
@@ -868,24 +870,22 @@ function hasContentChange({ replaced, added, removed }: KnowledgePageSectionChan
   return replaced.length + added.length + removed.length > 0;
 }
 
-function headingKey(heading: string): string {
-  return heading.trim().toLowerCase();
-}
-
 /** Only the first section with a heading is matched. */
 function mergeSections(
   current: readonly StoredKnowledgePageSection[],
   update: SectionUpdate,
   keep: (section: StoredKnowledgePageSection) => StoredKnowledgePageSection,
 ): SectionMerge {
-  const upserts = new Map((update.upsertSections ?? []).map((section) => [headingKey(section.heading), section]));
-  const removals = new Set((update.removeHeadings ?? []).map(headingKey));
+  const upserts = new Map(
+    (update.upsertSections ?? []).map((section) => [knowledgePageHeadingKey(section.heading), section]),
+  );
+  const removals = new Set((update.removeHeadings ?? []).map(knowledgePageHeadingKey));
   const matched = new Set<string>();
   const changes: KnowledgePageSectionChanges = { replaced: [], added: [], removed: [] };
   const unchanged: string[] = [];
   const sections: StoredKnowledgePageSection[] = [];
   for (const section of current) {
-    const key = headingKey(section.heading);
+    const key = knowledgePageHeadingKey(section.heading);
     const firstMatch = !matched.has(key);
     const upsert = firstMatch ? upserts.get(key) : undefined;
     if (firstMatch && removals.has(key)) {
@@ -899,7 +899,9 @@ function mergeSections(
       sections.push(keep(section));
     }
   }
-  const missingHeadings = (update.removeHeadings ?? []).filter((heading) => !matched.has(headingKey(heading)));
+  const missingHeadings = (update.removeHeadings ?? []).filter(
+    (heading) => !matched.has(knowledgePageHeadingKey(heading)),
+  );
   if (missingHeadings.length > 0) return { missingHeadings };
   for (const [key, section] of upserts) {
     if (matched.has(key)) continue;
@@ -1012,7 +1014,8 @@ function changedSectionHeadings(
   const firstByHeading = (sections: readonly KnowledgePageSection[]) => {
     const map = new Map<string, KnowledgePageSection>();
     for (const section of sections)
-      if (!map.has(headingKey(section.heading))) map.set(headingKey(section.heading), section);
+      if (!map.has(knowledgePageHeadingKey(section.heading)))
+        map.set(knowledgePageHeadingKey(section.heading), section);
     return map;
   };
   const previous = firstByHeading(before);
@@ -2184,8 +2187,10 @@ export class KnowledgePageService {
   }
 
   private needsSourceCheck(row: PageRow, headings: readonly string[]): boolean {
-    const keys = new Set(headings.map(headingKey));
-    return (this.recordFor(row).reviewSections ?? []).some((section) => keys.has(headingKey(section.heading)));
+    const keys = new Set(headings.map(knowledgePageHeadingKey));
+    return (this.recordFor(row).reviewSections ?? []).some((section) =>
+      keys.has(knowledgePageHeadingKey(section.heading)),
+    );
   }
 
   private replayChecked(pageId: string, throughSessionId: string, token: ReviewTokenContent | undefined): boolean {
@@ -2489,8 +2494,8 @@ export class KnowledgePageService {
   ): { input: T; dropped: DroppedSourceSessionIds } {
     const keptByHeading = new Map<string, readonly string[]>();
     for (const section of stored) {
-      if (!keptByHeading.has(headingKey(section.heading))) {
-        keptByHeading.set(headingKey(section.heading), section.sourceSessionIds);
+      if (!keptByHeading.has(knowledgePageHeadingKey(section.heading))) {
+        keptByHeading.set(knowledgePageHeadingKey(section.heading), section.sourceSessionIds);
       }
     }
     const all = [...(input.sections ?? []), ...(input.upsertSections ?? [])].flatMap(
@@ -2502,7 +2507,7 @@ export class KnowledgePageService {
       sections?.map((section) => {
         const unique = [...new Set(section.sourceSessionIds)];
         if (unique.length <= KNOWLEDGE_PAGE_SECTION_SOURCE_LIMIT) return section;
-        const kept = new Set(keptByHeading.get(headingKey(section.heading)));
+        const kept = new Set(keptByHeading.get(knowledgePageHeadingKey(section.heading)));
         const extras = unique.filter((id) => !kept.has(id));
         const oldestKept = [...kept].sort(compareAge)[0];
         const unchanged =

@@ -120,6 +120,7 @@ Agent 或 REST 觸發、工作量隨「儲存文字長度」或「呼叫端詞�
 | `sessions.searchRowBytes` | `list-search-scan.ts` `SESSION_SEARCH_ROW_BYTES` | 4,194,304 | completeness | 否 | 保留 |
 | `search.pathRowBytes` | `list-search-scan.ts` `PATH_SEARCH_ROW_BYTES` | 4,096 | completeness | 否 | 保留 |
 | `knowledge.appliesToRowBytes` | `applies-to-match.ts` `MAX_STORED_APPLIES_TO_JSON_BYTES` | 2,457,902 | completeness | 否 | 階段 3 |
+| `knowledgePages.search` | `knowledge-page-search.ts` `PAGE_SEARCH_WORK_BUDGET` | 12,000,000 | completeness | 否 | 保留 |
 <!-- window-registry:end -->
 
 欄位說明：
