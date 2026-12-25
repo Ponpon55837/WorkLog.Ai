@@ -62,7 +62,7 @@ const MAX_COLUMN_PX = 28;
 /** Single Sessions are drawn only while every lane fits in this many rows; denser zooms stay as day columns. */
 const MAX_DETAIL_ROWS = 10;
 const DETAIL_WIDTHS = [DETAIL_MIN_DAY_WIDTH, 96, 192, 384, 768, MAX_DAY_WIDTH];
-const { timeline } = storeToRefs(useTimelineStore());
+const { timeline, projectId } = storeToRefs(useTimelineStore());
 
 const viewport = ref<HTMLElement | null>(null);
 const dayWidth = ref(24);
@@ -359,16 +359,7 @@ function fitRange(): void {
   void nextTick(applyPendingScroll);
 }
 
-watch(
-  [
-    () => timeline.value?.from,
-    () => timeline.value?.to,
-    () => timeline.value?.projects.map((project) => project.id).join(),
-    () => props.view,
-  ],
-  fitRange,
-  { flush: "post" },
-);
+watch([() => timeline.value?.from, () => timeline.value?.to, projectId, () => props.view], fitRange, { flush: "post" });
 // The viewport is created after loading and may reappear after an empty response.
 watch(
   viewport,
