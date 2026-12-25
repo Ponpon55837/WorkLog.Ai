@@ -12,10 +12,10 @@ import ProjectRepositoryDialog from "../components/domain/ProjectRepositoryDialo
 import BackupSection from "../components/domain/BackupSection.vue";
 import MetadataBackfillSection from "../components/domain/MetadataBackfillSection.vue";
 import ProjectDeletionAuditSection from "../components/domain/ProjectDeletionAuditSection.vue";
-import UiBoxRow from "../components/ui/UiBoxRow.vue";
 import UiButton from "../components/ui/UiButton.vue";
 import UiEmptyState from "../components/ui/UiEmptyState.vue";
-import VirtualList from "../components/VirtualList.vue";
+import UiSelect from "../components/ui/UiSelect.vue";
+import UiStack from "../components/ui/UiStack.vue";
 import { stringQuery, useRouteQuery } from "../composables/useRouteQuery";
 import { router } from "../router";
 import { useHandoffImportStore } from "../stores/handoff-import";
@@ -53,11 +53,21 @@ const deleteTarget = ref<ProjectRecord | null>(null);
 const repositoryTarget = ref<ProjectRecord | null>(null);
 const gitSourceTargetId = ref<string | null>(null);
 const deletingProjectId = ref<string | null>(null);
+const importChoice = ref("");
 
 const tab = computed<ProjectsTab>(() => projectsTabOf(route.params.tab));
 const metadataBackfillActive = computed(() => tab.value === "backfill");
 /** Read from the list by id, so the dialog shows what a save just changed. */
 const gitSourceTarget = computed(() => projects.value.find((item) => item.id === gitSourceTargetId.value) ?? null);
+const importProjects = computed(() => trackedProjects.value.map(({ id, name }) => ({ value: id, label: name })));
+/** The chosen project, or the first one while none is chosen or the chosen one has left the list. */
+const importProject = computed(
+  () => trackedProjects.value.find((item) => item.id === importChoice.value) ?? trackedProjects.value[0],
+);
+const importProjectId = computed({
+  get: () => importProject.value?.id ?? "",
+  set: (id: string) => (importChoice.value = id),
+});
 
 async function confirmDelete(project: ProjectRecord, confirmationName: string): Promise<void> {
   deletingProjectId.value = project.id;
@@ -139,33 +149,24 @@ onBeforeUnmount(() => {
           ><UiButton @click="router.push({ name: 'projects' })">{{ t("projects.goToProjectList") }}</UiButton></template
         >
       </UiEmptyState>
-      <VirtualList
-        v-else-if="trackedProjects.length > 0"
-        :items="trackedProjects"
-        :item-key="(item) => item.id"
-        :enabled="true"
-        fit-viewport
-        :estimate-item-height="80"
-        :label="t('projects.handoffImportProjectList')"
-      >
-        <template #default="{ item: project }">
-          <UiBoxRow :title="project.name">
-            <template #leading><PhFolder :size="18" aria-hidden="true" /></template>
-            <template #meta
-              ><code>{{ project.rootPath }}</code></template
-            >
-            <template #trailing>
-              <UiButton
-                size="sm"
-                :icon="PhDownloadSimple"
-                :loading="handoffImportLoading && handoffImportProjectId === project.id"
-                @click="previewHandoffs(project)"
-                >{{ t("projects.previewHandoffs") }}</UiButton
-              >
-            </template>
-          </UiBoxRow>
-        </template>
-      </VirtualList>
+      <UiStack v-else-if="importProject">
+        <UiSelect
+          v-model="importProjectId"
+          :options="importProjects"
+          :label="t('common.project')"
+          :icon="PhFolder"
+          size="md"
+        />
+        <code class="manage-note">{{ importProject.rootPath }}</code>
+        <div>
+          <UiButton
+            variant="primary"
+            :loading="handoffImportLoading && handoffImportProjectId === importProject.id"
+            @click="previewHandoffs(importProject)"
+            >{{ t("projects.previewHandoffs") }}</UiButton
+          >
+        </div>
+      </UiStack>
     </section>
   </ManagePage>
 
