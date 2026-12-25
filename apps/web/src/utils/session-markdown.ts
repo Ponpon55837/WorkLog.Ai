@@ -1,12 +1,24 @@
-import type { NextStepStatus, SessionDetail } from "@work-intelligence/core";
+import { reportMarkdownText, type NextStepStatus, type SessionDetail } from "@work-intelligence/core";
 import { t } from "../i18n";
 import { formatDate } from "./format";
+import { markdownCode, markdownInline } from "./knowledge-page-markdown";
 import { workSummarySectionLabels } from "./labels";
 import { sessionGitSource } from "./session-git";
 import { nextStepNote, nextStepStatusVisual, sessionVerificationVisual } from "./status";
 
 const MAX_LISTED_FILES = 20;
 const SHORT_SHA_LENGTH = 7;
+
+/** A summary keeps its lines and its list markers; the words after them are shown as written. */
+function summaryMarkdown(summary: string): string {
+  return summary
+    .split(/\r?\n/)
+    .map((line) => {
+      const [, marker = "", text = ""] = /^(\s*(?:(?:[-*]|\d+\.)\s+)?)(.*)$/.exec(line)!;
+      return marker + reportMarkdownText(text);
+    })
+    .join("\n");
+}
 
 function withStatus(item: string, status: NextStepStatus | undefined): string {
   if (!status) return item;
@@ -15,7 +27,7 @@ function withStatus(item: string, status: NextStepStatus | undefined): string {
 
 export function sessionMarkdown(detail: SessionDetail): string {
   const { session, project } = detail;
-  const blocks: string[] = [`# ${session.title}`];
+  const blocks: string[] = [`# ${markdownInline(session.title)}`];
 
   const verification = sessionVerificationVisual(session).label;
   const verificationSummary = session.verification?.summary?.trim();
@@ -23,31 +35,33 @@ export function sessionMarkdown(detail: SessionDetail): string {
   const git = values || session.checkout ? [values, sessionGitSource(session)].filter(Boolean).join(" — ") : "";
   const agent = [session.agentClient, session.agentModel].filter(Boolean).join(" · ");
   const meta = [
-    `- ${t("common.project")}: ${project.name}`,
+    `- ${t("common.project")}: ${markdownInline(project.name)}`,
     `- ${t("common.completed")}: ${formatDate(session.completedAt)}`,
-    `- ${t("common.verification")}: ${verificationSummary ? `${verification} — ${verificationSummary}` : verification}`,
-    ...(git ? [`- ${t("labels.git")}: ${git}`] : []),
-    ...(agent ? [`- ${t("common.agent")}: ${agent}`] : []),
+    `- ${t("common.verification")}: ${verificationSummary ? `${verification} — ${markdownInline(verificationSummary)}` : verification}`,
+    ...(git ? [`- ${t("labels.git")}: ${markdownInline(git)}`] : []),
+    ...(agent ? [`- ${t("common.agent")}: ${markdownInline(agent)}`] : []),
     ...(session.voided ? [`- ${t("session.voidedLabel")}`] : []),
   ];
   blocks.push(meta.join("\n"));
 
   const summary = session.summary.trim();
-  if (summary) blocks.push(summary);
+  if (summary) blocks.push(summaryMarkdown(summary));
 
   for (const { key, label } of workSummarySectionLabels) {
     const stored = session.workSummary?.[key] ?? [];
-    const items =
-      key === "nextSteps" ? stored.map((item, index) => withStatus(item, detail.nextStepStatuses?.[index])) : stored;
+    const items = stored.map((item, index) =>
+      key === "nextSteps" ? withStatus(markdownInline(item), detail.nextStepStatuses?.[index]) : markdownInline(item),
+    );
     if (items.length > 0) blocks.push(`## ${label}\n${items.map((item) => `- ${item}`).join("\n")}`);
   }
 
   const gaps = session.verification?.gaps ?? [];
-  if (gaps.length > 0) blocks.push(`## ${t("session.verificationGaps")}\n${gaps.map((gap) => `- ${gap}`).join("\n")}`);
+  if (gaps.length > 0)
+    blocks.push(`## ${t("session.verificationGaps")}\n${gaps.map((gap) => `- ${markdownInline(gap)}`).join("\n")}`);
 
   const files = session.changedFiles;
   if (files.length > 0) {
-    const lines = files.slice(0, MAX_LISTED_FILES).map((file) => `- \`${file}\``);
+    const lines = files.slice(0, MAX_LISTED_FILES).map((file) => `- ${markdownCode(file)}`);
     if (files.length > MAX_LISTED_FILES) {
       lines.push(`- ${t("session.markdownMoreFiles", { count: files.length - MAX_LISTED_FILES })}`);
     }

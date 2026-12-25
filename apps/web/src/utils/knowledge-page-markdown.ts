@@ -8,7 +8,8 @@ import { t } from "../i18n";
 import { formatDate } from "./format";
 import { parseLine, type TextLine } from "./knowledge-page-text";
 
-function inline(value: string): string {
+/** One line of text as Markdown that shows exactly those characters. */
+export function markdownInline(value: string): string {
   return reportMarkdownText(value.replace(/\s*[\r\n]+\s*/g, " ").trim());
 }
 
@@ -37,9 +38,14 @@ function bodyMarkdown(content: string): string {
   return out.join("\n").trimEnd();
 }
 
+/** A name as a code span, or escaped as text where it holds a backtick itself. */
+export function markdownCode(value: string): string {
+  return value.includes("`") ? markdownInline(value) : `\`${value.replace(/[\r\n]+/g, " ")}\``;
+}
+
 function sourceLine(sessionId: string, title: string | undefined): string {
-  const id = sessionId.includes("`") ? inline(sessionId) : `\`${sessionId.replace(/[\r\n]+/g, " ")}\``;
-  return `- ${id} — ${title === undefined ? t("knowledge.exportSourceUnreadable") : inline(title)}`;
+  const id = markdownCode(sessionId);
+  return `- ${id} — ${title === undefined ? t("knowledge.exportSourceUnreadable") : markdownInline(title)}`;
 }
 
 /** One Knowledge page version as a Markdown file. Everything in it comes from the values passed in. */
@@ -57,18 +63,18 @@ export function knowledgePageMarkdown(input: {
   sourceTitles: ReadonlyMap<string, string>;
 }): { content: string; filename: string } {
   const meta = [
-    t("knowledge.exportProject", { project: inline(input.projectName) }),
+    t("knowledge.exportProject", { project: markdownInline(input.projectName) }),
     input.isCurrent
       ? t("knowledge.exportVersion", { version: input.version })
       : t("knowledge.exportOlderVersion", { version: input.version }),
     t("knowledge.exportAuthor", { author: input.author === "agent" ? "Agent" : t("knowledge.editedByHand") }),
     t("knowledge.exportSavedAt", { time: formatDate(input.savedAt) }),
     t("knowledge.exportExportedAt", { time: formatDate(input.exportedAt) }),
-    t("knowledge.exportQuestion", { question: inline(input.question) }),
+    t("knowledge.exportQuestion", { question: markdownInline(input.question) }),
   ];
-  const blocks = [`# ${inline(input.title)}`, meta.map((line) => `- ${line}`).join("\n")];
+  const blocks = [`# ${markdownInline(input.title)}`, meta.map((line) => `- ${line}`).join("\n")];
   for (const section of input.sections) {
-    blocks.push(`## ${inline(section.heading)}`);
+    blocks.push(`## ${markdownInline(section.heading)}`);
     const body = bodyMarkdown(section.content);
     if (body) blocks.push(body);
     if (section.sourceSessionIds.length > 0) {

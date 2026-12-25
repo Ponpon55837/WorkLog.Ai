@@ -116,3 +116,24 @@ describe("sessionMarkdown", () => {
     expect(markdown).toContain(`- ${t("session.markdownMoreFiles", { count: 3 })}`);
   });
 });
+
+describe("sessionMarkdown with characters Markdown reads as markup", () => {
+  it("keeps names, tags and backticks as they were written", () => {
+    const markdown = sessionMarkdown(
+      detail({
+        summary: "# not a heading\n- keeps __init__ in a list",
+        workSummary: {
+          outcomes: ["Use __init__ and List<String>"],
+          scope: [],
+          decisions: [],
+          verification: [],
+          nextSteps: [],
+        },
+        changedFiles: ["src/__init__.py", "docs/a`b.md"],
+      }),
+    );
+    expect(markdown).toContain("- Use \\_\\_init\\_\\_ and List&lt;String&gt;");
+    expect(markdown).toContain("\\# not a heading\n- keeps \\_\\_init\\_\\_ in a list");
+    expect(markdown).toContain("- `src/__init__.py`\n- docs/a\\`b.md");
+  });
+});
