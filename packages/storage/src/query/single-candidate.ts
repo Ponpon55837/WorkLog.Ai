@@ -115,6 +115,17 @@ function trackedIdsSql(given: boolean): string {
 }
 
 /**
+ * The projects that lead a read with a second list between them and the rows (alias `tracked`, the id in
+ * `tracked.value`): the tracked projects or every project, with `given` the one bound project (one `?`). Part of the
+ * reading statement, so the read runs no statement for its projects.
+ */
+export function leadingProjects(which: "tracked" | "all", given: boolean): string {
+  if (which === "tracked") return projectIds(trackedIdsSql(given));
+  const every = `SELECT p.id FROM ${throughIndex("sqlite_autoindex_projects_1", "p")}`;
+  return projectIds(given ? `${every} WHERE p.id = ?` : every);
+}
+
+/**
  * As `perTrackedProject`, with each project's own row joined once per project through its key (alias
  * `tracked_project`), for a read that returns the project's name or root: a column of the outer loop, where
  * `PROJECT_COLUMN_SQL` was a subquery per row. The outer loop is still the subquery, so the loop order stays as written. The project row's key is the id as an expression (`projectIds`).
