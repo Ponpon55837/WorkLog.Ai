@@ -407,10 +407,11 @@ test.describe("Knowledge reading", () => {
     expect(current.text).toContain(`- \`${second}\` — Fictional tide source 2`);
     expect(current.text).not.toContain(first);
 
+    // Design change: the version history is a fold of the column beside the page.
+    const history = page.getByTestId("knowledge-page-history");
     const versionButton = (version: number) =>
-      panel.getByRole("button", { name: new RegExp(`^${tt("knowledge.version", { version })}`) });
-    // Design change: the version history is a fold under the page.
-    await panel.locator("summary", { hasText: tt("knowledge.versionHistory") }).click();
+      history.getByRole("button", { name: new RegExp(`^${tt("knowledge.version", { version })}`) });
+    await history.locator("summary", { hasText: tt("knowledge.versionHistory") }).click();
     await versionButton(1).click();
     const older = await fileOfClick(1);
     expect(older.name).toBe("knowledge-page-tide-log-v1.md");
