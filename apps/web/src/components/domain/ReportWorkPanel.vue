@@ -1,25 +1,23 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { PhCheckCircle } from "@phosphor-icons/vue";
 import type { ReportSpanningSession, WorkReport, WorkSessionRecord } from "@work-intelligence/core";
 import SessionRow from "./SessionRow.vue";
 import VerificationBreakdown from "./VerificationBreakdown.vue";
-import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
-import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiGroupLabel from "../ui/UiGroupLabel.vue";
 import UiStack from "../ui/UiStack.vue";
-import VirtualList from "../VirtualList.vue";
 import { formatDate } from "../../utils/format";
 import { partiallyVerifiedSessions } from "../../utils/session-list-links";
+import ReportSection from "./ReportSection.vue";
+import UiDisclosure from "../ui/UiDisclosure.vue";
+import { partiallyVerifiedStatus, sessionVerificationVisual, verificationStatus } from "../../utils/status";
 import { t } from "../../i18n";
 
 type SpanningListRow =
   | { kind: "group"; key: string; title: string }
   | { kind: "session"; key: string; sessionId: string; title: string; meta: string };
 
-const { report, scope } = defineProps<{ report: WorkReport; scope: string }>();
+const { report } = defineProps<{ report: WorkReport }>();
 const emit = defineEmits<{
   open: [session: WorkSessionRecord, list: readonly WorkSessionRecord[]];
   "open-report-session": [sessionId: string | undefined];
@@ -100,57 +98,68 @@ const spanningRows = computed<SpanningListRow[]>(() => {
   return rows;
 });
 
+/** The two results the page names as an outcome; the others go by their label. */
+const groupTitles = new Map([
+  [verificationStatus.passed.label, t("reports.groupPassed")],
+  [verificationStatus.failed.label, t("reports.groupFailed")],
+]);
+
+/** One part per verification result, the clean ones first; a result nobody has is left out. */
+const completedGroups = computed(() => {
+  const groups = new Map<string, WorkSessionRecord[]>();
+  for (const session of report.completedWork) {
+    const { label } = sessionVerificationVisual(session);
+    groups.set(label, [...(groups.get(label) ?? []), session]);
+  }
+  const order = [
+    verificationStatus.passed.label,
+    partiallyVerifiedStatus.label,
+    verificationStatus.failed.label,
+    verificationStatus.not_run.label,
+    verificationStatus.not_supplied.label,
+  ];
+  const rank = (label: string) => (order.indexOf(label) + order.length + 1) % (order.length + 1);
+  return [...groups]
+    .sort(([left], [right]) => rank(left) - rank(right))
+    .map(([label, sessions]) => ({ label, title: groupTitles.get(label) ?? label, sessions }));
+});
+
 function openCompletedSession(session: WorkSessionRecord): void {
   emit("open", session, report.completedWork);
 }
 </script>
 
 <template>
-  <UiStack id="report-panel-work" tag="section" role="tabpanel" aria-labelledby="report-tab-work">
-    <UiBox padded>
-      <template #header><UiBoxTitle :title="t('reports.verificationStatus')" /></template>
-      <VerificationBreakdown :counts="verificationCounts" :partial-list="partiallyVerifiedSessions(report)" />
-      <p class="reports__note">
-        {{ t("reports.notReportedMeansThereIs") }}
-      </p>
-    </UiBox>
-    <UiBox sticky-header>
-      <template #header><UiBoxTitle :title="t('reports.mainOutcomes')" :count="report.totals.sessions" /></template>
-      <UiEmptyState
-        v-if="report.completedWork.length === 0"
-        compact
-        :icon="PhCheckCircle"
-        :title="t('reports.noWorkCompletedInThis')"
-      />
-      <VirtualList
-        v-else
-        :items="report.completedWork"
-        :reset-key="scope"
-        :item-key="(item) => item.id"
-        :enabled="true"
-        fit-viewport
-        fit-viewport-to-panel
-        :estimate-item-height="112"
-        :label="t('reports.reportOutcomesList')"
-      >
-        <template #default="{ item: session }">
+  <UiStack
+    id="report-panel-work"
+    tag="section"
+    class="report-chapter"
+    role="tabpanel"
+    aria-labelledby="report-tab-work"
+  >
+    <p v-if="report.completedWork.length === 0" class="report-chapter__muted">
+      {{ t("reports.noWorkCompletedInThis") }}
+    </p>
+    <ReportSection
+      v-for="group in completedGroups"
+      :key="group.label"
+      :title="group.title"
+      :count="group.sessions.length"
+    >
+      <div role="list" :aria-label="t('reports.outcomesOfStatus', { status: group.label })">
+        <div v-for="session in group.sessions" :key="session.id" role="listitem">
           <SessionRow :session="session" @open="openCompletedSession" />
-        </template>
-      </VirtualList>
-    </UiBox>
-    <UiBox v-if="spanningCount > 0" data-testid="report-spanning">
-      <template #header><UiBoxTitle :title="t('reports.crossPeriodWork')" :count="spanningCount" /></template>
-      <VirtualList
-        :items="spanningRows"
-        :item-key="(item) => item.key"
-        :reset-key="scope"
-        :enabled="true"
-        fit-viewport
-        fit-viewport-to-panel
-        :estimate-item-height="64"
-        :label="t('reports.crossPeriodWorkList')"
-      >
-        <template #default="{ item }">
+        </div>
+      </div>
+    </ReportSection>
+    <ReportSection
+      v-if="spanningCount > 0"
+      :title="t('reports.crossPeriodWork')"
+      :count="spanningCount"
+      data-testid="report-spanning"
+    >
+      <div role="list" :aria-label="t('reports.crossPeriodWorkList')">
+        <div v-for="item in spanningRows" :key="item.key" role="listitem">
           <UiGroupLabel v-if="item.kind === 'group'">{{ item.title }}</UiGroupLabel>
           <UiBoxRow
             v-else
@@ -159,35 +168,25 @@ function openCompletedSession(session: WorkSessionRecord): void {
             :meta="item.meta"
             @select="emit('open-report-session', item.sessionId)"
           />
-        </template>
-      </VirtualList>
-      <p class="reports__spanning-note">
-        {{ t("reports.numbersCountOnlySessionsCompleted") }}
-      </p>
-    </UiBox>
+        </div>
+      </div>
+      <p class="report-chapter__muted">{{ t("reports.numbersCountOnlySessionsCompleted") }}</p>
+    </ReportSection>
+    <UiDisclosure plain :title="t('reports.verificationStatus')">
+      <VerificationBreakdown :counts="verificationCounts" :partial-list="partiallyVerifiedSessions(report)" />
+      <p class="report-chapter__muted">{{ t("reports.notReportedMeansThereIs") }}</p>
+    </UiDisclosure>
   </UiStack>
 </template>
 
 <style scoped>
-.reports__spanning-note {
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--border-muted);
+.report-chapter {
+  gap: var(--space-6);
+}
+
+.report-chapter__muted {
+  margin: 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);
-}
-
-.reports__note,
-.reports__row-detail {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
-.reports__note {
-  margin-top: var(--space-3);
-  font-size: var(--text-sm);
-}
-
-.reports__row-detail {
-  margin-top: var(--space-1);
 }
 </style>

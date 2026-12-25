@@ -339,7 +339,7 @@ export const verificationStatus: Record<ReportVerificationStatus, StatusVisual> 
   not_supplied: visual("attention", PhQuestion, "common.notReported"),
 };
 
-const partiallyVerifiedStatus: StatusVisual = visual("attention", PhCircleHalfFill, "common.partiallyVerified");
+export const partiallyVerifiedStatus: StatusVisual = visual("attention", PhCircleHalfFill, "common.partiallyVerified");
 
 /** The same judgement for a record the server already sorted: its verification as the Sessions list filters by it. */
 export const shownVerificationStatus: Record<SessionVerificationFilter, StatusVisual> = {

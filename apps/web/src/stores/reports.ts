@@ -368,13 +368,13 @@ export const useReportsStore = defineStore("reports", () => {
       },
       {
         key: "events",
-        label: "Recorded Events",
+        label: t("reports.recordedEvents"),
         comparison: report.value.comparison.events,
         foot: t("reports.traceableEvents"),
       },
       {
         key: "changedFiles",
-        label: "Changed Files",
+        label: t("reports.changedFiles"),
         comparison: report.value.comparison.changedFiles,
         foot: report.value.totals.changedFilesOversizedSessions
           ? t("common.notTheSameAsGitOversized", { count: report.value.totals.changedFilesOversizedSessions })

@@ -2,6 +2,7 @@ import { createRenderer, h, nextTick, ref } from "vue";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { ReportPresentation, ReportSourceReason, ReportSummary } from "@work-intelligence/core";
 import SynthesisPresentation from "../../../apps/web/src/components/domain/SynthesisPresentation.vue";
+import ReportSourceNotices from "../../../apps/web/src/components/domain/ReportSourceNotices.vue";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 
 const current = vi.hoisted(() => ({ data: undefined as unknown }));
@@ -127,13 +128,22 @@ async function mount(sources: [string, ReportSourceReason][]) {
   const root: HostNode = { type: "root", props: {}, children: [] };
   renderer
     .createApp({
+      // The report-level notices stand under the article's title, apart from the blocks.
       render: () =>
-        h(SynthesisPresentation, { summary, onOpenSources: (ids: string[]) => void opened.value.push(ids) }),
+        h("div", [
+          h(ReportSourceNotices),
+          h(SynthesisPresentation, {
+            summary,
+            sessions: [],
+            showBody: true,
+            onOpenSources: (ids: string[]) => void opened.value.push(ids),
+          }),
+        ]),
     })
     .mount(root);
   await nextTick();
   const items = all(root, (node) => String(node.props.class).includes("synthesis-block__item"));
-  const titles = items.map((item) => textOf(all(item, (node) => node.type === "strong")[0]!));
+  const titles = items.map((item) => textOf(all(item, (node) => node.type === "h4")[0]!));
   const marks = items.map((item) =>
     all(item, (node) => node.props["data-testid"] === "synthesis-block-review").map((mark) => textOf(mark)),
   );

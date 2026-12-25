@@ -1,18 +1,12 @@
 <script setup lang="ts">
-import { storeToRefs } from "pinia";
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import type { ReportMetricComparison, WorkReport, WorkSessionRecord } from "@work-intelligence/core";
 import ReportPeriodBreakdown from "./ReportPeriodBreakdown.vue";
+import ReportSection from "./ReportSection.vue";
 import SynthesisCard from "./SynthesisCard.vue";
 import VerificationBreakdown from "./VerificationBreakdown.vue";
-import UiBox from "../ui/UiBox.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
-import UiSegmentedControl from "../ui/UiSegmentedControl.vue";
 import UiStack from "../ui/UiStack.vue";
-import UiStatCard from "../ui/UiStatCard.vue";
-import UiStatGrid from "../ui/UiStatGrid.vue";
 import UiButton from "../ui/UiButton.vue";
-import { useReportsStore } from "../../stores/reports";
 import { formatReadableSummary, formatTimeOfDay, formatWeekdayTime } from "../../utils/format";
 import { partiallyVerifiedSessions } from "../../utils/session-list-links";
 import { t } from "../../i18n";
@@ -25,17 +19,14 @@ const emit = defineEmits<{
   open: [session: WorkSessionRecord, list: readonly WorkSessionRecord[]];
   "show-all": [];
 }>();
-
-const { reportSynthesisSummary: summary } = storeToRefs(useReportsStore());
+/** Held by the view, so changing chapters keeps the version the reader picked. */
+const version = defineModel<"agent" | "raw">("version", { required: true });
+defineSlots<{ notices(): unknown }>();
 const happeningLimit = 8;
 const versionOptions = [
   { value: "agent" as const, label: t("reports.agentVersion") },
   { value: "raw" as const, label: t("reports.rawVersion") },
 ];
-const version = ref<"agent" | "raw">("agent");
-/** Without a saved synthesis there is one version, and the card above it offers to ask for one. */
-const rawShown = computed(() => !summary.value || version.value === "raw");
-
 const verificationCounts = computed(() => ({
   passed: report.totals.verification.passed,
   passedWithGaps: report.totals.passedWithGaps,
@@ -62,64 +53,97 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
 </script>
 
 <template>
-  <UiStack id="report-panel-overview" tag="section" role="tabpanel" aria-labelledby="report-tab-overview">
-    <div v-if="summary">
-      <UiSegmentedControl v-model="version" :options="versionOptions" :label="t('reports.reportVersion')" />
-    </div>
-    <!-- Hidden, not removed: it watches a pending request and holds the report that the toolbar copies. -->
-    <SynthesisCard v-show="!summary || version === 'agent'" />
-    <UiBox v-if="rawShown">
-      <template #header>
-        <UiBoxTitle :title="t('reports.whatHappenedInThisPeriod')" />
-        <span class="reports__muted">{{
-          t("reports.comparisonPeriod", { from: report.previousRange.from, to: report.previousRange.to })
-        }}</span>
+  <UiStack
+    id="report-panel-overview"
+    tag="section"
+    class="reports__overview"
+    role="tabpanel"
+    aria-labelledby="report-tab-overview"
+  >
+    <SynthesisCard v-model:version="version" :version-options="versionOptions">
+      <template #notices><slot name="notices" /></template>
+      <template #raw>
+        <ReportSection
+          :title="t('reports.completedWork')"
+          :note="t('reports.comparisonPeriod', { from: report.previousRange.from, to: report.previousRange.to })"
+        >
+          <p class="reports__summary">{{ formatReadableSummary(report.periodSummary) }}</p>
+          <ol v-if="happenings.length > 0" class="reports__happenings">
+            <li v-for="session in happenings" :key="session.id">
+              <time :datetime="session.completedAt">{{ momentLabel(session.completedAt) }}</time>
+              <span>{{ session.title }}</span>
+            </li>
+          </ol>
+          <div v-if="report.sessions.length > happeningLimit">
+            <UiButton variant="invisible" size="sm" @click="emit('show-all')">
+              {{ t("reports.seeAllSessionsInRaw", { length: report.sessions.length }) }}
+            </UiButton>
+          </div>
+        </ReportSection>
       </template>
-      <p class="reports__summary">{{ formatReadableSummary(report.periodSummary) }}</p>
-      <ol v-if="happenings.length > 0" class="reports__happenings">
-        <li v-for="session in happenings" :key="session.id">
-          <time :datetime="session.completedAt">{{ momentLabel(session.completedAt) }}</time>
-          <span>{{ session.title }}</span>
-        </li>
-      </ol>
-      <template v-if="report.sessions.length > happeningLimit" #footer>
-        <UiButton variant="invisible" size="sm" @click="emit('show-all')">
-          {{ t("reports.seeAllSessionsInRaw", { length: report.sessions.length }) }}
-        </UiButton>
-      </template>
-    </UiBox>
-    <UiStatGrid>
-      <UiStatCard
-        v-for="item in reportComparisons"
-        :key="item.key"
-        :label="item.label"
-        :value="item.comparison.current"
-        :delta="{
-          direction: item.comparison.direction,
-          text:
-            item.comparison.direction === 'flat'
-              ? t('reports.sameAsPreviousPeriod')
-              : t('reports.vsPreviousPeriod', { value: Math.abs(item.comparison.delta) }),
-        }"
-        :foot="item.foot"
-      />
-      <UiStatCard
-        :label="t('labels.verification')"
-        :value="verificationCounts.passed"
-        :suffix="t('reports.passed', { sessions: report.totals.sessions })"
-      >
-        <VerificationBreakdown :counts="verificationCounts" :partial-list="partiallyVerifiedSessions(report)" />
-      </UiStatCard>
-    </UiStatGrid>
+    </SynthesisCard>
+    <ReportSection :title="t('reports.numbers')">
+      <dl class="reports__stats">
+        <div v-for="item in reportComparisons" :key="item.key" :data-testid="`report-stat-${item.key}`">
+          <dt>{{ item.label }}</dt>
+          <dd>{{ item.comparison.current }}</dd>
+          <dd :class="['reports__delta', `is-${item.comparison.direction}`]">
+            {{
+              item.comparison.direction === "flat"
+                ? t("reports.sameAsPreviousPeriod")
+                : t("reports.vsPreviousPeriod", { value: Math.abs(item.comparison.delta) })
+            }}
+          </dd>
+          <dd class="reports__foot">{{ item.foot }}</dd>
+        </div>
+      </dl>
+    </ReportSection>
+    <ReportSection
+      :title="t('reports.verificationResults')"
+      :note="t('reports.passedOf', { passed: verificationCounts.passed, sessions: report.totals.sessions })"
+    >
+      <VerificationBreakdown :counts="verificationCounts" :partial-list="partiallyVerifiedSessions(report)" />
+    </ReportSection>
     <ReportPeriodBreakdown :report="report" @open="openSession" @show-all="emit('show-all')" />
   </UiStack>
 </template>
 
 <style scoped>
+.reports__overview {
+  gap: var(--space-6);
+}
+
 .reports__summary {
-  padding: var(--space-3) var(--space-4);
+  margin: 0;
   line-height: 1.7;
   white-space: pre-line;
+}
+
+.reports__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: var(--space-6) var(--space-4);
+  margin: 0;
+}
+
+.reports__stats dd {
+  margin: 0;
+}
+
+.reports__stats dt {
+  font-size: var(--text-sm);
+}
+
+.reports__stats dd:first-of-type {
+  font-size: var(--text-2xl);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.reports__delta,
+.reports__foot {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
 }
 
 .reports__happenings {
@@ -133,7 +157,7 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
   display: grid;
   grid-template-columns: 13em minmax(0, 1fr);
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-2) 0;
   border-top: 1px solid var(--border-muted);
   font-size: var(--text-sm);
 }
@@ -158,10 +182,5 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }
-}
-
-.reports__muted {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
 }
 </style>

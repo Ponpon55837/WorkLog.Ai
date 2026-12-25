@@ -2,12 +2,17 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { textIn } from "./helpers/i18n.js";
 
 let root = "";
 let projectId = "";
 let summaryId = "";
+async function editBlock(page: Page, section: Locator, locale: "zh-TW" | "en-US" = "zh-TW"): Promise<void> {
+  await section.getByRole("button", { name: textIn(locale, "presentation.actions"), exact: true }).click();
+  await page.getByRole("menuitem", { name: textIn(locale, "presentation.editText"), exact: true }).click();
+}
+
 test.beforeAll(async ({ request }) => {
   root = mkdtempSync(join(tmpdir(), "wi-e2e-presentation-"));
   const project = await (
@@ -94,14 +99,8 @@ for (const locale of ["zh-TW", "en-US"] as const)
         })
         .click();
       await expect(highlights).toBeVisible();
-      await highlights
-        .getByRole("button", {
-          name: textIn(locale, "presentation.edit", {
-            title: "Fictional report block with a long descriptive title",
-          }),
-          exact: true,
-        })
-        .click();
+      // Design change: editing is in the section's menu, beside pin and hide.
+      await editBlock(page, highlights, locale);
       const dialog = page.getByRole("dialog", { name: textIn(locale, "presentation.editTitle"), exact: true });
       await dialog
         .getByRole("textbox", { name: textIn(locale, "presentation.blockTitle"), exact: true })
@@ -172,13 +171,7 @@ test("keeps draft on 409 and requires an explicit comparison before applying @cr
   await page.goto(`/reports?period=week&date=2026-09-10&project=${projectId}`);
   const box = page.getByTestId("synthesis-presentation");
   await expect(box.getByTestId("synthesis-block")).toHaveCount(4);
-  await box
-    .getByRole("button", {
-      name: textIn("zh-TW", "presentation.edit", { title: "Fictional report block with a long descriptive title" }),
-      exact: true,
-    })
-    .first()
-    .click();
+  await editBlock(page, box.getByTestId("synthesis-block").first());
   const dialog = page.getByRole("dialog", { name: textIn("zh-TW", "presentation.editTitle"), exact: true });
   await dialog
     .getByRole("textbox", { name: textIn("zh-TW", "presentation.blockTitle"), exact: true })
@@ -201,9 +194,6 @@ test("keeps draft on 409 and requires an explicit comparison before applying @cr
 test("ignores a slow comparison that arrives after the editor was cancelled and another section opened @cross-browser", async ({
   page,
 }) => {
-  const editName = textIn("zh-TW", "presentation.edit", {
-    title: "Fictional report block with a long descriptive title",
-  });
   const presentationUrl = `/api/reports/summaries/${summaryId}/presentation`;
   let holdNext = false;
   let heldSeen: () => void = () => undefined;
@@ -232,7 +222,7 @@ test("ignores a slow comparison that arrives after the editor was cancelled and 
     const dialog = page.getByRole("dialog", { name: textIn("zh-TW", "presentation.editTitle"), exact: true });
     const titleBox = dialog.getByRole("textbox", { name: textIn("zh-TW", "presentation.blockTitle"), exact: true });
 
-    await box.getByRole("button", { name: editName, exact: true }).first().click();
+    await editBlock(page, box.getByTestId("synthesis-block").first());
     // A mocked 409 leaves the stored report as it is, so the cached revision stays valid for the second save.
     let conflictNext = true;
     await page.route(`**${presentationUrl}`, async (route) => {
@@ -255,7 +245,7 @@ test("ignores a slow comparison that arrives after the editor was cancelled and 
     await held;
     await dialog.getByRole("button", { name: textIn("zh-TW", "common.cancel"), exact: true }).click();
     await expect(dialog).toBeHidden();
-    await box.getByRole("button", { name: editName, exact: true }).nth(1).click();
+    await editBlock(page, box.getByTestId("synthesis-block").nth(1));
     await titleBox.fill("Second section draft");
     const delivered = page.waitForResponse(
       (response) => response.url().endsWith(presentationUrl) && response.request().method() === "GET",
@@ -354,7 +344,7 @@ test("synthesis first load and read error never expose an empty creation state @
     await expect(
       card.getByRole("status").filter({ hasText: textIn("en-US", "reports.loadingSynthesis") }),
     ).toBeVisible();
-    await expect(card.locator(".synthesis__pending")).toHaveCount(0);
+    await expect(card.getByText(textIn("en-US", "reports.thisReportHasNoAi"))).toHaveCount(0);
     await expect(
       card.getByRole("button", { name: textIn("en-US", "reports.askAgentToSynthesizeThis"), exact: true }),
     ).toHaveCount(0);
@@ -362,7 +352,7 @@ test("synthesis first load and read error never expose an empty creation state @
     release();
   }
   await expect(card).toContainText(textIn("en-US", "format.theServiceIsTemporarilyUnavailable"));
-  await expect(card.locator(".synthesis__pending")).toHaveCount(0);
+  await expect(card.getByText(textIn("en-US", "reports.thisReportHasNoAi"))).toHaveCount(0);
 });
 
 for (const locale of ["zh-TW", "en-US"] as const) {
@@ -389,18 +379,14 @@ for (const locale of ["zh-TW", "en-US"] as const) {
     // Design change: below 768px the chapter list shows first.
     await page.getByRole("tab", { name: textIn(locale, "common.overview") }).click();
     const card = page.getByTestId("report-synthesis");
-    await expect(card.getByTestId("report-source-coverage")).toContainText(textIn(locale, "reports.sourceCoverage"));
+    // Design change: what a synthesis covered is told in the fold for making it again.
+    await expect(card.getByTestId("report-regenerate").getByTestId("report-source-coverage")).toContainText(
+      textIn(locale, "reports.sourceCoverage"),
+    );
     const executive = card.locator(".synthesis-presentation__executive");
     await expect(executive).toHaveClass(/is-collapsed/);
     await expect(executive).toHaveText(original.trim());
     const collapsedHeight = (await executive.boundingBox())!.height;
-    expect(
-      await card.evaluate((element) => {
-        const presentation = element.querySelector('[data-testid="synthesis-presentation"]')!;
-        const coverage = element.querySelector('[data-testid="report-source-coverage"]')!;
-        return Boolean(presentation.compareDocumentPosition(coverage) & Node.DOCUMENT_POSITION_FOLLOWING);
-      }),
-    ).toBe(true);
     await card.getByRole("button", { name: textIn(locale, "reports.expandSummary"), exact: true }).click();
     await expect(executive).not.toHaveClass(/is-collapsed/);
     expect((await executive.boundingBox())!.height).toBeGreaterThan(collapsedHeight);
@@ -415,9 +401,6 @@ for (const locale of ["zh-TW", "en-US"] as const) {
 test("cancelling a dirty section edit asks above the editor and honours both answers @cross-browser", async ({
   page,
 }) => {
-  const editName = textIn("zh-TW", "presentation.edit", {
-    title: "Fictional report block with a long descriptive title",
-  });
   await page.goto(`/reports?period=week&date=2026-09-10&project=${projectId}`);
   const box = page.getByTestId("synthesis-presentation");
   await expect(box.getByTestId("synthesis-block")).toHaveCount(4);
@@ -425,7 +408,7 @@ test("cancelling a dirty section edit asks above the editor and honours both ans
   const confirm = page.getByRole("dialog", { name: textIn("zh-TW", "presentation.discard"), exact: true });
   const titleBox = dialog.getByRole("textbox", { name: textIn("zh-TW", "presentation.blockTitle"), exact: true });
 
-  await box.getByRole("button", { name: editName, exact: true }).first().click();
+  await editBlock(page, box.getByTestId("synthesis-block").first());
   await titleBox.fill("Unsaved section draft");
   await dialog.getByRole("button", { name: textIn("zh-TW", "common.cancel"), exact: true }).click();
   await confirm.getByRole("button", { name: textIn("zh-TW", "presentation.keepEditing"), exact: true }).click();

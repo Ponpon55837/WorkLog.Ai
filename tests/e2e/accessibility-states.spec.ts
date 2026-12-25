@@ -19,7 +19,7 @@ const pages: ReadonlyArray<readonly [string, MessageKey]> = [
   ["/dashboard", "dashboard.todayHeading"],
   ["/sessions", "common.workHistory"],
   ["/knowledge", "nav.knowledge"],
-  ["/reports", "nav.workReports"],
+  ["/reports", "nav.reports"],
   ["/graph", "nav.workGraph"],
   ["/projects", "common.project"],
   // Design change: the status page is titled with its conclusion; its first section names the page's content.

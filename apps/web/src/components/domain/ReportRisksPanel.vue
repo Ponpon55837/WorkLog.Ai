@@ -1,45 +1,33 @@
 <script setup lang="ts">
-import { PhWarning } from "@phosphor-icons/vue";
 import type { WorkReport } from "@work-intelligence/core";
-import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
-import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiStack from "../ui/UiStack.vue";
-import VirtualList from "../VirtualList.vue";
 import { formatDate, formatRelative } from "../../utils/format";
 import { insightKindLabels } from "../../utils/labels";
+import ReportSection from "./ReportSection.vue";
 import { t } from "../../i18n";
 
-const { report, scope } = defineProps<{ report: WorkReport; scope: string }>();
+const { report } = defineProps<{ report: WorkReport }>();
 const emit = defineEmits<{
   "open-report-session": [sessionId: string | undefined];
 }>();
 </script>
 
 <template>
-  <UiStack id="report-panel-risks" tag="section" role="tabpanel" aria-labelledby="report-tab-risks">
-    <UiBox sticky-header>
-      <template #header><UiBoxTitle :title="t('reports.dataRisks')" :count="report.risks.length" /></template>
-      <UiEmptyState
-        v-if="report.risks.length === 0"
-        compact
-        :icon="PhWarning"
-        :title="t('reports.noDataRisksDetected')"
-      />
-      <VirtualList
-        v-else
-        :items="report.risks"
-        :reset-key="scope"
-        :enabled="true"
-        fit-viewport
-        fit-viewport-to-panel
-        :estimate-item-height="112"
-        :label="t('reports.reportRisksList')"
-      >
-        <template #default="{ item: insight }">
+  <UiStack
+    id="report-panel-risks"
+    tag="section"
+    class="report-chapter"
+    role="tabpanel"
+    aria-labelledby="report-tab-risks"
+  >
+    <p class="report-chapter__lead">{{ t("reports.risksAreListedNotJudged") }}</p>
+    <ReportSection :title="t('reports.dataRisks')" :count="report.risks.length">
+      <p v-if="report.risks.length === 0" class="report-chapter__muted">{{ t("reports.noDataRisksDetected") }}</p>
+      <div v-else role="list" :aria-label="t('reports.reportRisksList')">
+        <div v-for="insight in report.risks" :key="insight.label + insight.detail" role="listitem">
           <UiBoxRow
             clickable
             :title="insight.label"
@@ -51,16 +39,14 @@ const emit = defineEmits<{
             >
             <p class="reports__row-detail">{{ insight.detail }}</p>
           </UiBoxRow>
-        </template>
-      </VirtualList>
-    </UiBox>
-    <UiBox sticky-header data-testid="report-agent-autonomous-decisions">
-      <template #header>
-        <UiBoxTitle
-          :title="t('reports.agentAutonomousDecisionsThisPeriod')"
-          :count="report.agentAutonomousDecisions.total"
-        />
-      </template>
+        </div>
+      </div>
+    </ReportSection>
+    <ReportSection
+      :title="t('reports.decisionsAwaitingYou')"
+      :count="report.agentAutonomousDecisions.pending"
+      data-testid="report-agent-autonomous-decisions"
+    >
       <UiFlash
         v-if="report.agentAutonomousDecisions.pending > report.agentAutonomousDecisions.pendingItems.length"
         tone="attention"
@@ -72,74 +58,51 @@ const emit = defineEmits<{
           })
         }}
       </UiFlash>
-      <UiEmptyState
-        v-if="report.agentAutonomousDecisions.total === 0"
-        compact
-        :title="t('reports.noAgentAutonomousDecisionsIn')"
-        :description="t('reports.onlyDecisionsWhoseSourceIs')"
-      />
-      <UiEmptyState
-        v-else-if="report.agentAutonomousDecisions.pendingItems.length === 0"
-        compact
-        :title="t('reports.allAutonomousDecisionsThisPeriod')"
-        :description="t('reports.decisions0AwaitingConfirmation', { total: report.agentAutonomousDecisions.total })"
-      />
-      <VirtualList
-        v-else
-        :items="report.agentAutonomousDecisions.pendingItems"
-        :reset-key="scope"
-        :enabled="true"
-        fit-viewport
-        fit-viewport-to-panel
-        :estimate-item-height="104"
-        :label="t('reports.agentAutonomousDecisionsToConfirm')"
-      >
-        <template #default="{ item: decision }">
+      <p v-if="report.agentAutonomousDecisions.total === 0" class="report-chapter__muted">
+        {{ t("reports.noAgentAutonomousDecisionsIn") }} {{ t("reports.onlyDecisionsWhoseSourceIs") }}
+      </p>
+      <p v-else-if="report.agentAutonomousDecisions.pendingItems.length === 0" class="report-chapter__muted">
+        {{ t("reports.allAutonomousDecisionsThisPeriod") }}
+        {{ t("reports.decisions0AwaitingConfirmation", { total: report.agentAutonomousDecisions.total }) }}
+      </p>
+      <div v-else role="list" :aria-label="t('reports.agentAutonomousDecisionsToConfirm')">
+        <div v-for="decision in report.agentAutonomousDecisions.pendingItems" :key="decision.id" role="listitem">
           <UiBoxRow clickable :title="decision.text" @select="emit('open-report-session', decision.sessionId)">
             <template #labels
               ><UiLabel tone="attention">{{ t("common.unconfirmed") }}</UiLabel></template
             >
             <template #meta>{{ t("reports.openSourceSession", { sessionTitle: decision.sessionTitle }) }}</template>
           </UiBoxRow>
-        </template>
-      </VirtualList>
-    </UiBox>
-    <UiBox sticky-header>
-      <template #header
-        ><UiBoxTitle :title="t('reports.decisionsAndClosingEvents')" :count="report.decisions.length"
-      /></template>
-      <UiEmptyState
-        v-if="report.decisions.length === 0"
-        compact
-        :title="t('reports.noDecisionEventsInThis')"
-        :description="t('reports.sourcesAreKeptHereOnce')"
-      />
-      <VirtualList
-        v-else
-        :items="report.decisions"
-        :reset-key="scope"
-        :enabled="true"
-        fit-viewport
-        fit-viewport-to-panel
-        :estimate-item-height="88"
-        :label="t('reports.reportDecisionsList')"
-      >
-        <template #default="{ item: decision }">
+        </div>
+      </div>
+    </ReportSection>
+    <ReportSection :title="t('reports.decisionsAndClosingEvents')" :count="report.decisions.length">
+      <p v-if="report.decisions.length === 0" class="report-chapter__muted">
+        {{ t("reports.noDecisionEventsInThis") }} {{ t("reports.sourcesAreKeptHereOnce") }}
+      </p>
+      <div v-else role="list" :aria-label="t('reports.reportDecisionsList')">
+        <div v-for="(decision, index) in report.decisions" :key="index" role="listitem">
           <UiBoxRow clickable :title="decision.summary" @select="emit('open-report-session', decision.sessionId)">
             <template #meta
               >{{ decision.sessionTitle }} ·
               <time :title="formatDate(decision.occurredAt)">{{ formatRelative(decision.occurredAt) }}</time></template
             >
           </UiBoxRow>
-        </template>
-      </VirtualList>
-    </UiBox>
+        </div>
+      </div>
+    </ReportSection>
   </UiStack>
 </template>
 
 <style scoped>
+.report-chapter {
+  gap: var(--space-6);
+}
+
+.report-chapter__lead,
+.report-chapter__muted,
 .reports__row-detail {
-  margin-top: var(--space-1);
+  margin: 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }

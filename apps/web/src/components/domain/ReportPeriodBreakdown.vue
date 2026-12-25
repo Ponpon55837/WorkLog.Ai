@@ -1,19 +1,14 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { PhCalendarBlank, PhCheckCircle, PhFolder } from "@phosphor-icons/vue";
 import type { WorkReport, WorkSessionRecord } from "@work-intelligence/core";
 import UiBarChart from "../ui/UiBarChart.vue";
-import UiBox from "../ui/UiBox.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiButton from "../ui/UiButton.vue";
-import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import UiMeter from "../ui/UiMeter.vue";
-import UiSplitLayout from "../ui/UiSplitLayout.vue";
 import type { Tone } from "../ui/types";
-import VirtualList from "../VirtualList.vue";
 import SessionRow from "./SessionRow.vue";
 import { buildReportBuckets, buildReportProjectShares, reportBucketMode, reportBucketUnits } from "../../utils/report";
+import ReportSection from "./ReportSection.vue";
 import { t } from "../../i18n";
 
 const props = defineProps<{ report: WorkReport }>();
@@ -82,46 +77,27 @@ function shareSwatch(index: number): string {
 </script>
 
 <template>
-  <UiSplitLayout data-testid="report-breakdown">
-    <template #main>
-      <UiBox v-if="!unit">
-        <template #header>
-          <UiBoxTitle :title="t('reports.workCompletedThatDay')" :count="report.totals.sessions" />
-        </template>
-        <UiEmptyState
-          v-if="daySessions.length === 0"
-          compact
-          :icon="PhCheckCircle"
-          :title="t('reports.noWorkCompletedThisDay')"
-        />
-        <VirtualList
-          v-else
-          :items="daySessions"
-          :item-key="(item) => item.id"
-          :enabled="daySessions.length > 4"
-          :estimate-item-height="88"
-          max-height="min(56vh, 560px)"
-          :label="t('reports.workCompletedThatDayList')"
-        >
-          <template #default="{ item: session }">
-            <SessionRow :session="session" :show-summary="false" @open="emit('open', $event, report.sessions)" />
-          </template>
-        </VirtualList>
-        <template v-if="report.sessions.length > dayLimit" #footer>
-          <UiButton variant="invisible" size="sm" @click="emit('showAll')">
-            {{ t("reports.seeAllSessionsInRaw", { length: report.sessions.length }) }}
-          </UiButton>
-        </template>
-      </UiBox>
+  <div class="report-breakdown" data-testid="report-breakdown">
+    <ReportSection v-if="!unit" :title="t('reports.workCompletedThatDay')" :count="report.totals.sessions">
+      <p v-if="daySessions.length === 0" class="report-breakdown__muted">
+        {{ t("reports.noWorkCompletedThisDay") }}
+      </p>
+      <div v-else role="list" :aria-label="t('reports.workCompletedThatDayList')">
+        <div v-for="session in daySessions" :key="session.id" role="listitem">
+          <SessionRow :session="session" :show-summary="false" @open="emit('open', $event, report.sessions)" />
+        </div>
+      </div>
+      <div v-if="report.sessions.length > dayLimit">
+        <UiButton variant="invisible" size="sm" @click="emit('showAll')">
+          {{ t("reports.seeAllSessionsInRaw", { length: report.sessions.length }) }}
+        </UiButton>
+      </div>
+    </ReportSection>
 
-      <UiBox v-else>
-        <template #header>
-          <UiBoxTitle :icon="PhCalendarBlank" :title="unit.title" />
-          <span v-if="bucketSummary" class="report-breakdown__muted">{{ bucketSummary }}</span>
-        </template>
-        <UiEmptyState v-if="!busiest" compact :icon="PhCalendarBlank" :title="t('reports.noWorkCompletedInThis')" />
+    <ReportSection v-else :title="unit.title" :note="bucketSummary || undefined">
+      <p v-if="!busiest" class="report-breakdown__muted">{{ t("reports.noWorkCompletedInThis") }}</p>
+      <template v-else>
         <UiBarChart
-          v-else
           compact
           legend
           :show-values="buckets.length <= valueLabelLimit"
@@ -130,53 +106,43 @@ function shareSwatch(index: number): string {
           :series="bucketChart.series"
           :label="t('reports.reportPeriodDistributionList')"
         />
-        <p v-if="busiest" class="report-breakdown__busiest">
+        <p class="report-breakdown__busiest">
           <UiLabel tone="accent">{{ t("reports.busiest") }}</UiLabel>
           {{ busiest.label }} ·
           {{ t("reports.sessionsEvents", { sessionCount: busiest.sessions, eventCount: busiest.events }) }}
         </p>
-      </UiBox>
-    </template>
+      </template>
+    </ReportSection>
 
-    <template #aside>
-      <UiBox>
-        <template #header>
-          <UiBoxTitle :icon="PhFolder" :title="t('reports.projectShare')" :count="shares.length" />
-          <span v-if="shareSummary" class="report-breakdown__muted">{{ shareSummary }}</span>
-        </template>
-        <UiEmptyState v-if="shares.length === 0" compact :icon="PhFolder" :title="t('reports.noProjectData')" />
-        <template v-else>
-          <div class="report-breakdown__stack">
-            <UiMeter :max="report.totals.sessions" :segments="shareSegments" />
+    <ReportSection :title="t('reports.projectShare')" :count="shares.length" :note="shareSummary || undefined">
+      <p v-if="shares.length === 0" class="report-breakdown__muted">{{ t("reports.noProjectData") }}</p>
+      <template v-else>
+        <UiMeter :max="report.totals.sessions" :segments="shareSegments" />
+        <div role="list" :aria-label="t('reports.reportProjectShareList')">
+          <div v-for="(share, index) in shares" :key="share.label" role="listitem" class="report-breakdown__share">
+            <i
+              :class="['report-breakdown__swatch', `report-breakdown__swatch--${shareSwatch(index)}`]"
+              aria-hidden="true"
+            />
+            <span class="report-breakdown__name" :title="share.label">{{ share.label }}</span>
+            <span class="report-breakdown__figures">{{
+              t("reports.sessions", { sessions: share.sessions, percent: share.percent })
+            }}</span>
           </div>
-          <VirtualList
-            :items="shares"
-            :enabled="true"
-            :estimate-item-height="44"
-            max-height="min(56vh, 560px)"
-            :label="t('reports.reportProjectShareList')"
-          >
-            <template #default="{ item: share, index }">
-              <div class="report-breakdown__share">
-                <i
-                  :class="['report-breakdown__swatch', `report-breakdown__swatch--${shareSwatch(index)}`]"
-                  aria-hidden="true"
-                />
-                <span class="report-breakdown__name" :title="share.label">{{ share.label }}</span>
-                <span class="report-breakdown__figures">{{
-                  t("reports.sessions", { sessions: share.sessions, percent: share.percent })
-                }}</span>
-              </div>
-            </template>
-          </VirtualList>
-        </template>
-      </UiBox>
-    </template>
-  </UiSplitLayout>
+        </div>
+      </template>
+    </ReportSection>
+  </div>
 </template>
 
 <style scoped>
+.report-breakdown {
+  display: grid;
+  gap: var(--space-6);
+}
+
 .report-breakdown__muted {
+  margin: 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
@@ -187,24 +153,15 @@ function shareSwatch(index: number): string {
   align-items: center;
   gap: var(--space-2);
   margin: 0;
-  padding: 0 var(--space-4) var(--space-3);
   color: var(--fg-muted);
   font-size: var(--text-sm);
-}
-
-.report-breakdown__stack {
-  padding: 0 var(--space-4) var(--space-2);
-}
-
-.report-breakdown__stack :deep(.ui-meter) {
-  margin-top: var(--space-3);
 }
 
 .report-breakdown__share {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-2) 0;
   border-top: 1px solid var(--border-muted);
   font-size: var(--text-sm);
 }

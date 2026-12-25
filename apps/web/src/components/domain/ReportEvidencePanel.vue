@@ -3,15 +3,13 @@ import UiSelect from "../ui/UiSelect.vue";
 import { PhLinkSimple } from "@phosphor-icons/vue";
 import type { ReportEvidence, WorkReport } from "@work-intelligence/core";
 import type { ListPageSize } from "../../utils/labels";
-import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import UiPagination from "../ui/UiPagination.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
-import VirtualList from "../VirtualList.vue";
 import { evidenceKindLabels } from "../../utils/labels";
+import ReportSection from "./ReportSection.vue";
 import { t } from "../../i18n";
 
 const {
@@ -19,9 +17,7 @@ const {
   loading,
   unavailable = false,
   query = "",
-  scope,
 } = defineProps<{
-  scope: string;
   report: WorkReport;
   loading: boolean;
   /** No list for the applied filter: neither a count nor "nothing to show" would be true. */
@@ -52,12 +48,8 @@ const evidenceLetters: Record<ReportEvidence["kind"], string> = {
 
 <template>
   <section id="report-panel-evidence" class="reports__panel" role="tabpanel" aria-labelledby="report-tab-evidence">
-    <UiBox sticky-header>
-      <template #header>
-        <UiBoxTitle
-          :title="t('common.sourceEvidence')"
-          :count="unavailable ? undefined : report.evidencePageInfo.total"
-        />
+    <ReportSection :title="t('common.sourceEvidence')" :count="unavailable ? undefined : report.evidencePageInfo.total">
+      <template #actions>
         <UiSelect v-model="kind" :label="t('common.kind')" default-value="" :options="evidenceKindItems" size="sm" />
       </template>
       <p v-if="!query.trim() && (kind === '' || kind === 'event')" class="reports__evidence-hint">
@@ -71,18 +63,8 @@ const evidenceLetters: Record<ReportEvidence["kind"], string> = {
         :title="t('reports.noEvidenceToShowYet')"
         :description="t('reports.onceSessionsProvideHandoffsVerification')"
       />
-      <VirtualList
-        v-else-if="report.evidence.length > 0"
-        :items="report.evidence"
-        :reset-key="scope"
-        :enabled="true"
-        fit-viewport
-        fit-viewport-to-panel
-        fill-available-space
-        :estimate-item-height="72"
-        :label="t('reports.reportEvidenceList')"
-      >
-        <template #default="{ item }">
+      <div v-else-if="report.evidence.length > 0" role="list" :aria-label="t('reports.reportEvidenceList')">
+        <div v-for="(item, index) in report.evidence" :key="index" role="listitem">
           <UiBoxRow clickable :title="item.label" @select="emit('open', item)">
             <template #leading
               ><span class="reports__evidence-kind" aria-hidden="true">{{
@@ -98,17 +80,16 @@ const evidenceLetters: Record<ReportEvidence["kind"], string> = {
             >
             <p class="reports__row-detail">{{ item.detail }}</p>
           </UiBoxRow>
-        </template>
-      </VirtualList>
-      <template v-if="!unavailable" #footer>
-        <UiPagination
-          v-model:page-size="pageSize"
-          :page-info="report.evidencePageInfo"
-          :size-label="t('reports.reportEvidencePerPage')"
-          @page="emit('page', $event)"
-        />
-      </template>
-    </UiBox>
+        </div>
+      </div>
+      <UiPagination
+        v-if="!unavailable"
+        v-model:page-size="pageSize"
+        :page-info="report.evidencePageInfo"
+        :size-label="t('reports.reportEvidencePerPage')"
+        @page="emit('page', $event)"
+      />
+    </ReportSection>
   </section>
 </template>
 
@@ -120,8 +101,6 @@ const evidenceLetters: Record<ReportEvidence["kind"], string> = {
 
 .reports__evidence-hint {
   margin: 0;
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--border-muted);
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
