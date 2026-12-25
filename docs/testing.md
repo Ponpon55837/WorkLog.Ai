@@ -1002,7 +1002,7 @@ MCP 精準讀取前後成本：三組獨立程序的全部任務參考文字 tok
 
 架構圖未支援格式的攔截回歸在所有斷言後以 `page.unrouteAll({ behavior: "wait" })` 等待背景 handler，避免 WebKit teardown 先銷毀 `route.fetch()` 回應而誤報 `Response has been disposed`；原 timeout 與 UI／CSP 斷言保留。
 
-`tests/e2e/page-width.spec.ts` 使用側欄實際切換圖譜與其他六個主要頁面，對繁中／英文及 1920／1440／960／375px 比較內容左右邊界、可用寬度與水平溢位；三瀏覽器各執行8種組合。1920px 舊版可重現切出圖譜後縮窄400px；修正保留響應內距及穩定捲軸預留，不改頁面高度。
+`tests/e2e/page-width.spec.ts` 使用主導覽實際切換圖譜與其他六個主要頁面，對繁中／英文及 1920／1440／960／375px 比較內容左右邊界、可用寬度與水平溢位；三瀏覽器各執行8種組合。1920px 舊版可重現切出圖譜後縮窄400px；修正保留響應內距及穩定捲軸預留，不改頁面高度。
 
 架構圖閱讀器在 reload 後的鍵盤 resize 回歸改由 separator locator 發送 Home／ArrowRight，防止面板啟用時的焦點移動讓全域鍵盤輸入落到其他控制項；保留640px響應斷言、22次方向鍵與原timeout。PR #238 CI首輪Chromium此處失敗後完整重跑成功，證據保留，不稱首輪全綠。
 

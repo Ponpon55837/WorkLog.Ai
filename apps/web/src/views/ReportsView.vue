@@ -67,7 +67,7 @@ async function removeEvidenceFilter(key?: string): Promise<void> {
 </script>
 
 <template>
-  <PageHeader :description="description">
+  <PageHeader class="reports__header" :description="description">
     <template #actions>
       <UiSegmentedControl v-model="reportPeriod" :options="periodOptions" :label="t('reports.chooseReportPeriod')" />
       <div class="reports__period-control" data-testid="report-period-date-control">
@@ -183,6 +183,11 @@ async function removeEvidenceFilter(key?: string): Promise<void> {
 </template>
 
 <style scoped>
+/* The period, range and scope line is long: the controls go under it before it is cut. */
+.reports__header :deep(.page-header__copy) {
+  flex-basis: 460px;
+}
+
 .reports__period-control {
   flex: 0 0 236px;
   width: 236px;
