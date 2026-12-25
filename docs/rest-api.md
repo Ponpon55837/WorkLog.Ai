@@ -296,6 +296,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 - json 會保留完整的 WorkReport 結構，適合後續自動化或外部保存。`inProgress` 為 `{ total, sessions }`：Verification 為 `in_progress` 的開工記錄不計入 `totals`，改列在這裡（`sessions` 最多 20 筆）；`totals.verification.in_progress` 固定為 0。
 - `completeness`（1.8.0 起）：本期超過 200 個 Session 時為 `partial`，`unresumable.window` 為 `report.sessions`；`sessionTruncation.currentPeriod` 由它推得，`sessionTruncation.previousPeriod` 只比較上一期的 Session 數。`sessionTruncation.currentPeriod` 與 `sessionTruncation.previousPeriod` 分別標示本期及上一期是否超過 200 個 Session；若為 `true`，來源明細、風險與決策清單為最新 200 筆的有界樣本；totals、verification 數量、專案分布、期間比較、`trends` 與 `timeSlots` 仍以完整期間的每個 Session 計算，各桶加總等於 `totals`。`sessions` 的長度與 `totals.sessions` 之差就是明細未列出的數量，Web 與 Markdown 以「顯示 N／共 M」標示。`timeSlots` 只在日報（`period` 為 `day`）回傳六個四小時時段，各含 `startHour`（0、4、…、20）、`sessions` 與 `events`，依 Session 完成時間的伺服器本機時間計算；其他期間為空陣列。Markdown 匯出會附上來源截短提醒，日報另有「時段分布」表。
 - 專案範圍仍遵守 tracked-only policy；unregistered、paused、ignored 會安靜回傳 skipped。
+- 可加 `evidenceKind`、`evidenceQuery` 只匯出部分來源證據（期間、專案與 `totals` 不變）。有篩選時 markdown 在「來源證據」下多一行（依 `locale`）註明列出幾筆，json 與回應的 `report` 多一個 `evidenceFilter`（`{ kind?, query? }`）；沒有篩選時兩者都不出現。篩選後的筆數可能多於未篩選：沒有關鍵字時，事件只列每個 Session 的第一筆。
 
 ## 備份與匯出
 

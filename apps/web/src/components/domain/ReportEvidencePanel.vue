@@ -17,10 +17,13 @@ import { t } from "../../i18n";
 const {
   report,
   loading,
+  unavailable = false,
   query = "",
 } = defineProps<{
   report: WorkReport;
   loading: boolean;
+  /** No list for the applied filter: neither a count nor "nothing to show" would be true. */
+  unavailable?: boolean;
   query?: string;
 }>();
 const emit = defineEmits<{
@@ -49,7 +52,10 @@ const evidenceLetters: Record<ReportEvidence["kind"], string> = {
   <section id="report-panel-evidence" class="reports__panel" role="tabpanel" aria-labelledby="report-tab-evidence">
     <UiBox sticky-header>
       <template #header>
-        <UiBoxTitle :title="t('common.sourceEvidence')" :count="report.evidencePageInfo.total" />
+        <UiBoxTitle
+          :title="t('common.sourceEvidence')"
+          :count="unavailable ? undefined : report.evidencePageInfo.total"
+        />
         <UiActionMenu
           v-model="kind"
           :label="t('common.kind')"
@@ -64,14 +70,14 @@ const evidenceLetters: Record<ReportEvidence["kind"], string> = {
       </p>
       <UiSkeleton v-if="loading && report.evidence.length === 0" />
       <UiEmptyState
-        v-else-if="report.evidence.length === 0"
+        v-else-if="!unavailable && report.evidence.length === 0"
         compact
         :icon="Link"
         :title="t('reports.noEvidenceToShowYet')"
         :description="t('reports.onceSessionsProvideHandoffsVerification')"
       />
       <VirtualList
-        v-else
+        v-else-if="report.evidence.length > 0"
         :items="report.evidence"
         :enabled="true"
         fit-viewport
@@ -98,7 +104,7 @@ const evidenceLetters: Record<ReportEvidence["kind"], string> = {
           </UiBoxRow>
         </template>
       </VirtualList>
-      <template #footer>
+      <template v-if="!unavailable" #footer>
         <UiPagination
           v-model:page-size="pageSize"
           :page-info="report.evidencePageInfo"

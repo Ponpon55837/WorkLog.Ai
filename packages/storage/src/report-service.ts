@@ -751,17 +751,30 @@ export class ReportReadService {
     evidenceKind?: ReportEvidenceKind;
     evidenceQuery?: string;
   }): ReportExportResult {
-    const report = this.getReport({ ...options, includeAllEvidence: true });
-    if (report.outcome !== "report") {
-      return report;
+    const full = this.getReport({ ...options, includeAllEvidence: true });
+    if (full.outcome !== "report") {
+      return full;
     }
+    const query = options.evidenceQuery?.trim() || undefined;
+    const kind = options.evidenceKind;
+    const filtered = Boolean(kind || query);
+    const report = filtered ? { ...full, evidenceFilter: { kind, query } } : full;
+    const filterNote = filtered
+      ? REPORT_SUMMARY_TEXT.evidenceFilterNote[options.language]({
+          kind: Boolean(kind),
+          keyword: Boolean(query),
+          count: full.evidence.length,
+        })
+      : undefined;
 
     const projectSuffix = report.project ? "-" + this.reportBuilder.filenamePart(report.project.name) : "-all-projects";
     const baseName =
       "work-report-" + report.period + "-" + report.range.from + "-to-" + report.range.to + projectSuffix;
     const contentType = options.format === "json" ? "application/json; charset=utf-8" : "text/markdown; charset=utf-8";
     const content =
-      options.format === "json" ? JSON.stringify(report, null, 2) + "\n" : this.reportBuilder.toMarkdown(report);
+      options.format === "json"
+        ? JSON.stringify(report, null, 2) + "\n"
+        : this.reportBuilder.toMarkdown(report, filterNote);
 
     return {
       outcome: "report_export",

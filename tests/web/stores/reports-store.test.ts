@@ -390,3 +390,135 @@ describe("reports store", () => {
     expect(harness.count("/api/reports/synthesis-requests/request-1/cancel", "POST")).toBe(0);
   });
 });
+
+describe("the evidence filter a report export carries", () => {
+  const filterOf = (path: string) => {
+    const url = harness.calls.filter((call) => call.url.pathname === path).at(-1)?.url;
+    return { kind: url?.searchParams.get("evidenceKind"), query: url?.searchParams.get("evidenceQuery") };
+  };
+
+  async function loaded() {
+    const store = useReportsStore();
+    store.loadReport();
+    await vi.waitFor(() => expect(store.report).not.toBeNull());
+    return store;
+  }
+
+  it.each([
+    ["no filter", "", "", { kind: null, query: null }],
+    ["a keyword", "", "build", { kind: null, query: "build" }],
+    ["a kind", "event", "", { kind: "event", query: null }],
+  ] as const)("is the list's own with %s, in the preview and the download", async (_name, kind, query, expected) => {
+    const store = await loaded();
+    store.reportEvidenceKind = kind;
+    store.reportEvidenceQuery = query;
+    store.loadReportEvidence();
+    await vi.waitFor(() => expect(harness.count("/api/reports")).toBe(2));
+    expect(filterOf("/api/reports")).toEqual(expected);
+
+    await store.prepareMarkdown();
+    expect(filterOf("/api/reports/export")).toEqual(expected);
+    exportStatus = "skipped";
+    await store.exportReport("json");
+    expect(filterOf("/api/reports/export")).toEqual(expected);
+  });
+
+  it("is the applied one while the search box is still ahead of the list", async () => {
+    const store = await loaded();
+    store.reportEvidenceQuery = "build";
+    store.loadReportEvidence();
+    store.reportEvidenceQuery = "builder";
+
+    await store.prepareMarkdown();
+    expect(filterOf("/api/reports/export")).toEqual({ kind: null, query: "build" });
+    exportStatus = "skipped";
+    await store.exportReport("markdown");
+    expect(filterOf("/api/reports/export")).toEqual({ kind: null, query: "build" });
+  });
+
+  it("is gone at once when cleared, without the search box's delay", async () => {
+    const store = await loaded();
+    store.reportEvidenceKind = "event";
+    store.reportEvidenceQuery = "build";
+    store.loadReportEvidence();
+    store.reportEvidencePage = 3;
+
+    store.clearEvidenceFilter("query");
+    await store.prepareMarkdown();
+    expect(filterOf("/api/reports/export")).toEqual({ kind: "event", query: null });
+    expect(store.reportEvidencePage).toBe(1);
+
+    store.clearEvidenceFilter();
+    await store.prepareMarkdown();
+    expect(filterOf("/api/reports/export")).toEqual({ kind: null, query: null });
+    expect(store.evidenceFilterChips).toEqual([]);
+    expect(store.evidenceExportNote).toBe("");
+  });
+
+  it("is applied from a search that settles while another period is loading", async () => {
+    const store = useReportsStore();
+    store.reportEvidenceQuery = "build";
+    store.loadReportEvidence();
+    expect(store.appliedEvidenceFilter.evidenceQuery).toBe("build");
+    store.loadReport();
+    await vi.waitFor(() => expect(filterOf("/api/reports").query).toBe("build"));
+  });
+
+  it("is named with the listed count only once the list for it has arrived", async () => {
+    const store = await loaded();
+    store.reportEvidenceQuery = "old";
+    store.loadReportEvidence();
+    await vi.waitFor(() =>
+      expect(store.evidenceExportNote).toBe(
+        t("reports.evidenceExportCounted", { count: 1, filters: t("reports.evidenceQueryChip", { value: "old" }) }),
+      ),
+    );
+
+    // Until the list for the new filter arrives, no count is its.
+    const filters = t("reports.evidenceQueryChip", { value: "build" });
+    store.reportEvidenceQuery = "build";
+    store.loadReportEvidence();
+    expect(store.evidenceExportNote).toBe(t("reports.evidenceExportFiltered", { filters }));
+    await vi.waitFor(() =>
+      expect(store.evidenceExportNote).toBe(t("reports.evidenceExportCounted", { count: 1, filters })),
+    );
+  });
+
+  it("never lists another filter's rows, nor the unfiltered ones, while waiting or after a failure", async () => {
+    let answer!: (value: unknown) => void;
+    harness.setResponder((request) => {
+      const query = request.url.searchParams.get("evidenceQuery");
+      if (request.url.pathname !== "/api/reports" || request.method !== "GET") return reportResponder(request);
+      if (query === "beta") return new Promise((resolve) => (answer = resolve));
+      const page = Number(request.url.searchParams.get("evidencePage") ?? 1);
+      return {
+        ...report,
+        evidence: [{ kind: "event", reference: `${query ?? "all"}-${page}` }],
+        evidencePageInfo: { ...report.evidencePageInfo, page },
+      };
+    });
+    const store = await loaded();
+    const listed = () => store.report?.evidence.map((item) => item.reference);
+    store.reportEvidenceQuery = "alpha";
+    store.loadReportEvidence();
+    await vi.waitFor(() => expect(listed()).toEqual(["alpha-1"]));
+
+    // Another page of the same filter keeps the list on screen.
+    store.reportEvidencePage = 2;
+    expect(listed()).toEqual(["alpha-1"]);
+    await vi.waitFor(() => expect(listed()).toEqual(["alpha-2"]));
+
+    store.reportEvidenceQuery = "beta";
+    store.loadReportEvidence();
+    expect(listed()).toEqual([]);
+    expect(store.reportEvidenceUnavailable).toBe(true);
+    await vi.waitFor(() => expect(store.reportEvidenceLoading).toBe(true));
+
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    answer(new Response('{"error":"x"}', { status: 500, headers: { "Content-Type": "application/json" } }));
+    await vi.waitFor(() => expect(store.reportError).not.toBe(""));
+    expect(store.reportEvidenceLoading).toBe(false);
+    expect(listed()).toEqual([]);
+    expect(store.reportEvidenceUnavailable).toBe(true);
+  });
+});

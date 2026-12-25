@@ -28,6 +28,7 @@ function createReportsViewModel() {
     reportError,
     reportExportLoading,
     reportEvidenceLoading,
+    reportEvidenceUnavailable,
     reportEvidencePage,
     reportEvidencePageSize,
     reportEvidenceKind,
@@ -38,9 +39,12 @@ function createReportsViewModel() {
     reportSessionPageInfo,
     reportSessionLoading,
     reportComparisons,
+    appliedEvidenceFilter,
+    evidenceFilterChips,
+    evidenceExportNote,
   } = storeToRefs(reportsStore);
 
-  const { loadReport, loadReportEvidence, exportReport } = reportsStore;
+  const { loadReport, loadReportEvidence, clearEvidenceFilter, exportReport } = reportsStore;
 
   const sessionsStore = useSessionsStore();
   const { openSessionDetail } = sessionsStore;
@@ -138,7 +142,7 @@ function createReportsViewModel() {
       trend: undefined,
       risks: current.risks.length + current.decisions.length,
       raw: reportSessionPageInfo.value.total,
-      evidence: current.evidencePageInfo.total,
+      evidence: reportEvidenceUnavailable.value ? undefined : current.evidencePageInfo.total,
     };
     return counts[id];
   }
@@ -246,6 +250,7 @@ function createReportsViewModel() {
     tabs,
     reportEvidenceQuery,
     reportEvidenceLoading,
+    reportEvidenceUnavailable,
     reportEvidencePageSize,
     reportEvidenceKind,
     reportSessionLoading,
@@ -258,6 +263,10 @@ function createReportsViewModel() {
     openReportEvidence,
     changeRawPage,
     changeEvidencePage,
+    appliedEvidenceFilter,
+    evidenceFilterChips,
+    evidenceExportNote,
+    clearEvidenceFilter,
   };
 }
 

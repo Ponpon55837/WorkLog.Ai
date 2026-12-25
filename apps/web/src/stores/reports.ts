@@ -20,7 +20,7 @@ import { confirmAction } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage, toDateInputValue } from "../utils/format";
-import { pageSizeToQuery, type ListPageSize } from "../utils/labels";
+import { evidenceKindLabels, pageSizeToQuery, type ListPageSize } from "../utils/labels";
 import { emptyPageInfo } from "./sessions";
 import { queryKeys } from "./query-keys";
 import { locale, t } from "../i18n";
@@ -64,6 +64,21 @@ export const useReportsStore = defineStore("reports", () => {
   const reportSynthesisActionError = ref("");
   const selectedSummaryId = ref("");
 
+  /** The one reading of the evidence filter: the list, the preview and both downloads send exactly this. */
+  const appliedEvidenceFilter = computed(() => ({
+    evidenceKind: reportEvidenceKind.value || undefined,
+    evidenceQuery: appliedReportEvidenceQuery.value || undefined,
+  }));
+  const evidenceFilterChips = computed(() => {
+    const { evidenceKind, evidenceQuery } = appliedEvidenceFilter.value;
+    return [
+      ...(evidenceQuery ? [{ key: "query", label: t("reports.evidenceQueryChip", { value: evidenceQuery }) }] : []),
+      ...(evidenceKind
+        ? [{ key: "kind", label: t("reports.evidenceKindChip", { value: evidenceKindLabels[evidenceKind] }) }]
+        : []),
+    ];
+  });
+
   function reportScope(): { period: ReportPeriod; date?: string; from?: string; to?: string; projectId?: string } {
     const projectId = reportProjectId.value || undefined;
     if (reportPeriod.value === "custom") {
@@ -94,8 +109,7 @@ export const useReportsStore = defineStore("reports", () => {
       ...reportScope(),
       evidencePage: reportEvidencePage.value,
       evidencePageSize: reportEvidencePageSize.value,
-      evidenceKind: reportEvidenceKind.value || undefined,
-      evidenceQuery: appliedReportEvidenceQuery.value.trim() || undefined,
+      ...appliedEvidenceFilter.value,
     };
   }
 
@@ -129,6 +143,18 @@ export const useReportsStore = defineStore("reports", () => {
     return sameReportScope(previousScope as Record<string, unknown>, reportScope()) ? previousData : undefined;
   }
 
+  /** A list stays only while another page of it loads: rows of another filter would sit under this filter's name. */
+  function sameEvidenceList(
+    previousData: ReportQueryResult | undefined,
+    previousEntry: { key: readonly unknown[] } | undefined,
+  ): ReportQueryResult | undefined {
+    const previous = previousEntry?.key.at(-1) as Record<string, unknown> | undefined;
+    const { evidenceKind, evidenceQuery } = appliedEvidenceFilter.value;
+    return previous?.evidenceKind === evidenceKind && previous?.evidenceQuery === evidenceQuery
+      ? samePeriodReport(previousData, previousEntry)
+      : undefined;
+  }
+
   const reportQuery = useQuery<ReportQueryResult>({
     key: () => [...queryKeys.reports.report, reportRequest()],
     enabled: reportsActive,
@@ -143,7 +169,7 @@ export const useReportsStore = defineStore("reports", () => {
   const evidenceQuery = useQuery<ReportQueryResult>({
     key: () => [...queryKeys.reports.evidence, evidenceScope()],
     enabled: computed(() => reportsActive.value && reportEvidenceActive.value && Boolean(baseReport.value)),
-    placeholderData: samePeriodReport,
+    placeholderData: sameEvidenceList,
     query: ({ signal }) => useApi().client.getReport(evidenceScope(), signal),
   });
   const reportSessionsQuery = useQuery<SessionListResult>({
@@ -216,6 +242,10 @@ export const useReportsStore = defineStore("reports", () => {
     },
   });
 
+  /** A filter is applied and no list for it is here: the report's own list is unfiltered, so it cannot stand in. */
+  const reportEvidenceUnavailable = computed(
+    () => evidenceFilterChips.value.length > 0 && evidenceQuery.data.value?.outcome !== "report",
+  );
   const report = computed<WorkReport | null>(() => {
     const result = baseReport.value;
     if (!result) return null;
@@ -227,7 +257,19 @@ export const useReportsStore = defineStore("reports", () => {
         evidencePageInfo: evidenceResult.evidencePageInfo,
       };
     }
-    return result;
+    return reportEvidenceUnavailable.value ? { ...result, evidence: [], evidencePageInfo: emptyPageInfo } : result;
+  });
+  /**
+   * What an export says before it is sent; empty without a filter. The count is only of the filtered list: a filtered
+   * list is no subset of the unfiltered one (a Session's matching events can outnumber its one preview).
+   */
+  const evidenceExportNote = computed(() => {
+    if (!evidenceFilterChips.value.length) return "";
+    const filters = evidenceFilterChips.value.map((chip) => chip.label).join(t("reports.evidenceFilterSeparator"));
+    const result = evidenceQuery.data.value;
+    return result?.outcome === "report" && !evidenceQuery.isPlaceholderData.value
+      ? t("reports.evidenceExportCounted", { count: result.evidencePageInfo.total, filters })
+      : t("reports.evidenceExportFiltered", { filters });
   });
   const reportLoading = computed(() => reportQuery.isLoading.value);
   const reportError = computed(() => {
@@ -379,10 +421,21 @@ export const useReportsStore = defineStore("reports", () => {
   }
 
   function loadReportEvidence(): void {
-    if (!report.value) return;
+    // Applied even while another period loads, or the search box and the applied filter stay apart.
     reportEvidenceActive.value = true;
     appliedReportEvidenceQuery.value = reportEvidenceQuery.value.trim();
+    if (!report.value) return;
     reportActionError.value = "";
+  }
+
+  /** Takes effect at once, without the search box's delay: an export started next must not carry the old filter. */
+  function clearEvidenceFilter(key?: string): void {
+    if (key !== "kind") {
+      reportEvidenceQuery.value = "";
+      appliedReportEvidenceQuery.value = "";
+    }
+    if (key !== "query") reportEvidenceKind.value = "";
+    reportEvidencePage.value = 1;
   }
 
   async function loadReportSynthesis(): Promise<void> {
@@ -521,8 +574,7 @@ export const useReportsStore = defineStore("reports", () => {
       {
         ...reportRequest(),
         format: "markdown",
-        evidenceKind: reportEvidenceKind.value || undefined,
-        evidenceQuery: reportEvidenceQuery.value.trim() || undefined,
+        ...appliedEvidenceFilter.value,
       },
       signal,
     );
@@ -541,8 +593,7 @@ export const useReportsStore = defineStore("reports", () => {
       const result = await useApi().client.exportReport({
         ...reportRequest(),
         format,
-        evidenceKind: reportEvidenceKind.value || undefined,
-        evidenceQuery: reportEvidenceQuery.value.trim() || undefined,
+        ...appliedEvidenceFilter.value,
       });
       if (result.outcome !== "report_export") {
         showToast(result.reason);
@@ -576,10 +627,14 @@ export const useReportsStore = defineStore("reports", () => {
     reportError,
     reportExportLoading,
     reportEvidenceLoading,
+    reportEvidenceUnavailable,
     reportEvidencePage,
     reportEvidencePageSize,
     reportEvidenceKind,
     reportEvidenceQuery,
+    appliedEvidenceFilter,
+    evidenceFilterChips,
+    evidenceExportNote,
     reportSessionItems,
     reportSessionPage,
     reportSessionPageSize,
@@ -603,6 +658,7 @@ export const useReportsStore = defineStore("reports", () => {
     setReportsActive,
     loadReport,
     loadReportEvidence,
+    clearEvidenceFilter,
     loadReportSynthesis,
     refreshReportSynthesis,
     selectReportSynthesisVersion,
