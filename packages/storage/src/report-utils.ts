@@ -6,7 +6,6 @@ import type {
   ReportTimeSlot,
   ReportTrendGranularity,
   ReportTrendPoint,
-  VerificationSummary,
   WorkEventType,
   WorkReportPeriod,
 } from "@work-intelligence/core";
@@ -24,13 +23,6 @@ export interface ReportEventRow {
   summary: string;
   occurred_at: string;
 }
-
-const VERIFICATION_LABELS: Record<VerificationSummary["status"], string> = {
-  passed: "Passed",
-  failed: "Failed",
-  in_progress: "進行中",
-  not_run: "未執行",
-};
 
 /** A calendar date read by core's date rules (F4), as midnight UTC; years 0000 to 9999 are taken as written. */
 function parseUtcCalendarDate(value: string): Date {
@@ -153,8 +145,4 @@ export function compareReportMetric(current: number, previous: number): ReportMe
     delta,
     direction: delta === 0 ? "flat" : delta > 0 ? "up" : "down",
   };
-}
-
-export function verificationStatusLabel(status: VerificationSummary["status"]): string {
-  return VERIFICATION_LABELS[status];
 }

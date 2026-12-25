@@ -40,11 +40,6 @@ function currentProjectId(projects: readonly ProjectRecord[]): string | undefine
   return current?.id;
 }
 
-function localeOf(context: RouteContext): "en" | "zh-TW" {
-  const header = context.request.headers["accept-language"];
-  return typeof header === "string" && /^\s*zh/i.test(header) ? "zh-TW" : "en";
-}
-
 /** The messages are fixed, so no path or log text can leak. */
 function sendUsageError(response: ServerResponse, error: unknown): void {
   if (response.headersSent || response.destroyed) return;
@@ -136,7 +131,7 @@ async function scanUsage(context: RouteContext): Promise<void> {
         projectNamesById: Object.fromEntries(tracked.map((project) => [project.id, project.name])),
         range: { since: since ?? null, until: until ?? null },
         durationMs: Date.now() - now,
-        locale: localeOf(context),
+        locale: context.language === "zh-TW" ? "zh-TW" : "en",
       }),
     );
   } catch (error) {
