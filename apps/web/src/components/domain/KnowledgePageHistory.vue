@@ -88,6 +88,7 @@ defineExpose({ reveal });
 
 .page-history :deep(summary) {
   padding-inline: 0;
+  border-bottom: 0;
   background: none;
 }
 

@@ -9,10 +9,12 @@ import { knowledgeKindVisual } from "../../utils/status";
 import UiButton from "../ui/UiButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import AgentReviewVerdict from "./AgentReviewVerdict.vue";
+import RecordFacts from "./RecordFacts.vue";
 import StatusLabel from "./StatusLabel.vue";
+import type { RecordFact } from "../../utils/record-facts";
 import { t } from "../../i18n";
 
-defineProps<{ candidate: KnowledgeCandidate; reviewed?: boolean }>();
+defineProps<{ candidate: KnowledgeCandidate; facts: readonly RecordFact[]; reviewed?: boolean }>();
 const emit = defineEmits<{ source: [sessionId: string] }>();
 
 function overlapLabel(overlap: KnowledgeCandidateOverlap): string {
@@ -31,6 +33,7 @@ function overlapLabel(overlap: KnowledgeCandidateOverlap): string {
     <p class="pending-candidate__rationale">
       {{ t("knowledge.rationale", { rationale: candidate.rationale }) }}
     </p>
+    <RecordFacts :facts="facts" placement="under" />
     <AgentReviewVerdict
       v-if="reviewed"
       :verdict="candidate.status === 'accepted' ? 'accepted' : 'rejected'"
