@@ -317,7 +317,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 - 匯入檔的解析、驗證、備份、計畫與寫入都在背景 worker 執行，主執行緒只負責接收 request body、回應與 SSE，所以匯入期間 `/api/health` 與其他請求不會被卡住；資料版本改變照常觸發 `changed` 事件，搜尋索引由背景追平。每條路徑（REST、worker、CLI、直接呼叫 store）都只驗證一次完整檔案。單一專案匯出會一併帶入引用該專案 Session 的跨專案報告請求、摘要與 metadata 回補請求。新專案以 `paused` 狀態加入，既有專案狀態不變；匯入會留下摘要稽核紀錄，變更佇列讓搜尋索引在背景追平。服務不必停止。
 - 可攜式 JSON 未加密，請妥善保管。整份 SQLite 快照與可攜式匯出都要求 `Content-Type: application/json`，跨站表單無法觸發；下載回應只含檔名，不會出現暫存檔路徑。
 - in-memory 資料庫回傳 409 `backup_unavailable`。
-- 還原不提供 REST：要取代資料庫時不能有其他連線開著它，請用 `pnpm db:restore`（見 README「備份與換電腦」）。
+- 還原不提供 REST：要取代資料庫時不能有其他連線開著它，請用 `pnpm db:restore`（見 README「備份與換電腦」）。桌面 App 在還原前的比較（#568）同樣沒有 REST 端點，`db:restore` 也不做比較。
 
 ## 系統狀態
 

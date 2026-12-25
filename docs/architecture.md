@@ -316,6 +316,19 @@ migrate(x) 放到 d ∧ U(x)  ⟹  P(d)，P 在動手當下計算
 
 驗收腳本與重現在 `docs/experiments/restore-location/`。
 
+還原前的比較（#568）：桌面 App 在確認之前由預覽子程序唯讀比較備份與目前的資料庫，服務照常讀寫（`backup-compare.ts`、`restore-keys.ts`）。
+
+```
+σ(s) = (驗證狀態, 是否作廢)；C、B = 目前與備份的 Session id
+只在目前 = |C \ B|；只在備份 = |B \ C|；狀態改變 = |{ id ∈ C ∩ B : σ_C ≠ σ_B }|
+可比較 ⟺ 兩邊都讀得出 ∧ schema 都是目前版本 ∧ 血統相同且非空
+key(備份) = SHA-256(檔案內容 ‖ 非空的 -wal)；key(目前) = absent | unreadable | database_id:data_revision
+換檔 ⟹ key(複製後的備份) = key(比較前) ∧ 持有 X 時的 key(目前) = 比較快照的 key
+```
+
+- 〔式〕兩個 key 只留在 main 與子程序之間，不送到畫面、不寫進記錄檔。任何一個不符，`restoreDatabase` 丟 `RESTORE_PREVIEW_CHANGED`，資料庫、旁邊的檔名、安全備份與暫存資料夾都和還原前一樣。
+- 〔限制〕比較沒有完成時沒有 key，還原不綁定比較結果。`data_revision` 看不到產品之外的寫法（同一個檔的複本、兩次之間換走又換回）；不用名稱鎖的程式可以在核對與搬動之間寫入。正文與其他欄位不在比較範圍。
+
 名稱鎖（#659 M-r2，p1x6 改為單一裁決）：同一個資料庫名稱下，任何時刻至多一個產品行程改動主檔或側檔，而且產品連線「使用中」只由這把鎖判定。每個資料庫名稱旁有一個鎖檔 `lock(p) = T(p) + ".name-lock"`（T 見上一段的符號連結說明），由 SQLite 以 `mode=rwc` 建立、`journal_mode = MEMORY`，所以旁邊不會出現 `-journal`。鎖檔永遠留在資料庫旁，0 位元組；它存在不代表有人持鎖（鎖由作業系統的檔案鎖表示，行程結束時作業系統收回）。產品碼不以 `fs` 開啟、建立、刪除或取代它，清理、還原與匯出也不動它（`sqlite-connection-boundary.test.ts` 靜態檢查只有 `database-path.ts` 與 `database-open.ts` 提到它）。規則分層：
 
 - 〔式：R1〕對每個名稱 n：`X(n) ⇒ S_count(n) = 0`。
