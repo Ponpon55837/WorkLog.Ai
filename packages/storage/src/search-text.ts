@@ -131,11 +131,21 @@ export interface MarkdownSection {
   content: string;
 }
 
+/**
+ * The Markdown code fence open after `line`, "" outside one. A fence closes only with its own character at least as
+ * many times, so a longer fence can show a shorter one.
+ */
+export function fenceAfter(open: string, line: string): string {
+  const fence = /^\s*(`{3,}|~{3,})/.exec(line)?.[1] ?? "";
+  if (!open) return fence;
+  return fence.startsWith(open) ? "" : open;
+}
+
 export function splitMarkdownSections(markdown: string): MarkdownSection[] {
   const sections: MarkdownSection[] = [];
   let heading = "";
   let lines: string[] = [];
-  let inFence = false;
+  let fence = "";
   const flush = () => {
     const content = lines.join("\n").trim();
     if (content.length > 0) {
@@ -143,10 +153,10 @@ export function splitMarkdownSections(markdown: string): MarkdownSection[] {
     }
   };
   for (const line of markdown.split(/\r?\n/)) {
-    if (/^\s{0,3}(```|~~~)/.test(line)) {
-      inFence = !inFence;
+    if (/^\s{0,3}[`~]/.test(line)) {
+      fence = fenceAfter(fence, line);
     }
-    const headingMatch = inFence ? null : /^\s{0,3}#{1,3}\s+(.+?)\s*#*\s*$/.exec(line);
+    const headingMatch = fence ? null : /^\s{0,3}#{1,3}\s+(.+?)\s*#*\s*$/.exec(line);
     if (headingMatch) {
       flush();
       heading = headingMatch[1] ?? "";

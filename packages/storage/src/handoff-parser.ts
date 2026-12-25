@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import type { HandoffImportDecision, HandoffImportReason, VerificationSummary } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
-import { afterPrefix } from "./search-text.js";
+import { afterPrefix, fenceAfter } from "./search-text.js";
 
 export type HandoffClassification = {
   decision: HandoffImportDecision;
@@ -441,24 +441,11 @@ function createFileTokenReader(text: string): (start: number, end: number) => st
 export function stripFencedCodeBlocks(content: string): string {
   const lines = content.slice(0, MAX_HANDOFF_CONTENT_LENGTH).split(/\r?\n/);
   const visibleLines: string[] = [];
-  let activeFence: "```" | "~~~" | undefined;
+  let fence = "";
   for (const line of lines) {
-    const trimmed = line.trimStart();
-    if (activeFence) {
-      if (trimmed.startsWith(activeFence)) {
-        activeFence = undefined;
-      }
-      continue;
-    }
-    if (trimmed.startsWith("```")) {
-      activeFence = "```";
-      continue;
-    }
-    if (trimmed.startsWith("~~~")) {
-      activeFence = "~~~";
-      continue;
-    }
-    visibleLines.push(line);
+    const next = fenceAfter(fence, line);
+    if (!fence && !next) visibleLines.push(line);
+    fence = next;
   }
   return visibleLines.join("\n");
 }
