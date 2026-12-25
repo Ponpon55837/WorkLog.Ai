@@ -77,7 +77,7 @@ import {
 } from "./project-data-stored-lists.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { NEXT_RECEIPT_REVISION_SQL, receiptRevisionAssignment } from "./session-receipt.js";
-import { deleteLocalFacts, LOCAL_FACT_KEYS } from "./server-facts.js";
+import { deleteLocalFacts, LOCAL_FACT_KEYS, EVIDENCE_SUMMARY_FIELD } from "./server-facts.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import { isLiveFeedback, isLiveLink } from "./query/validity.js";
 import { clearFileForeignSessionCitations, KNOWLEDGE_CITATION_RULE_COLUMNS } from "./knowledge-own-session.js";
@@ -313,6 +313,7 @@ const MISSING_SUMMARY_REASON = "報告呈現的原始版本不在匯入檔中。
 const DELETED_PAGE_REASON = "知識頁已在本機刪除，匯入不會把它加回。";
 const DELETED_SESSION_REASON = "Session 已在本機永久刪除，匯入不會把它加回。";
 const UNPROVABLE_VOID_ORDER_REASON = "無法判斷作廢與還原的先後，保留本機狀態。";
+const CORRECTION_NOT_TAKEN_NOTE = "歷程說已更正，這台的證據仍是作廢。";
 const UNIQUE_TAKEN_REASON = "唯一識別值已被另一筆資料使用。";
 const DUPLICATE_IN_FILE_REASON = "匯入檔內有重複的唯一識別值。";
 /** What the two copies of a verdict share when they are one verdict: its state, time, reviewer and Knowledge. */
@@ -2273,6 +2274,50 @@ function keepLocalVerdict(db: DatabaseSync, current: ProjectDataRow, row: Projec
   for (const column of DECISION_REVIEW_COLUMNS) row[column] = current[column] ?? null;
 }
 
+const correctionKey = (evidenceId: unknown, summary: unknown): string => JSON.stringify([evidenceId, summary ?? null]);
+
+/** What the file's notes say each evidence was corrected to. A file carries no origin, so the field tells a note. */
+function correctionsInFile(events: readonly ProjectDataRow[]): Set<string> {
+  const corrections = new Set<string>();
+  for (const event of events) {
+    const text = String(hydrateRow(event).details_json ?? "");
+    if (!text.includes(EVIDENCE_SUMMARY_FIELD)) continue;
+    try {
+      const details = JSON.parse(text) as { field?: unknown; evidenceId?: unknown; next?: unknown } | null;
+      if (details?.field === EVIDENCE_SUMMARY_FIELD) corrections.add(correctionKey(details.evidenceId, details.next));
+    } catch {
+      // Unreadable details name no correction.
+    }
+  }
+  return corrections;
+}
+
+/**
+ * The conflict of evidence this computer still holds voided says so when the file holds it in effect, with another
+ * summary that one of the file's notes says it was corrected to.
+ */
+function namingCorrectionNotTaken(
+  table: ProjectDataTable,
+  current: ProjectDataRow,
+  row: ProjectDataRow,
+  addPlan: AddPlan,
+  corrections: () => ReadonlySet<string>,
+): AddPlan {
+  if (table !== "evidence" || !current.voided_at || row.voided_at) return addPlan;
+  const { summary } = hydrateRow(row);
+  if ((current.summary ?? null) === (summary ?? null) || !corrections().has(correctionKey(row.id, summary))) {
+    return addPlan;
+  }
+  return (planned, plannedRow, disposition, reason, category) =>
+    addPlan(
+      planned,
+      plannedRow,
+      disposition,
+      disposition === "conflict" ? `${reason}${CORRECTION_NOT_TAKEN_NOTE}` : reason,
+      category,
+    );
+}
+
 function planExistingRow(
   db: DatabaseSync,
   table: ProjectDataTable,
@@ -2286,7 +2331,9 @@ function planExistingRow(
   importedPageVersions: ReadonlyMap<string, readonly ProjectDataRow[]> = new Map(),
   pages?: PagePlan,
   citations: readonly string[] = [],
+  corrections: () => ReadonlySet<string> = () => new Set(),
 ): void {
+  addPlan = namingCorrectionNotTaken(table, current, row, addPlan, corrections);
   // Before the identical-row skip: a page both machines store alike can still have progress to take from the file.
   if (table === "knowledge_pages") {
     const versions = importedPageVersions.get(String(row.id)) ?? [];
@@ -2513,6 +2560,9 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
     }
   }
   const importedVoidEvents = latestEvidenceVoidEvents(input.bundle.tables.void_audit);
+  // Read only when a conflict asks, and once: the details of a streamed file are read back from its spill.
+  let fileCorrections: Set<string> | undefined;
+  const importedCorrections = () => (fileCorrections ??= correctionsInFile(input.bundle.tables.work_events));
   for (const table of ["evidence", "session_diagrams"] as const) {
     for (const row of selectedBundle.tables[table]) fillStateChangedAt(table, row, importedVoidEvents);
   }
@@ -3080,6 +3130,7 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
           importedPageVersions,
           pages,
           columns,
+          importedCorrections,
         );
         continue;
       }

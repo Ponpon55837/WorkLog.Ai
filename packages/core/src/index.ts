@@ -732,6 +732,8 @@ export interface AttachDiagramInput extends DiagramContentInput {
 
 export type AttachDiagramResult =
   | { outcome: "diagram_attached"; duplicate: boolean; diagram: SessionDiagramRecord; redactions?: RedactionSummary }
+  /** The key names this very diagram, voided: it stays voided and nothing is written. */
+  | { outcome: "diagram_voided"; diagram: SessionDiagramRecord; reason: string }
   | { outcome: "not_found"; sessionId: string }
   /** The Session is voided (`cause: session_voided`): it takes nothing until it is restored. */
   | (Refused & { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string })
