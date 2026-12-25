@@ -40,7 +40,6 @@ const emit = defineEmits<{ "open-session": [sessionId: string]; "all-sessions": 
 .hotspot-recent {
   margin-top: var(--space-6);
   max-width: 640px;
-  margin-inline: auto;
   display: grid;
   justify-items: start;
   gap: var(--space-2);

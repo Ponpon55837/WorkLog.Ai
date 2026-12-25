@@ -1,21 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { storeToRefs } from "pinia";
-import {
-  PhCheck,
-  PhCornersOut,
-  PhLightbulb,
-  PhMagnifyingGlassMinus,
-  PhMagnifyingGlassPlus,
-  PhWarning,
-  PhX,
-} from "@phosphor-icons/vue";
-import type { TimelineKnowledgeEventKind, TimelineSession } from "@work-intelligence/core";
+import { PhCornersOut, PhMagnifyingGlassMinus, PhMagnifyingGlassPlus } from "@phosphor-icons/vue";
+import type { TimelineSession } from "@work-intelligence/core";
 import { useTimelineStore } from "../../stores/timeline";
 import { formatDate, formatTimeOfDay, localDate, weekdayLabel } from "../../utils/format";
 import { shownVerificationStatus, verificationStatus } from "../../utils/status";
 import { timelineDayStacks, type TimelineDayStack } from "../../utils/timeline-days";
-import { knowledgeEventLabels, type TimelineDayGroup, type TimelineView } from "../../utils/timeline-entries";
+import {
+  knowledgeEventIcons,
+  knowledgeEventLabels,
+  type TimelineDayGroup,
+  type TimelineView,
+} from "../../utils/timeline-entries";
 import UiButton from "../ui/UiButton.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import StatusLabel from "./StatusLabel.vue";
@@ -40,12 +37,6 @@ const LABEL_WIDTH = 72;
 /** Room at both ends, where the outermost date labels run past their day. */
 const EDGE = 24;
 const LABEL_STEPS = [1, 2, 5, 7, 14, 30, 61, 91];
-const eventIcons: Record<TimelineKnowledgeEventKind, typeof PhCheck> = {
-  created: PhLightbulb,
-  confirmed: PhCheck,
-  superseded: PhWarning,
-  contradicted: PhX,
-};
 const stackKeys = ["passed", "partial", "failed", "unverified"] as const;
 const stackLabels: Record<(typeof stackKeys)[number], string> = {
   passed: t("graph.verificationPassed"),
@@ -219,7 +210,7 @@ onBeforeUnmount(() => {
             }}</span>
             <span v-if="marked" class="timeline__events">
               <component
-                :is="eventIcons[kind]"
+                :is="knowledgeEventIcons[kind]"
                 v-for="kind in day.eventKinds"
                 :key="kind"
                 :class="`timeline__event timeline__event--${kind}`"
@@ -234,7 +225,7 @@ onBeforeUnmount(() => {
         <span v-for="key in stackKeys" :key="key"
           ><i :class="`timeline__swatch timeline__segment--${key}`" />{{ stackLabels[key] }}</span
         >
-        <span v-for="(icon, kind) in eventIcons" :key="kind"
+        <span v-for="(icon, kind) in knowledgeEventIcons" :key="kind"
           ><component :is="icon" :size="16" aria-hidden="true" />{{ knowledgeEventLabels[kind] }}</span
         >
       </p>

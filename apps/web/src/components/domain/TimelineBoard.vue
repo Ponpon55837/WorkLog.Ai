@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { PhBookOpen, PhCalendarBlank } from "@phosphor-icons/vue";
+import { PhCalendarBlank } from "@phosphor-icons/vue";
 import type { TimelineSession } from "@work-intelligence/core";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useReaderBoard } from "../../composables/useReaderBoard";
@@ -13,6 +13,7 @@ import { formatClock, formatDate, localDate } from "../../utils/format";
 import type { GraphTab } from "../../utils/graph-tabs";
 import { shownVerificationStatus } from "../../utils/status";
 import {
+  knowledgeEventIcons,
   knowledgeEventLabels,
   timelineDayGroups,
   type TimelineEntry,
@@ -204,7 +205,7 @@ onBeforeUnmount(() => timelineStore.setActive(false));
               role="img"
               :aria-label="shownStatus(entry.session).label"
             />
-            <PhBookOpen v-else :size="18" aria-hidden="true" />
+            <component :is="knowledgeEventIcons[entry.event!.kind]" v-else :size="18" aria-hidden="true" />
           </template>
           <template #title>{{ entry.session?.title ?? entry.event!.title }}</template>
           <template #meta>
@@ -274,10 +275,9 @@ onBeforeUnmount(() => timelineStore.setActive(false));
   flex: 1;
 }
 
-/* The reading column of the agreed screen: centred, and no wider than its measure. */
+/* The reading column starts at the reader's left edge and is no wider than the agreed measure. */
 .timeline-board__doc {
   max-width: 640px;
-  margin: 0 auto;
 }
 
 .timeline-board__unread {
