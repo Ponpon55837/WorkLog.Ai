@@ -29,6 +29,8 @@ const props = withDefaults(
     fitViewportToPanel?: boolean;
     fillAvailableSpace?: boolean;
     growToViewport?: boolean;
+    /** When it changes the list starts over at the top; while it holds, changed items keep the scroll position. */
+    resetKey?: string;
   }>(),
   {
     enabled: false,
@@ -408,8 +410,14 @@ function resetLayout(): void {
 }
 
 watch(
+  () => props.resetKey,
+  () => resetLayout(),
+);
+watch(
   () => props.items,
   (items, previous) => {
+    // With a reset key the caller says when this is another list; anything else keeps the scroll position.
+    if (props.resetKey !== undefined) return;
     const key = props.itemKey;
     if (key && items.length === previous.length && items.every((item, index) => key(item) === key(previous[index]!)))
       return;

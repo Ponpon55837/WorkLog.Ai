@@ -58,8 +58,10 @@ test.beforeAll(async ({ request }) => {
 });
 
 async function expectDays(page: Page, from: string, to: string, textOf: (day: string) => string): Promise<void> {
+  // A work history title is counted among the rows: the reader beside the list repeats it.
+  const listed = textOf === titleOf ? page.getByTestId("session-row") : page;
   for (const day of days) {
-    await expect(page.getByText(textOf(day))).toHaveCount(day >= from && day <= to ? 1 : 0);
+    await expect(listed.getByText(textOf(day))).toHaveCount(day >= from && day <= to ? 1 : 0);
   }
 }
 
@@ -87,6 +89,8 @@ for (const view of views) {
     // The trigger reads as the applied preset once a range is chosen, so it is found by place, not by name.
     const trigger = page.locator(".ui-date-range__trigger");
     const panel = page.getByRole("dialog");
+    // The work history keeps its date filter behind "more filters".
+    if (view.name === "work history") await page.getByRole("button", { name: tt("sessions.moreFilters") }).click();
     await expect(trigger).toHaveText(view.trigger);
     await trigger.click();
     await page.keyboard.press("Escape");
@@ -107,6 +111,7 @@ test("a menu left open across midnight applies the new day", async ({ page }) =>
   await page.setViewportSize({ width: 375, height: 800 });
   await page.clock.install({ time: eve });
   await page.goto(`/sessions?project=${projectId}`);
+  await page.getByRole("button", { name: tt("sessions.moreFilters") }).click();
   await page.locator(".ui-date-range__trigger").click();
   await page.clock.setFixedTime(morning);
   await page

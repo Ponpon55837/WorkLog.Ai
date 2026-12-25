@@ -45,7 +45,13 @@ export function removeKeyLayer(layer: KeyLayer | null): void {
 export function useFocusTrap(
   container: Ref<HTMLElement | null>,
   active: Ref<boolean>,
-  options: { onEscape: () => void; lockScroll?: MaybeRefOrGetter<boolean>; trapTab?: MaybeRefOrGetter<boolean> },
+  options: {
+    onEscape: () => void;
+    lockScroll?: MaybeRefOrGetter<boolean>;
+    trapTab?: MaybeRefOrGetter<boolean>;
+    /** False when the layer opens without being asked for: focus stays where it is, and closing gives none back. */
+    takeFocus?: MaybeRefOrGetter<boolean>;
+  },
 ): void {
   let previousFocus: HTMLElement | null = null;
   let locked = false;
@@ -107,7 +113,8 @@ export function useFocusTrap(
   }
 
   async function activate(): Promise<void> {
-    previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const takesFocus = toValue(options.takeFocus) !== false;
+    previousFocus = takesFocus && document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setLocked(true);
     await nextTick();
     const element = container.value;
@@ -116,6 +123,7 @@ export function useFocusTrap(
     removeKeyLayer(trap);
     trap = { element, onKeydown: handleKeydown, outside: trapsTab() };
     pushKeyLayer(trap);
+    if (!takesFocus) return;
     // Not the native attribute: a browser may act on that one frames later and take focus back (WebKit does).
     const autofocus = element.querySelector<HTMLElement>("[data-autofocus]");
     (autofocus ?? focusables()[0] ?? element).focus();

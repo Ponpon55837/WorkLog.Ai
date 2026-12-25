@@ -13,8 +13,10 @@ const props = withDefaults(
     storageKey?: string;
     /** The row holding a list; the panel becomes its last column. Without one it opens over the page. */
     dock?: HTMLElement | null;
+    /** False for a record shown beside a list before anyone chose it. */
+    takeFocus?: boolean;
   }>(),
-  { modal: true, width: 640, minWidth: 360, dock: null },
+  { modal: true, width: 640, minWidth: 360, dock: null, takeFocus: true },
 );
 
 const emit = defineEmits<{ close: []; resize: [width: number] }>();
@@ -38,6 +40,7 @@ useFocusTrap(panel, toRef(props, "open"), {
   onEscape: () => emit("close"),
   lockScroll: coversPage,
   trapTab: coversPage,
+  takeFocus: () => props.takeFocus,
 });
 
 const panelStyle = computed(() => ({

@@ -14,7 +14,7 @@ const root = ref<HTMLElement | null>(null);
 
 // Removing a chip must not drop focus: it moves to the next chip, the clear link, or the list header's filter.
 async function remove(key: string, index: number): Promise<void> {
-  const box = root.value?.closest<HTMLElement>(".ui-box");
+  const box = root.value?.closest<HTMLElement>(".ui-box, .workbench__head");
   emit("remove", key);
   await nextTick();
   const buttons = root.value?.querySelectorAll<HTMLElement>(".ui-filter-chips__remove, .ui-button") ?? [];

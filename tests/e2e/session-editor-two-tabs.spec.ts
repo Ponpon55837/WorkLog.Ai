@@ -104,7 +104,7 @@ test("two tabs on one Session: the later save stores nothing, and hidden text is
   await save(editorA);
   await expect(editorA).toBeHidden();
   await expect(toast(page, tt("session.sessionUpdated"))).toBeVisible();
-  await expect(page.getByRole("dialog").filter({ hasText: MARKER }).first()).toBeVisible();
+  await expect(page.locator(".ui-side-panel").filter({ hasText: MARKER }).first()).toBeVisible();
   const afterA = await stored(request, sessionId);
   expect(afterA.session.summary).toBe(`Deploy done ${MARKER}.`);
   expect(afterA.text).not.toContain(SECRET);

@@ -169,7 +169,8 @@ for (const locale of locales) {
       page,
     }) => {
       await page.goto(`/sessions?session=${sessionId}`);
-      const panel = page.getByRole("dialog", { name: textIn(locale, "session.sessionDetails") });
+      // Beside the list on a wide screen, the panel is a region rather than a dialog.
+      const panel = page.getByRole("region", { name: textIn(locale, "session.sessionDetails") });
       await expect(panel).toBeVisible();
       await expect(panel.getByText(sessionTitle).first()).toBeVisible();
       await expect(panel.getByText("src/irrigation/schedule.ts").first()).toBeVisible();
@@ -243,6 +244,7 @@ for (const locale of locales) {
       await expectNoSeriousViolations(page, `${locale} Sessions project filter list`, ".ui-select");
       await page.keyboard.press("Escape");
 
+      await filters.getByRole("button", { name: textIn(locale, "sessions.moreFilters") }).click();
       await filters.locator('button[aria-haspopup="dialog"]').click();
       await expect(page.getByRole("button", { name: textIn(locale, "ui.previousMonth") })).toBeVisible();
       await expectNoSeriousViolations(page, `${locale} Sessions date range menu`, dateMenuScope);

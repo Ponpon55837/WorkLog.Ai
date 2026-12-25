@@ -6,3 +6,10 @@ const dock = shallowRef<HTMLElement | null>(null);
 export function useReaderDock(): ShallowRef<HTMLElement | null> {
   return dock;
 }
+
+const full = shallowRef(false);
+
+/** Whether the docked record takes the whole row, with the list hidden. */
+export function useReaderFull(): ShallowRef<boolean> {
+  return full;
+}

@@ -102,11 +102,6 @@ watch(
   padding-bottom: var(--space-6);
 }
 
-/* A Workbench page fills the window and its columns scroll, not the page. */
-.app-shell__main:has(.workbench) {
-  scrollbar-gutter: auto;
-}
-
 @media (min-width: 1280px) {
   .app-shell {
     flex-direction: row;
@@ -125,6 +120,7 @@ watch(
   }
 }
 
+/* A Workbench page fills the window and its columns scroll, not the page. */
 .app-shell__content:has(.workbench) {
   display: flex;
   flex-direction: column;

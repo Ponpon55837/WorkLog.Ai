@@ -2,7 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { useRoute } from "vue-router";
-import { useReaderDock } from "../../composables/useReaderDock";
+import { router } from "../../router";
+import { useReaderDock, useReaderFull } from "../../composables/useReaderDock";
 import { useRecordVoid } from "../../composables/useRecordVoid";
 import { useSessionEditor } from "../../composables/useSessionEditor";
 import { useSessionLinks } from "../../composables/useSessionLinks";
@@ -18,9 +19,10 @@ import { t } from "../../i18n";
 
 const route = useRoute();
 const dock = useReaderDock();
+const full = useReaderFull();
 const sessionsStore = useSessionsStore();
-const { selectedDetail, position, positionIsLowerBound, leftFilter } = storeToRefs(sessionsStore);
-const { closeSessionDetail, openAdjacentSession } = sessionsStore;
+const { selectedDetail, position, positionIsLowerBound, leftFilter, previewing } = storeToRefs(sessionsStore);
+const { closeSessionDetail, openAdjacentSession, commitPreview } = sessionsStore;
 const { openSessionEditor } = useSessionEditor();
 const { openVoidDialog, restoreRecord, deleteVoidedSession } = useRecordVoid();
 const { openLinkDialog, removeLink } = useSessionLinks();
@@ -40,12 +42,20 @@ const isDiagramOpen = computed(() =>
 );
 
 function copyLink(): void {
-  void useToast().copyWithToast(window.location.href, t("session.sessionLinkCopied"));
+  // A previewed Session is not in the address, so the link names it itself.
+  const { query } = router.currentRoute.value;
+  const { href } = router.resolve({ query: { ...query, session: session.value?.id } });
+  void useToast().copyWithToast(new URL(href, window.location.href).href, t("session.sessionLinkCopied"));
 }
 
 function copyMarkdown(): void {
   if (!selectedDetail.value) return;
   void useToast().copyWithToast(sessionMarkdown(selectedDetail.value), t("session.markdownCopied"));
+}
+
+function toggleFull(): void {
+  commitPreview();
+  full.value = !full.value;
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -60,6 +70,8 @@ function onKeydown(event: KeyboardEvent): void {
     openAdjacentSession(1);
   } else if (event.key === "k") {
     openAdjacentSession(-1);
+  } else if (event.key === "f" && dock.value) {
+    toggleFull();
   }
 }
 
@@ -75,7 +87,13 @@ watch(
     const panel = body.value?.closest<HTMLElement>(".ui-side-panel");
     // Docked, focus may be on the list, which it has every right to be.
     const lost = dock.value ? document.activeElement === document.body : !panel?.contains(document.activeElement);
-    if (panel && lost) panel.focus();
+    if (panel && lost && !previewing.value) panel.focus();
+  },
+);
+watch(
+  () => !selectedDetail.value || !dock.value,
+  (gone) => {
+    if (gone) full.value = false;
   },
 );
 
@@ -90,12 +108,17 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     :width="760"
     storage-key="session"
     :dock="dock"
+    :take-focus="!previewing"
     @close="closeSessionDetail"
   >
     <template v-if="selectedDetail && session" #header>
       <SessionPanelHeader
         :detail="selectedDetail"
         :position="position"
+        :full="dock ? full : null"
+        @pointerdown="commitPreview"
+        @focusin="commitPreview"
+        @toggle-full="toggleFull"
         @previous="openAdjacentSession(-1)"
         @next="openAdjacentSession(1)"
         @edit="openSessionEditor"
@@ -106,7 +129,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       />
     </template>
 
-    <div v-if="selectedDetail && session" ref="body" class="session-panel">
+    <div
+      v-if="selectedDetail && session"
+      ref="body"
+      class="session-panel"
+      @pointerdown="commitPreview"
+      @focusin="commitPreview"
+    >
       <SessionPanelSummary
         :detail="selectedDetail"
         @restore-record="restoreRecord"
