@@ -1,0 +1,206 @@
+diff --git a/packages/storage/src/session-record-service.ts b/packages/storage/src/session-record-service.ts
+index 35f22cb7..c26f8a91 100644
+--- a/packages/storage/src/session-record-service.ts
++++ b/packages/storage/src/session-record-service.ts
+@@ -155,7 +155,7 @@ import { throughIndex } from "./database-schema.js";
+ import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
+ import { SESSION_PART_SQL } from "./query/session-parts.js";
+ import { refusal } from "./policy-helper.js";
+-import { SESSION_UNCOMPARED_COLUMNS } from "./version-rank.js";
++import { advancedAtSql, SESSION_UNCOMPARED_COLUMNS } from "./version-rank.js";
+ 
+ /** The commit the record holds, when the request sends a prefix of it (or all of it). */
+ function heldPrefix(input: UpdateSessionMetadataInput, commitSha: string | null): CommitOid | undefined {
+@@ -581,14 +581,15 @@ export class SessionRecordService {
+     return "outcome" in page ? page : { outcome: "session_links_page", sessionId: input.sessionId, ...page };
+   }
+ 
++  /** Called before the write's own `UPDATE`, or once per transaction: it dates the content after the row as it stands. */
+   public touchSession(sessionId: string, at: string, options: { content: boolean }): void {
+     this.db
+       .prepare(
+         options.content
+-          ? "UPDATE sessions SET updated_at = ?, content_updated_at = ? WHERE id = ?"
+-          : "UPDATE sessions SET content_updated_at = COALESCE(content_updated_at, updated_at), updated_at = ? WHERE id = ?",
++          ? `UPDATE sessions SET updated_at = ?1, content_updated_at = ${advancedAtSql("sessions")} WHERE id = ?2`
++          : "UPDATE sessions SET content_updated_at = COALESCE(content_updated_at, updated_at), updated_at = ?1 WHERE id = ?2",
+       )
+-      .run(...(options.content ? [at, at, sessionId] : [at, sessionId]));
++      .run(at, sessionId);
+   }
+ 
+   public hasConfirmedChangedFilesForSession(sessionId: string): boolean {
+@@ -914,7 +915,9 @@ export class SessionRecordService {
+       const stored = this.db
+         .prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`)
+         .get(input.sessionId) as SessionRow;
+-      this.touchSession(input.sessionId, updatedAt, { content: contentDiffers(held, stored) });
++      // A verification that changed has moved the content time already.
++      const moved = verificationWrite !== undefined && !verificationWrite.unchanged;
++      this.touchSession(input.sessionId, updatedAt, { content: !moved && contentDiffers(held, stored) });
+       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
+       // Read back inside: a write that is reported as failed leaves nothing behind.
+       const session = this.dependencies.getSessionById(input.sessionId);
+@@ -1773,6 +1776,7 @@ export class SessionRecordService {
+       const duplicate = Boolean(current.voided_at) === input.voided;
+       if (!duplicate) {
+         const occurredAt = nowIso();
++        this.touchSession(input.sessionId, occurredAt, { content: true });
+         this.db
+           .prepare(
+             `UPDATE sessions SET voided_at = ?, void_reason = ?, redaction_count = redaction_count + ?,
+@@ -1787,7 +1791,6 @@ export class SessionRecordService {
+             input.sessionId,
+           );
+         this.insertVoidAudit("session", input.sessionId, input.sessionId, projectId, input.voided, reason, occurredAt);
+-        this.touchSession(input.sessionId, occurredAt, { content: true });
+         this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(occurredAt, projectId);
+       }
+       const session = this.dependencies.getSessionById(input.sessionId);
+diff --git a/packages/storage/src/store.ts b/packages/storage/src/store.ts
+index 04da622b..eae62caf 100644
+--- a/packages/storage/src/store.ts
++++ b/packages/storage/src/store.ts
+@@ -291,6 +291,7 @@ import {
+   refusal,
+   projectAsAsked,
+ } from "./policy-helper.js";
++import { advancedAtSql } from "./version-rank.js";
+ import { createPageInfo } from "./pagination.js";
+ import { GraphBuilder } from "./graph-builder.js";
+ import { KnowledgeRepository } from "./knowledge-repository.js";
+@@ -2924,7 +2925,7 @@ export class WorkIntelligenceStore {
+                commit_sha = @commitSha, git_branch = @gitBranch, checkout = @checkout, changed_files_json = @changedFiles,
+                changed_files_confirmed = @changedFilesConfirmed, changed_files_provenance_json = @changedFilesProvenance,
+                changed_file_changes_json = @changedFileChanges, verification_json = @verification,
+-               started_at = @startedAt, updated_at = @updatedAt, content_updated_at = @updatedAt, redaction_count = @redactionCount,
++               started_at = @startedAt, updated_at = @updatedAt, content_updated_at = ${advancedAtSql("sessions", "@updatedAt")}, redaction_count = @redactionCount,
+                agent_client = @agentClient, agent_model = @agentModel, external_session_id = @externalSessionId,
+                request_fingerprint = @requestFingerprint,
+                ${receiptRevisionAssignment("voided_at IS NULL AND @becomesVisible = 1", "@completedAt", {
+diff --git a/tests/storage/version-rank-scan.test.ts b/tests/storage/version-rank-scan.test.ts
+index 87211308..0a219287 100644
+--- a/tests/storage/version-rank-scan.test.ts
++++ b/tests/storage/version-rank-scan.test.ts
+@@ -147,25 +147,25 @@ const LEDGER: Record<string, Classification[]> = {
+   "session-deletion-service.ts knowledge session_id": [DELETION],
+   "session-deletion-service.ts knowledge_candidates session_id": [DELETION],
+   "session-deletion-service.ts knowledge_pages checked_through_session_id": [DELETION],
+-  "session-record-service.ts sessions verification_json": [now("verification")],
++  "session-record-service.ts sessions verification_json": [advances("verification")],
+   "session-record-service.ts session_links removed_at": [now("unlink")],
+   "session-record-service.ts session_links relation": [now("relink"), now("link")],
+-  "session-record-service.ts sessions updated_at": [now("title", "summary", "verification", "metadata")],
++  "session-record-service.ts sessions updated_at": [advances("title", "summary", "verification", "metadata")],
+   "session-record-service.ts sessions content_updated_at": [now("link", "void diagram", "void evidence")],
+-  "session-record-service.ts sessions changed_files_json": [now("metadata")],
+-  "session-record-service.ts sessions commit_sha": [now("git metadata")],
++  "session-record-service.ts sessions changed_files_json": [advances("metadata")],
++  "session-record-service.ts sessions commit_sha": [advances("git metadata")],
+   "session-record-service.ts sessions receipt_revision": times(4, LOCAL),
+-  "session-record-service.ts sessions completed_at": [now("git metadata")],
+-  "session-record-service.ts sessions started_at": [now("git metadata")],
+-  "session-record-service.ts sessions summary": [now("summary")],
+-  "session-record-service.ts sessions title": [now("title")],
+-  "session-record-service.ts sessions work_summary_json": [now("reword")],
+-  "session-record-service.ts sessions voided_at": [now("void Session", "restore Session")],
++  "session-record-service.ts sessions completed_at": [advances("git metadata")],
++  "session-record-service.ts sessions started_at": [advances("git metadata")],
++  "session-record-service.ts sessions summary": [advances("summary")],
++  "session-record-service.ts sessions title": [advances("title")],
++  "session-record-service.ts sessions work_summary_json": [advances("reword")],
++  "session-record-service.ts sessions voided_at": [advances("void Session", "restore Session")],
+   "session-record-service.ts evidence voided_at": [now("void evidence")],
+   "session-record-service.ts sessions redaction_count": [LOCAL],
+   "store.ts sessions receipt_revision": [LOCAL],
+   "store.ts sessions redaction_count": [LOCAL],
+-  "store.ts sessions title": [now("finalize in place")],
++  "store.ts sessions title": [advances("finalize in place")],
+   "stored-time-hashes.ts attention_preferences source_revision": [MASKING],
+   "stored-time-hashes.ts agent_review_request_items fingerprint": [MASKING],
+   "stored-time-hashes.ts ${quoteIdentifier(table)} $": [MASKING],
+diff --git a/tests/storage/version-rank-writes.test.ts b/tests/storage/version-rank-writes.test.ts
+index 5514bb16..dafd5b16 100644
+--- a/tests/storage/version-rank-writes.test.ts
++++ b/tests/storage/version-rank-writes.test.ts
+@@ -596,6 +596,80 @@ describe("a write beside a Session", () => {
+   });
+ });
+ 
++describe("a Session edited by a clock behind the copy it holds", () => {
++  type Write = [string, (store: WorkIntelligenceStore, sessionId: string, root: string) => unknown];
++  const writes: Write[] = [
++    ["title", (store, sessionId) => store.updateSessionTitle({ sessionId, title: "Another title" })],
++    [
++      "summary",
++      (store, sessionId) =>
++        store.updateSessionSummary({ sessionId, idempotencyKey: "summary", summary: "Another summary." }),
++    ],
++    [
++      "work summary",
++      (store, sessionId) =>
++        store.updateSessionWorkSummary({
++          sessionId,
++          idempotencyKey: "work",
++          mode: "patch",
++          workSummary: { outcomes: ["Another outcome"] },
++        }),
++    ],
++    ["verification", (store, sessionId) => store.updateSessionVerification(sessionId, { status: "failed" })],
++    ["metadata", (store, sessionId) => store.updateSessionMetadata({ sessionId, changedFiles: ["src/a.ts"] })],
++    [
++      "metadata with verification",
++      (store, sessionId) =>
++        store.updateSessionMetadata({ sessionId, changedFiles: ["src/a.ts"], verification: { status: "failed" } }),
++    ],
++    ["void Session", (store, sessionId) => store.setSessionVoid({ sessionId, voided: true, reason: "Fictional." })],
++    [
++      "finalize in place",
++      (store, _, root) =>
++        store.finalizeSession({
++          projectRoot: root,
++          idempotencyKey: "job",
++          title: "Job",
++          summary: "Job done.",
++          verification: { status: "passed" },
++        }),
++    ],
++  ];
++
++  it.each(writes)("ranks above it by one millisecond: %s", (_, write) => {
++    const fixture = setup();
++    const { store, db, root } = fixture;
++    const sessionId = fixture.finalize([], [], [], {
++      idempotencyKey: "job",
++      title: "Job",
++      verification: { status: "in_progress" },
++    });
++    const content = () =>
++      (db.prepare("SELECT content_updated_at AS at FROM sessions WHERE id = ?").get(sessionId) as { at: string }).at;
++    const held = content();
++    vi.setSystemTime(Date.parse(held) - 3_600_000);
++    const before = snapshotRanked(db);
++    write(store, sessionId, root);
++    expect(compareRanks(before, snapshotRanked(db))).toMatchObject({
++      changed: expect.arrayContaining(["sessions"]),
++      violations: [],
++    });
++    expect(content()).toBe(new Date(Date.parse(held) + 1).toISOString());
++  });
++
++  it("orders an edit of a voided copy after the void, whatever the editor's clock says", () => {
++    const fixture = setup();
++    const { store, db } = fixture;
++    const sessionId = fixture.finalize();
++    tick();
++    store.setSessionVoid({ sessionId, voided: true, reason: "Fictional." });
++    const before = snapshotRanked(db);
++    vi.setSystemTime(Date.now() - 3_600_000);
++    store.updateSessionMetadata({ sessionId, changedFiles: ["src/a.ts"] });
++    expect(compareRanks(before, snapshotRanked(db))).toMatchObject({ changed: ["sessions"], violations: [] });
++  });
++});
++
+ describe("a decision that leaves the list on both computers", () => {
+   it.each(IMPORT_PATHS)("leaves at the version of the list, not at a later link (%s path)", (path) => {
+     const fixture = setup();

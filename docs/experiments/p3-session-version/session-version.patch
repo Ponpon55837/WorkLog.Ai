@@ -1,0 +1,634 @@
+diff --git a/packages/storage/src/project-data-decision-sets.ts b/packages/storage/src/project-data-decision-sets.ts
+index e4ff92a3..fe8f64c2 100644
+--- a/packages/storage/src/project-data-decision-sets.ts
++++ b/packages/storage/src/project-data-decision-sets.ts
+@@ -14,7 +14,7 @@ import { hydrateRow } from "./project-data-spill.js";
+ import type { SessionLists } from "./project-data-stored-lists.js";
+ import { parseWorkSummarySections } from "./session-record-codecs.js";
+ import { DECISION_VERDICT_SQL, rowCarriesVerdict } from "./session-decision-service.js";
+-import { versionRank } from "./version-rank.js";
++import { versionColumns, versionRank } from "./version-rank.js";
+ 
+ /**
+  * A Session's decision rows stand for the decisions of one summary, so an import does not merge them row by row: the
+@@ -208,7 +208,7 @@ export function planDecisionSets(
+     (
+       db
+         .prepare(
+-          `SELECT id, work_summary_json, created_at, updated_at, voided_at FROM sessions
++          `SELECT id, work_summary_json, ${versionColumns("sessions").join(", ")} FROM sessions
+            WHERE id IN (SELECT value FROM json_each(?))`,
+         )
+         .all(sessionIds) as ProjectDataRow[]
+diff --git a/packages/storage/src/project-data-transfer.ts b/packages/storage/src/project-data-transfer.ts
+index da361f32..763beb7c 100644
+--- a/packages/storage/src/project-data-transfer.ts
++++ b/packages/storage/src/project-data-transfer.ts
+@@ -88,7 +88,13 @@ import {
+   supersededKnowledge,
+   type PriorConfirmation,
+ } from "./knowledge-service.js";
+-import { VERSION_TIME_FIELDS, versionRank } from "./version-rank.js";
++import {
++  SESSION_UNCOMPARED_COLUMNS,
++  VERSION_TIME_FIELDS,
++  versionColumns,
++  versionRank,
++  versionTimeValue,
++} from "./version-rank.js";
+ import {
+   applyRequestEffects,
+   completeFileRequests,
+@@ -189,8 +195,8 @@ const MAX_CONFLICT_ID_LENGTH = 200;
+ 
+ /** Columns an import never compares: each side derives or chooses its own. Exported for tests: @internal test-only. */
+ export const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
+-  // content_updated_at only differs by the backfill; an update still takes the imported value (see keptLocalFields).
+-  sessions: ["redaction_count", "content_updated_at"],
++  // An update still takes the imported updated_at (see keptLocalFields).
++  sessions: SESSION_UNCOMPARED_COLUMNS,
+   // Import always resets hide/snooze, so the local choice is kept.
+   attention_preferences: ["state", "snoozed_until"],
+   // A copy without one (submitted before schema 33) is the same candidate.
+@@ -201,9 +207,7 @@ export const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly str
+ };
+ 
+ function keptLocalFields(table: ProjectDataTable): readonly string[] {
+-  return (LOCAL_DERIVED_FIELDS[table] ?? []).filter(
+-    (field) => !(table === "sessions" && field === "content_updated_at"),
+-  );
++  return (LOCAL_DERIVED_FIELDS[table] ?? []).filter((field) => !(table === "sessions" && field === "updated_at"));
+ }
+ 
+ /** Local-only columns: never exported, never part of the plan or digest. An added row takes this machine's value. */
+@@ -373,7 +377,7 @@ export function plannerColumns(table: ProjectDataTable): ReadonlySet<string> {
+   if (!columns) {
+     const listed = [
+       ...(UNIQUE_FIELDS[table] ?? []).flat(),
+-      ...(VERSION_TIME_FIELDS[table] ?? []),
++      ...versionColumns(table),
+       ...(IMMUTABLE_PARENT_COLUMNS[table] ?? []),
+       ...(PATH_COLUMNS[table] ?? []),
+       ...(EXTRA_PLANNER_COLUMNS[table] ?? []),
+@@ -1051,6 +1055,8 @@ function sameComparableColumns(
+     const leftValue = projectDataColumnValue(table, left, column);
+     const rightValue = projectDataColumnValue(table, right, column);
+     if (derived?.includes(column) || sameColumnValue(table, column, leftValue, rightValue)) continue;
++    // A copy from before the column has none, which says nothing about the content.
++    if (table === "sessions" && column === "content_updated_at" && !(leftValue && rightValue)) continue;
+     // Windows paths are case-insensitive: a stored root is lowercase while a handoff path keeps its case.
+     if (
+       paths?.includes(column) &&
+@@ -3316,7 +3322,7 @@ function localVersion(table: ProjectDataTable, row: ProjectDataRow | undefined):
+   if (!row) return undefined;
+   const fields = VERSION_TIME_FIELDS[table] ?? [];
+   const extra = table === "outstanding_cleanup_request_items" ? ["examined_submission_id"] : [];
+-  return JSON.stringify([...fields, ...extra].map((field) => row[field] ?? null));
++  return JSON.stringify([...fields, ...extra].map((field) => versionTimeValue(row, field)));
+ }
+ 
+ function planDigestEntries(
+diff --git a/packages/storage/src/session-record-service.ts b/packages/storage/src/session-record-service.ts
+index 9bc56a51..35f22cb7 100644
+--- a/packages/storage/src/session-record-service.ts
++++ b/packages/storage/src/session-record-service.ts
+@@ -1,7 +1,7 @@
+ import { randomUUID } from "node:crypto";
+ import type { DatabaseSync } from "node:sqlite";
+ import { nowIso } from "@work-intelligence/shared";
+-import { listTextOf, privateSelectionFieldOf } from "@work-intelligence/core";
++import { listTextOf, privateSelectionFieldOf, PROJECT_DATA_EXPORT_COLUMNS } from "@work-intelligence/core";
+ import type {
+   ChangedFileChange,
+   InvalidLinkCode,
+@@ -155,6 +155,7 @@ import { throughIndex } from "./database-schema.js";
+ import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
+ import { SESSION_PART_SQL } from "./query/session-parts.js";
+ import { refusal } from "./policy-helper.js";
++import { SESSION_UNCOMPARED_COLUMNS } from "./version-rank.js";
+ 
+ /** The commit the record holds, when the request sends a prefix of it (or all of it). */
+ function heldPrefix(input: UpdateSessionMetadataInput, commitSha: string | null): CommitOid | undefined {
+@@ -240,6 +241,10 @@ function stillThere<T>(value: T | undefined): T {
+ type TextWriteSource = Exclude<OutstandingItemEventSource, "migration">;
+ const prefixed = (prefix: string, tags: readonly UnpairedTags[]): UnpairedTags[] =>
+   tags.map((tag) => ({ ...tag, path: tag.path ? `${prefix}.${tag.path}` : prefix }));
++/** What another machine compares of a Session, less the version time itself. */
++const SESSION_CONTENT_COLUMNS = PROJECT_DATA_EXPORT_COLUMNS.sessions.filter(
++  (column) => column !== "content_updated_at" && !(SESSION_UNCOMPARED_COLUMNS as readonly string[]).includes(column),
++) as readonly (keyof SessionRow)[];
+ const WORK_SUMMARY_KEYS = ["outcomes", "scope", "decisions", "verification", "nextSteps"] as const;
+ 
+ /** The text each section a work summary request sends will hold, by field. */
+@@ -279,6 +284,14 @@ export function completes(prev: VerificationSummary | undefined, next: Verificat
+   return prev?.status === "in_progress" && next?.status !== "in_progress";
+ }
+ 
++/**
++ * Whether a write changed what another machine would compare: `content(row') != content(row)` over the exported columns,
++ * so a column added to the export is covered without being named here.
++ */
++function contentDiffers(before: SessionRow, after: SessionRow): boolean {
++  return SESSION_CONTENT_COLUMNS.some((column) => (before[column] ?? null) !== (after[column] ?? null));
++}
++
+ /** The one statement that writes G = (commit, branch, checkout). */
+ function writeStoredGit(db: DatabaseSync, sessionId: string, git: StoredGit): void {
+   db.prepare("UPDATE sessions SET commit_sha = ?, git_branch = ?, checkout = ? WHERE id = ?").run(
+@@ -898,14 +911,10 @@ export class SessionRecordService {
+         );
+       }
+       const feedback = this.dependencies.applyKnowledgeFeedback(project.id, input.sessionId, nextCompletedAt, input);
+-      const contentChanged =
+-        JSON.stringify(normalizedChangedFiles.files) !== JSON.stringify(current.changedFiles) ||
+-        JSON.stringify(changedFileChanges) !== JSON.stringify(current.changedFileChanges) ||
+-        (verificationWrite !== undefined && !verificationWrite.unchanged) ||
+-        nextCompletedAt !== current.completedAt ||
+-        (nextStartedAt !== undefined && nextStartedAt !== current.startedAt) ||
+-        gitChanged;
+-      this.touchSession(input.sessionId, updatedAt, { content: contentChanged });
++      const stored = this.db
++        .prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`)
++        .get(input.sessionId) as SessionRow;
++      this.touchSession(input.sessionId, updatedAt, { content: contentDiffers(held, stored) });
+       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
+       // Read back inside: a write that is reported as failed leaves nothing behind.
+       const session = this.dependencies.getSessionById(input.sessionId);
+diff --git a/packages/storage/src/version-rank.ts b/packages/storage/src/version-rank.ts
+index f0c79fbf..5dbf3545 100644
+--- a/packages/storage/src/version-rank.ts
++++ b/packages/storage/src/version-rank.ts
+@@ -1,9 +1,10 @@
+-import type { ProjectDataRow, ProjectDataTable } from "@work-intelligence/core";
++import type { ProjectDataRow, ProjectDataTable, ProjectDataValue } from "@work-intelligence/core";
+ 
+ /** Tables not listed are append-only history: a differing copy with the same ID stays a conflict. */
+ export const VERSION_TIME_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
+   // completed_at is when the work finished, which a correction may move back: not a version.
+-  sessions: ["created_at", "updated_at", "voided_at"],
++  // updated_at also moves for a link, evidence or a report, which travel as rows of their own: not a version either.
++  sessions: ["created_at", "content_updated_at", "voided_at"],
+   evidence: ["captured_at", "voided_at", "state_changed_at"],
+   knowledge: ["created_at", "updated_at", "last_confirmed_at"],
+   session_decisions: ["reviewed_at"],
+@@ -24,6 +25,25 @@ export const VERSION_TIME_FIELDS: Partial<Record<ProjectDataTable, readonly stri
+   session_links: ["created_at", "changed_at"],
+ };
+ 
++/** The column that says it when a version time is NULL: a Session's content time is stored from its first own write on. */
++const VERSION_TIME_FALLBACK: Readonly<Record<string, string>> = { content_updated_at: "updated_at" };
++
++/**
++ * Exported Session columns that are no content: the count each side derives, and `updated_at`, which also moves for a
++ * link, evidence or a report written beside the Session (rows of their own). An import never compares them.
++ */
++export const SESSION_UNCOMPARED_COLUMNS = ["redaction_count", "updated_at"] as const;
++
++/** Every column a version is read from: what a caller of `versionRank` must select. */
++export function versionColumns(table: ProjectDataTable): string[] {
++  return (VERSION_TIME_FIELDS[table] ?? []).flatMap((field) => [field, VERSION_TIME_FALLBACK[field] ?? []].flat());
++}
++
++/** One version time of a row, as every reader of a version takes it. */
++export function versionTimeValue(row: ProjectDataRow, field: string): ProjectDataValue {
++  return row[field] ?? row[VERSION_TIME_FALLBACK[field] ?? field] ?? null;
++}
++
+ export function versionRank(table: ProjectDataTable, row: ProjectDataRow): number | undefined {
+   if (table === "outstanding_cleanup_request_items") {
+     return typeof row.examined_submission_id === "string" ? 1 : 0;
+@@ -34,7 +54,7 @@ export function versionRank(table: ProjectDataTable, row: ProjectDataRow): numbe
+   }
+   let latest = Number.NEGATIVE_INFINITY;
+   for (const field of fields) {
+-    const value = row[field];
++    const value = versionTimeValue(row, field);
+     if (typeof value !== "string") {
+       continue;
+     }
+@@ -59,7 +79,10 @@ export function rankSuccessor(table: ProjectDataTable, row: ProjectDataRow): str
+ export function rankSql(table: ProjectDataTable): string {
+   const fields = VERSION_TIME_FIELDS[table];
+   if (!fields) throw new Error(`${table} has no version time columns.`);
+-  const columns = fields.map((field) => `COALESCE(${field}, '')`);
++  const columns = fields.map((field) => {
++    const fallback = VERSION_TIME_FALLBACK[field];
++    return `COALESCE(${field}, ${fallback ? `${fallback}, ` : ""}'')`;
++  });
+   // A one-argument MAX is the aggregate function.
+   return columns.length > 1 ? `MAX(${columns.join(", ")})` : columns[0]!;
+ }
+diff --git a/tests/server/cli.test.ts b/tests/server/cli.test.ts
+index bc1eb793..6398e74a 100644
+--- a/tests/server/cli.test.ts
++++ b/tests/server/cli.test.ts
+@@ -450,6 +450,7 @@ describe("database maintenance CLI", () => {
+     if (!session) throw new Error("Expected the finalized Session in the export.");
+     session.summary = "另一台電腦較新的摘要。";
+     session.updated_at = new Date(Date.now() + 60_000).toISOString();
++    session.content_updated_at = session.updated_at;
+     writeFileSync(bundleFile, JSON.stringify(bundle));
+     messages.log.length = 0;
+ 
+diff --git a/tests/server/staged-import.test.ts b/tests/server/staged-import.test.ts
+index d2e523ab..60208cd0 100644
+--- a/tests/server/staged-import.test.ts
++++ b/tests/server/staged-import.test.ts
+@@ -127,6 +127,7 @@ function sharedSessionExports(root: string): SharedSessionExports {
+   const session = v2.tables.sessions[0]!;
+   session.summary = "Second version of the summary.";
+   session.updated_at = new Date(Date.parse(String(session.updated_at)) + 3_600_000).toISOString();
++  session.content_updated_at = session.updated_at;
+   return { projectOnly, v1, v2 };
+ }
+ 
+diff --git a/tests/storage/import-visibility.test.ts b/tests/storage/import-visibility.test.ts
+index 9077286a..2d8435fd 100644
+--- a/tests/storage/import-visibility.test.ts
++++ b/tests/storage/import-visibility.test.ts
+@@ -137,12 +137,14 @@ describe("an import that changes what a Session shows", () => {
+     importIntoTarget();
+     const before = stored(done).receipt_revision;
+ 
+-    handle(source).prepare("UPDATE sessions SET title = 'Renamed', updated_at = ? WHERE id = ?").run(day(21), done);
++    handle(source)
++      .prepare("UPDATE sessions SET title = 'Renamed', updated_at = ?1, content_updated_at = ?1 WHERE id = ?2")
++      .run(day(21), done);
+     expect(importIntoTarget().updates.sessions).toBe(1);
+     expect(stored(done).receipt_revision).toBe(before);
+ 
+     handle(source)
+-      .prepare("UPDATE sessions SET completed_at = ?, updated_at = ? WHERE id = ?")
++      .prepare("UPDATE sessions SET completed_at = ?1, updated_at = ?2, content_updated_at = ?2 WHERE id = ?3")
+       .run(day(2), day(22), done);
+     expect(importIntoTarget().updates.sessions).toBe(1);
+     expect(stored(done)).toEqual({ completed_at: day(2), receipt_revision: expect.any(Number) });
+diff --git a/tests/storage/plan-digest.test.ts b/tests/storage/plan-digest.test.ts
+index 90e08764..82599162 100644
+--- a/tests/storage/plan-digest.test.ts
++++ b/tests/storage/plan-digest.test.ts
+@@ -32,6 +32,7 @@ function shiftedUpdate(bundle: ProjectDataExport, summary: string, minutes: numb
+   const session = copy.tables.sessions[0]!;
+   session.summary = summary;
+   session.updated_at = new Date(Date.parse(String(session.updated_at)) + minutes * 60_000).toISOString();
++  session.content_updated_at = session.updated_at;
+   return copy;
+ }
+ 
+diff --git a/tests/storage/project-data-decision-sets.test.ts b/tests/storage/project-data-decision-sets.test.ts
+index bb9fc171..3e43a591 100644
+--- a/tests/storage/project-data-decision-sets.test.ts
++++ b/tests/storage/project-data-decision-sets.test.ts
+@@ -171,7 +171,7 @@ function setDecisions(
+   });
+   run(
+     store,
+-    "UPDATE sessions SET work_summary_json = ?, updated_at = ? WHERE id = ?",
++    "UPDATE sessions SET work_summary_json = ?1, updated_at = ?2, content_updated_at = ?2 WHERE id = ?3",
+     JSON.stringify({ outcomes: [], scope: [], decisions: summary, verification: [], nextSteps: [] }),
+     updatedAt,
+     sessionId,
+diff --git a/tests/storage/project-data-transfer.test.ts b/tests/storage/project-data-transfer.test.ts
+index 6d3b13f3..46814799 100644
+--- a/tests/storage/project-data-transfer.test.ts
++++ b/tests/storage/project-data-transfer.test.ts
+@@ -1964,7 +1964,7 @@ function createTwoMachines() {
+ 
+   runSql(
+     machineA.store,
+-    "UPDATE sessions SET summary = ?, updated_at = ? WHERE id = ?",
++    "UPDATE sessions SET summary = ?1, updated_at = ?2, content_updated_at = ?2 WHERE id = ?3",
+     "A 機器更新第一筆。",
+     later(1),
+     firstSessionId,
+@@ -2003,7 +2003,7 @@ function createTwoMachines() {
+ 
+   runSql(
+     machineB,
+-    "UPDATE sessions SET summary = ?, updated_at = ? WHERE id = ?",
++    "UPDATE sessions SET summary = ?1, updated_at = ?2, content_updated_at = ?2 WHERE id = ?3",
+     "B 機器更新第二筆。",
+     later(5),
+     secondSessionId,
+@@ -2538,6 +2538,7 @@ describe("newer-wins never moves a row to another project", () => {
+     if (!session) throw new Error("Expected the Session.");
+     session.summary = "來自另一個專案的覆寫。";
+     session.updated_at = FUTURE;
++    session.content_updated_at = FUTURE;
+     const before = readRows(source.store, "SELECT * FROM sessions WHERE id = ?", sessionId);
+ 
+     const preview = source.store.previewProjectDataImport({ bundle, strategy: "newer-wins" });
+@@ -2556,6 +2557,7 @@ describe("newer-wins never moves a row to another project", () => {
+     const session = bundle.tables.sessions.find((item) => item.id === sessionId);
+     if (!session) throw new Error("Expected the Session.");
+     session.updated_at = FUTURE;
++    session.content_updated_at = FUTURE;
+     const before = readRows(source.store, "SELECT * FROM sessions WHERE id = ?", sessionId);
+ 
+     const preview = source.store.previewProjectDataImport({ bundle });
+@@ -2673,6 +2675,7 @@ describe("newer-wins never moves a row to another project", () => {
+     if (!session) throw new Error("Expected the Session.");
+     session.summary = "同一專案的較新摘要。";
+     session.updated_at = FUTURE;
++    session.content_updated_at = FUTURE;
+ 
+     source.store.importProjectData({ bundle, strategy: "newer-wins" });
+     expect(readRows(source.store, "SELECT summary, project_id FROM sessions WHERE id = ?", sessionId)).toEqual([
+@@ -2688,6 +2691,7 @@ describe("newer-wins never moves a row to another project", () => {
+     if (!session) throw new Error("Expected the Session.");
+     session.summary = "以路徑對應到本機專案的更新。";
+     session.updated_at = FUTURE;
++    session.content_updated_at = FUTURE;
+ 
+     source.store.importProjectData({ bundle, strategy: "newer-wins" });
+     expect(readRows(source.store, "SELECT summary, project_id FROM sessions WHERE id = ?", sessionId)).toEqual([
+@@ -3218,6 +3222,19 @@ describe("session content_updated_at transfer", () => {
+     expect(contentTime(fresh, id)).toBeNull();
+   });
+ 
++  it.each(imports)("takes an edit over a local copy that was only linked to later, from %s", (_, read) => {
++    const { source, id, target } = pair();
++    const later = (years: number) => new Date(Date.UTC(new Date().getUTCFullYear() + years, 0, 1)).toISOString();
++    runSql(source.store, "UPDATE sessions SET summary = 'Edited there.' WHERE id = ?", id);
++    setTimes(source.store, id, later(1), later(1));
++    setTimes(target, id, later(2), contentTime(target, id));
++    target.importProjectData(
++      read(source.store.exportProjectData({ type: "project", projectId: source.projectId }), "newer-wins", source.root),
++    );
++    expect(target.getSessionById(id)?.summary).toBe("Edited there.");
++    expect(contentTime(target, id)).toBe(later(1));
++  });
++
+   it.each(imports)("flags a newer remote content edit but not a newer remote link-only touch from %s", (_, read) => {
+     const { source, id, target } = pair();
+     // Remote stamps newer than the local ones, written today.
+@@ -3244,7 +3261,8 @@ describe("session content_updated_at transfer", () => {
+     setTimes(source.store, id, nextYear, localContent);
+     const linkOnly = source.store.exportProjectData({ type: "project", projectId: source.projectId });
+     const linkPreview = target.previewProjectDataImport(read(linkOnly, "newer-wins", source.root));
+-    expect(linkPreview.updates.sessions).toBe(1);
++    // The touch is no version of the Session: the row stays as it is here.
++    expect(linkPreview.updates.sessions ?? 0).toBe(0);
+     target.importProjectData(read(linkOnly, "newer-wins", source.root));
+     expect(contentTime(target, id)).toBe(localContent);
+     expect(needsReview()).toBe(false);
+diff --git a/tests/storage/version-rank-writes.test.ts b/tests/storage/version-rank-writes.test.ts
+index 11a9107e..5514bb16 100644
+--- a/tests/storage/version-rank-writes.test.ts
++++ b/tests/storage/version-rank-writes.test.ts
+@@ -311,12 +311,19 @@ describe("every public write ranks the rows it changes above what they replace",
+     const { store, root } = fixture;
+     const sessionId = fixture.finalize(["Prune the pears"], ["Keep the nets"]);
+     const other = fixture.finalize();
+-    step(
+-      fixture,
+-      "metadata",
+-      ["sessions"],
+-      () => store.updateSessionMetadata({ sessionId, changedFiles: ["src/a.ts"] }),
+-      { writesAgain: UNKEYED },
++    step(fixture, "metadata", ["sessions"], () =>
++      store.updateSessionMetadata({ sessionId, changedFiles: ["src/a.ts"] }),
++    );
++    step(fixture, "provenance", ["sessions"], () =>
++      store.updateSessionMetadata({
++        sessionId,
++        changedFiles: ["src/a.ts"],
++        changedFilesProvenance: [{ path: "src/a.ts", sources: ["git"] }],
++      }),
++    );
++    const unlisted = fixture.finalize([], [], [], { changedFiles: undefined });
++    step(fixture, "no files, confirmed", ["sessions"], () =>
++      store.updateSessionMetadata({ sessionId: unlisted, changedFiles: [], changedFilesMode: "replace" }),
+     );
+     step(fixture, "verification", ["sessions"], () =>
+       store.updateSessionVerification(sessionId, { status: "failed", summary: "Fictional." }),
+@@ -325,7 +332,8 @@ describe("every public write ranks the rows it changes above what they replace",
+       store.updateSessionSummary({ sessionId, idempotencyKey: "summary", summary: "Another summary." }),
+     );
+     step(fixture, "title", ["sessions"], () => store.updateSessionTitle({ sessionId, title: "Another title" }));
+-    step(fixture, "link", ["sessions"], () =>
++    // A link moves only the Session's `updated_at`, which is no version of it.
++    step(fixture, "link", [], () =>
+       store.linkSessions({ sessionId, relatedSessionId: other, relation: "continues", linked: true }),
+     );
+     step(fixture, "review decision", ["session_decisions"], () =>
+@@ -335,18 +343,13 @@ describe("every public write ranks the rows it changes above what they replace",
+         reviewStatus: "confirmed",
+       }),
+     );
+-    step(
+-      fixture,
+-      "git metadata",
+-      ["sessions"],
+-      () =>
+-        store.updateSessionMetadata({
+-          sessionId,
+-          git: { commitSha: "0123456789abcdef0123456789abcdef01234567", branch: "main" },
+-          startedAt: "2029-12-31T23:00:00.000Z",
+-          completedAt: "2030-01-01T00:00:30.000Z",
+-        }),
+-      { writesAgain: UNKEYED },
++    step(fixture, "git metadata", ["sessions"], () =>
++      store.updateSessionMetadata({
++        sessionId,
++        git: { commitSha: "0123456789abcdef0123456789abcdef01234567", branch: "main" },
++        startedAt: "2029-12-31T23:00:00.000Z",
++        completedAt: "2030-01-01T00:00:30.000Z",
++      }),
+     );
+     const link = (linked: boolean) => () =>
+       store.linkSessions({ sessionId, relatedSessionId: other, relation: "continues", linked });
+@@ -527,6 +530,109 @@ describe("every public write ranks the rows it changes above what they replace",
+   });
+ });
+ 
++describe("a write beside a Session", () => {
++  it("moves updated_at and leaves the version where it was", () => {
++    const fixture = setup();
++    const { store, db, root } = fixture;
++    const sessionId = fixture.finalize();
++    const other = fixture.finalize();
++    const rule = fixture.record("Fictional rule");
++    const times = () =>
++      db.prepare("SELECT updated_at, content_updated_at FROM sessions WHERE id = ?").get(sessionId) as {
++        updated_at: string;
++        content_updated_at: string;
++      };
++    const reference = "pnpm test";
++    const evidence = () => ({ sessionId, kind: "test" as const, reference, summary: "Fictional." });
++    const evidenceId = () =>
++      (db.prepare("SELECT id FROM evidence WHERE session_id = ?").get(sessionId) as { id: string }).id;
++    const diagram = {
++      sessionId,
++      idempotencyKey: "flow",
++      title: "Flow",
++      kind: "architecture" as const,
++      formatVersion: 1 as const,
++      source: JSON.stringify({ version: 1, nodes: [{ id: "entry", label: "Entry" }] }),
++    };
++    const diagramId = () =>
++      (db.prepare("SELECT id FROM session_diagrams WHERE session_id = ?").get(sessionId) as { id: string }).id;
++    const link = (linked: boolean) =>
++      store.linkSessions({ sessionId: other, relatedSessionId: sessionId, relation: "related", linked });
++    const writes: Array<[string, () => { outcome: string }]> = [
++      ["link", () => link(true)],
++      ["unlink", () => link(false)],
++      ["evidence", () => store.attachEvidence(evidence())],
++      ["void evidence", () => store.setEvidenceVoid({ evidenceId: evidenceId(), voided: true, reason: "Fictional." })],
++      ["restore evidence", () => store.setEvidenceVoid({ evidenceId: evidenceId(), voided: false })],
++      ["report", () => store.updateSessionMetadata({ sessionId, appliedKnowledgeIds: [rule] })],
++      [
++        "finalize that continues it",
++        () =>
++          store.finalizeSession({
++            projectRoot: root,
++            idempotencyKey: fixture.key(),
++            title: "Later",
++            summary: "Fictional.",
++            parentSessionId: sessionId,
++          }),
++      ],
++    ];
++    store.attachDiagram(diagram);
++    writes.push([
++      "void diagram",
++      () => store.setDiagramVoid({ diagramId: diagramId(), voided: true, reason: "Fictional." }),
++    ]);
++    for (const [name, write] of writes) {
++      const before = times();
++      tick();
++      write();
++      const after = times();
++      expect({ name, moved: after.updated_at > before.updated_at, content: after.content_updated_at }).toEqual({
++        name,
++        moved: true,
++        content: before.content_updated_at,
++      });
++    }
++  });
++});
++
++describe("a decision that leaves the list on both computers", () => {
++  it.each(IMPORT_PATHS)("leaves at the version of the list, not at a later link (%s path)", (path) => {
++    const fixture = setup();
++    const { store, db, root, projectId } = fixture;
++    const sessionId = fixture.finalize([], ["Keep the nets"]);
++    const other = fixture.finalize();
++    const second = new WorkIntelligenceStore(":memory:");
++    stores.push(second);
++    const secondDb = (second as unknown as { db: DatabaseSync }).db;
++    const options = { strategy: "newer-wins" as const };
++    importThrough(path, second, store.exportProjectData({ type: "all" }), options);
++    second.updateProject(projectId, { status: "tracked" });
++    tick();
++    const decisionId = second.getSessionDetail(sessionId)!.decisions![0]!.id;
++    expectOutcome(
++      second.reviewSessionDecision({ decisionId, projectRoot: root, reviewStatus: "confirmed" }),
++      "session_decision_reviewed",
++    );
++    tick();
++    store.updateSessionWorkSummary({
++      sessionId,
++      idempotencyKey: "new-list",
++      mode: "patch",
++      workSummary: { decisions: [{ text: "Fold the nets", origin: "agent_autonomous" }] },
++    });
++    tick();
++    store.linkSessions({ sessionId, relatedSessionId: other, relation: "related", linked: true });
++    const [here, there] = [store, second].map((side) => side.exportProjectData({ type: "all" }));
++    importThrough(path, store, there!, options);
++    importThrough(path, second, here!, options);
++    const rows = (side: DatabaseSync) =>
++      side.prepare("SELECT id, text, position, retired_at, review_status FROM session_decisions ORDER BY id").all();
++    expect(rows(db)).toEqual(rows(secondDb));
++    expect(rows(db)).toContainEqual(expect.objectContaining({ id: decisionId, retired_at: expect.any(String) }));
++  });
++});
++
+ describe("the remaining public writes", () => {
+   it("candidates: cancel a request and decide a candidate", () => {
+     const fixture = setup();
+@@ -652,21 +758,14 @@ describe("the remaining public writes", () => {
+     step(fixture, "read backfill", ["metadata_backfill_requests"], () =>
+       store.getMetadataBackfillContext({ requestId: backfill }),
+     );
+-    step(
+-      fixture,
+-      "apply backfill",
+-      ["sessions"],
+-      () =>
+-        expectOutcome(
+-          store.applyMetadataBackfill({
+-            requestId: backfill,
+-            updates: [
+-              { sessionId, changedFiles: ["src/a.ts"], verification: { status: "passed", summary: "Checked." } },
+-            ],
+-          }),
+-          "backfill_applied",
+-        ),
+-      { writesAgain: UNKEYED },
++    step(fixture, "apply backfill", ["sessions"], () =>
++      expectOutcome(
++        store.applyMetadataBackfill({
++          requestId: backfill,
++          updates: [{ sessionId, changedFiles: ["src/a.ts"], verification: { status: "passed", summary: "Checked." } }],
++        }),
++        "backfill_applied",
++      ),
+     );
+     const report = expectOutcome(
+       store.createReportSynthesisRequest({ period: "day", date: "2030-01-01", projectId, idempotencyKey: "report" }),
+diff --git a/tests/storage/version-rank.test.ts b/tests/storage/version-rank.test.ts
+index 517dc638..6e472640 100644
+--- a/tests/storage/version-rank.test.ts
++++ b/tests/storage/version-rank.test.ts
+@@ -6,7 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ import type { ProjectDataRow } from "../../packages/core/src/index.js";
+ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
+ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+-import { advancedAtSql, VERSION_TIME_FIELDS, versionRank } from "../../packages/storage/src/version-rank.js";
++import {
++  advancedAtSql,
++  VERSION_TIME_FIELDS,
++  versionColumns,
++  versionRank,
++} from "../../packages/storage/src/version-rank.js";
+ import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
+ import { RANKED_TABLES } from "../helpers/version-rank.js";
+ 
+@@ -84,8 +89,10 @@ function finalize(m: Machine, key: string, extra: { completedAt?: string; nextSt
+ function advance(table: (typeof RANKED_TABLES)[number], values: (string | null)[]): string {
+   const db = new DatabaseSync(":memory:");
+   const fields = VERSION_TIME_FIELDS[table]!;
+-  db.exec(`CREATE TABLE ${table} (${fields.join(" TEXT, ")} TEXT)`);
+-  db.prepare(`INSERT INTO ${table} VALUES (${fields.map(() => "?").join(", ")})`).run(...values);
++  // A Session's content time is read from `updated_at` while it is NULL.
++  const others = table === "sessions" ? ", updated_at TEXT" : "";
++  db.exec(`CREATE TABLE ${table} (${fields.join(" TEXT, ")} TEXT${others})`);
++  db.prepare(`INSERT INTO ${table} (${fields.join(", ")}) VALUES (${fields.map(() => "?").join(", ")})`).run(...values);
+   const row = db
+     .prepare(`UPDATE ${table} SET ${fields[0]} = ${advancedAtSql(table)} RETURNING ${fields[0]} AS value`)
+     .get(NOW) as { value: string };
+@@ -151,3 +158,22 @@ describe("a corrected completion time", () => {
+     }
+   });
+ });
++
++describe("a version time that is not stored yet", () => {
++  const row = { created_at: "2030-01-01T00:00:00.000Z", updated_at: "2030-01-02T00:00:00.000Z", voided_at: null };
++
++  it("reads a Session's content time from updated_at only while it is empty", () => {
++    const at = (value: string) => Date.parse(value);
++    expect(versionRank("sessions", { ...row, content_updated_at: null })).toBe(at(row.updated_at));
++    expect(versionRank("sessions", row)).toBe(at(row.updated_at));
++    expect(versionRank("sessions", { ...row, content_updated_at: "2030-01-01T12:00:00.000Z" })).toBe(
++      at("2030-01-01T12:00:00.000Z"),
++    );
++  });
++
++  it("names every column a caller has to select", () => {
++    expect(versionColumns("sessions")).toEqual(["created_at", "content_updated_at", "updated_at", "voided_at"]);
++    for (const table of RANKED_TABLES.filter((name) => name !== "sessions"))
++      expect(versionColumns(table)).toEqual(VERSION_TIME_FIELDS[table]);
++  });
++});

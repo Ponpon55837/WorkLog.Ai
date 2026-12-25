@@ -1,0 +1,52 @@
+== start: a file's Session against the one stored here ==
+same content, only updated_at moved there                            updates    title Same   updated_at h3   content h0    again: skipped
+same content, only updated_at moved there, no column in the file     updates    title Same   updated_at h3   content none  again: skipped
+same content, no content time on either side                         updates    title Same   updated_at h3   content none  again: skipped
+edited there, both times moved                                       updates    title There  updated_at h3   content h3    again: skipped
+edited there, no column in the file                                  updates    title There  updated_at h3   content none  again: skipped
+edited there, no content time on either side                         updates    title There  updated_at h3   content none  again: skipped
+edited here, linked there later                                      updates    title Same   updated_at h3   content h0    again: skipped
+edited here, linked there later, no column in the file               updates    title Same   updated_at h3   content none  again: skipped
+edited there, linked here later                                      keptLocal  title Same   updated_at h3   content h0    again: keptLocal
+edited there, linked here later, no column in the file               keptLocal  title Same   updated_at h3   content h0    again: keptLocal
+edited there, linked here later, no content time here                keptLocal  title Same   updated_at h3   content none  again: keptLocal
+edited here later, older edit there, no column in the file           keptLocal  title Here   updated_at h3   content h3    again: keptLocal
+another content under the same content time, updated_at moved there  updates    title There  updated_at h3   content h0    again: skipped
+a Session this computer does not have, no column in the file         additions  content none
+
+== version: a file's Session against the one stored here ==
+same content, only updated_at moved there                            skipped    title Same   updated_at h0   content h0    again: skipped
+same content, only updated_at moved there, no column in the file     skipped    title Same   updated_at h0   content h0    again: skipped
+same content, no content time on either side                         skipped    title Same   updated_at h0   content none  again: skipped
+edited there, both times moved                                       updates    title There  updated_at h3   content h3    again: skipped
+edited there, no column in the file                                  updates    title There  updated_at h3   content none  again: skipped
+edited there, no content time on either side                         updates    title There  updated_at h3   content none  again: skipped
+edited here, linked there later                                      keptLocal  title Here   updated_at h1   content h1    again: keptLocal
+edited here, linked there later, no column in the file               updates    title Same   updated_at h3   content none  again: skipped
+edited there, linked here later                                      updates    title There  updated_at h1   content h1    again: skipped
+edited there, linked here later, no column in the file               updates    title There  updated_at h1   content none  again: skipped
+edited there, linked here later, no content time here                keptLocal  title Same   updated_at h3   content none  again: keptLocal
+edited here later, older edit there, no column in the file           keptLocal  title Here   updated_at h3   content h3    again: keptLocal
+another content under the same content time, updated_at moved there  conflicts  title Same   updated_at h0   content h0    again: conflicts
+a Session this computer does not have, no column in the file         additions  content none
+
+== start: two voided copies, each sent to the other ==
+voided in the same millisecond, contents equal                       here skipped (src/a.ts), there skipped (src/a.ts)
+voided in the same millisecond, another edit before it on each       here conflicts (src/here.ts), there conflicts (src/there.ts)
+the same, one minute apart                                           here updates (src/there.ts), there keptLocal (src/there.ts)
+voided copy sent, then edited there by a clock an hour behind        here conflicts (src/a.ts), there conflicts (src/there.ts)
+
+== version: two voided copies, each sent to the other ==
+voided in the same millisecond, contents equal                       here skipped (src/a.ts), there skipped (src/a.ts)
+voided in the same millisecond, another edit before it on each       here conflicts (src/here.ts), there conflicts (src/there.ts)
+the same, one minute apart                                           here updates (src/there.ts), there keptLocal (src/there.ts)
+voided copy sent, then edited there by a clock an hour behind        here conflicts (src/a.ts), there conflicts (src/there.ts)
+
+== advance: two voided copies, each sent to the other ==
+voided in the same millisecond, contents equal                       here skipped (src/a.ts), there skipped (src/a.ts)
+voided in the same millisecond, another edit before it on each       here conflicts (src/here.ts), there conflicts (src/there.ts)
+the same, one minute apart                                           here updates (src/there.ts), there keptLocal (src/there.ts)
+voided copy sent, then edited there by a clock an hour behind        here updates (src/there.ts), there keptLocal (src/there.ts)
+
+start: the same link made on each computer, then removed here: 0 live here, 1 live there
+version: the same link made on each computer, then removed here: 0 live here, 1 live there

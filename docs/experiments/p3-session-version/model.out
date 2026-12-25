@@ -1,0 +1,50 @@
+start 6132d54dc06164c3b3de9e9937503ad32c00eedb
+
+version clean     writes every, depth 2: 346 states, 524 histories sent both ways and again, 0 counterexamples (expected: none)
+version clean     writes kinds, depth 3: 1782 states, 2480 histories sent both ways and again, 0 counterexamples (expected: none)
+version unstored  writes every, depth 2: 242 states, 339 histories sent both ways and again, 0 counterexamples (expected: none)
+version unstored  writes title,void, depth 3: 246 states, 406 histories sent both ways and again, 0 counterexamples (expected: none)
+advance clean     writes every, depth 2: 346 states, 524 histories sent both ways and again, 0 counterexamples (expected: none)
+advance behind    writes every, depth 2: 156 states, 194 histories sent both ways and again, 0 counterexamples (expected: none)
+advance behind    writes title,void, depth 3: 244 states, 406 histories sent both ways and again, 0 counterexamples (expected: none)
+version behind    writes every, depth 2: 151 states, 189 histories sent both ways and again, 63 counterexamples (expected: some: the limit the second patch closes)
+    a:send b:files | both ways, into a
+      expected {"title":"Title 0","files":"src/2.ts","sources":"agent","decisions":"Decision 0","voided":false,"review":"pending","link":true,"evidence":"none"}
+      got      {"title":"Title 0","files":"src/0.ts","sources":"agent","decisions":"Decision 0","voided":false,"review":"pending","link":true,"evidence":"none"}
+start   clean     writes title,link, depth 3: 280 states, 442 histories sent both ways and again, 30 counterexamples (expected: some: the fault this change is for)
+    a:title a:title b:link | both ways, into b
+      expected {"title":"Title 2","files":"src/0.ts","sources":"agent","decisions":"Decision 0","voided":false,"review":"pending","link":false,"evidence":"none"}
+      got      {"title":"Title 0","files":"src/0.ts","sources":"agent","decisions":"Decision 0","voided":false,"review":"pending","link":false,"evidence":"none"}
+
+states where no counterexample may be: 3116
+
+RED   the version is updated_at, as today
+      after 9 histories: a:title a:title b:link | both ways, into b
+RED   the version leaves the content time out
+      after 2 histories: a:title | both ways, into b
+RED   a link moves the content time
+      after 9 histories: a:title a:title b:link | both ways, into b
+RED   evidence moves the content time
+      after 9 histories: a:title a:title b:evidence | both ways, into b
+RED   a title does not move the content time
+      after 2 histories: a:title | both ways, into b
+RED   a new decision list does not move the content time
+      after 2 histories: a:decisions | both ways, into b
+RED   a void or restore does not move the content time
+      after 10 histories: a:void a:send a:void | both ways, into b
+RED   metadata names its columns by hand and forgets where a file came from
+      after 2 histories: a:sources | both ways, into b
+RED   the decision plan does not read the content time
+      after 18 histories: a:decisions a:link b:review | the two computers differ
+RED   an empty content time is not read from updated_at
+      after 2 histories: a:title | both ways, into b
+RED   updated_at is still compared
+      after 2 histories: a:link | both ways, into b
+RED   an empty content time counts as another content
+      after 5 histories: b:title | sent again into a
+RED   an update keeps this computer's content time
+      after 2 histories: a:title | the two computers differ
+RED   a link dates the content by the link before it
+      after 49 histories: a:title b:link b:link | both ways, into b
+
+every answer is the expected one

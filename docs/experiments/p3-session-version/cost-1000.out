@@ -1,0 +1,11 @@
+one import of 1000 Sessions
+== start
+the same file again                  updated     0  executions    128  rows    3169  bytes    313835  vmSteps     51533  rows written 1
+every Session only linked to there   updated  1000  executions   3136  rows    5173  bytes    630796  vmSteps   1199183  rows written 5001
+every hundredth edited there         updated    10  executions    166  rows    3193  bytes    317074  vmSteps     63513  rows written 51
+every one edited there               updated  1000  executions   3136  rows    5173  bytes    630796  vmSteps   1185183  rows written 5001
+== version
+the same file again                  updated     0  executions    128  rows    3169  bytes    313835  vmSteps     51533  rows written 1
+every Session only linked to there   updated     0  executions    128  rows    3169  bytes    313835  vmSteps     51533  rows written 1
+every hundredth edited there         updated    10  executions    166  rows    3193  bytes    317314  vmSteps     63523  rows written 51
+every one edited there               updated  1000  executions   3136  rows    5173  bytes    654796  vmSteps   1186183  rows written 5001
