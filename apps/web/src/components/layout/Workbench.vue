@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, useTemplateRef, watch } from "vue";
+import { computed, inject, onBeforeUnmount, useTemplateRef, watch } from "vue";
+import { PhMagnifyingGlass } from "@phosphor-icons/vue";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useReaderDock, useReaderFull } from "../../composables/useReaderDock";
+import { watchFullTarget } from "../../composables/useShellKeys";
+import { openSearchKey } from "./navigation";
+import { t } from "../../i18n";
 
 /**
  * A page as columns that scroll on their own: the list (`head` and `foot` stay put), the reader, and the reader's
@@ -15,14 +19,19 @@ const props = withDefaults(
     reading?: boolean;
     /** Off for a page that docks a panel of its own, so an opened Session covers the page instead. */
     dockSession?: boolean;
+    /** The reader slot holds something worth the whole page (F). A docked Session registers itself. */
+    fullable?: boolean;
   }>(),
-  { readerLabel: undefined, reading: false, dockSession: true },
+  { readerLabel: undefined, reading: false, dockSession: true, fullable: false },
 );
 
 const dock = useReaderDock();
 const full = useReaderFull();
 const wide = useMediaQuery("(min-width: 768px)");
+watchFullTarget(() => props.fullable);
+
 const row = useTemplateRef<HTMLElement>("row");
+const openSearch = inject(openSearchKey, null);
 
 const listShown = computed(() => wide.value || !props.reading);
 const readerShown = computed(() => wide.value || props.reading);
@@ -44,8 +53,20 @@ onBeforeUnmount(release);
 </script>
 
 <template>
-  <div ref="row" :class="['workbench', { 'workbench--full': full && wide && dockSession }]">
+  <div ref="row" :class="['workbench', { 'workbench--full': full && wide }]">
     <div v-if="listShown" class="workbench__list">
+      <!-- Opens the command palette, as `/` does: the pages have one search, not one each. -->
+      <button
+        v-if="openSearch"
+        class="workbench__find"
+        type="button"
+        aria-keyshortcuts="/ Control+K Meta+K"
+        @click="openSearch"
+      >
+        <PhMagnifyingGlass :size="16" aria-hidden="true" />
+        <span>{{ t("layout.searchSessionsKnowledgeOrJump") }}</span>
+        <kbd aria-hidden="true">/</kbd>
+      </button>
       <div v-if="$slots.head" class="workbench__head"><slot name="head" /></div>
       <div class="workbench__body"><slot /></div>
       <div v-if="$slots.foot" class="workbench__foot"><slot name="foot" /></div>
@@ -57,7 +78,7 @@ onBeforeUnmount(release);
           class="workbench__main"
           :role="readerLabel ? 'region' : undefined"
           :aria-label="readerLabel"
-          :tabindex="readerLabel ? 0 : undefined"
+          :tabindex="readerLabel ? 0 : -1"
         >
           <slot name="reader" />
         </div>
@@ -91,6 +112,10 @@ onBeforeUnmount(release);
   visibility: hidden;
 }
 
+.workbench--full > .workbench__reader {
+  flex-basis: 100%;
+}
+
 .workbench--full > :deep(.ui-side-panel--in-page) {
   flex-basis: 100%;
   max-width: 100%;
@@ -105,8 +130,44 @@ onBeforeUnmount(release);
   container: workbench-list / inline-size;
 }
 
+.workbench__find {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  height: 40px;
+  margin: var(--space-3) var(--space-4) 0;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius);
+  background: var(--bg-muted);
+  color: var(--fg-muted);
+  font-size: var(--text-md);
+  text-align: left;
+}
+
+.workbench__find:hover {
+  color: var(--fg);
+}
+
+.workbench__find span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .workbench__head {
   padding: var(--space-3) var(--space-4) var(--space-2);
+}
+
+.workbench__head :deep(.page-header__search) {
+  display: none;
+}
+
+.workbench__head :deep(.page-header h1) {
+  padding-right: 0;
 }
 
 .workbench__body {
