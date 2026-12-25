@@ -183,7 +183,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     <ManageList
       :projects="projects"
       :projects-loaded="projectsLoaded"
-      :tracked-count="trackedProjects.length"
       :section="section"
       :selected-project-id="selectedProjectId"
       @pick="pickProject"

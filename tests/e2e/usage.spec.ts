@@ -21,21 +21,25 @@ for (const width of [1440, 375]) {
 
     const summary = page.getByTestId("usage-summary");
     await expect(summary).toBeVisible();
-    await expect(summary).toContainText(textIn("zh-TW", "usage.summaryHeadline"));
-    await expect(summary).toContainText("2.1M");
+    await expect(summary).toContainText(textIn("zh-TW", "usage.whereTitle"));
+    // Design change: the headline number is the page title, not a card.
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("2.1M");
     await expect(summary).toContainText("38.4M");
     await expect(summary).not.toContainText(/費用|額度|成本/);
 
     const composition = page.getByTestId("usage-composition");
+    await composition.getByText(textIn("zh-TW", "usage.compositionTitle")).click();
     await expect(composition).toContainText(textIn("zh-TW", "usage.compositionCounted"));
     await expect(composition).toContainText(textIn("zh-TW", "usage.compositionCache"));
     await expect(composition).toContainText(textIn("zh-TW", "usage.cacheReadMultiple", { multiple: "18.3" }));
 
     await expect(page.getByRole("img", { name: textIn("zh-TW", "usage.trendLabel") })).toBeVisible();
     const blocks = page.getByTestId("usage-blocks");
-    await expect(blocks).toContainText(textIn("zh-TW", "usage.blockTimeLeft"));
-    // Design change: models and conversations are a collapsed section of the reading column.
-    await page.getByText(textIn("zh-TW", "manage.usageByModel")).click();
+    await expect(blocks).toContainText("Claude");
+    await expect(blocks.getByRole("meter").or(blocks.getByRole("img")).first()).toBeVisible();
+    // Design change: models and conversations are collapsed sections of the reading column.
+    await page.getByTestId("usage-models").getByText(textIn("zh-TW", "usage.modelsTitle")).click();
+    await page.getByTestId("usage-sessions").getByText(textIn("zh-TW", "usage.sessionsTitle")).click();
     await expect(page.getByTestId("usage-models")).toContainText(textIn("zh-TW", "usage.modelUnlabelled"));
     await expect(page.getByTestId("usage-models").getByRole("row")).toHaveCount(4);
     await expect(page.getByTestId("usage-sessions").getByRole("row")).toHaveCount(3);
@@ -72,6 +76,7 @@ test("projects that share a folder are grouped, selectable as a whole, and show 
   await expect(group.getByRole("button", { name: textIn("zh-TW", "usage.groupClear") })).toBeVisible();
 
   const shared = page.getByTestId("usage-shared");
+  await shared.getByText(textIn("zh-TW", "usage.sharedTitle")).click();
   await expect(shared).toContainText(
     textIn("zh-TW", "usage.sharedUnallocated", { projects: "Fictional Barn, Fictional Mill" }),
   );
@@ -80,7 +85,9 @@ test("projects that share a folder are grouped, selectable as a whole, and show 
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
-test("the range and the scan button stay on screen however many projects are tracked", async ({ page }) => {
+test("the range stays on screen and the scan button follows the list however many projects are tracked", async ({
+  page,
+}) => {
   const items = Array.from({ length: 30 }, (_, index) => ({
     id: `usage-many-${index}`,
     name: `Fictional Field ${index + 1}`,
@@ -92,22 +99,23 @@ test("the range and the scan button stay on screen however many projects are tra
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/usage");
 
-  // Design change: the range and the scan button are the page's action row, above the collapsed project picker.
-  const scan = page.getByRole("button", { name: textIn("zh-TW", "usage.scan") });
+  // Design change: the range is the page's action row; the scan button is at the end of the project picker.
+  const scan = page.getByTestId("usage-scan");
   const range = page.getByRole("radiogroup", { name: textIn("zh-TW", "usage.range") });
   await page.getByText(textIn("zh-TW", "manage.usageProjects")).click();
   const controls = page.getByTestId("usage-controls");
   await expect(controls.getByTestId("usage-project")).toHaveCount(30);
-  await expect(scan).toBeInViewport({ ratio: 1 });
   await expect(range).toBeInViewport({ ratio: 1 });
 
   await controls.getByTestId("usage-project").last().scrollIntoViewIfNeeded();
   await expect(controls.getByRole("checkbox", { name: "Fictional Field 30" })).toBeInViewport();
+  // The project rows scroll inside their own box, so the button below them is a short scroll away.
+  await scan.scrollIntoViewIfNeeded();
   await expect(scan).toBeInViewport({ ratio: 1 });
 });
 
 // Design change: one reading column replaces the side column and the rows of cards.
-test("the usage blocks stack in one column with the daily chart first", async ({ page }) => {
+test("the usage sections stack in one column with the daily chart first", async ({ page }) => {
   await mockUsage(page, "ok");
   await page.setViewportSize({ width: 1800, height: 900 });
   await page.goto("/usage");
@@ -126,7 +134,7 @@ test("the usage blocks stack in one column with the daily chart first", async ({
   // Polled, because the cards settle a few pixels after their entrance.
   await expect(async () => {
     const trend = await box("usage-trend");
-    const main = await box("usage-summary-main");
+    const main = await box("usage-summary");
     const blocks = await box("usage-blocks");
     expect(main.top).toBeGreaterThanOrEqual(trend.end);
     expect(blocks.top).toBeGreaterThanOrEqual(main.end);

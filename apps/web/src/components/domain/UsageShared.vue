@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { PhFolders } from "@phosphor-icons/vue";
-import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
+import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import { useUsageStore } from "../../stores/usage";
 import { formatTokens } from "../../utils/format";
@@ -14,8 +12,13 @@ const { sharedRows } = storeToRefs(usageStore);
 </script>
 
 <template>
-  <UiBox v-if="sharedRows.length > 0" data-testid="usage-shared">
-    <template #header><UiBoxTitle :icon="PhFolders" :title="t('usage.sharedTitle')" /></template>
+  <UiDisclosure
+    v-if="sharedRows.length > 0"
+    flat
+    :title="t('usage.sharedTitle')"
+    :count="sharedRows.length"
+    data-testid="usage-shared"
+  >
     <p class="usage-shared__hint">{{ t("usage.sharedDescription") }}</p>
     <template v-for="group in sharedRows" :key="group.key">
       <UiBoxRow data-testid="usage-unallocated">
@@ -48,13 +51,13 @@ const { sharedRows } = storeToRefs(usageStore);
         >
       </UiBoxRow>
     </template>
-  </UiBox>
+  </UiDisclosure>
 </template>
 
 <style scoped>
 .usage-shared__hint {
   margin: 0;
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-2) 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }

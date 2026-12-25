@@ -199,6 +199,7 @@ function removeFolder(index: number): void {
         >
       </UiDisclosure>
     </div>
+    <div class="usage-controls__actions"><slot name="actions" /></div>
   </UiBox>
 </template>
 
@@ -215,7 +216,7 @@ function removeFolder(index: number): void {
 }
 
 .usage-controls__advanced {
-  padding: 0 var(--space-4) var(--space-4);
+  padding-bottom: var(--space-4);
 }
 
 .usage-controls__folder {

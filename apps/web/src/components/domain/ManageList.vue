@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
+import { PhWarning } from "@phosphor-icons/vue";
 import type { ProjectListRecord } from "@work-intelligence/core";
 import UiBoxRow from "../ui/UiBoxRow.vue";
-import UiCounter from "../ui/UiCounter.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiGroupLabel from "../ui/UiGroupLabel.vue";
 import StatusLabel from "./StatusLabel.vue";
@@ -16,7 +16,6 @@ import { t } from "../../i18n";
 const props = defineProps<{
   projects: readonly ProjectListRecord[];
   projectsLoaded: boolean;
-  trackedCount: number;
   section: ManageSection;
   selectedProjectId: string;
 }>();
@@ -68,7 +67,7 @@ function dismissPolicy(): void {
 
 <template>
   <nav class="manage-list" :aria-label="t('manage.listLabel')">
-    <UiFlash v-if="!policyDismissed" tone="accent" dismissible @dismiss="dismissPolicy">
+    <UiFlash v-if="!policyDismissed" class="manage-list__policy" tone="accent" dismissible @dismiss="dismissPolicy">
       {{ t("manage.policy") }}
     </UiFlash>
     <p v-if="hasMissingFolder" class="manage-list__note">{{ t("projects.folderNotOnThisComputerHint") }}</p>
@@ -85,7 +84,15 @@ function dismissPolicy(): void {
           @select="emit('pick', project.id)"
         >
           <template #leading
-            ><component :is="trackingStatus[project.status].icon" :size="18" aria-hidden="true"
+            ><PhWarning
+              v-if="project.folderStatus === 'missing'"
+              :size="18"
+              class="manage-list__warning"
+              aria-hidden="true" /><component
+              :is="trackingStatus[project.status].icon"
+              v-else
+              :size="18"
+              aria-hidden="true"
           /></template>
           <template #meta>
             <template v-if="project.folderStatus === 'missing'">{{ t("projects.folderNotOnThisComputer") }}</template>
@@ -117,9 +124,7 @@ function dismissPolicy(): void {
           >
             <component :is="entry.icon" :size="18" class="manage-list__icon" aria-hidden="true" />
             <span class="manage-list__copy">
-              <span class="manage-list__title"
-                >{{ t(entry.title) }} <UiCounter v-if="entry.key === 'import' && projectsLoaded" :count="trackedCount"
-              /></span>
+              <span class="manage-list__title">{{ t(entry.title) }}</span>
               <span class="manage-list__sub">{{ t(entry.sub) }}</span>
             </span>
           </RouterLink>
@@ -130,6 +135,21 @@ function dismissPolicy(): void {
 </template>
 
 <style scoped>
+/* One plain line above the list, as approved: no box around it. */
+.manage-list__policy {
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+}
+
+.manage-list__policy :deep(.ui-flash__icon) {
+  display: none;
+}
+
+.manage-list__warning {
+  color: var(--attention);
+}
+
 .manage-list__rows {
   margin: 0;
   padding: 0;

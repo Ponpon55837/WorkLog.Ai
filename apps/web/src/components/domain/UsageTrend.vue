@@ -1,9 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { PhChartLineUp } from "@phosphor-icons/vue";
-import UiBox from "../ui/UiBox.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiStackedBarChart from "../ui/UiStackedBarChart.vue";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useUsageStore } from "../../stores/usage";
@@ -28,8 +25,8 @@ const hasDailyUsage = computed(() => (result.value?.daily.length ?? 0) > 0);
 </script>
 
 <template>
-  <UiBox data-testid="usage-trend">
-    <template #header><UiBoxTitle :icon="PhChartLineUp" :title="t('usage.trendTitle')" /></template>
+  <section data-testid="usage-trend">
+    <h2>{{ t("usage.trendTitle") }}</h2>
     <UiStackedBarChart
       v-if="hasDailyUsage"
       fold-table
@@ -41,13 +38,13 @@ const hasDailyUsage = computed(() => (result.value?.daily.length ?? 0) > 0);
       :compact="compact"
     />
     <p v-else class="usage-trend__empty">{{ t("usage.trendEmpty") }}</p>
-  </UiBox>
+  </section>
 </template>
 
 <style scoped>
 .usage-trend__empty {
   margin: 0;
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-2) 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }

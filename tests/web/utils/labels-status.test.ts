@@ -277,13 +277,13 @@ describe("agent connection rows", () => {
     expect(groups.map((group) => group.agent)).toEqual(["Codex", "Claude Code"]);
     expect(groups[0]?.rows.map((row) => [row.title, row.ok, row.status.label])).toEqual([
       [t("status.mcpRegistration"), true, t("status.registered")],
-      ["Skill", false, t("status.notInstalled")],
+      [t("status.usageGuide"), false, t("status.notInstalled")],
       [t("status.compatibilitySkill"), false, t("status.updateNeeded")],
       [t("status.globalHook"), false, t("status.updateNeeded")],
     ]);
     expect(groups[1]?.rows.map((row) => [row.title, row.ok])).toEqual([
       [t("status.mcpRegistration"), false],
-      ["Skill", true],
+      [t("status.usageGuide"), true],
       [t("status.globalHook"), true],
     ]);
     expect(agentHookInstallStatus.stale).toMatchObject({ tone: "attention", label: t("status.updateNeeded") });

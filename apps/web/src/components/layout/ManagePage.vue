@@ -3,12 +3,12 @@
  * The reader of a management page: a conclusion, one line about it, the usual actions, then the content.
  * Content groups are `<section class="manage-section">` with an `h2`.
  */
-defineProps<{ title: string; lead?: string }>();
+defineProps<{ title: string; titleHint?: string; lead?: string }>();
 </script>
 
 <template>
   <article class="manage-page">
-    <h1>{{ title }}</h1>
+    <h1 :title="titleHint">{{ title }}</h1>
     <p v-if="lead" class="manage-page__lead">{{ lead }}</p>
     <div v-if="$slots.actions" class="manage-page__actions"><slot name="actions" /></div>
     <slot />

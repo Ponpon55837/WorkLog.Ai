@@ -81,7 +81,6 @@ const WEB_OUTSIDE_DESKTOP: ReadonlyMap<string, string> = new Map([
     "systemStatus.agentsInOtherProjectsNeed",
     "Agent hint with the setup command; the desktop window shows agentsInOtherProjectsNeedDesktop",
   ],
-  ["systemStatus.copyCommand", "button of the command above, not shown in the desktop window"],
   ["projects.pnpmDbRestoreExportFile", "restore command, replaced by restoreInDesktopApp in the desktop window"],
   ["projects.runTheCommandBelowFrom", "step of the restore command, replaced by restoreInDesktopApp"],
   ["projects.copyRestoreCommand", "button of the restore command, not shown in the desktop window"],

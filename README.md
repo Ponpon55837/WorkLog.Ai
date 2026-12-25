@@ -160,7 +160,7 @@ Check a project's tracking status, then open **Backup and restore** to find back
 <details>
 <summary>Usage · Run a usage scan</summary>
 
-Choose the projects and date range, then select **Scan usage** to see token usage for that scope.
+Choose the projects and date range, then select **Scan again** to see token usage for that scope; the page scans once when it opens.
 
 ![Choosing a usage date range, running a scan, and reviewing the token totals](docs/images/en-US/walkthroughs/usage.gif)
 

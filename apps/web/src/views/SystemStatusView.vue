@@ -17,12 +17,13 @@ import UiIconButton from "../components/ui/UiIconButton.vue";
 import UiSegmentedControl from "../components/ui/UiSegmentedControl.vue";
 import UiSelect from "../components/ui/UiSelect.vue";
 import UiSkeleton from "../components/ui/UiSkeleton.vue";
+import { navItems } from "../components/layout/navigation";
 import { useDesktopLanguageStore } from "../stores/desktop-language";
 import { usePreferencesStore } from "../stores/preferences";
 import { useProjectsStore } from "../stores/projects";
 import { useSystemStatusStore } from "../stores/system-status";
 import { EDITOR_PROTOCOLS, editorProtocolLabels } from "../utils/code-links";
-import { formatBytes, formatDate, formatRelative } from "../utils/format";
+import { formatBytes, formatDate, formatDayTime, formatRelative } from "../utils/format";
 import {
   agentIssueCount as countAgentIssues,
   HEALTH_FOLDS,
@@ -95,12 +96,12 @@ const statusLead = computed(() => {
   if (projectsLoaded.value) {
     sentences.push(
       lastWritten.value
-        ? t("manage.lastWorkStored", { time: formatDate(lastWritten.value) })
+        ? t("manage.lastWorkStored", { time: formatDayTime(lastWritten.value) })
         : t("manage.noWorkStored"),
     );
   }
   const backup = status.value?.backups.latestAutomatic;
-  if (backup) sentences.push(t("manage.lastBackupDone", { time: formatDate(backup.createdAt) }));
+  if (backup) sentences.push(t("manage.lastBackupDone", { time: formatDayTime(backup.createdAt) }));
   return sentences.join("");
 });
 const folds = computed(() =>
@@ -112,7 +113,8 @@ const folds = computed(() =>
   })).sort((a, b) => Number(b.problems > 0) - Number(a.problems > 0)),
 );
 const mcpStatus = computed(() => (status.value ? mcpRuntimeStatusVisual(status.value.mcp) : undefined));
-const agentGroups = computed(() => (status.value ? agentConnectionGroups(status.value.agents) : []));
+/** Claude first, as the page lists them. */
+const agentGroups = computed(() => (status.value ? [...agentConnectionGroups(status.value.agents)].reverse() : []));
 const agentIssueCount = computed(() => (status.value ? countAgentIssues(status.value) : 0));
 const agentSummary = computed<StatusVisual>(() =>
   agentIssueCount.value === 0
@@ -131,6 +133,18 @@ const desktopLoginItemStatus = computed(() => desktopLoginItemStatusVisual(deskt
 const desktopLoginItemMismatched = computed(() =>
   desktopLoginItem.value ? desktopLoginItemMismatch(desktopLoginItem.value) : false,
 );
+
+const keyboardKeys = computed(() => [
+  { keys: t("manage.keyStepKeys"), text: t("manage.keyStep") },
+  { keys: "Enter", text: t("manage.keyRead") },
+  { keys: "Esc", text: t("manage.keyBack") },
+  { keys: "F", text: t("manage.keyFull") },
+  { keys: "/", text: t("manage.keySearch") },
+  {
+    keys: t("manage.keyGo", { keys: navItems.map((item) => item.shortcut.slice(2).toUpperCase()).join(" ") }),
+    text: navItems.map((item) => item.label).join(t("common.listSeparator")),
+  },
+]);
 
 const desktopAddress = computed(() => `http://127.0.0.1:${status.value?.desktop?.activePort ?? window.location.port}`);
 
@@ -218,8 +232,7 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
         <dl class="manage-kv" data-testid="status-now">
           <dt>{{ t("systemStatus.appVersion") }}</dt>
           <dd>
-            v{{ status.version }}
-            <span class="manage-note">{{ t("manage.supportsFormat", { version: status.schemaVersion }) }}</span>
+            <span :title="t('manage.supportsFormat', { version: status.schemaVersion })">v{{ status.version }}</span>
           </dd>
           <dt>{{ t("systemStatus.database") }}</dt>
           <dd>
@@ -537,6 +550,18 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
             }}</UiButton>
           </div>
         </div>
+      </section>
+
+      <section class="manage-section" data-testid="keyboard-keys">
+        <h2>{{ t("manage.keyboard") }}</h2>
+        <dl class="manage-kv">
+          <template v-for="entry in keyboardKeys" :key="entry.keys">
+            <dt>
+              <kbd>{{ entry.keys }}</kbd>
+            </dt>
+            <dd>{{ entry.text }}</dd>
+          </template>
+        </dl>
       </section>
     </template>
   </ManagePage>
