@@ -332,6 +332,7 @@
     "failedSegment": "驗證失敗",
     "otherSegment": "其他（通過、部分、進行中或未提供）",
     "noVerification": "沒有驗證",
+    "restSegment": "進行中或沒有填驗證",
     "unverifiedNotLoaded": "沒有驗證 {count}（工作尚未載入）",
     "dayStack": "{day}：{total} 筆工作。{breakdown}",
     "dayNotLoaded": "這天的紀錄還沒載入，按左邊的載入較早的紀錄。",

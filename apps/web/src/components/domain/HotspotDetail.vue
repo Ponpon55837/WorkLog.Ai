@@ -7,8 +7,8 @@ import { t } from "../../i18n";
 const props = defineProps<{ item: Hotspot; period: string }>();
 
 /**
- * Four kinds when the answer counts passes; a file over all time does not, and then only failed and not run are told
- * apart from the rest.
+ * Passed, partial, failed and not run, and what is left over, when the answer counts passes; a file over all time does
+ * not, and then only failed and not run are told apart from the rest.
  */
 const segments = computed(() => {
   const { sessionCount, passedCount, partialCount, failedCount, notRunCount } = props.item;
@@ -19,15 +19,14 @@ const segments = computed(() => {
       { key: "unverified", value: notRunCount, label: t("graph.noVerification") },
     ];
   }
+  // What is neither counted here nor "not run" is still in progress or has no verification recorded.
+  const rest = sessionCount - passedCount - partialCount - failedCount - notRunCount;
   return [
     { key: "passed", value: passedCount, label: t("graph.verificationPassed") },
     { key: "partial", value: partialCount, label: t("common.partiallyVerified") },
     { key: "failed", value: failedCount, label: t("graph.failedSegment") },
-    {
-      key: "unverified",
-      value: sessionCount - passedCount - partialCount - failedCount,
-      label: t("graph.noVerification"),
-    },
+    { key: "unverified", value: notRunCount, label: t("graph.noVerification") },
+    ...(rest > 0 ? [{ key: "rest", value: rest, label: t("graph.restSegment") }] : []),
   ];
 });
 const sentence = computed(() => {
@@ -142,5 +141,9 @@ const sentence = computed(() => {
 
 .hotspot-detail__segment--unverified {
   border: 1px solid var(--fg-muted);
+}
+
+.hotspot-detail__segment--rest {
+  border: 1px dashed var(--fg-muted);
 }
 </style>
