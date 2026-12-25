@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { CalendarRange, CircleCheckBig, FolderGit2 } from "lucide-vue-next";
+import { PhCalendarBlank, PhCheckCircle, PhFolder } from "@phosphor-icons/vue";
 import type { WorkReport, WorkSessionRecord } from "@work-intelligence/core";
 import UiBarChart from "../ui/UiBarChart.vue";
 import UiBox from "../ui/UiBox.vue";
@@ -91,7 +91,7 @@ function shareSwatch(index: number): string {
         <UiEmptyState
           v-if="daySessions.length === 0"
           compact
-          :icon="CircleCheckBig"
+          :icon="PhCheckCircle"
           :title="t('reports.noWorkCompletedThisDay')"
         />
         <VirtualList
@@ -116,10 +116,10 @@ function shareSwatch(index: number): string {
 
       <UiBox v-else>
         <template #header>
-          <UiBoxTitle :icon="CalendarRange" :title="unit.title" />
+          <UiBoxTitle :icon="PhCalendarBlank" :title="unit.title" />
           <span v-if="bucketSummary" class="report-breakdown__muted">{{ bucketSummary }}</span>
         </template>
-        <UiEmptyState v-if="!busiest" compact :icon="CalendarRange" :title="t('reports.noWorkCompletedInThis')" />
+        <UiEmptyState v-if="!busiest" compact :icon="PhCalendarBlank" :title="t('reports.noWorkCompletedInThis')" />
         <UiBarChart
           v-else
           compact
@@ -141,10 +141,10 @@ function shareSwatch(index: number): string {
     <template #aside>
       <UiBox>
         <template #header>
-          <UiBoxTitle :icon="FolderGit2" :title="t('reports.projectShare')" :count="shares.length" />
+          <UiBoxTitle :icon="PhFolder" :title="t('reports.projectShare')" :count="shares.length" />
           <span v-if="shareSummary" class="report-breakdown__muted">{{ shareSummary }}</span>
         </template>
-        <UiEmptyState v-if="shares.length === 0" compact :icon="FolderGit2" :title="t('reports.noProjectData')" />
+        <UiEmptyState v-if="shares.length === 0" compact :icon="PhFolder" :title="t('reports.noProjectData')" />
         <template v-else>
           <div class="report-breakdown__stack">
             <UiMeter :max="report.totals.sessions" :segments="shareSegments" />

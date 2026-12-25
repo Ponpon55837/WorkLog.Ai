@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleAlert, CircleCheck, Info, X } from "lucide-vue-next";
+import { PhWarningCircle, PhCheckCircle, PhInfo, PhX } from "@phosphor-icons/vue";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import UiButton from "./UiButton.vue";
 import { useMediaQuery } from "../../composables/useMediaQuery";
@@ -7,7 +7,7 @@ import { useToast } from "../../composables/useToast";
 import { t } from "../../i18n";
 import { toastBottomOffset } from "../../utils/toast-offset";
 
-const icons = { default: Info, success: CircleCheck, danger: CircleAlert } as const;
+const icons = { default: PhInfo, success: PhCheckCircle, danger: PhWarningCircle } as const;
 
 const { toasts, dismissToast, holdToast, releaseToast, runToastAction } = useToast();
 const desktop = useMediaQuery("(min-width: 640px)");
@@ -63,7 +63,7 @@ onBeforeUnmount(() => window.removeEventListener("resize", placeAbovePagers));
         @focusin="holdToast(toast.id, 'focus')"
         @focusout="releaseToast(toast.id, 'focus')"
       >
-        <component :is="icons[toast.tone]" :size="16" :stroke-width="1.75" class="ui-toast__icon" aria-hidden="true" />
+        <component :is="icons[toast.tone]" :size="18" class="ui-toast__icon" aria-hidden="true" />
         <span class="ui-toast__message">{{ toast.message }}</span>
         <UiButton v-if="toast.action" class="ui-toast__action" size="sm" @click="runToastAction(toast.id)">{{
           toast.action.label
@@ -74,7 +74,7 @@ onBeforeUnmount(() => window.removeEventListener("resize", placeAbovePagers));
           :aria-label="t('ui.dismissNotification')"
           @click="dismissToast(toast.id)"
         >
-          <X :size="14" :stroke-width="1.75" aria-hidden="true" />
+          <PhX :size="16" aria-hidden="true" />
         </button>
       </div>
     </TransitionGroup>

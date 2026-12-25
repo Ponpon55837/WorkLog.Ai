@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T extends string | number">
 import { computed, nextTick, watch } from "vue";
-import { Check, ChevronDown } from "lucide-vue-next";
+import { PhCheck, PhCaretDown } from "@phosphor-icons/vue";
 import { usePopover } from "../../composables/usePopover";
 import type { IconComponent, SelectOption } from "./types";
 import UiSpinner from "./UiSpinner.vue";
@@ -99,7 +99,7 @@ watch(open, async (value) => {
     @click="toggle"
   >
     <UiSpinner v-if="loading" :size="14" />
-    <component :is="icon" v-else-if="icon" :size="16" :stroke-width="1.75" aria-hidden="true" />
+    <component :is="icon" v-else-if="icon" :size="18" aria-hidden="true" />
     <span
       :class="[
         'ui-action-menu__text',
@@ -108,7 +108,7 @@ watch(open, async (value) => {
       >{{ appliedText ?? label }}</span
     >
     <span v-if="applied && hideLabelOnMobile" class="ui-action-menu__dot" aria-hidden="true"></span>
-    <ChevronDown :size="14" :stroke-width="1.75" aria-hidden="true" />
+    <PhCaretDown :size="16" aria-hidden="true" />
   </button>
   <Teleport to="body">
     <div
@@ -132,13 +132,12 @@ watch(open, async (value) => {
         @click="item.disabled || choose(item.value)"
       >
         <span v-if="model !== undefined" class="ui-action-menu__check">
-          <Check v-if="model === item.value" :size="16" :stroke-width="2" aria-hidden="true" />
+          <PhCheck v-if="model === item.value" :size="18" aria-hidden="true" />
         </span>
         <component
           :is="item.icon"
           v-if="item.icon"
-          :size="16"
-          :stroke-width="1.75"
+          :size="18"
           :class="['ui-action-menu__item-icon', item.tone && `tone-${item.tone}`]"
           aria-hidden="true"
         />
@@ -224,11 +223,11 @@ watch(open, async (value) => {
   background: var(--bg-muted);
 }
 
-.ui-action-menu__trigger :deep(.lucide) {
+.ui-action-menu__trigger :deep(svg) {
   color: var(--fg-muted);
 }
 
-.ui-action-menu__trigger.is-applied :deep(.lucide) {
+.ui-action-menu__trigger.is-applied :deep(svg) {
   color: var(--accent);
 }
 

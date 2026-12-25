@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ProjectDeletionAuditRecord, ProjectDeletionCounts } from "@work-intelligence/core";
-import { History, RefreshCw } from "lucide-vue-next";
+import { PhClockCounterClockwise, PhArrowsClockwise } from "@phosphor-icons/vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
@@ -35,21 +35,21 @@ function countEntries(
 <template>
   <UiBox sticky-header data-testid="project-deletion-audit">
     <template #header>
-      <UiBoxTitle :title="t('projects.deletedProjectRecords')" :icon="History" :count="items.length" />
+      <UiBoxTitle :title="t('projects.deletedProjectRecords')" :icon="PhClockCounterClockwise" :count="items.length" />
       <span class="project-deletion-audit__note">{{ t("projects.keepsOnlyTheTimeProject") }}</span>
     </template>
 
     <UiFlash v-if="error" tone="danger" :title="t('projects.couldNotLoadDeletionHistory')">
       {{ error }}
       <template #actions>
-        <UiButton size="sm" :icon="RefreshCw" @click="emit('retry')">{{ t("common.retry") }}</UiButton>
+        <UiButton size="sm" :icon="PhArrowsClockwise" @click="emit('retry')">{{ t("common.retry") }}</UiButton>
       </template>
     </UiFlash>
     <UiSkeleton v-if="loading && items.length === 0" variant="row" :count="2" />
     <UiEmptyState
       v-else-if="items.length === 0 && !error"
       compact
-      :icon="History"
+      :icon="PhClockCounterClockwise"
       :title="t('projects.noDeletionHistory')"
       :description="t('projects.afterAProjectIsPermanently')"
     />

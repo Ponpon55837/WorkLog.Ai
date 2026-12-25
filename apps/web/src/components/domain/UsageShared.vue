@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { FolderTree } from "lucide-vue-next";
+import { PhFolders } from "@phosphor-icons/vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
@@ -15,7 +15,7 @@ const { sharedRows } = storeToRefs(usageStore);
 
 <template>
   <UiBox v-if="sharedRows.length > 0" data-testid="usage-shared">
-    <template #header><UiBoxTitle :icon="FolderTree" :title="t('usage.sharedTitle')" /></template>
+    <template #header><UiBoxTitle :icon="PhFolders" :title="t('usage.sharedTitle')" /></template>
     <p class="usage-shared__hint">{{ t("usage.sharedDescription") }}</p>
     <template v-for="group in sharedRows" :key="group.key">
       <UiBoxRow data-testid="usage-unallocated">

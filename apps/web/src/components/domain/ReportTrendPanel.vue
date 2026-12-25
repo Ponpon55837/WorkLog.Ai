@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { ChartColumn, FolderGit2 } from "lucide-vue-next";
+import { PhChartBar, PhFolder } from "@phosphor-icons/vue";
 import type { WorkReport } from "@work-intelligence/core";
 import UiBarChart from "../ui/UiBarChart.vue";
 import UiBox from "../ui/UiBox.vue";
@@ -69,7 +69,7 @@ function bucketSegments(bucket: { label: string; count: number }): { value: numb
           <UiEmptyState
             v-else
             compact
-            :icon="ChartColumn"
+            :icon="PhChartBar"
             :title="t('reports.noSessionsCompletedThatDay')"
             :description="t('reports.theDaySTotalEvents')"
           />
@@ -90,7 +90,7 @@ function bucketSegments(bucket: { label: string; count: number }): { value: numb
         <UiEmptyState
           v-if="report.projects.length === 0"
           compact
-          :icon="FolderGit2"
+          :icon="PhFolder"
           :title="t('reports.noProjectData')"
         />
         <VirtualList
@@ -112,7 +112,7 @@ function bucketSegments(bucket: { label: string; count: number }): { value: numb
                 })
               "
             >
-              <template #leading><FolderGit2 :size="16" :stroke-width="1.75" aria-hidden="true" /></template>
+              <template #leading><PhFolder :size="18" aria-hidden="true" /></template>
               <template #trailing
                 ><UiLabel>{{ t("reports.sources", { length: project.sourceSessionIds.length }) }}</UiLabel></template
               >

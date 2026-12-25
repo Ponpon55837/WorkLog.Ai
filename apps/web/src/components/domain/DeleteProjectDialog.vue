@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Trash2 } from "lucide-vue-next";
+import { PhTrash } from "@phosphor-icons/vue";
 import type { ProjectRecord } from "@work-intelligence/core";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
@@ -70,7 +70,7 @@ watch(
     </template>
     <template #footer>
       <UiButton :disabled="busy" @click="emit('close')">{{ t("common.cancel") }}</UiButton>
-      <UiButton variant="danger" :icon="Trash2" :disabled="!canDelete" :loading="busy" @click="confirmDeletion">
+      <UiButton variant="danger" :icon="PhTrash" :disabled="!canDelete" :loading="busy" @click="confirmDeletion">
         {{ t("projects.deletePermanently") }}
       </UiButton>
     </template>

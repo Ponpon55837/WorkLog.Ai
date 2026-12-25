@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { CircleCheckBig } from "lucide-vue-next";
+import { PhCheckCircle } from "@phosphor-icons/vue";
 import type { ReportSpanningSession, WorkReport, WorkSessionRecord } from "@work-intelligence/core";
 import SessionRow from "./SessionRow.vue";
 import VerificationBreakdown from "./VerificationBreakdown.vue";
@@ -112,7 +112,7 @@ function openCompletedSession(session: WorkSessionRecord): void {
         <UiEmptyState
           v-if="report.completedWork.length === 0"
           compact
-          :icon="CircleCheckBig"
+          :icon="PhCheckCircle"
           :title="t('reports.noWorkCompletedInThis')"
         />
         <VirtualList

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { FolderOpen } from "lucide-vue-next";
+import { PhFolderOpen } from "@phosphor-icons/vue";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiField from "../ui/UiField.vue";
@@ -66,7 +66,7 @@ watch(open, () => (dialogSession += 1));
       >
         <div class="add-project__root">
           <UiTextInput v-model="projectRoot" :placeholder="t('projects.workspaceRootPlaceholder')" mono required />
-          <UiButton :icon="FolderOpen" :loading="pickingFolder" @click.prevent="pickFolder">{{
+          <UiButton :icon="PhFolderOpen" :loading="pickingFolder" @click.prevent="pickFolder">{{
             t("projects.chooseFolder")
           }}</UiButton>
         </div>

@@ -3,20 +3,20 @@ import { computed, onBeforeUnmount } from "vue";
 import { useRouter } from "vue-router";
 import { storeToRefs } from "pinia";
 import {
-  Activity,
-  Archive,
-  Bot,
-  CircleAlert,
-  CircleCheck,
-  Clock3,
-  Code2,
-  Database,
-  Globe,
-  Power,
-  RefreshCw,
-  Settings2,
-  Wifi,
-} from "lucide-vue-next";
+  PhPulse,
+  PhArchive,
+  PhRobot,
+  PhWarningCircle,
+  PhCheckCircle,
+  PhClock,
+  PhCode,
+  PhDatabase,
+  PhGlobe,
+  PhPower,
+  PhArrowsClockwise,
+  PhSlidersHorizontal,
+  PhWifiHigh,
+} from "@phosphor-icons/vue";
 import PageHeader from "../components/layout/PageHeader.vue";
 import AgentReadsBox from "../components/domain/AgentReadsBox.vue";
 import StatusLabel from "../components/domain/StatusLabel.vue";
@@ -83,10 +83,10 @@ const agentIssueCount = computed(() =>
 );
 const agentSummary = computed<StatusVisual>(() =>
   agentIssueCount.value === 0
-    ? { tone: "success", icon: CircleCheck, label: t("systemStatus.allHealthy") }
+    ? { tone: "success", icon: PhCheckCircle, label: t("systemStatus.allHealthy") }
     : {
         tone: "attention",
-        icon: CircleAlert,
+        icon: PhWarningCircle,
         label: t("systemStatus.needAttention", { agentIssueCount: agentIssueCount.value }),
       },
 );
@@ -126,7 +126,7 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
     "
   >
     <template #actions>
-      <UiButton :icon="RefreshCw" :disabled="loading" @click="refreshSystemStatus">{{
+      <UiButton :icon="PhArrowsClockwise" :disabled="loading" @click="refreshSystemStatus">{{
         t("systemStatus.refreshStatus")
       }}</UiButton>
     </template>
@@ -159,13 +159,13 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
     <UiStatGrid class="system-status__stats">
       <UiStatCard
         :label="t('systemStatus.appVersion')"
-        :icon="Activity"
+        :icon="PhPulse"
         :value="`v${status.version}`"
         :foot="t('systemStatus.supportsSchemaV', { schemaVersion: status.schemaVersion })"
       />
       <UiStatCard
         :label="t('systemStatus.databaseSize')"
-        :icon="Database"
+        :icon="PhDatabase"
         :value="
           status.database.bytes === null ? t('systemStatus.unavailableValue') : formatBytes(status.database.bytes)
         "
@@ -173,14 +173,14 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
       />
       <UiStatCard
         :label="t('systemStatus.backupsLabel')"
-        :icon="Archive"
+        :icon="PhArchive"
         :value="status.backups.available ? status.backups.count : t('systemStatus.unavailable')"
         :suffix="t('systemStatus.backups')"
         :foot="t('systemStatus.total', { value: formatBytes(status.backups.totalBytes) })"
       />
       <UiStatCard
         :label="t('systemStatus.sseConnection')"
-        :icon="Wifi"
+        :icon="PhWifiHigh"
         :value="status.sseConnections"
         :suffix="t('systemStatus.open')"
         :foot="t('systemStatus.liveUpdateConnectionsCurrentlyOpen')"
@@ -190,7 +190,9 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
     <UiSplitLayout :aside-label="t('systemStatus.dataAndConnections')">
       <template #main>
         <UiBox id="preferences" data-testid="preferences">
-          <template #header><UiBoxTitle :icon="Settings2" :title="t('systemStatus.personalPreferences')" /></template>
+          <template #header
+            ><UiBoxTitle :icon="PhSlidersHorizontal" :title="t('systemStatus.personalPreferences')"
+          /></template>
           <div class="system-status__preference">
             <UiField group :label="t('common.language')" :hint="t('systemStatus.changesInterfaceTextOnlySessions')">
               <UiSegmentedControl
@@ -207,7 +209,7 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
         </UiBox>
 
         <UiBox v-if="status.desktop?.managed" data-testid="desktop-port">
-          <template #header><UiBoxTitle :icon="Globe" :title="t('systemStatus.desktopApp')" /></template>
+          <template #header><UiBoxTitle :icon="PhGlobe" :title="t('systemStatus.desktopApp')" /></template>
           <UiBoxRow :title="t('systemStatus.effectiveAddress')">
             <template #meta
               ><code class="system-status__location" data-testid="desktop-address">{{ desktopAddress }}</code></template
@@ -240,7 +242,7 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
 
         <UiBox data-testid="agent-connections">
           <template #header>
-            <UiBoxTitle :icon="Bot" :title="t('systemStatus.agentConnections')" />
+            <UiBoxTitle :icon="PhRobot" :title="t('systemStatus.agentConnections')" />
             <StatusLabel :status="agentSummary" />
           </template>
           <div v-if="status.desktop?.managed" class="system-status__setup" data-testid="desktop-agent-setup">
@@ -285,7 +287,7 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
       <template #aside>
         <UiBox v-if="status.desktop?.managed" data-testid="user-service">
           <template #header>
-            <UiBoxTitle :icon="Power" :title="t('systemStatus.startAutomaticallyAtLogin')" />
+            <UiBoxTitle :icon="PhPower" :title="t('systemStatus.startAutomaticallyAtLogin')" />
             <StatusLabel :status="desktopLoginItemStatus" />
           </template>
           <template v-if="desktopLoginItem?.supported">
@@ -341,7 +343,7 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
         </UiBox>
         <UiBox v-else data-testid="user-service">
           <template #header>
-            <UiBoxTitle :icon="Power" :title="t('systemStatus.startAutomaticallyAtLogin')" />
+            <UiBoxTitle :icon="PhPower" :title="t('systemStatus.startAutomaticallyAtLogin')" />
             <StatusLabel v-if="userServiceStatus" :status="userServiceStatus" />
           </template>
           <UiBoxRow
@@ -384,7 +386,7 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
 
         <UiBox data-testid="mcp-connection">
           <template #header>
-            <UiBoxTitle :icon="Code2" :title="t('systemStatus.mcpConnection')" :count="status.mcp.activeProcesses" />
+            <UiBoxTitle :icon="PhCode" :title="t('systemStatus.mcpConnection')" :count="status.mcp.activeProcesses" />
             <StatusLabel v-if="mcpStatus" :status="mcpStatus" />
           </template>
           <UiBoxRow :title="t('systemStatus.reconnect')" data-testid="agent-mcp-reconnect">
@@ -414,7 +416,7 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
 
         <UiBox>
           <template #header>
-            <UiBoxTitle :icon="Database" :title="t('systemStatus.database')" />
+            <UiBoxTitle :icon="PhDatabase" :title="t('systemStatus.database')" />
             <StatusLabel :status="databaseStatus" />
           </template>
           <UiBoxRow :title="t('systemStatus.location')">
@@ -430,7 +432,7 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
 
         <UiBox>
           <template #header
-            ><UiBoxTitle :icon="Archive" :title="t('systemStatus.backupsLabel')" :count="status.backups.count"
+            ><UiBoxTitle :icon="PhArchive" :title="t('systemStatus.backupsLabel')" :count="status.backups.count"
           /></template>
           <UiBoxRow
             v-if="!status.backups.available"
@@ -451,7 +453,7 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
         </UiBox>
 
         <UiBox>
-          <template #header><UiBoxTitle :icon="Clock3" :title="t('systemStatus.latestDataMaintenance')" /></template>
+          <template #header><UiBoxTitle :icon="PhClock" :title="t('systemStatus.latestDataMaintenance')" /></template>
           <UiBoxRow v-if="status.maintenance" :title="t('systemStatus.maintenanceResult')">
             <template #labels>
               <StatusLabel :status="databaseMaintenanceStatus[status.maintenance.status]" />

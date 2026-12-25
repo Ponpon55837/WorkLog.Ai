@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Link } from "lucide-vue-next";
+import { PhLinkSimple } from "@phosphor-icons/vue";
 import type { ReportEvidence, WorkReport } from "@work-intelligence/core";
 import type { ListPageSize } from "../../utils/labels";
 import UiActionMenu from "../ui/UiActionMenu.vue";
@@ -72,7 +72,7 @@ const evidenceLetters: Record<ReportEvidence["kind"], string> = {
       <UiEmptyState
         v-else-if="!unavailable && report.evidence.length === 0"
         compact
-        :icon="Link"
+        :icon="PhLinkSimple"
         :title="t('reports.noEvidenceToShowYet')"
         :description="t('reports.onceSessionsProvideHandoffsVerification')"
       />

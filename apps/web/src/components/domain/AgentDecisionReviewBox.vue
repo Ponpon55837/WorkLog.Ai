@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { BookOpen, Check, ExternalLink, X } from "lucide-vue-next";
+import { PhBookOpen, PhCheck, PhArrowSquareOut, PhX } from "@phosphor-icons/vue";
 import type { SessionDecisionRecord } from "@work-intelligence/core";
 import AgentReviewFilter from "./AgentReviewFilter.vue";
 import AgentReviewVerdict from "./AgentReviewVerdict.vue";
@@ -61,7 +61,7 @@ const orderedDecisions = computed(() => {
 
 const selectionBusy = computed(() => batchBusy.value || selectedIds.value.some(isReviewing));
 const moreItems = computed(() => [
-  { value: "promote" as const, label: t("knowledge.turnIntoKnowledge"), icon: BookOpen },
+  { value: "promote" as const, label: t("knowledge.turnIntoKnowledge"), icon: PhBookOpen },
 ]);
 
 function projectRootFor(item: SessionDecisionRecord): string | undefined {
@@ -251,7 +251,7 @@ watch(decisions, settleFocus, { flush: "post" });
               class="agent-decisions__source"
               size="sm"
               variant="invisible"
-              :icon="ExternalLink"
+              :icon="PhArrowSquareOut"
               @click="openSource(item)"
             >
               {{ item.sessionTitle ?? t("knowledge.openSourceSession") }}
@@ -260,7 +260,7 @@ watch(decisions, settleFocus, { flush: "post" });
               <UiButton
                 size="sm"
                 variant="primary"
-                :icon="Check"
+                :icon="PhCheck"
                 :loading="isReviewing(item.id)"
                 :disabled="selectionBusy || isReviewing(item.id)"
                 @click="reviewOne(item, 'confirmed')"
@@ -268,7 +268,7 @@ watch(decisions, settleFocus, { flush: "post" });
               >
               <UiButton
                 size="sm"
-                :icon="X"
+                :icon="PhX"
                 :disabled="selectionBusy || isReviewing(item.id)"
                 @click="reviewOne(item, 'rejected')"
                 >{{ t("knowledge.reject") }}</UiButton

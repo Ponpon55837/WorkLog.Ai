@@ -21,6 +21,8 @@ const pinia = createPinia();
 usePreferencesStore(pinia);
 void localeReady().then(async () => {
   const app = createApp(App).use(pinia).use(PiniaColada).use(router);
+  // Every Phosphor icon reads this; the approved screens use the bold set.
+  app.provide("weight", "bold");
   if (handoffRoute !== undefined)
     await router.replace(gateHandoffRoute(handoffRoute, (route) => router.resolve(route)));
   app.mount("#app");

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { Plus, Trash2 } from "lucide-vue-next";
+import { PhPlus, PhTrash } from "@phosphor-icons/vue";
 import { KNOWLEDGE_PAGE_INSUFFICIENT, type KnowledgePageRecord } from "@work-intelligence/core";
 import { useClipboard } from "../../composables/useClipboard";
 import { useToast } from "../../composables/useToast";
@@ -461,7 +461,7 @@ watch(
               @update:model-value="setField(section, 'heading', $event)"
           /></UiField>
           <UiIconButton
-            :icon="Trash2"
+            :icon="PhTrash"
             :label="t('knowledge.removeSection', { value: index + 1 })"
             :disabled="sections.length === 1"
             @click="removeSection(index)"
@@ -512,7 +512,7 @@ watch(
           @use="useLatestField(section, 'sources')"
         />
       </fieldset>
-      <UiButton :icon="Plus" :disabled="sections.length >= maxSections" @click="addSection">{{
+      <UiButton :icon="PhPlus" :disabled="sections.length >= maxSections" @click="addSection">{{
         t("knowledge.addSection")
       }}</UiButton>
     </form>

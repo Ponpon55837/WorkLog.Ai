@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { ExternalLink, FolderGit2, GitCompare, History, Pencil, Sparkles, Trash2 } from "lucide-vue-next";
+import {
+  PhArrowSquareOut,
+  PhFolder,
+  PhGitDiff,
+  PhClockCounterClockwise,
+  PhPencilSimple,
+  PhSparkle,
+  PhTrash,
+} from "@phosphor-icons/vue";
 import { isDefaultKnowledgePageSlug, KNOWLEDGE_PAGE_INSUFFICIENT, type ProjectRecord } from "@work-intelligence/core";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useToast } from "../../composables/useToast";
@@ -161,7 +169,7 @@ watch(
       <UiSidePanelHeader :title="shown?.title ?? ''" :close-label="t('knowledge.closeKnowledgePage')" @close="close">
         <p class="page-panel__question">{{ shown?.question }}</p>
         <div v-if="openPage" class="page-panel__meta">
-          <UiLabel v-if="project" :icon="FolderGit2">{{ project.name }}</UiLabel>
+          <UiLabel v-if="project" :icon="PhFolder">{{ project.name }}</UiLabel>
           <StatusLabel :status="knowledgePageStatusVisual[openPage.status]" />
           <UiLabel v-if="openPage.needsReview" tone="danger">{{ t("knowledge.citedSourcesNeedChecking") }}</UiLabel>
           <UiLabel v-if="openPage.newSessionCount > 0" tone="accent">{{
@@ -173,7 +181,7 @@ watch(
         <div class="page-panel__actions">
           <UiButton
             size="sm"
-            :icon="Sparkles"
+            :icon="PhSparkle"
             :loading="requesting"
             :disabled="Boolean(openPage?.updateRequestedAt)"
             :disabled-reason="t('knowledge.pageRequestedReason')"
@@ -182,7 +190,7 @@ watch(
               openPage?.updateRequestedAt ? t("knowledge.pageRequested") : t("knowledge.askAgentToUpdate")
             }}</UiButton
           >
-          <UiButton size="sm" :icon="Pencil" :disabled="viewingOlder" @click="editorOpen = true">{{
+          <UiButton size="sm" :icon="PhPencilSimple" :disabled="viewingOlder" @click="editorOpen = true">{{
             t("knowledge.editedByHand")
           }}</UiButton>
           <KnowledgePageDownloadButton
@@ -193,7 +201,7 @@ watch(
           <UiButton
             v-if="previousVersionId && shown"
             size="sm"
-            :icon="GitCompare"
+            :icon="PhGitDiff"
             :aria-pressed="comparing"
             @click="comparing = !comparing"
             >{{ comparing ? t("knowledge.closeComparison") : t("knowledge.compareWithPrevious") }}</UiButton
@@ -202,7 +210,7 @@ watch(
             v-if="deletable"
             size="sm"
             variant="danger"
-            :icon="Trash2"
+            :icon="PhTrash"
             :loading="deleting"
             @click="deletePage"
             >{{ t("knowledge.deleteKnowledgePage") }}</UiButton
@@ -265,9 +273,13 @@ watch(
       >
         <div class="page-panel__review-list">
           <div v-for="source in reviewSourcesForHeading(section.heading)" :key="source.sourceSessionId">
-            <UiButton size="sm" variant="invisible" :icon="ExternalLink" @click="openSource(source.sourceSessionId)">{{
-              source.title
-            }}</UiButton>
+            <UiButton
+              size="sm"
+              variant="invisible"
+              :icon="PhArrowSquareOut"
+              @click="openSource(source.sourceSessionId)"
+              >{{ source.title }}</UiButton
+            >
             <span>{{
               source.reasons.map((reason) => knowledgePageReviewReasonLabels[reason]).join(t("knowledge.semicolon"))
             }}</span>
@@ -284,7 +296,7 @@ watch(
 
     <section class="page-panel__history" aria-labelledby="knowledge-page-history-title">
       <h3 id="knowledge-page-history-title">
-        <History :size="16" aria-hidden="true" /> {{ t("knowledge.versionHistory") }}
+        <PhClockCounterClockwise :size="18" aria-hidden="true" /> {{ t("knowledge.versionHistory") }}
       </h3>
       <UiSkeleton v-if="versionsLoading" variant="text" :count="3" />
       <UiFlash v-else-if="versionsError" tone="danger">{{ versionsError }}</UiFlash>

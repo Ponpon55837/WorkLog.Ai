@@ -1,14 +1,14 @@
 import {
-  Activity,
-  BookOpen,
-  ChartColumn,
-  FolderGit2,
-  Gauge,
-  LayoutDashboard,
-  ListChecks,
-  ListTodo,
-  Share2,
-} from "lucide-vue-next";
+  PhPulse,
+  PhBookOpen,
+  PhChartBar,
+  PhFolder,
+  PhGauge,
+  PhCalendarCheck,
+  PhTreeStructure,
+  PhClockCounterClockwise,
+  PhSquare,
+} from "@phosphor-icons/vue";
 import type { RouteLocationNormalizedLoaded, RouteLocationRaw } from "vue-router";
 import type { NavGroup } from "../../router";
 import type { IconComponent } from "../ui/types";
@@ -18,15 +18,15 @@ export type NavItem = { name: string; label: string; icon: IconComponent; group:
 
 export const navItems: readonly NavItem[] = translatedOptions<NavItem, "label">(
   [
-    { name: "dashboard", label: "common.overview", icon: LayoutDashboard, group: "work", shortcut: "g d" },
-    { name: "sessions", label: "common.workHistory", icon: ListChecks, group: "work", shortcut: "g s" },
-    { name: "outstanding", label: "common.openItems", icon: ListTodo, group: "work", shortcut: "g o" },
-    { name: "reports", label: "nav.workReports", icon: ChartColumn, group: "work", shortcut: "g r" },
-    { name: "knowledge", label: "common.workKnowledge", icon: BookOpen, group: "knowledge", shortcut: "g k" },
-    { name: "graph", label: "nav.workGraph", icon: Share2, group: "knowledge", shortcut: "g g" },
-    { name: "projects", label: "nav.projects", icon: FolderGit2, group: "manage", shortcut: "g p" },
-    { name: "usage", label: "nav.usage", icon: Gauge, group: "manage", shortcut: "g u" },
-    { name: "system-status", label: "nav.systemStatus", icon: Activity, group: "manage", shortcut: "g y" },
+    { name: "dashboard", label: "common.overview", icon: PhCalendarCheck, group: "work", shortcut: "g d" },
+    { name: "sessions", label: "common.workHistory", icon: PhClockCounterClockwise, group: "work", shortcut: "g s" },
+    { name: "outstanding", label: "common.openItems", icon: PhSquare, group: "work", shortcut: "g o" },
+    { name: "reports", label: "nav.workReports", icon: PhChartBar, group: "work", shortcut: "g r" },
+    { name: "knowledge", label: "common.workKnowledge", icon: PhBookOpen, group: "knowledge", shortcut: "g k" },
+    { name: "graph", label: "nav.workGraph", icon: PhTreeStructure, group: "knowledge", shortcut: "g g" },
+    { name: "projects", label: "nav.projects", icon: PhFolder, group: "manage", shortcut: "g p" },
+    { name: "usage", label: "nav.usage", icon: PhGauge, group: "manage", shortcut: "g u" },
+    { name: "system-status", label: "nav.systemStatus", icon: PhPulse, group: "manage", shortcut: "g y" },
   ],
   "label",
 );

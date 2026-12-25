@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T extends string | number">
-import { ChevronDown } from "lucide-vue-next";
+import { PhCaretDown } from "@phosphor-icons/vue";
 import type { IconComponent, SelectOption } from "./types";
 import { useFieldDescription } from "./field";
 
@@ -20,11 +20,11 @@ const describedBy = useFieldDescription();
 
 <template>
   <span :class="['ui-select', `ui-select--${size}`, { 'ui-select--with-icon': icon }]">
-    <component :is="icon" v-if="icon" :size="16" :stroke-width="1.75" class="ui-select__icon" aria-hidden="true" />
+    <component :is="icon" v-if="icon" :size="18" class="ui-select__icon" aria-hidden="true" />
     <select v-model="model" :aria-label="label" :aria-describedby="describedBy" :disabled="disabled">
       <option v-for="option in options" :key="String(option.value)" :value="option.value">{{ option.label }}</option>
     </select>
-    <ChevronDown :size="14" :stroke-width="1.75" class="ui-select__chevron" aria-hidden="true" />
+    <PhCaretDown :size="16" class="ui-select__chevron" aria-hidden="true" />
   </span>
 </template>
 

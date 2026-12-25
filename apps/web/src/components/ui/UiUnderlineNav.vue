@@ -97,7 +97,7 @@ onBeforeUnmount(() => resizeObserver?.disconnect());
         :class="{ 'is-selected': model === item.value }"
         @click="model = item.value"
       >
-        <component :is="item.icon" v-if="item.icon" :size="16" :stroke-width="1.75" aria-hidden="true" />
+        <component :is="item.icon" v-if="item.icon" :size="18" aria-hidden="true" />
         <span>{{ item.label }}</span>
         <UiCounter v-if="item.count !== undefined" :count="item.count" />
       </button>
@@ -176,7 +176,7 @@ onBeforeUnmount(() => resizeObserver?.disconnect());
   color: var(--fg);
 }
 
-.ui-underline-nav button :deep(.lucide) {
+.ui-underline-nav button :deep(svg) {
   color: var(--fg-muted);
 }
 

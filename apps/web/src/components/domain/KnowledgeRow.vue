@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, useId } from "vue";
 import {
-  Archive,
-  ArchiveRestore,
-  BookmarkCheck,
-  BookmarkMinus,
-  CheckCheck,
-  ExternalLink,
-  FileSearch,
-  History,
-  Pencil,
-} from "lucide-vue-next";
+  PhArchive,
+  PhArrowCounterClockwise,
+  PhPushPinSimple,
+  PhPushPinSimpleSlash,
+  PhSealCheck,
+  PhArrowSquareOut,
+  PhFileMagnifyingGlass,
+  PhClockCounterClockwise,
+  PhPencilSimple,
+} from "@phosphor-icons/vue";
 import { KNOWLEDGE_CONVENTION_LIMIT, type KnowledgeRecord } from "@work-intelligence/core";
 import { formatDate, formatRelative } from "../../utils/format";
 import { knowledgeChangeGroups, knowledgeStaleNotes, trustCells } from "../../utils/knowledge-trust";
@@ -73,13 +73,13 @@ const conventionWithdrawalNote = computed(() => {
 });
 const conventionAction = computed(() => {
   if (props.item.conventionConfirmedAt) {
-    return { value: "convention" as const, label: t("knowledge.conventionUnset"), icon: BookmarkMinus };
+    return { value: "convention" as const, label: t("knowledge.conventionUnset"), icon: PhPushPinSimpleSlash };
   }
   if (!conventionEligible.value) return undefined;
   return {
     value: "convention" as const,
     label: t("knowledge.conventionSet"),
-    icon: BookmarkCheck,
+    icon: PhPushPinSimple,
     ...(props.conventionFull
       ? {
           disabled: true,
@@ -92,26 +92,26 @@ const conventionAction = computed(() => {
   };
 });
 const actions = computed(() => [
-  { value: "edit" as const, label: t("knowledge.edit"), icon: Pencil },
-  { value: "confirm" as const, label: t("knowledge.stillValid"), icon: CheckCheck },
+  { value: "edit" as const, label: t("knowledge.edit"), icon: PhPencilSimple },
+  { value: "confirm" as const, label: t("knowledge.stillValid"), icon: PhSealCheck },
   ...(conventionAction.value ? [conventionAction.value] : []),
   ...(props.item.possiblyStale
-    ? [{ value: "stale-source" as const, label: t("knowledge.viewTheSessionThatChanged"), icon: FileSearch }]
+    ? [{ value: "stale-source" as const, label: t("knowledge.viewTheSessionThatChanged"), icon: PhFileMagnifyingGlass }]
     : []),
-  { value: "history" as const, label: t("knowledge.changeHistory"), icon: History },
+  { value: "history" as const, label: t("knowledge.changeHistory"), icon: PhClockCounterClockwise },
   ...(props.item.sessionId
-    ? [{ value: "source" as const, label: t("knowledge.viewSourceSession"), icon: ExternalLink }]
+    ? [{ value: "source" as const, label: t("knowledge.viewSourceSession"), icon: PhArrowSquareOut }]
     : []),
   props.item.status === "active"
-    ? { value: "toggle-status" as const, label: t("common.archive"), icon: Archive }
-    : { value: "toggle-status" as const, label: t("knowledge.restore"), icon: ArchiveRestore },
+    ? { value: "toggle-status" as const, label: t("common.archive"), icon: PhArchive }
+    : { value: "toggle-status" as const, label: t("knowledge.restore"), icon: PhArrowCounterClockwise },
 ]);
 </script>
 
 <template>
   <UiBoxRow tag="article" class="knowledge-row" data-testid="knowledge-row">
     <template #leading>
-      <component :is="kind.icon" :size="16" :stroke-width="1.75" :class="`tone-${kind.tone}`" aria-hidden="true" />
+      <component :is="kind.icon" :size="18" :class="`tone-${kind.tone}`" aria-hidden="true" />
     </template>
     <template #title>{{ item.title }}</template>
     <template #labels>

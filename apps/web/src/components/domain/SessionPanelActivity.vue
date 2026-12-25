@@ -3,20 +3,20 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { useRoute } from "vue-router";
 import {
-  Ban,
-  BookOpen,
-  FileDiff,
-  FileText,
-  GitBranch,
-  GitCommitHorizontal,
-  History,
-  Link2,
-  Paperclip,
-  Plus,
-  RotateCcw,
-  Unlink,
-  Workflow,
-} from "lucide-vue-next";
+  PhProhibit,
+  PhBookOpen,
+  PhGitDiff,
+  PhFileText,
+  PhGitBranch,
+  PhGitCommit,
+  PhClockCounterClockwise,
+  PhLinkSimple,
+  PhPaperclip,
+  PhPlus,
+  PhArrowCounterClockwise,
+  PhLinkBreak,
+  PhFlowArrow,
+} from "@phosphor-icons/vue";
 import type {
   EvidenceRecord,
   SessionDetail,
@@ -155,10 +155,10 @@ onMounted(showFocusedEvidence);
       data-testid="session-evidence-voided"
       >{{ t("session.selectedEvidenceVoided", { reason: focusedEvidence.reason }) }}</UiFlash
     >
-    <UiDisclosure :title="t('session.sectionChangedFiles')" :icon="FileDiff" :count="session.changedFiles.length" open>
+    <UiDisclosure :title="t('session.sectionChangedFiles')" :icon="PhGitDiff" :count="session.changedFiles.length" open>
       <ChangedFileList :session="session" :project="detail.project" />
     </UiDisclosure>
-    <UiDisclosure v-if="hasGit" :title="t('session.sectionGit')" :icon="GitBranch">
+    <UiDisclosure v-if="hasGit" :title="t('session.sectionGit')" :icon="PhGitBranch">
       <dl class="session-panel__meta session-panel__meta--inset">
         <template v-if="session.gitBranch"
           ><dt>Branch</dt>
@@ -183,7 +183,7 @@ onMounted(showFocusedEvidence);
     <UiDisclosure
       v-if="detail.diagrams.length"
       :title="t('common.diagram')"
-      :icon="Workflow"
+      :icon="PhFlowArrow"
       :count="detail.diagrams.length"
       open
     >
@@ -194,14 +194,14 @@ onMounted(showFocusedEvidence);
           :class="['session-panel__item', { 'is-voided': item.voided }]"
         >
           <div class="session-panel__item-head">
-            <UiLabel v-if="item.voided" tone="danger" :icon="Ban">{{ t("session.voidedLabel") }}</UiLabel><time
+            <UiLabel v-if="item.voided" tone="danger" :icon="PhProhibit">{{ t("session.voidedLabel") }}</UiLabel><time
               :title="formatDate(item.createdAt)"
               >{{ formatRelative(item.createdAt) }}</time
             >
             <UiIconButton
               v-if="item.voided"
               class="session-panel__item-action"
-              :icon="RotateCcw"
+              :icon="PhArrowCounterClockwise"
               :label="t('session.restoreDiagram')"
               size="sm"
               @click="emit('restoreRecord', diagramTarget(item))"
@@ -209,7 +209,7 @@ onMounted(showFocusedEvidence);
             <UiIconButton
               v-else
               class="session-panel__item-action"
-              :icon="Ban"
+              :icon="PhProhibit"
               :label="t('session.voidDiagram')"
               size="sm"
               @click="emit('voidRecord', diagramTarget(item))"
@@ -234,7 +234,7 @@ onMounted(showFocusedEvidence);
       :key="evidenceFocus?.request ?? 0"
       :open="focusedEvidence.state === 'shown' || focusedEvidence.state === 'voided'"
       :title="t('session.sectionEvidence')"
-      :icon="Paperclip"
+      :icon="PhPaperclip"
       :count="detail.evidence.length"
       :hint="voidedEvidenceCount ? t('session.markedAsWrong', { voidedEvidenceCount }) : undefined"
     >
@@ -259,14 +259,14 @@ onMounted(showFocusedEvidence);
             data-testid="session-evidence"
           >
             <div class="session-panel__item-head">
-              <UiLabel>{{ item.kind }}</UiLabel><UiLabel v-if="item.voided" tone="danger" :icon="Ban">{{
+              <UiLabel>{{ item.kind }}</UiLabel><UiLabel v-if="item.voided" tone="danger" :icon="PhProhibit">{{
                 t("session.markedAsWrongLabel")
               }}</UiLabel
               ><time :title="formatDate(item.capturedAt)">{{ formatRelative(item.capturedAt) }}</time>
               <UiIconButton
                 v-if="item.voided"
                 class="session-panel__item-action"
-                :icon="RotateCcw"
+                :icon="PhArrowCounterClockwise"
                 :label="t('session.restoreEvidence')"
                 size="sm"
                 @click="emit('restoreRecord', evidenceTarget(item))"
@@ -274,7 +274,7 @@ onMounted(showFocusedEvidence);
               <UiIconButton
                 v-else
                 class="session-panel__item-action"
-                :icon="Ban"
+                :icon="PhProhibit"
                 :label="t('session.markEvidenceAsWrong')"
                 size="sm"
                 @click="emit('voidRecord', evidenceTarget(item))"
@@ -340,7 +340,7 @@ onMounted(showFocusedEvidence);
     <UiDisclosure
       v-if="detail.knowledge.length"
       :title="t('session.sectionKnowledge')"
-      :icon="BookOpen"
+      :icon="PhBookOpen"
       :count="detail.knowledge.length"
     >
       <VirtualList
@@ -362,7 +362,7 @@ onMounted(showFocusedEvidence);
     </UiDisclosure>
     <UiDisclosure
       :title="t('session.linkedSessions')"
-      :icon="Link2"
+      :icon="PhLinkSimple"
       :count="selectedLinks.length"
       :open="selectedLinks.length > 0"
       data-testid="session-links"
@@ -379,11 +379,13 @@ onMounted(showFocusedEvidence);
             <div class="session-panel__item-head">
               <UiLabel :tone="link.relation === 'related' ? 'neutral' : 'accent'">{{
                 sessionLinkDirectionLabels[link.relation]
-              }}</UiLabel><UiLabel v-if="link.voided" tone="danger" :icon="Ban">{{ t("session.voidedLabel") }}</UiLabel
+              }}</UiLabel><UiLabel v-if="link.voided" tone="danger" :icon="PhProhibit">{{
+                t("session.voidedLabel")
+              }}</UiLabel
               ><time :title="formatDate(link.completedAt)">{{ formatRelative(link.completedAt) }}</time>
               <UiIconButton
                 class="session-panel__item-action"
-                :icon="Unlink"
+                :icon="PhLinkBreak"
                 :label="t('session.removeLink')"
                 size="sm"
                 @click="emit('removeLink', session.id, link.sessionId, link.title)"
@@ -410,10 +412,10 @@ onMounted(showFocusedEvidence);
         >
       </div>
       <div class="session-panel__item session-panel__item--action">
-        <UiButton size="sm" :icon="Plus" @click="emit('addLink', session)">{{ t("session.addLink") }}</UiButton>
+        <UiButton size="sm" :icon="PhPlus" @click="emit('addLink', session)">{{ t("session.addLink") }}</UiButton>
       </div>
     </UiDisclosure>
-    <UiDisclosure :title="t('session.sectionEvents')" :icon="GitCommitHorizontal" :count="detail.events.length">
+    <UiDisclosure :title="t('session.sectionEvents')" :icon="PhGitCommit" :count="detail.events.length">
       <VirtualList
         :items="detail.events"
         :enabled="detail.events.length > 5"
@@ -432,13 +434,13 @@ onMounted(showFocusedEvidence);
         </template>
       </VirtualList>
     </UiDisclosure>
-    <UiDisclosure v-if="detail.rawSnapshots.length" :title="t('session.sectionHandoffSnapshot')" :icon="FileText">
+    <UiDisclosure v-if="detail.rawSnapshots.length" :title="t('session.sectionHandoffSnapshot')" :icon="PhFileText">
       <pre class="session-panel__snapshot">{{ detail.rawSnapshots[0]?.content }}</pre>
     </UiDisclosure>
     <UiDisclosure
       v-if="detail.verificationHistory.length"
       :title="t('session.verificationChangeHistory')"
-      :icon="History"
+      :icon="PhClockCounterClockwise"
       :count="detail.verificationHistory.length"
     >
       <VirtualList
@@ -473,7 +475,7 @@ onMounted(showFocusedEvidence);
     <UiDisclosure
       v-if="detail.voidHistory.length"
       :title="t('session.voidHistory')"
-      :icon="History"
+      :icon="PhClockCounterClockwise"
       :count="detail.voidHistory.length"
     >
       <VirtualList

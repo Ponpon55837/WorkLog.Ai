@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import { storeToRefs } from "pinia";
-import { Eye } from "lucide-vue-next";
+import { PhEye } from "@phosphor-icons/vue";
 import ProjectFilterMenu from "./ProjectFilterMenu.vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
@@ -81,7 +81,7 @@ onBeforeUnmount(() => agentReadsStore.setListActive(false));
   <UiBox data-testid="agent-reads">
     <template #header>
       <UiBoxTitle
-        :icon="Eye"
+        :icon="PhEye"
         :title="t('systemStatus.agentReadsTitle')"
         :count="loaded ? pageInfo?.total : undefined"
       />
@@ -164,7 +164,7 @@ onBeforeUnmount(() => agentReadsStore.setListActive(false));
     <UiEmptyState
       v-else-if="reads.length === 0"
       compact
-      :icon="Eye"
+      :icon="PhEye"
       :title="t('systemStatus.agentReadsEmptyTitle')"
       :description="t('systemStatus.agentReadsEmptyHint')"
     />

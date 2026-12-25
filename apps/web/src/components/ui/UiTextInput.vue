@@ -37,7 +37,7 @@ defineExpose({ focus: () => input.value?.focus() });
 
 <template>
   <span :class="['ui-text-input', `ui-text-input--${size}`]" @click="focusFromWrapper">
-    <component :is="icon" v-if="icon" :size="16" :stroke-width="1.75" class="ui-text-input__icon" aria-hidden="true" />
+    <component :is="icon" v-if="icon" :size="18" class="ui-text-input__icon" aria-hidden="true" />
     <slot name="prefix" />
     <input
       ref="input"
