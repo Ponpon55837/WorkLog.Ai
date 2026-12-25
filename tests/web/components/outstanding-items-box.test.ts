@@ -15,7 +15,7 @@ vi.mock("../../../apps/web/src/stores/outstanding-items", () => ({
 }));
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock("../../../apps/web/src/composables/useProjectChip", () => ({ useProjectChip: () => ({ value: undefined }) }));
-vi.mock("../../../apps/web/src/components/domain/ProjectFilterMenu.vue", () => ({ default: { render: () => null } }));
+vi.mock("../../../apps/web/src/components/domain/ProjectFilterSelect.vue", () => ({ default: { render: () => null } }));
 vi.mock("../../../apps/web/src/components/domain/OutstandingCleanupPanel.vue", () => ({
   default: { render: () => null },
 }));

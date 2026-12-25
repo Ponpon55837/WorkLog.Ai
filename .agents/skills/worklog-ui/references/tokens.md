@@ -8,7 +8,7 @@ One dark set on `:root`: three surface steps of one ink-blue ramp (`oklch`, hue 
 
 | Token | Use |
 |---|---|
-| `--bg-canvas` | Page background, AppHeader, sidebar, SidePanel, UiGroupLabel, and recessed fills (command blocks, code and diagram wells, quiet panels) |
+| `--bg-canvas` | Page background, the navigation, SidePanel, UiGroupLabel, and recessed fills (command blocks, code and diagram wells, quiet panels) |
 | `--bg-surface` | Box (header, body, footer), StatCard, inputs, default buttons, popovers, Dialog, toast, keycap |
 | `--bg-muted` | Row / nav hover (rows mix it 55% into the surface), active nav item, selected segment, count pill, neutral Label, meter track, button hover |
 | `--border` / `--border-muted` | Box, input and button borders and shell edges / row dividers and Box header and footer rules |
