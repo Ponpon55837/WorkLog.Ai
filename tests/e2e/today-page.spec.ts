@@ -282,6 +282,29 @@ test("says what was finished today and leads to the week, the day and the overvi
   await expect(listed.filter({ hasText: "Fictional work done-b" })).toHaveCount(0);
 });
 
+test("a merged row at the head of the list opens with its first record selected @cross-browser", async ({
+  page,
+  request,
+}) => {
+  const { id, root } = await project(request, "Today Merged");
+  await finalize(request, root, "merged", decisions("Merged", 4));
+  await page.goto(`/dashboard?attentionProject=${id}`);
+  const group = page.getByTestId("attention-box").getByTestId("attention-group");
+  const title = group.getByRole("button", { name: tt("attention.groupTitles.decision", { count: 4 }) });
+  await expect(title).toHaveAttribute("aria-expanded", "true");
+  await expect(rows(page)).toHaveCount(3);
+  await expect(rowButton(page, 0)).toHaveAttribute("aria-current", "true");
+  const reader = page.getByTestId("attention-reader");
+  await expect(reader.getByRole("heading", { level: 2 })).toHaveText(await rowButton(page, 0).innerText());
+  // The three listed records and today's one finished work.
+  await expect(reader).toContainText(tt("attention.position", { index: 1, total: 4 }));
+
+  // Folding it by hand stays folded.
+  await title.click();
+  await expect(title).toHaveAttribute("aria-expanded", "false");
+  await expect(rows(page)).toHaveCount(0);
+});
+
 for (const width of [1440, 390] as const) {
   test(`the page has no axe violations at ${width} @accessibility @cross-browser`, async ({ page, request }) => {
     const { id, root } = await project(request, `Today Axe ${width}`);
