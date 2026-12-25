@@ -1,4 +1,4 @@
-import { nextTick, onBeforeUnmount, watch, type Ref } from "vue";
+import { nextTick, onBeforeUnmount, toValue, watch, type MaybeRefOrGetter, type Ref } from "vue";
 
 const focusableSelector = [
   "a[href]",
@@ -45,11 +45,15 @@ export function removeKeyLayer(layer: KeyLayer | null): void {
 export function useFocusTrap(
   container: Ref<HTMLElement | null>,
   active: Ref<boolean>,
-  options: { onEscape: () => void; lockScroll?: boolean; trapTab?: boolean },
+  options: { onEscape: () => void; lockScroll?: MaybeRefOrGetter<boolean>; trapTab?: MaybeRefOrGetter<boolean> },
 ): void {
   let previousFocus: HTMLElement | null = null;
   let locked = false;
   let trap: KeyLayer | null = null;
+
+  function trapsTab(): boolean {
+    return toValue(options.trapTab) !== false;
+  }
 
   function focusables(): HTMLElement[] {
     return Array.from(container.value?.querySelectorAll<HTMLElement>(focusableSelector) ?? []).filter(
@@ -63,7 +67,7 @@ export function useFocusTrap(
       options.onEscape();
       return;
     }
-    if (event.key !== "Tab" || options.trapTab === false) {
+    if (event.key !== "Tab" || !trapsTab()) {
       return;
     }
     const items = focusables();
@@ -86,11 +90,20 @@ export function useFocusTrap(
   }
 
   function setLocked(value: boolean): void {
-    if (options.lockScroll === false || locked === value) {
-      return;
-    }
-    locked = value;
-    lockScroll(value);
+    const next = value && toValue(options.lockScroll) !== false;
+    if (locked === next) return;
+    locked = next;
+    lockScroll(next);
+  }
+
+  /** The container moved between covering the page and standing beside it; moving an element drops its focus. */
+  function adapt(): void {
+    if (!trap || !container.value) return;
+    trap.outside = trapsTab();
+    setLocked(true);
+    const current = document.activeElement;
+    // Covering the page now, it may not leave focus on something underneath.
+    if (current === document.body || (trapsTab() && !container.value.contains(current))) container.value.focus();
   }
 
   async function activate(): Promise<void> {
@@ -101,7 +114,7 @@ export function useFocusTrap(
     // Closed again before it rendered: there is nothing to trap.
     if (!active.value || !element) return;
     removeKeyLayer(trap);
-    trap = { element, onKeydown: handleKeydown, outside: options.trapTab !== false };
+    trap = { element, onKeydown: handleKeydown, outside: trapsTab() };
     pushKeyLayer(trap);
     // Not the native attribute: a browser may act on that one frames later and take focus back (WebKit does).
     const autofocus = element.querySelector<HTMLElement>("[data-autofocus]");
@@ -129,6 +142,8 @@ export function useFocusTrap(
     },
     { immediate: true },
   );
+
+  watch(trapsTab, adapt, { flush: "post" });
 
   onBeforeUnmount(deactivate);
 }
