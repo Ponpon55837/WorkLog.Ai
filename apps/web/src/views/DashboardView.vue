@@ -79,6 +79,7 @@ useRouteQuery("attentionSize", pageSize, enumQuery<ListPageSize>([10, 20, 50], 1
 const attentionBox = useTemplateRef<InstanceType<typeof AttentionBox>>("attentionBox");
 const openGroupIds = ref<string[]>([]);
 const rows = ref<AttentionItem[]>([]);
+const leadGroupId = ref<string>();
 const selectedId = ref<string | null>(null);
 // The record stays on screen when the list moves it off the page; it goes only when the reader acts on it.
 const lastSelected = ref<AttentionItem | null>(null);
@@ -106,6 +107,11 @@ const position = computed(() => rows.value.findIndex((item) => item.id === selec
 const total = computed(() => rows.value.length + done.value.sessions.length);
 const openSessionId = computed(() => selectedDetail.value?.session.id);
 const readerItem = computed(() => (!overview.value && selectedId.value ? selectedItem.value : undefined));
+
+function setRows(items: AttentionItem[], lead: string | undefined): void {
+  rows.value = items;
+  leadGroupId.value = lead;
+}
 
 function select(item: AttentionItem): void {
   if (openSessionId.value) sessionsStore.dismissSessionDetail();
@@ -274,11 +280,17 @@ function onKeydown(event: KeyboardEvent): void {
 watchKeyHints(() => (wide.value && total.value > 0 && !openSessionId.value ? ["step", "read", "back"] : []));
 
 // A wide screen opens the first pointer without putting it in the address. A first run keeps the reader for its steps.
+// A merged row at the head is unfolded first, so that the first pointer is the first one listed.
 watch(
-  [rows, wide, loaded, initialDataReady, showFirstRunChecklist],
+  [rows, leadGroupId, wide, loaded, initialDataReady, showFirstRunChecklist],
   () => {
-    if (selectedId.value || dismissed.value || !wide.value || !rows.value[0]) return;
+    if (selectedId.value || dismissed.value || !wide.value) return;
     if (!initialDataReady.value || showFirstRunChecklist.value) return;
+    if (leadGroupId.value && !openGroupIds.value.includes(leadGroupId.value)) {
+      openGroupIds.value = [...openGroupIds.value, leadGroupId.value];
+      return;
+    }
+    if (!rows.value[0]) return;
     selectedId.value = rows.value[0].id;
     lastSelected.value = rows.value[0];
   },
@@ -357,7 +369,7 @@ onBeforeUnmount(() => {
       :reviewing="isReviewing"
       @select="select"
       @review="reviewItem"
-      @rows="rows = $event"
+      @rows="setRows"
     />
 
     <section v-if="done.sessions.length || done.truncated" class="today__done">
