@@ -19,7 +19,7 @@ import { useSessionsStore } from "../stores/sessions";
 import { useTodayStore } from "../stores/today";
 import { reportEvidenceTarget } from "../utils/evidence-focus";
 import { shiftReportDate } from "../utils/report-period";
-import { localDate, toDateInputValue } from "../utils/format";
+import { formatPeriodRange, localDate, toDateInputValue } from "../utils/format";
 import { reportPeriodLabels, reportTabOptions, type ReportTab } from "../utils/labels";
 import { t } from "../i18n";
 
@@ -221,17 +221,15 @@ function createReportsViewModel() {
     { value: "json" as ReportExportFormat, label: t("common.exportJson"), icon: PhDownloadSimple },
   ];
 
-  const description = computed(() => {
+  const rangeText = computed(() => (report.value ? formatPeriodRange(report.value.range) : ""));
+
+  /** The line over every chapter: which report this is. */
+  const kicker = computed(() => {
     const current = report.value;
-    return current
-      ? t("reports.periodSummary", {
-          value: reportPeriodLabels[current.period],
-          from: current.range.from,
-          to: current.range.to,
-          timezone: current.timezone,
-          projectLabel: projectLabel.value,
-        })
-      : t("reports.reportsAggregateOnlyTrackedProjects");
+    if (!current) return "";
+    const parts = [reportPeriodLabels[current.period], rangeText.value];
+    if (reportProjectId.value) parts.push(projectLabel.value);
+    return parts.join(" · ");
   });
 
   function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecord[]): void {
@@ -284,7 +282,8 @@ function createReportsViewModel() {
   });
 
   return {
-    description,
+    kicker,
+    rangeText,
     report,
     reportPeriod,
     periodOptions,

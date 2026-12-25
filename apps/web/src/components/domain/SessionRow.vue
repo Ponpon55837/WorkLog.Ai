@@ -137,8 +137,11 @@ function fieldLabel(field: MatchedField): string {
   color: var(--fg-muted);
 }
 
+/* One width for every result's icon, so the titles of a list start on one edge. */
 .session-row__verification {
   display: inline-flex;
+  justify-content: center;
+  width: 18px;
 }
 
 .session-row__when {

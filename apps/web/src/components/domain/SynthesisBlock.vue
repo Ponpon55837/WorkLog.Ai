@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import type { ReportSummaryBlock } from "@work-intelligence/core";
+import type { ReportSummaryBlock, WorkSessionRecord } from "@work-intelligence/core";
+import { sessionVerificationVisual } from "../../utils/status";
+import UiDisclosure from "../ui/UiDisclosure.vue";
 import { t } from "../../i18n";
 
 defineProps<{
   title: string;
   hint?: string;
   blocks: readonly (ReportSummaryBlock & { ordinal?: number; edited?: boolean })[];
+  sessions: ReadonlyMap<string, WorkSessionRecord>;
 }>();
-const emit = defineEmits<{ openSources: [sessionIds: string[]] }>();
+const emit = defineEmits<{ openSources: [sessionIds: string[], startId: string] }>();
 
 function isInsufficient(detail: string): boolean {
   // A data marker written by the Agent, not UI copy, so it is matched untranslated.
@@ -17,103 +20,140 @@ function isInsufficient(detail: string): boolean {
 
 <template>
   <section class="synthesis-block">
-    <h3>
-      {{ title }} <span v-if="hint" class="synthesis-block__hint">{{ hint }}</span><slot name="actions" />
-    </h3>
+    <div class="synthesis-block__head">
+      <h3>{{ title }}</h3>
+      <span v-if="hint" class="synthesis-block__hint">{{ hint }}</span>
+      <slot name="actions" />
+    </div>
     <div v-for="(block, index) in blocks" :key="block.ordinal ?? index" class="synthesis-block__item">
-      <div class="synthesis-block__copy">
-        <strong>{{ block.title }}</strong>
-        <p :class="{ 'is-insufficient': isInsufficient(block.detail) }">{{ block.detail }}</p>
-        <slot name="block-notices" :block="block" />
+      <div class="synthesis-block__title">
+        <h4>{{ block.title }}</h4>
+        <slot name="labels" :block="block" />
       </div>
-      <button
+      <slot name="block-notices" :block="block" />
+      <p :class="['synthesis-block__detail', { 'is-insufficient': isInsufficient(block.detail) }]">
+        {{ block.detail }}
+      </p>
+      <UiDisclosure
         v-if="block.sourceSessionIds.length"
-        type="button"
+        plain
         class="synthesis-block__sources"
-        :title="t('reports.viewSourceSessions', { length: block.sourceSessionIds.length })"
-        @click="emit('openSources', block.sourceSessionIds)"
+        :title="t('reports.sourceWork')"
+        :count="block.sourceSessionIds.length"
       >
-        {{ block.sourceSessionIds.length }} Session{{ block.sourceSessionIds.length > 1 ? "s" : "" }}
-      </button>
-      <span v-else class="synthesis-block__no-source">{{ t("common.noSourceProvided") }}</span><slot
-        name="block-actions"
-        :block="block"
-        :ordinal="block.ordinal ?? index"
-      />
+        <ul>
+          <li v-for="id in block.sourceSessionIds" :key="id">
+            <button type="button" @click="emit('openSources', block.sourceSessionIds, id)">
+              <span class="synthesis-block__icon">
+                <component
+                  :is="sessionVerificationVisual(sessions.get(id)!).icon"
+                  v-if="sessions.has(id)"
+                  :size="16"
+                  :class="`tone-${sessionVerificationVisual(sessions.get(id)!).tone}`"
+                  role="img"
+                  :aria-label="sessionVerificationVisual(sessions.get(id)!).label"
+                />
+              </span>
+              <span>{{ sessions.get(id)?.title ?? t("reports.unlistedWork", { id: id.slice(0, 8) }) }}</span>
+            </button>
+          </li>
+        </ul>
+      </UiDisclosure>
+      <span v-else class="synthesis-block__no-source">{{ t("common.noSourceProvided") }}</span>
     </div>
   </section>
 </template>
 
 <style scoped>
-.synthesis-block h3 {
+.synthesis-block {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.synthesis-block__head,
+.synthesis-block__title {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
-  margin-bottom: var(--space-1);
-  color: var(--fg);
+}
+
+.synthesis-block h3 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.synthesis-block h4 {
+  margin: 0;
   font-size: var(--text-md);
   font-weight: 600;
 }
 
-.synthesis-block__hint {
+.synthesis-block__hint,
+.synthesis-block__no-source {
   color: var(--fg-muted);
   font-size: var(--text-sm);
-  font-weight: 400;
 }
 
 .synthesis-block__item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-2) 0;
-  border-top: 1px solid var(--border-muted);
-}
-
-.synthesis-block__copy {
-  flex: 1 1 220px;
-  overflow-wrap: anywhere;
   display: grid;
-  gap: 2px;
+  gap: var(--space-1);
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.synthesis-block__copy strong {
-  font-weight: 600;
-}
-
-.synthesis-block__copy p {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
+.synthesis-block__detail {
+  margin: 0;
   line-height: 1.6;
   white-space: pre-line;
 }
 
-.synthesis-block__copy p.is-insufficient {
+.synthesis-block__detail.is-insufficient {
   color: var(--attention);
 }
 
-.synthesis-block__sources {
-  flex: 0 0 auto;
-  height: 22px;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+.synthesis-block__sources ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.synthesis-block__sources button {
+  display: flex;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1) 0;
+  border: 0;
   background: none;
+  color: var(--fg);
+  font-size: var(--text-sm);
+  text-align: left;
+}
+
+.synthesis-block__sources button:hover {
   color: var(--accent);
-  font-size: var(--text-sm);
-  white-space: nowrap;
 }
 
-.synthesis-block__sources:hover {
-  background: var(--accent-soft);
+.synthesis-block__icon {
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  width: 16px;
+  padding-top: 2px;
 }
 
-.synthesis-block__no-source {
-  flex: 0 0 auto;
+.tone-success {
+  color: var(--success);
+}
+.tone-danger {
+  color: var(--danger);
+}
+.tone-attention {
+  color: var(--attention);
+}
+.tone-neutral {
   color: var(--fg-muted);
-  font-size: var(--text-sm);
 }
 </style>

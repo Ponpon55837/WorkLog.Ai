@@ -5,9 +5,7 @@ import { PhChartBar, PhFolder } from "@phosphor-icons/vue";
 import type { WorkReport } from "@work-intelligence/core";
 import ActivityHeatmap from "./ActivityHeatmap.vue";
 import UiBarChart from "../ui/UiBarChart.vue";
-import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import UiMeter from "../ui/UiMeter.vue";
@@ -17,12 +15,12 @@ import UiStack from "../ui/UiStack.vue";
 import UiStatCard from "../ui/UiStatCard.vue";
 import UiStatGrid from "../ui/UiStatGrid.vue";
 import type { Tone } from "../ui/types";
-import VirtualList from "../VirtualList.vue";
 import { useActivityStore } from "../../stores/activity";
 import { formatReportTrendLabel } from "../../utils/format";
+import ReportSection from "./ReportSection.vue";
 import { t } from "../../i18n";
 
-const { report, scope } = defineProps<{ report: WorkReport; scope: string }>();
+const { report } = defineProps<{ report: WorkReport }>();
 const emit = defineEmits<{ "open-day": [date: string] }>();
 const activity = useActivityStore();
 const { days, activityLoaded, activityError } = storeToRefs(activity);
@@ -30,8 +28,12 @@ const { days, activityLoaded, activityError } = storeToRefs(activity);
 const trend = computed(() => ({
   labels: report.trends.map((point) => formatReportTrendLabel(point.date, report.trendGranularity)),
   series: [
-    { name: "Sessions", tone: "accent" as const, values: report.trends.map((point) => point.sessions) },
-    { name: "Events", tone: "done" as const, values: report.trends.map((point) => point.events) },
+    {
+      name: t("reports.seriesSessions"),
+      tone: "accent" as const,
+      values: report.trends.map((point) => point.sessions),
+    },
+    { name: t("reports.seriesEvents"), tone: "done" as const, values: report.trends.map((point) => point.events) },
   ],
 }));
 
@@ -56,9 +58,14 @@ onBeforeUnmount(() => activity.setActive(false));
 </script>
 
 <template>
-  <UiStack id="report-panel-trend" tag="section" role="tabpanel" aria-labelledby="report-tab-trend">
-    <UiBox>
-      <template #header><UiBoxTitle :title="t('reports.workRhythm')" /></template>
+  <UiStack
+    id="report-panel-trend"
+    tag="section"
+    class="report-chapter"
+    role="tabpanel"
+    aria-labelledby="report-tab-trend"
+  >
+    <ReportSection :title="t('reports.workRhythm')">
       <div v-if="report.period === 'day'" class="reports__day-trend">
         <UiStatGrid :columns="2">
           <UiStatCard :label="t('reports.sessionsCompletedThatDay')" :value="report.totals.sessions" />
@@ -90,24 +97,11 @@ onBeforeUnmount(() => activity.setActive(false));
         :series="trend.series"
         :label="t('reports.completedSessionsAndEventsPer')"
       />
-    </UiBox>
-    <UiBox>
-      <template #header
-        ><UiBoxTitle :title="t('reports.projectDistribution')" :count="report.projects.length"
-      /></template>
-      <UiEmptyState v-if="report.projects.length === 0" compact :icon="PhFolder" :title="t('reports.noProjectData')" />
-      <VirtualList
-        v-else
-        :items="report.projects"
-        :item-key="(project) => project.projectName"
-        :reset-key="scope"
-        :enabled="true"
-        fit-viewport
-        fit-viewport-to-panel
-        :estimate-item-height="72"
-        :label="t('reports.reportProjectDistributionList')"
-      >
-        <template #default="{ item: project }">
+    </ReportSection>
+    <ReportSection :title="t('reports.projectDistribution')" :count="report.projects.length">
+      <p v-if="report.projects.length === 0" class="reports__note">{{ t("reports.noProjectData") }}</p>
+      <div v-else role="list" :aria-label="t('reports.reportProjectDistributionList')">
+        <div v-for="project in report.projects" :key="project.projectName" role="listitem">
           <UiBoxRow
             :title="project.projectName"
             :meta="
@@ -122,25 +116,29 @@ onBeforeUnmount(() => activity.setActive(false));
               ><UiLabel>{{ t("reports.sources", { length: project.sourceSessionIds.length }) }}</UiLabel></template
             >
           </UiBoxRow>
-        </template>
-      </VirtualList>
-    </UiBox>
-    <UiBox padded>
-      <template #header><UiBoxTitle :title="t('dashboard.activityTitle')" /></template>
+        </div>
+      </div>
+    </ReportSection>
+    <ReportSection :title="t('dashboard.activityTitle')">
       <UiFlash v-if="activityError" tone="danger">{{ activityError }}</UiFlash>
       <UiSkeleton v-else-if="!activityLoaded" variant="text" :count="3" :label="t('dashboard.activityLoading')" />
       <ActivityHeatmap v-else :days="days" @select="emit('open-day', $event)" />
-    </UiBox>
+    </ReportSection>
   </UiStack>
 </template>
 
 <style scoped>
+.report-chapter {
+  gap: var(--space-6);
+}
+
 .reports__day-trend {
-  padding: var(--space-4);
+  display: grid;
+  gap: var(--space-3);
 }
 
 .reports__note {
-  margin-top: var(--space-3);
+  margin: 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }

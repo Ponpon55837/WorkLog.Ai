@@ -297,7 +297,7 @@ export const verificationStatus: Record<ReportVerificationStatus, StatusVisual> 
   not_supplied: visual("attention", PhQuestion, "common.notReported"),
 };
 
-const partiallyVerifiedStatus: StatusVisual = visual("attention", PhCircleHalfFill, "common.partiallyVerified");
+export const partiallyVerifiedStatus: StatusVisual = visual("attention", PhCircleHalfFill, "common.partiallyVerified");
 
 export const trackingStatus: Record<ProjectStatus, StatusVisual> = {
   tracked: visual("success", PhFolder, "status.tracked"),

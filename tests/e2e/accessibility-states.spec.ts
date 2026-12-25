@@ -18,7 +18,7 @@ const pages: ReadonlyArray<readonly [string, MessageKey]> = [
   ["/dashboard", "nav.workOverview"],
   ["/sessions", "common.workHistory"],
   ["/knowledge", "common.workKnowledge"],
-  ["/reports", "nav.workReports"],
+  ["/reports", "nav.reports"],
   ["/graph", "nav.workGraph"],
   ["/projects", "common.project"],
   ["/system-status", "nav.systemStatus"],

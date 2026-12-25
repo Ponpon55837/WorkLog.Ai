@@ -29,7 +29,7 @@ const pageRoutes: ReadonlyArray<readonly [string, string]> = [
   ["/dashboard", tt("nav.workOverview")],
   ["/sessions", tt("common.workHistory")],
   ["/sessions/outstanding", tt("common.workHistory")],
-  ["/reports", tt("nav.workReports")],
+  ["/reports", tt("nav.reports")],
   ["/knowledge", tt("common.workKnowledge")],
   ["/graph", tt("nav.workGraph")],
   ["/projects", tt("common.project")],
@@ -159,6 +159,23 @@ async function expectBoundedVirtualList(page: Page, name: string): Promise<Locat
   }));
   expect(dimensions.scrollHeight).toBeGreaterThan(dimensions.clientHeight);
   return list;
+}
+
+/** A list of a report chapter: every row is there and the list has no scroll of its own. */
+async function expectListScrollsWithReader(page: Page, name: string): Promise<void> {
+  const list = page.getByRole("list", { name });
+  await expect(list).toBeVisible();
+  await expect(list).not.toHaveAttribute("tabindex", "0");
+  await expect(list).toHaveCSS("overflow-y", "visible");
+  expect(await list.getByRole("listitem").count()).toBeGreaterThan(0);
+}
+
+/** The pager stands after its list; scrolling the reader brings all of it into the window. */
+async function expectPaginationReachable(page: Page, label: string): Promise<void> {
+  const size = page.getByLabel(label);
+  await size.scrollIntoViewIfNeeded();
+  // All but the fraction of a pixel a fractional row height leaves below the fold.
+  await expect(size).toBeInViewport({ ratio: 0.98 });
 }
 
 async function projectRowNamed(page: Page, name: string): Promise<Locator> {
@@ -902,7 +919,7 @@ test.describe("Work Intelligence browser regression", () => {
   test("reviews Agent decisions and promotes one with its source Session linked", async ({ page }) => {
     await page.goto("/reports/risks");
     const reportDecisions = page.getByTestId("report-agent-autonomous-decisions");
-    await expect(reportDecisions).toContainText(tt("reports.agentAutonomousDecisionsThisPeriod"));
+    await expect(reportDecisions).toContainText(tt("reports.decisionsAwaitingYou"));
     await expect(reportDecisions).toContainText("Confirm this Agent choice in the Web review queue.");
     await expect(reportDecisions).toContainText("Promote this Agent choice into Knowledge.");
     await expect(reportDecisions).toContainText("Reject this Agent choice in the Web review queue.");
@@ -1857,14 +1874,21 @@ test.describe("Work Intelligence browser regression", () => {
   test("keeps the report synthesis card readable with sourced sections and versions", async ({ page, request }) => {
     await page.goto("/");
     await page.getByTestId("nav-reports").click();
-    await expect(page.getByRole("heading", { name: tt("nav.workReports") }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: tt("nav.reports") }).first()).toBeVisible();
 
     const synthesis = page.getByTestId("report-synthesis");
     await expect(synthesis).toBeVisible();
     await expect(synthesis).toContainText("Browser regression report updated");
-    await expect(synthesis).toContainText(tt("common.completedStatus"));
+    // Design change: a finished synthesis is signed by its line under the title, not by a status badge.
+    await expect(synthesis).toContainText(tt("reports.synthesizedByAgent"));
     await expect(synthesis).toContainText(tt("common.statusOpenItems"));
-    await expect(synthesis.getByRole("button", { name: /1 Session/ }).first()).toBeVisible();
+    // Design change: the sources of a block are a fold that lists them by name.
+    await expect(
+      synthesis
+        .locator("summary")
+        .filter({ hasText: tt("reports.sourceWork") })
+        .first(),
+    ).toBeVisible();
     const history = page.getByTestId("report-synthesis-history");
     await expect(history).toContainText(tt("reports.pastVersions"));
     await history.locator("summary").click();
@@ -1882,8 +1906,12 @@ test.describe("Work Intelligence browser regression", () => {
     await periods.getByRole("radio", { name: tt("common.week") }).click();
     await expect(breakdown).toContainText(tt("reports.byDay"));
 
-    // Design change: asking for a new synthesis is a report action in the toolbar above the reader.
-    await page.getByRole("button", { name: tt("reports.regenerateSynthesis"), exact: true }).click();
+    // Design change: asking for a new synthesis is a fold of the article.
+    await synthesis
+      .locator("summary")
+      .filter({ hasText: tt("reports.regenerateSection") })
+      .click();
+    await synthesis.getByRole("button", { name: tt("reports.reSynthesizeThisReport"), exact: true }).click();
     await expect(synthesis).toContainText(tt("common.pending"));
     await expect(synthesis.getByRole("button", { name: tt("reports.cancelThisCleanup") })).toBeVisible();
     await expect(synthesis.getByRole("button", { name: tt("common.copyAgentInstruction") })).toBeVisible();
@@ -1915,14 +1943,14 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(reportSessionPageSize).toHaveValue("10");
     await expect(reportSessionPageSize.locator("option")).toHaveCount(5);
     await reportSessionPageSize.selectOption("all");
-    await expectBoundedVirtualList(page, tt("reports.rawReportRecordsList"));
+    await expectListScrollsWithReader(page, tt("reports.rawReportRecordsList"));
 
     await page.getByRole("tab", { name: tt("labels.evidence") }).click();
     const reportEvidencePageSize = page.getByLabel(tt("reports.reportEvidencePerPage"));
     await expect(reportEvidencePageSize).toHaveValue("10");
     await expect(reportEvidencePageSize.locator("option")).toHaveCount(5);
     await reportEvidencePageSize.selectOption("all");
-    await expectBoundedVirtualList(page, tt("reports.reportEvidenceList"));
+    await expectListScrollsWithReader(page, tt("reports.reportEvidenceList"));
   });
 
   test("builds a report for a custom date range", async ({ page }) => {
@@ -1973,9 +2001,7 @@ test.describe("Work Intelligence browser regression", () => {
         /period=custom.*from=\d{4}-\d{2}-\d{2}.*to=\d{4}-\d{2}-\d{2}|period=custom.*to=.*from=/,
       );
       await inOverview(async () => {
-        await expect(
-          page.getByText(ttPattern("reports.periodSummary", { value: tt("common.customRange") })),
-        ).toBeVisible();
+        await expect(page.locator(".reports__kicker")).toContainText(tt("common.customRange"));
         await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
         await expect(page.getByText(tt("reports.chooseTheStartAndEnd"), { exact: true })).toHaveCount(0);
       });
@@ -2008,11 +2034,11 @@ test.describe("Work Intelligence browser regression", () => {
 
     await page.goto(`/reports/overview?period=custom&from=${reportDate}&to=${reportDate}`);
     await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
-    await expect(
-      page.getByText(
-        ttPattern("reports.periodSummary", { value: tt("common.customRange"), from: reportDate, to: reportDate }),
-      ),
-    ).toBeVisible();
+    // Design change: the line over the article writes the range in words.
+    const day = new Intl.DateTimeFormat("zh-TW", { month: "long", day: "numeric" }).format(
+      new Date(`${reportDate}T00:00:00`),
+    );
+    await expect(page.locator(".reports__kicker")).toHaveText(`${tt("common.customRange")} · ${day}`);
 
     await page.goto("/reports/overview?period=custom");
     await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
@@ -4513,53 +4539,30 @@ test.describe("Work Intelligence browser regression", () => {
         await page.getByRole("tab", { name }).click();
       };
 
+      // Design change: the report is one article, so its lists scroll with the reader, not inside themselves.
       await page.goto("/reports/work?period=week");
-      const completedWorkList = await expectBoundedVirtualList(page, tt("reports.reportOutcomesList"));
-      if (expectPanelFill) {
-        await expectPanelToFillViewport(completedWorkList);
-      }
       const spanning = page.getByTestId("report-spanning");
       await expect(spanning).toContainText("Long list spanning work 1");
-      const spanningList = await expectBoundedVirtualList(page, tt("reports.crossPeriodWorkList"));
-      if (expectPanelFill) {
-        await expectPanelToFillViewport(spanningList);
-      }
+      await expectListScrollsWithReader(page, tt("reports.crossPeriodWorkList"));
       await expectNoHorizontalOverflow(page);
 
       await openChapter(tt("labels.trend"));
-      const reportProjectsList = await expectBoundedVirtualList(page, tt("reports.reportProjectDistributionList"));
-      if (expectPanelFill) {
-        await expectPanelToFillViewport(reportProjectsList);
-      }
+      await expectListScrollsWithReader(page, tt("reports.reportProjectDistributionList"));
       await expectNoHorizontalOverflow(page);
 
       await openChapter(tt("labels.risks"));
-      const reportRiskList = page.getByRole("list", { name: tt("reports.reportRisksList") });
-      await expect(reportRiskList).toBeVisible();
-      const reportDecisionList = await expectBoundedVirtualList(page, tt("reports.reportDecisionsList"));
-      if (expectPanelFill) {
-        await expectPanelToFillViewport(reportRiskList);
-        await expectPanelToFillViewport(reportDecisionList);
-      }
+      await expectListScrollsWithReader(page, tt("reports.reportRisksList"));
+      await expectListScrollsWithReader(page, tt("reports.reportDecisionsList"));
       await expectNoHorizontalOverflow(page);
 
       await openChapter(tt("labels.rawRecords"));
-      const reportSessionList = await expectBoundedVirtualList(page, tt("reports.rawReportRecordsList"));
-      if (expectPanelFill) {
-        await expectPanelToFillViewport(reportSessionList);
-        await expectListToMeetPagination(reportSessionList);
-      }
-      await expectPaginationVisibleWithinViewport(page, tt("reports.rawReportRecordsPerPage"));
-      await expectUserScrollsListInternally(page, tt("reports.rawReportRecordsList"));
+      await expectListScrollsWithReader(page, tt("reports.rawReportRecordsList"));
+      await expectPaginationReachable(page, tt("reports.rawReportRecordsPerPage"));
       await expectNoHorizontalOverflow(page);
 
       await openChapter(tt("labels.evidence"));
-      const reportEvidenceList = await expectBoundedVirtualList(page, tt("reports.reportEvidenceList"));
-      if (expectPanelFill) {
-        await expectPanelToFillViewport(reportEvidenceList);
-        await expectListToMeetPagination(reportEvidenceList);
-      }
-      await expectPaginationVisibleWithinViewport(page, tt("reports.reportEvidencePerPage"));
+      await expectListScrollsWithReader(page, tt("reports.reportEvidenceList"));
+      await expectPaginationReachable(page, tt("reports.reportEvidencePerPage"));
       await expectNoHorizontalOverflow(page);
 
       await page.goto(`/sessions?session=${detailSessionId}`);
@@ -4610,12 +4613,6 @@ test.describe("Work Intelligence browser regression", () => {
     await page.setViewportSize({ width: 2048, height: 900 });
     for (const [path, heading, listName, paginationLabel] of [
       ["/sessions", tt("common.workHistory"), tt("sessions.workHistoryList"), tt("sessions.workHistoryPerPage")],
-      [
-        "/reports/raw?period=week",
-        tt("nav.workReports"),
-        tt("reports.rawReportRecordsList"),
-        tt("reports.rawReportRecordsPerPage"),
-      ],
     ] as const) {
       await page.goto(path);
       const list = await expectBoundedVirtualList(page, listName);
@@ -4631,7 +4628,7 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto("/sessions");
     await expectPaginationVisibleWithinViewport(page, tt("sessions.workHistoryPerPage"));
     await page.goto("/reports/raw?period=week");
-    await expectPaginationVisibleWithinViewport(page, tt("reports.rawReportRecordsPerPage"));
+    await expectPaginationReachable(page, tt("reports.rawReportRecordsPerPage"));
 
     expect(browserErrors).toEqual([]);
   });
