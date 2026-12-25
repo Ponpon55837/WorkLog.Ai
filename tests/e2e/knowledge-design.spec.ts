@@ -251,7 +251,7 @@ test.describe("Knowledge design", () => {
     const reader = page.getByTestId("agent-decision-reader");
 
     await expect(reader.getByText(tt("knowledge.workSummaryUnavailable"))).toBeVisible();
-    await expect(reader.getByRole("button", { name: tt("knowledge.overturn") })).toBeEnabled();
+    await expect(reader.getByRole("button", { name: tt("knowledge.overturnDecision") })).toBeEnabled();
     await expect(reader.getByRole("button", { name: tt("common.confirm") })).toBeEnabled();
     await reader.getByRole("button", { name: tt("common.confirm") }).click();
     await expect(decisionRow(page, fixture.decisions[0]!)).toHaveCount(0);

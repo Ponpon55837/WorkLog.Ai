@@ -604,6 +604,7 @@
     "agentProcessedDecisionsHint": "After you ask an Agent to review, its results and reasons appear here, and you can overturn them at any time.",
     "noAgentProcessedCandidates": "The Agent has not processed any Knowledge candidates. After you ask an Agent to review, its results and reasons appear here.",
     "overturn": "Overturn",
+    "overturnDecision": "Overturn",
     "overturnTitle": "Overturn the Agent's decision?",
     "overturnDecisionMessage": "The decision returns to your pending list. Knowledge the Agent created from it is archived if it is still active.",
     "overturnCandidateMessage": "The candidate returns to your pending list. Knowledge the Agent created by accepting it is archived if it is still active.",

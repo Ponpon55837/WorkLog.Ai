@@ -232,7 +232,7 @@ describe("KnowledgePending", () => {
     const reader = html.slice(html.indexOf('data-testid="agent-decision-reader"'));
 
     expect(reader).toMatch(new RegExp(`data-variant="primary"[^>]*>${t("common.confirm")}<`));
-    expect(reader).toMatch(new RegExp(`data-variant="default"[^>]*>${t("knowledge.overturn")}<`));
+    expect(reader).toMatch(new RegExp(`data-variant="default"[^>]*>${t("knowledge.overturnDecision")}<`));
     expect(reader.match(/data-variant="primary"/g)).toHaveLength(1);
     expect(reader).not.toContain(t("knowledge.turnIntoKnowledge"));
   });
