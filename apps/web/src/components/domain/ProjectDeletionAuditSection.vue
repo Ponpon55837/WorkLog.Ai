@@ -9,7 +9,7 @@ import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import VirtualList from "../VirtualList.vue";
-import { formatDate, formatRelative } from "../../utils/format";
+import { formatDayTime } from "../../utils/format";
 import { projectDeletionCountLabels } from "../../utils/labels";
 import { t } from "../../i18n";
 
@@ -69,7 +69,7 @@ function countEntries(
           >
           <template #meta>
             <time :datetime="item.deletedAt" :title="item.deletedAt">
-              {{ formatDate(item.deletedAt) }} · {{ formatRelative(item.deletedAt) }}
+              {{ formatDayTime(item.deletedAt) }}
             </time>
           </template>
           <dl class="project-deletion-audit__counts">

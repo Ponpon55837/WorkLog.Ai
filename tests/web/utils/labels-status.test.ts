@@ -184,7 +184,7 @@ describe("status and label maps", () => {
         outdatedProcesses: 0,
         updateAvailableProcesses: 0,
       }),
-    ).toMatchObject({ tone: "attention", label: t("status.noConnectionsToConfirmYet") });
+    ).toMatchObject({ tone: "neutral", label: t("status.noConnectionsToConfirmYet") });
     expect(
       mcpReconnectStatusVisual({
         restartRequired: false,
