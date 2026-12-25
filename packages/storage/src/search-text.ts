@@ -110,8 +110,20 @@ export function parseQueryWords(query: string): QueryWord[] {
   return words;
 }
 
+function matchesByPrefix(term: string): boolean {
+  return /^[a-z0-9]{4,}$/.test(term);
+}
+
 export function ftsTermExpression(term: string): string {
-  return /^[a-z0-9]{4,}$/.test(term) ? `"${term}"*` : `"${term}"`;
+  return matchesByPrefix(term) ? `"${term}"*` : `"${term}"`;
+}
+
+/** The in-memory form of `ftsTermExpression`: the same terms match the start of a token. */
+export function hasTerm(tokens: ReadonlySet<string>, term: string): boolean {
+  if (tokens.has(term)) return true;
+  if (!matchesByPrefix(term)) return false;
+  for (const token of tokens) if (token.startsWith(term)) return true;
+  return false;
 }
 
 export interface MarkdownSection {
