@@ -9,7 +9,6 @@ import type {
   ReportPeriod,
   ReportQueryResult,
   ReportDecision,
-  ReportInsight,
   ReportProjectSummary,
   ReportSpanningSession,
   ReportSpanningSessions,
@@ -17,6 +16,7 @@ import type {
   SessionDecisionRecord,
   SkippedReportResult,
   WorkReportPeriod,
+  WorkReport,
   WorkSessionRecord,
 } from "@work-intelligence/core";
 import {
@@ -40,6 +40,7 @@ import { createPageInfo } from "./pagination.js";
 import { windowScan } from "./query/scan-window.js";
 import { buildSourceReportEvidence, filterReportEvidence } from "./report-source-evidence.js";
 import { ReportBuilder } from "./report-builder.js";
+import { reportRisk, reportRiskFacts, type ReportRiskFact } from "./report-wording.js";
 import { REPORT_SUMMARY_TEXT } from "./report-summary-text.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import { SESSION_NOT_IN_PROGRESS_SQL, type SessionListOptions } from "./session-repository.js";
@@ -273,21 +274,19 @@ export class ReportReadService {
     };
   }
 
-  public getReport(options: ReportReadOptions): ReportQueryResult | CalendarRangeIssue {
-    return this.readReport(options).report;
-  }
-
   /**
-   * The report and the range it covers, for a caller that reads more of the same period (the store's hotspot risks).
-   * The period's dates come from one place: `resolveCalendarRange` with the report rule.
+   * The report, with what a caller needs beside it: the range it covers, for reading more of the same period (the store's
+   * hotspot risks), and the facts its data risks were worded from, for wording them again in another language. The
+   * period's dates come from one place: `resolveCalendarRange` with the report rule.
    */
   public readReport(options: ReportReadOptions): {
     report: ReportQueryResult | CalendarRangeIssue;
     range?: ClosedCalendarRange;
+    risks?: ReportRiskFact[];
   } {
     const periods = options.calendar ? reportPeriodsFromCalendar(options.calendar) : reportPeriods(options);
     if (isCalendarRangeIssue(periods)) return { report: periods };
-    return { report: this.buildReport(options, periods), range: periods.range };
+    return { ...this.buildReport(options, periods), range: periods.range };
   }
 
   /**
@@ -319,9 +318,12 @@ export class ReportReadService {
     return project;
   }
 
-  private buildReport(options: ReportReadOptions, periods: ReportPeriods): ReportQueryResult {
+  private buildReport(
+    options: ReportReadOptions,
+    periods: ReportPeriods,
+  ): { report: ReportQueryResult; risks?: ReportRiskFact[] } {
     const tracked = this.trackedProject(options.projectId);
-    if (tracked && "outcome" in tracked) return tracked;
+    if (tracked && "outcome" in tracked) return { report: tracked };
     const project = tracked;
 
     const { period, range, previous } = periods;
@@ -422,72 +424,8 @@ export class ReportReadService {
       }
     }
 
-    const risks: ReportInsight[] = [];
-    const verificationIds = new Map<ReportVerificationStatus, string[]>([
-      ["passed", []],
-      ["failed", []],
-      ["in_progress", []],
-      ["not_run", []],
-      ["not_supplied", []],
-    ]);
-    const partiallyVerifiedIds: string[] = [];
-    const missingHandoffIds: string[] = [];
-    const missingChangedFileIds: string[] = [];
-    for (const session of sessions) {
-      const status = session.verification?.status ?? "not_supplied";
-      const ids = verificationIds.get(status) ?? verificationIds.get("not_supplied")!;
-      ids.push(session.id);
-      if (status === "passed" && session.verification?.gaps?.length) partiallyVerifiedIds.push(session.id);
-      if (!snapshotsBySession.has(session.id)) missingHandoffIds.push(session.id);
-      if (session.changedFiles.length === 0) missingChangedFileIds.push(session.id);
-    }
-    const verificationRisks = [
-      {
-        status: "not_supplied",
-        label: "Verification 尚未回報",
-        detail: "沒有結構化 verification；不能只根據文件內容推測結果。",
-      },
-      {
-        status: "not_run",
-        label: "Verification 明確標示未執行",
-        detail: "由 Agent 明確回報 verification 尚未執行；Agent 應再確認是否能補回 passed 或 failed。",
-      },
-      { status: "failed", label: "Verification 失敗", detail: "回報 failed，請回到來源工作檢查驗證事件。" },
-    ] as const;
-    for (const risk of verificationRisks) {
-      const ids = verificationIds.get(risk.status)!;
-      if (ids.length)
-        risks.push({
-          kind: "verification",
-          label: risk.label,
-          detail: `${ids.length} 個 Session ${risk.detail}`,
-          sourceSessionIds: ids,
-        });
-    }
-    if (partiallyVerifiedIds.length) {
-      risks.push({
-        kind: "verification",
-        label: "Verification 部分驗證",
-        detail: `${partiallyVerifiedIds.length} 個 Session 回報 passed，但列出未驗證的範圍（verification.gaps）；這是當時的涵蓋範圍，之後可能已由其他 Session 補驗。`,
-        sourceSessionIds: partiallyVerifiedIds,
-      });
-    }
-    if (missingHandoffIds.length) {
-      risks.push({
-        kind: "metadata",
-        label: "Handoff snapshot 未保存",
-        detail: `${missingHandoffIds.length} 個 Session 沒有可追溯的 raw handoff snapshot。`,
-        sourceSessionIds: missingHandoffIds,
-      });
-    }
-    if (missingChangedFileIds.length) {
-      risks.push({
-        kind: "metadata",
-        label: "變更檔案 metadata 未提供",
-        detail: `${missingChangedFileIds.length} 個 Session 沒有 changed files metadata；請由 Agent 檢查工作樹後補回，這不代表工作沒有完成。`,
-        sourceSessionIds: missingChangedFileIds,
-      });
-    }
+    const riskFacts = reportRiskFacts(sessions, (sessionId) => snapshotsBySession.has(sessionId));
+    const risks = riskFacts.map((fact) => reportRisk(fact, "zh-TW"));
 
     const decisions: ReportDecision[] = eventRows
       .filter((event) => event.type === "note" || event.type === "closing")
@@ -535,7 +473,7 @@ export class ReportReadService {
           evidencePageInfo.page * evidencePageInfo.pageSize,
         );
 
-    return {
+    const report: WorkReport = {
       outcome: "report",
       period,
       range: { from: range.from, to: range.to },
@@ -574,6 +512,7 @@ export class ReportReadService {
       evidence: pageEvidence,
       evidencePageInfo,
     };
+    return { report, risks: riskFacts };
   }
 
   /**
@@ -752,7 +691,7 @@ export class ReportReadService {
     evidenceKind?: ReportEvidenceKind;
     evidenceQuery?: string;
   }): ReportExportResult {
-    const full = this.getReport({ ...options, includeAllEvidence: true });
+    const { report: full, risks = [] } = this.readReport({ ...options, includeAllEvidence: true });
     if (full.outcome !== "report") {
       return full;
     }
@@ -775,7 +714,7 @@ export class ReportReadService {
     const content =
       options.format === "json"
         ? JSON.stringify(report, null, 2) + "\n"
-        : this.reportBuilder.toMarkdown(report, filterNote);
+        : this.reportBuilder.toMarkdown(report, risks, options.language, filterNote);
 
     return {
       outcome: "report_export",

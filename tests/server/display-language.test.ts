@@ -127,6 +127,7 @@ describe("the language of an answer", () => {
     expect(await summaries(url, "&locale=en-US", { [HEADER]: "zh-TW" })).toEqual([EN, EN]);
     expect(await summaries(url, "&locale=zh-TW", { [HEADER]: "en-US" })).toEqual([ZH, ZH]);
     expect(await summaries(url, "&locale=fr", { [HEADER]: "en-US" })).toEqual([EN, EN]);
+    expect(await summaries(url, "&locale=fr", {})).toEqual([ZH, ZH]);
     writeDisplayLanguage("en-US");
     expect(await summaries(url, "", {})).toEqual([EN, EN]);
   });
