@@ -26,7 +26,12 @@ const viewportMargin = 160;
 // Docked, the list beside the panel keeps at least this much; the stylesheet below holds the same number.
 const dockListWidth = 320;
 
-const currentWidth = ref(clampWidth(readStoredWidth() ?? props.width));
+const storedWidth = readStoredWidth();
+const currentWidth = ref(clampWidth(storedWidth ?? props.width));
+// Until someone picks a width, a docked panel takes what its row gives it.
+const sized = ref(storedWidth !== undefined);
+const shownWidth = ref(0);
+let observer: ResizeObserver | undefined;
 const resizing = ref(false);
 
 useFocusTrap(panel, toRef(props, "open"), {
@@ -36,13 +41,18 @@ useFocusTrap(panel, toRef(props, "open"), {
 });
 
 const panelStyle = computed(() => ({
-  "--panel-width": `${currentWidth.value}px`,
+  ...(followsRow() ? {} : { "--panel-width": `${currentWidth.value}px` }),
+  "--panel-default-width": `${props.width}px`,
   "--panel-min-width": `${props.minWidth}px`,
 }));
 const maxWidth = computed(() => clampWidth(Number.POSITIVE_INFINITY));
 
 function coversPage(): boolean {
   return props.modal && !props.dock;
+}
+
+function followsRow(): boolean {
+  return Boolean(props.dock) && !sized.value;
 }
 
 function storageId(): string | undefined {
@@ -75,6 +85,16 @@ function writeStoredWidth(value: number): void {
   }
 }
 
+function forgetWidth(): void {
+  const key = storageId();
+  if (!key) return;
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Remembering the width is a convenience only.
+  }
+}
+
 function clampWidth(value: number): number {
   const room = props.dock ? props.dock.clientWidth - dockListWidth : window.innerWidth - viewportMargin;
   const maxWidth = Math.max(props.minWidth, room);
@@ -82,6 +102,7 @@ function clampWidth(value: number): number {
 }
 
 function setWidth(value: number, persist: boolean): void {
+  if (persist) sized.value = true;
   currentWidth.value = clampWidth(value);
   emit("resize", currentWidth.value);
   if (persist) {
@@ -92,6 +113,7 @@ function setWidth(value: number, persist: boolean): void {
 function onPointerMove(event: PointerEvent): void {
   // The panel's right edge stays put while its left edge follows the pointer.
   const edge = props.dock && panel.value ? panel.value.getBoundingClientRect().right : window.innerWidth;
+  sized.value = true;
   setWidth(edge - event.clientX, false);
 }
 
@@ -114,15 +136,27 @@ function startResize(event: PointerEvent): void {
   window.addEventListener("pointerup", stopResize);
 }
 
+/** Back to the default: in a row that is the row's share, over the page the panel's own width. */
+function resetWidth(): void {
+  if (!props.dock) {
+    setWidth(props.width, true);
+    return;
+  }
+  sized.value = false;
+  currentWidth.value = clampWidth(props.width);
+  forgetWidth();
+}
+
 function onResizeKey(event: KeyboardEvent): void {
   const delta = { ArrowLeft: resizeStep, ArrowRight: -resizeStep }[event.key];
   if (delta) {
     event.preventDefault();
     // From the width on screen: a remembered one can be wider than the room there is now.
-    setWidth(clampWidth(currentWidth.value) + delta, true);
+    const from = followsRow() ? (panel.value?.offsetWidth ?? props.width) : currentWidth.value;
+    setWidth(clampWidth(from) + delta, true);
   } else if (event.key === "Home") {
     event.preventDefault();
-    setWidth(props.width, true);
+    resetWidth();
   }
 }
 
@@ -137,7 +171,22 @@ watch(
   { immediate: true },
 );
 
-onBeforeUnmount(stopResize);
+// The width a panel that follows its row has on screen, for the separator to report.
+watch(
+  panel,
+  (element) => {
+    observer?.disconnect();
+    if (!element || typeof ResizeObserver === "undefined") return;
+    observer = new ResizeObserver(() => (shownWidth.value = element.offsetWidth));
+    observer.observe(element);
+  },
+  { flush: "post" },
+);
+
+onBeforeUnmount(() => {
+  stopResize();
+  observer?.disconnect();
+});
 </script>
 
 <template>
@@ -188,14 +237,14 @@ onBeforeUnmount(stopResize);
           role="separator"
           aria-orientation="vertical"
           :aria-label="t('ui.resize', { label })"
-          :aria-valuenow="clampWidth(currentWidth)"
+          :aria-valuenow="followsRow() && shownWidth ? shownWidth : clampWidth(currentWidth)"
           :aria-valuemin="minWidth"
           :aria-valuemax="maxWidth"
           tabindex="0"
           :title="t('ui.dragToResizeArrowKeys')"
           @pointerdown="startResize"
           @keydown="onResizeKey"
-          @dblclick="setWidth(width, true)"
+          @dblclick="resetWidth"
         ></div>
       </div>
     </Transition>
@@ -235,7 +284,7 @@ onBeforeUnmount(stopResize);
 .ui-side-panel--in-page {
   position: relative;
   top: 0;
-  flex: 0 0 var(--panel-width);
+  flex: 0 0 var(--panel-width, var(--dock-panel-width, var(--panel-default-width)));
   width: auto;
   min-width: 0;
   /* Never below its own minimum, unless the row itself is narrower. */
