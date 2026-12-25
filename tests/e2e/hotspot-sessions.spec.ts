@@ -61,3 +61,34 @@ test("lists every Session of a file hotspot and opens one", async ({ page }) => 
   await expect(all).toBeFocused();
   await expect(row).toContainText(ttPattern("graph.changeCount"));
 });
+
+test("splits a file's changes into failed, never run and everything else @cross-browser", async ({ page, request }) => {
+  const statuses = ["passed", "in_progress", "failed", "not_run", "not_run"] as const;
+  for (const [i, status] of statuses.entries()) {
+    const response = await request.post("/api/work/finalize", {
+      data: {
+        projectRoot: root,
+        idempotencyKey: `hotspot-split-${root}-${i}`,
+        title: `Split fictional work ${i}`,
+        summary: "Fictional evidence.",
+        changedFiles: ["src/split.ts"],
+        verification: { status },
+      },
+    });
+    expect(response.ok()).toBeTruthy();
+  }
+  await page.goto(`/graph/hotspots?project=${projectId}`);
+  const board = page.getByTestId("graph-hotspots");
+  await board.getByTestId("hotspot").filter({ hasText: "src/split.ts" }).getByRole("button").click();
+  const detail = board.getByTestId("hotspot-detail");
+  await expect(detail).toContainText(tt("graph.changedWithFailures", { total: 5, failed: 1 }));
+  for (const [label, count] of [
+    ["graph.otherSegment", 2],
+    ["graph.failedSegment", 1],
+    ["graph.noVerification", 2],
+  ] as const) {
+    await expect(detail).toContainText(`${tt(label)} ${count}`);
+  }
+  await expect(board.getByTestId("hotspot-recent").getByRole("heading")).toHaveText(tt("graph.lastFive"));
+  await expect(board.getByTestId("hotspot-recent").locator("time").first()).toHaveText(/^\d+ 月 \d+ 日$/);
+});

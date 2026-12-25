@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Hotspot } from "@work-intelligence/core";
-import { formatDate, formatShortDay } from "../../utils/format";
+import { formatDate, formatMonthDay } from "../../utils/format";
 import { verificationStatus } from "../../utils/status";
 import UiButton from "../ui/UiButton.vue";
 import { t } from "../../i18n";
@@ -12,7 +12,7 @@ const emit = defineEmits<{ "open-session": [sessionId: string]; "all-sessions": 
 
 <template>
   <section class="hotspot-recent" data-testid="hotspot-recent">
-    <h3>{{ t("graph.lastSessions", { length: item.recentSessions.length }) }}</h3>
+    <h3>{{ t("graph.lastFive") }}</h3>
     <ul>
       <li v-for="session in item.recentSessions" :key="session.id">
         <component
@@ -26,7 +26,7 @@ const emit = defineEmits<{ "open-session": [sessionId: string]; "all-sessions": 
           <span class="hotspot-recent__meta">{{ verificationStatus[session.verificationStatus].label }}</span>
         </span>
         <time class="hotspot-recent__meta" :datetime="session.completedAt" :title="formatDate(session.completedAt)">{{
-          formatShortDay(session.completedAt)
+          formatMonthDay(session.completedAt)
         }}</time>
       </li>
     </ul>
@@ -38,6 +38,9 @@ const emit = defineEmits<{ "open-session": [sessionId: string]; "all-sessions": 
 
 <style scoped>
 .hotspot-recent {
+  margin-top: var(--space-6);
+  max-width: 640px;
+  margin-inline: auto;
   display: grid;
   justify-items: start;
   gap: var(--space-2);
@@ -82,7 +85,7 @@ const emit = defineEmits<{ "open-session": [sessionId: string]; "all-sessions": 
 }
 
 .hotspot-recent__tone--success {
-  color: var(--success);
+  color: var(--fg);
 }
 .hotspot-recent__tone--attention {
   color: var(--attention);
