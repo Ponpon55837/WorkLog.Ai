@@ -43,7 +43,6 @@ import UiSplitLayout from "../components/ui/UiSplitLayout.vue";
 import UiStatCard from "../components/ui/UiStatCard.vue";
 import UiStatGrid from "../components/ui/UiStatGrid.vue";
 import UiTextInput from "../components/ui/UiTextInput.vue";
-import UiUnderlineNav from "../components/ui/UiUnderlineNav.vue";
 import { confirmAction } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
 import type { ListPageSize } from "../utils/labels";
@@ -188,11 +187,11 @@ async function tryConfirm(): Promise<void> {
       </div>
     </UiBox>
 
-    <UiUnderlineNav
+    <UiSegmentedControl
       v-model="tab"
       :label="t('showcase.demoTabs')"
       id-prefix="showcase"
-      :items="[
+      :options="[
         { value: 'overview', label: t('common.overview'), icon: PhTray },
         { value: 'list', label: t('common.list'), icon: PhListChecks, count: 24 },
       ]"

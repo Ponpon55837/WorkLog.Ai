@@ -3011,23 +3011,6 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(page.getByTestId("thread-list")).toBeVisible();
   });
 
-  test("fades the tab bar edge only while more tabs lie in that direction", async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 800 });
-    // Design change: the management pages have a list instead of tabs, so the report tabs stand for the component.
-    await page.goto("/reports");
-    const nav = page.locator(".ui-underline-nav").first();
-    await expect(nav).toHaveAttribute("data-fade-end", "true");
-    await expect(nav).toHaveAttribute("data-fade-start", "false");
-
-    await page.getByRole("tablist").evaluate((element) => element.scrollTo({ left: element.scrollWidth }));
-    await expect(nav).toHaveAttribute("data-fade-end", "false");
-    await expect(nav).toHaveAttribute("data-fade-start", "true");
-
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await expect(nav).toHaveAttribute("data-fade-end", "false");
-    await expect(nav).toHaveAttribute("data-fade-start", "false");
-  });
-
   test("redirects the plural backup and deletion paths to their tabs", async ({ page }) => {
     await page.goto("/projects/backups");
     await expect(page).toHaveURL(/\/projects\/backup$/);
@@ -4873,4 +4856,26 @@ test("list pages show only the error state when their data fails to load", async
   await expect(page.getByText(tt("common.noWorkRecordsYet"))).toHaveCount(0);
   await expect(page.getByText(tt("dashboard.noProjectsYet"))).toHaveCount(0);
   await page.unrouteAll({ behavior: "wait" });
+});
+
+test.describe("in English", () => {
+  test.use({ locale: "en-US" });
+
+  test("fades a segmented control's edge only while more choices lie in that direction", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.goto("/reports");
+    const choices = page.getByRole("radiogroup", { name: textIn("en-US", "reports.chooseReportPeriod") });
+    const control = page.locator(".ui-segmented").filter({ has: choices });
+    await expect(control).toHaveAttribute("data-fade-end", "true");
+    await expect(control).toHaveAttribute("data-fade-start", "false");
+
+    await choices.evaluate((element) => element.scrollTo({ left: element.scrollWidth }));
+    await expect(control).toHaveAttribute("data-fade-end", "false");
+    await expect(control).toHaveAttribute("data-fade-start", "true");
+
+    // The list column is 520px from a 2167px window up, wide enough for the English labels.
+    await page.setViewportSize({ width: 2200, height: 900 });
+    await expect(control).toHaveAttribute("data-fade-end", "false");
+    await expect(control).toHaveAttribute("data-fade-start", "false");
+  });
 });
