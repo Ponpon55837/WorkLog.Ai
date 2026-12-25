@@ -26,8 +26,6 @@ export interface RestoreMessages {
   readonly restore: string;
   readonly restoring: string;
   readonly labels: Readonly<Record<RestoreBackupLabel, string>>;
-  readonly factTime: string;
-  readonly factSize: string;
   readonly factVersion: string;
   readonly factContent: string;
   readonly unknownTime: string;
@@ -136,8 +134,6 @@ const zhTW: RestoreMessages = {
     import: "匯入前備份",
     picked: "你選擇的檔案",
   },
-  factTime: "備份時間",
-  factSize: "大小",
   factVersion: "資料庫版本 {version}",
   factContent: "{projects} 個專案、{sessions} 筆 Session",
   unknownTime: "不明",
@@ -285,8 +281,6 @@ const en: RestoreMessages = {
     import: "Backup before an import",
     picked: "File you chose",
   },
-  factTime: "Backup time",
-  factSize: "Size",
   factVersion: "Database version {version}",
   factContent: "{projects} projects, {sessions} sessions",
   unknownTime: "Unknown",

@@ -1,6 +1,7 @@
 import type { AppTab, AppTabBadge } from "@work-intelligence/desktop-core/shell/app-tabs";
 import { stableKey } from "./diff.js";
 import { element } from "./dom.js";
+import { icon } from "./icons.js";
 
 export interface TabStripModel {
   readonly tabs: readonly AppTab[];
@@ -27,14 +28,16 @@ export function tabPanelId(tab: AppTab): string {
 }
 
 /**
- * The index a key moves to (Left / Right wrap around, Home and End go to the ends), or null for any other key.
+ * The index a key moves to (the arrows wrap around, Home and End go to the ends), or null for any other key.
  * @internal test-only
  */
 export function tabIndexForKey(key: string, index: number, count: number): number | null {
   if (count <= 0) return null;
   switch (key) {
+    case "ArrowDown":
     case "ArrowRight":
       return (index + 1) % count;
+    case "ArrowUp":
     case "ArrowLeft":
       return (index - 1 + count) % count;
     case "Home":
@@ -59,6 +62,7 @@ function badgeSlot(kind: "attention" | "busy"): HTMLElement {
 
 function createButton(tab: AppTab): HTMLButtonElement {
   const node = element("button", { className: "tab" }, [
+    icon(tab),
     element("span", { className: "tab-label" }),
     badgeSlot("attention"),
     badgeSlot("busy"),
@@ -96,6 +100,7 @@ function patchButton(button: HTMLButtonElement, tab: AppTab, model: TabStripMode
 export function createTabStrip(onSelect: (tab: AppTab) => void): TabStrip {
   const list = element("div", { className: "tablist" });
   list.setAttribute("role", "tablist");
+  list.setAttribute("aria-orientation", "vertical");
   const buttons = new Map<AppTab, HTMLButtonElement>();
   let order: readonly AppTab[] = [];
   let lastKey = "";

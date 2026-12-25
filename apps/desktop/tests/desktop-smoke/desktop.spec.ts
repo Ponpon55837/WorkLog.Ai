@@ -24,6 +24,7 @@ import {
   waitForSnapshot,
   type Sandbox,
   openTab,
+  chooseFromMenu,
 } from "./helpers.js";
 
 let sandbox: Sandbox | undefined;
@@ -357,7 +358,7 @@ test("the repair page previews a chosen database and confirms only one that is o
           filePaths: [picked],
         })) as typeof dialog.showOpenDialog;
       }, path);
-      await window.locator('[data-id="choose-database"]').click();
+      await chooseFromMenu(window, "choose-database");
     };
 
     await choose(join(donor.root, "nothing-here.sqlite"));
