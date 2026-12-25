@@ -1,18 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { PhArrowLeft, PhArrowRight, PhBookOpen, PhFolder, PhPath, PhClockCounterClockwise } from "@phosphor-icons/vue";
+import { PhBookOpen, PhFolder, PhPath, PhClockCounterClockwise } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
-import type { GraphEdge, GraphNode } from "@work-intelligence/core";
 import UiButton from "../ui/UiButton.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiSidePanel from "../ui/UiSidePanel.vue";
 import UiSidePanelHeader from "../ui/UiSidePanelHeader.vue";
-import VirtualList from "../VirtualList.vue";
 import { useGraph } from "../../composables/useGraph";
 import { useGraphStore } from "../../stores/graph";
-import { graphEdgeKindLabels, graphNodeKindLabels } from "../../utils/labels";
+import { graphNodeKindLabels } from "../../utils/labels";
 import { t } from "../../i18n";
 
 const graphStore = useGraphStore();
@@ -20,28 +18,18 @@ const {
   graph,
   selectedGraphNode: node,
   graphPanelWidth,
+  pathFinderOpen,
   graphPath,
   graphPathLoading,
   graphPathError,
 } = storeToRefs(graphStore);
-const {
-  selectedGraphNodeMetadata: metadata,
-  selectedGraphNodeRelations: relations,
-  graphNodeProjectName,
-  graphNodeDisplayLabel,
-  graphNodeDescription,
-  openGraphSession,
-  openGraphKnowledge,
-  openGraphProject,
-} = useGraph();
-const { selectGraphNode } = graphStore;
+const { graphNodeProjectName, graphNodeDisplayLabel, openGraphSession, openGraphKnowledge, openGraphProject } =
+  useGraph();
 
 const pathTarget = ref("");
 
-const targetOptions = computed(() => [
-  { value: "", label: t("graph.chooseANodeToCompare") },
-  ...(graph.value?.nodes ?? [])
-    .filter((item) => item.id !== node.value?.id)
+const nodeOptions = computed(() =>
+  (graph.value?.nodes ?? [])
     .map((item) => ({
       value: item.id,
       label: t("graph.nodeKindAndLabel", {
@@ -50,17 +38,16 @@ const targetOptions = computed(() => [
       }),
     }))
     .sort((left, right) => left.label.localeCompare(right.label)),
+);
+const sourceOptions = computed(() => [{ value: "", label: t("graph.chooseANodeToFind") }, ...nodeOptions.value]);
+const targetOptions = computed(() => [
+  { value: "", label: t("graph.chooseANodeToCompare") },
+  ...nodeOptions.value.filter((item) => item.value !== node.value?.id),
 ]);
-
-function relationDetail(edge: GraphEdge, related: GraphNode): string {
-  if (edge.reason) {
-    return `${graphEdgeKindLabels[edge.kind]} · ${edge.reason}`;
-  }
-  const edgeLabel = graphEdgeKindLabels[edge.kind];
-  const kindLabel = graphNodeKindLabels[related.kind];
-  const context = related.kind === "file" ? graphNodeDescription(related, 48) : kindLabel;
-  return edgeLabel === kindLabel && related.kind !== "file" ? edgeLabel : `${edgeLabel} · ${context}`;
-}
+const sourceId = computed({
+  get: () => node.value?.id ?? "",
+  set: (id: string) => graphStore.selectGraphNode(graph.value?.nodes.find((item) => item.id === id) ?? null),
+});
 
 function explainPath(): void {
   if (node.value && pathTarget.value) {
@@ -68,7 +55,12 @@ function explainPath(): void {
   }
 }
 
-// A new node starts without a path; the previous one no longer applies.
+function close(): void {
+  pathFinderOpen.value = false;
+  graphStore.selectGraphNode(null);
+}
+
+// A new start begins without a path; the previous one no longer applies.
 watch(
   () => node.value?.id,
   () => {
@@ -80,59 +72,45 @@ watch(
 
 <template>
   <UiSidePanel
-    :open="Boolean(node)"
+    :open="Boolean(pathFinderOpen || node)"
     :modal="false"
     :width="460"
     storage-key="graph-node"
-    :label="t('graph.graphNodeDetails')"
-    @close="selectGraphNode(null)"
+    :label="t('threads.findConnection')"
+    @close="close"
     @resize="graphPanelWidth = $event"
   >
-    <template v-if="node" #header>
+    <template #header>
       <UiSidePanelHeader
-        :title="node.label"
-        :close-label="t('graph.closeGraphNodeDetails')"
-        @close="selectGraphNode(null)"
-      >
-        <template #leading>
-          <UiLabel tone="accent">{{ graphNodeKindLabels[node.kind] }}</UiLabel>
-        </template>
-        <code class="node-panel__id">{{ node.id }}</code>
-      </UiSidePanelHeader>
+        :title="t('threads.findConnection')"
+        :close-label="t('threads.closeFindConnection')"
+        @close="close"
+      />
     </template>
 
-    <div v-if="node" class="node-panel">
-      <dl class="node-panel__meta">
-        <dt>{{ t("graph.sourceProject") }}</dt>
-        <dd>{{ graphNodeProjectName(node) }}</dd>
-        <dt>{{ t("graph.relationships") }}</dt>
-        <dd>{{ relations.length }}</dd>
-        <template v-for="item in metadata" :key="item.key">
-          <dt>{{ item.label }}</dt>
-          <dd class="mono">{{ item.value }}</dd>
-        </template>
-      </dl>
-
-      <div class="node-panel__actions">
-        <UiButton v-if="node.sessionId" size="sm" :icon="PhClockCounterClockwise" @click="openGraphSession(node)">{{
-          t("graph.viewSessionDetails")
-        }}</UiButton>
-        <UiButton v-if="node.kind === 'knowledge'" size="sm" :icon="PhBookOpen" @click="openGraphKnowledge(node)">{{
-          t("graph.maintainKnowledge")
-        }}</UiButton>
-        <UiButton v-if="node.kind === 'project'" size="sm" :icon="PhFolder" @click="openGraphProject">{{
-          t("graph.manageProjects")
-        }}</UiButton>
-      </div>
-
+    <div class="node-panel">
       <section class="node-panel__path" data-testid="graph-path">
-        <h3 class="node-panel__heading">{{ t("graph.findConnectionsToOtherNodes") }}</h3>
         <form class="node-panel__path-form" @submit.prevent="explainPath">
-          <UiSelect v-model="pathTarget" :options="targetOptions" size="sm" :label="t('graph.chooseANodeToFind')" />
-          <UiButton type="submit" size="sm" :icon="PhPath" :disabled="!pathTarget" :loading="graphPathLoading">{{
-            t("graph.findPath")
-          }}</UiButton>
+          <UiSelect v-model="sourceId" :options="sourceOptions" size="sm" :label="t('threads.pathFrom')" />
+          <UiSelect v-model="pathTarget" :options="targetOptions" size="sm" :label="t('threads.pathTo')" />
+          <UiButton
+            type="submit"
+            size="sm"
+            :icon="PhPath"
+            :disabled="!node || !pathTarget"
+            :loading="graphPathLoading"
+            >{{ t("graph.findPath") }}</UiButton
+          >
         </form>
+        <UiButton
+          v-if="graph?.nextCursor"
+          size="sm"
+          variant="invisible"
+          :disabled="graphStore.graphLoading"
+          @click="graphStore.loadMoreGraph"
+          >{{ t("graph.loadMoreData") }}</UiButton
+        >
+        <UiFlash v-if="graphStore.graphError" tone="danger">{{ graphStore.graphError }}</UiFlash>
         <UiFlash v-if="graphPathError" tone="danger">{{ graphPathError }}</UiFlash>
         <template v-else-if="graphPath">
           <p v-if="!graphPath.found" class="node-panel__empty">{{ graphPath.reason }}</p>
@@ -149,69 +127,33 @@ watch(
         </template>
       </section>
 
-      <section>
-        <h3 class="node-panel__heading">{{ t("graph.linkHistory") }}</h3>
-        <p v-if="relations.length === 0" class="node-panel__empty">{{ t("graph.thisNodeHasNoOther") }}</p>
-        <VirtualList
-          v-else
-          class="node-panel__relations"
-          :items="relations"
-          :enabled="true"
-          :estimate-item-height="72"
-          max-height="min(50vh, 420px)"
-          :label="t('graph.graphRelationshipList')"
-        >
-          <template #default="{ item: relation }">
-            <button type="button" class="node-panel__relation" @click="selectGraphNode(relation.relatedNode)">
-              <component
-                :is="relation.direction === 'outgoing' ? PhArrowRight : PhArrowLeft"
-                :size="18"
-                aria-hidden="true"
-              />
-              <span class="node-panel__relation-copy">
-                <strong>{{ graphNodeDisplayLabel(relation.relatedNode, 40) }}</strong>
-                <small>{{ relationDetail(relation.edge, relation.relatedNode) }}</small>
-              </span>
-            </button>
-          </template>
-        </VirtualList>
+      <section v-if="node" class="node-panel__chosen">
+        <p class="node-panel__empty">{{ node.label }} · {{ graphNodeProjectName(node) }}</p>
+        <div class="node-panel__actions">
+          <UiButton v-if="node.sessionId" size="sm" :icon="PhClockCounterClockwise" @click="openGraphSession(node)">{{
+            t("graph.viewSessionDetails")
+          }}</UiButton>
+          <UiButton v-if="node.kind === 'knowledge'" size="sm" :icon="PhBookOpen" @click="openGraphKnowledge(node)">{{
+            t("graph.maintainKnowledge")
+          }}</UiButton>
+          <UiButton v-if="node.kind === 'project'" size="sm" :icon="PhFolder" @click="openGraphProject">{{
+            t("graph.manageProjects")
+          }}</UiButton>
+        </div>
       </section>
     </div>
   </UiSidePanel>
 </template>
 
 <style scoped>
-.node-panel__id {
-  color: var(--fg-muted);
-  overflow-wrap: anywhere;
-}
-
 .node-panel {
   display: grid;
   gap: var(--space-4);
 }
 
-.node-panel__meta {
-  display: grid;
-  grid-template-columns: 100px minmax(0, 1fr);
-  gap: var(--space-2) var(--space-3);
-  margin: 0;
-  font-size: var(--text-sm);
-}
-
-.node-panel__meta dt {
-  color: var(--fg-muted);
-}
-
-.node-panel__meta dd {
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
 .node-panel__path-form {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  justify-items: start;
   gap: var(--space-2);
   margin-bottom: var(--space-2);
 }
@@ -247,60 +189,10 @@ watch(
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-}
-
-.node-panel__actions:empty {
-  display: none;
-}
-
-.node-panel__heading {
-  margin-bottom: var(--space-2);
-  font-size: var(--text-md);
-  font-weight: 600;
+  margin-top: var(--space-2);
 }
 
 .node-panel__empty {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
-.node-panel__relations {
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-
-.node-panel__relations :deep(.virtual-list-item + .virtual-list-item) {
-  border-top: 1px solid var(--border-muted);
-}
-
-.node-panel__relation {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  padding: var(--space-2) var(--space-3);
-  border: 0;
-  background: none;
-  color: var(--fg);
-  text-align: left;
-}
-
-.node-panel__relation:hover {
-  background: var(--bg-muted);
-}
-
-.node-panel__relation :deep(svg) {
-  color: var(--fg-muted);
-}
-
-.node-panel__relation-copy {
-  display: grid;
-  min-width: 0;
-}
-
-.node-panel__relation-copy small {
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
