@@ -5236,6 +5236,8 @@ export interface SystemStatus {
   sqlite: SqliteRuntimeStatus;
 }
 
+/** Rows of all tables together: an import refuses a larger file, so an export must not write one. */
+export const MAX_PROJECT_DATA_ROWS = 200_000;
 export const PROJECT_DATA_TABLES = [
   "projects",
   "sessions",

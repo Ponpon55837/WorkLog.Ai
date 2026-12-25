@@ -16,7 +16,12 @@ interface BackupWorkerData {
 
 function serializeError(error: unknown, depth = 0): SerializedWorkerError {
   if (error instanceof Error) {
-    const candidate = error as Error & { code?: unknown; errcode?: unknown; errstr?: unknown; statusCode?: unknown };
+    const candidate = error as Error & {
+      code?: unknown;
+      errcode?: unknown;
+      errstr?: unknown;
+      statusCode?: unknown;
+    } & Pick<SerializedWorkerError, "limit">;
     const cause = error.cause !== undefined && depth < 5 ? serializeError(error.cause, depth + 1) : undefined;
     return {
       name: error.name,
@@ -25,6 +30,7 @@ function serializeError(error: unknown, depth = 0): SerializedWorkerError {
       ...(candidate.errcode === undefined ? {} : { errcode: candidate.errcode }),
       ...(candidate.errstr === undefined ? {} : { errstr: candidate.errstr }),
       ...(candidate.statusCode === undefined ? {} : { statusCode: candidate.statusCode }),
+      ...(candidate.limit === undefined ? {} : { limit: candidate.limit }),
       ...(cause ? { cause } : {}),
     };
   }

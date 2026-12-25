@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -146,6 +147,28 @@ function totals(added: number, conflicts: number): string {
 }
 
 test.describe("large project import", () => {
+  test("shows the export refusal and the import refusal each with its own sentence", async ({ page }) => {
+    const exportRefusal = "資料超過 200,000 筆，匯出的檔案會無法匯入。請改為一次匯出一個專案，或用整份備份。";
+    const importRefusal = "匯入檔不可超過 256 MiB。";
+    for (const [path, error] of [
+      ["**/api/export", exportRefusal],
+      ["**/api/import/staged?*", importRefusal],
+    ] as const) {
+      await page.route(path, (route) => route.fulfill({ status: 413, json: { error, code: "payload_too_large" } }));
+    }
+    await page.goto(`${baseUrl}/projects/backup`);
+    const backups = page.getByRole("tabpanel", { name: tt("projects.dataBackup") });
+
+    await backups.getByRole("button", { name: tt("common.exportJson") }).click();
+    await expect(backups.getByText(exportRefusal)).toBeVisible();
+
+    await backups
+      .getByLabel(tt("projects.importFile"))
+      .setInputFiles({ name: "export.json", mimeType: "application/json", buffer: Buffer.from("{}") });
+    await expect(backups.getByText(importRefusal)).toBeVisible();
+    await expect(backups.getByText(exportRefusal)).toBeVisible();
+  });
+
   test("imports an export over the old 50 MiB limit through the staged upload", async ({ page }) => {
     test.setTimeout(240_000);
     const directory = mkdtempSync(join(tmpdir(), "work-intelligence-e2e-large-import-"));

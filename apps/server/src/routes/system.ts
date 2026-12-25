@@ -276,7 +276,7 @@ async function deleteBackup({ store, request, response, params }: RouteContext):
   }
 }
 
-async function exportData({ request, response, services }: RouteContext): Promise<void> {
+async function exportData({ request, response, services, language }: RouteContext): Promise<void> {
   const body = await readJsonBody(request);
   if (typeof body === "object" && body !== null && Object.keys(body).length === 0) {
     await sendDatabaseExport(services, response);
@@ -292,7 +292,8 @@ async function exportData({ request, response, services }: RouteContext): Promis
   try {
     await sendProjectDataExport(services, scope, response);
   } catch (error) {
-    if (!sendProjectDataTransferError(response, error)) throw error;
+    const exported = { scope: scope.type, language };
+    if (!sendProjectDataTransferError(response, error, exported)) throw error;
   }
 }
 

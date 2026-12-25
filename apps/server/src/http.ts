@@ -5,12 +5,14 @@ import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import type {
-  ApiErrorCode,
-  ProjectDataImportPreview,
-  ProjectDataImportResult,
-  ProjectFolderStatus,
-  ProjectListRecord,
+import {
+  MAX_PROJECT_DATA_ROWS,
+  type ApiErrorCode,
+  type ProjectDataExportScope,
+  type ProjectDataImportPreview,
+  type ProjectDataImportResult,
+  type ProjectFolderStatus,
+  type ProjectListRecord,
 } from "@work-intelligence/core";
 import {
   ProjectDataImportSyntaxError,
@@ -26,6 +28,7 @@ import type {
   ProjectDataImportUpload,
   StagedProjectDataImportInspection,
 } from "./routes/router.js";
+import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { hasTransferSpace, TRANSFER_DISK_FULL_MESSAGE } from "./transfer-workspace.js";
 
 /** @internal test-only */
@@ -34,7 +37,33 @@ export const MAX_INPUT_PAYLOAD_BYTES = 1_500_000;
 export const MAX_PROJECT_IMPORT_BYTES = 256 * 1024 * 1024;
 const MAX_PROJECT_IMPORT_MIB = MAX_PROJECT_IMPORT_BYTES / 1024 / 1024;
 export const PROJECT_IMPORT_TOO_LARGE_MESSAGE = `匯入檔不可超過 ${MAX_PROJECT_IMPORT_MIB} MiB。`;
-export const PROJECT_EXPORT_TOO_LARGE_MESSAGE = `這份專案匯出檔超過 ${MAX_PROJECT_IMPORT_MIB} MiB，請改用整份 SQLite 快照。`;
+const EXPORT_TOO_LARGE_TEXT: Record<
+  DisplayLanguage,
+  Record<"rows" | "bytes", string> & Record<ProjectDataExportScope["type"], string>
+> = {
+  "zh-TW": {
+    rows: `資料超過 ${MAX_PROJECT_DATA_ROWS.toLocaleString("en-US")} 筆，匯出的檔案會無法匯入。`,
+    bytes: `檔案超過 ${MAX_PROJECT_IMPORT_MIB} MiB，匯出後會無法匯入。`,
+    all: "請改為一次匯出一個專案，或用整份備份。",
+    project: "請改用整份備份。",
+  },
+  "en-US": {
+    rows: `The data has more than ${MAX_PROJECT_DATA_ROWS.toLocaleString("en-US")} records, so the exported file could not be imported. `,
+    bytes: `The file is larger than ${MAX_PROJECT_IMPORT_MIB} MiB, so it could not be imported after export. `,
+    all: "Export one project at a time, or use a full backup.",
+    project: "Use a full backup.",
+  },
+};
+
+/** The one wording of a refused project export, for REST (and so the Web) and the CLI. */
+export function projectExportTooLargeMessage(
+  limit: ProjectDataTransferError["limit"],
+  scope: ProjectDataExportScope["type"],
+  language: DisplayLanguage,
+): string {
+  const text = EXPORT_TOO_LARGE_TEXT[language];
+  return `${text[limit ?? "bytes"]}${text[scope]}`;
+}
 
 export const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
@@ -229,7 +258,11 @@ export function sendError(
   sendJson(response, statusCode, { error: message, code, details });
 }
 
-export function sendProjectDataTransferError(response: ServerResponse, error: unknown): boolean {
+export function sendProjectDataTransferError(
+  response: ServerResponse,
+  error: unknown,
+  exported: { scope: ProjectDataExportScope["type"]; language: DisplayLanguage } = { scope: "all", language: "zh-TW" },
+): boolean {
   if (!(error instanceof ProjectDataTransferError)) {
     return false;
   }
@@ -243,7 +276,13 @@ export function sendProjectDataTransferError(response: ServerResponse, error: un
       sendError(response, 400, error.message, undefined, error.code);
       return true;
     case "export_too_large":
-      sendError(response, 413, PROJECT_EXPORT_TOO_LARGE_MESSAGE, undefined, "payload_too_large");
+      sendError(
+        response,
+        413,
+        projectExportTooLargeMessage(error.limit, exported.scope, exported.language),
+        undefined,
+        "payload_too_large",
+      );
       return true;
     case "import_plan_changed":
       sendError(response, 409, error.message, undefined, error.code);

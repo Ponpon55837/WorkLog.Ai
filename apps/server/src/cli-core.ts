@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, statSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type {
@@ -59,11 +59,7 @@ import {
   isDatabaseInUseError,
   type DatabaseBusyDiagnosisDependencies,
 } from "./database-busy-diagnosis.js";
-import {
-  MAX_PROJECT_IMPORT_BYTES,
-  PROJECT_EXPORT_TOO_LARGE_MESSAGE,
-  PROJECT_IMPORT_TOO_LARGE_MESSAGE,
-} from "./http.js";
+import { MAX_PROJECT_IMPORT_BYTES, projectExportTooLargeMessage, PROJECT_IMPORT_TOO_LARGE_MESSAGE } from "./http.js";
 import { createTransferDirectory, removeTransferDirectory, transferRoot } from "./transfer-workspace.js";
 import { runTrackCommand, type TrackCliDependencies } from "./track-cli.js";
 import { defaultUsageScanContext, type UsageScanContext } from "./usage-scan.js";
@@ -265,14 +261,21 @@ function defaultPortableFileName(scope: "all" | "project", invocationDirectory: 
   return resolve(invocationDirectory, `work-intelligence-${suffix}-${stamp}.json`);
 }
 
-function writePortableExport(store: WorkIntelligenceStore, scope: ProjectDataExportScope, target: string): number {
+function writePortableExport(
+  store: WorkIntelligenceStore,
+  scope: ProjectDataExportScope,
+  target: string,
+  language: DisplayLanguage,
+): number {
   mkdirSync(resolve(target, ".."), { recursive: true, mode: 0o700 });
-  const { bytes } = store.writeProjectDataExport(scope, target);
-  if (bytes > MAX_PROJECT_IMPORT_BYTES) {
-    rmSync(target, { force: true });
-    fail(PROJECT_EXPORT_TOO_LARGE_MESSAGE);
+  try {
+    return store.writeProjectDataExport(scope, target, MAX_PROJECT_IMPORT_BYTES).bytes;
+  } catch (error) {
+    if (error instanceof ProjectDataTransferError && error.code === "export_too_large") {
+      fail(projectExportTooLargeMessage(error.limit, scope.type, language));
+    }
+    throw error;
   }
-  return bytes;
 }
 
 function readPortableImport(source: string, directory: string, language: DisplayLanguage): ValidatedProjectDataImport {
@@ -706,7 +709,7 @@ export async function runDatabaseCli(
           const target = output
             ? fromInvocation(output)
             : defaultPortableFileName(scopeType, invocationDirectory, projectId);
-          return { target, bytes: writePortableExport(store, scope, target) };
+          return { target, bytes: writePortableExport(store, scope, target, language) };
         });
         print(CLI_TEXT.exportedJson[language](result.target, (result.bytes / 1024 / 1024).toFixed(1)));
       } else {
