@@ -7,6 +7,18 @@
       "digests": { "W": "663e8b7c65524db424fa21a8dad96214583232c4f7586576ca39f4fb2cf5743a" }
     }
   },
+  "attention": {
+    "[].items[].sessionId": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "An item of a decision waiting for review names the Session the decision was made in; the base build has no such field.",
+      "digests": {
+        "W": "3bf0a3c05a554da64ca7a1a2fc2f6915079ed4ececd2033af153f33558fbd75f",
+        "S": "a9eb3344d25f7dac88066db1db2bf5820a6856b4c2ef54196c3040be4307e164",
+        "M": "b96e6016bc1b98738680382bbc74a16551f9fd41aa208860e94fb271ce05363e"
+      }
+    }
+  },
   "candidates.pending": {
     "[]": {
       "tiers": ["W", "S", "M"],
