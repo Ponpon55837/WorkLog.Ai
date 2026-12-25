@@ -38,8 +38,8 @@ function world69(): DatabaseSync {
     (76, 'record-changes', 'fixture'),
     -- Migration 77 makes the tables of a projection, which an older schema has not.
     (77, 'session-paths', 'fixture')`);
-  applySchemaMigrations(db, { timeHashes: null });
-  restoreStoredTimeTriggers(db, { timeHashes: null });
+  applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
+  restoreStoredTimeTriggers(db, { timeHashes: null, attentionChoices: null });
   db.exec("DELETE FROM schema_migrations WHERE name = 'held back'");
   seedSessionStampWorld(db);
   return db;
@@ -47,7 +47,7 @@ function world69(): DatabaseSync {
 
 function upgrade(db: DatabaseSync): void {
   db.exec("BEGIN IMMEDIATE");
-  applySchemaMigrations(db, { timeHashes: null });
+  applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
   db.exec("COMMIT");
 }
 

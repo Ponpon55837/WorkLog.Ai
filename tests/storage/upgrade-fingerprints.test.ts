@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AGENT_REVIEW_ITEM_KINDS, ATTENTION_KINDS, type AttentionKind } from "../../packages/core/src/index.js";
 import { applySchemaMigrations, LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
-import { STORED_TIME_HASHES } from "../../packages/storage/src/stored-time-hashes.js";
+import { ATTENTION_CHOICES, STORED_TIME_HASHES } from "../../packages/storage/src/stored-time-hashes.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
@@ -488,7 +488,9 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
         return JSON.stringify(values);
       });
       expect(() =>
-        runImmediateTransaction(db, () => applySchemaMigrations(db, { timeHashes: STORED_TIME_HASHES })),
+        runImmediateTransaction(db, () =>
+          applySchemaMigrations(db, { timeHashes: STORED_TIME_HASHES, attentionChoices: ATTENTION_CHOICES }),
+        ),
       ).toThrow("injected read failure");
       expect(failed).toBe(true);
       expect(db.isTransaction).toBe(false);

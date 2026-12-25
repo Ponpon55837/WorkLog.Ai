@@ -29,7 +29,7 @@ describe("the request fingerprint column", () => {
     undoSchemaMigration(f.db, 76);
     undoSchemaMigration(f.db, 71);
 
-    applySchemaMigrations(f.db, { timeHashes: null });
+    applySchemaMigrations(f.db, { timeHashes: null, attentionChoices: null });
 
     expect(fingerprintOf(f.db, id)).toBeNull();
     const guard = f.db.prepare("SELECT sql FROM sqlite_master WHERE name = 'trg_stamp_sessions_alone'").get() as {

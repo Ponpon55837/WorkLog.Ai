@@ -39,6 +39,8 @@ export interface SchemaMigrationContext {
    * migrations do not import the services that compute them.
    */
   timeHashes: StoredTimeHashCarrier | null;
+  /** The hidden and snoozed reminders whose stored revision takes its present form; passed in and null as `timeHashes`. */
+  attentionChoices: StoredTimeHashCarrier | null;
   /**
    * Archives Knowledge items with their audit rows (`archiveKnowledge`), passed in for the same reason: this module is
    * in the import graph of the export worker, which loads no schema package. `initializeWorkIntelligenceDatabase`
@@ -883,6 +885,8 @@ function archiveBehindSuperseding(db: DatabaseSync, context: SchemaMigrationCont
     rows.map((row) => row.id),
   );
 }
+
+const pendingChoices = new WeakMap<DatabaseSync, unknown>();
 
 const MIGRATIONS: SchemaMigration[] = [
   {
@@ -2890,6 +2894,20 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE INDEX idx_path_stats_rank
         ON path_stats(project_id, session_count DESC, failed_count DESC, last_changed_at DESC, path_key);
       ${MIGRATION_77_SEARCH_SQL}`,
+  },
+  {
+    version: 78,
+    name: "attention-seen-records",
+    // Which choices still suppress is read before the SQL, by the released formula over the columns it was made for; what
+    // they store is written after it, by the present one. A column that the present formula derives is emptied between.
+    before: (db, context) => {
+      pendingChoices.set(db, context.attentionChoices?.current(db));
+    },
+    sql: "SELECT 1;",
+    after: (db, context) => {
+      context.attentionChoices?.carry(db, pendingChoices.get(db));
+      pendingChoices.delete(db);
+    },
   },
 ];
 

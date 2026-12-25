@@ -276,7 +276,7 @@ describe("the upgrade to the change queue", () => {
     const before = read();
 
     db.exec("BEGIN IMMEDIATE");
-    applySchemaMigrations(db, { timeHashes: null });
+    applySchemaMigrations(db, { timeHashes: null, attentionChoices: null });
     db.exec("COMMIT");
     // Migration 77 gives the rows that exist `content_seq` 0.
     const sessions = before.sessions.map((row) => ({ ...row, content_seq: 0 }));

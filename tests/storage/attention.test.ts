@@ -330,7 +330,10 @@ describe("attention aggregate", () => {
       const service = new AttentionService(db, {
         checkProjectById: () => ({ allowed: false, projectStatus: "paused", canonicalRoot: "/fictional" }),
         refreshRequests: () => {},
-        pages: () => ({ items: [], total: 0, late: new Map() }),
+        pages: () => ({ items: [], total: 0, examined: 0, factsOf: () => new Map() }),
+        pagesByKey: () => new Map(),
+        knowledgeInDoubtByKey: () => [],
+        knowledgeFacts: () => new Map(),
         knowledgeInDoubt: () => {
           throw new Error("private SQL body secret");
         },
@@ -508,7 +511,8 @@ describe("attention source fingerprints", () => {
     const updated = firstItem(store, project.id, "outstanding");
     expect(updated.count).toBe(baseline.count);
     expect(updated.updatedAt).toBe(baseline.updatedAt);
-    expect(updated.sourceRevision).not.toBe(baseline.sourceRevision);
+    // The time of an item is not part of what it is: the same items are nothing new.
+    expect(updated.sourceRevision).toBe(baseline.sourceRevision);
 
     const third = finalize("third", { openItems: ["Fictional third issue"] });
     const added = firstItem(store, project.id, "outstanding");
@@ -526,34 +530,44 @@ describe("attention source fingerprints", () => {
     expect(voided.sourceRevision).not.toBe(deleted.sourceRevision);
   });
 
-  it("changes the Knowledge page revision on add, update, void and delete of a later Session", () => {
+  it("changes the Knowledge page revision for a related Session and not for an unrelated one", () => {
     const { store, projectRoot, project, databasePath, finalize } = setup();
     store.requestKnowledgePageUpdate({ projectRoot, slug: "architecture" });
-    const first = finalize("first");
-    const baseline = firstItem(store, project.id, "knowledge_page");
-    expect(firstItem(store, project.id, "knowledge_page").sourceRevision).toBe(baseline.sourceRevision);
+    const cited = finalize("cited", { files: ["src/lamp.ts"] });
+    const context = store.getKnowledgePageContext({ projectRoot, slug: "architecture" });
+    if (context.outcome !== "knowledge_page_context") throw new Error(context.outcome);
+    store.saveKnowledgePage({
+      projectRoot,
+      slug: "architecture",
+      idempotencyKey: "page",
+      reviewToken: context.reviewToken,
+      sections: [{ heading: "Lamp", content: "The lamp turns.", sourceSessionIds: [cited.id] }],
+    });
+    store.requestKnowledgePageUpdate({ projectRoot, slug: "architecture" });
+    const revision = () => firstItem(store, project.id, "knowledge_page").sourceRevision;
+    const baseline = revision();
+    expect(revision()).toBe(baseline);
 
-    execSql(databasePath, `UPDATE sessions SET updated_at = '2029-12-31T00:00:00.000Z' WHERE id = '${first.id}'`);
-    expect(firstItem(store, project.id, "knowledge_page").sourceRevision).toBe(baseline.sourceRevision);
+    finalize("unrelated", { files: ["docs/other.md"] });
+    expect(revision()).toBe(baseline);
+
+    const related = finalize("related", { files: ["src/lamp.ts"] });
+    const added = revision();
+    expect(added).not.toBe(baseline);
 
     execSql(
       databasePath,
-      `UPDATE sessions SET updated_at = '2030-01-01T00:00:00.000Z', content_updated_at = '2030-01-01T00:00:00.000Z' WHERE id = '${first.id}'`,
+      `UPDATE sessions SET updated_at = '2030-01-01T00:00:00.000Z', content_updated_at = '2030-01-01T00:00:00.000Z' WHERE id = '${related.id}'`,
     );
-    const updated = firstItem(store, project.id, "knowledge_page");
-    expect(updated.sourceRevision).not.toBe(baseline.sourceRevision);
+    expect(revision()).toBe(added);
 
-    const second = finalize("second");
-    const added = firstItem(store, project.id, "knowledge_page");
-    expect(added.sourceRevision).not.toBe(updated.sourceRevision);
+    store.setSessionVoid({ sessionId: related.id, voided: true, reason: "Fictional void" });
+    const voided = revision();
+    expect(voided).not.toBe(added);
 
-    store.setSessionVoid({ sessionId: second.id, voided: true, reason: "Fictional void" });
-    const voided = firstItem(store, project.id, "knowledge_page");
-    expect(voided.sourceRevision).not.toBe(added.sourceRevision);
-
-    store.setSessionVoid({ sessionId: first.id, voided: true, reason: "Fictional void" });
-    store.deleteSession(first.id);
-    expect(firstItem(store, project.id, "knowledge_page").sourceRevision).not.toBe(voided.sourceRevision);
+    store.setSessionVoid({ sessionId: cited.id, voided: true, reason: "Fictional void" });
+    store.deleteSession(cited.id);
+    expect(revision()).not.toBe(voided);
   });
 
   it("keeps the Knowledge page revision through a diagram void when content_updated_at is NULL", () => {

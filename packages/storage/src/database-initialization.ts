@@ -39,7 +39,7 @@ import { databaseUnavailableMessage, databaseUnavailableReason, isDiskIoError } 
 import { runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
 import { DatabaseInitializationError, type DatabaseInitializationErrorCode } from "./database-connection.js";
 import { assertWriteLock } from "./database-open.js";
-import { STORED_TIME_HASHES } from "./stored-time-hashes.js";
+import { ATTENTION_CHOICES, STORED_TIME_HASHES } from "./stored-time-hashes.js";
 import {
   journalBytesOnDisk,
   planUpgradeSpace,
@@ -526,7 +526,7 @@ function forUpgrade(error: DatabaseInitializationError, pending: boolean): Datab
  * How an upgrade runs: how long it waits for the write lock, and the owner's readings of stored texts. The stored hashes
  * over time text are always carried (`STORED_TIME_HASHES`): no entry chooses to leave them out (B32 round 4, MF-B).
  */
-export interface DatabaseInitializationOptions extends Omit<SchemaMigrationContext, "timeHashes"> {
+export interface DatabaseInitializationOptions extends Omit<SchemaMigrationContext, "timeHashes" | "attentionChoices"> {
   lockTimeoutMs?: number;
   /**
    * The stored-time preflight the caller read on this connection under its exclusive lock (the repair), so the entry
@@ -853,7 +853,12 @@ export function initializeWorkIntelligenceDatabase(
     upgradeFence,
     ...readings
   } = options;
-  const context: SchemaMigrationContext = { ...readings, timeHashes: STORED_TIME_HASHES, archiveKnowledge };
+  const context: SchemaMigrationContext = {
+    ...readings,
+    timeHashes: STORED_TIME_HASHES,
+    attentionChoices: ATTENTION_CHOICES,
+    archiveKnowledge,
+  };
   let waitsForMigrationLock: boolean;
   let pendingBackupVersion: number;
   let exclusiveLocking: boolean;

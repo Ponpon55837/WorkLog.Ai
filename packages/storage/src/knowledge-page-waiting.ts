@@ -60,8 +60,8 @@ export class SessionsAfter {
     const cited = new Set(basis.cited);
     const related = new Set<string>();
     const add = (index: number) => {
-      const { id } = this.sessions[index]!;
-      if (!cited.has(id)) related.add(id);
+      const { id, completedAt } = this.sessions[index]!;
+      if (!cited.has(id)) related.add(`${id}@${completedAt}`);
     };
     for (const id of basis.linked) {
       const index = this.at.get(id);
@@ -70,8 +70,8 @@ export class SessionsAfter {
     for (const file of basis.files) for (const index of from(this.byFile.get(file) ?? [], start)) add(index);
     if (evidence === "full") {
       const untold = from(this.unknown, start).filter((index) => {
-        const { id } = this.sessions[index]!;
-        return !cited.has(id) && !related.has(id);
+        const { id, completedAt } = this.sessions[index]!;
+        return !cited.has(id) && !related.has(`${id}@${completedAt}`);
       });
       return { related, undetermined: untold.length };
     }
