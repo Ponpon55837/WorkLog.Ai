@@ -348,6 +348,22 @@ describe("relevant Knowledge pages for a Chinese task", () => {
     if (saved.outcome !== "knowledge_page_saved") throw new Error("Expected the page to save.");
   }
 
+  it("pairs a Japanese task through the long vowel mark", () => {
+    const { store, root } = setup();
+    const sessionId = finalize(store, root, "server", { title: "Server notes" });
+    store.requestKnowledgePageUpdate({ projectRoot: root, slug: "architecture" });
+    const saved = store.saveKnowledgePage({
+      projectRoot: root,
+      slug: "architecture",
+      idempotencyKey: "page-kana",
+      sections: [{ heading: "Fictional", content: "サーバの手順です。", sourceSessionIds: [sessionId] }],
+    });
+    if (saved.outcome !== "knowledge_page_saved") throw new Error("Expected the page to save.");
+
+    const relevant = relevantOf(store, root, { task: "サーバー" });
+    expect(relevant.knowledgePages?.map((page) => page.slug)).toEqual(["architecture"]);
+  });
+
   it("matches a task with no spaces through its character pairs", () => {
     const { store, root } = setup();
     savePage(store, root, finalize(store, root, "cache", { title: "Cache notes" }));

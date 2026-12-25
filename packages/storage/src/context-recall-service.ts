@@ -75,7 +75,7 @@ import {
 import { windowHit } from "./query/scan-window.js";
 import { GIVEN_PROJECT_TRACKED_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { throughIndex } from "./database-schema.js";
-import { parseQueryWords } from "./search-text.js";
+import { CJK_CLASS, parseQueryWords } from "./search-text.js";
 import { staleFlags, type StaleFlags } from "./stale-flags.js";
 import { weighTaskPaths, type InferredPathSource } from "./inferred-task-paths.js";
 import { limitKnowledgePageReviewSections } from "./knowledge-page-service.js";
@@ -231,19 +231,17 @@ function shortenTitle(title: string, limit: number): string {
 function contextTerms(focus: ContextFocus): string[] {
   const text = [focus.task, ...(focus.paths ?? [])].filter(Boolean).join(" ").toLocaleLowerCase();
   const ignored = new Set(["apps", "packages", "tests", "src", "dist", "test", "spec", "the", "and", "for"]);
-  return [...new Set(text.match(/[\p{L}\p{N}_-]+/gu) ?? [])].filter((term) => term.length > 1 && !ignored.has(term));
+  return [...new Set(text.match(/[\p{L}\p{M}\p{N}_-]+/gu) ?? [])].filter(
+    (term) => term.length > 1 && !ignored.has(term),
+  );
 }
+
+const CJK_PAIR = new RegExp(`^[${CJK_CLASS}]{2}$`, "u");
 
 function taskPairTerms(focus: ContextFocus, exact: readonly string[]): string[] {
   const known = new Set(exact);
   return [
-    ...new Set(
-      parseQueryWords(focus.task ?? "").flatMap((word) =>
-        word.terms.filter((term) =>
-          /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]{2}$/u.test(term),
-        ),
-      ),
-    ),
+    ...new Set(parseQueryWords(focus.task ?? "").flatMap((word) => word.terms.filter((term) => CJK_PAIR.test(term)))),
   ].filter((term) => !known.has(term));
 }
 
