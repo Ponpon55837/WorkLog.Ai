@@ -666,7 +666,7 @@
     "agentReviewCommand": "用 Work Intelligence 處理 Agent 審查請求",
     "agentReviewOpenMessage": "對 Agent 說下面這句話，它才會開始處理這份快照。完成前，這個專案不能再開新的請求。",
     "agentReviewFailedMessage": "Agent 中途停下了。再說一次下面這句話即可繼續，也可以取消這份請求。",
-    "agentReviewDoneMessage": "Agent 已處理完這份請求。可在「由 Agent 處理」檢查或撤銷它的判斷。",
+    "agentReviewDoneMessage": "Agent 已處理完這份請求。可在「Agent 處理過」檢查或撤銷它的判斷。",
     "agentReviewManyOpenMessage": "下列專案各有一份進行中的請求。對 Agent 說下面這句話，它就會開始處理。",
     "agentReviewOpenRequests": "進行中的 Agent 審查請求",
     "agentReviewPendingTitle": "有待處理項目的專案",
