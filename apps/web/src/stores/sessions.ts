@@ -79,6 +79,11 @@ export const useSessionsStore = defineStore("sessions", () => {
   /** Set when closing turned the list to the page of the record read: that page is not a new list to read from. */
   const turnedBack = ref(false);
   let previewRequest = 0;
+  /**
+   * The reader closed the panel while the Sessions list beside it was still on its way, so that list is not previewed.
+   * Kept here because the close can come before the list page has mounted.
+   */
+  const previewDeclined = ref(false);
   const listActive = ref(false);
   const searchTerm = ref("");
   const appliedSearchTerm = ref("");
@@ -605,6 +610,7 @@ export const useSessionsStore = defineStore("sessions", () => {
   function closeSessionDetail(): void {
     const filter = originFilter.value;
     const sessionId = selectedSessionId.value;
+    if (globalThis.location?.pathname === "/sessions" && !sessionsAppliedScope.value) previewDeclined.value = true;
     dismissSessionDetail();
     if (filter && sessionId && listActive.value) void showListPageOf(sessionId, filter, latestShow);
   }
@@ -726,6 +732,7 @@ export const useSessionsStore = defineStore("sessions", () => {
     openListedSession,
     previewing,
     turnedBack,
+    previewDeclined,
     commitPreview,
     dropPreview,
     dismissSessionDetail,
