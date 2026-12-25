@@ -243,6 +243,16 @@ onBeforeUnmount(() => timelineStore.setActive(false));
   gap: var(--space-2);
 }
 
+/* The choice of view takes what the period select leaves of the line. */
+.timeline-board__tools > :deep(.ui-segmented) {
+  display: flex;
+  flex: 1;
+}
+
+.timeline-board__tools > :deep(.ui-segmented button) {
+  flex: 1;
+}
+
 .timeline-board__count {
   display: flex;
   align-items: center;
