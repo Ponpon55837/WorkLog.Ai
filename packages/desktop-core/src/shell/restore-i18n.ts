@@ -6,6 +6,8 @@ import type {
   BackupProblem,
   RestoreBackupLabel,
   RestoreBusyDetail,
+  RestoreComparison,
+  RestoreNotComparedReason,
   RestorePickResult,
   RestoreRunResult,
 } from "./restore-types.js";
@@ -48,6 +50,8 @@ export interface RestoreMessages {
   readonly noSpace: string;
   readonly verifyFailed: string;
   readonly sameFile: string;
+  /** The database or the backup changed after it was compared with the confirmation on screen (#568). */
+  readonly previewChanged: string;
   /** The backup would be upgraded, and the storage policy does not allow that where the database is (#666). */
   readonly migrationBlocked: string;
   readonly noDatabaseToRestore: string;
@@ -74,6 +78,15 @@ export interface RestoreMessages {
   readonly confirmMessage: string;
   readonly confirmDetail: string;
   readonly confirmDetailNoDatabase: string;
+  /** While the backup and the current database are compared, before the confirmation (#568). */
+  readonly comparing: string;
+  readonly comparisonOnlyCurrent: string;
+  readonly comparisonOnlyBackup: string;
+  readonly comparisonStateChanged: string;
+  readonly comparisonScope: string;
+  readonly comparisonUnavailable: string;
+  readonly comparisonReasons: Readonly<Record<RestoreNotComparedReason, string>>;
+  readonly comparisonUnchecked: string;
   readonly confirmButton: string;
   readonly cancelButton: string;
   readonly relocateTitle: string;
@@ -184,6 +197,7 @@ const zhTW: RestoreMessages = {
   },
   notRunning: "服務目前沒有執行。請到「狀態」分頁按「重試」，或再試一次還原。",
   dataIntact: "原本的資料庫沒有任何變更。",
+  previewChanged: "比較之後，目前的資料或備份檔有變動，所以沒有還原。請重新選擇備份並確認。",
   outcomeUnknown:
     "還原沒有回報結果，無法確定資料庫目前是原本的資料還是還原後的資料。還原前 App 會先自動備份目前的資料，那份備份應該在備份資料夾中（可在這一頁的清單看到最新的備份）。目前的資料庫讀不出來時不會有這份備份：它會原樣改名，留在資料庫旁，名稱含「.replaced-」。請先確認資料是否正常，需要的話可以再選一份備份重新還原。",
   startFailed:
@@ -208,6 +222,21 @@ const zhTW: RestoreMessages = {
     "將被覆蓋的資料庫：\n{database}\n\n使用的備份：{time}，{size}\n\n還原前 App 會先自動備份目前的資料；讀不出來的資料庫不會備份，改成原樣改名保留在同一個資料夾。還原時服務會短暫重新啟動；如果還原在動到目前的資料庫之前失敗，它會留在原位；之後才失敗時，它會以新的檔名留在同一個資料夾，App 會告訴你那個檔名。\n\n還原前，請先關閉直接開啟此資料庫的外部程式，例如 sqlite3、資料庫瀏覽器或自訂腳本。",
   confirmDetailNoDatabase:
     "目前找不到資料庫檔案，不會有資料被覆蓋。\n\n使用的備份：{time}，{size}\n\n還原後服務會用這份備份啟動。",
+  comparing: "正在比較這份備份和目前的資料…",
+  comparisonOnlyCurrent: "只在目前資料庫的工作記錄：{n} 筆（還原後不會保留）",
+  comparisonOnlyBackup: "只在備份的工作記錄：{n} 筆（還原後會回來）",
+  comparisonStateChanged: "驗證或作廢狀態會改變的工作記錄：{n} 筆",
+  comparisonScope:
+    "以上包含所有專案，只比較工作記錄是否存在，以及驗證與作廢狀態。數字都是 0 時，正文與其他資料仍可能不同。",
+  comparisonUnavailable: "明細無法確認：{reason}。仍可還原。",
+  comparisonReasons: {
+    "no-current": "目前沒有資料庫",
+    "current-unreadable": "目前的資料庫讀不出來，或正被其他程式使用",
+    "other-schema": "備份或目前的資料庫不是這一版的格式",
+    "different-lineage": "這份備份來自另一個資料庫",
+    timeout: "比較沒有完成",
+  },
+  comparisonUnchecked: "確認後的變動不會被檢查。",
   confirmButton: "還原",
   cancelButton: "取消",
   relocateTitle: "專案資料夾的位置",
@@ -326,6 +355,8 @@ const en: RestoreMessages = {
   },
   notRunning: "The service is not running. Open the Status tab and press Retry, or try the restore again.",
   dataIntact: "The original database was not changed.",
+  previewChanged:
+    "Your data or the backup file changed after the comparison, so nothing was restored. Choose the backup again and confirm.",
   outcomeUnknown:
     "The restore did not report a result, so it is not certain whether the database now holds the original data or the restored data. Before replacing anything the App makes an automatic backup of the current data; it should be in the backup folder (the newest backup in the list on this page). A database that cannot be read gets no such backup: it is renamed, unchanged, beside the database, with “.replaced-” in its name. Check that your data looks right, and restore a backup again if you need to.",
   startFailed:
@@ -350,6 +381,21 @@ const en: RestoreMessages = {
     "Database that will be overwritten:\n{database}\n\nBackup used: {time}, {size}\n\nBefore restoring, the App makes an automatic backup of the current data; a database that cannot be read is not backed up but renamed, unchanged, in the same folder. The service restarts briefly; if the restore fails before it touches the current database, that database stays where it was; if it fails later, the database stays in the same folder under a new name, which the App tells you.\n\nBefore restoring, close any other program that opens this database directly, such as sqlite3, a database browser or your own scripts.",
   confirmDetailNoDatabase:
     "No database file was found, so no data will be overwritten.\n\nBackup used: {time}, {size}\n\nAfter the restore the service starts on this backup.",
+  comparing: "Comparing this backup with your current data…",
+  comparisonOnlyCurrent: "Work records only in the current database: {n} (not kept after restoring)",
+  comparisonOnlyBackup: "Work records only in the backup: {n} (they come back)",
+  comparisonStateChanged: "Work records whose verification or void state changes: {n}",
+  comparisonScope:
+    "This covers every project and compares only whether a record exists and its verification and void state. Even if all three are 0, texts and other data may differ.",
+  comparisonUnavailable: "Details could not be confirmed: {reason}. You can still restore.",
+  comparisonReasons: {
+    "no-current": "there is no current database",
+    "current-unreadable": "the current database cannot be read, or another program is using it",
+    "other-schema": "the backup or the current database is not in this version's format",
+    "different-lineage": "this backup comes from a different database",
+    timeout: "the comparison did not finish",
+  },
+  comparisonUnchecked: "Changes made after you confirm will not be detected.",
   confirmButton: "Restore",
   cancelButton: "Cancel",
   relocateTitle: "Project folder locations",
@@ -410,6 +456,21 @@ export function busyText(
   }
 }
 
+/** The lines the confirmation shows about what would be replaced. */
+export function comparisonText(messages: RestoreMessages, comparison: RestoreComparison): string {
+  const lines =
+    comparison.kind === "not-compared"
+      ? [formatMessage(messages.comparisonUnavailable, { reason: messages.comparisonReasons[comparison.reason] })]
+      : [
+          formatMessage(messages.comparisonOnlyCurrent, { n: String(comparison.onlyCurrent) }),
+          formatMessage(messages.comparisonOnlyBackup, { n: String(comparison.onlyBackup) }),
+          formatMessage(messages.comparisonStateChanged, { n: String(comparison.stateChanged) }),
+          messages.comparisonScope,
+        ];
+  if (comparison.currentUnchecked) lines.push(messages.comparisonUnchecked);
+  return lines.join("\n");
+}
+
 export function pickFailureText(messages: RestoreMessages, result: Extract<RestorePickResult, { ok: false }>): string {
   if (result.reason === "newer-schema" && result.schemaVersion !== undefined) {
     return formatMessage(messages.newerSchemaWithVersion, { version: String(result.schemaVersion) });
@@ -456,6 +517,8 @@ export function runFailureText(messages: RestoreMessages, result: Extract<Restor
       return `${messages.verifyFailed}${tail}`;
     case "same-file":
       return messages.sameFile;
+    case "preview-changed":
+      return `${messages.previewChanged} ${messages.dataIntact}${tail}`;
     case "migration-blocked-by-storage":
       return `${messages.migrationBlocked} ${messages.dataIntact}${tail}`;
     case "no-database":

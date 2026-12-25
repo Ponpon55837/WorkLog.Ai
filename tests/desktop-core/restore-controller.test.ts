@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createRestore, type RestoreOptions } from "../../apps/desktop/src/main/restore.js";
+import { comparisonText, restoreMessages } from "../../packages/desktop-core/src/shell/restore-i18n.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 import type { StorageRisk } from "../../packages/shared/src/storage-risk.js";
 
@@ -12,7 +13,10 @@ const DATABASE = "/synthetic/data/work-intelligence.sqlite";
 const WINDOW = 3;
 
 type ItemStatus = "ok" | "newer-schema" | "corrupt" | "not-database";
-type RestoreStatus = "ok" | "in-use" | "locked" | "corrupt" | "upgrade-not-allowed" | "failed";
+type RestoreStatus = "ok" | "in-use" | "locked" | "corrupt" | "upgrade-not-allowed" | "failed" | "preview-changed";
+
+const EXPECTED = { source: "a".repeat(64), current: "synthetic-database-id:12" };
+const COUNTS = { onlyCurrent: 1, onlyBackup: 2, stateChanged: 3 };
 
 interface Setup {
   readonly noDatabase?: boolean;
@@ -42,9 +46,13 @@ interface Setup {
   /** The verdict on the location, asked at each decision. */
   readonly risk?: () => StorageRisk;
   readonly onConfirm?: () => void;
+  /** The App's database path, read at each use. */
+  readonly databasePath?: () => string;
   /** The listed backups are older than this version, so restoring one updates it. */
   readonly older?: boolean;
   readonly toLocalFails?: boolean;
+  /** What the preview child does when asked to compare. */
+  readonly compare?: (signal: AbortSignal) => Promise<unknown>;
 }
 
 function setup(options: Setup = {}) {
@@ -60,11 +68,13 @@ function setup(options: Setup = {}) {
   const relocations: unknown[] = [];
   const judged: string[] = [];
   const toLocal: unknown[] = [];
+  const compares: Array<{ source: string; databasePath: string; after: string[] }> = [];
+  const comparing: boolean[] = [];
   let folderCalls = 0;
   const state = {
     busy: false,
     locale: "en" as const,
-    databasePath: () => (options.noDatabase ? null : (options.database ?? DATABASE)),
+    databasePath: () => (options.noDatabase ? null : (options.databasePath?.() ?? options.database ?? DATABASE)),
     backupDirectory: () => null,
     touch: () => events.push("touch"),
   };
@@ -118,6 +128,11 @@ function setup(options: Setup = {}) {
           roots: (options.roots ?? []).map((path) => ({ path, name: "" })),
         },
       }),
+      compareBackup: async (source: string, databasePath: string, signal: AbortSignal) => {
+        compares.push({ source, databasePath, after: [...events] });
+        if (options.compare) return options.compare(signal);
+        return { outcome: "checked" as const, result: { status: "compared", ...COUNTS, expected: EXPECTED } };
+      },
       restoreDatabase: async (request: unknown) => {
         events.push("replace");
         restoreRequests.push(request);
@@ -212,6 +227,7 @@ function setup(options: Setup = {}) {
       return { ok: options.toLocalFails !== true, message: "said by the way out" };
     },
     log: () => undefined,
+    comparing: (active: boolean) => comparing.push(active),
   };
   const controller = createRestore(controllerOptions as unknown as RestoreOptions);
   return {
@@ -224,6 +240,8 @@ function setup(options: Setup = {}) {
     toLocal,
     restoreRequests,
     inspectRequests,
+    compares,
+    comparing,
     failures,
     cleared: () => cleared,
     isRunning: () => running !== undefined,
@@ -612,5 +630,206 @@ describe("restoring on a new computer: project folders that are not here", () =>
     const { controller, relocations } = setup({ roots: OLD, existing: OLD });
     await controller.run(WINDOW, await firstListedId(controller));
     expect(relocations).toEqual([]);
+  });
+});
+
+describe("comparing a backup before the confirmation", () => {
+  const answered = (result: unknown) => async () => ({ outcome: "checked" as const, result });
+
+  it("compares while the service serves, shows the counts, and binds the restore to them", async () => {
+    const made = setup();
+    const result = await made.controller.run(WINDOW, await firstListedId(made.controller));
+    expect(made.compares).toEqual([
+      { source: "/synthetic/backups/good.sqlite", databasePath: DATABASE, after: expect.not.arrayContaining(["stop"]) },
+    ]);
+    expect(made.compares[0]!.after).not.toContain("confirm");
+    expect(made.comparing).toEqual([true, false]);
+    expect(made.confirmations).toMatchObject([{ comparison: { kind: "compared", ...COUNTS } }]);
+    expect(made.restoreRequests).toMatchObject([{ expected: EXPECTED }]);
+    // The keys stay in main: the page is answered without them.
+    expect(JSON.stringify(result)).not.toContain(EXPECTED.source);
+    expect(JSON.stringify(made.confirmations)).not.toContain(EXPECTED.current);
+  });
+
+  it("says why there are no counts, and still binds the restore", async () => {
+    const made = setup({
+      compare: answered({ status: "not-comparable", reason: "different-lineage", expected: EXPECTED }),
+    });
+    await made.controller.run(WINDOW, await firstListedId(made.controller));
+    expect((made.confirmations[0] as { comparison: unknown }).comparison).toEqual({
+      kind: "not-compared",
+      reason: "different-lineage",
+    });
+    expect(made.restoreRequests).toMatchObject([{ expected: EXPECTED }]);
+  });
+
+  it("says later changes are not checked when the current database has no key", async () => {
+    const unkeyed = { source: EXPECTED.source };
+    const made = setup({
+      compare: answered({ status: "not-comparable", reason: "other-schema", expected: unkeyed }),
+    });
+    await made.controller.run(WINDOW, await firstListedId(made.controller));
+    expect((made.confirmations[0] as { comparison: unknown }).comparison).toEqual({
+      kind: "not-compared",
+      reason: "other-schema",
+      currentUnchecked: true,
+    });
+    expect(made.restoreRequests).toMatchObject([{ expected: unkeyed }]);
+  });
+
+  it.each([
+    ["the child answered that it failed", answered({ status: "failed" })],
+    ["the child ran out of time", async () => ({ outcome: "failed", code: "REPAIR_REQUIRED", detail: "" })],
+    ["the request threw", () => Promise.reject(new Error("synthetic"))],
+  ])("still restores, unbound and without counts, when %s", async (_name, compare) => {
+    const made = setup({ compare });
+    expect(await made.controller.run(WINDOW, await firstListedId(made.controller))).toMatchObject({ ok: true });
+    expect((made.confirmations[0] as { comparison: unknown }).comparison).toEqual({
+      kind: "not-compared",
+      reason: "timeout",
+      currentUnchecked: true,
+    });
+    expect(made.restoreRequests[0]).not.toHaveProperty("expected");
+    expect(made.comparing).toEqual([true, false]);
+  });
+
+  it.each([
+    ["before an answer", { outcome: "cancelled" }],
+    ["as the answer arrives", { outcome: "checked", result: { status: "compared", ...COUNTS, expected: EXPECTED } }],
+  ])("changes nothing when cancelled %s, and the choice can be used again", async (_name, outcome) => {
+    let cancels = true;
+    const made = setup({
+      compare: async () => {
+        if (cancels) made.controller.cancelCompare(WINDOW);
+        return outcome.outcome === "cancelled" && !cancels
+          ? { outcome: "checked", result: { status: "failed" } }
+          : outcome;
+      },
+    });
+    const id = await firstListedId(made.controller);
+    expect(await made.controller.run(WINDOW, id)).toMatchObject({ ok: false, reason: "cancelled", dataIntact: true });
+    expect(made.events).not.toContain("confirm");
+    expect(made.events).not.toContain("stop");
+    expect(made.comparing).toEqual([true, false]);
+    cancels = false;
+    expect(await made.controller.run(WINDOW, id)).toMatchObject({ ok: true });
+  });
+
+  it("ends a window's older comparison when it starts another, and keeps the newer one cancellable", async () => {
+    const signals: AbortSignal[] = [];
+    const ends: Array<(outcome: unknown) => void> = [];
+    const made = setup({
+      items: [
+        { fileName: "one.sqlite", status: "ok" },
+        { fileName: "two.sqlite", status: "ok" },
+      ],
+      compare: (signal) =>
+        new Promise((resolve) => {
+          signals.push(signal);
+          ends.push(resolve);
+          signal.addEventListener("abort", () => resolve({ outcome: "cancelled" }), { once: true });
+        }),
+    });
+    const listed = await made.controller.list(WINDOW);
+    if (!listed.ok) throw new Error("not listed");
+    const [one, two] = listed.backups.map((backup) => backup.backupId as string);
+    const first = made.controller.run(WINDOW, one!);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    const second = made.controller.run(WINDOW, two!);
+    await vi.waitFor(() => expect(signals).toHaveLength(2));
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
+    expect(await first).toMatchObject({ ok: false, reason: "cancelled" });
+    // The page still shows the comparison that runs, with its cancel button.
+    expect(made.comparing.at(-1)).toBe(true);
+    made.controller.cancelCompare(WINDOW);
+    expect(await second).toMatchObject({ ok: false, reason: "cancelled" });
+    expect(made.comparing.at(-1)).toBe(false);
+  });
+
+  it("cancels only the window that asked", async () => {
+    let signal: AbortSignal | undefined;
+    const made = setup({
+      compare: async (given) => {
+        signal = given;
+        made.controller.cancelCompare(WINDOW + 1);
+        return { outcome: "checked", result: { status: "compared", ...COUNTS, expected: EXPECTED } };
+      },
+    });
+    expect(await made.controller.run(WINDOW, await firstListedId(made.controller))).toMatchObject({ ok: true });
+    expect(signal?.aborted).toBe(false);
+  });
+
+  it.each([
+    ["while it is compared", "compare"],
+    ["while the confirmation is open", "confirm"],
+    ["ending the comparison without keys", "stopped"],
+  ])("replaces nothing when the App changes to another database %s", async (_name, when) => {
+    let path = DATABASE;
+    const change = (): void => void (path = "/synthetic/data/other.sqlite");
+    const made = setup({
+      databasePath: () => path,
+      ...(when === "confirm" ? { onConfirm: change } : {}),
+      compare: async () => {
+        if (when !== "confirm") change();
+        return when === "stopped"
+          ? { outcome: "failed", code: "CHILD_EXITED", detail: "" }
+          : { outcome: "checked", result: { status: "compared", ...COUNTS, expected: EXPECTED } };
+      },
+    });
+    const id = await firstListedId(made.controller);
+    expect(await made.controller.run(WINDOW, id)).toMatchObject({
+      ok: false,
+      reason: "preview-changed",
+      dataIntact: true,
+    });
+    expect(made.events).not.toContain("stop");
+    expect(made.restoreRequests).toEqual([]);
+    // The choice is free again: the next run speaks of the database the App now has.
+    expect(await made.controller.run(WINDOW, id)).not.toMatchObject({ reason: "expired" });
+  });
+
+  it("brings the service back and says nothing was restored when the comparison no longer holds", async () => {
+    const made = setup({ restore: "preview-changed" });
+    const result = await made.controller.run(WINDOW, await firstListedId(made.controller));
+    expect(result).toMatchObject({ ok: false, reason: "preview-changed", dataIntact: true });
+    expect(made.isRunning()).toBe(true);
+  });
+});
+
+describe("the comparison's words", () => {
+  it.each([
+    ["zh-TW", "正被其他程式使用"],
+    ["en", "another program is using it"],
+  ] as const)("does not call a database that is only busy damaged (%s)", (locale, words) => {
+    const messages = restoreMessages(locale);
+    expect(comparisonText(messages, { kind: "not-compared", reason: "current-unreadable" })).toContain(words);
+  });
+
+  it.each(["zh-TW", "en"] as const)("shows counts or a reason, never a 0 for neither (%s)", (locale) => {
+    const messages = restoreMessages(locale);
+    const counted = comparisonText(messages, { kind: "compared", onlyCurrent: 4, onlyBackup: 5, stateChanged: 6 });
+    expect(counted.split("\n")).toHaveLength(4);
+    expect(counted).toContain("4");
+    expect(counted).toContain("5");
+    expect(counted).toContain("6");
+    expect(counted).not.toContain("{");
+    const reasons = ["no-current", "current-unreadable", "other-schema", "different-lineage", "timeout"] as const;
+    const lines = reasons.map((reason) => comparisonText(messages, { kind: "not-compared", reason }));
+    expect(new Set(lines).size).toBe(reasons.length);
+    for (const line of lines) expect(line).not.toMatch(/\d|\{/);
+    const warning = messages.comparisonUnchecked;
+    expect(warning.length).toBeGreaterThan(0);
+    for (const line of lines) expect(line).not.toContain(warning);
+    const unkeyed = comparisonText(messages, { kind: "not-compared", reason: "other-schema", currentUnchecked: true });
+    expect(unkeyed).toContain(warning);
+    expect(
+      comparisonText(messages, {
+        kind: "compared",
+        onlyCurrent: 0,
+        onlyBackup: 0,
+        stateChanged: 0,
+        currentUnchecked: true,
+      }),
+    ).toContain(warning);
   });
 });

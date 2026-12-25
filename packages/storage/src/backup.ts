@@ -41,12 +41,14 @@ import {
   stagingDirectoryOwner,
 } from "@work-intelligence/shared/database-path";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
+import { type ChangeRevisions, readChangeRevisions } from "./change-revisions.js";
 import { assertDatabaseSchemaVersion, openDatabaseConnection } from "./database-connection.js";
 import { readDatabaseLineageId } from "./database-lineage.js";
 import { assertWriteLock, type DatabaseName, databaseName, holdDatabaseName } from "./database-open.js";
 import { remapPathPrefix } from "./project-path-remap.js";
 import { clearDerived } from "./projector/derived-tables.js";
 import { renameSyncWithRetry } from "./rename-retry.js";
+import { currentKey, type RestoreExpectation, sourceKey } from "./restore-keys.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { isDatabaseBusyError, isNotDatabaseError } from "./sqlite-errors.js";
 
@@ -988,7 +990,8 @@ export type RestoreDatabaseErrorCode =
   | "RESTORE_UPGRADE_NOT_ALLOWED"
   | "RESTORE_DATABASE_IN_USE"
   | "RESTORE_TARGET_EXISTS"
-  | "RESTORE_FILES_LOCKED";
+  | "RESTORE_FILES_LOCKED"
+  | "RESTORE_PREVIEW_CHANGED";
 
 /**
  * Always raised before the current database is replaced, so nothing was lost when it is thrown. With `previousKeptAs`,
@@ -1139,6 +1142,13 @@ const IN_USE_MESSAGE = "The database is in use. Stop the API server and close Ag
 const NAME_HELD_MESSAGE =
   "The database is in use, or another restore or the creation of this database is in progress. Stop the API server and close Agents, wait for the other restore to finish, check the database, and restore again.";
 
+function previewChangedError(): RestoreDatabaseError {
+  return new RestoreDatabaseError(
+    "RESTORE_PREVIEW_CHANGED",
+    "The current database or the file to restore changed after it was compared. Nothing was changed.",
+  );
+}
+
 function inUseError(): RestoreDatabaseError {
   return new RestoreDatabaseError("RESTORE_DATABASE_IN_USE", IN_USE_MESSAGE);
 }
@@ -1220,35 +1230,6 @@ function holdFileExclusively(db: DatabaseSync): void {
   db.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE");
   assertWriteLock(db);
   db.exec("ROLLBACK");
-}
-
-/**
- * Which database a file holds and how far it has changed: every write raises a revision through the triggers, and a
- * restore gives the file a new `database_id`. Two equal readings mean nothing was written and nothing replaced the file
- * in between (a write that touches no table with a revision trigger is not seen).
- */
-export interface ChangeRevisions {
-  readonly databaseId: string;
-  readonly dataRevision: number;
-  readonly auditRevision: number;
-}
-
-export function readChangeRevisions(database: DatabaseSync): ChangeRevisions {
-  const exists = database
-    .prepare("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'change_revisions'")
-    .get();
-  if (!exists) return { databaseId: "", dataRevision: 0, auditRevision: 0 };
-  const row = database
-    .prepare(
-      `SELECT database_id AS databaseId, data_revision AS dataRevision, audit_revision AS auditRevision
-       FROM change_revisions WHERE singleton = 1`,
-    )
-    .get() as { databaseId?: string; dataRevision?: number; auditRevision?: number } | undefined;
-  return {
-    databaseId: String(row?.databaseId ?? ""),
-    dataRevision: Number(row?.dataRevision ?? 0),
-    auditRevision: Number(row?.auditRevision ?? 0),
-  };
 }
 
 export function sameChangeRevisions(left: ChangeRevisions, right: ChangeRevisions): boolean {
@@ -1633,7 +1614,8 @@ function swapIn(
  * that stops reports where it is. X is the one answer for product connections (rule R1): every one holds S from before
  * it opens the file until it closes (`openAttached`), so none is on the name while the restore moves it. The look is
  * only for programs outside the lock, so one found there is found after the copy was built; one that opens the file
- * after the look is outside these rules (U1-A).
+ * after the look is outside these rules (U1-A). With `expected`, the source is checked after the copy and the database
+ * under X before `takeAside`.
  */
 export function restoreDatabase(options: {
   source: string;
@@ -1652,8 +1634,14 @@ export function restoreDatabase(options: {
   /** The destination has to be a new database: anything at the name refuses the restore, and nothing there is moved. */
   targetMustBeNew?: boolean;
   publishing?: PublishingFile;
+  /**
+   * The keys `compareBackup` gave when the restore was confirmed. The source is checked after it is copied and the
+   * current database under X before it is moved, so a restore that goes on replaced what was compared with what was
+   * compared; a mismatch is `RESTORE_PREVIEW_CHANGED` with nothing changed. Absent: no check.
+   */
+  expected?: RestoreExpectation;
 }): RestoreDatabaseResult {
-  const { source } = options;
+  const { source, expected } = options;
   // The name the path stands for, T(p) (`databaseName`): a link at the path stays a link and the restore puts the file
   // where it points, existing or not, under the same name lock any alias of the path takes (#659 red team p1b L-r1,
   // M-r2). Backups keep the path as given, so they are named and placed as the store that opens that path does.
@@ -1681,6 +1669,8 @@ export function restoreDatabase(options: {
   const staging = join(own, basename(databasePath));
   try {
     const remapped = buildCopy(source, staging, options.remap ?? [], options.initializeStaging);
+    // After the copy, so that an unchanged key means the copy read the bytes that were compared.
+    if (expected && sourceKey(source) !== expected.source) throw previewChangedError();
     const swapped = holdDatabaseName(databasePath, 0, (name) => {
       if (options.targetMustBeNew) {
         try {
@@ -1690,6 +1680,8 @@ export function restoreDatabase(options: {
         }
       }
       if (heldOutsideTheLock(name)) throw inUseError();
+      // Under X and before `takeAside`: earlier misses writes made while the copy was built, later leaves no way back.
+      if (expected?.current !== undefined && currentKey(name) !== expected.current) throw previewChangedError();
       const kept = options.targetMustBeNew ? undefined : takeAside(name);
       try {
         return swapIn(staging, name, options.databasePath, kept, options.backup, source, options.publishing);

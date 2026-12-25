@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { dialog } from "electron";
-import { formatMessage, restoreMessages } from "@work-intelligence/desktop-core";
+import { comparisonText, formatMessage, restoreMessages } from "@work-intelligence/desktop-core";
 import type { RepairWindow } from "./repair-window.js";
 import type { RelocateChoice, RelocateDetails, RestoreConfirmDetails } from "./restore.js";
 import type { ShellState } from "./state.js";
@@ -57,6 +57,7 @@ export function createRestoreDialogs(options: RestoreDialogsOptions): {
       title: text.confirmTitle,
       message: text.confirmMessage,
       detail:
+        `${comparisonText(text, details.comparison)}\n\n` +
         formatMessage(details.database === null ? text.confirmDetailNoDatabase : text.confirmDetail, {
           database: details.database ?? "",
           time: details.time,
