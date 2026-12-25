@@ -12,6 +12,8 @@ export const queryKeys = {
     overview: ["attention", "list", "overview"] as const,
     /** What the reader says under one pointer; outside the list prefix, so saving a display choice does not reread it. */
     detail: ["attention", "detail"] as const,
+    /** A list row that reads nothing still needs a key of its own. */
+    unread: ["attention", "detail", "unread"] as const,
   },
   dashboard: {
     summary: ["dashboard"] as const,

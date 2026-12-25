@@ -38,11 +38,11 @@ import { useSessionsStore } from "../stores/sessions";
 import { useSystemStatusStore } from "../stores/system-status";
 import { useTodayStore } from "../stores/today";
 import { isWaitingForAgent } from "../utils/attention";
-import { errorMessage, formatClock, formatReadableSummary, localDate } from "../utils/format";
+import { errorMessage, formatCalendar, formatClock, formatReadableSummary, localDate } from "../utils/format";
 import type { ListPageSize } from "../utils/labels";
 import { sessionVerificationVisual } from "../utils/status";
 import { completedToday, weekTotal } from "../utils/today";
-import { intlLocale, t } from "../i18n";
+import { t } from "../i18n";
 
 // The overview read returns this many of the newest records.
 const RECENT_LIMIT = 6;
@@ -91,7 +91,7 @@ const settling = ref<string | null>(null);
 
 const todayHeading = computed(() =>
   t("dashboard.todayHeading", {
-    date: new Intl.DateTimeFormat(intlLocale(), { month: "long", day: "numeric" }).format(localDate(today.value)),
+    date: formatCalendar(localDate(today.value), { month: "long", day: "numeric" }),
   }),
 );
 const showFirstRunChecklist = computed(
@@ -372,7 +372,9 @@ onBeforeUnmount(() => {
           <TodayRow
             :icon="sessionVerificationVisual(session).icon ?? PhCheckCircle"
             :icon-label="`Verification ${sessionVerificationVisual(session).label}`"
-            :icon-tone="sessionVerificationVisual(session).tone"
+            :icon-tone="
+              sessionVerificationVisual(session).tone === 'success' ? 'text' : sessionVerificationVisual(session).tone
+            "
             :title="session.title"
             :sub="
               [

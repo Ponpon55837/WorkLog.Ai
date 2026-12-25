@@ -41,7 +41,9 @@ export function textIn(locale: Locale, key: MessageKey, params?: Params): string
 
 export function dayNameIn(locale: Locale, isoDate: string): string {
   const [year = 0, month = 1, day = 1] = isoDate.split("-").map(Number);
-  return new Intl.DateTimeFormat(locale, { dateStyle: "long" }).format(new Date(year, month - 1, day));
+  const text = new Intl.DateTimeFormat(locale, { dateStyle: "long" }).format(new Date(year, month - 1, day));
+  // The app sets numbers off from 年月日 in Chinese.
+  return text.replace(/(\d) ?([年月日]) ?/g, "$1 $2 ").trim();
 }
 
 export function dayNamePattern(locale: Locale): RegExp {

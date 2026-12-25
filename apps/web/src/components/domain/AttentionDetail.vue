@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, watchEffect } from "vue";
 import { storeToRefs } from "pinia";
-import { PhArrowRight, PhCircleHalf, PhXCircle } from "@phosphor-icons/vue";
+import { PhArrowRight, PhBookOpen, PhCircleHalf, PhClockCounterClockwise, PhXCircle } from "@phosphor-icons/vue";
 import type { AttentionItem } from "@work-intelligence/core";
 import UiButton from "../ui/UiButton.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import { useAttentionDetailStore } from "../../stores/attention-detail";
 import { attentionRoute } from "../../utils/attention";
-import { formatPointerDay, formatReadableSummary } from "../../utils/format";
+import { formatReadableSummary } from "../../utils/format";
 import { t } from "../../i18n";
 
 /** The part of a pointer that has to be read from its source; what the pointer itself says is above and already there. */
@@ -85,54 +85,38 @@ onBeforeUnmount(() => detailStore.show(null));
     </template>
 
     <template v-else-if="answer?.kind === 'knowledge'">
-      <section>
-        <h3>{{ t("attention.detail.content") }}</h3>
-        <p class="attention-detail__text">{{ answer.knowledge.body }}</p>
-      </section>
-      <section>
-        <h3>{{ t("knowledge.appliesToPaths") }}</h3>
-        <ul v-if="answer.knowledge.appliesTo.length">
-          <li v-for="pattern in answer.knowledge.appliesTo" :key="pattern">
-            <code>{{ pattern }}</code>
-          </li>
-        </ul>
-        <p v-else class="attention-detail__note">{{ t("attention.detail.noPaths") }}</p>
-      </section>
-      <section
-        v-if="answer.knowledge.review || answer.knowledge.possiblyStale || answer.knowledge.stalenessUnchecked"
-        data-testid="attention-why"
-      >
-        <h3>{{ t("attention.detail.whyStale") }}</h3>
-        <template v-if="answer.knowledge.review">
-          <p>
-            {{ t("attention.detail.staleReported", { when: formatPointerDay(answer.knowledge.review.at) }) }}
-          </p>
-          <UiButton v-if="answer.reportedBy" variant="link" :to="sessionRoute(answer.reportedBy.session.id)">{{
-            t("attention.detail.readSession", { title: answer.reportedBy.session.title })
+      <div class="attention-detail__compare">
+        <section class="attention-detail__panel">
+          <h3>{{ t("attention.detail.written") }}</h3>
+          <p class="attention-detail__text">{{ answer.knowledge.body }}</p>
+        </section>
+        <section v-if="answer.later" class="attention-detail__panel" data-testid="attention-later">
+          <h3>{{ t("attention.detail.laterWork") }}</h3>
+          <p class="attention-detail__text">{{ formatReadableSummary(answer.later.session.summary) }}</p>
+          <UiButton variant="link" :to="sessionRoute(answer.later.session.id)">{{
+            t("attention.detail.readSession", { title: answer.later.session.title })
           }}</UiButton>
-        </template>
-        <template v-if="answer.knowledge.possiblyStale">
-          <p>
-            {{
-              t("attention.detail.staleChanged", {
-                when: formatPointerDay(answer.knowledge.possiblyStale.completedAt),
-              })
-            }}
-            <code>{{ answer.knowledge.possiblyStale.paths.join(t("common.listSeparator")) }}</code><template
-              v-if="answer.knowledge.possiblyStale.sessionCount > 1"
-              >{{
-                t("knowledge.sessionsChangedThesePathsSince", {
-                  sessionCount: answer.knowledge.possiblyStale.sessionCount,
-                })
-              }}</template
-            >{{ t("common.sentenceEnd") }}
-          </p>
-          <UiButton variant="link" :to="sessionRoute(answer.knowledge.possiblyStale.sessionId)">{{
-            t("attention.detail.readSession", { title: answer.knowledge.possiblyStale.sessionTitle })
-          }}</UiButton>
-        </template>
-        <p v-if="answer.knowledge.stalenessUnchecked">{{ t("knowledge.stalenessUncheckedReason") }}</p>
-        <p v-if="actions">{{ t("attention.detail.whyChoice") }}</p>
+        </section>
+      </div>
+      <p v-if="answer.knowledge.stalenessUnchecked">{{ t("knowledge.stalenessUncheckedReason") }}</p>
+      <p v-if="actions">{{ t("attention.detail.whyChoice") }}</p>
+      <section v-if="answer.source" data-testid="attention-related">
+        <h3>{{ t("attention.detail.related") }}</h3>
+        <div class="attention-detail__tree">
+          <div class="attention-detail__root">
+            <PhBookOpen :size="16" aria-hidden="true" />{{ answer.knowledge.title }}
+          </div>
+          <ul>
+            <li>
+              <RouterLink :to="sessionRoute(answer.source.session.id)">
+                <PhClockCounterClockwise :size="16" aria-hidden="true" />
+                <span
+                  >{{ answer.source.session.title }}<small>{{ t("attention.detail.sourceWork") }}</small></span
+                >
+              </RouterLink>
+            </li>
+          </ul>
+        </div>
       </section>
     </template>
 
@@ -273,6 +257,83 @@ onBeforeUnmount(() => detailStore.show(null));
   flex: none;
   margin-top: 3px;
   color: var(--attention);
+}
+
+.attention-detail__compare {
+  display: grid;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.attention-detail section.attention-detail__panel {
+  width: 100%;
+  padding: var(--space-4) var(--space-6);
+  border-radius: var(--radius-outer);
+  background: var(--bg-muted);
+  overflow-wrap: anywhere;
+}
+
+/* The panels are captions over the two texts, not headings of the page. */
+.attention-detail__panel h3 {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.attention-detail__root {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  color: var(--fg-muted);
+}
+
+/* One elbow from the root down to each thing it came from. */
+.attention-detail .attention-detail__tree ul {
+  margin-left: var(--space-4);
+  padding-left: 0;
+  list-style: none;
+}
+
+.attention-detail__tree li {
+  position: relative;
+  padding-left: var(--space-6);
+}
+
+.attention-detail__tree li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--space-4);
+  height: 14px;
+  border: solid var(--border);
+  border-width: 0 0 1px 1px;
+  border-bottom-left-radius: var(--radius);
+}
+
+.attention-detail__tree a {
+  display: flex;
+  gap: var(--space-2);
+  color: var(--fg);
+}
+
+.attention-detail__tree a svg {
+  flex: none;
+  margin-top: 6px;
+  color: var(--fg-muted);
+}
+
+.attention-detail__tree small {
+  display: block;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+@container workbench-reader (max-width: 520px) {
+  .attention-detail section.attention-detail__panel {
+    padding: var(--space-4);
+  }
 }
 
 .attention-detail__note {

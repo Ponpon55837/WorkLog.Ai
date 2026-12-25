@@ -1,7 +1,8 @@
 import type { RouteLocationRaw } from "vue-router";
-import type { AttentionItem, AttentionKind } from "@work-intelligence/core";
+import type { AttentionItem, AttentionKind, KnowledgeRecord, OutstandingItem } from "@work-intelligence/core";
 import { knowledgeRoute } from "./knowledge-route";
-import type { MessageKey } from "../i18n";
+import { calendarDaysSince, formatPointerDay } from "./format";
+import { t, type MessageKey } from "../i18n";
 
 export type GroupedAttentionKind = "decision" | "knowledge" | "knowledge_page";
 export type AttentionGroup = { id: string; kind: GroupedAttentionKind; projectId: string; items: AttentionItem[] };
@@ -40,9 +41,43 @@ const attentionReasonKeys = {
 
 /** Why a pointer is listed. A decision waits for a person, which the shared "pending" wording does not say. */
 export function attentionReasonKey(item: Pick<AttentionItem, "kind">, reason: AttentionItem["reason"]): MessageKey {
+  if (item.kind === "knowledge" && reason === "review") return "attention.reasons.knowledgeReview";
+  if (item.kind === "knowledge" && reason === "stale") return "attention.reasons.knowledgeStale";
   return item.kind === "decision" && reason === "pending"
     ? "attention.reasons.decisionPending"
     : attentionReasonKeys[reason];
+}
+
+/** What a project's open items are called: the one thing left, or how many there are. */
+export function outstandingTitle(item: Pick<AttentionItem, "count">, only?: Pick<OutstandingItem, "text">): string {
+  return only?.text ?? t("attention.outstanding.more", { count: item.count ?? 1 });
+}
+
+/** When the one thing left was left, or when the latest of several was. */
+export function outstandingSince(
+  item: Pick<AttentionItem, "count" | "updatedAt">,
+  only?: Pick<OutstandingItem, "sourceSessionCompletedAt">,
+): string {
+  if ((item.count ?? 1) > 1) return t("attention.outstanding.latest", { day: formatPointerDay(item.updatedAt) });
+  if (!only) return "";
+  const days = calendarDaysSince(only.sourceSessionCompletedAt);
+  return days === 0 ? t("attention.outstanding.leftToday") : t("attention.outstanding.leftDaysAgo", { count: days });
+}
+
+/** Why a piece of knowledge is in doubt, naming the files where the record says which; no closing period. */
+export function knowledgeDoubt(knowledge: Pick<KnowledgeRecord, "review" | "possiblyStale">): string {
+  const sentences: string[] = [];
+  if (knowledge.review)
+    sentences.push(t("attention.detail.staleReported", { when: formatPointerDay(knowledge.review.at) }));
+  const stale = knowledge.possiblyStale;
+  if (stale) {
+    const sessions =
+      stale.sessionCount > 1 ? t("knowledge.sessionsChangedThesePathsSince", { sessionCount: stale.sessionCount }) : "";
+    sentences.push(
+      `${t("attention.detail.staleChanged", { when: formatPointerDay(stale.completedAt) })} ${stale.paths.join(t("common.listSeparator"))}${sessions}${t("attention.detail.staleMayNotHold")}`,
+    );
+  }
+  return sentences.join(t("common.sentenceEnd"));
 }
 
 /** Maps a known domain pointer to fixed application routes, never a source-provided URL. */

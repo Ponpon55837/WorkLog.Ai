@@ -106,7 +106,7 @@ describe("AttentionReader", () => {
     expect(await render({})).not.toContain(t("attention.leftTheList"));
   });
 
-  it("counts a project's open items in the reason label", async () => {
+  it("counts a project's open items in the title, once", async () => {
     const open: AttentionItem = {
       ...decision,
       kind: "outstanding" as const,
@@ -114,6 +114,8 @@ describe("AttentionReader", () => {
       count: 12,
       title: "",
     };
-    expect(await render({ item: open })).toContain("12 open items");
+    const html = await render({ item: open });
+    expect(html).toContain("12 items still open");
+    expect(html).not.toContain("attention-reader__reason");
   });
 });

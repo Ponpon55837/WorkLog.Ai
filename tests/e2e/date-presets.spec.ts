@@ -23,7 +23,11 @@ const presets: ReadonlyArray<readonly [MessageKey, string, string]> = [
 // As the overview header writes it, in the zone the page runs in.
 const monthDay = (at: Date) =>
   tt("dashboard.todayHeading", {
-    date: new Intl.DateTimeFormat("zh-TW", { month: "long", day: "numeric", timeZone: "Asia/Taipei" }).format(at),
+    // The app sets numbers off from 月 and 日.
+    date: new Intl.DateTimeFormat("zh-TW", { month: "long", day: "numeric", timeZone: "Asia/Taipei" })
+      .format(at)
+      .replace(/(\d) ?([月日]) ?/g, "$1 $2 ")
+      .trim(),
   });
 
 let projectId = "";

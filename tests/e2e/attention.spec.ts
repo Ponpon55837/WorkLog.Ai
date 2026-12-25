@@ -114,7 +114,9 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       const box = page.getByTestId("attention-box");
       const list = box.getByRole("list", { name: textIn(locale, "attention.list") });
       await expect(list).toBeVisible();
-      await expect(box).toContainText("40");
+      // The card is not counted again under "up next".
+      const count = width < 768 ? "39" : "40";
+      await expect(box.locator(".attention__count")).toHaveText(count);
       await expect(box.getByTestId("attention-group")).toHaveCount(0);
       // Design change: under 768px the first pointer is a card above the list, so the list holds the other 39.
       await expect(list.locator(":scope > li")).toHaveCount(width < 768 ? 39 : 40);
@@ -127,7 +129,7 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       expect(accessibility.violations).toEqual([]);
       await page.screenshot({ path: testInfo.outputPath("attention.png"), fullPage: true });
       await page.reload();
-      await expect(box).toContainText("40");
+      await expect(box.locator(".attention__count")).toHaveText(count);
       await expect(page).toHaveURL(new RegExp(`attentionProject=${fixture.projectId}`));
     });
   }
@@ -258,7 +260,7 @@ for (const locale of ["zh-TW", "en-US"] as const) {
       await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision&attentionSize=50`);
       const box = page.getByTestId("attention-box");
       const list = box.getByRole("list", { name: textIn(locale, "attention.list") });
-      await expect(box).toContainText("40");
+      await expect(box.locator(".attention__count")).toHaveText(width < 768 ? "39" : "40");
       await list.scrollIntoViewIfNeeded();
       let reader = await openReader(page, locale, width);
       await reader.getByRole("button", { name: textIn(locale, "attention.preferenceActions") }).click();

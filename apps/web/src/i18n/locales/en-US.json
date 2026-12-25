@@ -21,7 +21,7 @@
     "allCaughtUp": "All caught up",
     "allKinds": "All kinds",
     "allProjects": "All projects",
-    "allTrackedProjects": "All tracked projects",
+    "allTrackedProjects": "All projects",
     "archive": "Archive",
     "body": "Body",
     "cancel": "Cancel",
@@ -2231,7 +2231,9 @@
       "newData": "New data",
       "open": "{count} open item|{count} open items",
       "missing": "metadata missing",
-      "decisionPending": "Decided by the Agent and not yet confirmed by anyone"
+      "decisionPending": "Decided by the Agent and not yet confirmed by anyone",
+      "knowledgeReview": "A work reported that it does not hold",
+      "knowledgeStale": "Related files changed later, so it may not hold"
     },
     "view": "Reminder view",
     "visibleView": "Visible",
@@ -2303,10 +2305,8 @@
       "verificationNotRun": "Verification not run: {count}",
       "fromWork": "The work this decision came from",
       "stillOpen": "Still unsolved",
-      "content": "Content",
-      "whyStale": "Why it may be outdated",
       "staleChanged": "Work on {when} changed",
-      "staleReported": "On {when}, a work reported that this knowledge does not hold.",
+      "staleReported": "On {when}, a work reported that this knowledge does not hold",
       "leftBy": "The work that left it",
       "asItStood": "How it stood then",
       "openDecisions": "Open in the decision list",
@@ -2316,14 +2316,25 @@
       "toSynthesis": "See this request in Reports",
       "toBackfill": "See this backfill request in Projects",
       "toMetadata": "Fill in the missing data in Projects",
-      "toPage": "Review in Pages"
+      "toPage": "Review in Pages",
+      "written": "What this knowledge says",
+      "laterWork": "What later work did",
+      "related": "Related",
+      "sourceWork": "Source work",
+      "staleMayNotHold": ", so this knowledge may no longer hold"
     },
     "raisedLabel": "Raised",
     "filtersOn": "Filters (applied)",
     "filteredTo": "Showing only: {filters}",
     "stillHolds": "Still true",
     "updateContent": "Update content",
-    "markDone": "Mark done"
+    "markDone": "Mark done",
+    "outstanding": {
+      "more": "{count} item still open|{count} items still open",
+      "leftToday": "Left when the work was closed today",
+      "leftDaysAgo": "Left at close {count} day ago|Left at close {count} days ago",
+      "latest": "Latest left: {day}"
+    }
   },
   "related": {
     "title": "Possibly related",

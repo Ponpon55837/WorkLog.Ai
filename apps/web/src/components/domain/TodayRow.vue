@@ -121,6 +121,9 @@ const emit = defineEmits<{ select: [] }>();
   gap: var(--space-1);
 }
 
+.tone-text {
+  color: var(--fg);
+}
 .tone-success {
   color: var(--success);
 }

@@ -21,7 +21,13 @@ import { t } from "../i18n";
 /** What the reader says under a pointer: one record, or one page of records, of the source it points at. */
 type AttentionContent =
   | { kind: "decision"; detail: SessionDetail }
-  | { kind: "knowledge"; knowledge: KnowledgeRecord; reportedBy?: SessionDetail }
+  | {
+      kind: "knowledge";
+      knowledge: KnowledgeRecord;
+      /** The later work that put it in doubt, and the work it was saved by. */
+      later?: SessionDetail;
+      source?: SessionDetail;
+    }
   | { kind: "knowledge_page"; page: KnowledgePageRecord }
   | { kind: "outstanding"; items: OutstandingItem[]; total: number; source?: SessionDetail }
   | { kind: "synthesis"; request: ReportSynthesisRequest }
@@ -51,6 +57,11 @@ function isOpen(status: string): boolean {
   return status === "pending" || status === "processing" || status === "failed";
 }
 
+/** One entry per pointer, shared by the reader and by a list row that reads ahead for its title. */
+export function attentionDetailKey(item: AttentionItem | null): string[] {
+  return [...queryKeys.attention.detail, item?.kind ?? "", item?.sourceId ?? "", item?.projectId ?? ""];
+}
+
 async function read(item: AttentionItem, projectRoot: string, signal: AbortSignal): Promise<AttentionAnswer> {
   const { client } = useApi();
   const { kind, sourceId, projectId } = item;
@@ -63,11 +74,17 @@ async function read(item: AttentionItem, projectRoot: string, signal: AbortSigna
     const result = await client.getKnowledgeHistory(sourceId, { projectRoot, limit: 1 }, signal);
     if (result.outcome === "skipped") return off;
     if (result.outcome !== "knowledge_history" || result.knowledge.status !== "active") return gone;
-    const reporter = result.knowledge.review?.sessionId;
+    const { knowledge } = result;
+    const laterId = knowledge.review?.sessionId ?? knowledge.possiblyStale?.sessionId;
+    const [later, source] = await Promise.all([
+      laterId ? readWork(laterId, signal) : undefined,
+      knowledge.sessionId && knowledge.sessionId !== laterId ? readWork(knowledge.sessionId, signal) : undefined,
+    ]);
     return {
       kind,
-      knowledge: result.knowledge,
-      ...(reporter ? { reportedBy: await readWork(reporter, signal) } : {}),
+      knowledge,
+      ...(later ? { later } : {}),
+      ...(knowledge.sessionId ? { source: knowledge.sessionId === laterId ? later : source } : {}),
     };
   }
   if (kind === "knowledge_page") {
@@ -82,15 +99,7 @@ async function read(item: AttentionItem, projectRoot: string, signal: AbortSigna
       signal,
     );
     if (result.outcome !== "outstanding_items") return off;
-    if (!result.pageInfo.total) return gone;
-    // One item is read like a record: with what the work that left it had to say.
-    const [only] = result.pageInfo.total === 1 ? result.items : [];
-    return {
-      kind,
-      items: result.items,
-      total: result.pageInfo.total,
-      ...(only ? { source: await readWork(only.sourceSessionId, signal) } : {}),
-    };
+    return result.pageInfo.total ? { kind, items: result.items, total: result.pageInfo.total } : gone;
   }
   // A request that has been answered or withdrawn is no longer waiting for anyone.
   if (kind === "synthesis") {
@@ -111,6 +120,20 @@ async function read(item: AttentionItem, projectRoot: string, signal: AbortSigna
   return preview.totals.needsBackfill ? { kind, preview } : gone;
 }
 
+/** `read`, answering a source that is no longer there instead of failing. */
+export async function readAttentionDetail(
+  item: AttentionItem,
+  projectRoot: string,
+  signal: AbortSignal,
+): Promise<AttentionAnswer> {
+  try {
+    return await read(item, projectRoot, signal);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return gone;
+    throw error;
+  }
+}
+
 export const useAttentionDetailStore = defineStore("attention-detail", () => {
   const projectsStore = useProjectsStore();
   const target = ref<AttentionItem | null>(null);
@@ -123,26 +146,29 @@ export const useAttentionDetailStore = defineStore("attention-detail", () => {
   );
   // One entry per pointer: an answer that arrives late lands in its own entry, never under another pointer.
   const query = useQuery<AttentionAnswer>({
-    key: () => [
-      ...queryKeys.attention.detail,
-      target.value?.kind ?? "",
-      target.value?.sourceId ?? "",
-      target.value?.projectId ?? "",
-    ],
+    key: () => attentionDetailKey(target.value),
     enabled: () => target.value !== null && (!needsRoot.value || Boolean(projectRoot.value)),
-    query: async ({ signal }) => {
-      try {
-        return await read(target.value!, projectRoot.value ?? "", signal);
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 404) return gone;
-        throw error;
-      }
-    },
+    query: ({ signal }) => readAttentionDetail(target.value!, projectRoot.value ?? "", signal),
   });
-  const answer = computed(() => (target.value ? query.data.value : undefined));
+  const head = computed(() => (target.value ? query.data.value : undefined));
+  // One open item is read like a record: with what the work that left it had to say.
+  const leftBy = computed(() =>
+    head.value?.kind === "outstanding" && head.value.total === 1 ? head.value.items[0]?.sourceSessionId : undefined,
+  );
+  const workQuery = useQuery<SessionDetail | null>({
+    key: () => [...queryKeys.attention.detail, "work", leftBy.value ?? ""],
+    enabled: () => Boolean(leftBy.value),
+    query: async ({ signal }) => (await readWork(leftBy.value!, signal)) ?? null,
+  });
+  const answer = computed(() =>
+    head.value?.kind === "outstanding" && leftBy.value && workQuery.data.value
+      ? { ...head.value, source: workQuery.data.value }
+      : head.value,
+  );
   const error = computed(() => {
     if (!target.value) return "";
-    if (query.error.value) return errorMessage(query.error.value, t("attention.detailFailed"));
+    const failure = query.error.value ?? (leftBy.value ? workQuery.error.value : null);
+    if (failure) return errorMessage(failure, t("attention.detailFailed"));
     // Without the project there is no folder to read by.
     return needsRoot.value && projectsStore.initialDataReady && !projectRoot.value ? t("attention.detailFailed") : "";
   });
@@ -154,6 +180,7 @@ export const useAttentionDetailStore = defineStore("attention-detail", () => {
   function retry(): void {
     if (needsRoot.value && !projectRoot.value) void projectsStore.loadProjects();
     else void query.refetch();
+    if (leftBy.value) void workQuery.refetch();
   }
 
   return { answer, error, show, retry };

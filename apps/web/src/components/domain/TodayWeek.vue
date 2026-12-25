@@ -3,9 +3,9 @@ import { computed, ref } from "vue";
 import { PhCaretLeft, PhCaretRight } from "@phosphor-icons/vue";
 import type { ActivityDay } from "@work-intelligence/core";
 import UiIconButton from "../ui/UiIconButton.vue";
-import { localDate, toDateInputValue, weekdayLabel } from "../../utils/format";
+import { formatCalendar, localDate, toDateInputValue, weekdayLabel } from "../../utils/format";
 import { weekDates } from "../../utils/today";
-import { intlLocale, t } from "../../i18n";
+import { t } from "../../i18n";
 
 /** One Monday-to-Sunday week of finished Sessions, from the activity read; a day opens its report. */
 const props = defineProps<{ days: readonly ActivityDay[]; today: string; known: boolean }>();
@@ -17,13 +17,16 @@ const shift = ref(0);
 
 const counts = computed(() => new Map(props.days.map((day) => [day.date, day.sessions])));
 const dates = computed(() => weekDates(localDate(props.today), shift.value).map((date) => toDateInputValue(date)));
-const monthDay = computed(() => new Intl.DateTimeFormat(intlLocale(), { month: "long", day: "numeric" }));
 const range = computed(() =>
   t("dashboard.weekRange", {
-    from: monthDay.value.format(localDate(dates.value[0]!)),
-    to: monthDay.value.format(localDate(dates.value[6]!)),
+    from: monthDay(dates.value[0]!),
+    to: monthDay(dates.value[6]!),
   }),
 );
+
+function monthDay(date: string): string {
+  return formatCalendar(localDate(date), { month: "long", day: "numeric" });
+}
 
 function sessionsOn(date: string): number {
   return counts.value.get(date) ?? 0;
@@ -35,7 +38,7 @@ function dayName(date: string): string {
 }
 
 function dayLabel(date: string): string {
-  const day = `${monthDay.value.format(localDate(date))} ${weekdayLabel(localDate(date))}`;
+  const day = `${monthDay(date)} ${weekdayLabel(localDate(date))}`;
   if (date > props.today || !props.known) return day;
   return t("dashboard.activityCellLabel", { date: day, count: sessionsOn(date) });
 }
@@ -101,6 +104,11 @@ function dayLabel(date: string): string {
 
 .today-week__step {
   display: flex;
+}
+
+/* An arrow that goes nowhere must not look like one that does. */
+.today-week__step :deep(button:disabled) {
+  opacity: 0.4;
 }
 
 .today-week__days {

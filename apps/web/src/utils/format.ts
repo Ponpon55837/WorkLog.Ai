@@ -6,11 +6,19 @@ export function withRewriteNote(message: string, fileRewritten: boolean): string
   return fileRewritten ? message : `${message} ${t("common.databaseFileNotRewritten")}`;
 }
 
+/**
+ * A date with its year, month or day in words. In Chinese the numbers are set off from those words (「12 月 25 日」),
+ * which `Intl` does not do; every such date goes through here.
+ */
+export function formatCalendar(value: Date, options: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat(intlLocale(), options)
+    .format(value)
+    .replace(/(\d) ?([年月日]) ?/g, "$1 $2 ")
+    .replace(/ (?=[（(]|$)/g, "");
+}
+
 export function formatDate(value: string): string {
-  return new Intl.DateTimeFormat(intlLocale(), {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
+  return formatCalendar(new Date(value), { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function formatTimeOfDay(value: string): string {
@@ -87,7 +95,7 @@ export function localDate(value: string): Date {
 
 /** Spoken form of a calendar day ("November 5, 2026" / "2026年11月5日"); local time, like the day grid that builds the Dates. */
 export function formatFullDate(value: Date): string {
-  return new Intl.DateTimeFormat(intlLocale(), { dateStyle: "long" }).format(value);
+  return formatCalendar(value, { dateStyle: "long" });
 }
 
 /** "2026/11/05" for one day, "2026/11/01 – 2026/11/05" for a range; an open end reads as an ellipsis. */
@@ -211,10 +219,12 @@ export function formatRelative(value: string, now = new Date()): string {
     return t("format.yesterday", { time });
   }
   const sameYear = date.getFullYear() === now.getFullYear();
-  return new Intl.DateTimeFormat(
-    intlLocale(),
-    sameYear ? { month: "short", day: "numeric" } : { dateStyle: "medium" },
-  ).format(date);
+  return formatCalendar(date, sameYear ? { month: "short", day: "numeric" } : { dateStyle: "medium" });
+}
+
+/** How many calendar days ago a moment fell; 0 for today. */
+export function calendarDaysSince(value: string, now = new Date()): number {
+  return Math.max(0, dayIndex(now) - dayIndex(new Date(value)));
 }
 
 function dayIndex(date: Date): number {
@@ -232,10 +242,7 @@ export function formatDayGroup(value: string, now: Date): string {
     return t("common.yesterday");
   }
   const sameYear = date.getFullYear() === now.getFullYear();
-  return new Intl.DateTimeFormat(
-    intlLocale(),
-    sameYear ? { month: "long", day: "numeric", weekday: "short" } : { dateStyle: "long" },
-  ).format(date);
+  return formatCalendar(date, sameYear ? { month: "long", day: "numeric", weekday: "short" } : { dateStyle: "long" });
 }
 
 /** The Connections page's day: 今天 / 昨天 / 12 月 23 日 週三, with the year only when it is another one. */
