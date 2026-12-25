@@ -267,6 +267,11 @@ async function expectUserScrollsListInternally(page: Page, name: string): Promis
   await expect(pageScroller).toHaveJSProperty("scrollTop", pageScrollTop);
 }
 
+/** Design change: the version history is a fold under the page. */
+async function openVersions(panel: Locator): Promise<void> {
+  await panel.locator("summary", { hasText: tt("knowledge.versionHistory") }).click();
+}
+
 async function expectPaginationVisibleWithinViewport(page: Page, sizeLabel: string): Promise<void> {
   const selector = page.getByLabel(sizeLabel);
   await expect(selector).toBeVisible();
@@ -1118,25 +1123,26 @@ test.describe("Work Intelligence browser regression", () => {
 
     await page.goto("/knowledge/pages");
     const row = page.getByTestId("knowledge-page-row").filter({ hasText: "常見陷阱" });
-    await expect(row).toContainText(tt("common.upToDate"));
+    // Design change: a row names the most pressing state; the reader states the rest.
     await expect(row).toContainText(tt("knowledge.sourcesNeedChecking"));
-    await expect(row).toContainText("E2E build order");
-    await row.getByRole("button", { name: tt("knowledge.view") }).click();
-    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    await row.getByRole("button").click();
+    const panel = page.getByTestId("knowledge-page-reader");
+    await expect(panel).toContainText(tt("common.upToDate"));
+    await expect(panel).toContainText("E2E build order");
     await expect(panel).toContainText("Build the shared packages first.");
     await expect(panel).toContainText(tt("status.theSourceSessionWasVoided"));
     await expect(panel.getByRole("button", { name: "E2E cited source that changes" }).first()).toBeVisible();
 
     withAgentStore((store) => store.setSessionVoid({ sessionId: reviewSourceId, voided: false }));
     await page.reload();
-    await expect(page.getByRole("dialog", { name: tt("common.knowledgePages") })).toBeVisible();
+    await expect(page.getByTestId("knowledge-page-reader")).toBeVisible();
+    // Design change: the reader stays beside the list; Escape puts focus back on the page's row.
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog", { name: tt("common.knowledgePages") })).toBeHidden();
-    await expect(page).not.toHaveURL(/knowledgePage=/);
     const restoredRow = page.getByTestId("knowledge-page-row").filter({ hasText: "常見陷阱" });
+    await expect(restoredRow.getByRole("button")).toBeFocused();
     await expect(restoredRow).toContainText(tt("knowledge.sourcesNeedChecking"));
-    await restoredRow.getByRole("button", { name: tt("knowledge.view") }).click();
-    const restoredPanel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    await restoredRow.getByRole("button").click();
+    const restoredPanel = page.getByTestId("knowledge-page-reader");
     await expect(restoredPanel).toContainText(tt("status.theSourceSessionWasRestored"));
 
     await restoredPanel.getByRole("button", { name: tt("knowledge.editedByHand") }).click();
@@ -1145,6 +1151,7 @@ test.describe("Work Intelligence browser regression", () => {
     await editor.getByRole("button", { name: tt("knowledge.saveNewVersion") }).click();
     await expect(editor).toBeHidden();
     await expect(restoredPanel).toContainText("Build the shared packages first, then the apps.");
+    await openVersions(restoredPanel);
     await expect(
       restoredPanel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 2 })) }),
     ).toBeVisible();
@@ -1175,9 +1182,9 @@ test.describe("Work Intelligence browser regression", () => {
     async function openEditor(tab: Page): Promise<Locator> {
       await tab.goto("/knowledge/pages");
       const row = tab.getByTestId("knowledge-page-row").filter({ hasText: "E2E two tabs page" });
-      await row.getByRole("button", { name: tt("knowledge.view") }).click();
+      await row.getByRole("button").click();
       await tab
-        .getByRole("dialog", { name: tt("common.knowledgePages") })
+        .getByTestId("knowledge-page-reader")
         .getByRole("button", { name: tt("knowledge.editedByHand") })
         .click();
       return tab.getByRole("dialog", { name: tt("knowledge.editKnowledgePage") });
@@ -1273,9 +1280,9 @@ test.describe("Work Intelligence browser regression", () => {
 
     async function openEditor(): Promise<Locator> {
       const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E stale latest page" });
-      await row.getByRole("button", { name: tt("knowledge.view") }).click();
+      await row.getByRole("button").click();
       await page
-        .getByRole("dialog", { name: tt("common.knowledgePages") })
+        .getByTestId("knowledge-page-reader")
         .getByRole("button", { name: tt("knowledge.editedByHand"), exact: true })
         .click();
       return page.getByRole("dialog", { name: tt("knowledge.editKnowledgePage") });
@@ -1307,7 +1314,7 @@ test.describe("Work Intelligence browser regression", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await page
-      .getByRole("dialog", { name: tt("common.knowledgePages") })
+      .getByTestId("knowledge-page-reader")
       .getByRole("button", { name: tt("knowledge.editedByHand"), exact: true })
       .click();
     const secondEditor = page.getByRole("dialog", { name: tt("knowledge.editKnowledgePage") });
@@ -1359,13 +1366,18 @@ test.describe("Work Intelligence browser regression", () => {
     // The notice is also absent before the answer; the row shows the answer has been drawn.
     await expect(row).toBeVisible();
     await expect(page.getByTestId("knowledge-pages-handoff")).toHaveCount(0);
-    await row.getByRole("button", { name: tt("knowledge.requestUpdate"), exact: true }).click();
+    // Design change: the request is made from the page's toolbar, not from its row.
+    await row.getByRole("button").click();
+    const reader = page.getByTestId("knowledge-page-reader");
+    await reader.getByRole("button", { name: tt("knowledge.askAgentToUpdate"), exact: true }).click();
 
-    await expect(page.getByText(tt("knowledge.pageUpdateRequested", { title: "E2E handoff page" }))).toBeVisible();
-    const requested = row.getByRole("button", { name: tt("knowledge.pageRequested"), exact: true });
+    // Design change: the notice is the page reader's own, as the reader is where the request is made.
+    await expect(page.getByText(tt("knowledge.updateRequestedSayUpdateKnowledge"))).toBeVisible();
+    const requested = reader.getByRole("button", { name: tt("knowledge.pageRequested"), exact: true });
     await expect(requested).toBeDisabled();
     await expect(requested).toHaveAttribute("title", tt("knowledge.pageRequestedReason"));
-    await expect(row.getByRole("button", { name: tt("knowledge.requestUpdate"), exact: true })).toHaveCount(0);
+    await expect(reader.getByRole("button", { name: tt("knowledge.askAgentToUpdate"), exact: true })).toHaveCount(0);
+    await expect(row).toContainText(tt("knowledge.updateRequested"));
     const handoff = page.getByTestId("knowledge-pages-handoff");
     await expect(handoff).toContainText(tt("knowledge.pagesCommand"));
     await expect(handoff.getByRole("button", { name: tt("common.copyAgentInstruction") })).toBeVisible();
@@ -1419,9 +1431,10 @@ test.describe("Work Intelligence browser regression", () => {
     });
     await page.goto("/knowledge/pages");
     const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E many versions" });
-    await row.getByRole("button", { name: tt("knowledge.view") }).click();
-    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    await row.getByRole("button").click();
+    const panel = page.getByTestId("knowledge-page-reader");
     await expect(panel).toContainText("Body of version 55.");
+    await openVersions(panel);
     await expect.poll(() => listBodies.length).toBeGreaterThan(0);
     for (const body of listBodies) expect(body).not.toContain("Body of version");
 
@@ -1499,9 +1512,10 @@ test.describe("Work Intelligence browser regression", () => {
 
     await page.goto("/knowledge/pages");
     const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E compare edge" });
-    await row.getByRole("button", { name: tt("knowledge.view") }).click();
-    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    await row.getByRole("button").click();
+    const panel = page.getByTestId("knowledge-page-reader");
     await expect(panel).toContainText("Body of version 51.");
+    await openVersions(panel);
     const compare = panel.getByRole("button", { name: tt("knowledge.compareWithPrevious") });
 
     // The first page lists versions 51 to 2: version 2 is its last, and version 1 is not loaded.
@@ -1562,19 +1576,24 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto("/knowledge/pages");
     // The previous test wrote the default pitfalls page.
     const builtIn = page.getByTestId("knowledge-page-row").filter({ hasText: "常見陷阱" });
-    await builtIn.getByRole("button", { name: tt("knowledge.view") }).click();
-    const panel = page.getByRole("dialog", { name: tt("common.knowledgePages") });
+    await builtIn.getByRole("button").click();
+    const panel = page.getByTestId("knowledge-page-reader");
     await expect(panel.getByRole("button", { name: tt("knowledge.askAgentToUpdate") })).toBeVisible();
-    await expect(panel.getByRole("button", { name: tt("knowledge.deleteKnowledgePage") })).toHaveCount(0);
+    // Design change: deletion is an entry of the page's menu.
+    const deletion = page.getByRole("menuitem", { name: tt("knowledge.deleteKnowledgePage") });
+    await panel.getByRole("button", { name: tt("knowledge.more") }).click();
+    await expect(page.getByRole("menuitem", { name: tt("knowledge.versionHistory") })).toBeVisible();
+    await expect(deletion).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(panel).toBeHidden();
 
     const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E retired page" });
-    await row.getByRole("button", { name: tt("knowledge.view") }).click();
+    await row.getByRole("button").click();
+    await openVersions(panel);
     await expect(
       panel.getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) }),
     ).toBeVisible();
-    await panel.getByRole("button", { name: tt("knowledge.deleteKnowledgePage") }).click();
+    await panel.getByRole("button", { name: tt("knowledge.more") }).click();
+    await deletion.click();
     const confirmation = page.getByRole("dialog", { name: tt("knowledge.deleteThisKnowledgePage") });
     await expect(confirmation).toContainText(
       tt("knowledge.knowledgePageWillBeDeleted", { title: "E2E retired page", versionCount: 1 }),
@@ -1582,8 +1601,8 @@ test.describe("Work Intelligence browser regression", () => {
     await confirmation.getByRole("button", { name: tt("knowledge.deleteKnowledgePage") }).click();
 
     await expect(confirmation).toBeHidden();
-    await expect(panel).toBeHidden();
     await expect(row).toHaveCount(0);
+    await expect(panel).not.toContainText("E2E retired page");
     const listed = withAgentStore((store) => store.listKnowledgePages({ projectRoot }));
     expect(listed.outcome === "knowledge_pages" && listed.items.map((item) => item.slug)).not.toContain(slug);
   });
@@ -1645,9 +1664,13 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto("/knowledge/pages");
     const row = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E review checkpoint" });
     await expect(row).toContainText(tt("common.newDataAvailable"));
-    await expect(row).toContainText(ttPattern("knowledge.newSessionsToAssessCount"));
-    await expect(row).toContainText(ttPattern("knowledge.checkedThroughValue"));
-    await expect(row.locator("time")).toHaveAttribute("datetime", sourcedThrough);
+    // Design change: the counts and the checked-through time are beside the page, not on its row.
+    await row.getByRole("button").click();
+    const reader = page.getByTestId("knowledge-page-reader");
+    const checkedThrough = page.getByTestId("knowledge-page-checked");
+    await expect(reader).toContainText(ttPattern("knowledge.newSessionsToAssessCount"));
+    await expect(checkedThrough).toContainText(ttPattern("knowledge.checkedThrough"));
+    await expect(checkedThrough).toHaveAttribute("datetime", sourcedThrough);
 
     await filterSelect(page, tt("common.status")).selectOption({ label: tt("common.newDataAvailable") });
     await expect(row).toBeVisible();
@@ -1666,11 +1689,12 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(page.getByTestId("knowledge-page-row").filter({ hasText: "E2E review checkpoint" })).toHaveCount(0);
     await filterSelect(page, tt("common.status")).selectOption({ label: tt("knowledge.allStatuses") });
     const checkedRow = page.getByTestId("knowledge-page-row").filter({ hasText: "E2E review checkpoint" });
-    await expect(checkedRow).toContainText(tt("common.upToDate"));
+    await checkedRow.getByRole("button").click();
+    await expect(reader).toContainText(tt("common.upToDate"));
     if (checked.outcome !== "knowledge_page_checked" || !checked.page.checkedThrough) {
       throw new Error("Expected the check cursor to expose its reviewed Session time.");
     }
-    await expect(checkedRow.locator("time")).toHaveAttribute("datetime", checked.page.checkedThrough.completedAt);
+    await expect(checkedThrough).toHaveAttribute("datetime", checked.page.checkedThrough.completedAt);
   });
 
   test("shows how often Sessions confirmed or contradicted Knowledge and links to them", async ({ page }) => {
