@@ -163,7 +163,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
           <template v-if="session.changedFiles.length" #after>
             <UiDisclosure
               :key="session.id"
-              plain
+              flat
+              heading
               open
               :title="t('session.sectionChangedFiles')"
               :count="session.changedFiles.length"

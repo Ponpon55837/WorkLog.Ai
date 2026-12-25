@@ -114,7 +114,8 @@ onMounted(showFocusedEvidence);
       >{{ t("session.selectedEvidenceVoided", { reason: focusedEvidence.reason }) }}</UiFlash
     >
     <UiDisclosure
-      plain
+      flat
+      heading
       v-if="detail.diagrams.length"
       :title="t('common.diagram')"
       :count="detail.diagrams.length"
@@ -163,7 +164,8 @@ onMounted(showFocusedEvidence);
       </div>
     </UiDisclosure>
     <UiDisclosure
-      plain
+      flat
+      heading
       v-if="detail.evidence.length"
       :key="evidenceFocus?.request ?? 0"
       :open="focusedEvidence.state === 'shown' || focusedEvidence.state === 'voided'"
@@ -219,7 +221,7 @@ onMounted(showFocusedEvidence);
         </template>
       </VirtualList>
     </UiDisclosure>
-    <UiDisclosure plain v-if="hasGit" :title="t('session.sectionGit')">
+    <UiDisclosure flat heading v-if="hasGit" :title="t('session.sectionGit')">
       <dl class="session-panel__meta session-panel__meta--inset">
         <template v-if="session.gitBranch"
           ><dt>Branch</dt>
@@ -242,7 +244,8 @@ onMounted(showFocusedEvidence);
       </dl>
     </UiDisclosure>
     <UiDisclosure
-      plain
+      flat
+      heading
       v-if="liveDecisions.length || retiredDecisions.length"
       :title="t('session.decisionsAndSources')"
       :count="liveDecisions.length + retiredDecisions.length"

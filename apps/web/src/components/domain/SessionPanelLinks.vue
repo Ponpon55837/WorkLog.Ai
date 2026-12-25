@@ -31,7 +31,13 @@ const session = computed(() => props.detail.session);
 </script>
 
 <template>
-  <UiDisclosure plain :title="t('session.linkedSessions')" :count="selectedLinks.length" data-testid="session-links">
+  <UiDisclosure
+    flat
+    heading
+    :title="t('session.linkedSessions')"
+    :count="selectedLinks.length"
+    data-testid="session-links"
+  >
     <VirtualList
       :items="selectedLinks"
       :enabled="selectedLinks.length > 4"
@@ -81,7 +87,8 @@ const session = computed(() => props.detail.session);
     </div>
   </UiDisclosure>
   <UiDisclosure
-    plain
+    flat
+    heading
     v-if="detail.knowledge.length"
     :title="t('session.sectionKnowledge')"
     :count="detail.knowledge.length"

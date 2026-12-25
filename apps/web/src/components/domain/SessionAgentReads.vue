@@ -10,7 +10,8 @@ const { sessionReads } = storeToRefs(useAgentReadsStore());
 
 <template>
   <UiDisclosure
-    plain
+    flat
+    heading
     v-if="sessionReads && sessionReads.total > 0"
     :title="t('session.agentReads')"
     :count="sessionReads.total"
