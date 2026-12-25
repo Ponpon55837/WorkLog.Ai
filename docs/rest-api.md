@@ -16,6 +16,8 @@ API 預設綁定 `127.0.0.1:3210`，只給本機 Web UI 與本機 client 使用�
 
 `POST /api/work/finalize` 與 `PATCH /api/sessions/:id/work-summary` 的結果可帶選填的 `nextStepsWarnings`（`{ items: [{ index, category }], message }`，格式同 MCP）。只有儲存的 `nextSteps` 項目看起來是本次工作內的暫時狀態時才出現；`category` 為 `uncommitted`、`not_pushed`、`pending_merge`、`ci_running`、`phase_not_started`、`scope_exclusion`、`unverified_platform`、`deferred_to_user`（後三類是不需要動作的事實，應寫在 outcomes 或 verification）。判斷只靠關鍵字，可能誤判；伺服器不會刪除、改寫或拒絕項目。冪等重播（`duplicate`）不會帶這個欄位；work-summary 更新只在請求帶了 `nextSteps` 時才會檢查。
 
+`POST /api/work/finalize` 完成開工記錄（同一個 `idempotencyKey`、原紀錄是 `in_progress`）時，沒送的 `changedFileChanges`、`changedFilesProvenance`、`externalSessionId`、`agentModel` 保留開工記錄已存的值（只留仍在 `changedFiles` 的檔案），送 `[]` 才清掉。`workSummary` 與 `events` 以這次送的內容為準，沒送就是空的。`PATCH /api/sessions/:id/metadata` 以 `changedFiles` 取代清單而沒送 `changedFilesProvenance` 時，仍列出的檔案保留原本的來源。
+
 `POST /api/work/finalize` 的結果另可帶選填的 `verificationGapsHint`（一行字串）：`passed` 且有 `verification.gaps` 但 `nextSteps` 為空，或 `passed` 沒有 `gaps` 而驗證文字提到未執行、未驗證時出現；只提示，不拒絕，冪等重播不帶。
 
 ## 錯誤回應與代碼

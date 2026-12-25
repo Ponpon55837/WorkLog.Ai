@@ -358,6 +358,26 @@ export function mergeChangedFileChanges(
   return [...byPath.values()];
 }
 
+/** A list sent without statuses or sources keeps what was stored for the files still listed, and nothing else. */
+export function keepChangesForFiles(changes: ChangedFileChange[], files: string[]): ChangedFileChange[] {
+  const listed = new Set(files.map(changedFileIdentity));
+  return changes.filter((change) => listed.has(changedFileIdentity(change.path)));
+}
+
+export function withStoredProvenance(
+  changedFiles: { files: string[]; provenance: ChangedFileProvenance[] },
+  stored: ChangedFileProvenance[],
+): { files: string[]; provenance: ChangedFileProvenance[] } {
+  const byIdentity = new Map(stored.map((entry) => [changedFileIdentity(entry.path), entry]));
+  return {
+    files: changedFiles.files,
+    provenance: changedFiles.provenance.map((entry) => ({
+      ...(byIdentity.get(changedFileIdentity(entry.path)) ?? entry),
+      path: entry.path,
+    })),
+  };
+}
+
 export function normalizeChangedFiles(
   projectRoot: string,
   changedFiles: string[] | undefined,

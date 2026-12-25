@@ -53,6 +53,8 @@ import {
   mergeChangedFileChanges,
   normalizeChangedFiles,
   mergeChangedFiles,
+  keepChangesForFiles,
+  withStoredProvenance,
   normalizeVerification,
   parseJson,
   parseWorkSummarySections,
@@ -69,7 +71,6 @@ import {
   toVoidAudit,
   toVerificationUpdate,
   toKnowledge,
-  changedFileIdentity,
   getChangedFileChangesFollowUp,
 } from "./session-record-codecs.js";
 import type {
@@ -160,11 +161,6 @@ import { refusal } from "./policy-helper.js";
 function heldPrefix(input: UpdateSessionMetadataInput, commitSha: string | null): CommitOid | undefined {
   const held = commitSha === null ? undefined : toCommitOid(commitSha);
   return input.git?.commitSha !== undefined && held?.startsWith(input.git.commitSha.toLowerCase()) ? held : undefined;
-}
-
-function keepChangesForFiles(changes: ChangedFileChange[], files: string[]): ChangedFileChange[] {
-  const listed = new Set(files.map(changedFileIdentity));
-  return changes.filter((change) => listed.has(changedFileIdentity(change.path)));
 }
 
 /**
@@ -711,7 +707,10 @@ export class SessionRecordService {
         ? { files: current.changedFiles, provenance: current.changedFilesProvenance }
         : changedFilesMode === "merge"
           ? mergeChangedFiles(root, current, incomingChangedFiles, sanitizedProvenance.value, pathResolver)
-          : normalizeChangedFiles(root, incomingChangedFiles, sanitizedProvenance.value, pathResolver);
+          : withStoredProvenance(
+              normalizeChangedFiles(root, incomingChangedFiles, sanitizedProvenance.value, pathResolver),
+              input.changedFilesProvenance === undefined ? current.changedFilesProvenance : [],
+            );
       const changedFileChanges = leavesChangedFiles
         ? current.changedFileChanges
         : changedFilesMode === "merge"
