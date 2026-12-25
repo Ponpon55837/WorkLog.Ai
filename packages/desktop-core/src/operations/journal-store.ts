@@ -1,6 +1,7 @@
-import { readFile, rename } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { writeFileAtomic } from "../internal/atomic-file.js";
 import { OPERATION_JOURNAL_VERSION, operationJournalFileSchema, type OperationJournalFile } from "./journal-record.js";
+import { renameWithRetry } from "@work-intelligence/shared";
 
 export type JournalStoreErrorCode = "unreadable" | "invalid" | "unwritable" | "newer-version";
 
@@ -84,7 +85,7 @@ export class FileOperationJournalStore implements OperationJournalStore {
     const stamp = this.clock().toISOString().replace(/[:.]/g, "-");
     const target = `${this.filePath}.corrupt-${stamp}`;
     try {
-      await rename(this.filePath, target);
+      await renameWithRetry(this.filePath, target);
     } catch (error) {
       throw new JournalStoreError(
         "invalid",

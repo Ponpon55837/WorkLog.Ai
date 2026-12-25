@@ -22,6 +22,7 @@ import { assertSymlinksStayInside } from "./symlinks.js";
 import { verifyRuntime, type VerifyRuntimeOptions } from "./verify.js";
 import { createWindowsAclReader, type AclPrewarm, type AclReadReport, type WindowsAclReader } from "./windows-acl.js";
 import { localized, type LocalizedText } from "./runtime-text.js";
+import { isFileLockError, renameWithRetry } from "@work-intelligence/shared";
 
 export type BundledRuntimeStatus = "already-current" | "switched" | "installed" | "reinstalled";
 
@@ -62,7 +63,6 @@ interface Bundle {
 const COPY_CONCURRENCY = 4;
 /** Windows refuses a rename briefly while Defender or the search indexer holds the freshly copied files. */
 const RENAME_RETRY_DELAYS_MS: readonly number[] = [50, 100, 200, 400, 800, 1_000, 1_000, 1_000];
-const RENAME_RETRYABLE: ReadonlySet<string> = new Set(["EPERM", "EBUSY", "EACCES"]);
 const MAX_BUNDLE_MANIFEST_BYTES = 4 * 1024 * 1024;
 const GROUP_OTHER_WRITE = 0o022;
 const MANIFEST_MODE = 0o644;
@@ -141,17 +141,8 @@ function uniqueName(prefix: string, runtimeId: string): string {
   return `${prefix}${runtimeId}-${randomBytes(4).toString("hex")}`;
 }
 
-async function renameWithRetry(deps: BundledInstallDeps, from: string, to: string): Promise<void> {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      await deps.rename(from, to);
-      return;
-    } catch (error) {
-      const delay = RENAME_RETRY_DELAYS_MS[attempt];
-      if (delay === undefined || !RENAME_RETRYABLE.has(errorCode(error) ?? "")) throw error;
-      await deps.sleep(delay);
-    }
-  }
+function renameInstalled(deps: BundledInstallDeps, from: string, to: string): Promise<void> {
+  return renameWithRetry(from, to, { rename: deps.rename, sleep: deps.sleep, delays: RENAME_RETRY_DELAYS_MS });
 }
 
 async function removeQuietly(target: string): Promise<void> {
@@ -182,10 +173,10 @@ async function quarantine(root: string, runtimeId: string, deps: BundledInstallD
   const target = runtimeDirectoryFor(root, runtimeId);
   const aside = path.join(root, RUNTIMES_DIRECTORY_NAME, uniqueName(QUARANTINE_DIRECTORY_PREFIX, runtimeId));
   try {
-    await renameWithRetry(deps, target, aside);
+    await renameInstalled(deps, target, aside);
     return aside;
   } catch (error) {
-    if (RENAME_RETRYABLE.has(errorCode(error) ?? "")) {
+    if (isFileLockError(error)) {
       throw new RuntimeError(
         "RUNTIME_IN_USE",
         localized("runtimeInUse"),
@@ -203,7 +194,7 @@ async function restoreQuarantined(deps: BundledInstallDeps, aside: string, targe
     () => false,
   );
   if (taken) return;
-  await renameWithRetry(deps, aside, target).catch(() => undefined);
+  await renameInstalled(deps, aside, target).catch(() => undefined);
 }
 
 async function checkBundleContent(bundle: Bundle): Promise<Awaited<ReturnType<typeof scanRuntimeDirectory>>> {
@@ -287,7 +278,7 @@ async function installFromBundle(
     const scan = await checkBundleContent(bundle);
     warmup = startAclWarmup(options.verify);
     bytesCopied = await copyBundle(bundle, scan, staging);
-    await renameWithRetry(deps, staging, target);
+    await renameInstalled(deps, staging, target);
   } catch (error) {
     warmup?.prewarm.release();
     await removeQuietly(staging);

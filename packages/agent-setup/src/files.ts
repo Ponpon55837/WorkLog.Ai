@@ -11,7 +11,6 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
-  renameSync,
   rmSync,
   rmdirSync,
   statSync,
@@ -21,6 +20,7 @@ import {
 import { dirname, join, posix, win32, resolve } from "node:path";
 import { SETUP_TEXT } from "./setup-text.js";
 import type { ReadFileResult } from "./types.js";
+import { renameSyncWithRetry } from "@work-intelligence/shared";
 
 export class FingerprintMismatchError extends Error {
   constructor(readonly path: string) {
@@ -135,25 +135,6 @@ function writeSyncedFile(path: string, bytes: Buffer, mode: number): void {
   }
 }
 
-/** Errors a Windows file lock raises while an antivirus scanner or the search indexer briefly holds a file. */
-// A file lock refuses a rename only for a moment, so these are retried.
-const RENAME_RETRYABLE_CODES: ReadonlySet<string> = new Set(["EBUSY", "EPERM", "EACCES"]);
-const RENAME_RETRY_DELAYS_MS: readonly number[] = [50, 100, 200, 400];
-
-function renameWithRetry(from: string, to: string): void {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      renameSync(from, to);
-      return;
-    } catch (error) {
-      const delay = RENAME_RETRY_DELAYS_MS[attempt];
-      const { code } = (error ?? {}) as { code?: unknown };
-      if (delay === undefined || typeof code !== "string" || !RENAME_RETRYABLE_CODES.has(code)) throw error;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
-    }
-  }
-}
-
 function modeOf(path: string): number | undefined {
   try {
     return lstatSync(path).mode & 0o777;
@@ -179,7 +160,7 @@ export function writeAtomically(path: string, bytes: Buffer, mode: number, expec
     if (expectedFingerprint !== undefined && fingerprintOf(readCurrent(path)) !== expectedFingerprint) {
       throw new FingerprintMismatchError(path);
     }
-    renameWithRetry(temporaryPath, path);
+    renameSyncWithRetry(temporaryPath, path);
   } catch (error) {
     try {
       rmSync(temporaryPath, { force: true });
