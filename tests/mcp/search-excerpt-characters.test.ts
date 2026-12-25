@@ -48,6 +48,12 @@ describe("a compact search excerpt", () => {
     expect(hit!.excerpt).not.toMatch(/\p{Surrogate}/u);
   });
 
+  it("is placed around a word with combining marks, not around one of its letters", async () => {
+    const word = "ที่นี่";
+    const [hit] = await searchOneSession(word, `ท ${"x ".repeat(100)}${word} end`, word);
+    expect(hit!.excerpt).toContain(word);
+  });
+
   it("is placed around the word when lowercasing lengthens the text before it", async () => {
     const [hit] = await searchOneSession("needle", `${"İ".repeat(100)} needle ${"y ".repeat(100)}`, "needle");
     expect(hit!.excerpt).toContain("needle");

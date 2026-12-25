@@ -1,11 +1,14 @@
 import { lowercaseSpans } from "@work-intelligence/core";
 import { sliceWholeCharacters } from "@work-intelligence/shared";
 
-const CJK_CLASS = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}";
+/** The scripts indexed as character pairs. The long vowel mark `ー` belongs to none, so it is listed by itself. */
+export const CJK_CLASS = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}\\u30fc";
 const SYMBOL_LANGUAGE_TOKENS: Record<string, string> = { "c++": "cplusplus", "c#": "csharp", "f#": "fsharp" };
 const NON_CJK_LETTER = `(?![${CJK_CLASS}])\\p{L}`;
 const SYMBOL_LANGUAGE = `(?<!${NON_CJK_LETTER}|(?![${CJK_CLASS}])\\p{N}|[+#])(?:c\\+\\+|c#|f#)(?!${NON_CJK_LETTER}|[+#])`;
-const TOKEN_RUN = new RegExp(`(${SYMBOL_LANGUAGE})|([${CJK_CLASS}]+)|((?:(?![${CJK_CLASS}])[\\p{L}\\p{N}])+)`, "giu");
+// A word starts with a letter or digit and keeps the combining marks that follow (Thai, Devanagari and the like).
+const WORD = `(?:(?![${CJK_CLASS}])[\\p{L}\\p{N}])(?:(?![${CJK_CLASS}])[\\p{L}\\p{N}\\p{M}])*`;
+const TOKEN_RUN = new RegExp(`(${SYMBOL_LANGUAGE})|([${CJK_CLASS}]+)|(${WORD})`, "giu");
 
 // Dropped from queries only; the index keeps them so document statistics stay honest.
 const QUERY_STOPWORDS = new Set([

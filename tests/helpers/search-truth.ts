@@ -3,13 +3,13 @@
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 
-const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー]/u;
 const LETTER = /[\p{L}\p{N}]/u;
 const PER_DOCUMENT = 4096;
 
 type Row = Record<string, string | number | null>;
 
-/** A scan by character: a run of CJK gives its pairs, a run of other letters itself and its camel-case parts. */
+/** A scan by character: a run of CJK gives its pairs, a run of other letters and their marks itself and its parts. */
 export function words(text: string): string[] {
   const chars = [...text.normalize("NFKC")];
   const out: string[] = [];
@@ -34,7 +34,7 @@ export function words(text: string): string[] {
       i = end;
     } else if (isWord(chars[i])) {
       let end = i;
-      while (isWord(chars[end])) end += 1;
+      while (isWord(chars[end]) || /^\p{M}$/u.test(chars[end] ?? "")) end += 1;
       const word = chars.slice(i, end);
       if (word.join("").toLowerCase().length >= 2) out.push(word.join("").toLowerCase());
       const parts = [[word[0]!]];
