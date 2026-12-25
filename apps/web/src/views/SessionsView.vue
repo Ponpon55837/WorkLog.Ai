@@ -38,7 +38,6 @@ import { enumQuery, pageQuery, stringQuery, useRouteQuery } from "../composables
 import { router } from "../router";
 import { useActivityStore } from "../stores/activity";
 import { useOutstandingItemsStore, type OutstandingClosedFilter } from "../stores/outstanding-items";
-import { useProjectsStore } from "../stores/projects";
 import { useSessionDayInsightsStore } from "../stores/session-day-insights";
 import { useSessionsStore } from "../stores/sessions";
 import { useTodayStore } from "../stores/today";
@@ -88,7 +87,6 @@ const {
 } = storeToRefs(sessionsStore);
 const { loadSessions, retrySessions, clearSessionFilters, setSessionsListActive } = sessionsStore;
 const { openSessionDetail } = sessionsStore;
-const { dashboard } = storeToRefs(useProjectsStore());
 const dayInsightsStore = useSessionDayInsightsStore();
 const { insights: dayInsights } = storeToRefs(dayInsightsStore);
 const outstandingItemsStore = useOutstandingItemsStore();
@@ -250,28 +248,10 @@ const sessionFilterChips = computed(() => {
   }
   return chips;
 });
-const sessionTabCount = computed(() => {
-  if (!sessionsLoaded.value) return undefined;
-  const total = sessionPageInfo.value.total;
-  const narrowed = Boolean(
-    sessionsAppliedScope.value?.q ||
-    selectedProjectId.value ||
-    selectedAgent.value ||
-    verificationFilter.value ||
-    dateFrom.value ||
-    dateTo.value,
-  );
-  const all = dashboard.value.finalizedSessions;
-  return narrowed && voidedFilter.value === "exclude" && all > total
-    ? t("common.filteredCount", { shown: total, total: all })
-    : total;
-});
-
 const tabs = computed(() => [
   {
     value: "sessions" as const,
     label: t("sessions.work"),
-    count: sessionTabCount.value,
   },
   {
     value: "outstanding" as const,
@@ -374,7 +354,7 @@ onBeforeUnmount(() => {
 <template>
   <Workbench v-if="tab === 'sessions'">
     <template #head>
-      <PageHeader>
+      <PageHeader one-line>
         <template #actions><ProjectFilterSelect v-model="selectedProjectId" scope="all" /></template>
       </PageHeader>
       <PageToolbar>
@@ -533,6 +513,11 @@ onBeforeUnmount(() => {
   gap: var(--space-1);
 }
 
+/* Result and Agent stand side by side at one width. */
+.sessions__filters > .ui-select {
+  flex: 1 1 0;
+}
+
 section {
   height: 100%;
 }
@@ -546,11 +531,6 @@ section :deep(.ui-group-label) {
   border-top: 0;
   background: none;
   padding-top: var(--space-3);
-}
-
-/* The list column is narrow: the project select stays on the title's line. */
-.workbench__head :deep(.page-header__copy) {
-  flex-basis: 0;
 }
 
 .workbench__head :deep(.ui-filter-chips) {

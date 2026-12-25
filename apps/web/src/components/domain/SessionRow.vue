@@ -33,9 +33,12 @@ const props = withDefaults(
 const emit = defineEmits<{ open: [session: WorkSessionRecord] }>();
 
 const verification = computed(() => sessionVerificationVisual(props.session));
-const firstOutcome = computed(
-  () => props.session.workSummary?.outcomes[0] ?? formatReadableSummary(props.session.summary).split("\n")[0],
-);
+// The list shows what the record says of itself; a row outside it leads with what was done.
+const firstOutcome = computed(() => {
+  const summary = formatReadableSummary(props.session.summary).split("\n")[0];
+  const outcome = props.session.workSummary?.outcomes[0];
+  return props.timeline ? summary || outcome : (outcome ?? summary);
+});
 const match = computed(() =>
   props.highlight.trim() === ""
     ? undefined
@@ -71,7 +74,10 @@ function fieldLabel(field: MatchedField): string {
         <component :is="verification.icon" :size="18" :class="`tone-${verification.tone}`" aria-hidden="true" />
       </span>
     </template>
-    <template #title><UiHighlightedText :text="session.title" :query="highlight" /></template>
+    <template #title
+      ><span class="session-row__title" :title="session.title"
+        ><UiHighlightedText :text="session.title" :query="highlight" /></span
+    ></template>
     <template #meta>
       <span>{{ session.projectName }}</span>
       <template v-if="timeline">
@@ -127,8 +133,25 @@ function fieldLabel(field: MatchedField): string {
 </template>
 
 <style scoped>
+/* In the history list a title keeps to one line, as in the design; hover has the whole of it. */
+.session-row--timeline :deep(.ui-box-row__link) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-row--timeline .session-row__title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .tone-success {
   color: var(--success);
+}
+/* In the history list a pass is the ordinary case, so its tick takes the text colour. */
+.session-row--timeline .tone-success {
+  color: var(--fg);
 }
 .tone-danger {
   color: var(--danger);

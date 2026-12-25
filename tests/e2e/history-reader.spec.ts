@@ -147,7 +147,7 @@ test("a write from elsewhere keeps the record read and the place in the list", a
   const before = await titleAtTop();
 
   await save(request, root, tag, 31, new Date(Date.UTC(2026, 0, 20, 13)).toISOString());
-  await expect(page.getByRole("tab", { name: /31/ })).toBeVisible();
+  await expect(page.locator(".workbench__foot")).toContainText("31");
   await expect(heading(page, 1, tag)).toBeVisible();
   await expect.poll(async () => list.evaluate((element) => element.scrollTop)).toBeGreaterThanOrEqual(600);
   expect(await titleAtTop()).toBe(before);
@@ -169,7 +169,7 @@ test("the page's actions stay where they are however long the list is", async ({
   const short = await places();
   for (let index = 3; index <= 200; index += 1) await save(request, root, tag, index);
   await page.reload();
-  await expect(page.getByRole("tab", { name: /200/ })).toBeVisible();
+  await expect(page.locator(".workbench__foot")).toContainText("200");
   await openSearch();
   const list = page.getByRole("list", { name: textIn("zh-TW", "sessions.workHistoryList") });
   await list.evaluate((element) => (element.scrollTop = element.scrollHeight));

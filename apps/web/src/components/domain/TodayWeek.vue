@@ -110,6 +110,11 @@ function dayLabel(date: string): string {
   display: flex;
 }
 
+/* The arrows are grey already, so one with nowhere to go has to fade as well. */
+.today-week__step :deep(button:disabled) {
+  opacity: 0.4;
+}
+
 .today-week__days {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));

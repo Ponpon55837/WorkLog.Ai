@@ -130,3 +130,23 @@ test("stands the facts beside the article from a 900px reading area up @cross-br
   expect(facts.y).toBeLessThan(article.y);
   await expect(panel.getByTestId("session-changed-files")).toContainText("src/a.ts");
 });
+
+test("keeps the title, the project menu and search on one line on a phone @cross-browser", async ({
+  page,
+  request,
+}, info) => {
+  await seed(request, `head-${info.project.name}`);
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto("/sessions");
+  const header = page.locator(".page-header");
+  const middle = async (locator: Locator) => {
+    const box = (await locator.boundingBox())!;
+    return box.y + box.height / 2;
+  };
+  const title = await middle(header.getByRole("heading", { level: 1 }));
+  const menu = await middle(header.getByRole("combobox"));
+  const search = await middle(header.getByRole("button", { name: tt("layout.searchSessionsKnowledgeOrJump") }));
+  expect(Math.abs(menu - title)).toBeLessThan(8);
+  expect(Math.abs(search - title)).toBeLessThan(8);
+  await expect(page.getByRole("tab", { name: tt("sessions.work") })).toHaveText(tt("sessions.work"));
+});
