@@ -1,0 +1,144 @@
+import { createRenderer, h, nextTick, ref, type RendererOptions } from "vue";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useSelectedRecord } from "../../../apps/web/src/composables/useSelectedRecord.js";
+
+/** The composable only needs a component instance for its lifecycle hooks, so the host renders nothing. */
+const renderer = createRenderer<object, object>({
+  patchProp: () => undefined,
+  insert: () => undefined,
+  remove: () => undefined,
+  createElement: () => ({}),
+  createText: () => ({}),
+  createComment: () => ({}),
+  setText: () => undefined,
+  setElementText: () => undefined,
+  parentNode: () => null,
+  nextSibling: () => null,
+} satisfies RendererOptions<object, object>);
+
+let wide: boolean;
+let keydown: (event: object) => void;
+/** Runs between the capture and the bubble listeners, as a layer closing on the same key does. */
+let meanwhile: () => void;
+let blocked: boolean;
+
+beforeEach(() => {
+  wide = true;
+  blocked = false;
+  meanwhile = () => undefined;
+  let capture: (event: object) => void = () => undefined;
+  vi.stubGlobal("window", {
+    matchMedia: () => ({ matches: wide, addEventListener: () => undefined, removeEventListener: () => undefined }),
+    addEventListener: (_type: string, run: (event: object) => void, onCapture?: boolean) => {
+      if (onCapture) capture = run;
+      else
+        keydown = (event) => {
+          capture(event);
+          meanwhile();
+          run(event);
+        };
+    },
+    removeEventListener: () => undefined,
+  });
+  vi.stubGlobal("document", {
+    body: { classList: { contains: () => false } },
+    querySelector: () => (blocked ? {} : null),
+  });
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+function mount(initial: string[] = ["a", "b", "c"], chosen = "") {
+  const ids = ref(initial);
+  const chosenId = ref(chosen);
+  const page = ref(1);
+  let record!: ReturnType<typeof useSelectedRecord>;
+  const app = renderer.createApp({
+    setup() {
+      record = useSelectedRecord({ chosenId, ids: () => ids.value, scope: [page], rowAttribute: "data-id" });
+      return () => h("div");
+    },
+  });
+  app.mount({});
+  return { record, ids, chosenId, page };
+}
+
+function press(key: string, extra: object = {}): boolean {
+  let prevented = false;
+  keydown({ key, target: null, preventDefault: () => (prevented = true), ...extra });
+  return prevented;
+}
+
+describe("useSelectedRecord", () => {
+  it("shows the first record on a wide screen without naming it in the address", () => {
+    const { record, chosenId } = mount();
+    expect(record.shownId.value).toBe("a");
+    expect(chosenId.value).toBe("");
+  });
+
+  it("keeps the shown record when a refetch puts a new one above it", async () => {
+    const { record, ids } = mount();
+    ids.value = ["new", "a", "b", "c"];
+    await nextTick();
+    expect(record.shownId.value).toBe("a");
+    expect(record.index.value).toBe(1);
+  });
+
+  it("starts from the first record again when the listed scope changes", async () => {
+    const { record, ids, page } = mount();
+    page.value = 2;
+    ids.value = ["d", "e"];
+    await nextTick();
+    await nextTick();
+    expect(record.shownId.value).toBe("d");
+  });
+
+  it("shows nothing on a narrow screen until a record is chosen, and returns to the list", async () => {
+    wide = false;
+    const { record, chosenId } = mount();
+    expect(record.shownId.value).toBe("");
+    record.choose("b");
+    expect(chosenId.value).toBe("b");
+    await record.back();
+    expect(chosenId.value).toBe("");
+    expect(record.shownId.value).toBe("");
+  });
+
+  it("steps with J and K and stops at both ends", async () => {
+    const { record, chosenId } = mount();
+    expect(press("k")).toBe(true);
+    await nextTick();
+    expect(chosenId.value).toBe("");
+    press("j");
+    await nextTick();
+    expect(chosenId.value).toBe("b");
+    press("j");
+    await nextTick();
+    press("j");
+    await nextTick();
+    expect(record.shownId.value).toBe("c");
+    expect(record.hasNext.value).toBe(false);
+    expect(record.hasPrevious.value).toBe(true);
+  });
+
+  it("leaves the keys to an open layer and to shortcuts with a modifier", async () => {
+    const { chosenId } = mount();
+    expect(press("j", { ctrlKey: true })).toBe(false);
+    blocked = true;
+    expect(press("j")).toBe(false);
+    expect(press("Escape")).toBe(false);
+    await nextTick();
+    expect(chosenId.value).toBe("");
+  });
+
+  it("does not act on the Escape that closed a layer before the page heard it", async () => {
+    wide = false;
+    const { record, chosenId } = mount();
+    record.choose("b");
+    blocked = true;
+    meanwhile = () => (blocked = false);
+    expect(press("Escape")).toBe(false);
+    await nextTick();
+    expect(chosenId.value).toBe("b");
+  });
+});
