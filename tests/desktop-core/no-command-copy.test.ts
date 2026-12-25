@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { SETUP_TEXT } from "../../packages/agent-setup/dist/setup-text.js";
 import * as desktopCore from "../../packages/desktop-core/src/index.js";
 import {
   describeLegacyDisableSteps,
@@ -276,6 +277,12 @@ describe("no command copy in the desktop App (M-15)", () => {
     for (const { where, text } of lines) {
       expect(text, where).not.toMatch(/schtasks|launchctl|systemctl|taskkill|Remove-Item|\/(?:TN|PID|F)\b/i);
     }
+  });
+
+  // Filled in by the card and the preview from the install record, so it is not a dictionary string either.
+  it.each(["zh-TW", "en-US"] as const)("the moved-folder sentence asks for no command (%s)", (language) => {
+    const sentence = SETUP_TEXT.locationMoved[language]({ agent: "Codex", from: "~/.codex", to: "/elsewhere" });
+    expect(violations([{ where: "locationMoved", text: sentence }])).toEqual([]);
   });
 
   it("the patterns do recognise the copy this guard exists for", () => {
