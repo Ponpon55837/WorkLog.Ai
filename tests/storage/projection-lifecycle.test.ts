@@ -300,6 +300,28 @@ describe("restore and read-only reads", () => {
     expect(hashOfFile(w.path)).toBe(before);
   });
 
+  // SQLITE_FULL and SQLITE_READONLY, as on a full disk and on a file that turned read-only under an open store.
+  it.each([
+    [
+      "cannot grow",
+      (db: DatabaseSync) => {
+        const { page_count: pages } = db.prepare("PRAGMA page_count").get() as { page_count: number };
+        db.exec(`PRAGMA max_page_count = ${pages}`);
+      },
+    ],
+    ["cannot be written", (db: DatabaseSync) => db.exec("PRAGMA query_only = ON")],
+  ])("reads what the index holds, and says it is behind, when the database %s", (_name, limit) => {
+    const w = world();
+    for (let i = 0; i < 20; i += 1) {
+      const files = Array.from({ length: 200 }, (_, file) => `src/later/${i}/${file}-${"x".repeat(60)}.ts`);
+      finalize(w.store, w.one.root, `heron later ${i}`, files);
+    }
+    limit(w.db);
+    for (const answer of Object.values(reads(w.store, w.one.root))) {
+      expect(completeness(answer())).toMatchObject({ state: "pending", reason: "behind" });
+    }
+  });
+
   it("an open store whose database became a newer schema says it is behind and writes no row", () => {
     const w = world();
     fallBehind(w);
