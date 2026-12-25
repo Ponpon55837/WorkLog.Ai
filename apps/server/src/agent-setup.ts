@@ -54,7 +54,10 @@ function printProjectInstructionSnippet(options: AgentSetupCliDependencies): voi
   options.print(`\n${AGENT_SETUP_CLI_TEXT.snippetHeading[language]({})}\n\`\`\`markdown\n${snippet}\n\`\`\``);
 }
 
-/** Ends with 0 when all is done, 2 when units were left alone and the rest is done, 1 on failure or nothing written. */
+/**
+ * Ends with 1 on failure, a conflict of the whole run or a stale preview; else 2 when units are left alone, else 0.
+ * Declining and a terminal that cannot be asked are not failures.
+ */
 export async function runAgentSetupCli(args: string[], dependencies: AgentSetupCliDependencies): Promise<number> {
   const { language } = dependencies;
   let mode: "install" | "uninstall" = "install";
@@ -79,7 +82,7 @@ export async function runAgentSetupCli(args: string[], dependencies: AgentSetupC
       !(await dependencies.confirm(AGENT_SETUP_CLI_TEXT.confirmQuestion[language]({})))
     ) {
       dependencies.print(AGENT_SETUP_CLI_TEXT.cancelled[language]({}));
-      exitCode = kept ? 1 : 0;
+      exitCode = doneCode;
     } else if (!isPlanCurrent(plan, dependencies)) {
       dependencies.print(AGENT_SETUP_CLI_TEXT.changedSincePreview[language]({}));
       exitCode = 1;

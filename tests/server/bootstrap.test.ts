@@ -83,6 +83,8 @@ describe("pnpm bootstrap", () => {
       expect(steps).toEqual(["install", "build", "setup:agents", "service:install", "check"]);
       expect(harness.errors).toEqual([]);
       expect(harness.output.filter((line) => line.includes(words))).toHaveLength(2);
+      // 2 also follows a declined or non-interactive run, where nothing was written.
+      expect(harness.output.join("\n")).not.toMatch(/其他項目已處理|The others are done/);
     },
   );
 
