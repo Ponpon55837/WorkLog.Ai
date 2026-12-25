@@ -48,6 +48,8 @@ const knownViolationsPath = join(fileURLToPath(new URL(".", import.meta.url)), "
 const caseProblems = jobCaseProblems(process.env.GITHUB_JOB, caseFilter);
 if (caseProblems.length > 0) throw new Error(caseProblems.join("\n"));
 if (tiers.some((tier) => !["S", "M", "L"].includes(tier))) throw new Error("--tier takes S, M and L, comma separated.");
+// Growth is judged from S: without it a check would pass on the few gates that read one tier.
+if (checkMode && !tiers.includes("S")) throw new Error("--check needs tier S beside the others, e.g. S,L.");
 if (!Number.isSafeInteger(runsArgument) || runsArgument < 3)
   throw new Error("--runs must be an integer of at least 3.");
 

@@ -17,6 +17,7 @@ import {
   type ScaleTierResult,
 } from "../../packages/storage/bench/lib/scale-gates.mjs";
 import { toleranceOf } from "../../packages/storage/bench/lib/work-gates.mjs";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -184,6 +185,13 @@ describe("scale owed set from the static list", () => {
     expect(acceptanceProblems(requiredScaleItems(clean().S.cases, owedTiers("scale-m", ["S"])), verdicts)).toEqual([
       expect.stringContaining("|M|"),
     ]);
+  });
+
+  it("refuses to check a tier without S, which growth is judged from", () => {
+    const bench = fileURLToPath(new URL("../../packages/storage/bench/scale.bench.mjs", import.meta.url));
+    const { status, stderr } = spawnSync(process.execPath, [bench, "--tier=L", "--check"], { encoding: "utf8" });
+    expect(status).not.toBe(0);
+    expect(stderr).toContain("--check needs tier S");
   });
 
   it("holds the measured cases to the list in both directions, budget included", () => {
