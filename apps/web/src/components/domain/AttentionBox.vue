@@ -12,7 +12,6 @@ import {
 } from "@phosphor-icons/vue";
 import { ATTENTION_KINDS, type AttentionItem } from "@work-intelligence/core";
 import UiButton from "../ui/UiButton.vue";
-import UiCounter from "../ui/UiCounter.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import TodayRow from "./TodayRow.vue";
@@ -34,7 +33,7 @@ import {
   type GroupedAttentionKind,
 } from "../../utils/attention";
 import { attentionKindIcons } from "../../utils/today";
-import { formatDate, formatRelative } from "../../utils/format";
+import { formatDate, formatPointerTime } from "../../utils/format";
 import { t, type MessageKey } from "../../i18n";
 
 const props = defineProps<{
@@ -84,7 +83,13 @@ const { projects } = storeToRefs(useProjectsStore());
 const box = ref<HTMLElement | null>(null);
 const filtersToggled = ref(false);
 
-const filtersShown = computed(() => filtersToggled.value || kind.value !== "" || view.value !== "visible");
+// The two choices stay folded; what they narrow to is said in words, so a folded filter still shows.
+const filtered = computed(() => kind.value !== "" || view.value !== "visible");
+const filterSummary = computed(() =>
+  [view.value === "suppressed" ? t("attention.suppressedView") : "", kind.value ? t(attentionKindKeys[kind.value]) : ""]
+    .filter(Boolean)
+    .join(t("common.listSeparator")),
+);
 
 const kindItems = computed(() => [
   { value: "" as const, label: t("common.allKinds") },
@@ -95,11 +100,6 @@ const viewItems = computed(() => [
   { value: "suppressed" as const, label: t("attention.suppressedView") },
 ]);
 const suppressedCount = computed(() => result.value?.suppressedCount ?? 0);
-const countLabel = computed(() =>
-  result.value?.total === null
-    ? t("attention.atLeast", { count: result.value.minimumTotal })
-    : String(result.value?.total ?? ""),
-);
 const failedSources = computed(() =>
   groups.value
     .filter((group) => group.state === "failed")
@@ -136,6 +136,11 @@ const cardItem = computed(() => {
   return props.card && first?.type === "item" ? first.item : undefined;
 });
 const listEntries = computed(() => (cardItem.value ? entries.value.slice(1) : entries.value));
+const countLabel = computed(() =>
+  result.value?.total === null
+    ? t("attention.atLeast", { count: result.value.minimumTotal })
+    : String(result.value?.total ?? ""),
+);
 
 function isWaiting(item: AttentionItem): boolean {
   return isWaitingForAgent(item, openDecisionRequestAt.value);
@@ -153,7 +158,7 @@ function groupTitle(group: AttentionGroup): string {
 
 function groupMeta(group: AttentionGroup): string {
   const waiting = group.items.filter(isWaiting).length;
-  const updated = formatRelative(group.items[0]?.updatedAt ?? "");
+  const updated = formatPointerTime(group.items[0]?.updatedAt ?? "", true);
   return groupsComplete.value && waiting > 0 && waiting < group.items.length
     ? t("attention.groupMetaWaiting", { updated, waiting })
     : t("attention.groupMeta", { source: t(attentionKindKeys[group.kind]), updated });
@@ -216,6 +221,11 @@ function canReview(item: AttentionItem): boolean {
   return view.value === "visible" && item.kind === "decision" && item.reason === "pending" && Boolean(item.projectId);
 }
 
+function clearFilters(): void {
+  kind.value = "";
+  view.value = "visible";
+}
+
 /** Brings the list into view and hands it the keyboard. */
 function reveal(): void {
   box.value?.scrollIntoView({ block: "start" });
@@ -259,20 +269,24 @@ defineExpose({ reveal });
     </div>
     <div class="attention__head">
       <h2 class="attention__title">{{ cardItem ? t("attention.upNext") : t("dashboard.needsAttention") }}</h2>
-      <UiCounter v-if="loaded && result?.minimumTotal" :count="countLabel" tone="attention" />
+      <span v-if="loaded && result?.minimumTotal" class="attention__count">{{ countLabel }}</span>
       <UiIconButton
-        class="attention__toggle"
+        :class="['attention__toggle', { 'is-filtered': filtered }]"
         :icon="PhSlidersHorizontal"
-        :label="t('attention.filters')"
+        :label="filtered ? t('attention.filtersOn') : t('attention.filters')"
         size="sm"
-        :aria-expanded="filtersShown"
-        @click="filtersToggled = !filtersShown"
+        :aria-expanded="filtersToggled"
+        @click="filtersToggled = !filtersToggled"
       />
     </div>
-    <div v-if="filtersShown" class="attention__filters">
+    <div v-if="filtersToggled" class="attention__filters">
       <UiSelect v-model="view" :label="t('attention.view')" :options="viewItems" default-value="visible" size="sm" />
       <UiSelect v-model="kind" :label="t('common.kind')" :options="kindItems" default-value="" size="sm" />
     </div>
+    <p v-if="filtered" class="attention__filtered" data-testid="attention-filtered">
+      {{ t("attention.filteredTo", { filters: filterSummary }) }}
+      <UiButton size="sm" variant="link" @click="clearFilters">{{ t("common.clearFilters") }}</UiButton>
+    </p>
     <p v-if="loaded && suppressedCount" class="attention__note">
       {{ t("attention.suppressedCount", { count: suppressedCount }) }}
     </p>
@@ -335,7 +349,7 @@ defineExpose({ reveal });
             :icon-tone="itemTone(entry.item)"
             :title="itemTitle(entry.item)"
             :sub="itemSub(entry.item)"
-            :side="formatRelative(entry.item.updatedAt)"
+            :side="formatPointerTime(entry.item.updatedAt)"
             :selected="selectedId === entry.item.id"
             @select="emit('select', entry.item)"
           />
@@ -379,7 +393,7 @@ defineExpose({ reveal });
                 :icon-tone="itemTone(child)"
                 :title="itemTitle(child)"
                 :sub="itemSub(child)"
-                :side="formatRelative(child.updatedAt)"
+                :side="formatPointerTime(child.updatedAt)"
                 :selected="selectedId === child.id"
                 @select="emit('select', child)"
               />
@@ -416,8 +430,30 @@ defineExpose({ reveal });
   font-weight: 500;
 }
 
+.attention__count {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 .attention__toggle {
   margin-left: auto;
+}
+
+.attention__toggle.is-filtered {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.attention__filtered {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0 var(--space-2) var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
 }
 
 .attention__filters {
