@@ -103,6 +103,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- An edit of a Session is now always ranked after the copy it was made on, even when this computer's clock is behind the clock that wrote that copy. Known limit: once a clock that ran ahead has written a copy, edits made apart on two computers are ordered by how many there were, not by when.
+  修改工作紀錄一定排在手上那一版之後，即使這台電腦的時鐘比寫下那一版的電腦慢。已知限制：某台時鐘曾經超前寫過一版之後，兩台分開做的修改改依次數決定先後，不是時間。
 - An import now compares two copies of a Session by when its content last changed, so a link, attached evidence or a report on one computer no longer makes its copy beat a real edit made on the other. A content time that 1.7.x may have left behind is not used: the upgrade clears it where it is before the last touch, and an export file from an older version is read without it. A cleanup request item is no longer marked stale because its source Session was only linked or given evidence; a change of the start time alone does not mark it either.
   匯入比較兩份工作紀錄時改看內容最後修改的時間，只在某台電腦建立連結、附加佐證或回報，不會再讓那份蓋掉另一台真正的修改。1.7 版可能漏更新的內容時間不採用：升級時，早於最後一次變動的內容時間會清掉；舊版匯出檔裡的內容時間不讀。整理請求的項目，不會再因為來源工作紀錄只是被連結或加了佐證而顯示過期；只改開始時間也不再算。
 - A Knowledge page section says its source needs a check when that source's content changed on this computer after the section was written, in every list and read. It no longer compares times, so a fast or slow clock on another computer, a link or a change of a file's source alone no longer decide it. A read token from before the upgrade is refused; read the page again. A focused read says which section it left out needs a check, and a save from it does not count that section as read.

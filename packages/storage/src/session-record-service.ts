@@ -155,7 +155,7 @@ import { throughIndex } from "./database-schema.js";
 import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { SESSION_PART_SQL } from "./query/session-parts.js";
 import { refusal } from "./policy-helper.js";
-import { SESSION_UNCOMPARED_COLUMNS } from "./version-rank.js";
+import { advancedAtSql, SESSION_UNCOMPARED_COLUMNS, writeContentTime } from "./version-rank.js";
 
 /** The commit the record holds, when the request sends a prefix of it (or all of it). */
 function heldPrefix(input: UpdateSessionMetadataInput, commitSha: string | null): CommitOid | undefined {
@@ -581,14 +581,14 @@ export class SessionRecordService {
     return "outcome" in page ? page : { outcome: "session_links_page", sessionId: input.sessionId, ...page };
   }
 
+  /** Called before the write's own `UPDATE`, or once per transaction: it dates the content after the row as it stands. */
   public touchSession(sessionId: string, at: string, options: { content: boolean }): void {
-    this.db
-      .prepare(
-        options.content
-          ? "UPDATE sessions SET updated_at = ?, content_updated_at = ? WHERE id = ?"
-          : "UPDATE sessions SET content_updated_at = COALESCE(content_updated_at, updated_at), updated_at = ? WHERE id = ?",
-      )
-      .run(...(options.content ? [at, at, sessionId] : [at, sessionId]));
+    const statement = this.db.prepare(
+      options.content
+        ? `UPDATE sessions SET updated_at = ?1, content_updated_at = ${advancedAtSql("sessions")} WHERE id = ?2`
+        : "UPDATE sessions SET content_updated_at = COALESCE(content_updated_at, updated_at), updated_at = ?1 WHERE id = ?2",
+    );
+    writeContentTime(() => statement.run(at, sessionId));
   }
 
   public hasConfirmedChangedFilesForSession(sessionId: string): boolean {
@@ -914,7 +914,9 @@ export class SessionRecordService {
       const stored = this.db
         .prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`)
         .get(input.sessionId) as SessionRow;
-      this.touchSession(input.sessionId, updatedAt, { content: contentDiffers(held, stored) });
+      // A verification that changed has moved the content time already.
+      const moved = verificationWrite !== undefined && !verificationWrite.unchanged;
+      this.touchSession(input.sessionId, updatedAt, { content: !moved && contentDiffers(held, stored) });
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
       // Read back inside: a write that is reported as failed leaves nothing behind.
       const session = this.dependencies.getSessionById(input.sessionId);
@@ -1780,6 +1782,7 @@ export class SessionRecordService {
       const duplicate = Boolean(current.voided_at) === input.voided;
       if (!duplicate) {
         const occurredAt = nowIso();
+        this.touchSession(input.sessionId, occurredAt, { content: true });
         this.db
           .prepare(
             `UPDATE sessions SET voided_at = ?, void_reason = ?, redaction_count = redaction_count + ?,
@@ -1794,7 +1797,6 @@ export class SessionRecordService {
             input.sessionId,
           );
         this.insertVoidAudit("session", input.sessionId, input.sessionId, projectId, input.voided, reason, occurredAt);
-        this.touchSession(input.sessionId, occurredAt, { content: true });
         this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(occurredAt, projectId);
       }
       const session = this.dependencies.getSessionById(input.sessionId);

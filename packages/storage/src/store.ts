@@ -299,6 +299,7 @@ import {
   refusal,
   projectAsAsked,
 } from "./policy-helper.js";
+import { advancedAtSql, writeContentTime } from "./version-rank.js";
 import { createPageInfo } from "./pagination.js";
 import { GraphBuilder } from "./graph-builder.js";
 import { KnowledgeRepository } from "./knowledge-repository.js";
@@ -2973,14 +2974,13 @@ export class WorkIntelligenceStore {
       };
       if (rewritten) {
         sessionId = rewritten.id;
-        this.db
-          .prepare(
-            `UPDATE sessions SET
+        const rewrite = this.db.prepare(
+          `UPDATE sessions SET
                title = @title, summary = @summary, work_summary_json = @workSummary, completed_at = @completedAt,
                commit_sha = @commitSha, git_branch = @gitBranch, checkout = @checkout, changed_files_json = @changedFiles,
                changed_files_confirmed = @changedFilesConfirmed, changed_files_provenance_json = @changedFilesProvenance,
                changed_file_changes_json = @changedFileChanges, verification_json = @verification,
-               started_at = @startedAt, updated_at = @updatedAt, content_updated_at = @updatedAt, redaction_count = @redactionCount,
+               started_at = @startedAt, updated_at = @updatedAt, content_updated_at = ${advancedAtSql("sessions", "@updatedAt")}, redaction_count = @redactionCount,
                agent_client = @agentClient, agent_model = @agentModel, external_session_id = @externalSessionId,
                request_fingerprint = @requestFingerprint,
                ${receiptRevisionAssignment("voided_at IS NULL AND @becomesVisible = 1", "@completedAt", {
@@ -2988,13 +2988,15 @@ export class WorkIntelligenceStore {
                  confirmed: "@changedFilesConfirmed",
                })}
              WHERE id = @id`,
-          )
-          .run({
+        );
+        writeContentTime(() =>
+          rewrite.run({
             ...sessionColumns,
             id: sessionId,
             updatedAt: createdAt,
             becomesVisible: sanitizedVerification?.value.status === "in_progress" ? 0 : 1,
-          });
+          }),
+        );
         const keptEventFields = [
           ...(keepsStoredStart ? ["startedAt"] : []),
           ...(preservesStartFingerprint ? [BASELINE_FINGERPRINT_FIELD] : []),

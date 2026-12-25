@@ -596,6 +596,80 @@ describe("a write beside a Session", () => {
   });
 });
 
+describe("a Session edited by a clock behind the copy it holds", () => {
+  type Write = [string, (store: WorkIntelligenceStore, sessionId: string, root: string) => unknown];
+  const writes: Write[] = [
+    ["title", (store, sessionId) => store.updateSessionTitle({ sessionId, title: "Another title" })],
+    [
+      "summary",
+      (store, sessionId) =>
+        store.updateSessionSummary({ sessionId, idempotencyKey: "summary", summary: "Another summary." }),
+    ],
+    [
+      "work summary",
+      (store, sessionId) =>
+        store.updateSessionWorkSummary({
+          sessionId,
+          idempotencyKey: "work",
+          mode: "patch",
+          workSummary: { outcomes: ["Another outcome"] },
+        }),
+    ],
+    ["verification", (store, sessionId) => store.updateSessionVerification(sessionId, { status: "failed" })],
+    ["metadata", (store, sessionId) => store.updateSessionMetadata({ sessionId, changedFiles: ["src/a.ts"] })],
+    [
+      "metadata with verification",
+      (store, sessionId) =>
+        store.updateSessionMetadata({ sessionId, changedFiles: ["src/a.ts"], verification: { status: "failed" } }),
+    ],
+    ["void Session", (store, sessionId) => store.setSessionVoid({ sessionId, voided: true, reason: "Fictional." })],
+    [
+      "finalize in place",
+      (store, _, root) =>
+        store.finalizeSession({
+          projectRoot: root,
+          idempotencyKey: "job",
+          title: "Job",
+          summary: "Job done.",
+          verification: { status: "passed" },
+        }),
+    ],
+  ];
+
+  it.each(writes)("ranks above it by one millisecond: %s", (_, write) => {
+    const fixture = setup();
+    const { store, db, root } = fixture;
+    const sessionId = fixture.finalize([], [], [], {
+      idempotencyKey: "job",
+      title: "Job",
+      verification: { status: "in_progress" },
+    });
+    const content = () =>
+      (db.prepare("SELECT content_updated_at AS at FROM sessions WHERE id = ?").get(sessionId) as { at: string }).at;
+    const held = content();
+    vi.setSystemTime(Date.parse(held) - 3_600_000);
+    const before = snapshotRanked(db);
+    write(store, sessionId, root);
+    expect(compareRanks(before, snapshotRanked(db))).toMatchObject({
+      changed: expect.arrayContaining(["sessions"]),
+      violations: [],
+    });
+    expect(content()).toBe(new Date(Date.parse(held) + 1).toISOString());
+  });
+
+  it("orders an edit of a voided copy after the void, whatever the editor's clock says", () => {
+    const fixture = setup();
+    const { store, db } = fixture;
+    const sessionId = fixture.finalize();
+    tick();
+    store.setSessionVoid({ sessionId, voided: true, reason: "Fictional." });
+    const before = snapshotRanked(db);
+    vi.setSystemTime(Date.now() - 3_600_000);
+    store.updateSessionMetadata({ sessionId, changedFiles: ["src/a.ts"] });
+    expect(compareRanks(before, snapshotRanked(db))).toMatchObject({ changed: ["sessions"], violations: [] });
+  });
+});
+
 describe("a decision that leaves the list on both computers", () => {
   it.each(IMPORT_PATHS)("leaves at the version of the list, not at a later link (%s path)", (path) => {
     const fixture = setup();

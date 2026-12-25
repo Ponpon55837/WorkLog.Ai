@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { readProjectDataImportBytes } from "../../packages/storage/src/project-data-import-stream.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { SessionContentTimeError } from "../../packages/storage/src/version-rank.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
 
 /*
@@ -325,5 +326,16 @@ describe("what travels with a Session's version", () => {
     expect(stale()).toEqual([false]);
     a.updateSessionTitle({ sessionId: id, title: "Renamed" });
     expect(stale()).toEqual([true]);
+  });
+});
+
+describe("a content time at the last instant there is", () => {
+  it("refuses an edit with a message that says why, and writes nothing", () => {
+    const { a, id } = computers();
+    times(a, id, "9999-12-31T23:59:59.999Z", "9999-12-31T23:59:59.999Z");
+    const before = row(a, id);
+
+    expect(() => a.updateSessionTitle({ sessionId: id, title: "Edit" })).toThrow(SessionContentTimeError);
+    expect(row(a, id)).toEqual(before);
   });
 });
