@@ -13,6 +13,7 @@ import { reportRoutes } from "./reports.js";
 import type { Route } from "./router.js";
 import { sessionRoutes } from "./sessions.js";
 import { systemRoutes } from "./system.js";
+import { threadRoutes } from "./threads.js";
 import { usageRoutes } from "./usage.js";
 
 export {
@@ -36,6 +37,7 @@ export const apiRoutes: readonly Route[] = [
   ...knowledgeRoutes,
   ...insightRoutes,
   ...sessionRoutes,
+  ...threadRoutes,
   ...agentReadRoutes,
   ...outstandingItemRoutes,
   ...outstandingCleanupRoutes,

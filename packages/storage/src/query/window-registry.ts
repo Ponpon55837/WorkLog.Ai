@@ -80,6 +80,17 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
       "Two scans, one for Knowledge and one for candidates, each binding LIMIT + 1; a cut sets `completeness` partial on the submit result, its replay and the Agent review context (#551).",
   },
   {
+    id: "thread.walk",
+    file: "packages/storage/src/query/link-candidates.ts",
+    constant: "LINK_CANDIDATE_METER",
+    limit: 2000,
+    signal: "completeness",
+    resumable: false,
+    removedIn: "kept",
+    reason:
+      "One request follows at most that many links of one thread. A longer thread is answered with `atLeast` and, on its item lists, a partial `work_budget` completeness.",
+  },
+  {
     id: "voidImpact.reports",
     file: "packages/storage/src/void-impact.ts",
     constant: "VOID_IMPACT_ROW_BYTES_BUDGET",

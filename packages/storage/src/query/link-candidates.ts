@@ -177,6 +177,20 @@ export function linkCandidates(
   return db.prepare(LINK_READS[read]).iterate(...linkReadParameters(read, endpoint, after)) as Iterator<LinkCandidate>;
 }
 
+/** The Sessions that continue one: the incoming `continues` range. @internal test-only export: the plan test plans it. */
+export const CONTINUATIONS_READ = rangesSql([[1, "continues"]]);
+
+/**
+ * Every live `continues` link `endpoint` made (`parents`) or received (`children`), in `walk_seq` order, for a walk that
+ * reads many Sessions: each statement is prepared once, and a stream is closed before the next of its kind is opened.
+ */
+export function continuationReader(
+  db: DatabaseSync,
+): (read: "parents" | "children", endpoint: string) => Iterator<LinkCandidate> {
+  const statements = { parents: db.prepare(LINK_READS.parents), children: db.prepare(CONTINUATIONS_READ) };
+  return (read, endpoint) => statements[read].iterate(endpoint, 0) as Iterator<LinkCandidate>;
+}
+
 /**
  * The live links of the page's anchors, each after its own `after`, in (list place, `walk_seq`) order, pulled one row
  * at a time across the four ranges of `all`: four statements however many anchors, none for an empty list.
