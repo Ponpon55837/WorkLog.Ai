@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { filterSelect } from "./helpers/filter-select.js";
 import { tt } from "./helpers/i18n.js";
 
 // Every name carries a run tag: browser projects and in-place retries share one server database.
@@ -105,8 +106,11 @@ test("@cross-browser Tab goes back to the dialog after focus moved into the pane
 });
 
 test("@cross-browser Esc closes the palette over a menu and leaves the menu open", async ({ page }) => {
-  await page.goto("/sessions");
-  const trigger = page.locator('button[aria-haspopup="menu"]').filter({ hasText: tt("common.void") });
+  await page.goto("/knowledge/candidates");
+  // List filters are native selects now, so the menu under the palette is one that runs an action.
+  const trigger = page
+    .locator('button[aria-haspopup="menu"]')
+    .filter({ hasText: tt("knowledge.synthesizeCandidates") });
   await trigger.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menu")).toBeVisible();
@@ -130,7 +134,7 @@ test("@cross-browser Esc closes the date menu after Tab moved to the next filter
   await page.keyboard.press("Enter");
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Tab");
-  await expect(page.locator('button[aria-haspopup="menu"]').filter({ hasText: tt("common.void") })).toBeFocused();
+  await expect(filterSelect(page, tt("common.void"))).toBeFocused();
 
   await page.keyboard.press("Escape");
 

@@ -106,8 +106,9 @@ test.describe("Knowledge reading", () => {
     const rows = page.getByTestId("knowledge-page-row").filter({ hasText: PAGE_TITLE });
     await expect(rows).toHaveCount(2);
 
-    const harborLabel = await page.getByText(harbor.name).boundingBox();
-    const orchardLabel = await page.getByText(orchard.name).boundingBox();
+    // The project names are also options of the native project filter; measure the group headings.
+    const harborLabel = await page.locator(".ui-group-label").filter({ hasText: harbor.name }).boundingBox();
+    const orchardLabel = await page.locator(".ui-group-label").filter({ hasText: orchard.name }).boundingBox();
     const [first, second] = await Promise.all([rows.nth(0).boundingBox(), rows.nth(1).boundingBox()]);
     expect(harborLabel!.y).toBeLessThan(first!.y);
     expect(first!.y).toBeLessThan(orchardLabel!.y);

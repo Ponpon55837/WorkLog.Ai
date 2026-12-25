@@ -19,7 +19,7 @@ async function remove(key: string, index: number): Promise<void> {
   await nextTick();
   const buttons = root.value?.querySelectorAll<HTMLElement>(".ui-filter-chips__remove, .ui-button") ?? [];
   const target = buttons[Math.min(index, buttons.length - 1)];
-  (target ?? box?.querySelector<HTMLElement>(".ui-action-menu__trigger, button"))?.focus();
+  (target ?? box?.querySelector<HTMLElement>(".ui-select select, button"))?.focus();
 }
 </script>
 

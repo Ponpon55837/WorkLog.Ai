@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { filterMenu } from "./helpers/filter-menu.js";
+import { filterSelect } from "./helpers/filter-select.js";
 import { textIn } from "./helpers/i18n.js";
 
 const roots: string[] = [];
@@ -92,8 +92,7 @@ test("Next from a Session opened in a single-project report stays in that report
   await expect(page).not.toHaveURL(/[?&]session=/);
   // 2. In the same tab, open project A's report and one Session from the source evidence.
   await openReports(page);
-  await filterMenu(page, textIn("zh-TW", "common.project")).click();
-  await page.getByRole("menuitemradio", { name: `Rollover Alpha ${tag}`, exact: true }).click();
+  await filterSelect(page, textIn("zh-TW", "common.project")).selectOption({ label: `Rollover Alpha ${tag}` });
   await page.getByRole("tab", { name: new RegExp(textIn("zh-TW", "labels.evidence")) }).click();
   await page.getByRole("tabpanel").getByText("Verification Passed").first().click();
   const detail = page.getByRole("dialog").filter({ hasText: `Rollover review alpha ${tag}` });

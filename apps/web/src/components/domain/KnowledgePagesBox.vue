@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiSelect from "../ui/UiSelect.vue";
 import { computed, ref } from "vue";
 import { storeToRefs } from "pinia";
 import { PhArticle, PhEye, PhFilePlus, PhSparkle } from "@phosphor-icons/vue";
@@ -12,8 +13,7 @@ import { errorMessage, formatDate, formatRelative } from "../../utils/format";
 import { knowledgePageStatusVisual, requestStatus } from "../../utils/status";
 import { filterChip } from "../../utils/filter-chips";
 import AgentHandoffNotice from "./AgentHandoffNotice.vue";
-import ProjectFilterMenu from "./ProjectFilterMenu.vue";
-import UiActionMenu from "../ui/UiActionMenu.vue";
+import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
@@ -186,14 +186,13 @@ async function requestUpdate(row: PageRow): Promise<void> {
     <template #header>
       <UiBoxTitle :icon="PhArticle" :title="t('knowledge.knowledgePages', { length: pages.length })" />
       <div class="knowledge-pages__tools">
-        <ProjectFilterMenu v-model="projectId" :header="t('common.filterProject')" align="end" />
-        <UiActionMenu
+        <ProjectFilterSelect v-model="projectId" />
+        <UiSelect
           v-model="statusFilter"
           :label="t('common.status')"
-          :header="t('knowledge.filterStatus')"
           default-value="all"
-          align="end"
-          :items="statusItems"
+          :options="statusItems"
+          size="sm"
         />
         <UiButton
           size="sm"

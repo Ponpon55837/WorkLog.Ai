@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UiSelect from "../components/ui/UiSelect.vue";
 import { computed, onBeforeUnmount, watch } from "vue";
 import { useRoute } from "vue-router";
 import { PhMagnifyingGlass, PhClockCounterClockwise, PhSquare } from "@phosphor-icons/vue";
@@ -7,9 +8,8 @@ import type { OutstandingItemStatus, WorkSessionRecord } from "@work-intelligenc
 import PageHeader from "../components/layout/PageHeader.vue";
 import PageToolbar from "../components/layout/PageToolbar.vue";
 import OutstandingItemsBox from "../components/domain/OutstandingItemsBox.vue";
-import ProjectFilterMenu from "../components/domain/ProjectFilterMenu.vue";
+import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
 import SessionRow from "../components/domain/SessionRow.vue";
-import UiActionMenu from "../components/ui/UiActionMenu.vue";
 import type { FilterChip } from "../components/ui/types";
 import UiBox from "../components/ui/UiBox.vue";
 import UiBoxTitle from "../components/ui/UiBoxTitle.vue";
@@ -345,24 +345,22 @@ onBeforeUnmount(() => {
           }}</span>
         </UiBoxTitle>
         <div class="sessions__filters">
-          <ProjectFilterMenu v-model="selectedProjectId" :header="t('common.filterProject')" align="end" scope="all" />
-          <UiActionMenu
+          <ProjectFilterSelect v-model="selectedProjectId" scope="all" />
+          <UiSelect
             v-if="agentOptions.length > 0"
             v-model="selectedAgent"
             :label="t('common.agent')"
-            :header="t('common.filterAgent')"
             default-value=""
-            align="end"
-            :items="agentItems"
+            :options="agentItems"
+            size="sm"
           />
           <UiDateRangeMenu v-model="dateRange" />
-          <UiActionMenu
+          <UiSelect
             v-model="voidedFilter"
             :label="t('common.void')"
-            :header="t('sessions.voidedSessions')"
             default-value="exclude"
-            align="end"
-            :items="voidedFilterOptions"
+            :options="voidedFilterOptions"
+            size="sm"
           />
         </div>
       </template>
