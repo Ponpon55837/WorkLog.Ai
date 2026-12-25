@@ -276,6 +276,13 @@ describe("what was done to a hotspot's file", () => {
 });
 
 describe("the search by file name", () => {
+  it("still narrows when a direct reader names no period", () => {
+    const { session, answer, current } = world();
+    session(["src/a.ts", "src/b.ts"]);
+    current();
+    expect(answer({ q: "b.ts" }).items.map((item) => item.path)).toEqual(["src/b.ts"]);
+  });
+
   it("needs a start date over REST", () => {
     expect(hotspotQuerySchema.safeParse({ q: "a" }).success).toBe(false);
     expect(hotspotQuerySchema.safeParse({ q: "a", from: FROM }).success).toBe(true);
