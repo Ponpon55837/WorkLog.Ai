@@ -5,17 +5,19 @@ import {
   HotspotGroup,
   HotspotHint,
   HotspotSession,
+  pathExact,
+  pathKey,
   ReportVerificationStatus,
   type CalendarRange,
 } from "@work-intelligence/core";
 import { rangeClauses } from "./query/calendar-range.js";
-import { byIdList, idListJson, perTrackedProject, GIVEN_PROJECT_TRACKED_SQL } from "./query/single-candidate.js";
+import { byIdList, idListJson, perTrackedProject } from "./query/single-candidate.js";
 import { throughIndex } from "./database-schema.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
-import { catchUpForRead, projectionReadState } from "./projector/read-gate.js";
+import { catchUpForRead, projectionReadState, type BesideRead } from "./projector/read-gate.js";
 import { pathHash, SESSION_PATHS } from "./projector/session-paths.js";
 import { compareSqlText } from "./sql-text-order.js";
-import { normalizePath, pathBasename } from "./search-text.js";
+import { normalizePath } from "./search-text.js";
 
 export interface HotspotOptions {
   projectId?: string;
@@ -27,6 +29,11 @@ export interface HotspotOptions {
 
 export interface HotspotAnswer {
   items: Hotspot[];
+  completeness: Completeness;
+}
+
+export interface HintAnswer {
+  items: HotspotHint[];
   completeness: Completeness;
 }
 
@@ -329,61 +336,68 @@ export class HotspotRepository {
     });
   }
 
-  public hints(projectId: string, paths: readonly string[], now = Date.now()): HotspotHint[] {
-    const project = this.db.prepare("SELECT name, root_path FROM projects WHERE id = ?").get(projectId) as
-      { name: string; root_path: string } | undefined;
-    if (!project || paths.length === 0) {
-      return [];
-    }
+  /** `hints` for the read of another answer: it tries the path index too, then reads both in its one snapshot. */
+  public hintsBeside(projectId: string, paths: readonly string[], now = Date.now()): BesideRead<HintAnswer> {
+    return { projection: this.projection, read: () => this.hints(projectId, paths, now) };
+  }
+
+  /**
+   * What changed lately and ever at the requested paths, each by the key the path index holds it under. In the caller's
+   * read transaction, the state first, as `hotspots`. Cost per path: the counted rows of the last `HINT_DAYS` days,
+   * plus the rows of the key for its total.
+   */
+  private hints(projectId: string, paths: readonly string[], now: number): HintAnswer {
+    const { readable, completeness } = projectionReadState(this.db, [this.projection], [projectId]);
+    if (!readable) return { items: [], completeness };
+    const project = this.db
+      .prepare("SELECT name, root_path FROM projects WHERE id = ? AND status = 'tracked'")
+      .get(projectId) as { name: string; root_path: string } | undefined;
+    if (!project) return { items: [], completeness };
     const contexts = [{ name: project.name, rootPath: project.root_path }];
     const requested = new Map<string, string>();
     for (const path of paths) {
-      const key = normalizePath(path, contexts);
-      if (key && !requested.has(key)) {
+      const exact = pathExact(normalizePath(path, contexts));
+      const key = exact === undefined ? undefined : pathKey(exact);
+      if (key !== undefined && !requested.has(key)) {
         requested.set(key, path);
       }
     }
-    const normalized = [...requested.keys()];
-    if (normalized.length === 0) {
-      return [];
-    }
-    const explicit = new Set(normalized.slice(0, HINT_EXPLICIT_PATHS));
-    const since = new Date(now - HINT_DAYS * 86_400_000).toISOString();
-    const rows = this.db
-      .prepare(
-        `WITH requested AS (
-           SELECT json_extract(value, '$[0]') AS path, json_extract(value, '$[1]') AS basename FROM json_each(?)
-         ),
-         touched AS (
-           SELECT sp.path, s.id, MIN(sp.weight) >= 1 AND s.completed_at >= ? AS recent,
-                  COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied') AS status
-           FROM requested r
-           CROSS JOIN ${throughIndex("idx_search_paths_basename", "sp")} ON sp.basename = r.basename AND sp.path = r.path
-           CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = sp.doc_id
-           WHERE sp.doc_type = 'session' AND sp.project_id = ? AND ${GIVEN_PROJECT_TRACKED_SQL} AND s.voided_at IS NULL
-           GROUP BY sp.path, s.id
-         )
-         SELECT path, SUM(recent) AS session_count, SUM(recent AND status = 'failed') AS failed_count,
-                SUM(recent AND status = 'not_run') AS not_run_count, COUNT(*) AS total_count
-         FROM touched GROUP BY path
-         ORDER BY session_count DESC, path ASC`,
-      )
-      .all(JSON.stringify(normalized.map((path) => [path, pathBasename(path)])), since, projectId, projectId) as Array<{
-      path: string;
-      session_count: number;
-      failed_count: number;
-      not_run_count: number;
-      total_count: number;
-    }>;
-    return rows
-      .filter((row) => row.session_count >= HINT_MIN_SESSIONS || explicit.has(row.path))
+    const recent = this.db.prepare(
+      `SELECT COUNT(*) AS session_count, TOTAL(s.verification_status = 'failed') AS failed_count,
+         TOTAL(s.verification_status = 'not_run') AS not_run_count
+       FROM ${throughIndex("idx_session_paths_narrow", "s")}
+       WHERE s.key_hash = ? AND ${counted("s")} AND s.project_id = ? AND s.path_key = ? AND s.completed_at >= ?`,
+    );
+    const total = this.db.prepare(
+      `SELECT COUNT(*) AS total_count FROM ${throughIndex("idx_session_paths_key", "s")}
+       WHERE s.key_hash = ? AND s.key_head = 1 AND s.role = 'changed' AND s.project_id = ? AND s.path_key = ?`,
+    );
+    const since = now - HINT_DAYS * 86_400_000;
+    const items = [...requested]
+      .map(([key, path], position) => {
+        const parameters = [this.hash(projectId, key), projectId, key] as const;
+        return {
+          key,
+          path,
+          explicit: position < HINT_EXPLICIT_PATHS,
+          ...(recent.get(...parameters, since) as {
+            session_count: number;
+            failed_count: number;
+            not_run_count: number;
+          }),
+          ...(total.get(...parameters) as { total_count: number }),
+        };
+      })
+      .filter((row) => row.total_count > 0 && (row.session_count >= HINT_MIN_SESSIONS || row.explicit))
+      .sort((a, b) => b.session_count - a.session_count || compareSqlText(a.key, b.key))
       .map((row) => ({
-        path: requested.get(row.path) ?? row.path,
+        path: row.path,
         days: HINT_DAYS,
         sessionCount: row.session_count,
         failedCount: row.failed_count,
         notRunCount: row.not_run_count,
         totalSessions: row.total_count,
       }));
+    return { items, completeness };
   }
 }

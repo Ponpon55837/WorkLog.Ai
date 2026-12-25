@@ -2975,6 +2975,16 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "executions": 152,
+        "rows": 30384,
+        "bytes": 2323400,
+        "vmSteps": 1323493
+      },
+      "issue": "#659",
+      "reason": "the context's file hints read two counts per path key from session_paths instead of one scan of search_paths: executions +2P-1 for P paths, fewer VM steps"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge)": [
@@ -3110,6 +3120,16 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "executions": 130,
+        "rows": 15989,
+        "bytes": 2203571,
+        "vmSteps": 1356049
+      },
+      "issue": "#659",
+      "reason": "the context's file hints read two counts per path key from session_paths instead of one scan of search_paths: executions +2P-1 for P paths, fewer VM steps"
     }
   ],
   "getContext (paths, appliesTo-matched Knowledge, after a write)": [
