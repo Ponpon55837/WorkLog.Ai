@@ -7,6 +7,8 @@ export interface ReportBucket {
   label: string;
   /** The first day of the bucket. */
   date: string;
+  /** Its last day. */
+  to: string;
   sessions: number;
   events: number;
 }
@@ -99,6 +101,7 @@ export function buildReportBuckets(report: Pick<WorkReport, "period" | "trends" 
       key,
       label: "",
       date: point.date,
+      to: point.date,
       sessions: 0,
       events: 0,
       first: point.date,
@@ -124,7 +127,7 @@ export function buildReportBuckets(report: Pick<WorkReport, "period" | "trends" 
         value2: Number(last.slice(5, 7)),
       }),
     };
-    return { ...bucket, date: first, label: labels[mode] };
+    return { ...bucket, date: first, to: last, label: labels[mode] };
   });
 }
 

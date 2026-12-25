@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { trendBars, trendPeriods, trendRequests } from "../../../apps/web/src/utils/report-trend";
+import type { WorkSessionRecord } from "../../../packages/core/src/index.js";
+import { sessionBars, trendBars, trendPeriods, trendRequests } from "../../../apps/web/src/utils/report-trend";
 
 const day = (date: string, sessions: number, passed: number, partial: number, failed: number) => ({
   date,
@@ -77,5 +78,27 @@ describe("the last eight periods of the trend chapter", () => {
     expect(unread).toEqual(periods.filter((period) => period.from <= requests[0]!.to).map((period) => period.from));
     expect(unread.length).toBeGreaterThan(0);
     expect(bars.at(-1)?.counts).toEqual({ passed: 0, partial: 0, failed: 0, none: 0 });
+  });
+});
+
+describe("stacks from the report's own Sessions", () => {
+  const session = (completedAt: string, verification?: WorkSessionRecord["verification"]) =>
+    ({ completedAt, verification, changedFiles: [] }) as unknown as WorkSessionRecord;
+
+  it("counts each on its day in the report's time zone, the four results apart", () => {
+    const sessions = [
+      session("2026-09-07T20:00:00.000Z", { status: "passed" }),
+      session("2026-09-08T01:00:00.000Z", { status: "passed", gaps: ["Fictional device."] }),
+      session("2026-09-08T02:00:00.000Z", { status: "failed" }),
+      session("2026-09-08T03:00:00.000Z", { status: "not_run" }),
+      session("2026-09-08T04:00:00.000Z"),
+    ];
+    const days = ["2026-09-07", "2026-09-08"].map((date) => ({ from: date, to: date }));
+
+    expect(sessionBars(days, sessions, "Asia/Taipei").map((bar) => bar.counts)).toEqual([
+      { passed: 0, partial: 0, failed: 0, none: 0 },
+      { passed: 1, partial: 1, failed: 1, none: 2 },
+    ]);
+    expect(sessionBars(days, sessions, "UTC")[0]!.counts).toEqual({ passed: 1, partial: 0, failed: 0, none: 0 });
   });
 });

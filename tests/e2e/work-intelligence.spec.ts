@@ -4549,8 +4549,9 @@ test.describe("Work Intelligence browser regression", () => {
       await expectListScrollsWithReader(page, tt("reports.crossPeriodWorkList"));
       await expectNoHorizontalOverflow(page);
 
-      await openChapter(tt("labels.trend"));
-      await expectListScrollsWithReader(page, tt("reports.reportProjectDistributionList"));
+      // Design change: the projects are listed once, in the overview.
+      await openChapter(tt("common.overview"));
+      await expectListScrollsWithReader(page, tt("reports.reportProjectShareList"));
       await expectNoHorizontalOverflow(page);
 
       await openChapter(tt("labels.risks"));
