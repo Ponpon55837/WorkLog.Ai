@@ -80,7 +80,8 @@ const MAX_SYNONYM_SCORE_SHARE = 0.25;
 const MIN_QUERY_COVERAGE = 0.1;
 // Matches only inside raw handoff text, such as a quoted query in old planning notes, stay "low".
 const HIGH_CONFIDENCE_QUERY_COVERAGE = 0.5;
-// Ranking only: long imported handoffs mention many words in passing and outranked records that answer the query.
+// Long imported handoffs mention many words in passing, and verification gaps name what was not done: both outranked
+// records that answer the query.
 const RAW_ONLY_COVERAGE_SHARE = 0.5;
 const CONFIRMATION_BONUS = 0.04;
 const CONFIRMATION_CAP = 5;
@@ -191,8 +192,13 @@ interface DocAccumulator {
   projectId: string;
   date: string;
   fieldScore: number;
+  /** The better of what was verified and what was not: the same words in both count once, as raw sections do. */
+  verificationScore: number;
   bestSynonymChunk?: { id: number; score: number; field: RecallField };
   bestSynonymRaw?: { id: number; score: number; heading: string };
+  /** The gaps' best chunks, apart from the others: an excerpt comes from them only when nothing else matched. */
+  bestGaps?: { id: number; score: number };
+  bestSynonymGaps?: { id: number; score: number };
   fields: Map<RecallField, number>;
   bestChunk?: { id: number; score: number; field: RecallField };
   bestRaw?: { id: number; score: number; heading: string };
@@ -320,8 +326,12 @@ function namesBefore(strength: number, path: string, best: { strength: number; p
   return strength > best.strength || (strength === best.strength && compareSqlText(path, best.path) < 0);
 }
 
+function bestSynonymScore(doc: DocAccumulator): number {
+  return Math.max(doc.bestSynonymChunk?.score ?? 0, doc.bestSynonymRaw?.score ?? 0, doc.bestSynonymGaps?.score ?? 0);
+}
+
 function isSynonymOnly(doc: DocAccumulator): boolean {
-  const synonymScore = Math.max(doc.bestSynonymChunk?.score ?? 0, doc.bestSynonymRaw?.score ?? 0);
+  const synonymScore = bestSynonymScore(doc);
   return synonymScore > 0 && doc.fieldScore + (doc.bestRaw?.score ?? 0) <= 0 && doc.matchedPaths.size === 0;
 }
 
@@ -737,6 +747,7 @@ export class SearchRepository {
           projectId,
           date,
           fieldScore: 0,
+          verificationScore: 0,
           fields: new Map(),
           terms: new Set(),
           structuredTerms: new Set(),
@@ -786,7 +797,7 @@ export class SearchRepository {
         const rankingCoverage =
           totalIdf > 0 ? (structuredIdf + (matchedIdf - structuredIdf) * RAW_ONLY_COVERAGE_SHARE) / totalIdf : 0;
         const originalScore = doc.fieldScore + (doc.bestRaw?.score ?? 0);
-        const synonymScore = Math.max(doc.bestSynonymChunk?.score ?? 0, doc.bestSynonymRaw?.score ?? 0);
+        const synonymScore = bestSynonymScore(doc);
         const textScore =
           originalScore > 0
             ? (originalScore + Math.min(synonymScore, originalScore * MAX_SYNONYM_SCORE_SHARE)) *
@@ -801,10 +812,7 @@ export class SearchRepository {
       .filter(
         (entry) =>
           entry.score > 0 &&
-          (entry.doc.matchedPaths.size > 0 ||
-            entry.coverage >= MIN_QUERY_COVERAGE ||
-            (entry.doc.bestSynonymChunk?.score ?? 0) > 0 ||
-            (entry.doc.bestSynonymRaw?.score ?? 0) > 0),
+          (entry.doc.matchedPaths.size > 0 || entry.coverage >= MIN_QUERY_COVERAGE || bestSynonymScore(entry.doc) > 0),
       )
       .filter((entry) => !behind || this.isCurrentDocument(entry.doc.type, entry.doc.id, entry.doc.projectId))
       .sort(compareRanked);
@@ -1010,7 +1018,7 @@ export class SearchRepository {
       termSets.forEach((set, index) => {
         if (set.has(row.id)) {
           doc.terms.add(index);
-          if (row.field !== "raw") doc.structuredTerms.add(index);
+          if (row.field !== "raw" && row.field !== "verificationGaps") doc.structuredTerms.add(index);
         }
       });
       const rawWeight = row.field === "raw" && !row.is_primary_raw ? DUPLICATE_RAW_WEIGHT_FACTOR : 1;
@@ -1020,8 +1028,15 @@ export class SearchRepository {
           doc.bestRaw = { id: row.id, score, heading: row.heading ?? "" };
         }
       } else {
-        doc.fieldScore += score;
-        if (row.field !== "title" && (!doc.bestChunk || score > doc.bestChunk.score)) {
+        if (row.field === "verificationGaps" || (row.field === "workSummary" && row.heading === "verification")) {
+          doc.fieldScore += Math.max(0, score - doc.verificationScore);
+          doc.verificationScore = Math.max(doc.verificationScore, score);
+        } else {
+          doc.fieldScore += score;
+        }
+        if (row.field === "verificationGaps") {
+          if (!doc.bestGaps || score > doc.bestGaps.score) doc.bestGaps = { id: row.id, score };
+        } else if (row.field !== "title" && (!doc.bestChunk || score > doc.bestChunk.score)) {
           doc.bestChunk = { id: row.id, score, field: row.field };
         }
       }
@@ -1069,10 +1084,10 @@ export class SearchRepository {
         if (!doc.bestSynonymRaw || score > doc.bestSynonymRaw.score) {
           doc.bestSynonymRaw = { id: row.id, score, heading: row.heading ?? "" };
         }
-      } else {
-        if (!doc.bestSynonymChunk || score > doc.bestSynonymChunk.score) {
-          doc.bestSynonymChunk = { id: row.id, score, field: row.field };
-        }
+      } else if (row.field === "verificationGaps") {
+        if (!doc.bestSynonymGaps || score > doc.bestSynonymGaps.score) doc.bestSynonymGaps = { id: row.id, score };
+      } else if (!doc.bestSynonymChunk || score > doc.bestSynonymChunk.score) {
+        doc.bestSynonymChunk = { id: row.id, score, field: row.field };
       }
       doc.fields.set(row.field, (doc.fields.get(row.field) ?? 0) + score);
     }
@@ -1294,12 +1309,13 @@ export class SearchRepository {
       return undefined;
     }
 
-    const excerptChunkId = [
-      doc.bestChunk,
-      doc.bestRaw && { ...doc.bestRaw, field: "raw" as const },
-      doc.bestSynonymChunk,
-      doc.bestSynonymRaw && { ...doc.bestSynonymRaw, field: "raw" as const },
-    ]
+    // A gap reads as something verified unless the hit says it matched nothing but the gaps.
+    const onlyGaps = doc.matchedPaths.size === 0 && doc.fields.size === 1 && doc.fields.has("verificationGaps");
+    const excerptChunkId = (
+      onlyGaps
+        ? [doc.bestGaps, doc.bestSynonymGaps]
+        : [doc.bestChunk, doc.bestRaw, doc.bestSynonymChunk, doc.bestSynonymRaw]
+    )
       .filter((chunk): chunk is NonNullable<typeof chunk> => chunk !== undefined)
       .sort((left, right) => right.score - left.score)[0]?.id;
     const rawMatch = [doc.bestRaw, doc.bestSynonymRaw]

@@ -12,7 +12,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
  * rowid by its position in its document, which is all that may differ between two runs. The clock is fixed, so dates
  * are part of what is pinned. A change here is a change of the index: it needs a new projection version.
  */
-const PINNED = "c7471c8e30fe772b20306296c3d5ec6bd92d88adbee3eac1364a658d3cf9c9d5";
+const PINNED = "477adc7a176058a7b707ae8d6a50bf90010c0397b1a335b55f125d3cfa75bf82";
 
 const base = mkdtempSync(join(tmpdir(), "wi-index-identity-"));
 
@@ -207,6 +207,7 @@ describe("what the search index holds", () => {
           "summary",
           "tags",
           "title",
+          "verificationGaps",
           "workSummary",
         ].sort(),
       );
