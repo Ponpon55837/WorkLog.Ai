@@ -8052,5 +8052,20 @@
       "issue": "#706",
       "reason": "A2b (#706): a read leaves checkout out when nothing was observed (NULL), so the Session digests and records return to their pre-checkout shape: the 24 result hashes and the Agent budget page (74 rows, 40168 bytes) return to the A1 values"
     }
+  ],
+  "getHotspotSessions (busiest file, second page)": [
+    {
+      "to": {
+        "executions": 6,
+        "rows": 45,
+        "bytes": 4611,
+        "vmSteps": 787,
+        "changes": 0,
+        "appliesToUnits": 0,
+        "result": "2e4a0438f759f414e9a0d1d7c39c262e"
+      },
+      "issue": "#659",
+      "reason": "new case: the second page of a hotspot's Sessions, 2*limit+5 rows whatever the data"
+    }
   ]
 }
