@@ -75,6 +75,11 @@ async function rowOf(page: Page, name: string): Promise<Locator> {
   return detail;
 }
 
+/** A save keeps the dialog busy until the list is read again, and a busy dialog ignores Esc. */
+async function expectSaved(dialog: Locator): Promise<void> {
+  await expect(dialog.getByRole("button", { name: tt("common.close"), exact: true }).last()).toBeEnabled();
+}
+
 async function openGitSource(page: Page, name: string): Promise<{ button: Locator; dialog: Locator }> {
   const button = (await rowOf(page, name)).getByRole("button", { name: tt("projects.setGitSourceLabel", { name }) });
   await button.focus();
@@ -148,6 +153,7 @@ for (const width of [1280, 375]) {
 
     await dialog.getByRole("button", { name: tt("projects.gitClearFolder") }).click();
     await expect(dialog.getByTestId("git-source-status")).toContainText(tt("projects.gitStateNone"));
+    await expectSaved(dialog);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(button).toBeFocused();
@@ -167,6 +173,9 @@ test("a checkout project follows worktrees from the keyboard", async ({ page }) 
   await expect(dialog.getByTestId("git-source-status")).toContainText(tt("projects.gitFollowOn"));
   await expect(follow).toBeChecked();
   await expect(follow).toBeFocused();
+  // "Not following" contains "following", so the status line above also passes before the save has finished.
+  await expect(dialog.getByTestId("git-source-status")).not.toContainText(tt("projects.gitFollowOff"));
+  await expectSaved(dialog);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect((await rowOf(page, names.own)).getByTestId("project-git-source")).toContainText(
