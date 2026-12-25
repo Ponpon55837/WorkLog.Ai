@@ -1,0 +1,123 @@
+// The frame every page shares: one search, the key hints, and F.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { textIn } from "./helpers/i18n.js";
+
+test.use({ viewport: { width: 1440, height: 900 } });
+
+const roots: string[] = [];
+test.afterAll(() => {
+  for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
+
+async function seed(request: APIRequestContext) {
+  const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const root = mkdtempSync(join(tmpdir(), "frame-fictional-"));
+  roots.push(root);
+  const created = await request.post("/api/projects", { data: { name: `Frame ${tag}`, rootPath: root } });
+  const project = (await created.json()) as { id: string };
+  await request.patch(`/api/projects/${project.id}`, { data: { status: "tracked" } });
+  const sessionIds: string[] = [];
+  for (let index = 1; index <= 3; index += 1) {
+    const saved = await request.post("/api/work/finalize", {
+      data: {
+        projectRoot: root,
+        idempotencyKey: `frame-${tag}-${index}`,
+        title: `Framed ${index} ${tag}`,
+        summary: "Fictional session.",
+        completedAt: new Date(Date.now() - index * 60_000).toISOString(),
+        changedFiles: ["src/a.ts"],
+        verification: { status: "passed" },
+        workSummary: {
+          outcomes: [],
+          scope: [],
+          decisions: [],
+          verification: [],
+          nextSteps: [`Step ${index} ${tag}`],
+        },
+      },
+    });
+    expect(saved.ok()).toBeTruthy();
+    sessionIds.push(((await saved.json()) as { session: { id: string } }).session.id);
+  }
+  return { tag, id: project.id, sessionIds };
+}
+
+const searchName = textIn("zh-TW", "layout.searchSessionsKnowledgeOrJump");
+const hints = (page: Page) =>
+  page
+    .getByTestId("shell-key-hints")
+    .evaluate((element) => [...element.querySelectorAll("[data-hint]")].map((item) => item.getAttribute("data-hint")));
+
+for (const path of ["/dashboard", "/sessions", "/sessions/outstanding", "/knowledge", "/graph", "/reports"]) {
+  test(`one search and one hint row on ${path}`, async ({ page, request }) => {
+    await seed(request);
+    await page.goto(path);
+    await expect(page.getByTestId("page-view")).toBeVisible();
+    await expect(page.getByRole("button", { name: searchName })).toHaveCount(1);
+    await expect(page.getByTestId("shell-key-hints")).toHaveCount(1);
+    await expect.poll(() => hints(page)).toContain("search");
+    await page.locator("body").press("/");
+    await expect(page.getByRole("dialog", { name: textIn("zh-TW", "common.searchOrJumpToA") })).toBeVisible();
+  });
+}
+
+test("the hints name what the keys do here, and a phone has none", async ({ page, request }) => {
+  const { id } = await seed(request);
+  await page.goto(`/sessions?project=${id}`);
+  await expect.poll(() => hints(page)).toEqual(["step", "read", "back", "search", "full"]);
+  await page.goto("/graph");
+  await expect.poll(() => hints(page)).toEqual(["search"]);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.getByTestId("shell-key-hints")).toBeHidden();
+});
+
+test("the skip link shows only once Tab reaches it @cross-browser", async ({ page }) => {
+  await page.goto("/sessions");
+  await expect(page.getByTestId("page-view")).toBeVisible();
+  const skip = page.getByRole("link", { name: textIn("zh-TW", "layout.skipToMainContent") });
+  await expect(skip).not.toBeInViewport();
+  await skip.focus();
+  await expect(skip).toBeInViewport();
+});
+
+test("F gives an open item the page and returns to the row, Esc included @cross-browser", async ({ page, request }) => {
+  const { tag, id } = await seed(request);
+  await page.goto(`/sessions/outstanding?project=${id}`);
+  const reader = page.getByTestId("outstanding-reader");
+  await expect(reader).toContainText(`Step`);
+  const row = page.getByTestId("outstanding-item").filter({ hasText: `Step 2 ${tag}` });
+  await row.click();
+  await expect(reader).toContainText(`Step 2 ${tag}`);
+  const box = row.getByRole("checkbox");
+  await box.focus();
+  const beside = (await reader.boundingBox())!;
+
+  for (const leave of ["f", "Escape"]) {
+    await page.keyboard.press("f");
+    await expect(row).toBeHidden();
+    await expect.poll(async () => (await reader.boundingBox())!.width).toBeGreaterThan(beside.width + 200);
+    await page.keyboard.press(leave);
+    await expect(row).toBeVisible();
+    await expect(box).toBeFocused();
+    await expect(reader).toContainText(`Step 2 ${tag}`);
+  }
+});
+
+test("F works on a record opened over a page without columns, and Esc leaves it first", async ({ page, request }) => {
+  const { tag, sessionIds } = await seed(request);
+  for (const path of ["/reports", "/dashboard"]) {
+    await page.goto(`${path}?session=${sessionIds[0]}`);
+    const panel = page.getByRole("dialog", { name: textIn("zh-TW", "session.sessionDetails") });
+    await expect(panel).toContainText(tag);
+    await page.keyboard.press("f");
+    await expect.poll(async () => (await panel.boundingBox())!.width).toBe(1440);
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeVisible();
+    await expect.poll(async () => (await panel.boundingBox())!.width).toBeLessThan(1440);
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+  }
+});

@@ -24,6 +24,7 @@ import UiSelectionBar from "../ui/UiSelectionBar.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import VirtualList from "../VirtualList.vue";
 import type { FilterChip } from "../ui/types";
+import { watchKeyHints } from "../../composables/useShellKeys";
 import { useFocusRestore } from "../../composables/useFocusRestore";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useProjectChip } from "../../composables/useProjectChip";
@@ -69,6 +70,8 @@ const { boxRef, listRef, restoreFocus, settleFocus } = useFocusRestore({
 });
 
 const projectChip = useProjectChip(projectId);
+
+watchKeyHints(() => (wide.value && props.items.length > 0 ? ["step", "read"] : []));
 
 const changingItemIds = ref<string[]>([]);
 const readingId = ref("");
@@ -341,7 +344,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Workbench ref="boxRef" data-testid="outstanding-items-box">
+  <Workbench ref="boxRef" data-testid="outstanding-items-box" :fullable="Boolean(reading)">
     <template #head>
       <PageHeader>
         <template #actions><ProjectFilterSelect v-model="projectId" scope="all" /></template>
@@ -623,6 +626,7 @@ section :deep(.ui-box-row) {
   }
 
   .outstanding-items__project {
+    flex: none;
     overflow: hidden;
     max-width: 45%;
     text-overflow: ellipsis;

@@ -28,6 +28,7 @@ import UiSkeleton from "../components/ui/UiSkeleton.vue";
 import UiTextInput from "../components/ui/UiTextInput.vue";
 import UiUnderlineNav from "../components/ui/UiUnderlineNav.vue";
 import VirtualList from "../components/VirtualList.vue";
+import { watchKeyHints } from "../composables/useShellKeys";
 import { useMediaQuery } from "../composables/useMediaQuery";
 import { openBesideList, watchListPreview } from "../composables/list-preview";
 import { useProjectChip } from "../composables/useProjectChip";
@@ -229,7 +230,7 @@ const sessionFilterChips = computed(() => {
   if (projectChip.value) chips.push(projectChip.value);
   if (verificationFilter.value) {
     const result = verificationItems.value.find((item) => item.value === verificationFilter.value);
-    chips.push(filterChip("verification", "Verification", result?.label ?? verificationFilter.value));
+    chips.push(filterChip("verification", t("common.verification"), result?.label ?? verificationFilter.value));
   }
   if (selectedAgent.value) chips.push(filterChip("agent", t("common.agent"), selectedAgent.value));
   if (dateFrom.value || dateTo.value) {
@@ -343,6 +344,7 @@ watch(
 
 // On a narrow screen the column scrolls, not the list: another list starts at its top there too.
 watch(listKey, () => listTop.value?.parentElement?.scrollTo?.({ top: 0 }));
+watchKeyHints(() => (tab.value === "sessions" && sessions.value.length > 0 ? ["read"] : []));
 watchListPreview({
   active: () => tab.value === "sessions",
   listKey: () => (sessionsAppliedScope.value ? listKey.value : null),
@@ -378,7 +380,7 @@ onBeforeUnmount(() => {
       <div class="sessions__filters">
         <UiSelect
           v-model="verificationFilter"
-          label="Verification"
+          :label="t('common.verification')"
           default-value=""
           :options="verificationItems"
           size="sm"
