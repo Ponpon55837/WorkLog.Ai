@@ -240,7 +240,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 
 同一件事分幾次做完、用「接續」關聯串起來的一組 Session。四個路由都只讀取，每個請求在一個讀取交易內完成。網頁「工作圖譜」的「脈絡」分頁讀的就是這四個路由，不自己從時間軸算連通分量。
 
-- **上游與起點**：一筆的上游是它建立的有效接續關聯中、這台電腦最早收到的那一條所指的 Session（只看追蹤中專案的 Session）；反覆取上游直到沒有為止就是起點。遇到走過的 Session（環）就停止，從任何成員打開都是同一條脈絡。其他上游列在該列的 `alsoContinues`。
+- **上游與起點**：一筆的上游是它建立的有效接續關聯中、這台電腦最早收到的那一條所指的 Session（只看追蹤中專案的 Session）；反覆取上游直到沒有為止就是起點。遇到走過的 Session（環）就停止，從任何成員打開都是同一條脈絡。其他上游列在該列的 `alsoContinues`。最新一筆的驗證缺口多到「還欠什麼」第一頁裝不下時，該列另有 `gapCount`（缺口總數）。
 - **成員**：起點相同的 Session。已作廢的照樣穿過，不顯示，另計在 `voidedCount`。顯示中的成員少於兩筆就不是脈絡。`startSessionId` 是完成時間最早的顯示成員，`latestSessionId` 是最新一筆；脈絡屬於最新一筆的專案。
 - **清單**（`threads_page`）：依最新一筆的完成時間由新到舊。`projectId` 依最新一筆的專案篩選；`q` 以不分大小寫的子字串比對起點與最新一筆的標題。每列有 `startSessionId`、`startTitle`、`latestSessionId`、`latestTitle`、`latestAt`、`latestVerificationStatus`（最新一筆在畫面上的驗證狀態，值同下面的 `verification` 篩選：通過但列出未驗證範圍是 `partial`）、`projectId`、`projectName`、`sessionCount`、`voidedCount`、`owedCount`、`atLeast`。
 - **列**（`thread.rows`，依完成時間由舊到新，最多 23 列）：23 筆以內全部展開；超過時展開起點、最新一筆，以及依 `layer`、完成時間新到舊選出的 10 筆。`layer`：0 起點與最新；1 還欠事情（驗證 `failed`、`not_run`、`in_progress`，有待確認的決定，或有開著的未結項）；2 有被推翻的決定；3 有兩筆以上接在後面；4 留下使用中的知識；9 其他（不展開）。沒有提供驗證狀態不算還欠。每個成員的 `verificationStatus` 同樣是畫面上的六種值（含 `partial`）；`partial` 不算還欠。

@@ -235,3 +235,28 @@ describe("gaps of every stored shape, through a real export, edit and import", (
     expect(thread.thread.owedCount).toBe(thread.owed.items.length);
   });
 });
+
+// The page of the thread names each gap only when its first page of owed things holds all of them.
+describe("the latest member's gap count", () => {
+  const many = (count: number) => Array.from({ length: count }, (_, index) => `Gap ${index}`);
+  const latestRow = (status: string, count: number) => {
+    const f = chain([
+      { verification: gapsOf("failed", ...many(30)) },
+      { verification: gapsOf(status, ...many(count)) },
+    ]);
+    const rows = read(f, idOf(0)).thread.rows.filter((row) => row.kind === "session");
+    return rows;
+  };
+
+  it.each([
+    ["passed", 20, undefined],
+    ["passed", 21, 21],
+    // A failure is owed as well and leads the gaps, so one fewer of them fits.
+    ["failed", 19, undefined],
+    ["failed", 20, 20],
+  ])("of a %s record with %i gaps is %s", (status, count, expected) => {
+    const [earlier, latest] = latestRow(status, count);
+    expect(latest!.gapCount).toBe(expected);
+    expect(earlier!.gapCount).toBeUndefined();
+  });
+});

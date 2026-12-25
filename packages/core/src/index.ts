@@ -791,6 +791,8 @@ export interface ThreadMember extends ThreadSessionRef {
   layer: ThreadLayer;
   openItemCount: number;
   pendingDecisionCount: number;
+  /** The latest member's verification gaps, only when the first page of what the thread owes cannot hold them all. */
+  gapCount?: number;
   rejectedDecisionCount: number;
   continuedByCount: number;
   knowledgeCount: number;

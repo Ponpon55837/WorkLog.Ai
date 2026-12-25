@@ -252,6 +252,7 @@ function memberOf(
   explored: Explored,
   facts: ThreadMemberFacts,
   isEnd: boolean,
+  gapCount: number,
 ): ThreadMember {
   const status = facts.verification.get(node.id);
   const openItemCount = facts.openItems.get(node.id)?.length ?? 0;
@@ -273,6 +274,8 @@ function memberOf(
             : 9;
   // A member's upstream was read on the way to it; a meter that ran out leaves the list short, which `atLeast` says.
   const upstream = walk.upstream(node.id);
+  // Gaps are the latest member's alone, and in the owed list they follow its verification.
+  const gapsAreCut = gapCount + (OWED_VERIFICATION.has(status ?? "") ? 1 : 0) > THREAD_OWED_BY_MEMBER.defaultLimit;
   return {
     sessionId: node.id,
     title: node.title,
@@ -283,6 +286,7 @@ function memberOf(
     layer,
     openItemCount,
     pendingDecisionCount,
+    ...(gapsAreCut ? { gapCount } : {}),
     rejectedDecisionCount,
     continuedByCount,
     knowledgeCount,
@@ -390,8 +394,9 @@ function membersOf(
   visible: readonly Node[],
   facts: ThreadMemberFacts,
 ): ThreadMember[] {
+  const last = visible.length - 1;
   return visible.map((node, place) =>
-    memberOf(walk, node, explored, facts, place === 0 || place === visible.length - 1),
+    memberOf(walk, node, explored, facts, place === 0 || place === last, place === last ? facts.latestGaps.length : 0),
   );
 }
 
