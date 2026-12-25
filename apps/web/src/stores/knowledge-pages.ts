@@ -314,7 +314,9 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
         }
         closePage();
         const message = t("knowledge.knowledgePageDeleted", { title: page.title });
-        showToast(withRewriteNote(message, result.fileRewritten), "success");
+        showToast(withRewriteNote(message, result.fileRewritten), "success", undefined, {
+          persist: !result.fileRewritten,
+        });
         return;
       } catch (error) {
         const code = error instanceof ApiError ? error.code : undefined;

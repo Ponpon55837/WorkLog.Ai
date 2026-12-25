@@ -156,6 +156,16 @@ describe("dialog and form stores", () => {
     ]);
   });
 
+  it("keeps a persistent toast through time and later toasts until it is closed", () => {
+    const toasts = useToastsStore();
+    toasts.showToast("still in the file", "success", undefined, { persist: true });
+    for (let index = 0; index < 6; index += 1) toasts.showToast(`later ${index}`);
+    vi.advanceTimersByTime(60_000);
+    expect(toasts.toasts.map((toast) => toast.message)).toEqual(["still in the file"]);
+    toasts.dismissToast(toasts.toasts[0]!.id);
+    expect(toasts.toasts).toEqual([]);
+  });
+
   it("pauses a toast while it is hovered or focused and resumes it once both end", () => {
     const toasts = useToastsStore();
     toasts.showToast("Marked as done", "success", { label: "Undo", run: vi.fn() });

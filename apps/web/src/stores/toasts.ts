@@ -3,10 +3,12 @@ import { ref } from "vue";
 
 export type ToastTone = "default" | "success" | "danger";
 export type ToastAction = { label: string; run: () => void | Promise<void> };
+/** `persist` leaves the toast up until it is closed, for something the user still has to act on. */
+export type ToastOptions = { persist?: boolean };
 /** Why a toast's countdown is held: the pointer is over it, or keyboard focus is inside it. */
 type ToastHold = "hover" | "focus";
 /** @internal test-only */
-export type Toast = { id: number; message: string; tone: ToastTone; action?: ToastAction };
+export type Toast = { id: number; message: string; tone: ToastTone; action?: ToastAction; persist?: boolean };
 
 const TIMEOUT_MS = 4_000;
 const ACTION_TIMEOUT_MS = 8_000;
@@ -38,13 +40,19 @@ export const useToastsStore = defineStore("toasts", () => {
     toasts.value = toasts.value.filter((toast) => toast.id !== id);
   }
 
-  function showToast(message: string, tone: ToastTone = "default", action?: ToastAction): void {
+  function showToast(
+    message: string,
+    tone: ToastTone = "default",
+    action?: ToastAction,
+    { persist = false }: ToastOptions = {},
+  ): void {
     const id = nextId++;
-    const sameKind = toasts.value.filter((toast) => Boolean(toast.action) === Boolean(action));
+    // A kept toast has no countdown and no part in the cap, so later toasts cannot push it out.
+    const sameKind = toasts.value.filter((toast) => !toast.persist && Boolean(toast.action) === Boolean(action));
     const oldest = sameKind[0];
-    if (oldest && sameKind.length >= MAX_TOASTS_PER_KIND) dismissToast(oldest.id);
-    toasts.value = [...toasts.value, { id, message, tone, action }];
-    startCountdown(id, action ? ACTION_TIMEOUT_MS : TIMEOUT_MS, new Set());
+    if (!persist && oldest && sameKind.length >= MAX_TOASTS_PER_KIND) dismissToast(oldest.id);
+    toasts.value = [...toasts.value, { id, message, tone, action, persist }];
+    if (!persist) startCountdown(id, action ? ACTION_TIMEOUT_MS : TIMEOUT_MS, new Set());
   }
 
   function holdToast(id: number, hold: ToastHold): void {
