@@ -99,6 +99,8 @@ export interface SetupMessages {
   readonly agentsDuplicateOldHook: string;
   readonly agentsProjectHooksNote: string;
   readonly agentsPluginHooksDuplicate: string;
+  readonly agentsClaudeFolder: string;
+  readonly agentsClaudeFolderFromEnvironment: string;
   readonly agentsOtherDatabase: string;
   readonly agentsOtherDatabaseDefault: string;
   readonly agentsUseOtherDatabase: string;
@@ -318,6 +320,9 @@ const zhTW: SetupMessages = {
     "有一個指向原始碼目錄的舊 hook 和 App 的 hook 在同一個事件，所以會提醒兩次。按「改由桌面 App 管理…」會預覽並移除這個舊的，App 的 hook 與你其他的 hook 都保留，也可以還原。",
   agentsProjectHooksNote:
     "原始碼目錄自己的 .codex/hooks.json 也設定了收尾提醒，那是專案自己的開發設定，App 不會改動它；在該專案裡工作時，提醒可能出現兩次。",
+  agentsClaudeFolder:
+    "Claude Code 的設定資料夾：{path}。桌面 App 從桌面開啟時，通常讀不到你另外設定的環境變數 CLAUDE_CONFIG_DIR；如果你有設，請看使用說明「註冊到 Codex 與 Claude」。",
+  agentsClaudeFolderFromEnvironment: "Claude Code 的設定資料夾（依 CLAUDE_CONFIG_DIR）：{path}。",
   agentsPluginHooksDuplicate:
     "這個 Agent 的 Work Intelligence plugin 自己帶有收尾提醒 hook，和 App 安裝的 hook 可能各提醒一次。App 不會改動你的 plugin；要避免重複，可以在 Agent 裡停用 plugin 的 hook。",
   agentsOtherDatabase:
@@ -590,6 +595,9 @@ const en: SetupMessages = {
     "An old hook that runs the source checkout sits beside the App's hook for the same event, so the reminder fires twice. “Let the desktop App manage it…” previews and removes the old one; the App's hook and your other hooks stay, and you can undo it.",
   agentsProjectHooksNote:
     "The source checkout's own .codex/hooks.json also sets up the finalize reminder. That is the project's own development setup and the App leaves it alone; while working in that project the reminder may appear twice.",
+  agentsClaudeFolder:
+    "Claude Code settings folder: {path}. Opened from the desktop, the App usually cannot see a CLAUDE_CONFIG_DIR you set yourself; if you set one, see “Register with Codex and Claude” in the documentation.",
+  agentsClaudeFolderFromEnvironment: "Claude Code settings folder (from CLAUDE_CONFIG_DIR): {path}.",
   agentsPluginHooksDuplicate:
     "This Agent's Work Intelligence plugin brings its own finalize-reminder hooks, so the reminder may fire once from the plugin and once from the App's hook. The App does not change your plugin; to avoid the duplicate, turn off the plugin's hooks in the Agent.",
   agentsOtherDatabase:

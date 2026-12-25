@@ -32,7 +32,15 @@ import {
   type RemovalConflict,
 } from "./json-config.js";
 import { lossyRewriteOf } from "./lossless.js";
-import { entryIndex, manifestPath, parseManifest, removeEntry, setEntry } from "./manifest.js";
+import {
+  defaultClaudeMcpPath,
+  entryIndex,
+  manifestPath,
+  parseManifest,
+  recordBytes,
+  removeEntry,
+  setEntry,
+} from "./manifest.js";
 import { normalizePlanOptions, targetPath } from "./paths.js";
 import { readClaudePluginEnabled, readCodexPluginEnabled } from "./plugins.js";
 import { SETUP_TEXT } from "./setup-text.js";
@@ -48,7 +56,6 @@ import type {
   CodexHooksFeature,
   JsonMutationSpec,
   ManagedEntry,
-  SetupManifest,
 } from "./types.js";
 
 /**
@@ -237,6 +244,7 @@ function readRecord(bytes: Buffer | null, homeDirectory: string): ReturnType<typ
     manifest: {
       codexHomeDirectory: join(homeDirectory, ".codex"),
       claudeConfigDirectory: join(homeDirectory, ".claude"),
+      claudeMcpPath: defaultClaudeMcpPath(homeDirectory),
       ...parsed.manifest,
     },
   };
@@ -493,17 +501,20 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
   if (manifestFile.conflict) addConflict(plan, manifestFile.conflict(language));
   const parsedManifest = readRecord(manifestFile.bytes, homeDirectory);
   if (parsedManifest.conflict) addConflict(plan, parsedManifest.conflict(language));
-  if (
+  const directoriesChanged =
     parsedManifest.manifest.components.length > 0 &&
     ((parsedManifest.manifest.codexHomeDirectory &&
       parsedManifest.manifest.codexHomeDirectory !== options.codexHomeDirectory) ||
       (parsedManifest.manifest.claudeConfigDirectory &&
-        parsedManifest.manifest.claudeConfigDirectory !== options.claudeConfigDirectory))
-  ) {
+        parsedManifest.manifest.claudeConfigDirectory !== options.claudeConfigDirectory));
+  if (directoriesChanged) {
     addConflict(plan, SETUP_TEXT.directoriesChanged[language]());
   }
   const components = parsedManifest.manifest.components;
   const platform = options.platform ?? process.platform;
+  // The recorded MCP entry is somewhere Claude Code no longer reads: writing a second one would leave it behind.
+  const recordedMcpPath = parsedManifest.manifest.claudeMcpPath;
+  const mcpMoved = components.some((entry) => entry.id === "claudeMcp") && recordedMcpPath !== options.claudeMcpPath;
   let adoptContext: AdoptContext | undefined;
   if (launcherTarget && options.adopt) {
     const labels = new Map<AgentSetupComponentId, string>(
@@ -581,6 +592,16 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     planUnit(plan, homeDirectory, components, "claude-code", (draft, components, byHand) => {
       const adopt = adoptContext && { ...adoptContext, plan: draft, components };
       const claudeJsonPath = targetPath("claudeMcp", options);
+      if (mcpMoved && !directoriesChanged) {
+        addConflict(
+          draft,
+          SETUP_TEXT.claudeMcpMoved[language]({
+            from: displayPath(recordedMcpPath!, homeDirectory),
+            to: displayPath(claudeJsonPath, homeDirectory),
+          }),
+        );
+        return;
+      }
       const claudeSettingsPath = targetPath("claudeStopHook", options);
       planJsonFile(
         draft,
@@ -603,13 +624,17 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     });
   }
 
-  const nextManifest: SetupManifest = {
-    version: 2,
-    codexHomeDirectory: options.codexHomeDirectory,
-    claudeConfigDirectory: options.claudeConfigDirectory,
-    components,
-  };
-  const manifestAfter = components.length ? Buffer.from(JSON.stringify(nextManifest, null, 2) + "\n", "utf8") : null;
+  const manifestAfter = components.length
+    ? recordBytes(
+        {
+          codexHomeDirectory: options.codexHomeDirectory,
+          claudeConfigDirectory: options.claudeConfigDirectory,
+          claudeMcpPath: mcpMoved ? recordedMcpPath : options.claudeMcpPath,
+          components,
+        },
+        homeDirectory,
+      )
+    : null;
   stageMutation(
     plan,
     options,
@@ -760,6 +785,7 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     ...options,
     codexHomeDirectory: parsed.manifest.codexHomeDirectory ?? options.codexHomeDirectory,
     claudeConfigDirectory: parsed.manifest.claudeConfigDirectory ?? options.claudeConfigDirectory,
+    claudeMcpPath: parsed.manifest.claudeMcpPath ?? options.claudeMcpPath,
   });
   if (!file.bytes) {
     plan.actions.push(SETUP_TEXT.uninstallNoRecord[language]());
@@ -774,18 +800,14 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     );
   }
   const remainingManifest = remaining.length
-    ? Buffer.from(
-        JSON.stringify(
-          {
-            version: 2,
-            codexHomeDirectory: options.codexHomeDirectory,
-            claudeConfigDirectory: options.claudeConfigDirectory,
-            components: remaining,
-          },
-          null,
-          2,
-        ) + "\n",
-        "utf8",
+    ? recordBytes(
+        {
+          codexHomeDirectory: options.codexHomeDirectory,
+          claudeConfigDirectory: options.claudeConfigDirectory,
+          claudeMcpPath: options.claudeMcpPath,
+          components: remaining,
+        },
+        homeDirectory,
       )
     : null;
   stageMutation(plan, options, path, SETUP_TEXT.manifestLabel[language](), file.bytes, remainingManifest, file.mode);

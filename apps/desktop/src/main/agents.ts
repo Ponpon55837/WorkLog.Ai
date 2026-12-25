@@ -6,6 +6,7 @@ import {
   filesLeftByTransaction,
   agentSetupJournalPath,
   applyAgentSetupTransaction,
+  claudeLocation,
   createAgentSetupPlan,
   describeAgentSetupMutations,
   findCheckoutRegistrations,
@@ -18,6 +19,7 @@ import {
   readCodexPluginEnabled,
   readAgentSetupJournal,
   recoverAgentSetupJournal,
+  targetPath,
   undoAgentSetupOperation,
   type AgentSetupPlan,
   type AgentSetupPlanOptions,
@@ -99,6 +101,9 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
   const { state, log } = options;
   const platform = process.platform;
   const home = homedir();
+  /** Every read and write of this page takes Claude Code's folder from here. */
+  const claude = claudeLocation(process.env);
+  const claudeFolder = claude.claudeConfigDirectory ?? join(home, ".claude");
   const shimPath = launcherShimPath(options.paths.runtimeRoot, platform);
   const journalPath = agentSetupJournalPath(home);
   /** The preview waiting for the user, in the language its words were made in. */
@@ -120,7 +125,13 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     try {
       const appDatabase = state.databasePath();
       return findCheckoutRegistrations(
-        { homeDirectory: home, repositoryRoot: home, platform, language: displayLanguageOf(state.locale) },
+        {
+          homeDirectory: home,
+          ...claude,
+          repositoryRoot: home,
+          platform,
+          language: displayLanguageOf(state.locale),
+        },
         appDatabase ? { appDatabase } : {},
       );
     } catch {
@@ -143,6 +154,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     ];
     return {
       homeDirectory: home,
+      ...claude,
       repositoryRoot: roots[0] ?? home,
       language: displayLanguageOf(state.locale),
       target: { kind: "launcher", shimPath, skillSourcePath: options.skillSourcePath },
@@ -188,26 +200,25 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     return other.find((entry) => entry.kind === "mcp") ?? other[0];
   }
 
+  function agentFolder(id: SetupAgentId): string {
+    return id === "codex" ? process.env.CODEX_HOME?.trim() || join(home, ".codex") : claudeFolder;
+  }
+
   function isDetected(id: SetupAgentId): boolean {
-    const folder =
-      id === "codex"
-        ? process.env.CODEX_HOME?.trim() || join(home, ".codex")
-        : process.env.CLAUDE_CONFIG_DIR?.trim() || join(home, ".claude");
-    return existsSync(folder) || (id === "claude-code" && existsSync(join(home, ".claude.json")));
+    return (
+      existsSync(agentFolder(id)) ||
+      (id === "claude-code" && existsSync(targetPath("claudeMcp", { homeDirectory: home, ...claude })))
+    );
   }
 
   function pluginBringsHooks(id: SetupAgentId): boolean {
-    const folder =
-      id === "codex"
-        ? process.env.CODEX_HOME?.trim() || join(home, ".codex")
-        : process.env.CLAUDE_CONFIG_DIR?.trim() || join(home, ".claude");
-    return id === "codex" ? readCodexPluginEnabled(folder) : readClaudePluginEnabled(folder);
+    return id === "codex" ? readCodexPluginEnabled(agentFolder(id)) : readClaudePluginEnabled(agentFolder(id));
   }
 
   function cards(): AgentCardView[] {
     const inspection = (() => {
       try {
-        return inspectAgentRegistrations({ homeDirectory: home, repositoryRoot: home, platform });
+        return inspectAgentRegistrations({ homeDirectory: home, ...claude, repositoryRoot: home, platform });
       } catch {
         return { registrations: [], duplicates: [], unreadable: [] };
       }
@@ -216,7 +227,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     const keptAgents = agentsWithKeptUnits(checkout);
     const hookStates = (() => {
       try {
-        return inspectAgentHooks({ homeDirectory: home, repositoryRoot: home, platform, shimPath });
+        return inspectAgentHooks({ homeDirectory: home, ...claude, repositoryRoot: home, platform, shimPath });
       } catch {
         return undefined;
       }
@@ -266,6 +277,14 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
           : {}),
         ...(firstRoot ? { checkoutDisplay: show(firstRoot) } : {}),
         detected: isDetected(id),
+        ...(id === "claude-code"
+          ? {
+              claudeFolder: {
+                display: show(claudeFolder),
+                fromEnvironment: claude.claudeConfigDirectory !== undefined,
+              },
+            }
+          : {}),
         checkoutMissing: handWritten.some((entry) => entry.repositoryRoot !== undefined && !entry.rootExists),
         adoptable:
           state.databasePath() !== null && handWritten.length > 0 && notRecognised === undefined && other === undefined,
@@ -349,7 +368,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     snapshot,
     recover: () => {
       try {
-        const recovery = recoverAgentSetupJournal(journalPath, { homeDirectory: home });
+        const recovery = recoverAgentSetupJournal(journalPath, { homeDirectory: home, ...claude });
         if (recovery.status !== "none" && recovery.status !== "already-final") {
           log(`[shell] agent setup journal recovery: ${recovery.status}`);
         }
@@ -376,7 +395,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
       exclusive(() => {
         // Removal needs no launcher: it only takes out what the setup manifest says setup wrote.
         const language = displayLanguageOf(state.locale);
-        const current = () => ({ homeDirectory: home, repositoryRoot: home, platform, language });
+        const current = () => ({ homeDirectory: home, ...claude, repositoryRoot: home, platform, language });
         const plan = createAgentSetupPlan(current(), "uninstall");
         const view = previewOf(plan, "uninstall", false);
         pending = { language, plan, options: current, view };
@@ -437,7 +456,7 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     undo: () =>
       exclusive(() => {
         pending = null;
-        const undone = undoAgentSetupOperation(journalPath, { homeDirectory: home });
+        const undone = undoAgentSetupOperation(journalPath, { homeDirectory: home, ...claude });
         log(`[shell] agent setup undo ${undone.status}${undone.code ? ` ${undone.code}` : ""}`);
         if (undone.status === "undone") result = { kind: "undone" };
         else if (undone.status === "nothing-to-undo") result = { kind: "nothing-to-undo" };

@@ -1,10 +1,10 @@
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { manifestPath } from "./manifest.js";
 import type { AgentSetupComponentId, AgentSetupPlanOptions } from "./types.js";
 
 export type AgentSetupLocation = Pick<
   AgentSetupPlanOptions,
-  "homeDirectory" | "codexHomeDirectory" | "claudeConfigDirectory"
+  "homeDirectory" | "codexHomeDirectory" | "claudeConfigDirectory" | "claudeMcpPath"
 >;
 
 const COMPONENT_IDS: readonly AgentSetupComponentId[] = [
@@ -24,6 +24,20 @@ const COMPONENT_IDS: readonly AgentSetupComponentId[] = [
   "codexSessionStartHook",
 ];
 
+/**
+ * CLAUDE_CONFIG_DIR as setup, doctor and the App all read it. Empty means unset to Claude Code; a relative value names a
+ * different folder for every folder Claude runs in, so there is no one place to write and the defaults stay.
+ */
+export function claudeLocation(environment: NodeJS.ProcessEnv): { claudeConfigDirectory?: string } {
+  const directory = environment.CLAUDE_CONFIG_DIR?.trim();
+  return directory && isAbsolute(directory) ? { claudeConfigDirectory: directory } : {};
+}
+
+/** Claude Code reads `<dir>/.claude.json` with the variable set, even to `~/.claude`, and `~/.claude.json` without. */
+function claudeMcpPath(options: AgentSetupLocation): string {
+  return options.claudeMcpPath ?? join(options.claudeConfigDirectory ?? options.homeDirectory, ".claude.json");
+}
+
 export function targetPath(id: AgentSetupComponentId, options: AgentSetupLocation): string {
   const codexHome = options.codexHomeDirectory ?? join(options.homeDirectory, ".codex");
   const claudeConfigDirectory = options.claudeConfigDirectory ?? join(options.homeDirectory, ".claude");
@@ -37,7 +51,7 @@ export function targetPath(id: AgentSetupComponentId, options: AgentSetupLocatio
     case "codexMcp":
       return join(codexHome, "config.toml");
     case "claudeMcp":
-      return join(options.homeDirectory, ".claude.json");
+      return claudeMcpPath(options);
     case "claudeStopHook":
     case "claudePreCompactHook":
     case "claudePreToolUseHook":
@@ -60,6 +74,8 @@ export function normalizePlanOptions<T extends Omit<AgentSetupPlanOptions, "lang
     repositoryRoot: resolve(options.repositoryRoot),
     codexHomeDirectory: resolve(options.codexHomeDirectory ?? join(homeDirectory, ".codex")),
     claudeConfigDirectory: resolve(options.claudeConfigDirectory ?? join(homeDirectory, ".claude")),
+    // Taken before the default folder is filled in above: only a folder that was given moves the file.
+    claudeMcpPath: resolve(claudeMcpPath({ ...options, homeDirectory })),
   };
 }
 
@@ -69,6 +85,7 @@ export function knownTargetPaths(location: AgentSetupLocation): Set<string> {
     homeDirectory,
     codexHomeDirectory: resolve(location.codexHomeDirectory ?? join(homeDirectory, ".codex")),
     claudeConfigDirectory: resolve(location.claudeConfigDirectory ?? join(homeDirectory, ".claude")),
+    claudeMcpPath: resolve(claudeMcpPath({ ...location, homeDirectory })),
   };
   return new Set([manifestPath(homeDirectory), ...COMPONENT_IDS.map((id) => targetPath(id, normalized))]);
 }
