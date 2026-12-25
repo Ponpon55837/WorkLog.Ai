@@ -107,6 +107,9 @@ interface Params {
   hookModifiedNoDuplicate: { label: string };
   upgradedMatcher: { label: string };
   similarCustom: { label: string };
+  similarElsewhere: { label: string; path: string; location: string };
+  bothPlaces: { label: string; path: string; location: string };
+  matcherKept: { label: string; path: string; matcher: string };
   added: { label: string };
   removeChanged: { label: string };
   removeArrayChanged: { label: string };
@@ -630,6 +633,24 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
     "zh-TW": ({ label }) => `${label} 有已自訂的相似設定，保留且拒絕新增重複項目。`,
     "en-US": ({ label }) =>
       `${label} has a similar customized setting, so it is kept as is and no duplicate entry is added.`,
+  },
+  similarElsewhere: {
+    "zh-TW": ({ label, path, location }) =>
+      `${label}：${path} 裡已經有一個指向另一個位置（${location}）的提醒，保留且拒絕新增重複項目。那個位置不再使用時，刪掉該 hook 後再執行一次。`,
+    "en-US": ({ label, path, location }) =>
+      `${label}: ${path} already has a reminder that points at another place (${location}), so it is kept and no duplicate entry is added. If that place is no longer used, delete that hook and run this again.`,
+  },
+  bothPlaces: {
+    "zh-TW": ({ label, path, location }) =>
+      `${label}：${path} 裡同時有指向這次位置和另一個位置（${location}）的提醒，兩個都保留不動。另一個位置不再使用時，刪掉指向它的 hook 後再執行一次。`,
+    "en-US": ({ label, path, location }) =>
+      `${label}: ${path} has reminders for both this place and another one (${location}), and both are left as they are. If the other place is no longer used, delete the hook that points at it and run this again.`,
+  },
+  matcherKept: {
+    "zh-TW": ({ label, path, matcher }) =>
+      `${label}：matcher 被改過，這個 hook 不會在該觸發的時候執行；matcher 保留不動。要讓它觸發，把 ${path} 裡這個 hook 的 matcher 改成 ${matcher}。`,
+    "en-US": ({ label, path, matcher }) =>
+      `${label}: the matcher was changed, so this hook does not run when it should; the matcher is left as it is. To make it run, set the matcher of this hook in ${path} to ${matcher}.`,
   },
   added: { "zh-TW": ({ label }) => `加入 ${label}。`, "en-US": ({ label }) => `Add ${label}.` },
   removeChanged: {

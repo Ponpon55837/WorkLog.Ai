@@ -198,7 +198,7 @@ function planAdoptedEntry(
   entries: ManagedEntry[],
   previous: ManagedEntry,
   spec: JsonMutationSpec,
-): "settled" | "changed" | "ambiguous" | undefined {
+): { kind: "settled" | "changed" | "copies" } | { kind: "bothPlaces"; location: string } | undefined {
   const desired = pointerHolder(spec.expected);
   const recorded = pointerHolder(previous.expected);
   if (!desired || !recorded) return undefined;
@@ -217,14 +217,51 @@ function planAdoptedEntry(
     // Anything but a bare call is not recorded: the next move would overwrite what the user wrote around it.
     if (!only || here.length > 1 || (spec.callsTarget && !spec.callsTarget(only))) return undefined;
     record(only);
-    return "settled";
+    return { kind: "settled" };
   }
   const [only] = away;
-  if (!only) return "settled";
-  if (away.length > 1 || here.length > 0) return "ambiguous";
+  if (!only) return { kind: "settled" };
+  const location = here.length > 0 ? spec.place?.(only)?.location : undefined;
+  if (location !== undefined) return { kind: "bothPlaces", location };
+  if (away.length > 1) return { kind: "copies" };
   setPointer(only, desired, spec.kind);
   record(desired);
-  return "changed";
+  return { kind: "changed" };
+}
+
+/**
+ * A group of a taken-over entry keeps the user's matcher. The one product form that has been replaced is upgraded, and
+ * a matcher that no longer fires is said, as the status check reports that event missing.
+ */
+function followMatcher(
+  array: unknown[],
+  entries: ManagedEntry[],
+  spec: JsonMutationSpec,
+  actions: string[],
+  notes: string[],
+  language: DisplayLanguage,
+  file: string,
+): boolean {
+  const label = spec.label(language);
+  const index = array.findIndex((item) => spec.upgrade?.(item) !== undefined);
+  if (index >= 0) {
+    array[index] = spec.upgrade?.(array[index]);
+    const entry = entries[entryIndex(entries, spec.id)];
+    if (entry?.kind === "json-array-item" && JSON_OBJECT(entry.expected)) {
+      const { matcher } = spec.expected as Record<string, unknown>;
+      setEntry(entries, { ...entry, expected: { ...entry.expected, matcher } });
+    }
+    actions.push(SETUP_TEXT.upgradedMatcher[language]({ label }));
+    return true;
+  }
+  const groups = array.filter((item) => spec.place?.(item)?.here).filter(JSON_OBJECT);
+  const { fires } = spec;
+  if (!fires || !groups.length || groups.some((group) => fires(group.matcher))) return false;
+  const { matcher } = spec.expected as { matcher: string };
+  const note = SETUP_TEXT.matcherKept[language]({ label, path: file, matcher });
+  actions.push(note);
+  notes.push(note);
+  return false;
 }
 
 /**
@@ -268,6 +305,7 @@ export function addJsonSpec(
   spec: JsonMutationSpec,
   conflicts: string[],
   actions: string[],
+  notes: string[],
   language: DisplayLanguage,
   /** The settings file as messages name it. */
   file: string,
@@ -292,7 +330,7 @@ export function addJsonSpec(
       const step = planAdoptedEntry([current], entries, previous, spec);
       if (step) {
         const dropped = followAppDatabase(current, entries, spec, conflicts, actions, language, file);
-        return step === "changed" || dropped;
+        return step.kind === "changed" || dropped;
       }
     }
     if (equalValue(current, spec.expected)) {
@@ -336,11 +374,18 @@ export function addJsonSpec(
   }
   if (previous?.adopted) {
     const step = planAdoptedEntry(hooksIn(array), entries, previous, spec);
-    if (step === "ambiguous") {
+    if (step?.kind === "bothPlaces") {
+      conflicts.push(SETUP_TEXT.bothPlaces[language]({ label, path: file, location: step.location }));
+      return false;
+    }
+    if (step?.kind === "copies") {
       conflicts.push(SETUP_TEXT.hookModifiedNoDuplicate[language]({ label }));
       return false;
     }
-    if (step) return step === "changed";
+    if (step) {
+      const upgraded = followMatcher(array, entries, spec, actions, notes, language, file);
+      return step.kind === "changed" || upgraded;
+    }
   }
   const exact = array.findIndex((item) => equalValue(item, spec.expected));
   if (exact >= 0) {
@@ -375,8 +420,13 @@ export function addJsonSpec(
     actions.push(SETUP_TEXT.upgradedMatcher[language]({ label }));
     return true;
   }
-  if (arrayKey && array.some((item) => reminderOf(spec, item))) {
-    const custom = SETUP_TEXT.similarCustom[language]({ label });
+  const reminders = arrayKey ? array.flatMap((item) => reminderOf(spec, item) ?? []) : [];
+  const [reminder] = reminders;
+  if (reminder) {
+    const elsewhere = !previous && !reminders.some((found) => found.here);
+    const custom = elsewhere
+      ? SETUP_TEXT.similarElsewhere[language]({ label, path: file, location: reminder.location })
+      : SETUP_TEXT.similarCustom[language]({ label });
     conflicts.push(custom);
     if (!previous) byHand.push(custom);
     return false;

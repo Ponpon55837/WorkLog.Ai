@@ -112,6 +112,8 @@ export interface AgentSetupPlan {
   mode: "install" | "uninstall";
   language: DisplayLanguage;
   actions: string[];
+  /** The actions the user still has to act on although nothing is wrong enough to stop the write. */
+  notes: string[];
   /** Conflicts of the whole batch: with any of them nothing is written. A unit's own conflicts are in `units`. */
   conflicts: string[];
   units: AgentSetupUnit[];
@@ -175,6 +177,8 @@ export interface JsonMutationSpec {
   place?: (value: unknown) => ReminderPlace | undefined;
   /** Hooks only: groups with another matcher are not reminders of this event. */
   similarMatcher?: (matcher: unknown) => boolean;
+  /** Hooks only: whether a group with this matcher fires when the reminder is needed. */
+  fires?: (matcher: unknown) => boolean;
   /** Hooks only: a single call of this run's target with nothing around it, in any quoting. */
   callsTarget?: (hook: Record<string, unknown>) => boolean;
   /** The server's database selectors: `own` names one that is the App's database, `others` every other one. */

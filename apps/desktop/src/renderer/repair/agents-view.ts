@@ -139,7 +139,16 @@ function previewBlock(
   if (removing) content.push(hint(removal.agentsRemoveHint));
   if (preview.files.length === 0 && preview.conflicts.length === 0) {
     const upToDate = removing ? removal.agentsRemoveNothing : text.agentsNoChanges;
-    content.push(hint(preview.kept.length > 0 ? text.agentsNothingToWrite : upToDate));
+    content.push(hint(preview.kept.length > 0 || preview.notes ? text.agentsNothingToWrite : upToDate));
+  }
+  if (preview.notes) {
+    content.push(
+      element(
+        "ul",
+        { className: "list" },
+        preview.notes.map((line) => element("li", { text: line })),
+      ),
+    );
   }
   if (controls.adoptInstead && !preview.adopt && !removing && preview.conflicts.length + preview.kept.length > 0) {
     content.push(hint(text.agentsAdoptInstead));

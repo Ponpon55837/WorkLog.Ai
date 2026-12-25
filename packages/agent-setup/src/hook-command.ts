@@ -340,6 +340,12 @@ function uniformInstallation(
   };
 }
 
+/** Whether a group with this matcher runs on what the event's reminder has to see; the status check judges the same. */
+export function hookMatcherFires(agent: HookAgent, event: string, matcher: unknown): boolean {
+  const requirements = agent === "claude-code" ? CLAUDE_REQUIREMENTS : CODEX_REQUIREMENTS;
+  return requirements.find((requirement) => requirement.event === event)?.judge(matcher) === "current";
+}
+
 export function unknownHookInstallation(agent: HookAgent): HookInstallation {
   return uniformInstallation(agent, agent === "claude-code" ? CLAUDE_REQUIREMENTS : CODEX_REQUIREMENTS, "unknown");
 }

@@ -256,6 +256,7 @@ function planUnit(
   const draft: AgentSetupPlan = {
     ...plan,
     actions: [],
+    notes: [],
     conflicts: [],
     mutations: [],
     ...(plan.adopted ? { adopted: [] } : {}),
@@ -286,6 +287,7 @@ function planUnit(
   });
   if (conflicts.length) return;
   plan.actions.push(...draft.actions);
+  plan.notes.push(...draft.notes);
   plan.mutations.push(...draft.mutations);
   plan.adopted?.push(...(draft.adopted ?? []));
   components.splice(0, components.length, ...draftComponents);
@@ -327,7 +329,8 @@ function planJsonFile(
   let changed = adopt?.(root) ?? false;
   for (const spec of specs) {
     const file = displayPath(path, options.homeDirectory);
-    changed = addJsonSpec(root, components, spec, plan.conflicts, plan.actions, language, file, byHand) || changed;
+    changed =
+      addJsonSpec(root, components, spec, plan.conflicts, plan.actions, plan.notes, language, file, byHand) || changed;
   }
   if (!changed) return;
   stageRewrite(
@@ -444,6 +447,7 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     mode: "install",
     language,
     actions: [],
+    notes: [],
     conflicts: [],
     units: [],
     mutations: [],
@@ -732,6 +736,7 @@ export function uninstallPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
     mode: "uninstall",
     language,
     actions: [],
+    notes: [],
     conflicts: [],
     units: [],
     mutations: [],

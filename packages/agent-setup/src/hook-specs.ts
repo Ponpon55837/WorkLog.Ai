@@ -28,7 +28,7 @@ import {
   LEGACY_CODEX_POST_TOOL_USE_MATCHER,
   MCP_LAUNCHER_RELATIVE_PATH,
 } from "./constants.js";
-import type { HookAgent } from "./hook-command.js";
+import { hookMatcherFires, type HookAgent } from "./hook-command.js";
 import { SETUP_TEXT } from "./setup-text.js";
 import type { AgentSetupPlanOptions, JsonMutationSpec, ReminderPlace } from "./types.js";
 
@@ -225,10 +225,15 @@ export function preToolUseSpec(
   };
 }
 
+function withMatcherRule(spec: JsonMutationSpec, agent: HookAgent): JsonMutationSpec {
+  const event = spec.path[spec.path.length - 1]!;
+  return { ...spec, fires: (matcher) => hookMatcherFires(agent, event, matcher) };
+}
+
 export function getClaudeHookSpecs(options: AgentSetupLocation, platform: NodeJS.Platform): JsonMutationSpec[] {
   const invocation = hookInvocation(options, platform, "finalize-reminder.js", CLAUDE_HOOK_ACTION, "claude-code");
   const simpleHook = { hooks: [invocation.hook] };
-  return [
+  const specs: JsonMutationSpec[] = [
     {
       id: "claudeStopHook",
       kind: "array-item",
@@ -257,6 +262,7 @@ export function getClaudeHookSpecs(options: AgentSetupLocation, platform: NodeJS
       invocation,
     ),
   ];
+  return specs.map((spec) => withMatcherRule(spec, "claude-code"));
 }
 
 export function getCodexHookSpecs(options: AgentSetupLocation, platform: NodeJS.Platform): JsonMutationSpec[] {
@@ -264,7 +270,7 @@ export function getCodexHookSpecs(options: AgentSetupLocation, platform: NodeJS.
   const simpleHook = { hooks: [invocation.hook] };
   const matcher = CODEX_POST_TOOL_USE_MATCHER;
   const compatibleMatchers = new Set([matcher, LEGACY_CODEX_POST_TOOL_USE_MATCHER]);
-  return [
+  const specs: JsonMutationSpec[] = [
     {
       id: "codexPostToolUseHook",
       kind: "array-item",
@@ -307,4 +313,5 @@ export function getCodexHookSpecs(options: AgentSetupLocation, platform: NodeJS.
       invocation,
     ),
   ];
+  return specs.map((spec) => withMatcherRule(spec, "codex"));
 }

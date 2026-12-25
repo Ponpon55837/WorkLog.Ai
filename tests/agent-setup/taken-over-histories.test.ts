@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   applyAgentSetupPlan,
   createAgentSetupPlan,
+  inspectAgentHooks,
   type AgentSetupPlan,
   type AgentSetupPlanOptions,
 } from "@work-intelligence/agent-setup";
@@ -315,6 +316,21 @@ const reminders = (world: World, agent: Agent, event: string): number =>
     (hook) => reminderOf(hook, agent) !== undefined,
   ).length;
 
+/** The states the status check gives the events, for the Agents setup did not leave alone. */
+function statuses(home: Home, run: Run, kept: readonly string[]): string[] {
+  const shimPath = run.place.kind === "app" ? launcherPath(run.place.at, run.system) : undefined;
+  const found = inspectAgentHooks({
+    homeDirectory: home.home,
+    repositoryRoot: run.repository,
+    platform: run.system,
+    ...(shimPath ? { shimPath } : {}),
+  });
+  return (["claude-code", "codex"] as const)
+    .filter((id) => !kept.includes(id))
+    .flatMap((id) => found[id].events)
+    .map((event) => event.state);
+}
+
 afterEach(removeHomes);
 
 describe("random histories of taking over, moving, editing and removing", () => {
@@ -324,7 +340,7 @@ describe("random histories of taking over, moving, editing and removing", () => 
   it.each(systems)(
     "leaves what the oracle says on %s",
     (system) => {
-      const seen = { applies: 0, moved: 0, kept: 0, adoptedMoves: 0, removals: 0 };
+      const seen = { applies: 0, moved: 0, kept: 0, adoptedMoves: 0, removals: 0, noted: 0 };
       for (let index = 0; index < HISTORIES; index += 1) {
         const random = randomFrom(SEED * 100_003 + index + (system === "win32" ? 5_000_000 : 0));
         const home = makeHome();
@@ -390,6 +406,10 @@ describe("random histories of taking over, moving, editing and removing", () => 
             again.mutations.map((mutation) => mutation.path),
             `${where} again`,
           ).toEqual([]);
+          // Every event the status check calls missing is one the plan still says, so "up to date" never hides one.
+          const missing = statuses(home, run, kept).filter((state) => state === "missing");
+          expect(again.notes.length, `${where} status`).toBeGreaterThanOrEqual(missing.length);
+          seen.noted += again.notes.length;
 
           seen.applies += 1;
           if (want.kept.length) seen.kept += 1;
@@ -401,7 +421,9 @@ describe("random histories of taking over, moving, editing and removing", () => 
       }
       // The histories must keep reaching every kind of outcome.
       expect(seen.applies).toBeGreaterThan(HISTORIES);
-      expect(Math.min(seen.moved, seen.kept, seen.adoptedMoves, seen.removals)).toBeGreaterThan(HISTORIES / 10);
+      expect(Math.min(seen.moved, seen.kept, seen.adoptedMoves, seen.removals, seen.noted)).toBeGreaterThan(
+        HISTORIES / 10,
+      );
     },
     300_000,
   );

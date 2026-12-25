@@ -58,6 +58,20 @@ Codex 的 MCP 註冊寫在 `~/.codex/config.toml` 的 `[mcp_servers.work-intelli
 - 接手時會移除指向原始碼資料夾的工作目錄，以及指向其他資料庫的設定，讓 MCP 與 hook 跟隨 App 的資料庫。其他的環境變數、其他 MCP 伺服器與你自己的 hook 都會保留。
 - 「復原上次變更」後，檔案會與接手前逐位元組相同。
 
+### 接手之後
+
+接手過的項目，App 之後只更新指向 App 的欄位：MCP 的 `command`、`args`，hook 的 `command`、`shell`。`env`、逾時、matcher 和其他欄位是你的，換位置後也保留。Codex 的 `config.toml` 照[上一節](#app-在-codex-設定檔裡管理的內容)的規則。
+
+- 你自己把指令改成指向新位置時，只要它是單純呼叫 App 的啟動器（換引號、不加引號都可以），App 會認得並記下。指令前後加了東西（例如 `|| true`、`2>/dev/null`）時，App 不改它，預覽會列出衝突：下一次換位置會蓋掉你加的部分。
+- 同一個事件裡同時有指向舊位置和新位置的提醒時，兩個都保留不動，預覽列出衝突。另一個位置不再使用時，刪掉指向它的 hook 後再按一次「預覽變更」。
+- matcher 被改成讓那個 hook 不會在該觸發時執行的值時，App 照樣更新位置、保留 matcher，預覽會說明；沒有別的提醒補上時，狀態檢查把這個事件當成缺少。要讓它觸發，把 matcher 改回訊息裡寫的值。舊版 App 寫入的 Codex `PostToolUse` matcher 會換成目前的寫法。
+- 接手過的 Claude Code MCP 裡，`env.WORK_INTELLIGENCE_DB` 指向 App 的資料庫時，App 只刪掉這一行；指向別的資料庫（或設定了 `WORK_INTELLIGENCE_HOME`、`WORK_INTELLIGENCE_CONFIG_DIR`）時是衝突，和 Codex 同一條規則。
+- 「移除 Agent 設定」的規則不變：你改過整個項目時（例如改了逾時或加了 `env`），保留該項目並告知。
+
+### 別處已經有提醒時
+
+不論寫法如何（前後加指令、換引號、`& "…"`），指向別的位置的保存提醒都算數，App 不會在旁邊再加一個。沒有安裝紀錄時，預覽會寫出是哪個設定檔、那個 hook 指向哪個位置；那個位置不再使用時，刪掉該 hook 再按一次「預覽變更」。別處的提醒不會擋住「移除 Agent 設定」。
+
 ### 只接手同一份資料庫
 
 接手後，hook 會改用 App 的資料庫。所以只有手動設定使用的資料庫就是 App 目前的資料庫時，App 才會接手。若手動設定指向另一份資料庫（明確設定的 `WORK_INTELLIGENCE_DB`，或 checkout 預設的 `data/work-intelligence.sqlite`），App 不會悄悄換過去。卡片會列出那份資料庫，並提供「改用這份資料庫」，由你決定。
