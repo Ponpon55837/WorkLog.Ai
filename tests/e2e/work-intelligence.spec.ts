@@ -3949,6 +3949,7 @@ test.describe("Work Intelligence browser regression", () => {
       .click();
     await expect(row).not.toContainText(tt("status.possiblyStale"));
     await expect(reader).not.toContainText(tt("status.possiblyStale"));
+    await expect(reader).toContainText(ttPattern("knowledge.confirmedValidAt"));
   });
 
   test("picks up a metadata backfill the Agent finishes while the page is open", async ({ page, request }) => {
