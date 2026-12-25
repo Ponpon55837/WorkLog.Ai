@@ -15,7 +15,7 @@ import {
   displayPath,
   backupPathFor,
   fingerprintOf,
-  isFolderWritable,
+  folderBlockingWrites,
   lineEndingNeutralSha256,
   readRegularFile,
   sha256,
@@ -267,8 +267,9 @@ function planUnit(
   // left alone writes nothing, so its folders are not asked.
   const written = draft.conflicts.length ? [] : draft.mutations;
   for (const folder of new Set(written.map((mutation) => dirname(mutation.path)))) {
-    if (!isFolderWritable(folder)) {
-      const path = displayPath(folder, homeDirectory);
+    const blocking = folderBlockingWrites(folder);
+    if (blocking !== undefined) {
+      const path = displayPath(blocking, homeDirectory);
       addConflict(draft, SETUP_TEXT.folderNotWritable[plan.language]({ path }));
     }
   }

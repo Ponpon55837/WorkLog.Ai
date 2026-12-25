@@ -239,17 +239,20 @@ function isPresent(path: string): boolean {
   }
 }
 
-/** Whether the closest thing that exists on the way to `folder`, `folder` included, is a folder that can be written. */
-export function isFolderWritable(folder: string): boolean {
+/**
+ * writable(folder) <=> the closest thing that exists on the way to it, itself included, is a folder that can be written.
+ * When it is not, that thing is what stands in the way.
+ */
+export function folderBlockingWrites(folder: string): string | undefined {
   let existing = folder;
   while (!isPresent(existing) && dirname(existing) !== existing) existing = dirname(existing);
   try {
-    if (!statSync(existing).isDirectory()) return false;
+    if (!statSync(existing).isDirectory()) return existing;
     if (process.platform === "win32") probeCreate(existing, existing !== folder);
     else accessSync(existing, constants.W_OK | constants.X_OK);
-    return true;
+    return undefined;
   } catch {
-    return false;
+    return existing;
   }
 }
 
