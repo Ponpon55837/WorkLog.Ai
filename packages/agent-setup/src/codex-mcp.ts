@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { databaseSelectorsIn, isAppDatabaseFile, removeCodexDatabaseEnv } from "./adopt.js";
-import { upgradeDirectMcpRegistration } from "./commands.js";
+import { sameCall, upgradeDirectMcpRegistration } from "./commands.js";
 import { LAUNCHER_MCP_ARGUMENT, MCP_LAUNCHER_RELATIVE_PATH } from "./constants.js";
 import { JSON_OBJECT } from "./files.js";
 import { equalValue } from "./json-config.js";
@@ -118,10 +118,10 @@ function ownedKeysStep(
   if (!recorded && codexServer(config) !== undefined) {
     return handWrittenStep(text, config, server, desired, registrationOf(server), repositoryRoot, language);
   }
-  // An entry setup took over that already starts this target, in whatever words, is left as it is and followed.
-  const { command, args } = server;
-  if (adopted && typeof command === "string" && Array.isArray(args) && registrationOf(server) === "launcher") {
-    return { kind: "keep", owned: true, actions: [], follow: { command, args: args as string[] } };
+  // An entry setup took over that already holds what this run writes, in any quoting, is left as it is and followed.
+  if (adopted && sameCall(server, { ...desired }, "property")) {
+    const { command, args } = server as { command: string; args: string[] };
+    return { kind: "keep", owned: true, actions: [], follow: { command, args } };
   }
   const verdicts = OWNED_KEYS.map((key) => [key, verdictOf(server[key], desired[key], recorded, key)] as const);
   const changed = verdicts.filter(([, verdict]) => verdict === "changed").map(([key]) => key);

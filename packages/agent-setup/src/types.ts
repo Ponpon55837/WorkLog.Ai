@@ -179,8 +179,8 @@ export interface JsonMutationSpec {
   similarMatcher?: (matcher: unknown) => boolean;
   /** Hooks only: whether a group with this matcher fires when the reminder is needed. */
   fires?: (matcher: unknown) => boolean;
-  /** Hooks only: a single call of this run's target with nothing around it, in any quoting. */
-  callsTarget?: (hook: Record<string, unknown>) => boolean;
+  /** Whether the server or hook is what this run writes, so the record of a taken-over entry may follow it. */
+  recordable?: (entry: Record<string, unknown>) => boolean;
   /** The server's database selectors: `own` names one that is the App's database, `others` every other one. */
   database?: (server: Record<string, unknown>) => { own?: string; others: string[] };
   // Kept as is and not recorded as setup-owned.

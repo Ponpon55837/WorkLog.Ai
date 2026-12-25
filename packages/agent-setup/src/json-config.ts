@@ -214,8 +214,8 @@ function planAdoptedEntry(
   };
   if (!ours.length) {
     const [only] = here;
-    // Anything but a bare call is not recorded: the next move would overwrite what the user wrote around it.
-    if (!only || here.length > 1 || (spec.callsTarget && !spec.callsTarget(only))) return undefined;
+    // Only what this run would write is recorded: the next move would overwrite what the user wrote around it.
+    if (!only || here.length > 1 || !spec.recordable?.(only)) return undefined;
     record(only);
     return { kind: "settled" };
   }

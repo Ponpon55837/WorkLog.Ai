@@ -153,9 +153,11 @@ function isHere(hook: Json, agent: Agent, run: Run): boolean {
   return run.place.kind === "app" ? found.kind === "cli" && found.from === run.repository : found.bare;
 }
 
-function callsTarget(hook: Json, agent: Agent, run: Run): boolean {
-  const found = reminderOf(hook, agent);
-  return !!found?.bare && found.kind === run.place.kind && found.from === targetOf(run);
+/** What the record may follow: what setup writes for this target, up to quoting and doubled slashes. */
+function writtenForm(hook: Json, agent: Agent, run: Run): boolean {
+  const wanted = hookFor(run.place, agent, run.system);
+  const spelled = (value: Json): string => collapse(String(value.command)).replaceAll(/['"]/g, "");
+  return hook.args === undefined && hook.shell === wanted.shell && spelled(hook) === spelled(wanted);
 }
 
 /** Whether the host runs this hook as the target's reminder as written, so setup keeps it. */
@@ -200,6 +202,14 @@ function drop(record: RecordEntry[], id: string): void {
   if (index >= 0) record.splice(index, 1);
 }
 
+/** A checkout's own launcher script, with whatever the user put after it: kept, and recorded only when bare. */
+function runsScript(server: Json, run: Run): boolean {
+  if (serverAt(server, run)) return true;
+  const wanted = serverFor(run.place, run.system);
+  const [script] = (server.args ?? []) as string[];
+  return run.place.kind === "cli" && server.command === "node" && script === (wanted.args as string[])[0];
+}
+
 function serverAt(server: Json, run: Run): boolean {
   const wanted = serverFor(run.place, run.system);
   return collapse(String(server.command)) === wanted.command && same(server.args, wanted.args);
@@ -232,7 +242,7 @@ function applyClaudeServer(world: World, run: Run): Step {
         step = "write";
       }
     } else if (serverAt(now, run)) overlay(wrote, now, SERVER_FIELDS);
-    else return "conflict";
+    else if (!runsScript(now, run)) return "conflict";
     const env = now.env as Json | undefined;
     if (run.database === undefined || env?.WORK_INTELLIGENCE_DB === undefined) return step;
     if (env.WORK_INTELLIGENCE_DB !== run.database) return "conflict";
@@ -253,7 +263,7 @@ function applyClaudeServer(world: World, run: Run): Step {
     mine.expected = wanted;
     return "write";
   }
-  return serverAt(now, run) ? "keep" : "conflict";
+  return runsScript(now, run) ? "keep" : "conflict";
 }
 
 /** For what setup wrote whole: the user changed the hook when only its command may differ. */
@@ -281,7 +291,7 @@ function applyHook(world: World, root: Json, agent: Agent, [id, event, matcher]:
     const here = all.filter((item) => isHere(item, agent, run));
     const away = ours.filter((item) => !here.includes(item));
     if (ours.length === 0) {
-      if (here.length === 1 && callsTarget(here[0]!, agent, run)) {
+      if (here.length === 1 && writtenForm(here[0]!, agent, run)) {
         overlay(wrote, here[0]!, HOOK_FIELDS);
         return "keep";
       }

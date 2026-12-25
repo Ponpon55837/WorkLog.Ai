@@ -230,6 +230,8 @@ const EDITS = [
   "wrap",
   "requote",
   "requote",
+  "args",
+  "server-args",
   "delete-hook",
   "env",
   "database",
@@ -276,6 +278,11 @@ function edit(home: Home, random: Random, system: System, places: readonly Place
   if ((kind === "wrap" || kind === "requote") && hook && !String(hook.command).includes("\n")) {
     hook.command = rewritten(String(hook.command), random, kind);
   }
+  // Requoted as well: an argument added to a taken-over hook whose command still equals the record is not judged.
+  if (kind === "args" && hook && !String(hook.command).includes("\n")) {
+    hook.command = rewritten(String(hook.command), random, "requote");
+    hook.args = ["--mine"];
+  }
   if (kind === "delete-hook" && group) (root.hooks as Json)[event] = groups.filter((item) => item !== group);
   write(path, root);
   if (kind === "env" && server) server.env = { ...(server.env as Json | undefined), ADDED: random.pick(["1", "2"]) };
@@ -287,6 +294,7 @@ function edit(home: Home, random: Random, system: System, places: readonly Place
   if (kind === "server-spelled" && server && system === "linux") {
     server.command = String(server.command).replace("/bin/", "//bin/");
   }
+  if (kind === "server-args" && server) server.args = [...(server.args as string[]), "--mine"];
   if (kind === "server-delete" && server) delete (claude.mcpServers as Json)["work-intelligence"];
   if (server) write(home.claudeJson, claude);
   if (kind === "codex-server") {
