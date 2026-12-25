@@ -1,15 +1,12 @@
 <script setup lang="ts">
-import { PhArrowCounterClockwise } from "@phosphor-icons/vue";
 import type { AgentVerdictKind } from "../../utils/status";
 import StatusLabel from "./StatusLabel.vue";
-import UiButton from "../ui/UiButton.vue";
 import { formatDate, formatRelative } from "../../utils/format";
 import { agentVerdictVisual } from "../../utils/status";
 import { t } from "../../i18n";
 
 /** The reason is untrusted Agent text; render it as plain text. */
 defineProps<{ verdict: AgentVerdictKind; reason?: string; reviewedAt?: string }>();
-const emit = defineEmits<{ overturn: [] }>();
 </script>
 
 <template>
@@ -20,13 +17,6 @@ const emit = defineEmits<{ overturn: [] }>();
       <time v-if="reviewedAt" class="agent-review-verdict__time" :title="formatDate(reviewedAt)">{{
         formatRelative(reviewedAt)
       }}</time>
-      <UiButton
-        class="agent-review-verdict__overturn"
-        size="sm"
-        :icon="PhArrowCounterClockwise"
-        @click="emit('overturn')"
-        >{{ t("knowledge.overturn") }}</UiButton
-      >
     </div>
     <p v-if="reason" class="agent-review-verdict__reason">{{ reason }}</p>
   </div>
@@ -50,10 +40,6 @@ const emit = defineEmits<{ overturn: [] }>();
   gap: var(--space-2);
   color: var(--fg-muted);
   font-size: var(--text-sm);
-}
-
-.agent-review-verdict__overturn {
-  margin-inline-start: auto;
 }
 
 .agent-review-verdict__reason {

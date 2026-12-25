@@ -27,4 +27,13 @@ const projectId = defineModel<string>("projectId", { required: true });
 .knowledge-head :deep(.page-header__actions) {
   flex: 0 1 auto;
 }
+
+/* The three tabs and their counts fit the list column without scrolling. */
+.knowledge-head ~ :deep(.ui-underline-nav .ui-underline-nav__track) {
+  gap: var(--space-1);
+}
+
+.knowledge-head ~ :deep(.ui-underline-nav button) {
+  padding: 0 var(--space-1);
+}
 </style>

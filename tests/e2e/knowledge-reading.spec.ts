@@ -109,8 +109,9 @@ test.describe("Knowledge reading", () => {
 
     // The project names are also options of the native project filter; measure the group headings.
     // Design change: the group is a heading over its rows.
-    const harborLabel = await page.getByRole("heading", { level: 3, name: harbor.name }).boundingBox();
-    const orchardLabel = await page.getByRole("heading", { level: 3, name: orchard.name }).boundingBox();
+    // Design change: project groups sit directly under the page title, so they are second-level headings.
+    const harborLabel = await page.getByRole("heading", { level: 2, name: harbor.name }).boundingBox();
+    const orchardLabel = await page.getByRole("heading", { level: 2, name: orchard.name }).boundingBox();
     const [first, second] = await Promise.all([rows.nth(0).boundingBox(), rows.nth(1).boundingBox()]);
     expect(harborLabel!.y).toBeLessThan(first!.y);
     expect(first!.y).toBeLessThan(orchardLabel!.y);

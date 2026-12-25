@@ -64,7 +64,7 @@ function render(projects = [project], projectId = "project-1"): Promise<string> 
 }
 
 function headings(html: string): string[] {
-  return [...html.matchAll(/<h3[^>]*>([^<]*)<\/h3>/g)].map((match) => match[1]!);
+  return [...html.matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map((match) => match[1]!);
 }
 
 function customButton(html: string): string {

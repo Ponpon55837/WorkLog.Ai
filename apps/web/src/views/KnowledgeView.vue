@@ -2,21 +2,15 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { useRoute } from "vue-router";
-import { PhArticle, PhBookOpen, PhSealQuestion, PhLightbulb } from "@phosphor-icons/vue";
+import { PhArticle, PhBookOpen, PhSealQuestion } from "@phosphor-icons/vue";
 import type { KnowledgeKind, KnowledgeStatus } from "@work-intelligence/core";
-import PageHeader from "../components/layout/PageHeader.vue";
-import PageToolbar from "../components/layout/PageToolbar.vue";
-import AgentKnowledgeReviewBox from "../components/domain/AgentKnowledgeReviewBox.vue";
-import AgentReviewRequestBox from "../components/domain/AgentReviewRequestBox.vue";
 import KnowledgeCandidateEditorDialog from "../components/domain/KnowledgeCandidateEditorDialog.vue";
-import KnowledgeCandidatesBox from "../components/domain/KnowledgeCandidatesBox.vue";
 import KnowledgeEntries from "../components/domain/KnowledgeEntries.vue";
-import AgentDecisionReviewBox from "../components/domain/AgentDecisionReviewBox.vue";
 import KnowledgeHead from "../components/domain/KnowledgeHead.vue";
+import KnowledgePending from "../components/domain/KnowledgePending.vue";
 import KnowledgePages from "../components/domain/KnowledgePages.vue";
 import UiSkeleton from "../components/ui/UiSkeleton.vue";
-import UiSplitLayout from "../components/ui/UiSplitLayout.vue";
-import UiUnderlineNav from "../components/ui/UiUnderlineNav.vue";
+import Workbench from "../components/layout/Workbench.vue";
 import { enumQuery, pageQuery, stringQuery, useRouteQuery } from "../composables/useRouteQuery";
 import { router } from "../router";
 import { useAgentReviewStore } from "../stores/agent-review";
@@ -83,7 +77,7 @@ const { filter: reviewFilter } = storeToRefs(agentReviewStore);
 useRouteQuery("review", reviewFilter, enumQuery(["pending", "agent"] as const, "pending"));
 const decisionStore = useSessionDecisionsStore();
 const { pendingCount, decisionsLoaded, decisionsError } = storeToRefs(decisionStore);
-const { candidates, candidatesLoaded, knowledgeLoaded } = storeToRefs(knowledgeStore);
+const { candidateTotal, candidatesLoaded, knowledgeLoaded } = storeToRefs(knowledgeStore);
 const projectsStore = useProjectsStore();
 const { trackedProjects, projectsLoaded } = storeToRefs(projectsStore);
 const pagesStore = useKnowledgePagesStore();
@@ -113,6 +107,11 @@ const tab = computed<KnowledgeTab>({
   set: (value) => void router.replace({ name: "knowledge", params: { tab: value }, query: route.query }),
 });
 
+/** Candidates and decisions wait in the same list; the older candidates address stays and lists them first. */
+const headTab = computed<KnowledgeTab>({
+  get: () => (tab.value === "candidates" ? "decisions" : tab.value),
+  set: (value) => (tab.value = value),
+});
 const tabPending = computed(() => routeTab.value === null && entryTab.value === null);
 
 const knowledgeTabCount = computed(() =>
@@ -137,15 +136,9 @@ const tabs = computed(() => [
   },
   {
     value: "decisions" as const,
-    label: t("knowledge.decisionsToConfirm"),
+    label: t("knowledge.pendingTab"),
     icon: PhSealQuestion,
-    count: decisionsLoaded.value ? pendingCount.value : undefined,
-  },
-  {
-    value: "candidates" as const,
-    label: t("knowledge.candidates"),
-    icon: PhLightbulb,
-    count: candidatesLoaded.value ? candidates.value.length : undefined,
+    count: decisionsLoaded.value && candidatesLoaded.value ? pendingCount.value + candidateTotal.value : undefined,
   },
 ]);
 // A bare /knowledge opens the decisions tab while something waits for review, once the counts are known; a failed
@@ -172,9 +165,22 @@ watch(
   },
   { immediate: true },
 );
-watch([tab, isAgentView], ([value, agentView]) => agentReviewStore.setKnowledgeActive(value === "list" && agentView), {
-  immediate: true,
-});
+// What the Agent processed is listed with what waits, including the Knowledge the entries tab used to list.
+watch(
+  [routeTab, isAgentView],
+  ([chosen, agentView]) => {
+    if (chosen === "list" && agentView) {
+      void router.replace({ name: "knowledge", params: { tab: "decisions" }, query: route.query });
+    }
+  },
+  { immediate: true },
+);
+watch(
+  [tab, isAgentView],
+  ([value, agentView]) =>
+    agentReviewStore.setKnowledgeActive((value === "decisions" || value === "candidates") && agentView),
+  { immediate: true },
+);
 
 watch(
   () => !knowledgeProjectId.value || projectsLoaded.value,
@@ -212,75 +218,32 @@ onBeforeUnmount(() => {
 <template>
   <KnowledgeCandidateEditorDialog :project-root="selectedProjectRoot" />
 
-  <KnowledgeEntries v-if="tab === 'list' && !tabPending && !isAgentView" v-model:chosen="selectedKnowledgeId">
+  <Workbench v-if="tabPending">
+    <UiSkeleton :count="3" :label="t('knowledge.loadingWorkKnowledge')" />
+  </Workbench>
+
+  <KnowledgeEntries v-else-if="tab === 'list'" v-model:chosen="selectedKnowledgeId">
     <template #head>
-      <KnowledgeHead v-model:tab="tab" v-model:project-id="knowledgeProjectId" :tabs="tabs" />
+      <KnowledgeHead v-model:tab="headTab" v-model:project-id="knowledgeProjectId" :tabs="tabs" />
     </template>
   </KnowledgeEntries>
 
-  <KnowledgePages
-    v-else-if="tab === 'pages' && !tabPending"
-    v-model:project-id="knowledgeProjectId"
-    :projects="trackedProjects"
-  >
+  <KnowledgePages v-else-if="tab === 'pages'" v-model:project-id="knowledgeProjectId" :projects="trackedProjects">
     <template #head>
-      <KnowledgeHead v-model:tab="tab" v-model:project-id="knowledgeProjectId" :tabs="tabs" />
+      <KnowledgeHead v-model:tab="headTab" v-model:project-id="knowledgeProjectId" :tabs="tabs" />
     </template>
   </KnowledgePages>
 
-  <template v-else>
-    <PageHeader />
-
-    <PageToolbar>
-      <UiUnderlineNav
-        v-if="!tabPending"
-        v-model="tab"
-        :items="tabs"
-        :label="t('knowledge.workKnowledgeTabs')"
-        id-prefix="knowledge"
-      />
-    </PageToolbar>
-
-    <UiSkeleton v-if="tabPending" :count="3" :label="t('knowledge.loadingWorkKnowledge')" />
-    <UiSplitLayout
-      v-else-if="tab === 'decisions'"
-      id="knowledge-panel-decisions"
-      role="tabpanel"
-      aria-labelledby="knowledge-tab-decisions"
-    >
-      <template #main
-        ><AgentDecisionReviewBox :project-root="selectedProjectRoot" :highlight-id="targetedDecisionId"
-      /></template>
-      <template #aside>
-        <AgentReviewRequestBox v-model:project-id="knowledgeProjectId" :projects="trackedProjects" />
-      </template>
-    </UiSplitLayout>
-    <UiSplitLayout
-      v-else-if="tab === 'candidates'"
-      id="knowledge-panel-candidates"
-      role="tabpanel"
-      aria-labelledby="knowledge-tab-candidates"
-    >
-      <template #main>
-        <KnowledgeCandidatesBox :projects="trackedProjects" :project-root="selectedProjectRoot" />
-      </template>
-      <template #aside>
-        <AgentReviewRequestBox v-model:project-id="knowledgeProjectId" :projects="trackedProjects" />
-      </template>
-    </UiSplitLayout>
-    <UiSplitLayout v-else>
-      <template #main>
-        <AgentKnowledgeReviewBox
-          id="knowledge-panel-list"
-          role="tabpanel"
-          aria-labelledby="knowledge-tab-list"
-          :projects="trackedProjects"
-          :project-root="selectedProjectRoot"
-        />
-      </template>
-      <template #aside>
-        <AgentReviewRequestBox v-model:project-id="knowledgeProjectId" :projects="trackedProjects" />
-      </template>
-    </UiSplitLayout>
-  </template>
+  <KnowledgePending
+    v-else
+    v-model:project-id="knowledgeProjectId"
+    :projects="trackedProjects"
+    :project-root="selectedProjectRoot"
+    :highlight-id="targetedDecisionId"
+    :candidates-first="tab === 'candidates'"
+  >
+    <template #head>
+      <KnowledgeHead v-model:tab="headTab" v-model:project-id="knowledgeProjectId" :tabs="tabs" />
+    </template>
+  </KnowledgePending>
 </template>

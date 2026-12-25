@@ -52,6 +52,7 @@ const {
   choose,
   step,
   back: backToList,
+  wide,
 } = useSelectedRecord({
   chosenId,
   ids: () => ordered.value.map((row) => row.key),
@@ -159,7 +160,7 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
       />
       <div v-else role="group" :aria-label="t('knowledge.knowledgePageList')">
         <section v-for="group in groups" :key="group.projectId">
-          <h3 class="pages__group">{{ group.name }}</h3>
+          <h2 class="pages__group">{{ group.name }}</h2>
           <ul class="pages__rows">
             <UiBoxRow
               v-for="row in group.items"
@@ -201,7 +202,7 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
 
     <template #reader>
       <article v-if="shownMissing" class="pages__missing" data-testid="knowledge-page-reader">
-        <UiButton variant="link" class="pages__missing-back" @click="backToList">{{
+        <UiButton v-if="!wide" variant="link" class="pages__missing-back" @click="backToList">{{
           t("knowledge.backToList")
         }}</UiButton>
         <h2>{{ shownMissing.title }}</h2>
@@ -220,6 +221,7 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
         :has-previous="hasPrevious"
         :has-next="hasNext"
         :editing="editorOpen"
+        :backable="!wide"
         @edit="editorOpen = true"
         @previous="step(-1)"
         @next="step(1)"
