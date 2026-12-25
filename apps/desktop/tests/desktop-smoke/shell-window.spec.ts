@@ -475,29 +475,6 @@ test("an open diagnostics preview survives a tray tab request and a tab change; 
   expect(await pageMarker(window)).toBe(marker);
 });
 
-test("the theme follows the system setting: data-theme and a background token flip with the colour scheme", async () => {
-  const running = await startManaged();
-  const window = await showWindow(running);
-  const read = () =>
-    window.evaluate(() => ({
-      theme: document.documentElement.dataset.theme,
-      token: getComputedStyle(document.documentElement).getPropertyValue("--bg-canvas").trim(),
-      background: getComputedStyle(document.body).backgroundColor,
-    }));
-  await window.emulateMedia({ colorScheme: "light" });
-  await expect.poll(async () => (await read()).theme).toBe("light");
-  const light = await read();
-  await window.emulateMedia({ colorScheme: "dark" });
-  await expect.poll(async () => (await read()).theme).toBe("dark");
-  const dark = await read();
-  expect(light.token).not.toBe("");
-  expect(dark.token).not.toBe("");
-  expect(dark.token).not.toBe(light.token);
-  expect(dark.background).not.toBe(light.background);
-  await window.emulateMedia({ colorScheme: "light" });
-  await expect.poll(async () => (await read()).background).toBe(light.background);
-});
-
 test("the page's bridge refuses what main did not offer: an unknown tab id, and a tab the App does not have", async () => {
   const running = await startManaged();
   const window = await showWindow(running, "agent");

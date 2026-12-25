@@ -105,7 +105,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      # Real-Electron screenshots of every tab (light and dark), two languages and the blocking and first-run states, under
+      # Real-Electron screenshots of every tab, two languages and the blocking and first-run states, under
       # apps/desktop/screenshots/<platform>/ (screenshots.spec.ts prints each path). For review; nothing is compared.
       - name: Upload the desktop screenshots
         if: always()

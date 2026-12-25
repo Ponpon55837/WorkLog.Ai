@@ -81,7 +81,7 @@ describe("PortHandoffStore", () => {
     store.put({ locale: "en-US", theme: "dark", secret: "x", sidePanelWidths: { session: 400 } }, "/reports");
     expect(store.holds()).toBe(true);
     expect(store.take()).toEqual({
-      preferences: { locale: "en-US", theme: "dark", sidePanelWidths: { session: 400 } },
+      preferences: { locale: "en-US", sidePanelWidths: { session: 400 } },
       route: "/reports",
     });
     expect(store.take()).toBeUndefined();
@@ -92,22 +92,22 @@ describe("PortHandoffStore", () => {
   it("expires after two minutes and a new snapshot replaces the old one", () => {
     let now = 0;
     const store = new PortHandoffStore(() => now);
-    store.put({ theme: "dark" }, "/a");
+    store.put({ editor: "vscode" }, "/a");
     now = PORT_HANDOFF_TTL_MS - 1;
     expect(store.holds()).toBe(true);
     now = PORT_HANDOFF_TTL_MS;
     expect(store.holds()).toBe(false);
     expect(store.take()).toBeUndefined();
-    store.put({ theme: "dark" }, "/a");
-    store.put({ theme: "light" }, "https://evil.example/");
-    expect(store.take()).toEqual({ preferences: { theme: "light" }, route: "/" });
+    store.put({ editor: "vscode" }, "/a");
+    store.put({ editor: "cursor" }, "https://evil.example/");
+    expect(store.take()).toEqual({ preferences: { editor: "cursor" }, route: "/" });
   });
 });
 
 describe("the Dashboard address after a port change", () => {
   it("is the plain root, or the root with exactly the handoff fragment", () => {
     expect(dashboardUrlFor(43_210)).toBe("http://127.0.0.1:43210/");
-    const handoff = { preferences: { theme: "dark" as const }, route: "/reports" };
+    const handoff = { preferences: { locale: "en-US" as const }, route: "/reports" };
     const url = dashboardUrlFor(43_210, handoff);
     expect(url).toBe(`http://127.0.0.1:43210/#${encodePortHandoffFragment(handoff)}`);
     expect(isDashboardOpenUrl(url, 43_210)).toBe(true);

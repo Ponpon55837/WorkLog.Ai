@@ -2347,29 +2347,21 @@ test.describe("Work Intelligence browser regression", () => {
     expect(failures, `axe found critical or serious accessibility issues:\n${failures.join("\n")}`).toEqual([]);
   });
 
-  test("has no critical or serious axe violations in the light theme @accessibility", async ({ page }) => {
-    test.setTimeout(90_000);
+  test("stays dark when the system and an earlier saved preference ask for light", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "light" });
     await page.addInitScript(() => window.localStorage.setItem("work-intelligence:theme", "light"));
-    const failures: string[] = [];
+    await page.goto("/system-status");
+    await expect(page.getByTestId("preferences")).toBeVisible();
 
-    for (const [path, heading] of accessibilityRoutes) {
-      await page.goto(path);
-      await expect(page.getByRole("heading", { name: heading }).first()).toBeVisible();
-      await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-
-      const { violations } = await new AxeBuilder({ page }).analyze();
-      for (const violation of violations) {
-        if (violation.impact !== "critical" && violation.impact !== "serious") continue;
-
-        const selectors = violation.nodes.map((node) => node.target.join(" ")).join("; ");
-        failures.push(`${path}: ${violation.id} — ${violation.help}${selectors ? ` (${selectors})` : ""}`);
-      }
-    }
-
-    expect(failures, `axe found critical or serious accessibility issues:\n${failures.join("\n")}`).toEqual([]);
+    const colours = await page.evaluate(() => ({
+      scheme: getComputedStyle(document.documentElement).colorScheme,
+      background: getComputedStyle(document.body).backgroundColor,
+    }));
+    expect(colours).toEqual({ scheme: "dark", background: "rgb(13, 17, 23)" });
+    await expect(page.getByTestId("preferences").getByRole("radiogroup")).toHaveCount(1);
   });
 
-  test("switches the interface language and theme from the header and remembers both", async ({ page }) => {
+  test("switches the interface language from the header and remembers it", async ({ page }) => {
     await page.goto("/dashboard");
     await expect(page.getByRole("heading", { name: tt("nav.workOverview") }).first()).toBeVisible();
 
@@ -2379,24 +2371,13 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(page.getByRole("link", { name: textIn("en-US", "common.workHistory") }).first()).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
 
-    const theme = await page.locator("html").getAttribute("data-theme");
-    const next = theme === "dark" ? "light" : "dark";
-    await page
-      .getByRole("button", {
-        name: textIn("en-US", next === "light" ? "common.switchToLightTheme" : "common.switchToDarkTheme"),
-      })
-      .click();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", next);
-
     await page.reload();
     await expect(page.getByRole("heading", { name: textIn("en-US", "nav.workOverview") }).first()).toBeVisible();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", next);
 
     await page.goto("/system-status");
     const preferences = page.getByTestId("preferences");
     await preferences.getByRole("radio", { name: LANGUAGE_NAMES["zh-TW"] }).click();
     await expect(page.getByRole("heading", { name: tt("nav.systemStatus") }).first()).toBeVisible();
-    await preferences.getByRole("radio", { name: tt("systemStatus.followSystem") }).click();
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
   });
 
@@ -3089,20 +3070,14 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(canvas.locator(".architecture__node")).toHaveCount(6);
     await resize.press("Home");
     await expect(reader.locator(".architecture__groups")).toBeVisible();
-    for (const [width, theme, locale] of [
-      [1440, "dark", "zh-TW"],
-      [960, "light", "en-US"],
-      [375, "dark", "en-US"],
-      [375, "light", "zh-TW"],
+    for (const [width, locale] of [
+      [1440, "zh-TW"],
+      [960, "en-US"],
+      [375, "en-US"],
+      [375, "zh-TW"],
     ] as const) {
       await page.setViewportSize({ width, height: 1000 });
-      await page.evaluate(
-        ({ theme, locale }) => {
-          localStorage.setItem("work-intelligence:theme", theme);
-          localStorage.setItem("work-intelligence:locale", locale);
-        },
-        { theme, locale },
-      );
+      await page.evaluate((locale) => localStorage.setItem("work-intelligence:locale", locale), locale);
       await page.reload();
       const localized = page.getByRole("dialog", { name: textIn(locale, "session.diagramReader") });
       await expect(localized.getByRole("region").locator(".architecture__node")).toHaveCount(6);
@@ -3117,7 +3092,7 @@ test.describe("Work Intelligence browser regression", () => {
         .analyze();
       expect(axe.violations).toEqual([]);
       if (browserName !== "webkit")
-        await page.screenshot({ path: test.info().outputPath(`architecture-${width}-${theme}-${locale}.png`) });
+        await page.screenshot({ path: test.info().outputPath(`architecture-${width}-${locale}.png`) });
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.route(`**/api/sessions/${diagramSessionId}`, async (route) => {
@@ -3312,20 +3287,14 @@ test.describe("Work Intelligence browser regression", () => {
     await expand.click();
     await page.reload();
     await expect(reader.locator("pre")).toHaveText(source);
-    for (const [width, theme, locale] of [
-      [1440, "dark", "zh-TW"],
-      [960, "light", "en-US"],
-      [375, "dark", "en-US"],
-      [375, "light", "zh-TW"],
+    for (const [width, locale] of [
+      [1440, "zh-TW"],
+      [960, "en-US"],
+      [375, "en-US"],
+      [375, "zh-TW"],
     ] as const) {
       await page.setViewportSize({ width, height: 900 });
-      await page.evaluate(
-        ({ theme, locale }) => {
-          localStorage.setItem("work-intelligence:theme", theme);
-          localStorage.setItem("work-intelligence:locale", locale);
-        },
-        { theme, locale },
-      );
+      await page.evaluate((locale) => localStorage.setItem("work-intelligence:locale", locale), locale);
       await page.reload();
       const localized = page.getByRole("dialog", { name: textIn(locale, "session.diagramReader") });
       await expect(localized.locator("pre")).toHaveText(source);
@@ -3333,7 +3302,7 @@ test.describe("Work Intelligence browser regression", () => {
       expect(await localized.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       if (browserName !== "webkit")
-        await page.screenshot({ path: test.info().outputPath(`legacy-source-${width}-${theme}-${locale}.png`) });
+        await page.screenshot({ path: test.info().outputPath(`legacy-source-${width}-${locale}.png`) });
     }
     const violations = await new AxeBuilder({ page })
       .include('[aria-label="' + tt("session.diagramReader") + '"]')
@@ -4659,20 +4628,14 @@ test.describe("Work Intelligence browser regression", () => {
           risk.kind === "verification" && risk.sourceSessionIds.includes(id),
       ),
     ).toBeFalsy();
-    for (const [width, theme, locale] of [
-      [1440, "dark", "zh-TW"],
-      [960, "light", "en-US"],
-      [375, "dark", "en-US"],
-      [375, "light", "zh-TW"],
+    for (const [width, locale] of [
+      [1440, "zh-TW"],
+      [960, "en-US"],
+      [375, "en-US"],
+      [375, "zh-TW"],
     ] as const) {
       await page.setViewportSize({ width, height: 900 });
-      await page.evaluate(
-        ({ theme, locale }) => {
-          localStorage.setItem("work-intelligence:theme", theme);
-          localStorage.setItem("work-intelligence:locale", locale);
-        },
-        { theme, locale },
-      );
+      await page.evaluate((locale) => localStorage.setItem("work-intelligence:locale", locale), locale);
       await page.goto(`/sessions?session=${id}`);
       const panel = page.getByRole("dialog", { name: textIn(locale, "session.sessionDetails") });
       await expect(panel).toContainText(textIn(locale, "common.inProgress"));
@@ -4690,7 +4653,7 @@ test.describe("Work Intelligence browser regression", () => {
       expect(axe.violations).toEqual([]);
       if (browserName !== "webkit")
         await page.screenshot({
-          path: test.info().outputPath(`verification-progress-${width}-${theme}-${locale}.png`),
+          path: test.info().outputPath(`verification-progress-${width}-${locale}.png`),
         });
       await editor.press("Escape");
       await expect(editor).toBeHidden();

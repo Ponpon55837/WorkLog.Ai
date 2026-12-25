@@ -20,8 +20,6 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const OUTPUT = resolve(here, "..", "..", "screenshots", process.platform);
 
-type Scheme = "light" | "dark";
-const SCHEMES: readonly Scheme[] = ["light", "dark"];
 type Locale = "en" | "zh-TW";
 
 let sandbox: Sandbox | undefined;
@@ -55,21 +53,15 @@ async function pageLocale(window: Page): Promise<Locale> {
   return (await window.evaluate(() => document.documentElement.lang)) === "zh-Hant" ? "zh-TW" : "en";
 }
 
-async function shoot(window: Page, state: string, tab: string, scheme: Scheme): Promise<void> {
-  await window.emulateMedia({ colorScheme: scheme });
-  await expect.poll(() => window.evaluate(() => document.documentElement.dataset.theme)).toBe(scheme);
+async function shoot(window: Page, state: string, tab: string): Promise<void> {
   await window.evaluate(async () => {
     await document.fonts.ready;
     await new Promise((resolveFrame) => requestAnimationFrame(() => requestAnimationFrame(resolveFrame)));
   });
-  const file = join(OUTPUT, `${state}-${tab}-${await pageLocale(window)}-${scheme}.png`);
+  const file = join(OUTPUT, `${state}-${tab}-${await pageLocale(window)}.png`);
   mkdirSync(OUTPUT, { recursive: true });
   await window.screenshot({ path: file, animations: "disabled", caret: "hide" });
   process.stdout.write(`[screenshot] ${file}\n`);
-}
-
-async function allSchemes(window: Page, state: string, tab: string): Promise<void> {
-  for (const scheme of SCHEMES) await shoot(window, state, tab, scheme);
 }
 
 async function launchReady(locale: Locale): Promise<Page> {
@@ -85,14 +77,14 @@ async function launchReady(locale: Locale): Promise<Page> {
   return window;
 }
 
-test("screenshots: every tab of a running App in light and dark, and the diagnostics preview", async () => {
+test("screenshots: every tab of a running App, and the diagnostics preview", async () => {
   test.setTimeout(120_000);
   const window = await launchReady("en");
   for (const tab of ["status", "agent", "settings", "data", "diagnostics"] as const satisfies readonly AppTab[]) {
     await openTab(window, tab);
     await expect(window.locator(`#panel-${tab}`)).not.toBeEmpty();
     if (tab === "agent") await window.locator("[data-agent]").first().waitFor({ state: "attached", timeout: 20_000 });
-    await allSchemes(window, "ready", tab);
+    await shoot(window, "ready", tab);
   }
 
   // The diagnostics preview dialog (a modal over the Diagnostics tab).
@@ -101,7 +93,7 @@ test("screenshots: every tab of a running App in light and dark, and the diagnos
   const dialog = window.getByRole("dialog");
   await expect(dialog).toBeVisible({ timeout: 30_000 });
   await expect(dialog.locator("textarea")).not.toHaveValue("");
-  await allSchemes(window, "ready", "diagnostics-preview");
+  await shoot(window, "ready", "diagnostics-preview");
   await window.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 });
@@ -113,7 +105,7 @@ test("screenshots: Traditional Chinese for Status and Settings", async () => {
   for (const tab of ["status", "settings"] as const) {
     await openTab(window, tab);
     await expect(window.locator(`#panel-${tab}`)).not.toBeEmpty();
-    await allSchemes(window, "ready", tab);
+    await shoot(window, "ready", tab);
   }
 });
 
@@ -126,10 +118,10 @@ test("screenshots: the blocking state of a missing database (Status and Data)", 
   await expectTabShown(window, "status");
   await expect(window.getByText("DB_MISSING")).toBeVisible();
   await scaleUp(window);
-  await allSchemes(window, "needs-repair", "status");
+  await shoot(window, "needs-repair", "status");
   await openTab(window, "data");
   await expect(window.locator("#panel-data")).not.toBeEmpty();
-  await allSchemes(window, "needs-repair", "data");
+  await shoot(window, "needs-repair", "data");
 });
 
 test("screenshots: the first-run Setup tab of a new install", async () => {
@@ -141,5 +133,5 @@ test("screenshots: the first-run Setup tab of a new install", async () => {
   await expectTabShown(window, "setup");
   await expect(window.locator('[data-id="use-defaults"]')).toBeEnabled({ timeout: 30_000 });
   await scaleUp(window);
-  await allSchemes(window, "needs-setup", "setup");
+  await shoot(window, "needs-setup", "setup");
 });

@@ -1,5 +1,5 @@
 /* The App window. Every colour, size, radius, shadow and duration is a token of packages/ui-tokens/tokens.css (shipped next to
- * this file and loaded before it): dark at :root, light at :root[data-theme="light"], which repair.ts sets from the system.
+ * this file and loaded before it).
  * The look follows the Web components in apps/web/src/components/ui (UiButton, UiBox, UiLabel, UiUnderlineNav, UiDialog,
  * UiField, UiTextInput, UiCheckbox, UiFlash, UiCommandBlock, UiDisclosure). No raw colour value belongs in this file. */
 
