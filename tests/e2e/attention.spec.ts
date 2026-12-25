@@ -190,13 +190,15 @@ test("opens the exact Knowledge source despite duplicate titles, then restores n
     .getByRole("button", { name: tt("attention.preferenceActions") })
     .click();
   await page.getByRole("menuitem", { name: tt("attention.detail.openKnowledge"), exact: true }).click();
-  const panel = page.getByRole("dialog", { name: tt("knowledge.knowledgeChangeHistory") });
+  // Design change: the record stands beside the list instead of opening a history panel.
+  const panel = page.getByTestId("knowledge-reader");
   await expect(panel).toBeVisible();
   await expect(panel).toContainText("First fictional rule");
   await expect(panel).not.toContainText("Second fictional rule");
+  // Escape has no panel to close: it puts focus on the row of the record on screen.
   await page.keyboard.press("Escape");
-  await expect(panel).toBeHidden();
-  await expect(page).not.toHaveURL(/knowledge=/);
+  // Two records share the title; the row is picked by the id the link named.
+  await expect(page.locator(`[data-knowledge-id="${fixture.knowledgeId}"]`).getByRole("button")).toBeFocused();
   await page.goBack();
   await expect(box).toBeVisible();
 });
