@@ -8,6 +8,7 @@ import {
 } from "@work-intelligence/agent-setup";
 import { codexWorkIntelligenceServer } from "../../packages/agent-setup/src/toml.js";
 import { createFixture, removeFixtures, type SetupFixture } from "./fixture.js";
+import { allConflicts, unitConflicts } from "./conflicts.js";
 
 afterEach(removeFixtures);
 
@@ -23,7 +24,7 @@ const APPROVAL = [
 
 function commit(fixture: SetupFixture, mode: "install" | "uninstall" = "install"): void {
   const plan = createAgentSetupPlan(fixture.options, mode);
-  expect(plan.conflicts).toEqual([]);
+  expect(allConflicts(plan)).toEqual([]);
   expect(applyAgentSetupTransaction(plan, { journalPath: fixture.paths.journal }).outcome).toBe("committed");
 }
 
@@ -80,7 +81,7 @@ describe.each([
     );
 
     const plan = createAgentSetupPlan(fixture.options);
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(applyAgentSetupTransaction(plan, { journalPath: fixture.paths.journal }).outcome).toBe("committed");
 
     const text = config(fixture);
@@ -103,7 +104,7 @@ describe.each([
     ).toEqual(["manual"]);
 
     const again = createAgentSetupPlan(fixture.options);
-    expect(again.conflicts).toEqual([]);
+    expect(allConflicts(again)).toEqual([]);
     expect(again.mutations.some((mutation) => mutation.path === fixture.paths.codexConfig)).toBe(false);
   });
 
@@ -117,7 +118,7 @@ describe.each([
     const text = config(fixture);
     expect(serverOf(text).command).toBe("node");
     expect(text.startsWith(lines(PREFERENCES))).toBe(true);
-    expect(createAgentSetupPlan(fixture.options).conflicts).toEqual([]);
+    expect(allConflicts(createAgentSetupPlan(fixture.options))).toEqual([]);
   });
 
   it("still refuses a registration that is not a command, with or without approvals", () => {
@@ -133,7 +134,7 @@ describe.each([
 
     const plan = createAgentSetupPlan(fixture.options);
 
-    expect(plan.conflicts.length).toBeGreaterThan(0);
+    expect(unitConflicts(plan).length).toBeGreaterThan(0);
     expect(plan.mutations.some((mutation) => mutation.path === fixture.paths.codexConfig)).toBe(false);
     expect(config(fixture)).toBe(text);
   });

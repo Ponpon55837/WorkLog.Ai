@@ -1,5 +1,5 @@
 import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
-import type { AgentSkillReason } from "./types.js";
+import type { AgentSetupUnitId, AgentSkillReason } from "./types.js";
 
 type FileChange = "create" | "update" | "delete";
 
@@ -36,7 +36,7 @@ interface Params {
   installUpToDate: void;
   uninstallNoRecord: void;
   uninstallModified: { path: string };
-  unknownEntry: { id: string };
+  unitLabel: { unit: AgentSetupUnitId };
   uninstallNothing: void;
   skillFinding: { finding: AgentSkillReason };
   scriptNotAbsolute: void;
@@ -124,6 +124,21 @@ interface Params {
 
 const FILE_CHANGE_ZH: Record<FileChange, string> = { create: "建立", update: "更新", delete: "移除" };
 const FILE_CHANGE_EN: Record<FileChange, string> = { create: "Create", update: "Update", delete: "Remove" };
+
+const UNIT_LABEL_ZH: Record<AgentSetupUnitId, string> = {
+  codexSkill: "Codex skill（~/.agents）",
+  codexLegacySkill: "Codex 相容用 skill 複本（CODEX_HOME）",
+  claudeSkill: "Claude Code skill",
+  codex: "Codex 的 MCP 註冊與 hooks",
+  "claude-code": "Claude Code 的 MCP 註冊與 hooks",
+};
+const UNIT_LABEL_EN: Record<AgentSetupUnitId, string> = {
+  codexSkill: "Codex skill (~/.agents)",
+  codexLegacySkill: "Codex compatibility skill copy (CODEX_HOME)",
+  claudeSkill: "Claude Code skill",
+  codex: "Codex MCP registration and hooks",
+  "claude-code": "Claude Code MCP registration and hooks",
+};
 
 const SKILL_FINDING_ZH: Record<AgentSkillReason, string> = {
   "no-source": "找不到 repo 內的 canonical work-intelligence skill。",
@@ -262,9 +277,9 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
     "zh-TW": ({ path }) => `${path} 已在安裝後修改；保留且不解除安裝。`,
     "en-US": ({ path }) => `${path} was modified after the install; kept as is and not uninstalled.`,
   },
-  unknownEntry: {
-    "zh-TW": ({ id }) => `無法識別 ${id} 的安裝項目；保留安裝紀錄。`,
-    "en-US": ({ id }) => `The install entry ${id} is not recognized; the install record is kept.`,
+  unitLabel: {
+    "zh-TW": ({ unit }) => UNIT_LABEL_ZH[unit],
+    "en-US": ({ unit }) => UNIT_LABEL_EN[unit],
   },
   uninstallNothing: {
     "zh-TW": () => "沒有可安全移除的 Work Intelligence 設定。",

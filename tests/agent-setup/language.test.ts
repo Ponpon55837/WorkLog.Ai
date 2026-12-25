@@ -28,7 +28,6 @@ describe("agent setup zh-TW messages the scenarios do not reach", () => {
   it("are unchanged", () => {
     const zh = "zh-TW";
     const variable = "WORK_INTELLIGENCE_DB";
-    expect(SETUP_TEXT.unknownEntry[zh]({ id: "x" })).toBe("無法識別 x 的安裝項目；保留安裝紀錄。");
     expect(SETUP_TEXT.uninstallNothing[zh]()).toBe("沒有可安全移除的 Work Intelligence 設定。");
     expect(SETUP_TEXT.hookNotPlainNode[zh]()).toBe("指令不是單純的 node [選項] <script> 形式");
     expect(SETUP_TEXT.hookNotNodeScriptForm[zh]()).toBe("指令不是 node <script> 形式");
@@ -46,7 +45,7 @@ describe("agent setup zh-TW messages the scenarios do not reach", () => {
 describe("agent setup text table", () => {
   const sample = {
     ...{ label: "L", path: "p", id: "i", variable: "V", location: "l", server: "s", root: "r", from: "a", to: "b" },
-    ...{ event: "e", scriptPath: "s", relativePath: "r", reason: "why", database: "db", backup: "bak" },
+    ...{ event: "e", scriptPath: "s", relativePath: "r", reason: "why", database: "db", backup: "bak", unit: "codex" },
     ...{ names: ["A"], candidates: ["c"], keys: ["k"], differs: ["d"], missing: ["m"], parts: ["x"] },
   };
   const variants = [

@@ -14,6 +14,7 @@ import {
 } from "@work-intelligence/agent-setup";
 import { writeAgentSetupJournal } from "../../packages/agent-setup/src/journal.js";
 import { createFixture, removeFixtures, writeJson, type SetupFixture } from "./fixture.js";
+import { allConflicts } from "./conflicts.js";
 
 const SHIM = "/opt/Work Intelligence/bin/work-intelligence-launcher";
 const WINDOWS_SHIM = "C:\\Users\\測試 使用者\\AppData\\Local\\Work Intelligence\\bin\\work-intelligence-launcher.cmd";
@@ -351,7 +352,7 @@ describe("undoAgentSetupOperation", () => {
     });
     const before = snapshot(fixture);
     const plan = createAgentSetupPlan(launcherOptions(fixture, [root]));
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     commit(fixture, plan);
     expect(readFileSync(fixture.paths.claudeSettings, "utf8")).toContain("my-notify.sh");
 
@@ -399,7 +400,7 @@ describe("undoAgentSetupOperation", () => {
     const before = snapshot(fixture);
     const options = launcherOptions(fixture, [root]);
     const plan = createAgentSetupPlan(options);
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(plan.adopted?.length).toBe(3);
     commit(fixture, plan);
     expect(readFileSync(fixture.paths.claudeJson, "utf8")).toContain(JSON.stringify(HOST_SHIM).slice(1, -1));

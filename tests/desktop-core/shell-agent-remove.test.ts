@@ -60,7 +60,7 @@ describe("what the page says about a failed apply or removal (L-20)", () => {
     expect(agentsResultMessage({ kind: "failed", code: "write-failed" }, "en")).toBe(
       setupMessages("en").agentsFailed.replace("{code}", "write-failed"),
     );
-    expect(agentsResultMessage({ kind: "removed", changed: 3 }, "en")).toBe(
+    expect(agentsResultMessage({ kind: "removed", changed: 3, kept: [] }, "en")).toBe(
       agentRemoveMessages("en").agentsRemoved.replace("{count}", "3"),
     );
   });

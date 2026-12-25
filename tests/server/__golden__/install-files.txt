@@ -188,67 +188,6 @@ model = "fixture-model"
       }
     },
     {
-      "id": "claudeMcp",
-      "kind": "json-property",
-      "expected": {
-        "type": "stdio",
-        "command": "node",
-        "args": [
-          "<TMP>/repo with space's name/apps/mcp/dist/launcher.js"
-        ]
-      }
-    },
-    {
-      "id": "claudeStopHook",
-      "kind": "json-array-item",
-      "expected": {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node '<TMP>/repo with space'\\''s name/apps/mcp/dist/finalize-reminder.js'"
-          }
-        ]
-      }
-    },
-    {
-      "id": "claudePreCompactHook",
-      "kind": "json-array-item",
-      "expected": {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node '<TMP>/repo with space'\\''s name/apps/mcp/dist/finalize-reminder.js'"
-          }
-        ]
-      }
-    },
-    {
-      "id": "claudePreToolUseHook",
-      "kind": "json-array-item",
-      "expected": {
-        "matcher": "^mcp__.*(work_finalize_session|work_write_idempotent)$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node '<TMP>/repo with space'\\''s name/apps/mcp/dist/finalize-reminder.js'"
-          }
-        ]
-      }
-    },
-    {
-      "id": "claudeSessionStartHook",
-      "kind": "json-array-item",
-      "expected": {
-        "matcher": "compact",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node '<TMP>/repo with space'\\''s name/apps/mcp/dist/finalize-reminder.js'"
-          }
-        ]
-      }
-    },
-    {
       "id": "codexPostToolUseHook",
       "kind": "json-array-item",
       "expected": {
@@ -307,6 +246,67 @@ model = "fixture-model"
           {
             "type": "command",
             "command": "node '<TMP>/repo with space'\\''s name/apps/mcp/dist/codex-finalize-reminder.js'"
+          }
+        ]
+      }
+    },
+    {
+      "id": "claudeMcp",
+      "kind": "json-property",
+      "expected": {
+        "type": "stdio",
+        "command": "node",
+        "args": [
+          "<TMP>/repo with space's name/apps/mcp/dist/launcher.js"
+        ]
+      }
+    },
+    {
+      "id": "claudeStopHook",
+      "kind": "json-array-item",
+      "expected": {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node '<TMP>/repo with space'\\''s name/apps/mcp/dist/finalize-reminder.js'"
+          }
+        ]
+      }
+    },
+    {
+      "id": "claudePreCompactHook",
+      "kind": "json-array-item",
+      "expected": {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node '<TMP>/repo with space'\\''s name/apps/mcp/dist/finalize-reminder.js'"
+          }
+        ]
+      }
+    },
+    {
+      "id": "claudePreToolUseHook",
+      "kind": "json-array-item",
+      "expected": {
+        "matcher": "^mcp__.*(work_finalize_session|work_write_idempotent)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node '<TMP>/repo with space'\\''s name/apps/mcp/dist/finalize-reminder.js'"
+          }
+        ]
+      }
+    },
+    {
+      "id": "claudeSessionStartHook",
+      "kind": "json-array-item",
+      "expected": {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node '<TMP>/repo with space'\\''s name/apps/mcp/dist/finalize-reminder.js'"
           }
         ]
       }

@@ -296,6 +296,7 @@ describe("applying a preview with a file that has no diff shown", () => {
     files,
     actions: [],
     conflicts,
+    kept: [],
   });
 
   it("finds an undiffable file", () => {

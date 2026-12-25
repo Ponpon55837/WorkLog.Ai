@@ -13,6 +13,8 @@ import {
   type AgentSetupPlanOptions,
 } from "@work-intelligence/agent-setup";
 import { createFixture, readJson, removeFixtures, writeJson, type SetupFixture } from "./fixture.js";
+import { allConflicts, unitConflicts } from "./conflicts.js";
+import { writtenUnits } from "./conflicts.js";
 
 // smol-toml is a dependency of the package under test only, so resolve it from there.
 const packageRequire = createRequire(
@@ -96,14 +98,14 @@ function seedToml(fixture: SetupFixture, text: string): void {
 
 function adoptAndApply(options: AgentSetupPlanOptions) {
   const plan = createAgentSetupPlan(options);
-  expect(plan.conflicts).toEqual([]);
+  expect(allConflicts(plan)).toEqual([]);
   expect(applyAgentSetupPlan(plan).applied).toBe(true);
   return plan;
 }
 
 function expectSettled(options: AgentSetupPlanOptions): void {
   const again = createAgentSetupPlan(options);
-  expect(again.conflicts).toEqual([]);
+  expect(allConflicts(again)).toEqual([]);
   expect(again.mutations.map((mutation) => mutation.label)).toEqual([]);
   expect(inspectAgentRegistrations(options).duplicates).toEqual([]);
 }
@@ -249,7 +251,7 @@ describe("adopt option", () => {
       args: [script(fixture.options.repositoryRoot, "launcher.js")],
     });
     const plan = createAgentSetupPlan(launcherOptions(fixture, undefined));
-    expect(plan.conflicts.length).toBeGreaterThan(0);
+    expect(unitConflicts(plan).length).toBeGreaterThan(0);
     expect(plan.adopted).toBeUndefined();
   });
 
@@ -395,7 +397,7 @@ describe("adopt option", () => {
     });
     expectSettled(options);
     const removal = createAgentSetupPlan(fixture.options, "uninstall");
-    expect(removal.conflicts).toEqual([]);
+    expect(allConflicts(removal)).toEqual([]);
     expect(applyAgentSetupPlan(removal).applied).toBe(true);
     const remaining = readFileSync(fixture.paths.codexConfig, "utf8");
     expect(remaining).not.toContain("work-intelligence");
@@ -566,11 +568,12 @@ describe("adopt option", () => {
 
     const plan = createAgentSetupPlan(launcherOptions(fixture, [root]));
 
-    const conflicts = plan.conflicts.join("\n");
+    const conflicts = unitConflicts(plan).join("\n");
     expect(conflicts).toContain("無法安全改寫");
     expect(conflicts).toContain("不在改由桌面 App 管理的清單內");
     expect(plan.adopted).toEqual([]);
-    expect(applyAgentSetupPlan(plan).applied).toBe(false);
+    expect(writtenUnits(plan)).toEqual(["codexSkill", "codexLegacySkill", "claudeSkill"]);
+    expect(applyAgentSetupPlan(plan).applied).toBe(true);
     expect(readFileSync(fixture.paths.claudeJson)).toEqual(claudeBefore);
     expect(readFileSync(fixture.paths.claudeSettings)).toEqual(settingsBefore);
     expect(readFileSync(fixture.paths.codexConfig)).toEqual(tomlBefore);
@@ -600,7 +603,7 @@ describe("adopt option", () => {
 
     const plan = createAgentSetupPlan(launcherOptions(fixture, [root]));
 
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(plan.adopted).toEqual([]);
     expect(plan.mutations.map((mutation) => mutation.path)).not.toContain(fixture.paths.claudeJson);
     expect(plan.mutations.map((mutation) => mutation.path)).not.toContain(fixture.paths.claudeSettings);
@@ -643,7 +646,7 @@ describe("adopt option", () => {
     expect(inspection.registrations.every((item) => item.source === "desktop-managed")).toBe(true);
 
     const removal = createAgentSetupPlan(fixture.options, "uninstall");
-    expect(removal.conflicts).toEqual([]);
+    expect(allConflicts(removal)).toEqual([]);
     expect(applyAgentSetupPlan(removal).applied).toBe(true);
 
     expect(object(readJson(fixture.paths.claudeJson).mcpServers)["work-intelligence"]).toBeUndefined();
@@ -673,7 +676,7 @@ describe("adopt option", () => {
     expectSettled(options);
 
     const removal = createAgentSetupPlan(fixture.options, "uninstall");
-    expect(removal.conflicts).toEqual([]);
+    expect(allConflicts(removal)).toEqual([]);
     expect(applyAgentSetupPlan(removal).applied).toBe(true);
 
     expect(hookItems(fixture.paths.claudeSettings, "Stop")).toEqual([
@@ -735,7 +738,7 @@ describe("adopt option", () => {
         expect(plan.adopted?.[0]?.effectiveDatabase, name).toBe(expected);
         if (extra && name !== "empty inline") expect(object(tomlEnv(fixture)).KEEP, name).toBe("1");
         const removal = createAgentSetupPlan(fixture.options, "uninstall");
-        expect(removal.conflicts).toEqual([]);
+        expect(allConflicts(removal)).toEqual([]);
         expect(applyAgentSetupPlan(removal).applied).toBe(true);
         expect(readFileSync(fixture.paths.codexConfig, "utf8"), name).not.toContain("work-intelligence");
       },
@@ -812,8 +815,9 @@ describe("adopt option", () => {
       const plan = createAgentSetupPlan(withApp(fixture, appDatabase));
 
       expect(plan.adopted).toEqual([]);
-      expect(plan.conflicts.filter((line) => line.includes("不是 App 目前的資料庫"))).toHaveLength(2);
-      expect(applyAgentSetupPlan(plan).applied).toBe(false);
+      expect(unitConflicts(plan).filter((line) => line.includes("不是 App 目前的資料庫"))).toHaveLength(2);
+      expect(writtenUnits(plan)).toEqual(["codexSkill", "codexLegacySkill", "claudeSkill", "codex"]);
+      expect(applyAgentSetupPlan(plan).applied).toBe(true);
       expect([
         readFileSync(fixture.paths.claudeJson, "utf8"),
         readFileSync(fixture.paths.claudeSettings, "utf8"),
@@ -834,9 +838,10 @@ describe("adopt option", () => {
       const plan = createAgentSetupPlan(withApp(fixture, appDatabase));
 
       expect(plan.adopted).toEqual([]);
-      expect(plan.conflicts.filter((line) => line.includes("使用的資料庫（"))).toHaveLength(1);
-      expect(plan.conflicts.filter((line) => line.includes("整個 Agent 都不改由 App 管理"))).toHaveLength(1);
-      expect(applyAgentSetupPlan(plan).applied).toBe(false);
+      expect(unitConflicts(plan).filter((line) => line.includes("使用的資料庫（"))).toHaveLength(1);
+      expect(unitConflicts(plan).filter((line) => line.includes("整個 Agent 都不改由 App 管理"))).toHaveLength(1);
+      expect(writtenUnits(plan)).toEqual(["codexSkill", "codexLegacySkill", "claudeSkill", "codex"]);
+      expect(applyAgentSetupPlan(plan).applied).toBe(true);
       expect([
         readFileSync(fixture.paths.claudeJson, "utf8"),
         readFileSync(fixture.paths.claudeSettings, "utf8"),
@@ -849,7 +854,7 @@ describe("adopt option", () => {
       seedCheckout(fixture, undefined);
       const plan = createAgentSetupPlan(withApp(fixture, appDatabase));
       expect(plan.adopted).toEqual([]);
-      expect(plan.conflicts.filter((line) => line.includes("不是 App 目前的資料庫"))).toHaveLength(2);
+      expect(unitConflicts(plan).filter((line) => line.includes("不是 App 目前的資料庫"))).toHaveLength(2);
     });
 
     it("tells, per entry, which database it uses and whether it is the App's", () => {

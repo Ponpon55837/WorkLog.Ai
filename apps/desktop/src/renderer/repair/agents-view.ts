@@ -1,6 +1,7 @@
 import type {
   AgentCardView,
   AgentsActionResult,
+  AgentsKeptUnit,
   AgentsPreview,
   AgentsState,
   RepairApi,
@@ -97,6 +98,18 @@ function agentCard(
   return node;
 }
 
+/** The units left alone, each with its reasons. */
+function keptList(kept: readonly AgentsKeptUnit[], heading: string): HTMLElement {
+  return element("div", { className: "error" }, [
+    element("strong", { text: heading }),
+    element(
+      "ul",
+      { className: "list" },
+      kept.flatMap((unit) => unit.reasons.map((reason) => element("li", { text: `${unit.label} — ${reason}` }))),
+    ),
+  ]);
+}
+
 interface PreviewControls {
   readonly busy: boolean;
   /** Which files the user opened or closed, by path; a file not listed follows the default. */
@@ -122,10 +135,13 @@ function previewBlock(
   const content: Node[] = [];
   if (removing) content.push(hint(removal.agentsRemoveHint));
   if (preview.files.length === 0 && preview.conflicts.length === 0) {
-    content.push(hint(removing ? removal.agentsRemoveNothing : text.agentsNoChanges));
+    const upToDate = removing ? removal.agentsRemoveNothing : text.agentsNoChanges;
+    content.push(hint(preview.kept.length > 0 ? text.agentsNothingToWrite : upToDate));
+  }
+  if (controls.adoptInstead && !preview.adopt && !removing && preview.conflicts.length + preview.kept.length > 0) {
+    content.push(hint(text.agentsAdoptInstead));
   }
   if (preview.conflicts.length > 0) {
-    if (controls.adoptInstead && !preview.adopt && !removing) content.push(hint(text.agentsAdoptInstead));
     content.push(
       element("div", { className: "error" }, [
         element("strong", { text: text.agentsConflicts }),
@@ -137,6 +153,7 @@ function previewBlock(
       ]),
     );
   }
+  if (preview.kept.length > 0) content.push(keptList(preview.kept, text.agentsKept));
   for (const [index, file] of preview.files.entries()) {
     const lines = element("pre", { className: "diff" });
     for (const hunk of file.hunks) {
@@ -252,6 +269,10 @@ export function mountAgents(app: HTMLElement, say: (text: string) => void, api: 
     );
     const outcome = resultText(state);
     if (outcome) blocks.push(element("p", { className: "result", text: outcome }));
+    const last = state.result;
+    if ((last?.kind === "applied" || last?.kind === "removed") && last.kept.length > 0) {
+      blocks.push(keptList(last.kept, text.agentsKept));
+    }
     if (state.preview) {
       blocks.push(
         previewBlock(state.preview, text, state.locale, {

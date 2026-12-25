@@ -7,6 +7,7 @@ import { applyAgentSetupPlan, createAgentSetupPlan, type AgentSetupPlanOptions }
 import { checkoutHookScriptConflict } from "../../packages/agent-setup/src/plan.js";
 import { windowsPowerShell } from "../../packages/shared/src/windows-system-tool.js";
 import { createFixture, readJson, removeFixtures, type SetupFixture } from "./fixture.js";
+import { allConflicts } from "./conflicts.js";
 
 const HOST: NodeJS.Platform = process.platform === "win32" ? "win32" : "linux";
 
@@ -98,7 +99,7 @@ describe("installing from a checkout", () => {
   it("installs a checkout whose path has spaces, &, parentheses and apostrophes on this platform", () => {
     const fixture = createFixture();
     const plan = createAgentSetupPlan(checkoutNamed(fixture, "Tom & Ann (2) R&D John's \u2019s"));
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
     expect(
       claudeHookCommands(fixture).every((command) => command.startsWith(HOST === "win32" ? 'node "' : "node '")),
@@ -108,7 +109,7 @@ describe("installing from a checkout", () => {
   it.runIf(HOST !== "win32")("keeps $ and % literal on POSIX by single-quoting the script path", () => {
     const fixture = createFixture();
     const plan = createAgentSetupPlan(checkoutNamed(fixture, "work $x %OS%"));
-    expect(plan.conflicts).toEqual([]);
+    expect(allConflicts(plan)).toEqual([]);
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
     expect(claudeHookCommands(fixture)).toContain(
       `node '${join(fixture.temporaryRoot, "work $x %OS%", "apps", "mcp", "dist", "finalize-reminder.js")}'`,
