@@ -8,7 +8,7 @@ import { t } from "../../i18n";
 import { downloadText } from "../../utils/download";
 import { errorMessage } from "../../utils/format";
 import { knowledgePageMarkdown } from "../../utils/knowledge-page-markdown";
-import UiButton from "../ui/UiButton.vue";
+import UiIconButton from "../ui/UiIconButton.vue";
 
 /** Downloads the version on screen as Markdown. The click fixes which version; its read by ID is what gets written. */
 const props = defineProps<{ projectName: string; sourceTitles: ReadonlyMap<string, string> }>();
@@ -79,15 +79,13 @@ async function download(): Promise<void> {
 </script>
 
 <template>
-  <UiButton
-    size="sm"
+  <UiIconButton
     :icon="PhDownloadSimple"
+    :label="name ?? t('knowledge.downloadMarkdown')"
     :loading="loading"
     :disabled="Boolean(disabledReason)"
     :disabled-reason="disabledReason"
-    :aria-label="name"
     v-bind="disabledReason || !name ? {} : { title: name }"
     @click="download"
-    >{{ t("knowledge.downloadMarkdown") }}</UiButton
-  >
+  />
 </template>

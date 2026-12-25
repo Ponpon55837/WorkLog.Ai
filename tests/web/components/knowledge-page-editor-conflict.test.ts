@@ -8,6 +8,17 @@ import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 
 const store = vi.hoisted(() => ({ updatePage: vi.fn(), loadLatestPage: vi.fn(), pages: [] }));
 
+type Route = { name: string; params: Record<string, string>; query: Record<string, string> };
+const guards = vi.hoisted(() => ({
+  leave: undefined as undefined | (() => Promise<boolean>),
+  update: undefined as undefined | ((to: unknown, from: unknown) => boolean | Promise<boolean>),
+}));
+const confirmAction = vi.hoisted(() => vi.fn<() => Promise<boolean>>());
+vi.mock("vue-router", () => ({
+  onBeforeRouteLeave: (guard: typeof guards.leave) => (guards.leave = guard),
+  onBeforeRouteUpdate: (guard: typeof guards.update) => (guards.update = guard),
+}));
+vi.mock("../../../apps/web/src/composables/useConfirm", () => ({ confirmAction }));
 vi.mock("../../../apps/web/src/composables/useFocusTrap", () => ({ useFocusTrap: () => undefined }));
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: () => undefined }) }));
 vi.mock("../../../apps/web/src/stores/knowledge-pages", () => ({ useKnowledgePagesStore: () => store }));
@@ -161,14 +172,16 @@ async function flush(): Promise<void> {
 async function mountEditor(initial: KnowledgePageRecord) {
   const state = reactive({ open: true, page: initial });
   const root: HostNode = { type: "root", props: {}, children: [] };
+  const onClose = vi.fn(() => (state.open = false));
   const app = hostRenderer.createApp({
-    render: () => h(KnowledgePageEditorDialog, { open: state.open, page: state.page, onClose: () => undefined }),
+    render: () => h(KnowledgePageEditorDialog, { open: state.open, page: state.page, onClose }),
   });
   app.mount(root);
   await flush();
   const nodes = () => descendants(root);
   const findButton = (label: string) => nodes().find((node) => node.type === "button" && textOf(node).includes(label));
   return {
+    onClose,
     text: () => textOf(root),
     hasButton: (label: string) => findButton(label) !== undefined,
     /** Mirrors a real button: a disabled or loading one swallows the click. */
@@ -317,5 +330,58 @@ describe("knowledge page editor after a version conflict", () => {
     expect(editor.text()).toContain(t("knowledge.mergedOnVersion", { version: 4 }));
     expect(editor.bodies().map((node) => node.props["model-value"])).toEqual(["Berth 12", "Low at noon"]);
     editor.unmount();
+  });
+});
+
+describe("knowledge page editor with an unsaved draft", () => {
+  const route = (query: Record<string, string>, tab = "pages"): Route => ({
+    name: "knowledge",
+    params: { tab },
+    query,
+  });
+  const here = route({ knowledgePage: "page-1" });
+
+  beforeEach(() => confirmAction.mockReset());
+
+  it("lets a navigation pass without asking while nothing was typed", async () => {
+    await mountEditor(page);
+    expect(await guards.update!(route({ knowledgePage: "page-2" }), here)).toBe(true);
+    expect(await guards.leave!()).toBe(true);
+    expect(confirmAction).not.toHaveBeenCalled();
+  });
+
+  it("asks before another page, project or tab takes the draft's place, and keeps the draft on refusal", async () => {
+    const editor = await mountEditor(page);
+    await editor.type(editor.bodies()[0]!, "Berth 7");
+    confirmAction.mockResolvedValue(false);
+
+    for (const to of [
+      route({ knowledgePage: "page-2" }),
+      route({}),
+      route({ knowledgePage: "page-1", project: "p2" }),
+      route({ knowledgePage: "page-1" }, "list"),
+    ]) {
+      expect(await guards.update!(to, here)).toBe(false);
+    }
+    expect(await guards.leave!()).toBe(false);
+    expect(confirmAction).toHaveBeenCalledTimes(5);
+    expect(editor.onClose).not.toHaveBeenCalled();
+  });
+
+  it("closes the editor once discarding is confirmed", async () => {
+    const editor = await mountEditor(page);
+    await editor.type(editor.bodies()[0]!, "Berth 7");
+    confirmAction.mockResolvedValue(true);
+
+    expect(await guards.leave!()).toBe(true);
+    expect(editor.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("does not ask for a change of address that keeps the page", async () => {
+    const editor = await mountEditor(page);
+    await editor.type(editor.bodies()[0]!, "Berth 7");
+
+    expect(await guards.update!(route({ knowledgePage: "page-1", q: "x" }), here)).toBe(true);
+    expect(confirmAction).not.toHaveBeenCalled();
   });
 });
