@@ -264,7 +264,14 @@ function planUnit(
   const draftComponents = [...components];
   const recorded = components.some((entry) => unitOf(entry.id) === id);
   const byHand: string[] = [];
-  build(draft, draftComponents, byHand);
+  const label = SETUP_TEXT.unitLabel[plan.language]({ unit: id });
+  try {
+    build(draft, draftComponents, byHand);
+  } catch (error) {
+    // The stack overflows on a file nested too deep or too large to walk: this unit's problem, not the run's.
+    if (!(error instanceof RangeError)) throw error;
+    addConflict(draft, SETUP_TEXT.unitTooDeep[plan.language]({ unit: label }));
+  }
   // A folder that refuses the write would undo the other units with it, so it is this unit's conflict. A unit already
   // left alone writes nothing, so its folders are not asked.
   const written = draft.conflicts.length ? [] : draft.mutations;
@@ -276,7 +283,6 @@ function planUnit(
     }
   }
   const { conflicts } = draft;
-  const label = SETUP_TEXT.unitLabel[plan.language]({ unit: id });
   plan.units.push({
     id,
     label,

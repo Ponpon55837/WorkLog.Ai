@@ -96,6 +96,7 @@ interface Params {
   codexKeysChangedKept: { keys: readonly string[] };
   fileNotJsonObject: { path: string };
   folderNotWritable: { path: string };
+  unitTooDeep: { unit: string };
   lossyEncoding: { path: string };
   lossyDuplicateKey: { path: string };
   lossyNumber: { path: string };
@@ -576,6 +577,11 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
       `資料夾 ${path} 無法寫入；其中的項目保留原樣。請開放寫入權限；如果它是指向不存在位置的連結，請修好或移除它。`,
     "en-US": ({ path }) =>
       `The folder ${path} cannot be written, so what is in it is kept as is. Allow writing to it; if it is a link that leads nowhere, repair or remove it.`,
+  },
+  unitTooDeep: {
+    "zh-TW": ({ unit }) => `${unit} 的設定檔巢狀太深或內容太大，無法安全改寫，這次沒有變更。`,
+    "en-US": ({ unit }) =>
+      `The settings files of ${unit} are nested too deeply or are too large to rewrite safely; nothing was changed this time.`,
   },
   lossyEncoding: {
     "zh-TW": ({ path }) => `${path} 含有不是 UTF-8 的位元組，改寫會讓它們失真；整個檔案保留原樣。請改存成 UTF-8。`,
