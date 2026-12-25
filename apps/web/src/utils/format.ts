@@ -81,16 +81,7 @@ export function formatReadableSummary(value: string): string {
     return "";
   }
 
-  return normalized
-    .replace(/\s+Status signals\s*:/i, "\n\nStatus signals:\n")
-    .replace(/\s*\|\s*/g, "\n")
-    .replace(
-      /(pending-backend-contract|pendingbackend|Reverted|blocked|completed|complete|pending)(?=[A-Za-z#])/gi,
-      "$1\n",
-    )
-    .replace(/(^|\n)\s*#{1,6}\s*/gm, "$1")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  return normalized.replace(/\s+Status signals\s*:/i, "\n\nStatus signals:\n").replace(/\n{3,}/g, "\n\n");
 }
 
 export function toDateInputValue(value: Date): string {
