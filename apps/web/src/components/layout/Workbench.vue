@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, useTemplateRef, watch } from "vue";
 import { useMediaQuery } from "../../composables/useMediaQuery";
-import { useReaderDock } from "../../composables/useReaderDock";
+import { useReaderDock, useReaderFull } from "../../composables/useReaderDock";
 
 /**
  * A page as columns that scroll on their own: the list (`head` and `foot` stay put), the reader, and the reader's
@@ -20,6 +20,7 @@ const props = withDefaults(
 );
 
 const dock = useReaderDock();
+const full = useReaderFull();
 const wide = useMediaQuery("(min-width: 768px)");
 const row = useTemplateRef<HTMLElement>("row");
 
@@ -43,7 +44,7 @@ onBeforeUnmount(release);
 </script>
 
 <template>
-  <div ref="row" class="workbench">
+  <div ref="row" :class="['workbench', { 'workbench--full': full && wide && dockSession }]">
     <div v-if="listShown" class="workbench__list">
       <div v-if="$slots.head" class="workbench__head"><slot name="head" /></div>
       <div class="workbench__body"><slot /></div>
@@ -73,6 +74,25 @@ onBeforeUnmount(release);
   min-height: 0;
 }
 
+/* The list leaves the flow rather than the layout, so it keeps its scroll position. */
+.workbench--full {
+  position: relative;
+}
+
+.workbench--full > .workbench__list {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--workbench-list);
+  visibility: hidden;
+}
+
+.workbench--full > :deep(.ui-side-panel--in-page) {
+  flex-basis: 100%;
+  max-width: 100%;
+}
+
 .workbench__list {
   display: flex;
   flex: 1 1 0;
@@ -92,6 +112,10 @@ onBeforeUnmount(release);
   padding: 0 var(--space-2) var(--space-6);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.workbench__body:has(+ .workbench__foot) {
+  padding-bottom: 0;
 }
 
 .workbench__foot {
