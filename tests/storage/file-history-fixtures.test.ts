@@ -148,10 +148,7 @@ function check(d: Driver, expected: Expected) {
       expect(file.attention.length + file.omitted.attention, label).toBe(late.length);
     }
     if (expected.spellings) {
-      // One spelling is not told.
-      expect((file.spellings ?? []).map((each) => each.path).sort(), label).toEqual(
-        expected.spellings.length > 1 ? [...expected.spellings].sort() : [],
-      );
+      expect((file.spellings ?? []).map((each) => each.path).sort(), label).toEqual([...expected.spellings].sort());
     }
     if (expected.hints) {
       const hints = Object.fromEntries(
