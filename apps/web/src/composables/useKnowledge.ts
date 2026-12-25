@@ -261,21 +261,6 @@ async function setKnowledgeConvention(item: KnowledgeRecord, confirmed: boolean)
   }
 }
 
-async function openKnowledgeHistory(item: KnowledgeRecord): Promise<void> {
-  const project = knowledgeProject(item);
-  if (!project) {
-    useToast().showToast(t("knowledge.knowledgeProjectNotFound"));
-    return;
-  }
-  useKnowledgeEditorStore().knowledgeHistoryItem = item;
-  await useKnowledgeStore().loadKnowledgeHistory(item.id, project.rootPath);
-}
-
-function closeKnowledgeHistory(): void {
-  useKnowledgeEditorStore().knowledgeHistoryItem = null;
-  useKnowledgeStore().closeKnowledgeHistory();
-}
-
 function knowledgeAuditFields(entry: KnowledgeAuditRecord): string {
   const labels: Record<string, string> = {
     kind: t("common.kind"),
@@ -314,7 +299,6 @@ export function useKnowledgeActions() {
     knowledgeEditorCreating,
     agentDecisionDraft,
     knowledgeEditorOpen,
-    knowledgeHistoryItem,
   } = storeToRefs(useKnowledgeEditorStore());
   return {
     setKnowledgeStatus,
@@ -332,12 +316,9 @@ export function useKnowledgeActions() {
     openAgentDecisionEditor,
     closeKnowledgeEditor,
     saveKnowledge,
-    knowledgeHistoryItem,
-    openKnowledgeHistory,
     confirmKnowledge,
     setKnowledgeConvention,
     openKnowledgeStaleSession,
-    closeKnowledgeHistory,
     knowledgeAuditFields,
   };
 }

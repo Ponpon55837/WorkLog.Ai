@@ -195,8 +195,12 @@ for (const locale of locales) {
       await page.goto("/knowledge/list");
       const row = page.getByTestId("knowledge-row").filter({ hasText: knowledgeTitle }).first();
       await expect(row).toBeVisible();
-      await row.getByRole("button", { name: textIn(locale, "knowledge.more") }).click();
-      await page.getByRole("menuitem", { name: textIn(locale, "knowledge.edit") }).click();
+      // Design change: a row opens the record beside the list, and editing is a button of its toolbar.
+      await row.getByRole("button").click();
+      await page
+        .getByTestId("knowledge-reader")
+        .getByRole("button", { name: textIn(locale, "knowledge.edit") })
+        .click();
       const dialog = page.getByRole("dialog", { name: textIn(locale, "knowledge.editKnowledge") });
       await expect(dialog).toBeVisible();
       await expectNoSeriousViolations(page, `${locale} Knowledge editor dialog`);
