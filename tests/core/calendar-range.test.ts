@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CALENDAR_RANGE_RULES,
   calendarRangeDays,
+  dayBoundaries,
   isCalendarRangeIssue,
   readingZone,
   resolveCalendarRange,
@@ -140,6 +141,19 @@ describe("resolveCalendarRange", () => {
     expect(
       issueOf(resolveCalendarRange({ from: "9999-12-01", to: "9999-12-31" }, "UTC", CALENDAR_RANGE_RULES.report)),
     ).toEqual({ issue: "not_a_date", field: "to" });
+  });
+
+  it("refuses the first day of year 0000 where it starts before the first timestamp", () => {
+    const open = CALENDAR_RANGE_RULES.open;
+    expect(issueOf(resolveCalendarRange({ from: "0000-01-01" }, "Asia/Taipei", open))).toEqual({
+      issue: "not_a_date",
+      field: "from",
+    });
+    expect(resolveCalendarRange({ from: "0000-01-01" }, "UTC", open)).toMatchObject({
+      start: "0000-01-01T00:00:00.000Z",
+    });
+    expect(dayBoundaries("Asia/Taipei", "0000-01-01", "0000-01-02")).toBeUndefined();
+    expect(dayBoundaries("Asia/Taipei", "0000-01-02", "0000-01-02")?.days).toHaveLength(1);
   });
 
   it("gives daylight saving days their real length, and the buckets end where the range ends", () => {

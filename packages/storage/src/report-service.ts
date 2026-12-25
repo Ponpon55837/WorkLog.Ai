@@ -122,6 +122,12 @@ export function reportPeriods(options: {
   const period: WorkReportPeriod = custom ? "custom" : options.period;
   const dates = { from: range.from, to: range.to };
   const instants = reportCalendarInstants(range.timeZone, period, dates);
+  if (!instants)
+    return calendarRangeIssue(
+      "not_a_date",
+      custom ? "from" : "date",
+      "The previous period, which a report compares with, has no calendar date this early.",
+    );
   return { ...reportPeriodsFromCalendar({ timeZone: range.timeZone, period, range: dates, instants }), instants };
 }
 
