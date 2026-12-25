@@ -19,7 +19,7 @@ If the user explicitly asks for a record at task start, save the same task as ve
 
 ## Verification gaps
 
-`verification.gaps` lists what a passed or failed run did not verify, each item the scope and why. `[]` says there are no gaps; omitting it says nothing. A passed Session with gaps shows as 部分驗證 in the Web UI, which describes coverage when the Session finished, so do not edit gaps because a later Session verified them. To add or correct gaps, call `work_update_session_metadata` with the full `verification` object, repeating the status and summary. The server never turns gaps into outstanding items; put a gap in `nextSteps` only when it needs later action.
+`verification.gaps` lists what was not verified, with any status (do not change the status to record it), each item the scope and why. `[]` says there are no gaps; omitting it says nothing. A passed Session with gaps shows as 部分驗證 in the Web UI, which describes coverage when the Session finished, so do not edit gaps because a later Session verified them. To add or correct gaps, call `work_update_session_metadata` with the full `verification` object, repeating the status and summary. The server never turns gaps into outstanding items; put a gap in `nextSteps` only when it needs later action.
 
 ## Backfill metadata
 

@@ -30,7 +30,7 @@ const sectionItems = listItemsOfText;
 
 /** An emptied list stays [] (no gaps) when the Session already declared one, otherwise it stays undeclared. */
 function nextVerificationGaps(form: SessionEditorForm, session: WorkSessionRecord): string[] | undefined {
-  if (form.verificationStatus !== "passed" && form.verificationStatus !== "failed") return undefined;
+  if (form.verificationStatus === "not_supplied") return undefined;
   const gaps = sectionItems(form.verificationGaps);
   if (gaps.length > 0) return gaps;
   return session.verification?.gaps === undefined ? undefined : [];
@@ -52,7 +52,7 @@ export type PrivateBlockChoice = PrivateBlockSelection & {
 
 /** The text each field of the form will hold once saved, by the field's name: the text a selected block counts in. */
 function fieldTexts(form: SessionEditorForm): Array<{ field: PrivateSelectionField; label: string; text: string }> {
-  const gapsShown = form.verificationStatus === "passed" || form.verificationStatus === "failed";
+  const gapsShown = form.verificationStatus !== "not_supplied";
   return [
     { field: "title", label: t("session.title"), text: form.title.trim() },
     { field: "summary", label: t("session.summary"), text: form.summary.trim() },

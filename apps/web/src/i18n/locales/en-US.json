@@ -1739,7 +1739,7 @@
     "diagramSourceCopied": "Diagram source copied.",
     "diagramSource": "{title} source",
     "verificationGaps": "Not verified",
-    "verificationGapsHint": "Optional, passed or failed only. One item per line: what was not verified and why.",
+    "verificationGapsHint": "Optional. One item per line: what was not verified and why.",
     "verificationGapsLimits": "Up to {items} gaps, {length} characters each.",
     "gapDeclarationChanged": "Not verified: changed from “{before}” to “{after}”",
     "gapsUndeclared": "not declared",
