@@ -170,14 +170,17 @@ select.field { width: auto; }
 .pins__empty { padding: var(--s12) 0; color: var(--text-soft); }
 
 /* 一筆工作：收著是三行，展開是一整段 */
-.entry { padding: var(--s16) 0; }
-.entry__head { width: 100%; border-radius: var(--r-small); }
+.entry { padding: var(--s12) 0; }
+.entry__head { width: 100%; min-height: var(--hit); border-radius: var(--r-small); }
 .entry__head .line { align-items: baseline; }
-.entry__title { display: block; font: 600 var(--f20)/var(--lh-title) var(--serif); }
+.entry__top { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s12); }
+.entry__top .mark { font-size: var(--f13); line-height: var(--lh-scan); }
+.mark svg { align-self: center; }
+.entry__title { font: 600 var(--f20)/var(--lh-title) var(--serif); }
 .entry__head:hover .entry__title { text-decoration: underline; text-decoration-color: var(--line-control); text-decoration-thickness: 1px; text-underline-offset: 6px; }
-.entry__text { display: block; margin-top: var(--s8); font-size: var(--f16); line-height: var(--lh-read); }
+.entry__text { display: block; margin-top: var(--s4); font-size: var(--f16); line-height: var(--lh-read); }
 .entry__meta { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s12); margin-top: var(--s4); font-size: var(--f13); color: var(--text-soft); }
-.mark { display: inline-flex; align-items: center; gap: var(--s4); }
+.mark { display: inline-flex; align-items: center; gap: var(--s4); color: var(--text-soft); }
 .mark--warn { color: var(--warn); } .mark--bad { color: var(--bad); }
 .entry--open { background: var(--bg-raised); border-radius: var(--r-panel); margin: var(--s16) calc(var(--s24) * -1); padding: var(--s24); }
 .unfold { animation: unfold var(--t-open) var(--ease); }
@@ -286,7 +289,7 @@ mark { background: var(--bg-control); color: var(--text); font-weight: 600; }
   .entry--know.entry--open { padding: var(--s16); }
   .daysec + .daysec, .weekline + .daysec { margin-top: var(--s48); }
   .find, select.field { min-height: 44px; }
-  select.field { flex: 1 1 128px; }
+  select.field { flex: 0 1 auto; }
 }
 @media (max-width: 543.98px) {
   .pin:not(.pin--done) { grid-template-columns: minmax(0, 1fr); }
@@ -516,6 +519,9 @@ function actions(a, main) {
     button(choice[0], () => choose(a, choice), { class: i ? "btn--quiet" : main ? "btn--main" : "", "data-key": i ? null : `do-${a.id}`, "aria-label": `${choice[0]}：${a.title}` })));
 }
 
+// 專案只在側欄選；內容這邊只提醒目前的範圍，並可取消
+const projectChip = (focus) => state.project && button(`只看${PROJECT[state.project].name}`, () => { state.project = ""; render({ top: true, focus }); }, { "aria-label": `取消只看${PROJECT[state.project].name}` }, "close");
+
 /* ---------- 側欄 ---------- */
 function dayButton(day, small) {
   const n = countOn(day), out = day > TODAY || day < FIRST_DAY;
@@ -548,8 +554,7 @@ function drawSide(focus) {
   const pick = (id) => () => {
     state.project = id;
     closeDrawer();
-    if (state.route.view === "log" || state.route.view === "knowledge") { if (state.route.id) go(home(), { top: true }); else render({ top: true, focus: `project-${id}` }); }
-    else go("#log", { top: true });
+    if (state.route.id) go(home(), { top: true }); else render({ top: true, focus: `project-${id}` });
   };
   $("#side").replaceChildren(
     h("a", { class: "find", href: "#search", "aria-label": "搜尋" }, icon("search"), "搜尋", h("kbd", { "aria-hidden": "true" }, "/")),
@@ -589,7 +594,7 @@ function pins() {
         h("div", {},
           h("a", { class: "pin__title", "data-row": true, href: a.knowledge ? `#k-${a.knowledge}` : `#s-${a.session}` }, a.title, done && h("span", { class: "sr" }, `，${done}`)),
           !done && h("p", { class: "pin__why" }, a.why)),
-        actions(a, a === first));
+        actions(a, a === first && !state.route.id)); // 展開某筆時，主要按鈕讓給那一筆
     }),
     later.length > 0 && button(`後面還有 ${later.length} 件`, () => { state.allPins = true; render({ keep: `a-${first.id}`, focus: `do-${later[0].id}` }); }, { class: "btn--quiet pins__more" }, "down"));
 }
@@ -597,12 +602,14 @@ function verifyMark(s) {
   const v = VERIFY[s.verify];
   return h("span", { class: `mark ${v.tone && `mark--${v.tone}`}` }, icon(v.icon), v.text);
 }
+// 狀態緊跟在標題後面，掃一眼就看得到
+const titleLine = (title, mark) => h("span", { class: "entry__top" }, h("span", { class: "entry__title" }, title), mark);
 function sessionHead(s, open, solo) {
   const inside = [
-    h("span", { class: "entry__title" }, s.title),
+    titleLine(s.title, verifyMark(s)),
     !open && h("span", { class: "entry__text" }, firstSentence(s.summary)),
-    h("span", { class: "entry__meta num" }, h("span", {}, PROJECT[s.project].name), h("span", {}, `${s.agent}，${s.minutes} 分鐘`), verifyMark(s))];
-  const row = h("span", { class: "line" }, h("time", { class: "line__label", datetime: s.at }, solo ? `${dayText(dayOf(s))} ${s.at.slice(11)}` : s.at.slice(11)), h("span", {}, inside));
+    !open && h("span", { class: "entry__meta num" }, h("span", {}, PROJECT[s.project].name), h("span", {}, `${s.agent}，${s.minutes} 分鐘`))];
+  const row = h("span", { class: "line" }, solo ? h("span") : h("time", { class: "line__label", datetime: s.at }, s.at.slice(11)), h("span", {}, inside));
   if (solo) return h("h1", { tabindex: -1, "data-key": `row-${s.id}` }, row);
   return h("h3", {}, h("button", { type: "button", class: "entry__head", "data-row": true, "data-key": `row-${s.id}`, "aria-expanded": String(open),
     onclick: () => go(open ? home() : `#s-${s.id}`, { keep: `row-${s.id}`, focus: `row-${s.id}` }) }, row));
@@ -626,6 +633,8 @@ function sessionBody(s) {
     line("", h("p", { class: "entry__text" }, s.summary)),
     facet("成果", h("ul", {}, s.done.map((t) => h("li", {}, t)))),
     s.decisions.length > 0 && facet("決策", h("ul", {}, s.decisions.map((d) => decision(s, d)))),
+    candidate && facet("候選知識", h("div", { "data-key": `a-${candidate.id}` }, h("p", { class: "say" }, candidate.title),
+      h("p", { class: "why" }, state.done[candidate.id] || "採納後會寫進知識，之後的工作都讀得到。"), actions(candidate))),
     facet("驗證", s.checks.length + s.gaps.length
       ? h("ul", {}, s.checks.map(tick(failed ? "cross" : "check", failed ? "tick--bad" : "")), s.gaps.map(tick("dashed", "tick--gap")))
       : h("p", { class: "facet__p soft" }, "這次沒有改程式，所以沒有東西要驗。")),
@@ -639,8 +648,7 @@ function sessionBody(s) {
         D.pages.filter((p) => p.sections.some((x) => x.sources.includes(s.id))).map((p) => jump("page", `#p-${p.id}`, p.title, "知識頁")),
         s.related.map((id) => jump("work", `#s-${id}`, SESSION[id].title, shortDay(dayOf(SESSION[id])))),
         h("li", { class: "jump" }, icon("graph"), h("a", { class: "link", href: `#graph-${s.id}` }, "從這筆看關聯圖")))),
-    candidate && facet("候選知識", h("div", { "data-key": `a-${candidate.id}` }, h("p", { class: "say" }, candidate.title),
-      h("p", { class: "why" }, state.done[candidate.id] || "採納後會寫進知識，之後的工作都讀得到。"), actions(candidate))));
+    facet("紀錄", h("p", { class: "facet__p soft num" }, `${PROJECT[s.project].name}，${dayText(dayOf(s))} ${s.at.slice(11)}，${s.agent} 做了 ${s.minutes} 分鐘`)));
 }
 // 上一筆／下一筆：工作、知識、知識頁共用
 function neighbours() {
@@ -706,7 +714,7 @@ function logView() {
     (state.start !== TODAY || state.project) && h("div", { class: "trail" },
       state.start !== TODAY && button("回到今天", () => go("#log", { top: true })),
       state.start < addDays(TODAY, -1) && button("後一天", () => go(`#d-${nextDay}`, { top: true }), { class: "btn--quiet" }),
-      state.project && button(`只看${PROJECT[state.project].name}`, () => { state.project = ""; render({ top: true, focus: "top" }); }, { "aria-label": "取消只看這個專案" }, "close")),
+      projectChip("top")),
     parts,
     h("p", { class: "found" }, "預覽資料到 12 月 18 日為止。更早的日子可以從月曆點，會看到那天有幾筆。")];
 }
@@ -722,9 +730,8 @@ function solo(item) {
 const shelfItems = () => (state.shelf === "pages" ? [] : D.projects.flatMap((p) => D.knowledge.filter((k) => k.project === p.id && inProject(k) && (state.shelf !== "stale" || isStale(k) || state.route.id === k.id))));
 function knowHead(k, open, solo) {
   const row = h("span", { class: "line" }, h("span", { class: "line__label" }, k.kind), h("span", {},
-    h("span", { class: "entry__title" }, k.title),
-    !open && h("span", { class: "entry__line" }, firstSentence(knowBody(k))),
-    isStale(k) && h("span", { class: "entry__meta" }, h("span", { class: "mark mark--warn" }, icon("half"), "可能過時"))));
+    titleLine(k.title, isStale(k) && h("span", { class: "mark mark--warn" }, icon("half"), "可能過時")),
+    !open && h("span", { class: "entry__line" }, firstSentence(knowBody(k)))));
   if (solo) return h("h1", { tabindex: -1, "data-key": `row-${k.id}` }, row);
   return h("h3", {}, h("button", { type: "button", class: "entry__head", "data-row": true, "data-key": `row-${k.id}`, "aria-expanded": String(open),
     onclick: () => go(open ? home() : `#k-${k.id}`, { keep: `row-${k.id}`, focus: `row-${k.id}` }) }, row));
@@ -764,7 +771,7 @@ function knowView() {
       h("p", {}, "知識頁是整理過的長文，單條是一句可以照做的話。每一條都能點回當時的工作。"),
       h("div", { class: "btns" }, h("div", { class: "seg", role: "group", "aria-label": "看哪一種" }, seg.map(([id, text]) =>
         button(text, () => { state.shelf = id; if (state.route.id) go("#knowledge"); else render({ focus: `seg-${id}` }); }, { "aria-pressed": String(state.shelf === id), "data-key": `seg-${id}` }))),
-        state.project && button(`只看${PROJECT[state.project].name}`, () => { state.project = ""; render({ top: true, focus: "top" }); }, { "aria-label": "取消只看這個專案" }, "close")))),
+        projectChip("top")))),
     D.projects.map((p) => {
       const rows = [...pages.filter((x) => x.project === p.id).map(pageRow), ...items.filter((x) => x.project === p.id).map((k) => {
         const open = state.route.id === k.id;
@@ -826,8 +833,8 @@ function results() {
   if (!list.length) return blank(`找不到「${state.query.trim()}」`, "已經找過標題、摘要、決策、驗證、檔案路徑和知識內文。換短一點的詞試試；只記得大概哪一天的話，從月曆找會比較快。", ["驗證碼", "時區", "同步"].map(tryIt), button("回到日誌", () => go("#log"), { class: "btn--quiet" }));
   return [h("p", { class: "found num" }, `${list.length} 筆，標題相符的在前，再依日期由新到舊`),
     list.map((x) => h("a", { class: "hit", href: x.hash, "data-row": true, "data-key": `row-${x.id}` }, h("div", { class: "line" }, h("time", { class: "line__label", datetime: x.day }, shortDay(x.day)),
-      h("div", {}, h("p", { class: "hit__title" }, highlight(x.title, terms)), h("p", { class: "hit__text" }, `${x.where[0]}：`, highlight(snippet(x.where[1], terms), terms)),
-        h("p", { class: "entry__meta" }, KIND[x.kind], h("span", {}, PROJECT[x.project].name), ["partial", "failed"].includes(x.verify) && verifyMark(x))))))];
+      h("div", {}, h("div", { class: "entry__top" }, h("p", { class: "hit__title" }, highlight(x.title, terms)), ["partial", "failed"].includes(x.verify) && verifyMark(x)), h("p", { class: "hit__text" }, `${x.where[0]}：`, highlight(snippet(x.where[1], terms), terms)),
+        h("p", { class: "entry__meta" }, KIND[x.kind], h("span", {}, PROJECT[x.project].name))))))];
 }
 const clearNarrow = () => { state.kind = "all"; state.project = ""; state.verify = ""; };
 function searchView() {
@@ -844,8 +851,8 @@ function searchView() {
     h("div", { class: "line" }, h("span"), h("div", {}, h("div", { class: "ask" }, icon("search"), input),
       h("div", { class: "narrow" },
         h("div", { class: "seg", role: "group", "aria-label": "種類" }, Object.entries(KIND).map(([id, text]) => button(text, () => { state.kind = id; if (id !== "work") state.verify = ""; render({ focus: `kind-${id}` }); }, { "aria-pressed": String(state.kind === id), "data-key": `kind-${id}` }))),
-        select("project", "專案", [["", "全部專案"], ...D.projects.map((p) => [p.id, p.name])]),
-        select("verify", "驗證結果", [["", "不限驗證結果"], ...Object.entries(VERIFY).map(([id, v]) => [id, v.text])])))),
+        select("verify", "驗證結果", [["", "不限驗證結果"], ...Object.entries(VERIFY).map(([id, v]) => [id, v.text])]),
+        projectChip("ask")))),
     box];
 }
 
