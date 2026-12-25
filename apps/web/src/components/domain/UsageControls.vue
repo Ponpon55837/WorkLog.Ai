@@ -113,9 +113,9 @@ function removeFolder(index: number): void {
     <template v-else>
       <UiBoxRow v-if="projects.length > 0">
         <template #leading
-          ><UiCheckbox :model-value="controls.all" :label="t('usage.allProjects')" @update:model-value="toggleAll"
+          ><UiCheckbox :model-value="controls.all" :label="t('common.allProjects')" @update:model-value="toggleAll"
         /></template>
-        <template #title>{{ t("usage.allProjects") }}</template>
+        <template #title>{{ t("common.allProjects") }}</template>
       </UiBoxRow>
       <div class="usage-controls__list">
         <template v-for="row in pickerRows" :key="row.key">

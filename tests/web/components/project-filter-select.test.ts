@@ -59,7 +59,7 @@ describe("ProjectFilterSelect", () => {
     for (const modelValue of ["", "a", "b"]) {
       const html = await render({ modelValue });
       expect(values(html)).toEqual(["", "a", "b"]);
-      expect(html).toContain(t("common.allTrackedProjects"));
+      expect(html).toContain(t("common.allProjects"));
     }
   });
 

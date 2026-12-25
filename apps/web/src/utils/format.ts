@@ -112,15 +112,18 @@ export function formatDateRangeText(range: { from: string; to: string }): string
   return range.from === range.to ? format(range.from) : `${format(range.from || "…")} – ${format(range.to || "…")}`;
 }
 
+/** "Today" or "Yesterday", for the two days that are named by a word. */
+function namedDay(date: Date, now: Date): string | undefined {
+  const daysAgo = dayIndex(now) - dayIndex(date);
+  if (daysAgo === 0) return t("common.today");
+  if (daysAgo === 1) return t("common.yesterday");
+  return undefined;
+}
+
 /** "Today 03:00", "Yesterday 03:00", then the date: how the management pages name a recent moment. */
 export function formatDayTime(value: string, now = new Date()): string {
   const date = new Date(value);
-  const clock = formatClock(value);
-  const day = (moment: Date) => new Date(moment.getFullYear(), moment.getMonth(), moment.getDate()).getTime();
-  const daysAgo = Math.round((day(now) - day(date)) / 86_400_000);
-  if (daysAgo === 0) return `${t("common.today")} ${clock}`;
-  if (daysAgo === 1) return `${t("common.yesterday")} ${clock}`;
-  return `${formatPeriodDay(date, now)} ${clock}`;
+  return `${namedDay(date, now) ?? formatPeriodDay(date, now)} ${formatClock(value)}`;
 }
 
 /** "12 月 23 日"; the year is written only when it is not this one. */
@@ -267,13 +270,8 @@ function dayIndex(date: Date): number {
 
 export function formatDayGroup(value: string, now: Date): string {
   const date = new Date(value);
-  const dayDiff = dayIndex(now) - dayIndex(date);
-  if (dayDiff === 0) {
-    return t("common.today");
-  }
-  if (dayDiff === 1) {
-    return t("common.yesterday");
-  }
+  const named = namedDay(date, now);
+  if (named) return named;
   const sameYear = date.getFullYear() === now.getFullYear();
   return formatCalendar(date, sameYear ? { month: "long", day: "numeric", weekday: "short" } : { dateStyle: "long" });
 }
@@ -281,9 +279,8 @@ export function formatDayGroup(value: string, now: Date): string {
 /** The Connections page's day: 今天 / 昨天 / 12 月 23 日 週三, with the year only when it is another one. */
 export function formatShortDay(value: string, now = new Date()): string {
   const date = new Date(value);
-  const dayDiff = dayIndex(now) - dayIndex(date);
-  if (dayDiff === 0) return t("common.today");
-  if (dayDiff === 1) return t("common.yesterday");
+  const named = namedDay(date, now);
+  if (named) return named;
   const parts = { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
   return date.getFullYear() === now.getFullYear()
     ? t("format.monthDayWeekday", { ...parts, weekday: weekdayLabel(date) })
@@ -293,7 +290,7 @@ export function formatShortDay(value: string, now = new Date()): string {
 export function formatMonthDay(value: string, now = new Date()): string {
   const date = new Date(value);
   const parts = { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() };
-  return date.getFullYear() === now.getFullYear() ? t("format.monthDay", parts) : t("format.fullDay", parts);
+  return date.getFullYear() === now.getFullYear() ? t("common.monthDay", parts) : t("format.fullDay", parts);
 }
 
 export function formatShortDayTime(value: string, now = new Date()): string {
