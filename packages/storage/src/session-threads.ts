@@ -364,13 +364,18 @@ function summaryOf(
   };
 }
 
-/** A walk cut short may not have read the thread's latest, and its counts are lower bounds: then no gaps are read. */
-function factsOf(db: DatabaseSync, explored: Explored, visible: readonly Node[]): ThreadMemberFacts {
+/** `latestId` names the member whose gaps are read, for a reader that answers what the thread owes. */
+function factsOf(db: DatabaseSync, visible: readonly Node[], latestId?: string): ThreadMemberFacts {
   return readThreadMemberFacts(
     db,
     visible.map((member) => member.id),
-    explored.complete ? visible.at(-1)?.id : undefined,
+    latestId,
   );
+}
+
+/** A walk cut short may not have read the thread's latest, and its counts are lower bounds: then no gaps are read. */
+function latestOf(explored: Explored, visible: readonly Node[]): string | undefined {
+  return explored.complete ? visible.at(-1)?.id : undefined;
 }
 
 /** What the thread still owes, newest member first. */
@@ -458,7 +463,7 @@ export function readThread(db: DatabaseSync, sessionId: string): ThreadResult {
     const opened = openThread(db, sessionId);
     if (typeof opened === "string") return { outcome: opened, sessionId };
     const { walk, explored, visible } = opened;
-    const facts = factsOf(db, explored, visible);
+    const facts = factsOf(db, visible, latestOf(explored, visible));
     const things = owedOfThread(visible, facts);
     const owed = owedPage(db, sessionId, things, explored, {});
     if (owed.outcome !== undefined) throw new Error("A first page has no cursor to refuse.");
@@ -483,7 +488,8 @@ export function readThreadOwed(
     const { sessionId, ...paging } = request;
     const opened = openThread(db, sessionId);
     if (typeof opened === "string") return { outcome: "not_found", sessionId };
-    const things = owedOfThread(opened.visible, factsOf(db, opened.explored, opened.visible));
+    const latest = latestOf(opened.explored, opened.visible);
+    const things = owedOfThread(opened.visible, factsOf(db, opened.visible, latest));
     const page = owedPage(db, sessionId, things, opened.explored, paging);
     if (page.outcome !== undefined) return page;
     return {
@@ -509,7 +515,7 @@ export function readThreadSegment(
     const lower = visible.findIndex((member) => member.id === request.after);
     const upper = visible.findIndex((member) => member.id === request.before);
     if (lower < 0 || upper < 0) return { outcome: "not_found", sessionId };
-    const members = membersOf(walk, explored, visible, factsOf(db, explored, visible))
+    const members = membersOf(walk, explored, visible, factsOf(db, visible))
       .map((member, place) => ({ ...member, completed_at: member.completedAt, walk_seq: visible[place]!.walkSeq }))
       .slice(lower + 1, upper);
     const filter: KeysetFilter = { sessionId, after: request.after, before: request.before };
@@ -616,7 +622,7 @@ export function readThreads(
       const { explored, visible } = verdict;
       const titles = [visible[0]!.title, visible[visible.length - 1]!.title];
       if (words && !titles.some((title) => title.toLowerCase().includes(words))) continue;
-      const facts = factsOf(db, explored, visible);
+      const facts = factsOf(db, visible, latestOf(explored, visible));
       items.push(summaryOf(explored, visible, facts, owedOfThread(visible, facts).length));
     }
     const completeness: Completeness =
