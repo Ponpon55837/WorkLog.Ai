@@ -2257,25 +2257,21 @@
     "jumpToNeedsAttention": "Go to Needs attention",
     "waitingForAgent": "Waiting for Agent",
     "groupTitles": {
-      "decision": "{project} · {count} decision to confirm|{project} · {count} decisions to confirm",
-      "knowledge": "{project} · {count} Knowledge record to check|{project} · {count} Knowledge records to check",
-      "knowledgePage": "{project} · {count} Knowledge page to maintain|{project} · {count} Knowledge pages to maintain"
+      "decision": "{count} decision still to confirm|{count} decisions still to confirm",
+      "knowledge": "{count} Knowledge record still to check|{count} Knowledge records still to check",
+      "knowledgePage": "{count} Knowledge page still to maintain|{count} Knowledge pages still to maintain"
     },
-    "groupMeta": "{source} · {updated}",
-    "groupMetaWaiting": "{waiting} waiting for Agent · {updated}",
-    "expandGroup": "Show first {count}",
-    "collapseGroup": "Collapse",
+    "groupLatest": "Latest: {when}",
+    "groupWaiting": "{waiting} waiting for Agent",
     "groupMore": "{count} more; use Open source to see them",
     "partialNotice": "Only {examined} of {available} sources were checked; the rest are not listed here.",
     "viewAllInKnowledge": "View all in Work knowledge",
     "groupTitlesPartial": {
-      "decision": "{project} · Decisions to confirm",
-      "knowledge": "{project} · Knowledge to check",
-      "knowledgePage": "{project} · Knowledge pages to maintain"
+      "decision": "More decisions to confirm",
+      "knowledge": "More Knowledge to check",
+      "knowledgePage": "More Knowledge pages to maintain"
     },
     "groupMoreUnknown": "More; use Open source to see them",
-    "groupMixed": "Needs attention",
-    "mergedRows": "This page is merged into {rows} row|This page is merged into {rows} rows",
     "viewAllOf": "View all {source}",
     "filters": "Filters",
     "readMore": "Read the details",
@@ -2291,7 +2287,6 @@
     "detailFailed": "Could not read this item.",
     "detail": {
       "verificationFailed": "This work’s verification did not pass.",
-      "whyChoice": "After checking, choose “Still true” if it holds, or “Update content” to change it.",
       "gone": "This item was voided or no longer exists.",
       "sessionVoided": "This session was voided.",
       "notVerified": "Not verified yet",

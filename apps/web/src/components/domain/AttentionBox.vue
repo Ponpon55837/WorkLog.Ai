@@ -1,15 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import {
-  PhArrowRight,
-  PhCaretDown,
-  PhCaretRight,
-  PhCheck,
-  PhCheckCircle,
-  PhSlidersHorizontal,
-  PhX,
-} from "@phosphor-icons/vue";
+import { PhArrowRight, PhCheck, PhCheckCircle, PhSlidersHorizontal, PhX } from "@phosphor-icons/vue";
 import { ATTENTION_KINDS, type AttentionItem, type OutstandingItem } from "@work-intelligence/core";
 import UiButton from "../ui/UiButton.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
@@ -31,12 +23,11 @@ import {
   isWaitingForAgent,
   outstandingSince,
   outstandingTitle,
-  sharedAttentionReason,
   type AttentionGroup,
   type GroupedAttentionKind,
 } from "../../utils/attention";
 import { attentionKindIcons } from "../../utils/today";
-import { formatDate, formatPointerTime } from "../../utils/format";
+import { formatDate, formatDayTime, formatPointerTime } from "../../utils/format";
 import { t, type MessageKey } from "../../i18n";
 
 const props = defineProps<{
@@ -127,7 +118,6 @@ const entries = computed(() =>
 );
 // A count only reads true when the whole filtered result sits on this page.
 const groupsComplete = computed(() => result.value?.total != null && (result.value.pageInfo.totalPages ?? 1) <= 1);
-const mergedRows = computed(() => (entries.value.length < items.value.length ? entries.value.length : 0));
 const visibleRows = computed(() =>
   entries.value.flatMap((entry) => {
     if (entry.type === "item") return [entry.item];
@@ -150,31 +140,29 @@ function isWaiting(item: AttentionItem): boolean {
 }
 
 function groupTitle(group: AttentionGroup): string {
+  return groupsComplete.value
+    ? t(groupTitleKeys[group.kind], { count: group.items.length })
+    : t(groupTitlePartialKeys[group.kind]);
+}
+
+function groupSub(group: AttentionGroup): string {
   const project =
     group.items[0]?.projectName ||
     projects.value.find((entry) => entry.id === group.projectId)?.name ||
     group.projectId;
-  return groupsComplete.value
-    ? t(groupTitleKeys[group.kind], { project, count: group.items.length })
-    : t(groupTitlePartialKeys[group.kind], { project });
-}
-
-function groupMeta(group: AttentionGroup): string {
+  const latest = group.items.map((item) => item.updatedAt).reduce((last, at) => (at > last ? at : last), "");
   const waiting = group.items.filter(isWaiting).length;
-  const updated = formatPointerTime(group.items[0]?.updatedAt ?? "", true);
-  return groupsComplete.value && waiting > 0 && waiting < group.items.length
-    ? t("attention.groupMetaWaiting", { updated, waiting })
-    : t("attention.groupMeta", { source: t(attentionKindKeys[group.kind]), updated });
-}
-
-function groupWaiting(group: AttentionGroup): boolean {
-  return group.items.every(isWaiting);
-}
-
-function groupLabel(group: AttentionGroup): string {
-  if (groupWaiting(group)) return t("attention.waitingForAgent");
-  const reason = sharedAttentionReason(group);
-  return reason ? t(attentionReasonKey(group, reason), { count: group.items.length }) : t("attention.groupMixed");
+  return [
+    project,
+    t("attention.groupLatest", { when: formatDayTime(latest) }),
+    waiting === 0
+      ? ""
+      : waiting === group.items.length && groupsComplete.value
+        ? t("attention.waitingForAgent")
+        : t("attention.groupWaiting", { waiting }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function groupPreview(group: AttentionGroup): AttentionItem[] {
@@ -374,21 +362,11 @@ defineExpose({ reveal });
             :icon="attentionKindIcons[entry.group.kind]"
             :icon-label="t(attentionKindKeys[entry.group.kind])"
             :title="groupTitle(entry.group)"
-            :sub="`${groupLabel(entry.group)} · ${groupMeta(entry.group)}`"
+            :sub="groupSub(entry.group)"
+            :expanded="isGroupOpen(entry.group)"
             @select="toggleGroup(entry.group)"
           >
             <template #actions>
-              <UiIconButton
-                :icon="isGroupOpen(entry.group) ? PhCaretDown : PhCaretRight"
-                :label="
-                  isGroupOpen(entry.group)
-                    ? t('attention.collapseGroup')
-                    : t('attention.expandGroup', { count: groupPreview(entry.group).length })
-                "
-                size="sm"
-                :aria-expanded="isGroupOpen(entry.group)"
-                @click="toggleGroup(entry.group)"
-              />
               <UiButton
                 size="sm"
                 variant="invisible"
@@ -424,9 +402,6 @@ defineExpose({ reveal });
         </li>
       </template>
     </ul>
-    <p v-if="mergedRows" class="attention__note" data-testid="attention-merged">
-      {{ t("attention.mergedRows", { rows: mergedRows }) }}
-    </p>
   </section>
 </template>
 

@@ -311,7 +311,6 @@ test("settles knowledge and a single open item from the toolbar", async ({ page,
   await expect(dialog.getByRole("textbox").first()).toHaveValue("Doubted rule");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
-  await expect(detail(page)).toContainText(tt("attention.detail.whyChoice"));
   await button("attention.stillHolds").click();
   await expect(rows(page)).toHaveCount(0);
 

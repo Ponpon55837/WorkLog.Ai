@@ -8,7 +8,7 @@ export type GroupedAttentionKind = "decision" | "knowledge" | "knowledge_page";
 export type AttentionGroup = { id: string; kind: GroupedAttentionKind; projectId: string; items: AttentionItem[] };
 type AttentionEntry = { type: "item"; item: AttentionItem } | { type: "group"; group: AttentionGroup };
 
-/** Records previewed when a group opens. */
+/** Records previewed when a group opens; only a kind with more than these in one project is folded. */
 export const ATTENTION_GROUP_PREVIEW = 3;
 
 /** Kinds whose pointers are single records; the others already stand for a whole project or request. */
@@ -135,13 +135,7 @@ export function attentionGroupRoute(group: AttentionGroup): RouteLocationRaw {
   return attentionSourceRoute(group.kind, group.projectId);
 }
 
-/** The reason every member of a group shares, or `undefined` when they differ. */
-export function sharedAttentionReason(group: AttentionGroup): AttentionItem["reason"] | undefined {
-  const [first, ...rest] = group.items;
-  return first && rest.every((item) => item.reason === first.reason) ? first.reason : undefined;
-}
-
-/** Folds two or more pointers of one kind and project into one entry, placed where the first of them sat. */
+/** Folds one project's pointers of one kind into one entry when there are too many to list, placed where the first sat. */
 export function groupAttentionItems(items: readonly AttentionItem[]): AttentionEntry[] {
   const members = new Map<string, AttentionItem[]>();
   for (const item of items) {
@@ -154,7 +148,7 @@ export function groupAttentionItems(items: readonly AttentionItem[]): AttentionE
   for (const item of items) {
     const key = `${item.kind}:${item.projectId}`;
     const group = members.get(key);
-    if (!item.projectId || !isGroupedKind(item.kind) || !group || group.length < 2) {
+    if (!item.projectId || !isGroupedKind(item.kind) || !group || group.length <= ATTENTION_GROUP_PREVIEW) {
       entries.push({ type: "item", item });
     } else if (!placed.has(key)) {
       placed.add(key);

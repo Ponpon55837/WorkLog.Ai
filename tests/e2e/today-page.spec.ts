@@ -285,7 +285,7 @@ test("says what was finished today and leads to the week, the day and the overvi
 for (const width of [1440, 390] as const) {
   test(`the page has no axe violations at ${width} @accessibility @cross-browser`, async ({ page, request }) => {
     const { id, root } = await project(request, `Today Axe ${width}`);
-    await finalize(request, root, "axe", decisions("Axe", 2));
+    await finalize(request, root, "axe", decisions("Axe", 4));
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/dashboard?attentionProject=${id}`);
     await expect(page.getByTestId("attention-box").getByTestId("attention-group")).toBeVisible();

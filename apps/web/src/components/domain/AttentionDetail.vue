@@ -11,8 +11,7 @@ import { formatReadableSummary } from "../../utils/format";
 import { t } from "../../i18n";
 
 /** The part of a pointer that has to be read from its source; what the pointer itself says is above and already there. */
-/** `actions`: the toolbar above offers "still true" and "update content" for this Knowledge. */
-const props = defineProps<{ item: AttentionItem; actions?: boolean }>();
+const props = defineProps<{ item: AttentionItem }>();
 
 const detailStore = useAttentionDetailStore();
 const { answer, error } = storeToRefs(detailStore);
@@ -99,7 +98,6 @@ onBeforeUnmount(() => detailStore.show(null));
         </section>
       </div>
       <p v-if="answer.knowledge.stalenessUnchecked">{{ t("knowledge.stalenessUncheckedReason") }}</p>
-      <p v-if="actions">{{ t("attention.detail.whyChoice") }}</p>
       <section v-if="answer.source" data-testid="attention-related">
         <h3>{{ t("attention.detail.related") }}</h3>
         <div class="attention-detail__tree">
