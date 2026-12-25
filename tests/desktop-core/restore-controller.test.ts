@@ -664,12 +664,12 @@ describe("comparing a backup before the confirmation", () => {
   it("says later changes are not checked when the current database has no key", async () => {
     const unkeyed = { source: EXPECTED.source };
     const made = setup({
-      compare: answered({ status: "not-comparable", reason: "older-schema", expected: unkeyed }),
+      compare: answered({ status: "not-comparable", reason: "other-schema", expected: unkeyed }),
     });
     await made.controller.run(WINDOW, await firstListedId(made.controller));
     expect((made.confirmations[0] as { comparison: unknown }).comparison).toEqual({
       kind: "not-compared",
-      reason: "older-schema",
+      reason: "other-schema",
       currentUnchecked: true,
     });
     expect(made.restoreRequests).toMatchObject([{ expected: unkeyed }]);
@@ -743,14 +743,14 @@ describe("the comparison's words", () => {
     expect(counted).toContain("5");
     expect(counted).toContain("6");
     expect(counted).not.toContain("{");
-    const reasons = ["no-current", "current-unreadable", "older-schema", "different-lineage", "timeout"] as const;
+    const reasons = ["no-current", "current-unreadable", "other-schema", "different-lineage", "timeout"] as const;
     const lines = reasons.map((reason) => comparisonText(messages, { kind: "not-compared", reason }));
     expect(new Set(lines).size).toBe(reasons.length);
     for (const line of lines) expect(line).not.toMatch(/\d|\{/);
     const warning = messages.comparisonUnchecked;
     expect(warning.length).toBeGreaterThan(0);
     for (const line of lines) expect(line).not.toContain(warning);
-    const unkeyed = comparisonText(messages, { kind: "not-compared", reason: "older-schema", currentUnchecked: true });
+    const unkeyed = comparisonText(messages, { kind: "not-compared", reason: "other-schema", currentUnchecked: true });
     expect(unkeyed).toContain(warning);
     expect(
       comparisonText(messages, {

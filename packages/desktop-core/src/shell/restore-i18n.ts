@@ -232,7 +232,7 @@ const zhTW: RestoreMessages = {
   comparisonReasons: {
     "no-current": "目前沒有資料庫",
     "current-unreadable": "目前的資料庫讀不出來",
-    "older-schema": "備份或目前的資料庫是較舊的格式",
+    "other-schema": "備份或目前的資料庫不是這一版的格式",
     "different-lineage": "這份備份來自另一個資料庫",
     timeout: "比較沒有完成",
   },
@@ -391,7 +391,7 @@ const en: RestoreMessages = {
   comparisonReasons: {
     "no-current": "there is no current database",
     "current-unreadable": "the current database cannot be read",
-    "older-schema": "the backup or the current database uses an older format",
+    "other-schema": "the backup or the current database is not in this version's format",
     "different-lineage": "this backup comes from a different database",
     timeout: "the comparison did not finish",
   },

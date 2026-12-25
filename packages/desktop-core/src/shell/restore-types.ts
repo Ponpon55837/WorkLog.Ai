@@ -30,7 +30,7 @@ export type RestoreListResult =
   | { readonly ok: false; readonly reason: "failed" | "invalid" };
 
 export type RestoreNotComparedReason =
-  "no-current" | "current-unreadable" | "older-schema" | "different-lineage" | "timeout";
+  "no-current" | "current-unreadable" | "other-schema" | "different-lineage" | "timeout";
 
 /**
  * What the confirmation says the restore would replace: counts, or why there are none. Never a 0 for "not compared".
