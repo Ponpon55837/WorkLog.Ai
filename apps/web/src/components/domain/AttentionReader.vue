@@ -1,14 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import {
-  PhArrowLeft,
-  PhBellZ,
-  PhCaretDown,
-  PhCaretUp,
-  PhDotsThreeVertical,
-  PhEyeSlash,
-  PhListMagnifyingGlass,
-} from "@phosphor-icons/vue";
+import { PhArrowLeft, PhBellZ, PhDotsThreeVertical, PhEyeSlash, PhListMagnifyingGlass } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import { useRouter } from "vue-router";
 import type { AttentionItem, KnowledgeRecord, UpdateAttentionPreference } from "@work-intelligence/core";
@@ -30,6 +22,7 @@ import {
   outstandingTitle,
 } from "../../utils/attention";
 import { attentionKindIcons } from "../../utils/today";
+import UiStepButtons from "../ui/UiStepButtons.vue";
 import { t } from "../../i18n";
 
 /** One attention pointer as a record: the actions that settle it stay in a bar above what it says. */
@@ -169,17 +162,13 @@ function choose(value: "open" | "hide"): void {
           align="end"
           @select="choose"
         />
-        <UiIconButton
-          :icon="PhCaretUp"
-          :label="t('attention.previous')"
-          :disabled="position <= 1"
-          @click="emit('step', -1)"
-        />
-        <UiIconButton
-          :icon="PhCaretDown"
-          :label="t('attention.next')"
-          :disabled="!position || position >= total"
-          @click="emit('step', 1)"
+        <UiStepButtons
+          :previous-label="t('attention.previous')"
+          :next-label="t('attention.next')"
+          :has-previous="position > 1"
+          :has-next="position > 0 && position < total"
+          @previous="emit('step', -1)"
+          @next="emit('step', 1)"
         />
         <ReaderFullButton />
       </div>

@@ -2,9 +2,7 @@
 import { computed } from "vue";
 import {
   PhProhibit,
-  PhCaretDown,
   PhCaretLeft,
-  PhCaretUp,
   PhDotsThreeVertical,
   PhMarkdownLogo,
   PhLinkSimple,
@@ -19,6 +17,7 @@ import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
+import UiStepButtons from "../ui/UiStepButtons.vue";
 import { t } from "../../i18n";
 
 const props = defineProps<{
@@ -82,19 +81,14 @@ const moreItems = computed(() => [
       align="end"
       @select="emit('voidRecord', sessionTarget)"
     />
-    <UiIconButton
-      :icon="PhCaretUp"
-      :label="t('session.previousK')"
+    <UiStepButtons
+      :previous-label="t('session.previousK')"
+      :next-label="t('session.nextJ')"
+      :has-previous="position.index > 0"
+      :has-next="position.index >= 0 && position.index < position.total - 1"
       size="sm"
-      :disabled="position.index <= 0"
-      @click="emit('previous')"
-    />
-    <UiIconButton
-      :icon="PhCaretDown"
-      :label="t('session.nextJ')"
-      size="sm"
-      :disabled="position.index < 0 || position.index >= position.total - 1"
-      @click="emit('next')"
+      @previous="emit('previous')"
+      @next="emit('next')"
     />
     <ReaderFullButton />
     <!-- Beside its list the record needs no close button: the list is there, and Esc closes it. -->

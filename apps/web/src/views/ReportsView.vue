@@ -2,10 +2,8 @@
 import { storeToRefs } from "pinia";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import {
-  PhCaretDown,
   PhCaretLeft,
   PhCaretRight,
-  PhCaretUp,
   PhChartBar,
   PhDownloadSimple,
   PhFolder,
@@ -40,6 +38,7 @@ import { useReportPresentationStore } from "../stores/report-presentation";
 import { useReportsStore } from "../stores/reports";
 import { useSessionsStore } from "../stores/sessions";
 import type { ReportTab } from "../utils/labels";
+import UiStepButtons from "../components/ui/UiStepButtons.vue";
 import { t } from "../i18n";
 
 const {
@@ -282,17 +281,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
             :loading="Boolean(reportExportLoading)"
             @select="exportReport"
           />
-          <UiIconButton
-            :icon="PhCaretUp"
-            :label="t('reports.previousChapter')"
-            :disabled="chapterIndex <= 0"
-            @click="stepChapter(-1)"
-          />
-          <UiIconButton
-            :icon="PhCaretDown"
-            :label="t('reports.nextChapter')"
-            :disabled="chapterIndex >= tabs.length - 1"
-            @click="stepChapter(1)"
+          <UiStepButtons
+            :previous-label="t('reports.previousChapter')"
+            :next-label="t('reports.nextChapter')"
+            :has-previous="chapterIndex > 0"
+            :has-next="chapterIndex < tabs.length - 1"
+            @previous="stepChapter(-1)"
+            @next="stepChapter(1)"
           />
           <ReaderFullButton />
         </div>

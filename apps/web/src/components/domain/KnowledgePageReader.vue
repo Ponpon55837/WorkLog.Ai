@@ -4,8 +4,6 @@ import { storeToRefs } from "pinia";
 import {
   PhArrowLeft,
   PhArrowSquareOut,
-  PhCaretDown,
-  PhCaretUp,
   PhClockCounterClockwise,
   PhDotsThreeVertical,
   PhDownloadSimple,
@@ -37,6 +35,7 @@ import KnowledgePageLimitNotice from "./KnowledgePageLimitNotice.vue";
 import KnowledgePageSources from "./KnowledgePageSources.vue";
 import ReaderTools from "./ReaderTools.vue";
 import StatusLabel from "./StatusLabel.vue";
+import UiStepButtons from "../ui/UiStepButtons.vue";
 import { t } from "../../i18n";
 
 const props = defineProps<{
@@ -237,17 +236,13 @@ defineExpose({ openAt });
           :items="menuItems"
           @select="onMenu"
         />
-        <UiIconButton
-          :icon="PhCaretUp"
-          :label="t('knowledge.previousRecord')"
-          :disabled="!hasPrevious"
-          @click="emit('previous')"
-        />
-        <UiIconButton
-          :icon="PhCaretDown"
-          :label="t('knowledge.nextRecord')"
-          :disabled="!hasNext"
-          @click="emit('next')"
+        <UiStepButtons
+          :previous-label="t('knowledge.previousRecord')"
+          :next-label="t('knowledge.nextRecord')"
+          :has-previous="hasPrevious"
+          :has-next="hasNext"
+          @previous="emit('previous')"
+          @next="emit('next')"
         />
         <ReaderFullButton />
       </ReaderTools>

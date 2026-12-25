@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { PhCaretDown, PhCaretLeft, PhCaretUp } from "@phosphor-icons/vue";
+import { PhCaretLeft } from "@phosphor-icons/vue";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiButton from "../ui/UiButton.vue";
-import UiIconButton from "../ui/UiIconButton.vue";
 import GraphMoreMenu from "./GraphMoreMenu.vue";
+import UiStepButtons from "../ui/UiStepButtons.vue";
 import { t } from "../../i18n";
 
 /** The reader's actions. It stays at the top, so the buttons are where they were however long the content is. */
@@ -32,8 +32,14 @@ const wide = useMediaQuery("(min-width: 768px)");
     <span class="reader-bar__position">{{ position }}</span>
     <slot />
     <GraphMoreMenu />
-    <UiIconButton :icon="PhCaretUp" :label="t('threads.previous')" :disabled="!canPrevious" @click="emit('step', -1)" />
-    <UiIconButton :icon="PhCaretDown" :label="t('threads.next')" :disabled="!canNext" @click="emit('step', 1)" />
+    <UiStepButtons
+      :previous-label="t('threads.previous')"
+      :next-label="t('threads.next')"
+      :has-previous="canPrevious"
+      :has-next="canNext"
+      @previous="emit('step', -1)"
+      @next="emit('step', 1)"
+    />
     <ReaderFullButton />
   </div>
 </template>

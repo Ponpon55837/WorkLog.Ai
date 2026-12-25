@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { useTemplateRef } from "vue";
-import { PhArrowLeft, PhCaretDown, PhCaretUp } from "@phosphor-icons/vue";
+import { PhArrowLeft } from "@phosphor-icons/vue";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import ReaderTools from "./ReaderTools.vue";
+import UiStepButtons from "../ui/UiStepButtons.vue";
 import { t } from "../../i18n";
 
 /** The reading column of one record: what can be done to it above, the record below. */
@@ -41,17 +42,13 @@ defineExpose({ focusPrimary });
           <template v-if="position > 0">{{ t("knowledge.recordPosition", { position, total }) }}</template>
         </span>
         <slot name="tools" />
-        <UiIconButton
-          :icon="PhCaretUp"
-          :label="t('knowledge.previousRecord')"
-          :disabled="!hasPrevious"
-          @click="emit('previous')"
-        />
-        <UiIconButton
-          :icon="PhCaretDown"
-          :label="t('knowledge.nextRecord')"
-          :disabled="!hasNext"
-          @click="emit('next')"
+        <UiStepButtons
+          :previous-label="t('knowledge.previousRecord')"
+          :next-label="t('knowledge.nextRecord')"
+          :has-previous="hasPrevious"
+          :has-next="hasNext"
+          @previous="emit('previous')"
+          @next="emit('next')"
         />
         <ReaderFullButton />
       </ReaderTools>
