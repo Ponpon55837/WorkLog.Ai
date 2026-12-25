@@ -55,7 +55,7 @@ import {
   type ReportTimelineRow,
 } from "./report-utils.js";
 import { eventColumns } from "./session-record-codecs.js";
-import { LIVE_DECISION_SQL, LIVE_FEEDBACK_SQL } from "./query/validity.js";
+import { LIVE_DECISION_SQL, LIVE_FEEDBACK_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
 import {
   byIdList,
@@ -182,7 +182,6 @@ const REPORT_SESSION_LIMIT = 200;
 const REPORT_SESSION_WINDOW_ID = "report.sessions";
 const REPORT_PENDING_DECISION_LIMIT = 20;
 const REPORT_IN_PROGRESS_LIMIT = 20;
-const REPORT_VERIFICATION_JSON = "CASE WHEN json_valid(s.verification_json) THEN s.verification_json END";
 
 function digestSpanningSession(session: WorkSessionRecord): ReportSpanningSession {
   return {
@@ -587,16 +586,17 @@ export class ReportReadService {
         `SELECT project_id, project_name, COUNT(*) AS sessions,
                 SUM(CASE WHEN files <= ${CHANGED_FILES_NORMAL} THEN files ELSE 0 END) AS changed_files,
                 SUM(files > ${CHANGED_FILES_NORMAL}) AS oversized,
-                SUM(status = 'passed') AS passed, SUM(status = 'passed' AND gaps > 0) AS passed_with_gaps, SUM(status = 'failed') AS failed,
+                SUM(status IN ('passed', 'partial')) AS passed, SUM(status = 'partial') AS passed_with_gaps,
+                SUM(status = 'failed') AS failed,
                 SUM(status = 'in_progress') AS in_progress, SUM(status = 'not_run') AS not_run, SUM(status = 'not_supplied') AS not_supplied
          FROM (
            SELECT s.project_id, ${PROJECT_NAME_SQL("s")} AS project_name,
                   json_array_length(CASE WHEN json_valid(s.changed_files_json) THEN s.changed_files_json ELSE '[]' END)
                     AS files,
-                  COALESCE(json_extract(${REPORT_VERIFICATION_JSON}, '$.status'), 'not_supplied') AS status,
-                  COALESCE(json_array_length(${REPORT_VERIFICATION_JSON}, '$.gaps'), 0) AS gaps
+                  ${SESSION_VERIFICATION_SQL("s")} AS status
            FROM ${sessions}
            WHERE ${sessionFilter}
+           LIMIT -1
          )
          GROUP BY project_id`,
       )
