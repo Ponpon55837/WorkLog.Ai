@@ -66,7 +66,7 @@ describe("CLAUDE_CONFIG_DIR", () => {
     writeFileSync(fixture.paths.codexConfig, 'model = "again"\n');
 
     const again = createAgentSetupPlan(options);
-    expect(keptUnits(again).map((unit) => unit.id)).toEqual(["claude-code"]);
+    expect(keptUnits(again).map((unit) => unit.id)).toEqual(["claudeSkill", "claude-code"]);
     expect(keptUnits(again)[0]!.conflicts.join()).toContain(join(custom, ".claude.json"));
     expect(writtenUnits(again)).toContain("codex");
     expect(applyAgentSetupPlan(again).applied).toBe(true);

@@ -606,25 +606,13 @@ mutation Codex MCP 註冊
 mutation Agent JSON 設定
 mutation Work Intelligence 安裝紀錄
 # changed directories
-action 建立 Codex legacy compatibility skill copy：<TMP>/elsewhere/skills/work-intelligence/SKILL.md
-action 建立 Codex MCP 註冊：<TMP>/elsewhere/config.toml
-action 加入 Codex PostToolUse hook。
-action 加入 Codex Stop hook。
-action 加入 Codex UserPromptSubmit hook。
-action 加入 Codex PreToolUse hook。
-action 加入 Codex SessionStart（compact）hook。
-action 建立 Agent JSON 設定：<TMP>/elsewhere/hooks.json
-action 更新 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.json（備份：~/.work-intelligence-agent-setup.json.work-intelligence.backup-20260928T123456000Z-<HASH>）
-conflict 安裝時使用的 CODEX_HOME 或 CLAUDE_CONFIG_DIR 已變更；請先用原設定解除安裝，避免操作到其他設定目錄。
-conflict ~/.agents/skills/work-intelligence/SKILL.md 已有不同內容；保留且拒絕覆寫。
+conflict 上次設定 Codex 時寫在 ~/.codex，Codex 現在讀的是 <TMP>/elsewhere，所以這次不寫入 Codex 的設定。請先按「移除 Agent 設定」（或執行 pnpm setup:agents --uninstall），再按一次預覽。
+conflict 上次設定 Codex 時寫在 ~/.codex，Codex 現在讀的是 <TMP>/elsewhere，所以這次不寫入 Codex 的設定。請先按「移除 Agent 設定」（或執行 pnpm setup:agents --uninstall），再按一次預覽。
+conflict 上次設定 Codex 時寫在 ~/.codex，Codex 現在讀的是 <TMP>/elsewhere，所以這次不寫入 Codex 的設定。請先按「移除 Agent 設定」（或執行 pnpm setup:agents --uninstall），再按一次預覽。
 conflict Claude MCP 註冊 已有不同設定，保留且拒絕覆寫。
 conflict Claude Stop hook 不是陣列，保留且拒絕修改。
 conflict Claude PreCompact hook 已在安裝後修改；保留現有 hook 並拒絕新增重複項目。
 conflict Claude PreToolUse hook 已在安裝後修改；保留現有 hook 並拒絕新增重複項目。
-mutation Codex legacy compatibility skill copy
-mutation Codex MCP 註冊
-mutation Agent JSON 設定
-mutation Work Intelligence 安裝紀錄
 # uninstall after removal by hand
 action 移除 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md（備份：~/.codex/skills/work-intelligence/SKILL.md.work-intelligence.backup-20260928T123456000Z-<HASH>）
 action 移除 Claude Code user-scope skill：~/.claude/skills/work-intelligence/SKILL.md（備份：~/.claude/skills/work-intelligence/SKILL.md.work-intelligence.backup-20260928T123456000Z-<HASH>）
