@@ -1,7 +1,7 @@
 import type { AttentionItem, WorkSessionRecord } from "@work-intelligence/core";
 import { PhChartBar, PhDatabase, PhFileText, PhSealQuestion, PhSquare, PhTag, PhWarning } from "@phosphor-icons/vue";
 import type { IconComponent } from "../components/ui/types";
-import { toDateInputValue } from "./format";
+import { mondayOf, toDateInputValue } from "./format";
 import { localDayOf } from "./session-day-insights";
 
 export const attentionKindIcons: Record<AttentionItem["kind"], IconComponent> = {
@@ -16,8 +16,11 @@ export const attentionKindIcons: Record<AttentionItem["kind"], IconComponent> = 
 
 /** The Monday-to-Sunday days of the week `shift` weeks before the week of `today`. */
 export function weekDates(today: Date, shift = 0): Date[] {
-  const monday = today.getDate() - ((today.getDay() + 6) % 7) - shift * 7;
-  return Array.from({ length: 7 }, (_, index) => new Date(today.getFullYear(), today.getMonth(), monday + index));
+  const monday = mondayOf(today);
+  return Array.from(
+    { length: 7 },
+    (_, index) => new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + index - shift * 7),
+  );
 }
 
 /** Finished Sessions from Monday of this week up to today, by the activity read. */

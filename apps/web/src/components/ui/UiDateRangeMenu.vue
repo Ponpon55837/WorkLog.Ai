@@ -10,6 +10,7 @@ import {
   formatDateRangeText,
   formatFullDate,
   localDate,
+  mondayOf,
   startOfMonth,
   toDateInputValue,
   weekdayLabel,
@@ -57,9 +58,9 @@ const dialogLabel = computed(
   () => props.dialogLabel ?? (props.selectionMode === "single" ? label.value : t("ui.chooseDateRange")),
 );
 
-// 2024-01-07 is a Sunday; the calendar grid starts its weeks on Sunday.
+// 2024-01-01 is a Monday, the day the grid starts its weeks on.
 const weekdays = computed(() =>
-  Array.from({ length: 7 }, (_, day) => weekdayLabel(new Date(2024, 0, 7 + day), false, "narrow")),
+  Array.from({ length: 7 }, (_, day) => weekdayLabel(new Date(2024, 0, 1 + day), false, "narrow")),
 );
 
 const presets = computed(() => {
@@ -91,7 +92,7 @@ const highlighted = computed(() => applied.value && props.selectionMode === "ran
 
 const monthLabel = computed(() => formatCalendar(month.value, { year: "numeric", month: "long" }));
 const days = computed(() => {
-  const start = shift(month.value, -month.value.getDay());
+  const start = mondayOf(month.value);
   const from = draftFrom.value || model.value.from;
   const to = draftFrom.value ? "" : model.value.to;
   return Array.from({ length: 42 }, (_, index) => {

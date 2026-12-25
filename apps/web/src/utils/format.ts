@@ -96,6 +96,11 @@ export function localDate(value: string): Date {
   return new Date(`${value}T00:00:00`);
 }
 
+/** The Monday that starts the week of `value`: every week of the app runs Monday to Sunday. */
+export function mondayOf(value: Date): Date {
+  return new Date(value.getFullYear(), value.getMonth(), value.getDate() - ((value.getDay() + 6) % 7));
+}
+
 /** Spoken form of a calendar day ("November 5, 2026" / "2026年11月5日"); local time, like the day grid that builds the Dates. */
 export function formatFullDate(value: Date): string {
   return formatCalendar(value, { dateStyle: "long" });
