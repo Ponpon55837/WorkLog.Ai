@@ -80,7 +80,7 @@ test.describe("Agent decision review", () => {
     await page.goto(`/knowledge/decisions?project=${fixture.projectId}`);
     const item = row(page, fixture.texts[0]!);
     const confirm = item.getByRole("button", { name: tt("common.confirm") });
-    const reject = item.getByRole("button", { name: tt("knowledge.reject") });
+    const reject = item.getByRole("button", { name: tt("knowledge.overturnDecision") });
     await expect(confirm).toBeVisible();
 
     const background = (locator: typeof confirm) => locator.evaluate((node) => getComputedStyle(node).backgroundColor);
@@ -109,16 +109,16 @@ test.describe("Agent decision review", () => {
     await page.goto(`/knowledge/decisions?project=${fixture.projectId}`);
     const item = row(page, fixture.texts[0]!);
 
-    await item.getByRole("button", { name: tt("knowledge.reject") }).click();
+    await item.getByRole("button", { name: tt("knowledge.overturnDecision") }).click();
     await rejectDialog(page, 1)
       .getByRole("button", { name: tt("common.cancel") })
       .click();
     await expect(item).toBeVisible();
     expect((await reviewStatuses(request, fixture))[fixture.texts[0]!]).toBe("pending");
 
-    await item.getByRole("button", { name: tt("knowledge.reject") }).click();
+    await item.getByRole("button", { name: tt("knowledge.overturnDecision") }).click();
     await rejectDialog(page, 1)
-      .getByRole("button", { name: tt("knowledge.reject") })
+      .getByRole("button", { name: tt("knowledge.overturnDecision") })
       .click();
     await expect(item).toHaveCount(0);
     expect((await reviewStatuses(request, fixture))[fixture.texts[0]!]).toBe("rejected");
@@ -131,7 +131,7 @@ test.describe("Agent decision review", () => {
     const fixture = await seed(request, 2);
     await page.goto(`/knowledge/decisions?project=${fixture.projectId}`);
     const item = row(page, fixture.texts[0]!);
-    await item.getByRole("button", { name: tt("knowledge.reject") }).click();
+    await item.getByRole("button", { name: tt("knowledge.overturnDecision") }).click();
     const dialog = rejectDialog(page, 1);
     await expect(dialog).toBeVisible();
 
@@ -145,7 +145,7 @@ test.describe("Agent decision review", () => {
     expect(confirmed.ok()).toBeTruthy();
     await expect(item).toHaveCount(0);
 
-    await dialog.getByRole("button", { name: tt("knowledge.reject") }).click();
+    await dialog.getByRole("button", { name: tt("knowledge.overturnDecision") }).click();
     await expect(page.getByText(tt("knowledge.decisionNoLongerPending"))).toBeVisible();
     expect((await reviewStatuses(request, fixture))[fixture.texts[0]!]).toBe("confirmed");
   });
@@ -207,7 +207,7 @@ test.describe("Agent decision review", () => {
     await page.getByRole("checkbox", { name: tt("knowledge.selectDecision", { text: fixture.texts[4]! }) }).check();
     await page.getByRole("button", { name: tt("knowledge.rejectSelected") }).click();
     await rejectDialog(page, 1)
-      .getByRole("button", { name: tt("knowledge.reject") })
+      .getByRole("button", { name: tt("knowledge.overturnDecision") })
       .click();
     await expect(row(page, fixture.texts[4]!)).toHaveCount(0);
 
