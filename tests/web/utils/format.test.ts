@@ -34,6 +34,12 @@ describe("formatBytes", () => {
     expect(formatBytes(1536)).toBe("1.5 KB");
     expect(formatBytes(1024 ** 3)).toBe("1.0 GB");
   });
+
+  it("moves to the next unit when the shown figure would reach 1024", () => {
+    expect(formatBytes(1024 ** 2 - 1)).toBe("1.0 MB");
+    expect(formatBytes(1024 ** 3 - 1)).toBe("1.0 GB");
+    expect(formatBytes(1024 ** 4)).toBe("1.0 TB");
+  });
 });
 
 describe("formatDateRangeText", () => {

@@ -342,10 +342,11 @@ export function wasUpdatedAfterFinalize(session: { createdAt: string; updatedAt:
 
 /** File sizes in the largest unit that keeps the number at least 1 (B, KB, MB, GB). */
 export function formatBytes(bytes: number): string {
-  const units = ["B", "KB", "MB", "GB"];
+  const units = ["B", "KB", "MB", "GB", "TB"];
   let value = bytes;
   let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
+  // By the figure that will be shown: 1023.96 KB rounds to 1024.0, which is 1.0 MB.
+  while (Number(value.toFixed(1)) >= 1024 && unit < units.length - 1) {
     value /= 1024;
     unit += 1;
   }
