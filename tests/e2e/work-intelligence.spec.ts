@@ -1,3 +1,4 @@
+import { openStatusFold } from "./helpers/status-fold.js";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -39,7 +40,8 @@ const pageRoutes: ReadonlyArray<readonly [string, string | RegExp]> = [
 ];
 const accessibilityRoutes: ReadonlyArray<readonly [string, string | RegExp]> = [
   ...pageRoutes,
-  ["/system-status", tt("nav.systemStatus")],
+  // Design change: the status page is titled with its conclusion; its first section names the page's content.
+  ["/system-status", tt("manage.currentState")],
   ["/projects/backup", tt("common.project")],
   ["/knowledge/pages", tt("nav.knowledge")],
   ["/graph/hotspots", tt("nav.workGraph")],
@@ -1924,9 +1926,10 @@ test.describe("Work Intelligence browser regression", () => {
     });
     // The version and schema left the sidebar; System status states both.
     await page.goto("/system-status");
-    const stats = page.locator(".system-status__stats");
-    await expect(stats.getByText(`v${healthBody.version}`, { exact: true })).toBeVisible();
-    await expect(stats).toContainText(tt("systemStatus.supportsSchemaV", { schemaVersion: healthBody.schemaVersion }));
+    // Design change: the version and data format are rows of the current-state table.
+    const stats = page.getByTestId("status-now");
+    await expect(stats).toContainText(`v${healthBody.version}`);
+    await expect(stats).toContainText(tt("manage.supportsFormat", { version: healthBody.schemaVersion }));
   });
 
   test("shows an empty state when there are no project deletion audits", async ({ page }) => {
@@ -2245,7 +2248,7 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(page).toHaveURL(/\/dashboard$/);
 
     await page.goto("/system-status");
-    await expect(page.getByRole("heading", { name: tt("nav.systemStatus") }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: tt("manage.currentState") }).first()).toBeVisible();
     // The navigation entry is labelled "History" and carries a count; the page keeps its own title.
     await page.getByTestId("nav-sessions").click();
     await expect(page).toHaveURL(/\/sessions$/);
@@ -2253,7 +2256,7 @@ test.describe("Work Intelligence browser regression", () => {
 
     await page.goBack();
     await expect(page).toHaveURL(/\/system-status$/);
-    await expect(page.getByRole("heading", { name: tt("nav.systemStatus") }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: tt("manage.currentState") }).first()).toBeVisible();
     await page.goForward();
     await expect(page).toHaveURL(/\/sessions$/);
     await expect(page.getByRole("heading", { name: tt("common.workHistory") }).first()).toBeVisible();
@@ -2261,12 +2264,18 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("shows the read-only system status page", async ({ page }) => {
     await page.goto("/system-status");
-    await expect(page.getByRole("heading", { name: tt("nav.systemStatus") })).toBeVisible();
-    await expect(page.getByText(tt("systemStatus.appVersion"))).toBeVisible();
-    await expect(page.getByText(tt("systemStatus.databaseSize"))).toBeVisible();
-    await expect(page.getByText(tt("systemStatus.sseConnection"))).toBeVisible();
+    // Design change: the cards became one table, and the details are collapsed sections.
+    const now = page.getByTestId("status-now");
+    await expect(now.getByText(tt("systemStatus.appVersion"), { exact: true })).toBeVisible();
+    await expect(now.getByText(tt("systemStatus.database"), { exact: true })).toBeVisible();
+    await expect(now.getByText(tt("manage.liveUpdates"), { exact: true })).toBeVisible();
+    await openStatusFold(page, "files");
     await expect(page.getByText(tt("systemStatus.latestAutomaticBackup"), { exact: true })).toBeVisible();
-    await expect(page.getByText(tt("systemStatus.latestDataMaintenance"), { exact: true })).toBeVisible();
+    await openStatusFold(page, "maintenance");
+    await expect(page.getByTestId("status-fold-maintenance")).toContainText(
+      new RegExp(`${tt("systemStatus.maintenanceResult")}|${tt("systemStatus.noMaintenanceHistory")}`),
+    );
+    await openStatusFold(page, "autostart");
     const userService = page.getByTestId("user-service");
     await expect(userService).toBeVisible();
     await expect(userService.getByText(tt("systemStatus.startAtLogin"), { exact: true })).toBeVisible();
@@ -2276,7 +2285,8 @@ test.describe("Work Intelligence browser regression", () => {
       await page.setViewportSize({ width, height: 900 });
       await expectNoHorizontalOverflow(page);
     }
-    await expect(page.getByText("pnpm check").first()).toBeVisible();
+    // Design change: a command appears only in the restore section of Backup and restore.
+    await expect(page.getByText("pnpm check")).toHaveCount(0);
     // Design change: Agent connections is its own entry of the management list.
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByTestId("manage-agents").click();
@@ -2433,6 +2443,7 @@ test.describe("Work Intelligence browser regression", () => {
     );
 
     await page.goto("/system-status");
+    // Design change: the warning is listed under what needs doing, and its section opens with it.
     await expect(page.getByText(tt("systemStatus.mcpNeedsToReconnect"))).toBeVisible();
     await expect(
       page
@@ -2441,7 +2452,7 @@ test.describe("Work Intelligence browser regression", () => {
     ).toBeVisible();
 
     current += 1;
-    await page.getByRole("button", { name: tt("systemStatus.refreshStatus") }).click();
+    await page.getByRole("button", { name: tt("manage.checkAgain") }).click();
     await expect(page.getByTestId("agent-mcp-reconnect")).toContainText(tt("status.updateAvailable"));
     await expect(page.getByText(tt("systemStatus.mcpNeedsToReconnect"))).toHaveCount(0);
     const mcpCard = page.getByTestId("mcp-connection");
@@ -2460,17 +2471,17 @@ test.describe("Work Intelligence browser regression", () => {
     }
 
     current += 1;
-    await page.getByRole("button", { name: tt("systemStatus.refreshStatus") }).click();
+    await page.getByRole("button", { name: tt("manage.checkAgain") }).click();
     await expect(page.getByText(tt("systemStatus.mcpNeedsToReconnect"))).toHaveCount(0);
     await expect(page.getByText(tt("status.currentVersion"))).toBeVisible();
     await expect(page.getByTestId("agent-mcp-reconnect")).toContainText(tt("status.noReconnectNeeded"));
 
     current += 1;
-    await page.getByRole("button", { name: tt("systemStatus.refreshStatus") }).click();
+    await page.getByRole("button", { name: tt("manage.checkAgain") }).click();
     await expect(page.getByTestId("agent-mcp-reconnect")).toContainText(tt("status.cannotConfirm"));
 
     current += 1;
-    await page.getByRole("button", { name: tt("systemStatus.refreshStatus") }).click();
+    await page.getByRole("button", { name: tt("manage.checkAgain") }).click();
     await expect(page.getByTestId("agent-mcp-reconnect")).toContainText(tt("status.noConnectionsToConfirmYet"));
   });
 
@@ -2999,6 +3010,7 @@ test.describe("Work Intelligence browser regression", () => {
   test("opens personal preferences from the management list, apart from the service paths", async ({ page }) => {
     // Design change: preferences were put above the service paths; now they are a section of their own.
     await page.goto("/system-status");
+    await openStatusFold(page, "autostart");
     await expect(page.getByTestId("user-service")).toBeVisible();
     await expect(page.getByTestId("preferences")).toHaveCount(0);
     await page.getByTestId("manage-preferences").click();
@@ -3518,6 +3530,8 @@ test.describe("Work Intelligence browser regression", () => {
     expect(backup?.kind).toBe("manual");
     expect(backup?.bytes).toBeGreaterThan(0);
     const fileName = backup?.fileName ?? "";
+    // Design change: file names are in the collapsed section about how backups are kept.
+    await backups.getByText(tt("manage.howBackupsAreKept")).click();
     await expect(backups.getByText(fileName, { exact: true })).toBeVisible();
     await expect(backups).toContainText(ttPattern("projects.folderAutomaticBackupsAreKept", { length: 1 }));
 
@@ -4590,10 +4604,8 @@ test.describe("Work Intelligence browser regression", () => {
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/projects/import");
-      const handoffImportList = await expectBoundedVirtualList(page, tt("projects.handoffImportProjectList"));
-      if (expectPanelFill) {
-        await expectPanelToFillViewport(handoffImportList);
-      }
+      await expectBoundedVirtualList(page, tt("projects.handoffImportProjectList"));
+      // Design change: the import list is part of the reading column now, not a card that fills the viewport.
       await expectNoHorizontalOverflow(page);
 
       await page.goto("/projects/backfill");

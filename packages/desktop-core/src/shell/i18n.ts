@@ -563,7 +563,7 @@ const zhTW: ShellMessages = {
     },
     backup: {
       none: "",
-      kept: "這次寫出的更新前備份留在備份資料夾，大小和資料庫差不多；資料庫可以正常開啟後，可以在 Dashboard 的「專案 → 資料備份」刪除這份「資料庫遷移前」備份。",
+      kept: "這次寫出的更新前備份留在備份資料夾，大小和資料庫差不多；資料庫可以正常開啟後，可以在 Dashboard 的「管理 → 備份與還原」刪除這份「資料庫遷移前」備份。",
     },
     offers: {
       update: "請在「狀態」分頁按「先備份再更新資料庫」；更新前會自動備份。",
@@ -992,7 +992,7 @@ const en: ShellMessages = {
     },
     backup: {
       none: "",
-      kept: "The pre-update backup from this attempt stays in the backups folder and is about as large as the database. Once the database opens normally, you can delete that “Before database migration” backup under Projects → Data backup in the Dashboard.",
+      kept: "The pre-update backup from this attempt stays in the backups folder and is about as large as the database. Once the database opens normally, you can delete that “Before database migration” backup under Manage → Backup and restore in the Dashboard.",
     },
     offers: {
       update: "Choose “Back up and update database” on the Status tab; a backup is made before the update.",

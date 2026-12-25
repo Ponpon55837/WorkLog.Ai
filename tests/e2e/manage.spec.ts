@@ -1,3 +1,4 @@
+import { openStatusFold } from "./helpers/status-fold.js";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
@@ -144,7 +145,7 @@ test("on a phone one column shows, and going back returns to the chosen item @ke
   await row(page, 2).click();
   await expect(heading(page)).toHaveText("Synthetic project 2");
   await expect(rows(page)).toHaveCount(0);
-  await page.getByRole("button", { name: tt("manage.backToList") }).click();
+  await page.getByRole("button", { name: tt("manage.list") }).click();
   await expect(rows(page)).toHaveCount(2);
   await expect(row(page, 2)).toBeFocused();
   await page.getByTestId("manage-preferences").click();
@@ -161,6 +162,8 @@ test("an older reads link opens the reads section, and a new section starts at i
   await expect(page.getByTestId("manage-reads")).toHaveAttribute("aria-current", "page");
   await page.setViewportSize({ width: 1440, height: 360 });
   await open(page, "/system-status");
+  // Design change: the connection details are a collapsed section.
+  await openStatusFold(page, "connections");
   await expect(page.getByTestId("mcp-connection")).toBeVisible();
   const reader = page.locator(".workbench__reader");
   await reader.evaluate((element) => {

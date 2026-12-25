@@ -4,8 +4,7 @@ import { storeToRefs } from "pinia";
 import { useRoute } from "vue-router";
 import { PhDownloadSimple, PhFolder, PhPlus } from "@phosphor-icons/vue";
 import type { ProjectListRecord, ProjectRecord } from "@work-intelligence/core";
-import PageHeader from "../components/layout/PageHeader.vue";
-import PageToolbar from "../components/layout/PageToolbar.vue";
+import ManagePage from "../components/layout/ManagePage.vue";
 import DeleteProjectDialog from "../components/domain/DeleteProjectDialog.vue";
 import ProjectDetail from "../components/domain/ProjectDetail.vue";
 import ProjectGitSourceDialog from "../components/domain/ProjectGitSourceDialog.vue";
@@ -13,9 +12,7 @@ import ProjectRepositoryDialog from "../components/domain/ProjectRepositoryDialo
 import BackupSection from "../components/domain/BackupSection.vue";
 import MetadataBackfillSection from "../components/domain/MetadataBackfillSection.vue";
 import ProjectDeletionAuditSection from "../components/domain/ProjectDeletionAuditSection.vue";
-import UiBox from "../components/ui/UiBox.vue";
 import UiBoxRow from "../components/ui/UiBoxRow.vue";
-import UiBoxTitle from "../components/ui/UiBoxTitle.vue";
 import UiButton from "../components/ui/UiButton.vue";
 import UiEmptyState from "../components/ui/UiEmptyState.vue";
 import VirtualList from "../components/VirtualList.vue";
@@ -25,7 +22,7 @@ import { useHandoffImportStore } from "../stores/handoff-import";
 import { useMetadataBackfillStore } from "../stores/metadata-backfill";
 import { useProjectDataTransferStore } from "../stores/project-data-transfer";
 import { useProjectsStore } from "../stores/projects";
-import { manageEntries, projectsTabOf, type ProjectsTab } from "../utils/manage";
+import { projectsTabOf, type ProjectsTab } from "../utils/manage";
 import { t } from "../i18n";
 
 /** The reader for the addresses under /projects: the selected project, or one of the data sections. */
@@ -59,7 +56,6 @@ const deletingProjectId = ref<string | null>(null);
 
 const tab = computed<ProjectsTab>(() => projectsTabOf(route.params.tab));
 const metadataBackfillActive = computed(() => tab.value === "backfill");
-const title = computed(() => t(manageEntries.find((entry) => entry.key === tab.value)?.title ?? "nav.projects"));
 /** Read from the list by id, so the dialog shows what a save just changed. */
 const gitSourceTarget = computed(() => projects.value.find((item) => item.id === gitSourceTargetId.value) ?? null);
 
@@ -97,10 +93,7 @@ onBeforeUnmount(() => {
       @repository="repositoryTarget = props.project"
       @delete="deleteTarget = props.project"
     />
-    <template v-else>
-      <PageToolbar>
-        <PageHeader :title="t('nav.projects')" :description="t('projects.youDecideWhichProjectsAre')" />
-      </PageToolbar>
+    <ManagePage v-else :title="t('nav.projects')" :lead="t('projects.youDecideWhichProjectsAre')">
       <UiEmptyState
         v-if="projectsLoaded && projects.length === 0"
         :icon="PhFolder"
@@ -113,72 +106,68 @@ onBeforeUnmount(() => {
           }}</UiButton></template
         >
       </UiEmptyState>
-    </template>
+    </ManagePage>
   </template>
 
-  <template v-else>
-    <PageToolbar>
-      <PageHeader :title="title" />
-    </PageToolbar>
-    <MetadataBackfillSection v-if="tab === 'backfill'" />
-    <BackupSection v-else-if="tab === 'backup'" />
+  <ManagePage v-else-if="tab === 'backfill'" :title="t('projects.metadataBackfill')" :lead="t('manage.backfillLead')">
+    <MetadataBackfillSection class="manage-section" />
+  </ManagePage>
+  <BackupSection v-else-if="tab === 'backup'" />
+  <ManagePage
+    v-else-if="tab === 'deletion-audit'"
+    :title="t('projects.deletionHistory')"
+    :lead="t('projects.keepsOnlyTheTimeProject')"
+  >
     <ProjectDeletionAuditSection
-      v-else-if="tab === 'deletion-audit'"
+      class="manage-section"
       :items="projectDeletionAudits"
       :loading="projectDeletionAuditsLoading"
       :error="projectDeletionAuditsError"
       @retry="loadProjectDeletionAudits"
     />
-    <section v-else>
-      <UiBox>
-        <template #header>
-          <UiBoxTitle :title="t('projects.importPastHandoffs')" />
-        </template>
-        <UiEmptyState
-          v-if="projectsLoaded && trackedProjects.length === 0"
-          compact
-          :icon="PhDownloadSimple"
-          :title="t('projects.noTrackedProjects')"
-          :description="t('projects.onlyTrackedProjectsCanPreview')"
+  </ManagePage>
+  <ManagePage v-else :title="t('projects.handoffImport')" :lead="t('manage.importLead')">
+    <section class="manage-section">
+      <UiEmptyState
+        v-if="projectsLoaded && trackedProjects.length === 0"
+        compact
+        :icon="PhDownloadSimple"
+        :title="t('projects.noTrackedProjects')"
+        :description="t('projects.onlyTrackedProjectsCanPreview')"
+      >
+        <template #action
+          ><UiButton @click="router.push({ name: 'projects' })">{{ t("projects.goToProjectList") }}</UiButton></template
         >
-          <template #action
-            ><UiButton @click="router.push({ name: 'projects' })">{{
-              t("projects.goToProjectList")
-            }}</UiButton></template
-          >
-        </UiEmptyState>
-        <VirtualList
-          v-else-if="trackedProjects.length > 0"
-          :items="trackedProjects"
-          :item-key="(item) => item.id"
-          :enabled="true"
-          fit-viewport
-          fit-viewport-to-panel
-          fill-available-space
-          :estimate-item-height="80"
-          :label="t('projects.handoffImportProjectList')"
-        >
-          <template #default="{ item: project }">
-            <UiBoxRow :title="project.name">
-              <template #leading><PhFolder :size="18" aria-hidden="true" /></template>
-              <template #meta
-                ><code>{{ project.rootPath }}</code></template
+      </UiEmptyState>
+      <VirtualList
+        v-else-if="trackedProjects.length > 0"
+        :items="trackedProjects"
+        :item-key="(item) => item.id"
+        :enabled="true"
+        fit-viewport
+        :estimate-item-height="80"
+        :label="t('projects.handoffImportProjectList')"
+      >
+        <template #default="{ item: project }">
+          <UiBoxRow :title="project.name">
+            <template #leading><PhFolder :size="18" aria-hidden="true" /></template>
+            <template #meta
+              ><code>{{ project.rootPath }}</code></template
+            >
+            <template #trailing>
+              <UiButton
+                size="sm"
+                :icon="PhDownloadSimple"
+                :loading="handoffImportLoading && handoffImportProjectId === project.id"
+                @click="previewHandoffs(project)"
+                >{{ t("projects.previewHandoffs") }}</UiButton
               >
-              <template #trailing>
-                <UiButton
-                  size="sm"
-                  :icon="PhDownloadSimple"
-                  :loading="handoffImportLoading && handoffImportProjectId === project.id"
-                  @click="previewHandoffs(project)"
-                  >{{ t("projects.previewHandoffs") }}</UiButton
-                >
-              </template>
-            </UiBoxRow>
-          </template>
-        </VirtualList>
-      </UiBox>
+            </template>
+          </UiBoxRow>
+        </template>
+      </VirtualList>
     </section>
-  </template>
+  </ManagePage>
 
   <ProjectGitSourceDialog :project="gitSourceTarget" @close="gitSourceTargetId = null" />
   <ProjectRepositoryDialog :project="repositoryTarget" @close="repositoryTarget = null" />

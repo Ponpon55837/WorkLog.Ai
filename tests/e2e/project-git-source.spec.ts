@@ -66,7 +66,7 @@ test.afterAll(() => {
 /** Opens the project from the management list and returns the reader that holds its actions. */
 async function rowOf(page: Page, name: string): Promise<Locator> {
   // On a phone an open project covers the list.
-  const back = page.getByRole("button", { name: tt("manage.backToList") });
+  const back = page.getByRole("button", { name: tt("manage.list") });
   if (await back.isVisible()) await back.click();
   const list = page.getByRole("list", { name: tt("projects.projectList") });
   await list.getByRole("button", { name, exact: true }).click();

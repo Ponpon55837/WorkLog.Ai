@@ -1,23 +1,19 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { PhFolders, PhGauge, PhPlus, PhScan, PhTrash } from "@phosphor-icons/vue";
-import type { UsageProjectItem, UsageRange } from "@work-intelligence/core";
+import { PhFolders, PhGauge, PhPlus, PhTrash } from "@phosphor-icons/vue";
+import type { UsageProjectItem } from "@work-intelligence/core";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
-import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiCheckbox from "../ui/UiCheckbox.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
-import UiField from "../ui/UiField.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
-import UiSegmentedControl from "../ui/UiSegmentedControl.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
-import type { SelectOption } from "../ui/types";
 import { useUsageStore } from "../../stores/usage";
 import {
   canScanUsage,
@@ -29,21 +25,13 @@ import {
 } from "../../utils/usage";
 import { t } from "../../i18n";
 
-const emit = defineEmits<{ scan: [] }>();
 const controls = defineModel<UsageScanControls>({ required: true });
 
 const usageStore = useUsageStore();
-const { projects, projectGroups, projectsLoaded, projectsLoading, projectsError, sharedRows, scanning } =
-  storeToRefs(usageStore);
+const { projects, projectGroups, projectsLoaded, projectsLoading, projectsError, sharedRows } = storeToRefs(usageStore);
 
-const rangeOptions = computed<SelectOption<UsageRange>[]>(() => [
-  { value: "7d", label: t("usage.range7d") },
-  { value: "30d", label: t("usage.range30d") },
-  { value: "custom", label: t("usage.rangeCustom") },
-]);
 const selectedSet = computed(() => new Set(controls.value.projectIds));
 const hasSource = computed(() => canScanUsage(controls.value));
-const canScan = computed(() => hasSource.value && !scanning.value);
 const pickerRows = computed(() => {
   const layout = usageProjectLayout(projects.value, projectGroups.value);
   return [
@@ -110,7 +98,6 @@ function removeFolder(index: number): void {
 
 <template>
   <UiBox class="usage-controls" data-testid="usage-controls">
-    <template #header><UiBoxTitle :icon="PhGauge" :title="t('usage.projects')" /></template>
     <UiFlash v-if="projectsError" tone="danger" :title="t('usage.errorTitle')">
       {{ projectsError }}
       <template #actions
@@ -189,35 +176,6 @@ function removeFolder(index: number): void {
       {{ t("usage.selectProject") }}
     </p>
 
-    <div class="usage-controls__options">
-      <UiField :label="t('usage.range')" group>
-        <UiSegmentedControl
-          :model-value="controls.range"
-          :options="rangeOptions"
-          :label="t('usage.range')"
-          @update:model-value="update({ range: $event })"
-        />
-      </UiField>
-      <template v-if="controls.range === 'custom'">
-        <UiField :label="t('usage.since')">
-          <UiTextInput
-            :model-value="controls.since"
-            type="date"
-            :label="t('usage.since')"
-            @update:model-value="update({ since: $event })"
-          />
-        </UiField>
-        <UiField :label="t('usage.until')">
-          <UiTextInput
-            :model-value="controls.until"
-            type="date"
-            :label="t('usage.until')"
-            @update:model-value="update({ until: $event })"
-          />
-        </UiField>
-      </template>
-    </div>
-
     <div class="usage-controls__advanced">
       <UiDisclosure :title="t('usage.advancedFolders')" :count="controls.manualFolders.length">
         <p class="usage-controls__hint">{{ t("usage.folderHint", { max: MAX_MANUAL_FOLDERS }) }}</p>
@@ -241,59 +199,19 @@ function removeFolder(index: number): void {
         >
       </UiDisclosure>
     </div>
-    <template #footer>
-      <UiButton
-        variant="primary"
-        class="usage-controls__scan"
-        :icon="PhScan"
-        :loading="scanning"
-        :disabled="!canScan"
-        @click="emit('scan')"
-        >{{ t("usage.scan") }}</UiButton
-      >
-    </template>
   </UiBox>
 </template>
 
 <style scoped>
 /* Only the project rows scroll, so the range and the scan button stay on screen however many projects are tracked. */
 .usage-controls__list {
-  max-height: max(168px, calc(100vh - 34rem));
+  max-height: min(50vh, 360px);
   overflow-y: auto;
   border-top: 1px solid var(--border-muted);
 }
 
-/* Beside the results the box is as tall as the screen allows, and the project rows take whatever the other controls leave. */
-@container usage-page (min-width: 1080px) {
-  .usage-controls,
-  .usage-controls :deep(.ui-box__body) {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .usage-controls :deep(.ui-box__body) {
-    flex: 1;
-    min-height: 0;
-  }
-
-  .usage-controls__list {
-    flex: 1 1 0;
-    min-height: 168px;
-    max-height: none;
-  }
-}
-
 .usage-controls__list > :deep(.ui-box-row:first-child) {
   border-top: 0;
-}
-
-.usage-controls__options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-  align-items: end;
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--border-muted);
 }
 
 .usage-controls__advanced {
@@ -310,11 +228,6 @@ function removeFolder(index: number): void {
 .usage-controls__folder > :first-child {
   flex: 1;
   min-width: 0;
-}
-
-.usage-controls__scan {
-  flex: 1;
-  justify-content: center;
 }
 
 .usage-controls__hint {
