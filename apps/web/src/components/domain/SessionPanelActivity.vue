@@ -2,33 +2,19 @@
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { useRoute } from "vue-router";
-import {
-  PhProhibit,
-  PhBookOpen,
-  PhFileText,
-  PhGitBranch,
-  PhGitCommit,
-  PhClockCounterClockwise,
-  PhPaperclip,
-  PhArrowCounterClockwise,
-  PhFlowArrow,
-} from "@phosphor-icons/vue";
-import type { EvidenceRecord, SessionDetail, SessionDiagramRecord, VerificationSummary } from "@work-intelligence/core";
+import { PhProhibit, PhArrowCounterClockwise } from "@phosphor-icons/vue";
+import type { EvidenceRecord, SessionDetail, SessionDiagramRecord } from "@work-intelligence/core";
 import type { VoidTarget } from "../../composables/useRecordVoid";
 import { commitUrl } from "../../utils/code-links";
 import { evidenceFocusState } from "../../utils/evidence-focus";
 import { formatDate, formatRelative } from "../../utils/format";
-import { knowledgeKindLabels } from "../../utils/labels";
 import { sessionGitSource } from "../../utils/session-git";
-import { sessionVerificationVisual } from "../../utils/status";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import VirtualList from "../VirtualList.vue";
-import RelatedWorkBox from "./RelatedWorkBox.vue";
 import SessionDiagram from "./SessionDiagram.vue";
-import VerificationGapChanges from "./VerificationGapChanges.vue";
 import { router } from "../../router";
 import { useSessionsStore } from "../../stores/sessions";
 import { t } from "../../i18n";
@@ -43,6 +29,8 @@ const route = useRoute();
 const sessionsStore = useSessionsStore();
 const { evidenceFocus } = storeToRefs(sessionsStore);
 const sections = ref<HTMLElement | null>(null);
+// The Session whose diagram an address named: its section stays open after the reader closes.
+const linkedDiagramSession = ref("");
 const evidenceList = ref<{ scrollToIndex(index: number): Promise<void> } | null>(null);
 const session = computed(() => props.detail.session);
 const hasGit = computed(() => Boolean(session.value.commitSha || session.value.gitBranch || session.value.checkout));
@@ -81,15 +69,6 @@ async function showFocusedEvidence(): Promise<void> {
   element?.focus({ preventScroll: true });
 }
 
-function verificationLabel(verification: VerificationSummary | undefined): string {
-  return sessionVerificationVisual({ verification }).label;
-}
-
-function voidHistoryLabel(entry: { targetType: string; action: string }): string {
-  const target = entry.targetType === "session" ? "Session" : "Evidence";
-  return entry.action === "voided" ? t("session.voided", { target }) : t("session.restored", { target });
-}
-
 function decisionOriginLabel(origin: string): string {
   if (origin === "user_requested") return t("session.requestedByYou");
   if (origin === "agent_autonomous") return t("session.agentSOwnChoice");
@@ -119,12 +98,19 @@ function decisionStatusTone(status: string): "success" | "attention" | "danger" 
 }
 
 watch(() => [evidenceFocus.value?.request, props.detail.session.id], showFocusedEvidence);
+watch(
+  () => route.query.diagram,
+  (diagram) => {
+    if (diagram) linkedDiagramSession.value = session.value.id;
+  },
+  { immediate: true },
+);
 
 onMounted(showFocusedEvidence);
 </script>
 
 <template>
-  <div ref="sections" class="session-panel__sections">
+  <div ref="sections">
     <UiFlash
       v-if="focusedEvidence.state === 'missing'"
       class="session-panel__evidence-flash"
@@ -139,34 +125,12 @@ onMounted(showFocusedEvidence);
       data-testid="session-evidence-voided"
       >{{ t("session.selectedEvidenceVoided", { reason: focusedEvidence.reason }) }}</UiFlash
     >
-    <UiDisclosure v-if="hasGit" :title="t('session.sectionGit')" :icon="PhGitBranch">
-      <dl class="session-panel__meta session-panel__meta--inset">
-        <template v-if="session.gitBranch"
-          ><dt>Branch</dt>
-          <dd class="mono">{{ session.gitBranch }}</dd></template
-        >
-        <template v-if="session.commitSha"
-          ><dt>Commit</dt>
-          <dd class="mono">
-            <a
-              v-if="commitLink"
-              :href="commitLink"
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid="commit-link"
-              >{{ session.commitSha.slice(0, 12) }}</a><template v-else>{{ session.commitSha.slice(0, 12) }}</template>
-          </dd></template
-        >
-        <dt>{{ t("session.gitProvenance") }}</dt>
-        <dd data-testid="session-git-source">{{ sessionGitSource(session) }}</dd>
-      </dl>
-    </UiDisclosure>
     <UiDisclosure
+      plain
       v-if="detail.diagrams.length"
       :title="t('common.diagram')"
-      :icon="PhFlowArrow"
       :count="detail.diagrams.length"
-      open
+      :open="linkedDiagramSession === session.id"
     >
       <div class="session-panel__diagrams">
         <div
@@ -211,11 +175,11 @@ onMounted(showFocusedEvidence);
       </div>
     </UiDisclosure>
     <UiDisclosure
+      plain
       v-if="detail.evidence.length"
       :key="evidenceFocus?.request ?? 0"
       :open="focusedEvidence.state === 'shown' || focusedEvidence.state === 'voided'"
       :title="t('session.sectionEvidence')"
-      :icon="PhPaperclip"
       :count="detail.evidence.length"
       :hint="voidedEvidenceCount ? t('session.markedAsWrong', { voidedEvidenceCount }) : undefined"
     >
@@ -270,8 +234,36 @@ onMounted(showFocusedEvidence);
         </template>
       </VirtualList>
     </UiDisclosure>
-    <UiDisclosure v-if="liveDecisions.length" :title="t('session.decisionsAndSources')" :count="liveDecisions.length">
+    <UiDisclosure plain v-if="hasGit" :title="t('session.sectionGit')">
+      <dl class="session-panel__meta session-panel__meta--inset">
+        <template v-if="session.gitBranch"
+          ><dt>Branch</dt>
+          <dd class="mono">{{ session.gitBranch }}</dd></template
+        >
+        <template v-if="session.commitSha"
+          ><dt>Commit</dt>
+          <dd class="mono">
+            <a
+              v-if="commitLink"
+              :href="commitLink"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="commit-link"
+              >{{ session.commitSha.slice(0, 12) }}</a><template v-else>{{ session.commitSha.slice(0, 12) }}</template>
+          </dd></template
+        >
+        <dt>{{ t("session.gitProvenance") }}</dt>
+        <dd data-testid="session-git-source">{{ sessionGitSource(session) }}</dd>
+      </dl>
+    </UiDisclosure>
+    <UiDisclosure
+      plain
+      v-if="liveDecisions.length || retiredDecisions.length"
+      :title="t('session.decisionsAndSources')"
+      :count="liveDecisions.length + retiredDecisions.length"
+    >
       <VirtualList
+        v-if="liveDecisions.length"
         :items="liveDecisions"
         :enabled="liveDecisions.length > 4"
         :estimate-item-height="96"
@@ -290,139 +282,30 @@ onMounted(showFocusedEvidence);
           </div>
         </template>
       </VirtualList>
-    </UiDisclosure>
-    <UiDisclosure
-      v-if="retiredDecisions.length"
-      :title="t('session.retiredDecisions')"
-      :hint="t('session.retiredDecisionsHint')"
-      data-testid="session-retired-decisions"
-      :count="retiredDecisions.length"
-    >
-      <VirtualList
-        :items="retiredDecisions"
-        :enabled="retiredDecisions.length > 4"
-        :estimate-item-height="96"
-        max-height="min(38vh, 360px)"
-        :label="t('session.retiredDecisionsList')"
-      >
-        <template #default="{ item }">
-          <div class="session-panel__item" data-testid="session-retired-decision">
-            <div class="session-panel__item-head">
-              <UiLabel :tone="decisionOriginTone(item.origin)">{{ decisionOriginLabel(item.origin) }}</UiLabel>
-              <UiLabel :tone="decisionStatusTone(item.reviewStatus)">{{
-                decisionStatusLabel(item.reviewStatus)
-              }}</UiLabel>
+      <div v-if="retiredDecisions.length" data-testid="session-retired-decisions">
+        <h4 class="session-panel__subhead">{{ t("session.retiredDecisions") }}</h4>
+        <p class="session-panel__note">{{ t("session.retiredDecisionsHint") }}</p>
+        <VirtualList
+          :items="retiredDecisions"
+          :enabled="retiredDecisions.length > 4"
+          :estimate-item-height="96"
+          max-height="min(38vh, 360px)"
+          :label="t('session.retiredDecisionsList')"
+        >
+          <template #default="{ item }">
+            <div class="session-panel__item" data-testid="session-retired-decision">
+              <div class="session-panel__item-head">
+                <UiLabel :tone="decisionOriginTone(item.origin)">{{ decisionOriginLabel(item.origin) }}</UiLabel>
+                <UiLabel :tone="decisionStatusTone(item.reviewStatus)">{{
+                  decisionStatusLabel(item.reviewStatus)
+                }}</UiLabel>
+              </div>
+              <p>{{ item.text }}</p>
             </div>
-            <p>{{ item.text }}</p>
-          </div>
-        </template>
-      </VirtualList>
+          </template>
+        </VirtualList>
+      </div>
     </UiDisclosure>
-    <UiDisclosure
-      v-if="detail.knowledge.length"
-      :title="t('session.sectionKnowledge')"
-      :icon="PhBookOpen"
-      :count="detail.knowledge.length"
-    >
-      <VirtualList
-        :items="detail.knowledge"
-        :enabled="detail.knowledge.length > 2"
-        :estimate-item-height="160"
-        max-height="min(38vh, 360px)"
-        :label="t('session.sessionKnowledgeList')"
-      >
-        <template #default="{ item }">
-          <div class="session-panel__item">
-            <div class="session-panel__item-head">
-              <UiLabel tone="accent">{{ knowledgeKindLabels[item.kind] }}</UiLabel><strong>{{ item.title }}</strong>
-            </div>
-            <p>{{ item.body }}</p>
-          </div>
-        </template>
-      </VirtualList>
-    </UiDisclosure>
-    <UiDisclosure :title="t('session.sectionEvents')" :icon="PhGitCommit" :count="detail.events.length">
-      <VirtualList
-        :items="detail.events"
-        :enabled="detail.events.length > 5"
-        :estimate-item-height="72"
-        max-height="min(38vh, 360px)"
-        :label="t('session.sessionEventsList')"
-      >
-        <template #default="{ item: event }">
-          <div class="session-panel__event">
-            <code>{{ event.type }}</code>
-            <div>
-              <span>{{ event.summary }}</span>
-              <time :title="formatDate(event.occurredAt)">{{ formatRelative(event.occurredAt) }}</time>
-            </div>
-          </div>
-        </template>
-      </VirtualList>
-    </UiDisclosure>
-    <UiDisclosure v-if="detail.rawSnapshots.length" :title="t('session.sectionHandoffSnapshot')" :icon="PhFileText">
-      <pre class="session-panel__snapshot">{{ detail.rawSnapshots[0]?.content }}</pre>
-    </UiDisclosure>
-    <UiDisclosure
-      v-if="detail.verificationHistory.length"
-      :title="t('session.verificationChangeHistory')"
-      :icon="PhClockCounterClockwise"
-      :count="detail.verificationHistory.length"
-    >
-      <VirtualList
-        :items="detail.verificationHistory"
-        :item-key="(entry) => entry.id"
-        :enabled="detail.verificationHistory.length > 4"
-        :estimate-item-height="72"
-        max-height="min(32vh, 320px)"
-        :label="t('session.verificationChangeHistoryList')"
-      >
-        <template #default="{ item: entry }">
-          <div class="session-panel__event">
-            <code>{{ entry.source === "web" ? "Web UI" : "Agent" }}</code>
-            <div>
-              <span
-                >{{ verificationLabel(entry.previous) }} → {{ verificationLabel(entry.resulting)
-                }}<template v-if="entry.resulting.summary">{{
-                  t("session.summarySuffix", { summary: entry.resulting.summary })
-                }}</template></span
-              >
-              <VerificationGapChanges :entry="entry" />
-              <time :title="formatDate(entry.createdAt)">{{ formatRelative(entry.createdAt) }}</time>
-            </div>
-          </div>
-        </template>
-      </VirtualList>
-    </UiDisclosure>
-    <UiDisclosure
-      v-if="detail.voidHistory.length"
-      :title="t('session.voidHistory')"
-      :icon="PhClockCounterClockwise"
-      :count="detail.voidHistory.length"
-    >
-      <VirtualList
-        :items="detail.voidHistory"
-        :enabled="detail.voidHistory.length > 4"
-        :estimate-item-height="72"
-        max-height="min(32vh, 320px)"
-        :label="t('session.sessionVoidHistoryList')"
-      >
-        <template #default="{ item: entry }">
-          <div class="session-panel__event">
-            <code>{{ voidHistoryLabel(entry) }}</code>
-            <div>
-              <span>{{ entry.reason ?? t("session.noReasonGiven") }}</span>
-              <time :title="formatDate(entry.occurredAt)">{{ formatRelative(entry.occurredAt) }}</time>
-            </div>
-          </div>
-        </template>
-      </VirtualList>
-    </UiDisclosure>
-    <RelatedWorkBox
-      v-if="!session.voided && detail.project.status === 'tracked'"
-      :key="session.id"
-      :session-id="session.id"
-    />
   </div>
 </template>
 
@@ -430,11 +313,6 @@ onMounted(showFocusedEvidence);
 .session-panel__diagrams {
   display: grid;
   gap: var(--space-3);
-}
-
-.session-panel__sections {
-  display: grid;
-  gap: var(--space-2);
 }
 
 .session-panel__meta {
@@ -499,11 +377,6 @@ onMounted(showFocusedEvidence);
   font-size: var(--text-sm);
 }
 
-.session-panel__item-head strong {
-  color: var(--fg);
-  font-size: var(--text-sm);
-}
-
 .session-panel__item-action {
   margin-left: auto;
 }
@@ -522,44 +395,14 @@ onMounted(showFocusedEvidence);
   overflow-wrap: anywhere;
 }
 
-.session-panel__event {
-  display: flex;
-  gap: var(--space-3);
-  padding: 6px var(--space-3);
-  border-top: 1px solid var(--border-muted);
+.session-panel__subhead {
+  margin: var(--space-3) 0 var(--space-1);
   font-size: var(--text-sm);
 }
 
-.session-panel__event:first-child {
-  border-top: 0;
-}
-
-.session-panel__event code {
-  flex: 0 0 90px;
-  color: var(--fg-muted);
-  overflow-wrap: anywhere;
-}
-
-.session-panel__event > div {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.session-panel__event time {
+.session-panel__note {
+  margin: 0 0 var(--space-1);
   color: var(--fg-muted);
   font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-}
-
-.session-panel__snapshot {
-  max-height: 320px;
-  margin: 0;
-  padding: var(--space-3);
-  overflow: auto;
-  color: var(--fg-muted);
-  line-height: 1.6;
-  white-space: pre-wrap;
 }
 </style>

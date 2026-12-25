@@ -33,7 +33,7 @@ watch(
 onBeforeUnmount(() => related.setSource(""));
 </script>
 <template>
-  <UiDisclosure :title="t('related.title')" :icon="PhLinkSimple" open data-testid="related-work">
+  <UiDisclosure :title="t('related.title')" :icon="PhLinkSimple" open plain data-testid="related-work">
     <div class="related-work__content" data-testid="related-work-content">
       <p>{{ t("related.hint") }}</p>
       <UiFlash v-if="error" tone="danger"

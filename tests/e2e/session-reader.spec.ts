@@ -1,0 +1,68 @@
+import { fileURLToPath } from "node:url";
+import { expect, test, type APIRequestContext } from "@playwright/test";
+import { tt } from "./helpers/i18n.js";
+
+const projectRoot = fileURLToPath(new URL("../../e2e-session-reader-fixture", import.meta.url));
+// One unbroken word, the hardest thing for a narrow column to hold.
+const LONG = `Reader_fixture_${"with_a_long_unbroken_name_".repeat(2)}end`;
+
+async function seed(request: APIRequestContext, key: string): Promise<string> {
+  const project = await request.post("/api/projects", { data: { rootPath: projectRoot, name: LONG } });
+  const { id } = (await project.json()) as { id: string };
+  expect((await request.patch(`/api/projects/${id}`, { data: { status: "tracked" } })).ok()).toBe(true);
+  const response = await request.post("/api/work/finalize", {
+    data: {
+      projectRoot,
+      idempotencyKey: `session-reader-${key}-${process.pid}`,
+      title: `Reader fixture ${key}`,
+      summary: "Synthetic record for the reading area.",
+      workSummary: { outcomes: ["One outcome."], scope: [], decisions: [], verification: [], nextSteps: [] },
+      changedFiles: ["src/a.ts"],
+      completedAt: "2026-01-02T23:59:00.000Z",
+      verification: { status: "passed", summary: "Unit tests." },
+    },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+  const saved = (await response.json()) as { session: { id: string } };
+  return saved.session.id;
+}
+
+test("cuts no text off in the facts card at any width @cross-browser", async ({ page, request }, info) => {
+  const sessionId = await seed(request, `facts-${info.project.name}`);
+  for (const width of [390, 1024, 1440, 1800]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/sessions?session=${sessionId}`);
+    const facts = page.getByTestId("session-facts");
+    await expect(facts).toContainText(LONG);
+    const cut = await facts.evaluate((card) => {
+      const limit = card.getBoundingClientRect().right + 1;
+      // An inline box reports no client width, so only boxes that have one can be asked whether they overflow.
+      return [...card.querySelectorAll<HTMLElement>("dt, dd, time")]
+        .filter(
+          (item) =>
+            item.getBoundingClientRect().right > limit ||
+            (item.clientWidth > 0 && item.scrollWidth > item.clientWidth + 1),
+        )
+        .map((item) => item.textContent);
+    });
+    expect(cut, `${width}px`).toEqual([]);
+  }
+});
+
+test("leaves empty sections out and opens the others from the keyboard", async ({ page, request }) => {
+  const sessionId = await seed(request, "sections");
+  await page.goto(`/sessions?session=${sessionId}`);
+  const panel = page.locator(".ui-side-panel");
+  const summary = panel.getByTestId("session-work-summary");
+  await expect(summary.locator("h3")).toHaveText([tt("labels.outcomes"), tt("common.verification")]);
+  await expect(summary).not.toContainText("—");
+  // Nothing was attached and no diagram drawn, so neither section is there.
+  for (const title of [tt("session.sectionEvidence"), tt("common.diagram")]) {
+    await expect(panel.locator("summary", { hasText: title })).toHaveCount(0);
+  }
+  const timing = panel.getByTestId("session-timing");
+  await expect(timing.getByText(sessionId)).toBeHidden();
+  await timing.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(timing.getByText(sessionId)).toBeVisible();
+});

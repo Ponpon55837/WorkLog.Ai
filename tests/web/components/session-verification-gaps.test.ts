@@ -2,7 +2,7 @@ import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it } from "vitest";
 import type { SessionDetail, WorkSessionRecord } from "../../../packages/core/src/index.js";
-import SessionPanelFacts from "../../../apps/web/src/components/domain/SessionPanelFacts.vue";
+import SessionPanelSummary from "../../../apps/web/src/components/domain/SessionPanelSummary.vue";
 import SessionRow from "../../../apps/web/src/components/domain/SessionRow.vue";
 import VerificationGapChanges from "../../../apps/web/src/components/domain/VerificationGapChanges.vue";
 import VerificationBreakdown from "../../../apps/web/src/components/domain/VerificationBreakdown.vue";
@@ -46,7 +46,7 @@ describe("partial verification in Session components", () => {
 
   it("lists every gap, escaped, with the coverage note in the Session panel", async () => {
     await loadCatalog(locale.value);
-    const html = await render(SessionPanelFacts, {
+    const html = await render(SessionPanelSummary, {
       detail: { session: partial, project: { name: "Orchard" } } as unknown as SessionDetail,
     });
 
@@ -59,7 +59,7 @@ describe("partial verification in Session components", () => {
 
   it("shows no gap block or note without gaps", async () => {
     await loadCatalog(locale.value);
-    const html = await render(SessionPanelFacts, {
+    const html = await render(SessionPanelSummary, {
       detail: {
         session: { ...session, verification: { status: "passed", gaps: [] } },
         project: { name: "Orchard" },

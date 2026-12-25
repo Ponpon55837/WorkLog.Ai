@@ -53,7 +53,7 @@ describe("sessionMarkdown", () => {
         `## ${t("labels.scope")}\n- Widget only`,
         `## ${t("common.decisions")}\n- Keep it simple`,
         `## ${t("common.verification")}\n- Ran unit tests`,
-        `## ${t("common.statusOpenItems")}\n- Add docs`,
+        `## ${t("session.nextUp")}\n- Add docs`,
         `## ${t("labels.changedFiles")}\n_${t("common.notTheSameAsGit")}_\n\n- \`src/widget.ts\`\n- \`src/widget.test.ts\``,
       ].join("\n\n") + "\n",
     );
@@ -84,7 +84,7 @@ describe("sessionMarkdown", () => {
 
     expect(markdown).toContain(`## ${t("labels.outcomes")}`);
     expect(markdown).not.toContain(`## ${t("labels.scope")}`);
-    expect(markdown).not.toContain(`## ${t("common.statusOpenItems")}`);
+    expect(markdown).not.toContain(`## ${t("session.nextUp")}`);
   });
 
   it("lists at most 20 changed files and counts the rest", () => {

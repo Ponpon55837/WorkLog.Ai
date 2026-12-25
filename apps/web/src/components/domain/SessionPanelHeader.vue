@@ -6,25 +6,23 @@ import {
   PhCaretUp,
   PhDotsThreeVertical,
   PhMarkdownLogo,
-  PhGitDiff,
-  PhFolder,
   PhLinkSimple,
   PhPencilSimple,
+  PhX,
 } from "@phosphor-icons/vue";
 import type { SessionDetail } from "@work-intelligence/core";
 import type { VoidTarget } from "../../composables/useRecordVoid";
-import { sessionVerificationVisual } from "../../utils/status";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
-import UiLabel from "../ui/UiLabel.vue";
-import UiSidePanelHeader from "../ui/UiSidePanelHeader.vue";
-import StatusLabel from "./StatusLabel.vue";
 import { t } from "../../i18n";
 
 const props = defineProps<{
   detail: SessionDetail;
   position: { index: number; total: number };
+  /** Where this record stands in the list it was opened from, in words. */
+  place: string;
+  placeNote?: string;
 }>();
 
 const emit = defineEmits<{
@@ -38,7 +36,6 @@ const emit = defineEmits<{
 }>();
 
 const session = computed(() => props.detail.session);
-const verification = computed(() => sessionVerificationVisual(session.value));
 const sessionTarget = computed<VoidTarget>(() => ({
   type: "session",
   id: session.value.id,
@@ -52,52 +49,54 @@ const moreItems = computed(() => [
 </script>
 
 <template>
-  <UiSidePanelHeader :title="session.title" :close-label="t('common.close')" @close="emit('close')">
-    <template #actions>
-      <ReaderFullButton />
-      <UiIconButton
-        :icon="PhCaretUp"
-        :label="t('session.previousK')"
-        size="sm"
-        :disabled="position.index <= 0"
-        @click="emit('previous')"
-      />
-      <UiIconButton
-        :icon="PhCaretDown"
-        :label="t('session.nextJ')"
-        size="sm"
-        :disabled="position.index < 0 || position.index >= position.total - 1"
-        @click="emit('next')"
-      />
-      <UiIconButton :icon="PhPencilSimple" :label="t('session.editSession')" size="sm" @click="emit('edit', session)" />
-      <UiIconButton :icon="PhLinkSimple" :label="t('session.copyLink')" size="sm" @click="emit('copyLink')" />
-      <UiIconButton :icon="PhMarkdownLogo" :label="t('session.copyMarkdown')" size="sm" @click="emit('copyMarkdown')" />
-      <UiActionMenu
-        v-if="!session.voided"
-        :label="t('session.moreActions')"
-        :icon="PhDotsThreeVertical"
-        :items="moreItems"
-        icon-only
-        icon-weight="bold"
-        size="sm"
-        align="end"
-        @select="emit('voidRecord', sessionTarget)"
-      />
-    </template>
-    <div class="session-panel__labels">
-      <StatusLabel :status="verification" />
-      <UiLabel class="mono">{{ session.id.slice(0, 8) }}</UiLabel>
-      <UiLabel :icon="PhFolder">{{ detail.project.name }}</UiLabel>
-      <UiLabel :icon="PhGitDiff">{{ t("common.files", { value: session.changedFiles.length }) }}</UiLabel>
-      <UiLabel v-if="session.voided" tone="danger" :icon="PhProhibit">{{ t("session.voidedLabel") }}</UiLabel>
-    </div>
-  </UiSidePanelHeader>
+  <div class="session-toolbar">
+    <span v-if="place" class="session-toolbar__place" :title="placeNote">{{ place }}</span>
+    <UiIconButton :icon="PhPencilSimple" :label="t('session.editSession')" size="sm" @click="emit('edit', session)" />
+    <UiIconButton :icon="PhLinkSimple" :label="t('session.copyLink')" size="sm" @click="emit('copyLink')" />
+    <UiIconButton :icon="PhMarkdownLogo" :label="t('session.copyMarkdown')" size="sm" @click="emit('copyMarkdown')" />
+    <UiActionMenu
+      v-if="!session.voided"
+      :label="t('session.moreActions')"
+      :icon="PhDotsThreeVertical"
+      :items="moreItems"
+      icon-only
+      icon-weight="bold"
+      size="sm"
+      align="end"
+      @select="emit('voidRecord', sessionTarget)"
+    />
+    <UiIconButton
+      :icon="PhCaretUp"
+      :label="t('session.previousK')"
+      size="sm"
+      :disabled="position.index <= 0"
+      @click="emit('previous')"
+    />
+    <UiIconButton
+      :icon="PhCaretDown"
+      :label="t('session.nextJ')"
+      size="sm"
+      :disabled="position.index < 0 || position.index >= position.total - 1"
+      @click="emit('next')"
+    />
+    <ReaderFullButton />
+    <UiIconButton :icon="PhX" :label="t('common.close')" size="sm" @click="emit('close')" />
+  </div>
 </template>
 
 <style scoped>
-.session-panel__labels {
+.session-toolbar {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+.session-toolbar__place {
+  margin-right: var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 </style>

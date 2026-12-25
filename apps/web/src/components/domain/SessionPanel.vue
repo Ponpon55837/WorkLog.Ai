@@ -12,8 +12,6 @@ import { useToast } from "../../composables/useToast";
 import { useSessionsStore } from "../../stores/sessions";
 import { sessionMarkdown } from "../../utils/session-markdown";
 import UiSidePanel from "../ui/UiSidePanel.vue";
-import SessionAgentReads from "./SessionAgentReads.vue";
-import SessionPanelActivity from "./SessionPanelActivity.vue";
 import SessionPanelHeader from "./SessionPanelHeader.vue";
 import SessionPanelSide from "./SessionPanelSide.vue";
 import SessionPanelSummary from "./SessionPanelSummary.vue";
@@ -40,7 +38,7 @@ const positionText = computed(() => {
   const { index, total } = position.value;
   if (index < 0) return "";
   const more = positionIsLowerBound.value ? "+" : "";
-  return `${index + 1}${more} / ${total}${more}`;
+  return t("session.readerPosition", { index: `${index + 1}${more}`, total: `${total}${more}` });
 });
 const isDiagramOpen = computed(() =>
   selectedDetail.value?.diagrams.some((item) => item.id === route.query.diagram && !item.voided),
@@ -114,6 +112,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     storage-key="session"
     :dock="dock"
     :full="full"
+    split="wide"
     :take-focus="!previewing"
     @close="closeSessionDetail"
   >
@@ -121,6 +120,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       <SessionPanelHeader
         :detail="selectedDetail"
         :position="position"
+        :place="positionText"
+        :place-note="positionIsLowerBound ? t('session.positionIsALowerBound') : undefined"
         @pointerdown="commitPreview"
         @focusin="commitPreview"
         @previous="openAdjacentSession(-1)"
@@ -145,24 +146,24 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
         @restore-record="restoreRecord"
         @delete-record="deleteVoidedSession"
       />
-      <SessionPanelActivity :detail="selectedDetail" @void-record="openVoidDialog" @restore-record="restoreRecord" />
-      <SessionAgentReads />
     </div>
 
     <template v-if="selectedDetail && session" #side>
       <div @pointerdown="commitPreview" @focusin="commitPreview">
-        <SessionPanelSide :detail="selectedDetail" @add-link="openLinkDialog" @remove-link="removeLink" />
+        <SessionPanelSide
+          :detail="selectedDetail"
+          @add-link="openLinkDialog"
+          @remove-link="removeLink"
+          @void-record="openVoidDialog"
+          @restore-record="restoreRecord"
+        />
       </div>
     </template>
 
-    <template #footer>
-      <div class="session-panel__footer">
-        <span class="session-panel__keys"
-          ><kbd>J</kbd> / <kbd>K</kbd> {{ t("session.previousNext") }} <kbd>Esc</kbd> {{ t("common.close") }}</span
-        >
-        <span v-if="positionText" :title="positionIsLowerBound ? t('session.positionIsALowerBound') : undefined">{{
-          positionText
-        }}</span>
+    <!-- Over the page the shell's key hints are behind the panel; docked, they are in view. -->
+    <template v-if="!dock" #footer>
+      <div class="session-panel__keys">
+        <kbd>J</kbd> / <kbd>K</kbd> {{ t("session.previousNext") }} <kbd>Esc</kbd> {{ t("common.close") }}
       </div>
     </template>
   </UiSidePanel>
@@ -172,12 +173,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 .session-panel {
   display: grid;
   gap: var(--space-6);
-}
-
-.session-panel__footer {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-2);
 }
 
 @media (hover: none) and (pointer: coarse) {

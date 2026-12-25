@@ -1,36 +1,48 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import type { WorkSummarySections } from "@work-intelligence/core";
 import { workSummarySectionLabels } from "../../utils/labels";
 import VirtualList from "../VirtualList.vue";
 import { t } from "../../i18n";
 
-defineProps<{ summary?: WorkSummarySections }>();
+/** `verification` is the one-line account of the checks; the default slot holds what was not checked. */
+const props = defineProps<{ summary?: WorkSummarySections; verification?: string }>();
+
+/** Only sections with something in them; the unchecked part follows the checks. */
+const sections = computed(() =>
+  workSummarySectionLabels.map((section) => {
+    const items = props.summary?.[section.key] ?? [];
+    const note = section.key === "verification" ? props.verification : undefined;
+    return { ...section, items, note, shown: items.length > 0 || Boolean(note) };
+  }),
+);
 </script>
 
 <template>
   <div class="work-summary" data-testid="session-work-summary">
     <p v-if="!summary" class="work-summary__legacy">{{ t("session.thisSessionHasNoFive") }}</p>
-    <section v-for="section in workSummarySectionLabels" :key="section.key" class="work-summary__section">
-      <h3>
-        {{ section.label }} <span class="work-summary__key">{{ section.key }}</span>
-      </h3>
-      <VirtualList
-        v-if="(summary?.[section.key]?.length ?? 0) > 4"
-        :items="summary?.[section.key] ?? []"
-        :enabled="true"
-        :estimate-item-height="56"
-        max-height="min(24vh, 240px)"
-        :label="t('session.list', { label: section.label })"
-      >
-        <template #default="{ item }">
-          <p class="work-summary__item">{{ item }}</p>
-        </template>
-      </VirtualList>
-      <ul v-else-if="summary?.[section.key]?.length">
-        <li v-for="(item, index) in summary[section.key]" :key="index">{{ item }}</li>
-      </ul>
-      <p v-else class="work-summary__empty">—</p>
-    </section>
+    <template v-for="section in sections" :key="section.key">
+      <section v-if="section.shown" class="work-summary__section">
+        <h3>{{ section.label }}</h3>
+        <p v-if="section.note" class="work-summary__note">{{ section.note }}</p>
+        <VirtualList
+          v-if="section.items.length > 4"
+          :items="section.items"
+          :enabled="true"
+          :estimate-item-height="56"
+          max-height="min(24vh, 240px)"
+          :label="t('session.list', { label: section.label })"
+        >
+          <template #default="{ item }">
+            <p class="work-summary__item">{{ item }}</p>
+          </template>
+        </VirtualList>
+        <ul v-else-if="section.items.length">
+          <li v-for="(item, index) in section.items" :key="index">{{ item }}</li>
+        </ul>
+      </section>
+      <slot v-if="section.key === 'verification'" />
+    </template>
   </div>
 </template>
 
@@ -46,19 +58,15 @@ defineProps<{ summary?: WorkSummarySections }>();
 }
 
 .work-summary__section h3 {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
   margin-bottom: var(--space-2);
   color: var(--fg);
   font-size: var(--text-md);
   font-weight: 600;
 }
 
-.work-summary__key {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-  font-weight: 500;
+.work-summary__note {
+  margin: 0 0 var(--space-2);
+  line-height: 1.6;
 }
 
 .work-summary__section ul {
@@ -76,10 +84,6 @@ defineProps<{ summary?: WorkSummarySections }>();
 }
 
 .work-summary__section li::marker {
-  color: var(--fg-muted);
-}
-
-.work-summary__empty {
   color: var(--fg-muted);
 }
 </style>

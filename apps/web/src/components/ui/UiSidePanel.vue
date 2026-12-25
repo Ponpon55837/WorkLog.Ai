@@ -17,8 +17,10 @@ const props = withDefaults(
     takeFocus?: boolean;
     /** Over the page, take all of it; docked, the row decides. */
     full?: boolean;
+    /** How wide the panel must be for the side column to stand beside the body. */
+    split?: "medium" | "wide";
   }>(),
-  { modal: true, width: 640, minWidth: 360, dock: null, takeFocus: true, full: false },
+  { modal: true, width: 640, minWidth: 360, dock: null, takeFocus: true, full: false, split: "medium" },
 );
 
 const emit = defineEmits<{ close: []; resize: [width: number] }>();
@@ -234,7 +236,7 @@ onBeforeUnmount(() => {
       >
         <div v-if="$slots.header" class="ui-side-panel__header"><slot name="header" /></div>
         <!-- Two scroll containers when there is room: scrolling the text cannot move the column beside it. -->
-        <div :class="['ui-side-panel__content', { 'ui-side-panel__content--split': $slots.side }]">
+        <div :class="['ui-side-panel__content', $slots.side && `ui-side-panel__content--split-${split}`]">
           <!-- WebKit does not put a scroll container in the Tab order by itself. -->
           <div
             class="ui-side-panel__body"
@@ -343,14 +345,29 @@ onBeforeUnmount(() => {
 }
 
 @container side-panel (min-width: 900px) {
-  .ui-side-panel__content--split {
+  .ui-side-panel__content--split-medium {
     display: grid;
     grid-template-rows: minmax(0, 1fr);
     grid-template-columns: minmax(0, 800px) clamp(320px, 36%, 520px);
     overflow: hidden;
   }
 
-  .ui-side-panel__content--split > * {
+  .ui-side-panel__content--split-medium > * {
+    padding-top: var(--space-4);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@container side-panel (min-width: 1100px) {
+  .ui-side-panel__content--split-wide {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 800px) clamp(320px, 36%, 520px);
+    overflow: hidden;
+  }
+
+  .ui-side-panel__content--split-wide > * {
     padding-top: var(--space-4);
     overflow-y: auto;
     overscroll-behavior: contain;
