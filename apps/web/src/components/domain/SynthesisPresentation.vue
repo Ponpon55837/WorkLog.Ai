@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
-import { PhClockCounterClockwise, PhDotsThreeVertical, PhPencilSimple, PhPushPinSimple } from "@phosphor-icons/vue";
+import {
+  PhClockCounterClockwise,
+  PhDotsThreeVertical,
+  PhPencilSimple,
+  PhPushPinSimple,
+  PhPushPinSimpleSlash,
+  PhEyeSlash,
+} from "@phosphor-icons/vue";
 import {
   cloneReportPresentationState,
   emptyReportPresentation,
@@ -67,8 +74,10 @@ const modified = computed(
 
 function options(key: ReportSectionKey) {
   return [
-    { value: "pin", label: t(state.value.pinned.includes(key) ? "presentation.unpin" : "presentation.pin") },
-    { value: "hide", label: t("presentation.hide") },
+    state.value.pinned.includes(key)
+      ? { value: "pin", label: t("presentation.unpin"), icon: PhPushPinSimpleSlash }
+      : { value: "pin", label: t("presentation.pin"), icon: PhPushPinSimple },
+    { value: "hide", label: t("presentation.hide"), icon: PhEyeSlash },
   ];
 }
 async function saveState(next: typeof state.value): Promise<void> {
@@ -195,6 +204,7 @@ onBeforeUnmount(() => presentation.setSummary(""));
           :label="t('presentation.actions')"
           :header="t(keys[section.key])"
           :icon="PhDotsThreeVertical"
+          icon-only
           size="sm"
           :items="options(section.key)"
           @select="change(section.key, $event)"
