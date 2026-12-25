@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>重塑預覽 A 工作台</title>
+<meta name="claude:search" content="工作記錄與知識庫介面重塑的方向 A「工作台」，左邊清單、右邊常駐閱讀區，可以實際點選與處理。頁面裡的專案、工作與知識全是虛構資料。">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600&display=swap">
+<style>
+/* ── 設計變數：顏色、字級、間距、圓角、動態只在這裡定義 ───────────────── */
+:root {
+  color-scheme: dark;
+
+  /* 底色三級，越上層越亮；區塊之間只靠底色差，不另外畫線 */
+  --bg-base: #131313;    /* 導覽與清單 */
+  --bg-surface: #1c1c1b; /* 閱讀區 */
+  --bg-raised: #282827;  /* 浮起的卡片、輸入框、提示 */
+
+  /* 文字：主文、次要；第三級只給停用 */
+  --fg: #ededeb;
+  --fg-muted: #adada9;
+  --fg-disabled: #6b6b68;
+  --line: #7c7c78;       /* 必須看得見的邊界（輸入框、次要按鈕），對底至少 3:1 */
+  --thread: #4a4a47;     /* 關聯線，裝飾性 */
+
+  /* 強調：選中、連結、主要動作 */
+  --accent: #56c4a7;
+  --accent-soft: rgb(86 196 167 / .16);
+  --on-accent: #0c1f19;
+
+  /* 狀態：只有不正常的才帶色 */
+  --warn: #e0ac4c;
+  --bad: #ee8079;
+
+  /* 狀態層：疊一層前景色 */
+  --hover: rgb(237 237 235 / .08);
+  --press: rgb(237 237 235 / .12);
+
+  --font: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", "WenQuanYi Zen Hei", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  --t13: 13px; --t14: 14px; --t16: 16px; --t20: 20px; --t24: 24px; --t32: 32px;
+  --lh-scan: 1.5; --lh-read: 1.8; --lh-title: 1.3;
+  --w-normal: 400; --w-medium: 500; --w-strong: 600;
+
+  --s2: 2px; --s4: 4px; --s8: 8px; --s12: 12px; --s16: 16px; --s24: 24px; --s32: 32px; --s48: 48px; --s64: 64px;
+  --r-control: 6px; --r-row: 8px; --r-card: 12px;
+
+  --d-button: 90ms; --d-open: 150ms; --d-panel: 240ms;
+  --ease: cubic-bezier(.2, 0, .2, 1);
+
+  --control: 32px;      /* 一般控制項的高度；觸控時改 44 */
+  --action: 40px;       /* 主要動作的高度 */
+  --nav-size: 72px;
+  --list-size: 400px;
+  --measure: 640px;     /* 16px × 40 個中文字 */
+}
+
+/* ── 基礎 ───────────────────────────────────────────────────────── */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body { background: var(--bg-base); color: var(--fg); font: var(--w-normal) var(--t14)/var(--lh-scan) var(--font); overflow: hidden; -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration: none; }
+ul, ol { list-style: none; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button, select, summary { cursor: pointer; }
+svg { display: block; flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: var(--s2); }
+h1:focus { outline: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--fg-muted); }
+* { scrollbar-width: thin; scrollbar-color: var(--thread) transparent; }
+
+/* ── 骨架：導覽｜清單｜閱讀區，底部一行說明 ─────────────────────────── */
+.app { display: grid; height: 100dvh; grid-template: "nav list reader" minmax(0, 1fr) "note note note" auto / var(--nav-size) var(--list-size) minmax(0, 1fr); }
+.nav { grid-area: nav; display: flex; flex-direction: column; gap: var(--s4); padding: var(--s12) var(--s8); }
+.list { grid-area: list; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.reader { grid-area: reader; overflow-y: auto; min-width: 0; background: var(--bg-surface); container: reader / inline-size; border-radius: var(--r-card) 0 0 var(--r-card); outline-offset: calc(-1 * var(--s2)); }
+.note { grid-area: note; display: flex; justify-content: space-between; gap: var(--s16); padding: var(--s4) var(--s16); font-size: var(--t13); color: var(--fg-muted); }
+.is-full .list { display: none; }
+.is-full .app { grid-template-columns: var(--nav-size) 0 minmax(0, 1fr); }
+
+/* ── 導覽 ───────────────────────────────────────────────────────── */
+.nav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s4); min-height: 56px; border-radius: var(--r-row); font-size: var(--t13); color: var(--fg-muted); transition: background-color var(--d-button) var(--ease); }
+.nav a:hover { background: var(--hover); color: var(--fg); }
+.nav a:active { background: var(--press); }
+.nav a[aria-current] { color: var(--accent); background: var(--accent-soft); }
+.nav .push { margin-top: auto; }
+.nav .only-narrow { display: none; }
+
+/* ── 按鈕 ───────────────────────────────────────────────────────── */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s8); min-height: var(--action); padding: 0 var(--s16); border: 1px solid var(--line); border-radius: var(--r-control); background: transparent; font-weight: var(--w-medium); white-space: nowrap; transition: background-color var(--d-button) var(--ease); }
+.btn:hover { background: var(--hover); }
+.btn:active { background: var(--press); }
+.btn.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { background: color-mix(in srgb, var(--accent) 92%, var(--fg)); }
+.btn.primary:active { background: color-mix(in srgb, var(--accent) 88%, var(--fg)); }
+.btn.plain { border-color: transparent; padding: 0 var(--s8); min-height: var(--control); }
+.icon-btn { display: inline-grid; place-items: center; width: var(--control); height: var(--control); border: 0; border-radius: var(--r-control); background: transparent; color: var(--fg-muted); transition: background-color var(--d-button) var(--ease); }
+.icon-btn:hover { background: var(--hover); color: var(--fg); }
+.icon-btn:active { background: var(--press); }
+:disabled { color: var(--fg-disabled); cursor: default; }
+.icon-btn:disabled:hover { background: transparent; color: var(--fg-disabled); }
+.link { color: var(--accent); font-weight: var(--w-medium); border-radius: var(--r-control); }
+.link:hover { text-decoration: underline; text-underline-offset: var(--s4); }
+button.link { border: 0; background: transparent; }
+
+/* ── 清單欄 ─────────────────────────────────────────────────────── */
+.list-head { padding: var(--s16) var(--s16) var(--s8); }
+.list-head h1 { font-size: var(--t20); font-weight: var(--w-strong); line-height: var(--lh-title); min-height: var(--control); display: flex; align-items: center; }
+.list-body { flex: 1; overflow-y: auto; padding: 0 var(--s8) var(--s24); }
+.group { position: sticky; top: 0; z-index: 1; display: flex; gap: var(--s8); padding: var(--s12) var(--s8) var(--s4); background: var(--bg-base); font-size: var(--t13); font-weight: var(--w-medium); color: var(--fg-muted); }
+
+.row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; column-gap: var(--s12); align-items: center; min-height: 64px; padding: var(--s8); border-radius: var(--r-row); outline-offset: calc(-1 * var(--s2)); transition: background-color var(--d-button) var(--ease); }
+.row:hover { background: var(--hover); }
+.row:active { background: var(--press); }
+.row[aria-current] { background: var(--accent-soft); }
+.row > svg { color: var(--fg-muted); }
+.row-title { font-size: var(--t14); font-weight: var(--w-medium); }
+.row-title, .row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-title.wrap { white-space: normal; }
+.row-sub { font-size: var(--t13); color: var(--fg-muted); }
+.row-side { align-self: start; padding-top: var(--s2); font-size: var(--t13); color: var(--fg-muted); text-align: right; }
+.done .row-title { color: var(--fg-muted); font-weight: var(--w-normal); }
+mark { border-radius: var(--s2); background: var(--press); color: var(--fg); font-weight: var(--w-strong); }
+
+.warn, .row > svg.warn { color: var(--warn); }
+.bad, .row > svg.bad { color: var(--bad); }
+
+.week { margin-top: var(--s8); }
+.week-bar { display: flex; align-items: center; justify-content: space-between; font-size: var(--t13); color: var(--fg-muted); }
+.week-bar > span:last-child { display: flex; }
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--s4); margin-top: var(--s4); }
+.day { display: grid; justify-items: center; align-content: center; gap: var(--s2); min-height: 56px; border: 0; border-radius: var(--r-row); background: transparent; font-size: var(--t13); color: var(--fg-muted); }
+.day b { font-size: var(--t14); font-weight: var(--w-medium); color: var(--fg); }
+.day i { height: 4px; border-radius: var(--s2); background: var(--fg-muted); }
+.day:hover:not(:disabled) { background: var(--hover); }
+.day.today { background: var(--bg-raised); }
+.day[aria-pressed="true"] { background: var(--accent-soft); }
+.day[aria-pressed="true"] b { color: var(--accent); }
+.day:disabled, .day:disabled b { color: var(--fg-disabled); }
+
+.filters { display: flex; gap: var(--s8); margin-top: var(--s12); }
+.filters label { flex: 1; min-width: 0; position: relative; }
+.filters select { width: 100%; min-height: var(--control); padding: 0 var(--s24) 0 var(--s8); border: 0; border-radius: var(--r-control); background: var(--bg-raised); appearance: none; }
+.filters svg { position: absolute; right: var(--s4); top: 50%; translate: 0 -50%; width: 16px; height: 16px; pointer-events: none; color: var(--fg-muted); }
+.filters option { background: var(--bg-raised); }
+.tabs { display: flex; gap: var(--s4); margin-top: var(--s8); }
+.tabs a { flex: 1; display: grid; place-items: center; min-height: var(--control); border-radius: var(--r-control); color: var(--fg-muted); }
+.tabs a:hover { background: var(--hover); color: var(--fg); }
+.tabs a[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: var(--w-medium); }
+.search { position: relative; margin-top: var(--s8); }
+.search svg { position: absolute; left: var(--s12); top: 50%; translate: 0 -50%; color: var(--fg-muted); }
+.search input { width: 100%; min-height: 44px; padding: 0 var(--s48); border: 1px solid var(--line); border-radius: var(--r-row); background: var(--bg-raised); font-size: var(--t16); }
+.search input::placeholder { color: var(--fg-muted); opacity: 1; }
+.search input::-webkit-search-cancel-button { display: none; }
+.search .icon-btn { position: absolute; right: var(--s4); top: 50%; translate: 0 -50%; }
+.search .icon-btn svg { position: static; translate: none; }
+.search input:placeholder-shown + .icon-btn { display: none; }
+
+.empty { display: grid; justify-items: start; gap: var(--s12); padding: var(--s16) var(--s8); color: var(--fg-muted); }
+.empty strong { color: var(--fg); font-weight: var(--w-medium); font-size: var(--t16); overflow-wrap: anywhere; }
+.doc .empty { padding-inline: 0; }
+.empty-actions { display: flex; flex-wrap: wrap; gap: var(--s8); }
+.week-total { display: flex; align-items: center; justify-content: space-between; min-height: var(--action); margin-top: var(--s16); padding: 0 var(--s8); border-radius: var(--r-row); color: var(--fg-muted); }
+.week-total:hover { background: var(--hover); color: var(--fg); }
+.top-card { display: none; }
+
+/* ── 閱讀區 ─────────────────────────────────────────────────────── */
+.bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: var(--s4); min-height: 56px; padding: var(--s8) var(--s16); background: var(--bg-surface); }
+.bar .back { margin-right: auto; min-width: 0; color: var(--fg-muted); }
+.bar .back span { overflow: hidden; text-overflow: ellipsis; }
+.bar .gap { margin-right: auto; }
+.bar .to-list { display: none; }
+.doc { display: grid; grid-template-columns: minmax(0, var(--measure)); justify-content: center; column-gap: var(--s48); padding: var(--s12) var(--s48) var(--s64); animation: appear var(--d-open) var(--ease); }
+.doc > * { min-width: 0; }
+@keyframes appear { from { opacity: 0; } }
+.kicker { display: flex; align-items: center; gap: var(--s8); margin-bottom: var(--s8); color: var(--fg-muted); }
+.doc h1 { font-size: var(--t24); font-weight: var(--w-strong); line-height: var(--lh-title); text-wrap: balance; }
+.doc h1.big { font-size: var(--t32); font-weight: var(--w-medium); }
+.meta:empty { display: none; }
+.meta { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s16); margin-top: var(--s12); color: var(--fg-muted); }
+.state { display: inline-flex; align-items: center; gap: var(--s4); font-weight: var(--w-medium); }
+.state svg { width: 16px; height: 16px; }
+.lead { margin-top: var(--s16); font-size: var(--t16); line-height: var(--lh-read); }
+.doc section { margin-top: var(--s32); }
+.doc h2 { font-size: var(--t16); font-weight: var(--w-strong); line-height: var(--lh-scan); margin-bottom: var(--s8); }
+.doc h3 { font-size: var(--t14); font-weight: var(--w-medium); color: var(--fg-muted); margin-bottom: var(--s4); }
+.text { font-size: var(--t16); line-height: var(--lh-read); overflow-wrap: anywhere; }
+.text + .text { margin-top: var(--s16); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8); margin-top: var(--s24); }
+.panel { padding: var(--s16) var(--s24); border-radius: var(--r-card); background: var(--bg-raised); }
+.panel .actions { margin-top: var(--s12); }
+.compare { display: grid; gap: var(--s12); margin-top: var(--s24); }
+
+.points li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--s12); font-size: var(--t16); line-height: var(--lh-read); }
+.points svg { width: 16px; height: 16px; margin-top: var(--s8); justify-self: center; color: var(--fg-muted); }
+.points svg.warn { color: var(--warn); }
+.points svg.bad { color: var(--bad); }
+.points .actions { margin: var(--s8) 0; }
+.decision + .decision { margin-top: var(--s24); }
+.decision strong { font-size: var(--t16); font-weight: var(--w-medium); }
+.decision .by { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s16); margin-top: var(--s4); color: var(--fg-muted); }
+.decision .actions { margin-top: var(--s12); }
+
+details summary { display: flex; align-items: center; gap: var(--s8); min-height: var(--action); margin: 0 calc(-1 * var(--s8)); padding: 0 var(--s8); border-radius: var(--r-control); font-size: var(--t16); font-weight: var(--w-strong); list-style: none; }
+details summary::-webkit-details-marker { display: none; }
+details summary:hover { background: var(--hover); }
+details summary svg { transition: rotate var(--d-open) var(--ease); color: var(--fg-muted); }
+details[open] summary svg { rotate: 90deg; }
+details summary .num { margin-left: auto; font-weight: var(--w-normal); font-size: var(--t14); color: var(--fg-muted); }
+.files { padding: var(--s8) 0 0 var(--s32); }
+.files li, code { font-family: var(--mono), var(--font); font-size: var(--t14); overflow-wrap: anywhere; }
+.files li { padding: var(--s4) 0; }
+
+/* 關聯：從這一筆往外長，線只連到它的鄰居 */
+.tree ul { margin-left: var(--s16); }
+.tree li { position: relative; }
+.tree ul > li { padding-left: var(--s24); }
+.tree ul > li::before { content: ""; position: absolute; left: 0; top: 0; width: var(--s16); height: 24px; border: solid var(--thread); border-width: 0 0 1px 1px; border-bottom-left-radius: var(--r-control); }
+.tree ul > li:not(:last-child)::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 1px solid var(--thread); }
+.tree .root { display: flex; align-items: center; gap: var(--s8); min-height: 40px; color: var(--fg-muted); }
+.leaf { display: flex; align-items: center; min-height: 48px; }
+.leaf a { min-width: 0; display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: var(--s12); align-items: center; padding: var(--s4) var(--s8); border-radius: var(--r-control); }
+.leaf a:hover { background: var(--hover); }
+.leaf svg { color: var(--fg-muted); }
+.leaf small { font-size: var(--t13); color: var(--fg-muted); display: block; }
+.leaf .icon-btn svg { transition: rotate var(--d-open) var(--ease); }
+.leaf .icon-btn[aria-expanded="true"] svg { rotate: 90deg; }
+
+.trust { display: grid; gap: var(--s8); }
+.pips { display: flex; flex-wrap: wrap; gap: var(--s4); }
+.pips i { width: 24px; height: 8px; border-radius: var(--s2); background: var(--fg-muted); }
+.pips i.no { background: transparent; border: 1px solid var(--fg-muted); }
+
+.page-sec { scroll-margin-top: var(--s64); }
+.doc .page-sec h2 { font-size: var(--t20); line-height: var(--lh-title); }
+.cite { display: grid; justify-items: start; margin-top: var(--s4); }
+.cite a { display: inline-flex; align-items: center; gap: var(--s8); min-height: var(--control); max-width: 100%; margin-left: calc(-1 * var(--s8)); padding: 0 var(--s8); border-radius: var(--r-control); color: var(--fg-muted); font-size: var(--t13); }
+.cite a:hover { background: var(--hover); color: var(--fg); }
+.cite a.link { color: var(--accent); font-size: var(--t14); }
+.cite svg { width: 16px; height: 16px; }
+
+/* 旁註欄：閱讀區夠寬才出現；不夠寬時同樣的資訊排在標題下 */
+.facts { display: none; }
+.facts dt { font-size: var(--t13); color: var(--fg-muted); }
+.facts dd { margin-bottom: var(--s16); overflow-wrap: anywhere; }
+.facts button { display: block; width: 100%; min-height: var(--control); margin-left: calc(-1 * var(--s8)); padding: 0 var(--s8); border: 0; border-radius: var(--r-control); background: transparent; text-align: left; }
+.facts button:hover { background: var(--hover); }
+@container reader (min-width: 950px) {
+  .doc { grid-template-columns: minmax(0, var(--measure)) 176px; }
+  .has-facts .facts { display: block; position: sticky; top: var(--s64); align-self: start; padding-top: var(--s8); }
+  .has-facts .meta .in-facts { display: none; }
+}
+
+textarea { display: block; width: 100%; min-height: 128px; padding: var(--s12); border: 1px solid var(--line); border-radius: var(--r-row); background: var(--bg-surface); font-size: var(--t16); line-height: var(--lh-read); resize: vertical; }
+
+.toast { position: fixed; z-index: 5; right: var(--s24); bottom: var(--s48); display: flex; align-items: center; gap: var(--s16); max-width: min(480px, calc(100vw - var(--s32))); padding: var(--s8) var(--s8) var(--s8) var(--s16); border-radius: var(--r-card); background: var(--fg); color: var(--bg-base); animation: rise var(--d-panel) var(--ease); }
+.toast[hidden] { display: none; }
+.toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast .btn { min-height: var(--control); border-color: transparent; color: var(--bg-base); font-weight: var(--w-strong); text-decoration: underline; text-underline-offset: var(--s4); }
+.toast .btn:hover { background: rgb(19 19 19 / .08); }
+.toast :focus-visible { outline-color: var(--bg-base); }
+@keyframes rise { from { opacity: 0; translate: 0 var(--s8); } }
+
+/* ── 1280 以下：兩欄。導覽移到上方，清單與閱讀區仍然並排 ───────────────── */
+@media (max-width: 1279px) {
+  :root { --list-size: 360px; }
+  .app { grid-template: "nav nav" auto "list reader" minmax(0, 1fr) "note note" auto / var(--list-size) minmax(0, 1fr); }
+  .is-full .app { grid-template-columns: 0 minmax(0, 1fr); }
+  .nav { flex-direction: row; padding: var(--s8); }
+  .nav a { flex-direction: row; gap: var(--s8); min-height: 40px; padding: 0 var(--s12); font-size: var(--t14); }
+  .nav .push { margin: 0 0 0 auto; }
+  .doc { padding-inline: var(--s32); }
+}
+@media (max-width: 1011px) { :root { --list-size: 320px; } }
+
+/* ── 768 以下：單欄。清單點進去是整頁，導覽在下方 ─────────────────────── */
+@media (max-width: 767px) {
+  :root { --control: 44px; --action: 48px; }
+  .app, .is-full .app { grid-template: "main" minmax(0, 1fr) "note" auto "nav" auto / minmax(0, 1fr); }
+  .list, .reader { grid-area: main; border-radius: 0; }
+  .reader, .is-reading .list, .is-reading .nav { display: none; }
+  .is-reading .reader { display: block; }
+  .nav { padding: var(--s4) var(--s8); padding-bottom: max(var(--s4), env(safe-area-inset-bottom)); }
+  .nav a { flex: 1; flex-direction: column; gap: var(--s2); min-height: 56px; padding: 0; font-size: var(--t13); }
+  .nav .only-wide { display: none; }
+  .nav .only-narrow { display: flex; }
+  .nav .push { margin: 0; }
+  .note { justify-content: center; }
+  .note .keys, .bar .full { display: none; }
+  .bar { padding-inline: var(--s4); }
+  .bar .to-list { display: inline-flex; margin-right: auto; }
+  .bar .back + .to-list, .bar .gap { display: none; }
+  .doc { padding: var(--s8) var(--s16) var(--s48); }
+  .doc h1.big { font-size: var(--t24); font-weight: var(--w-strong); }
+  .panel { padding: var(--s16); }
+  .toast { left: var(--s16); right: var(--s16); bottom: 104px; justify-content: space-between; }
+  /* 沒有常駐閱讀區，最該處理的那件直接攤開在清單上方 */
+  .top-card { display: block; margin: var(--s8) var(--s8) var(--s8); padding: var(--s16); border-radius: var(--r-card); background: var(--bg-raised); }
+  .top-card h2 { font-size: var(--t20); font-weight: var(--w-strong); line-height: var(--lh-title); }
+  .top-card .actions { margin-top: var(--s16); }
+  .top-card .muted { margin-top: var(--s4); }
+  .top-card .cite { margin-bottom: calc(-1 * var(--s8)); }
+  .row.in-top-card { display: none; }
+}
+@media (pointer: coarse) { :root { --control: 44px; --action: 48px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" id="nav" aria-label="主要導覽"></nav>
+  <aside class="list" aria-label="清單">
+    <div class="list-head" id="listHead"></div>
+    <div class="list-body" id="listBody"></div>
+  </aside>
+  <main class="reader" id="reader" tabindex="-1"></main>
+  <footer class="note"><span>虛構資料，僅供比較設計</span><span class="keys">J、K 換筆　Enter 閱讀　Esc 返回　/ 搜尋　F 整頁</span></footer>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+// 三份預覽共用的虛構資料。時間以 2026-12-25（週五）14:30 為「現在」。不要改內容，可以加排版用的衍生值。
+window.DATA = {
+  now: "2026-12-25T14:30",
+  projects: [
+    { id: "shop", name: "海灣書店", path: "bay-books" },
+    { id: "cal", name: "雲雀行事曆", path: "lark-calendar" },
+    { id: "cli", name: "潮汐命令列", path: "tide-cli" },
+  ],
+  // kind: decision 等你確認的決策｜stale 知識可能過時｜candidate 知識候選｜open 未結項
+  attention: [
+    { id: "a1", kind: "decision", project: "shop", title: "登入改成電子郵件驗證碼，不再支援密碼", why: "Agent 自己決定的，還沒有人確認", session: "s1", at: "2026-12-25T11:52" },
+    { id: "a2", kind: "stale", project: "shop", title: "購物車放在瀏覽器，不存伺服器", why: "昨天的工作改了 src/cart/store.ts，這條知識可能不成立了", knowledge: "k3", session: "s5", at: "2026-12-24T17:20" },
+    { id: "a3", kind: "candidate", project: "cal", title: "重複事件一律用當地時間展開", why: "從一次修正整理出來的候選，等你採納", session: "s3", at: "2026-12-25T09:40" },
+    { id: "a4", kind: "open", project: "cli", title: "補上 Windows 路徑過長的測試", why: "結案時留下，已經 6 天", session: "s9", at: "2026-12-19T18:05" },
+  ],
+  // verify: passed｜partial｜failed｜not_run
+  sessions: [
+    { id: "s1", project: "shop", title: "登入改成電子郵件驗證碼", at: "2026-12-25T11:52", minutes: 95, agent: "Claude", verify: "partial",
+      summary: "使用者輸入信箱後收到六位數驗證碼，十分鐘內有效。舊的密碼欄位與忘記密碼流程已移除，原本的帳號第一次登入時會自動轉換。",
+      done: ["驗證碼的產生、寄送與過期", "同一信箱一分鐘只能要一次", "舊帳號第一次登入自動轉換"],
+      decisions: [{ text: "不再支援密碼登入", why: "客服信有四成是忘記密碼，驗證碼可以整段拿掉", origin: "Agent 自主決定", status: "待確認" }, { text: "驗證碼十分鐘過期", why: "寄信最慢約兩分鐘，留足時間又不會太長", origin: "使用者要求", status: "已確認" }],
+      checks: ["單元測試 84 項通過", "手動走過三種信箱"], gaps: ["還沒在實際的 iPhone 上試過自動帶入驗證碼"],
+      files: ["src/auth/code.ts", "src/auth/login-page.tsx", "src/mail/templates/code.html", "db/migrations/031_login_codes.sql", "tests/auth/code.test.ts"], filesTotal: 14, next: ["在 iPhone 上試自動帶入"], knowledge: ["k1"], related: ["s6"] },
+    { id: "s2", project: "cli", title: "同步中斷後可以從斷點接續", at: "2026-12-25T10:18", minutes: 62, agent: "Codex", verify: "passed",
+      summary: "上傳到一半斷線，下次執行會從最後一個確認過的區塊開始，不用整份重傳。1 GB 的檔案在中斷三次的情況下，總傳輸量從 3.1 GB 降到 1.0 GB。",
+      done: ["每個區塊記下校驗碼", "啟動時找出最後確認的區塊"], decisions: [{ text: "區塊固定 8 MB", why: "再小請求數太多，再大重傳成本高", origin: "Agent 建議", status: "已確認" }],
+      checks: ["中斷測試 40 次全部接續成功"], gaps: [], files: ["src/sync/resume.ts", "src/sync/chunk.ts", "tests/sync/resume.test.ts"], filesTotal: 6, next: [], knowledge: ["k7"], related: ["s9"] },
+    { id: "s3", project: "cal", title: "修正日光節約時間讓重複事件差一小時", at: "2026-12-25T09:40", minutes: 48, agent: "Claude", verify: "passed",
+      summary: "每週會議在換季後會提早或延後一小時。原因是用世界標準時間展開重複規則；現在改用事件所在地的時間展開，再換算。",
+      done: ["改用當地時間展開", "補上換季前後的案例"], decisions: [{ text: "重複規則以當地時間為準", why: "人記得的是「每週五下午三點」，不是某個時差", origin: "使用者要求", status: "已確認" }],
+      checks: ["六個時區、兩次換季，共 312 個案例通過"], gaps: [], files: ["src/recurrence/expand.ts", "tests/recurrence/dst.test.ts"], filesTotal: 4, next: [], knowledge: ["k5"], related: ["s7"] },
+    { id: "s4", project: "shop", title: "結帳頁載入時間從 2.8 秒降到 0.9 秒", at: "2026-12-24T18:46", minutes: 130, agent: "Claude", verify: "passed",
+      summary: "運費試算原本在畫面出現前就全部算完。現在先顯示商品與金額，運費算好再補上；字型也改成只載入用得到的字。",
+      done: ["運費改成畫面出來後才算", "字型只載入用到的字"], decisions: [], checks: ["三種網速各量 20 次"], gaps: [], files: ["src/checkout/page.tsx", "src/checkout/shipping.ts"], filesTotal: 9, next: [], knowledge: ["k2"], related: ["s5"] },
+    { id: "s5", project: "shop", title: "購物車換電腦也看得到", at: "2026-12-24T17:20", minutes: 74, agent: "Codex", verify: "failed",
+      summary: "登入後把瀏覽器裡的購物車併進帳號。併入時同一本書的數量會相加，但測試發現兩個分頁同時操作會重複加一次，這版先不上線。",
+      done: ["登入時合併購物車"], decisions: [{ text: "同一本書數量相加", why: "寧可多一本讓人刪，也不要少一本", origin: "使用者要求", status: "已確認" }],
+      checks: ["兩個分頁同時操作：失敗"], gaps: ["重複加一次的問題還沒解決"], files: ["src/cart/store.ts", "src/cart/merge.ts", "tests/cart/merge.test.ts"], filesTotal: 7, next: ["解決兩個分頁重複加一次"], knowledge: ["k3"], related: ["s4"] },
+    { id: "s6", project: "shop", title: "整理寄信範本，深色信箱也看得清楚", at: "2026-12-24T14:05", minutes: 40, agent: "Claude", verify: "passed", summary: "七封系統信改用同一個外框，補上深色信箱的配色。", done: ["合併七份範本"], decisions: [], checks: ["四種信箱截圖比對"], gaps: [], files: ["src/mail/layout.html"], filesTotal: 8, next: [], knowledge: [], related: ["s1"] },
+    { id: "s7", project: "cal", title: "行事曆匯入支援 Outlook 的時區名稱", at: "2026-12-24T11:30", minutes: 55, agent: "Codex", verify: "passed", summary: "Outlook 用自己的時區名稱，原本會被當成世界標準時間。加上對照表，認不得的名稱會提醒使用者選擇。", done: ["時區名稱對照"], decisions: [{ text: "認不得時請使用者選，不猜", why: "猜錯會讓整份行事曆偏移而且看不出來", origin: "Agent 建議", status: "已確認" }], checks: ["38 份範例檔"], gaps: [], files: ["src/import/ics.ts", "src/import/tz-names.ts"], filesTotal: 5, next: [], knowledge: ["k6"], related: ["s3"] },
+    { id: "s8", project: "shop", title: "查了三家金流的退款規則", at: "2026-12-23T16:10", minutes: 35, agent: "Claude", verify: "not_run", summary: "只做調查，沒有改程式。三家都支援部分退款，但只有一家能在 90 天後退。", done: ["整理比較表"], decisions: [], checks: [], gaps: [], files: [], filesTotal: 0, next: ["決定用哪一家"], knowledge: [], related: [] },
+    { id: "s9", project: "cli", title: "忽略規則支援萬用字元", at: "2026-12-19T18:05", minutes: 88, agent: "Codex", verify: "partial", summary: "忽略清單可以寫 build/** 這種規則，順序和 Git 一致，後面的規則蓋過前面的。", done: ["規則解析與比對"], decisions: [{ text: "規則順序照 Git 的做法", why: "使用者已經習慣，不必另外學", origin: "Agent 建議", status: "已確認" }], checks: ["120 條規則比對"], gaps: ["Windows 路徑過長的情況沒有測"], files: ["src/ignore/match.ts"], filesTotal: 5, next: ["補上 Windows 路徑過長的測試"], knowledge: ["k8"], related: ["s2"] },
+    { id: "s10", project: "cal", title: "拖曳調整事件長度", at: "2026-12-18T15:22", minutes: 110, agent: "Claude", verify: "passed", summary: "事件下緣可以拖，15 分鐘一格，按住 Alt 可以細調到 5 分鐘。", done: ["拖曳與鍵盤操作"], decisions: [], checks: ["鍵盤與觸控各走一次"], gaps: [], files: ["src/week/drag.ts"], filesTotal: 6, next: [], knowledge: [], related: [] },
+  ],
+  // 90 天的每日工作筆數（最後一筆是今天）
+  daily: [2,0,3,1,4,0,0,2,5,3,1,2,0,0,1,3,3,6,2,0,1,4,2,2,3,1,0,0,5,4,2,3,1,0,0,2,3,7,4,2,0,1,1,3,5,2,3,0,0,4,2,1,3,6,0,0,2,3,4,1,2,0,0,3,3,2,5,1,0,1,4,3,2,2,6,0,0,3,1,4,5,3,1,0,2,2,1,4,4,3],
+  // status: active｜stale；confirms/refutes 是之後工作回報「有用」「不成立」的次數
+  knowledge: [
+    { id: "k1", project: "shop", kind: "決策", title: "登入只用信箱驗證碼", body: "帳號沒有密碼。任何需要確認身分的流程都寄驗證碼，十分鐘過期，同一信箱一分鐘只能要一次。", applies: ["src/auth/**"], status: "active", confirms: 1, refutes: 0, sources: ["s1"], updated: "2026-12-25" },
+    { id: "k2", project: "shop", kind: "慣例", title: "結帳頁先顯示金額，運費算好再補", body: "結帳頁不能等運費。先畫商品與小計，運費區塊保留高度，算好直接填入，避免畫面跳動。", applies: ["src/checkout/**"], status: "active", confirms: 3, refutes: 0, sources: ["s4"], updated: "2026-12-24" },
+    { id: "k3", project: "shop", kind: "事實", title: "購物車放在瀏覽器，不存伺服器", body: "購物車內容只在瀏覽器裡，換電腦就看不到。", applies: ["src/cart/**"], status: "stale", confirms: 4, refutes: 1, sources: ["s4", "s5"], updated: "2026-11-02", staleWhy: "12 月 24 日的工作改了 src/cart/store.ts" },
+    { id: "k4", project: "shop", kind: "注意", title: "庫存數字最多延遲五分鐘", body: "庫存從倉儲系統每五分鐘同步一次。下單時要重新確認，不能相信畫面上的數字。", applies: ["src/stock/**"], status: "active", confirms: 6, refutes: 0, sources: ["s8"], updated: "2026-10-30" },
+    { id: "k5", project: "cal", kind: "決策", title: "重複事件以當地時間展開", body: "先用事件所在地的時間展開每一次，再換算成使用者看到的時間。", applies: ["src/recurrence/**"], status: "active", confirms: 2, refutes: 0, sources: ["s3"], updated: "2026-12-25" },
+    { id: "k6", project: "cal", kind: "慣例", title: "認不得的時區要問，不要猜", body: "匯入時遇到不認得的時區名稱，列出來請使用者選，並記住這次的選擇。", applies: ["src/import/**"], status: "active", confirms: 1, refutes: 0, sources: ["s7"], updated: "2026-12-24" },
+    { id: "k7", project: "cli", kind: "事實", title: "上傳以 8 MB 為一塊，可從任一塊接續", body: "每塊各有校驗碼。接續時只看伺服器確認過的最後一塊。", applies: ["src/sync/**"], status: "active", confirms: 1, refutes: 0, sources: ["s2"], updated: "2026-12-25" },
+    { id: "k8", project: "cli", kind: "慣例", title: "忽略規則的順序照 Git", body: "後面的規則蓋過前面的；驚嘆號開頭代表不要忽略。", applies: ["src/ignore/**"], status: "active", confirms: 2, refutes: 0, sources: ["s9"], updated: "2026-12-19" },
+  ],
+  // 知識頁：整理過的長文，每段有來源
+  pages: [
+    { id: "p1", project: "shop", title: "登入與帳號怎麼運作", version: 4, updated: "2026-12-25", unread: 0, sections: [
+      { heading: "一句話", text: "顧客只需要信箱。每次登入寄一組六位數驗證碼，沒有密碼，也沒有忘記密碼。", sources: ["s1"] },
+      { heading: "登入的步驟", text: "輸入信箱後，系統先看一分鐘內有沒有寄過，有就沿用同一組，避免顧客收到兩封不知道用哪一封。驗證碼十分鐘內有效，輸入錯五次要重新索取。\n\n成功後會在這台裝置記住三十天。換裝置或清除資料時，重新寄一次即可。", sources: ["s1", "s6"] },
+      { heading: "舊帳號怎麼辦", text: "原本用密碼的帳號不需要做任何事。第一次用驗證碼登入時，系統會把舊的密碼資料刪掉，訂單與地址都保留。", sources: ["s1"] },
+      { heading: "還沒確定的事", text: "iPhone 的自動帶入驗證碼還沒有在實機上試過。在確認之前，不要在說明文字裡提到這個功能。", sources: ["s1"] } ] },
+    { id: "p2", project: "shop", title: "結帳與運費", version: 7, updated: "2026-12-24", unread: 1, sections: [{ heading: "一句話", text: "結帳頁先讓人看到要付多少錢，運費算好再補上，畫面不跳動。", sources: ["s4"] }, { heading: "為什麼這樣做", text: "運費要問外部服務，最慢要兩秒。過去等它回來才顯示整頁，有兩成的人在這裡離開。", sources: ["s4"] }] },
+    { id: "p3", project: "cal", title: "時間與時區的規則", version: 3, updated: "2026-12-25", unread: 0, sections: [{ heading: "一句話", text: "人記得的是當地時間，所以儲存與展開都以當地時間為準。", sources: ["s3", "s7"] }, { heading: "匯入別家的行事曆", text: "時區名稱先查對照表，查不到就請使用者選，不猜。", sources: ["s7"] }] },
+    { id: "p4", project: "cli", title: "同步怎麼保證不漏不重", version: 2, updated: "2026-12-25", unread: 0, sections: [{ heading: "一句話", text: "每 8 MB 一塊，每塊各自確認；中斷後從最後確認的一塊接續。", sources: ["s2"] }] },
+  ],
+};
+</script>
+<script>
+"use strict";
+/* 整頁的流程：
+   網址 #<畫面>-<項目> 決定要顯示什麼 → render() 依 DATA 加上 handled（你按過的處理）畫出清單與閱讀區。
+   清單是你的位置，閱讀區可以順著來源走到別處；走遠了左上角有「回到…」。 */
+
+// ── 工具 ──────────────────────────────────────────────────────────
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const byId = (list, id) => list.find((x) => x.id === id);
+const projectName = (id) => byId(DATA.projects, id).name;
+const firstSentence = (text) => text.split("。")[0];
+const isWide = () => matchMedia("(min-width: 768px)").matches;
+
+// 日期一律用字串與 UTC 計算，不受所在時區影響
+const DAY = 86400000;
+const TODAY = DATA.now.slice(0, 10);
+const toMs = (date) => Date.parse(date + "T00:00Z");
+const toDate = (ms) => new Date(ms).toISOString().slice(0, 10);
+const weekday = (date) => "日一二三四五六"[new Date(toMs(date)).getUTCDay()];
+const monthDay = (date) => `${+date.slice(5, 7)} 月 ${+date.slice(8, 10)} 日`;
+const daysAgo = (date) => (toMs(TODAY) - toMs(date)) / DAY;
+const dayName = (date) => ["今天", "昨天"][daysAgo(date)] || `${monthDay(date)} 週${weekday(date)}`;
+const when = (at) => `${["今天", "昨天"][daysAgo(at.slice(0, 10))] || monthDay(at.slice(0, 10))} ${at.slice(11)}`;
+const duration = (m) => (m < 60 ? `${m} 分鐘` : `${Math.floor(m / 60)} 小時${m % 60 ? ` ${m % 60} 分` : ""}`);
+const sessionsOn = (date) => DATA.sessions.filter((s) => s.at.startsWith(date));
+// 每日筆數與工作清單偶爾對不上，取較大的那個，避免有工作的日子看起來是空的
+const countOn = (date) => Math.max(DATA.daily[DATA.daily.length - 1 - daysAgo(date)] || 0, sessionsOn(date).length);
+
+// ── 圖示（20×20 線條） ───────────────────────────────────────────────
+const ICONS = {
+  today: '<rect x="3" y="4" width="14" height="13" rx="2"/><path d="M3 8h14M7 2.5v3M13 2.5v3M7.5 12.5l2 1.8 3.2-3.6"/>',
+  log: '<path d="M8 5h9M8 10h9M8 15h9"/><circle cx="4" cy="5" r="1"/><circle cx="4" cy="10" r="1"/><circle cx="4" cy="15" r="1"/>',
+  know: '<path d="M10 5.5C8.5 4.3 6 4 3 4v11.5c3 0 5.5 .3 7 1.5 1.5-1.2 4-1.5 7-1.5V4c-3 0-5.5 .3-7 1.5zM10 5.5V17"/>',
+  search: '<circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/>',
+  graph: '<circle cx="5" cy="10" r="2.2"/><circle cx="15" cy="4.5" r="2"/><circle cx="15" cy="15.5" r="2"/><path d="M7 9l6.2-3.5M7 11l6.2 3.5"/>',
+  report: '<path d="M4 17v-6M10 17V4M16 17V8"/>',
+  manage: '<path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/>',
+  page: '<path d="M5 2.5h7L15.5 6v11.5H5zM12 2.5V6h3.5M8 10h5M8 13.5h5"/>',
+  decision: '<path d="M10 2.5l7.5 7.5-7.5 7.5L2.5 10z"/><path d="M10 7v3.5M10 13v.1"/>',
+  stale: '<path d="M10 3.5l7.5 13h-15z"/><path d="M10 8.5v3.5M10 14.2v.1"/>',
+  candidate: '<path d="M5 3h10v14l-5-3.5L5 17z"/><path d="M10 6v4.5M7.8 8.2h4.5"/>',
+  open: '<rect x="3.5" y="3.5" width="13" height="13" rx="2.5"/>',
+  handled: '<rect x="3.5" y="3.5" width="13" height="13" rx="2.5"/><path d="M7 10.2l2.2 2.2L13.2 8"/>',
+  passed: '<path d="M4.5 10.5l3.7 3.7L15.5 6.5"/>',
+  partial: '<circle cx="10" cy="10" r="6.5"/><path d="M10 3.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/>',
+  failed: '<circle cx="10" cy="10" r="6.5"/><path d="M7.7 7.7l4.6 4.6M12.3 7.7l-4.6 4.6"/>',
+  not_run: '<circle cx="10" cy="10" r="6.5" stroke-dasharray="2.5 3"/>',
+  close: '<path d="M6 6l8 8M14 6l-8 8"/>',
+  dot: '<circle cx="10" cy="10" r="1.5" fill="currentColor"/>',
+  right: '<path d="M8 5l5 5-5 5"/>', left: '<path d="M12 5l-5 5 5 5"/>',
+  up: '<path d="M5 12l5-5 5 5"/>', down: '<path d="M5 8l5 5 5-5"/>',
+  full: '<path d="M12 3.5h4.5V8M8 16.5H3.5V12M16.5 3.5L11.5 8.5M3.5 16.5l5-5"/>',
+};
+const icon = (name, cls = "") => `<svg viewBox="0 0 20 20" class="${cls}" aria-hidden="true">${ICONS[name]}</svg>`;
+
+// ── 狀態與名稱 ──────────────────────────────────────────────────────
+const VERIFY = {
+  passed: { label: "驗證通過", tone: "" }, partial: { label: "部分驗證", tone: "warn" },
+  failed: { label: "驗證失敗", tone: "bad" }, not_run: { label: "沒有驗證", tone: "" },
+};
+// 四種待處理各有自己的動作。result 是處理後留下的說法
+const KINDS = {
+  decision: { label: "等你確認的決策", actions: [["confirm", "確認", "已確認"], ["refute", "推翻", "已推翻"]] },
+  stale: { label: "知識可能過時", actions: [["keep", "仍然成立", "仍然成立"], ["edit", "更新內容", "已更新"]] },
+  candidate: { label: "知識候選", actions: [["adopt", "採納", "已採納"], ["reject", "不採納", "不採納"]] },
+  open: { label: "還沒做完的事", actions: [["finish", "標記完成", "已完成"]] },
+};
+const NAV = [
+  { view: "home", label: "今天", icon: "today" },
+  { view: "log", label: "歷程", icon: "log", also: ["day"] },
+  { view: "know", label: "知識", icon: "know", also: ["pages", "pending"] },
+  { view: "search", label: "搜尋", icon: "search" },
+  { view: "graph", label: "關聯", icon: "graph", cls: "only-wide" },
+  { view: "report", label: "報告", icon: "report", cls: "only-wide" },
+  { view: "manage", label: "管理", icon: "manage", cls: "only-wide push" },
+  { view: "more", label: "更多", icon: "manage", cls: "only-narrow", also: ["graph", "report", "manage"] },
+];
+// 這份預覽只放位置的頁面：說明那頁會長怎樣
+const PLACES = [
+  { id: "r1", view: "report", title: "週報", sub: "這週做了什麼，一頁看完", body: "打開先看到一段話：這週完成了什麼、哪些還沒驗、留下哪些決策。往下才是每天的工作量、驗證結果的分布，和各專案的進展。點任何一個數字，左邊清單就換成那些工作。", moved: ["首頁的熱度圖", "首頁的本週循環", "首頁的驗證分布"] },
+  { id: "r2", view: "report", title: "日報", sub: "某一天的摘要，可以複製帶走", body: "選一天，得到那天的摘要：做完的事、決定的事、明天要接的事。內容排成一份能直接貼給別人看的文字。", moved: ["現在的日報"] },
+  { id: "g1", view: "graph", title: "關聯圖", sub: "從你正在看的那一筆長出來", body: "不會一打開就把所有東西畫成一團。先有一筆工作或知識，才從它往外展開鄰居；點一個鄰居，就換成以它為中心。下面就是你最近看的那一筆。", moved: ["現在的關聯圖"] },
+  { id: "g2", view: "graph", title: "時間軸", sub: "同一件事前後怎麼變", body: "選一條知識或一個檔案，看它在哪些日子被改過、每次為什麼改。左邊清單照時間排，右邊讀當時的內容，前後兩版可以並排。", moved: ["關聯圖裡的時間軸"] },
+  { id: "g3", view: "graph", title: "熱點", sub: "哪些檔案最常被改", body: "列出最常改動、又最常驗證失敗的檔案。每一列說明改了幾次、最近一次是哪次工作，點了就讀那次工作。", moved: ["關聯圖裡的熱點"] },
+  { id: "m1", view: "manage", title: "專案", sub: "追蹤哪些專案、匯入、備份與刪除", body: "左邊是專案清單，右邊是選中專案的設定：要不要追蹤、補上過去的資料、匯入、備份，最下面是刪除紀錄。功能和現在相同，只是不再和工作內容搶位置。", moved: ["專案清單與追蹤開關", "補資料、匯入、備份", "刪除紀錄"] },
+  { id: "m2", view: "manage", title: "用量", sub: "各個 Agent 用了多少", body: "先說這個月比上個月多還是少、差在哪個專案，再給每天的明細。數字靠右對齊，方便上下比較。", moved: ["現在的用量頁"] },
+  { id: "m3", view: "manage", title: "系統狀態", sub: "資料有沒有正常存進來", body: "一切正常時只有一句話。有問題時，第一行說哪裡不正常、從什麼時候開始，接著是你可以做的事；版本與連線細節收在下面。", moved: ["現在的系統狀態頁", "側邊欄下方的版本資訊"] },
+];
+
+// ── 會變的狀態 ──────────────────────────────────────────────────────
+const handled = {};            // { a1: { action, result, body? } }；刪掉就是復原
+const ui = { project: "", outcome: "", query: "", weekShift: 0, full: false, editing: "", trail: [], lastSeen: "s1", drawnView: "" };
+
+// ── 套用處理結果後的資料 ───────────────────────────────────────────────
+const pendingItems = () => DATA.attention.filter((a) => !handled[a.id]);
+const attentionFor = (match) => DATA.attention.find(match);
+
+function decisionsOf(session) {
+  return session.decisions.map((d) => {
+    const item = d.status === "待確認" && attentionFor((a) => a.kind === "decision" && a.session === session.id);
+    return { ...d, item, status: item && handled[item.id] ? handled[item.id].result : d.status };
+  });
+}
+
+function knowledgeList() {
+  const list = DATA.knowledge.map((k) => {
+    const item = attentionFor((a) => a.knowledge === k.id);
+    const done = item && handled[item.id];
+    return done ? { ...k, item, status: "active", body: done.body || k.body, updated: TODAY } : { ...k, item };
+  });
+  for (const a of DATA.attention) {
+    if (a.kind !== "candidate" || handled[a.id]?.action !== "adopt") continue;
+    list.unshift({ id: "k90", project: a.project, kind: "慣例", title: a.title, body: candidateText(a), applies: [], status: "active", confirms: 0, refutes: 0, sources: [a.session], updated: TODAY, item: a });
+  }
+  return list;
+}
+const candidateText = (a) => byId(DATA.sessions, a.session).decisions.map((d) => `${d.text}。${d.why}。`).join("");
+
+function find(id) {
+  if (!id) return null;
+  const pools = { a: DATA.attention, s: DATA.sessions, k: knowledgeList(), p: DATA.pages };
+  const found = byId(pools[id[0]] || PLACES, id);
+  return found ? { type: id[0], ...found } : null;
+}
+
+// ── 網址 ──────────────────────────────────────────────────────────
+// #home、#log-s1、#day-2026-12-24-s4、#know-k3 …
+// here 是目前位置；網址跟著它走，不等瀏覽器的事件回來，連按 J／K 才不會掉
+let here = location.hash.slice(1);
+function route() {
+  const hash = here || "home";
+  const [, base, item = ""] = hash.match(/^(.*?)(?:-([a-z]\d+))?$/);
+  const day = base.match(/^day-(\d{4}-\d\d-\d\d)$/);
+  const known = NAV.some((n) => n.view === base || n.also?.includes(base));
+  const view = day ? "day" : known && base !== "day" ? base : "home";
+  return { view, day: day ? day[1] : "", base: day || known ? base : "home", item: find(item) ? item : "" };
+}
+function go(hash) {
+  here = hash;
+  showWeek();
+  if (location.hash !== "#" + hash) location.hash = hash;
+  render();
+  // 按的東西隨畫面換掉時，焦點交給新內容的標題
+  if (document.activeElement === document.body && document.body.classList.contains("is-reading")) $("reader").querySelector("h1")?.focus({ preventScroll: true });
+}
+// 換掉目前這一格瀏覽記錄。用完整網址，因為在內嵌框裡「#名稱」會被當成外層網頁的網址
+function swap(hash) {
+  here = hash;
+  location.replace(location.href.split("#")[0] + "#" + hash);
+  render();
+}
+// 打開某一天時，日期列翻到那一週
+function showWeek() {
+  const { day } = route();
+  if (day) ui.weekShift = Math.max(0, Math.floor((toMs(TODAY) - toMs(day) + (6 - (new Date(toMs(TODAY)).getUTCDay() + 6) % 7) * DAY) / (7 * DAY)));
+}
+const linkTo = (id) => `#${route().base}-${id}`;
+
+// ── 清單 ──────────────────────────────────────────────────────────
+// 每個畫面給出 { head, groups:[{ title, rows }], empty, foot }；rows 的順序就是 J／K 的順序
+const plainSession = (s, side = s.at.slice(11)) => ({ id: s.id, icon: s.verify, tone: VERIFY[s.verify].tone, iconLabel: VERIFY[s.verify].label, title: esc(s.title), sub: esc(`${projectName(s.project)} · ${firstSentence(s.summary)}`), side });
+const plainAttention = (a) => {
+  const date = a.at.slice(0, 10);
+  const done = handled[a.id];
+  return { id: a.id, icon: done ? "handled" : a.kind, iconLabel: KINDS[a.kind].label, done, title: esc(a.title), sub: esc(`${projectName(a.project)} · ${done ? done.result : a.why}`), side: daysAgo(date) === 0 ? a.at.slice(11) : daysAgo(date) === 1 ? "昨天" : `${+date.slice(5, 7)}/${+date.slice(8)}` };
+};
+const plainKnowledge = (k) => ({ id: k.id, icon: k.status === "stale" ? "stale" : "dot", tone: k.status === "stale" ? "warn" : "", iconLabel: k.status === "stale" ? "可能過時" : "知識", title: esc(k.title), sub: esc(firstSentence(k.body)), side: esc(k.kind) });
+const plainPage = (p) => ({ id: p.id, icon: "dot", iconLabel: "知識頁", title: esc(p.title), sub: esc(firstSentence(p.sections[0].text)), side: p.unread ? "有更新" : "" });
+const plainPlace = (p) => ({ id: p.id, icon: "dot", title: esc(p.title), sub: esc(p.sub), side: "" });
+
+function groupBy(items, keyOf, nameOf, toRow) {
+  const groups = new Map();
+  for (const x of items) groups.set(keyOf(x), [...(groups.get(keyOf(x)) || []), toRow(x)]);
+  return [...groups].map(([key, rows]) => ({ title: nameOf(key), rows }));
+}
+
+const inProject = (x) => !ui.project || x.project === ui.project;
+const OUTCOMES = { passed: "驗證通過", partial: "部分驗證", failed: "驗證失敗", not_run: "沒有驗證", next: "還有下一步" };
+const hasOutcome = (s) => !ui.outcome || (ui.outcome === "next" ? s.next.length > 0 : s.verify === ui.outcome);
+
+const LISTS = {
+  home() {
+    const todo = pendingItems(), done = DATA.attention.filter((a) => handled[a.id]);
+    const groups = [];
+    // 單欄時第一件已經攤開在上方卡片，清單標題改成「接下來」
+    const single = !isWide() && todo.length > 0;
+    if (!single || todo.length > 1) groups.push({ title: single ? "接下來" : "待處理", count: todo.length - (single ? 1 : 0), rows: todo.map(plainAttention), empty: '<div class="empty"><strong>沒有要處理的事</strong>等你確認的決策、可能過時的知識和沒做完的事，會出現在這裡。</div>' });
+    if (done.length) groups.push({ title: "剛處理的", rows: done.map(plainAttention) });
+    groups.push({ title: "今天完成", rows: sessionsOn(TODAY).map((s) => plainSession(s)) });
+    const monday = toMs(TODAY) - ((new Date(toMs(TODAY)).getUTCDay() + 6) % 7) * DAY;
+    let total = 0;
+    for (let t = monday; t <= toMs(TODAY); t += DAY) total += countOn(toDate(t));
+    return { heading: `今天，${monthDay(TODAY)}`, controls: weekStrip(), groups, foot: `<a class="week-total" href="#report-r1"><span>這週完成 <span class="num">${total}</span> 筆工作，看週報</span>${icon("right")}</a>` };
+  },
+  log() {
+    const items = DATA.sessions.filter((s) => inProject(s) && hasOutcome(s));
+    return { heading: "工作歷程", controls: weekStrip() + filterBar(true), groups: groupBy(items, (s) => s.at.slice(0, 10), dayName, (s) => plainSession(s)), empty: noMatch() };
+  },
+  day() {
+    const { day } = route();
+    const all = sessionsOn(day), items = all.filter((s) => inProject(s) && hasOutcome(s));
+    const missing = countOn(day) - all.length;
+    const foot = missing > 0 ? `<div class="empty">這天共有 ${countOn(day)} 筆工作，這份虛構資料只附了其中 ${all.length} 筆的內容。</div>` : "";
+    const empty = all.length ? noMatch() : missing > 0 ? "" : `<div class="empty"><strong>這天沒有工作記錄</strong>Agent 完成工作並存進來之後，才會出現在這裡。<a class="btn" href="#log">看全部工作</a></div>`;
+    return { heading: "工作歷程", controls: weekStrip(day) + filterBar(true), groups: items.length ? [{ title: dayName(day), rows: items.map((s) => plainSession(s)) }] : [], empty, foot };
+  },
+  know() {
+    return { heading: "知識", controls: knowTabs("know") + filterBar(false), groups: groupBy(knowledgeList().filter(inProject), (k) => k.project, projectName, plainKnowledge), empty: noMatch() };
+  },
+  pages() {
+    return { heading: "知識", controls: knowTabs("pages") + filterBar(false), groups: groupBy(DATA.pages.filter(inProject), (p) => p.project, projectName, plainPage), empty: noMatch() };
+  },
+  pending() {
+    const items = pendingItems().filter((a) => a.kind !== "open" && inProject(a));
+    return { heading: "知識", controls: knowTabs("pending") + filterBar(false), groups: groupBy(items, (a) => a.kind, (k) => KINDS[k].label, plainAttention), empty: `<div class="empty"><strong>沒有待確認的內容</strong>${ui.project ? "這個專案" : "目前"}沒有等你決定的決策、候選或過時知識。<a class="btn" href="#know">看知識條目</a></div>` };
+  },
+  search() {
+    const query = ui.query.trim();
+    const heading = "搜尋";
+    const controls = `<div class="search">${icon("search")}<input id="q" type="search" value="${esc(ui.query)}" placeholder="標題、內容、檔案名稱" aria-label="搜尋工作、知識與檔案" autocomplete="off" spellcheck="false"><button class="icon-btn" data-query="" aria-label="清除搜尋" title="清除搜尋">${icon("close")}</button></div>`;
+    const tryThese = `<div class="empty-actions">${["驗證碼", "時區", "src/cart"].map((w) => `<button class="btn" data-query="${w}">${w}</button>`).join("")}</div>`;
+    if (!query) return { heading, controls, groups: [], empty: `<div class="empty"><strong>想找哪次工作或哪條知識？</strong>可以搜標題、內容、決策、檔案名稱和知識頁。${tryThese}</div>` };
+    return { heading, controls, groups: searchAll(query), empty: `<div class="empty"><strong>找不到「${esc(query)}」</strong>已經找過所有工作、知識和知識頁的標題、內容與檔案名稱。試試短一點的詞，或換個說法。${tryThese}</div>` };
+  },
+  graph: () => placeList("關聯", ["graph"]),
+  report: () => placeList("報告", ["report"]),
+  manage: () => placeList("管理", ["manage"]),
+  more: () => placeList("更多", ["report", "graph", "manage"]),
+};
+const placeList = (heading, views) => ({ heading, controls: "", groups: views.map((v) => ({ title: views.length > 1 ? NAV.find((n) => n.view === v).label : "", rows: PLACES.filter((p) => p.view === v).map(plainPlace) })) });
+const noMatch = () => `<div class="empty"><strong>沒有符合的項目</strong>目前只看${[ui.project && projectName(ui.project), ui.outcome && OUTCOMES[ui.outcome]].filter(Boolean).map((x) => `「${x}」`).join("、")}。<button class="btn" data-clear>清除篩選</button></div>`;
+
+function weekStrip(selected) {
+  const monday = toMs(TODAY) - ((new Date(toMs(TODAY)).getUTCDay() + 6) % 7) * DAY - ui.weekShift * 7 * DAY;
+  const dates = Array.from({ length: 7 }, (_, i) => toDate(monday + i * DAY));
+  const day = (date) => {
+    const ago = daysAgo(date), outside = ago < 0 || ago >= DATA.daily.length, n = outside ? 0 : countOn(date);
+    return `<button class="day num ${ago === 0 ? "today" : ""}" data-day="${date}" ${outside ? "disabled" : ""} aria-pressed="${date === selected}" aria-label="${monthDay(date)} 週${weekday(date)}${outside ? "" : `，${n ? `${n} 筆工作` : "沒有工作"}`}">${weekday(date)}<b>${+date.slice(8)}</b><i style="width:${Math.min(4, n) * 4}px"></i></button>`;
+  };
+  const lastShift = Math.floor((DATA.daily.length - 1) / 7);
+  return `<div class="week"><div class="week-bar"><span class="num">${monthDay(dates[0])}至 ${monthDay(dates[6])}</span><span>
+    <button class="icon-btn" data-week="1" aria-label="前一週" title="前一週" ${ui.weekShift >= lastShift ? "disabled" : ""}>${icon("left")}</button>
+    <button class="icon-btn" data-week="-1" aria-label="後一週" title="後一週" ${ui.weekShift === 0 ? "disabled" : ""}>${icon("right")}</button></span></div>
+    <div class="days">${dates.map(day).join("")}</div></div>`;
+}
+function filterBar(withOutcome) {
+  const select = (name, label, options) => `<label><span class="sr">${label}</span><select data-filter="${name}"><option value="">${label}</option>${options.map(([v, t]) => `<option value="${v}" ${ui[name] === v ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>${icon("down")}</label>`;
+  return `<div class="filters">${select("project", "全部專案", DATA.projects.map((p) => [p.id, p.name]))}${withOutcome ? select("outcome", "全部結果", Object.entries(OUTCOMES)) : ""}</div>`;
+}
+const knowTabs = (current) => `<div class="tabs">${[["know", "條目"], ["pages", "知識頁"], ["pending", "待確認"]].map(([v, t]) => `<a href="#${v}" ${v === current ? 'aria-current="page"' : ""}>${t}</a>`).join("")}</div>`;
+
+function searchAll(query) {
+  const terms = query.toLowerCase().split(/\s+/);
+  const hit = (text) => terms.some((t) => text.toLowerCase().includes(t));
+  // 每一筆攤成多個欄位；全部詞都要出現，摘要顯示第一個命中的欄位
+  const look = (items, fieldsOf, toRow) => items.map((x) => {
+    const fields = [x.title, ...fieldsOf(x)];
+    const all = fields.join("\n").toLowerCase();
+    if (!terms.every((t) => all.includes(t))) return null;
+    const row = toRow(x), inTitle = hit(x.title), field = fields.slice(1).find(hit);
+    return { ...row, inTitle, title: highlight(x.title, terms), sub: field ? highlight(around(field, terms), terms) : row.sub };
+  }).filter(Boolean).sort((a, b) => b.inTitle - a.inTitle);
+  return [
+    { title: "工作", rows: look(DATA.sessions, (s) => [s.summary, ...s.done, ...s.decisions.flatMap((d) => [d.text, d.why]), ...s.checks, ...s.gaps, ...s.next, ...s.files], (s) => plainSession(s, `${+s.at.slice(5, 7)}/${+s.at.slice(8, 10)}`)) },
+    { title: "知識條目", rows: look(knowledgeList(), (k) => [k.body, ...k.applies], plainKnowledge) },
+    { title: "知識頁", rows: look(DATA.pages, (p) => p.sections.flatMap((s) => [s.heading, s.text]), plainPage) },
+  ].filter((g) => g.rows.length);
+}
+// 命中的詞離開頭太遠時，從它前面幾個字開始顯示
+function around(text, terms) {
+  const at = Math.min(...terms.map((t) => text.toLowerCase().indexOf(t)).filter((i) => i >= 0));
+  return at > 12 ? "…" + text.slice(at - 6) : text;
+}
+function highlight(text, terms) {
+  const pattern = new RegExp(`(${terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
+  return text.split(pattern).map((part, i) => (i % 2 ? `<mark>${esc(part)}</mark>` : esc(part))).join("");
+}
+
+// ── 閱讀區 ─────────────────────────────────────────────────────────
+const stateLabel = (name, text, tone) => `<span class="state ${tone}">${icon(name)}${text}</span>`;
+const points = (items, name = "dot", tone = "") => `<ul class="points">${items.map((t) => `<li>${icon(name, tone)}<span>${esc(t)}</span></li>`).join("")}</ul>`;
+const section = (title, html) => (html ? `<section><h2>${title}</h2>${html}</section>` : "");
+const facts = (pairs, extra = "") => `<aside class="facts"><dl>${pairs.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>${extra}</aside>`;
+const metaLine = (state, pairs) => `<div class="meta">${state}${pairs.map(([, v]) => `<span class="in-facts">${v}</span>`).join("")}</div>`;
+const actionButtons = (a) => (handled[a.id]
+  ? `<div class="actions">${stateLabel("handled", `你處理過了：${handled[a.id].result}`, "")}<button class="btn" data-undo="${a.id}">復原</button></div>`
+  : ui.editing === a.id
+    ? `<div class="actions"><button class="btn primary" data-save="${a.id}">儲存更新</button><button class="btn" data-cancel>取消</button></div>`
+    : `<div class="actions">${KINDS[a.kind].actions.map(([act, label], i) => `<button class="btn ${i ? "" : "primary"}" data-act="${act}" data-item="${a.id}">${label}</button>`).join("")}</div>`);
+const bodyOrEditor = (a, body) => (a && ui.editing === a.id ? `<label><span class="sr">知識內容</span><textarea id="edit">${esc(body)}</textarea></label>` : `<p class="text">${esc(body)}</p>`);
+
+const READERS = {
+  s(s) {
+    const v = VERIFY[s.verify];
+    const pairs = [["專案", esc(projectName(s.project))], ["完成", when(s.at)], ["花了", duration(s.minutes)], ["執行", esc(s.agent)]];
+    const decisions = decisionsOf(s).map((d) => `<div class="decision"><strong>${esc(d.text)}</strong><p class="text muted">${esc(d.why)}</p>
+      <div class="by"><span>${esc(d.origin)}</span>${stateLabel(d.status === "待確認" ? "decision" : d.status === "已推翻" ? "failed" : "passed", d.status, d.status === "待確認" ? "warn" : "")}</div>${d.item ? actionButtons(d.item) : ""}</div>`).join("");
+    const failed = s.verify === "failed";
+    const checks = (s.checks.length ? `<h3>驗過的</h3>${points(s.checks, failed ? "failed" : "passed", failed ? "bad" : "")}` : "") + (s.gaps.length ? `<h3 ${s.checks.length ? 'style="margin-top:var(--s16)"' : ""}>${failed ? "還沒解決的" : "還沒驗的"}</h3>${points(s.gaps, "partial", "warn")}` : "");
+    const next = s.next.map((text) => {
+      const item = attentionFor((a) => a.kind === "open" && a.session === s.id && a.title === text);
+      return `<li>${icon(item && handled[item.id] ? "handled" : "open")}<div>${esc(text)}${item ? actionButtons(item) : ""}</div></li>`;
+    }).join("");
+    const rest = s.filesTotal - s.files.length;
+    return `<article><h1 tabindex="-1">${esc(s.title)}</h1>${metaLine(stateLabel(s.verify, v.label, v.tone), pairs)}
+      <p class="lead">${esc(s.summary)}</p>
+      ${section("完成的事", points(s.done))}
+      ${section("決策", decisions)}
+      ${section("驗證", checks || `<p class="text muted">這次沒有做驗證。${s.filesTotal ? "" : "因為沒有改動任何檔案。"}</p>`)}
+      ${section("下一步", next && `<ul class="points">${next}</ul>`)}
+      ${s.filesTotal ? `<section><details><summary>${icon("right")}改動的檔案<span class="num">${s.filesTotal} 個</span></summary><ul class="files">${s.files.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>${rest ? `<p class="files muted">其餘 ${rest} 個沒有附在這份虛構資料裡。</p>` : ""}</details></section>` : ""}
+      ${section("相關", tree(s.id))}</article>${facts(pairs)}`;
+  },
+
+  k(k) {
+    const stale = k.status === "stale";
+    const pairs = [["專案", esc(projectName(k.project))], ["種類", esc(k.kind)], ["更新", dayName(k.updated)]];
+    const total = k.confirms + k.refutes;
+    const trust = total
+      ? `<div class="trust"><div class="pips" aria-hidden="true">${"<i></i>".repeat(k.confirms)}${'<i class="no"></i>'.repeat(k.refutes)}</div><p class="text">之後的工作回報 <span class="num">${k.confirms}</span> 次有用${k.refutes ? `、<span class="num">${k.refutes}</span> 次不成立` : "，沒有人說不成立"}。</p></div>`
+      : '<p class="text muted">剛加入，還沒有工作用過它。</p>';
+    const warning = stale ? `<div class="panel compare">${stateLabel("stale", "可能過時", "warn")}<p class="text">${esc(k.staleWhy)}。</p>${k.item ? actionButtons(k.item) : ""}</div>` : k.item && handled[k.item.id] ? actionButtons(k.item) : "";
+    return `<article><h1 tabindex="-1">${esc(k.title)}</h1>${metaLine("", pairs)}
+      <div class="lead">${bodyOrEditor(k.item, k.body)}</div>${warning}
+      ${section("可信度", trust)}
+      ${section("適用範圍", k.applies.map((x) => `<code>${esc(x)}</code>`).join("、"))}
+      ${section("來源", tree(k.id))}</article>${facts(pairs)}`;
+  },
+
+  p(p) {
+    const pairs = [["專案", esc(projectName(p.project))], ["更新", dayName(p.updated)], ["版本", `第 ${p.version} 版`]];
+    const toc = `<dl><dt>這頁的內容</dt></dl>${p.sections.map((s, i) => `<button data-jump="sec${i}">${esc(s.heading)}</button>`).join("")}`;
+    return `<article><h1 tabindex="-1">${esc(p.title)}</h1>${metaLine(p.unread ? stateLabel("dot", `你上次看過後更新了 ${p.unread} 處`, "") : "", pairs)}
+      ${p.sections.map((s, i) => `<section class="page-sec" id="sec${i}"><h2>${esc(s.heading)}</h2>${s.text.split("\n\n").map((t) => `<p class="text">${esc(t)}</p>`).join("")}
+        <div class="cite">${s.sources.map((id) => `<a href="${linkTo(id)}" data-wander>${icon("log")}<span class="sr">來源：</span><span class="row-sub">${esc(find(id).title)}</span></a>`).join("")}</div></section>`).join("")}</article>${facts(pairs, toc)}`;
+  },
+
+  a(a) {
+    const s = byId(DATA.sessions, a.session), k = a.knowledge && find(a.knowledge);
+    const pairs = [["專案", esc(projectName(a.project))], ["提出", when(a.at)]];
+    const seeSession = `<p class="text">${esc(s.summary)}</p><div class="cite"><a class="link" href="${linkTo(s.id)}" data-wander>讀整次工作：${esc(s.title)}</a></div>`;
+    const parts = {
+      decision: () => [section("當時的理由", `<p class="text">${esc(s.decisions.find((d) => d.status === "待確認").why)}。</p>`), section("這個決策來自哪次工作", seeSession) + section("還沒驗的", s.gaps.length ? points(s.gaps, "partial", "warn") : "")],
+      stale: () => [`<div class="compare"><div class="panel"><h3>這條知識寫的</h3>${bodyOrEditor(a, k.body)}</div><div class="panel"><h3>後來的工作做了</h3><p class="text">${esc(s.summary)}</p></div></div>`, section("相關", tree(k.id))],
+      candidate: () => {
+        const similar = DATA.knowledge.filter((x) => x.sources.includes(s.id));
+        return [`<div class="compare"><div class="panel"><h3>採納後會存成</h3><p class="text">${esc(candidateText(a))}</p></div></div>`,
+          section("同一次工作已經留下的知識", similar.length ? `<p class="text muted">先看看是不是同一件事，避免存兩條。</p><div class="cite">${similar.map((x) => `<a class="link" href="${linkTo(x.id)}" data-wander>${esc(x.title)}</a>`).join("")}</div>` : "") + section("從哪次工作整理出來", seeSession)];
+      },
+      open: () => ["", section("當時的狀況", points(s.gaps, "partial", "warn")) + section("從哪次工作留下", seeSession)],
+    }[a.kind]();
+    return `<article><div class="kicker">${KINDS[a.kind].label}</div><h1 class="big" tabindex="-1">${esc(a.title)}</h1>${metaLine("", pairs)}
+      <p class="lead muted">${esc(a.why)}。</p>${parts[0]}${actionButtons(a)}${parts[1]}</article>${facts(pairs)}`;
+  },
+
+  place(p) {
+    return `<article><div class="kicker">這份預覽只放位置</div><h1 tabindex="-1">${p.title}</h1><p class="lead">${p.body}</p>
+      ${p.id === "g1" ? section("從最近看的這一筆開始", tree(ui.lastSeen)) : ""}
+      ${section("會搬到這裡的內容", points(p.moved))}</article>`;
+  },
+};
+
+function neighbours(id) {
+  const x = find(id), out = [];
+  const add = (nid, relation) => { if (nid !== id && find(nid) && !out.some((n) => n.id === nid)) out.push({ id: nid, relation }); };
+  if (x.type === "s") {
+    x.knowledge.forEach((k) => add(k, "留下的知識"));
+    DATA.pages.filter((p) => p.sections.some((sec) => sec.sources.includes(id))).forEach((p) => add(p.id, "寫進知識頁"));
+    x.related.forEach((s) => add(s, "相關工作"));
+  } else {
+    (x.sources || x.sections.flatMap((sec) => sec.sources)).forEach((s) => add(s, "來源工作"));
+  }
+  return out;
+}
+// 鄰居先收著，按箭頭再往外長一層；走過的不重複出現
+function tree(rootId) {
+  const kinds = { s: "log", k: "know", p: "page" };
+  const branch = (id, seen, depth) => {
+    const near = neighbours(id).filter((n) => !seen.includes(n.id));
+    return near.map((n) => {
+      const more = depth < 3 ? branch(n.id, [...seen, ...near.map((x) => x.id)], depth + 1) : "";
+      const title = esc(find(n.id).title);
+      return `<li><div class="leaf"><a href="${linkTo(n.id)}" data-wander>${icon(kinds[n.id[0]])}<span>${title}<small>${n.relation}</small></span></a>${more ? `<button class="icon-btn" data-grow aria-expanded="false" aria-label="展開「${title}」的關聯" title="展開關聯">${icon("right")}</button>` : ""}</div>${more ? `<ul hidden>${more}</ul>` : ""}</li>`;
+    }).join("");
+  };
+  const html = branch(rootId, [rootId], 1);
+  return html ? `<div class="tree"><div class="root">${icon(kinds[rootId[0]])}${esc(find(rootId).title)}</div><ul>${html}</ul></div>` : '<p class="text muted">還沒有連到其他工作或知識。</p>';
+}
+
+// ── 畫面 ──────────────────────────────────────────────────────────
+let rows = [];      // 目前清單的項目順序
+let currentId = ""; // 閱讀區正在顯示的項目
+
+function render({ focusTitle = false } = {}) {
+  const r = route(), spec = LISTS[r.view]();
+  rows = spec.groups.flatMap((g) => g.rows);
+  // 有常駐閱讀區時自動帶出第一筆；首頁只帶待處理，不拿別的東西頂替
+  const fallback = !isWide() ? "" : r.view === "home" ? pendingItems()[0]?.id || "" : rows[0]?.id || "";
+  const shown = r.item || fallback, changed = shown !== currentId;
+  currentId = shown;
+  const item = find(shown);
+  if (item && "skp".includes(item.type)) ui.lastSeen = item.id;
+  document.body.className = [r.item && "is-reading", ui.full && item && "is-full"].filter(Boolean).join(" ");
+
+  $("nav").innerHTML = NAV.map((n) => `<a href="#${n.view}" class="${n.cls || ""}" ${n.view === r.view || n.also?.includes(r.view) ? 'aria-current="page"' : ""}>${icon(n.icon)}<span>${n.label}</span></a>`).join("");
+  renderList(r, spec);
+  renderReader(r, item, changed);
+  if (focusTitle) $("reader").querySelector("h1")?.focus({ preventScroll: true });
+}
+
+function renderList(r, spec) {
+  const body = $("listBody"), head = $("listHead");
+  const listHadFocus = body.contains(document.activeElement);
+  const headFocus = head.contains(document.activeElement) && ["day", "week", "filter"].map((k) => document.activeElement.dataset[k] && `[data-${k}="${document.activeElement.dataset[k]}"]`).find(Boolean);
+  // 搜尋框不能重畫，否則打字會中斷
+  if (r.view !== "search" || ui.drawnView !== "search") head.innerHTML = `<h1>${spec.heading}</h1>${spec.controls}`;
+  if (headFocus) head.querySelector(headFocus)?.focus();
+
+  const keep = ui.drawnView === r.base ? body.scrollTop : 0;
+  const top = r.view === "home" ? pendingItems()[0] : null;
+  // 順著來源走到清單以外時，仍標出你出發的那一列
+  const marked = rows.some((x) => x.id === currentId) ? currentId : ui.trail[0]?.id;
+  const row = (x) => `<li><a class="row ${x.done ? "done" : ""} ${top && x.id === top.id ? "in-top-card" : ""}" href="#${r.base}-${x.id}" data-row="${x.id}" ${x.id === marked ? 'aria-current="true"' : ""}>${icon(x.icon, x.tone)}<span><span class="sr">${x.iconLabel ? x.iconLabel + "：" : ""}</span><div class="row-title">${x.title}</div><div class="row-sub">${x.sub}</div></span><span class="row-side num">${x.side}</span></a></li>`;
+  const card = top ? `<div class="top-card"><div class="kicker">${KINDS[top.kind].label}</div><h2>${esc(top.title)}</h2><p class="muted">${esc(projectName(top.project))} · ${esc(top.why)}</p>${actionButtons(top)}<div class="cite"><a class="link" href="#home-${top.id}">看完整說明</a></div></div>` : "";
+  body.innerHTML = card + spec.groups.map((g) => `${g.title ? `<h2 class="group">${g.title}${g.count ? `<span class="num">${g.count}</span>` : ""}</h2>` : ""}${g.rows.length ? `<ul>${g.rows.map(row).join("")}</ul>` : g.empty || ""}`).join("") + (rows.length || r.view === "home" ? "" : spec.empty || "") + (spec.foot || "");
+  body.scrollTop = keep;
+  ui.drawnView = r.view === "search" ? "search" : r.base;
+  const current = body.querySelector("[aria-current]");
+  if (current) current.scrollIntoView({ block: "nearest" });
+  if (listHadFocus) current?.focus({ preventScroll: true });
+}
+
+function renderReader(r, item, changed) {
+  const reader = $("reader"), at = rows.findIndex((x) => x.id === currentId), from = ui.trail.at(-1);
+  if (!item) {
+    const allDone = r.view === "home";
+    reader.innerHTML = `<div class="doc"><article class="empty" >${allDone ? `<strong>都處理完了</strong>想改變主意，可以在左邊「剛處理的」復原。<a class="btn" href="#home-${sessionsOn(TODAY)[0].id}">看今天完成的工作</a>` : r.view === "search" ? "選中的結果會在這裡打開，清單會留在左邊。" : "左邊沒有項目可以讀。換一天或清除篩選，內容就會在這裡打開。"}</article></div>`;
+    return;
+  }
+  const scroll = changed ? 0 : reader.scrollTop;
+  const back = from ? `<button class="btn plain back" data-back>${icon("left")}<span>回到「${esc(from.title)}」</span></button>` : "";
+  const step = at < 0 ? "" : `<button class="icon-btn" data-step="-1" aria-label="上一筆" title="上一筆（K）" ${at === 0 ? "disabled" : ""}>${icon("up")}</button><button class="icon-btn" data-step="1" aria-label="下一筆" title="下一筆（J）" ${at === rows.length - 1 ? "disabled" : ""}>${icon("down")}</button>`;
+  const read = READERS[item.type] || READERS.place;
+  reader.innerHTML = `<div class="bar">${back}<a class="btn plain to-list" href="#${r.base}">${icon("left")}清單</a><span class="gap"></span>${step}<button class="icon-btn full" data-full aria-pressed="${ui.full}" aria-label="整頁閱讀" title="整頁閱讀（F）">${icon("full")}</button></div>
+    <div class="doc ${"skpa".includes(item.type) ? "has-facts" : ""}" ${changed ? "" : 'style="animation:none"'}>${read(item)}</div>`;
+  reader.scrollTop = scroll;
+}
+
+// ── 動作 ──────────────────────────────────────────────────────────
+let toastTimer;
+function toast(text, undoId) {
+  clearTimeout(toastTimer);
+  $("toast").innerHTML = `<span>${esc(text)}</span>${undoId ? `<button class="btn" data-undo="${undoId}">復原</button>` : ""}`;
+  $("toast").hidden = false;
+  toastTimer = setTimeout(() => { $("toast").hidden = true; }, 8000);
+}
+function settle(id, action, body) {
+  const a = byId(DATA.attention, id);
+  const result = KINDS[a.kind].actions.find(([name]) => name === action)[2];
+  const wasReadingIt = route().item === id || (!route().item && currentId === id);
+  handled[id] = { action, result, body };
+  ui.editing = "";
+  toast(`${result}：${a.title}`, id);
+  // 在待處理清單裡按的就接著下一件；在工作或知識裡按的留在原地
+  if (wasReadingIt) { ui.trail = []; const next = isWide() ? LISTS[route().view]().groups[0]?.rows[0] : null; const pending = next && !handled[next.id] && next.id[0] === "a"; swap(route().base + (pending ? "-" + next.id : "")); }
+  render({ focusTitle: true });
+}
+function undo(id) {
+  delete handled[id];
+  $("toast").hidden = true;
+  // 採納後產生的知識跟著消失，不能停在它上面
+  if (/-k90$/.test(here)) swap(route().base);
+  render({ focusTitle: true });
+}
+function step(delta) {
+  const at = rows.findIndex((x) => x.id === currentId), next = rows[at < 0 ? 0 : at + delta];
+  if (!next) return;
+  if (!isWide() && !route().item) return moveFocus(delta);
+  leaveEditing();
+  ui.trail = [];
+  swap(`${route().base}-${next.id}`);
+}
+// 單欄時還沒有打開內容，J／K 只移動焦點，Enter 才進去
+function moveFocus(delta) {
+  const all = [...$("listBody").querySelectorAll(".row")].filter((x) => x.offsetParent);
+  const at = all.indexOf(document.activeElement);
+  all[at < 0 ? 0 : Math.max(0, Math.min(all.length - 1, at + delta))]?.focus();
+}
+const leaveEditing = () => { ui.editing = ""; };
+function goBack() {
+  const from = ui.trail.pop();
+  if (from) go(from.hash);
+}
+function toggleFull() { ui.full = !ui.full; render(); $("reader").focus({ preventScroll: true }); }
+
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("a, button");
+  if (!el) return;
+  const d = el.dataset;
+  if (el.matches("a")) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return; // 讓瀏覽器照常開新分頁
+    e.preventDefault();
+    leaveEditing();
+    if ("wander" in d) ui.trail.push({ id: currentId, hash: `${route().base}-${currentId}`, title: find(currentId).title });
+    else ui.trail = [];
+    if (el.closest(".nav, .tabs")) { ui.full = false; if (el.hash === "#home" || el.hash === "#log") ui.weekShift = 0; }
+    go(el.hash.slice(1));
+  } else if (d.act === "edit") { ui.editing = d.item; go(isWide() || route().item ? here || "home" : `home-${d.item}`); $("edit").focus(); }
+  else if (d.act) settle(d.item, d.act);
+  else if (d.save) { const text = $("edit").value.trim(); if (text) settle(d.save, "edit", text); else { toast("內容不能空白"); $("edit").focus(); } }
+  else if ("cancel" in d) { leaveEditing(); render({ focusTitle: true }); }
+  else if (d.undo) undo(d.undo);
+  else if (d.day) { leaveEditing(); ui.trail = []; go(route().day === d.day ? "log" : `day-${d.day}`); }
+  else if (d.week) { ui.weekShift += +d.week; render(); }
+  else if ("clear" in d) { ui.project = ui.outcome = ""; render(); }
+  else if ("query" in d) { ui.query = $("q").value = d.query; go("search"); $("q").focus(); }
+  else if (d.step) step(+d.step);
+  else if ("back" in d) goBack();
+  else if ("full" in d) toggleFull();
+  else if (d.jump) $(d.jump).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  else if ("grow" in d) { const open = el.getAttribute("aria-expanded") !== "true"; el.setAttribute("aria-expanded", open); el.closest("li").querySelector("ul").hidden = !open; }
+});
+document.addEventListener("change", (e) => {
+  if (!e.target.dataset.filter) return;
+  ui[e.target.dataset.filter] = e.target.value;
+  ui.trail = [];
+  go(route().base);
+});
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "q") return;
+  ui.query = e.target.value;
+  swap("search");
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  const inSearch = e.target.id === "q", typing = e.target.matches("input, textarea, select"), inReader = $("reader").contains(e.target);
+  const arrow = { ArrowDown: 1, ArrowUp: -1 }[e.key], letter = { j: 1, k: -1 }[e.key.toLowerCase()];
+  if (e.key === "Escape") {
+    if (ui.editing) { leaveEditing(); render({ focusTitle: true }); }
+    else if (ui.full) toggleFull();
+    else if (ui.trail.length) goBack();
+    else if (!isWide() && route().item) go(route().base);
+    else if (inReader) ($("listBody").querySelector("[aria-current]") || $("listBody").querySelector(".row"))?.focus();
+    else if (inSearch && ui.query) { ui.query = $("q").value = ""; go("search"); }
+    else if (route().view === "search") go("home");
+    else return;
+    e.preventDefault();
+  } else if (inSearch && e.key === "Enter") {
+    // 手機上第一次按就打開第一筆；有閱讀區時把焦點移過去
+    if (rows.length) { e.preventDefault(); if (isWide()) $("reader").focus(); else go(`search-${rows[0].id}`); }
+  } else if ((arrow && !inReader && (!typing || inSearch)) || (letter && !typing)) {
+    e.preventDefault();
+    step(arrow || letter);
+  } else if (typing) return;
+  else if (e.key === "/") { e.preventDefault(); leaveEditing(); ui.trail = []; ui.full = false; go("search"); $("q").focus(); $("q").select(); }
+  else if (e.key.toLowerCase() === "f" && isWide() && currentId) toggleFull();
+  else if (e.key === "Enter" && isWide() && (e.target === document.body || e.target.matches(".row"))) { e.preventDefault(); if (e.target.dataset.row && e.target.dataset.row !== currentId) go(`${route().base}-${e.target.dataset.row}`); $("reader").focus(); }
+});
+
+// 瀏覽器的上一頁、下一頁，或直接改網址
+addEventListener("hashchange", () => {
+  const hash = location.hash.slice(1);
+  if (hash === here) return;
+  leaveEditing();
+  ui.trail = [];
+  go(hash);
+});
+matchMedia("(min-width: 768px)").addEventListener("change", () => render());
+showWeek();
+render();
+</script>
+</body>
+</html>
