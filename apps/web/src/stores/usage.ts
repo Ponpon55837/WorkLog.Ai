@@ -7,10 +7,13 @@ import { useApi } from "../composables/useApi";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { fillDailyRange, usageErrorMessage, usageSharedRows } from "../utils/usage";
+import { localDate } from "../utils/format";
+import { useTodayStore } from "./today";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
 export const useUsageStore = defineStore("usage", () => {
+  const todayStore = useTodayStore();
   const queryCache = useQueryCache();
   const usageActive = ref(false);
   const scanResult = ref<UsageScanResponse | null>(null);
@@ -42,7 +45,7 @@ export const useUsageStore = defineStore("usage", () => {
     scanResult.value ? usageSharedRows(scanResult.value.allocation, projects.value) : [],
   );
   const dailyPoints = computed(() =>
-    scanResult.value ? fillDailyRange(scanResult.value.daily, scanResult.value.range) : [],
+    scanResult.value ? fillDailyRange(scanResult.value.daily, scanResult.value.range, localDate(todayStore.today)) : [],
   );
 
   /** A newer scan aborts the previous one, and an aborted scan never overwrites the newer result. */

@@ -3,8 +3,9 @@ import { computed, ref, watch } from "vue";
 import type { HotspotGroup, HotspotQuery, HotspotResult, PendingReason } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
 import { useQuery } from "../composables/useStoreQuery";
-import { errorMessage, toDateInputValue } from "../utils/format";
+import { errorMessage, localDate, toDateInputValue } from "../utils/format";
 import { queryKeys } from "./query-keys";
+import { useTodayStore } from "./today";
 import { t } from "../i18n";
 
 export type HotspotPeriod = "30" | "90" | "365" | "all";
@@ -12,14 +13,15 @@ export type HotspotPeriod = "30" | "90" | "365" | "all";
 /** How long until an answer the index was not ready for is asked again. */
 const RETRY_MS = 2_000;
 
-function periodStart(period: HotspotPeriod, today = new Date()): string | undefined {
+function periodStart(period: HotspotPeriod, today: string): string | undefined {
   if (period === "all") return undefined;
-  const start = new Date(today);
+  const start = localDate(today);
   start.setDate(start.getDate() - Number(period) + 1);
   return toDateInputValue(start);
 }
 
 export const useHotspotsStore = defineStore("hotspots", () => {
+  const todayStore = useTodayStore();
   const enabled = ref(false);
   const projectId = ref("");
   const groupBy = ref<HotspotGroup>("file");
@@ -30,7 +32,7 @@ export const useHotspotsStore = defineStore("hotspots", () => {
     return {
       projectId: projectId.value || undefined,
       groupBy: groupBy.value,
-      from: periodStart(period.value),
+      from: periodStart(period.value, todayStore.today),
       limit: 50,
     };
   }

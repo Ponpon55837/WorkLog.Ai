@@ -4,8 +4,9 @@ import type { TimelineQuery, TimelineResult } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
 import { useCursorPages } from "../composables/useCursorPages";
 import { useQuery } from "../composables/useStoreQuery";
-import { errorMessage, toDateInputValue } from "../utils/format";
+import { errorMessage, localDate, toDateInputValue } from "../utils/format";
 import { queryKeys } from "./query-keys";
+import { useTodayStore } from "./today";
 import { t } from "../i18n";
 
 export type TimelineRange = "7" | "30" | "90" | "365";
@@ -30,13 +31,14 @@ function rowsOf(page: TimelinePage): { items: TimelineRow[]; completeness: Timel
   };
 }
 
-function rangeStart(days: TimelineRange, today = new Date()): string {
-  const start = new Date(today);
+function rangeStart(days: TimelineRange, today: string): string {
+  const start = localDate(today);
   start.setDate(start.getDate() - Number(days) + 1);
   return toDateInputValue(start);
 }
 
 export const useTimelineStore = defineStore("timeline", () => {
+  const todayStore = useTodayStore();
   const enabled = ref(false);
   const projectId = ref("");
   const range = ref<TimelineRange>("30");
@@ -44,8 +46,8 @@ export const useTimelineStore = defineStore("timeline", () => {
   function scope(): TimelineQuery {
     return {
       projectId: projectId.value || undefined,
-      from: rangeStart(range.value),
-      to: toDateInputValue(new Date()),
+      from: rangeStart(range.value, todayStore.today),
+      to: todayStore.today,
     };
   }
 

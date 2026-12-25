@@ -6,7 +6,8 @@ import type { TimelineKnowledgeEvent, TimelineKnowledgeEventKind, TimelineSessio
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useSessionsStore } from "../../stores/sessions";
 import { useTimelineStore, type TimelineRange } from "../../stores/timeline";
-import { formatDate, formatDayGroup, formatTimeOfDay } from "../../utils/format";
+import { useTodayStore } from "../../stores/today";
+import { formatDate, formatDayGroup, formatTimeOfDay, localDate } from "../../utils/format";
 import { verificationStatus } from "../../utils/status";
 import {
   DAY_MS,
@@ -105,6 +106,7 @@ const {
   timelineError,
 } = storeToRefs(timelineStore);
 const sessionsStore = useSessionsStore();
+const { today } = storeToRefs(useTodayStore());
 const narrow = useMediaQuery("(max-width: 639px)");
 
 const viewport = ref<HTMLElement | null>(null);
@@ -280,7 +282,7 @@ const listGroups = computed(() => {
   ].sort((left, right) => right.at.localeCompare(left.at));
   const groups: Array<{ day: string; entries: ListEntry[] }> = [];
   for (const entry of entries) {
-    const day = formatDayGroup(entry.at);
+    const day = formatDayGroup(entry.at, localDate(today.value));
     if (groups.at(-1)?.day !== day) groups.push({ day, entries: [] });
     groups.at(-1)!.entries.push(entry);
   }
