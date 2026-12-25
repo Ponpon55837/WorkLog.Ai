@@ -2039,9 +2039,8 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto(`/reports/overview?period=custom&from=${reportDate}&to=${reportDate}`);
     await expect(page.getByTestId("report-breakdown")).toContainText(tt("reports.byDay"));
     // Design change: the line over the article writes the range in words.
-    const day = new Intl.DateTimeFormat("zh-TW", { month: "long", day: "numeric" }).format(
-      new Date(`${reportDate}T00:00:00`),
-    );
+    const [, month, dayOfMonth] = reportDate.split("-").map(Number);
+    const day = tt("common.monthDay", { month: month!, day: dayOfMonth! });
     await expect(page.locator(".reports__kicker")).toHaveText(`${tt("common.customRange")} · ${day}`);
 
     await page.goto("/reports/overview?period=custom");
