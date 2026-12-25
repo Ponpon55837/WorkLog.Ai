@@ -37,7 +37,7 @@ defineProps<{ title: string; icon?: IconComponent; count?: number | string }>();
   border-radius: var(--radius-pill);
   background: var(--bg-muted);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   line-height: 18px;
   font-variant-numeric: tabular-nums;
 }

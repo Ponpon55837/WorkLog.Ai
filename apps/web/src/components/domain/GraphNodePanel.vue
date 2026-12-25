@@ -239,7 +239,7 @@ watch(
   border-radius: 50%;
   background: var(--attention-soft);
   color: var(--attention);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   line-height: 22px;
   text-align: center;
 }
@@ -289,7 +289,7 @@ watch(
 }
 
 .node-panel__relation:hover {
-  background: var(--bg-hover);
+  background: var(--bg-muted);
 }
 
 .node-panel__relation :deep(.lucide) {
@@ -303,6 +303,6 @@ watch(
 
 .node-panel__relation-copy small {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

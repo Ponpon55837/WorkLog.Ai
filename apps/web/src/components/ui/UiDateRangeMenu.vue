@@ -248,7 +248,7 @@ watch(open, (value) => {
 
 .ui-date-range__trigger:hover,
 .ui-date-range__trigger.is-open {
-  background: var(--bg-hover);
+  background: var(--bg-muted);
   color: var(--fg);
 }
 
@@ -309,7 +309,7 @@ watch(open, (value) => {
   border-radius: var(--radius-pill);
   background: none;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .ui-date-range__presets button:hover {
@@ -344,7 +344,7 @@ watch(open, (value) => {
 }
 
 .ui-date-range__toolbar button:hover {
-  background: var(--bg-hover);
+  background: var(--bg-muted);
   color: var(--fg);
 }
 
@@ -358,7 +358,7 @@ watch(open, (value) => {
 .ui-date-range__weekdays span {
   padding: var(--space-1) 0;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .ui-date-range__grid button {
@@ -371,7 +371,7 @@ watch(open, (value) => {
 }
 
 .ui-date-range__grid button:hover {
-  background: var(--bg-hover);
+  background: var(--bg-muted);
 }
 
 /* --fg-muted already reads as secondary and meets AA in both themes; an extra opacity would dim it below 4.5:1. */
@@ -386,14 +386,14 @@ watch(open, (value) => {
   background: var(--accent-soft);
 }
 .ui-date-range__grid .is-edge {
-  background: var(--accent-emphasis);
-  color: var(--fg-on-emphasis);
+  background: var(--accent);
+  color: var(--fg-on-accent);
   font-weight: 600;
 }
 
 .ui-date-range__hint {
   margin-top: var(--space-2);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

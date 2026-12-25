@@ -132,6 +132,6 @@ function bucketSegments(bucket: { label: string; count: number }): { value: numb
 .reports__note {
   margin-top: var(--space-3);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

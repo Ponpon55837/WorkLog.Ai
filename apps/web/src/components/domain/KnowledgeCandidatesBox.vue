@@ -474,7 +474,7 @@ function onRequest(projectId: string): void {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border-muted);
   border-radius: var(--radius);
-  background: var(--bg-subtle);
+  background: var(--bg-canvas);
   font-size: var(--text-sm);
 }
 
@@ -528,7 +528,7 @@ function onRequest(projectId: string): void {
 }
 
 .knowledge-candidates__overlap-score {
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .knowledge-candidates__chips {
@@ -541,7 +541,7 @@ function onRequest(projectId: string): void {
 
 .knowledge-candidates__chips code {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 

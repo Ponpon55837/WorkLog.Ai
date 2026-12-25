@@ -146,7 +146,7 @@ function onKeydown(event: KeyboardEvent, date: string): void {
   justify-content: space-between;
   gap: var(--space-1) var(--space-4);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .activity__total {
@@ -170,7 +170,7 @@ function onKeydown(event: KeyboardEvent, date: string): void {
   row-gap: var(--space-1);
   width: 100%;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .activity__months {
@@ -225,16 +225,16 @@ function onKeydown(event: KeyboardEvent, date: string): void {
 
 /* Activity is a neutral amount, not a status: accent, not success (green means passed/tracked in the status mapping). */
 .activity__cell--1 {
-  background: color-mix(in srgb, var(--accent-emphasis) 24%, var(--bg-muted));
+  background: color-mix(in srgb, var(--accent) 24%, var(--bg-muted));
 }
 .activity__cell--2 {
-  background: color-mix(in srgb, var(--accent-emphasis) 48%, var(--bg-muted));
+  background: color-mix(in srgb, var(--accent) 48%, var(--bg-muted));
 }
 .activity__cell--3 {
-  background: color-mix(in srgb, var(--accent-emphasis) 72%, var(--bg-muted));
+  background: color-mix(in srgb, var(--accent) 72%, var(--bg-muted));
 }
 .activity__cell--4 {
-  background: var(--accent-emphasis);
+  background: var(--accent);
 }
 
 /* Keep month names legible when all 53 weeks share a narrow container. */

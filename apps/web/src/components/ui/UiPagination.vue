@@ -65,7 +65,7 @@ function goTo(page: number): void {
   gap: var(--space-2) var(--space-4);
   width: 100%;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .ui-pagination__size,

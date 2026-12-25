@@ -95,7 +95,7 @@ function height(seriesIndex: number, value: number): string {
   gap: var(--space-4);
   margin-bottom: var(--space-3);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .ui-bar-chart__legend i {
@@ -140,7 +140,7 @@ function height(seriesIndex: number, value: number): string {
   height: 20px;
   padding-top: var(--space-1);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   text-align: center;
   white-space: nowrap;
 }
@@ -155,7 +155,7 @@ function height(seriesIndex: number, value: number): string {
 .ui-bar-chart__hint {
   margin: var(--space-2) 0 0;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .ui-bar-chart--compact .ui-bar-chart__plot {
@@ -187,7 +187,7 @@ function height(seriesIndex: number, value: number): string {
 .ui-bar-chart__value {
   padding-bottom: 2px;
   color: var(--fg);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
@@ -195,7 +195,7 @@ function height(seriesIndex: number, value: number): string {
 .ui-bar-chart__toggle {
   margin-top: var(--space-2);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -221,7 +221,7 @@ function height(seriesIndex: number, value: number): string {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   text-align: left;
 }
 
@@ -272,6 +272,6 @@ function height(seriesIndex: number, value: number): string {
   background: var(--danger);
 }
 .tone-neutral {
-  background: var(--fg-subtle);
+  background: var(--fg-muted);
 }
 </style>

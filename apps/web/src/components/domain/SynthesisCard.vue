@@ -329,7 +329,7 @@ function versionMeta(version: ReportSummary): string {
   align-items: center;
   gap: var(--space-2);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .synthesis__rerun {
@@ -372,6 +372,6 @@ function versionMeta(version: ReportSummary): string {
 
 .synthesis__version small {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

@@ -86,9 +86,9 @@ function downloadSource(): void {
   max-height: 60vh;
   overflow: auto;
   padding: var(--space-3);
-  background: var(--bg-inset);
+  background: var(--bg-canvas);
   border-radius: var(--radius);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 .diagram-source pre:focus-visible {
   outline: 2px solid var(--accent);

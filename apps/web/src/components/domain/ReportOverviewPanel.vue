@@ -128,7 +128,7 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
 
 .reports__happenings time {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   padding-top: 2px;
 }
@@ -146,6 +146,6 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
 
 .reports__muted {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>
