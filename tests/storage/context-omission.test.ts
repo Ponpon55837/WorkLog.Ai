@@ -1,8 +1,8 @@
 // What a context leaves out of its relevant lists is derived from every match and what the answer shows, so no list
 // that has matches is empty and the counts say how many more there are.
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ContextResult } from "../../packages/core/src/index.js";
-import type { ContextFocus } from "../../packages/storage/src/context-recall-service.js";
+import { ContextRecallService, type ContextFocus } from "../../packages/storage/src/context-recall-service.js";
 import { indexSearch } from "../helpers/build-projections.js";
 import { omissionWorld } from "../helpers/omission-world.js";
 
@@ -69,6 +69,49 @@ function shownIds(context: ContextResult, type: "session" | "knowledge"): Set<st
   return new Set(lists.flatMap((list) => list.map(({ id }) => id)));
 }
 
+/** Runs of the statements that read a title or a trust state, counted per kind. */
+function countNamingReads(made: { store: ReturnType<typeof omissionWorld>["store"] }) {
+  const reads = { sessionTitles: 0, knowledgeTitles: 0, trust: 0 };
+  const kinds = [
+    ["sessionTitles", /^SELECT s\.id, s\.title FROM/],
+    ["knowledgeTitles", /^SELECT k\.id, k\.title FROM/],
+    ["trust", /k\.convention_withdrawal_json[\s\S]*FROM json_each\(\?\) ids CROSS JOIN knowledge k/],
+  ] as const;
+  const db = made.store.databaseHandle;
+  const prepare = db.prepare.bind(db);
+  vi.spyOn(db, "prepare").mockImplementation((sql) => {
+    const statement = prepare(sql);
+    const kind = kinds.find(([, pattern]) => pattern.test(sql))?.[0];
+    if (kind) {
+      const all = statement.all.bind(statement);
+      vi.spyOn(statement, "all").mockImplementation((...values) => {
+        reads[kind] += 1;
+        return all(...(values as Parameters<typeof all>));
+      });
+    }
+    return statement;
+  });
+  return reads;
+}
+
+/** The context, and the reads that naming the left-out matches added to it. */
+function namingReads(made: ReturnType<typeof seeded>) {
+  const reads = countNamingReads(made);
+  const context = contextOf(made, made.root);
+  const named = { ...reads };
+  const service = ContextRecallService.prototype as unknown as { nameMatched: () => void };
+  const unnamed = vi.spyOn(service, "nameMatched").mockImplementation(() => {});
+  contextOf(made, made.root);
+  unnamed.mockRestore();
+  const added = {
+    sessionTitles: 2 * named.sessionTitles - reads.sessionTitles,
+    knowledgeTitles: 2 * named.knowledgeTitles - reads.knowledgeTitles,
+    trust: 2 * named.trust - reads.trust,
+  };
+  vi.restoreAllMocks();
+  return { context, added };
+}
+
 describe("the relevant lists of a context", () => {
   it.each([
     ["15 Sessions and 12 Knowledge", 15, 12, {}],
@@ -97,14 +140,13 @@ describe("the relevant lists of a context", () => {
     expect(JSON.stringify(context).length).toBeLessThanOrEqual(BUDGET);
   });
 
-  it("names titles of the best matches left out while there is room, at most three a list", () => {
+  it("names titles of the best matches left out while there is room, at most one a list", () => {
     const made = seeded(30, 30, { weakSessions: true });
     const context = contextOf(made, made.root);
 
     for (const section of ["relevant.sessions", "relevant.knowledge"]) {
       const entries = omissionOf(context, section)?.entries ?? [];
-      expect(entries.length).toBeGreaterThan(0);
-      expect(entries.length).toBeLessThanOrEqual(3);
+      expect(entries).toHaveLength(1);
       for (const entry of entries) expect(entry.title!.length).toBeLessThanOrEqual(60);
     }
   });
@@ -137,15 +179,50 @@ describe("the relevant lists of a context", () => {
     expect(context.relevant!.knowledge.map(({ id }) => id)).toEqual([onPage, floorOnly]);
   });
 
-  it("names no more than three of a list, however much room is left", () => {
-    const made = world();
-    const { root } = made.addProject("roomy");
-    for (let index = 0; index < 40; index += 1) made.knowledge(root, `Kiln glaze crawling rule ${index}`);
-    indexSearch(made.store.databaseHandle);
-    const context = contextOf(made, root);
+  it("names the best match not shown of each list, however much room is left, reading each once", () => {
+    const made = seeded(40, 40);
+    const { context, added } = namingReads(made);
 
-    expect(omissionOf(context, "relevant.knowledge")?.entries).toHaveLength(3);
+    for (const [type, section] of [
+      ["session", "relevant.sessions"],
+      ["knowledge", "relevant.knowledge"],
+    ] as const) {
+      const recall = made.store.recall({ q: TASK, projectRoot: made.root, types: [type], limit: 30 });
+      if (recall.outcome !== "recall") throw new Error(recall.outcome);
+      const shown = shownIds(context, type);
+      const best = recall.hits.map((hit) => hit.id).filter((id) => !shown.has(id));
+      expect(best.length).toBeGreaterThan(1);
+      expect(omissionOf(context, section)?.entries?.map(({ id }) => id)).toEqual(best.slice(0, 1));
+    }
     expect(JSON.stringify(context).length).toBeLessThan(BUDGET - 500);
+    expect(added).toEqual({ sessionTitles: 1, knowledgeTitles: 0, trust: 1 });
+  });
+
+  it("names the next left-out Knowledge when the best one is shown as a convention", () => {
+    const made = seeded(0, 40);
+    const before = contextOf(made, made.root);
+    const [best] = omissionOf(before, "relevant.knowledge")!.entries!;
+    made.store.setKnowledgeConvention({ projectRoot: made.root, knowledgeId: best!.id, confirmed: true });
+    const context = contextOf(made, made.root);
+
+    expect(context.conventions?.items.map(({ id }) => id)).toEqual([best!.id]);
+    const entries = omissionOf(context, "relevant.knowledge")!.entries!;
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.id).not.toBe(best!.id);
+  });
+
+  it("reads no title and no trust state when no entry fits in what is left", () => {
+    const made = seeded(30, 30, { weakSessions: false, long: 12 });
+    for (let index = 0; index < 5; index += 1) {
+      made.session(made.root, `Pending ${index}`, { nextSteps: [`Sweep shelf ${index} ${"p".repeat(200)}`] });
+    }
+    indexSearch(made.store.databaseHandle);
+    const { context, added } = namingReads(made);
+
+    expect(BUDGET - JSON.stringify(context).length).toBeLessThan(60);
+    expect(omissionOf(context, "relevant.sessions")?.count).toBeGreaterThan(0);
+    expect(omissionOf(context, "relevant.sessions")).not.toHaveProperty("entries");
+    expect(added).toEqual({ sessionTitles: 0, knowledgeTitles: 0, trust: 0 });
   });
 
   it("flags a named record that was reported wrong", () => {

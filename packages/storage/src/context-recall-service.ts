@@ -105,8 +105,6 @@ const CONTEXT_DEFAULT_BUDGET_FLOOR_CHARS = 15_000;
 const CONTEXT_TASK_BUDGET_CHARS = 9_800;
 const CONTEXT_OMITTED_ID_LIMIT = 3;
 const CONTEXT_OMITTED_PATH_ENTRY_LIMIT = 5;
-/** Past the first of each list, titles of left-out matches are added only while `omitted` stays this small. */
-const CONTEXT_NAMED_OMITTED_CHARS = 1_300;
 const CONTEXT_PATH_ENTRY_TITLE_CHARS = 60;
 const CONTEXT_PATH_ENTRY_SHORT_TITLE_CHARS = 24;
 const CONTEXT_CONVENTIONS_READ_WITH = "work_get_knowledge_history";
@@ -314,6 +312,7 @@ const SESSION_SECTIONS: ReadonlySet<string> = new Set(["relevant.sessions", "rec
 const omittedIdsByContext = new WeakMap<ContextResult, Map<string, string>>();
 
 type MatchedType = (typeof MATCHED_LISTS)[number]["type"];
+type ContextOmissionEntry = NonNullable<ContextOmission["entries"]>[number];
 
 /** All the matches behind a context's two relevant lists. */
 interface Matched {
@@ -930,7 +929,7 @@ export class ContextRecallService {
           : this.store.knowledgePageDigests(project.id),
     };
     this.annotateOutstandingItemOmission(context);
-    const fitted = this.fitContextBudget(this.deduplicateContext(context, focus), focus);
+    const fitted = this.fitContextBudget(this.deduplicateContext(context, focus), focus, conventions?.items);
     if (conventions) {
       attachConventions(fitted, conventions);
       countMatched(fitted);
@@ -1028,7 +1027,11 @@ export class ContextRecallService {
     return context;
   }
 
-  private fitContextBudget(context: ContextResult, focus: ContextFocus): ContextResult {
+  private fitContextBudget(
+    context: ContextResult,
+    focus: ContextFocus,
+    conventions: ReadonlyArray<{ id: string }> = [],
+  ): ContextResult {
     // Recomputed on every check: trimming a decision also gives back the header characters it saved.
     const limit = (): number =>
       hasFocus(focus)
@@ -1392,7 +1395,7 @@ export class ContextRecallService {
       const supplements = this.contextSupplementsFor(context, supplementRead);
       if (supplements.length > 0 && responseLength() <= limit()) this.fitSupplements(context, supplements, limit());
     }
-    if (responseLength() <= limit()) this.nameMatched(context, limit());
+    if (responseLength() <= limit()) this.nameMatched(context, limit(), conventions);
 
     if (responseLength() > limit()) {
       addOmission(
@@ -1633,49 +1636,63 @@ export class ContextRecallService {
     else delete context.omitted;
   }
 
-  /** In the room that is left, gives the titles of the best matches not shown, the two lists in turn. */
-  private nameMatched(context: ContextResult, limit: number): void {
+  /**
+   * In the room that is left, gives each of the two lists the title of its best match not shown. The conventions are
+   * shown too, though their block is attached after the fit.
+   */
+  private nameMatched(context: ContextResult, limit: number, conventions: ReadonlyArray<{ id: string }>): void {
     const matched = context.relevant && matchedByRelevant.get(context.relevant);
     if (!matched) return;
-    const lists = MATCHED_LISTS.flatMap(({ type, section }) => {
+    for (const { type, section } of MATCHED_LISTS) {
       const omission = context.omitted?.find((candidate) => candidate.section === section);
-      if (!omission) return [];
-      const shown = shownIds(context, type);
+      if (!omission) continue;
       const named = new Set([...(omission.ids ?? []), ...(omission.entries ?? []).map(({ id }) => id)]);
-      const ids: string[] = [];
+      if (named.size >= CONTEXT_OMITTED_ID_LIMIT) continue;
+      const shown = shownIds(context, type);
+      for (const { id } of conventions) shown.add(id);
+      let best: string | undefined;
       for (const id of matched.matches.ids(type)) {
-        if (ids.length + named.size >= CONTEXT_OMITTED_ID_LIMIT) break;
-        if (!shown.has(id) && !named.has(id)) ids.push(id);
+        if (shown.has(id) || named.has(id)) continue;
+        best = id;
+        break;
       }
-      if (ids.length === 0) return [];
-      const trusted = type === "knowledge" ? this.store.getKnowledgeWithTrustMany(ids) : undefined;
-      return [{ omission, ids, titles: this.searchIndex.titlesOf(type, ids), trusted }];
-    });
-    for (let rank = 0; rank < CONTEXT_OMITTED_ID_LIMIT; rank += 1) {
-      for (const { omission, ids, titles, trusted } of lists) {
-        const id = ids[rank];
-        const title = id === undefined ? undefined : titles.get(id);
-        if (id === undefined || title === undefined) continue;
-        const record = trusted?.get(id);
-        const before = omission.entries;
-        omission.entries = [
-          ...(before ?? []),
-          {
-            id,
-            title: truncateAtSentenceBoundary(title, CONTEXT_PATH_ENTRY_TITLE_CHARS).text,
-            ...staleFlags(record ?? {}),
-            ...(record?.review ? { needsReview: true as const } : {}),
-          },
-        ];
+      if (best === undefined) continue;
+      const before = omission.entries;
+      const fitsWith = (entry: ContextOmissionEntry): boolean => {
+        omission.entries = [...(before ?? []), entry];
         countMatched(context);
-        const small = rank === 0 || JSON.stringify(context.omitted).length <= CONTEXT_NAMED_OMITTED_CHARS;
-        if (small && servedLength(context) <= limit) continue;
+        return servedLength(context) <= limit;
+      };
+      const takeBack = (): void => {
         if (before) omission.entries = before;
         else delete omission.entries;
         countMatched(context);
-        return;
-      }
+      };
+      // No entry is shorter than one with an empty title: with no room for that, nothing is read.
+      const room = fitsWith({ id: best, title: "" });
+      takeBack();
+      if (!room) return;
+      const entry = this.entryFor(type, best);
+      if (entry && !fitsWith(entry)) return takeBack();
     }
+  }
+
+  /** This record as an omission entry; the trusted read of Knowledge already holds its title. */
+  private entryFor(type: MatchedType, id: string): ContextOmissionEntry | undefined {
+    const shortened = (title: string) => truncateAtSentenceBoundary(title, CONTEXT_PATH_ENTRY_TITLE_CHARS).text;
+    if (type === "session") {
+      const title = this.searchIndex.titlesOf(type, [id]).get(id);
+      return title === undefined ? undefined : { id, title: shortened(title) };
+    }
+    const record = this.store.getKnowledgeWithTrustMany([id]).get(id);
+    return (
+      record && {
+        id,
+        title: shortened(record.title),
+        ...staleFlags(record),
+        ...(record.review ? { needsReview: true as const } : {}),
+      }
+    );
   }
 
   private forgetOmittedRecent(context: ContextResult, id: string): void {
