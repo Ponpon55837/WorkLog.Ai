@@ -6,6 +6,7 @@ import {
   CircleAlert,
   CircleCheck,
   CircleDashed,
+  CircleHelp,
   CircleMinus,
   CircleSlash,
   CircleX,
@@ -38,6 +39,7 @@ import type {
   KnowledgePageReviewReason,
   KnowledgeStatus,
   MetadataBackfillRequest,
+  NextStepStatus,
   OutstandingItemStatus,
   OutstandingCleanupRequestStatus,
   ProjectStatus,
@@ -371,6 +373,17 @@ export const outstandingItemStatusVisual: Record<OutstandingItemStatus, StatusVi
   completed: visual("success", CircleCheck, "common.completedStatus"),
   not_needed: visual("neutral", CircleMinus, "common.noLongerNeeded"),
 };
+
+/** A replaced item reads as the Open items page shows it: no longer needed, closed by a later Session. */
+export const nextStepStatusVisual: Record<NextStepStatus, StatusVisual> = {
+  ...outstandingItemStatusVisual,
+  superseded: outstandingItemStatusVisual.not_needed,
+  unknown: visual("neutral", CircleHelp, "session.nextStepStatusUnknown"),
+};
+
+export function nextStepNote(status: NextStepStatus): string | undefined {
+  return status === "superseded" ? t("outstanding.closedByLaterSession") : undefined;
+}
 
 export const outstandingCleanupVerdictVisual: Record<"completed" | "not_needed" | "acknowledged", StatusVisual> = {
   completed: outstandingItemStatusVisual.completed,

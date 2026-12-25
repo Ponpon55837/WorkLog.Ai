@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import type { WorkSummarySections } from "@work-intelligence/core";
+import type { NextStepStatus, WorkSummarySections } from "@work-intelligence/core";
 import { workSummarySectionLabels } from "../../utils/labels";
 import VirtualList from "../VirtualList.vue";
+import NextStepStatusLabel from "./NextStepStatusLabel.vue";
 import { t } from "../../i18n";
 
-defineProps<{ summary?: WorkSummarySections }>();
+const props = defineProps<{ summary?: WorkSummarySections; nextStepStatuses?: NextStepStatus[] }>();
+
+function statusOf(section: keyof WorkSummarySections, index: number): NextStepStatus | undefined {
+  return section === "nextSteps" ? props.nextStepStatuses?.[index] : undefined;
+}
 </script>
 
 <template>
@@ -22,12 +27,18 @@ defineProps<{ summary?: WorkSummarySections }>();
         max-height="min(24vh, 240px)"
         :label="t('session.list', { label: section.label })"
       >
-        <template #default="{ item }">
-          <p class="work-summary__item">{{ item }}</p>
+        <template #default="{ item, index }">
+          <p class="work-summary__item">
+            {{ item }}
+            <NextStepStatusLabel v-if="statusOf(section.key, index)" :status="statusOf(section.key, index)!" />
+          </p>
         </template>
       </VirtualList>
       <ul v-else-if="summary?.[section.key]?.length">
-        <li v-for="(item, index) in summary[section.key]" :key="index">{{ item }}</li>
+        <li v-for="(item, index) in summary[section.key]" :key="index">
+          {{ item }}
+          <NextStepStatusLabel v-if="statusOf(section.key, index)" :status="statusOf(section.key, index)!" />
+        </li>
       </ul>
       <p v-else class="work-summary__empty">—</p>
     </section>
