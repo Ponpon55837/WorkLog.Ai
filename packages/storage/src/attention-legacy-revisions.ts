@@ -1,22 +1,15 @@
 /**
  * The reminder revision of the releases before 1.8, frozen: a stored one of that form is compared with nothing else. It
- * is computed by key, so neither a paused project nor a list's limit hides a row from it. The rows are read here, from
- * the columns as those releases stored them; only the comparison of files with patterns and of a page with its Sessions
- * is shared with the services.
+ * is computed by key, so neither a paused project nor a list's limit hides a row from it. The formula is 1.7.36's over
+ * the values as that release stored them, so it holds only on a database migration 57 has not rewritten.
  */
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { AttentionKind } from "@work-intelligence/core";
+import { releasedKnowledgeInDoubt } from "./attention-legacy-knowledge.js";
+import { releasedPages } from "./attention-legacy-pages.js";
 import { throughIndex } from "./database-schema.js";
-import { type InDoubtRow, KnowledgeService, toInDoubtCandidate } from "./knowledge-service.js";
-import { NOT_IN_PROGRESS } from "./knowledge-page-progress.js";
-import { KnowledgePageService } from "./knowledge-page-service.js";
-import { byIdList, idListJson, PROJECT_NAME_SQL, SESSION_COLUMN_SQL } from "./query/single-candidate.js";
-
-export interface LegacyReaders {
-  knowledge: Pick<KnowledgeService, "inDoubtAmong">;
-  pages: Pick<KnowledgePageService, "recordsWithLate">;
-}
+import { byIdList, idListJson, SESSION_COLUMN_SQL } from "./query/single-candidate.js";
 
 interface LegacyRow {
   source_id: string;
@@ -63,21 +56,8 @@ function rowsOf(db: DatabaseSync, kind: RowKind, projectId: string, ids: readonl
   }));
 }
 
-function knowledgeRows(
-  db: DatabaseSync,
-  { knowledge }: LegacyReaders,
-  projectId: string,
-  ids: readonly string[],
-): LegacyRow[] {
-  const rows = db
-    .prepare(
-      `SELECT k.id, k.project_id, ${PROJECT_NAME_SQL("k")} AS project_name, k.session_id, k.title, k.created_at,
-         k.updated_at, k.applies_to_json, k.last_confirmed_at, k.last_confirmed_session_id, k.review_json
-       FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
-       WHERE k.project_id = ? AND k.status = 'active'`,
-    )
-    .all(idListJson(ids), projectId) as unknown as InDoubtRow[];
-  return knowledge.inDoubtAmong(rows.map(toInDoubtCandidate)).map(({ id, updatedAt, review, possiblyStale }) => ({
+function knowledgeRows(db: DatabaseSync, projectId: string, ids: readonly string[]): LegacyRow[] {
+  return releasedKnowledgeInDoubt(db, projectId, ids).map(({ id, updatedAt, review, possiblyStale }) => ({
     source_id: id,
     reason: review ? "review" : "stale",
     count: possiblyStale?.sessionCount ?? 0,
@@ -86,61 +66,29 @@ function knowledgeRows(
   }));
 }
 
-function pageRows(db: DatabaseSync, { pages }: LegacyReaders, projectId: string, ids: readonly string[]): LegacyRow[] {
-  const arrivals = (after: string) =>
-    `(SELECT json_array(COUNT(s.id),MAX(COALESCE(s.content_updated_at,s.updated_at)),MAX(s.id))
-      FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
-      WHERE s.project_id=kp.project_id AND s.voided_at IS NULL AND ${NOT_IN_PROGRESS} AND ${after})`;
-  const waiting = new Map(
-    (
-      db
-        .prepare(
-          `SELECT kp.id,
-             ${arrivals("s.completed_at>COALESCE(kp.covered_through_completed_at,'')")} AS later,
-             ${arrivals("s.completed_at=kp.covered_through_completed_at AND s.id>kp.covered_through_session_id")} AS tied
-           FROM ${byIdList("sqlite_autoindex_knowledge_pages_1", "kp")} ON kp.id = ids.value WHERE kp.project_id = ?`,
-        )
-        .all(idListJson(ids), projectId) as Array<{ id: string; later: string; tied: string }>
-    ).map((row) => [row.id, row]),
-  );
-  const { items, late } = pages.recordsWithLate(projectId, ids);
-  return items
-    .filter((page) => page.needsReview || page.updateRequestedAt || page.newSessionCount >= 3)
-    .map((page) => {
-      const { later, tied } = waiting.get(page.id)!;
-      const passed = late.get(page.id);
-      return {
-        source_id: page.id,
-        reason: page.needsReview ? "review" : page.updateRequestedAt ? "requested" : "new_data",
-        count: page.newSessionCount,
-        updated_at: page.updateRequestedAt ?? page.updatedAt,
-        target: { slug: page.slug },
-        fingerprint: [
-          page.version,
-          page.updatedAt,
-          page.checkedThrough,
-          page.reviewSections,
-          later,
-          ...(tied.startsWith("[0,") ? [] : [tied]),
-          ...(passed ? [[...passed].sort()] : []),
-        ],
-      };
-    });
+function pageRows(db: DatabaseSync, projectId: string, ids: readonly string[]): LegacyRow[] {
+  return releasedPages(db, projectId, ids).map(({ id, slug, reason, count, updatedAt, fingerprint }) => ({
+    source_id: id,
+    reason,
+    count,
+    updated_at: updatedAt,
+    target: { slug },
+    fingerprint,
+  }));
 }
 
 /** The revision a release before 1.8 would store now for each of `ids` that has a reminder, by source id. */
 export function legacyRevisions(
   db: DatabaseSync,
-  readers: LegacyReaders,
   kind: AttentionKind,
   projectId: string,
   ids: readonly string[],
 ): Map<string, string> {
   const rows =
     kind === "knowledge"
-      ? knowledgeRows(db, readers, projectId, ids)
+      ? knowledgeRows(db, projectId, ids)
       : kind === "knowledge_page"
-        ? pageRows(db, readers, projectId, ids)
+        ? pageRows(db, projectId, ids)
         : rowsOf(db, kind, projectId, ids);
   return new Map(
     rows.map(({ source_id: sourceId, reason, count, updated_at: updatedAt, target, fingerprint }) => [
