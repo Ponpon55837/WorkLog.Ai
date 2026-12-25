@@ -178,7 +178,7 @@ test.describe("large project import", () => {
       expect(statSync(filePath).size).toBeGreaterThan(OLD_UI_LIMIT_BYTES);
 
       await page.goto(`${baseUrl}/projects/backup`);
-      const backups = page.getByRole("tabpanel", { name: tt("projects.dataBackup") });
+      const backups = page.getByRole("region", { name: tt("projects.dataBackup") });
       await backups.getByLabel(tt("projects.importFile")).setInputFiles(filePath);
 
       const preview = backups.getByTestId("project-import-preview");

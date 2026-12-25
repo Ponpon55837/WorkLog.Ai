@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { PhCopy, PhScan } from "@phosphor-icons/vue";
 import PageHeader from "../components/layout/PageHeader.vue";
+import PageToolbar from "../components/layout/PageToolbar.vue";
 import UsageBreakdowns from "../components/domain/UsageBreakdowns.vue";
 import UsageComposition from "../components/domain/UsageComposition.vue";
 import UsageControls from "../components/domain/UsageControls.vue";
@@ -91,13 +92,15 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
 </script>
 
 <template>
-  <PageHeader :description="t('usage.description')">
-    <template #actions>
-      <UiButton :icon="PhCopy" :disabled="!result" data-testid="usage-copy-for-agent" @click="previewOpen = true">{{
-        t("usage.copyForAgent")
-      }}</UiButton>
-    </template>
-  </PageHeader>
+  <PageToolbar>
+    <PageHeader :title="t('nav.usage')" :description="t('usage.description')">
+      <template #actions>
+        <UiButton :icon="PhCopy" :disabled="!result" data-testid="usage-copy-for-agent" @click="previewOpen = true">{{
+          t("usage.copyForAgent")
+        }}</UiButton>
+      </template>
+    </PageHeader>
+  </PageToolbar>
 
   <div class="usage">
     <div class="usage__layout">
@@ -257,8 +260,10 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
      The height leaves room for the one-row page header above it, so the scan button is whole before any scrolling. */
   .usage__controls {
     position: sticky;
-    top: var(--space-4);
-    height: calc(100vh - var(--shell-top-height) - var(--shell-bottom-height) - var(--space-16) - var(--space-6));
+    top: calc(var(--page-toolbar-height) + var(--space-4));
+    height: calc(
+      100vh - var(--shell-top-height) - var(--shell-bottom-height) - var(--page-toolbar-height) - var(--space-16)
+    );
     overflow-y: auto;
   }
 }

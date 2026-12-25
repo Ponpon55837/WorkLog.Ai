@@ -217,6 +217,11 @@ for (const locale of locales) {
       page,
     }) => {
       await page.goto("/projects");
+      // Design change: a project's actions are in the reader, so the project is chosen from the list first.
+      await page
+        .getByRole("list", { name: textIn(locale, "projects.projectList") })
+        .getByRole("button", { name: projectName, exact: true })
+        .click();
       const trigger = page.getByRole("button", {
         name: textIn(locale, "projects.permanentlyDelete", { name: projectName }),
         exact: true,

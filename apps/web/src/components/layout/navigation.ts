@@ -31,6 +31,9 @@ export const navItems: readonly NavItem[] = translatedOptions<NavItem, "label">(
   "label",
 );
 
+/** The pages that share the management list and are reached through "Manage". */
+export const manageRouteNames: readonly string[] = ["projects", "usage", "system-status"];
+
 /** Opens the command palette; a narrow page offers it in its header, away from the navigation. */
 export const openSearchKey: InjectionKey<() => void> = Symbol("openSearch");
 

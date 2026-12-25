@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Locator, type Page, type Route } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
-import { scrollVirtualListToRow } from "./helpers/virtual-list.js";
 
 let base = "";
 let repository = "";
@@ -64,9 +63,16 @@ test.afterAll(() => {
   if (base) rmSync(base, { recursive: true, force: true });
 });
 
+/** Opens the project from the management list and returns the reader that holds its actions. */
 async function rowOf(page: Page, name: string): Promise<Locator> {
+  // On a phone an open project covers the list.
+  const back = page.getByRole("button", { name: tt("manage.backToList") });
+  if (await back.isVisible()) await back.click();
   const list = page.getByRole("list", { name: tt("projects.projectList") });
-  return scrollVirtualListToRow(list, list.getByTestId("project-row").filter({ hasText: name }));
+  await list.getByRole("button", { name, exact: true }).click();
+  const detail = page.getByTestId("project-detail");
+  await expect(detail.getByRole("heading", { level: 1, name })).toBeVisible();
+  return detail;
 }
 
 async function openGitSource(page: Page, name: string): Promise<{ button: Locator; dialog: Locator }> {
