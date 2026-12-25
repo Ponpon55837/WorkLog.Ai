@@ -93,6 +93,8 @@ export const queryKeys = {
     hotspots: ["view", "graph", "hotspots"] as const,
     hotspotSessions: ["view", "graph", "hotspots", "sessions"] as const,
     timeline: ["view", "graph", "timeline"] as const,
+    // Under the graph prefix too: whatever changes a Session, a link or Knowledge changes what a thread says.
+    threads: ["view", "graph", "threads"] as const,
     // Under the graph prefix on purpose: the timeline holds Knowledge events, and every Knowledge write already
     // invalidates `graph`, which refreshes the work-history day summaries too.
     sessionDays: ["view", "graph", "session-days"] as const,

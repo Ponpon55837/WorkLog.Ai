@@ -10,6 +10,7 @@ import { createAgentReadsApi, type AgentReadsApi } from "./agent-reads";
 import { createSessionsApi, type SessionsApi } from "./sessions";
 import { createKnowledgeApi, type KnowledgeApi } from "./knowledge";
 import { createGraphApi, type GraphApi } from "./graph";
+import { createThreadsApi, type ThreadsApi } from "./threads";
 import { createReportsApi, type ReportsApi } from "./reports";
 import { createMetadataBackfillApi, type MetadataBackfillApi } from "./metadata-backfill";
 import { createHandoffImportApi, type HandoffImportApi } from "./handoff-import";
@@ -34,6 +35,7 @@ export interface ApiClient
     AgentReadsApi,
     KnowledgeApi,
     GraphApi,
+    ThreadsApi,
     ReportsApi,
     MetadataBackfillApi,
     HandoffImportApi,
@@ -60,6 +62,7 @@ export class ApiClient extends ApiTransport {
       createAgentReadsApi(this),
       createKnowledgeApi(this),
       createGraphApi(this),
+      createThreadsApi(this),
       createReportsApi(this),
       createMetadataBackfillApi(this),
       createHandoffImportApi(this),

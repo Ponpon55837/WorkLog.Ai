@@ -112,20 +112,16 @@ describe("timeline pages", () => {
 });
 
 describe("graph path", () => {
-  it("finds a path between two nodes, highlights its edges, and clears it", async () => {
+  it("finds a path between two nodes, reads its steps, and clears it", async () => {
     const store = useGraphStore();
     store.findGraphPath("session:a", "file:p:b");
     await vi.waitFor(() => expect(store.graphPath?.found).toBe(true));
-    expect([...store.graphPathEdgeIds]).toEqual(["edge-1"]);
+    expect(store.graphPath?.steps.map((step) => step.edge.id)).toEqual(["edge-1"]);
     const request = harness.calls.find((call) => call.url.pathname === "/api/graph/path");
     expect(request?.url.searchParams.get("from")).toBe("session:a");
-
-    store.graphShowDerived = true;
-    await vi.waitFor(() =>
-      expect(harness.calls.some((call) => call.url.searchParams.get("includeDerived") === "true")).toBe(true),
-    );
+    // Derived relationships can no longer be turned on: the path is read from recorded ones only.
+    expect(request?.url.searchParams.has("includeDerived")).toBe(false);
     store.clearGraphPath();
     expect(store.graphPath).toBeNull();
-    expect(store.graphPathEdgeIds.size).toBe(0);
   });
 });

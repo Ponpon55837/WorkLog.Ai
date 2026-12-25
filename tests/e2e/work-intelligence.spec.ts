@@ -1783,7 +1783,7 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(sessionPanelOf(page, tt("session.sessionDetails"))).toBeVisible();
     await page.keyboard.press("Escape");
 
-    await page.getByRole("tab", { name: ttPattern("graph.graph") }).click();
+    await page.getByRole("tab", { name: tt("threads.tab") }).click();
     await expect(page).toHaveURL(/\/graph(\?|$)/);
   });
 
@@ -2040,47 +2040,26 @@ test.describe("Work Intelligence browser regression", () => {
     await expectBoundedVirtualList(page, tt("knowledge.workKnowledgeList"));
   });
 
-  test("keeps Graph filters and source detail navigation available", async ({ page }) => {
-    await page.goto("/");
-    await page.getByTestId("nav-graph").click();
+  // The canvas is gone: a node is chosen in the connection finder, which keeps the way to its source Session.
+  test("keeps the connection finder and source detail navigation available", async ({ page }) => {
+    await page.goto(`/graph?project=${projectId}`);
     await expect(page.getByRole("heading", { name: tt("nav.workGraph") }).first()).toBeVisible();
 
-    const nodeFilter = page.getByLabel(tt("graph.chooseGraphNodeKind"));
-    const previewLimit = page.getByLabel(tt("graph.chooseGraphPreviewSize"));
-    const loadPreset = page.getByLabel(tt("graph.chooseGraphLoadLimit"));
-    await expect(previewLimit).toHaveCount(0);
-    await page.getByRole("button", { name: tt("graph.displaySettings") }).click();
-    await expect(nodeFilter).toHaveValue("all");
-    await expect(previewLimit).toHaveValue("120");
-    await expect(loadPreset).toHaveValue("180");
-    await nodeFilter.selectOption("session");
-    await previewLimit.selectOption("60");
-    await page.getByRole("button", { name: tt("graph.updateGraph") }).click();
-    const visibleCount = page.getByTestId("graph-visible-count");
-    await expect(visibleCount).toContainText(tt("graph.nodes"));
-
-    const graphViewport = page.getByTestId("graph-viewport");
-    const graphLaneHeader = page.getByTestId("graph-lane-header");
-    await expect(graphLaneHeader).toBeVisible();
-    const graphDisplayedNodeCount = Number(
-      (await visibleCount.innerText()).match(
-        new RegExp(tt("graph.showingNodes").replace("{length}", "(\\d+)").replace("{graphFilteredTotalNodes}", "\\d+")),
-      )?.[1] ?? 0,
-    );
-    const graphNodes = graphViewport.getByRole("button", { name: ttPattern("graph.view") });
-    const graphRenderedNodeCount = await graphNodes.count();
-    expect(graphDisplayedNodeCount).toBeGreaterThan(graphRenderedNodeCount);
-    const headerTopBeforeScroll = await graphLaneHeader.evaluate((element) => element.getBoundingClientRect().top);
-    await graphViewport.evaluate((element) => {
-      element.scrollTop = Math.min(240, element.scrollHeight - element.clientHeight);
+    await page.getByRole("button", { name: tt("threads.moreActions") }).click();
+    await page.getByRole("menuitem", { name: tt("threads.findConnection") }).click();
+    const finder = page.getByTestId("graph-path");
+    await finder.getByLabel(tt("threads.pathFrom")).selectOption({
+      label: tt("graph.nodeKindAndLabel", {
+        value: tt("labels.workSession"),
+        value2: "Browser regression fixture session",
+      }),
     });
-    const headerTopAfterScroll = await graphLaneHeader.evaluate((element) => element.getBoundingClientRect().top);
-    expect(Math.abs(headerTopAfterScroll - headerTopBeforeScroll)).toBeLessThan(2);
-
-    await expect(graphNodes.first()).toBeVisible();
-    await graphNodes.first().click();
-    await expect(page.getByRole("button", { name: tt("graph.closeGraphNodeDetails") })).toBeVisible();
-    await page.getByRole("button", { name: tt("graph.closeGraphNodeDetails") }).click();
+    await page.getByRole("button", { name: tt("graph.viewSessionDetails") }).click();
+    // The record takes the finder's place, docked beside the thread list as on every list-and-reader page.
+    await expect(finder).toBeHidden();
+    await expect(page.getByRole("region", { name: tt("session.sessionDetails") })).toContainText(
+      "Browser regression fixture session",
+    );
   });
 
   test("keeps Session detail usable on a narrow viewport", async ({ page }) => {
@@ -2659,38 +2638,25 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(handle).toHaveAttribute("aria-valuenow", String(resized));
   });
 
-  test("searches the Graph and focuses the first hit", async ({ page }) => {
+  // Node search and the derived relationships went with the canvas; threads.spec.ts searches the thread list.
+  test("explains the relation between two records", async ({ page }) => {
     await page.goto(`/graph?project=${projectId}`);
-    const search = page.getByLabel(tt("graph.searchGraphNodes"));
-    await search.fill("Browser regression fixture");
-    await expect(page.getByTestId("graph-visible-count")).toContainText(ttPattern("graph.matchingNodesShowingNodes"));
-    await expect(page).toHaveURL(/q=Browser/);
-    await search.press("Enter");
-    await expect(page.getByRole("button", { name: tt("graph.closeGraphNodeDetails") })).toBeVisible();
-    await expect(page.getByTestId("graph-viewport").getByRole("button", { pressed: true })).toHaveCount(1);
-
-    await search.fill("zz-no-such-graph-node");
-    await expect(page.getByText(tt("graph.noMatchingNodes"))).toBeVisible();
-  });
-
-  test("explains the relation between two graph nodes and shows the edge legend", async ({ page }) => {
-    await page.goto(`/graph?project=${projectId}&q=Browser%20regression%20fixture%20session`);
-    await expect(page.getByText(tt("graph.recordedRelationships"))).toBeVisible();
-    await expect(page.getByText(ttPattern("graph.derivedRelationshipsChangedTogetherHidden"))).toBeVisible();
-    await page.getByLabel(tt("graph.searchGraphNodes")).press("Enter");
+    await page.getByRole("button", { name: tt("threads.moreActions") }).click();
+    await page.getByRole("menuitem", { name: tt("threads.findConnection") }).click();
     const pathSection = page.getByTestId("graph-path");
-    const target = pathSection.getByLabel(tt("graph.chooseANodeToFind"));
-    await target.selectOption({
+    await pathSection.getByLabel(tt("threads.pathFrom")).selectOption({
+      label: tt("graph.nodeKindAndLabel", {
+        value: tt("labels.workSession"),
+        value2: "Browser regression fixture session",
+      }),
+    });
+    await pathSection.getByLabel(tt("threads.pathTo")).selectOption({
       label: tt("graph.nodeKindAndLabel", { value: tt("labels.changedFiles"), value2: "README.md" }),
     });
     await pathSection.getByRole("button", { name: tt("graph.findPath") }).click();
     const steps = pathSection.getByRole("list", { name: tt("graph.connectionPath") });
     await expect(steps.getByRole("listitem")).toHaveCount(1);
     await expect(steps).toContainText("修改了 README.md");
-
-    await page.getByRole("button", { name: tt("graph.displaySettings") }).click();
-    await page.getByTestId("graph-show-derived").check();
-    await expect(page).toHaveURL(/\/graph/);
   });
 
   test("shows days on the timeline, zooms into one, opens a Session, and offers the same data as a list", async ({
@@ -2800,10 +2766,7 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(panel.getByText(tt("session.lastUpdated"), { exact: true })).toBeVisible();
   });
 
-  test("starts the work graph on the project with the newest Session and tucks the limits into display settings", async ({
-    page,
-    request,
-  }) => {
+  test("starts the work graph on the project with the newest Session", async ({ page, request }) => {
     const [dashboard, projects] = await Promise.all([
       request.get("/api/dashboard").then((response) => response.json()),
       request.get("/api/projects").then((response) => response.json()),
@@ -2820,17 +2783,7 @@ test.describe("Work Intelligence browser regression", () => {
 
     await page.goto("/graph");
     await expect(page).toHaveURL(new RegExp(`/graph\\?project=${newest}$`));
-    await expect(page.getByTestId("graph-visible-count")).toBeVisible();
-    await expect(page.getByLabel(tt("graph.chooseGraphLoadLimit"))).toHaveCount(0);
-    await expect(page.getByLabel(tt("graph.chooseGraphPreviewSize"))).toHaveCount(0);
-
-    const toggle = page.getByRole("button", { name: tt("graph.displaySettings") });
-    await expect(toggle).not.toHaveAttribute("aria-controls");
-    await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await expect(toggle).toHaveAttribute("aria-controls", "graph-display-settings");
-    await expect(page.getByLabel(tt("graph.chooseGraphLoadLimit"))).toBeVisible();
-    await expect(page.getByLabel(tt("graph.chooseGraphPreviewSize"))).toBeVisible();
+    await expect(page.getByTestId("thread-list")).toBeVisible();
   });
 
   test("keeps the project chosen on the work graph after leaving the page and coming back", async ({ page }) => {
@@ -2839,14 +2792,14 @@ test.describe("Work Intelligence browser regression", () => {
     const toGraph = page.getByTestId("nav-graph");
 
     await page.goto(`/graph?project=${otherProjectId}`);
-    await expect(page.getByTestId("graph-visible-count")).toBeVisible();
+    await expect(page.getByTestId("thread-list")).toBeVisible();
     await toProjects();
     await expect(page).toHaveURL(/\/projects/);
     await toGraph.click();
     await expect(page).toHaveURL(new RegExp(`/graph\\?project=${otherProjectId}$`));
 
     await page.goto("/graph?project=all");
-    await expect(page.getByTestId("graph-visible-count")).toBeVisible();
+    await expect(page.getByTestId("thread-list")).toBeVisible();
     await toProjects();
     await toGraph.click();
     await expect(page).toHaveURL(/\/graph\?project=all$/);
@@ -2863,11 +2816,11 @@ test.describe("Work Intelligence browser regression", () => {
     const notice = page.getByTestId("graph-project-data-error");
     await expect(notice).toContainText(tt("graph.couldNotLoadProjectData"));
     await expect(notice.getByRole("button", { name: tt("common.retry") })).toBeVisible();
-    await expect(page.getByTestId("graph-visible-count")).toBeVisible();
+    await expect(page.getByTestId("thread-list")).toBeVisible();
     await page.unrouteAll({ behavior: "wait" });
 
     await page.goto(`/graph?project=${projectId}`);
-    await expect(page.getByTestId("graph-visible-count")).toBeVisible();
+    await expect(page.getByTestId("thread-list")).toBeVisible();
   });
 
   test("fades the tab bar edge only while more tabs lie in that direction", async ({ page }) => {
