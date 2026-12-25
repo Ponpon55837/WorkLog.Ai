@@ -13,7 +13,7 @@ import type { DatabaseSync, SQLOutputValue, StatementSync } from "node:sqlite";
 import { PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
 import { compareSqlText } from "../sql-text-order.js";
 import { hasSqliteBusyCode, hasSqliteResultCode } from "../sqlite-errors.js";
-import { emptyDerivedTableSql, resetLastInsertRowid } from "../sqlite-fts.js";
+import { emptyDerivedTableSql, withFtsWrites } from "../sqlite-fts.js";
 import { runImmediateTransaction, withoutBusyWait } from "../sqlite-transaction.js";
 
 /** @internal test-only until a product projection is written. */
@@ -404,9 +404,10 @@ function stateOf(db: DatabaseSync, name: string): State | undefined {
  */
 export function resetProjection(db: DatabaseSync, projection: ProjectionDefinition): void {
   if ((stateOf(db, projection.name)?.version ?? 0) > projection.version) return;
-  for (const table of [...projection.tables, ...projection.aggregates]) db.exec(emptyDerivedTableSql(table));
-  // An aggregate may be a full-text table, whose deletes leave a last insert rowid that `run()` rejects.
-  resetLastInsertRowid(db);
+  // An aggregate may be a full-text table.
+  withFtsWrites(db, () => {
+    for (const table of [...projection.tables, ...projection.aggregates]) db.exec(emptyDerivedTableSql(table));
+  });
   for (const table of ["projection_walks", "projection_skips", "projection_state"]) {
     db.prepare(`DELETE FROM ${table} WHERE name = ?`).run(projection.name);
   }

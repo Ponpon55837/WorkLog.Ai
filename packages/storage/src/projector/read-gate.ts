@@ -5,7 +5,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { COMPLETE, combineCompleteness, type Completeness, type PendingReason } from "@work-intelligence/core";
-import { isDatabaseSchemaChangedError } from "../schema-write-gate.js";
+import { runReadUpkeep } from "../read-upkeep.js";
 import {
   projectionStanding,
   runProjectionSlice,
@@ -44,8 +44,8 @@ export function isIndexUnreadable(completeness: Completeness): boolean {
 
 /**
  * Applies queued changes to the readable projections that are behind, for at most one sweep slice's budget in all (past
- * it by at most one revision). It never waits for the write lock and never begins a build. Inside a transaction, or
- * read-only, it does nothing. Walks are left to the sweep.
+ * it by at most one revision). It never waits for the write lock, never begins a build, and gives up where the file cannot
+ * be written (full disk, read-only). Inside a transaction, or read-only, it does nothing. Walks are left to the sweep.
  */
 export function catchUpForRead(
   db: DatabaseSync,
@@ -54,7 +54,8 @@ export function catchUpForRead(
 ): void {
   if (readOnly || db.isTransaction) return;
   const deadline = now() + SWEEP_SLICE_MS;
-  try {
+  // A file this process cannot write now can still be read, and the answer then says it is behind.
+  runReadUpkeep(() => {
     for (const projection of projections) {
       for (;;) {
         const standing = projectionStanding(db, projection);
@@ -67,9 +68,7 @@ export function catchUpForRead(
         if (slice.units === 0) break;
       }
     }
-  } catch (error) {
-    if (!isDatabaseSchemaChangedError(error)) throw error;
-  }
+  });
 }
 
 /**
