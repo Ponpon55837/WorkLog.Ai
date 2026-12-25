@@ -311,17 +311,27 @@ export class PageImport {
   /**
    * Marks for a page taken from the file, after the planned rows are written. A section held here unchanged keeps its
    * mark. Any other starts from `k` = the revision now and
-   * `P = { s : the copy here differs from the file's ∨ the file has no copy ∨ T(file's copy) ≥ C }`, with `T` and the
-   * section's baseline `C` as the file wrote them: the one time a clock of another computer is read.
+   * `P = { s here : the copy here differs from the file's ∨ the file has no copy ∨ T(file's copy) ≥ C }`, with `T` and
+   * the section's baseline `C` as the file wrote them: the one time a clock of another computer is read. A Session this
+   * computer does not have is named as missing without a mark, and none that was deleted here comes back into `P`.
    */
   private land(transfer: Extract<PageTransfer, { kind: "adopted" }>, page: StoredPage): void {
     this.rows ??= new Map(this.sessions.map(({ row }) => [String(row.id), row]));
     const k = currentDataRevision(this.db);
-    const marks = parseJson<LandedSection[]>(page.sections_json, []).map(
+    const sections = parseJson<LandedSection[]>(page.sections_json, []);
+    const here = new Set(
+      (
+        this.db
+          .prepare("SELECT id FROM sessions WHERE id IN (SELECT value FROM json_each(?))")
+          .all(JSON.stringify(sections.flatMap((section) => section.sourceSessionIds))) as Array<{ id: string }>
+      ).map((session) => session.id),
+    );
+    const marks = sections.map(
       (section): SectionMark =>
         transfer.held.get(sectionKey(section, page.sourced_through)) ?? {
           k,
           stale: [...new Set(section.sourceSessionIds)].filter((id) => {
+            if (!here.has(id)) return false;
             const row = this.rows!.get(id);
             const baseline = baselineOf(section, page.sourced_through);
             if (!row) return true;
