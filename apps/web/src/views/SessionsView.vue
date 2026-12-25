@@ -51,6 +51,7 @@ import {
 import { localDayOf, sessionDayRange, type SessionDaySummary } from "../utils/session-day-insights";
 import { filterChip } from "../utils/filter-chips";
 import { verificationStatus, sessionVerificationVisual } from "../utils/status";
+import { agentClientName } from "../utils/agent-reads";
 import { t } from "../i18n";
 
 type SessionsTab = "sessions" | "outstanding";
@@ -202,7 +203,7 @@ const listKey = computed<string>((previous) => {
 });
 const agentItems = computed(() => [
   { value: "", label: t("common.allAgents") },
-  ...agentOptions.value.map((agent) => ({ value: agent, label: agent })),
+  ...agentOptions.value.map((agent) => ({ value: agent, label: agentClientName(agent) })),
 ]);
 // `partial` is passed with stated gaps, the same judgement the rows show.
 const verificationItems = computed(() => [
@@ -238,7 +239,7 @@ const sessionFilterChips = computed(() => {
     const result = verificationItems.value.find((item) => item.value === verificationFilter.value);
     chips.push(filterChip("verification", t("common.verification"), result?.label ?? verificationFilter.value));
   }
-  if (selectedAgent.value) chips.push(filterChip("agent", t("common.agent"), selectedAgent.value));
+  if (selectedAgent.value) chips.push(filterChip("agent", t("common.agent"), agentClientName(selectedAgent.value)));
   if (dateFrom.value || dateTo.value) {
     chips.push(filterChip("date", t("ui.date"), formatDateRangeText(dateRange.value)));
   }

@@ -3,6 +3,7 @@ import { storeToRefs } from "pinia";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import { useAgentReadsStore } from "../../stores/agent-reads";
 import { formatDate } from "../../utils/format";
+import { agentClientName } from "../../utils/agent-reads";
 import { t } from "../../i18n";
 
 const { sessionReads } = storeToRefs(useAgentReadsStore());
@@ -22,7 +23,9 @@ const { sessionReads } = storeToRefs(useAgentReadsStore());
       <li v-for="(read, index) in sessionReads.items" :key="`${read.at}-${index}`">
         <time :datetime="read.at">{{ formatDate(read.at) }}</time>
         <code>{{ read.tool }}</code>
-        <span>{{ read.agentClient ?? t("systemStatus.agentReadsUnknownAgent") }}</span>
+        <span>{{
+          read.agentClient ? agentClientName(read.agentClient) : t("systemStatus.agentReadsUnknownAgent")
+        }}</span>
       </li>
     </ul>
     <p v-if="sessionReads.total > sessionReads.items.length" class="session-agent-reads__more">
