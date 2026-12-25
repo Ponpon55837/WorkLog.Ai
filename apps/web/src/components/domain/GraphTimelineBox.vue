@@ -37,12 +37,13 @@ const LABEL_WIDTH = 72;
 /** Room at both ends, where the outermost date labels run past their day. */
 const EDGE = 24;
 const LABEL_STEPS = [1, 2, 5, 7, 14, 30, 61, 91];
-const stackKeys = ["passed", "partial", "failed", "unverified"] as const;
+const stackKeys = ["passed", "partial", "failed", "unverified", "inProgress"] as const;
 const stackLabels: Record<(typeof stackKeys)[number], string> = {
   passed: t("graph.verificationPassed"),
   partial: t("common.partiallyVerified"),
   failed: t("graph.verificationFailed"),
   unverified: t("graph.noVerification"),
+  inProgress: t("common.inProgress"),
 };
 
 const { timeline, projectId } = storeToRefs(useTimelineStore());
@@ -54,6 +55,10 @@ const viewportWidth = ref(0);
 let resizeObserver: ResizeObserver | undefined;
 
 const days = computed(() => timelineDayStacks(timeline.value));
+/** Work in progress is named in the legend only when some day holds it. */
+const legendKeys = computed(() =>
+  stackKeys.filter((key) => key !== "inProgress" || days.value.some((day) => day.inProgress > 0)),
+);
 /** The busiest day scales every bar. */
 const busiest = computed(() => Math.max(1, ...days.value.map((day) => day.total)));
 const dayWidth = computed(() => manualWidth.value || fitWidth.value);
@@ -78,6 +83,7 @@ function dayLabel(day: TimelineDayStack): string {
       .filter((key) => day[key] > 0)
       .map((key) => `${stackLabels[key]} ${day[key]}`),
     ...day.unverifiedStatuses.map((entry) => `${verificationStatus[entry.status].label} ${entry.count}`),
+    ...(day.inProgress > 0 ? [`${stackLabels.inProgress} ${day.inProgress}`] : []),
     ...(day.unverifiedUnread > 0 ? [t("graph.unverifiedNotLoaded", { count: day.unverifiedUnread })] : []),
     ...day.eventKinds.map((kind) => knowledgeEventLabels[kind]),
   ];
@@ -222,7 +228,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <p class="timeline__legend">
-        <span v-for="key in stackKeys" :key="key"
+        <span v-for="key in legendKeys" :key="key"
           ><i :class="`timeline__swatch timeline__segment--${key}`" />{{ stackLabels[key] }}</span
         >
         <span v-for="(icon, kind) in knowledgeEventIcons" :key="kind"
@@ -373,6 +379,10 @@ button.timeline__day:hover {
 
 .timeline__segment--unverified {
   border: 1px solid var(--fg-muted);
+}
+
+.timeline__segment--inProgress {
+  border: 1px dashed var(--accent);
 }
 
 .timeline__legend {
