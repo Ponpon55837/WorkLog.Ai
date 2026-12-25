@@ -978,10 +978,10 @@ test.describe("Work Intelligence browser regression", () => {
     const rejected = decision("Reject this Agent choice in the Web review queue.");
     await expect(rejected).toBeVisible();
     await open("Reject this Agent choice in the Web review queue.");
-    await reader.getByRole("button", { name: tt("knowledge.overturn") }).click();
+    await reader.getByRole("button", { name: tt("knowledge.overturnDecision") }).click();
     await page
       .getByRole("dialog", { name: tt("knowledge.rejectDecisionsTitle", { count: 1 }) })
-      .getByRole("button", { name: tt("knowledge.overturn") })
+      .getByRole("button", { name: tt("knowledge.overturnDecision") })
       .click();
     await expect(rejected).toHaveCount(0);
 
@@ -1103,17 +1103,17 @@ test.describe("Work Intelligence browser regression", () => {
     const confirmReject = () =>
       page
         .getByRole("dialog", { name: tt("knowledge.rejectDecisionsTitle", { count: 1 }) })
-        .getByRole("button", { name: tt("knowledge.overturn") })
+        .getByRole("button", { name: tt("knowledge.overturnDecision") })
         .click();
     await back.getByRole("button").click();
     await expect(reader).toContainText("E2E review: keep");
-    await reader.getByRole("button", { name: tt("knowledge.overturn") }).click();
+    await reader.getByRole("button", { name: tt("knowledge.overturnDecision") }).click();
     await confirmReject();
     await expect(back).toHaveCount(0);
     const rest = panel.getByTestId("agent-decision-item").filter({ hasText: "E2E review: skip" });
     await rest.getByRole("button").click();
     await expect(reader).toContainText("E2E review: skip");
-    await reader.getByRole("button", { name: tt("knowledge.overturn") }).click();
+    await reader.getByRole("button", { name: tt("knowledge.overturnDecision") }).click();
     await confirmReject();
     await expect(rest).toHaveCount(0);
     expect(decisionId).toBeTruthy();

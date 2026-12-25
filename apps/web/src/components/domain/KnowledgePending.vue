@@ -675,7 +675,7 @@ onBeforeUnmount(() => {
               size="sm"
               :disabled="selectionBusy || isReviewing(shown.decision.id)"
               @click="reviewOne(shown.decision, 'rejected')"
-              >{{ t("knowledge.overturn") }}</UiButton
+              >{{ t("knowledge.overturnDecision") }}</UiButton
             >
             <UiActionMenu
               icon-only
