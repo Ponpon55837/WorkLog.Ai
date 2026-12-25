@@ -1,3 +1,4 @@
+import { createPinia } from "pinia";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -13,7 +14,7 @@ const items = [
 ];
 
 async function render(component: object, props: Record<string, unknown>): Promise<string> {
-  return renderToString(createSSRApp({ render: () => h(component, props) }));
+  return renderToString(createSSRApp({ render: () => h(component, props) }).use(createPinia()));
 }
 
 beforeAll(async () => {

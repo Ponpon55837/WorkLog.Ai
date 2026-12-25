@@ -1,19 +1,22 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
+import { storeToRefs } from "pinia";
 import { ListChecks } from "lucide-vue-next";
 import type { ActivityDay } from "@work-intelligence/core";
+import { useTodayStore } from "../../stores/today";
 import { buildActivityCalendar } from "../../utils/activity-calendar";
-import { weekdayLabel } from "../../utils/format";
+import { localDate, weekdayLabel } from "../../utils/format";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import { intlLocale, t } from "../../i18n";
 
 const props = defineProps<{ days: readonly ActivityDay[] }>();
 const emit = defineEmits<{ select: [date: string] }>();
+const { today } = storeToRefs(useTodayStore());
 
 const grid = ref<HTMLElement | null>(null);
 const focusedDate = ref<string | null>(null);
 
-const calendar = computed(() => buildActivityCalendar(new Date(), props.days));
+const calendar = computed(() => buildActivityCalendar(localDate(today.value), props.days));
 const lastDate = computed(() => calendar.value.to);
 const tabbableDate = computed(() => focusedDate.value ?? lastDate.value);
 // 2024-01-01 is a Monday, so these are the Monday, Wednesday and Friday labels of the locale.

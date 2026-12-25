@@ -33,7 +33,8 @@ import { useOutstandingItemsStore, type OutstandingClosedFilter } from "../store
 import { useProjectsStore } from "../stores/projects";
 import { useSessionDayInsightsStore } from "../stores/session-day-insights";
 import { useSessionsStore } from "../stores/sessions";
-import { formatDateRangeText, formatDayGroup } from "../utils/format";
+import { useTodayStore } from "../stores/today";
+import { formatDateRangeText, formatDayGroup, localDate } from "../utils/format";
 import {
   listPageSizeOptions,
   outstandingItemStatusLabels,
@@ -50,6 +51,7 @@ const sessionTabs: readonly SessionsTab[] = ["sessions", "outstanding"];
 const route = useRoute();
 const narrow = useMediaQuery("(max-width: 639px)");
 const sessionsStore = useSessionsStore();
+const { today } = storeToRefs(useTodayStore());
 const {
   sessions,
   sessionsCreatedKnowledge,
@@ -238,9 +240,10 @@ function dayGroupAt(index: number): string | undefined {
   if (!current) {
     return undefined;
   }
-  const label = formatDayGroup(current.completedAt);
+  const now = localDate(today.value);
+  const label = formatDayGroup(current.completedAt, now);
   const previous = sessions.value[index - 1];
-  return !previous || formatDayGroup(previous.completedAt) !== label ? label : undefined;
+  return !previous || formatDayGroup(previous.completedAt, now) !== label ? label : undefined;
 }
 
 function daySummaryOf(session: WorkSessionRecord): string | undefined {
