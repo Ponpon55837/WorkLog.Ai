@@ -63,7 +63,7 @@ const blocks = computed(() => usageBlockRows(scanResult.value?.blocks ?? []));
 .usage-block__label {
   margin: var(--space-1) 0 0;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .usage-block__value {
@@ -81,7 +81,7 @@ const blocks = computed(() => usageBlockRows(scanResult.value?.blocks ?? []));
   gap: 0 var(--space-3);
   margin: var(--space-1) 0 0;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -94,7 +94,7 @@ const blocks = computed(() => usageBlockRows(scanResult.value?.blocks ?? []));
 
 .usage-block__facts dt {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .usage-block__facts dd {
@@ -106,6 +106,6 @@ const blocks = computed(() => usageBlockRows(scanResult.value?.blocks ?? []));
 .usage-block__note {
   margin: var(--space-4) 0 0;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

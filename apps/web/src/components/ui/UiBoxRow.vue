@@ -55,7 +55,7 @@ const emit = defineEmits<{ select: [] }>();
 }
 
 .ui-box-row--clickable:hover {
-  background: color-mix(in srgb, var(--bg-hover) 55%, var(--bg-surface));
+  background: color-mix(in srgb, var(--bg-muted) 55%, var(--bg-surface));
 }
 
 .ui-box-row__leading {
@@ -110,7 +110,7 @@ const emit = defineEmits<{ select: [] }>();
   margin-top: 2px;
   overflow: hidden;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

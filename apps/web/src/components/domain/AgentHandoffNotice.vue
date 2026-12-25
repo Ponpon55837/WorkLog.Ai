@@ -56,7 +56,7 @@ const emit = defineEmits<{ cancel: [] }>();
   padding: var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg-subtle);
+  background: var(--bg-canvas);
 }
 
 .agent-handoff__head {

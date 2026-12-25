@@ -70,7 +70,7 @@ const gapIndex = computed(() => {
   background: var(--attention);
 }
 .tone-neutral {
-  background: var(--fg-subtle);
+  background: var(--fg-muted);
 }
 .tone-accent {
   background: var(--accent);

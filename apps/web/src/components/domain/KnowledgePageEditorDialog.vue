@@ -549,7 +549,7 @@ watch(
 .page-editor__section legend {
   padding-inline: var(--space-1);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .page-editor__heading {

@@ -23,7 +23,7 @@ withDefaults(defineProps<{ tone?: Tone; icon?: IconComponent }>(), { tone: "neut
   border-radius: var(--radius-pill);
   background: var(--bg-muted);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;

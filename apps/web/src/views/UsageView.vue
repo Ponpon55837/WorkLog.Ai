@@ -239,7 +239,7 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
 .usage__footnote {
   margin: 0;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 @container usage-results (min-width: 720px) {

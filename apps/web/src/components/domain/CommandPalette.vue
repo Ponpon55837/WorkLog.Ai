@@ -257,7 +257,7 @@ watch(
 .palette__group {
   padding: var(--space-2) var(--space-2) var(--space-1);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
@@ -276,7 +276,7 @@ watch(
 }
 
 .palette__item.is-active {
-  background: var(--bg-hover);
+  background: var(--bg-muted);
 }
 
 .palette__label {
@@ -291,7 +291,7 @@ watch(
   min-width: 0;
   overflow: hidden;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -320,7 +320,7 @@ watch(
   padding: var(--space-2) var(--space-4);
   border-top: 1px solid var(--border-muted);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 kbd {

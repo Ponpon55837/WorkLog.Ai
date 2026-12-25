@@ -734,7 +734,7 @@ onBeforeUnmount(() => {
   padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--border-muted);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .timeline__swatch {
@@ -872,7 +872,7 @@ onBeforeUnmount(() => {
 
 .timeline__column:hover .timeline__column-hit,
 .timeline__column:focus-visible .timeline__column-hit {
-  fill: var(--bg-hover);
+  fill: var(--bg-muted);
 }
 
 .timeline__column:focus-visible {
@@ -901,7 +901,7 @@ onBeforeUnmount(() => {
 
 .timeline__axis text {
   fill: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .timeline__weekend {
@@ -945,7 +945,7 @@ onBeforeUnmount(() => {
 
 .timeline__name span {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .timeline__lane {
@@ -1019,7 +1019,7 @@ onBeforeUnmount(() => {
 
 .timeline__table th {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
@@ -1036,7 +1036,7 @@ onBeforeUnmount(() => {
     padding: var(--space-2) 0;
     border-bottom: 1px solid var(--border-muted);
     color: var(--fg-muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
   }
 
   .timeline__table td {

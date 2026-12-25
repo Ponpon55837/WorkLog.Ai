@@ -114,11 +114,11 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
 .ui-button.ui-button--disabled {
   border-color: var(--border-muted);
   background: var(--bg-muted);
-  color: var(--fg-subtle);
+  color: var(--fg-muted);
 }
 
 .ui-button.ui-button--disabled :deep(.lucide) {
-  color: var(--fg-subtle);
+  color: var(--fg-muted);
 }
 
 .ui-button.ui-button--disabled.ui-button--invisible,
@@ -169,7 +169,7 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
 
 .ui-button--invisible:hover:not(:disabled) {
   border-color: transparent;
-  background: var(--bg-hover);
+  background: var(--bg-muted);
   color: var(--fg);
 }
 
@@ -182,13 +182,13 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
 }
 
 .ui-button--danger:hover:not(:disabled) {
-  border-color: var(--danger-emphasis);
-  background: var(--danger-emphasis);
-  color: var(--fg-on-emphasis);
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--fg-on-accent);
 }
 
 .ui-button--danger:hover:not(:disabled) :deep(.lucide) {
-  color: var(--fg-on-emphasis);
+  color: var(--fg-on-accent);
 }
 
 .ui-button--link {
@@ -209,7 +209,7 @@ const tooltip = computed(() => (isDisabled.value && props.disabledReason ? props
 .ui-button--link.ui-button--sm {
   height: auto;
   padding: 0;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .ui-button--link:hover:not(:disabled) {

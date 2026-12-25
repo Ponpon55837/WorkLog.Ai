@@ -160,7 +160,7 @@ onBeforeUnmount(() => store.setCycleActive(false));
 
 .cycle__arrow {
   align-self: center;
-  color: var(--fg-subtle);
+  color: var(--fg-muted);
 }
 
 @media (max-width: 639px) {

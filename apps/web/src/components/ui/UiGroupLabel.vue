@@ -28,7 +28,7 @@ defineProps<{ summary?: string }>();
 
 .ui-group-label__summary {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 400;
 }
 

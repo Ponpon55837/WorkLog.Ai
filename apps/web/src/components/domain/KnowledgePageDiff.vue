@@ -193,6 +193,6 @@ function shortIds(ids: readonly string[]): string {
 .page-diff__sources {
   margin-top: var(--space-1);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

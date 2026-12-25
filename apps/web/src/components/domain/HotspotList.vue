@@ -102,7 +102,7 @@ function failureText(item: Hotspot): string {
   padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--border-muted);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .hotspots__list {
@@ -138,7 +138,7 @@ function failureText(item: Hotspot): string {
 .hotspots__meta {
   margin: 0;
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .hotspots__meta strong {
@@ -147,12 +147,12 @@ function failureText(item: Hotspot): string {
 
 .hotspots__all {
   justify-self: start;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .hotspots__sessions summary {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -174,6 +174,6 @@ function failureText(item: Hotspot): string {
 
 .hotspots__sessions time {
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>

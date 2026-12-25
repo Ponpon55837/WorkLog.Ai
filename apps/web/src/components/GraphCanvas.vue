@@ -327,7 +327,7 @@ onBeforeUnmount(() => {
   height: max(420px, calc(100vh - 300px));
   overflow: auto;
   overscroll-behavior: contain;
-  background: var(--bg-inset);
+  background: var(--bg-canvas);
 }
 
 .graph-canvas__lanes {
@@ -338,9 +338,9 @@ onBeforeUnmount(() => {
   align-items: center;
   height: 44px;
   border-bottom: 1px solid var(--border-muted);
-  background: var(--bg-inset);
+  background: var(--bg-canvas);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-align: center;
@@ -399,11 +399,11 @@ onBeforeUnmount(() => {
 }
 
 .graph-canvas__node-base {
-  fill: var(--bg-inset);
+  fill: var(--bg-canvas);
 }
 
 .graph-canvas__node-box {
-  fill: var(--bg-subtle);
+  fill: var(--bg-canvas);
   stroke: var(--border);
   stroke-width: 1.2;
 }
@@ -447,13 +447,13 @@ onBeforeUnmount(() => {
 
 .graph-canvas__label {
   fill: var(--fg);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
 .graph-canvas__meta {
   fill: var(--fg-muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 @media (prefers-reduced-motion: reduce) {

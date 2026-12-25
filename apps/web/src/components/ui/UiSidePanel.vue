@@ -210,7 +210,7 @@ onBeforeUnmount(stopResize);
   border-top: 1px solid var(--border);
   background: var(--bg-surface);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .ui-side-panel__resize {

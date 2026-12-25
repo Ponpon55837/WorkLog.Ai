@@ -527,7 +527,7 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg-inset);
+  background: var(--bg-canvas);
 }
 
 .system-status__command code {
@@ -557,7 +557,7 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
   overflow-wrap: anywhere;
   white-space: normal;
   font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .system-status__preference {
@@ -570,6 +570,6 @@ onBeforeUnmount(() => systemStatusStore.setSystemStatusActive(false));
 .system-status__maintenance-meta {
   margin-top: var(--space-1);
   color: var(--fg-muted);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 </style>
