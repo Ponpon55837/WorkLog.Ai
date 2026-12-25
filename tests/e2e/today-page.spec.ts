@@ -179,6 +179,23 @@ test("keeps the page's own controls in place and the reader still, however long 
     lefts.add(bounds.x);
   }
   expect([tops.size, lefts.size]).toEqual([1, 1]);
+
+  // Picking another pointer half way down leaves the list where it was.
+  await list.evaluate((element) => (element.scrollTop = 600));
+  // Rows wholly inside the list: a click on one cut off by its edge would be scrolled into view by the browser.
+  const inside = await rows(page).evaluateAll((elements) => {
+    const frame = elements[0]!.closest(".workbench__body")!.getBoundingClientRect();
+    return elements.flatMap((element, index) => {
+      const bounds = element.getBoundingClientRect();
+      return bounds.top >= frame.top && bounds.bottom <= frame.bottom ? [index] : [];
+    });
+  });
+  expect(inside.length).toBeGreaterThan(3);
+  for (const index of [inside[1]!, inside[3]!, inside[2]!]) {
+    await rowButton(page, index).click();
+    await expect(rowButton(page, index)).toHaveAttribute("aria-current", "true");
+    expect(await list.evaluate((element) => element.scrollTop)).toBe(600);
+  }
 });
 
 test("a write from another tab keeps the page, the selected pointer and where the list was @cross-browser", async ({

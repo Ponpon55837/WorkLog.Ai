@@ -10,6 +10,8 @@ export const queryKeys = {
     list: ["attention", "list"] as const,
     /** The unnarrowed first page, for the sidebar count and the list alike. One entry keeps one `enabled`, so only the attention store defines it. */
     overview: ["attention", "list", "overview"] as const,
+    /** What the reader says under one pointer; outside the list prefix, so saving a display choice does not reread it. */
+    detail: ["attention", "detail"] as const,
   },
   dashboard: {
     summary: ["dashboard"] as const,
