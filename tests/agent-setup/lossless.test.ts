@@ -26,12 +26,17 @@ const UNIT_OF: Record<Target, string> = {
 const LOSSY: readonly (readonly [string, Target, Buffer, string])[] = [
   ["non-UTF-8 bytes in TOML", "codexConfig", Buffer.from('# caf\xe9\nmodel = "x"\n', "latin1"), "不是 UTF-8"],
   ["non-UTF-8 bytes in JSON", "claudeJson", Buffer.from('{"note":"caf\xe9"}\n', "latin1"), "不是 UTF-8"],
-  ["an integer above 2^53", "claudeJson", Buffer.from('{"id":9007199254740993}\n'), "大數字"],
-  ["a number that reads as Infinity", "claudeSettings", Buffer.from('{"limit":1e400}\n'), "大數字"],
-  ["more decimals than a double holds", "claudeJson", Buffer.from('{"n":0.1000000000000000055}\n'), "大數字"],
-  ["a long pi", "claudeJson", Buffer.from('{"n":3.14159265358979323846}\n'), "大數字"],
-  ["a number that reads as zero", "claudeJson", Buffer.from('{"n":1e-400}\n'), "大數字"],
-  ["a negative zero", "claudeJson", Buffer.from('{"n":-0}\n'), "大數字"],
+  ["an integer above 2^53", "claudeJson", Buffer.from('{"id":9007199254740993}\n'), "移除或改短那個數字"],
+  ["a number that reads as Infinity", "claudeSettings", Buffer.from('{"limit":1e400}\n'), "移除或改短那個數字"],
+  [
+    "more decimals than a double holds",
+    "claudeJson",
+    Buffer.from('{"n":0.1000000000000000055}\n'),
+    "移除或改短那個數字",
+  ],
+  ["a long pi", "claudeJson", Buffer.from('{"n":3.14159265358979323846}\n'), "移除或改短那個數字"],
+  ["a number that reads as zero", "claudeJson", Buffer.from('{"n":1e-400}\n'), "移除或改短那個數字"],
+  ["a negative zero", "claudeJson", Buffer.from('{"n":-0}\n'), "移除或改短那個數字"],
   ["a key written twice", "claudeJson", Buffer.from('{"a":"first","a":"second"}\n'), "重複的鍵"],
   ["a nested key written twice, once escaped", "codexHooks", Buffer.from('{"x":[{"a":1,"\\u0061":2}]}\n'), "重複的鍵"],
 ];
