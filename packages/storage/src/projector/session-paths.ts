@@ -15,10 +15,11 @@ import {
   parseInstant,
   pathExact,
   pathKey,
-  VERIFICATION_STATUSES,
+  type SessionVerificationFilter,
   type VerificationStatus,
 } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
+import { SESSION_VERIFICATION_SQL } from "../query/validity.js";
 import { compareSqlText } from "../sql-text-order.js";
 import type { Derived, EntityRef, ProjectionDefinition, ProjectionRow, SkipReason } from "./projector.js";
 
@@ -47,7 +48,7 @@ interface SessionRow {
   readonly oversized: number;
   readonly files: unknown;
   readonly changes: unknown;
-  readonly verification: unknown;
+  readonly verification: SessionVerificationFilter | null;
 }
 
 function counted(row: ProjectionRow): boolean {
@@ -66,17 +67,18 @@ function readList(text: unknown, skips: Set<SkipReason>): unknown[] {
   return [];
 }
 
-/** One of the known statuses, so that no stored text is copied into every row of a Session. */
-function verificationStatus(text: unknown, skips: Set<SkipReason>): VerificationStatus | "not_supplied" {
-  if (text === null) return "not_supplied";
-  try {
-    const status = typeof text === "string" ? (JSON.parse(text) as { status?: unknown } | null)?.status : undefined;
-    if (VERIFICATION_STATUSES.some((known) => known === status)) return status as VerificationStatus;
-  } catch {
-    // Unreadable, as a status that is none of the known ones is.
-  }
-  skips.add("invalid_json");
-  return "not_supplied";
+/**
+ * The status the index holds, from the state `SESSION_VERIFICATION_SQL` gives: a pass with gaps is held as passed. A
+ * stored verification that gives none of the known ones is a skip; an absent one (`state` null) is not.
+ */
+function indexedStatus(
+  state: SessionVerificationFilter | null,
+  skips: Set<SkipReason>,
+): VerificationStatus | "not_supplied" {
+  if (state === null) return "not_supplied";
+  if (state === "partial") return "passed";
+  if (state === "not_supplied") skips.add("invalid_json");
+  return state;
 }
 
 /** A rename list element's two ends, or undefined when either is no path: then neither is taken. */
@@ -136,7 +138,8 @@ function derive(db: DatabaseSync, hash: PathHash, { id }: EntityRef): Derived {
            OR COALESCE(octet_length(verification_json), 0) > $verification AS oversized,
          CASE WHEN octet_length(changed_files_json) <= $files THEN changed_files_json END AS files,
          CASE WHEN octet_length(changed_file_changes_json) <= $changes THEN changed_file_changes_json END AS changes,
-         CASE WHEN octet_length(verification_json) <= $verification THEN verification_json END AS verification
+         CASE WHEN octet_length(verification_json) <= $verification
+           THEN ${SESSION_VERIFICATION_SQL("sessions")} END AS verification
        FROM sessions WHERE id = $id`,
     )
     .get({ $id: id, $files: FILES_BYTES, $changes: CHANGES_BYTES, $verification: VERIFICATION_BYTES }) as
@@ -154,7 +157,7 @@ function derive(db: DatabaseSync, hash: PathHash, { id }: EntityRef): Derived {
   if (!listed) return nothing("oversized");
   const { paths, fileCount } = listed;
 
-  const status = verificationStatus(row.verification, skips);
+  const status = indexedStatus(row.verification, skips);
   const completedAt = Date.parse(row.completed_at);
   const keys = new Set<string>();
   const rows = paths.map(({ exact, key, role }) => {

@@ -299,6 +299,13 @@ describe("what cannot be read", () => {
       status: "failed",
     },
     { column: "verification_json", value: LONG, reasons: ["oversized"], paths: [] },
+    {
+      column: "verification_json",
+      value: '{"status":"passed","gaps":["One."]}',
+      reasons: [],
+      paths: ["kept.ts"],
+      status: "passed",
+    },
   ];
 
   it.each(CASES)("$column = $value", ({ column, value, reasons, paths, status = "not_supplied" }) => {
