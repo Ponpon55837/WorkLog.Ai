@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { PhBookOpen, PhCalendarBlank } from "@phosphor-icons/vue";
+import type { TimelineSession } from "@work-intelligence/core";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useReaderBoard } from "../../composables/useReaderBoard";
 import { useProjectsStore } from "../../stores/projects";
@@ -10,16 +11,16 @@ import { useTimelineStore, type TimelineRange } from "../../stores/timeline";
 import { useTodayStore } from "../../stores/today";
 import { formatClock, formatDate, localDate } from "../../utils/format";
 import type { GraphTab } from "../../utils/graph-tabs";
-import { verificationStatus } from "../../utils/status";
+import { shownVerificationStatus } from "../../utils/status";
 import {
   knowledgeEventLabels,
   timelineDayGroups,
   type TimelineEntry,
   type TimelineView,
 } from "../../utils/timeline-entries";
+import { timelineDate } from "../../utils/timeline-days";
 import Workbench from "../layout/Workbench.vue";
 import UiButton from "../ui/UiButton.vue";
-import UiCounter from "../ui/UiCounter.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiGroupLabel from "../ui/UiGroupLabel.vue";
@@ -52,7 +53,6 @@ const timelineStore = useTimelineStore();
 const {
   range,
   timeline,
-  timelineSessionTotal,
   timelineHasMore,
   timelineCheckedNothing,
   timelineLoadingMore,
@@ -74,13 +74,14 @@ const { reading, back, toTop, enter, openSession } = useReaderBoard({
 });
 const chosenView = ref<TimelineView>("chart");
 const chosenKey = ref("");
+/** A day taken from the chart whose records are on a page not read yet. */
+const unreadDate = ref("");
 
 const groups = computed(() => timelineDayGroups(timeline.value, localDate(today.value)));
 const entries = computed(() => groups.value.flatMap((group) => group.entries));
 const selected = computed(() => entries.value.find((entry) => entry.key === chosenKey.value) ?? entries.value[0]);
-const selectedGroup = computed(() =>
-  groups.value.find((group) => group.entries.some((entry) => entry.key === selected.value?.key)),
-);
+const selectedDate = computed(() => unreadDate.value || (selected.value ? timelineDate(selected.value.at) : ""));
+const selectedGroup = computed(() => groups.value.find((group) => group.date === selectedDate.value));
 const position = computed(() => entries.value.findIndex((entry) => entry.key === selected.value?.key));
 const positionText = computed(() => {
   if (position.value < 0) return "";
@@ -93,8 +94,13 @@ const scopeName = computed(
 const rangeLabel = computed(() => rangeOptions.find((option) => option.value === range.value)?.label ?? "");
 const isEmpty = computed(() => Boolean(timeline.value) && entries.value.length === 0);
 
+function shownStatus(session: TimelineSession) {
+  return shownVerificationStatus[session.partiallyVerified ? "partial" : session.verificationStatus];
+}
+
 function select(entry: TimelineEntry, event: MouseEvent): void {
   chosenKey.value = entry.key;
+  unreadDate.value = "";
   reading.value = true;
   toTop();
   void enter(event);
@@ -104,13 +110,25 @@ function step(by: number): void {
   const next = entries.value[position.value + by];
   if (!next) return;
   chosenKey.value = next.key;
+  unreadDate.value = "";
   toTop();
+}
+
+function selectDay(date: string): void {
+  const first = groups.value.find((group) => group.date === date)?.entries[0];
+  unreadDate.value = first ? "" : date;
+  if (first) chosenKey.value = first.key;
 }
 
 function readSession(sessionId: string): void {
   openSession(sessionId, t("graph.couldNotLoadTheSessionOnTheTimeline"));
 }
 
+// A page read later, or another period, settles what the chart's day holds.
+watch([graphProjectId, range], () => (unreadDate.value = ""));
+watch(groups, () => {
+  if (unreadDate.value && groups.value.some((group) => group.date === unreadDate.value)) selectDay(unreadDate.value);
+});
 // The graph page keeps the project filter in the URL; the store follows it.
 watch(graphProjectId, (value) => (timelineStore.projectId = value), { immediate: true });
 // What is chosen stays chosen when a write elsewhere puts newer records above it.
@@ -144,10 +162,6 @@ onBeforeUnmount(() => timelineStore.setActive(false));
             :label="t('graph.timelineView')"
           />
         </div>
-        <p class="timeline-board__count">
-          {{ t("graph.work") }}
-          <UiCounter :count="timeline ? timelineSessionTotal : 0" />
-        </p>
         <UiFlash v-if="timelineError" tone="danger">{{ timelineError }}</UiFlash>
         <UiFlash v-else-if="timelineMoreError" tone="danger">{{ timelineMoreError }}</UiFlash>
         <UiFlash v-else-if="timelineHasMore" tone="attention" data-testid="timeline-more">
@@ -183,12 +197,12 @@ onBeforeUnmount(() => timelineStore.setActive(false));
         >
           <template #icon>
             <component
-              :is="verificationStatus[entry.session.verificationStatus].icon"
+              :is="shownStatus(entry.session).icon"
               v-if="entry.session"
               :size="18"
-              :class="`tone-${verificationStatus[entry.session.verificationStatus].tone}`"
+              :class="`tone-${shownStatus(entry.session).tone}`"
               role="img"
-              :aria-label="verificationStatus[entry.session.verificationStatus].label"
+              :aria-label="shownStatus(entry.session).label"
             />
             <PhBookOpen v-else :size="18" aria-hidden="true" />
           </template>
@@ -213,23 +227,30 @@ onBeforeUnmount(() => timelineStore.setActive(false));
           @back="back"
           @step="step"
         />
-        <header v-if="timeline" class="timeline-board__heading">
-          <p>{{ scopeName }}</p>
-          <h2>{{ rangeLabel }}</h2>
-        </header>
-        <GraphTimelineBox
-          v-if="!narrow && timeline && !isEmpty"
-          :view="chosenView"
-          :groups="groups"
-          @open-session="readSession"
-        />
-        <TimelineDay
-          v-if="selectedGroup && selected"
-          class="timeline-board__day"
-          :group="selectedGroup"
-          :selected-key="selected.key"
-          @open-session="readSession"
-        />
+        <div class="timeline-board__doc">
+          <header v-if="timeline" class="timeline-board__heading">
+            <p>{{ scopeName }}</p>
+            <h2>{{ rangeLabel }}</h2>
+          </header>
+          <GraphTimelineBox
+            v-if="!narrow && timeline && !isEmpty"
+            :view="chosenView"
+            :groups="groups"
+            :selected-date="selectedDate"
+            @open-session="readSession"
+            @select-day="selectDay"
+          />
+          <TimelineDay
+            v-if="selectedGroup && selected"
+            class="timeline-board__day"
+            :group="selectedGroup"
+            :selected-key="selected.key"
+            @open-session="readSession"
+          />
+          <p v-else-if="unreadDate" class="timeline-board__unread" data-testid="timeline-unread">
+            {{ t("graph.dayNotLoaded") }}
+          </p>
+        </div>
       </div>
     </template>
   </Workbench>
@@ -253,12 +274,15 @@ onBeforeUnmount(() => timelineStore.setActive(false));
   flex: 1;
 }
 
-.timeline-board__count {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+/* The reading column of the agreed screen: centred, and no wider than its measure. */
+.timeline-board__doc {
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.timeline-board__unread {
+  margin-top: var(--space-4);
   color: var(--fg-muted);
-  font-size: var(--text-sm);
 }
 
 .timeline-board__heading {
@@ -275,16 +299,20 @@ onBeforeUnmount(() => timelineStore.setActive(false));
 }
 
 .timeline-board__day {
-  margin-top: var(--space-4);
+  margin-top: var(--space-8);
 }
 
 [data-testid="timeline-rows"] :deep(.ui-group-label) {
+  padding: var(--space-3) var(--space-2) var(--space-1);
   border: 0;
   background: none;
+  color: var(--fg-muted);
+  font-weight: 500;
+  font-size: var(--text-sm);
 }
 
 .tone-success {
-  color: var(--success);
+  color: var(--fg);
 }
 .tone-danger {
   color: var(--danger);

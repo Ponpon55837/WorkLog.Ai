@@ -413,15 +413,6 @@ export const knowledgePageReviewReasonLabels: Record<KnowledgePageReviewReason, 
   source_state_unknown: "status.cannotConfirmTheSourceStatus",
 });
 
-export const HOTSPOT_HIGH_FAILURE_RATE = 0.3;
-
-export function hotspotRiskVisual(hotspot: { sessionCount: number; failedCount: number }): StatusVisual {
-  const rate = hotspot.sessionCount > 0 ? hotspot.failedCount / hotspot.sessionCount : 0;
-  if (rate >= HOTSPOT_HIGH_FAILURE_RATE) return visual("danger", PhXCircle, "status.highFailureRate");
-  if (rate > 0) return visual("attention", PhWarning, "status.hasFailedVerification");
-  return visual("success", PhCheckCircle, "status.neverFailed");
-}
-
 export const knowledgeConventionVisual = visual("accent", PhPushPinSimple, "knowledge.convention");
 
 export const knowledgeTrustVisual = {

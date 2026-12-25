@@ -142,7 +142,7 @@ function reviewLabel(reviewStatus: string): string {
 }
 
 .thread-detail__tone--success {
-  color: var(--success);
+  color: var(--fg);
 }
 .thread-detail__tone--attention {
   color: var(--attention);

@@ -1,40 +1,21 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { Hotspot } from "@work-intelligence/core";
-import { formatDate, formatShortDay } from "../../utils/format";
-import { hotspotRateText } from "../../utils/hotspots";
-import UiDisclosure from "../ui/UiDisclosure.vue";
-import { hotspotRiskVisual, HOTSPOT_HIGH_FAILURE_RATE, verificationStatus } from "../../utils/status";
-import UiMeter from "../ui/UiMeter.vue";
-import StatusLabel from "./StatusLabel.vue";
 import { t } from "../../i18n";
 
-/** One file or folder: how often it changed, how often that failed, and what the colours of the bars mean. */
+/** One file or folder: how often it changed, how often that failed, and how those times split. */
 const props = defineProps<{ item: Hotspot; period: string }>();
 
-const legend = [
-  { visual: hotspotRiskVisual({ sessionCount: 1, failedCount: 1 }), note: "high" },
-  { visual: hotspotRiskVisual({ sessionCount: 2, failedCount: 0.1 }), note: "some" },
-  { visual: hotspotRiskVisual({ sessionCount: 1, failedCount: 0 }), note: "none" },
-] as const;
-const legendNotes = {
-  high: t("graph.failedAtLeastPercent", { value: HOTSPOT_HIGH_FAILURE_RATE * 100 }),
-  some: t("graph.failedAboveZero"),
-  none: t("graph.noFailures"),
-};
-
-const segments = computed(() => {
-  const other = props.item.sessionCount - props.item.failedCount - props.item.notRunCount;
-  return [
-    { value: other, tone: "neutral" as const, label: t("graph.otherSegment") },
-    {
-      value: props.item.failedCount,
-      tone: "danger" as const,
-      label: t("graph.failedSegment"),
-    },
-    { value: props.item.notRunCount, tone: "attention" as const, label: verificationStatus.not_run.label },
-  ];
-});
+/** The server counts failed and not run; whatever is left passed, passed in part, is running or was never said. */
+const segments = computed(() => [
+  {
+    key: "other",
+    value: props.item.sessionCount - props.item.failedCount - props.item.notRunCount,
+    label: t("graph.otherSegment"),
+  },
+  { key: "failed", value: props.item.failedCount, label: t("graph.failedSegment") },
+  { key: "unverified", value: props.item.notRunCount, label: t("graph.noVerification") },
+]);
 const sentence = computed(() => {
   const counted = { total: props.item.sessionCount, failed: props.item.failedCount };
   return props.item.failedCount > 0 ? t("graph.changedWithFailures", counted) : t("graph.changedNoFailures", counted);
@@ -48,31 +29,32 @@ const sentence = computed(() => {
       <code>{{ item.path }}</code>
     </h2>
     <p class="hotspot-detail__lead">{{ sentence }}</p>
-    <p class="hotspot-detail__kicker">
-      <StatusLabel :status="hotspotRiskVisual(item)" />
-      {{ t("graph.lastModified", { value: hotspotRateText(item) }) }}
-      <time :datetime="item.lastChangedAt" :title="formatDate(item.lastChangedAt)">{{
-        formatShortDay(item.lastChangedAt)
-      }}</time>
-    </p>
     <h3>{{ t("graph.results") }}</h3>
-    <UiMeter :max="item.sessionCount" :segments="segments" />
+    <div class="hotspot-detail__split" aria-hidden="true">
+      <template v-for="segment in segments" :key="segment.key">
+        <i
+          v-if="segment.value > 0"
+          :class="`hotspot-detail__segment hotspot-detail__segment--${segment.key}`"
+          :style="{ flexGrow: segment.value }"
+        />
+      </template>
+    </div>
     <p class="hotspot-detail__legend">
-      <span v-for="segment in segments" :key="segment.tone">{{ segment.label }} {{ segment.value }}</span>
+      <span v-for="segment in segments" :key="segment.key"
+        ><i :class="`hotspot-detail__swatch hotspot-detail__segment--${segment.key}`" aria-hidden="true" />{{
+          segment.label
+        }}
+        {{ segment.value }}</span
+      >
     </p>
-    <UiDisclosure :title="t('graph.colorKey')">
-      <p class="hotspot-detail__legend" :aria-label="t('graph.hotspotLegend')">
-        <span>{{ t("graph.barSessionsThatChangedIt") }}</span>
-        <span v-for="entry in legend" :key="entry.note">
-          <StatusLabel :status="entry.visual" /> {{ legendNotes[entry.note] }}
-        </span>
-      </p>
-    </UiDisclosure>
   </div>
 </template>
 
 <style scoped>
+/* The reading column of the agreed screen: centred, and no wider than its measure. */
 .hotspot-detail {
+  max-width: 640px;
+  margin-inline: auto;
   display: grid;
   gap: var(--space-3);
   overflow-wrap: anywhere;
@@ -97,25 +79,50 @@ const sentence = computed(() => {
 }
 
 .hotspot-detail h3 {
+  margin-top: var(--space-4);
   font-weight: 600;
   font-size: var(--text-lg);
 }
 
-/* The reader has no boxes: the colour key folds away under its own line. */
-.hotspot-detail :deep(.ui-disclosure) {
-  border: 0;
+.hotspot-detail__split {
+  display: flex;
+  gap: 2px;
+  height: 12px;
 }
 
-.hotspot-detail :deep(.ui-disclosure > summary) {
-  padding-inline: 0;
-  border: 0;
-  background: none;
+.hotspot-detail__split i {
+  flex-basis: 0;
+  min-width: 4px;
+  border-radius: 2px;
 }
 
 .hotspot-detail__legend {
   display: flex;
   flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+
+.hotspot-detail__legend span {
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-2);
+}
+
+.hotspot-detail__swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+.hotspot-detail__segment--other {
+  background: var(--fg-muted);
+}
+
+.hotspot-detail__segment--failed {
+  background: var(--danger);
+}
+
+.hotspot-detail__segment--unverified {
+  border: 1px solid var(--fg-muted);
 }
 </style>

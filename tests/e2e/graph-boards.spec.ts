@@ -98,7 +98,7 @@ test("keeps a manual zoom when a write brings another project onto the timeline"
   const board = page.getByTestId("graph-timeline");
   await board.getByRole("button", { name: tt("graph.zoomTimeline"), exact: true }).click();
   const chart = board.locator(".timeline__chart");
-  const zoomed = (await chart.getAttribute("width"))!;
+  const zoomed = (await chart.getAttribute("style"))!;
 
   const other = mkdtempSync(join(tmpdir(), "boards-late-fictional-"));
   const project = await request.post("/api/projects", { data: { name: "Board Late Arrival", rootPath: other } });
@@ -117,6 +117,6 @@ test("keeps a manual zoom when a write brings another project onto the timeline"
   expect(response.ok()).toBeTruthy();
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(board.getByTestId("timeline-rows")).toContainText("Late arrival work");
-  await expect(chart).toHaveAttribute("width", zoomed);
+  await expect(chart).toHaveAttribute("style", zoomed);
   rmSync(other, { recursive: true, force: true });
 });

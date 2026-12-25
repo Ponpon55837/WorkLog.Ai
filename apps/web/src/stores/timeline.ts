@@ -91,12 +91,6 @@ export const useTimelineStore = defineStore("timeline", () => {
       links: [...first.links, ...more.flatMap((item) => (item.kind === "link" ? [item.row] : []))],
     };
   });
-  /** Every live Session of the range, also those on pages not read yet. */
-  const timelineSessionTotal = computed(() => {
-    const totals = firstPage.value?.totals;
-    if (!totals) return 0;
-    return totals.days.reduce((sum, day) => sum + day.sessions, totals.completedAfterRange.sessions);
-  });
   const timelineHasMore = computed(() => laterPages.hasMore.value);
   const timelineCheckedNothing = computed(() => laterPages.checkedNothing.value);
   const timelineLoadingMore = computed(() => laterPages.loading.value);
@@ -116,7 +110,6 @@ export const useTimelineStore = defineStore("timeline", () => {
     projectId,
     range,
     timeline,
-    timelineSessionTotal,
     timelineHasMore,
     timelineCheckedNothing,
     timelineLoadingMore,

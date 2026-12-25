@@ -2,7 +2,8 @@
 import { computed } from "vue";
 import { PhBookOpen } from "@phosphor-icons/vue";
 import { formatClock, formatDate } from "../../utils/format";
-import { verificationStatus } from "../../utils/status";
+import type { TimelineSession } from "@work-intelligence/core";
+import { shownVerificationStatus } from "../../utils/status";
 import { knowledgeEventLabels, type TimelineDayGroup } from "../../utils/timeline-entries";
 import UiButton from "../ui/UiButton.vue";
 import { t } from "../../i18n";
@@ -13,6 +14,10 @@ const emit = defineEmits<{ "open-session": [sessionId: string] }>();
 
 const sessions = computed(() => props.group.entries.filter((entry) => entry.session));
 const events = computed(() => props.group.entries.filter((entry) => entry.event));
+
+function shownStatus(session: TimelineSession) {
+  return shownVerificationStatus[session.partiallyVerified ? "partial" : session.verificationStatus];
+}
 </script>
 
 <template>
@@ -22,11 +27,11 @@ const events = computed(() => props.group.entries.filter((entry) => entry.event)
       <ul>
         <li v-for="entry in sessions" :key="entry.key" :aria-current="entry.key === selectedKey || undefined">
           <component
-            :is="verificationStatus[entry.session!.verificationStatus].icon"
+            :is="shownStatus(entry.session!).icon"
             :size="16"
-            :class="`timeline-day__tone--${verificationStatus[entry.session!.verificationStatus].tone}`"
+            :class="`timeline-day__tone--${shownStatus(entry.session!).tone}`"
             role="img"
-            :aria-label="verificationStatus[entry.session!.verificationStatus].label"
+            :aria-label="shownStatus(entry.session!).label"
           />
           <span class="timeline-day__body">
             <UiButton variant="link" @click="emit('open-session', entry.session!.id)">{{
@@ -101,7 +106,7 @@ const events = computed(() => props.group.entries.filter((entry) => entry.event)
 }
 
 .timeline-day__tone--success {
-  color: var(--success);
+  color: var(--fg);
 }
 .timeline-day__tone--attention {
   color: var(--attention);
