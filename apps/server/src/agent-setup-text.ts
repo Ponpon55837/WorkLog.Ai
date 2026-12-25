@@ -68,6 +68,7 @@ export const AGENT_SETUP_CLI_TEXT: {
   completed: {
     "zh-TW": ({ mode, written, kept }) => {
       if (kept) return `${mode === "install" ? "已寫入" : "已移除"} ${written} 項；${kept} 項保留未動：`;
+      if (mode === "uninstall" && !written) return "沒有需要移除的檔案；已清除安裝紀錄。";
       return mode === "install"
         ? `Agent 設定完成：已寫入 ${written} 項。`
         : `Work Intelligence 設定已解除安裝：已移除 ${written} 項。`;
@@ -75,6 +76,7 @@ export const AGENT_SETUP_CLI_TEXT: {
     "en-US": ({ mode, written, kept }) => {
       if (kept)
         return `${mode === "install" ? "Written" : "Removed"}: ${written} item(s); left untouched: ${kept} item(s):`;
+      if (mode === "uninstall" && !written) return "No file needed removing; the install record was cleared.";
       return mode === "install"
         ? `Agent setup is complete: ${written} item(s) written.`
         : `The Work Intelligence settings were uninstalled: ${written} item(s) removed.`;

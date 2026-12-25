@@ -9,6 +9,7 @@ export interface AgentRemoveMessages {
   readonly agentsRemoveApply: string;
   readonly agentsRemoveNothing: string;
   readonly agentsRemoved: string;
+  readonly agentsRemovedNothing: string;
   readonly agentsRemovedPartly: string;
 }
 
@@ -19,6 +20,7 @@ const zhTW: AgentRemoveMessages = {
   agentsRemoveApply: "確認移除",
   agentsRemoveNothing: "沒有可以移除的 Work Intelligence 設定。",
   agentsRemoved: "已移除 {count} 項。請重新開啟 Agent。",
+  agentsRemovedNothing: "沒有需要移除的檔案；已清除安裝紀錄。",
   agentsRemovedPartly: "已移除 {count} 項；{kept} 項保留未動。請重新開啟 Agent。",
 };
 
@@ -30,6 +32,7 @@ const en: AgentRemoveMessages = {
   agentsRemoveApply: "Confirm removal",
   agentsRemoveNothing: "There is no Work Intelligence setup to remove.",
   agentsRemoved: "Removed {count} item(s). Reopen your Agent.",
+  agentsRemovedNothing: "No file needed removing; the install record was cleared.",
   agentsRemovedPartly: "Removed {count} item(s); {kept} item(s) left untouched. Reopen your Agent.",
 };
 
@@ -44,6 +47,7 @@ export function agentsResultMessage(result: AgentsResult | null, locale: ShellLo
     const removal = agentRemoveMessages(locale);
     const count = String(result.changed);
     if (result.kept.length === 0) {
+      if (result.kind === "removed" && result.changed === 0) return removal.agentsRemovedNothing;
       return formatMessage(result.kind === "applied" ? text.agentsApplied : removal.agentsRemoved, { count });
     }
     const partly = result.kind === "applied" ? text.agentsAppliedPartly : removal.agentsRemovedPartly;

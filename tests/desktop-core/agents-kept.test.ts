@@ -7,8 +7,10 @@ import {
   OperationCoordinator,
   OperationJournal,
   launcherShimPath,
+  type AgentCardView,
 } from "../../packages/desktop-core/dist/index.js";
 import { createAgentsPage, type AgentsPage } from "../../apps/desktop/src/main/agents.js";
+import { agentsResultMessage } from "../../packages/desktop-core/dist/index.js";
 
 const FOREIGN_CODEX = '[mcp_servers.work-intelligence]\ncommand = "someone-else"\n';
 const CODEX_UNIT = "Codex 的 MCP 註冊與 hooks";
@@ -31,8 +33,12 @@ function newPage(): AgentsPage {
   });
 }
 
+function codexCard(page: AgentsPage): AgentCardView | undefined {
+  return page.snapshot().cards.find((card) => card.id === "codex");
+}
+
 function codexState(page: AgentsPage): string | undefined {
-  return page.snapshot().cards.find((card) => card.id === "codex")?.state;
+  return codexCard(page)?.state;
 }
 
 async function agree(page: AgentsPage, remove = false): Promise<string> {
@@ -78,11 +84,29 @@ describe("Agent setup with a unit left alone", () => {
     expect(page.snapshot().result).toEqual({ kind: "applied", changed: 4, kept: preview.kept });
     expect(readFileSync(codexConfig, "utf8")).toBe(FOREIGN_CODEX);
     expect(existsSync(join(home, ".claude.json"))).toBe(true);
+    expect(codexState(page)).toBe("externally-managed");
+    expect(codexCard(page)?.keptUnits).toBeUndefined();
+  });
+
+  it("shows the conflict and names the units on the card, from the files alone", async () => {
+    const page = newPage();
+    await page.apply(await agree(page));
+    writeFileSync(join(home, ".codex", "hooks.json"), "{");
+    writeFileSync(join(home, ".codex", "skills", "work-intelligence", "SKILL.md"), "mine\n");
+
+    const names = ["Codex 相容用 skill 複本（CODEX_HOME）", CODEX_UNIT];
     expect(codexState(page)).toBe("conflict");
-    // Nothing about it is stored: a page opened later works it out again, and so does one after the entry is gone.
-    expect(codexState(newPage())).toBe("conflict");
-    rmSync(codexConfig);
+    expect(codexCard(newPage())?.keptUnits).toEqual(names);
+    rmSync(join(home, ".codex", "hooks.json"));
+    rmSync(join(home, ".codex", "skills", "work-intelligence", "SKILL.md"));
     expect(codexState(newPage())).not.toBe("conflict");
+  });
+
+  it("says that nothing needed removing rather than that it removed 0", () => {
+    const removed = { kind: "removed", changed: 0, kept: [] } as const;
+
+    expect(agentsResultMessage(removed, "zh-TW")).toBe("沒有需要移除的檔案；已清除安裝紀錄。");
+    expect(agentsResultMessage(removed, "en")).toBe("No file needed removing; the install record was cleared.");
   });
 
   it("removes the rest and says which unit stayed", async () => {

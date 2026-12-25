@@ -69,6 +69,9 @@ function agentCard(
       controls.select(card, checked),
     ),
   );
+  if (card.keptUnits) {
+    body.append(hint(formatMessage(text.agentsCardKept, { units: card.keptUnits.join(text.agentsUnitSeparator) })));
+  }
   if (!card.detected) body.append(hint(text.agentsNotDetected));
   if (card.checkoutMissing) body.append(hint(text.agentsCheckoutMissing));
   if (card.adoptable) body.append(hint(text.agentsAdoptHint));

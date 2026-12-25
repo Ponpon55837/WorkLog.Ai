@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runAgentSetupCli, type AgentSetupCliDependencies } from "../../apps/server/src/agent-setup.js";
 import { createFixture, removeFixtures, type SetupFixture } from "../agent-setup/fixture.js";
@@ -86,5 +86,22 @@ describe("setup:agents with units left alone", () => {
     expect(text).toContain("設定檔在預覽後已變更，沒有寫入任何檔案");
     expect(existsSync(fixture.paths.codexSkill)).toBe(false);
     expect(readFileSync(fixture.paths.claudeSettings, "utf8")).toBe("{");
+  });
+});
+
+describe("setup:agents --uninstall when the files are already gone", () => {
+  it("says nothing needed removing", async () => {
+    const fixture = createFixture();
+    await run(fixture);
+    for (const folder of [".agents", ".codex", ".claude"]) {
+      rmSync(join(fixture.options.homeDirectory, folder), { recursive: true, force: true });
+    }
+    rmSync(fixture.paths.claudeJson);
+
+    const { code, text } = await run(fixture, ["--uninstall"]);
+
+    expect(code).toBe(0);
+    expect(text).toContain("沒有需要移除的檔案；已清除安裝紀錄。");
+    expect(text).not.toContain("已移除 0 項");
   });
 });

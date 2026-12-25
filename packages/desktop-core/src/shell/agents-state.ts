@@ -26,6 +26,8 @@ export interface AgentCardView {
   readonly detected: boolean;
   readonly adoptable: boolean;
   readonly notAdoptableReason?: string;
+  /** The names of the units behind a conflict on this card. */
+  readonly keptUnits?: readonly string[];
   readonly otherDatabase?: {
     readonly display: string;
     readonly fromCheckoutDefault: boolean;
