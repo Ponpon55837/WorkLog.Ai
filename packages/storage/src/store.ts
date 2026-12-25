@@ -5,6 +5,7 @@ import { relative } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import {
+  parseInstant,
   listTextOf,
   CALENDAR_RANGE_RULES,
   combineCompleteness,
@@ -483,7 +484,7 @@ import {
 import { readSegmentBase, SEGMENT_BASE_FIELD, segmentBaseNote } from "./segment-base.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { folderOfRecord, isConfirmedLocation, locate, type Standing } from "./checkout-location.js";
-import { deleteEventsExceptServerFacts, insertEvent, serverFact } from "./server-facts.js";
+import { deleteEventsExceptServerFacts, EVIDENCE_SUMMARY_FIELD, insertEvent, serverFact } from "./server-facts.js";
 import { readStartSource, START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, perTrackedProject, PROJECT_NAME_SQL, SESSION_BY_KEY } from "./query/single-candidate.js";
@@ -734,6 +735,11 @@ function sessionListOptions<Q extends SessionListQuery>(
   if (from === undefined && to === undefined) return options;
   const range = resolveCalendarRange({ from, to }, readingZone(timeZone), CALENDAR_RANGE_RULES.open);
   return isCalendarRangeIssue(range) ? range : { ...options, completedIn: range };
+}
+
+/** An evidence summary as it is compared and stored. */
+function maskedSummary(summary: string | null | undefined): ReturnType<typeof redactText> | undefined {
+  return summary?.trim() ? redactText(wellFormed(summary.trim())) : undefined;
 }
 
 export class WorkIntelligenceStore {
@@ -2401,7 +2407,7 @@ export class WorkIntelligenceStore {
 
     const kindResult = redactText(input.kind.trim());
     const referenceResult = redactText(input.reference.trim());
-    const summaryResult = input.summary?.trim() ? redactText(wellFormed(input.summary.trim())) : undefined;
+    const summaryResult = maskedSummary(input.summary);
     const redactions = combineRedactionSummaries(
       kindResult.redactions,
       referenceResult.redactions,
@@ -2435,16 +2441,31 @@ export class WorkIntelligenceStore {
         .prepare("SELECT * FROM evidence WHERE session_id = ? AND kind = ? AND reference = ?")
         .get(input.sessionId, kind, reference) as EvidenceRow | undefined;
       if (existing) {
+        const summary = summaryResult?.value || undefined;
+        // Both sides are masked alike: a row an older version or a file wrote may be stored as it was sent.
+        const sameSummary = summary === (maskedSummary(existing.summary)?.value || undefined);
         if (existing.voided_at) {
+          // A summary left out or blank is not a wish for an empty one.
+          // One instant has several spellings; both are read into the stored one before they are compared.
+          const named = parseInstant(input.correctsVoidedAt ?? "");
+          if (
+            named !== undefined &&
+            named === parseInstant(existing.voided_at) &&
+            summary !== undefined &&
+            !sameSummary
+          ) {
+            const evidence = this.sessionRecords.correctVoidedEvidence(existing, summary, redactions);
+            return { outcome: "evidence_attached", duplicate: false, evidence, redactions };
+          }
           return {
             outcome: "evidence_voided",
             evidence: toEvidence(existing),
-            reason: "這個 reference 的證據已作廢，這次沒有寫入。要恢復原內容請取消作廢；新的觀察請用不同的 reference。",
+            reason:
+              "這個 reference 的證據已作廢，這次沒有寫入。要恢復原內容請取消作廢；要更正請帶 correctsVoidedAt 與正確摘要；新的觀察請用不同的 reference。",
           };
         }
         // The same reference with another summary is another observation.
-        const stored = existing.summary ? redactText(existing.summary).value : undefined;
-        if (stored !== (summaryResult?.value || undefined)) {
+        if (!sameSummary) {
           return {
             outcome: "idempotency_conflict",
             reason: "這筆紀錄已有相同 reference 的證據，內容不同；若是新的觀察請用不同的 reference。",
@@ -3027,6 +3048,7 @@ export class WorkIntelligenceStore {
           START_SOURCE_FIELD,
           // So is what an earlier completion or correction replaced.
           "git",
+          EVIDENCE_SUMMARY_FIELD,
         ];
         // Only a fact the server wrote is kept: an event of the same field that an Agent sent is replaced like the rest.
         deleteEventsExceptServerFacts(this.db, sessionId, keptEventFields);

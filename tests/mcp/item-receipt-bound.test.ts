@@ -149,6 +149,12 @@ describe("evidence", () => {
     expect(await call(world, "work_void_evidence", voiding)).toEqual({ ...voided, duplicate: true });
     const refused = await call(world, "work_attach_evidence", { ...args, summary: "Another text." });
     expect(refused).toEqual({ outcome: "evidence_voided", evidence: voided.evidence, server: first.server });
+    const correction = { ...args, summary: "Another text.", correctsVoidedAt: voided.evidence.voidedAt };
+    const corrected = await call(world, "work_attach_evidence", correction);
+    const live = { outcome: "evidence_attached", evidence: first.evidence, server: first.server };
+    expect(corrected).toEqual({ ...live, duplicate: false });
+    expect(await call(world, "work_attach_evidence", correction)).toEqual({ ...live, duplicate: true });
+    expect((await call(world, "work_void_evidence", voiding)).duplicate).toBe(false);
     expect((await call(world, "work_void_evidence", { evidenceId, voided: false })).evidence).toEqual(first.evidence);
 
     imported(world, "evidence", ["reference", "summary", "kind"], evidenceId);

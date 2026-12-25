@@ -1580,7 +1580,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_void_evidence", {
     title: "Mark evidence as wrong or restore it",
     description:
-      "Mark an attached evidence reference as wrong (voided: true, with a reason) or restore it (voided: false). Voided evidence is left out of reports and the graph; every change is audited. The receipt says voidedAt; read the reason with work_get_session. Attach corrected evidence separately with work_attach_evidence. Non-tracked projects are skipped quietly.",
+      "Mark an attached evidence reference as wrong (voided: true, with a reason) or restore it (voided: false). Voided evidence is left out of reports and the graph; every change is audited. The receipt says voidedAt; read the reason with work_get_session. Correct it with work_attach_evidence (correctsVoidedAt). Non-tracked projects are skipped quietly.",
     inputShape: setEvidenceVoidInputSchemaBase.shape,
     schema: setEvidenceVoidInputSchema,
     validationNotes: ["voided=true requires a non-empty reason; voided=false may omit it."],
@@ -1594,7 +1594,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_attach_evidence", {
     title: "Attach session evidence",
     description:
-      "Attach an explicit evidence reference to an existing tracked Session, such as a test result, command output, source document, or review link. Only the supplied reference and summary are stored; the referenced source is never read. Sensitive values are masked and counted. Read the evidence with work_get_session. The same session/kind/reference sent again is a duplicate; with another summary it is idempotency_conflict and nothing is written: use another reference. evidence_voided: that reference was marked wrong and nothing was written; restore it with work_void_evidence or use another reference. Non-tracked projects are skipped quietly.",
+      "Attach an explicit evidence reference to an existing tracked Session, such as a test result, command output, source document, or review link. Only the supplied reference and summary are stored; the referenced source is never read. Sensitive values are masked and counted. Read the evidence with work_get_session. The same session/kind/reference sent again is a duplicate; with another summary it is idempotency_conflict and nothing is written: use another reference. evidence_voided: that reference was marked wrong and nothing was written; to correct it send the same call with the right summary and correctsVoidedAt = its voidedAt, to restore it use work_void_evidence. Non-tracked projects are skipped quietly.",
     inputShape: attachEvidenceInputSchema.shape,
     schema: attachEvidenceInputSchema,
     annotations: ADDITIVE_IDEMPOTENT,
