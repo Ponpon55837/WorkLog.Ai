@@ -683,6 +683,9 @@ export interface AgentReadReferences {
   items: AgentReadReference[];
 }
 
+/** `superseded`: not needed any more because a later Session replaced it. `unknown`: no open item holds these words. */
+export type NextStepStatus = OutstandingItemStatus | "superseded" | "unknown";
+
 export interface SessionDetail {
   session: WorkSessionRecord;
   project: ProjectRecord;
@@ -696,6 +699,8 @@ export interface SessionDetail {
   /** The first page of the Session's links in the order they were made; `GET /api/sessions/:id/links` continues it. */
   links: Page<SessionLinkRecord>;
   diagrams: SessionDiagramRecord[];
+  /** Web and REST only: the status now of each `session.workSummary.nextSteps` item, by position. */
+  nextStepStatuses?: NextStepStatus[];
 }
 
 export const SESSION_DIAGRAM_KINDS = ["mermaid", "architecture"] as const;
@@ -4938,7 +4943,7 @@ export interface ProjectStatusResult {
 
 export type RawSnapshotSummary = Omit<RawSnapshotRecord, "content"> & { contentLength: number };
 
-export interface SessionDetailResult extends Omit<SessionDetail, "session" | "rawSnapshots"> {
+export interface SessionDetailResult extends Omit<SessionDetail, "session" | "rawSnapshots" | "nextStepStatuses"> {
   outcome: "session_detail";
   session: WorkSessionRecord & AgentSessionRevision;
   rawSnapshots: Array<RawSnapshotRecord | RawSnapshotSummary>;
