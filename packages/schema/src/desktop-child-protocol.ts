@@ -396,6 +396,7 @@ const restoreResultSchema = z.discriminatedUnion("status", [
       "same-file",
       "target-exists",
       "upgrade-not-allowed",
+      "preview-changed",
       "no-space",
       "failed",
     ]),

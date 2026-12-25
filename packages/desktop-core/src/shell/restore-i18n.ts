@@ -48,6 +48,8 @@ export interface RestoreMessages {
   readonly noSpace: string;
   readonly verifyFailed: string;
   readonly sameFile: string;
+  /** The database or the backup changed after it was compared with the confirmation on screen (#568). */
+  readonly previewChanged: string;
   /** The backup would be upgraded, and the storage policy does not allow that where the database is (#666). */
   readonly migrationBlocked: string;
   readonly noDatabaseToRestore: string;
@@ -184,6 +186,7 @@ const zhTW: RestoreMessages = {
   },
   notRunning: "服務目前沒有執行。請到「狀態」分頁按「重試」，或再試一次還原。",
   dataIntact: "原本的資料庫沒有任何變更。",
+  previewChanged: "比較之後，目前的資料或備份檔有變動，所以沒有還原。請重新選擇備份並確認。",
   outcomeUnknown:
     "還原沒有回報結果，無法確定資料庫目前是原本的資料還是還原後的資料。還原前 App 會先自動備份目前的資料，那份備份應該在備份資料夾中（可在這一頁的清單看到最新的備份）。目前的資料庫讀不出來時不會有這份備份：它會原樣改名，留在資料庫旁，名稱含「.replaced-」。請先確認資料是否正常，需要的話可以再選一份備份重新還原。",
   startFailed:
@@ -326,6 +329,8 @@ const en: RestoreMessages = {
   },
   notRunning: "The service is not running. Open the Status tab and press Retry, or try the restore again.",
   dataIntact: "The original database was not changed.",
+  previewChanged:
+    "Your data or the backup file changed after the comparison, so nothing was restored. Choose the backup again and confirm.",
   outcomeUnknown:
     "The restore did not report a result, so it is not certain whether the database now holds the original data or the restored data. Before replacing anything the App makes an automatic backup of the current data; it should be in the backup folder (the newest backup in the list on this page). A database that cannot be read gets no such backup: it is renamed, unchanged, beside the database, with “.replaced-” in its name. Check that your data looks right, and restore a backup again if you need to.",
   startFailed:
@@ -456,6 +461,8 @@ export function runFailureText(messages: RestoreMessages, result: Extract<Restor
       return `${messages.verifyFailed}${tail}`;
     case "same-file":
       return messages.sameFile;
+    case "preview-changed":
+      return `${messages.previewChanged} ${messages.dataIntact}${tail}`;
     case "migration-blocked-by-storage":
       return `${messages.migrationBlocked} ${messages.dataIntact}${tail}`;
     case "no-database":
