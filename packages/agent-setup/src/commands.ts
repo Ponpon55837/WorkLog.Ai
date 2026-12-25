@@ -23,6 +23,19 @@ export interface LauncherHook {
 const POWERSHELL_HEAD = "${PPID+true}\n${PPID+exit}\n& ";
 const POWERSHELL_EXIT_TAIL = "; if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }";
 
+// PowerShell reads each of these as a single quote, and inside a single-quoted string a pair of them as one character.
+const POWERSHELL_SINGLE_QUOTE = "['\\u2018\\u2019\\u201a\\u201b]";
+const POWERSHELL_LITERAL = new RegExp(
+  `^${POWERSHELL_SINGLE_QUOTE}((?:(?!${POWERSHELL_SINGLE_QUOTE}).|${POWERSHELL_SINGLE_QUOTE}{2})*)` +
+    `${POWERSHELL_SINGLE_QUOTE}(?=\\s|$)`,
+  "s",
+);
+
+/** A PowerShell string that expands nothing. */
+function quotePowerShellArgument(value: string): string {
+  return `'${value.replace(new RegExp(POWERSHELL_SINGLE_QUOTE, "g"), "$&$&")}'`;
+}
+
 export function quoteShellArgument(value: string, platform: NodeJS.Platform): string {
   if (platform === "win32") return `"${value.replaceAll('"', '\\"')}"`;
   return `'${value.replaceAll("'", "'\\''")}'`;
@@ -172,20 +185,29 @@ export function commandForLauncherHook(
   agent: HookAgent,
   platform: NodeJS.Platform = process.platform,
 ): LauncherHook {
-  const invocation = `${quoteShellArgument(shimPath, platform)} ${action}`;
-  if (!needsPowerShell(agent, platform)) return { type: "command", command: invocation };
+  if (!needsPowerShell(agent, platform)) {
+    return { type: "command", command: `${quoteShellArgument(shimPath, platform)} ${action}` };
+  }
+  const invocation = `${quotePowerShellArgument(shimPath)} ${action}`;
   return { type: "command", shell: "powershell", command: `${POWERSHELL_HEAD}${invocation}${POWERSHELL_EXIT_TAIL}` };
 }
 
-/** The words of a launcher hook command; `called` when it is the App's PowerShell form, whole. */
+/**
+ * The words of a launcher hook command; `called` when it is the App's PowerShell form, whole. The double-quoted path the
+ * App wrote before is read too.
+ */
 export function launcherHookWords(
   command: string,
   platform?: NodeJS.Platform,
 ): { words: string[]; called: boolean } | undefined {
   const called = command.startsWith(POWERSHELL_HEAD) && command.endsWith(POWERSHELL_EXIT_TAIL);
   const body = called ? command.slice(POWERSHELL_HEAD.length, -POWERSHELL_EXIT_TAIL.length) : command;
-  const words = commandWords(body, platform);
-  return words && { words, called };
+  const literal = called ? POWERSHELL_LITERAL.exec(body) : null;
+  const rest = commandWords(literal ? body.slice(literal[0].length) : body, platform);
+  if (!rest) return undefined;
+  const pair = new RegExp(`${POWERSHELL_SINGLE_QUOTE}(${POWERSHELL_SINGLE_QUOTE})`, "g");
+  const words = literal ? [literal[1]!.replace(pair, "$1"), ...rest] : rest;
+  return { words, called };
 }
 
 /** Whether the Agent's own way of running a hook can start a launcher command written like this. */

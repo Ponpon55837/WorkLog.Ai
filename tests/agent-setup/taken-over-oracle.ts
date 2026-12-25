@@ -100,7 +100,8 @@ export function hookFor(place: Place, agent: Agent, system: System, old = false)
     const script = `${place.at}/apps/mcp/dist/${SCRIPTS[agent]}`;
     return { type: "command", command: system === "win32" ? `node "${script}"` : `node '${script}'` };
   }
-  const quote = system === "win32" ? '"' : "'";
+  // The App's PowerShell form quotes with single quotes; cmd.exe and the old form with double quotes.
+  const quote = system === "win32" && (agent === "codex" || old) ? '"' : "'";
   const call = `${quote}${launcherPath(place.at, system)}${quote} ${ACTIONS[agent]}`;
   return system === "win32" && agent === "claude" && !old
     ? { type: "command", shell: "powershell", command: `${HEAD}${call}${TAIL}` }
