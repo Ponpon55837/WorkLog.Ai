@@ -12,9 +12,9 @@ const run = promisify(execFile);
 describe.concurrent.each(["GMT", "Europe/London", "America/Santiago", "Africa/Cairo", "Asia/Taipei"])(
   "calendar days in %s",
   (zone) => {
-    it("counts one day back to yesterday", { timeout: 30_000 }, async () => {
+    it("counts one day back to yesterday and draws every day of a period", { timeout: 30_000 }, async () => {
       const { stdout } = await run(process.execPath, [probe], { env: { ...process.env, TZ: zone } });
-      expect(JSON.parse(stdout)).toEqual({ yesterday: [] });
+      expect(JSON.parse(stdout)).toEqual({ yesterday: [], timeline: [] });
     });
   },
 );

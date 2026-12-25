@@ -52,9 +52,10 @@ export function timelineDayStacks(
   const sessions = byDate<TimelineSession>(timeline.sessions, (session) => session.completedAt);
   const events = byDate(timeline.knowledgeEvents, (event) => event.at);
   const days: TimelineDayStack[] = [];
-  const last = localDate(timeline.to);
-  for (const cursor = localDate(timeline.from); cursor <= last; cursor.setDate(cursor.getDate() + 1)) {
-    const date = toDateInputValue(cursor);
+  // Compared as days: where a clock change skips midnight, the cursor stands at 01:00 from there on.
+  const cursor = localDate(timeline.from);
+  for (let date = timeline.from; date <= timeline.to; date = toDateInputValue(cursor)) {
+    cursor.setDate(cursor.getDate() + 1);
     const counts = totals.get(date);
     const total = counts?.sessions ?? 0;
     const unverified = total - (counts?.passed ?? 0) - (counts?.failed ?? 0);
