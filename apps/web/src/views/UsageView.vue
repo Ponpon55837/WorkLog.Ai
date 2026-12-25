@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { PhCopy, PhScan } from "@phosphor-icons/vue";
+import { PhCopy, PhScan, PhWarning } from "@phosphor-icons/vue";
 import ManagePage from "../components/layout/ManagePage.vue";
 import type { UsageRange } from "@work-intelligence/core";
+import UsageBlockCard from "../components/domain/UsageBlockCard.vue";
 import UsageBreakdowns from "../components/domain/UsageBreakdowns.vue";
 import UsageComposition from "../components/domain/UsageComposition.vue";
 import UsageControls from "../components/domain/UsageControls.vue";
@@ -21,7 +22,7 @@ import UiTextarea from "../components/ui/UiTextarea.vue";
 import UiTextInput from "../components/ui/UiTextInput.vue";
 import UiField from "../components/ui/UiField.vue";
 import { useUsageStore } from "../stores/usage";
-import { formatMilliseconds, formatTokens } from "../utils/format";
+import { formatCount, formatMilliseconds, formatTokens } from "../utils/format";
 import { buildUsageScanRequest, canScanUsage, usageProblemMessage, type UsageScanControls } from "../utils/usage";
 import { t } from "../i18n";
 
@@ -75,9 +76,7 @@ const readIncomplete = computed(
   () =>
     !!result.value && result.value.problems.length + result.value.unreadableFiles + result.value.unattributedFiles > 0,
 );
-const lead = computed(() =>
-  readIncomplete.value ? `${t("manage.usageLead")}${t("manage.usageMayBeLow")}` : t("manage.usageLead"),
-);
+const exactTotal = computed(() => (result.value ? formatCount(result.value.tokens.primary) : undefined));
 const selectionChanged = computed(
   () => !!scannedControls.value && scannedControls.value !== JSON.stringify(controls.value),
 );
@@ -136,7 +135,7 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
 </script>
 
 <template>
-  <ManagePage class="usage" :title="conclusion" :lead="lead">
+  <ManagePage class="usage" :title="conclusion" :title-hint="exactTotal" :lead="t('manage.usageLead')">
     <template #actions>
       <UiSegmentedControl
         :model-value="controls.range"
@@ -144,8 +143,7 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
         :label="t('usage.range')"
         @update:model-value="update({ range: $event })"
       />
-      <UiButton :icon="PhScan" :loading="scanning" :disabled="!canScan" @click="scan">{{ t("usage.scan") }}</UiButton>
-      <UiButton :icon="PhCopy" :disabled="!result" data-testid="usage-copy-for-agent" @click="previewOpen = true">{{
+      <UiButton :disabled="!result" data-testid="usage-copy-for-agent" @click="previewOpen = true">{{
         t("usage.copyForAgent")
       }}</UiButton>
     </template>
@@ -176,10 +174,17 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
       :count="selectedCount"
       data-testid="usage-picker"
     >
-      <UsageControls v-model="controls" />
+      <UsageControls v-model="controls">
+        <template #actions>
+          <UiButton variant="primary" :loading="scanning" :disabled="!canScan" data-testid="usage-scan" @click="scan">{{
+            t("usage.scan")
+          }}</UiButton>
+        </template>
+      </UsageControls>
     </UiDisclosure>
-    <p v-if="selectionChanged" class="manage-note" data-testid="usage-selection-changed">
+    <p v-if="selectionChanged" class="manage-note usage__changed" data-testid="usage-selection-changed">
       {{ t("manage.usageSelectionChanged") }}
+      <UiButton size="sm" :loading="scanning" :disabled="!canScan" @click="scan">{{ t("usage.scan") }}</UiButton>
     </p>
 
     <div class="manage-section usage__results">
@@ -196,6 +201,10 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
       </template>
 
       <template v-else-if="result">
+        <p v-if="readIncomplete" class="usage__low">
+          <PhWarning :size="18" aria-hidden="true" />{{ t("manage.usageMayBeLow") }}
+        </p>
+
         <UiFlash
           v-if="problemMessages.length > 0"
           tone="attention"
@@ -245,13 +254,12 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
         <template v-else>
           <UsageTrend class="manage-section" />
           <UsageSummary class="manage-section" />
-          <UiDisclosure class="manage-section" flat :title="t('manage.usageByModel')">
+          <UsageBlockCard class="manage-section" />
+          <div class="manage-section">
             <UsageBreakdowns />
-          </UiDisclosure>
-          <UiDisclosure flat :title="t('usage.compositionTitle')">
             <UsageComposition />
-          </UiDisclosure>
-          <UsageShared class="manage-section" />
+            <UsageShared />
+          </div>
           <p class="manage-section manage-note">{{ cacheNote }}</p>
         </template>
       </template>
@@ -291,6 +299,32 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
 /* The cards inside size against the column, not the window. */
 .usage__results {
   container: usage-results / inline-size;
+}
+
+.usage__changed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.usage__low {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.usage__low svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--attention);
+}
+
+/* Warnings are plain lines in the column, as approved. */
+.usage__results :deep(.ui-flash--attention) {
+  border: 0;
+  background: none;
+  padding-inline: 0;
 }
 
 .usage__problems {
