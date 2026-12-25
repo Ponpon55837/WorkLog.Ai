@@ -229,7 +229,7 @@ const sessionFilterChips = computed(() => {
   if (projectChip.value) chips.push(projectChip.value);
   if (verificationFilter.value) {
     const result = verificationItems.value.find((item) => item.value === verificationFilter.value);
-    chips.push(filterChip("verification", "Verification", result?.label ?? verificationFilter.value));
+    chips.push(filterChip("verification", t("common.verification"), result?.label ?? verificationFilter.value));
   }
   if (selectedAgent.value) chips.push(filterChip("agent", t("common.agent"), selectedAgent.value));
   if (dateFrom.value || dateTo.value) {
@@ -378,7 +378,7 @@ onBeforeUnmount(() => {
       <div class="sessions__filters">
         <UiSelect
           v-model="verificationFilter"
-          label="Verification"
+          :label="t('common.verification')"
           default-value=""
           :options="verificationItems"
           size="sm"
