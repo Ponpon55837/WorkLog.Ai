@@ -1880,7 +1880,7 @@ test.describe("Work Intelligence browser regression", () => {
     const readme = hotspots.getByTestId("hotspot").filter({ hasText: "README.md" });
     await expect(readme).toContainText(ttPattern("graph.changeCount"));
     await readme.getByRole("button").click();
-    await expect(hotspots.getByTestId("hotspot-detail")).toContainText(tt("graph.otherSegment"));
+    await expect(hotspots.getByTestId("hotspot-detail")).toContainText(tt("graph.verificationPassed"));
     await expect(
       hotspots.getByTestId("hotspot-recent").getByRole("heading", { name: tt("graph.lastFive") }),
     ).toBeVisible();
