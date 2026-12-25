@@ -2,7 +2,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type {
   ClosedCalendarRange,
   Completeness,
-  ReportVerificationStatus,
+  SessionVerificationFilter,
   TimelineKnowledgeEvent,
   TimelineKnowledgeEventKind,
   TimelineLink,
@@ -38,7 +38,7 @@ import {
   type AnchoredLinks,
   type ReadMeter,
 } from "./query/link-candidates.js";
-import { LIVE_FEEDBACK_SQL, STARTED_BEFORE_SQL, effectiveStart } from "./query/validity.js";
+import { LIVE_FEEDBACK_SQL, SESSION_VERIFICATION_SQL, STARTED_BEFORE_SQL, effectiveStart } from "./query/validity.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 export interface TimelineOptions {
@@ -87,8 +87,7 @@ type StreamRow = {
   title: string;
   // Sessions.
   started_at?: string | null;
-  status?: ReportVerificationStatus;
-  gaps?: number;
+  verification?: SessionVerificationFilter;
   // Knowledge events.
   knowledge_id?: string;
   kind?: TimelineKnowledgeEventKind;
@@ -108,8 +107,6 @@ type PageRow = { type: "stream"; row: StreamRow } | { type: "link"; link: Timeli
 /** A Session of the stream whose link rows are read: its key and ID. */
 type Anchor = { id: string; at: string; walk_seq: number };
 
-const STATUS = "COALESCE(json_extract(s.verification_json, '$.status'), 'not_supplied')";
-const GAPS = "COALESCE(json_array_length(s.verification_json, '$.gaps'), 0)";
 const TIMELINE_DEFAULT = 500;
 const TIMELINE_MAX = 2_000;
 
@@ -176,8 +173,7 @@ function sourceSql(source: Source, bounds: string): string {
   switch (source) {
     case "s":
       return `SELECT 's' AS source, ${rank} AS source_rank, s.completed_at AS at, s.id AS key, s.walk_seq, s.project_id, s.title, s.started_at,
-                ${STATUS} AS status,
-                ${GAPS} AS gaps
+                ${SESSION_VERIFICATION_SQL("s")} AS verification
               FROM ${SESSIONS_BY_COMPLETION}
               WHERE s.project_id = ? AND s.voided_at IS NULL
                 AND ${STARTED_BEFORE_SQL("s")} ${bounds} ${orderBySql} LIMIT ?`;
@@ -219,8 +215,9 @@ function toSession(row: StreamRow): TimelineSession {
     title: row.title,
     ...(row.started_at && row.started_at < row.at ? { startedAt: row.started_at } : {}),
     completedAt: row.at,
-    verificationStatus: row.status!,
-    ...(row.status === "passed" && (row.gaps ?? 0) > 0 ? { partiallyVerified: true as const } : {}),
+    ...(row.verification === "partial"
+      ? { verificationStatus: "passed", partiallyVerified: true }
+      : { verificationStatus: row.verification! }),
   };
 }
 
@@ -244,9 +241,9 @@ function positionOf(row: StreamRow): Position {
 /** A Session's completion as a key column of the totals' bounds. */
 const COMPLETED_AT: KeyColumnSql = { sql: "s.completed_at", direction: "asc", kind: "timestamp" };
 
-/** Counts of Sessions by verification status, from one aggregate row of `s`. */
-const COUNTS_SQL = `COUNT(*) AS sessions, COALESCE(SUM(${STATUS} = 'passed'), 0) AS passed,
-  COALESCE(SUM(${STATUS} = 'failed'), 0) AS failed, COALESCE(SUM(${STATUS} = 'passed' AND ${GAPS} > 0), 0) AS partial`;
+/** Counts over rows of one Session's `verification` each: worked out once per Session, in a subquery `LIMIT -1` keeps whole. */
+const COUNTS_SQL = `COUNT(*) AS sessions, COALESCE(SUM(verification IN ('passed', 'partial')), 0) AS passed,
+  COALESCE(SUM(verification = 'failed'), 0) AS failed, COALESCE(SUM(verification = 'partial'), 0) AS partial`;
 
 export class TimelineRepository {
   public constructor(private readonly db: DatabaseSync) {}
@@ -462,9 +459,11 @@ export class TimelineRepository {
     const sessionsOfScope = `CROSS JOIN ${SESSIONS_BY_COMPLETION} ON s.project_id = scope_project.value AND s.voided_at IS NULL`;
     const days = this.db
       .prepare(
-        `SELECT day.value ->> 0 AS date, ${COUNTS_SQL}
-           FROM json_each(?) day CROSS JOIN json_each(?) scope_project ${sessionsOfScope} AND ${dayBucketSql("s.completed_at", "day")}
-           GROUP BY day.key ORDER BY day.key`,
+        `SELECT date, ${COUNTS_SQL}
+           FROM (SELECT day.key AS place, day.value ->> 0 AS date, ${SESSION_VERIFICATION_SQL("s")} AS verification
+             FROM json_each(?) day CROSS JOIN json_each(?) scope_project ${sessionsOfScope} AND ${dayBucketSql("s.completed_at", "day")}
+             LIMIT -1)
+           GROUP BY place ORDER BY place`,
       )
       .all(dayBucketsJson(calendarRangeDays(range)), projects) as unknown as Array<
       TimelineSessionCounts & { date: string }
@@ -472,7 +471,9 @@ export class TimelineRepository {
     const after = keyBoundsSql([COMPLETED_AT], intersectInstants({ from: start }, { from: end }), undefined);
     const completedAfterRange = this.db
       .prepare(
-        `SELECT ${COUNTS_SQL} FROM json_each(?) scope_project ${sessionsOfScope} WHERE ${STARTED_BEFORE_SQL("s")} ${after.sql}`,
+        `SELECT ${COUNTS_SQL}
+           FROM (SELECT ${SESSION_VERIFICATION_SQL("s")} AS verification
+             FROM json_each(?) scope_project ${sessionsOfScope} WHERE ${STARTED_BEFORE_SQL("s")} ${after.sql} LIMIT -1)`,
       )
       .get(projects, end, end, ...after.parameters) as unknown as TimelineSessionCounts;
     const count = (sql: string) => (this.db.prepare(sql).get(projects, start, end) as { total: number }).total;
