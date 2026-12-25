@@ -39,7 +39,7 @@ import { useHandoffImportStore } from "../stores/handoff-import";
 import { useMetadataBackfillStore } from "../stores/metadata-backfill";
 import { useProjectDataTransferStore } from "../stores/project-data-transfer";
 import { useProjectsStore } from "../stores/projects";
-import { formatDate, formatRelative } from "../utils/format";
+import { formatDate, formatRelative, withRewriteNote } from "../utils/format";
 import { statusDescriptions, statusLabels } from "../utils/labels";
 import { projectGitFollowText, projectGitSourceText } from "../utils/session-git";
 import { trackingStatus } from "../utils/status";
@@ -79,7 +79,7 @@ const repositoryTarget = ref<ProjectRecord | null>(null);
 const gitSourceTargetId = ref<string | null>(null);
 const projectList = ref<{ scrollToIndex(index: number): Promise<void> } | null>(null);
 const deletingProjectId = ref<string | null>(null);
-const projectDeletionNotice = ref<{ projectName: string; backupFileName: string } | null>(null);
+const projectDeletionNotice = ref<{ projectName: string; backupFileName: string; fileRewritten: boolean } | null>(null);
 const policyDismissed = ref(readDismissed());
 /** Bumped after every status change so a cancelled confirm re-renders the select to the saved value. */
 const statusRevision = ref(0);
@@ -202,10 +202,13 @@ onBeforeUnmount(() => {
     @dismiss="clearProjectDeletionNotice"
   >
     {{
-      t("projects.thePreDeletionBackupOf", {
-        projectName: projectDeletionNotice.projectName,
-        backupFileName: projectDeletionNotice.backupFileName,
-      })
+      withRewriteNote(
+        t("projects.thePreDeletionBackupOf", {
+          projectName: projectDeletionNotice.projectName,
+          backupFileName: projectDeletionNotice.backupFileName,
+        }),
+        projectDeletionNotice.fileRewritten,
+      )
     }}
     <template #actions>
       <RouterLink :to="{ name: 'projects', params: { tab: 'backup' } }">{{

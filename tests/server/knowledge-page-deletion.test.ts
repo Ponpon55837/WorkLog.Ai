@@ -101,6 +101,7 @@ describe("DELETE /api/knowledge-pages/:pageId", () => {
       projectId,
       slug: "release-process",
       deletedCounts: { knowledgePageVersions: 0, attentionPreferences: 0 },
+      fileRewritten: true,
     });
     const listed = store.listKnowledgePages({ projectRoot: root });
     expect(listed.outcome === "knowledge_pages" && listed.items.map((page) => page.slug)).toEqual(["architecture"]);
