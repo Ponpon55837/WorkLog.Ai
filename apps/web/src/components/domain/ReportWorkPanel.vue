@@ -119,7 +119,7 @@ const completedGroups = computed(() => {
   ];
   const rank = (label: string) => (order.indexOf(label) + order.length + 1) % (order.length + 1);
   const groups = new Map<string, WorkSessionRecord[]>();
-  const labelled = report.completedWork
+  const labelled = report.sessions
     .map((session) => ({ session, label: sessionVerificationVisual(session).label }))
     .sort((left, right) => rank(left.label) - rank(right.label));
   for (const { session, label } of labelled) {
@@ -130,7 +130,7 @@ const completedGroups = computed(() => {
 });
 
 function openCompletedSession(session: WorkSessionRecord): void {
-  emit("open", session, report.completedWork);
+  emit("open", session, report.sessions);
 }
 </script>
 
@@ -142,7 +142,7 @@ function openCompletedSession(session: WorkSessionRecord): void {
     role="tabpanel"
     aria-labelledby="report-tab-work"
   >
-    <p v-if="report.completedWork.length === 0" class="report-chapter__muted">
+    <p v-if="report.sessions.length === 0" class="report-chapter__muted">
       {{ t("reports.noWorkCompletedInThis") }}
     </p>
     <ReportSection v-for="group in completedGroups" :key="group.title" :title="group.title">
