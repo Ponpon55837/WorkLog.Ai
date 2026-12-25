@@ -404,6 +404,13 @@ describe("every public write ranks the rows it changes above what they replace",
     step(fixture, "void evidence", ["evidence"], () =>
       store.setEvidenceVoid({ evidenceId: evidence.id, voided: true, reason: "Fictional." }),
     );
+    step(
+      fixture,
+      "restore evidence",
+      ["evidence"],
+      () => store.setEvidenceVoid({ evidenceId: evidence.id, voided: false }),
+      { sameInstant: true },
+    );
     const diagram = expectOutcome(
       store.attachDiagram({
         sessionId,
@@ -415,8 +422,15 @@ describe("every public write ranks the rows it changes above what they replace",
       }),
       "diagram_attached",
     ).diagram;
-    step(fixture, "void diagram", [], () =>
+    step(fixture, "void diagram", ["session_diagrams"], () =>
       store.setDiagramVoid({ diagramId: diagram.id, voided: true, reason: "Fictional." }),
+    );
+    step(
+      fixture,
+      "restore diagram",
+      ["session_diagrams"],
+      () => store.setDiagramVoid({ diagramId: diagram.id, voided: false }),
+      { sameInstant: true },
     );
     /** One save as an Agent sends it; calling the result again resends it. */
     const save = (content: string, idempotencyKey: string) => {
