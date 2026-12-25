@@ -4,9 +4,11 @@ import {
   errorMessage,
   formatBytes,
   formatDateRangeText,
+  formatCalendar,
   formatDate,
   formatDayGroup,
   formatShortDay,
+  formatDayTime,
   formatDuration,
   formatFullDate,
   formatMilliseconds,
@@ -194,5 +196,25 @@ describe("formatFullDate", () => {
     expect(formatFullDate(value)).toBe("November 5, 2026");
     locale.value = "zh-TW";
     await localeReady();
+  });
+});
+
+describe("formatDayTime", () => {
+  const now = new Date(2026, 11, 25, 12, 0);
+
+  it("names today and yesterday, then the date, with the year only when it differs", () => {
+    expect(formatDayTime(new Date(2026, 11, 25, 9, 5).toISOString(), now)).toBe("今天 09:05");
+    expect(formatDayTime(new Date(2026, 11, 24, 17, 20).toISOString(), now)).toBe("昨天 17:20");
+    expect(formatDayTime(new Date(2026, 11, 19, 8, 0).toISOString(), now)).toBe("12 月 19 日 08:00");
+    expect(formatDayTime(new Date(2025, 0, 3, 8, 0).toISOString(), now)).toBe("2025 年 1 月 3 日 08:00");
+  });
+});
+
+describe("formatCalendar", () => {
+  it("sets the numbers of a Chinese date off from its words", () => {
+    const value = new Date(2026, 11, 25, 15, 5);
+    expect(formatCalendar(value, { year: "numeric", month: "long" })).toBe("2026 年 12 月");
+    expect(formatCalendar(value, { month: "long", day: "numeric", weekday: "short" })).toBe("12 月 25 日 週五");
+    expect(formatDate(value.toISOString())).toBe("2026 年 12 月 25 日 下午3:05");
   });
 });
