@@ -56,6 +56,7 @@ export function agentsResultMessage(result: AgentsResult | null, locale: ShellLo
   if (result.kind === "changed-since-preview") return text.agentsChangedSincePreview;
   if (result.kind === "undone") return text.agentsUndone;
   if (result.kind === "nothing-to-undo") return text.agentsNothingToUndo;
+  if (result.code === "location-moved") return text.agentsUndoMoved;
   if (result.manualRepairDisplay) return formatMessage(text.agentsManualRepair, { path: result.manualRepairDisplay });
   return formatMessage(text.agentsFailed, { code: result.code });
 }
