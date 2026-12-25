@@ -64,6 +64,8 @@ import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
 import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeText } from "./knowledge-mentions.js";
 import { LaterChangeIndex, stalenessUnitLimits, type PatternCoverage } from "./later-change-index.js";
 import type { PathContext } from "./search-text.js";
+import type { ReminderFacts } from "./attention-facts.js";
+import { compareSqlText } from "./sql-text-order.js";
 import {
   runAfterImmediateTransaction,
   runImmediateTransaction as runImmediateSqlTransaction,
@@ -116,7 +118,10 @@ type StalenessSubject = Pick<
 >;
 
 export type InDoubtKnowledge = StalenessSubject &
-  Pick<KnowledgeRecord, "projectName" | "title" | "updatedAt" | "review" | "possiblyStale">;
+  Pick<KnowledgeRecord, "projectName" | "title" | "updatedAt" | "review" | "possiblyStale"> & {
+    /** Every Session `possiblyStale.sessionCount` counts. */
+    laterSessionIds?: readonly string[];
+  };
 
 export interface InDoubtResult {
   items: InDoubtKnowledge[];
@@ -125,7 +130,7 @@ export interface InDoubtResult {
   unchecked: number;
 }
 
-type InDoubtRow = Pick<
+export type InDoubtRow = Pick<
   KnowledgeRow,
   | "id"
   | "project_id"
@@ -145,6 +150,7 @@ interface ItemPatterns {
 }
 
 interface StalenessSignals {
+  laterSessionIds?: readonly string[];
   possiblyStale?: KnowledgeStaleness;
   broadChangesSince?: number;
 }
@@ -484,20 +490,20 @@ function knowledgeStaleness(
   if (!changes) return "unchecked";
   const { coverage, touched } = changes;
   let broadSessions = 0;
-  let focusedTouched = 0;
+  const focused: string[] = [];
   let firstIndex = Number.POSITIVE_INFINITY;
   for (const sessionIndex of touched) {
     if (later.isBroad(sessionIndex)) {
       broadSessions += 1;
     } else {
-      focusedTouched += 1;
+      focused.push(later.sessions[sessionIndex]!.id);
       if (sessionIndex < firstIndex) {
         firstIndex = sessionIndex;
       }
     }
   }
   const broadChangesSince = broadSessions > 0 ? { broadChangesSince: broadSessions } : {};
-  if (focusedTouched === 0) {
+  if (focused.length === 0) {
     return broadSessions > 0 ? broadChangesSince : undefined;
   }
   const session = later.sessions[firstIndex]!;
@@ -507,12 +513,13 @@ function knowledgeStaleness(
   if (windowTouched === undefined) return "unchecked";
   const appliesToBreadth = appliesToBreadthOf(windowTouched, window.sessions);
   return {
+    laterSessionIds: focused,
     possiblyStale: {
       sessionId: session.id,
       sessionTitle: session.title,
       completedAt: session.completedAt,
       paths: paths.slice(0, 5),
-      sessionCount: focusedTouched,
+      sessionCount: focused.length,
       reason: isBroadAppliesTo(windowTouched, window.sessions) ? "broad_applies_to" : "applies_to_changed",
       ...(appliesToBreadth ? { appliesToBreadth } : {}),
     },
@@ -552,9 +559,9 @@ function inDoubtWith(
   candidate: InDoubtKnowledge,
   staleness: StalenessSignals | "unchecked" | undefined,
 ): InDoubtKnowledge | undefined {
-  const possiblyStale = staleness && staleness !== "unchecked" ? staleness.possiblyStale : undefined;
+  const { possiblyStale, laterSessionIds } = staleness && staleness !== "unchecked" ? staleness : {};
   if (!candidate.review && !possiblyStale) return undefined;
-  return possiblyStale ? { ...candidate, possiblyStale } : candidate;
+  return possiblyStale ? { ...candidate, possiblyStale, laterSessionIds: laterSessionIds ?? [] } : candidate;
 }
 
 const STALENESS_CACHE_KEYS = 512;
@@ -938,9 +945,10 @@ export class KnowledgeService {
     return items.map((item) => {
       const result = staleness.get(item.id);
       const counts = evidence.get(item.id);
+      const { laterSessionIds: _internal, ...signals } = result && result !== "unchecked" ? result : {};
       return {
         ...item,
-        ...(result === "unchecked" ? { stalenessUnchecked: true as const } : (result ?? {})),
+        ...(result === "unchecked" ? { stalenessUnchecked: true as const } : signals),
         ...(counts ? { evidence: counts } : {}),
       };
     });
@@ -963,11 +971,81 @@ export class KnowledgeService {
          WHERE k.id = ? AND k.project_id = ? AND k.status = 'active' AND ${TRACKED_PROJECT_SQL("k")}`,
       )
       .get(id, projectId) as InDoubtRow | undefined;
-    if (!row) return undefined;
-    const candidate = toInDoubtCandidate(row);
-    const staleness =
-      candidate.appliesTo.length > 0 ? this.stalenessOf(new Map([[projectId, [candidate]]])).get(id) : undefined;
-    return inDoubtWith(candidate, staleness);
+    return row && this.inDoubtAmong([toInDoubtCandidate(row)])[0];
+  }
+
+  /** The named active Knowledge of one project that is in doubt, whatever the project's status. */
+  public inDoubtByKey(projectId: string, ids: readonly string[]): InDoubtKnowledge[] {
+    const rows = this.db
+      .prepare(
+        `SELECT ${IN_DOUBT_COLUMNS} FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+         WHERE k.project_id = ? AND k.status = 'active'`,
+      )
+      .all(idListJson(ids), projectId) as InDoubtRow[];
+    return this.inDoubtAmong(rows.map(toInDoubtCandidate));
+  }
+
+  /** Those of `candidates` that need a person, compared with the later Sessions of their projects. */
+  public inDoubtAmong(candidates: readonly InDoubtKnowledge[]): InDoubtKnowledge[] {
+    const staleness = this.stalenessOf(groupByProject(candidates.filter(({ appliesTo }) => appliesTo.length > 0)));
+    return candidates.flatMap((candidate) => inDoubtWith(candidate, staleness.get(candidate.id)) ?? []);
+  }
+
+  /**
+   * What each reminder is compared by: the record's text and scope, the Sessions whose contradiction stands and the
+   * later ones that changed its files. A review and staleness are one set, so an answered part is never news.
+   */
+  public reminderFacts(items: readonly InDoubtKnowledge[]): Map<string, ReminderFacts> {
+    if (items.length === 0) return new Map();
+    const ids = idListJson(items.map((item) => item.id));
+    const bodies = new Map(
+      (
+        this.db
+          .prepare(`SELECT k.id, k.body FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`)
+          .all(ids) as Array<{ id: string; body: string }>
+      ).map(({ id, body }) => [id, body]),
+    );
+    const reviewed = items.filter((item) => item.review);
+    const conflicts = new Map<string, string[]>();
+    if (reviewed.length > 0)
+      // The mark outlives a void of the Session that set it, so the Sessions still standing are read and not the mark.
+      for (const { id, session_id } of this.db
+        .prepare(
+          `SELECT DISTINCT about.id, s.id AS session_id
+           FROM (
+             SELECT f.knowledge_id AS id, f.session_id
+             FROM ${byIdList("idx_knowledge_feedback_knowledge_occurred_walk", "f")} ON f.knowledge_id = ids.value
+             WHERE f.kind = 'contradicted' AND ${LIVE_FEEDBACK_SQL("f")}
+               AND f.occurred_at > COALESCE((SELECT k.last_confirmed_at FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")}
+                 WHERE k.id = f.knowledge_id), '')
+             UNION ALL
+             SELECT marked.value ->> 0, marked.value ->> 1 FROM json_each(?) AS marked
+           ) AS about
+           CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = about.session_id
+           WHERE s.voided_at IS NULL`,
+        )
+        .all(
+          idListJson(reviewed.map((item) => item.id)),
+          JSON.stringify(reviewed.map(({ id, review }) => [id, review?.sessionId])),
+        ) as Array<{ id: string; session_id: string }>) {
+        const sessions = conflicts.get(id);
+        if (sessions) sessions.push(session_id);
+        else conflicts.set(id, [session_id]);
+      }
+    return new Map(
+      items.map((item) => [
+        item.id,
+        {
+          own: [item.title, bodies.get(item.id) ?? "", [...new Set(item.appliesTo)].sort(compareSqlText)],
+          related: [
+            // A mark that names no Session is a record of its own.
+            ...(item.review && !item.review.sessionId ? ["review"] : []),
+            ...(conflicts.get(item.id) ?? []).map((id) => `conflict:${id}`),
+            ...(item.laterSessionIds ?? []).map((id) => `changed:${id}`),
+          ],
+        },
+      ]),
+    );
   }
 
   public laterSessionsOf(items: readonly KnowledgeRecord[], limit: number): Map<string, AgentReviewLaterSession[]> {

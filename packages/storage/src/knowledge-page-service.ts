@@ -74,6 +74,7 @@ import {
   readPageBasis,
   readReadableSessions,
   idsOf,
+  progressSession,
   readChangedCitations,
   returnedAmong,
   serializeBasis,
@@ -81,9 +82,12 @@ import {
   type PageBasis,
   type PageEvidence,
   type ProgressSession,
+  type ProgressSessionRow,
   type ReviewBasis,
   type SessionFileColumns,
 } from "./knowledge-page-progress.js";
+import { byPosition, placeUnder, SessionsAfter, type PageWaiting } from "./knowledge-page-waiting.js";
+import type { ReminderFacts } from "./attention-facts.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { runImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
 import { compareSqlText } from "./sql-text-order.js";
@@ -1124,6 +1128,33 @@ export function renderKnowledgePage(sections: readonly KnowledgePageSection[], i
     .join("\n\n");
 }
 
+/** The pages that ask for a person, with what each one's reminder is compared by. */
+export interface PageReminders {
+  /** The pages read, listed or not. */
+  examined: number;
+  items: KnowledgePageRecord[];
+  facts: ReadonlyMap<string, ReminderFacts>;
+  /** Waiting Sessions nobody can tell are about the page. */
+  undetermined: ReadonlyMap<string, number>;
+}
+
+/** Which condition listed the page follows from the parts, so a part that goes away is never a change of its own. */
+function pageReminderFacts(page: KnowledgePageRecord, waiting: Iterable<string>): ReminderFacts {
+  return {
+    own: [page.title, page.question, page.sections.map(({ heading, content }) => [heading, content])],
+    related: [
+      ...(page.updateRequestedAt ? ["requested"] : []),
+      ...page.sections.flatMap(({ sourceSessionIds }) => sourceSessionIds.map((id) => `source:${id}`)),
+      ...(page.reviewSections ?? []).flatMap(({ heading, sources }) =>
+        sources.flatMap(({ sourceSessionId, reasons }) =>
+          reasons.map((reason) => `review:${JSON.stringify([heading, sourceSessionId, reason])}`),
+        ),
+      ),
+      ...[...waiting].map((id) => `waiting:${id}`),
+    ],
+  };
+}
+
 export class KnowledgePageService {
   private sharedRecords: Map<string, KnowledgePageRecord[]> | undefined;
 
@@ -1154,12 +1185,102 @@ export class KnowledgePageService {
     // Each tracked project's pages through their (project, slug) index; cost the pages of the tracked projects, sorted.
     const from = `FROM ${perTrackedProject("idx_knowledge_pages_project_slug", "k", projectId !== undefined)}`;
     const args = projectId ? [projectId] : [];
-    const total = (this.db.prepare(`SELECT COUNT(*) AS count ${from}`).get(...args) as { count: number }).count;
+    const { total } = this.db.prepare(`SELECT COUNT(*) AS total ${from}`).get(...args) as { total: number };
     const rows = this.db
       .prepare(`SELECT k.* ${from} ORDER BY k.updated_at DESC, k.id DESC LIMIT 200`)
       .all(...args) as PageRow[];
     const late = new Map<string, string[]>();
-    return { items: this.toRecords(rows, undefined, late), total, late };
+    return { items: this.toRecords(rows, undefined, { late }), total, late };
+  }
+
+  /** The reminders of the named pages of one project, whatever the project's status. */
+  public remindersAmong(projectId: string, pageIds: readonly string[]): PageReminders {
+    return this.reminders(this.pageRows(projectId, pageIds));
+  }
+
+  private pageRows(projectId: string, pageIds: readonly string[]): PageRow[] {
+    return this.db
+      .prepare(
+        `SELECT k.* FROM ${byIdList("sqlite_autoindex_knowledge_pages_1", "k")} ON k.id = ids.value
+         WHERE k.project_id = ?`,
+      )
+      .all(idListJson(pageIds), projectId) as PageRow[];
+  }
+
+  private reminders(rows: readonly PageRow[]): PageReminders {
+    const basis = new Map<string, PageBasis>();
+    const records = this.toRecords(rows, undefined, { basis });
+    const items = records.filter((page) => page.needsReview || page.updateRequestedAt || page.newSessionCount >= 3);
+    const listed = new Set(items.map((page) => page.id));
+    const waiting = this.waitingOf(
+      rows.filter((row) => listed.has(row.id)),
+      basis,
+    );
+    return {
+      examined: rows.length,
+      items,
+      undetermined: new Map([...waiting].map(([id, { undetermined }]) => [id, undetermined])),
+      facts: new Map(items.map((page) => [page.id, pageReminderFacts(page, waiting.get(page.id)?.related ?? [])])),
+    };
+  }
+
+  /**
+   * The Sessions each written page waits for: those after its position, the arrivals before it and those that came back.
+   * No list is cut, so a voided Session never lets one behind a limit in. Cost: the Sessions of each project after its
+   * earliest position once, the arrivals of each page, and the Sessions that share a page's files.
+   */
+  private waitingOf(rows: readonly PageRow[], bases: ReadonlyMap<string, PageBasis>): Map<string, PageWaiting> {
+    const waiting = new Map<string, PageWaiting>();
+    const revision = currentDataRevision(this.db);
+    const readable = new Map<string, ProgressSession[]>();
+    const columns = `s.id, s.completed_at, s.receipt_revision, s.changed_files_json, s.changed_files_confirmed,
+      s.voided_at, 1 AS visible`;
+    const written = rows.flatMap((row) => {
+      const position = sessionCoverage(row);
+      const basis = bases.get(row.id);
+      return position && basis ? [{ row, position, basis }] : [];
+    });
+    for (const projectId of new Set(written.map(({ row }) => row.project_id))) {
+      const pages = written.filter(({ row }) => row.project_id === projectId);
+      const earliest = pages
+        .map(({ position }) => position.completedAt)
+        .reduce((least, at) => (compareSqlText(at, least) < 0 ? at : least));
+      const after = new SessionsAfter(
+        (
+          this.db
+            .prepare(
+              `SELECT ${columns} FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
+               WHERE s.project_id = ? AND s.voided_at IS NULL AND ${NOT_IN_PROGRESS} AND s.completed_at >= ?`,
+            )
+            .all(projectId, earliest) as unknown as ProgressSessionRow[]
+        )
+          .map(progressSession)
+          .sort(byPosition),
+      );
+      for (const { row, position, basis } of pages) {
+        const found = after.waiting(position, basis);
+        const place = placeUnder(basis);
+        const returned = new Set(idsOf(this.returnedSessions(row, basis.basis, readable)));
+        const earlier = returned.size > 0 ? readable.get(projectId)!.filter(({ id }) => returned.has(id)) : [];
+        if (revision > row.reviewed_through_revision) {
+          const { range, rangeValues, related, relatedValues } = this.arrivalsOf(row, position, revision, basis);
+          const arrivals = this.db
+            .prepare(
+              `SELECT ${columns} FROM ${throughIndex("idx_sessions_project_receipt", "s")}
+               WHERE ${range}${related ? ` AND ${related}` : ""}`,
+            )
+            .all(...rangeValues, ...relatedValues) as unknown as ProgressSessionRow[];
+          earlier.push(...arrivals.map(progressSession));
+        }
+        for (const session of earlier) {
+          const at = place(session);
+          if (at === "related") found.related.add(session.id);
+          else if (at === "undetermined") found.undetermined += 1;
+        }
+        waiting.set(row.id, found);
+      }
+    }
+    return waiting;
   }
 
   public listPages(query: KnowledgePageListQuery = {}): KnowledgePageListResult {
@@ -1767,7 +1888,7 @@ export class KnowledgePageService {
   private toRecords(
     rows: readonly PageRow[],
     read?: ContextRead,
-    lateByPage?: Map<string, string[]>,
+    out: { late?: Map<string, string[]>; basis?: Map<string, PageBasis> } = {},
   ): KnowledgePageRecord[] {
     const readRevision = read?.revision ?? currentDataRevision(this.db);
     const coverageByPage = new Map(rows.map((row) => [row.id, sessionCoverage(row)]));
@@ -1872,13 +1993,15 @@ export class KnowledgePageService {
             },
             (id) => linked?.get(id) ?? [],
           );
+        const basis = read ? read.now : basisNow();
+        out.basis?.set(row.id, basis);
         const late = read
           ? this.lateOfRead(row, read)
-          : this.lateSessions(row, position, readRevision, basisNow(), sessionsByProject);
+          : this.lateSessions(row, position, readRevision, basis, sessionsByProject);
         const listable = [...late.returned, ...late.rows];
         lateSessionCount = listable.length;
         if (listable.length > 0)
-          lateByPage?.set(
+          out.late?.set(
             row.id,
             listable.map((session) => session.id),
           );
