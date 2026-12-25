@@ -102,3 +102,4 @@ export type {
   AgentSetupUnitId,
   CodexHooksFeature,
 } from "./types.js";
+export { claudeLocation, targetPath } from "./paths.js";

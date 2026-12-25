@@ -47,6 +47,8 @@ import {
   type HookEventInspection,
   type HookInstallation,
   unknownHookInstallation,
+  claudeLocation,
+  targetPath,
 } from "@work-intelligence/agent-setup";
 import { processLanguage, type DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { DOCTOR_TEXT } from "./doctor-text.js";
@@ -336,9 +338,9 @@ export function inspectGlobalHooks(
   ).inspection;
 }
 
-function inspectClaudeMcpState(homeDirectory: string): McpRegistrationInspection {
+function inspectClaudeMcpState(path: string): McpRegistrationInspection {
   const none = (state: AgentMcpRegistrationState): McpRegistrationInspection => ({ state, source: null });
-  const file = inspectJsonConfigFile(join(homeDirectory, ".claude.json"));
+  const file = inspectJsonConfigFile(path);
   if (file.state === "unreadable") return none("unknown");
   if (file.state === "missing") return none("missing");
   const server = record(record(file.config?.mcpServers)?.["work-intelligence"]);
@@ -405,8 +407,9 @@ function inspectAgentConnectionDetails(options: AgentConnectionInspectionOptions
   const homeDirectory = options.homeDirectory ?? environment.HOME ?? environment.USERPROFILE ?? "";
   const repositoryRoot = options.repositoryRoot ?? ROOT_DIRECTORY;
   const codexHomeDirectory = resolve(environment.CODEX_HOME?.trim() || join(homeDirectory, ".codex"));
-  const claudeConfigDirectory = resolve(environment.CLAUDE_CONFIG_DIR?.trim() || join(homeDirectory, ".claude"));
-  const claudeMcp = inspectClaudeMcpState(homeDirectory);
+  const claude = claudeLocation(environment);
+  const claudeConfigDirectory = resolve(claude.claudeConfigDirectory ?? join(homeDirectory, ".claude"));
+  const claudeMcp = inspectClaudeMcpState(targetPath("claudeMcp", { homeDirectory, ...claude }));
   const codexConfig = inspectCodexTomlConfig(codexHomeDirectory);
   const codexHooksFeature = codexHooksFeatureFromConfig(codexConfig);
   const codexPlugin = codexPluginEnabled(codexConfig.config);

@@ -73,6 +73,11 @@ function agentCard(
     body.append(hint(formatMessage(text.agentsCardKept, { units: card.keptUnits.join(text.agentsUnitSeparator) })));
   }
   if (!card.detected) body.append(hint(text.agentsNotDetected));
+  if (card.claudeFolder) {
+    const { display, fromEnvironment } = card.claudeFolder;
+    const message = fromEnvironment ? text.agentsClaudeFolderFromEnvironment : text.agentsClaudeFolder;
+    body.append(hint(formatMessage(message, { path: display })));
+  }
   if (card.checkoutMissing) body.append(hint(text.agentsCheckoutMissing));
   if (card.adoptable) body.append(hint(text.agentsAdoptHint));
   if (card.adoptable && card.hookState === "installed" && card.hookSource === "checkout") {
