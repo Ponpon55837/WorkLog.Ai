@@ -49,6 +49,7 @@ type PointerRow = {
   project_id: string | null;
   project_name: string | null;
   title: string;
+  session_id?: string;
   reason: AttentionReason;
   count: number;
   updated_at: string;
@@ -98,6 +99,8 @@ function pointer(
     sourceId: row.source_id,
     ...project,
     title: row.title.slice(0, 500),
+    // Not in the revision: what a user hid before this was sent stays hidden.
+    ...(row.session_id ? { sessionId: row.session_id } : {}),
     reason: row.reason,
     ...(row.count > 0 ? { count: row.count } : {}),
     updatedAt: row.updated_at,
@@ -400,7 +403,7 @@ export class AttentionService {
               FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = j.value) IS NOT 1)
       ) SELECT *, COUNT(*) OVER () AS total FROM eligible ORDER BY updated_at DESC, source_id DESC LIMIT ?`;
     } else if (kind === "decision") {
-      sql = `SELECT d.id AS source_id, d.project_id, ${PROJECT_NAME_SQL("d")} AS project_name, substr(d.text,1,500) AS title, 'pending' AS reason, 1 AS count, ${SESSION_COLUMN_SQL("d", "completed_at")} AS updated_at, COUNT(*) OVER () AS total
+      sql = `SELECT d.id AS source_id, d.project_id, ${PROJECT_NAME_SQL("d")} AS project_name, substr(d.text,1,500) AS title, d.session_id, 'pending' AS reason, 1 AS count, ${SESSION_COLUMN_SQL("d", "completed_at")} AS updated_at, COUNT(*) OVER () AS total
         ${trackedPendingDecisionsSql(projectId !== undefined)}
         ORDER BY updated_at DESC, source_id DESC LIMIT ?`;
     } else {

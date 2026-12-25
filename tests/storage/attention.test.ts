@@ -350,6 +350,17 @@ describe("attention aggregate", () => {
 });
 
 describe("attention display preferences", () => {
+  it("names a decision's Session outside its target, which the revision a hidden reminder is kept by covers", () => {
+    const { store, project, finalize } = setup();
+    const source = finalize("source", { decisions: 1 });
+    finalize("later", { openItems: ["Fictional open item"] });
+
+    const item = firstItem(store, project.id, "decision");
+
+    expect(item.sessionId).toBe(source.id);
+    expect(item.target).toEqual({ kind: "decision", sourceId: item.sourceId, projectId: project.id });
+    expect(firstItem(store, project.id, "outstanding")).not.toHaveProperty("sessionId");
+  });
   it("hides, lists and restores without resolving source state, and rejects another window's stale write", () => {
     const { store, project, finalize } = setup();
     finalize("source", { decisions: 1 });
