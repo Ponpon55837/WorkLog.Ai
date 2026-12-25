@@ -353,6 +353,10 @@ function sessionPanelOf(page: Page, label: string): Locator {
   return page.locator(`.ui-side-panel[aria-label="${label}"]`);
 }
 
+async function startSelecting(page: Page): Promise<void> {
+  await page.getByRole("button", { name: tt("outstanding.selectItems") }).click();
+}
+
 test.describe("Work Intelligence browser regression", () => {
   // This suite shares fixtures created in beforeAll; retrying it recreates and layers those fixtures.
   test.describe.configure({ mode: "serial", retries: 0 });
@@ -583,20 +587,21 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(primaryItem()).toBeVisible();
     await expect(page.getByTestId("outstanding-item").filter({ hasText: otherText })).toHaveCount(0);
 
-    await primaryItem()
-      .getByRole("button", {
-        name: tt("outstanding.openSourceSession", { sourceSessionTitle: "Browser regression fixture session" }),
-      })
-      .click();
+    // The row opens the item beside the list; its source Session and its actions are there.
+    const reader = page.getByTestId("outstanding-reader");
+    const inReader = async (name: string): Promise<void> => {
+      await primaryItem().getByRole("button").first().click();
+      await reader.getByRole("button", { name, exact: true }).click();
+    };
+    await inReader(tt("outstanding.readWholeSession", { title: "Browser regression fixture session" }));
     const sessionPanel = sessionPanelOf(page, tt("session.sessionDetails"));
     await expect(sessionPanel).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`session=${sessionId}`));
-    await sessionPanel.getByRole("button", { name: tt("common.close"), exact: true }).click();
+    // Beside its list the record has no close button.
+    await sessionPanel.press("Escape");
     await expect(sessionPanel).toBeHidden();
 
-    await primaryItem()
-      .getByRole("button", { name: tt("outstanding.markNotNeededAction") })
-      .click();
+    await inReader(tt("outstanding.notNeededShort"));
     await expect(page.getByText(tt("outstanding.markedAsNoLongerNeeded"), { exact: true })).toBeVisible();
     await expect(primaryItem()).toHaveCount(0);
     // The button that was clicked is gone with its row, so focus must not fall back to the page.
@@ -605,35 +610,27 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(page.getByText(tt("outstanding.undone", { count: 1 }), { exact: true })).toBeVisible();
     await expect(primaryItem()).toBeVisible();
 
-    await primaryItem()
-      .getByRole("button", { name: tt("outstanding.markDoneAction") })
-      .click();
+    await inReader(tt("outstanding.markDoneAction"));
     await expect(page.getByText(tt("outstanding.markedAsDone"), { exact: true })).toBeVisible();
     await expect(primaryItem()).toHaveCount(0);
     await selectStatus(tt("common.completedStatus"));
     await expect(primaryItem()).toBeVisible();
-    await expect(primaryItem().getByText(tt("common.completedStatus"), { exact: true })).toBeVisible();
-    await primaryItem()
-      .getByRole("button", { name: tt("outstanding.reopen") })
-      .click();
+    await expect(primaryItem().getByRole("img", { name: tt("common.completedStatus") })).toBeVisible();
+    await inReader(tt("outstanding.reopen"));
     await expect(page.getByText(tt("outstanding.openItemReopened"), { exact: true }).last()).toBeVisible();
     await expect(primaryItem()).toHaveCount(0);
 
-    await selectStatus(tt("common.pending"));
+    await selectStatus(tt("outstanding.notDone"));
     await expect(primaryItem()).toBeVisible();
-    await primaryItem()
-      .getByRole("button", { name: tt("outstanding.markNotNeededAction") })
-      .click();
+    await inReader(tt("outstanding.notNeededShort"));
     await expect(page.getByText(tt("outstanding.markedAsNoLongerNeeded"), { exact: true })).toBeVisible();
     await expect(primaryItem()).toHaveCount(0);
     await selectStatus(tt("common.noLongerNeeded"));
     await expect(primaryItem()).toBeVisible();
-    await primaryItem()
-      .getByRole("button", { name: tt("outstanding.reopen") })
-      .click();
+    await inReader(tt("outstanding.reopen"));
     await expect(page.getByText(tt("outstanding.openItemReopened"), { exact: true }).last()).toBeVisible();
     await expect(primaryItem()).toHaveCount(0);
-    await selectStatus(tt("common.pending"));
+    await selectStatus(tt("outstanding.notDone"));
     await expect(primaryItem()).toBeVisible();
   });
 
@@ -642,6 +639,7 @@ test.describe("Work Intelligence browser regression", () => {
     request,
   }) => {
     await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending&itemPage=1&itemSize=100`);
+    await startSelecting(page);
     await expect(page.getByText(ttPattern("ui.showingOf", { total: 120 }))).toBeVisible();
 
     const toolbar = page.getByTestId("outstanding-batch-toolbar");
@@ -661,7 +659,8 @@ test.describe("Work Intelligence browser regression", () => {
 
     await filterSelect(page, tt("common.status")).selectOption({ label: tt("common.completedStatus") });
     await expect(selectCurrentPage).toBeHidden();
-    await filterSelect(page, tt("common.status")).selectOption({ label: tt("common.pending") });
+    await filterSelect(page, tt("common.status")).selectOption({ label: tt("outstanding.notDone") });
+    await startSelecting(page);
 
     await page.getByLabel(tt("outstanding.openItemsPerPage")).selectOption("10");
     const nextPage = page.getByRole("button", { name: tt("ui.nextPage"), exact: true });
@@ -683,6 +682,7 @@ test.describe("Work Intelligence browser regression", () => {
     // A fresh read after undo avoids selecting from a cached pre-undo page during SSE reconciliation.
     await page.reload();
     await expect(page.getByText(ttPattern("ui.showingOf", { total: 120 }))).toBeVisible();
+    await startSelecting(page);
 
     await selectCurrentPage.check();
     // Same-page background refreshes must not erase selections while a user prepares a batch.
@@ -694,13 +694,7 @@ test.describe("Work Intelligence browser regression", () => {
       await route.fulfill({ response, json: body });
     });
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    await expect(
-      page
-        .getByRole("button", {
-          name: tt("outstanding.openSourceSession", { sourceSessionTitle: "Refreshed batch source" }),
-        })
-        .first(),
-    ).toBeVisible();
+    await expect(page.getByTestId("outstanding-item").first()).toContainText("Refreshed batch source");
     await expect(selectCurrentPage).toBeChecked();
     // Drain in-flight fixture fetches before removing their handlers.
     await page.unrouteAll({ behavior: "wait" });
@@ -720,6 +714,7 @@ test.describe("Work Intelligence browser regression", () => {
     request,
   }) => {
     await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending&itemPage=1&itemSize=10`);
+    await startSelecting(page);
     await expect(page.getByText(ttPattern("ui.showingOf", { total: 120 }))).toBeVisible();
 
     const toolbar = page.getByTestId("outstanding-batch-toolbar");
@@ -754,6 +749,7 @@ test.describe("Work Intelligence browser regression", () => {
     request,
   }) => {
     await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending&itemPage=1&itemSize=10`);
+    await startSelecting(page);
     const checkboxes = page.getByRole("checkbox", { name: ttPattern("outstanding.selectOpenItem") });
     for (const index of [0, 1, 2]) await checkboxes.nth(index).check();
     const toolbar = page.getByTestId("outstanding-batch-toolbar");
@@ -789,6 +785,7 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("clears outstanding batch selection when the page or project filter changes", async ({ page }) => {
     await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending&itemPage=1&itemSize=10`);
+    await startSelecting(page);
     const selectCurrentPage = page.getByRole("checkbox", { name: tt("outstanding.selectAllOpenItemsOn") });
     const itemCheckboxes = page.getByRole("checkbox", { name: ttPattern("outstanding.selectOpenItem") });
     const toolbar = page.getByTestId("outstanding-batch-toolbar");
@@ -840,6 +837,7 @@ test.describe("Work Intelligence browser regression", () => {
     });
 
     await page.goto(`/sessions/outstanding?itemProject=${projectId}&itemStatus=pending`);
+    await startSelecting(page);
     const dateFilter = page.getByRole("button", { name: tt("outstanding.sourceSessionDate"), exact: true });
     await expect(dateFilter).toBeVisible();
     const firstItemCheckbox = page.getByRole("checkbox", { name: ttPattern("outstanding.selectOpenItem") }).first();
@@ -872,6 +870,7 @@ test.describe("Work Intelligence browser regression", () => {
     for (const width of [1440, 960, 375]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending&itemPage=1&itemSize=100`);
+      await startSelecting(page);
       await expect(page.getByRole("checkbox", { name: tt("outstanding.selectAllOpenItemsOn") })).toBeVisible();
       await expect(page.getByTestId("outstanding-batch-toolbar")).toBeHidden();
       if (width < 640) {
@@ -879,11 +878,6 @@ test.describe("Work Intelligence browser regression", () => {
         await expect(rows).toHaveCount(100);
         await expect(page.getByRole("list", { name: tt("outstanding.openItemsList") })).toHaveCount(0);
         const row = (await rows.first().boundingBox())!;
-        const source = (await rows
-          .first()
-          .getByRole("button", { name: ttPattern("outstanding.openSourceSession") })
-          .boundingBox())!;
-        expect(source.width).toBeGreaterThan(120);
         expect(row.height).toBeLessThan(130);
         await page.screenshot({ path: testInfo.outputPath(`outstanding-items-${width}.png`) });
         await expectNoHorizontalOverflow(page);
@@ -2203,7 +2197,7 @@ test.describe("Work Intelligence browser regression", () => {
 
     await expect(detail).toBeInViewport({ ratio: 1 });
     await expectNoHorizontalOverflow(page);
-    await page.getByRole("button", { name: tt("common.close"), exact: true }).click();
+    await page.getByRole("button", { name: tt("session.backToList"), exact: true }).click();
     await expect(detail).toBeHidden();
   });
 
@@ -2835,6 +2829,7 @@ test.describe("Work Intelligence browser regression", () => {
 
   test("highlights the matched words in Session search and hides the footer on empty results", async ({ page }) => {
     await page.goto("/sessions");
+    await page.getByRole("button", { name: tt("sessions.moreFilters") }).click();
     await expect(page.getByPlaceholder(tt("common.searchTitleSummaryOrEvent"))).toBeVisible();
 
     await page.getByLabel(tt("sessions.searchWorkHistory")).fill("regression");
@@ -2894,12 +2889,13 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(panel).toBeVisible();
 
     // The card holds the completion time; the other times wait in their section until asked for.
-    await expect(panel.getByTestId("session-facts").getByText(tt("common.completed"), { exact: true })).toBeVisible();
+    await expect(
+      panel.getByTestId("session-facts").getByText(tt("session.completedShort"), { exact: true }),
+    ).toBeVisible();
     await expect(panel.getByText(tt("session.started"), { exact: true })).toBeHidden();
     await panel.locator("summary", { hasText: tt("session.sectionTiming") }).click();
     await expect(panel.getByText(tt("session.started"), { exact: true })).toBeVisible();
-    await expect(panel.locator("kbd")).toHaveCount(3);
-    await expect(panel.locator("kbd").first()).toBeHidden();
+    await expect(panel.locator("kbd")).toHaveCount(0);
     await context.close();
   });
 
