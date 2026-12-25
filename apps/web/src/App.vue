@@ -22,10 +22,8 @@ import { locale, t } from "./i18n";
 const AppOverlays = defineAsyncComponent(() => import("./components/layout/AppOverlays.vue"));
 
 const projectsStore = useProjectsStore();
-const { dashboard, trackedProjects } = storeToRefs(projectsStore);
 const { loadDashboard, loadProjects } = projectsStore;
 const dashboardStore = useDashboardStore();
-const { attentionCount } = storeToRefs(dashboardStore);
 const { loadDashboardData } = dashboardStore;
 const { pendingTotal: pendingOutstandingTotal } = storeToRefs(useOutstandingItemsStore());
 const { pendingTotal: pendingKnowledgeTotal } = storeToRefs(useWorkKnowledgePendingStore());
@@ -49,11 +47,8 @@ useHotkeys({ openPalette: () => (paletteOpen.value = true) });
 const stopAppRefreshEvents = startAppRefreshEvents();
 
 const counts = computed(() => ({
-  dashboard: { value: attentionCount.value ?? 0, tone: "attention" as const },
-  sessions: { value: dashboard.value.finalizedSessions },
-  outstanding: { value: pendingOutstandingTotal.value ?? 0 },
-  knowledge: { value: pendingKnowledgeTotal.value ?? 0 },
-  projects: { value: trackedProjects.value.length },
+  sessions: pendingOutstandingTotal.value ?? 0,
+  knowledge: pendingKnowledgeTotal.value ?? 0,
 }));
 
 async function loadRootData(): Promise<void> {
@@ -101,13 +96,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <AppShell
-    :refreshing="refreshing"
-    :counts="counts"
-    :app-health="appHealth"
-    @refresh="refresh"
-    @search="paletteOpen = true"
-  >
+  <AppShell :refreshing="refreshing" :counts="counts" @refresh="refresh" @search="paletteOpen = true">
     <Transition name="fade" mode="out-in">
       <UiFlash v-if="isApiOffline" key="offline" tone="danger" :title="t('app.cannotReachTheWorkIntelligence')">
         {{ t("app.thisPageReloadsItsData") }}

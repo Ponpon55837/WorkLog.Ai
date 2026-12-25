@@ -78,9 +78,10 @@
   /* Sizing */
   --control-height: 32px;
   --control-height-sm: 28px;
-  --header-height: 48px;
-  --sidebar-width: 240px;
-  --sidebar-rail-width: 56px;
+  --sidebar-rail-width: 72px;
+  /* What the navigation takes from the top or bottom of the window; zero while it is the left rail. */
+  --shell-top-height: 0px;
+  --shell-bottom-height: 0px;
 
   /* Motion: quick feedback, gentle entrances (ease-out quint), never longer than ~400ms */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -89,4 +90,17 @@
   --duration-fast: 180ms;
   --duration-base: 240ms;
   --duration-slow: 360ms;
+}
+
+/* The navigation is a row on top between these widths, and a bar at the bottom below them. */
+@media (min-width: 768px) and (max-width: 1279px) {
+  :root {
+    --shell-top-height: 56px;
+  }
+}
+
+@media (max-width: 767px) {
+  :root {
+    --shell-bottom-height: 65px;
+  }
 }

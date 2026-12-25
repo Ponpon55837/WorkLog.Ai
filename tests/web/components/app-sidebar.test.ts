@@ -6,7 +6,7 @@ import AppSidebar from "../../../apps/web/src/components/layout/AppSidebar.vue";
 import { navItems, navTarget } from "../../../apps/web/src/components/layout/navigation.js";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 
-async function render(path: string, counts: Record<string, { value: number }>): Promise<string> {
+async function render(path: string, counts: Record<string, number>): Promise<string> {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -28,53 +28,76 @@ function link(html: string, name: string): string {
   return match[0];
 }
 
+/** The trigger of the menu named by its visible label. */
+function menu(html: string, label: string): string {
+  const match = [...html.matchAll(/<button [^>]*aria-haspopup="menu"[^>]*>.*?<\/button>/g)].find(([button]) =>
+    button.includes(`>${label}</span>`),
+  );
+  if (!match) throw new Error(`The ${label} menu is not rendered`);
+  return match[0];
+}
+
 beforeAll(async () => {
   await loadCatalog("en-US");
   locale.value = "en-US";
 });
 
 describe("AppSidebar", () => {
-  it("lists Open items beside Work history, each with its own count", async () => {
-    const html = await render("/", { sessions: { value: 563 }, outstanding: { value: 12 } });
+  it("lists the primary entries in the approved order, each with its label", async () => {
+    const html = await render("/", {});
 
-    expect(link(html, "sessions")).toContain(t("common.workHistory"));
-    expect(link(html, "sessions")).toContain("563");
-    expect(link(html, "outstanding")).toContain(t("common.openItems"));
-    expect(link(html, "outstanding")).toContain("12");
-    expect(link(html, "outstanding")).toContain('href="/sessions/outstanding"');
+    const names = [...html.matchAll(/data-testid="nav-([a-z-]+)"/g)].map((match) => match[1]);
+    expect(names).toEqual(["dashboard", "sessions", "knowledge", "graph", "reports"]);
+    expect(link(html, "dashboard")).toContain(t("nav.today"));
+    expect(link(html, "sessions")).toContain(t("nav.history"));
+    expect(link(html, "sessions")).toContain(`title="${t("common.workHistory")}"`);
   });
 
-  it("highlights only the Open items entry on the Open items tab", async () => {
-    const onOutstanding = await render("/sessions/outstanding", {});
-    expect(link(onOutstanding, "outstanding")).toContain("is-active");
-    expect(link(onOutstanding, "sessions")).not.toContain("is-active");
+  it("puts the open items count on History and the review count on Knowledge", async () => {
+    const html = await render("/", { sessions: 12, knowledge: 9 });
 
-    const onSessions = await render("/sessions", {});
-    expect(link(onSessions, "sessions")).toContain("is-active");
-    expect(link(onSessions, "outstanding")).not.toContain("is-active");
-
-    const onReports = await render("/reports/week", {});
-    expect(link(onReports, "reports")).toContain("is-active");
-  });
-
-  it("leaves the Open items entry without a counter while nothing is pending", async () => {
-    const html = await render("/", { outstanding: { value: 0 } });
-
-    expect(link(html, "outstanding")).not.toContain("ui-counter");
-  });
-
-  it("shows the pending decisions and candidates count on the Work knowledge entry", async () => {
-    const html = await render("/", { knowledge: { value: 9 } });
-
-    expect(link(html, "knowledge")).toContain(t("common.workKnowledge"));
-    expect(link(html, "knowledge")).toContain("9");
+    expect(link(html, "sessions")).toMatch(/ui-counter[^>]*>12</);
+    expect(link(html, "knowledge")).toMatch(/ui-counter[^>]*>9</);
     expect(link(html, "knowledge")).toContain('href="/knowledge"');
   });
 
-  it("leaves the Work knowledge entry without a counter while nothing waits for review", async () => {
-    const html = await render("/", { knowledge: { value: 0 } });
+  it("leaves an entry without a badge while nothing is pending", async () => {
+    const html = await render("/", { sessions: 0, knowledge: 0 });
 
-    expect(link(html, "knowledge")).not.toContain("ui-counter");
+    expect(html).not.toContain("ui-counter");
+  });
+
+  it("marks History current on both of its tabs, and the other entries by their page", async () => {
+    for (const path of ["/sessions", "/sessions/outstanding"]) {
+      const html = await render(path, {});
+      expect(link(html, "sessions")).toContain('aria-current="page"');
+      expect(link(html, "dashboard")).not.toContain("aria-current");
+    }
+
+    expect(link(await render("/reports/week", {}), "reports")).toContain('aria-current="page"');
+  });
+
+  it("marks Manage current on each page it leads to, and More on everything the narrow bar leaves out", async () => {
+    for (const path of ["/projects", "/usage", "/system-status"]) {
+      const html = await render(path, {});
+      expect(menu(html, t("nav.manage"))).toContain('aria-current="true"');
+      expect(menu(html, t("nav.more"))).toContain('aria-current="true"');
+    }
+
+    const graph = await render("/graph", {});
+    expect(menu(graph, t("nav.manage"))).not.toContain("aria-current");
+    expect(menu(graph, t("nav.more"))).toContain('aria-current="true"');
+
+    const today = await render("/", {});
+    expect(menu(today, t("nav.more"))).not.toContain("aria-current");
+  });
+
+  it("keeps the local-first status on Manage and offers search and refresh", async () => {
+    const html = await render("/", {});
+
+    expect(menu(html, t("nav.manage"))).toContain(t("layout.localFirst"));
+    expect(html).toContain(`aria-label="${t("layout.searchSessionsKnowledgeOrJump")}"`);
+    expect(html).toContain(`aria-label="${t("common.refresh")}"`);
   });
 
   it("opens the Open items tab from its shortcut target", () => {

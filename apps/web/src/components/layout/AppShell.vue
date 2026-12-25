@@ -1,26 +1,25 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { provide, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import type { ApiHealth } from "../../api/client";
 import UiConfirmHost from "../ui/UiConfirmHost.vue";
 import UiToastHost from "../ui/UiToastHost.vue";
-import AppHeader from "./AppHeader.vue";
 import AppSidebar from "./AppSidebar.vue";
+import { openSearchKey } from "./navigation";
 import { useNavigationProgress } from "../../composables/useNavigationProgress";
 import { t } from "../../i18n";
 
 defineProps<{
   refreshing?: boolean;
-  appHealth?: ApiHealth | null;
-  counts?: Partial<Record<string, { value: number; tone?: "default" | "attention" }>>;
+  counts?: Partial<Record<string, number>>;
 }>();
 const emit = defineEmits<{ refresh: []; search: [] }>();
 
 const route = useRoute();
 const navigating = useNavigationProgress();
 
-const menuOpen = ref(false);
 const main = ref<HTMLElement | null>(null);
+
+provide(openSearchKey, () => emit("search"));
 
 // <main> is the scroll container, so router scrollBehavior (window) cannot reset it. A path change starts at the top;
 // query-only changes keep position.
@@ -42,21 +41,12 @@ watch(
     >
       <span></span>
     </div>
-    <AppHeader
-      :refreshing="refreshing"
-      :menu-open="menuOpen"
-      @refresh="emit('refresh')"
-      @search="emit('search')"
-      @toggle-menu="menuOpen = !menuOpen"
-    />
-    <div class="app-shell__body">
-      <AppSidebar :open="menuOpen" :counts="counts" :app-health="appHealth" @close="menuOpen = false" />
-      <main id="main" ref="main" class="app-shell__main" tabindex="-1">
-        <div class="app-shell__content">
-          <slot />
-        </div>
-      </main>
-    </div>
+    <AppSidebar :counts="counts" :refreshing="refreshing" @search="emit('search')" @refresh="emit('refresh')" />
+    <main id="main" ref="main" class="app-shell__main" tabindex="-1">
+      <div class="app-shell__content">
+        <slot />
+      </div>
+    </main>
     <slot name="overlays" />
     <UiConfirmHost />
     <UiToastHost />
@@ -65,9 +55,8 @@ watch(
 
 <style scoped>
 .app-shell {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: var(--header-height) minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   height: 100vh;
   height: 100dvh;
 }
@@ -97,14 +86,10 @@ watch(
   outline: none;
 }
 
-.app-shell__body {
-  display: flex;
-  min-height: 0;
-}
-
 .app-shell__main {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
 }
@@ -115,6 +100,12 @@ watch(
 
 .app-shell__content:has(.virtual-list-fit-viewport-to-panel-shared-fill) {
   padding-bottom: var(--space-6);
+}
+
+@media (min-width: 1280px) {
+  .app-shell {
+    flex-direction: row;
+  }
 }
 
 @media (max-width: 959px) {
