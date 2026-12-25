@@ -5,6 +5,7 @@ import {
   knowledgeCandidateListQuerySchema,
   knowledgeHistoryQuerySchema,
   knowledgePageListQuerySchema,
+  knowledgePageSearchQuerySchema,
   recordKnowledgeInputSchema,
   restKnowledgeQuerySchema,
   requestKnowledgeCandidatesInputSchema,
@@ -217,6 +218,16 @@ export const knowledgeRoutes: Route[] = [
       "Invalid knowledge page query.",
       ({ url }) => ({ projectRoot: textParam(url, "projectRoot") }),
       ({ store }, data) => store.listKnowledgePages(data),
+    ),
+  },
+  {
+    method: "GET",
+    pattern: "/api/knowledge-pages/search",
+    handler: validatedRoute(
+      knowledgePageSearchQuerySchema,
+      "Invalid knowledge page search query.",
+      ({ url }) => ({ q: textParam(url, "q") }),
+      ({ store }, data) => store.searchKnowledgePages(data),
     ),
   },
   {

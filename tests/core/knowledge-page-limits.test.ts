@@ -6,6 +6,7 @@ import {
   KNOWLEDGE_PAGE_NEAR_SECTIONS,
   KNOWLEDGE_PAGE_SPLIT_GUIDANCE,
   isDefaultKnowledgePageSlug,
+  knowledgePageHeadingKey,
   knowledgePageLimits,
 } from "../../packages/core/src/index.js";
 
@@ -85,5 +86,16 @@ describe("isDefaultKnowledgePageSlug", () => {
     expect(["architecture", "in-progress", "pitfalls"].map(isDefaultKnowledgePageSlug)).toEqual([true, true, true]);
     expect(isDefaultKnowledgePageSlug("release-process")).toBe(false);
     expect(isDefaultKnowledgePageSlug("Architecture")).toBe(false);
+  });
+});
+
+describe("knowledgePageHeadingKey", () => {
+  it.each([
+    ["  Release steps ", "release steps", true],
+    ["Release steps", "Release  steps", false],
+    ["發布步驟", " 發布步驟", true],
+    ["Release steps", "Release step", false],
+  ])("compares %j with %j", (one, other, same) => {
+    expect(knowledgePageHeadingKey(one) === knowledgePageHeadingKey(other)).toBe(same);
   });
 });

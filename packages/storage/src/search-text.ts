@@ -110,8 +110,20 @@ export function parseQueryWords(query: string): QueryWord[] {
   return words;
 }
 
+function matchesByPrefix(term: string): boolean {
+  return /^[a-z0-9]{4,}$/.test(term);
+}
+
 export function ftsTermExpression(term: string): string {
-  return /^[a-z0-9]{4,}$/.test(term) ? `"${term}"*` : `"${term}"`;
+  return matchesByPrefix(term) ? `"${term}"*` : `"${term}"`;
+}
+
+/** The in-memory form of `ftsTermExpression`: the same terms match the start of a token. */
+export function hasTerm(tokens: ReadonlySet<string>, term: string): boolean {
+  if (tokens.has(term)) return true;
+  if (!matchesByPrefix(term)) return false;
+  for (const token of tokens) if (token.startsWith(term)) return true;
+  return false;
 }
 
 export interface MarkdownSection {
@@ -147,7 +159,11 @@ export function splitMarkdownSections(markdown: string): MarkdownSection[] {
   return sections;
 }
 
-export function excerptAround(text: string, terms: string[], maxLength = 220): string {
+/**
+ * At most `maxLength` characters around the first term found. With `lead`, the excerpt starts that many characters
+ * before the term even where less than `maxLength` follows: for a line that shows only the excerpt's beginning.
+ */
+export function excerptAround(text: string, terms: string[], maxLength = 220, lead?: number): string {
   const collapsed = text.replace(/\s+/g, " ").trim();
   const lower = collapsed.toLowerCase();
   let position = -1;
@@ -157,13 +173,13 @@ export function excerptAround(text: string, terms: string[], maxLength = 220): s
       position = found;
     }
   }
-  if (collapsed.length <= maxLength) {
+  if (lead === undefined && collapsed.length <= maxLength) {
     return collapsed;
   }
-  const start = Math.max(
-    0,
-    Math.min(position < 0 ? 0 : position - Math.floor(maxLength / 3), collapsed.length - maxLength),
-  );
+  const start =
+    lead === undefined
+      ? Math.max(0, Math.min(position < 0 ? 0 : position - Math.floor(maxLength / 3), collapsed.length - maxLength))
+      : Math.max(0, position - lead);
   const slice = collapsed.slice(start, start + maxLength);
   return `${start > 0 ? "…" : ""}${slice}${start + maxLength < collapsed.length ? "…" : ""}`;
 }

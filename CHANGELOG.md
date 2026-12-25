@@ -10,6 +10,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Added
 
+- The command menu (`Ctrl+K`) finds text written inside Knowledge pages, not only Sessions and Knowledge (#582): a Knowledge pages group lists the page and section, with the project and an excerpt, and choosing one opens the page at that section. Only the current version of pages in tracked projects is searched. It matches whole words (Latin words of four or more letters also by their start), so a fragment from the middle of a word is not found, and with very many pages the menu says that not all of them were checked. A link to a Knowledge page that is not in the list now says so instead of doing nothing. Also over REST: `GET /api/knowledge-pages/search`.
 - The report page shows the applied evidence filters on every tab, and the export menu and the report preview say when the source evidence is filtered and how many items are listed, with a button to clear the filters and prepare the preview again (#631). A filtered Markdown export states it under its source evidence, and the JSON carries `evidenceFilter`.
 - The Verification history of a Session shows which unverified gaps each update added and which it removed from the record, and tells "not declared" from "none" (#587).
 - A Knowledge page version, current or older, downloads as Markdown from its panel (#586): version details, the sections in order and each section's source Session ids, with the titles visible at export time. The file contains Session identifiers.
@@ -96,6 +97,11 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- The command menu says when the Session or Knowledge search failed or left out records too large to search, instead of "No matching items" (#582).
+- An import no longer applies a reminder's old snooze or hide to newer content (REST, Web, CLI). The row this computer already holds (same id, or same project, kind and source) is now kept whole; before, its snooze or hide was kept while the content version came from the file, so items never seen on this computer stayed hidden until the snooze ended. A reminder row this computer does not hold still arrives visible. Such a row is counted as skipped, and two computers choosing on their own is no longer reported as a conflict. Known limit: after an outstanding item is closed here, importing an older item not seen here can leave that project's postponed reminder hidden.
+- An import that updates a Session now takes the file's count of masked sensitive values together with its text. Before, the local count stayed, so a Session could say none were masked while its text showed a mask.
+- The basic report's Markdown (download and **Copy basic report**) follows the language on screen: headings, columns, statuses, risks and source evidence. Project names, Session titles and summaries, file paths and references stay as written; the JSON export is unchanged (#626).
+- **Copy for Agent** on the usage page words its text in the interface language, not the browser's `Accept-Language`.
 - An export of a report now uses the evidence search the list shows. Pressed right after typing, it could use words the list had not applied yet (#631).
 - A compressed Codex rollout that cannot be read (damaged at its start, or without read permission), so its project cannot be told, is now counted in a notice on the usage page and in `usage:report`, instead of dropping out of a per-project scan without a word (#561).
 - Usage from a forked Codex conversation whose parent is missing, cut off or damaged is now flagged as possibly counted twice, on the usage page, in the CLI and in the copy-for-Agent text; before, a parent older than the date range that could not be read raised no warning (#562).
