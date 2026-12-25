@@ -527,7 +527,8 @@ afterAll(() => {
 
 /**
  * A copy of the fixture file changed by `change`, then brought to where setup left the fixture: the search index caught
- * up and the page reviewed through the current data revision. Every file a comparison measures is made this way.
+ * up and the page reviewed through the current data revision. Every file a comparison measures is made this way. No
+ * search read comes first: how far one catches up depends on the clock, and so would the queue rows left to pass.
  */
 function copyOf(name: string, change: (store: Store, db: DatabaseSync) => void): string {
   const path = join(directory, `${name}.sqlite`);
@@ -537,7 +538,6 @@ function copyOf(name: string, change: (store: Store, db: DatabaseSync) => void):
     const db = dbOf(store);
     change(store, db);
     store.getRelatedWork(relatedSessionId);
-    store.recall({ q: "summary" });
     buildProjections(store);
     db.prepare(
       `UPDATE knowledge_pages SET reviewed_through_revision = (SELECT data_revision FROM change_revisions WHERE singleton = 1)
