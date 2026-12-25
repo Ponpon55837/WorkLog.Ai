@@ -1,4 +1,22 @@
 /* Global base: reset, typography, focus and scrollbars. Component styles live in <style scoped>. */
+/* What the navigation takes from the window: nothing as the left rail, a row on top, or a bar at the bottom. */
+:root {
+  --shell-top-height: 0px;
+  --shell-bottom-height: 0px;
+}
+
+@media (min-width: 768px) and (max-width: 1279px) {
+  :root {
+    --shell-top-height: 56px;
+  }
+}
+
+@media (max-width: 767px) {
+  :root {
+    --shell-bottom-height: 65px;
+  }
+}
+
 *,
 *::before,
 *::after {
