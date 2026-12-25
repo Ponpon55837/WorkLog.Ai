@@ -326,7 +326,8 @@ function planJsonFile(
   const { root, before, mode } = parseJsonFile(path, options.homeDirectory, plan.conflicts, language);
   let changed = adopt?.(root) ?? false;
   for (const spec of specs) {
-    changed = addJsonSpec(root, components, spec, plan.conflicts, plan.actions, language, byHand) || changed;
+    const file = displayPath(path, options.homeDirectory);
+    changed = addJsonSpec(root, components, spec, plan.conflicts, plan.actions, language, file, byHand) || changed;
   }
   if (!changed) return;
   stageRewrite(
@@ -383,6 +384,7 @@ function planCodexUnit(
       options.repositoryRoot,
       followsApp,
       language,
+      recordedEntry?.adopted === true,
     );
     if (step.kind === "conflict") {
       addConflict(plan, step.message);
@@ -404,7 +406,7 @@ function planCodexUnit(
       plan.actions.push(...step.actions);
       // Following the App, a recorded WORK_INTELLIGENCE_DB is out of the file once the step succeeds; otherwise it stays
       // in both, so the record still proves the App wrote it.
-      const expected = { ...desired, ...(recorded?.env && !followsApp ? { env: recorded.env } : {}) };
+      const expected = { ...(step.follow ?? desired), ...(recorded?.env && !followsApp ? { env: recorded.env } : {}) };
       if (step.owned && !equalValue(recorded, expected)) {
         setEntry(components, {
           id: "codexMcp",

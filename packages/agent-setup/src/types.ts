@@ -175,6 +175,10 @@ export interface JsonMutationSpec {
   place?: (value: unknown) => ReminderPlace | undefined;
   /** Hooks only: groups with another matcher are not reminders of this event. */
   similarMatcher?: (matcher: unknown) => boolean;
+  /** Hooks only: a single call of this run's target with nothing around it, in any quoting. */
+  callsTarget?: (hook: Record<string, unknown>) => boolean;
+  /** The server's database selectors: `own` names one that is the App's database, `others` every other one. */
+  database?: (server: Record<string, unknown>) => { own?: string; others: string[] };
   // Kept as is and not recorded as setup-owned.
   equivalent?: (value: unknown) => boolean;
   upgrade?: (value: unknown) => unknown;

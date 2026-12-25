@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { databaseSelectorsIn, isAppDatabaseFile } from "./adopt.js";
 import { JSON_OBJECT } from "./files.js";
 import {
   commandForAgentHook,
@@ -6,7 +7,6 @@ import {
   invokesLauncherAction,
   invokesNodeScript,
   isLauncherMcpRegistration,
-  isLauncherShimCommand,
   isNodeExecutable,
   launcherHookWords,
   commandWords,
@@ -32,13 +32,15 @@ import type { HookAgent } from "./hook-command.js";
 import { SETUP_TEXT } from "./setup-text.js";
 import type { AgentSetupPlanOptions, JsonMutationSpec, ReminderPlace } from "./types.js";
 
+const DATABASE_ENV = "WORK_INTELLIGENCE_DB";
+
 /** A spec is the same in every language; only its label is read in one. */
 type AgentSetupLocation = Omit<AgentSetupPlanOptions, "language">;
 
 interface HookInvocation {
   hook: LauncherHook;
   place: (value: unknown) => ReminderPlace | undefined;
-  isBare: (hook: Record<string, unknown>) => boolean;
+  callsTarget: (hook: Record<string, unknown>) => boolean;
   invokes: (value: unknown) => boolean;
 }
 
@@ -92,18 +94,18 @@ function reminderPlace(value: unknown, target: ReminderTarget): ReminderPlace | 
   return elsewhere;
 }
 
-/** A single call with nothing around it: the only form setup may later overwrite without losing what the user wrote. */
-function isBareReminderCall(hook: Record<string, unknown>, target: ReminderTarget): boolean {
+/**
+ * A single call of this run's target with nothing around it, in any quoting: the only form the record may take over,
+ * since a later move overwrites the whole command.
+ */
+function isTargetCall(hook: Record<string, unknown>, target: ReminderTarget): boolean {
   if (typeof hook.command !== "string" || hook.args !== undefined) return false;
+  const path = normalizeConfigPath(target.path);
   const parsed = launcherHookWords(hook.command, target.platform)?.words ?? [];
   const words = parsed[0] === "&" ? parsed.slice(1) : parsed;
-  if (words.length === 2 && isLauncherShimCommand(words[0] ?? "") && words[1] === target.action) return true;
+  if (words.length === 2 && words[1] === target.action && normalizeConfigPath(words[0] ?? "") === path) return true;
   const node = commandWords(hook.command, target.platform);
-  return (
-    node?.length === 2 &&
-    isNodeExecutable(node[0] ?? "") &&
-    normalizeConfigPath(node[1] ?? "").endsWith(`/apps/mcp/dist/${target.script}`)
-  );
+  return node?.length === 2 && isNodeExecutable(node[0] ?? "") && normalizeConfigPath(node[1] ?? "") === path;
 }
 
 function hookInvocation(
@@ -118,7 +120,7 @@ function hookInvocation(
     const target: ReminderTarget = { action: launcherAction, script: checkoutScript, path, platform, here };
     return {
       place: (value: unknown) => reminderPlace(value, target),
-      isBare: (hook: Record<string, unknown>) => isBareReminderCall(hook, target),
+      callsTarget: (hook: Record<string, unknown>) => isTargetCall(hook, target),
     };
   };
   if (options.target?.kind !== "launcher") {
@@ -147,6 +149,20 @@ function hookInvocation(
   };
 }
 
+/** As for Codex: only the App's own database file may be named beside a server that follows the App. */
+function appDatabaseRule(appDatabase: string | undefined): Pick<JsonMutationSpec, "database"> {
+  if (appDatabase === undefined) return {};
+  return {
+    database: (server) => {
+      const env = JSON_OBJECT(server.env) ? server.env : {};
+      const names = databaseSelectorsIn(server);
+      const own = names.find((name) => name === DATABASE_ENV && isAppDatabaseFile(env[name], appDatabase));
+      const others = names.filter((name) => name !== own);
+      return { others, ...(own ? { own } : {}) };
+    },
+  };
+}
+
 export function getClaudeMcpSpec(options: AgentSetupLocation): JsonMutationSpec {
   const repositoryRoot = options.repositoryRoot;
   if (options.target?.kind === "launcher") {
@@ -158,6 +174,7 @@ export function getClaudeMcpSpec(options: AgentSetupLocation): JsonMutationSpec 
       expected: { type: "stdio", command: shimPath, args: [LAUNCHER_MCP_ARGUMENT] },
       label: (language) => SETUP_TEXT.claudeMcpLabel[language](),
       equivalent: (value) => isLauncherMcpRegistration(value, shimPath),
+      ...appDatabaseRule(options.appDatabasePath),
     };
   }
   const launcherPath = resolve(repositoryRoot, MCP_LAUNCHER_RELATIVE_PATH);
@@ -185,6 +202,7 @@ export function compactSessionStartSpec(
     expected: { matcher, hooks: [invocation.hook] },
     label,
     place: invocation.place,
+    callsTarget: invocation.callsTarget,
     equivalent: (value) => JSON_OBJECT(value) && value.matcher === matcher && invocation.invokes(value),
   };
 }
@@ -202,6 +220,7 @@ export function preToolUseSpec(
     expected: { matcher, hooks: [invocation.hook] },
     label,
     place: invocation.place,
+    callsTarget: invocation.callsTarget,
     equivalent: (value) => JSON_OBJECT(value) && value.matcher === matcher && invocation.invokes(value),
   };
 }
@@ -217,6 +236,7 @@ export function getClaudeHookSpecs(options: AgentSetupLocation, platform: NodeJS
       expected: simpleHook,
       label: () => "Claude Stop hook",
       place: invocation.place,
+      callsTarget: invocation.callsTarget,
       equivalent: invocation.invokes,
     },
     {
@@ -227,6 +247,7 @@ export function getClaudeHookSpecs(options: AgentSetupLocation, platform: NodeJS
       expected: simpleHook,
       label: () => "Claude PreCompact hook",
       place: invocation.place,
+      callsTarget: invocation.callsTarget,
       equivalent: invocation.invokes,
     },
     preToolUseSpec("claudePreToolUseHook", () => "Claude PreToolUse hook", CLAUDE_PRE_TOOL_USE_MATCHER, invocation),
@@ -251,6 +272,7 @@ export function getCodexHookSpecs(options: AgentSetupLocation, platform: NodeJS.
       expected: { matcher, hooks: [invocation.hook] },
       label: () => "Codex PostToolUse hook",
       place: invocation.place,
+      callsTarget: invocation.callsTarget,
       similarMatcher: (value) => typeof value === "string" && compatibleMatchers.has(value),
       equivalent: (value) => JSON_OBJECT(value) && value.matcher === matcher && invocation.invokes(value),
       upgrade: (value) =>
@@ -265,6 +287,7 @@ export function getCodexHookSpecs(options: AgentSetupLocation, platform: NodeJS.
       expected: simpleHook,
       label: () => "Codex Stop hook",
       place: invocation.place,
+      callsTarget: invocation.callsTarget,
       equivalent: invocation.invokes,
     },
     {
@@ -274,6 +297,7 @@ export function getCodexHookSpecs(options: AgentSetupLocation, platform: NodeJS.
       expected: simpleHook,
       label: () => "Codex UserPromptSubmit hook",
       place: invocation.place,
+      callsTarget: invocation.callsTarget,
       equivalent: invocation.invokes,
     },
     preToolUseSpec("codexPreToolUseHook", () => "Codex PreToolUse hook", CODEX_PRE_TOOL_USE_MATCHER, invocation),

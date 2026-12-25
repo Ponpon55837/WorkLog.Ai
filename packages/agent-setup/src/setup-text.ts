@@ -87,10 +87,10 @@ interface Params {
   codexKeepLauncher: void;
   codexUpgradedDirect: void;
   codexDroppedRecordedDatabase: { server: string; variable: string };
-  codexDroppedAppDatabase: { server: string; variable: string };
+  droppedAppDatabase: { path: string; server: string; variable: string };
   codexUnsafeDatabaseRemove: { server: string; variable: string };
   codexKeepDirect: void;
-  codexOtherDatabase: { keys: readonly string[] };
+  otherDatabase: { path: string; keys: readonly string[] };
   codexHandWritten: { server: string; differs: readonly string[]; missing: readonly string[] };
   codexKeysChanged: { keys: readonly string[] };
   codexKeysChangedKept: { keys: readonly string[] };
@@ -518,11 +518,11 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
     "en-US": ({ server, variable }) =>
       `Remove ${server}.env.${variable} from Codex config.toml: the install record shows that the App wrote this value earlier; it follows the App's current database from now on.`,
   },
-  codexDroppedAppDatabase: {
-    "zh-TW": ({ server, variable }) =>
-      `移除 Codex config.toml 的 ${server}.env.${variable}：值就是 App 目前的資料庫，之後跟隨 App 的資料庫。`,
-    "en-US": ({ server, variable }) =>
-      `Remove ${server}.env.${variable} from Codex config.toml: the value is the App's current database; it follows the App's database from now on.`,
+  droppedAppDatabase: {
+    "zh-TW": ({ path, server, variable }) =>
+      `移除 ${path} 的 ${server}.env.${variable}：值就是 App 目前的資料庫，之後跟隨 App 的資料庫。`,
+    "en-US": ({ path, server, variable }) =>
+      `Remove ${server}.env.${variable} from ${path}: the value is the App's current database; it follows the App's database from now on.`,
   },
   codexUnsafeDatabaseRemove: {
     "zh-TW": ({ server, variable }) =>
@@ -536,11 +536,11 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
     "en-US": () =>
       "Keep the existing Codex MCP registration: it runs the server directly and cannot be rewritten safely; you need to reconnect after a build update, or change args to apps/mcp/dist/launcher.js by hand.",
   },
-  codexOtherDatabase: {
-    "zh-TW": ({ keys }) =>
-      `Codex config.toml 的 ${keys.join("、")} 讓 MCP 不使用 App 的資料庫，hooks 仍用 App 的資料庫；保留且拒絕覆寫。`,
-    "en-US": ({ keys }) =>
-      `${keys.join(", ")} in Codex config.toml makes MCP not use the App's database, while the hooks still use the App's database; kept as is and not overwritten.`,
+  otherDatabase: {
+    "zh-TW": ({ path, keys }) =>
+      `${path} 的 ${keys.join("、")} 讓 MCP 不使用 App 的資料庫，hooks 仍用 App 的資料庫；保留且拒絕覆寫。`,
+    "en-US": ({ path, keys }) =>
+      `${keys.join(", ")} in ${path} makes MCP not use the App's database, while the hooks still use the App's database; kept as is and not overwritten.`,
   },
   codexHandWritten: {
     "zh-TW": ({ server, differs, missing }) => {
