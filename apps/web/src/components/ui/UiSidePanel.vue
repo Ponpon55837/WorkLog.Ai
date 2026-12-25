@@ -15,8 +15,6 @@ const props = withDefaults(
     dock?: HTMLElement | null;
     /** False for a record shown beside a list before anyone chose it. */
     takeFocus?: boolean;
-    /** Over the page, take all of it; docked, the row decides. */
-    full?: boolean;
     /** How wide the panel must be for the side column to stand beside the body. */
     split?: "medium" | "wide";
     /** No line under the toolbar. */
@@ -28,7 +26,6 @@ const props = withDefaults(
     minWidth: 360,
     dock: null,
     takeFocus: true,
-    full: false,
     split: "medium",
     plainHeader: false,
   },
@@ -242,7 +239,6 @@ onBeforeUnmount(() => {
             'ui-side-panel--docked': !modal,
             'ui-side-panel--in-page': dock,
             'ui-side-panel--plain-header': plainHeader,
-            'ui-side-panel--full': full && !dock,
             'is-resizing': resizing,
           },
         ]"
@@ -317,10 +313,6 @@ onBeforeUnmount(() => {
   box-shadow: var(--shadow-panel);
   outline: none;
   container: side-panel / inline-size;
-}
-
-.ui-side-panel--full {
-  width: 100%;
 }
 
 .ui-side-panel--docked {

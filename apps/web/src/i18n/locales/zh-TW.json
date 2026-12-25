@@ -1681,7 +1681,6 @@
     "optionalWhatActuallyRanThe": "選填：實際跑了什麼、結果或未驗證的範圍。",
     "positionIsALowerBound": "有記錄超過單筆搜尋上限而未搜尋，位置與總數至少是這個數。",
     "previousK": "上一筆 (K)",
-    "previousNext": "切換上下筆 ·",
     "reason": "{title} · 原因：{reason}",
     "reasonLabel": "原因",
     "reasonValue": "原因：{reason}",

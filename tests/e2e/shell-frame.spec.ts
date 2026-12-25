@@ -108,32 +108,19 @@ test("F gives an open item the page and returns to the row, Esc included @cross-
   }
 });
 
-test("F works on a record opened over a page without columns, and Esc leaves it first", async ({ page, request }) => {
-  const { tag, sessionIds } = await seed(request);
-  // Design change: Today and the report have columns now, so Projects stands for the pages a record opens over.
-  for (const path of ["/projects"]) {
+// Every page has columns, so an opened record stands in them; the management page is one.
+for (const path of ["/dashboard", "/projects"]) {
+  test(`F gives a record docked on ${path} the whole page, and Esc leaves it first`, async ({ page }) => {
+    const { tag, sessionIds } = await seed(page.request);
     await page.goto(`${path}?session=${sessionIds[0]}`);
-    const panel = page.getByRole("dialog", { name: textIn("zh-TW", "session.sessionDetails") });
+    const panel = page.getByRole("region", { name: textIn("zh-TW", "session.sessionDetails") });
     await expect(panel).toContainText(tag);
+    const beside = (await panel.boundingBox())!.width;
     await page.keyboard.press("f");
-    await expect.poll(async () => (await panel.boundingBox())!.width).toBe(1440);
+    await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThan(beside + 200);
     await page.keyboard.press("Escape");
-    await expect(panel).toBeVisible();
-    await expect.poll(async () => (await panel.boundingBox())!.width).toBeLessThan(1440);
+    await expect.poll(async () => (await panel.boundingBox())!.width).toBe(beside);
     await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
-  }
-});
-
-test("F gives a record docked on Today the whole page, and Esc leaves it first", async ({ page }) => {
-  const { tag, sessionIds } = await seed(page.request);
-  await page.goto(`/dashboard?session=${sessionIds[0]}`);
-  const panel = page.getByRole("region", { name: textIn("zh-TW", "session.sessionDetails") });
-  await expect(panel).toContainText(tag);
-  const beside = (await panel.boundingBox())!.width;
-  await page.keyboard.press("f");
-  await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThan(beside + 200);
-  await page.keyboard.press("Escape");
-  await expect.poll(async () => (await panel.boundingBox())!.width).toBe(beside);
-  await expect(panel).toBeVisible();
-});
+  });
+}
