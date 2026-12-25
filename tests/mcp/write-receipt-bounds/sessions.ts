@@ -264,6 +264,24 @@ export const sessionCases: OperationCase[] = [
     input: "diagram source near 100,000 units",
     paths: [
       {
+        name: "attach again after the diagram was marked wrong",
+        outcome: "diagram_voided",
+        run: async (world) => {
+          const args = {
+            sessionId: world.seedSession("diagram").id,
+            idempotencyKey: wide(200),
+            title: wide(200),
+            kind: "architecture" as const,
+            formatVersion: 1 as const,
+            source: JSON.stringify({ version: 1, nodes: [{ id: "n0", label: "node" }] }),
+          };
+          const attached = world.store.attachDiagram(args);
+          if (attached.outcome !== "diagram_attached") throw new Error(attached.outcome);
+          world.store.setDiagramVoid({ diagramId: attached.diagram.id, voided: true, reason: wide(1_000) });
+          return world.call("work_attach_diagram", args);
+        },
+      },
+      {
         name: "attach the largest diagram",
         outcome: "diagram_attached",
         run: (world) =>

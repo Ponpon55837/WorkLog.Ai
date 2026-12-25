@@ -90,6 +90,13 @@ export class DiagramService {
           reason: "This idempotencyKey already saved a different diagram for the Session; use a new key.",
         };
       }
+      if (diagram.voided) {
+        return {
+          outcome: "diagram_voided",
+          diagram,
+          reason: "這個 idempotencyKey 的圖表已作廢，這次沒有寫入。要恢復請在 Web UI 取消作廢；新的圖請用新的 key。",
+        };
+      }
       return {
         outcome: "diagram_attached",
         duplicate,

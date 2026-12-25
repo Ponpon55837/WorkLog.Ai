@@ -313,6 +313,7 @@ const MISSING_SUMMARY_REASON = "報告呈現的原始版本不在匯入檔中。
 const DELETED_PAGE_REASON = "知識頁已在本機刪除，匯入不會把它加回。";
 const DELETED_SESSION_REASON = "Session 已在本機永久刪除，匯入不會把它加回。";
 const UNPROVABLE_VOID_ORDER_REASON = "無法判斷作廢與還原的先後，保留本機狀態。";
+const CORRECTION_NOT_TAKEN_NOTE = "歷程說已更正，這台的證據仍是作廢。";
 const UNIQUE_TAKEN_REASON = "唯一識別值已被另一筆資料使用。";
 const DUPLICATE_IN_FILE_REASON = "匯入檔內有重複的唯一識別值。";
 /** What the two copies of a verdict share when they are one verdict: its state, time, reviewer and Knowledge. */
@@ -2273,6 +2274,28 @@ function keepLocalVerdict(db: DatabaseSync, current: ProjectDataRow, row: Projec
   for (const column of DECISION_REVIEW_COLUMNS) row[column] = current[column] ?? null;
 }
 
+/**
+ * Only a correction changes the summary of evidence, and it lifts the void: a file whose row differs that way carries
+ * a note of a correction this computer's row has not taken.
+ */
+function namingCorrectionNotTaken(
+  table: ProjectDataTable,
+  current: ProjectDataRow,
+  row: ProjectDataRow,
+  addPlan: AddPlan,
+): AddPlan {
+  if (table !== "evidence" || !current.voided_at || row.voided_at) return addPlan;
+  if ((current.summary ?? null) === (hydrateRow(row).summary ?? null)) return addPlan;
+  return (planned, plannedRow, disposition, reason, category) =>
+    addPlan(
+      planned,
+      plannedRow,
+      disposition,
+      disposition === "conflict" ? `${reason}${CORRECTION_NOT_TAKEN_NOTE}` : reason,
+      category,
+    );
+}
+
 function planExistingRow(
   db: DatabaseSync,
   table: ProjectDataTable,
@@ -2287,6 +2310,7 @@ function planExistingRow(
   pages?: PagePlan,
   citations: readonly string[] = [],
 ): void {
+  addPlan = namingCorrectionNotTaken(table, current, row, addPlan);
   // Before the identical-row skip: a page both machines store alike can still have progress to take from the file.
   if (table === "knowledge_pages") {
     const versions = importedPageVersions.get(String(row.id)) ?? [];

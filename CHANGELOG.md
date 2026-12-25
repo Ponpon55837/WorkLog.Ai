@@ -101,6 +101,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Sending a voided diagram again answers `diagram_voided` instead of a duplicate, and an import that leaves corrected evidence voided says so in the conflict (#615). / 已作廢的圖表再送相同內容時回 `diagram_voided`；匯入後證據仍作廢但歷程已更正時，衝突原因會說明。
 - Voided evidence can be corrected under its own reference: `work_attach_evidence` (and the REST attach) accept `correctsVoidedAt` together with a non-blank summary; the earlier summary and void reason stay in the Session's events (#615). / 已作廢的證據可以用同一個參照更正（`correctsVoidedAt` 加非空白的摘要），原摘要與作廢原因留在 Session 事件。
 - Attaching evidence under a reference that was marked wrong now answers `evidence_voided` and writes nothing, instead of `evidence_attached` with `duplicate: true` (#615). / 用已作廢證據的 reference 再附加時，回答 `evidence_voided`、什麼都不寫入，不再回「已附加」。
 - A void or restore of evidence or a diagram always moves the item's time forward, so importing an older file no longer undoes a void made on a computer whose clock runs behind (#615). / 作廢或還原證據、圖表時，時間一定往後走；時鐘慢的電腦作廢之後，匯入舊檔不會再讓它復活。

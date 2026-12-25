@@ -117,18 +117,32 @@ export function toEvidenceReceipt(result: AttachEvidenceResult, around: ReceiptS
   return receipt.value;
 }
 
+const DIAGRAM = { id: ID, idOmitted: TOO_WIDE, createdAt: INSTANT, voidedAt: INSTANT } as const satisfies Shape;
+
 const DIAGRAM_SHAPES = {
   diagram_attached: {
     outcome: oneOf("diagram_attached"),
     duplicate: BOOL,
-    diagram: { id: ID, idOmitted: TOO_WIDE, createdAt: INSTANT, voidedAt: INSTANT },
+    diagram: DIAGRAM,
     redactions: REDACTIONS,
     server: SERVER,
   },
+  diagram_voided: { outcome: oneOf("diagram_voided"), diagram: DIAGRAM, server: SERVER },
   idempotency_conflict: { outcome: oneOf("idempotency_conflict"), server: SERVER },
   not_found: NOT_FOUND,
   skipped: SKIPPED,
 } as const satisfies Record<AttachDiagramResult["outcome"], Shape>;
+
+function putDiagram(
+  receipt: Pick<Receipt<{ readonly diagram: typeof DIAGRAM }>, "put">,
+  diagram: Extract<AttachDiagramResult, { outcome: "diagram_attached" }>["diagram"],
+): void {
+  const id = within(diagram.id, ID);
+  receipt.put("diagram.id", id);
+  if (!id) receipt.put("diagram.idOmitted", "too_wide");
+  receipt.put("diagram.createdAt", storedInstant(diagram.createdAt));
+  if (diagram.voided) receipt.put("diagram.voidedAt", storedInstant(diagram.voided.at) ?? UNKNOWN_CODE);
+}
 
 export function toDiagramReceipt(result: AttachDiagramResult, around: ReceiptSurroundings): Record<string, unknown> {
   if (result.outcome === "not_found") return notFoundReceipt(around);
@@ -139,15 +153,17 @@ export function toDiagramReceipt(result: AttachDiagramResult, around: ReceiptSur
     putServer(receipt, around.server);
     return receipt.value;
   }
-  const { diagram } = result;
+  if (result.outcome === "diagram_voided") {
+    const receipt = new Receipt(DIAGRAM_SHAPES.diagram_voided);
+    receipt.put("outcome", result.outcome);
+    putDiagram(receipt, result.diagram);
+    putServer(receipt, around.server);
+    return receipt.value;
+  }
   const receipt = new Receipt(DIAGRAM_SHAPES.diagram_attached);
-  const id = within(diagram.id, ID);
   receipt.put("outcome", result.outcome);
   receipt.put("duplicate", result.duplicate);
-  receipt.put("diagram.id", id);
-  if (!id) receipt.put("diagram.idOmitted", "too_wide");
-  receipt.put("diagram.createdAt", storedInstant(diagram.createdAt));
-  if (diagram.voided) receipt.put("diagram.voidedAt", storedInstant(diagram.voided.at) ?? UNKNOWN_CODE);
+  putDiagram(receipt, result.diagram);
   putRedactions(receipt, result.redactions);
   putServer(receipt, around.server);
   return receipt.value;

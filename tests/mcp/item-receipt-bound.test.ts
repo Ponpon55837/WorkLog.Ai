@@ -73,7 +73,13 @@ describe("static bounds", () => {
         not_found: 233,
         skipped: 253,
       },
-      work_attach_diagram: { diagram_attached: 711, idempotency_conflict: 176, not_found: 233, skipped: 253 },
+      work_attach_diagram: {
+        diagram_attached: 711,
+        diagram_voided: 354,
+        idempotency_conflict: 176,
+        not_found: 233,
+        skipped: 253,
+      },
       work_record_knowledge: { knowledge_recorded: 965, idempotency_conflict: 176, not_found: 233, skipped: 253 },
       work_update_knowledge: { knowledge_updated: 946, rejected: 309, not_found: 233, skipped: 253 },
     });
@@ -222,6 +228,13 @@ describe("work_attach_diagram", () => {
     expect(first.diagram).toEqual({ id: stored!.id, createdAt: stored!.createdAt });
     // What the receipt leaves out is read with work_get_session.
     expect(JSON.parse(stored!.source)).toMatchObject({ nodes: [{ id: "a" }] });
+    world.store.setDiagramVoid({ diagramId: stored!.id, voided: true, reason: "Wrong flow." });
+    expect(await call(world, "work_attach_diagram", args)).toEqual({
+      outcome: "diagram_voided",
+      diagram: { ...first.diagram, voidedAt: expect.any(String) },
+      server: first.server,
+    });
+    world.store.setDiagramVoid({ diagramId: stored!.id, voided: false });
     expect(await call(world, "work_attach_diagram", { ...args, title: "Another" })).toMatchObject({
       outcome: "idempotency_conflict",
     });

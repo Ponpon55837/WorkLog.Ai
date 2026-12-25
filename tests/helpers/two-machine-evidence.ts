@@ -12,10 +12,12 @@ import { importInputThrough, type ImportPath } from "./import-paths.js";
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 
-afterEach(() => {
+export function closeMachines(): void {
   for (const store of stores.splice(0)) store.close();
   for (const directory of tempDirs.splice(0)) rmSync(directory, { recursive: true, force: true });
-});
+}
+
+afterEach(closeMachines);
 
 export function machine(projectId?: string) {
   const parent = mkdtempSync(join(tmpdir(), "wi-two-machine-"));
