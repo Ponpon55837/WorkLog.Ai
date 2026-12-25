@@ -1984,7 +1984,7 @@
     "appVersion": "程式版本",
     "backupSessionsKnowledge": "備份 {backupFileName} · {indexedSessions} 筆工作 · {indexedKnowledge} 筆知識",
     "backupsLabel": "備份",
-    "cannotConfirmTheMcpBuild": "無法確認 連線程式的版本狀態",
+    "cannotConfirmTheMcpBuild": "無法確認連線程式的版本狀態",
     "cannotConfirmTheMcpBuildOnDisk": "無法確認磁碟上連線程式的版本。",
     "cannotTell": "無法判定",
     "changePortInDesktopApp": "在桌面 App 變更連接埠",
