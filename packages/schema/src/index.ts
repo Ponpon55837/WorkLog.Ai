@@ -175,6 +175,8 @@ export {
   type DesktopInspectedBackup,
   type DesktopInspectResultMessage,
   type DesktopRestoreResultMessage,
+  type DesktopBackupCompareResultMessage,
+  type DesktopRestoreExpectation,
   type DesktopBackupRootsResultMessage,
   type DesktopMaintainResultMessage,
   type DesktopMaintenanceHintMessage,

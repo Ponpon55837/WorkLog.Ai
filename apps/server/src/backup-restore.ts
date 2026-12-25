@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import {
   backupOptionsFromEnvironment,
   DatabaseInitializationError,
+  compareBackup,
   defaultBackupDirectory,
   initializeWorkIntelligenceDatabase,
   openDatabaseConnection,
@@ -11,11 +12,13 @@ import {
   listDatabaseBackups,
   restoreDatabase,
   RestoreDatabaseError,
+  type RestoreExpectation,
 } from "@work-intelligence/storage";
 import {
   DESKTOP_MAX_INSPECTED_BACKUPS,
   DESKTOP_MAX_BACKUP_ROOTS,
   type DatabaseInitializationErrorCode,
+  type DesktopBackupCompareResultMessage,
   type DesktopBackupRootsResultMessage,
   type DesktopInspectedBackup,
   type DesktopRestoreResultMessage,
@@ -178,6 +181,7 @@ export function restoreFromBackup(request: {
   readonly remap?: readonly { readonly from: string; readonly to: string }[];
   /** A new database: refused over anything, and its identity comes back with the result (#666). */
   readonly targetMustBeNew?: boolean;
+  readonly expected?: RestoreExpectation;
 }): WithoutType<DesktopRestoreResultMessage> {
   let made: DatabaseIdentity | undefined;
   try {
@@ -191,6 +195,7 @@ export function restoreFromBackup(request: {
         ...(request.backupDirectory ? { directory: request.backupDirectory } : {}),
       },
       ...(request.remap && request.remap.length > 0 ? { remap: request.remap } : {}),
+      ...(request.expected ? { expected: request.expected } : {}),
       ...(request.targetMustBeNew
         ? {
             targetMustBeNew: true,
@@ -219,6 +224,17 @@ export function restoreFromBackup(request: {
       ...(keptAs ? { previousKeptAs: keptAs } : {}),
       detail: `the restore did not replace the database (${failure.status})`,
     };
+  }
+}
+
+export function compareBackupForApp(
+  source: string,
+  databasePath: string,
+): WithoutType<DesktopBackupCompareResultMessage> {
+  try {
+    return compareBackup(source, databasePath);
+  } catch {
+    return { status: "failed" };
   }
 }
 

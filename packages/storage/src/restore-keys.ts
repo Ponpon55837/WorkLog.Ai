@@ -39,7 +39,8 @@ export function sourceKey(path: string): string {
  */
 export function currentKeyOf(reader: DatabaseSync): string {
   const { databaseId, dataRevision } = readChangeRevisions(reader);
-  return `${databaseId}:${dataRevision}`;
+  // Bounded, so a key from a damaged file still fits the message that carries it.
+  return `${databaseId.slice(0, 64)}:${dataRevision}`;
 }
 
 /** The key of the database at `path`, total: a missing or unreadable file has one too, so its rescue is bound alike. */
