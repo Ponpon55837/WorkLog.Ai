@@ -1635,6 +1635,7 @@ export class WorkIntelligenceStore {
       range,
       limit: REPORT_HOTSPOT_LIMIT,
       groupBy: "file",
+      outcomes: false,
     });
     const risks = hotspots.items
       .filter((hotspot) => hotspot.sessionCount >= REPORT_HOTSPOT_MIN_SESSIONS)
