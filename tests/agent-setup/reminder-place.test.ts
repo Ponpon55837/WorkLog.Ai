@@ -1,0 +1,124 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { applyAgentSetupPlan, createAgentSetupPlan, type AgentSetupPlanOptions } from "@work-intelligence/agent-setup";
+import { createFixture, readJson, removeFixtures, writeJson, type SetupFixture } from "./fixture.js";
+import { allConflicts } from "./conflicts.js";
+
+type Json = Record<string, unknown>;
+
+const SHIMS = {
+  linux: { old: "/opt/a/bin/work-intelligence-launcher", now: "/opt/b/bin/work-intelligence-launcher" },
+  win32: {
+    old: String.raw`C:\apps\a\bin\work-intelligence-launcher.cmd`,
+    now: String.raw`C:\apps\b\bin\work-intelligence-launcher.cmd`,
+  },
+} as const;
+
+const ACTION = "claude-finalize-reminder";
+
+function app(fixture: SetupFixture, platform: "linux" | "win32" = "linux"): AgentSetupPlanOptions {
+  return {
+    ...fixture.options,
+    platform,
+    agents: ["claude-code"],
+    target: { kind: "launcher", shimPath: SHIMS[platform].now, skillSourcePath: fixture.paths.skillSource },
+  };
+}
+
+function apply(options: AgentSetupPlanOptions, mode: "install" | "uninstall" = "install") {
+  const plan = createAgentSetupPlan(options, mode);
+  applyAgentSetupPlan(plan);
+  return plan;
+}
+
+function groupsOf(fixture: SetupFixture, event: string): Json[] {
+  return ((readJson(fixture.paths.claudeSettings).hooks as Record<string, Json[]> | undefined) ?? {})[event] ?? [];
+}
+
+const command = (value: string): Json => ({ type: "command", command: value });
+
+afterEach(removeFixtures);
+
+describe("a reminder that runs from another place", () => {
+  const { old } = SHIMS.linux;
+  it.each([
+    ["stderr thrown away", command(`'${old}' ${ACTION} 2>/dev/null`)],
+    ["a failure ignored", command(`'${old}' ${ACTION} || true`)],
+    ["a command in front", command(`true && "${old}" ${ACTION}`)],
+    ["no quotes", command(`${old} ${ACTION}`)],
+    ["the call operator", command(`& "${old}" ${ACTION}`)],
+    ["the arguments apart", { type: "command", command: old, args: [ACTION] }],
+    ["a checkout's script", command("node /srv/old/apps/mcp/dist/finalize-reminder.js || true")],
+    ["a checkout's script on Windows", command(String.raw`node "C:\old\apps\mcp\dist\finalize-reminder.js"`)],
+  ])("is not joined by a second one with %s", (_label, hook) => {
+    const fixture = createFixture();
+    writeJson(fixture.paths.claudeSettings, { hooks: { Stop: [{ hooks: [hook] }] } });
+    const before = readFileSync(fixture.paths.claudeSettings);
+
+    const plan = apply(app(fixture));
+
+    expect(allConflicts(plan)).toHaveLength(1);
+    expect(readFileSync(fixture.paths.claudeSettings).equals(before)).toBe(true);
+  });
+
+  it.each([
+    ["another Agent's reminder", `'${old}' codex-finalize-reminder`],
+    ["a longer action name", `'${old}' ${ACTION}-mine`],
+    ["a script of the user", "node /srv/apps/mcp/finalize-reminder.js"],
+  ])("does not take %s for one", (_label, value) => {
+    const fixture = createFixture();
+    writeJson(fixture.paths.claudeSettings, { hooks: { Stop: [{ hooks: [command(value)] }] } });
+
+    expect(allConflicts(apply(app(fixture)))).toEqual([]);
+    expect(groupsOf(fixture, "Stop")).toHaveLength(2);
+  });
+
+  it.each(["linux", "win32"] as const)(
+    "stops another apply but not the removal of what setup wrote on %s",
+    (platform) => {
+      const fixture = createFixture();
+      apply(app(fixture, platform));
+      const theirs = { matcher: "Bash", hooks: [command(`"${SHIMS[platform].old}" ${ACTION}`)] };
+      const settings = readJson(fixture.paths.claudeSettings) as { hooks: Record<string, Json[]> };
+      settings.hooks.PreToolUse = [theirs];
+      writeJson(fixture.paths.claudeSettings, settings);
+
+      expect(allConflicts(apply(app(fixture, platform)))).toHaveLength(1);
+      expect(allConflicts(apply(app(fixture, platform), "uninstall"))).toEqual([]);
+
+      expect(readJson(fixture.paths.claudeSettings).hooks).toMatchObject({ PreToolUse: [theirs], Stop: [] });
+      expect(readJson(fixture.paths.claudeJson).mcpServers).not.toHaveProperty("work-intelligence");
+    },
+  );
+
+  it("still blocks a removal when it is wrapped at this place", () => {
+    const fixture = createFixture();
+    apply(app(fixture));
+    const theirs = { matcher: "Bash", hooks: [command(`'${SHIMS.linux.now}' ${ACTION} || true`)] };
+    const settings = readJson(fixture.paths.claudeSettings) as { hooks: Record<string, Json[]> };
+    settings.hooks.PreToolUse = [theirs];
+    writeJson(fixture.paths.claudeSettings, settings);
+
+    expect(allConflicts(apply(app(fixture), "uninstall"))).toHaveLength(1);
+  });
+
+  it("is not joined by a second one after a taken-over hook was wrapped and the App moved", () => {
+    const fixture = createFixture();
+    const script = resolve(fixture.options.repositoryRoot, "apps/mcp/dist/finalize-reminder.js");
+    const hand = { type: "command", command: `node "${script}"`, timeout: 30 };
+    writeJson(fixture.paths.claudeSettings, { hooks: { Stop: [{ hooks: [hand] }] } });
+    const shimPath = SHIMS.linux.old;
+    const first = app(fixture);
+    apply({
+      ...first,
+      target: { kind: "launcher", shimPath, skillSourcePath: fixture.paths.skillSource },
+      adopt: { repositoryRoots: [fixture.options.repositoryRoot] },
+    });
+    const wrapped = { ...command(`'${shimPath}' ${ACTION} || true`), timeout: 60 };
+    writeJson(fixture.paths.claudeSettings, { hooks: { Stop: [{ hooks: [wrapped] }] } });
+
+    expect(allConflicts(apply(app(fixture)))).toHaveLength(1);
+    expect(groupsOf(fixture, "Stop")).toEqual([{ hooks: [wrapped] }]);
+  });
+});

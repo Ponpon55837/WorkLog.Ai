@@ -1715,6 +1715,7 @@ action 建立 Work Intelligence 安裝紀錄：~/.work-intelligence-agent-setup.
 conflict Claude MCP 註冊（~/.claude.json）：這個 Agent 的另一個 checkout 項目使用的不是 App 目前的資料庫；整個 Agent 都不改由 App 管理，保留且拒絕修改。
 conflict Claude MCP 註冊 已有不同設定，保留且拒絕覆寫。
 conflict Claude Stop hook（~/.claude/settings.json）：使用的資料庫（<TMP>/data/work-intelligence.sqlite）不是 App 目前的資料庫；改由 App 管理會讓這個 Agent 寫入兩份資料庫，保留且拒絕修改。
+conflict Claude Stop hook 有已自訂的相似設定，保留且拒絕新增重複項目。
 mutation Codex canonical user-scope skill
 mutation Codex legacy compatibility skill copy
 mutation Claude Code user-scope skill

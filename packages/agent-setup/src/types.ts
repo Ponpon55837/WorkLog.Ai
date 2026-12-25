@@ -158,13 +158,23 @@ export interface SetupManifest {
   components: ManagedEntry[];
 }
 
+export interface ReminderPlace {
+  /** At this run's target; otherwise our reminder somewhere else. */
+  here: boolean;
+  /** The launcher or script the reminder runs from, for messages. */
+  location: string;
+}
+
 export interface JsonMutationSpec {
   id: ManagedEntry["id"];
   kind: "property" | "array-item";
   path: string[];
   expected: unknown;
   label: (language: DisplayLanguage) => string;
-  similar?: (value: unknown) => boolean;
+  /** Hooks only: whether a hook or group runs this Agent's reminder, and from where. */
+  place?: (value: unknown) => ReminderPlace | undefined;
+  /** Hooks only: groups with another matcher are not reminders of this event. */
+  similarMatcher?: (matcher: unknown) => boolean;
   // Kept as is and not recorded as setup-owned.
   equivalent?: (value: unknown) => boolean;
   upgrade?: (value: unknown) => unknown;

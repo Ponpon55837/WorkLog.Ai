@@ -6,7 +6,12 @@ import {
   invokesLauncherAction,
   invokesNodeScript,
   isLauncherMcpRegistration,
+  isLauncherShimCommand,
+  isNodeExecutable,
+  launcherHookWords,
+  commandWords,
   mcpRegistrationKind,
+  normalizeConfigPath,
   referencesScriptPath,
   upgradeDirectMcpRegistration,
   type LauncherHook,
@@ -18,21 +23,87 @@ import {
   CODEX_POST_TOOL_USE_MATCHER,
   CODEX_PRE_TOOL_USE_MATCHER,
   COMPACT_SESSION_START_MATCHER,
+  LAUNCHER_SHIM_BASENAMES,
   LAUNCHER_MCP_ARGUMENT,
   LEGACY_CODEX_POST_TOOL_USE_MATCHER,
   MCP_LAUNCHER_RELATIVE_PATH,
 } from "./constants.js";
 import type { HookAgent } from "./hook-command.js";
 import { SETUP_TEXT } from "./setup-text.js";
-import type { AgentSetupPlanOptions, JsonMutationSpec } from "./types.js";
+import type { AgentSetupPlanOptions, JsonMutationSpec, ReminderPlace } from "./types.js";
 
 /** A spec is the same in every language; only its label is read in one. */
 type AgentSetupLocation = Omit<AgentSetupPlanOptions, "language">;
 
 interface HookInvocation {
   hook: LauncherHook;
-  references: (value: unknown) => boolean;
+  place: (value: unknown) => ReminderPlace | undefined;
+  isBare: (hook: Record<string, unknown>) => boolean;
   invokes: (value: unknown) => boolean;
+}
+
+interface ReminderTarget {
+  action: string;
+  script: string;
+  /** The path this run points reminders at. */
+  path: string;
+  platform: NodeJS.Platform;
+  /** Written in a form that already counts as this run's target. */
+  here: (hook: Record<string, unknown>) => boolean;
+}
+
+/** The launcher or script a command names, when it runs this Agent's reminder in any wrapping or quoting. */
+function reminderProgram(hook: Record<string, unknown>, target: ReminderTarget): string | undefined {
+  if (typeof hook.command !== "string") return undefined;
+  const args = Array.isArray(hook.args) ? hook.args.filter((part): part is string => typeof part === "string") : [];
+  const text = [hook.command, ...args]
+    .join(" ")
+    .replaceAll("\\", "/")
+    .replace(/\/{2,}/g, "/");
+  const scriptMarker = `/apps/mcp/dist/${target.script}`;
+  const launcher = [...LAUNCHER_SHIM_BASENAMES].find((name) => text.includes(name));
+  const runsAction = new RegExp(`(?<![\\w-])${target.action}(?![\\w-])`).test(text);
+  const marker =
+    launcher !== undefined && runsAction ? launcher : text.includes(scriptMarker) ? target.script : undefined;
+  if (marker === undefined) return undefined;
+  const words = launcherHookWords(hook.command, target.platform)?.words ?? [];
+  return [...words, ...args].find((word) => word.includes(marker)) ?? hook.command;
+}
+
+/**
+ * The one judgement of whose a reminder is: at this run's target, ours at another place, or undefined for anything
+ * else. A group counts as here when any hook in it is.
+ */
+function reminderPlace(value: unknown, target: ReminderTarget): ReminderPlace | undefined {
+  if (!JSON_OBJECT(value) && !Array.isArray(value)) return undefined;
+  let elsewhere: ReminderPlace | undefined;
+  if (JSON_OBJECT(value)) {
+    const program = reminderProgram(value, target);
+    if (target.here(value) || (program && normalizeConfigPath(program) === normalizeConfigPath(target.path))) {
+      return { here: true, location: program ?? target.path };
+    }
+    if (program) elsewhere = { here: false, location: program };
+  }
+  for (const item of Object.values(value)) {
+    const found = reminderPlace(item, target);
+    if (found?.here) return found;
+    elsewhere ??= found;
+  }
+  return elsewhere;
+}
+
+/** A single call with nothing around it: the only form setup may later overwrite without losing what the user wrote. */
+function isBareReminderCall(hook: Record<string, unknown>, target: ReminderTarget): boolean {
+  if (typeof hook.command !== "string" || hook.args !== undefined) return false;
+  const parsed = launcherHookWords(hook.command, target.platform)?.words ?? [];
+  const words = parsed[0] === "&" ? parsed.slice(1) : parsed;
+  if (words.length === 2 && isLauncherShimCommand(words[0] ?? "") && words[1] === target.action) return true;
+  const node = commandWords(hook.command, target.platform);
+  return (
+    node?.length === 2 &&
+    isNodeExecutable(node[0] ?? "") &&
+    normalizeConfigPath(node[1] ?? "").endsWith(`/apps/mcp/dist/${target.script}`)
+  );
 }
 
 function hookInvocation(
@@ -43,11 +114,21 @@ function hookInvocation(
   agent: HookAgent,
 ): HookInvocation {
   const scriptPath = resolve(options.repositoryRoot, "apps/mcp/dist", checkoutScript);
+  const toTarget = (path: string, here: ReminderTarget["here"]) => {
+    const target: ReminderTarget = { action: launcherAction, script: checkoutScript, path, platform, here };
+    return {
+      place: (value: unknown) => reminderPlace(value, target),
+      isBare: (hook: Record<string, unknown>) => isBareReminderCall(hook, target),
+    };
+  };
   if (options.target?.kind !== "launcher") {
     return {
       hook: { type: "command", command: commandForAgentHook(scriptPath, platform) },
       // A desktop-managed shim hook is the same job: a second hook beside it would run twice.
-      references: (value) => referencesScriptPath(value, scriptPath) || invokesLauncherAction(value, launcherAction),
+      ...toTarget(
+        scriptPath,
+        (value) => referencesScriptPath(value, scriptPath) || invokesLauncherAction(value, launcherAction),
+      ),
       invokes: (value) => invokesNodeScript(value, scriptPath),
     };
   }
@@ -55,11 +136,13 @@ function hookInvocation(
   return {
     hook: commandForLauncherHook(shimPath, launcherAction, agent, platform),
     // A hand-written checkout hook counts too: adding the shim beside it would run the hook twice.
-    // Every entry `invokes` can accept on some host is also a reference, so none gets a second hook beside it.
-    references: (value) =>
-      referencesScriptPath(value, shimPath) ||
-      referencesScriptPath(value, scriptPath) ||
-      invokesLauncherAction(value, launcherAction, shimPath),
+    ...toTarget(
+      shimPath,
+      (value) =>
+        referencesScriptPath(value, shimPath) ||
+        referencesScriptPath(value, scriptPath) ||
+        invokesLauncherAction(value, launcherAction, shimPath),
+    ),
     invokes: (value) => invokesLauncherAction(value, launcherAction, shimPath, { agent, platform }),
   };
 }
@@ -101,7 +184,7 @@ export function compactSessionStartSpec(
     path: ["hooks", "SessionStart"],
     expected: { matcher, hooks: [invocation.hook] },
     label,
-    similar: invocation.references,
+    place: invocation.place,
     equivalent: (value) => JSON_OBJECT(value) && value.matcher === matcher && invocation.invokes(value),
   };
 }
@@ -118,7 +201,7 @@ export function preToolUseSpec(
     path: ["hooks", "PreToolUse"],
     expected: { matcher, hooks: [invocation.hook] },
     label,
-    similar: invocation.references,
+    place: invocation.place,
     equivalent: (value) => JSON_OBJECT(value) && value.matcher === matcher && invocation.invokes(value),
   };
 }
@@ -133,7 +216,7 @@ export function getClaudeHookSpecs(options: AgentSetupLocation, platform: NodeJS
       path: ["hooks", "Stop"],
       expected: simpleHook,
       label: () => "Claude Stop hook",
-      similar: invocation.references,
+      place: invocation.place,
       equivalent: invocation.invokes,
     },
     {
@@ -143,7 +226,7 @@ export function getClaudeHookSpecs(options: AgentSetupLocation, platform: NodeJS
       path: ["hooks", "PreCompact"],
       expected: simpleHook,
       label: () => "Claude PreCompact hook",
-      similar: invocation.references,
+      place: invocation.place,
       equivalent: invocation.invokes,
     },
     preToolUseSpec("claudePreToolUseHook", () => "Claude PreToolUse hook", CLAUDE_PRE_TOOL_USE_MATCHER, invocation),
@@ -167,11 +250,8 @@ export function getCodexHookSpecs(options: AgentSetupLocation, platform: NodeJS.
       path: ["hooks", "PostToolUse"],
       expected: { matcher, hooks: [invocation.hook] },
       label: () => "Codex PostToolUse hook",
-      similar: (value) =>
-        JSON_OBJECT(value) &&
-        typeof value.matcher === "string" &&
-        compatibleMatchers.has(value.matcher) &&
-        invocation.references(value),
+      place: invocation.place,
+      similarMatcher: (value) => typeof value === "string" && compatibleMatchers.has(value),
       equivalent: (value) => JSON_OBJECT(value) && value.matcher === matcher && invocation.invokes(value),
       upgrade: (value) =>
         JSON_OBJECT(value) && value.matcher === LEGACY_CODEX_POST_TOOL_USE_MATCHER && invocation.invokes(value)
@@ -184,7 +264,7 @@ export function getCodexHookSpecs(options: AgentSetupLocation, platform: NodeJS.
       path: ["hooks", "Stop"],
       expected: simpleHook,
       label: () => "Codex Stop hook",
-      similar: invocation.references,
+      place: invocation.place,
       equivalent: invocation.invokes,
     },
     {
@@ -193,7 +273,7 @@ export function getCodexHookSpecs(options: AgentSetupLocation, platform: NodeJS.
       path: ["hooks", "UserPromptSubmit"],
       expected: simpleHook,
       label: () => "Codex UserPromptSubmit hook",
-      similar: invocation.references,
+      place: invocation.place,
       equivalent: invocation.invokes,
     },
     preToolUseSpec("codexPreToolUseHook", () => "Codex PreToolUse hook", CODEX_PRE_TOOL_USE_MATCHER, invocation),

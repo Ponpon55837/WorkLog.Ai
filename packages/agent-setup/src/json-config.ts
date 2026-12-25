@@ -1,6 +1,6 @@
 import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { JSON_OBJECT, displayPath, readRegularFile } from "./files.js";
-import type { JsonMutationSpec, ManagedEntry } from "./types.js";
+import type { JsonMutationSpec, ManagedEntry, ReminderPlace } from "./types.js";
 import { entryIndex, removeEntry, setEntry } from "./manifest.js";
 import { SETUP_TEXT } from "./setup-text.js";
 
@@ -142,6 +142,16 @@ export function serializeJson(root: Record<string, unknown>, source: Buffer | nu
   return Buffer.from(JSON.stringify(root, null, jsonIndent(source)).replaceAll("\n", newline) + ending, "utf8");
 }
 
+function reminderOf(spec: JsonMutationSpec, item: unknown): ReminderPlace | undefined {
+  if (spec.similarMatcher && !(JSON_OBJECT(item) && spec.similarMatcher(item.matcher))) return undefined;
+  return spec.place?.(item);
+}
+
+/** Removal and undo are blocked only by a reminder at this run's target; one at another place is not setup's to judge. */
+export function blocksRemoval(spec: JsonMutationSpec): ((value: unknown) => boolean) | undefined {
+  return spec.place ? (value) => reminderOf(spec, value)?.here === true : undefined;
+}
+
 export function addJsonSpec(
   root: Record<string, unknown>,
   entries: ManagedEntry[],
@@ -221,7 +231,7 @@ export function addJsonSpec(
     }
     const ownedIndex = array.findIndex((item) => equalValue(item, previous.expected));
     if (ownedIndex >= 0) {
-      if (previous.adopted && spec.similar?.(array[ownedIndex])) return false;
+      if (previous.adopted && blocksRemoval(spec)?.(array[ownedIndex])) return false;
       array.splice(ownedIndex, 1, spec.expected);
       setEntry(entries, {
         id: spec.id as ManagedEntry["id"],
@@ -245,7 +255,7 @@ export function addJsonSpec(
     actions.push(SETUP_TEXT.upgradedMatcher[language]({ label }));
     return true;
   }
-  if (arrayKey && spec.similar && array.some(spec.similar)) {
+  if (arrayKey && array.some((item) => reminderOf(spec, item))) {
     const custom = SETUP_TEXT.similarCustom[language]({ label });
     conflicts.push(custom);
     if (!previous) byHand.push(custom);

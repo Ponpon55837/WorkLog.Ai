@@ -25,6 +25,7 @@ import { inspectAgentRegistrations } from "./inspect.js";
 import {
   parseJsonFile,
   removeJsonSpec,
+  blocksRemoval,
   addJsonSpec,
   serializeJson,
   equalValue,
@@ -697,8 +698,14 @@ function planUnitRemoval(
     )!;
     const targetFile = loadJson(target);
     targetFile.changed =
-      removeJsonSpec(targetFile.root, remaining, entry, spec.path, spec.similar, conflictAs(spec.label(language))) ||
-      targetFile.changed;
+      removeJsonSpec(
+        targetFile.root,
+        remaining,
+        entry,
+        spec.path,
+        blocksRemoval(spec),
+        conflictAs(spec.label(language)),
+      ) || targetFile.changed;
   }
 
   for (const [target, targetFile] of changedJson) {
