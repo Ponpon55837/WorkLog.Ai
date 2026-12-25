@@ -131,6 +131,16 @@ export const loadPointKey = (point: { file: string; argument: string }): string 
 /** Unresolved: a relative specifier, or a workspace package's name, that names no tracked file and no asset. */
 export const UNRESOLVED_LOADS: ReadonlyArray<{ from: string; specifier: string; why: string }> = [
   {
+    from: "tests/e2e/session-verification-history.spec.ts",
+    specifier: "../../apps/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js",
+    why: "loads the MCP client the mcp app installed, which no tracked file is",
+  },
+  {
+    from: "tests/e2e/session-verification-history.spec.ts",
+    specifier: "../../apps/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js",
+    why: "loads the MCP client the mcp app installed, which no tracked file is",
+  },
+  {
     from: "tests/schema/instant-contract.test.ts",
     specifier: "../../packages/schema/node_modules/zod/index.js",
     why: "loads the zod copy the schema package installed, which no tracked file is",

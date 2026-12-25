@@ -40,6 +40,7 @@ import VirtualList from "../VirtualList.vue";
 import RelatedWorkBox from "./RelatedWorkBox.vue";
 import ChangedFileList from "./ChangedFileList.vue";
 import SessionDiagram from "./SessionDiagram.vue";
+import VerificationGapChanges from "./VerificationGapChanges.vue";
 import { router } from "../../router";
 import { useSessionsStore } from "../../stores/sessions";
 import { t } from "../../i18n";
@@ -57,6 +58,7 @@ const sessionsStore = useSessionsStore();
 const { selectedLinks, linksHaveMore, linksCheckedNothing, linksLoading, linksError, evidenceFocus } =
   storeToRefs(sessionsStore);
 const sections = ref<HTMLElement | null>(null);
+const openChanges = ref(new Set<string>());
 const evidenceList = ref<{ scrollToIndex(index: number): Promise<void> } | null>(null);
 const session = computed(() => props.detail.session);
 const hasGit = computed(() => Boolean(session.value.commitSha || session.value.gitBranch || session.value.checkout));
@@ -441,6 +443,7 @@ onMounted(showFocusedEvidence);
     >
       <VirtualList
         :items="detail.verificationHistory"
+        :item-key="(entry) => entry.id"
         :enabled="detail.verificationHistory.length > 4"
         :estimate-item-height="72"
         max-height="min(32vh, 320px)"
@@ -456,6 +459,11 @@ onMounted(showFocusedEvidence);
                   t("session.summarySuffix", { summary: entry.resulting.summary })
                 }}</template></span
               >
+              <VerificationGapChanges
+                :entry="entry"
+                :open="openChanges.has(entry.id)"
+                @update:open="(open) => (open ? openChanges.add(entry.id) : openChanges.delete(entry.id))"
+              />
               <time :title="formatDate(entry.createdAt)">{{ formatRelative(entry.createdAt) }}</time>
             </div>
           </div>
