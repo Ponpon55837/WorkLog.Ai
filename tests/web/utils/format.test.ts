@@ -128,6 +128,10 @@ describe("date and summary formatting", () => {
     expect([month.getFullYear(), month.getMonth(), month.getDate()]).toEqual([2026, 8, 1]);
   });
 
+  it("sets a month's number off from its word, like every other date", () => {
+    expect(formatCalendar(new Date(2026, 11, 1), { month: "short" })).toBe(t("common.monthName", { month: 12 }));
+  });
+
   it("shows a summary's own words, bars and number signs as they were written", () => {
     for (const summary of [
       "The completed task is pending review; blockedness was not reverted.",
