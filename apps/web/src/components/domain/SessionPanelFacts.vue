@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import type { SessionDetail } from "@work-intelligence/core";
 import { formatClock, formatDate, formatDayGroup, formatDuration } from "../../utils/format";
+import { agentClientName } from "../../utils/agent-reads";
 import { t } from "../../i18n";
 
 /** Which project, when, how long, by whom and on which branch; `boxed` when it heads the column of sections. */
@@ -9,7 +10,9 @@ const props = defineProps<{ detail: SessionDetail; boxed?: boolean }>();
 
 const session = computed(() => props.detail.session);
 const agentLabel = computed(() =>
-  [session.value.agentClient, session.value.agentModel].filter((part): part is string => Boolean(part)).join(" · "),
+  [session.value.agentClient && agentClientName(session.value.agentClient), session.value.agentModel]
+    .filter((part): part is string => Boolean(part))
+    .join(" · "),
 );
 const completedText = computed(
   () => `${formatDayGroup(session.value.completedAt, new Date())} ${formatClock(session.value.completedAt)}`,
