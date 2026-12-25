@@ -153,6 +153,7 @@ function stopResize(): void {
   document.body.classList.remove("is-resizing-panel");
   window.removeEventListener("pointermove", onPointerMove);
   window.removeEventListener("pointerup", stopResize);
+  window.removeEventListener("pointercancel", stopResize);
   wantedWidth = currentWidth.value;
   writeStoredWidth(currentWidth.value);
 }
@@ -163,6 +164,8 @@ function startResize(event: PointerEvent): void {
   document.body.classList.add("is-resizing-panel");
   window.addEventListener("pointermove", onPointerMove);
   window.addEventListener("pointerup", stopResize);
+  // A gesture the system takes over ends in this instead, with no pointerup to follow.
+  window.addEventListener("pointercancel", stopResize);
 }
 
 /** Back to the default: in a row that is the row's share, over the page the panel's own width. */
