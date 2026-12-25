@@ -1,8 +1,11 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { openAttached, openWriteLock } from "../../packages/storage/src/database-open.js";
 import { COMPUTED_LOADS, isProductSource, loadPointKey } from "../helpers/load-declarations.js";
 import { moduleFacts, sourceFilesOf } from "../helpers/module-loads.js";
 
@@ -219,7 +222,63 @@ export function boundaryViolations(file: string, text: string): string[] {
   return problems;
 }
 
+/** The functions of the factory that make a connection, by the `new DatabaseSync` inside them. */
+function connectionMakers(): string[] {
+  const source = sourceFilesOf(FACTORY, readFileSync(join(repositoryRoot, FACTORY), "utf8"))[0]!;
+  const makers: string[] = [];
+  walk(source, (node) => {
+    if (!ts.isNewExpression(node) || node.expression.getText() !== "DatabaseSync") return;
+    let current: ts.Node = node;
+    while (!ts.isFunctionDeclaration(current)) current = current.parent;
+    makers.push(current.name!.text);
+  });
+  return makers.sort();
+}
+
 describe("SQLite connection boundary", () => {
+  // Product files are connected only by the factory (above), so its makers are every connection there is: `connect` and
+  // `openWriteLock` to a database, `lockDatabase` to an empty lock file.
+  it("has every connection that can write a database zero what it frees", () => {
+    expect(connectionMakers()).toEqual(["connect", "lockDatabase", "openWriteLock"]);
+    const directory = mkdtempSync(join(tmpdir(), "wi-connection-"));
+    const setting = (db: DatabaseSync) => db.prepare("PRAGMA secure_delete").get()?.["secure_delete"];
+    const connections: DatabaseSync[] = [];
+    try {
+      const path = join(directory, "a.sqlite");
+      const plain = new DatabaseSync(path);
+      connections.push(plain);
+      plain.exec("CREATE TABLE t (x)");
+      const writable = openAttached(path);
+      connections.push(writable);
+      expect(setting(writable)).toBe(1);
+      const readOnly = openAttached(path, { readOnly: true });
+      connections.push(readOnly);
+      // Left as SQLite gives it: a read-only connection frees nothing.
+      expect(setting(readOnly)).toBe(setting(plain));
+
+      // The write lock hands out no connection, so it is met at the statement it prepares.
+      const lock = openWriteLock(path, 0);
+      const used = new Set<DatabaseSync>();
+      const prepare = DatabaseSync.prototype.prepare;
+      const spy = vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (this: DatabaseSync, sql) {
+        used.add(this);
+        return prepare.call(this, sql);
+      });
+      try {
+        expect(lock.acquire()).toBe(true);
+      } finally {
+        spy.mockRestore();
+      }
+      const held = [...used].filter((db) => db.location()?.endsWith("a.sqlite"));
+      expect(held).toHaveLength(1);
+      expect(setting(held[0]!)).toBe(1);
+      lock.release();
+    } finally {
+      for (const db of connections) db.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("product source imports node:sqlite as a value only in the factory and the listed modules", () => {
     const files = productSourceFiles().map((path) => ({
       file: relative(repositoryRoot, path).split(sep).join("/"),

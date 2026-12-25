@@ -42,6 +42,13 @@ export const DEFAULT_BUSY_TIMEOUT_MS = 5_000;
  */
 export const WAL_SIZE_LIMIT_BYTES = 16 * 1024 * 1024;
 
+/*
+ * Every connection that can write zeroes what it frees, so what is deleted does not stay in the file. It is a setting of
+ * the connection, not of the file, and reads nothing. `FAST` is not enough: it leaves whole pages that are put on the
+ * free list as they were.
+ */
+const ZERO_FREED_CONTENT = "PRAGMA secure_delete = ON";
+
 export interface DatabaseConnectionOptions {
   readOnly?: boolean;
   /**
@@ -98,7 +105,7 @@ function waitMs(ms: number): number {
 /**
  * The settings every connection gets, and its first read of the file (`attach`): the wait and foreign keys are
  * constructor options, so the wait is in place before anything touches the file; a writable connection then gets the WAL
- * limit, which touches nothing, and its page cache, which reads the schema; a read-only connection gets only what the
+ * limit, which touches nothing, its page cache, which reads the schema, and the zeroing of what it frees; a read-only connection gets only what the
  * caller names and then reads the header page (`PRAGMA schema_version`, 0.1 ms; a read of sqlite_master parses every
  * table and trigger, about 7 ms). A failure closes the connection and goes up unchanged.
  */
@@ -113,6 +120,7 @@ function connect(path: string, options: DatabaseConnectionOptions): DatabaseSync
     if (!readOnly) db.prepare(`PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES}`).run();
     const cacheSizeKib = options.cacheSizeKib ?? (readOnly ? undefined : DEFAULT_CACHE_SIZE_KIB);
     if (cacheSizeKib !== undefined) db.prepare(`PRAGMA cache_size = -${Math.trunc(cacheSizeKib)}`).run();
+    if (!readOnly && path !== ":memory:") db.prepare(ZERO_FREED_CONTENT).get();
     if (readOnly && path !== ":memory:") db.prepare("PRAGMA schema_version").get();
   } catch (error) {
     db.close();
@@ -356,7 +364,11 @@ export function openWriteLock(path: string, attemptMs: number): WriteLock {
           share = shareDatabaseName(path, attemptMs);
           try {
             db = new DatabaseSync(databaseFileUri(path, "rw"), { timeout: waitMs(attemptMs) });
+            // It may roll a hot journal back, which writes pages.
+            db.prepare(ZERO_FREED_CONTENT).get();
           } catch (error) {
+            db?.close();
+            db = undefined;
             share?.close();
             share = undefined;
             throw error;
