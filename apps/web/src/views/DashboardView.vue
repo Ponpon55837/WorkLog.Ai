@@ -39,7 +39,7 @@ import { useProjectsStore } from "../stores/projects";
 import { useSessionsStore } from "../stores/sessions";
 import { useSystemStatusStore } from "../stores/system-status";
 import { useTodayStore } from "../stores/today";
-import { formatRelative, localDate } from "../utils/format";
+import { formatRelative, localDate, spaceDateNumbers } from "../utils/format";
 import { trackingStatus } from "../utils/status";
 import { weeklySessionTotals } from "../utils/week-trend";
 import { intlLocale, t } from "../i18n";
@@ -77,7 +77,7 @@ const visibleProjects = computed(() =>
   [...projects.value].sort((a, b) => Number(b.status === "tracked") - Number(a.status === "tracked")).slice(0, 6),
 );
 const todayText = computed(() =>
-  new Intl.DateTimeFormat(intlLocale(), { dateStyle: "full" }).format(localDate(today.value)),
+  spaceDateNumbers(new Intl.DateTimeFormat(intlLocale(), { dateStyle: "full" }).format(localDate(today.value))),
 );
 const TREND_WEEKS = 8;
 const weekTrend = computed(() => weeklySessionTotals(activityDays.value, localDate(today.value), TREND_WEEKS));

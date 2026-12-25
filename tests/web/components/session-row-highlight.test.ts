@@ -45,12 +45,14 @@ describe("SessionRow search highlighting", () => {
     await loadCatalog(locale.value);
     const shown = {
       ...session,
-      workSummary: { outcomes: ["Shipped"], scope: [], decisions: [], verification: [], nextSteps: [] },
+      workSummary: { outcomes: ["Rewrote the lexer"], scope: [], decisions: [], verification: [], nextSteps: [] },
     };
-    const html = await render({ highlight: "tokenizer", session: shown });
+    // The history row's second line is the summary, so an outcome is what stays out of sight.
+    const html = await render({ highlight: "lexer", session: shown });
 
-    expect(html).toContain(t("sessions.matchedField", { field: t("session.summary") }));
-    expect(html).toMatch(/<mark[^>]*>tokenizer<\/mark>/);
+    expect(html).toContain("Handled empty input in the tokenizer.");
+    expect(html).toContain(t("sessions.matchedField", { field: t("labels.outcomes") }));
+    expect(html).toMatch(/<mark[^>]*>lexer<\/mark>/);
   });
 
   it("reports a match in the events when no field the list carries has it", async () => {

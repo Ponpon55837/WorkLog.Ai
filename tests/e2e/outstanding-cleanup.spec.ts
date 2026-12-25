@@ -309,14 +309,7 @@ test("preserves outstanding reading position when SSE refreshes the same item ID
   });
   expect(response.ok()).toBe(true);
   await refreshed;
-  await expect(
-    list
-      .getByRole("button", {
-        name: tt("outstanding.openSourceSession", { sourceSessionTitle: "Updated source" }),
-        exact: true,
-      })
-      .first(),
-  ).toBeVisible();
+  await expect(list.getByTestId("outstanding-item").first()).toContainText("Updated source");
   await expect(list).toHaveJSProperty("scrollTop", 240);
 });
 

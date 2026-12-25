@@ -5,7 +5,7 @@ import { PhClockCounterClockwise } from "@phosphor-icons/vue";
 import type { ActivityDay } from "@work-intelligence/core";
 import { useTodayStore } from "../../stores/today";
 import { buildActivityCalendar } from "../../utils/activity-calendar";
-import { localDate, weekdayLabel } from "../../utils/format";
+import { localDate, spaceDateNumbers, weekdayLabel } from "../../utils/format";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import { intlLocale, t } from "../../i18n";
 
@@ -26,7 +26,7 @@ const weekdayLabels = computed(() =>
 const monthLabels = computed(() =>
   calendar.value.months.map(({ week, date }) => ({
     week: week + 1,
-    text: new Intl.DateTimeFormat(intlLocale(), { month: "short" }).format(date),
+    text: spaceDateNumbers(new Intl.DateTimeFormat(intlLocale(), { month: "short" }).format(date)),
   })),
 );
 const dateFormat = computed(() => new Intl.DateTimeFormat(intlLocale(), { dateStyle: "long" }));
@@ -39,7 +39,7 @@ const busiest = computed(() => {
 
 function cellDate(date: string): string {
   const [year, month, day] = date.split("-").map(Number);
-  return dateFormat.value.format(new Date(year!, month! - 1, day));
+  return spaceDateNumbers(dateFormat.value.format(new Date(year!, month! - 1, day)));
 }
 
 function cellLabel(date: string, sessions: number): string {

@@ -147,7 +147,7 @@ test("a write from elsewhere keeps the record read and the place in the list", a
   const before = await titleAtTop();
 
   await save(request, root, tag, 31, new Date(Date.UTC(2026, 0, 20, 13)).toISOString());
-  await expect(page.getByRole("tab", { name: /31/ })).toBeVisible();
+  await expect(page.locator(".workbench__foot")).toContainText("31");
   await expect(heading(page, 1, tag)).toBeVisible();
   await expect.poll(async () => list.evaluate((element) => element.scrollTop)).toBeGreaterThanOrEqual(600);
   expect(await titleAtTop()).toBe(before);
@@ -164,10 +164,13 @@ test("the page's actions stay where they are however long the list is", async ({
   };
   await page.goto(`${url}&size=all`);
   await expect(heading(page, 1, tag)).toBeVisible();
+  const openSearch = () => page.getByRole("button", { name: textIn("zh-TW", "sessions.moreFilters") }).click();
+  await openSearch();
   const short = await places();
   for (let index = 3; index <= 200; index += 1) await save(request, root, tag, index);
   await page.reload();
-  await expect(page.getByRole("tab", { name: /200/ })).toBeVisible();
+  await expect(page.locator(".workbench__foot")).toContainText("200");
+  await openSearch();
   const list = page.getByRole("list", { name: textIn("zh-TW", "sessions.workHistoryList") });
   await list.evaluate((element) => (element.scrollTop = element.scrollHeight));
   expect(await places()).toEqual(short);
@@ -220,7 +223,9 @@ test("an open item is read beside the list, and closing its source Session retur
   await page.keyboard.press("k");
   await expect(title(1)).toBeVisible();
 
-  const source = reader.getByRole("button", { name: `Entry 1 ${tag}` });
+  const source = reader.getByRole("button", {
+    name: textIn("zh-TW", "outstanding.readWholeSession", { title: `Entry 1 ${tag}` }),
+  });
   await source.focus();
   await page.keyboard.press("Enter");
   await expect(panel(page)).toBeVisible();
