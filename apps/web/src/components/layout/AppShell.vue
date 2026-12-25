@@ -107,6 +107,11 @@ watch(
   scrollbar-gutter: stable;
 }
 
+/* A page of columns never scrolls here, so it keeps no room for this scrollbar and reaches the window's edge. */
+.app-shell__main:has(.workbench) {
+  scrollbar-gutter: auto;
+}
+
 .app-shell__content {
   padding: var(--space-6) var(--space-8) var(--space-16);
 }

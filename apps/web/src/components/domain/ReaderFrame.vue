@@ -33,7 +33,7 @@ defineExpose({ focusPrimary });
 
 <template>
   <article class="reader-frame">
-    <div ref="toolbar" class="reader-frame__toolbar" role="toolbar" :aria-label="toolbarLabel">
+    <div ref="toolbar" class="reader-frame__toolbar" data-reader-bar role="toolbar" :aria-label="toolbarLabel">
       <UiIconButton v-if="backable" :icon="PhArrowLeft" :label="t('knowledge.backToList')" @click="emit('back')" />
       <slot name="actions" />
       <ReaderTools :target="toolsTarget" :label="toolbarLabel">

@@ -88,14 +88,6 @@ defineProps<{ title: string; titleHint?: string; lead?: string }>();
   padding-inline: 0;
 }
 
-/* The column starts at the reader's left edge, as approved, with the same inset on every management page. */
-@media (min-width: 768px) {
-  .manage-page {
-    box-sizing: content-box;
-    padding-inline: var(--space-6);
-  }
-}
-
 @media (max-width: 767px) {
   .manage-page :deep(.manage-kv) {
     grid-template-columns: 6.5rem minmax(0, 1fr);

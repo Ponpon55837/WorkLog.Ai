@@ -153,7 +153,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
 
 <template>
   <article class="knowledge-reader" data-testid="knowledge-reader">
-    <div class="knowledge-reader__toolbar" role="toolbar" :aria-label="t('knowledge.recordActions')">
+    <div class="knowledge-reader__toolbar" data-reader-bar role="toolbar" :aria-label="t('knowledge.recordActions')">
       <UiIconButton v-if="backable" :icon="PhArrowLeft" :label="t('knowledge.backToList')" @click="emit('back')" />
       <ReaderTools :target="toolsTarget" :label="t('knowledge.recordActions')">
         <span class="knowledge-reader__position">

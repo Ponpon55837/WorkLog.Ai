@@ -200,7 +200,7 @@ defineExpose({ openAt });
 
 <template>
   <article ref="root" class="page-reader" data-testid="knowledge-page-reader" :aria-label="t('common.knowledgePages')">
-    <div class="page-reader__toolbar" role="toolbar" :aria-label="t('knowledge.recordActions')">
+    <div class="page-reader__toolbar" data-reader-bar role="toolbar" :aria-label="t('knowledge.recordActions')">
       <UiIconButton v-if="backable" :icon="PhArrowLeft" :label="t('knowledge.backToList')" @click="emit('back')" />
       <UiButton
         size="sm"

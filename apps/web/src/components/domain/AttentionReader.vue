@@ -113,7 +113,7 @@ function choose(value: "open" | "hide"): void {
 
 <template>
   <article class="attention-reader" data-testid="attention-reader">
-    <div class="attention-reader__bar">
+    <div class="attention-reader__bar" data-reader-bar>
       <UiButton v-if="back" variant="invisible" :icon="PhArrowLeft" @click="emit('back')">{{
         t("attention.backToList")
       }}</UiButton>
@@ -282,7 +282,7 @@ function choose(value: "open" | "hide"): void {
     display: grid;
     grid-template-columns: minmax(0, 640px) 176px;
     justify-content: center;
-    column-gap: var(--space-8);
+    column-gap: var(--space-12);
   }
 
   .attention-reader__side {
@@ -299,6 +299,19 @@ function choose(value: "open" | "hide"): void {
 
   .attention-reader__facts {
     display: none;
+  }
+}
+
+/* The wide window's two columns, the ones every reader splits into. */
+@container workbench-reader (min-width: 1100px) {
+  .attention-reader__columns {
+    grid-template-columns: minmax(0, 800px) clamp(320px, 36%, 520px);
+    justify-content: space-between;
+  }
+
+  .attention-reader__body {
+    max-width: 800px;
+    margin: 0;
   }
 }
 

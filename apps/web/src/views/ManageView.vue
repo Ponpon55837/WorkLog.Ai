@@ -216,7 +216,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     />
     <template #reader>
       <div ref="reader" class="manage__pane">
-        <PageToolbar>
+        <PageToolbar data-reader-bar>
           <UiButton v-if="!wide" variant="invisible" size="sm" :icon="PhCaretLeft" @click="backToList">{{
             t("manage.list")
           }}</UiButton>

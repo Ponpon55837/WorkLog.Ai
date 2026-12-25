@@ -240,7 +240,9 @@ onBeforeUnmount(release);
   min-width: 0;
   padding: var(--space-4) var(--space-6) var(--space-8);
   /* The reading area's gutter and measure; UiSidePanel has the same rule for a docked record. */
-  padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 640px)) / 2);
+  --area-inset: max(var(--reader-gutter), (100cqw - var(--reader-measure, 640px)) / 2);
+  --column-inset: var(--area-inset);
+  padding-inline: var(--area-inset) var(--column-inset);
 }
 
 .workbench__side {
@@ -251,15 +253,20 @@ onBeforeUnmount(release);
 @container workbench-reader (min-width: 900px) {
   .workbench__main,
   .workbench__side {
-    padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 864px)) / 2);
+    --area-inset: max(var(--reader-gutter), (100cqw - var(--reader-measure, 864px)) / 2);
   }
 
   .workbench__reader--split > .workbench__columns > .workbench__side {
     padding-left: 0;
   }
 
+  .workbench__reader--split > .workbench__columns > * {
+    --column-inset: var(--reader-gutter);
+  }
+
   .workbench__reader--split > .workbench__columns {
     display: grid;
+    justify-content: space-between;
     grid-template-rows: minmax(0, 1fr);
     grid-template-columns: minmax(0, 800px) clamp(320px, 36%, 520px);
     height: 100%;
@@ -276,7 +283,18 @@ onBeforeUnmount(release);
 @container workbench-reader (min-width: 1100px) {
   .workbench__main,
   .workbench__side {
-    padding-inline: max(var(--reader-gutter), (100% - var(--reader-measure, 1312px)) / 2);
+    --area-inset: max(var(--reader-gutter), (100cqw - var(--reader-measure, 1312px)) / 2);
+  }
+}
+
+/*
+ * A reading toolbar does not follow the text in: its last button stands 16px from the reading area's edge, as approved.
+ */
+@media (min-width: 768px) {
+  .workbench__main :deep([data-reader-bar]),
+  .workbench__side :deep([data-reader-bar]) {
+    margin-inline-end: calc(var(--space-4) - var(--column-inset));
+    padding-inline-end: 0;
   }
 }
 

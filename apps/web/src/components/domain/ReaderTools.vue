@@ -12,7 +12,13 @@ defineProps<{
 
 <template>
   <Teleport v-if="target" :to="target">
-    <div class="reader-tools reader-tools--beside" role="toolbar" :aria-label="label" data-testid="reader-tools">
+    <div
+      class="reader-tools reader-tools--beside"
+      data-reader-bar
+      role="toolbar"
+      :aria-label="label"
+      data-testid="reader-tools"
+    >
       <slot />
     </div>
   </Teleport>

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
+import { TOOLS_INSET, toolsInset } from "./helpers/reader-edges.js";
 
 const LONG = 200;
 let root = "";
@@ -260,9 +261,7 @@ test("keeps the reader's buttons at its right edge, above the column, and says e
   const toolbar = page.getByTestId("reader-toolbar");
   await expect(toolbar).toHaveCount(1);
   await expect(page.locator(".workbench__side").getByTestId("reader-toolbar")).toBeVisible();
-  const reader = await page.locator(".workbench__reader").boundingBox();
-  const last = await toolbar.getByRole("button").last().boundingBox();
-  expect(reader!.x + reader!.width - (last!.x + last!.width)).toBeLessThan(48);
+  expect(Math.abs((await toolsInset(page)) - TOOLS_INSET)).toBeLessThanOrEqual(1);
   // The heading is the largest text of the reader.
   const sizes = await page
     .locator(".workbench__reader *")
