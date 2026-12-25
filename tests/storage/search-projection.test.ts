@@ -153,7 +153,7 @@ function history(seed: number, steps: number): void {
   for (let step = 0; step < steps; step += 1) {
     const home = pick(projects);
     const sessions = ids("sessions");
-    const kind = next(12);
+    const kind = next(14);
     if (kind < 3 || sessions.length === 0) {
       finalize(store, home.root, {
         title: text(3),
@@ -162,6 +162,7 @@ function history(seed: number, steps: number): void {
         events: some(2, () => ({ type: "execution", summary: text(3) })),
         ...(next(2) ? { handoffContent: `# ${text(2)}\n${text(4)}\n## ${text(1)}\n${text(3)}` } : {}),
         workSummary: { outcomes: some(2, () => text(2)), scope: [], decisions: [], verification: [], nextSteps: [] },
+        ...(next(2) ? { verification: { status: "passed", gaps: some(3, () => text(2)) } } : {}),
       });
     } else if (kind === 3) {
       record(store, home.root, {
@@ -188,6 +189,21 @@ function history(seed: number, steps: number): void {
     } else if (kind === 9 && next(5) === 0 && projects.length > 1) {
       const gone = projects.splice(next(projects.length), 1)[0]!;
       store.deleteProject(gone.id, db.prepare("SELECT name FROM projects WHERE id = ?").get(gone.id)!.name as string);
+    } else if (kind === 12) {
+      store.updateSessionVerification(pick(sessions), { status: "passed", gaps: some(3, () => text(2)) }, "web");
+    } else if (kind === 13) {
+      db.prepare("UPDATE sessions SET verification_json = ? WHERE id = ?").run(
+        pick([
+          '{"gaps":"alpha"}',
+          '{"gaps":[1,"c#",null]}',
+          '{"gaps":[]}',
+          '{"gaps":["x\\u0000y \\ud800"]}',
+          '["alpha"]',
+          "not json",
+          null,
+        ]),
+        pick(sessions),
+      );
     } else if (kind === 10) {
       db.prepare("UPDATE sessions SET work_summary_json = ? WHERE id = ?").run(
         pick(['{"a":1}', "not json", '["x"]']),
@@ -398,7 +414,7 @@ describe("the search projection", () => {
       .update(JSON.stringify([sample.map(tokenize), columns]))
       .digest("hex");
     // A change here changes what the index holds: raise SEARCH.version with it, and pin both.
-    expect([SEARCH.version, fingerprint.slice(0, 16)]).toEqual([1, "228db19b4d3f045d"]);
+    expect([SEARCH.version, fingerprint.slice(0, 16)]).toEqual([2, "55f373d65cc8bba7"]);
   });
 
   it("has its three tables written by the projection alone", () => {
