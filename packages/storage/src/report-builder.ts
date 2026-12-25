@@ -3,7 +3,7 @@ import { calendarDateIn } from "@work-intelligence/core";
 
 import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import { reportMarkdownText } from "./report-presentation-export.js";
-import { REPORT_MARKDOWN_TEXT } from "./report-summary-text.js";
+import { REPORT_MARKDOWN_TEXT, sourceIdLines } from "./report-summary-text.js";
 import { reportInLanguage, type ReportRiskFact } from "./report-wording.js";
 
 function markdownInline(value: string | number | undefined): string {
@@ -239,7 +239,7 @@ export class ReportBuilder {
       lines.push("");
     }
 
-    lines.push("---", "", t("sourceIds", { ids: report.sourceSessionIds }));
+    lines.push(...sourceIdLines(report.sourceSessionIds, (ids) => ["---", "", t("sourceIds", { ids })]));
     return `${lines.join("\n")}\n`;
   }
 }

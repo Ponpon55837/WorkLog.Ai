@@ -526,3 +526,66 @@ export const REPORT_MARKDOWN_TEXT: {
     "en-US": ({ parts }) => parts.join(", "),
   },
 };
+
+/** The labels of a report's edited presentation as Markdown. */
+export const REPORT_PRESENTATION_TEXT = {
+  "zh-TW": {
+    version: "報告版本",
+    calendar: "日期依",
+    zoneNotRecorded: "時區未記錄",
+    revision: "呈現修訂",
+    hidden: "已隱藏群組（內容未包含）",
+    edited: "使用者改稿",
+    sources: "來源 Sessions",
+    allSources: "完整原報告來源（含隱藏群組）",
+    sourceNotice: "有來源在報告開始後有過變動、已作廢或無法確認，見來源清單。",
+    reasons: {
+      changed: "在報告開始後有過變動",
+      voided: "已作廢",
+      missing: "不在這台電腦",
+      untracked: "專案目前不在追蹤中",
+      unknown: "無法確認有沒有變動",
+    },
+    sections: {
+      themes: "工作主題",
+      highlights: "主要成果",
+      verification: "Verification",
+      comparison: "期間比較",
+      risks: "風險與限制",
+      decisions: "決策",
+      nextSteps: "狀態／未結項",
+    },
+  },
+  "en-US": {
+    version: "Report version",
+    calendar: "Days of",
+    zoneNotRecorded: "time zone not recorded",
+    revision: "Presentation revision",
+    hidden: "Hidden sections (content omitted)",
+    edited: "User edited",
+    sources: "Source Sessions",
+    allSources: "Original report sources (including hidden sections)",
+    sourceNotice: "Some sources changed after the report was started, are voided or cannot be checked; see the list.",
+    reasons: {
+      changed: "changed after the report was started",
+      voided: "voided",
+      missing: "not on this computer",
+      untracked: "project not tracked",
+      unknown: "cannot tell whether it changed",
+    },
+    sections: {
+      themes: "Work themes",
+      highlights: "Key outcomes",
+      verification: "Verification",
+      comparison: "Period comparison",
+      risks: "Risks and limits",
+      decisions: "Decisions",
+      nextSteps: "Status / open items",
+    },
+  },
+} satisfies Record<DisplayLanguage, unknown>;
+
+/** Every place a copied report names its sources by id goes through here, so leaving the ids out is one change. */
+export function sourceIdLines(ids: readonly string[], lines: (ids: readonly string[]) => string[]): string[] {
+  return lines(ids);
+}
