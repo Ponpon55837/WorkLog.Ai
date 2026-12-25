@@ -246,7 +246,14 @@ const COMPLETED_AT: KeyColumnSql = { sql: "s.completed_at", direction: "asc", ki
  * whole, and filtered on, which steps less than adding up a comparison per count.
  */
 const COUNTS_SQL = `COUNT(*) AS sessions, COUNT(*) FILTER (WHERE verification IN ('passed', 'partial')) AS passed,
-  COUNT(*) FILTER (WHERE verification = 'failed') AS failed, COUNT(*) FILTER (WHERE verification = 'partial') AS partial`;
+  COUNT(*) FILTER (WHERE verification = 'failed') AS failed, COUNT(*) FILTER (WHERE verification = 'partial') AS partial,
+  COUNT(*) FILTER (WHERE verification = 'in_progress') AS inProgress`;
+
+/** The counts as answered: `inProgress` only where there is something in progress. */
+function toCounts<T extends TimelineSessionCounts>(row: T): T {
+  const { inProgress, ...counts } = row;
+  return (inProgress ? { ...counts, inProgress } : counts) as T;
+}
 
 export class TimelineRepository {
   public constructor(private readonly db: DatabaseSync) {}
@@ -491,8 +498,8 @@ export class TimelineRepository {
       )
       .get(projects, start, end) as { contradicted: number | null; confirmed: number | null };
     return {
-      days,
-      completedAfterRange: { ...completedAfterRange },
+      days: days.map(toCounts),
+      completedAfterRange: toCounts(completedAfterRange),
       knowledgeEvents: {
         created: count(
           `SELECT COUNT(*) AS total FROM json_each(?) j

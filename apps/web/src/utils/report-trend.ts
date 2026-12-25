@@ -85,7 +85,8 @@ export function trendBars(
       counts.passed += day.passed - day.partial;
       counts.partial += day.partial;
       counts.failed += day.failed;
-      counts.none += day.sessions - day.passed - day.failed;
+      // Work still in progress is not finished, so it is in no column, as in the report's own days.
+      counts.none += day.sessions - day.passed - day.failed - (day.inProgress ?? 0);
     }
     return { from, to, counts };
   });

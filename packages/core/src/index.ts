@@ -4766,6 +4766,8 @@ export interface TimelineSessionCounts {
   failed: number;
   /** Passed with at least one verification gap (also counted in `passed`). */
   partial: number;
+  /** Start records still in progress (also counted in `sessions`); left out when there are none. */
+  inProgress?: number;
 }
 
 /** One calendar day of the range: live Sessions completed that day. */
