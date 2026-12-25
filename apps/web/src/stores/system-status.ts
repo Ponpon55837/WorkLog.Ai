@@ -14,10 +14,12 @@ import { t } from "../i18n";
 
 export const useSystemStatusStore = defineStore("system-status", () => {
   const queryCache = useQueryCache();
+  // Both the page and the App's language wait for this answer; the language is wanted from the start until the end.
   const systemStatusActive = ref(false);
+  const languageWanted = ref(false);
   const systemStatusQuery = useQuery({
     key: queryKeys.views.systemStatus,
-    enabled: systemStatusActive,
+    enabled: () => systemStatusActive.value || languageWanted.value,
     query: ({ signal }): Promise<SystemStatus> => useApi().client.getSystemStatus(signal),
   });
 
@@ -47,16 +49,9 @@ export const useSystemStatusStore = defineStore("system-status", () => {
 
   const portSettingsOpening = computed(() => openPortSettingsMutation.isLoading.value);
 
-  /** Reads the App's language too: it asks the same question through its own entry, so a retry here has to reach both. */
+  /** The query keeps an error and the view renders it. */
   async function refreshSystemStatus(): Promise<void> {
-    try {
-      await Promise.all([
-        systemStatusQuery.refetch(true),
-        queryCache.invalidateQueries({ key: queryKeys.views.desktopLanguage }),
-      ]);
-    } catch {
-      // The query keeps the error and the view renders it.
-    }
+    await systemStatusQuery.refetch();
   }
 
   /** The App writes any config, never this page. */
@@ -93,15 +88,14 @@ export const useSystemStatusStore = defineStore("system-status", () => {
   }
 
   function setSystemStatusActive(active: boolean): void {
-    if (active) {
-      // Invalidate before enabling so the enabled watcher starts exactly one fresh request on page entry.
-      void queryCache.invalidateQueries({ key: queryKeys.views.systemStatus, exact: true }, false);
-      systemStatusActive.value = true;
-      return;
-    }
+    systemStatusActive.value = active;
+    // Read for the language already, so showing the page asks again only for an answer that has grown old.
+    if (active && languageWanted.value) void systemStatusQuery.refresh();
+    if (!active && !languageWanted.value) queryCache.cancelQueries({ key: queryKeys.views.systemStatus, exact: true });
+  }
 
-    systemStatusActive.value = false;
-    queryCache.cancelQueries({ key: queryKeys.views.systemStatus, exact: true });
+  function loadForLanguage(): void {
+    languageWanted.value = true;
   }
 
   return {
@@ -115,5 +109,6 @@ export const useSystemStatusStore = defineStore("system-status", () => {
     openDesktopAgentSetup,
     openDesktopPortSettings,
     setSystemStatusActive,
+    loadForLanguage,
   };
 });
