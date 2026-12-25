@@ -86,7 +86,7 @@ const emit = defineEmits<{ select: [] }>();
   background: none;
   color: var(--fg);
   font-size: var(--text-md);
-  font-weight: 500;
+  font-weight: 600;
   text-align: left;
   overflow-wrap: anywhere;
 }

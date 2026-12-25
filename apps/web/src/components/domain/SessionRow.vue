@@ -53,7 +53,7 @@ function fieldLabel(field: MatchedField): string {
 
 <template>
   <UiBoxRow
-    :class="{ 'session-row--timeline': timeline }"
+    :class="['session-row', { 'session-row--timeline': timeline }]"
     clickable
     data-testid="session-row"
     @select="emit('open', session)"
@@ -75,6 +75,10 @@ function fieldLabel(field: MatchedField): string {
       />
     </template>
     <template #title><UiHighlightedText :text="session.title" :query="highlight" /></template>
+    <template #labels>
+      <UiLabel v-if="session.voided" tone="danger" :icon="Ban">{{ t("session.voidedLabel") }}</UiLabel>
+      <StatusLabel :status="verification" :show-icon="false" />
+    </template>
     <template #meta>
       <span>{{ session.projectName }}</span>
       <template v-if="!timeline">
@@ -114,8 +118,6 @@ function fieldLabel(field: MatchedField): string {
       <template v-else>{{ t("sessions.matchedInEvents") }}</template>
     </p>
     <template #trailing>
-      <UiLabel v-if="session.voided" tone="danger" :icon="Ban">{{ t("session.voidedLabel") }}</UiLabel>
-      <StatusLabel :status="verification" :show-icon="false" />
       <UiLabel class="hide-sm" :icon="FileDiff">{{ session.changedFiles.length }}</UiLabel>
     </template>
   </UiBoxRow>
@@ -142,13 +144,26 @@ function fieldLabel(field: MatchedField): string {
   padding-top: 0;
 }
 
+.session-row--timeline {
+  padding-block: var(--space-2);
+}
+
+/* Two lines: the title with its verification, then the first outcome with where the work was done at its right. */
 .session-row--timeline :deep(.ui-box-row__main) {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-4);
+}
+
+.session-row--timeline :deep(.ui-box-row__title) {
+  flex: 0 0 100%;
 }
 
 .session-row--timeline :deep(.ui-box-row__meta) {
   order: 2;
+  flex: 0 1 auto;
+  max-width: 45%;
 }
 
 .session-row__time {
@@ -167,7 +182,7 @@ function fieldLabel(field: MatchedField): string {
   flex: 0 0 auto;
   justify-content: center;
   width: 12px;
-  margin: calc(-1 * var(--space-3)) 0;
+  margin: calc(-1 * var(--space-2)) 0;
 }
 
 .session-row__rail::before {
@@ -184,7 +199,7 @@ function fieldLabel(field: MatchedField): string {
   align-self: flex-start;
   width: 10px;
   height: 10px;
-  margin-top: calc(var(--space-3) + 4px);
+  margin-top: calc(var(--space-2) + 6px);
   border: 2px solid var(--fg-muted);
   border-radius: var(--radius-pill);
   background: var(--bg-surface);
@@ -206,6 +221,8 @@ function fieldLabel(field: MatchedField): string {
 
 .session-row__summary {
   order: 1;
+  flex: 1 1 0;
+  min-width: 0;
   margin-top: 2px;
   overflow: hidden;
   color: var(--fg-muted);
@@ -216,6 +233,7 @@ function fieldLabel(field: MatchedField): string {
 
 .session-row__match {
   order: 3;
+  flex: 0 0 100%;
   margin-top: 2px;
   overflow: hidden;
   color: var(--fg-muted);
@@ -230,6 +248,23 @@ function fieldLabel(field: MatchedField): string {
 }
 
 @media (max-width: 639px) {
+  .session-row--timeline :deep(.ui-box-row__meta),
+  .session-row__summary {
+    flex: 0 0 100%;
+    max-width: 100%;
+  }
+
+  /* A wrapped label would cost every row a line; beside the title it costs none. */
+  .session-row :deep(.ui-box-row__title) {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+
+  .session-row :deep(.ui-box-row__title > .ui-label) {
+    flex-shrink: 0;
+  }
+
   .session-row__match {
     display: -webkit-box;
     -webkit-box-orient: vertical;
