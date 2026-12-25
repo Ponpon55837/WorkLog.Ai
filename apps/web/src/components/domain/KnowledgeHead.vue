@@ -32,10 +32,10 @@ const projectId = defineModel<string>("projectId", { required: true });
   margin-bottom: var(--space-2);
 }
 
-/* Three tabs of one width, with their counts, inside the list column. */
+/* Three tabs of one width inside the list column; a longer label takes what it needs from the others. */
 .knowledge-head ~ :deep(.ui-segmented--tabs button) {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: max-content;
   padding: 0 var(--space-1);
 }
 </style>
