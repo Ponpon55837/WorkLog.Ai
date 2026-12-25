@@ -12,9 +12,8 @@ import KnowledgeCandidateEditorDialog from "../components/domain/KnowledgeCandid
 import KnowledgeCandidatesBox from "../components/domain/KnowledgeCandidatesBox.vue";
 import KnowledgeEntries from "../components/domain/KnowledgeEntries.vue";
 import AgentDecisionReviewBox from "../components/domain/AgentDecisionReviewBox.vue";
-import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
-import KnowledgePagePanel from "../components/domain/KnowledgePagePanel.vue";
-import KnowledgePagesBox from "../components/domain/KnowledgePagesBox.vue";
+import KnowledgeHead from "../components/domain/KnowledgeHead.vue";
+import KnowledgePages from "../components/domain/KnowledgePages.vue";
 import UiSkeleton from "../components/ui/UiSkeleton.vue";
 import UiSplitLayout from "../components/ui/UiSplitLayout.vue";
 import UiUnderlineNav from "../components/ui/UiUnderlineNav.vue";
@@ -212,16 +211,22 @@ onBeforeUnmount(() => {
 
 <template>
   <KnowledgeCandidateEditorDialog :project-root="selectedProjectRoot" />
-  <KnowledgePagePanel :projects="trackedProjects" />
 
   <KnowledgeEntries v-if="tab === 'list' && !tabPending && !isAgentView" v-model:chosen="selectedKnowledgeId">
     <template #head>
-      <PageHeader class="knowledge-head">
-        <template #actions><ProjectFilterSelect v-model="knowledgeProjectId" /></template>
-      </PageHeader>
-      <UiUnderlineNav v-model="tab" :items="tabs" :label="t('knowledge.workKnowledgeTabs')" id-prefix="knowledge" />
+      <KnowledgeHead v-model:tab="tab" v-model:project-id="knowledgeProjectId" :tabs="tabs" />
     </template>
   </KnowledgeEntries>
+
+  <KnowledgePages
+    v-else-if="tab === 'pages' && !tabPending"
+    v-model:project-id="knowledgeProjectId"
+    :projects="trackedProjects"
+  >
+    <template #head>
+      <KnowledgeHead v-model:tab="tab" v-model:project-id="knowledgeProjectId" :tabs="tabs" />
+    </template>
+  </KnowledgePages>
 
   <template v-else>
     <PageHeader />
@@ -250,14 +255,6 @@ onBeforeUnmount(() => {
         <AgentReviewRequestBox v-model:project-id="knowledgeProjectId" :projects="trackedProjects" />
       </template>
     </UiSplitLayout>
-    <section
-      v-else-if="tab === 'pages'"
-      id="knowledge-panel-pages"
-      role="tabpanel"
-      aria-labelledby="knowledge-tab-pages"
-    >
-      <KnowledgePagesBox v-model:project-id="knowledgeProjectId" :projects="trackedProjects" />
-    </section>
     <UiSplitLayout
       v-else-if="tab === 'candidates'"
       id="knowledge-panel-candidates"
@@ -287,14 +284,3 @@ onBeforeUnmount(() => {
     </UiSplitLayout>
   </template>
 </template>
-
-<style scoped>
-/* The head sits in a narrow column: the project choice stays beside the title. */
-.knowledge-head :deep(.page-header__copy) {
-  flex-basis: 0;
-}
-
-.knowledge-head :deep(.page-header__actions) {
-  flex: 0 1 auto;
-}
-</style>

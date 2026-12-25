@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { storeToRefs } from "pinia";
 import {
+  PhArrowLeft,
   PhArrowSquareOut,
-  PhFolder,
-  PhGitDiff,
+  PhCaretDown,
+  PhCaretUp,
   PhClockCounterClockwise,
+  PhDotsThreeVertical,
+  PhGitDiff,
   PhPencilSimple,
   PhSparkle,
   PhTrash,
@@ -18,28 +21,37 @@ import { useSessionsStore } from "../../stores/sessions";
 import { errorMessage, formatDate, formatRelative } from "../../utils/format";
 import { pageTextBlocks } from "../../utils/knowledge-page-text";
 import { knowledgePageReviewReasonLabels, knowledgePageStatusVisual } from "../../utils/status";
+import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiButton from "../ui/UiButton.vue";
+import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiFlash from "../ui/UiFlash.vue";
+import UiIconButton from "../ui/UiIconButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
-import UiSidePanel from "../ui/UiSidePanel.vue";
-import UiSidePanelHeader from "../ui/UiSidePanelHeader.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import KnowledgePageDiff from "./KnowledgePageDiff.vue";
 import KnowledgePageDownloadButton from "./KnowledgePageDownloadButton.vue";
-import KnowledgePageEditorDialog from "./KnowledgePageEditorDialog.vue";
 import KnowledgePageLimitNotice from "./KnowledgePageLimitNotice.vue";
 import KnowledgePageSources from "./KnowledgePageSources.vue";
 import StatusLabel from "./StatusLabel.vue";
 import { t } from "../../i18n";
 
-const props = defineProps<{ projects: readonly ProjectRecord[] }>();
+const props = defineProps<{
+  projects: readonly ProjectRecord[];
+  /** Where the page stands in the list, from 1; 0 when the list does not hold it. */
+  position: number;
+  total: number;
+  hasPrevious: boolean;
+  hasNext: boolean;
+  /** The editor is open, so a section asked for must not take the focus. */
+  editing?: boolean;
+}>();
+const emit = defineEmits<{ previous: []; next: []; back: []; edit: [] }>();
 
 const authorLabels = { agent: "Agent", web: t("knowledge.editedByHand") } as const;
 
 const pagesStore = useKnowledgePagesStore();
 const {
   openPage,
-  openPageId,
   sectionTarget,
   versions,
   versionsLoading,
@@ -61,11 +73,10 @@ const sessionsStore = useSessionsStore();
 const { showToast } = useToast();
 const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 
-const editorOpen = ref(false);
 const requesting = ref(false);
 const deleting = ref(false);
-/** Sits above the panel's content: where "the top" is, and the way to the section headings. */
-const topMark = ref<HTMLElement | null>(null);
+const root = useTemplateRef<HTMLElement>("root");
+const historyFold = useTemplateRef<InstanceType<typeof UiDisclosure>>("historyFold");
 
 const project = computed(() => props.projects.find((item) => item.id === openPage.value?.projectId));
 const deletable = computed(() => Boolean(openPage.value && !isDefaultKnowledgePageSlug(openPage.value.slug)));
@@ -80,6 +91,19 @@ const visibleSections = computed(() =>
     ? []
     : (shown.value?.sections ?? []).map((section) => ({ section, blocks: pageTextBlocks(section.content) })),
 );
+const menuItems = computed(() => [
+  { value: "history" as const, label: t("knowledge.versionHistory"), icon: PhClockCounterClockwise },
+  ...(deletable.value
+    ? [
+        {
+          value: "delete" as const,
+          label: t("knowledge.deleteKnowledgePage"),
+          icon: PhTrash,
+          tone: "danger" as const,
+        },
+      ]
+    : []),
+]);
 const sourceTitles = computed(() => {
   const titles = new Map(sources.value.map((source) => [source.id, source.title]));
   for (const section of openPage.value?.reviewSections ?? []) {
@@ -93,13 +117,7 @@ function reviewSourcesForHeading(heading: string) {
   return openPage.value?.reviewSections?.find((section) => section.heading === heading)?.sources ?? [];
 }
 
-function close(): void {
-  pagesStore.closePage();
-}
-
 function openSource(sessionId: string): void {
-  // The Session panel is also a modal side panel; close this one so focus moves cleanly.
-  close();
   void sessionsStore.openSessionDetail(sessionId, {
     failureMessage: t("knowledge.couldNotLoadTheSourceSessionOfThis"),
   });
@@ -127,10 +145,10 @@ async function requestUpdate(): Promise<void> {
 async function openAt(index: number | null): Promise<void> {
   await nextTick();
   if (index === null) {
-    topMark.value?.scrollIntoView({ block: "start" });
+    root.value?.scrollIntoView({ block: "start" });
     return;
   }
-  const heading = topMark.value?.parentElement?.querySelector<HTMLElement>(`[data-section-index="${index}"]`);
+  const heading = root.value?.querySelector<HTMLElement>(`[data-section-index="${index}"]`);
   heading?.focus({ preventScroll: true });
   heading?.scrollIntoView({ block: "start", behavior: reducedMotion.value ? "auto" : "smooth" });
 }
@@ -144,82 +162,102 @@ async function deletePage(): Promise<void> {
   }
 }
 
-// The editor saves to the page on show, so a draft must not stay open when another page takes its place.
-watch(openPageId, () => (editorOpen.value = false));
+function revealHistory(): void {
+  const details = historyFold.value?.$el as HTMLDetailsElement | undefined;
+  if (!details) return;
+  details.open = true;
+  details.scrollIntoView({ block: "nearest" });
+  details.querySelector("summary")?.focus({ preventScroll: true });
+}
+
+function onMenu(value: "history" | "delete"): void {
+  if (value === "history") revealHistory();
+  else void deletePage();
+}
 
 watch(
   sectionTarget,
   (target) => {
-    // Under the editor the panel must not take the focus.
-    if (target && !editorOpen.value) void openAt(target.index);
+    if (target && !props.editing) void openAt(target.index);
   },
-  { flush: "post" },
+  { immediate: true, flush: "post" },
 );
+
+defineExpose({ openAt });
 </script>
 
 <template>
-  <UiSidePanel
-    :open="Boolean(openPage)"
-    :label="t('common.knowledgePages')"
-    :width="720"
-    storage-key="knowledge-page"
-    @close="close"
-  >
-    <template #header>
-      <UiSidePanelHeader :title="shown?.title ?? ''" :close-label="t('knowledge.closeKnowledgePage')" @close="close">
-        <p class="page-panel__question">{{ shown?.question }}</p>
-        <div v-if="openPage" class="page-panel__meta">
-          <UiLabel v-if="project" :icon="PhFolder">{{ project.name }}</UiLabel>
-          <StatusLabel :status="knowledgePageStatusVisual[openPage.status]" />
-          <UiLabel v-if="openPage.needsReview" tone="danger">{{ t("knowledge.citedSourcesNeedChecking") }}</UiLabel>
-          <UiLabel v-if="openPage.newSessionCount > 0" tone="accent">{{
-            t("knowledge.newSessionsToAssessCount", { newSessionCount: openPage.newSessionCount })
-          }}</UiLabel>
-          <UiLabel v-if="openPage.updateRequestedAt" tone="accent">{{ t("knowledge.updateRequested") }}</UiLabel>
-        </div>
-        <p v-if="openPage?.updateRequestedAt" class="page-panel__question">{{ t("knowledge.pageRequestedReason") }}</p>
-        <div class="page-panel__actions">
-          <UiButton
-            size="sm"
-            :icon="PhSparkle"
-            :loading="requesting"
-            :disabled="Boolean(openPage?.updateRequestedAt)"
-            :disabled-reason="t('knowledge.pageRequestedReason')"
-            @click="requestUpdate"
-            >{{
-              openPage?.updateRequestedAt ? t("knowledge.pageRequested") : t("knowledge.askAgentToUpdate")
-            }}</UiButton
-          >
-          <UiButton size="sm" :icon="PhPencilSimple" :disabled="viewingOlder" @click="editorOpen = true">{{
-            t("knowledge.editedByHand")
-          }}</UiButton>
-          <KnowledgePageDownloadButton
-            v-if="openPage"
-            :project-name="project?.name ?? openPage.projectId"
-            :source-titles="sourceTitles"
-          />
-          <UiButton
-            v-if="previousVersionId && shown"
-            size="sm"
-            :icon="PhGitDiff"
-            :aria-pressed="comparing"
-            @click="comparing = !comparing"
-            >{{ comparing ? t("knowledge.closeComparison") : t("knowledge.compareWithPrevious") }}</UiButton
-          >
-          <UiButton
-            v-if="deletable"
-            size="sm"
-            variant="danger"
-            :icon="PhTrash"
-            :loading="deleting"
-            @click="deletePage"
-            >{{ t("knowledge.deleteKnowledgePage") }}</UiButton
-          >
-        </div>
-      </UiSidePanelHeader>
-    </template>
+  <article ref="root" class="page-reader" data-testid="knowledge-page-reader" :aria-label="t('common.knowledgePages')">
+    <div class="page-reader__toolbar" role="toolbar" :aria-label="t('knowledge.recordActions')">
+      <UiIconButton :icon="PhArrowLeft" :label="t('knowledge.backToList')" @click="emit('back')" />
+      <UiButton
+        size="sm"
+        :icon="PhSparkle"
+        :loading="requesting"
+        :disabled="Boolean(openPage?.updateRequestedAt)"
+        :disabled-reason="t('knowledge.pageRequestedReason')"
+        @click="requestUpdate"
+        >{{ openPage?.updateRequestedAt ? t("knowledge.pageRequested") : t("knowledge.askAgentToUpdate") }}</UiButton
+      >
+      <span class="page-reader__position">
+        <template v-if="position > 0">{{ t("knowledge.recordPosition", { position, total }) }}</template>
+      </span>
+      <UiIconButton
+        :icon="PhPencilSimple"
+        :label="t('knowledge.editedByHand')"
+        :disabled="viewingOlder"
+        @click="emit('edit')"
+      />
+      <UiIconButton
+        v-if="previousVersionId && shown"
+        :icon="PhGitDiff"
+        :label="comparing ? t('knowledge.closeComparison') : t('knowledge.compareWithPrevious')"
+        :aria-pressed="comparing"
+        @click="comparing = !comparing"
+      />
+      <KnowledgePageDownloadButton
+        v-if="openPage"
+        :project-name="project?.name ?? openPage.projectId"
+        :source-titles="sourceTitles"
+      />
+      <UiActionMenu
+        icon-only
+        :icon="PhDotsThreeVertical"
+        icon-weight="bold"
+        :label="t('knowledge.more')"
+        variant="button"
+        align="end"
+        :loading="deleting"
+        :items="menuItems"
+        @select="onMenu"
+      />
+      <UiIconButton
+        :icon="PhCaretUp"
+        :label="t('knowledge.previousRecord')"
+        :disabled="!hasPrevious"
+        @click="emit('previous')"
+      />
+      <UiIconButton :icon="PhCaretDown" :label="t('knowledge.nextRecord')" :disabled="!hasNext" @click="emit('next')" />
+    </div>
 
-    <div ref="topMark"></div>
+    <h2 class="page-reader__title">{{ shown?.title }}</h2>
+    <p class="page-reader__question">{{ shown?.question }}</p>
+    <div v-if="openPage" class="page-reader__meta">
+      <StatusLabel :status="knowledgePageStatusVisual[openPage.status]" />
+      <UiLabel v-if="openPage.needsReview" tone="danger">{{ t("knowledge.citedSourcesNeedChecking") }}</UiLabel>
+      <UiLabel v-if="openPage.newSessionCount > 0" tone="accent">{{
+        t("knowledge.newSessionsToAssessCount", { newSessionCount: openPage.newSessionCount })
+      }}</UiLabel>
+      <UiLabel v-if="openPage.updateRequestedAt" tone="accent">{{ t("knowledge.updateRequested") }}</UiLabel>
+    </div>
+    <p v-if="openPage?.updateRequestedAt" class="page-reader__question">{{ t("knowledge.pageRequestedReason") }}</p>
+    <p v-if="openPage?.needsReview && !viewingOlder" class="page-reader__question">
+      {{
+        t("knowledge.sectionsToCheck", {
+          value: openPage.reviewSections?.map((section) => section.heading).join(t("common.listSeparator")),
+        })
+      }}
+    </p>
 
     <UiFlash v-if="viewingOlder" :tone="shownVersionUnavailable ? 'danger' : 'accent'">
       {{
@@ -250,18 +288,18 @@ watch(
     <section
       v-for="({ section, blocks }, index) in visibleSections"
       :key="`${index}-${section.heading}`"
-      class="page-panel__section"
+      class="page-reader__section"
     >
       <!-- Focusable only by script: where a search result opens. -->
-      <h3 tabindex="-1" :data-section-index="index" :data-autofocus="sectionTarget?.index === index || undefined">
+      <h3 tabindex="-1" :data-section-index="index">
         {{ section.heading }}
       </h3>
-      <div v-if="blocks.length > 0" class="page-panel__text">
+      <div v-if="blocks.length > 0" class="page-reader__text">
         <template v-for="(block, blockIndex) in blocks" :key="blockIndex">
           <component :is="block.ordered ? 'ol' : 'ul'" v-if="block.kind === 'list'" :start="block.start">
             <li v-for="(entry, entryIndex) in block.items" :key="entryIndex">{{ entry }}</li>
           </component>
-          <p v-else :class="{ 'page-panel__insufficient': block.text === KNOWLEDGE_PAGE_INSUFFICIENT }">
+          <p v-else :class="{ 'page-reader__insufficient': block.text === KNOWLEDGE_PAGE_INSUFFICIENT }">
             {{ block.text }}
           </p>
         </template>
@@ -271,7 +309,7 @@ watch(
         tone="danger"
         :title="t('knowledge.theseSourcesChangedAfterThe')"
       >
-        <div class="page-panel__review-list">
+        <div class="page-reader__review-list">
           <div v-for="source in reviewSourcesForHeading(section.heading)" :key="source.sourceSessionId">
             <UiButton
               size="sm"
@@ -294,17 +332,20 @@ watch(
       />
     </section>
 
-    <section class="page-panel__history" aria-labelledby="knowledge-page-history-title">
-      <h3 id="knowledge-page-history-title">
-        <PhClockCounterClockwise :size="18" aria-hidden="true" /> {{ t("knowledge.versionHistory") }}
-      </h3>
+    <UiDisclosure
+      ref="historyFold"
+      class="page-reader__history"
+      :icon="PhClockCounterClockwise"
+      :title="t('knowledge.versionHistory')"
+      :count="versionsLoading || hasOlderVersions ? undefined : versions.length"
+    >
       <UiSkeleton v-if="versionsLoading" variant="text" :count="3" />
       <UiFlash v-else-if="versionsError" tone="danger">{{ versionsError }}</UiFlash>
-      <ol v-else class="page-panel__versions">
+      <ol v-else class="page-reader__versions">
         <li v-for="version in versions" :key="version.id">
           <button
             type="button"
-            class="page-panel__version"
+            class="page-reader__version"
             :aria-current="
               (shownVersionId ?? undefined) === version.id || (!viewingOlder && version.version === openPage?.version)
                 ? 'true'
@@ -328,20 +369,49 @@ watch(
         @click="pagesStore.loadOlderVersions()"
         >{{ t("knowledge.loadOlderVersions") }}</UiButton
       >
-    </section>
-
-    <KnowledgePageEditorDialog :open="editorOpen" :page="openPage" @close="editorOpen = false" />
-  </UiSidePanel>
+    </UiDisclosure>
+  </article>
 </template>
 
 <style scoped>
-.page-panel__question {
+.page-reader {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.page-reader__toolbar {
+  position: sticky;
+  top: calc(-1 * var(--space-4));
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin: calc(-1 * var(--space-4)) 0 0;
+  padding: var(--space-2) 0;
+  background: var(--bg-surface);
+}
+
+.page-reader__position {
+  margin-inline: auto 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
 
-.page-panel__meta,
-.page-panel__actions {
+.page-reader__title {
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.page-reader__question {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.page-reader__meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -349,21 +419,17 @@ watch(
   margin-top: var(--space-2);
 }
 
-.page-panel__section {
+.page-reader__section {
   padding-block: var(--space-3);
   border-bottom: 1px solid var(--border-muted);
 }
 
-.page-panel__section h3,
-.page-panel__history h3 {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
+.page-reader__section h3 {
   font-size: var(--text-md);
   font-weight: 600;
 }
 
-.page-panel__text {
+.page-reader__text {
   display: grid;
   gap: var(--space-2);
   max-width: 72ch;
@@ -372,38 +438,38 @@ watch(
   line-height: 1.7;
 }
 
-.page-panel__text p,
-.page-panel__text ul,
-.page-panel__text ol {
+.page-reader__text p,
+.page-reader__text ul,
+.page-reader__text ol {
   margin: 0;
 }
 
-.page-panel__text ul,
-.page-panel__text ol {
+.page-reader__text ul,
+.page-reader__text ol {
   padding-inline-start: var(--space-6);
 }
 
-.page-panel__review-list {
+.page-reader__review-list {
   display: grid;
   gap: var(--space-1);
 }
 
-.page-panel__review-list > div {
+.page-reader__review-list > div {
   display: grid;
   gap: var(--space-1);
   justify-items: start;
 }
 
-.page-panel__insufficient {
+.page-reader__insufficient {
   color: var(--fg-muted);
   font-style: italic;
 }
 
-.page-panel__history {
-  padding-block: var(--space-4);
+.page-reader__history {
+  margin-top: var(--space-4);
 }
 
-.page-panel__versions {
+.page-reader__versions {
   display: grid;
   gap: var(--space-1);
   margin: var(--space-2) 0 0;
@@ -411,7 +477,7 @@ watch(
   list-style: none;
 }
 
-.page-panel__version {
+.page-reader__version {
   display: flex;
   width: 100%;
   gap: var(--space-3);
@@ -427,16 +493,16 @@ watch(
   cursor: pointer;
 }
 
-.page-panel__version[aria-current="true"] {
+.page-reader__version[aria-current="true"] {
   border-color: var(--accent);
 }
 
-.page-panel__version span,
-.page-panel__version time {
+.page-reader__version span,
+.page-reader__version time {
   color: var(--fg-muted);
 }
 
-.page-panel__version time {
+.page-reader__version time {
   margin-inline-start: auto;
 }
 </style>

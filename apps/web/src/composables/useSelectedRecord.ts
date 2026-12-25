@@ -14,6 +14,8 @@ export function useSelectedRecord(options: {
   scope: WatchSource[];
   /** The attribute that carries the id on the element holding a row's button. */
   rowAttribute: string;
+  /** Falls back to the first record when the held one is no longer listed, for a list that holds every record. */
+  dropMissing?: boolean;
 }) {
   const wide = useMediaQuery("(min-width: 768px)");
   const heldId = ref("");
@@ -55,7 +57,11 @@ export function useSelectedRecord(options: {
 
   watch(options.scope, () => (heldId.value = ""));
   watch(
-    () => [heldId.value, options.ids()[0] ?? ""] as const,
+    () => {
+      const ids = options.ids();
+      const gone = options.dropMissing && !ids.includes(heldId.value);
+      return [gone ? "" : heldId.value, ids[0] ?? ""] as const;
+    },
     ([held, first]) => {
       if (!held && first) heldId.value = first;
     },

@@ -185,10 +185,10 @@ test("a Knowledge page edited again right after its save is stored @cross-browse
   await page
     .getByTestId("knowledge-page-row")
     .filter({ hasText: `Again ${sessionId}` })
-    .getByRole("button", { name: tt("knowledge.view") })
+    .getByRole("button")
     .click();
   const open = page
-    .getByRole("dialog", { name: tt("common.knowledgePages") })
+    .getByTestId("knowledge-page-reader")
     .getByRole("button", { name: tt("knowledge.editedByHand"), exact: true });
   const editor = page.getByRole("dialog", { name: tt("knowledge.editKnowledgePage") });
   const save = async (text: string) => {

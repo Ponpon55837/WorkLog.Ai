@@ -48,14 +48,20 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-function mount(initial: string[] = ["a", "b", "c"], chosen = "") {
+function mount(initial: string[] = ["a", "b", "c"], chosen = "", dropMissing = false) {
   const ids = ref(initial);
   const chosenId = ref(chosen);
   const page = ref(1);
   let record!: ReturnType<typeof useSelectedRecord>;
   const app = renderer.createApp({
     setup() {
-      record = useSelectedRecord({ chosenId, ids: () => ids.value, scope: [page], rowAttribute: "data-id" });
+      record = useSelectedRecord({
+        chosenId,
+        ids: () => ids.value,
+        scope: [page],
+        rowAttribute: "data-id",
+        dropMissing,
+      });
       return () => h("div");
     },
   });
@@ -82,6 +88,17 @@ describe("useSelectedRecord", () => {
     await nextTick();
     expect(record.shownId.value).toBe("a");
     expect(record.index.value).toBe(1);
+  });
+
+  it("moves on from a held record that is no longer listed, only where the list holds every record", async () => {
+    const every = mount(["a", "b"], "", true);
+    const paged = mount(["a", "b"]);
+    every.ids.value = ["b"];
+    paged.ids.value = ["b"];
+    await nextTick();
+    await nextTick();
+    expect(every.record.shownId.value).toBe("b");
+    expect(paged.record.shownId.value).toBe("a");
   });
 
   it("starts from the first record again when the listed scope changes", async () => {

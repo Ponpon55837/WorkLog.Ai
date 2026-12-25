@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { PhPlus, PhTrash } from "@phosphor-icons/vue";
 import { KNOWLEDGE_PAGE_INSUFFICIENT, type KnowledgePageRecord } from "@work-intelligence/core";
 import { useClipboard } from "../../composables/useClipboard";
+import { useDraftGuard } from "../../composables/useDraftGuard";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
 import { errorMessage } from "../../utils/format";
@@ -65,6 +66,7 @@ const latestFieldKeys = {
 
 const pagesStore = useKnowledgePagesStore();
 const { showToast } = useToast();
+useDraftGuard({ dirty: () => isDirty(), discard: () => emit("close") });
 
 const title = ref("");
 const titleLatest = ref<string | null>(null);
@@ -104,6 +106,23 @@ const openConflicts = computed(() => {
 const canCopyDraft = computed(
   () => conflictVersion.value !== null || mergeNotice.value !== null || unmatchedVersion.value !== null,
 );
+
+/** The draft as it would be saved, to tell whether it holds anything the base does not. */
+function comparable(snapshot: KnowledgePageMergeSnapshot): string {
+  return JSON.stringify([
+    snapshot.title.trim(),
+    snapshot.sections.map((section) => [section.heading.trim(), section.content.trim(), section.sourceSessionIds]),
+  ]);
+}
+
+function isDirty(): boolean {
+  if (!props.open) return false;
+  const draft = {
+    title: title.value,
+    sections: sections.value.map((section) => ({ ...section, sourceSessionIds: splitSourceIds(section.sources) })),
+  };
+  return comparable(draft) !== comparable(base.value);
+}
 
 function snapshotOf(page: Pick<KnowledgePageRecord, "title" | "sections">): KnowledgePageMergeSnapshot {
   return {
