@@ -327,7 +327,7 @@
     "changeCount": "{count} 次",
     "failedRuns": "{count} 次沒通過",
     "changedWithFailures": "改了 {total} 次，其中 {failed} 次沒通過驗證。",
-    "changedNoFailures": "改了 {total} 次，沒有驗證失敗。",
+    "changedNoFailures": "改了 {total} 次，沒有失敗過。",
     "results": "驗證結果",
     "failedSegment": "驗證失敗",
     "otherSegment": "其他（通過、部分、進行中或未提供）",
@@ -335,6 +335,10 @@
     "unverifiedNotLoaded": "沒有驗證 {count}（工作尚未載入）",
     "dayStack": "{day}：{total} 筆工作。{breakdown}",
     "dayNotLoaded": "這天的紀錄還沒載入，按左邊的載入較早的紀錄。",
+    "findFileName": "找檔名",
+    "findNeedsAPeriod": "找檔名要先選一段期間。",
+    "noFileMatches": "找不到「{text}」",
+    "clearSearch": "清除搜尋",
     "lastFive": "最近五次"
   },
   "knowledge": {

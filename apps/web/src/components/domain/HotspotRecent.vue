@@ -3,6 +3,7 @@ import type { Hotspot } from "@work-intelligence/core";
 import { formatDate, formatMonthDay } from "../../utils/format";
 import { shownVerificationStatus } from "../../utils/status";
 import UiButton from "../ui/UiButton.vue";
+import ChangeMark from "./ChangeMark.vue";
 import { t } from "../../i18n";
 
 /** The latest Sessions that changed it, and the way to all of them when it is one file. */
@@ -23,7 +24,10 @@ const emit = defineEmits<{ "open-session": [sessionId: string]; "all-sessions": 
         />
         <span class="hotspot-recent__body">
           <UiButton variant="link" @click="emit('open-session', session.id)">{{ session.title }}</UiButton>
-          <span class="hotspot-recent__meta">{{ shownVerificationStatus[session.verificationStatus].label }}</span>
+          <span class="hotspot-recent__meta"
+            ><ChangeMark v-if="session.change" :status="session.change" />
+            {{ shownVerificationStatus[session.verificationStatus].label }}</span
+          >
         </span>
         <time class="hotspot-recent__meta" :datetime="session.completedAt" :title="formatDate(session.completedAt)">{{
           formatMonthDay(session.completedAt)

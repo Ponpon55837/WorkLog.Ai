@@ -13,6 +13,7 @@ withDefaults(
     mono?: boolean;
     maxlength?: number;
     required?: boolean;
+    disabled?: boolean;
     autofocus?: boolean;
   }>(),
   { type: "text", size: "md" },
@@ -48,6 +49,7 @@ defineExpose({ focus: () => input.value?.focus() });
       :aria-describedby="describedBy"
       :maxlength="maxlength"
       :required="required"
+      :disabled="disabled"
       :data-autofocus="autofocus || undefined"
       :class="{ mono }"
     />

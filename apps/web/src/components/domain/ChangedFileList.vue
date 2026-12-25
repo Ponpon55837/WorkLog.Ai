@@ -2,19 +2,18 @@
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
 import { PhArrowSquareOut } from "@phosphor-icons/vue";
-import type { ChangedFileChangeStatus, ProjectRecord, WorkSessionRecord } from "@work-intelligence/core";
+import type { ProjectRecord, WorkSessionRecord } from "@work-intelligence/core";
 import { usePreferencesStore } from "../../stores/preferences";
 import { editorFileUrl, editorProtocolLabels } from "../../utils/code-links";
-import { changedFileChangeStatusLabels, changedFileSourceLabels } from "../../utils/labels";
+import { changedFileSourceLabels } from "../../utils/labels";
 import VirtualList from "../VirtualList.vue";
+import ChangeMark from "./ChangeMark.vue";
 import { t } from "../../i18n";
 
 const props = defineProps<{
   session: WorkSessionRecord;
   project?: ProjectRecord;
 }>();
-
-const statusLetter: Record<ChangedFileChangeStatus, string> = { added: "A", modified: "M", deleted: "D", renamed: "R" };
 
 const { editor } = storeToRefs(usePreferencesStore());
 
@@ -59,15 +58,7 @@ const hasStatus = computed(() => rows.value.some((row) => row.status));
     >
       <template #default="{ item: row }">
         <div class="changed-files__row" :title="`${row.sources} · ${t('session.changedFilesAreNotGit')}`">
-          <span
-            v-if="hasStatus"
-            :class="['changed-files__badge', row.status && `is-${row.status}`]"
-            :title="row.status ? changedFileChangeStatusLabels[row.status] : t('session.changeTypeNotProvided')"
-            ><span aria-hidden="true">{{ row.status ? statusLetter[row.status] : "·" }}</span
-            ><span class="sr-only">{{
-              row.status ? changedFileChangeStatusLabels[row.status] : t("session.changeTypeNotProvided")
-            }}</span></span
-          >
+          <ChangeMark v-if="hasStatus" :status="row.status" />
           <code class="changed-files__path"
             >{{ row.path
             }}<span v-if="row.previousPath" class="changed-files__prev"> ← {{ row.previousPath }}</span></code
@@ -112,36 +103,6 @@ const hasStatus = computed(() => rows.value.some((row) => row.status));
 
 .changed-files__row:hover {
   background: color-mix(in srgb, var(--bg-muted) 55%, var(--bg-surface));
-}
-
-.changed-files__badge {
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.changed-files__badge.is-added {
-  border-color: var(--success);
-  color: var(--success);
-}
-.changed-files__badge.is-modified {
-  border-color: var(--attention);
-  color: var(--attention);
-}
-.changed-files__badge.is-deleted {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-.changed-files__badge.is-renamed {
-  border-color: var(--done);
-  color: var(--done);
 }
 
 .changed-files__path {
