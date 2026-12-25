@@ -2,7 +2,8 @@
 import { computed } from "vue";
 import type { Hotspot } from "@work-intelligence/core";
 import { formatDate, formatRelative } from "../../utils/format";
-import { hotspotFailureText } from "../../utils/hotspots";
+import { hotspotRateText } from "../../utils/hotspots";
+import UiDisclosure from "../ui/UiDisclosure.vue";
 import { hotspotRiskVisual, HOTSPOT_HIGH_FAILURE_RATE } from "../../utils/status";
 import UiMeter from "../ui/UiMeter.vue";
 import StatusLabel from "./StatusLabel.vue";
@@ -22,13 +23,21 @@ const legendNotes = {
   none: t("graph.noFailures"),
 };
 
-const segments = computed(() => [
-  {
-    value: props.item.sessionCount,
-    tone: hotspotRiskVisual(props.item).tone,
-    label: t("graph.sessions", { sessionCount: props.item.sessionCount }),
-  },
-]);
+const segments = computed(() => {
+  const other = props.item.sessionCount - props.item.failedCount;
+  return [
+    { value: other, tone: "neutral" as const, label: t("graph.otherSegment") },
+    {
+      value: props.item.failedCount,
+      tone: "danger" as const,
+      label: t("graph.failedSegment"),
+    },
+  ];
+});
+const sentence = computed(() => {
+  const counted = { total: props.item.sessionCount, failed: props.item.failedCount };
+  return props.item.failedCount > 0 ? t("graph.changedWithFailures", counted) : t("graph.changedNoFailures", counted);
+});
 </script>
 
 <template>
@@ -37,21 +46,27 @@ const segments = computed(() => [
     <h2 class="hotspot-detail__path">
       <code>{{ item.path }}</code>
     </h2>
-    <p>
+    <p class="hotspot-detail__lead">{{ sentence }}</p>
+    <p class="hotspot-detail__kicker">
       <StatusLabel :status="hotspotRiskVisual(item)" />
-      <strong>{{ t("graph.sessions", { sessionCount: item.sessionCount }) }}</strong>
-      {{ t("graph.lastModified", { value: hotspotFailureText(item) }) }}
+      {{ t("graph.lastModified", { value: hotspotRateText(item) }) }}
       <time :datetime="item.lastChangedAt" :title="formatDate(item.lastChangedAt)">{{
         formatRelative(item.lastChangedAt)
       }}</time>
     </p>
+    <h3>{{ t("graph.results") }}</h3>
     <UiMeter :max="item.sessionCount" :segments="segments" />
-    <p class="hotspot-detail__legend" :aria-label="t('graph.hotspotLegend')">
-      <span>{{ t("graph.barSessionsThatChangedIt") }}</span>
-      <span v-for="entry in legend" :key="entry.note">
-        <StatusLabel :status="entry.visual" /> {{ legendNotes[entry.note] }}
-      </span>
+    <p class="hotspot-detail__legend">
+      <span v-for="segment in segments" :key="segment.tone">{{ segment.label }} {{ segment.value }}</span>
     </p>
+    <UiDisclosure :title="t('graph.colorKey')">
+      <p class="hotspot-detail__legend" :aria-label="t('graph.hotspotLegend')">
+        <span>{{ t("graph.barSessionsThatChangedIt") }}</span>
+        <span v-for="entry in legend" :key="entry.note">
+          <StatusLabel :status="entry.visual" /> {{ legendNotes[entry.note] }}
+        </span>
+      </p>
+    </UiDisclosure>
   </div>
 </template>
 
@@ -69,6 +84,18 @@ const segments = computed(() => [
 }
 
 .hotspot-detail__path {
+  font-size: var(--text-2xl);
+}
+
+.hotspot-detail__path code {
+  font-size: inherit;
+}
+
+.hotspot-detail__lead {
+  font-size: var(--text-lg);
+}
+
+.hotspot-detail h3 {
   font-size: var(--text-lg);
 }
 

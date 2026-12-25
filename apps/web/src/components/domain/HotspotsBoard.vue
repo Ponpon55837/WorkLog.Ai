@@ -46,7 +46,12 @@ const hotspotSessionsStore = useHotspotSessionsStore();
 
 const list = useTemplateRef<HTMLElement>("list");
 const content = useTemplateRef<HTMLElement>("content");
-const { reading, beside, back, toTop, openSession } = useReaderBoard({ content, list, step });
+const { reading, back, toTop, enter, openSession } = useReaderBoard({
+  content,
+  list,
+  step,
+  readable: () => hotspots.value.length > 0,
+});
 const chosenKey = ref("");
 /** The "all Sessions" button, where the focus returns after a Session opened from that list. */
 let allSessionsOpener: HTMLElement | null = null;
@@ -64,10 +69,11 @@ const positionText = computed(() =>
 const periodLabel = computed(() => periodOptions.find((option) => option.value === period.value)?.label ?? "");
 const showAllSessions = computed(() => hotspotsPeriod.value?.groupBy === "file");
 
-function select(item: Hotspot): void {
+function select(item: Hotspot, event: MouseEvent): void {
   chosenKey.value = hotspotKey(item);
   reading.value = true;
   toTop();
+  void enter(event);
 }
 
 function step(by: number): void {
@@ -102,7 +108,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Workbench :reading="reading" :reader-label="t('graph.hotspotReader')" data-testid="graph-hotspots">
+  <Workbench
+    :reading="reading"
+    :reader-label="t('graph.hotspotReader')"
+    :fullable="Boolean(selected)"
+    data-testid="graph-hotspots"
+  >
     <template #head>
       <GraphListHead v-model:tab="tab" :project-label="t('graph.chooseHotspotProjectScope')">
         <div class="hotspots-board__tools">
@@ -110,7 +121,7 @@ onBeforeUnmount(() => {
           <UiSegmentedControl v-model="groupBy" size="sm" :options="groupOptions" :label="t('graph.hotspotGrouping')" />
         </div>
         <p class="hotspots-board__count">
-          {{ t("graph.hotspotFiles") }}
+          {{ t("graph.mostChanged") }}
           <UiCounter v-if="!unsettled || hotspots.length > 0" :count="hotspots.length" />
         </p>
         <UiFlash v-if="hotspotsError" tone="danger">{{ hotspotsError }}</UiFlash>
@@ -149,7 +160,6 @@ onBeforeUnmount(() => {
         <template v-if="selected">
           <HotspotDetail :item="selected" :period="periodLabel" />
           <HotspotRecent
-            v-if="!beside"
             class="hotspots-board__recent"
             :item="selected"
             :show-all-sessions="showAllSessions"
@@ -158,15 +168,6 @@ onBeforeUnmount(() => {
           />
         </template>
       </div>
-    </template>
-
-    <template v-if="beside && selected" #side>
-      <HotspotRecent
-        :item="selected"
-        :show-all-sessions="showAllSessions"
-        @open-session="readSession"
-        @all-sessions="showSessions"
-      />
     </template>
   </Workbench>
   <HotspotSessionsPanel @open-session="(sessionId) => readSession(sessionId, allSessionsOpener)" />

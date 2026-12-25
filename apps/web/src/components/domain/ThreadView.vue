@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { PhGitBranch } from "@phosphor-icons/vue";
+import { PhCaretDown, PhDotsThree, PhGitBranch } from "@phosphor-icons/vue";
 import type { ThreadFold, ThreadMember, ThreadOwedThing, ThreadRow } from "@work-intelligence/core";
 import type { FoldMembers } from "../../stores/threads";
 import { formatClock, formatDayGroup, formatFullDate } from "../../utils/format";
@@ -112,7 +112,10 @@ function foldText(fold: ThreadFold): string {
             data-testid="thread-fold"
             @click="emit('toggle-fold', entry.fold.afterSessionId, entry.fold.beforeSessionId)"
           >
-            {{ entry.open ? t("threads.foldClose", { count: entry.fold.count }) : foldText(entry.fold) }}
+            <span class="thread-line__fold-dot" aria-hidden="true">
+              <component :is="entry.open ? PhCaretDown : PhDotsThree" :size="16" />
+            </span>
+            <span>{{ entry.open ? t("threads.foldClose", { count: entry.fold.count }) : foldText(entry.fold) }}</span>
           </button>
         </li>
         <li v-else-if="entry.kind === 'fold-more'" class="thread-line__fold">
@@ -246,20 +249,42 @@ function foldText(fold: ThreadFold): string {
 }
 
 .thread-line__fold {
-  padding: var(--space-1) 0 var(--space-1) 76px;
+  padding: var(--space-1) 0;
 }
 
+.thread-line__fold:has(> :not(.thread-line__fold-button)) {
+  padding-left: 76px;
+}
+
+/* A row like the others: the dot sits on the line, the sentence starts where the titles do. */
 .thread-line__fold-button {
-  padding: var(--space-1) var(--space-2);
-  border: 1px dashed var(--border);
+  display: grid;
+  grid-template-columns: 40px 20px minmax(0, 1fr);
+  column-gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) 0;
+  border: 0;
   border-radius: var(--radius);
   background: none;
   color: var(--fg-muted);
-  font-size: var(--text-sm);
   text-align: left;
 }
 
+.thread-line__fold-dot {
+  position: relative;
+  grid-column: 2;
+  display: flex;
+  justify-content: center;
+  height: 22px;
+  padding-top: 2px;
+  background: var(--bg-surface);
+}
+
 .thread-line__fold-button:hover {
+  background: var(--bg-muted);
+}
+
+.thread-line__fold-button:hover .thread-line__fold-dot {
   background: var(--bg-muted);
 }
 
@@ -267,7 +292,8 @@ function foldText(fold: ThreadFold): string {
   display: grid;
   grid-template-columns: 40px 20px minmax(0, 1fr);
   column-gap: var(--space-2);
-  padding: var(--space-2) 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) 0;
+  border-radius: var(--radius);
 }
 
 .thread-line__time {
@@ -301,9 +327,8 @@ function foldText(fold: ThreadFold): string {
 
 .thread-line__title {
   max-width: 100%;
-  padding: 0 var(--space-1);
+  padding: 0;
   border: 0;
-  border-radius: var(--radius);
   background: none;
   color: var(--fg);
   font-weight: 500;
@@ -311,12 +336,34 @@ function foldText(fold: ThreadFold): string {
   overflow-wrap: anywhere;
 }
 
-.thread-line__title:hover {
+/* The whole row chooses the record, not only its title. */
+.thread-line__title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+}
+
+.thread-line__body > :deep(.thread-detail) {
+  position: relative;
+  z-index: 1;
+}
+
+.thread-line__row:has(.thread-line__title:hover) {
   background: var(--bg-muted);
 }
 
-.thread-line__title[aria-pressed="true"] {
+.thread-line__row:has(.thread-line__title:hover) .thread-line__dot {
+  background: var(--bg-muted);
+}
+
+.thread-line__row:has(.thread-line__title[aria-pressed="true"]) {
   background: var(--accent-soft);
+}
+
+.thread-line__row:has(.thread-line__title[aria-pressed="true"]) .thread-line__dot {
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-surface));
+  color: var(--fg);
 }
 
 .thread-line__notes {

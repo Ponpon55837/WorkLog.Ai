@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
-import { PhCalendarBlank, PhFire, PhFolder, PhPath, PhTreeStructure } from "@phosphor-icons/vue";
+import { PhFolder } from "@phosphor-icons/vue";
+import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useGraphStore } from "../../stores/graph";
 import { useProjectsStore } from "../../stores/projects";
 import type { GraphTab } from "../../utils/graph-tabs";
@@ -9,8 +10,8 @@ import PageHeader from "../layout/PageHeader.vue";
 import PageToolbar from "../layout/PageToolbar.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiFlash from "../ui/UiFlash.vue";
-import UiIconButton from "../ui/UiIconButton.vue";
-import UiUnderlineNav from "../ui/UiUnderlineNav.vue";
+import UiSegmentedControl from "../ui/UiSegmentedControl.vue";
+import GraphMoreMenu from "./GraphMoreMenu.vue";
 import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import { t } from "../../i18n";
 
@@ -19,14 +20,16 @@ defineProps<{ projectLabel: string }>();
 const tab = defineModel<GraphTab>("tab", { required: true });
 
 const graphStore = useGraphStore();
-const { graphProjectId, pathFinderOpen } = storeToRefs(graphStore);
+const { graphProjectId } = storeToRefs(graphStore);
 const projectsStore = useProjectsStore();
 const { initialDataFailed } = storeToRefs(projectsStore);
 
+const wide = useMediaQuery("(min-width: 768px)");
+
 const tabItems = [
-  { value: "graph" as const, label: t("threads.tab"), icon: PhTreeStructure },
-  { value: "timeline" as const, label: t("graph.timeline"), icon: PhCalendarBlank },
-  { value: "hotspots" as const, label: t("threads.hotspotsTab"), icon: PhFire },
+  { value: "graph" as const, label: t("threads.tab") },
+  { value: "timeline" as const, label: t("graph.timeline") },
+  { value: "hotspots" as const, label: t("threads.hotspotsTab") },
 ];
 const projectChoice = computed({
   get: () => graphProjectId.value,
@@ -43,11 +46,11 @@ function retryProjectData(): void {
     <PageHeader>
       <template #actions>
         <ProjectFilterSelect v-model="projectChoice" :label="projectLabel" :icon="PhFolder" />
-        <UiIconButton :icon="PhPath" :label="t('threads.findConnection')" @click="pathFinderOpen = true" />
+        <GraphMoreMenu v-if="!wide" />
       </template>
     </PageHeader>
     <PageToolbar>
-      <UiUnderlineNav v-model="tab" :items="tabItems" :label="t('graph.workGraphTabs')" id-prefix="graph" />
+      <UiSegmentedControl v-model="tab" :options="tabItems" :label="t('graph.workGraphTabs')" id-prefix="graph" />
     </PageToolbar>
     <UiFlash v-if="initialDataFailed" tone="danger" data-testid="graph-project-data-error">
       {{ t("graph.couldNotLoadProjectData") }}
@@ -71,5 +74,15 @@ function retryProjectData(): void {
 .graph-head > :deep(.page-header),
 .graph-head > :deep(.page-toolbar) {
   margin-bottom: 0;
+}
+
+/* The list column is narrow: the project select stays on the title's line. */
+.graph-head :deep(.page-header__copy) {
+  flex-basis: 0;
+}
+
+/* The three tabs share the column's width. */
+.graph-head :deep(.ui-segmented) {
+  flex: 1 1 100%;
 }
 </style>

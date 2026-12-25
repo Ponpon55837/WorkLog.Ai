@@ -59,5 +59,5 @@ test("lists every Session of a file hotspot and opens one", async ({ page }) => 
   await page.keyboard.press("Escape");
   await expect(detail).toBeHidden();
   await expect(all).toBeFocused();
-  await expect(row).toContainText(ttPattern("graph.sessions"));
+  await expect(row).toContainText(ttPattern("graph.changeCount"));
 });

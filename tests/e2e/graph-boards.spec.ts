@@ -71,7 +71,7 @@ for (const [path, testId, row] of [
 test("opens a Session of the chosen day beside the timeline and returns to it", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/graph/timeline?project=${projectId}`);
-  const day = page.locator(".workbench__side").getByTestId("timeline-detail");
+  const day = page.getByTestId("graph-timeline").getByTestId("timeline-detail");
   const read = day.getByRole("button", { name: "Meadow work 2", exact: true });
   await read.click();
   await expect(session(page)).toContainText("Meadow work 2");
