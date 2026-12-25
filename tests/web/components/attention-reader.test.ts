@@ -68,26 +68,26 @@ describe("AttentionReader", () => {
   it("offers Confirm and Reject for a pending decision", async () => {
     const html = await render({});
     expect(html).toContain(t("common.confirm"));
-    expect(html).toContain(t("knowledge.reject"));
-    expect(html).toContain(t("attention.reasons.pending"));
+    expect(html).toContain(t("knowledge.overturnDecision"));
+    expect(html).toContain(t("attention.reasons.decisionPending"));
     expect(html).toContain("&quot;decision&quot;:&quot;d1&quot;");
   });
 
   it("shows Waiting for Agent instead of Pending for a decision inside an Agent request", async () => {
     const html = await render({ waiting: true });
     expect(html).toContain(t("attention.waitingForAgent"));
-    expect(html).not.toContain(`>${t("attention.reasons.pending")}<`);
+    expect(html).not.toContain(`>${t("attention.reasons.decisionPending")}<`);
   });
 
   it("leaves out the decision actions in the suppressed view and for other kinds", async () => {
-    expect(await render({ view: "suppressed" })).not.toContain(t("knowledge.reject"));
+    expect(await render({ view: "suppressed" })).not.toContain(t("knowledge.overturnDecision"));
     const knowledge: AttentionItem = {
       ...decision,
       kind: "knowledge" as const,
       reason: "stale" as const,
       target: { ...decision.target, kind: "knowledge" as const },
     };
-    expect(await render({ item: knowledge })).not.toContain(t("knowledge.reject"));
+    expect(await render({ item: knowledge })).not.toContain(t("knowledge.overturnDecision"));
   });
 
   it("offers snooze as an icon and keeps restore for the suppressed view", async () => {

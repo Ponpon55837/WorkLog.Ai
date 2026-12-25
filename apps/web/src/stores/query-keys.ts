@@ -10,6 +10,8 @@ export const queryKeys = {
     list: ["attention", "list"] as const,
     /** The sidebar count's own entry under the list prefix: one entry keeps one `enabled`, so no two queries share a key. */
     overview: ["attention", "list", "overview"] as const,
+    /** What the reader says under one pointer; outside the list prefix, so saving a display choice does not reread it. */
+    detail: ["attention", "detail"] as const,
   },
   dashboard: {
     summary: ["dashboard"] as const,

@@ -8,6 +8,7 @@ import { ATTENTION_KINDS } from "@work-intelligence/core";
 import Workbench from "../components/layout/Workbench.vue";
 import { openSearchKey } from "../components/layout/navigation";
 import AttentionBox from "../components/domain/AttentionBox.vue";
+import AttentionFacts from "../components/domain/AttentionFacts.vue";
 import AttentionReader from "../components/domain/AttentionReader.vue";
 import FirstRunChecklist from "../components/domain/FirstRunChecklist.vue";
 import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
@@ -93,6 +94,7 @@ const weekLink = computed(() => ({ name: "reports", query: { period: "week" } })
 const selectedItem = computed(() => items.value.find((item) => item.id === selectedId.value) ?? lastSelected.value);
 const position = computed(() => rows.value.findIndex((item) => item.id === selectedId.value) + 1);
 const openSessionId = computed(() => selectedDetail.value?.session.id);
+const readerItem = computed(() => (!overview.value && selectedId.value ? selectedItem.value : undefined));
 
 function select(item: AttentionItem): void {
   if (openSessionId.value) sessionsStore.dismissSessionDetail();
@@ -364,19 +366,19 @@ onBeforeUnmount(() => {
         <TodayOverview @close="backToList" @attention="revealAttention" />
       </template>
       <AttentionReader
-        v-else-if="selectedItem && selectedId"
-        :item="selectedItem"
+        v-else-if="readerItem"
+        :item="readerItem"
         :view="view"
-        :waiting="isWaitingForAgent(selectedItem, openDecisionRequestAt)"
+        :waiting="isWaitingForAgent(readerItem, openDecisionRequestAt)"
         :saving="saving"
-        :reviewing="isReviewing(selectedItem.sourceId)"
+        :reviewing="isReviewing(readerItem.sourceId)"
         :position="position"
         :total="rows.length"
         :back="!wide"
         :error="actionError"
         @retry="retryPreference"
-        @review="reviewItem(selectedItem, $event)"
-        @preference="changePreference(selectedItem, $event)"
+        @review="reviewItem(readerItem, $event)"
+        @preference="changePreference(readerItem, $event)"
         @step="step"
         @back="backToList"
       />
@@ -396,6 +398,10 @@ onBeforeUnmount(() => {
         :title="t('dashboard.nothingSelected')"
         :description="t('dashboard.nothingSelectedDescription')"
       />
+    </template>
+
+    <template v-if="readerItem" #side>
+      <AttentionFacts class="today__facts" :item="readerItem" />
     </template>
   </Workbench>
 </template>
@@ -464,5 +470,16 @@ onBeforeUnmount(() => {
 
 .today__overview {
   margin-left: auto;
+}
+
+/* Narrower, the reader says the same under the title. */
+.today__facts {
+  flex-direction: column;
+}
+
+@container workbench-reader (max-width: 899px) {
+  .today__facts {
+    display: none;
+  }
 }
 </style>

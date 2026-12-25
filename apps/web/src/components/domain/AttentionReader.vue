@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { storeToRefs } from "pinia";
 import {
   PhArrowLeft,
-  PhArrowRight,
   PhBellZ,
   PhCaretDown,
   PhCaretUp,
@@ -13,14 +11,14 @@ import {
   PhX,
 } from "@phosphor-icons/vue";
 import type { AttentionItem, UpdateAttentionPreference } from "@work-intelligence/core";
+import AttentionDetail from "./AttentionDetail.vue";
+import AttentionFacts from "./AttentionFacts.vue";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
-import { useProjectsStore } from "../../stores/projects";
-import { attentionKindKeys, attentionReasonKeys, attentionRoute } from "../../utils/attention";
+import { attentionKindKeys, attentionReasonKey } from "../../utils/attention";
 import { attentionKindIcons } from "../../utils/today";
-import { formatDate, formatRelative } from "../../utils/format";
 import { t } from "../../i18n";
 
 /** One attention pointer as a record: the actions that settle it stay in a bar above what it says. */
@@ -47,20 +45,12 @@ const emit = defineEmits<{
   retry: [];
 }>();
 
-const { projects } = storeToRefs(useProjectsStore());
-
 const kind = computed(() => t(attentionKindKeys[props.item.kind]));
 const title = computed(() => props.item.title || kind.value);
-const projectName = computed(
-  () =>
-    props.item.projectName ||
-    projects.value.find((project) => project.id === props.item.projectId)?.name ||
-    t("common.allTrackedProjects"),
-);
 const reason = computed(() =>
   props.waiting
     ? t("attention.waitingForAgent")
-    : t(attentionReasonKeys[props.item.reason], { count: props.item.count ?? 1 }),
+    : t(attentionReasonKey(props.item, props.item.reason), { count: props.item.count ?? 1 }),
 );
 const canReview = computed(
   () =>
@@ -90,7 +80,7 @@ const menuItems = computed(() => [{ value: "hide" as const, label: t("attention.
           >{{ t("common.confirm") }}</UiButton
         >
         <UiButton :icon="PhX" :disabled="reviewing" @click="emit('review', 'rejected')">{{
-          t("knowledge.reject")
+          t("knowledge.overturnDecision")
         }}</UiButton>
       </template>
       <UiButton v-if="restorable" :disabled="saving" @click="emit('preference', 'restore')">{{
@@ -142,31 +132,8 @@ const menuItems = computed(() => [{ value: "hide" as const, label: t("attention.
       </div>
       <h2 class="attention-reader__title">{{ title }}</h2>
       <p class="attention-reader__reason">{{ reason }}</p>
-      <dl class="attention-reader__facts">
-        <div>
-          <dt>{{ t("common.project") }}</dt>
-          <dd>{{ projectName }}</dd>
-        </div>
-        <div>
-          <dt>{{ t("attention.updatedLabel") }}</dt>
-          <dd>
-            <time :datetime="item.updatedAt" :title="formatDate(item.updatedAt)">{{
-              formatRelative(item.updatedAt)
-            }}</time>
-          </dd>
-        </div>
-        <div v-if="(item.count ?? 1) > 1">
-          <dt>{{ t("attention.countLabel") }}</dt>
-          <dd>{{ item.count }}</dd>
-        </div>
-        <div v-if="item.preference?.snoozedUntil">
-          <dt>{{ t("attention.snoozedLabel") }}</dt>
-          <dd>{{ formatDate(item.preference.snoozedUntil) }}</dd>
-        </div>
-      </dl>
-      <UiButton variant="link" :to="attentionRoute(item)" :trailing-icon="PhArrowRight">{{
-        t("attention.openSource")
-      }}</UiButton>
+      <AttentionFacts class="attention-reader__facts" :item="item" />
+      <AttentionDetail :item="item" />
     </div>
   </article>
 </template>
@@ -226,20 +193,11 @@ const menuItems = computed(() => [{ value: "hide" as const, label: t("attention.
   font-size: var(--text-lg);
 }
 
-.attention-reader__facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4) var(--space-8);
-  margin: 0;
-}
-
-.attention-reader__facts dt {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
-.attention-reader__facts dd {
-  margin: 0;
+/* Where the reader splits, the facts stand in the column beside it instead. */
+@container workbench-reader (min-width: 900px) {
+  .attention-reader__facts {
+    display: none;
+  }
 }
 
 @media (max-width: 767px) {

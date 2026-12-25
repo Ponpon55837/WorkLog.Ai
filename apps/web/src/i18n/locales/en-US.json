@@ -825,7 +825,8 @@
     "historyChangedReload": "This history changed while it was open. Close and reopen it to load the rest.",
     "loadMoreCandidates": "Load more candidates",
     "loadMoreReviewedKnowledge": "Load more Knowledge",
-    "candidatesChangedReload": "This list changed while it was open. Refresh it to load the rest."
+    "candidatesChangedReload": "This list changed while it was open. Refresh it to load the rest.",
+    "overturnDecision": "Reject"
   },
   "labels": {
     "agent": "Agent",
@@ -2287,7 +2288,8 @@
       "requested": "Update requested",
       "newData": "New data",
       "open": "{count} open item|{count} open items",
-      "missing": "metadata missing"
+      "missing": "metadata missing",
+      "decisionPending": "Decided by the Agent and not yet confirmed by anyone"
     },
     "view": "Reminder view",
     "visibleView": "Visible",
@@ -2338,7 +2340,27 @@
     "updatedLabel": "Updated",
     "countLabel": "Records",
     "snoozedLabel": "Snoozed until",
-    "leftTheList": "This pointer is no longer in the list on this page."
+    "leftTheList": "This pointer is no longer in the list on this page.",
+    "detailFailed": "Could not read this item.",
+    "detail": {
+      "gone": "This item was voided or no longer exists.",
+      "sessionVoided": "This session was voided.",
+      "whatWasDone": "What was done",
+      "notVerified": "Not verified yet",
+      "noGaps": "The session states that nothing was left unverified.",
+      "gapsNotStated": "The session does not say what was left unverified.",
+      "readSession": "Read the whole session: {title}",
+      "noPaths": "No paths are specified.",
+      "whyCheck": "Why check it again",
+      "viewAllOutstanding": "View all {count} outstanding items",
+      "synthesis": "Report synthesis for {from} to {to}, covering {count} sessions.",
+      "backfill": "A request to fill in missing data for {count} sessions.",
+      "failureReason": "Why it failed: {reason}",
+      "metadata": "{count} sessions are missing data.",
+      "changedFilesMissing": "Missing changed files: {count}",
+      "verificationMissing": "Missing verification: {count}",
+      "verificationNotRun": "Verification not run: {count}"
+    }
   },
   "related": {
     "title": "Possibly related",
