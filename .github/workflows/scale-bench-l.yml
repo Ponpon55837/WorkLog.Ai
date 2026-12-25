@@ -134,14 +134,20 @@ jobs:
           retention-days: 30
 
   upgrade-l:
-    name: Upgrade of a schema 46 file at tier L
+    name: Upgrade of a schema 46 file at tier L (${{ matrix.variant }})
     needs: switch
     if: >-
       (github.event_name == 'push' && needs.switch.outputs.scale_l == 'true') ||
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch'
+    # The search index is built after the upgrade, not in it, and every measured run waits for that (about four minutes
+    # of work at this size), so the two variants run side by side.
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [T, W]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       # The whole history is fetched so the base build can check out the commit named in base-ref.json.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -162,12 +168,12 @@ jobs:
 
       - run: pnpm build
 
-      - run: pnpm run bench:upgrade-scale -- --tier=L --runs=2 --report=upgrade-report-l.json
+      - run: pnpm run bench:upgrade-scale -- --tier=L --variants=${{ matrix.variant }} --runs=2 --report=upgrade-report-l.json
 
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: upgrade-report-l
+          name: upgrade-report-l-${{ matrix.variant }}
           path: upgrade-report-l.json
           if-no-files-found: warn
           retention-days: 30
