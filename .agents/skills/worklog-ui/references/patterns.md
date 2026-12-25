@@ -2,9 +2,9 @@
 
 ## Shell and routes
 
-The routes are in `apps/web/src/router.ts` and the sidebar entries in `components/layout/navigation.ts`.
+The routes are in `apps/web/src/router.ts` and the navigation entries in `components/layout/navigation.ts` (`components/layout/AppSidebar.vue` picks which ones are shown).
 
-Route meta: `{ title, navLabel, group, icon }`. The sidebar, breadcrumb and `PageHeader` read from it — never hard-code page titles in App.vue.
+Route meta: `{ title, navLabel }`. `PageHeader` reads from it — never hard-code page titles in App.vue.
 
 工作知識 tabs are the route param (`/knowledge/:tab?`), never a query. A bare `/knowledge` opens 待確認決策 while pending decisions exist and Knowledge otherwise, without rewriting the URL; choosing a tab writes it explicitly, so Knowledge is `/knowledge/list`. Links into the Knowledge list name that tab.
 
@@ -14,7 +14,7 @@ Route meta: `{ title, navLabel, group, icon }`. The sidebar, breadcrumb and `Pag
 
 All pages share the full available main width and responsive gutters. Graph and other routes must keep the same left and right content edges during navigation; the main scroll container reserves stable scrollbar space.
 
-1. `PageHeader`: one compact row (about 32px) — title (16px) → description (13px, one line, ellipsis with the full text on hover); actions on the right. No bottom border, 12px gap below. The app bar breadcrumb already names the page, so never grow the header back into a stacked title block; below 640px the description moves to its own line, still one line, so its length never shifts the controls below.
+1. `PageHeader`: one compact row (about 32px) — title (16px) → description (13px, one line, ellipsis with the full text on hover); actions on the right. No bottom border, 12px gap below. There is no top bar, so never grow the header into a stacked title block; below 768px the palette search button sits at its right, and below 640px the description moves to its own line, still one line, so its length never shifts the controls below.
 2. Optional `UiUnderlineNav` directly under the header (full-bleed to the page gutter).
 3. Content: `UiStatGrid` of `UiStatCard`s (4 columns ≥ 960, 2 below) and/or `UiBox` lists. Secondary info goes in the `UiSplitLayout` side column (280–380px) at ≥ 960.
 
@@ -31,7 +31,7 @@ Do not add hero banners, decorative illustrations or slogan-sized headings. The 
 ## Lists (the GitHub issue-list pattern)
 
 - Wrap every list in `UiBox`.
-- Box header: left = count + optional context ("128 Sessions · 顯示 1–20"); right = `UiActionMenu` / `UiDateRangeMenu` filters. Free-text search sits above the Box as `UiTextInput type="search"` + a "清除篩選" button when filters are applied.
+- Box header: left = count + optional context ("128 Sessions · 顯示 1–20"); right = `UiSelect` / `UiDateRangeMenu` filters. Free-text search sits above the Box as `UiTextInput type="search"` + a "清除篩選" button when filters are applied.
 - Only offer filters the API supports. Sessions: search, project, date range (no verification or sort filter). Knowledge: search, project, kind, status. Evidence: search, kind.
 - Wire list pages with `useRouteQuery` → `useListReload`; the list itself is a Pinia Colada query keyed by its filters (see the code-style skill §4).
 - Rows: leading status icon, title (600), one meta line. Trailing Labels ≤ 2 (hide the less important one below 640px).
@@ -62,11 +62,11 @@ The section order of the dashboard is set in `views/DashboardView.vue`; change i
 
 ## Filters and URL
 
-- An applied filter shows its value on the trigger (accent color, truncated with a `title`; on a phone only the icon plus a small dot). Lists show every applied filter as a removable `UiFilterChips` row under the header; list pages keep 「清除篩選」. Use `ProjectFilterMenu` for every project filter. While a list is narrowed, its tab count reads "shown / total".
+- An applied filter shows its value in the control (accent color; `UiSelect` compares it with `defaultValue`). Lists show every applied filter as a removable `UiFilterChips` row under the header; list pages keep 「清除篩選」. Use `ProjectFilterSelect` for every project filter. While a list is narrowed, its tab count reads "shown / total".
 
 - All list filters, sort, page, page size and tabs sync via `useRouteQuery` (replace, not push, for typing; push for discrete choices).
 - Applying a filter resets page to 1.
-- Show applied state on the ActionMenu trigger and offer 清除篩選.
+- Show applied state on the control and offer 清除篩選.
 
 ## Loading / empty / error
 
@@ -92,6 +92,7 @@ The section order of the dashboard is set in `views/DashboardView.vue`; change i
 
 ## Responsive
 
-- ≥ 960: full sidebar, 4-column stats, right column visible.
-- 640–959: 56px icon-rail sidebar with tooltips, 2-column stats, single content column.
-- < 640: sidebar becomes a drawer behind a menu button, search trigger becomes an icon, 16px page gutter, filter menu triggers show icon + chevron only, SidePanel full screen.
+- ≥ 1280: 72px navigation rail (icon over label). 768–1279: the navigation is a row on top. < 768: bottom bar with 今天、歷程、知識、更多; search moves to the page header.
+- ≥ 960: 4-column stats, right column visible. Below: 2-column stats, single content column.
+- < 640: 16px page gutter, SidePanel full screen.
+- What the navigation takes from the window is `--shell-top-height` / `--shell-bottom-height`; subtract it, never a literal.

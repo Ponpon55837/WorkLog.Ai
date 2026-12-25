@@ -46,7 +46,7 @@ In a browser, check at **1440 / 960 / 375** px widths:
 
 - [ ] No horizontal page scroll; no overlapping or clipped text.
 - [ ] Long lists and tables scroll inside a bounded body; headers, filters, and pagination stay in place while wheel and keyboard scrolling move the list.
-- [ ] Sidebar: full at ≥ 960, icon rail at 640–959, drawer at < 640.
+- [ ] Navigation: 72px rail at ≥ 1280, a row on top at 768–1279, a bottom bar below 768.
 - [ ] Loading shows Skeleton with its caption (no `0` counts or empty states before the first answer), empty state has a next-step action, errors show a Flash with retry.
 - [ ] All interactive elements reachable by keyboard with visible focus.
 - [ ] Status colors follow the mapping in [references/tokens.md](references/tokens.md#status-mapping).
