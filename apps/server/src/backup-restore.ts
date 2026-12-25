@@ -148,6 +148,8 @@ function failureOf(error: unknown): RestoreFailure {
         return { status: "same-file" };
       case "RESTORE_FILES_LOCKED":
         return { status: "locked" };
+      case "RESTORE_PREVIEW_CHANGED":
+        return { status: "preview-changed" };
     }
   }
   const code = errnoOf(error);
