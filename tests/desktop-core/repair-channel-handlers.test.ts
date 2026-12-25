@@ -48,6 +48,15 @@ describe("repair channel and handler pairing", () => {
     });
   }
 
+  it.each([...PUSHED_TO_PAGE])("%s is sent to the page by main", (key) => {
+    const main = new URL("../../apps/desktop/src/main/", import.meta.url);
+    const sources = readdirSync(main)
+      .filter((name) => name.endsWith(".ts"))
+      .map((name) => readFileSync(new URL(name, main), "utf8"))
+      .join("\n");
+    expect(sources).toMatch(new RegExp(`\\.send\\(REPAIR_CHANNELS\\.${key}\\b`));
+  });
+
   it("lists the restore channels in the preload", () => {
     for (const key of ["restoreList", "restorePick", "restoreRun"]) expect(preload).toContain(key);
   });

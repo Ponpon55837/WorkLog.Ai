@@ -1,15 +1,29 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { compareBackup } from "../../packages/storage/src/backup-compare.js";
 import { CompareWorld, issueWorld, olderBackup, raw, truthOf, dropRevisionTable } from "../helpers/compare-world.js";
+
+const faults = vi.hoisted(() => ({ opened: undefined as ((path: string) => void) | undefined }));
+
+vi.mock("../../packages/storage/src/database-connection.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../packages/storage/src/database-connection.js")>();
+  return {
+    ...actual,
+    openDatabaseConnection: (...args: Parameters<typeof actual.openDatabaseConnection>) => {
+      faults.opened?.(args[0]);
+      return actual.openDatabaseConnection(...args);
+    },
+  };
+});
 
 const roots: string[] = [];
 const FIXTURE = fileURLToPath(new URL("../fixtures/upgrade/schema-46.sqlite", import.meta.url));
 
 afterEach(() => {
+  faults.opened = undefined;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -233,6 +247,16 @@ describe("compareBackup reasons", () => {
     const broken = join(world.root, "broken.bak");
     writeFileSync(broken, "not a database at all, only text".repeat(200));
     expect(() => compareBackup(broken, world.path)).toThrow();
+  });
+
+  it("keys the backup before it reads it, so a file changed meanwhile no longer matches", () => {
+    const { world, source } = issueWorld(roots);
+    const before = bytes(source);
+    faults.opened = (path) => {
+      if (path === world.path) appendFileSync(source, "changed while compared");
+    };
+    expect(compareBackup(source, world.path).expected.source).toBe(before);
+    expect(bytes(source)).not.toBe(before);
   });
 
   it("keys a backup by its bytes and a non-empty WAL only", () => {
