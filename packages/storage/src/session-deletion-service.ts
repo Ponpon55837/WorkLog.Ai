@@ -11,6 +11,7 @@ import { throughIndex } from "./database-schema.js";
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { openRequestHolding, type ItemRequestKind } from "./request-settlement.js";
+import { rewriteFile } from "./sqlite-transaction.js";
 
 export type SessionDeletionErrorCode =
   | "session_not_found"
@@ -97,7 +98,7 @@ export class SessionDeletionService {
       options: this.backupOptions,
       failed: () => new SessionDeletionError("session_backup_failed"),
     };
-    let result: DeleteSessionResult;
+    let result: Omit<DeleteSessionResult, "fileRewritten">;
     try {
       result = runImmediateTransactionWithBackup(this.db, this.databasePath, backup, (backUp) => {
         const session = this.assertDeletable(sessionId);
@@ -168,7 +169,7 @@ export class SessionDeletionService {
       throw new SessionDeletionError("session_delete_failed");
     }
 
-    return result;
+    return { ...result, fileRewritten: rewriteFile(this.db) };
   }
 
   /** Re-run inside the transaction: the Session may have been restored or cited since the first check. */

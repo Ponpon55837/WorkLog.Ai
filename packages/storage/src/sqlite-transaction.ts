@@ -152,6 +152,28 @@ export function withoutBusyWait<T>(db: DatabaseSync, operation: () => T): T {
 }
 
 /**
+ * Rewrites the database file after a committed deletion or masking, so that what it removed is not left in the file or
+ * its `-wal`. VACUUM waits for another writer as the connection does; emptying the WAL never waits, so a reader keeps
+ * it. True only when both finished: a checkpoint held up by another connection answers `busy`, not with an error. A
+ * failure is an answer, never thrown. O(size of the file), with up to twice that in free disk space.
+ */
+export function rewriteFile(db: DatabaseSync): boolean {
+  let vacuumed = true;
+  try {
+    db.exec("VACUUM");
+  } catch {
+    vacuumed = false;
+  }
+  // Also after a failed VACUUM: it still takes the deletion's own pages out of the WAL.
+  try {
+    const row = withoutBusyWait(db, () => db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get());
+    return vacuumed && (row as { busy: number }).busy === 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Runs `operation` in one read transaction, so every statement of it sees the database at one moment. Inside any
  * transaction already open on this connection it runs in that one.
  */

@@ -10,6 +10,7 @@ import { applyDeletions, type ProjectionDefinition } from "./projector/projector
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { SearchRepository } from "./search-repository.js";
+import { rewriteFile } from "./sqlite-transaction.js";
 
 export type ProjectDeletionErrorCode =
   "project_not_found" | "project_name_mismatch" | "project_backup_failed" | "project_delete_failed";
@@ -423,8 +424,9 @@ export class ProjectDeletionService {
       options: this.backupOptions,
       failed: () => new ProjectDeletionError("project_backup_failed"),
     };
+    let result: Omit<DeleteProjectResult, "fileRewritten">;
     try {
-      return runImmediateTransactionWithBackup(this.db, this.databasePath, backup, (backUp) => {
+      result = runImmediateTransactionWithBackup(this.db, this.databasePath, backup, (backUp) => {
         const currentProject = this.findProject(projectId);
         if (!currentProject) {
           throw new ProjectDeletionError("project_not_found");
@@ -554,7 +556,7 @@ export class ProjectDeletionService {
         applyDeletions(this.db, this.projections);
 
         return {
-          outcome: "project_deleted",
+          outcome: "project_deleted" as const,
           projectId,
           deletedAt,
           backupFileName,
@@ -571,6 +573,7 @@ export class ProjectDeletionService {
       }
       throw new ProjectDeletionError("project_delete_failed");
     }
+    return { ...result, fileRewritten: rewriteFile(this.db) };
   }
 
   private findProject(projectId: string): ProjectRow | undefined {

@@ -20,6 +20,7 @@ import { rewrittenItems } from "./outstanding-item-membership.js";
 import { hiddenBlocks, type HiddenBlock } from "./session-text-writes.js";
 import { ONE_MARKER, type CopiedBlocks, type RedactedText } from "./secret-redaction.js";
 import { isDatabaseBusyError, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
+import { rewriteFile } from "./sqlite-transaction.js";
 
 export type DatabaseRedactionErrorCode =
   | "DATABASE_MISSING"
@@ -1000,21 +1001,6 @@ function applyToDatabase(
   };
 }
 
-/**
- * `VACUUM`, on the connection that still holds the exclusive lock. The commit zeroed what it freed itself; this is for
- * what was freed before connections did that. It runs after every applied cleanup, also one that masked nothing, so
- * running the command again finishes one that could not. O(size of the file), up to twice that in free disk space. A
- * failure is an answer, never thrown: the masking is committed.
- */
-function rewriteFile(database: DatabaseSync): boolean {
-  try {
-    database.exec("VACUUM");
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function redactDatabase(options: {
   databasePath: string;
   apply?: boolean;
@@ -1095,6 +1081,7 @@ export function redactDatabase(options: {
         cause: error,
       });
     }
+    // Also after a cleanup that masked nothing, so running the command again finishes one that could not rewrite.
     return { ...result, backupFileName, fileRewritten: rewriteFile(database) };
   } finally {
     database.close();

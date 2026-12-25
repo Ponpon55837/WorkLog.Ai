@@ -9,7 +9,7 @@ import {
 import { nowIso } from "@work-intelligence/shared";
 import { PROJECTIONS } from "./projector/projections.js";
 import { applyDeletions, type ProjectionDefinition } from "./projector/projector.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
+import { rewriteFile, runImmediateTransaction } from "./sqlite-transaction.js";
 import { refusal } from "./policy-helper.js";
 
 export type KnowledgePageDeletionErrorCode =
@@ -44,7 +44,7 @@ export class KnowledgePageDeletionService {
     if (!decision.allowed) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
-    return runImmediateTransaction(this.db, () => {
+    const result = runImmediateTransaction(this.db, () => {
       const page = this.assertDeletable(pageId);
       const deletedCounts: KnowledgePageDeletionCounts = {
         knowledgePageVersions: this.count("SELECT COUNT(*) AS count FROM knowledge_page_versions WHERE page_id = ?", [
@@ -77,6 +77,7 @@ export class KnowledgePageDeletionService {
         deletedCounts,
       };
     });
+    return { ...result, fileRewritten: rewriteFile(this.db) };
   }
 
   /** Re-run inside the transaction: the page may have been deleted since the first check. */
