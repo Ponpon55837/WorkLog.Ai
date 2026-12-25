@@ -303,6 +303,8 @@ export function createRestore(options: RestoreOptions): RestoreController {
   /** Read-only, while the service serves. `null`: the user cancelled. */
   async function compare(senderId: number, entry: RestoreEntry, databasePath: string): Promise<Compared | null> {
     const abort = new AbortController();
+    // One comparison per window: only the newest can be reached by its cancel button.
+    comparisons.get(senderId)?.abort();
     comparisons.set(senderId, abort);
     options.comparing?.(true);
     try {
@@ -312,8 +314,11 @@ export function createRestore(options: RestoreOptions): RestoreController {
       // A cancel that arrived with the answer still cancels.
       return abort.signal.aborted ? null : comparedOf(outcome);
     } finally {
-      if (comparisons.get(senderId) === abort) comparisons.delete(senderId);
-      options.comparing?.(false);
+      // An older comparison ending leaves the page on the newer one.
+      if (comparisons.get(senderId) === abort) {
+        comparisons.delete(senderId);
+        options.comparing?.(false);
+      }
     }
   }
 

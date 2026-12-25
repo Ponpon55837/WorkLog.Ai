@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createRestore, type RestoreOptions } from "../../apps/desktop/src/main/restore.js";
 import { comparisonText, restoreMessages } from "../../packages/desktop-core/src/shell/restore-i18n.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
@@ -713,6 +713,37 @@ describe("comparing a backup before the confirmation", () => {
     expect(made.comparing).toEqual([true, false]);
     cancels = false;
     expect(await made.controller.run(WINDOW, id)).toMatchObject({ ok: true });
+  });
+
+  it("ends a window's older comparison when it starts another, and keeps the newer one cancellable", async () => {
+    const signals: AbortSignal[] = [];
+    const ends: Array<(outcome: unknown) => void> = [];
+    const made = setup({
+      items: [
+        { fileName: "one.sqlite", status: "ok" },
+        { fileName: "two.sqlite", status: "ok" },
+      ],
+      compare: (signal) =>
+        new Promise((resolve) => {
+          signals.push(signal);
+          ends.push(resolve);
+          signal.addEventListener("abort", () => resolve({ outcome: "cancelled" }), { once: true });
+        }),
+    });
+    const listed = await made.controller.list(WINDOW);
+    if (!listed.ok) throw new Error("not listed");
+    const [one, two] = listed.backups.map((backup) => backup.backupId as string);
+    const first = made.controller.run(WINDOW, one!);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    const second = made.controller.run(WINDOW, two!);
+    await vi.waitFor(() => expect(signals).toHaveLength(2));
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
+    expect(await first).toMatchObject({ ok: false, reason: "cancelled" });
+    // The page still shows the comparison that runs, with its cancel button.
+    expect(made.comparing.at(-1)).toBe(true);
+    made.controller.cancelCompare(WINDOW);
+    expect(await second).toMatchObject({ ok: false, reason: "cancelled" });
+    expect(made.comparing.at(-1)).toBe(false);
   });
 
   it("cancels only the window that asked", async () => {
