@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nextTick } from "vue";
 import { useAttentionStore } from "../../../apps/web/src/stores/attention.js";
 import { useDashboardStore } from "../../../apps/web/src/stores/dashboard.js";
 import { attentionRoute } from "../../../apps/web/src/utils/attention.js";
@@ -48,13 +49,37 @@ describe("attention view state", () => {
     await Promise.resolve();
     expect(harness.calls.length).toBe(count);
   });
-  it("reads the shell count through its own entry and never claims complete coverage after an error", async () => {
+  it("asks once for the shell count and the unnarrowed list, and again once that answer is old", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const store = useAttentionStore();
+      store.setActive(true);
+      await useDashboardStore().loadDashboardData();
+      expect(store.loaded).toBe(true);
+      expect(harness.count("/api/attention")).toBe(1);
+
+      store.kind = "knowledge";
+      await vi.waitFor(() => expect(harness.count("/api/attention")).toBe(2));
+      store.kind = "";
+      await nextTick();
+      expect(store.loaded).toBe(true);
+      expect(harness.count("/api/attention")).toBe(2);
+
+      store.setActive(false);
+      vi.setSystemTime(Date.now() + 60_000);
+      store.setActive(true);
+      await vi.waitFor(() => expect(harness.count("/api/attention")).toBe(3));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("shares the shell count's answer and never claims complete coverage after an error", async () => {
     const dashboard = useDashboardStore();
     await dashboard.loadDashboardData();
     const store = useAttentionStore();
     store.setActive(true);
     await vi.waitFor(() => expect(store.loaded).toBe(true));
-    expect(harness.count("/api/attention")).toBe(2);
+    expect(harness.count("/api/attention")).toBe(1);
     harness.setResponder(() => jsonResponse({ code: "service_unavailable" }, 503));
     await store.reload();
     expect(store.error).toBeTruthy();

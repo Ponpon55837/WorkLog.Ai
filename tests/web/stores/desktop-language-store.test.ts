@@ -87,7 +87,7 @@ describe("desktop language store", () => {
     const page = useSystemStatusStore();
     page.setSystemStatusActive(true);
     await vi.waitFor(() => expect(page.systemStatusError).toBeTruthy());
-    expect(harness.count("/api/system/status")).toBe(2);
+    expect(harness.count("/api/system/status")).toBe(1);
 
     harness.setResponder(() => ({
       version: "1.0.0",
@@ -96,11 +96,28 @@ describe("desktop language store", () => {
     await page.refreshSystemStatus();
     expect(page.systemStatusError).toBe("");
     await vi.waitFor(() => expect(preferences.locale).toBe("en-US"));
-    expect(harness.count("/api/system/status")).toBe(4);
+    expect(harness.count("/api/system/status")).toBe(2);
+  });
+
+  it("asks again when the System status page is shown long after the first read", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      harness = createStoreHarness(() => ({ version: "1.0.0" }));
+      useDesktopLanguageStore().loadStatus();
+      const page = useSystemStatusStore();
+      await vi.waitFor(() => expect(page.systemStatus).not.toBeNull());
+      vi.setSystemTime(Date.now() + 60_000);
+
+      page.setSystemStatusActive(true);
+
+      await vi.waitFor(() => expect(harness.count("/api/system/status")).toBe(2));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   describe.each(["still in flight", "already answered"] as const)("with its first read %s", (timing) => {
-    it("lets the System status page read for itself, and survives that page being left", async () => {
+    it("shares it with the System status page, and survives that page being left", async () => {
       const answers: Array<() => void> = [];
       harness = createStoreHarness(
         () =>
@@ -121,15 +138,12 @@ describe("desktop language store", () => {
       }
 
       page.setSystemStatusActive(true);
-      await vi.waitFor(() => expect(harness.count("/api/system/status")).toBe(2));
-      answers[1]!();
-      await vi.waitFor(() => expect(page.systemStatus?.version).toBe("1.0.0"));
-
       page.setSystemStatusActive(false);
       expect(harness.calls[0]!.signal?.aborted).toBe(false);
       answers[0]!();
       await vi.waitFor(() => expect(preferences.locale).toBe("en-US"));
-      expect(harness.count("/api/system/status")).toBe(2);
+      expect(page.systemStatus?.version).toBe("1.0.0");
+      expect(harness.count("/api/system/status")).toBe(1);
     });
   });
 });
