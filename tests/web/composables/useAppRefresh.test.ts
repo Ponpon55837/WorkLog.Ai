@@ -9,7 +9,9 @@ import { updateApiConnection } from "../../../apps/web/src/composables/useApiCon
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 
 class EventSourceMock {
+  public static readonly CLOSED = 2;
   public static instance: EventSourceMock | undefined;
+  public readyState = 0;
   public readonly listeners = new Map<string, EventListener[]>();
 
   public constructor() {
@@ -78,6 +80,32 @@ describe("App refresh SSE events", () => {
 
     expect(invalidateQueries).toHaveBeenCalledOnce();
     expect(invalidateQueries).toHaveBeenCalledWith();
+  });
+});
+
+describe("App refresh stream the server refused", () => {
+  it("opens another one after a while, and only then", () => {
+    vi.useFakeTimers();
+    startRefreshEventsHarness();
+    const first = EventSourceMock.instance!;
+
+    // The browser retries a dropped connection by itself.
+    first.emit("error");
+    vi.advanceTimersByTime(60_000);
+    expect(EventSourceMock.instance).toBe(first);
+
+    first.readyState = EventSourceMock.CLOSED;
+    first.emit("error");
+    vi.advanceTimersByTime(5_000);
+    expect(EventSourceMock.instance).not.toBe(first);
+
+    const second = EventSourceMock.instance!;
+    second.readyState = EventSourceMock.CLOSED;
+    second.emit("error");
+    stopRefreshEvents?.();
+    vi.advanceTimersByTime(60_000);
+    expect(EventSourceMock.instance).toBe(second);
+    vi.useRealTimers();
   });
 });
 
