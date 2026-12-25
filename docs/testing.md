@@ -541,10 +541,10 @@ node packages/storage/bench/scale-compare.mjs <before> <after> [--phase=<n>]
 
 ```bash
 pnpm build
-pnpm run bench:upgrade-scale -- --tier=L --report=upgrade-report-l.json   # 本機約 7 分鐘、暫存約 10 GiB
+pnpm run bench:upgrade-scale -- --tier=L --report=upgrade-report-l.json   # 兩種寫法合計約 80 分鐘（升級後的搜尋索引也重建完才算）、暫存約 10 GiB
 ```
 
-CI 在 L 級開關成立時（`scale-bench-l.yml`）（整合線 `claude/backend-redesign-1.8` 的每次推送，或其他分支推送的 head commit 標題含 `[scale-l]`，見下方 `wal-limit` 一段）以 `Upgrade of a schema 46 file at tier L` 工作執行，報告以 `upgrade-report-l` artifact 上傳，也印在工作記錄的 `=====BEGIN UPGRADE REPORT JSON=====` 與 `=====END UPGRADE REPORT JSON=====` 之間。這個量測只回報數字，不設門檻；會讓它失敗的檢查是第一次搜尋與完整重建的結果不同，以及 digest 與完整重建不同。
+CI 在 L 級開關成立時（`scale-bench-l.yml`）（整合線 `claude/backend-redesign-1.8` 的每次推送，或其他分支推送的 head commit 標題含 `[scale-l]`，見下方 `wal-limit` 一段）以 `Upgrade of a schema 46 file at tier L (T)` 與 `(W)` 兩個工作同時執行（`--variants=`，一種寫法一個），報告以 `upgrade-report-l-T`、`upgrade-report-l-W` artifact 上傳，也印在工作記錄的 `=====BEGIN UPGRADE REPORT JSON=====` 與 `=====END UPGRADE REPORT JSON=====` 之間。這個量測只回報數字，不設門檻；會讓它失敗的檢查是第一次搜尋與完整重建的結果不同，以及 digest 與完整重建不同。
 
 升級的正確性由下列測試把關（合成資料）：
 
