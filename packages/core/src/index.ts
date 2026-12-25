@@ -815,8 +815,9 @@ export type ThreadRow = ({ kind: "session" } & ThreadMember) | ({ kind: "fold" }
 
 export interface ThreadOwedThing extends ThreadSessionRef {
   completedAt: string;
-  kind: "verification" | "decision" | "outstanding";
-  /** The verification status, or the decision's or the item's text. */
+  /** `gap`: one thing the thread's latest Session said it left unverified. */
+  kind: "verification" | "gap" | "decision" | "outstanding";
+  /** The verification status, or the gap's, the decision's or the item's text. */
   text: string;
 }
 

@@ -20,6 +20,8 @@ export interface ThreadSessionRow {
 export interface ThreadMemberFacts {
   /** The verification a screen shows: `partial` is `passed` with gaps. */
   verification: Map<string, SessionVerificationFilter>;
+  /** What the latest member left unverified; empty while it is not known which member is the latest. */
+  latestGaps: string[];
   checkout: Map<string, string>;
   openItems: Map<string, Array<{ position: number; text: string }>>;
   pendingDecisions: Map<string, Array<{ position: number; text: string }>>;
@@ -74,14 +76,24 @@ function grouped(
 }
 
 /** One statement per kind of fact, each driven by the members' ids: no query per member. */
-export function readThreadMemberFacts(db: DatabaseSync, sessionIds: readonly string[]): ThreadMemberFacts {
+export function readThreadMemberFacts(
+  db: DatabaseSync,
+  sessionIds: readonly string[],
+  latestId: string | undefined,
+): ThreadMemberFacts {
   const list = idListJson(sessionIds);
   const sessions = db
     .prepare(
-      `SELECT s.id, ${SESSION_VERIFICATION_SQL("s")} AS status, s.checkout
+      `SELECT s.id, ${SESSION_VERIFICATION_SQL("s")} AS status, s.checkout,
+         CASE WHEN s.id = ? AND json_valid(s.verification_json) THEN json_extract(s.verification_json, '$.gaps') END AS gaps
        FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
     )
-    .all(list) as Array<{ id: string; status: SessionVerificationFilter; checkout: string | null }>;
+    .all(latestId ?? null, list) as Array<{
+    id: string;
+    status: SessionVerificationFilter;
+    checkout: string | null;
+    gaps: string | null;
+  }>;
   const items = db
     .prepare(
       `SELECT i.source_session_id AS session_id, i.position, i.text
@@ -115,6 +127,7 @@ export function readThreadMemberFacts(db: DatabaseSync, sessionIds: readonly str
   }
   return {
     verification: new Map(sessions.map((row) => [row.id, row.status])),
+    latestGaps: sessions.flatMap((row) => (row.gaps?.startsWith("[") ? (JSON.parse(row.gaps) as string[]) : [])),
     checkout: new Map(sessions.flatMap((row) => (row.checkout === null ? [] : [[row.id, row.checkout]]))),
     openItems: grouped(items),
     pendingDecisions: grouped(
