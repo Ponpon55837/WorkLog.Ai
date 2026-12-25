@@ -123,6 +123,7 @@ const NON_EMPTY = {
   "knowledgePage.context": (result) => result.sessions.length > 0,
   "getContext (task)": (result) => result.relevant.knowledge.length > 0 && result.pendingOutstandingItemsTotal > 0,
   recall: (result) => result.hits.length > 0,
+  "recall (20 paths)": (result) => result.hits.length > 0,
   relatedWork: (result) => result.items.length > 0,
   "report (year)": (result) => result.sessions.length > 0,
   "candidates.context": (result) => result.sessions.length > 0,
@@ -146,6 +147,7 @@ function buildCases(context) {
   if (!graphFirst.nextCursor) throw new Error("The graph benchmark needs a second page; the first page had no cursor.");
   context.firstGraphNodeIds = new Set(graphFirst.nodes.map((node) => node.id));
   const smallest = refs.projects.at(-1);
+  const smallestPath = store.listSessionsPage({ projectId: smallest.id, limit: 1 }).items[0].changedFiles[0];
   const smallFirst = store.getGraph({ projectId: smallest.id, pageSize: SMALL_GRAPH_PAGE_SIZE });
   if (!smallFirst.nextCursor) throw new Error("The smallest project's graph needs a second page.");
   // The MCP list's page: cut by the answer's characters (each item weighed as serialized), at most PAGE items.
@@ -395,6 +397,19 @@ function buildCases(context) {
     },
     { name: "getContext (task)", items: 1, run: () => store.getContext(big.root, { task: "billing sync" }) },
     { name: "recall", items: 8, run: () => store.recall({ q: "graph renderer", limit: 8 }) },
+    {
+      // Comparing paths walks the distinct stored paths of every project (the generator's pool at every tier) and reads
+      // the matched rows, never queried paths x stored rows. Asked in the smallest project, where the matched rows and
+      // the Knowledge the appliesTo scan reads do not grow with the tier, so the growth gates hold from S up.
+      name: "recall (20 paths)",
+      items: 8,
+      run: () =>
+        store.recall({
+          projectRoot: smallest.root,
+          paths: [smallestPath, ...Array.from({ length: 19 }, (_, index) => `src/absent/none-${index}.ts`)],
+          limit: 8,
+        }),
+    },
     { name: "relatedWork", items: 1, run: () => store.getRelatedWork(refs.sessionIds[0]) },
     {
       name: "report (year)",
