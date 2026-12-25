@@ -21,6 +21,8 @@ type EvidenceRow = {
   session_title: string;
   project_name: string | null;
 };
+/** `files`: every changed file, for the search only; `filterReportEvidence` takes it off again. */
+type EvidenceCandidate = ReportEvidence & { files?: readonly string[] };
 
 function getSourceReportEvidence(db: DatabaseSync, sessions: WorkSessionRecord[]): ReportEvidence[] {
   if (!sessions.length) return [];
@@ -57,13 +59,14 @@ function getSourceReportEvidence(db: DatabaseSync, sessions: WorkSessionRecord[]
   return buildSourceReportEvidence(sessions, snapshotsBySession, eventsBySession, attachedEvidenceRows);
 }
 
+/** Every candidate, unfiltered: a Session's eligible events and changed files, not only those a preview shows. */
 export function buildSourceReportEvidence(
   sessions: WorkSessionRecord[],
   snapshotsBySession: ReadonlyMap<string, SnapshotRow>,
   eventsBySession: ReadonlyMap<string, ReportEventRow[]>,
   attachedEvidenceRows: readonly EvidenceRow[],
-): ReportEvidence[] {
-  const evidence: ReportEvidence[] = [];
+): EvidenceCandidate[] {
+  const evidence: EvidenceCandidate[] = [];
   for (const session of sessions) {
     const snapshot = snapshotsBySession.get(session.id);
     if (snapshot) {
@@ -99,20 +102,19 @@ export function buildSourceReportEvidence(
         label: "Changed files metadata",
         detail: `記錄 ${session.changedFiles.length} 個檔案變更；不等同 Git commit。`,
         reference: session.changedFiles.slice(0, 3).join(", "),
+        files: session.changedFiles,
       });
     }
-    const primaryEvent = (eventsBySession.get(session.id) ?? []).find(
-      (event) => event.type === "verification" || event.type === "note" || event.type === "closing",
-    );
-    if (primaryEvent) {
+    for (const event of eventsBySession.get(session.id) ?? []) {
+      if (event.type !== "verification" && event.type !== "note" && event.type !== "closing") continue;
       evidence.push({
         sessionId: session.id,
         sessionTitle: session.title,
         projectName: session.projectName,
         kind: "event",
-        label: `${primaryEvent.type} event`,
-        detail: primaryEvent.summary,
-        reference: primaryEvent.id,
+        label: `${event.type} event`,
+        detail: event.summary,
+        reference: event.id,
       });
     }
   }
@@ -132,18 +134,37 @@ export function buildSourceReportEvidence(
   return evidence;
 }
 
-/** The evidence a report filter keeps: of one kind, and/or whose text holds the query (case-insensitive). */
+/**
+ * The evidence a report filter keeps: of one kind, and/or whose text holds the query (case-insensitive). The input holds
+ * every candidate, so every reader must pass it here. A Session's events: those that hold the query themselves; with no
+ * query, or one that only its title or project name holds, the first. Its changed files: the reference names the first
+ * three that hold the query, else the first three.
+ */
 export function filterReportEvidence(
-  evidence: readonly ReportEvidence[],
+  evidence: readonly EvidenceCandidate[],
   filter: { evidenceKind?: ReportEvidenceKind; evidenceQuery?: string },
 ): ReportEvidence[] {
   const query = filter.evidenceQuery?.trim().toLowerCase();
-  return evidence.filter((item) => {
-    if (filter.evidenceKind && item.kind !== filter.evidenceKind) return false;
-    if (!query) return true;
-    return [item.label, item.detail, item.reference, item.sessionTitle, item.projectName]
-      .filter((value): value is string => Boolean(value))
-      .some((value) => value.toLowerCase().includes(query));
+  const holds = (...values: Array<string | undefined>) =>
+    !query || values.some((value) => value?.toLowerCase().includes(query));
+  const holdsItself = (item: ReportEvidence) => holds(item.label, item.detail, item.reference);
+  const toldApart = new Set(
+    query
+      ? evidence.filter((item) => item.kind === "event" && holdsItself(item)).map((item) => item.sessionId)
+      : undefined,
+  );
+  const previewed = new Set<string>();
+  return evidence.flatMap(({ files, ...item }) => {
+    if (filter.evidenceKind && item.kind !== filter.evidenceKind) return [];
+    if (item.kind === "event") {
+      if (toldApart.has(item.sessionId)) return holdsItself(item) ? [item] : [];
+      if (previewed.has(item.sessionId) || !holds(item.sessionTitle, item.projectName)) return [];
+      previewed.add(item.sessionId);
+      return [item];
+    }
+    const named = query ? (files?.filter((file) => holds(file)) ?? []) : [];
+    const shown = named.length ? { ...item, reference: named.slice(0, 3).join(", ") } : item;
+    return holdsItself(shown) || holds(shown.sessionTitle, shown.projectName) ? [shown] : [];
   });
 }
 
