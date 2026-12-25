@@ -316,6 +316,7 @@ export async function restoreInApp(request) {
       queryActivity: async () => ({ status: "known", busy: [], pendingImport: false }),
       inspectBackups: (request) => supervisor.inspectBackups(request),
       backupRoots: (...request) => supervisor.backupRoots(...request),
+      compareBackup: (...request) => supervisor.compareBackup(...request),
       restoreDatabase: (request) => {
         events.push("child");
         whileSent?.();

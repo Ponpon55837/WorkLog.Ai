@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { RestoreDatabaseError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { classifyRestoreFailure, inspectBackups, restoreFromBackup } from "../../apps/server/src/backup-restore.js";
 import { copyOf17Database, hashOutcomes } from "../helpers/time-hash-fixture.js";
@@ -35,6 +35,11 @@ describe("classifyRestoreFailure", () => {
       expect(classifyRestoreFailure(Object.assign(new Error("synthetic"), { code }))).toBe("locked");
     },
   );
+
+  it("maps a change since the comparison to its own status", () => {
+    const changed = new RestoreDatabaseError("RESTORE_PREVIEW_CHANGED", "synthetic");
+    expect(classifyRestoreFailure(changed)).toBe("preview-changed");
+  });
 
   it("maps a full disk to no-space, and anything else to failed", () => {
     expect(classifyRestoreFailure(Object.assign(new Error("synthetic"), { code: "ENOSPC" }))).toBe("no-space");

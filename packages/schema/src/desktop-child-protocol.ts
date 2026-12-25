@@ -187,6 +187,19 @@ const inspectBackupsRequestSchema = z.strictObject({
 // Restore is sent only while the backend is stopped.
 export const DESKTOP_MAX_RESTORE_REMAPS = 500;
 
+/** The keys of `compareBackup`: the backup's bytes and the database it would replace. Never shown or logged. */
+const restoreExpectationSchema = z.strictObject({
+  source: z.string().regex(/^[0-9a-f]{64}$/),
+  current: z.string().min(1).max(200).optional(),
+});
+
+// Preview child only, read-only on both files.
+const backupCompareRequestSchema = z.strictObject({
+  type: z.literal("backup-compare"),
+  source: pathSchema,
+  databasePath: pathSchema,
+});
+
 const restoreDatabaseRequestSchema = z.strictObject({
   type: z.literal("restore-database"),
   source: pathSchema,
@@ -200,6 +213,8 @@ const restoreDatabaseRequestSchema = z.strictObject({
     .array(z.strictObject({ from: pathSchema, to: pathSchema }))
     .max(DESKTOP_MAX_RESTORE_REMAPS)
     .optional(),
+  /** Refuse, changing nothing, unless both files are still what was compared. Absent: no check. */
+  expected: restoreExpectationSchema.optional(),
 });
 
 const backupRootsRequestSchema = z.strictObject({ type: z.literal("backup-roots"), source: pathSchema });
@@ -380,6 +395,29 @@ const restoreResultShape = {
   detail: z.string().max(MAX_DETAIL_LENGTH).optional(),
 };
 
+const backupCompareCount = z.number().int().nonnegative();
+
+const backupCompareResultShape = { type: z.literal("backup-compare-result") };
+
+// `failed` carries no partial answer: the counts are all right or not given.
+const backupCompareResultSchema = z.discriminatedUnion("status", [
+  z.strictObject({
+    ...backupCompareResultShape,
+    status: z.literal("compared"),
+    onlyCurrent: backupCompareCount,
+    onlyBackup: backupCompareCount,
+    stateChanged: backupCompareCount,
+    expected: restoreExpectationSchema,
+  }),
+  z.strictObject({
+    ...backupCompareResultShape,
+    status: z.literal("not-comparable"),
+    reason: z.enum(["no-current", "current-unreadable", "other-schema", "different-lineage"]),
+    expected: restoreExpectationSchema,
+  }),
+  z.strictObject({ ...backupCompareResultShape, status: z.literal("failed") }),
+]);
+
 const restoreResultSchema = z.discriminatedUnion("status", [
   z.strictObject({ ...restoreResultShape, ...stoppedShape }),
   z.strictObject({
@@ -396,6 +434,7 @@ const restoreResultSchema = z.discriminatedUnion("status", [
       "same-file",
       "target-exists",
       "upgrade-not-allowed",
+      "preview-changed",
       "no-space",
       "failed",
     ]),
@@ -411,6 +450,7 @@ export const desktopParentMessageSchema = z.discriminatedUnion("type", [
   copyDatabaseRequestSchema,
   inspectBackupsRequestSchema,
   restoreDatabaseRequestSchema,
+  backupCompareRequestSchema,
   backupRootsRequestSchema,
   maintainDatabaseRequestSchema,
   maintenanceHintQuerySchema,
@@ -432,6 +472,7 @@ export const desktopChildMessageSchema = z.discriminatedUnion("type", [
   copyResultSchema,
   inspectResultSchema,
   restoreResultSchema,
+  backupCompareResultSchema,
   backupRootsResultSchema,
   maintainResultSchema,
   maintenanceHintSchema,
@@ -451,6 +492,8 @@ export type DesktopCopyResultMessage = z.infer<typeof copyResultSchema>;
 export type DesktopInspectResultMessage = z.infer<typeof inspectResultSchema>;
 export type DesktopInspectedBackup = z.infer<typeof inspectedBackupSchema>;
 export type DesktopRestoreResultMessage = z.infer<typeof restoreResultSchema>;
+export type DesktopBackupCompareResultMessage = z.infer<typeof backupCompareResultSchema>;
+export type DesktopRestoreExpectation = z.infer<typeof restoreExpectationSchema>;
 export type DesktopBackupRootsResultMessage = z.infer<typeof backupRootsResultSchema>;
 export type DesktopMaintainResultMessage = z.infer<typeof maintainResultSchema>;
 export type DesktopMaintenanceHintMessage = z.infer<typeof maintenanceHintSchema>;
