@@ -317,3 +317,121 @@ describe("Knowledge pages store", () => {
     expect(mocks.showToast).toHaveBeenCalledWith(t("format.defaultKnowledgePagesCannotBeDeleted"), "danger");
   });
 });
+
+describe("Knowledge pages store: opening a page asked for from outside the list", () => {
+  const section = { index: 0, heading: "Build", headingUnique: true, version: 2 };
+  let listed: (typeof page)[] = [];
+  let failList = false;
+
+  beforeEach(() => {
+    listed = [page];
+    failList = false;
+    harness.setResponder((request) => {
+      if (request.url.pathname !== "/api/knowledge-pages") return responder(request);
+      return failList ? jsonResponse({ error: "boom" }, 500) : { outcome: "knowledge_pages", items: listed };
+    });
+  });
+
+  async function onPagesTab() {
+    const store = useKnowledgePagesStore();
+    store.setListActive(true);
+    await vi.waitFor(() => expect(store.pagesLoaded).toBe(true));
+    return store;
+  }
+
+  it("reads the list again before opening, then gives the section once", async () => {
+    const store = await onPagesTab();
+    const reads = harness.count("/api/knowledge-pages");
+    // Moved since the list on screen was read.
+    listed = [
+      { ...page, version: 3, sections: [{ heading: "New", content: "n", sourceSessionIds: [] }, ...page.sections] },
+    ];
+    store.openFromSearch("page-1", section);
+    store.openPageId = "page-1";
+    await vi.waitFor(() => expect(store.sectionTarget).toEqual({ index: 1 }));
+    expect(harness.count("/api/knowledge-pages")).toBe(reads + 1);
+    expect(mocks.showToast).not.toHaveBeenCalled();
+    store.closePage();
+    await vi.waitFor(() => expect(store.sectionTarget).toBeNull());
+  });
+
+  it("opens at the top, and says so only when a section could not be found", async () => {
+    const store = await onPagesTab();
+    store.openFromSearch("page-1", { ...section, heading: "Renamed" });
+    store.openPageId = "page-1";
+    await vi.waitFor(() => expect(store.sectionTarget).toEqual({ index: null }));
+    expect(mocks.showToast).toHaveBeenCalledExactlyOnceWith(t("format.knowledgePageSectionMoved"));
+    mocks.showToast.mockClear();
+    // The page's own row, with the page already open.
+    const before = store.sectionTarget;
+    store.openFromSearch("page-1");
+    await vi.waitFor(() => expect(store.sectionTarget).not.toBe(before));
+    expect(store.sectionTarget).toEqual({ index: null });
+    expect(mocks.showToast).not.toHaveBeenCalled();
+  });
+
+  it("closes and reports a page that is gone, judged on a fresh read and not on the list on screen", async () => {
+    const store = await onPagesTab();
+    listed = [];
+    store.openFromSearch("page-1", section);
+    store.openPageId = "page-1";
+    await vi.waitFor(() => expect(store.openPageId).toBeNull());
+    expect(mocks.showToast).toHaveBeenCalledExactlyOnceWith(t("format.knowledgePageGone"), "danger");
+    expect(store.sectionTarget).toBeNull();
+  });
+
+  it("takes a skipped read for a gone page: the project stopped being tracked", async () => {
+    harness.setResponder((request) =>
+      request.url.searchParams.get("projectRoot") === "/projects/a"
+        ? { outcome: "skipped", reason: "paused" }
+        : responder(request),
+    );
+    const store = useKnowledgePagesStore();
+    store.setListActive(true, "/projects/a");
+    store.openFromSearch("page-1", section);
+    store.openPageId = "page-1";
+    await vi.waitFor(() => expect(store.openPageId).toBeNull());
+    expect(mocks.showToast).toHaveBeenCalledExactlyOnceWith(t("format.knowledgePageGone"), "danger");
+  });
+
+  it("reports a link to a page that the list does not have", async () => {
+    const store = useKnowledgePagesStore();
+    // A link: the address sets the page before the list is read.
+    store.openPageId = "page-9";
+    store.setListActive(true);
+    await vi.waitFor(() => expect(store.openPageId).toBeNull());
+    expect(mocks.showToast).toHaveBeenCalledExactlyOnceWith(t("format.knowledgePageNotListed"), "danger");
+  });
+
+  it("waits for the project filter before judging a link", async () => {
+    const store = useKnowledgePagesStore();
+    store.setScopeReady(false);
+    store.openPageId = "page-1";
+    store.setListActive(true);
+    await vi.waitFor(() => expect(store.pagesLoaded).toBe(true));
+    expect(mocks.showToast).not.toHaveBeenCalled();
+    listed = [];
+    store.setListActive(true, "/projects/other");
+    store.setScopeReady(true);
+    await vi.waitFor(() => expect(store.openPageId).toBeNull());
+    expect(mocks.showToast).toHaveBeenCalledExactlyOnceWith(t("format.knowledgePageNotListed"), "danger");
+  });
+
+  it("reads nothing again for a row of the list, and says nothing about a page when the read fails", async () => {
+    const store = await onPagesTab();
+    const reads = harness.count("/api/knowledge-pages");
+    store.showPage("page-1");
+    await vi.waitFor(() => expect(store.versions).toHaveLength(1));
+    expect(harness.count("/api/knowledge-pages")).toBe(reads);
+
+    store.closePage();
+    failList = true;
+    store.openFromSearch("page-1", section);
+    store.openPageId = "page-1";
+    await vi.waitFor(() => expect(harness.count("/api/knowledge-pages")).toBeGreaterThan(reads));
+    await vi.waitFor(() => expect(store.pagesError).not.toBe(""));
+    expect(store.openPageId).toBe("page-1");
+    expect(store.sectionTarget).toBeNull();
+    expect(mocks.showToast).not.toHaveBeenCalled();
+  });
+});

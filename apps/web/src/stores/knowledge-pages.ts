@@ -17,9 +17,17 @@ import { confirmAction } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
+import { locateKnowledgePageSection, type KnowledgePageSectionTarget } from "../utils/knowledge-page-location";
 import { newest, placeAnswer } from "./cached-records";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
+
+/** A page asked for from outside the list (a link, the command menu), judged once the list has been read again. */
+interface PageArrival {
+  pageId: string;
+  fromSearch: boolean;
+  section?: KnowledgePageSectionTarget;
+}
 
 export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
   const queryCache = useQueryCache();
@@ -30,6 +38,13 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
   /** The version shown in place of the current one, by ID; null shows the current version. */
   const shownVersionId = ref<string | null>(null);
   const comparing = ref(false);
+  /** False while the project filter cannot be told yet, so the list may still be read for the wrong scope. */
+  const scopeReady = ref(true);
+  const arrival = ref<PageArrival | null>(null);
+  /** Where the panel should open, taken once; a null index is the top of the page. */
+  const sectionTarget = ref<{ index: number | null } | null>(null);
+  /** The page last picked from the list on screen, which needs no second look. */
+  let pickedFromList: string | null = null;
 
   const listQuery = useQuery<KnowledgePageListResult>({
     key: () => [...queryKeys.knowledge.pages, projectRoot.value ?? ""],
@@ -168,12 +183,53 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     await listQuery.refetch(true);
   }
 
+  function setScopeReady(ready: boolean): void {
+    scopeReady.value = ready;
+  }
+
   function showPage(pageId: string): void {
+    pickedFromList = pageId;
     openPageId.value = pageId;
   }
 
   function closePage(): void {
     openPageId.value = null;
+  }
+
+  /** The command menu picked this page; the caller changes the address. */
+  function openFromSearch(pageId: string, section?: KnowledgePageSectionTarget): void {
+    arrival.value = { pageId, fromSearch: true, ...(section ? { section } : {}) };
+  }
+
+  /** Reads the list again, then says where the page asked for opens, or that it is not there. */
+  async function settleArrival(): Promise<void> {
+    const wanted = arrival.value;
+    if (!wanted || !listEnabled.value || !scopeReady.value || openPageId.value !== wanted.pageId) return;
+    const root = projectRoot.value;
+    await listQuery.refetch();
+    // Another refresh may have replaced that request; wait for the one in flight.
+    while (listQuery.asyncStatus.value === "loading") await listQuery.refresh();
+    const moved = openPageId.value !== wanted.pageId || projectRoot.value !== root || !listEnabled.value;
+    if (arrival.value !== wanted || moved) return;
+    arrival.value = null;
+    const state = listQuery.state.value;
+    // A failed read says nothing about the page; the list shows the failure itself.
+    if (state.status !== "success") return;
+    // A skipped read is an answer: the project has stopped being tracked, so it lists no page.
+    const page =
+      state.data.outcome === "knowledge_pages" ? state.data.items.find((item) => item.id === wanted.pageId) : undefined;
+    const { showToast } = useToast();
+    if (!page) {
+      closePage();
+      showToast(t(wanted.fromSearch ? "format.knowledgePageGone" : "format.knowledgePageNotListed"), "danger");
+      return;
+    }
+    if (!wanted.fromSearch) return;
+    shownVersionId.value = null;
+    comparing.value = false;
+    const index = wanted.section ? locateKnowledgePageSection(page, wanted.section) : null;
+    sectionTarget.value = { index };
+    if (wanted.section && index === null) showToast(t("format.knowledgePageSectionMoved"));
   }
 
   function showVersion(versionId: string | null): void {
@@ -271,9 +327,15 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
       void queryCache.invalidateQueries({ key: queryKeys.knowledge.pages });
   });
 
-  watch(openPageId, () => {
+  watch(openPageId, (pageId) => {
     shownVersionId.value = null;
+    sectionTarget.value = null;
+    if (pageId && pageId !== pickedFromList && arrival.value?.pageId !== pageId)
+      arrival.value = { pageId, fromSearch: false };
+    pickedFromList = null;
   });
+
+  watch([arrival, openPageId, listEnabled, projectRoot, scopeReady], () => void settleArrival());
 
   watch([openPageId, shownVersionId], () => {
     comparing.value = false;
@@ -284,6 +346,7 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     openPageId,
     shownVersionId,
     comparing,
+    sectionTarget,
     pages,
     pagesLoading,
     pagesLoaded,
@@ -305,9 +368,11 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     versionsLoading,
     versionsError,
     setListActive,
+    setScopeReady,
     reload,
     showPage,
     closePage,
+    openFromSearch,
     showVersion,
     requestUpdate,
     loadLatestPage,
