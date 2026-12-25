@@ -152,7 +152,7 @@ test("a record written elsewhere keeps the page, the open Session and the readin
   for (let step = 0; step < 2; step += 1) {
     await panel.getByRole("button", { name: tt("ui.nextPage"), exact: true }).click();
   }
-  await expect(panel).toContainText(tt("ui.page", { page: 3, totalPages: RECORDS / 10 }));
+  await expect(panel).toContainText(tt("ui.showingOf", { from: 21, to: 30, total: RECORDS }));
   // Design change: the list scrolls with the reader, so the reading position is that of the rows in the window.
   // The rows fill the window, with room left below: a row arriving above can push the reading no further otherwise.
   await rows.nth(1).evaluate((element) => element.scrollIntoView({ block: "start" }));
@@ -166,7 +166,7 @@ test("a record written elsewhere keeps the page, the open Session and the readin
   await announceChange(page);
   await written;
   await expect(page.getByRole("tab", { name: new RegExp(`^${tt("labels.rawRecords")} ${RECORDS + 1}`) })).toBeVisible();
-  await expect(panel).toContainText(tt("ui.page", { page: 3, totalPages: RECORDS / 10 + 1 }));
+  await expect(panel).toContainText(tt("ui.showingOf", { from: 21, to: 30, total: RECORDS + 1 }));
   // The new record pushes one row down into this page; the rows being read stay where they were.
   await expect.poll(async () => Math.abs((await place()) - before)).toBeLessThanOrEqual(1);
 
@@ -188,7 +188,7 @@ test("a record written elsewhere keeps the page, the open Session and the readin
   await expect(session.getByRole("heading", { level: 2, name: title!.trim() })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(session).toHaveCount(0);
-  await expect(panel).toContainText(tt("ui.page", { page: 3, totalPages: RECORDS / 10 + 1 }));
+  await expect(panel).toContainText(tt("ui.showingOf", { from: 21, to: 30, total: RECORDS + 1 }));
 });
 
 test("chapters are walked by keyboard and by the toolbar @cross-browser", async ({ page }) => {

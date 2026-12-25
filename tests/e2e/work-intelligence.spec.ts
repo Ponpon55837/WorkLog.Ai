@@ -4680,8 +4680,8 @@ test.describe("Work Intelligence browser regression", () => {
       await expectNoHorizontalOverflow(page);
 
       await openChapter(tt("labels.risks"));
-      // Design change: the gaps of the records and the hotspots are a fold under the chapter's own lists.
-      await page.getByTestId("report-record-gaps").locator("summary").click();
+      // Design change: the notes recorded with the work are a fold under the decided list; the other reminders are open.
+      await page.getByTestId("report-event-notes").locator("summary").click();
       await expectListScrollsWithReader(page, tt("reports.reportRisksList"));
       await expectListScrollsWithReader(page, tt("reports.reportDecisionsList"));
       await expectNoHorizontalOverflow(page);

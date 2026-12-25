@@ -18,6 +18,7 @@ const { report, reportComparisons } = defineProps<{
 const emit = defineEmits<{
   open: [session: WorkSessionRecord, list: readonly WorkSessionRecord[]];
   "show-all": [];
+  "open-bucket": [period: "day" | "week" | "month" | "quarter", date: string];
 }>();
 /** Held by the view, so changing chapters keeps the version the reader picked. */
 const version = defineModel<"agent" | "raw">("version", { required: true });
@@ -89,18 +90,28 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
     </SynthesisCard>
     <ReportSection :title="t('reports.numbers')">
       <dl class="reports__stats">
-        <div v-for="item in reportComparisons" :key="item.key" :data-testid="`report-stat-${item.key}`">
+        <div
+          v-for="item in reportComparisons"
+          :key="item.key"
+          :title="item.foot || undefined"
+          :data-testid="`report-stat-${item.key}`"
+        >
           <dt>{{ item.label }}</dt>
           <dd class="reports__figure">{{ item.comparison.current }}</dd>
           <dd class="reports__delta">{{ deltaText(item.comparison) }}</dd>
-          <dd v-if="item.foot" class="reports__foot">{{ item.foot }}</dd>
+          <dd v-if="item.foot" class="sr-only">{{ item.foot }}</dd>
         </div>
       </dl>
     </ReportSection>
     <ReportSection :title="t('reports.verificationResults')">
       <VerificationBreakdown legend :counts="verificationCounts" :partial-list="partiallyVerifiedSessions(report)" />
     </ReportSection>
-    <ReportPeriodBreakdown :report="report" @open="openSession" @show-all="emit('show-all')" />
+    <ReportPeriodBreakdown
+      :report="report"
+      @open="openSession"
+      @show-all="emit('show-all')"
+      @open-bucket="(period, date) => emit('open-bucket', period, date)"
+    />
   </UiStack>
 </template>
 
@@ -142,11 +153,6 @@ function openSession(session: WorkSessionRecord, list: readonly WorkSessionRecor
 }
 
 .reports__delta,
-.reports__foot {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
 .reports__happenings {
   margin: 0;
   padding: 0;

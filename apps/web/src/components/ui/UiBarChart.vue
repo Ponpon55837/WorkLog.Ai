@@ -15,7 +15,10 @@ const props = defineProps<{
   highlight?: number;
   /** Folds the value table under this label, as `compact` does under its own. */
   tableLabel?: string;
+  /** Each column is then a button that emits its index. */
+  selectable?: boolean;
 }>();
+const emit = defineEmits<{ select: [index: number] }>();
 
 const maxima = computed(() => props.series.map((item) => Math.max(1, ...item.values)));
 const every = computed(() => props.labelEvery ?? Math.max(1, Math.ceil(props.labels.length / 8)));
@@ -23,6 +26,12 @@ const every = computed(() => props.labelEvery ?? Math.max(1, Math.ceil(props.lab
 function showLabel(index: number): boolean {
   const last = props.labels.length - 1;
   return index === last || (index % every.value === 0 && last - index >= Math.ceil(every.value / 2));
+}
+
+/** Starts with the text drawn on the column, so what is read out matches what is seen. */
+function columnName(point: string, index: number): string {
+  const drawn = props.showValues ? `${props.series.map((item) => item.values[index] ?? 0).join(" / ")} ` : "";
+  return `${drawn}${point} · ${props.series.map((item) => `${item.name} ${item.values[index] ?? 0}`).join(" · ")}`;
 }
 
 function height(seriesIndex: number, value: number): string {
@@ -35,10 +44,14 @@ function height(seriesIndex: number, value: number): string {
     <figcaption v-if="!compact || legend" class="ui-bar-chart__legend">
       <span v-for="item in series" :key="item.name"><i :class="`tone-${item.tone}`"></i>{{ item.name }}</span>
     </figcaption>
-    <div class="ui-bar-chart__plot" role="img" :aria-label="label">
-      <div
+    <div class="ui-bar-chart__plot" :role="selectable ? 'group' : 'img'" :aria-label="label">
+      <component
+        :is="selectable ? 'button' : 'div'"
         v-for="(point, index) in labels"
         :key="point"
+        :type="selectable ? 'button' : undefined"
+        :aria-label="selectable ? columnName(point, index) : undefined"
+        @click="selectable && emit('select', index)"
         :class="['ui-bar-chart__column', { 'ui-bar-chart__column--highlight': index === highlight }]"
         :title="`${point} · ${series.map((item) => `${item.name} ${item.values[index] ?? 0}`).join(' · ')}`"
       >
@@ -56,7 +69,7 @@ function height(seriesIndex: number, value: number): string {
         <span class="ui-bar-chart__x"
           ><span v-if="showLabel(index)">{{ point }}</span></span
         >
-      </div>
+      </component>
     </div>
     <p v-if="!compact" class="ui-bar-chart__hint">{{ t("ui.eachBarScalesToIts") }}</p>
     <component :is="compact || tableLabel ? 'details' : 'div'" class="ui-bar-chart__table">
@@ -123,6 +136,20 @@ function height(seriesIndex: number, value: number): string {
   flex: 1;
   flex-direction: column;
   min-width: 0;
+}
+
+button.ui-bar-chart__column {
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button.ui-bar-chart__column:hover {
+  background: var(--bg-muted);
 }
 
 .ui-bar-chart__bars {
