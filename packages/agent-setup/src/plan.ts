@@ -29,6 +29,7 @@ import {
   equalValue,
   type RemovalConflict,
 } from "./json-config.js";
+import { lossyRewriteOf } from "./lossless.js";
 import { entryIndex, manifestPath, parseManifest, removeEntry, setEntry } from "./manifest.js";
 import { normalizePlanOptions, targetPath } from "./paths.js";
 import { readClaudePluginEnabled, readCodexPluginEnabled } from "./plugins.js";
@@ -187,6 +188,28 @@ export function checkoutHookScriptConflict(
   return undefined;
 }
 
+/**
+ * A write of a file the user also writes. One that cannot be rewritten without losing something of theirs is a
+ * conflict instead, so not a byte of it changes.
+ */
+function stageRewrite(
+  plan: AgentSetupPlan,
+  options: AgentSetupPlanOptions,
+  format: "json" | "toml",
+  path: string,
+  label: string,
+  before: Buffer | null,
+  after: Buffer,
+  mode: number,
+): void {
+  const loss = before && lossyRewriteOf(before, format);
+  if (loss) {
+    addConflict(plan, SETUP_TEXT[loss][plan.language]({ path: displayPath(path, options.homeDirectory) }));
+    return;
+  }
+  stageMutation(plan, options, path, label, before, after, mode);
+}
+
 export function addConflict(plan: AgentSetupPlan, message: string): void {
   if (!plan.conflicts.includes(message)) plan.conflicts.push(message);
 }
@@ -270,7 +293,16 @@ function planJsonFile(
     changed = addJsonSpec(root, components, spec, plan.conflicts, plan.actions, language) || changed;
   }
   if (!changed) return;
-  stageMutation(plan, options, path, SETUP_TEXT.agentJsonLabel[language](), before, serializeJson(root, before), mode);
+  stageRewrite(
+    plan,
+    options,
+    "json",
+    path,
+    SETUP_TEXT.agentJsonLabel[language](),
+    before,
+    serializeJson(root, before),
+    mode,
+  );
 }
 
 function planCodexUnit(
@@ -287,9 +319,10 @@ function planCodexUnit(
   const tomlText = tomlFile.bytes?.toString("utf8") ?? "";
   const adoptedToml = adoptContext ? adoptCodexToml(tomlText, adoptContext, tomlPath) : undefined;
   if (adoptedToml !== undefined) {
-    stageMutation(
+    stageRewrite(
       plan,
       options,
+      "toml",
       tomlPath,
       SETUP_TEXT.codexMcpLabel[language](),
       tomlFile.bytes,
@@ -316,9 +349,10 @@ function planCodexUnit(
     );
     if (step.kind === "conflict") addConflict(plan, step.message);
     if (step.kind === "write") {
-      stageMutation(
+      stageRewrite(
         plan,
         options,
+        "toml",
         tomlPath,
         SETUP_TEXT.codexMcpLabel[language](),
         tomlFile.bytes,
@@ -591,9 +625,10 @@ function planUnitRemoval(
         continue;
       }
       if (step.kind === "remove") {
-        stageMutation(
+        stageRewrite(
           plan,
           options,
+          "toml",
           target,
           SETUP_TEXT.codexMcpLabel[language](),
           current.bytes,
@@ -625,9 +660,10 @@ function planUnitRemoval(
 
   for (const [target, targetFile] of changedJson) {
     if (targetFile.changed)
-      stageMutation(
+      stageRewrite(
         plan,
         options,
+        "json",
         target,
         SETUP_TEXT.agentJsonLabel[language](),
         targetFile.before,

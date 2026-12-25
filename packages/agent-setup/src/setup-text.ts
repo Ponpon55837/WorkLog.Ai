@@ -95,6 +95,9 @@ interface Params {
   codexKeysChanged: { keys: readonly string[] };
   codexKeysChangedKept: { keys: readonly string[] };
   fileNotJsonObject: { path: string };
+  lossyEncoding: { path: string };
+  lossyDuplicateKey: { path: string };
+  lossyNumber: { path: string };
   settingUnsupported: { label: string };
   keptExisting: { label: string };
   upgradedExisting: { label: string };
@@ -563,6 +566,21 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
     "zh-TW": ({ keys }) => `Codex config.toml 的 ${keys.join("、")} 已在設定後被修改；保留且不解除安裝。`,
     "en-US": ({ keys }) =>
       `${keys.join(", ")} in Codex config.toml was modified after setup; kept as is and not uninstalled.`,
+  },
+  lossyEncoding: {
+    "zh-TW": ({ path }) => `${path} 含有不是 UTF-8 的位元組，改寫會讓它們失真；整個檔案保留原樣。請改存成 UTF-8。`,
+    "en-US": ({ path }) =>
+      `${path} holds bytes that are not UTF-8, which rewriting would damage, so the file is kept as is. Save it as UTF-8.`,
+  },
+  lossyDuplicateKey: {
+    "zh-TW": ({ path }) => `${path} 有重複的鍵，改寫只會留下最後一個；整個檔案保留原樣。請先移除重複的鍵。`,
+    "en-US": ({ path }) =>
+      `${path} has the same key twice, and rewriting would keep only the last one, so the file is kept as is. Remove the duplicate first.`,
+  },
+  lossyNumber: {
+    "zh-TW": ({ path }) => `${path} 有超出安全範圍的大數字，改寫會改變它的值；整個檔案保留原樣。`,
+    "en-US": ({ path }) =>
+      `${path} holds a number too large to rewrite without changing its value, so the file is kept as is.`,
   },
   fileNotJsonObject: {
     "zh-TW": ({ path }) => `${path} 不是受支援的 JSON object，保留且拒絕修改。`,
