@@ -74,6 +74,7 @@ export class DataRevisionCache<T> {
     keys: readonly string[],
     computeMissing: (missing: string[]) => { values: Map<string, T>; cacheable: boolean },
   ): Map<string, T> {
+    if (keys.length === 0) return new Map();
     const revisionKey = this.db.isTransaction ? undefined : this.readRevisionKey();
     if (revisionKey !== undefined && revisionKey !== this.revisionKey) {
       this.values.clear();

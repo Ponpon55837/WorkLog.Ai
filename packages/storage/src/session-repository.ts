@@ -8,6 +8,7 @@ import type {
   SessionListResult,
   SessionVoidedFilter,
   WorkSessionRecord,
+  SessionVerificationFilter,
 } from "@work-intelligence/core";
 import { REPORT_SOURCES_PAGE_LIMIT } from "@work-intelligence/schema";
 import {
@@ -48,6 +49,7 @@ import {
 import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { SESSIONS_BY_COMPLETED, type SessionKeyRow } from "./query/keyset-specs.js";
 import { windowHit } from "./query/scan-window.js";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { storedCallerNames } from "./secret-redaction.js";
 
 type RequestSourceRow = SessionRow & { position: number };
@@ -160,6 +162,7 @@ export type SessionListOptions = {
   /** Changed within these days, more than a minute after finalize. */
   updatedIn?: CalendarRange;
   inProgress?: "exclude" | "only";
+  verification?: SessionVerificationFilter;
 };
 
 /** A Sessions list as a caller asks for it: calendar dates of one zone, resolved by the store into `completedIn`. */
@@ -926,6 +929,12 @@ export class SessionRepository {
       clauses.push(SESSION_NOT_IN_PROGRESS_SQL);
     } else if (options.inProgress === "only") {
       clauses.push(`NOT (${SESSION_NOT_IN_PROGRESS_SQL})`);
+    }
+
+    // Before the text search, so a row this rejects is not charged to the search's byte budget.
+    if (options.verification) {
+      clauses.push(`${SESSION_VERIFICATION_SQL("s")} = ?`);
+      parameters.push(options.verification);
     }
 
     const { terms, warnings } = parseListSearchTerms(options.query ?? "");

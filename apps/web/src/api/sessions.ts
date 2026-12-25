@@ -74,6 +74,7 @@ function filterQuery(filter: SessionListFilter) {
     projectId: filter.projectId,
     agent: filter.agent,
     voided: filter.voided === "exclude" ? undefined : filter.voided,
+    verification: filter.verification,
     from: filter.from,
     to: filter.to,
     timeZone: filter.from || filter.to ? viewerTimeZone() : undefined,

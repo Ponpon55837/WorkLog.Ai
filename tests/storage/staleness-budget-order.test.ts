@@ -144,8 +144,8 @@ function agentReview({ store, db }: Fixture, key: string) {
 }
 
 const COUNTS = [0, 5, 20, 40];
-// The units the Web list and the in-doubt list charge for the 40 ordinary rows alone, from the first arrangement that
-// runs (149,240 on Linux; the root's spelling differs by platform, so it is not a constant).
+// The units the Web list charges for the 40 ordinary rows alone, from the first arrangement that runs
+// (149,240 on Linux; the root's spelling differs by platform, so it is not a constant).
 let normalOnlyUnits: number | undefined;
 const ARRANGEMENTS: Arrangement[] = ["first", "last", "interleaved", "other project"];
 
@@ -187,9 +187,10 @@ describe("the staleness check under a shared match budget (today's contract)", (
         expect(agentReview(fixture, `${arrangement}-${big}-2`)).toEqual(review);
 
         // The 40 ordinary rows alone cost a fixed number of units (fixed root), so more work for the same answer shows.
+        // The in-doubt list reads the same rows' answers from the list just read, so it matches nothing again.
         if (big === 0) {
           normalOnlyUnits ??= list.units;
-          expect([list.units, doubt.units]).toEqual([normalOnlyUnits, normalOnlyUnits]);
+          expect([list.units, doubt.units]).toEqual([normalOnlyUnits, 0]);
         }
         if (big === 0 || arrangement === "other project") {
           expect(listUnchecked).toBe(0);

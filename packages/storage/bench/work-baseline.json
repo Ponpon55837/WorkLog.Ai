@@ -932,6 +932,15 @@
       },
       "issue": "#659",
       "reason": "the page's arrival range starts at the reviewed revision, not at every arrival since the beginning"
+    },
+    {
+      "to": {
+        "executions": 32,
+        "rows": 5599,
+        "bytes": 537503
+      },
+      "issue": "#659",
+      "reason": "the possibly-stale judgement goes through the per-item cache, which reads the data revision once before it answers: executions +1 where there is Knowledge to judge, fewer where the list is empty"
     }
   ],
   "getAttention (600 Knowledge with appliesTo × 5,000 Sessions, cache miss after a write)": [
@@ -1015,6 +1024,15 @@
       },
       "issue": "#706",
       "reason": "GRANT_COLUMNS reads follow_worktrees again: +8 bytes per granted row read, vmSteps lower, rows unchanged (A4 k3.1)"
+    },
+    {
+      "to": {
+        "executions": 12,
+        "rows": 6209,
+        "bytes": 2000018
+      },
+      "issue": "#659",
+      "reason": "the possibly-stale judgement goes through the per-item cache, which reads the data revision once before it answers: executions +1 where there is Knowledge to judge, fewer where the list is empty"
     }
   ],
   "getSessionDetail (200 architecture nodes)": [
@@ -1090,6 +1108,15 @@
       },
       "issue": "#659",
       "reason": "A Knowledge page read asks once more for linked Sessions and counts unrelated arrivals; migration 72 adds page columns. Changed answers hold only writeRevision +4 and page.readFrom."
+    },
+    {
+      "to": {
+        "executions": 11,
+        "rows": 4,
+        "bytes": 24172
+      },
+      "issue": "#659",
+      "reason": "the possibly-stale judgement goes through the per-item cache, which reads the data revision once before it answers: executions +1 where there is Knowledge to judge, fewer where the list is empty"
     }
   ],
   "getSessionDetailForAgent (full + revision, 200 nodes)": [
@@ -5504,6 +5531,15 @@
       },
       "issue": "#659",
       "reason": "the search index is a projection of the facts (approved 12-25)"
+    },
+    {
+      "to": {
+        "executions": 34,
+        "rows": 38215,
+        "bytes": 636368
+      },
+      "issue": "#659",
+      "reason": "the possibly-stale judgement goes through the per-item cache, which reads the data revision once before it answers: executions +1 where there is Knowledge to judge, fewer where the list is empty"
     }
   ],
   "matchingProjects (unregistered subfolder)": [
@@ -6219,6 +6255,15 @@
       },
       "issue": "#659",
       "reason": "Counts the work done while the write lock is held (#680)"
+    },
+    {
+      "to": {
+        "executions": 568,
+        "rows": 899,
+        "bytes": 154043
+      },
+      "issue": "#659",
+      "reason": "the possibly-stale judgement goes through the per-item cache, which reads the data revision once before it answers: executions +1 where there is Knowledge to judge, fewer where the list is empty"
     }
   ],
   "agentReview (200 possibly stale Knowledge: snapshot, first context page)": [
@@ -6400,6 +6445,15 @@
       },
       "issue": "#706",
       "reason": "migration 70 (#706 A4): projects.git_checkout_root. By measure: result, (fixture) and the recall evaluator's rows (+3) come from one more migration (one more logical clock read moves every seeded instant by 1 ms; each of the evaluator's three connections reads one more schema_migrations row), and an empty migration 70 alone gives the same values; bytes come from naming the columns of the three SELECT * FROM projects (follow_worktrees is no longer read, -8 bytes a project row). The migration with the named columns alone gives the same 63 failing rows and the same value in every row"
+    },
+    {
+      "to": {
+        "executions": 10,
+        "rows": 806,
+        "bytes": 135980
+      },
+      "issue": "#659",
+      "reason": "the possibly-stale judgement goes through the per-item cache, which reads the data revision once before it answers: executions +1 where there is Knowledge to judge, fewer where the list is empty"
     }
   ],
   "listAgentReviewedKnowledge (200 standing verdicts)": [
