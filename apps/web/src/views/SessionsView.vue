@@ -27,7 +27,7 @@ import UiIconButton from "../components/ui/UiIconButton.vue";
 import UiPagination from "../components/ui/UiPagination.vue";
 import UiSkeleton from "../components/ui/UiSkeleton.vue";
 import UiTextInput from "../components/ui/UiTextInput.vue";
-import UiUnderlineNav from "../components/ui/UiUnderlineNav.vue";
+import UiSegmentedControl from "../components/ui/UiSegmentedControl.vue";
 import VirtualList from "../components/VirtualList.vue";
 import { watchKeyHints } from "../composables/useShellKeys";
 import { useMediaQuery } from "../composables/useMediaQuery";
@@ -358,7 +358,13 @@ onBeforeUnmount(() => {
         <template #actions><ProjectFilterSelect v-model="selectedProjectId" scope="all" /></template>
       </PageHeader>
       <PageToolbar>
-        <UiUnderlineNav v-model="tab" :items="tabs" :label="t('sessions.workHistoryTabs')" id-prefix="sessions" />
+        <UiSegmentedControl
+          v-model="tab"
+          class="page-toolbar__tabs"
+          :options="tabs"
+          :label="t('sessions.workHistoryTabs')"
+          id-prefix="sessions"
+        />
       </PageToolbar>
       <TodayWeek
         :days="activityDays"
@@ -490,12 +496,22 @@ onBeforeUnmount(() => {
     @show-sessions="tab = 'sessions'"
   >
     <template #tabs>
-      <UiUnderlineNav v-model="tab" :items="tabs" :label="t('sessions.workHistoryTabs')" id-prefix="sessions" />
+      <UiSegmentedControl
+        v-model="tab"
+        class="sessions__tabs"
+        :options="tabs"
+        :label="t('sessions.workHistoryTabs')"
+        id-prefix="sessions"
+      />
     </template>
   </OutstandingItemsBox>
 </template>
 
 <style scoped>
+.sessions__tabs {
+  margin-bottom: var(--space-6);
+}
+
 .sessions-search {
   display: flex;
   flex-basis: 100%;

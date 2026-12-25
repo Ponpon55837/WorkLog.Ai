@@ -45,12 +45,11 @@ onBeforeUnmount(() => {
 }
 
 /* Tabs inside the toolbar own the full row and drop their standalone spacing. */
-.page-toolbar :deep(.ui-underline-nav) {
+.page-toolbar :deep(.page-toolbar__tabs) {
   flex: 1 1 100%;
-  margin-bottom: 0;
 }
 
-.page-toolbar:has(.ui-underline-nav) {
+.page-toolbar:has(.page-toolbar__tabs) {
   padding: 0 0 var(--space-2);
 }
 </style>
