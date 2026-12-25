@@ -1621,7 +1621,10 @@ export class WorkIntelligenceStore {
       const { report, range, risks = [] } = this.reportReader.readReport(options);
       if (report.outcome !== "report") return report;
       const { language } = options;
-      return this.withHotspotRisks(reportInLanguage(report, risks, language), range, language);
+      const answer = this.withHotspotRisks(reportInLanguage(report, risks, language), range, language);
+      return options.knowledgeCounts
+        ? { ...answer, knowledge: this.reportReader.knowledgeCounts(range!, report.project?.id) }
+        : answer;
     });
   }
 
