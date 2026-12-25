@@ -48,7 +48,8 @@ async function moveFocusUnderDialog(page: Page): Promise<{ panel: Locator; dialo
   const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
   await page.getByTestId("session-row").getByRole("button", { name: titles[1] }).click();
   await expect(panel.getByRole("heading", { level: 2, name: titles[1] })).toBeVisible();
-  await panel.getByRole("button", { name: tt("session.voidSession") }).click();
+  await panel.getByRole("button", { name: tt("session.moreActions") }).click();
+  await page.getByRole("menuitem", { name: tt("session.voidSession") }).click();
   const dialog = page.getByRole("dialog", { name: tt("session.voidSession") });
   await expect(dialog.getByRole("textbox")).toBeFocused();
   await page.keyboard.press("Tab");
@@ -66,7 +67,9 @@ test("@cross-browser focus moved right after the first dialog of a page opened s
   await page.goto(`/sessions?q=${tag}`);
   const panel = page.getByRole("dialog", { name: tt("session.sessionDetails") });
   await page.getByTestId("session-row").getByRole("button", { name: titles[1] }).click();
-  const open = panel.getByRole("button", { name: tt("session.voidSession") });
+  // Voiding is in the panel's more-actions menu.
+  await panel.getByRole("button", { name: tt("session.moreActions") }).click();
+  const open = page.getByRole("menuitem", { name: tt("session.voidSession") });
   await expect(open).toBeVisible();
   // What Tab does, in the task that gave the field focus: the browser draws no frame between the two.
   await page.evaluate((cancel) => {

@@ -53,7 +53,8 @@ test("the void dialog lists what cites the Session and cancelling leaves it as i
   expect(saved.ok()).toBeTruthy();
 
   await page.goto(`/sessions?session=${session.id}`);
-  await page.getByRole("button", { name: textIn("zh-TW", "session.voidSession") }).click();
+  await page.getByRole("button", { name: textIn("zh-TW", "session.moreActions") }).click();
+  await page.getByRole("menuitem", { name: textIn("zh-TW", "session.voidSession") }).click();
   const dialog = page.getByRole("dialog", { name: textIn("zh-TW", "session.voidSession") });
   const impact = dialog.getByTestId("void-impact");
   await impact.getByText(textIn("zh-TW", "session.voidImpactShowList")).click();
@@ -65,7 +66,8 @@ test("the void dialog lists what cites the Session and cancelling leaves it as i
   };
   expect(detail.session.voided).toBeUndefined();
 
-  await page.getByRole("button", { name: textIn("zh-TW", "session.voidSession") }).click();
+  await page.getByRole("button", { name: textIn("zh-TW", "session.moreActions") }).click();
+  await page.getByRole("menuitem", { name: textIn("zh-TW", "session.voidSession") }).click();
   await impact.getByText(textIn("zh-TW", "session.voidImpactShowList")).click();
   await impact.getByRole("link", { name: "Fictional citing report" }).click();
   await expect(page).toHaveURL(/\/reports\?period=week&date=\d{4}-\d{2}-\d{2}&project=/);

@@ -1,7 +1,8 @@
-import { createSSRApp, h } from "vue";
+import { createSSRApp, h, type Component } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { NextStepStatus, SessionDetail, WorkSessionRecord } from "../../../packages/core/src/index.js";
+import SessionPanelFacts from "../../../apps/web/src/components/domain/SessionPanelFacts.vue";
 import SessionPanelSummary from "../../../apps/web/src/components/domain/SessionPanelSummary.vue";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 
@@ -30,11 +31,11 @@ function withNextSteps(nextSteps: string[], statuses: NextStepStatus[]): Session
 /** The execution status above the list reads "Completed" too, so the labels are counted by their own element. */
 const statusLabels = (html: string): number => html.split('class="next-step-status"').length - 1;
 
-async function render(value: SessionDetail, narrow = false): Promise<string> {
+async function render(value: SessionDetail, narrow = false, part: Component = SessionPanelSummary): Promise<string> {
   vi.stubGlobal("window", {
     matchMedia: () => ({ matches: narrow, addEventListener: () => {}, removeEventListener: () => {} }),
   });
-  return renderToString(createSSRApp({ render: () => h(SessionPanelSummary, { detail: value }) }));
+  return renderToString(createSSRApp({ render: () => h(part, { detail: value }) }));
 }
 
 beforeAll(async () => {
@@ -81,14 +82,14 @@ describe("SessionPanelSummary next steps", () => {
   });
 });
 
-describe("SessionPanelSummary duration", () => {
+describe("SessionPanelFacts duration", () => {
   const label = (): string => t("session.took", { value: "" }).trim();
 
   it.each([
     ["wide", false],
     ["narrow", true],
   ])("has no duration label in the %s panel when the start is after the completion", async (_name, narrow) => {
-    const html = await render(detail({ startedAt: "2026-03-06T09:30:00.000Z" }), narrow);
+    const html = await render(detail({ startedAt: "2026-03-06T09:30:00.000Z" }), narrow, SessionPanelFacts);
 
     expect(html).not.toContain(label());
   });
@@ -97,7 +98,7 @@ describe("SessionPanelSummary duration", () => {
     ["wide", false],
     ["narrow", true],
   ])("labels a duration it can work out in the %s panel", async (_name, narrow) => {
-    const html = await render(detail({ startedAt: "2026-03-04T08:30:00.000Z" }), narrow);
+    const html = await render(detail({ startedAt: "2026-03-04T08:30:00.000Z" }), narrow, SessionPanelFacts);
 
     expect(html).toContain(label());
   });

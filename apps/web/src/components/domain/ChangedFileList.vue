@@ -55,7 +55,10 @@ const rows = computed(() => {
           <span
             :class="['changed-files__badge', row.status && `is-${row.status}`]"
             :title="row.status ? changedFileChangeStatusLabels[row.status] : t('session.changeTypeNotProvided')"
-            >{{ row.status ? statusLetter[row.status] : "·" }}</span
+            ><span aria-hidden="true">{{ row.status ? statusLetter[row.status] : "·" }}</span
+            ><span class="sr-only">{{
+              row.status ? changedFileChangeStatusLabels[row.status] : t("session.changeTypeNotProvided")
+            }}</span></span
           >
           <code class="changed-files__path"
             >{{ row.path
@@ -68,9 +71,10 @@ const rows = computed(() => {
             :href="row.editorUrl"
             rel="noopener noreferrer"
             :aria-label="t('session.openIn', { value: editorProtocolLabels[editor], path: row.path })"
+            :title="t('session.openIn', { value: editorProtocolLabels[editor], path: row.path })"
             data-testid="open-in-editor"
-            ><PhArrowSquareOut :size="16" aria-hidden="true" />{{ t("session.openInEditor") }}</a
-          >
+            ><PhArrowSquareOut :size="16" aria-hidden="true"
+          /></a>
         </div>
       </template>
     </VirtualList>
@@ -80,13 +84,14 @@ const rows = computed(() => {
 </template>
 
 <style scoped>
+.changed-files {
+  container: changed-files / inline-size;
+}
+
 .changed-files__open {
   display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
+  padding: var(--space-1);
   color: var(--accent);
-  font-size: var(--text-sm);
-  white-space: nowrap;
 }
 
 .changed-files__row {
@@ -156,6 +161,24 @@ const rows = computed(() => {
   flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+/* Beside a record the column is narrow: the sources take the line under the path. */
+@container changed-files (max-width: 519px) {
+  .changed-files__row {
+    flex-wrap: wrap;
+  }
+
+  .changed-files__path {
+    flex-basis: calc(100% - 64px);
+  }
+
+  .changed-files__source {
+    order: 1;
+    flex-basis: 100%;
+    padding-left: 24px;
+    text-align: left;
+  }
 }
 
 .changed-files__empty,
