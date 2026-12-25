@@ -152,6 +152,39 @@ export function withoutBusyWait<T>(db: DatabaseSync, operation: () => T): T {
 }
 
 /**
+ * Empties the WAL into the main file without waiting. False when another connection holds it up (it answers `busy`, not
+ * an error) or it fails.
+ */
+function emptyWal(db: DatabaseSync): boolean {
+  try {
+    const row = withoutBusyWait(db, () => db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get());
+    return (row as { busy: number }).busy === 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Rewrites the database file after a committed deletion or masking, so that what it removed is not left in the file or
+ * its `-wal`. VACUUM waits for another writer as the connection does; emptying the WAL never waits, so a reader keeps
+ * it. True only when both finished; a failure is an answer, never thrown. O(size of the file), with up to twice that in
+ * free disk space.
+ */
+export function rewriteFile(db: DatabaseSync): boolean {
+  // First, while there is room: a VACUUM that fills the disk leaves none for the main file to grow by the pages still in
+  // the WAL, so the WAL could not be emptied and would keep the whole disk.
+  emptyWal(db);
+  let vacuumed = true;
+  try {
+    db.exec("VACUUM");
+  } catch {
+    vacuumed = false;
+  }
+  // Also after a failed VACUUM: the WAL it filled gives its space back.
+  return emptyWal(db) && vacuumed;
+}
+
+/**
  * Runs `operation` in one read transaction, so every statement of it sees the database at one moment. Inside any
  * transaction already open on this connection it runs in that one.
  */

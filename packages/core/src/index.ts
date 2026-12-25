@@ -243,6 +243,8 @@ export interface DeleteProjectResult {
   deletedAt: string;
   backupFileName: string;
   deletedCounts: ProjectDeletionCounts;
+  /** False: the deletion is committed, but the file and its `-wal` may still hold fragments of what was removed. */
+  fileRewritten: boolean;
 }
 
 export interface SessionDeletionCounts {
@@ -269,6 +271,8 @@ export interface DeleteSessionResult {
   deletedAt: string;
   backupFileName: string;
   deletedCounts: SessionDeletionCounts;
+  /** False: the deletion is committed, but the file and its `-wal` may still hold fragments of what was removed. */
+  fileRewritten: boolean;
 }
 
 export interface ProjectDeletionAuditRecord {
@@ -3657,6 +3661,8 @@ export type DeleteKnowledgePageResult =
       slug: string;
       deletedAt: string;
       deletedCounts: KnowledgePageDeletionCounts;
+      /** See `DeleteSessionResult.fileRewritten`. */
+      fileRewritten: boolean;
     }
   | KnowledgePageSkippedResult;
 
