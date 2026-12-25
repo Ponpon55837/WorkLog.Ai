@@ -97,9 +97,10 @@ let stored: Map<string, string>;
 let windowListeners: Map<string, (event: unknown) => void>;
 let active: unknown;
 
-async function mountPanel() {
+async function mountPanel(widthAtOpen = rowWidth) {
   body = new HostNode("body");
   const row = new HostNode("row");
+  row.clientWidth = widthAtOpen;
   const root = new HostNode("root");
   const dock = shallowRef<HostNode | null>(row);
   const app = renderer.createApp({
@@ -208,6 +209,31 @@ describe("UiSidePanel docked beside a list", () => {
     expect(stored.get("wi.side-panel-width.reader")).toBe("900");
     await panel.key("ArrowRight");
     expect(panel.width()).toBe("648px");
+    panel.unmount();
+  });
+
+  it("gives a remembered width back once the row has settled", async () => {
+    let resized = (): void => undefined;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(run: () => void) {
+          resized = run;
+        }
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+    stored.set("wi.side-panel-width.reader", "660");
+    // Opened while the row is still 64px narrower than it will be.
+    const panel = await mountPanel(rowWidth - 64);
+    expect(panel.width()).toBe("616px");
+
+    panel.row.clientWidth = rowWidth;
+    resized();
+    await nextTick();
+    expect(panel.width()).toBe("660px");
+    expect(stored.get("wi.side-panel-width.reader")).toBe("660");
     panel.unmount();
   });
 
