@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { PhClockCounterClockwise } from "@phosphor-icons/vue";
 import type { ActivityDay } from "@work-intelligence/core";
@@ -7,7 +7,7 @@ import { useTodayStore } from "../../stores/today";
 import { buildActivityCalendar } from "../../utils/activity-calendar";
 import { formatCalendar, localDate, weekdayLabel } from "../../utils/format";
 import UiEmptyState from "../ui/UiEmptyState.vue";
-import { intlLocale, t } from "../../i18n";
+import { t } from "../../i18n";
 
 const props = defineProps<{
   days: readonly ActivityDay[];
@@ -21,6 +21,9 @@ const { today } = storeToRefs(useTodayStore());
 const grid = ref<HTMLElement | null>(null);
 const focusedDate = ref<string | null>(null);
 
+// The report's cells keep their size and scroll sideways, standing at the latest weeks first.
+const scroller = useTemplateRef<HTMLElement>("scroller");
+
 const calendar = computed(() => buildActivityCalendar(localDate(today.value), props.days));
 const lastDate = computed(() => calendar.value.to);
 const tabbableDate = computed(() => focusedDate.value ?? lastDate.value);
@@ -29,10 +32,7 @@ const weekdayLabels = computed(() =>
   [0, 2, 4].map((row) => ({ row: row + 1, text: weekdayLabel(new Date(2024, 0, 1 + row), false, "short") })),
 );
 const monthLabels = computed(() =>
-  calendar.value.months.map(({ week, date }) => ({
-    week: week + 1,
-    text: new Intl.DateTimeFormat(intlLocale(), { month: "short" }).format(date),
-  })),
+  calendar.value.months.map(({ week, date }) => ({ week: week + 1, text: formatCalendar(date, { month: "short" }) })),
 );
 const busiest = computed(() => {
   let best: { date: string; sessions: number } | null = null;
@@ -83,6 +83,15 @@ function onKeydown(event: KeyboardEvent, date: string): void {
   focusedDate.value = target;
   void nextTick(() => button.focus());
 }
+
+// The report's cells keep their size and scroll sideways, standing at the latest weeks first.
+watch(
+  scroller,
+  (element) => {
+    if (element && props.plain) element.scrollLeft = element.scrollWidth;
+  },
+  { flush: "post" },
+);
 </script>
 
 <template>
@@ -94,9 +103,9 @@ function onKeydown(event: KeyboardEvent, date: string): void {
     :description="t('dashboard.activityEmptyDescription')"
   />
   <div v-else :class="['activity', { 'activity--plain': plain }]">
-    <div class="activity__scroller">
+    <div ref="scroller" class="activity__scroller">
       <div class="activity__chart">
-        <div class="activity__months" aria-hidden="true">
+        <div v-if="!plain" class="activity__months" aria-hidden="true">
           <span
             v-for="month in monthLabels"
             :key="month.week"
@@ -105,7 +114,7 @@ function onKeydown(event: KeyboardEvent, date: string): void {
             >{{ month.text }}</span
           >
         </div>
-        <div class="activity__weekdays" aria-hidden="true">
+        <div v-if="!plain" class="activity__weekdays" aria-hidden="true">
           <span v-for="label in weekdayLabels" :key="label.row" :style="{ gridRow: label.row }">{{ label.text }}</span>
         </div>
         <div ref="grid" class="activity__grid" role="group" :aria-label="t('dashboard.activityCalendarLabel')">
@@ -251,6 +260,26 @@ function onKeydown(event: KeyboardEvent, date: string): void {
 }
 .activity__cell--4 {
   background: var(--accent);
+}
+
+/* The report's calendar is the bare grid: small cells of one size, at the left edge of the reading column. */
+.activity--plain {
+  padding: var(--space-1) 0 0;
+}
+.activity--plain .activity__scroller {
+  overflow-x: auto;
+  /* Room for the outline of today's cell, taken back so the first column starts where the caption does. */
+  margin-inline: -2px;
+  padding: 2px 2px var(--space-2);
+}
+.activity--plain .activity__chart {
+  display: block;
+}
+.activity--plain .activity__grid {
+  grid-template-columns: repeat(53, 10px);
+  grid-template-rows: repeat(7, 10px);
+  gap: 2px;
+  width: max-content;
 }
 
 /* The report draws amounts in shades of gray. */
