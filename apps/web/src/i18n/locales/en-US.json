@@ -1878,6 +1878,7 @@
     "worklogAi12MinutesAgo": "WorkLog.Ai · 12 minutes ago"
   },
   "status": {
+    "decisionOverturned": "Rejected",
     "accepted": "Accepted",
     "active": "Active",
     "archived": "Archived",
@@ -2348,6 +2349,8 @@
     "leftTheList": "This pointer is no longer in the list on this page.",
     "detailFailed": "Could not read this item.",
     "detail": {
+      "verificationFailed": "This work’s verification did not pass.",
+      "whyChoice": "After checking, choose “Still true” if it holds, or “Update content” to change it.",
       "gone": "This item was voided or no longer exists.",
       "sessionVoided": "This session was voided.",
       "notVerified": "Not verified yet",

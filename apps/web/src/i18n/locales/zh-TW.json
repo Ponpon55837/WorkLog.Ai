@@ -1878,6 +1878,7 @@
     "worklogAi12MinutesAgo": "WorkLog.Ai · 12 分鐘前"
   },
   "status": {
+    "decisionOverturned": "已推翻",
     "accepted": "已接受",
     "active": "使用中",
     "archived": "已封存",
@@ -2348,6 +2349,8 @@
     "leftTheList": "這筆已不在這一頁的清單裡。",
     "detailFailed": "讀不到這一筆的內容。",
     "detail": {
+      "verificationFailed": "這次工作的驗證沒有通過。",
+      "whyChoice": "核對後，內容還成立就按「仍然成立」，要改就按「更新內容」。",
       "gone": "這筆已經作廢或不存在。",
       "sessionVoided": "這次工作已經作廢。",
       "notVerified": "還沒驗的",

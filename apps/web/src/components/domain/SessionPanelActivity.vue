@@ -100,7 +100,7 @@ function decisionStatusLabel(status: string): string {
   const labels: Record<string, string> = {
     pending: t("common.unconfirmed"),
     confirmed: t("common.confirmed"),
-    rejected: t("common.rejected"),
+    rejected: t("status.decisionOverturned"),
     promoted: t("session.turnedIntoKnowledge"),
   };
   return labels[status] ?? status;
