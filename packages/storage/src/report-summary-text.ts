@@ -724,7 +724,7 @@ export const REPORT_WORKS_TEXT: Record<DisplayLanguage, ReportWorksWording> = {
       not_run: "還沒接完，沒有驗證",
       not_supplied: "還沒接完，沒有驗證",
     },
-    state: { in_progress: "還在進行", failed: "卡在驗證失敗", unknown: "無法確認現況" },
+    state: { in_progress: "還在進行", failed: "最後一次驗證沒通過", unknown: "無法確認現況" },
     failureLeft: (last, count) => `最後一次${ZH_LAST[last]}，但之前有 ${count} 筆沒通過，沒看到後來怎麼處理`,
     unread: "後續連結太多，沒有讀完",
     continuedIn: (title) => `之後接到「${title}」`,
@@ -793,7 +793,7 @@ export const REPORT_WORKS_TEXT: Record<DisplayLanguage, ReportWorksWording> = {
     },
     state: {
       in_progress: "In progress",
-      failed: "Stuck on a failed verification",
+      failed: "The last check did not pass",
       unknown: "Can't tell where it stands",
     },
     failureLeft: (last, count) =>
