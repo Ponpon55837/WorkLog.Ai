@@ -343,7 +343,7 @@ import {
 } from "./sqlite-transaction.js";
 import { isDatabaseSchemaChangedError, SchemaWriteGate } from "./schema-write-gate.js";
 import { PROJECTIONS } from "./projector/projections.js";
-import { catchUpForRead } from "./projector/read-gate.js";
+import { catchUpForRead, hasCaughtUp, passingAnswerCounts } from "./projector/read-gate.js";
 import { SESSION_TEXT } from "./projector/session-text.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
 import { startSweep } from "./projector/sweep.js";
@@ -1098,6 +1098,16 @@ export class WorkIntelligenceStore {
       dataRevision: Number(row.dataRevision ?? 0),
       auditRevision: Number(row.auditRevision ?? 0),
     };
+  }
+
+  /** Per projection, how many answers of this store said it was behind or being built. Runs no statement. */
+  public passingAnswerCounts(): ReadonlyMap<ProjectionDefinition, number> {
+    return passingAnswerCounts(this.db);
+  }
+
+  /** Whether an answer that waited for the projection can now be asked again. One statement. */
+  public hasCaughtUp(projection: ProjectionDefinition): boolean {
+    return hasCaughtUp(this.db, projection);
   }
 
   public withCompatibleSchema<T>(schemaVersion: number, operation: () => T): T {

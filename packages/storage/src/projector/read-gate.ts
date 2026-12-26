@@ -4,13 +4,20 @@
  * every change of its types and passed over nothing of the projects asked about.
  */
 import type { DatabaseSync } from "node:sqlite";
-import { COMPLETE, combineCompleteness, type Completeness, type PendingReason } from "@work-intelligence/core";
+import {
+  COMPLETE,
+  combineCompleteness,
+  type Completeness,
+  type PendingReason,
+  type ScanCompleteness,
+} from "@work-intelligence/core";
 import { runReadUpkeep } from "../read-upkeep.js";
 import {
   projectionStanding,
   runProjectionSlice,
   unreadableReason,
   type ProjectionDefinition,
+  type ProjectionStanding,
   type ProjectsAsked,
 } from "./projector.js";
 import { SWEEP_MAX_UNITS, SWEEP_SLICE_MS } from "./sweep.js";
@@ -34,12 +41,46 @@ export interface ProjectionReadState {
   readonly completeness: Completeness;
 }
 
+/** How many answers read on a connection said a projection was behind or being built. It only grows. */
+const passingAnswers = new WeakMap<DatabaseSync, Map<ProjectionDefinition, number>>();
+
 /** Nothing was read from the stored rows: an empty answer says nothing about the records. */
 export function isIndexUnreadable(completeness: Completeness): boolean {
   return (
     completeness.state === "pending" &&
     (completeness.reason === "rebuilding" || completeness.reason === "newer_version")
   );
+}
+
+function pendingReason(
+  standing: ProjectionStanding | undefined,
+  projection: ProjectionDefinition,
+): PendingReason | undefined {
+  const unreadable = unreadableReason(standing, projection);
+  if (unreadable) return unreadable;
+  if (standing?.behind) return "behind";
+  return standing?.skipped ? "skipped" : undefined;
+}
+
+/** The sweep ends these two by itself; a skipped record or a newer index stays until someone acts. */
+function passesByItself(reason: PendingReason | undefined): boolean {
+  return reason === "behind" || reason === "rebuilding";
+}
+
+function countPassingAnswer(db: DatabaseSync, projection: ProjectionDefinition): void {
+  const counts = passingAnswers.get(db) ?? new Map<ProjectionDefinition, number>();
+  counts.set(projection, (counts.get(projection) ?? 0) + 1);
+  passingAnswers.set(db, counts);
+}
+
+/** Per projection, how many answers of this connection said it was behind or being built. Runs no statement. */
+export function passingAnswerCounts(db: DatabaseSync): ReadonlyMap<ProjectionDefinition, number> {
+  return passingAnswers.get(db) ?? new Map();
+}
+
+/** Whether asking again can get past "behind" and "being built". One statement. */
+export function hasCaughtUp(db: DatabaseSync, projection: ProjectionDefinition): boolean {
+  return !passesByItself(pendingReason(projectionStanding(db, projection), projection));
 }
 
 /**
@@ -82,17 +123,10 @@ export function projectionReadState(
   skipsOf?: string,
 ): ProjectionReadState {
   if (!db.isTransaction) throw new Error("A projection's state is read in the transaction that reads its rows.");
-  let readable = true;
-  const parts = projections.map((projection) => {
-    const pending = (reason: PendingReason) => ({ state: "pending" as const, projection: projection.name, reason });
-    const standing = projectionStanding(db, projection, projects, skipsOf);
-    const unreadable = unreadableReason(standing, projection);
-    if (unreadable) {
-      readable = false;
-      return pending(unreadable);
-    }
-    if (standing?.behind) return pending("behind");
-    return standing?.skipped ? pending("skipped") : COMPLETE;
+  const parts = projections.map((projection): ScanCompleteness => {
+    const reason = pendingReason(projectionStanding(db, projection, projects, skipsOf), projection);
+    if (passesByItself(reason)) countPassingAnswer(db, projection);
+    return reason ? { state: "pending", projection: projection.name, reason } : COMPLETE;
   });
-  return { readable, completeness: combineCompleteness(COMPLETE, parts) };
+  return { readable: !parts.some(isIndexUnreadable), completeness: combineCompleteness(COMPLETE, parts) };
 }
