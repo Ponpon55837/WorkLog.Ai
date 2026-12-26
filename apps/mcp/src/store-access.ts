@@ -15,7 +15,7 @@ export interface McpStartupFailure {
 export type StoreResolution = { store: WorkIntelligenceStore } | { failure: McpStartupFailure };
 
 export interface McpStoreAccessOptions {
-  /** Milliseconds from a failed open to the next attempt; calls in between answer that failure without waiting. */
+  /** Least milliseconds from a failed open to the next attempt; a longer attempt is waited out for as long as it took. */
   retryIntervalMs?: number;
   now?: () => number;
   onFailure?: (failure: McpStartupFailure) => void;
@@ -42,12 +42,13 @@ function classifyStartupFailure(error: unknown): McpStartupFailure {
 
 /**
  * Opens the database at the first call that needs it, so connecting never waits on an upgrade. After a failed open the
- * next attempt comes at least one retry interval after that one ended, so a burst of calls does not queue a burst of opens.
+ * next attempt waits from its end as long as it took, at least one retry interval: failing opens hold the process at most
+ * half the time, and queued calls do not each run one. Calls in between answer that failure at once.
  */
 export class McpStoreAccess {
   private store: WorkIntelligenceStore | undefined;
   private failure: McpStartupFailure | undefined;
-  private failedAt = 0;
+  private retryAt = 0;
   private readonly retryIntervalMs: number;
   private readonly now: () => number;
 
@@ -61,13 +62,15 @@ export class McpStoreAccess {
 
   public resolve(): StoreResolution {
     if (this.store) return { store: this.store };
-    if (this.failure && this.now() - this.failedAt < this.retryIntervalMs) return { failure: this.failure };
+    if (this.failure && this.now() < this.retryAt) return { failure: this.failure };
+    const startedAt = this.now();
     try {
       this.store = this.open();
       return { store: this.store };
     } catch (error) {
       this.failure = classifyStartupFailure(error);
-      this.failedAt = this.now();
+      const endedAt = this.now();
+      this.retryAt = endedAt + Math.max(this.retryIntervalMs, endedAt - startedAt);
       this.options.onFailure?.(this.failure);
       return { failure: this.failure };
     }
