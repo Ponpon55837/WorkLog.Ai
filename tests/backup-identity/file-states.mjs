@@ -5,7 +5,7 @@
  */
 import process from "node:process";
 import console from "node:console";
-import { pathToFileURL, URL } from "node:url";
+import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -31,7 +31,7 @@ const [dist] = process.argv.slice(2);
 const load = (file) => import(pathToFileURL(`${dist}/${file}`).href);
 const { openDatabaseConnection } = await load("database-connection.js");
 const { initializeWorkIntelligenceDatabase } = await load("database-initialization.js");
-const fixture = new URL("../fixtures/upgrade/schema-46.sqlite", import.meta.url).pathname;
+const fixture = fileURLToPath(new URL("../fixtures/upgrade/schema-46.sqlite", import.meta.url));
 const name = (path) => {
   const db = new DatabaseSync(path, { readOnly: true });
   const value = db.prepare("SELECT name FROM projects ORDER BY id").get().name;

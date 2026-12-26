@@ -6,7 +6,7 @@
  */
 import console from "node:console";
 import process from "node:process";
-import { pathToFileURL, URL } from "node:url";
+import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,7 +17,7 @@ const { WorkIntelligenceStore } = await load("store.js");
 const { restoreDatabase } = await load("backup.js");
 const { databaseName } = await load("database-open.js");
 const { initializeWorkIntelligenceDatabase } = await load("database-initialization.js");
-const fixture = new URL("../fixtures/upgrade/schema-46.sqlite", import.meta.url).pathname;
+const fixture = fileURLToPath(new URL("../fixtures/upgrade/schema-46.sqlite", import.meta.url));
 
 function run(change) {
   const root = mkdtempSync(join(tmpdir(), "biu-"));
