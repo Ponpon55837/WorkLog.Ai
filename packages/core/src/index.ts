@@ -3530,6 +3530,8 @@ export interface KnowledgePageContextQuery {
   headings?: string[];
   reviewOnly?: boolean;
   sessionsSeenIn?: string;
+  /** The reviewToken of the last read of a page never written: reads the Sessions before those it showed. */
+  cursor?: string;
 }
 
 export interface SaveKnowledgePageInput {
@@ -3790,11 +3792,15 @@ export interface KnowledgePageNotFoundResult {
   existingSlugsOmittedCount?: number;
 }
 
+/** `cursor` is not one to read on from; nothing is read. */
+export type KnowledgePageReadCursorRefusal = { outcome: "invalid_cursor"; reason: string };
+
 export type KnowledgePageContextResult =
   | KnowledgePageContext
   | KnowledgePageFocusedContext
   | KnowledgePageReviewContext
   | KnowledgePageReviewFallbackContext
+  | KnowledgePageReadCursorRefusal
   | KnowledgePageNotFoundResult
   | KnowledgePageSkippedResult;
 
