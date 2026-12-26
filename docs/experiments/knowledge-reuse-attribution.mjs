@@ -47,7 +47,9 @@ import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 
 const { WorkIntelligenceStore } = await import("../../packages/storage/dist/index.js");
-const { APPLIES_TO_SCAN_LIMIT, appliesToEntries, appliesToStrength, compileAppliesToEntry, createAppliesToBudget } =
+const { isProjectionCurrent, runProjectionSlice } = await import("../../packages/storage/dist/projector/projector.js");
+const { PROJECTIONS } = await import("../../packages/storage/dist/projector/projections.js");
+const { appliesToStrength, compileAppliesToEntry, createAppliesToBudget, storedAppliesTo } =
   await import("../../packages/storage/dist/applies-to-match.js");
 const { normalizePath } = await import("../../packages/storage/dist/search-text.js");
 
@@ -187,21 +189,7 @@ function loadRows(db) {
   const feedback = db
     .prepare("SELECT knowledge_id, session_id, kind FROM knowledge_feedback WHERE session_id IS NOT NULL")
     .all();
-  // The rows every appliesTo scan reads: active, non-empty appliesTo, newest first, at most APPLIES_TO_SCAN_LIMIT per
-  // project (recall, file history and context scope to one project).
-  const scanned = new Map();
-  const scanRows = db
-    .prepare(
-      `SELECT id, project_id FROM knowledge WHERE status = 'active' AND applies_to_json <> '[]'
-       ORDER BY updated_at DESC, id ASC`,
-    )
-    .all();
-  for (const row of scanRows) {
-    const set = scanned.get(row.project_id) ?? new Set();
-    if (set.size < APPLIES_TO_SCAN_LIMIT) set.add(row.id);
-    scanned.set(row.project_id, set);
-  }
-  return { projects, sessions, knowledge, audit, feedback, scanned };
+  return { projects, sessions, knowledge, audit, feedback };
 }
 
 /** Inactive intervals per Knowledge from its archive/restore audit; an archived row without audit is `unknown`. */
@@ -330,6 +318,8 @@ export async function analyzeDatabase(sourcePath, { limit } = {}) {
     snapshot(sourcePath, copyPath);
     // The store may migrate the copy; the source was only ever opened read-only.
     const store = new WorkIntelligenceStore(copyPath);
+    // Reads by path and by words answer from projections, which only a running product process keeps building.
+    buildProjections(store.databaseHandle);
     try {
       const reader = new DatabaseSync(copyPath, { readOnly: true });
       let rows;
@@ -344,6 +334,14 @@ export async function analyzeDatabase(sourcePath, { limit } = {}) {
     }
   } finally {
     rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+function buildProjections(db) {
+  for (const projection of PROJECTIONS) {
+    while (!isProjectionCurrent(db, projection)) {
+      for (const work of ["changes", "walk"]) runProjectionSlice(db, projection, work, { maxEntities: 500 });
+    }
   }
 }
 
@@ -376,13 +374,15 @@ function sessionBucket(count) {
 
 /**
  * The product's own recall/file-history matching steps for one Knowledge row: its stored appliesTo is normalized
- * against the row's project (appliesToEntries) and each pattern is scored against the queried, already normalized
+ * against the row's project (storedAppliesTo) and each pattern is scored against the queried, already normalized
  * paths with appliesToStrength, as scoreAppliesTo and FileHistoryService.applicableKnowledge do.
  */
 function productMatches(appliesToJson, project, queried) {
   const budget = createAppliesToBudget();
-  const patterns = appliesToEntries(appliesToJson, [{ name: project.name, rootPath: project.root_path }], budget);
-  for (const pattern of patterns) {
+  const contexts = [{ name: project.name, rootPath: project.root_path }];
+  const size = { count: queried.length, characters: queried.reduce((total, path) => total + path.length, 0) };
+  const patterns = storedAppliesTo(appliesToJson, contexts, budget, size);
+  for (const { pattern } of patterns) {
     for (const path of queried) if (appliesToStrength(pattern, path, budget) > 0) return true;
   }
   return false;
@@ -495,7 +495,7 @@ function replay(store, rows, limit, started) {
     reserve_crowded: cell(),
     unknown: cell(),
   };
-  const scanDetail = { not_in_scan_set: 0, truncated_warning: 0 };
+  const scanDetail = { truncated_warning: 0 };
   // B: where a pointer_only Knowledge pointer sits.
   const pointerOnly = {
     total: 0,
@@ -514,7 +514,6 @@ function replay(store, rows, limit, started) {
   const fileHistoryMisses = {
     total: 0,
     causes: {
-      outside_scan_set: 0,
       scan_truncated: 0,
       matcher_mismatch: 0,
       crowding_limit5: 0,
@@ -555,7 +554,6 @@ function replay(store, rows, limit, started) {
     const queried = [
       ...new Set(paths.map((path) => normalizePath(path, [{ name: project.name, rootPath: root }])).filter(Boolean)),
     ];
-    const scanned = rows.scanned.get(session.project_id) ?? new Set();
     shapeOfPaths(paths, project, pathShapes);
     // One call per Session and variant, however many Knowledge items it has opportunities for.
     const contexts = {
@@ -593,11 +591,11 @@ function replay(store, rows, limit, started) {
                 ids: new Set(result.knowledge.map((item) => item.id)),
                 count: result.knowledge.length,
                 omitted: result.knowledgeOmitted ?? 0,
-                // The appliesTo scan's cut lives in completeness (window knowledge.appliesTo.scan) since 1.8.0.
+                // A spent matching budget lives in completeness (window knowledge.appliesTo.match).
                 truncated:
                   result.completeness?.state === "partial" &&
                   [result.completeness.unresumable, ...(result.completeness.alsoUnresumable ?? [])].some(
-                    (window) => window?.window === "knowledge.appliesTo.scan",
+                    (window) => window?.window === "knowledge.appliesTo.match",
                   ),
               }
             : { ids: new Set(), count: 0, omitted: 0, truncated: false },
@@ -652,14 +650,12 @@ function replay(store, rows, limit, started) {
       if (rank < 0 && !opportunity.inReferences) {
         const warnings = recall30Result().warnings ?? [];
         const truncated = warnings.some((warning) => warning.includes("appliesTo"));
-        const outside = !scanned.has(opportunity.knowledgeId);
         const script = opportunity.matchedFiles.filter((path) => queried.includes(path));
         let cause;
         if (script.length === 0) cause = "beyond_replayed_paths";
-        else if (outside || truncated) {
+        else if (truncated) {
           cause = "applies_to_budget_or_scan";
-          if (outside) scanDetail.not_in_scan_set += 1;
-          if (truncated) scanDetail.truncated_warning += 1;
+          scanDetail.truncated_warning += 1;
         } else if (!productMatches(opportunity.appliesToJson, project, queried)) cause = "product_matcher_mismatch";
         else if (recallKnowledge30().some((hit) => hit.id === opportunity.knowledgeId)) cause = "reserve_crowded";
         else cause = "unknown";
@@ -677,8 +673,7 @@ function replay(store, rows, limit, started) {
           .slice(0, FILE_HISTORY_SINGLE_CAP)
           .some((file) => fileHistory([file]).ids.has(opportunity.knowledgeId));
         let cause;
-        if (!scanned.has(opportunity.knowledgeId)) cause = "outside_scan_set";
-        else if (history.truncated) cause = "scan_truncated";
+        if (history.truncated) cause = "scan_truncated";
         else if (!productMatches(opportunity.appliesToJson, project, files)) cause = "matcher_mismatch";
         else if (history.omitted > 0 || history.count >= FILE_HISTORY_KNOWLEDGE_LIMIT) cause = "crowding_limit5";
         else cause = "unknown";
@@ -1052,7 +1047,7 @@ function assertSelfCheck(report) {
   const split = combined.appliesToOnly;
   expect(counts(split.beyond_replayed_paths), [1, 0, 1, 0], "beyond_replayed_paths");
   expect(counts(split.applies_to_budget_or_scan), [0, 0, 0, 0], "applies_to_budget_or_scan");
-  expect(combined.appliesToScanDetail, { not_in_scan_set: 0, truncated_warning: 0 }, "scan detail");
+  expect(combined.appliesToScanDetail, { truncated_warning: 0 }, "scan detail");
   expect(counts(split.product_matcher_mismatch), [0, 0, 0, 0], "product_matcher_mismatch");
   expect(counts(split.reserve_crowded), [0, 0, 0, 0], "reserve_crowded");
   expect(counts(split.unknown), [0, 0, 0, 0], "unknown");
@@ -1084,11 +1079,10 @@ function assertSelfCheck(report) {
     "bucket pairs",
   );
   // D: fourteen Knowledge on one file, file history lists five; the one rule the context cannot point to is also
-  // crowded out of file history. No active_now Knowledge is outside the scanned set.
+  // crowded out of file history.
   const misses = combined.fileHistoryMisses;
   expect(misses.total, absentChecks.not_in_file_history.pairs, "file history misses");
   expect(misses.causes.crowding_limit5, 1, "file-history crowding");
-  expect(misses.causes.outside_scan_set, 0, "file history outside scan set");
   expect(misses.causes.matcher_mismatch + misses.causes.scan_truncated + misses.causes.unknown, 0, "other causes");
   expect(misses.pattern_type, { glob: 1 }, "file history pattern types");
   expect(misses.single_file_finds, { yes: 0, no: 1 }, "single file finds");
