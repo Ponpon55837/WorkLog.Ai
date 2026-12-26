@@ -5,6 +5,7 @@ test-results/
 test-results-packaged/
 playwright-report-packaged/
 coverage/
+test-reports/
 .git/
 pnpm-lock.yaml
 .agents/

@@ -56,6 +56,7 @@ export default [
       "**/node_modules/**",
       "**/data/**",
       "**/test-results/**",
+      "**/test-reports/**",
       "**/test-results-packaged/**",
       "**/playwright-report*/**",
       "**/coverage/**",

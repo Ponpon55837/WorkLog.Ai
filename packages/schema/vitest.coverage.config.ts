@@ -1,8 +1,10 @@
 import { defineConfig } from "vitest/config";
 import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup.ts";
+import { ciTestReport } from "../../tests/helpers/ci-test-report.ts";
 
 export default defineConfig({
   test: {
+    ...ciTestReport(),
     setupFiles: [isolatedEnvironmentSetup],
     include: ["tests/schema/**/*.test.ts"],
     coverage: {

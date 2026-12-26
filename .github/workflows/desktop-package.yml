@@ -19,7 +19,10 @@ on:
       - "packages/project-policy/**"
       - "packages/ui-tokens/**"
       - "plugins/**"
-      - "scripts/desktop-runtime-spike/**"
+      - "scripts/**"
+      - "tsconfig.base.json"
+      - "LICENSE"
+      - "THIRD_PARTY_LICENSES.txt"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - "package.json"
@@ -264,3 +267,6 @@ jobs:
           path: apps/desktop/package-results/package-*.json
           if-no-files-found: warn
           retention-days: 30
+
+      - if: github.run_attempt > 1
+        uses: ./.github/actions/note-rerun

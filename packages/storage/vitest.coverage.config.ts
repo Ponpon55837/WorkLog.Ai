@@ -1,8 +1,7 @@
-import { defineConfig } from "vitest/config";
-import { storageAliases, storageTestTimeout } from "./vitest.config.ts";
-import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup.ts";
-import { sqliteNoFlushSetup } from "../../tests/helpers/sqlite-no-flush-setup.ts";
+import { defineConfig, mergeConfig } from "vitest/config";
+import base from "./vitest.config.ts";
 
+// The tests, setup files and limits are those of vitest.config.ts; this file only adds coverage (#702).
 type Threshold = { statements: number; branches: number; functions: number; lines: number };
 
 /** Floors are the Linux measurement rounded down, minus about 2 points (branches keep more room). */
@@ -42,26 +41,24 @@ const fileThresholds = Object.fromEntries(
   Object.entries(storageFileThresholds).map(([file, threshold]) => [`packages/storage/src/${file}`, threshold]),
 );
 
-export default defineConfig({
-  resolve: { alias: storageAliases },
-  test: {
-    setupFiles: [sqliteNoFlushSetup, isolatedEnvironmentSetup],
-    include: ["tests/storage/**/*.test.ts"],
-    testTimeout: storageTestTimeout,
-    env: { TZ: "UTC" },
-    coverage: {
-      enabled: true,
-      provider: "v8",
-      reporter: ["text", "json-summary"],
-      include: ["packages/storage/src/**/*.ts"],
-      exclude: ["tests/storage/**/*.test.ts"],
-      thresholds: {
-        statements: 80,
-        branches: 65,
-        functions: 90,
-        lines: 80,
-        ...fileThresholds,
+export default mergeConfig(
+  base,
+  defineConfig({
+    test: {
+      coverage: {
+        enabled: true,
+        provider: "v8",
+        reporter: ["text", "json-summary"],
+        include: ["packages/storage/src/**/*.ts"],
+        exclude: ["tests/storage/**/*.test.ts"],
+        thresholds: {
+          statements: 80,
+          branches: 65,
+          functions: 90,
+          lines: 80,
+          ...fileThresholds,
+        },
       },
     },
-  },
-});
+  }),
+);

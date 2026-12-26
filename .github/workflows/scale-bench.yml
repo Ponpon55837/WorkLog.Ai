@@ -73,6 +73,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+      - if: github.run_attempt > 1
+        uses: ./.github/actions/note-rerun
+
   # #672: the routine transactions the WAL size limit is derived from and their truncation count (must be 0) run on every
   # event of this file; the two-process acceptance after a 1,100 MiB transaction (about 2.3 GiB of temporary disk) is a job
   # of scale-bench-l.yml. The fast acceptance (tests/storage/wal-size-limit.test.ts) is in CI's storage leg on every pull
@@ -111,3 +114,6 @@ jobs:
           path: wal-limit*-report.json
           if-no-files-found: warn
           retention-days: 30
+
+      - if: github.run_attempt > 1
+        uses: ./.github/actions/note-rerun

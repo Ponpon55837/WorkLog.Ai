@@ -65,3 +65,6 @@ jobs:
           path: equivalence-report.txt
           if-no-files-found: warn
           retention-days: 30
+
+      - if: github.run_attempt > 1
+        uses: ./.github/actions/note-rerun

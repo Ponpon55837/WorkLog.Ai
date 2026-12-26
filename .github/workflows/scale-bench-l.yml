@@ -93,6 +93,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+      - if: github.run_attempt > 1
+        uses: ./.github/actions/note-rerun
+
   scale-l:
     name: Scale tiers S and L
     needs: switch
@@ -132,6 +135,9 @@ jobs:
           path: scale-report-l.json
           if-no-files-found: warn
           retention-days: 30
+
+      - if: github.run_attempt > 1
+        uses: ./.github/actions/note-rerun
 
   upgrade-l:
     name: Upgrade of a schema 46 file at tier L (${{ matrix.variant }})
@@ -177,3 +183,6 @@ jobs:
           path: upgrade-report-l.json
           if-no-files-found: warn
           retention-days: 30
+
+      - if: github.run_attempt > 1
+        uses: ./.github/actions/note-rerun
