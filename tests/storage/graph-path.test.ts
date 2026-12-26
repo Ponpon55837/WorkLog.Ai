@@ -60,6 +60,19 @@ function deadLinks(f: Fixture, from: string, count: number, prefix: string) {
   f.db.exec("COMMIT");
 }
 
+/** `count` Sessions of a project that list `files`: one through the product, the others copied from it as rows. */
+function manySessions(f: Fixture, owner: { id: string; root: string }, key: string, count: number, files: string[]) {
+  const first = f.finalize(owner, key, { completedAt: at(1), files });
+  const add = copyRows(f.db, "sessions", f.db.prepare("SELECT * FROM sessions WHERE id = ?").get(first) as never);
+  f.db.exec("BEGIN");
+  for (let index = 1; index < count; index += 1) {
+    const id = `${key}-${String(index).padStart(5, "0")}`;
+    add({ id, idempotency_key: id, external_session_id: null, completed_at: at(2) });
+  }
+  f.db.exec("COMMIT");
+  return first;
+}
+
 /**
  * The recorded-relation graph built straight from the tables in a few lines, the reference the search must agree with:
  * tracked projects in scope, their live Sessions, the files those changed, active Knowledge under its live Session or
@@ -431,27 +444,72 @@ describe("graph path search", () => {
     expect(derived.steps).toHaveLength(2);
   });
 
-  it("stays within the meter at a file 10,000 Sessions changed, and says what it did not prove", () => {
-    const f = fixture();
-    const [owner, other] = [f.project("hot"), f.project("quiet")];
-    const seed = f.finalize(owner, "seed", { completedAt: at(1), files: ["src/hot.ts", "src/b.ts"] });
-    const lone = f.finalize(other, "lone", { completedAt: at(1), files: ["src/lone.ts"] });
-    f.finalize(other, "lone-2", { completedAt: at(1), files: [] });
-    const add = copyRows(f.db, "sessions", f.db.prepare("SELECT * FROM sessions WHERE id = ?").get(seed) as never);
-    f.db.exec("BEGIN");
-    for (let index = 0; index < 10_000; index += 1)
-      add({ id: `hot-${index}`, idempotency_key: `hot-${index}`, external_session_id: null, completed_at: at(2) });
-    f.db.exec("COMMIT");
-    for (const includeDerived of [false, true]) {
-      const query = { from: `file:${owner.id}:src/hot.ts`, to: `session:${lone}`, includeDerived };
-      settle(f.db, SESSION_PATHS);
-      const { value, totals } = withReadProbe(f.db, () => ask(f, query));
-      expect(value).toMatchObject({
-        found: false,
-        completeness: { state: "partial", unresumable: { window: "graph.pathSearch", examined: 1_000, limit: 1_000 } },
-      });
-      expect(totals.rows).toBeLessThan(1_100);
-    }
+  describe("a file more Sessions changed than the meter allows", () => {
+    const bothWays = (a: string, b: string) => [
+      { from: a, to: b },
+      { from: b, to: a },
+    ];
+
+    it("is found from a file few Sessions changed, whichever end is asked from", () => {
+      const f = fixture();
+      const owner = f.project("hot");
+      f.finalize(owner, "both", { completedAt: at(0), files: ["src/hot.ts", "src/cold.ts"] });
+      manySessions(f, owner, "hot", 1_100, ["src/hot.ts"]);
+      for (const ends of bothWays(`file:${owner.id}:src/hot.ts`, `file:${owner.id}:src/cold.ts`)) {
+        settle(f.db, SESSION_PATHS);
+        const { value, totals } = withReadProbe(f.db, () => ask(f, ends));
+        expect(value).toMatchObject({ found: true, steps: [{}, {}], completeness: { state: "complete" } });
+        expect(totals.rows).toBeLessThan(30);
+      }
+    });
+
+    it("has no path to what is read whole on the other end, whichever end is asked from", () => {
+      const f = fixture();
+      const [owner, other] = [f.project("hot"), f.project("quiet")];
+      manySessions(f, owner, "hot", 1_101, ["src/hot.ts"]);
+      const lone = f.finalize(other, "lone", { completedAt: at(1), files: ["src/lone.ts"] });
+      for (const ends of bothWays(`file:${owner.id}:src/hot.ts`, `session:${lone}`))
+        expect(ask(f, ends)).toMatchObject({ found: false, completeness: { state: "complete" } });
+    });
+
+    it("answers no path as soon as the smaller end is read whole, and none yet with one candidate less", () => {
+      const f = fixture();
+      const [big, lone] = [f.project("big"), f.project("lone")];
+      manySessions(f, big, "big", 30, ["src/hot.ts"]);
+      const isolated = f.finalize(lone, "iso", { completedAt: at(1), files: ["src/only.ts"] });
+      // The Session's file and project, then the Session again from each: four candidates are all there is.
+      for (const ends of bothWays(`file:${big.id}:src/hot.ts`, `session:${isolated}`)) {
+        expect(searchWith(f, { maxEdges: 4 }, ends)).toMatchObject({
+          found: false,
+          completeness: { state: "complete" },
+        });
+        expect(searchWith(f, { maxEdges: 3 }, ends).completeness).toEqual({
+          state: "partial",
+          reason: "work_budget",
+          unresumable: { window: "graph.pathSearch", examined: 3, limit: 3 },
+        });
+      }
+    });
+
+    it("stays within the meter between two files 10,000 Sessions changed, and says what it did not prove", () => {
+      const f = fixture();
+      const [left, right] = [f.project("left"), f.project("right")];
+      manySessions(f, left, "left", 10_000, ["src/hot.ts", "src/b.ts"]);
+      manySessions(f, right, "right", 10_000, ["src/hot.ts", "src/b.ts"]);
+      for (const includeDerived of [false, true]) {
+        const query = { from: `file:${left.id}:src/hot.ts`, to: `file:${right.id}:src/hot.ts`, includeDerived };
+        settle(f.db, SESSION_PATHS);
+        const { value, totals } = withReadProbe(f.db, () => ask(f, query));
+        expect(value).toMatchObject({
+          found: false,
+          completeness: {
+            state: "partial",
+            unresumable: { window: "graph.pathSearch", examined: 1_000, limit: 1_000 },
+          },
+        });
+        expect(totals.rows).toBeLessThan(1_100);
+      }
+    });
   });
 
   it("never calls a path shortest or missing while the index lacks a Session, and shows no relation that is gone", () => {

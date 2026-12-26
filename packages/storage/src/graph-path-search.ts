@@ -17,7 +17,7 @@ import { CO_CHANGE_FILE_LIMIT, coChangedEdge, DEFAULT_CO_CHANGE_SESSIONS, stepRe
 import { projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
 import { SESSION_PATHS } from "./projector/session-paths.js";
 import { parseChangedFiles, parseJson } from "./session-record-codecs.js";
-import { changedFileEdge, fileNode, hasFile, sessionFiles, sessionsOfFile } from "./query/graph-files.js";
+import { changedFileEdge, fileEntries, fileNode, sessionFiles, sessionsOfFile } from "./query/graph-files.js";
 import { linkCandidates, readBounded, METER_ONLY, type ReadMeter } from "./query/link-candidates.js";
 import { throughIndex } from "./database-schema.js";
 import { PROJECT_COLUMN_SQL } from "./query/single-candidate.js";
@@ -114,7 +114,8 @@ function parseNodeId(id: string): { kind: string; parts: string[] } | undefined 
  */
 export class GraphPathSearch {
   private readonly nodes = new Map<string, GraphNode | null>();
-  private readonly projectWeights = new Map<string, number>();
+  /** What each node a side waited to expand will add (`expansionSize`). */
+  private readonly sizes = new Map<string, number>();
   /** What the path index can say of each project whose files were asked for. */
   private readonly fileIndexes = new Map<string, ProjectionReadState>();
   private readonly projectsInScope = new Map<string, TrackedProjectRow | null>();
@@ -276,16 +277,24 @@ export class GraphPathSearch {
   }
 
   /**
-   * What the side's waiting nodes will add (a project adds all its Sessions); the lighter side is expanded next, which
-   * the proof does not depend on.
+   * What reading the side's waiting nodes will cost, in candidates; the lighter side is expanded next, which the proof
+   * does not depend on. So an end that a few candidates read whole is not kept waiting by a file every Session changed.
    */
   private weight(side: SearchSide): number {
     return side.frontier.reduce((sum, id) => sum + this.expansionSize(id), 0);
   }
 
   private expansionSize(nodeId: string): number {
+    let size = this.sizes.get(nodeId);
+    if (size === undefined) this.sizes.set(nodeId, (size = this.readSize(nodeId)));
+    return size;
+  }
+
+  /** A project's Sessions, a file's entries in their lists, and 1 for a node of another kind, whose relations are few. */
+  private readSize(nodeId: string): number {
     const parsed = parseNodeId(nodeId);
-    return parsed?.kind === "project" ? this.projectWeight(parsed.parts[0]!) : 1;
+    if (parsed?.kind === "project") return this.projectWeight(parsed.parts[0]!);
+    return parsed?.kind === "file" ? fileEntries(this.db, parsed.parts[0]!, parsed.parts[1]!) : 1;
   }
 
   /**
@@ -384,7 +393,7 @@ export class GraphPathSearch {
   }
 
   private fileInScope(projectId: string, path: string): boolean {
-    return this.inScope(projectId) && this.fileIndexReadable(projectId) && hasFile(this.db, projectId, path);
+    return this.inScope(projectId) && this.fileIndexReadable(projectId) && fileEntries(this.db, projectId, path) > 0;
   }
 
   private knowledgeNode(row: KnowledgeNodeRow): GraphNode {
@@ -431,9 +440,7 @@ export class GraphPathSearch {
 
   /** A project's live Sessions, counted no further than the budget: past it neither side could expand it whole. */
   private projectWeight(projectId: string): number {
-    const cached = this.projectWeights.get(projectId);
-    if (cached !== undefined) return cached;
-    const count = (
+    return (
       this.db
         .prepare(
           `SELECT COUNT(*) AS n FROM (SELECT 1 FROM ${LIVE_SESSIONS_OF_PROJECT}
@@ -441,8 +448,6 @@ export class GraphPathSearch {
         )
         .get(projectId, this.budget.maxEdges + 1) as { n: number }
     ).n;
-    this.projectWeights.set(projectId, count);
-    return count;
   }
 
   /** A Session reached by a relation is a node when it is live and its project is tracked and in scope. */
