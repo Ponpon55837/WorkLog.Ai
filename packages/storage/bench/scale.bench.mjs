@@ -1,12 +1,21 @@
 import { Buffer } from "node:buffer";
 import { fork } from "node:child_process";
 import console from "node:console";
-import { closeSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { endianness, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
+import { CASE_SHAPE, casesWithoutAnswers, judgeAnswers, readAnswerCosts } from "./lib/answer-costs.mjs";
+import {
+  GRAPH_PAGE_SIZE,
+  PAGE,
+  addAnswerControls,
+  answerCases,
+  measureAnswer,
+  measureControlShapes,
+} from "./lib/answer-shapes.mjs";
 import {
   CALL_SAMPLE,
   callSample,
@@ -62,8 +71,6 @@ const { AGENT_ANSWER_CHARACTERS, KEYSET_CURSOR_SHAPES, itemWeight, listFrameLeng
 
 const SLOW_CASE_MS = 1000;
 const SLOW_CASE_RUNS = 5;
-const PAGE = 20;
-const GRAPH_PAGE_SIZE = 180;
 const SMALL_GRAPH_PAGE_SIZE = 6;
 
 function percentile(sorted, fraction) {
@@ -142,7 +149,8 @@ function checkResult(entry, result, context) {
 function buildCases(context) {
   const { store, refs } = context;
   const big = refs.projects[0];
-  const bigSession = store.getSessionById(refs.newestSessionIds[0]);
+  // The reads whose cost follows their answer are asked in several shapes (lib/answer-shapes.mjs); each case is one.
+  const answers = answerCases(store, refs);
   const graphFirst = store.getGraph({ projectId: big.id, pageSize: GRAPH_PAGE_SIZE });
   if (!graphFirst.nextCursor) throw new Error("The graph benchmark needs a second page; the first page had no cursor.");
   context.firstGraphNodeIds = new Set(graphFirst.nodes.map((node) => node.id));
@@ -232,7 +240,7 @@ function buildCases(context) {
     {
       name: "sessions.list (query)",
       items: PAGE,
-      run: () => store.listSessionsPage({ query: "graph", page: 1, pageSize: PAGE }),
+      answer: answers["sessions.list (query)"],
     },
     {
       name: "session.detail",
@@ -328,7 +336,7 @@ function buildCases(context) {
     {
       name: "graph (first page)",
       items: GRAPH_PAGE_SIZE,
-      run: () => store.getGraph({ projectId: big.id, pageSize: GRAPH_PAGE_SIZE }),
+      answer: answers["graph (first page)"],
     },
     {
       name: "graph (next page)",
@@ -349,17 +357,12 @@ function buildCases(context) {
     {
       name: "graph (path search)",
       items: 1,
-      run: () =>
-        store.getGraphPath({
-          projectId: big.id,
-          from: `project:${big.id}`,
-          to: `file:${big.id}:${bigSession.changedFiles.at(-1)}`,
-        }),
+      answer: answers["graph (path search)"],
     },
     {
       name: "fileHistory (hot file)",
       items: 10,
-      run: () => store.getFileHistory({ projectRoot: big.root, paths: [refs.hotPath] }),
+      answer: answers["fileHistory (hot file)"],
     },
     {
       name: "fileHistory (cold file)",
@@ -370,7 +373,7 @@ function buildCases(context) {
     {
       name: "hotspots (date range)",
       items: 20,
-      run: () => store.getHotspots({ from: "2026-03-01", to: "2026-03-31", limit: 20 }),
+      answer: answers["hotspots (date range)"],
     },
     { name: "timeline (month)", items: 1, run: () => store.getTimeline({ from: "2026-03-01", to: "2026-03-31" }) },
     { name: "timeline (year)", items: 1, run: () => store.getTimeline({ from: "2026-01-01", to: "2026-12-31" }) },
@@ -396,7 +399,7 @@ function buildCases(context) {
       run: () => store.getKnowledgePageContext({ projectRoot: big.root, slug: "architecture" }),
     },
     { name: "getContext (task)", items: 1, run: () => store.getContext(big.root, { task: "billing sync" }) },
-    { name: "recall", items: 8, run: () => store.recall({ q: "graph renderer", limit: 8 }) },
+    { name: "recall", items: 8, answer: answers.recall },
     {
       // Comparing paths walks the distinct stored paths of every project (the generator's pool at every tier) and reads
       // the matched rows, never queried paths x stored rows. Asked in the smallest project, where the matched rows and
@@ -410,7 +413,7 @@ function buildCases(context) {
           limit: 8,
         }),
     },
-    { name: "relatedWork", items: 1, run: () => store.getRelatedWork(refs.sessionIds[0]) },
+    { name: "relatedWork", items: 1, answer: answers.relatedWork },
     {
       name: "report (year)",
       items: 1,
@@ -424,6 +427,7 @@ function buildCases(context) {
     { name: "agentReview.pending", items: 1, run: () => store.listAgentReviewPending() },
   ];
   for (const entry of cases) {
+    entry.run ??= entry.answer.read;
     entry.nonEmpty = NON_EMPTY[entry.name];
     if (typeof entry.nonEmpty !== "function") throw new Error(`Case "${entry.name}" has no nonEmpty check.`);
   }
@@ -459,9 +463,11 @@ function measureCase(context, entry) {
     samples.push(performance.now() - started);
   }
   const heapBefore = process.memoryUsage().heapUsed;
-  const { totals } = withReadProbe(context.store.databaseHandle, () => entry.run());
+  const probed = context.probe(entry.run);
   const heapDeltaMb = Math.max(0, process.memoryUsage().heapUsed - heapBefore) / 1048576;
   const timing = summarize(samples);
+  const cost = context.costs[entry.name];
+  if (cost) context.answers[entry.name] = [measureAnswer(cost, { shape: CASE_SHAPE, ...entry.answer }, probed)];
   return {
     name: entry.name,
     budget: entry.budget,
@@ -469,7 +475,7 @@ function measureCase(context, entry) {
     medianMs: round(timing.median),
     p90Ms: round(timing.p90),
     runs: timing.runs,
-    ...workOf(entry, totals),
+    ...workOf(entry, probed.totals),
     heapDeltaMb: round(heapDeltaMb),
   };
 }
@@ -637,14 +643,38 @@ function measureFinalize(context) {
   };
 }
 
+/**
+ * Measures the other shapes of the reads whose cost follows their answer, beside the case each of them has. It writes
+ * the control projects, so it runs after every other measurement.
+ */
+function measureAnswerControls(context, settle, rootOf) {
+  const controls = addAnswerControls(context.store, rootOf);
+  settle(context.store);
+  const shapes = measureControlShapes(context.store, context.refs, controls, {
+    costs: context.costs,
+    names: Object.keys(context.answers),
+    probe: context.probe,
+  });
+  for (const [name, measured] of Object.entries(shapes)) context.answers[name].push(...measured);
+}
+
 /** The known violations that still excuse a gate: an entry whose every tier ends in a tombstone has left. */
 function loadKnownViolations() {
   return liveViolations(readKnownViolations(readFileSync(knownViolationsPath, "utf8")));
 }
 
 function evaluate(results) {
-  const outcome = evaluateScale(results, tiers, {
-    known: loadKnownViolations(),
+  const known = loadKnownViolations();
+  const costs = readAnswerCosts();
+  const answers = judgeAnswers(results, tiers, { costs });
+  const rest = Object.fromEntries(
+    tiers.map((tier) => [
+      tier,
+      { ...results[tier], cases: casesWithoutAnswers(results[tier].cases, results[tier].answers, costs, known) },
+    ]),
+  );
+  const outcome = evaluateScale(rest, tiers, {
+    known,
     tolerance: repositoryTolerance(),
     budgetViolation: (entry) =>
       budgetViolation(entry.budget, entry.items, { rows: entry.budgetRows, bytes: entry.bytes }),
@@ -657,11 +687,11 @@ function evaluate(results) {
     caseFilter ? results[tiers[0]].cases : expected,
     owedTiers(process.env.GITHUB_JOB, tiers),
   );
-  outcome.failures.push(...jobTierProblems(process.env.GITHUB_JOB, tiers));
+  outcome.failures.push(...answers.failures, ...jobTierProblems(process.env.GITHUB_JOB, tiers));
   if (!caseFilter)
     for (const tier of tiers) outcome.failures.push(...caseSetProblems(tier, results[tier].cases, expected));
   outcome.failures.push(...acceptanceProblems(owed, outcome.verdicts));
-  return { ...outcome, owed: owed.length };
+  return { ...outcome, owed: owed.length, answers };
 }
 
 function printTable(tier, summary) {
@@ -707,6 +737,18 @@ function printTable(tier, summary) {
   );
 }
 
+/** The reads judged by what their answer costs, and whether the rest of each holds the gate's growth formula. */
+function printAnswers({ verdicts, rests }) {
+  for (const { name, shape, tier, outcome, statements } of verdicts)
+    console.log(
+      `answer cost: ${outcome} ${name} (${shape}) at ${tier}: ${statements
+        .map(({ statement, steps, expected }) => `${statement} ${steps ?? "-"}/${expected}`)
+        .join(", ")} (VM steps measured/by the formula)`,
+    );
+  for (const { name, gate, tier, outcome, detail } of rests)
+    console.log(`the rest of ${name}: ${gate} ${outcome} at ${tier}${detail ? ` (${detail})` : ""}`);
+}
+
 async function measureTier(tier) {
   // The generated projects' paths are in the rows and bytes the work gates measure, so they live under a root of one
   // length whatever the temporary directory, the read-paths bench's (lib/work-baseline.mjs, fixtureRoot): a long
@@ -738,10 +780,14 @@ async function measureTier(tier) {
       refs: generated.refs,
       candidateRequestId: request.request.id,
       stats: generated.stats,
+      costs: readAnswerCosts(),
+      answers: {},
+      probe: (run) => withReadProbe(store.databaseHandle, () => run()),
     };
     // The path tables are the sweep's to build; a read measured before that would answer from nothing.
-    (await projectionSettler(repositoryRoot))(store);
-    // The reads, then finalize, which writes.
+    const settle = await projectionSettler(repositoryRoot);
+    settle(store);
+    // The reads, then finalize, which writes, then the control shapes, which need projects of their own.
     const entries = buildCases(context);
     const timedStarted = performance.now();
     /** @type {Array<Record<string, any>>} */
@@ -749,10 +795,16 @@ async function measureTier(tier) {
     context.stats.timedPassMs = round(performance.now() - timedStarted, 0);
     const { callCases, ...finalize } = measureFinalize(context);
     cases.push(...callCases);
+    measureAnswerControls(context, settle, (name) => {
+      const directory = join(root, tier, `answer-${name}`);
+      mkdirSync(directory);
+      return directory;
+    });
     const summary = {
       stats: context.stats,
       rssMb: round(process.memoryUsage().rss / 1048576, 0),
       cases,
+      answers: context.answers,
       finalize,
     };
     printTable(tier, summary);
@@ -823,7 +875,7 @@ async function main() {
     console.log(
       `\nVM steps not checked: Node ${process.version} has no StatementSync.stat (Node 26.8+); growth compares executions only.`,
     );
-  const { failures, reported, verdicts, exempted, owed } = evaluate(results);
+  const { failures, reported, verdicts, exempted, owed, answers } = evaluate(results);
   const reportPath = reportArgument ?? join(tmpdir(), `work-intelligence-scale-${tiers.join("")}.json`);
   const reportJson = JSON.stringify(
     {
@@ -838,6 +890,8 @@ async function main() {
       exempted,
       owedItems: owed,
       verdicts,
+      answerVerdicts: answers.verdicts,
+      answerRests: answers.rests,
       vmSteps: vmStepsAvailable(),
       failures,
     },
@@ -856,6 +910,7 @@ async function main() {
       .map(([outcome, list]) => `${outcome} ${list.length}`)
       .join(", ")} (rules and details per case in the JSON report's "verdicts")`,
   );
+  printAnswers(answers);
   if (failures.length > 0) {
     for (const message of failures) console.error(`FAIL ${message}`);
     if (checkMode) process.exitCode = 1;
