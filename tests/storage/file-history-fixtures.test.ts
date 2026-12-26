@@ -117,7 +117,7 @@ function driver() {
     return { outcome: first.outcome, file, items, completeness };
   };
 
-  const keys = (ids: ReadonlyArray<{ id: string }>) => ids.map((each) => names.get(each.id)!);
+  const keys = (ids: ReadonlyArray<{ id?: string }>) => ids.map((each) => names.get(each.id!)!);
   return { apply, read, walk, keys, names };
 }
 
@@ -151,7 +151,7 @@ function check(d: Driver, expected: Expected) {
     }
     if (expected.hints) {
       const hints = Object.fromEntries(
-        items.filter((item) => item.renamedFrom).map((item) => [d.names.get(item.id)!, item.renamedFrom]),
+        items.filter((item) => item.renamedFrom).map((item) => [d.names.get(item.id!)!, item.renamedFrom]),
       );
       expect(hints, label).toEqual(expected.hints);
     }
@@ -163,7 +163,7 @@ function check(d: Driver, expected: Expected) {
 function checkEarlier(d: Driver, expected: Expected) {
   const { via, members } = expected.earlier!;
   const all = d.walk(expected, 10) as Required<ReturnType<Driver["walk"]>>;
-  const renamed = all.items.find((item) => d.names.get(item.id) === via)!;
+  const renamed = all.items.find((item) => d.names.get(item.id!) === via)!;
   const hint = renamed.renamedFrom as { previousPaths: string[] };
   const old = d.walk({ ...expected, path: hint.previousPaths[0]! }, 10) as Required<ReturnType<Driver["walk"]>>;
   expect(d.keys(old.items.filter((item) => item.completedAt < renamed.completedAt))).toEqual(members);

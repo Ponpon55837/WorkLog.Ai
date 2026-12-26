@@ -527,11 +527,11 @@ describe("file history over the path tables: the longest path a write takes (#59
   /** Every Session of the path, over as many pages as the answer's budget makes of them. */
   function allIds(t: ReturnType<typeof setup>, match: "key" | "exact"): string[] {
     const first = t.read([lower], { match }).files[0]!.recent;
-    const found = first.items.map((item) => item.id);
+    const found = first.items.map((item) => item.id!);
     let { completeness } = first;
     while (completeness.state !== "complete") {
       const next = t.page([lower], cursorOf(completeness), { match });
-      found.push(...next.items.map((item) => item.id));
+      found.push(...next.items.map((item) => item.id!));
       completeness = next.completeness;
     }
     return found;

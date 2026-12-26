@@ -90,7 +90,7 @@ function entries(f: Seeded, path = PATH): Record<string, { found: boolean; compl
     throw new Error("Expected the reads to answer.");
   if (context.outcome !== "context" || relaxed.outcome !== "knowledge") throw new Error("Expected answers.");
   const hint = review(f, [path]);
-  const has = (items: ReadonlyArray<{ id: string }> | undefined) => (items ?? []).some((item) => item.id === OLDEST);
+  const has = (items: ReadonlyArray<{ id?: string }> | undefined) => (items ?? []).some((item) => item.id === OLDEST);
   return {
     history: { found: has(history.knowledge), completeness: history.completeness },
     recall: { found: has(recall.hits), completeness: recall.completeness },

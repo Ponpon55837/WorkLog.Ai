@@ -114,7 +114,7 @@ function history(seed: number, steps: number, bits: 3 | 48) {
     if (truth.spellings.length > 0) count("spellings");
     if ([...file.recent.items, ...file.attention].some((item) => item.renamedFrom)) count("hints");
     for (const item of [...file.recent.items, ...file.attention]) {
-      expect(item.renamedFrom, "rename hint").toEqual(truth.hints.get(item.id));
+      expect(item.renamedFrom, "rename hint").toEqual(truth.hints.get(item.id!));
     }
     expect(file.attention.map((each) => each.id)).toEqual(late.slice(0, 3).map((each) => each.id));
     expect(file.omitted).toEqual({
@@ -147,7 +147,7 @@ function history(seed: number, steps: number, bits: 3 | 48) {
       count(state);
     } else {
       const file = result.files[0]!;
-      for (const item of [...file.recent.items, ...file.attention]) expect(live.has(item.id)).toBe(true);
+      for (const item of [...file.recent.items, ...file.attention]) expect(live.has(item.id!)).toBe(true);
       const complete = result.completeness.state === "complete";
       // Current tables answer with the facts, whether or not some Session was passed over.
       if (state === "current") {

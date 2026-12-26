@@ -153,12 +153,8 @@ export {
   type StrictParseResult,
   type UnrecognizedKeys,
 } from "./unrecognized-keys.js";
-export {
-  FILE_HISTORY_SESSION_LIMIT,
-  fileHistoryQuerySchema,
-  fileHistoryQuerySchemaBase,
-  isRepositoryRelativePath,
-} from "./file-history.js";
+export { FILE_HISTORY_SESSION_LIMIT, fileHistoryQuerySchema, fileHistoryQuerySchemaBase } from "./file-history.js";
+export { isRepositoryRelativePath, repositoryPathSchema } from "./repository-path.js";
 export { relatedWorkQuerySchema } from "./related-work.js";
 export {
   DESKTOP_BACKEND_ACTIVITIES,
@@ -1840,7 +1836,7 @@ export const graphQuerySchema = z.object({
   maxNodes: z.number().int().min(1).max(500).default(180),
   maxEdges: z.number().int().min(1).max(1_000).default(360),
   pageSize: z.number().int().min(1).max(500).optional(),
-  cursor: z.string().trim().min(1).max(500).optional(),
+  cursor: cursorSchema.optional(),
   includeDerived: z
     .boolean()
     .optional()
