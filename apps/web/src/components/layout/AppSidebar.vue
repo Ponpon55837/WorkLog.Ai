@@ -101,7 +101,7 @@ function choose(value: string): void {
       <span class="app-sidebar__label">{{ item.shortLabel }}</span>
       <UiCounter
         v-if="props.counts[item.name]"
-        class="app-sidebar__counter"
+        :class="['app-sidebar__counter', { 'app-sidebar__counter--long': props.counts[item.name]! > 99 }]"
         :count="props.counts[item.name]!"
         tone="attention"
       />
@@ -212,6 +212,12 @@ function choose(value: string): void {
   left: calc(50% + 6px);
 }
 
+/* Three digits reach the rail's edge: they end there instead of beside the icon. */
+.app-sidebar__counter--long {
+  right: calc(-1 * var(--space-1));
+  left: auto;
+}
+
 .app-sidebar__refresh {
   display: flex;
   justify-content: center;
@@ -239,7 +245,8 @@ function choose(value: string): void {
     gap: var(--space-2);
     width: auto;
     min-height: 40px;
-    padding: 0 var(--space-3);
+    /* The row fits a tablet, and has the full room of the wide window from 1200px on. */
+    padding: 0 clamp(0px, 1vw, var(--space-3));
     font-size: var(--text-md);
   }
 

@@ -343,13 +343,9 @@ defineExpose({ openAt });
       >
         <div class="page-reader__review-list">
           <div v-for="source in reviewSourcesForHeading(section.heading)" :key="source.sourceSessionId">
-            <UiButton
-              size="sm"
-              variant="invisible"
-              :icon="PhArrowSquareOut"
-              @click="openSource(source.sourceSessionId)"
-              >{{ source.title }}</UiButton
-            >
+            <UiButton size="sm" variant="link" :icon="PhArrowSquareOut" @click="openSource(source.sourceSessionId)">{{
+              source.title
+            }}</UiButton>
             <span>{{
               source.reasons.map((reason) => knowledgePageReviewReasonLabels[reason]).join(t("knowledge.semicolon"))
             }}</span>

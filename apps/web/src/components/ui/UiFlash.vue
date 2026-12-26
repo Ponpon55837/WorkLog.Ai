@@ -89,6 +89,8 @@ const icon = computed(
 .ui-flash__body {
   display: grid;
   flex: 1;
+  /* As wide as the notice, never as its longest line asks. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   min-width: 0;
   overflow-wrap: anywhere;
