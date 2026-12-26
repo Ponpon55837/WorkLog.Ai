@@ -53,10 +53,18 @@ export interface StalenessState {
   readonly told: boolean;
 }
 
-/** The later Sessions that changed what one Knowledge covers, the newest first. */
-export interface LaterChanges {
-  /** Every one, as `<id>@<completed>`. */
-  readonly all: readonly string[];
+/** A later Session that changed what a Knowledge covers. */
+export interface LaterChange {
+  readonly id: string;
+  readonly completedAt: string;
+  /** The paths of it that match, as they are compared, in byte order. */
+  readonly paths: readonly string[];
+}
+
+/** The later Sessions of one Knowledge with what a reader is shown of them. */
+export interface ShownChanges {
+  /** Every one, the newest first. */
+  readonly changes: readonly LaterChange[];
   /** How many of them changed a path the Knowledge names; absent when there was too much text to compare. */
   readonly direct?: number;
   readonly newest: readonly AgentReviewLaterSession[];
@@ -243,11 +251,27 @@ function directSessions(
   return new Set(changes.filter((change) => change.paths.some((path) => direct.has(path))).map(({ id }) => id));
 }
 
+/** Per stale record of `ids`, its later Sessions, the newest first. */
+function changesFound(db: DatabaseSync, subjects: readonly Subject[]): Array<readonly [Subject, SessionChange[]]> {
+  return walkGroups(subjects)
+    .flatMap((group) => [...changesOf(db, group)])
+    .map(([subject, found]) => [subject, [...found.values()].sort((a, b) => b.at - a.at || b.seq - a.seq)]);
+}
+
+function toLaterChange({ id, at, paths }: SessionChange): LaterChange {
+  return { id, completedAt: new Date(at).toISOString(), paths: [...new Set(paths)].sort(compareSqlText) };
+}
+
 /**
- * The later Sessions of those of `ids` that are stale, `shown` of each in full. The cost follows the project's paths
- * changed since the earliest baseline and the matches, so it is for records opened by themselves or a few at a time.
+ * The later Sessions of those of `ids` that are stale, the newest first, no text read. The cost follows the project's
+ * paths changed since the earliest baseline and the matches, so it is for records opened by themselves or a few at a time.
  */
-export function laterChanges(db: DatabaseSync, ids: readonly string[], shown: number): Map<string, LaterChanges> {
+export function laterChanges(db: DatabaseSync, ids: readonly string[]): Map<string, readonly LaterChange[]> {
+  return new Map(changesFound(db, subjectsOf(db, ids)).map(([{ id }, changes]) => [id, changes.map(toLaterChange)]));
+}
+
+/** The same with how direct they are and `shown` of each in full. */
+export function shownChanges(db: DatabaseSync, ids: readonly string[], shown: number): Map<string, ShownChanges> {
   const subjects = subjectsOf(db, ids);
   const texts = new Map<string, KnowledgeTextRow>();
   for (const row of knowledgeTextRows(
@@ -256,12 +280,11 @@ export function laterChanges(db: DatabaseSync, ids: readonly string[], shown: nu
   ))
     texts.set(row.id, row);
   const titleOf = db.prepare(`SELECT s.title FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ?`);
-  const result = new Map<string, LaterChanges>();
-  for (const [subject, found] of walkGroups(subjects).flatMap((group) => [...changesOf(db, group)])) {
-    const changes = [...found.values()].sort((a, b) => b.at - a.at || b.seq - a.seq);
+  const result = new Map<string, ShownChanges>();
+  for (const [subject, changes] of changesFound(db, subjects)) {
     const direct = directSessions(subject, texts.get(subject.id)!, changes);
     result.set(subject.id, {
-      all: changes.map(({ id, at }) => `${id}@${new Date(at).toISOString()}`),
+      changes: changes.map(toLaterChange),
       ...(direct ? { direct: direct.size } : {}),
       newest: changes.slice(0, shown).map((change) => ({
         id: change.id,
