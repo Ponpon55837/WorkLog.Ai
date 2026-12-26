@@ -9,13 +9,18 @@ import {
   runListSearchScan,
   setListSearchScanProbe,
 } from "../../packages/storage/src/list-search-scan.js";
-import { byRowid, throughIndex } from "../../packages/storage/src/database-schema.js";
-import { GIVEN_PROJECT_TRACKED_SQL, TRACKED_PROJECT_SQL } from "../../packages/storage/src/query/single-candidate.js";
+import { throughIndex } from "../../packages/storage/src/database-schema.js";
+import {
+  GIVEN_PROJECT_TRACKED_SQL,
+  PROJECT_NUMBER_SQL,
+  TRACKED_PROJECT_SQL,
+} from "../../packages/storage/src/query/single-candidate.js";
 import { SearchRepository, type RecallOptions } from "../../packages/storage/src/search-repository.js";
 import { normalizePath, pathBasename, pathMatchStrength } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { observeReads } from "../helpers/observe-reads.js";
+import { insertSearchPaths, SEARCH_PATH_ROWS_SQL } from "../helpers/search-path-rows.js";
 
 type DocType = "session" | "knowledge";
 
@@ -60,7 +65,6 @@ function scanPerQuery(this: Internals, queried: string[], accumulate: Accumulate
     statuses ? `k.status IN (${statuses.map(() => "?").join(", ")})` : "k.status = 'active'",
     ...(options.kind ? ["k.kind = ?"] : []),
   ].join(" AND ");
-  // `+` keeps the plan the scan had: no index led with the project, so it read every row, not the tracked ones alone.
   const scope = (path: string) => ({
     clause: [
       ...keys.clauses,
@@ -69,7 +73,8 @@ function scanPerQuery(this: Internals, queried: string[], accumulate: Accumulate
       `(sp.doc_type = 'session' OR (${knowledge}))`,
     ]
       .join(" AND ")
-      .replaceAll("sp.project_id", "+sp.project_id"),
+      // A plain comparison is tested before the match, so a row of another project is not charged.
+      .replaceAll(`sp.project = ${PROJECT_NUMBER_SQL}`, "sp.project_id = ?"),
     parameters: [
       ...keys.parameters,
       pathBasename(path),
@@ -80,8 +85,8 @@ function scanPerQuery(this: Internals, queried: string[], accumulate: Accumulate
     ],
   });
   const source = types
-    ? `json_each(?) wanted CROSS JOIN ${byRowid("search_paths", "sp")} ON sp.doc_type = wanted.value`
-    : byRowid("search_paths", "sp");
+    ? "json_each(?) wanted CROSS JOIN temp.search_path_rows sp INDEXED BY search_path_rows_type ON sp.doc_type = wanted.value"
+    : "temp.search_path_rows sp";
   const statement = db.prepare(
     `SELECT sp.doc_type, sp.doc_id, sp.project_id, sp.path, sp.weight, sp.doc_date
      FROM ${source}
@@ -166,6 +171,8 @@ function random(seed: number): (below: number) => number {
 const FOLDERS = ["src", "src/loom", "src/loom/deep", "lib", "lib/src", "docs", "Src/Upper", "café", "café", "a//b"];
 const NAMES = ["index.ts", "index.ts", "one.ts", "two.ts", "README.md", "loom", "src", "É.ts", "x y.ts"];
 
+const SYNTHETIC = { doc_type: "session", doc_date: "2026-02-01T00:00:00.000Z" } as const;
+
 function syntheticWorld() {
   const directory = mkdtempSync(join(tmpdir(), "wi-path-walk-"));
   const store = new WorkIntelligenceStore(":memory:");
@@ -223,10 +230,11 @@ function syntheticWorld() {
   }
   buildProjections(store);
   // Spellings no write leaves, which only a hand-written row holds.
-  const row = store.databaseHandle.prepare("INSERT INTO search_paths VALUES (?, ?, ?, ?, ?, 1, ?)");
-  for (const [at, path] of ["SRC/Loom/One.ts", "src//loom//two.ts", "/src/loom/", "", "a\u0000b/one.ts"].entries()) {
-    row.run("session", sessions[at + 1]!, path, projects[0]!.id, pathBasename(path), "2026-02-01T00:00:00.000Z");
-  }
+  const spellings = ["SRC/Loom/One.ts", "src//loom//two.ts", "/src/loom/", "", "a\u0000b/one.ts"];
+  insertSearchPaths(
+    store.databaseHandle,
+    spellings.map((path, at) => ({ ...SYNTHETIC, doc_id: `spelled-${at}`, project_id: projects[0]!.id, path })),
+  );
   store.updateProject(projects[2]!.id, { status: "paused" });
   return { store, projects, next, pick };
 }
@@ -235,6 +243,11 @@ describe("recall path walk", () => {
   it("finds what one scan per queried path found, over random queries and scopes", { timeout: 60_000 }, () => {
     const { store, projects, next, pick } = syntheticWorld();
     const repository = new SearchRepository(store.databaseHandle);
+    // `scanPerQuery` reads the rows the index held then.
+    store.databaseHandle.function("path_basename", (path) => pathBasename(path as string));
+    store.databaseHandle.exec(`CREATE TEMP TABLE search_path_rows AS
+      SELECT *, path_basename(path) AS basename FROM (${SEARCH_PATH_ROWS_SQL});
+      CREATE INDEX temp.search_path_rows_type ON search_path_rows(doc_type)`);
     const all = store.databaseHandle.prepare("SELECT DISTINCT path FROM search_paths").all() as Array<{ path: string }>;
     const contexts = projects.map(({ name, root }) => ({ name, rootPath: root }));
     const query = (): string => {
@@ -280,14 +293,11 @@ describe("recall path walk", () => {
   it("counts a path over the cap once for each row in scope and each query of another file name", () => {
     const { store, projects } = syntheticWorld();
     const long = `src/${"y".repeat(PATH_SEARCH_ROW_BYTES)}/index.ts`;
-    const row = store.databaseHandle.prepare("INSERT INTO search_paths VALUES (?, ?, ?, ?, 'index.ts', 1, ?)");
-    for (const [type, id, project] of [
-      ["session", "long-1", projects[0]!.id],
-      ["session", "long-2", projects[2]!.id],
-      ["knowledge", "long-3", projects[0]!.id],
-    ] as const) {
-      row.run(type, id, long, project, "2026-02-01T00:00:00.000Z");
-    }
+    insertSearchPaths(store.databaseHandle, [
+      { ...SYNTHETIC, doc_id: "long-1", project_id: projects[0]!.id, path: long },
+      { ...SYNTHETIC, doc_id: "long-2", project_id: projects[2]!.id, path: long },
+      { ...SYNTHETIC, doc_type: "knowledge", doc_id: "long-3", project_id: projects[0]!.id, path: long },
+    ]);
     const repository = new SearchRepository(store.databaseHandle);
     const queried = ["src", "index.ts", "no/such.ts"];
     expect(compared(repository, walk, queried, { limit: 8 }).overBound).toBe(3 * 2);
@@ -301,9 +311,9 @@ describe("recall path walk", () => {
   it("counts an over-cap path that only a project outside the tracked list holds, when no project is given", () => {
     const { store, projects } = syntheticWorld();
     const long = `lib/${"z".repeat(PATH_SEARCH_ROW_BYTES)}/index.ts`;
-    store.databaseHandle
-      .prepare("INSERT INTO search_paths VALUES ('session', 'long-paused', ?, ?, 'index.ts', 1, ?)")
-      .run(long, projects[2]!.id, "2026-02-01T00:00:00.000Z");
+    insertSearchPaths(store.databaseHandle, [
+      { ...SYNTHETIC, doc_id: "long-paused", project_id: projects[2]!.id, path: long },
+    ]);
     const repository = new SearchRepository(store.databaseHandle);
     expect(compared(repository, walk, ["no/such.ts"], { limit: 8 }).overBound).toBe(1);
     expect(compared(repository, walk, ["no/such.ts"], { limit: 8, projectId: projects[0]!.id }).overBound).toBe(0);
@@ -348,17 +358,23 @@ function besideAnother(others: number) {
   if (knowledge.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
   buildProjections(store);
   const long = `src/${"y".repeat(PATH_SEARCH_ROW_BYTES)}/long.ts`;
-  const insert = store.databaseHandle.prepare(
-    `INSERT INTO search_paths
-     WITH RECURSIVE n(i) AS (SELECT 0 WHERE $rows > 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < $rows)
-     SELECT CASE i % 2 WHEN 0 THEN 'session' ELSE 'knowledge' END, printf('%s%06d', $prefix, i),
-       CASE WHEN i % 40 = 0 THEN $long WHEN i % 4 < 2 THEN 'src/wanted.ts' WHEN i % 4 = 2 THEN printf('src/m/f%03d.ts', i % 50)
-         ELSE printf('%s/%06d.ts', $prefix, i) END, $project,
-       CASE WHEN i % 40 = 0 THEN 'long.ts' WHEN i % 4 < 2 THEN 'wanted.ts' WHEN i % 4 = 2 THEN printf('f%03d.ts', i % 50)
-         ELSE printf('%06d.ts', i) END, 1, '2026-02-01T00:00:00.000Z' FROM n`,
-  );
-  insert.run({ $rows: 200, $prefix: "own", $long: long, $project: searched!.id });
-  insert.run({ $rows: others, $prefix: "far", $long: long, $project: other!.id });
+  const pathOf = (prefix: string, i: number): string => {
+    if (i % 40 === 0) return long;
+    return ["src/wanted.ts", "src/wanted.ts", `src/m/f${i % 50}.ts`, `${prefix}/${i}.ts`][i % 4]!;
+  };
+  const insert = (length: number, prefix: string, project_id: string) =>
+    insertSearchPaths(
+      store.databaseHandle,
+      Array.from({ length }, (_, i) => ({
+        ...SYNTHETIC,
+        doc_type: i % 2 === 0 ? ("session" as const) : ("knowledge" as const),
+        doc_id: `${prefix}${i}`,
+        project_id,
+        path: pathOf(prefix, i),
+      })),
+    );
+  insert(200, "own", searched!.id);
+  insert(others, "far", other!.id);
   return { store, repository: new SearchRepository(store.databaseHandle), projectId: searched!.id, knowledge };
 }
 
@@ -406,25 +422,24 @@ describe("recall path reads of one project", () => {
       const { reads } = observeReads(store.databaseHandle, () => compared(repository, walk, SEARCHES, options));
       const plans = reads.filter((read) => read.sql.includes("search_paths")).map((read) => read.plan);
       expect(plans).toHaveLength(3);
-      expect(plans[0]).toMatch(/idx_search_paths_path \(project_id=\?\)/);
-      expect(plans[0]).toMatch(/idx_search_paths_path \(project_id=\? AND path>\?\)/);
+      expect(plans[0]).toMatch(/SCAN tracked\nSEARCH lead .*\nSEARCH sp USING PRIMARY KEY \(project=\?\)/);
       for (const plan of plans.slice(1)) {
         expect(plan).toMatch(
-          /SCAN tracked\nSCAN wanted VIRTUAL TABLE.*\nSEARCH sp USING (COVERING )?INDEX idx_search_paths_path \(project_id=\? AND path=\?/,
+          /SCAN tracked\nSEARCH lead .*\nSCAN wanted VIRTUAL TABLE.*\nSEARCH sp USING PRIMARY KEY \(project=\? AND path_hash=\?\)\nSEARCH ref USING PRIMARY KEY \(knowledge=\? AND project=\? AND path_hash=\? AND n=\?\)\nSEARCH d USING INTEGER PRIMARY KEY/,
         );
       }
     }
     const only = observeReads(store.databaseHandle, () =>
       compared(repository, walk, SEARCHES, { limit: 8, projectId, types: ["knowledge"] }),
     ).reads.filter((read) => read.sql.includes("search_paths"));
-    expect(only[0]!.plan).toMatch(/SEARCH sp USING PRIMARY KEY \(doc_type=\?\)/);
+    expect(only[0]!.plan).toMatch(/SEARCH ref USING PRIMARY KEY \(knowledge=\? AND project=\?\)/);
     const { reads } = observeReads(store.databaseHandle, () =>
       repository.knowledgeForWeightedPaths(new Map([["src/wanted.ts", 1]]), projectId, 5),
     );
     const references = reads.filter((read) => read.sql.includes("search_paths")).map((read) => read.plan);
     expect(references).toHaveLength(1);
     expect(references[0]).toMatch(
-      /SCAN tracked\nSCAN wanted VIRTUAL TABLE.*\nSEARCH sp USING INDEX idx_search_paths_basename \(project_id=\? AND basename=\?/,
+      /SCAN tracked\nSEARCH lead .*\nSCAN wanted VIRTUAL TABLE.*\nSEARCH sp USING PRIMARY KEY \(project=\? AND path_hash>\? AND path_hash<\?\)/,
     );
   });
 });
@@ -440,13 +455,15 @@ function stepsOf(rows: number, matched: number, queries: number): number {
   const project = store.addProject("Steps", root);
   store.updateProject(project.id, { status: "tracked" });
   buildProjections(store);
-  const insert = store.databaseHandle.prepare(
-    `INSERT INTO search_paths
-     WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ?)
-     SELECT 'session', printf('s%06d', i), CASE WHEN i < ? THEN 'src/wanted.ts' ELSE printf('src/m/f%03d.ts', i % 200) END,
-       ?, CASE WHEN i < ? THEN 'wanted.ts' ELSE printf('f%03d.ts', i % 200) END, 1, '2026-02-01T00:00:00.000Z' FROM n`,
+  insertSearchPaths(
+    store.databaseHandle,
+    Array.from({ length: rows }, (_, i) => ({
+      ...SYNTHETIC,
+      doc_id: `s${i}`,
+      project_id: project.id,
+      path: i < matched ? "src/wanted.ts" : `src/m/f${i % 200}.ts`,
+    })),
   );
-  insert.run(rows, matched, project.id, matched);
   const repository = new SearchRepository(store.databaseHandle);
   const queried = ["src/wanted.ts", ...Array.from({ length: queries - 1 }, (_, index) => `absent/${index}.ts`)];
   const { totals } = withReadProbe(store.databaseHandle, () =>

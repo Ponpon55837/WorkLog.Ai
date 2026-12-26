@@ -288,9 +288,10 @@ const MIGRATION_77_SEARCH_TRIGGERS_SQL = `
 /*
  * Migration 77's search tables (#659): the `search` projection replaces the dirty marks and their twelve triggers. The
  * tables are derived (`DERIVED_TABLES`), so nothing is carried over: with no state row the projection builds them from
- * the facts. An id of `search_raw_chunks` and `search_fts` is walk_seq of its document * 2^12 + position. `search_paths`
- * is keyed by (document, path). `search_fts` keeps its table and is emptied: its definition is unchanged, and dropping
- * a virtual table writes a statement journal to the temporary folder (B32 round 5, MF-C). An older build still open on the file fails its search on the missing `search_dirty`
+ * the facts. An id of `search_raw_chunks` and `search_fts` is walk_seq of its document * 2^12 + position. A project is
+ * named by its walk_seq, and `search_path_refs.knowledge` is 1 for a Knowledge record. `search_fts` keeps its table and
+ * is emptied: its definition is unchanged, and dropping a virtual table writes a statement journal to the temporary
+ * folder (B32 round 5, MF-C). An older build still open on the file fails its search on the missing `search_dirty`
  * rather than answer from rows cut by another rule.
  */
 const MIGRATION_77_SEARCH_SQL = `
@@ -302,26 +303,30 @@ const MIGRATION_77_SEARCH_SQL = `
         walk_seq INTEGER PRIMARY KEY,
         doc_type TEXT NOT NULL CHECK (doc_type IN ('session', 'knowledge')),
         doc_id TEXT NOT NULL,
-        project_id TEXT NOT NULL,
+        project INTEGER NOT NULL,
         doc_date TEXT NOT NULL,
         file_weight REAL NOT NULL,
         chunks BLOB NOT NULL,
+        paths BLOB NOT NULL,
         UNIQUE (doc_type, doc_id)
       );
       CREATE TABLE search_raw_chunks (id INTEGER PRIMARY KEY, content_hash BLOB NOT NULL);
       CREATE INDEX idx_search_raw_chunks_hash ON search_raw_chunks(content_hash);
       CREATE TABLE search_paths (
-        doc_type TEXT NOT NULL CHECK (doc_type IN ('session', 'knowledge')),
-        doc_id TEXT NOT NULL,
+        project INTEGER NOT NULL,
+        path_hash INTEGER NOT NULL,
+        n INTEGER NOT NULL,
         path TEXT NOT NULL,
-        project_id TEXT NOT NULL,
-        basename TEXT NOT NULL,
-        weight REAL NOT NULL,
-        doc_date TEXT NOT NULL,
-        PRIMARY KEY (doc_type, doc_id, path)
+        PRIMARY KEY (project, path_hash, n)
       ) WITHOUT ROWID;
-      CREATE INDEX idx_search_paths_basename ON search_paths(project_id, basename, doc_type);
-      CREATE INDEX idx_search_paths_path ON search_paths(project_id, path, doc_type);`;
+      CREATE TABLE search_path_refs (
+        knowledge INTEGER NOT NULL CHECK (knowledge IN (0, 1)),
+        project INTEGER NOT NULL,
+        path_hash INTEGER NOT NULL,
+        n INTEGER NOT NULL,
+        walk_seq INTEGER NOT NULL,
+        PRIMARY KEY (knowledge, project, path_hash, n, walk_seq)
+      ) WITHOUT ROWID;`;
 
 /**
  * The local stamps a table can carry, each with its column definition and the value an insert leaves in it before its

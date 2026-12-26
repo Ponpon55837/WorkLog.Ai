@@ -16,6 +16,7 @@ import { indexSearch, rebuildSearch } from "../helpers/build-projections.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { ftsState, ftsTruth, searchTruth } from "../helpers/search-truth.js";
 import { indexedChunks } from "../helpers/indexed-chunks.js";
+import { COLLIDING_PATHS, searchPathRows } from "../helpers/search-path-rows.js";
 
 /*
  * The search projection (#659): at rest its two tables, its skips and the full-text table equal what a plain reading of
@@ -83,9 +84,9 @@ const rows = (db: DatabaseSync, sql: string) =>
 function check(db: DatabaseSync): void {
   const wanted = searchTruth(db);
   expect(indexedChunks(db)).toEqual(wanted.chunks);
-  const paths = rows(db, "SELECT doc_type, doc_id, project_id, doc_date, path, basename, weight FROM search_paths");
-  const key = (row: Record<string, unknown>) => JSON.stringify([row.doc_type, row.doc_id, row.path]);
-  expect(paths.sort((a, b) => (key(a) < key(b) ? -1 : 1))).toEqual(wanted.paths);
+  const key = (row: { doc_type: string; doc_id: string; path: string }) =>
+    JSON.stringify([row.doc_type, row.doc_id, row.path]);
+  expect(searchPathRows(db).sort((a, b) => (key(a) < key(b) ? -1 : 1))).toEqual(wanted.paths);
   expect(
     rows(
       db,
@@ -120,6 +121,7 @@ const FILES = [
   "docs/蜂.md",
   "x/\ud800.ts",
   "x/\ud801.ts",
+  ...COLLIDING_PATHS,
 ];
 
 function generator(seed: number): (bound: number) => number {
@@ -328,7 +330,12 @@ describe("the search projection", () => {
     redactDatabase({ databasePath: path, apply: true, backup: { directory: join(directory, "backups") } });
     const after = new DatabaseSync(path);
     connections.push(after);
-    expect(rows(after, "SELECT 1 FROM search_documents UNION ALL SELECT 1 FROM search_paths")).toEqual([]);
+    expect(
+      rows(
+        after,
+        "SELECT 1 FROM search_documents UNION ALL SELECT 1 FROM search_paths UNION ALL SELECT 1 FROM search_path_refs",
+      ),
+    ).toEqual([]);
     expect(ftsState(after, "search_fts").tokens).toEqual([]);
     expect(rows(after, "SELECT 1 FROM projection_state WHERE name = 'search'")).toEqual([]);
   });
@@ -348,7 +355,7 @@ describe("the search projection", () => {
     const reads: string[] = [];
     const prepare = db.prepare.bind(db);
     db.prepare = (statement: string) => {
-      if (/\b(FROM|JOIN)\s+search_(documents|raw_chunks|paths|fts)\b/u.test(statement)) reads.push(statement);
+      if (/\b(FROM|JOIN)\s+search_(documents|raw_chunks|paths|path_refs|fts)\b/u.test(statement)) reads.push(statement);
       return prepare(statement);
     };
     const newer = sql.includes("version + 1");
@@ -454,7 +461,7 @@ describe("the search projection", () => {
         entry.isDirectory() ? sources(join(directory, entry.name)) : [join(directory, entry.name)],
       );
     const written =
-      /\b(INSERT(\s+OR\s+\w+)?\s+INTO|UPDATE(\s+OR\s+\w+)?|DELETE\s+FROM)\s+search_(documents|raw_chunks|paths|fts)\b/u;
+      /\b(INSERT(\s+OR\s+\w+)?\s+INTO|UPDATE(\s+OR\s+\w+)?|DELETE\s+FROM)\s+search_(documents|raw_chunks|paths|path_refs|fts)\b/u;
     const writers = ["apps", "packages"]
       .flatMap((root) => readdirSync(join(REPOSITORY, root)).map((name) => join(REPOSITORY, root, name, "src")))
       .filter((directory) => existsSync(directory))
@@ -462,7 +469,7 @@ describe("the search projection", () => {
       .filter((file) => written.test(readFileSync(file, "utf8")))
       .map((file) => file.replaceAll("\\", "/").split("/src/")[1]);
     // Migration 77 empties `search_fts` in place; it is the one other write, and only that statement.
-    expect(writers).toEqual(["projector/search.ts", "schema-migrations.ts"]);
+    expect(writers.sort()).toEqual(["projector/search-paths.ts", "projector/search.ts", "schema-migrations.ts"]);
     // The full-text module names the table by parameter: it empties one whole or merges its segments, and adds no row.
     const shared = readFileSync(join(REPOSITORY, "packages/storage/src/sqlite-fts.ts"), "utf8");
     expect(shared.match(/INSERT INTO \$\{table\}\(\$\{table\}\) VALUES \('[\w-]+'\)/gu)).toEqual([

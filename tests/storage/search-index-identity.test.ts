@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { buildProjections, rebuildSearch } from "../helpers/build-projections.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { indexedChunks } from "../helpers/indexed-chunks.js";
+import { searchPathRows } from "../helpers/search-path-rows.js";
 
 /*
  * The whole index of one seeded history written through the product's writers, pinned: every chunk with its text, every
@@ -172,10 +173,16 @@ function dump(store: WorkIntelligenceStore, labels: Map<string, string>): unknow
       return { at: `${document}#${String(ordinal).padStart(4, "0")}`, projects: project_id ? 1 : 0, ...row };
     })
     .sort((left, right) => left.at.localeCompare(right.at, "en"));
-  const paths = (
-    db.prepare("SELECT * FROM search_paths ORDER BY doc_type, doc_id, path").all() as Array<Record<string, unknown>>
-  )
-    .map(({ doc_id, project_id, ...row }) => ({ document: label(doc_id), projects: project_id ? 1 : 0, ...row }))
+  const paths = searchPathRows(db)
+    .map(({ doc_type, doc_id, project_id, path, basename, weight, doc_date }) => ({
+      document: label(doc_id),
+      projects: project_id ? 1 : 0,
+      doc_type,
+      path,
+      basename,
+      weight,
+      doc_date,
+    }))
     .sort((left, right) => left.document.localeCompare(right.document, "en"));
   const tokens = (
     db.prepare("SELECT term, doc, col, offset FROM temp.identity_vocab").all() as Array<{

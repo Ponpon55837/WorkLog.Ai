@@ -24,6 +24,7 @@ const DERIVED: Record<string, string> = {
   session_text_fts: "full-text index of the Sessions' own text",
   search_documents: "search index: each document's chunk hashes, built from the source rows",
   search_raw_chunks: "search index: derived raw-content hashes, built from the source rows",
+  search_path_refs: "search index: which documents have a path, built from the source rows",
   search_paths: "search index paths, built from the source rows",
   search_fts: "full-text index of the chunks",
 };
@@ -95,6 +96,7 @@ describe("project data coverage", () => {
       "record_changes",
       "search_documents",
       "search_fts",
+      "search_path_refs",
       "search_paths",
       "search_raw_chunks",
       "session_path_sets",

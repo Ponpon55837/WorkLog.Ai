@@ -39,6 +39,7 @@ import { copySample } from "../helpers/sample-copy.js";
 import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
 import { chunkTable } from "../helpers/indexed-chunks.js";
+import { searchPathRows } from "../helpers/search-path-rows.js";
 
 // Stored times (plan K2, migration 57; r7m, r7n): every listed column holds NULL or a stored instant (the coverage time
 // also the empty text), held by generated triggers. The upgrade rewrites other spellings of the same instant and stops,
@@ -146,7 +147,7 @@ const YEAR_MINUS_ONE = [
 // `TIME_COLUMN_COPIES`; the upgrade and the trigger rebuild set each copy of a respelled source in the same transaction,
 // so no copy ever differs from its source and nothing is left for a read to rebuild.
 const SAMPLE_46 = join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
-const DERIVED_TIME_TABLES = ["search_documents", "search_paths"] as const;
+const DERIVED_TIME_TABLES = ["search_documents"] as const;
 
 /** Per copy in the list, the rows whose text differs from their source's, dirty or not. */
 function copyMismatches(db: DatabaseSync): number[] {
@@ -230,13 +231,7 @@ function searchIndexDigest(db: DatabaseSync): string {
     )
     .all())
     hash.update(JSON.stringify(row));
-  for (const row of db
-    .prepare(
-      `SELECT doc_type, doc_id, project_id, path, basename, weight, doc_date FROM search_paths
-       ORDER BY doc_type, doc_id, path`,
-    )
-    .all())
-    hash.update(JSON.stringify(row));
+  for (const row of searchPathRows(db)) hash.update(JSON.stringify(row));
   db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS temp.digest_vocab USING fts5vocab(main, 'search_fts', 'row')");
   for (const row of db.prepare("SELECT term, doc, cnt FROM temp.digest_vocab ORDER BY term").all())
     hash.update(JSON.stringify(row));
@@ -1449,7 +1444,7 @@ function indexedAt56(
   indexSearch(db);
   for (const [table, , id, value] of writes)
     if (table === "sessions")
-      expect(db.prepare("SELECT DISTINCT doc_date FROM search_paths WHERE doc_id = ?").all(id)).toEqual([
+      expect(db.prepare("SELECT doc_date FROM search_documents WHERE doc_id = ?").all(id)).toEqual([
         { doc_date: value },
       ]);
   undoMigrationsAfter(db, 56);
@@ -1472,8 +1467,6 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     ).toEqual([
       "search_documents.doc_date[session] <- sessions.completed_at",
       "search_documents.doc_date[knowledge] <- knowledge.updated_at",
-      "search_paths.doc_date[session] <- sessions.completed_at",
-      "search_paths.doc_date[knowledge] <- knowledge.updated_at",
     ]);
     for (const copy of TIME_COLUMN_COPIES) expect(TIME_COLUMNS[copy.source.table]?.[copy.source.column]).toEqual({});
     const fresh = new WorkIntelligenceStore(":memory:");
@@ -1507,8 +1500,8 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     expect(undeclaredTimeCopies(db)).toEqual([]);
     // A copy written apart from its source is found.
     db.exec(
-      `UPDATE search_paths SET doc_date = '1999-01-01T00:00:00.000Z'
-       WHERE (doc_type, doc_id, path) = (SELECT doc_type, doc_id, path FROM search_paths WHERE doc_type = 'knowledge' LIMIT 1)`,
+      `UPDATE search_documents SET doc_date = '1999-01-01T00:00:00.000Z'
+       WHERE walk_seq = (SELECT walk_seq FROM search_documents WHERE doc_type = 'knowledge' LIMIT 1)`,
     );
     expect(copyMismatches(db).at(-1)).toBe(1);
     // So is a new kind of document in a copy table (today its CHECK allows two; a migration widening it would pass that
@@ -1517,9 +1510,9 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
       CREATE TABLE seen_index (doc_id TEXT, last_seen TEXT);
       INSERT INTO seen_index SELECT id, completed_at FROM sessions LIMIT 1;
       PRAGMA ignore_check_constraints = ON;
-      UPDATE search_paths SET doc_type = 'decision'
-        WHERE (doc_type, doc_id, path) IN (SELECT doc_type, doc_id, path FROM search_paths LIMIT 1);`);
-    expect(rowsOutsideTheList(db)).toEqual(["search_paths.doc_date[decision]"]);
+      UPDATE search_documents SET doc_type = 'decision'
+        WHERE walk_seq = (SELECT walk_seq FROM search_documents LIMIT 1);`);
+    expect(rowsOutsideTheList(db)).toEqual(["search_documents.doc_date[decision]"]);
     expect(undeclaredTimeCopies(db)).toEqual(["seen_index.last_seen"]);
   });
 
@@ -1658,7 +1651,7 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     db.exec("DROP TRIGGER trg_instant_sessions_update");
     db.prepare("UPDATE sessions SET completed_at = '2026-01-01T08:00:00+08:00' WHERE id = ?").run(here.sessions[0]);
     indexSearch(db);
-    expect(db.prepare("SELECT DISTINCT doc_date FROM search_paths WHERE doc_id = ?").all(here.sessions[0])).toEqual([
+    expect(db.prepare("SELECT doc_date FROM search_documents WHERE doc_id = ?").all(here.sessions[0])).toEqual([
       { doc_date: "2026-01-01T08:00:00+08:00" },
     ]);
     close(store);
@@ -1683,7 +1676,7 @@ describe("derived index copies of stored times across the upgrade (B32 S-1, F-1)
     const db = handle(first);
     const derived: TimeColumn[] = DERIVED_TIME_TABLES.map((table) => ({ table, column: "doc_date" }));
     db.exec(storedTimeTriggersSql(derived));
-    expect(storedTimeTriggers(derived)).toHaveLength(4);
+    expect(storedTimeTriggers(derived)).toHaveLength(2);
     close(first);
     const backups = backupCount(here.backups);
 

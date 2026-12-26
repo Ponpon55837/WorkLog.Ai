@@ -22,6 +22,7 @@ export const DERIVED_TABLES = [
   "search_documents",
   "search_raw_chunks",
   "search_paths",
+  "search_path_refs",
   "search_fts",
   "session_texts",
   "session_text_fts",

@@ -123,10 +123,16 @@ function trackedIdsSql(given: boolean): string {
  * `tracked.value`): the tracked projects or every project, with `given` the one bound project (one `?`). Part of the
  * reading statement, so the read runs no statement for its projects.
  */
-export function leadingProjects(which: "tracked" | "all", given: boolean): string {
+function leadingProjects(which: "tracked" | "all", given: boolean): string {
   if (which === "tracked") return projectIds(trackedIdsSql(given));
   const every = `SELECT p.id FROM ${throughIndex("sqlite_autoindex_projects_1", "p")}`;
   return projectIds(given ? `${every} WHERE p.id = ?` : every);
+}
+
+/** As `leadingProjects`, with the number the path tables name each project by in `lead.walk_seq`: a seek per project. */
+export function leadingProjectNumbers(which: "tracked" | "all", given: boolean): string {
+  return `${leadingProjects(which, given)}
+    CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "lead")} ON lead.id = +tracked.value`;
 }
 
 /**

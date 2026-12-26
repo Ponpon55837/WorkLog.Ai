@@ -142,20 +142,6 @@ export const TIME_COLUMN_COPIES: readonly TimeColumnCopy[] = [
     docType: { column: "doc_type", value: "knowledge" },
     source: KNOWLEDGE_TIME,
   },
-  {
-    table: "search_paths",
-    column: "doc_date",
-    key: "doc_id",
-    docType: { column: "doc_type", value: "session" },
-    source: SESSION_TIME,
-  },
-  {
-    table: "search_paths",
-    column: "doc_date",
-    key: "doc_id",
-    docType: { column: "doc_type", value: "knowledge" },
-    source: KNOWLEDGE_TIME,
-  },
 ];
 
 /**

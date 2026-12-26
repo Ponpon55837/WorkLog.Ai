@@ -385,22 +385,10 @@ describe("Sessions list query plans", () => {
         idx_knowledge_feedback_project_occurred_walk: (opened) =>
           opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
         idx_knowledge_project_superseding: (opened) => opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
-        // A task without paths looks up the Knowledge of the files its similar Sessions changed.
-        idx_search_paths_basename: (opened) => {
-          opened.finalizeSession({
-            projectRoot,
-            idempotencyKey: `named-indexes-inferred-${Math.random()}`,
-            title: "Inferred path Session",
-            summary: "A Session that changed a file.",
-            completedAt: "2026-01-02T00:00:00.000Z",
-            changedFiles: ["src/a.ts"],
-          });
+        // A full-text hit's document names its project by number.
+        ux_projects_walk_seq: (opened) => {
           buildProjections(opened);
-          return opened.getContext(projectRoot, { task: "Inferred path Session" });
-        },
-        idx_search_paths_path: (opened) => {
-          buildProjections(opened);
-          return opened.recall({ paths: ["src/a.ts"] });
+          return opened.recall({ q: "Inferred" });
         },
         // The search projection walks the Knowledge by this index.
         ux_knowledge_walk_seq: (opened) => rebuildSearch(opened.databaseHandle),
