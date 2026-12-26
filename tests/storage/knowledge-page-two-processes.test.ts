@@ -25,8 +25,13 @@ afterEach(async () => {
   closeStore(world);
 });
 
-/** Starts the other process, waits until it is ready, and lets it work. */
-async function start(mode: "write" | "import", ...args: string[]): Promise<void> {
+/** The other process, ready to work: `turn` lets it do its next part, and `ended` is that part done. */
+interface Other {
+  turn(): void;
+  ended(): Promise<void>;
+}
+
+async function start(mode: "write" | "import", ...args: string[]): Promise<Other> {
   const child = spawn(
     process.execPath,
     ["--import", loader, WORKER, mode, join(world.directory, "w.sqlite"), ...args],
@@ -35,8 +40,12 @@ async function start(mode: "write" | "import", ...args: string[]): Promise<void>
     },
   );
   children.push(child);
-  await new Promise<void>((done) => createInterface({ input: child.stdout! }).once("line", () => done()));
-  child.stdin!.write("go\n");
+  const lines = createInterface({ input: child.stdout! })[Symbol.asyncIterator]();
+  const ended = async () => {
+    if ((await lines.next()).done) throw new Error("The other process ended.");
+  };
+  await ended();
+  return { turn: () => void child.stdin!.write("go\n"), ended };
 }
 
 const count = (sql: string) => (world.db.prepare(sql).get() as { n: number }).n;
@@ -55,18 +64,23 @@ function saveAgain(key: string): string {
 
 describe("the state of the Knowledge pages with two processes", () => {
   it("holds what the records say after one saves a page while the other writes Sessions", async () => {
-    const sessions = 120;
+    const [turns, each] = [4, 30];
     const written = () => count("SELECT COUNT(*) AS n FROM sessions WHERE idempotency_key LIKE 'other-%'");
-    await start("write", world.root, String(sessions));
-    const between = new Set<number>();
+    const other = await start("write", world.root, String(each));
     let saves = 0;
-    for (const until = Date.now() + 60_000; written() < sessions; saves += 1) {
-      expect(saveAgain(`save-${saves}`)).toBe("knowledge_page_saved");
-      between.add(written());
-      if (Date.now() > until) throw new Error(`The other process wrote ${written()} Sessions.`);
+    const save = () => expect(saveAgain(`save-${(saves += 1)}`)).toBe("knowledge_page_saved");
+    const until = Date.now() + 60_000;
+    for (let turn = 1; turn <= turns; turn += 1) {
+      // Between two turns there is a save for certain; within one, as many as the other process leaves room for.
+      expect(written()).toBe((turn - 1) * each);
+      save();
+      other.turn();
+      while (written() < turn * each) {
+        save();
+        if (Date.now() > until) throw new Error(`The other process wrote ${written()} Sessions.`);
+      }
+      await other.ended();
     }
-    // The two took turns: the run says nothing if one had ended before the other began.
-    expect([...between].filter((n) => n > 0 && n < sessions).length).toBeGreaterThan(2);
     settle(world.db, KNOWLEDGE_PAGE_STATE, 7);
     expect(pagesHeld(world.db)).toEqual(pagesTruth(world.db));
   }, 90_000);
@@ -94,7 +108,7 @@ describe("the state of the Knowledge pages with two processes", () => {
     closeStore(source);
 
     const before = count("SELECT COUNT(*) AS n FROM sessions");
-    await start("import", bundle);
+    const other = await start("import", bundle);
     const seen = { complete: new Set<number>(), pending: 0 };
     const read = () => {
       // Outside a transaction it may catch up; inside one it reads the same moment as the truth.
@@ -121,6 +135,9 @@ describe("the state of the Knowledge pages with two processes", () => {
         world.db.exec("ROLLBACK");
       }
     };
+    // One read before the import, for certain, and the others while it runs.
+    read();
+    other.turn();
     for (const until = Date.now() + 60_000; count("SELECT COUNT(*) AS n FROM sessions") <= before;) {
       read();
       if (Date.now() > until) throw new Error("The other process imported nothing.");

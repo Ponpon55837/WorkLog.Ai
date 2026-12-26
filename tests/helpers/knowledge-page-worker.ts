@@ -1,6 +1,6 @@
-// A process of its own for the two-process tests of the Knowledge pages' state. It prints "ready", and on a line from
-// stdin does its work and prints "done".
-//   write <db> <project root> <count>   finalizes `count` Sessions, every third of them completed before all others
+// A process of its own for the two-process tests of the Knowledge pages' state. It prints "ready", and for each line from
+// stdin does one part of its work and prints "done", until stdin ends.
+//   write <db> <project root> <count>   finalizes `count` Sessions a part, every third of them completed before all others
 //   import <db> <bundle file>           imports an exported project
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -25,10 +25,12 @@ function finalize(index: number): void {
   if (saved.outcome !== "finalized") throw new Error(saved.outcome);
 }
 
+let finalized = 0;
 process.stdout.write("ready\n");
-await new Promise<void>((resolve) => input.once("line", () => resolve()));
-if (mode === "write") for (let index = 0; index < Number(count); index += 1) finalize(index);
-else store.importProjectData({ bundle: JSON.parse(readFileSync(target, "utf8")) as ProjectDataExport });
+for await (const _line of input) {
+  if (mode === "write")
+    for (const end = finalized + Number(count); finalized < end; finalized += 1) finalize(finalized);
+  else store.importProjectData({ bundle: JSON.parse(readFileSync(target, "utf8")) as ProjectDataExport });
+  process.stdout.write("done\n");
+}
 store.close();
-process.stdout.write("done\n");
-input.close();
