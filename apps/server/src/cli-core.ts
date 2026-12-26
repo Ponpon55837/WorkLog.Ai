@@ -776,7 +776,9 @@ export async function runDatabaseCli(
               }
               const current = validatedInput.input;
               const remapsBySource = new Map((current.remap ?? []).map((mapping) => [mapping.from, mapping]));
-              remapsBySource.set(project.rootPath, { from: project.rootPath, to: selectedRoot });
+              // A placeholder here whose folder in the file is another project's keeps its own root: the file's one moves.
+              const from = isMissingProjectRoot(project.rootPath) ? project.sourceRootPath : project.rootPath;
+              remapsBySource.set(from, { from, to: selectedRoot });
               validatedInput = withOptions({
                 ...(current.projectId ? { projectId: current.projectId } : {}),
                 remap: [...remapsBySource.values()],

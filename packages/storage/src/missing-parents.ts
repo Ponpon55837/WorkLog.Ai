@@ -8,6 +8,11 @@ import { MISSING_PROJECT_ROOT } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { quoteIdentifier } from "./stored-times.js";
 
+/** The name a placeholder gets; a row that still has it was not renamed. */
+export function missingProjectName(id: string): string {
+  return `找不到的專案 Missing project (${id.slice(0, 8)})`;
+}
+
 interface ProjectReference {
   table: string;
   column: string;
@@ -80,7 +85,7 @@ export function addMissingProjects(db: DatabaseSync): void {
   for (const id of missing) {
     // Dated by its oldest row, so no list shows it as new.
     const at = earliest.get(id) ?? now;
-    insert.run(id, `找不到的專案 Missing project (${id.slice(0, 8)})`, MISSING_PROJECT_ROOT + id, at, at);
+    insert.run(id, missingProjectName(id), MISSING_PROJECT_ROOT + id, at, at);
   }
 }
 

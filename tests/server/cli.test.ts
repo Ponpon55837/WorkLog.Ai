@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { databaseUsage, runDatabaseCli, type DatabaseCliDependencies } from "../../apps/server/src/cli-core.js";
 import { databasePath } from "../../apps/server/src/config.js";
 import { transferRoot } from "../../apps/server/src/transfer-workspace.js";
+import { PROJECT_DATA_TABLES } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import {
   DatabaseInitializationError,
@@ -565,6 +566,41 @@ describe("database maintenance CLI", () => {
     expect(await runDatabaseCli(["import", "portable.json"], deps)).toBe(0);
     expect(asked).toEqual([]);
     expect(destination.listProjects()).toMatchObject([{ id: project.id, status: "paused", rootPath: placeholderRoot }]);
+  });
+
+  it("moves the file's project to the folder chosen while its own is another project's", async () => {
+    const root = createRoot();
+    const source = createStore();
+    const { project } = createPortableProject(source, root);
+    const bundle = source.exportProjectData({ type: "project", projectId: project.id });
+    const placeholderRoot = `/dev/null/missing-project:${project.id}`;
+    const destination = createStore();
+    const placeholder = structuredClone(bundle);
+    for (const table of PROJECT_DATA_TABLES) placeholder.tables[table] = [];
+    placeholder.tables.projects = [
+      {
+        ...bundle.tables.projects[0]!,
+        name: `找不到的專案 Missing project (${project.id.slice(0, 8)})`,
+        root_path: placeholderRoot,
+      },
+    ];
+    destination.importProjectData({ bundle: placeholder });
+    destination.addProject("Holds the folder", project.rootPath);
+    rmSync(project.rootPath, { recursive: true, force: true });
+    writeFileSync(join(root, "portable.json"), JSON.stringify(bundle));
+    const chosen = createRoot();
+    const messages = { log: [] as string[], error: [] as string[] };
+    const deps: DatabaseCliDependencies = {
+      ...dependencies(destination, root, messages, async () => true),
+      chooseImportProjectLocation: async () => chosen,
+    };
+
+    expect([await runDatabaseCli(["import", "portable.json"], deps), messages.error]).toEqual([0, []]);
+    expect(destination.getProjectById(project.id)).toMatchObject({
+      name: project.name,
+      rootPath: canonicalizeProjectRoot(chosen),
+      status: "paused",
+    });
   });
 
   it("reports malformed commands and requires an interactive confirmation for real imports", async () => {
