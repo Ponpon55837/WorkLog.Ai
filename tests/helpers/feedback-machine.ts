@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "./build-projections.js";
 
 /** One computer: a real store, a clock the test moves, and short names for the writes on Knowledge reports. */
 const scratch: string[] = [];
@@ -48,6 +49,7 @@ export class Machine {
     this.store = new WorkIntelligenceStore(join(directory, "work.db"), {
       backup: { directory: join(directory, "backups") },
     });
+    buildProjections(this.store);
     this.db = (this.store as unknown as { db: DatabaseSync }).db;
     machines.push(this);
   }

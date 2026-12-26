@@ -169,13 +169,13 @@ function breadthLabels(
 export function newestChanges(db: DatabaseSync, ids: readonly string[]): Map<string, KnowledgeStaleness> {
   const rows = db
     .prepare(
-      `SELECT ${PATTERN_ROW_SQL}, w.latest_walk_seq, s.id AS session_id, s.title, s.completed_at FROM json_each(?) AS ids
+      `SELECT ${PATTERN_ROW_SQL}, w.latest_at, w.latest_walk_seq, s.id AS session_id, s.title FROM json_each(?) AS ids
        CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_waiting_1", "w")} ON w.knowledge_id = ids.value
        CROSS JOIN ${throughIndex("ux_sessions_walk_seq", "s")} ON s.walk_seq = w.latest_walk_seq
        WHERE ${STALE_SQL}`,
     )
     .all(idListJson(ids)) as unknown as Array<
-    PatternRow & { latest_walk_seq: number; session_id: string; title: string; completed_at: string }
+    PatternRow & { latest_at: number; latest_walk_seq: number; session_id: string; title: string }
   >;
   const subjects = rows.map(toSubject);
   const labels = breadthLabels(db, subjects);
@@ -194,7 +194,7 @@ export function newestChanges(db: DatabaseSync, ids: readonly string[]): Map<str
         {
           sessionId: row.session_id,
           sessionTitle: row.title,
-          completedAt: row.completed_at,
+          completedAt: new Date(row.latest_at).toISOString(),
           paths: paths.slice(0, SHOWN_PATHS),
           ...labels.get(subject.id)!,
         },
