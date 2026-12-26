@@ -18,6 +18,7 @@ export const DERIVED_TABLES = [
   "session_paths",
   "path_stats",
   "graph_files",
+  "knowledge_applies",
   "search_chunks",
   "search_paths",
   "search_fts",
