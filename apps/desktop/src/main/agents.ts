@@ -16,8 +16,6 @@ import {
   isPlanCurrent,
   keptUnits,
   projectCodexHooksRunFinalize,
-  readClaudePluginEnabled,
-  readCodexPluginHooksPresent,
   readAgentSetupJournal,
   recoverAgentSetupJournal,
   targetPath,
@@ -93,9 +91,7 @@ export function commitAgentPlan(plan: AgentSetupPlan, journalPath: string): Agen
 
 function ownerOf(source: string | undefined): AgentRegistrationOwner {
   if (!source) return "none";
-  return (
-    (["desktop-managed", "manual", "plugin", "mcpb", "unknown"] as const).find((entry) => entry === source) ?? "unknown"
-  );
+  return (["desktop-managed", "manual", "unknown"] as const).find((entry) => entry === source) ?? "unknown";
 }
 
 export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
@@ -212,14 +208,6 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
     );
   }
 
-  function pluginBringsHooks(id: SetupAgentId): boolean {
-    const folder =
-      id === "codex"
-        ? process.env.CODEX_HOME?.trim() || join(home, ".codex")
-        : process.env.CLAUDE_CONFIG_DIR?.trim() || join(home, ".claude");
-    return id === "codex" ? readCodexPluginHooksPresent(folder) : readClaudePluginEnabled(folder);
-  }
-
   function cards(): AgentCardView[] {
     const inspection = (() => {
       try {
@@ -283,12 +271,6 @@ export function createAgentsPage(options: AgentsPageOptions): AgentsPage {
           ? { projectHooksNote: true as const }
           : {}),
         ...(hookInstallation ? { hookState: hookInstallation.state, hookSource: hookInstallation.source } : {}),
-        // A global hook next to the plugin's own hooks would run the reminder twice.
-        ...(hookInstallation?.state === "installed" &&
-        (hookInstallation.source === "app" || hookInstallation.source === "checkout") &&
-        pluginBringsHooks(id)
-          ? { pluginHooksDuplicate: true as const }
-          : {}),
         ...(movedNotice ? { movedNotice: show(movedNotice) } : {}),
         ...(firstRoot ? { checkoutDisplay: show(firstRoot) } : {}),
         detected: isDetected(id),

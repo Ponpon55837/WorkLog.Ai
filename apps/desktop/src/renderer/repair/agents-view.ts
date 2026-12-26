@@ -86,7 +86,6 @@ function agentCard(
   }
   if (card.duplicateOldHook) body.append(hint(text.agentsDuplicateOldHook));
   if (card.projectHooksNote) body.append(hint(text.agentsProjectHooksNote));
-  if (card.pluginHooksDuplicate) body.append(hint(text.agentsPluginHooksDuplicate));
   if (card.movedNotice) body.append(hint(card.movedNotice));
   if (card.notAdoptableReason) body.append(hint(`${text.agentsNotAdoptable}${card.notAdoptableReason}`));
   if (card.otherDatabase) {

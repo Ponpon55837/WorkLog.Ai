@@ -579,7 +579,7 @@ describe("adopt option", () => {
     expect(readFileSync(fixture.paths.codexConfig)).toEqual(tomlBefore);
   });
 
-  it("leaves an Agent whose plugin is enabled untouched", () => {
+  it("adopts a registration next to a former plugin entry and keeps the user's plugin settings", () => {
     const fixture = hostFixture();
     const root = fixture.options.repositoryRoot;
     seedClaudeMcp(fixture, { type: "stdio", command: "node", args: [script(root, "launcher.js")] });
@@ -597,21 +597,16 @@ describe("adopt option", () => {
       fixture,
       `[plugins."work-intelligence@fixture"]\nenabled = true\n\n[mcp_servers.work-intelligence]\ncommand = "node"\nargs = [${JSON.stringify(script(root, "launcher.js"))}]\n`,
     );
-    const claudeBefore = readFileSync(fixture.paths.claudeJson);
-    const settingsBefore = readFileSync(fixture.paths.claudeSettings);
-    const tomlBefore = readFileSync(fixture.paths.codexConfig);
 
     const plan = createAgentSetupPlan(launcherOptions(fixture, [root]));
 
     expect(allConflicts(plan)).toEqual([]);
-    expect(plan.adopted).toEqual([]);
-    expect(plan.mutations.map((mutation) => mutation.path)).not.toContain(fixture.paths.claudeJson);
-    expect(plan.mutations.map((mutation) => mutation.path)).not.toContain(fixture.paths.claudeSettings);
-    expect(plan.mutations.map((mutation) => mutation.path)).not.toContain(fixture.paths.codexConfig);
+    expect(plan.adopted).not.toEqual([]);
     expect(applyAgentSetupPlan(plan).applied).toBe(true);
-    expect(readFileSync(fixture.paths.claudeJson)).toEqual(claudeBefore);
-    expect(readFileSync(fixture.paths.claudeSettings)).toEqual(settingsBefore);
-    expect(readFileSync(fixture.paths.codexConfig)).toEqual(tomlBefore);
+    expect(readJson(fixture.paths.claudeSettings).enabledPlugins).toEqual({ "work-intelligence@fixture": true });
+    expect(readFileSync(fixture.paths.codexConfig, "utf8")).toContain(
+      '[plugins."work-intelligence@fixture"]\nenabled = true\n',
+    );
   });
 
   it("treats the adopted entries as desktop-managed: uninstall removes them and the manifest", () => {

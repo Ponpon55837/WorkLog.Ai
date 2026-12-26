@@ -44,7 +44,6 @@ import {
   setEntry,
 } from "./manifest.js";
 import { normalizePlanOptions, resolvedFolders, targetPath } from "./paths.js";
-import { readClaudePluginEnabled, readCodexPluginEnabled } from "./plugins.js";
 import { SETUP_TEXT } from "./setup-text.js";
 import { codexHooksFeatureFromToml, codexWorkIntelligenceServer } from "./toml.js";
 import type {
@@ -514,19 +513,10 @@ export function installPlan(options: AgentSetupPlanOptions): AgentSetupPlan {
       labels,
     });
   }
-  // An enabled plugin already provides MCP, skill and hooks for that Agent; registering them again would duplicate them.
-  const claudePlugin = readClaudePluginEnabled(options.claudeConfigDirectory!);
-  const codexPlugin = readCodexPluginEnabled(options.codexHomeDirectory!);
   // An unselected Agent's files are not even read, so a conflict there never blocks the other Agent.
   const selected = new Set(options.agents ?? ["codex", "claude-code"]);
-  const skipClaude = claudePlugin || !selected.has("claude-code");
-  const skipCodex = codexPlugin || !selected.has("codex");
-  if (claudePlugin) {
-    plan.actions.push(SETUP_TEXT.claudePluginEnabled[language]());
-  }
-  if (codexPlugin) {
-    plan.actions.push(SETUP_TEXT.codexPluginEnabled[language]());
-  }
+  const skipClaude = !selected.has("claude-code");
+  const skipCodex = !selected.has("codex");
   const unit = (id: AgentSetupUnitId, build: Parameters<typeof planUnit>[4]): void => {
     const reason = moved[id.startsWith("codex") ? "codex" : "claude-code"];
     planUnit(plan, homeDirectory, components, id, reason ? (draft) => addConflict(draft, reason) : build);

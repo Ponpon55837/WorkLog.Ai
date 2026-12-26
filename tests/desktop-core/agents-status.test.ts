@@ -52,8 +52,6 @@ describe("classifyAgentStatus", () => {
     ["flagged conflict", { conflict: true }, "conflict", "resolve-conflict"],
     ["incompatible runtime", { runtime: "incompatible" }, "runtime-incompatible", "fix-runtime"],
     ["unknown runtime is not incompatible", { runtime: "unknown" }, "configured-unverified", "open-agent"],
-    ["plugin registration", { source: "plugin" }, "externally-managed", "none"],
-    ["mcpb registration", { source: "mcpb", configWritten: false }, "externally-managed", "none"],
     ["manual registration", { source: "manual" }, "externally-managed", "none"],
     [
       "manual registration with an old observation",
@@ -74,7 +72,7 @@ describe("classifyAgentStatus", () => {
       "conflict",
       "resolve-conflict",
     ],
-    ["conflict beats external management", { conflict: true, source: "plugin" }, "conflict", "resolve-conflict"],
+    ["conflict beats external management", { conflict: true, source: "manual" }, "conflict", "resolve-conflict"],
     [
       "incompatible runtime beats an observation",
       { runtime: "incompatible", observation: { contractFingerprint: CURRENT } },
@@ -120,7 +118,7 @@ describe("classifyAgentStatus", () => {
   });
 
   it("still reports observations of an externally managed source", () => {
-    const status = classifyAgentStatus(facts({ source: "plugin", observation: { contractFingerprint: CURRENT } }));
+    const status = classifyAgentStatus(facts({ source: "manual", observation: { contractFingerprint: CURRENT } }));
     expect(status.levels.hostObservation).toBe("current");
   });
 });

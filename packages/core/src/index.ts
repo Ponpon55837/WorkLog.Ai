@@ -5156,7 +5156,7 @@ export type AgentHookInstallState = "installed" | "stale" | "missing" | "disable
 
 export type AgentMcpRegistrationState = "registered" | "direct" | "other" | "missing" | "unknown";
 
-export type AgentRegistrationSource = "app" | "checkout" | "plugin";
+export type AgentRegistrationSource = "app" | "checkout";
 
 export type AgentHookStaleReason = "script-missing" | "shim-differs" | "matcher-outdated" | "shell-outdated";
 

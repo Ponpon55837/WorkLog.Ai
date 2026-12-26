@@ -52,7 +52,7 @@ export class DatabaseInitializationError extends Error {
 /**
  * The Node.js minimum. A comparison of `process.versions.node` with nothing on disk to read, so it runs before any side
  * effect, at the two places every database access starts: the `WorkIntelligenceStore` constructor (the MCP server, also
- * through the plugin's launcher and `.mcpb`; the API server, `pnpm start`, the background service; the desktop backend)
+ * through the standalone and App launchers; the API server, `pnpm start`, the background service; the desktop backend)
  * and the checkout's `db:*`, `track` and `usage:report` command dispatch, before any command runs. A refused open
  * creates no folder, file or sidecar. Code that opens `node:sqlite` past neither is the backup worker, which the
  * checked API server forks on its own Node.js; the desktop backend's restore, maintenance, preflight and copy, on the
@@ -76,16 +76,14 @@ const LEFTOVER_FILES_MESSAGE =
 
 /**
  * How to restore without the App, as prose: `db:restore` has no option that picks the database, so it restores the one
- * WORK_INTELLIGENCE_DB names, which an Agent's MCP settings may set while the terminal does not. A plugin or `.mcpb`
- * install is built like the standalone package but has no command line.
+ * WORK_INTELLIGENCE_DB names, which an Agent's MCP settings may set while the terminal does not.
  */
 function restoreWithoutApp(): string {
   const restore = commandName("db:restore");
   const where = STANDALONE
     ? `執行 ${restore}，後面接要還原的備份檔路徑`
     : `在 Work Intelligence checkout 的根目錄執行 ${restore}，後面接要還原的備份檔路徑`;
-  const plugin = STANDALONE ? "只安裝 plugin 或 .mcpb 時沒有這個命令列，請用桌面 App。" : "";
-  return `沒有桌面 App 時，關閉開著 Work Intelligence MCP 的 Agent 對話，${where}。db:restore 沒有選擇資料庫的選項，它還原的是環境變數 WORK_INTELLIGENCE_DB 指向的資料庫，沒有設定時是預設位置的資料庫，不一定是這一個；所以執行前要把 WORK_INTELLIGENCE_DB 設成上面「停下的資料庫」的完整路徑。${commandName("db:backups")} 在同樣的設定下列出其他備份。${plugin}`;
+  return `沒有桌面 App 時，關閉開著 Work Intelligence MCP 的 Agent 對話，${where}。db:restore 沒有選擇資料庫的選項，它還原的是環境變數 WORK_INTELLIGENCE_DB 指向的資料庫，沒有設定時是預設位置的資料庫，不一定是這一個；所以執行前要把 WORK_INTELLIGENCE_DB 設成上面「停下的資料庫」的完整路徑。${commandName("db:backups")} 在同樣的設定下列出其他備份。`;
 }
 
 /**

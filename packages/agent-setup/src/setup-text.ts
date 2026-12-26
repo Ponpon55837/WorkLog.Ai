@@ -27,8 +27,6 @@ interface Params {
   manifestLabel: void;
   claudeCompactHookLabel: void;
   codexCompactHookLabel: void;
-  claudePluginEnabled: void;
-  codexPluginEnabled: void;
   skillSourceMissing: { path: string };
   skillDiffers: { path: string };
   codexHooksDisabled: void;
@@ -244,16 +242,6 @@ export const SETUP_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params:
   codexCompactHookLabel: {
     "zh-TW": () => "Codex SessionStart（compact）hook",
     "en-US": () => "Codex SessionStart (compact) hook",
-  },
-  claudePluginEnabled: {
-    "zh-TW": () => "Claude Code 已啟用 work-intelligence plugin，略過手動註冊（plugin 已提供 MCP、skill 與 hook）。",
-    "en-US": () =>
-      "Claude Code has the work-intelligence plugin enabled, so manual registration is skipped (the plugin already provides the MCP server, skill and hooks).",
-  },
-  codexPluginEnabled: {
-    "zh-TW": () => "Codex 已啟用 work-intelligence plugin，略過手動註冊（plugin 已提供 MCP、skill 與 hook）。",
-    "en-US": () =>
-      "Codex has the work-intelligence plugin enabled, so manual registration is skipped (the plugin already provides the MCP server, skill and hooks).",
   },
   skillSourceMissing: {
     "zh-TW": ({ path }) => `找不到可安裝的 work-intelligence skill：${path}。`,

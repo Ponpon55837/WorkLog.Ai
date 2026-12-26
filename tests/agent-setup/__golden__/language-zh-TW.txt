@@ -252,9 +252,6 @@ mutation Work Intelligence 安裝紀錄
 # hook scripts
 hook-script-not-drive-path：hook 指令稿路徑必須是 X:\ 磁碟路徑，不接受 UNC 或裝置路徑（\\server\a.js）；保留且拒絕修改。
 hook-script-unsafe-characters：hook 指令稿路徑含有 $、反引號、%、雙引號（" 或 “ ” „）或控制字元，執行 hook 的 shell 會改寫路徑（C:\$x\a.js）；請把 WorkLog.Ai 移到名稱不含這些字元的資料夾，或改用桌面 App 安裝 Agent 連線；保留且拒絕修改。
-# plugins
-action Claude Code 已啟用 work-intelligence plugin，略過手動註冊（plugin 已提供 MCP、skill 與 hook）。
-action Codex 已啟用 work-intelligence plugin，略過手動註冊（plugin 已提供 MCP、skill 與 hook）。
 # codex hooks disabled
 action 建立 Codex canonical user-scope skill：~/.agents/skills/work-intelligence/SKILL.md
 action 建立 Codex legacy compatibility skill copy：~/.codex/skills/work-intelligence/SKILL.md
