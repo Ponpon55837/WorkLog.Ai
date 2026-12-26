@@ -7,7 +7,7 @@
   },
   "builds": {
     "old": "0c4533f3bdf522a2da1a3b12ace4909ac6e0f304",
-    "new": "4110388ab06d4d0da393348289e87205dbbbb6dc"
+    "new": "cc89b54963ca9b7dbfde7ec50200a6e54b77fdeb"
   },
   "tier": "S",
   "rows": {
@@ -18,29 +18,29 @@
   },
   "start": {
     "old": {
-      "median": 345.4,
-      "slowest": 353,
-      "runs": 5
+      "median": 397,
+      "slowest": 425.6,
+      "runs": 7
     },
     "upgrade": {
-      "median": 1897,
-      "slowest": 1968,
-      "runs": 5
+      "median": 2273.6,
+      "slowest": 2351.8,
+      "runs": 7
     },
     "searchIndexed": {
-      "median": 28034.5,
-      "slowest": 28947.4,
-      "runs": 5
+      "median": 33602.7,
+      "slowest": 35229.7,
+      "runs": 7
     },
     "allIndexed": {
-      "median": 28095.5,
-      "slowest": 28947.5,
-      "runs": 5
+      "median": 33602.8,
+      "slowest": 35229.8,
+      "runs": 7
     },
     "again": {
-      "median": 410.1,
-      "slowest": 442.6,
-      "runs": 5
+      "median": 535.2,
+      "slowest": 588.5,
+      "runs": 7
     }
   },
   "sizes": {
@@ -49,11 +49,11 @@
       "reusableBytes": 417792
     },
     "new": {
-      "bytes": 139112448,
+      "bytes": 153169920,
       "reusableBytes": 0,
       "backups": [
         {
-          "name": "data-pre-migration-v47-20261225T071256Z.sqlite",
+          "name": "data-pre-migration-v47-20261226T013427Z.sqlite",
           "bytes": 86347776
         }
       ]
@@ -62,108 +62,108 @@
   "agent": {
     "connect": {
       "old": {
-        "ms": 432.9,
+        "ms": 567.7,
         "toolDefinitionCharacters": 4346
       },
       "new": {
-        "ms": 493,
+        "ms": 727.1,
         "toolDefinitionCharacters": 4346
       }
     },
     "operations": {
       "開工取得脈絡（帶任務）": {
         "old": {
-          "median": 97.5,
-          "slowest": 133.2,
-          "runs": 15
+          "median": 129.9,
+          "slowest": 160,
+          "runs": 7
         },
         "new": {
-          "median": 51.7,
-          "slowest": 85.1,
-          "runs": 15
+          "median": 82.1,
+          "slowest": 110.1,
+          "runs": 7
         }
       },
       "開工取得脈絡（帶任務與檔案）": {
         "old": {
-          "median": 137.2,
-          "slowest": 184.9,
-          "runs": 15
+          "median": 190.6,
+          "slowest": 203.9,
+          "runs": 7
         },
         "new": {
-          "median": 79.2,
-          "slowest": 109.5,
-          "runs": 15
+          "median": 106.7,
+          "slowest": 121,
+          "runs": 7
         }
       },
       "查檔案歷史（常改的檔案）": {
         "old": {
-          "median": 12.5,
-          "slowest": 17.8,
-          "runs": 15
+          "median": 13.1,
+          "slowest": 13.7,
+          "runs": 7
         },
         "new": {
-          "median": 11.1,
-          "slowest": 14.3,
-          "runs": 15
+          "median": 12.6,
+          "slowest": 13.7,
+          "runs": 7
         }
       },
       "查檔案歷史（少改的檔案）": {
         "old": {
-          "median": 9.3,
-          "slowest": 12,
-          "runs": 15
+          "median": 9.6,
+          "slowest": 10.4,
+          "runs": 7
         },
         "new": {
-          "median": 9.2,
-          "slowest": 11.5,
-          "runs": 15
+          "median": 10,
+          "slowest": 11.3,
+          "runs": 7
         }
       },
       "搜尋": {
         "old": {
-          "median": 15.9,
-          "slowest": 26.2,
-          "runs": 15
+          "median": 18.7,
+          "slowest": 21.6,
+          "runs": 7
         },
         "new": {
-          "median": 16.1,
-          "slowest": 24.3,
-          "runs": 15
+          "median": 19.4,
+          "slowest": 20.9,
+          "runs": 7
         }
       },
       "讀一筆工作": {
         "old": {
-          "median": 6.4,
-          "slowest": 7.9,
-          "runs": 15
+          "median": 6.8,
+          "slowest": 7.4,
+          "runs": 7
         },
         "new": {
-          "median": 8.1,
-          "slowest": 9.8,
-          "runs": 15
+          "median": 9.1,
+          "slowest": 13.9,
+          "runs": 7
         }
       },
       "保存一筆工作": {
         "old": {
-          "median": 46.3,
-          "slowest": 66.3,
-          "runs": 15
+          "median": 64.7,
+          "slowest": 68,
+          "runs": 7
         },
         "new": {
-          "median": 40.8,
-          "slowest": 63.8,
-          "runs": 15
+          "median": 53.9,
+          "slowest": 59.2,
+          "runs": 7
         }
       }
     },
     "answerCharacters": {
       "開工取得脈絡（帶任務）": {
-        "old": 9888,
-        "new": 9866
+        "old": 9858,
+        "new": 9836
       },
       "開工取得脈絡（帶任務與檔案）": {
-        "old": 9919,
-        "new": 9858
+        "old": 9890,
+        "new": 9829
       },
       "查檔案歷史（常改的檔案）": {
         "old": 1961,
@@ -182,7 +182,7 @@
         "new": 2225
       },
       "保存一筆工作": {
-        "old": 2341,
+        "old": 2336,
         "new": 1102
       }
     }
@@ -191,146 +191,146 @@
     "requests": {
       "總覽的彙總": {
         "old": {
-          "median": 15.3,
-          "slowest": 20.8,
-          "runs": 15
+          "median": 18.2,
+          "slowest": 25.5,
+          "runs": 7
         },
         "new": {
-          "median": 14.6,
-          "slowest": 21.5,
-          "runs": 15
+          "median": 17.9,
+          "slowest": 19.4,
+          "runs": 7
         }
       },
       "待處理提醒": {
         "old": {
-          "median": 151.6,
-          "slowest": 225.5,
-          "runs": 15
+          "median": 198.4,
+          "slowest": 232.9,
+          "runs": 7
         },
         "new": {
-          "median": 140.6,
-          "slowest": 291,
-          "runs": 15
+          "median": 190.5,
+          "slowest": 195.7,
+          "runs": 7
         }
       },
       "歷程第 1 頁": {
         "old": {
-          "median": 15.6,
-          "slowest": 19.1,
-          "runs": 15
+          "median": 18.5,
+          "slowest": 24.2,
+          "runs": 7
         },
         "new": {
-          "median": 4.1,
-          "slowest": 15.9,
-          "runs": 15
+          "median": 4.4,
+          "slowest": 6.3,
+          "runs": 7
         }
       },
       "歷程第 40 頁": {
         "old": {
-          "median": 31.6,
-          "slowest": 50.3,
-          "runs": 15
+          "median": 44.8,
+          "slowest": 46.7,
+          "runs": 7
         },
         "new": {
-          "median": 5.2,
-          "slowest": 7.9,
-          "runs": 15
+          "median": 5.7,
+          "slowest": 6.1,
+          "runs": 7
         }
       },
       "歷程搜尋（常見字）": {
         "old": {
-          "median": 76,
-          "slowest": 124.9,
-          "runs": 15
+          "median": 92.1,
+          "slowest": 102,
+          "runs": 7
         },
         "new": {
-          "median": 80.1,
-          "slowest": 107.5,
-          "runs": 15
+          "median": 97.2,
+          "slowest": 100.1,
+          "runs": 7
         }
       },
       "歷程搜尋（找不到的字）": {
         "old": {
-          "median": 84.9,
-          "slowest": 135.5,
-          "runs": 15
+          "median": 103.9,
+          "slowest": 139.7,
+          "runs": 7
         },
         "new": {
-          "median": 92.6,
-          "slowest": 134.4,
-          "runs": 15
+          "median": 109.5,
+          "slowest": 118.9,
+          "runs": 7
         }
       },
       "知識搜尋": {
         "old": {
-          "median": 5.1,
-          "slowest": 6,
-          "runs": 15
+          "median": 5.2,
+          "slowest": 6.5,
+          "runs": 7
         },
         "new": {
-          "median": 5.3,
-          "slowest": 6.3,
-          "runs": 15
+          "median": 5.5,
+          "slowest": 6.1,
+          "runs": 7
         }
       },
       "工作細節": {
         "old": {
-          "median": 2.1,
-          "slowest": 6.2,
-          "runs": 15
+          "median": 2.6,
+          "slowest": 3.1,
+          "runs": 7
         },
         "new": {
-          "median": 2.7,
-          "slowest": 3.6,
-          "runs": 15
+          "median": 3.1,
+          "slowest": 3.3,
+          "runs": 7
         }
       },
       "檔案熱點": {
         "old": {
-          "median": 29.5,
-          "slowest": 43.2,
-          "runs": 15
+          "median": 34.1,
+          "slowest": 55.3,
+          "runs": 7
         },
         "new": {
-          "median": 11.4,
-          "slowest": 13.8,
-          "runs": 15
+          "median": 15.5,
+          "slowest": 16.3,
+          "runs": 7
         }
       },
       "月時間軸": {
         "old": {
-          "median": 3.6,
-          "slowest": 4.6,
-          "runs": 15
+          "median": 3.9,
+          "slowest": 5,
+          "runs": 7
         },
         "new": {
-          "median": 9.7,
-          "slowest": 12.3,
-          "runs": 15
+          "median": 10.8,
+          "slowest": 15.7,
+          "runs": 7
         }
       },
       "圖譜第 1 頁": {
         "old": {
-          "median": 29.3,
-          "slowest": 43.6,
-          "runs": 15
+          "median": 31.8,
+          "slowest": 33.2,
+          "runs": 7
         },
         "new": {
-          "median": 25,
-          "slowest": 37.1,
-          "runs": 15
+          "median": 30.5,
+          "slowest": 50.7,
+          "runs": 7
         }
       },
       "週報": {
         "old": {
-          "median": 21.1,
-          "slowest": 30.1,
-          "runs": 15
+          "median": 25.8,
+          "slowest": 27.8,
+          "runs": 7
         },
         "new": {
-          "median": 26.8,
-          "slowest": 34.5,
-          "runs": 15
+          "median": 30.6,
+          "slowest": 33.8,
+          "runs": 7
         }
       }
     },
@@ -341,7 +341,7 @@
       },
       "待處理提醒": {
         "old": 6146,
-        "new": 6146
+        "new": 6366
       },
       "歷程第 1 頁": {
         "old": 50294,
@@ -360,12 +360,12 @@
         "new": 186
       },
       "知識搜尋": {
-        "old": 16574,
-        "new": 16574
+        "old": 16284,
+        "new": 16284
       },
       "工作細節": {
-        "old": 4277,
-        "new": 4352
+        "old": 4248,
+        "new": 4345
       },
       "檔案熱點": {
         "old": 43893,
@@ -376,8 +376,8 @@
         "new": 22943
       },
       "圖譜第 1 頁": {
-        "old": 81276,
-        "new": 81456
+        "old": 81189,
+        "new": 81369
       },
       "週報": {
         "old": 80520,
@@ -389,86 +389,398 @@
     "operations": {
       "開啟總覽：主要內容畫出": {
         "old": {
-          "median": 744,
-          "slowest": 884,
-          "runs": 9
+          "median": 984,
+          "slowest": 1236,
+          "runs": 7
         },
         "new": {
-          "median": 836,
-          "slowest": 1004,
-          "runs": 9
+          "median": 992,
+          "slowest": 1108,
+          "runs": 7
         }
       },
       "開啟總覽：全部資料到齊": {
         "old": {
-          "median": 685.4,
-          "slowest": 832.1,
-          "runs": 9
+          "median": 911.8,
+          "slowest": 1154.4,
+          "runs": 7
         },
         "new": {
-          "median": 846.3,
-          "slowest": 961.1,
-          "runs": 9
+          "median": 936.8,
+          "slowest": 1051,
+          "runs": 7
         }
       },
       "翻到歷程下一頁": {
         "old": {
-          "median": 27.2,
-          "slowest": 44.2,
-          "runs": 9
+          "median": 37,
+          "slowest": 75.1,
+          "runs": 7
         },
         "new": {
-          "median": 45,
-          "slowest": 78,
-          "runs": 9
+          "median": 71.2,
+          "slowest": 90.8,
+          "runs": 7
         }
       },
       "點開一筆工作": {
         "old": {
-          "median": 50.1,
-          "slowest": 55,
-          "runs": 9
+          "median": 63.4,
+          "slowest": 78.2,
+          "runs": 7
         },
         "new": {
-          "median": 51.6,
-          "slowest": 63.2,
-          "runs": 9
+          "median": 69.8,
+          "slowest": 86.7,
+          "runs": 7
         }
       },
       "Ctrl+K 搜尋（含停字等待）": {
         "old": {
-          "median": 282.8,
-          "slowest": 329.3,
-          "runs": 9
+          "median": 302.7,
+          "slowest": 304.4,
+          "runs": 7
         },
         "new": {
-          "median": 315.7,
-          "slowest": 327.6,
-          "runs": 9
+          "median": 314.8,
+          "slowest": 377,
+          "runs": 7
         }
       },
       "（資料量）總覽請求數": {
         "old": {
           "median": 14,
           "slowest": 14,
-          "runs": 9
+          "runs": 7
         },
         "new": {
-          "median": 15,
-          "slowest": 15,
-          "runs": 9
+          "median": 14,
+          "slowest": 14,
+          "runs": 7
         }
       },
       "（資料量）總覽回應 KB": {
         "old": {
-          "median": 256.7,
-          "slowest": 256.7,
-          "runs": 9
+          "median": 256.4,
+          "slowest": 256.4,
+          "runs": 7
         },
         "new": {
-          "median": 179,
-          "slowest": 179,
-          "runs": 9
+          "median": 173,
+          "slowest": 173,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/outstanding-items 送出": {
+        "old": {
+          "median": 134.4,
+          "slowest": 147.5,
+          "runs": 7
+        },
+        "new": {
+          "median": 129.8,
+          "slowest": 140.5,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/outstanding-items 耗時": {
+        "old": {
+          "median": 26.5,
+          "slowest": 34.7,
+          "runs": 7
+        },
+        "new": {
+          "median": 22.8,
+          "slowest": 33.4,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/session-decisions 送出": {
+        "old": {
+          "median": 135.1,
+          "slowest": 148.2,
+          "runs": 7
+        },
+        "new": {
+          "median": 130.3,
+          "slowest": 141.1,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/session-decisions 耗時": {
+        "old": {
+          "median": 28.1,
+          "slowest": 34.6,
+          "runs": 7
+        },
+        "new": {
+          "median": 30.5,
+          "slowest": 33.6,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/knowledge/candidates 送出": {
+        "old": {
+          "median": 135.5,
+          "slowest": 148.7,
+          "runs": 7
+        },
+        "new": {
+          "median": 130.9,
+          "slowest": 141.6,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/knowledge/candidates 耗時": {
+        "old": {
+          "median": 28.6,
+          "slowest": 35.8,
+          "runs": 7
+        },
+        "new": {
+          "median": 30.6,
+          "slowest": 37,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/dashboard 送出": {
+        "old": {
+          "median": 136.2,
+          "slowest": 149.6,
+          "runs": 7
+        },
+        "new": {
+          "median": 131.8,
+          "slowest": 142.5,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/dashboard 耗時": {
+        "old": {
+          "median": 52.8,
+          "slowest": 66.3,
+          "runs": 7
+        },
+        "new": {
+          "median": 49.4,
+          "slowest": 57.4,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/projects 送出": {
+        "old": {
+          "median": 136.8,
+          "slowest": 150.1,
+          "runs": 7
+        },
+        "new": {
+          "median": 132.4,
+          "slowest": 143.1,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/projects 耗時": {
+        "old": {
+          "median": 55.2,
+          "slowest": 79.6,
+          "runs": 7
+        },
+        "new": {
+          "median": 52,
+          "slowest": 60.7,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/health 送出": {
+        "old": {
+          "median": 137.3,
+          "slowest": 150.6,
+          "runs": 7
+        },
+        "new": {
+          "median": 132.8,
+          "slowest": 143.6,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/health 耗時": {
+        "old": {
+          "median": 56.9,
+          "slowest": 87.2,
+          "runs": 7
+        },
+        "new": {
+          "median": 53.5,
+          "slowest": 62.8,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/attention 送出": {
+        "old": {
+          "median": 138.2,
+          "slowest": 151.5,
+          "runs": 7
+        },
+        "new": {
+          "median": 133.3,
+          "slowest": 144.1,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/attention 耗時": {
+        "old": {
+          "median": 350.5,
+          "slowest": 503.4,
+          "runs": 7
+        },
+        "new": {
+          "median": 299,
+          "slowest": 334.9,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/system/status 送出": {
+        "old": {
+          "median": 556.5,
+          "slowest": 747,
+          "runs": 7
+        },
+        "new": {
+          "median": 134.6,
+          "slowest": 145.2,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/system/status 耗時": {
+        "old": {
+          "median": 29.5,
+          "slowest": 56.3,
+          "runs": 7
+        },
+        "new": {
+          "median": 331.3,
+          "slowest": 355.3,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/agent-review-requests 送出": {
+        "old": {
+          "median": 769.6,
+          "slowest": 977.3,
+          "runs": 14
+        },
+        "new": {
+          "median": 739,
+          "slowest": 827.4,
+          "runs": 14
+        }
+      },
+      "（總覽的請求）/api/agent-review-requests 耗時": {
+        "old": {
+          "median": 143.5,
+          "slowest": 177.5,
+          "runs": 14
+        },
+        "new": {
+          "median": 4.9,
+          "slowest": 6,
+          "runs": 14
+        }
+      },
+      "（總覽的請求）/api/reports 送出": {
+        "old": {
+          "median": 137.8,
+          "slowest": 151.2,
+          "runs": 7
+        },
+        "new": {
+          "median": 741.8,
+          "slowest": 830.1,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/reports 耗時": {
+        "old": {
+          "median": 114.7,
+          "slowest": 119.5,
+          "runs": 7
+        },
+        "new": {
+          "median": 31.7,
+          "slowest": 34.5,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/knowledge-pages 送出": {
+        "old": {
+          "median": 768.6,
+          "slowest": 975.7,
+          "runs": 7
+        },
+        "new": {
+          "median": 742.5,
+          "slowest": 830.9,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/knowledge-pages 耗時": {
+        "old": {
+          "median": 134.8,
+          "slowest": 170.4,
+          "runs": 7
+        },
+        "new": {
+          "median": 156.4,
+          "slowest": 193.1,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/insights/activity 送出": {
+        "old": {
+          "median": 769.1,
+          "slowest": 976.4,
+          "runs": 7
+        },
+        "new": {
+          "median": 743.4,
+          "slowest": 832.3,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/insights/activity 耗時": {
+        "old": {
+          "median": 140.4,
+          "slowest": 176.1,
+          "runs": 7
+        },
+        "new": {
+          "median": 186.7,
+          "slowest": 230.6,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/insights/timeline 送出": {
+        "old": {
+          "median": 768.1,
+          "slowest": 975.1,
+          "runs": 7
+        },
+        "new": {
+          "median": 779.6,
+          "slowest": 869.1,
+          "runs": 7
+        }
+      },
+      "（總覽的請求）/api/insights/timeline 耗時": {
+        "old": {
+          "median": 5.9,
+          "slowest": 9.1,
+          "runs": 7
+        },
+        "new": {
+          "median": 155.4,
+          "slowest": 200.9,
+          "runs": 7
         }
       }
     },
@@ -486,13 +798,13 @@
           "/api/system/status",
           "/api/insights/timeline?from=2026-12-21&to=2026-12-27",
           "/api/knowledge-pages",
-          "/api/insights/activity?from=2025-12-22&to=2026-12-25",
+          "/api/insights/activity?from=2025-12-22&to=2026-12-26",
           "/api/agent-review-requests?status=pending&page=1&pageSize=20",
           "/api/agent-review-requests?status=processing&page=1&pageSize=20"
         ],
         "next": [
           "/api/sessions?page=2&pageSize=20",
-          "/api/insights/timeline?from=2026-11-17&to=2026-12-25"
+          "/api/insights/timeline?from=2026-11-17&to=2026-12-26"
         ],
         "open": [
           "/api/sessions/s-8-192",
@@ -514,12 +826,11 @@
           "/api/health",
           "/api/attention?page=1&pageSize=10",
           "/api/system/status",
-          "/api/attention?page=1&pageSize=10",
           "/api/agent-review-requests?status=pending&page=1&pageSize=20",
           "/api/agent-review-requests?status=processing&page=1&pageSize=20",
           "/api/reports?period=week&timeZone=UTC&evidencePageSize=1",
           "/api/knowledge-pages",
-          "/api/insights/activity?from=2025-12-22&to=2026-12-25&timeZone=UTC",
+          "/api/insights/activity?from=2025-12-22&to=2026-12-26&timeZone=UTC",
           "/api/insights/timeline?from=2026-12-21&to=2026-12-27&limit=1&timeZone=UTC"
         ],
         "next": [
