@@ -1,0 +1,5 @@
+窮舉結果：反例 0｜狀態 8210
+照舊只丟錯：紅（43 狀態）a reader or a deletion fails though the facts are whole
+建置中也重設：紅（2 狀態）a defect in the build resets for ever
+重設後當成已建好：紅（6288 狀態）after a reset the count is not the facts'
+錯版：紅 3
