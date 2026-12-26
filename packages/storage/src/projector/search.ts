@@ -68,7 +68,7 @@ function derive(db: DatabaseSync, owner: EntityRef): Derived {
  * last `walk_seq` of it. One seek in the unique `walk_seq` index per call, then the rows of other projects up to the
  * next one of this project, so a whole walk reads each table once.
  */
-function owners(db: DatabaseSync, after: string | null, limit: number, projectId?: string): OwnerBatch {
+export function factOwners(db: DatabaseSync, after: string | null, limit: number, projectId?: string): OwnerBatch {
   let part = after?.[0] ?? "S";
   let from = after === null ? -1 : Number(after.slice(2));
   for (;;) {
@@ -140,8 +140,8 @@ export const SEARCH: ProjectionDefinition = {
   aggregates: ["search_fts"],
   sourceKeys: { session: [{ type: "doc_type", id: "doc_id" }], knowledge: [{ type: "doc_type", id: "doc_id" }] },
   derive,
-  enumerate: (db, after, limit) => owners(db, after, limit),
-  expand: (db, { id }, after, limit) => owners(db, after, limit, id),
+  enumerate: (db, after, limit) => factOwners(db, after, limit),
+  expand: (db, { id }, after, limit) => factOwners(db, after, limit, id),
   onDifference: indexChunks,
   afterDeletions: mergeIndex,
 };

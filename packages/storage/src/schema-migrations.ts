@@ -2921,6 +2921,29 @@ const MIGRATIONS: SchemaMigration[] = [
       );
     },
   },
+  {
+    version: 82,
+    name: "knowledge-latest-change",
+    // Derived (`DERIVED_TABLES`), built by the path projection's version 2. No row is filled in here.
+    sql: `CREATE TABLE knowledge_match (
+        knowledge_id TEXT NOT NULL PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        own_session_id TEXT,
+        project_name TEXT NOT NULL,
+        root_path TEXT NOT NULL,
+        patterns_json TEXT NOT NULL
+      );
+      CREATE INDEX idx_knowledge_match_project ON knowledge_match(project_id);
+      CREATE TABLE knowledge_latest (
+        knowledge_id TEXT NOT NULL PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        completed_at INTEGER NOT NULL,
+        session_walk_seq INTEGER NOT NULL,
+        session_id TEXT NOT NULL
+      ) WITHOUT ROWID;
+      CREATE INDEX idx_knowledge_latest_session ON knowledge_latest(session_id);
+      CREATE INDEX idx_path_stats_newest ON path_stats(project_id, last_changed_at DESC, path_key);`,
+  },
 ];
 
 /**

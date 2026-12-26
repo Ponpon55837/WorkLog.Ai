@@ -215,6 +215,10 @@ export const NAMED_READ_INDEXES = {
     sql: `CREATE INDEX idx_path_stats_rank
         ON path_stats(project_id, session_count DESC, failed_count DESC, last_changed_at DESC, path_key)`,
   },
+  idx_path_stats_newest: {
+    table: "path_stats",
+    sql: "CREATE INDEX idx_path_stats_newest ON path_stats(project_id, last_changed_at DESC, path_key)",
+  },
   idx_sessions_completed: {
     table: "sessions",
     sql: "CREATE INDEX idx_sessions_completed ON sessions(completed_at DESC, walk_seq DESC)",

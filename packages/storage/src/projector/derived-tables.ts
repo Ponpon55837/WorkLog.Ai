@@ -17,6 +17,8 @@ export const DERIVED_TABLES = [
   "projection_walks",
   "session_paths",
   "path_stats",
+  "knowledge_match",
+  "knowledge_latest",
   "search_chunks",
   "search_paths",
   "search_fts",

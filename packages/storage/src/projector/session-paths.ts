@@ -20,6 +20,8 @@ import {
 } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
 import { compareSqlText } from "../sql-text-order.js";
+import { afterSessionPaths, deriveMatch, findAgain } from "./latest-change.js";
+import { factOwners } from "./search.js";
 import type { Derived, EntityRef, ProjectionDefinition, ProjectionRow, SkipReason } from "./projector.js";
 
 /** 48 bits of a text within a project. Part of the projection's version: another function means another version. */
@@ -142,7 +144,7 @@ function derive(db: DatabaseSync, hash: PathHash, { id }: EntityRef): Derived {
     .get({ $id: id, $files: FILES_BYTES, $changes: CHANGES_BYTES, $verification: VERIFICATION_BYTES }) as
     SessionRow | undefined;
   const nothing = (...reasons: SkipReason[]): Derived => ({
-    rows: { session_paths: [] },
+    rows: { session_paths: [], knowledge_match: [] },
     skips: reasons.map((reason) => ({ reason, projectId: row!.project_id })),
   });
   if (!row || row.voided_at !== null) return nothing();
@@ -177,7 +179,7 @@ function derive(db: DatabaseSync, hash: PathHash, { id }: EntityRef): Derived {
     };
   });
   return {
-    rows: { session_paths: rows },
+    rows: { session_paths: rows, knowledge_match: [] },
     skips: [...skips].map((reason) => ({ reason, projectId: row.project_id })),
   };
 }
@@ -234,12 +236,7 @@ function changesByKey(removed: readonly ProjectionRow[], added: readonly Project
  * is max(stored, added), read again (one index seek in the new `session_paths`) only when a row holding it left and
  * none as new arrived. A count that would go below zero means the table lost an invariant: the slice fails.
  */
-function maintainPathStats(
-  db: DatabaseSync,
-  _table: string,
-  removed: readonly ProjectionRow[],
-  added: readonly ProjectionRow[],
-): void {
+function maintainPathStats(db: DatabaseSync, removed: readonly ProjectionRow[], added: readonly ProjectionRow[]): void {
   const stored = db.prepare(
     `SELECT session_count, failed_count, not_run_count, last_changed_at FROM path_stats
      WHERE project_id = ? AND path_key = ?`,
@@ -295,22 +292,23 @@ function maintainPathStats(
 export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDefinition {
   return {
     name: "session_paths",
-    version: 1,
-    entityTypes: ["session"],
-    tables: ["session_paths"],
-    aggregates: ["path_stats"],
-    sourceKeys: { session: ["session_id"] },
-    derive: (db, owner) => derive(db, hash, owner),
-    enumerate(db, after, limit) {
-      const ids = db
-        .prepare("SELECT id FROM sessions WHERE id > ? ORDER BY id LIMIT ?")
-        .all(after ?? "", limit) as unknown as Array<{ id: string }>;
-      return {
-        owners: ids.map(({ id }) => ({ type: "session", id })),
-        next: ids.length === limit ? ids.at(-1)!.id : null,
-      };
+    version: 2,
+    entityTypes: ["session", "knowledge", "project_path_inputs"],
+    tables: ["session_paths", "knowledge_match"],
+    aggregates: ["path_stats", "knowledge_latest"],
+    sourceKeys: { session: ["session_id"], knowledge: ["knowledge_id"] },
+    ownedTables: { session: ["session_paths"], knowledge: ["knowledge_match"] },
+    derive: (db, owner) => (owner.type === "knowledge" ? deriveMatch(db, owner) : derive(db, hash, owner)),
+    // The Sessions first: no record is there to compare them with, so each record is found once, from full tables.
+    enumerate: (db, after, limit) => factOwners(db, after, limit),
+    // The name and the root change what a record is matched by, and no Session's rows.
+    expand: (db, { id }, after, limit) => factOwners(db, after ?? "K:-1", limit, id),
+    onDifference(db, table, removed, added) {
+      const [row] = removed.length > 0 ? removed : added;
+      if (table === "knowledge_match") return findAgain(db, hash, row!.knowledge_id as string);
+      maintainPathStats(db, removed, added);
+      afterSessionPaths(db, hash, row!.session_id as string);
     },
-    onDifference: maintainPathStats,
   };
 }
 
