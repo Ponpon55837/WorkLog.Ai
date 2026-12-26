@@ -21,7 +21,7 @@ function serializeError(error: unknown, depth = 0): SerializedWorkerError {
       errcode?: unknown;
       errstr?: unknown;
       statusCode?: unknown;
-    } & Pick<SerializedWorkerError, "limit">;
+    } & Pick<SerializedWorkerError, "limit" | "oversize">;
     const cause = error.cause !== undefined && depth < 5 ? serializeError(error.cause, depth + 1) : undefined;
     return {
       name: error.name,
@@ -31,6 +31,7 @@ function serializeError(error: unknown, depth = 0): SerializedWorkerError {
       ...(candidate.errstr === undefined ? {} : { errstr: candidate.errstr }),
       ...(candidate.statusCode === undefined ? {} : { statusCode: candidate.statusCode }),
       ...(candidate.limit === undefined ? {} : { limit: candidate.limit }),
+      ...(candidate.oversize === undefined ? {} : { oversize: candidate.oversize }),
       ...(cause ? { cause } : {}),
     };
   }

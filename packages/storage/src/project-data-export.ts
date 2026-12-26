@@ -5,6 +5,7 @@ import {
   PROJECT_DATA_FORMAT_VERSION,
   PROJECT_DATA_TABLES,
   projectListRow,
+  type ProjectDataExcess,
   type ProjectDataExport,
   type ProjectDataExportScope,
   type ProjectDataRow,
@@ -38,12 +39,28 @@ export type ProjectDataTransferErrorCode =
   | "import_plan_changed"
   | "export_too_large";
 
+/** The values no import takes, for which an export is refused. */
+export interface ProjectDataOversize {
+  /** Every one found, of which `items` names the first. */
+  readonly total: number;
+  readonly items: ReadonlyArray<
+    ProjectDataExcess & {
+      readonly table: ProjectDataTable;
+      /** The row's position in the file's table, from 0, as an import names it. */
+      readonly index: number;
+      readonly id: string;
+      readonly sessionTitle?: string;
+    }
+  >;
+}
+
 export class ProjectDataTransferError extends Error {
   public constructor(
     public readonly code: ProjectDataTransferErrorCode,
     message: string,
     /** Which import limit an `export_too_large` export passed. */
-    public readonly limit?: "rows" | "bytes",
+    public readonly limit?: "rows" | "bytes" | "values",
+    public readonly oversize?: ProjectDataOversize,
   ) {
     // The one source of every import and export refusal: whatever worded the message, it does not follow the file's size.
     super(boundedMessage(message));
@@ -462,6 +479,11 @@ export function runReadTransaction<T>(db: DatabaseSync, operation: () => T): T {
   }
 }
 
+/** An import takes no file without a project, so such an export is refused. `projects` is what the export read. */
+export function refuseEmptyExport(projects: number): void {
+  if (projects === 0) throw new ProjectDataTransferError("project_not_found", "目前沒有可匯出的專案。");
+}
+
 export function existingRow(db: DatabaseSync, table: ProjectDataTable, id: string): ProjectDataRow | undefined {
   const columns = PROJECT_DATA_EXPORT_COLUMNS[table].join(", ");
   return db.prepare(`SELECT ${columns} FROM ${table} WHERE id = ?`).get(id) as unknown as ProjectDataRow | undefined;
@@ -488,6 +510,7 @@ export function buildProjectDataExport(
   scope: ProjectDataExportScope,
   redactArchitectureDiagram: ArchitectureDiagramRedactor,
 ): ProjectDataExport {
+  refuseEmptyExport(rows.projects.length);
   return {
     format: "work-intelligence-export",
     formatVersion: PROJECT_DATA_FORMAT_VERSION,

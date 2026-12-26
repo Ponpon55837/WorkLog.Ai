@@ -421,9 +421,11 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       useToast().showToast(t("projects.projectDataExportedTheFile"), "success");
     } catch (error) {
-      // The API says which import limit the export passed and what to do; the generic mapping of the code does not.
+      // The API says which import limit the export passed, or that there is no project at all; the generic mapping of
+      // either code does not.
       transferError.value =
-        error instanceof ApiError && error.code === "payload_too_large"
+        error instanceof ApiError &&
+        (error.code === "payload_too_large" || (error.code === "project_not_found" && scope.type === "all"))
           ? error.message
           : errorMessage(error, t("projects.couldNotExportProjectData"));
     } finally {
