@@ -130,6 +130,7 @@ const NON_EMPTY = {
   attention: (result) => result.items.length > 0,
   "dashboard.summary": (result) => result.finalizedSessions > 0,
   "knowledgePages.list": (result) => result.items.length > 0,
+  "knowledgePages.cursor": (result) => result.items.length > 0 && result.totals?.pages > 0,
   "knowledgePage.versions": (result) => result.versions.length > 0,
   "knowledgePage.versionCount": (result) => result.versionCount > 0,
   "knowledgePage.context": (result) => result.sessions.length > 0,
