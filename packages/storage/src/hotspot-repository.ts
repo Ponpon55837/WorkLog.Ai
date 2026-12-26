@@ -243,6 +243,7 @@ export class HotspotRepository {
       this.db,
       [this.projection],
       projects.map((project) => project.id),
+      "session",
     );
     if (!state.readable) return { items: [], completeness: state.completeness };
     const { range, groupBy } = options;
@@ -276,7 +277,7 @@ export class HotspotRepository {
       if ("outcome" in values) return values;
       after = values;
     }
-    const state = projectionReadState(this.db, [this.projection], [projectId]);
+    const state = projectionReadState(this.db, [this.projection], [projectId], "session");
     if (!state.readable) {
       const kept = options.cursor === undefined ? {} : { nextCursor: options.cursor };
       return { items: [], completeness: { ...state.completeness, ...kept } as Completeness };
@@ -468,7 +469,7 @@ export class HotspotRepository {
    * plus the rows of the key for its total.
    */
   private hints(projectId: string, paths: readonly string[], now: number): HintAnswer {
-    const { readable, completeness } = projectionReadState(this.db, [this.projection], [projectId]);
+    const { readable, completeness } = projectionReadState(this.db, [this.projection], [projectId], "session");
     if (!readable) return { items: [], completeness };
     const project = this.db
       .prepare("SELECT name, root_path FROM projects WHERE id = ? AND status = 'tracked'")

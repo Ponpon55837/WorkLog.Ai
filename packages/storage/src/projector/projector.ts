@@ -66,6 +66,8 @@ export interface ProjectionDefinition {
   readonly entityTypes: readonly string[];
   /** The tables whose rows the rule compares. Key columns are BINARY text, integers or blobs. */
   readonly tables: readonly string[];
+  /** Per type of an owner: the tables that hold its rows, where that is not all of them. */
+  readonly ownedTables?: Readonly<Record<string, readonly string[]>>;
   /** The tables `onDifference` writes. A reset empties them and `tables`, so none has a DELETE trigger or is referenced. */
   readonly aggregates: readonly string[];
   /**
@@ -78,7 +80,7 @@ export interface ProjectionDefinition {
   readonly sourceKeys: Readonly<Record<string, readonly OwnerColumn[]>>;
   /**
    * The rows that should exist now for one owner, per table, read from the facts: all of the rows the owner columns
-   * would find, with no key twice, and an entry for every table. A source that is gone derives none. It is given no
+   * would find, with no key twice, and an entry for every table of its type. A source that is gone derives none. It is given no
    * `op`, revision or stored row, and writes nothing. A throw that is not SQLite's leaves the owner with no rows and a
    * `derive_failed` skip; SQLite's fails the slice. So JSON is parsed in JS, or guarded with `json_valid` first: SQLite
    * fails a statement on a bad value, and that would stop the whole projection.
@@ -259,7 +261,7 @@ function deriveOrSkip(db: DatabaseSync, projection: ProjectionDefinition, owner:
 function applyRule(slice: Slice, projection: ProjectionDefinition, owner: EntityRef): void {
   const derived = deriveOrSkip(slice.db, projection, owner);
   const owned = ownedBy(projection.sourceKeys[owner.type]!, owner);
-  for (const table of projection.tables) {
+  for (const table of projection.ownedTables?.[owner.type] ?? projection.tables) {
     const wanted = derived.rows[table];
     // A table left out is a fault of the projection, never "no rows": that would delete the owner's rows.
     if (!wanted) throw new Error(`Projection ${projection.name} derived nothing for its table ${table}.`);
@@ -542,7 +544,10 @@ export interface ProjectionStanding {
   readonly building: boolean;
   /** A walk of an input group, or a queue row of its types above the checkpoint. */
   readonly behind: boolean;
-  /** A skip of one of the projects asked about, or of no known project; false when none are asked about. */
+  /**
+   * A skip of one of the projects asked about, or of no known project, of an owner of the type asked about; false when
+   * no project is asked about.
+   */
   readonly skipped: boolean;
 }
 
@@ -550,6 +555,9 @@ export interface ProjectionStanding {
 export type ProjectsAsked = readonly string[] | "tracked";
 
 /**
+ * `skipsOf` leaves out the skips of other owner types: a reader of one of a projection's tables is not made incomplete
+ * by what another could not derive.
+ *
  * Undefined with no state row. One statement: O(log n + the queue rows above the checkpoint before the first of its
  * types), and with projects O(the projection's skips before the first of theirs).
  *
@@ -559,15 +567,21 @@ export function projectionStanding(
   db: DatabaseSync,
   projection: ProjectionDefinition,
   projects?: ProjectsAsked,
+  skipsOf?: string,
 ): ProjectionStanding | undefined {
   const asked =
     projects === "tracked"
       ? `${PROJECT_COLUMN_SQL("k", "status")} = 'tracked'`
       : "k.project_id IN (SELECT value FROM json_each(?))";
+  const ofType = skipsOf === undefined ? "" : " AND k.entity_type = ?";
   const skipped = projects
-    ? `EXISTS (SELECT 1 FROM projection_skips AS k WHERE k.name = s.name AND (k.project_id IS NULL OR ${asked}))`
+    ? `EXISTS (SELECT 1 FROM projection_skips AS k
+         WHERE k.name = s.name${ofType} AND (k.project_id IS NULL OR ${asked}))`
     : "0";
-  const ids = projects && projects !== "tracked" ? [JSON.stringify(projects)] : [];
+  const ids = [
+    ...(projects && skipsOf !== undefined ? [skipsOf] : []),
+    ...(projects && projects !== "tracked" ? [JSON.stringify(projects)] : []),
+  ];
   const row = db
     .prepare(
       `SELECT s.version,

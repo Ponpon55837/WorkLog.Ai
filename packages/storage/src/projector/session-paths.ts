@@ -1,7 +1,8 @@
 /*
  * The path projection (#659): `session_paths` holds what each live Session changed, one row per spelling, and
  * `path_stats` counts them per project and `pathKey`. A Session's rows are a function of its own `sessions` row, so a
- * voided or deleted Session has none and nothing depends on the project's name or root.
+ * voided or deleted Session has none and nothing depends on the project's name or root. `knowledge_applies`
+ * (`knowledge-applies.ts`) is kept here too, so both sides of "which paths" share one checkpoint.
  *
  * A row counts in `path_stats` when it is the key's first spelling of its Session (`key_head`), names a changed file
  * rather than only the other end of a rename, and its Session lists at most `STATS_FILE_LIMIT` names. At rest:
@@ -9,7 +10,6 @@
  *                FROM session_paths WHERE counted GROUP BY project_id, path_key
  * Readers key by `key_hash` and `exact_hash` and must check the text: a hash only narrows.
  */
-import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
   parseInstant,
@@ -20,10 +20,11 @@ import {
 } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
 import { compareSqlText } from "../sql-text-order.js";
-import type { Derived, EntityRef, ProjectionDefinition, ProjectionRow, SkipReason } from "./projector.js";
+import { deriveKnowledgeApplies } from "./knowledge-applies.js";
+import { pathHash, type PathHash } from "./path-hash.js";
+import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow, SkipReason } from "./projector.js";
 
-/** 48 bits of a text within a project. Part of the projection's version: another function means another version. */
-export type PathHash = (projectId: string, text: string) => number;
+export { pathHash, type PathHash };
 
 /** K: a Session with more distinct paths has no rows and an `oversized` skip. */
 const SESSION_PATH_LIMIT = 2_000;
@@ -33,10 +34,6 @@ const STATS_FILE_LIMIT = 20;
 const FILES_BYTES = SESSION_PATH_LIMIT * 6_003 + 2;
 const CHANGES_BYTES = SESSION_PATH_LIMIT * (2 * 6_003 + 64) + 2;
 const VERIFICATION_BYTES = 1024 * 1024;
-
-/** The hash of `key_hash` and `exact_hash`; a reader seeks by it and checks the text. */
-export const pathHash: PathHash = (projectId, text) =>
-  createHash("sha256").update(`${projectId}\0${text}`, "utf8").digest().readUIntBE(0, 6);
 
 interface SessionRow {
   readonly project_id: string;
@@ -288,6 +285,30 @@ function maintainPathStats(
 }
 
 /**
+ * The Sessions by id, then the Knowledge by id. A position is the part and the last id of it: every owner of a part
+ * that exists past a position is in a later batch, and a Session or Knowledge written meanwhile is queued.
+ */
+function owners(db: DatabaseSync, after: string | null, limit: number): OwnerBatch {
+  let part = after?.[0] ?? "s";
+  let from = after?.slice(2) ?? "";
+  for (;;) {
+    const [table, type] = part === "s" ? (["sessions", "session"] as const) : (["knowledge", "knowledge"] as const);
+    const ids = db
+      .prepare(`SELECT id FROM ${table} WHERE id > ? ORDER BY id LIMIT ?`)
+      .all(from, limit) as unknown as Array<{ id: string }>;
+    if (ids.length > 0) {
+      const done = part === "k" && ids.length < limit;
+      return {
+        owners: ids.map(({ id }) => ({ type, id })),
+        next: done ? null : `${part}:${ids.at(-1)!.id}`,
+      };
+    }
+    if (part === "k") return { owners: [], next: null };
+    [part, from] = ["k", ""];
+  }
+}
+
+/**
  * The definition, with the hash a parameter so that a test can force collisions.
  *
  * @internal test-only: the product runs `SESSION_PATHS`.
@@ -295,22 +316,18 @@ function maintainPathStats(
 export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDefinition {
   return {
     name: "session_paths",
-    version: 1,
-    entityTypes: ["session"],
-    tables: ["session_paths"],
+    version: 2,
+    entityTypes: ["session", "knowledge"],
+    tables: ["session_paths", "knowledge_applies"],
+    ownedTables: { session: ["session_paths"], knowledge: ["knowledge_applies"] },
     aggregates: ["path_stats"],
-    sourceKeys: { session: ["session_id"] },
-    derive: (db, owner) => derive(db, hash, owner),
-    enumerate(db, after, limit) {
-      const ids = db
-        .prepare("SELECT id FROM sessions WHERE id > ? ORDER BY id LIMIT ?")
-        .all(after ?? "", limit) as unknown as Array<{ id: string }>;
-      return {
-        owners: ids.map(({ id }) => ({ type: "session", id })),
-        next: ids.length === limit ? ids.at(-1)!.id : null,
-      };
+    sourceKeys: { session: ["session_id"], knowledge: ["knowledge_id"] },
+    derive: (db, owner) =>
+      owner.type === "knowledge" ? deriveKnowledgeApplies(db, owner.id) : derive(db, hash, owner),
+    enumerate: owners,
+    onDifference(db, table, removed, added) {
+      if (table === "session_paths") maintainPathStats(db, table, removed, added);
     },
-    onDifference: maintainPathStats,
   };
 }
 

@@ -401,7 +401,7 @@ describe("product writers", () => {
 
   it("a deletion is refused whole by a projection stored at a higher version", () => {
     const w = doomed();
-    run(w.db, "UPDATE projection_state SET version = 2");
+    run(w.db, "UPDATE projection_state SET version = ?", SESSION_PATHS.version + 1);
     const before = pathTables(w.db);
     expect(() => w.store.deleteSession(w.id)).toThrow(expect.objectContaining({ code: "session_delete_failed" }));
     expect(all(w.db, "SELECT 1 FROM sessions WHERE id = ?", w.id)).toHaveLength(1);
@@ -424,7 +424,7 @@ describe("redaction and restore", () => {
     const w = world();
     w.finalize(["a.ts"]);
     w.settled();
-    run(w.db, "UPDATE projection_state SET version = 2");
+    run(w.db, "UPDATE projection_state SET version = ?", SESSION_PATHS.version + 1);
     // The test reopens the file itself.
     opened.pop()!.store.close();
     directories.push(w.directory);
