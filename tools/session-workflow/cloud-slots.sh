@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# cloud-slots.sh check <title> | add <session id> <title> | drop <session id> | list      (12-24)
+# 使用者 12-24：「那就限制上限為15個雲端平行 這樣你不會一直被壓縮打斷」
+# 使用者 12-25 凌晨：「完成後收掉雲端平行 把數量調整成最多開3個雲端平行 本機一樣維持」⟹ total = 3，到使用者早上用重置卷為止（之後寫回 15）
+# 使用者 12-25 早上：「結果沒消耗多少 還剩6% 上限改回15」⟹ total = 15
+# 使用者 12-25 23:30：「晚上的話把雲端平行上限調整為8個吧」⟹ total = 8（晚上）；早上他起來後回到 15
+# v2 (12-26): by the clock, not by memory. Taiwan 20:00-08:59, when the user sleeps, 8; the rest of the day 15.
+# 使用者 12-26 20:1x：「現在已經晚上 可以先把雲端平行上限調到8 避免我休息時你有很多問題需要我馬上處理」⟹ 晚上從 20:00 算起
+h=${HOUR:-$(TZ=Asia/Taipei date +%-H)}; TOTAL=$((h < 9 || h >= 20 ? 8 : 15))
+# open = child sessions created and not archived, one file per id in $CLOUD. An idle one counts: its report is still to be read.
+#   |open| < TOTAL for an acceptance session (title 「雲端驗收…」); any other leaves two free for acceptance when TOTAL > 3
+# ~/.claude/hooks/cloud.sh calls check before create_session, add after it, drop after archive_session.
+S=$(cd "$(dirname "$0")" && pwd); D=${CLOUD:-$S/cloud-open}; mkdir -p "$D"
+case "$1" in
+check) n=$(find "$D" -type f -name 'session_*' | wc -l); case "$2" in 雲端驗收*) cap=$TOTAL ;; *) cap=$((TOTAL > 3 ? TOTAL - 2 : TOTAL)) ;; esac
+  [ "$n" -lt "$cap" ] || { echo "雲端工作階段還有 $n 個沒收掉，這一類的上限是 $cap（總上限 $TOTAL）。先收件並 archive，再開新的"; exit 1; } ;;
+add) [[ "$2" =~ ^session_[A-Za-z0-9]+$ ]] && echo "$3" > "$D/$2" ;;
+drop) [[ "$2" =~ ^session_[A-Za-z0-9]+$ ]] && rm -f "$D/$2" ;;
+list) for f in "$D"/session_*; do [ -e "$f" ] && echo "${f##*/} $(cat "$f")"; done; true ;;
+esac

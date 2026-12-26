@@ -9,4 +9,5 @@ for f in $(find redesign/cloud redesign -maxdepth 1 \( -name 'rep-*.md' -o -name
   [ -n "$l" ] || { echo "沒收尾（工作紀錄、issue）：$n"; bad=1; continue; }
   k=$(cut -f2 <<<"$l"); grep -qxF -- "$k" <<<"$has" || { echo "工作紀錄裡沒有 $k（$n）"; bad=1; }
   for c in $(cut -f3 <<<"$l"); do case $c in -*) ;; *) [ -s "comments/$c.md" ] || { echo "沒有留言檔 $c（$n）"; bad=1; } ;; esac; done; done
+bash "$S/wi-upkeep.sh" || bad=1
 [ $bad = 0 ] && echo "收尾齊全"; exit $bad
