@@ -656,7 +656,8 @@ describe("an answer of the Sessions lists reads one snapshot of the database", (
     ).toEqual([]);
   });
 
-  // { members of store.ts whose text holds `runReadTransaction(` } = { methods in ANSWERS } ∪ { the exclusions below }.
+  // { members of store.ts whose text holds `runReadTransaction(` or `readSessionList(`, which opens one for a list } =
+  // { methods in ANSWERS } ∪ { the exclusions below }.
   // It holds what is written in store.ts: a new read there that opens a read transaction must be in the table. It does
   // not hold a read that opens its transaction by another name (an alias of runReadTransaction), a read whose
   // transaction another module opens (store.ts calls it), or a read that opens none; those are for a reviewer.
@@ -664,15 +665,15 @@ describe("an answer of the Sessions lists reads one snapshot of the database", (
     const source = readFileSync(new URL("../../packages/storage/src/store.ts", import.meta.url), "utf8");
     const members = source.split(/^ {2}(?=(?:public|private|protected) )/m).slice(1);
     const opening = members
-      .filter((member) => member.includes("runReadTransaction("))
+      .filter((member) => /runReadTransaction\(|this\.readSessionList\(/.test(member))
       .map((member) => /^(?:public )?((?:\w+ )?\w+)/.exec(member)![1]!);
     const answered = ANSWERS.map(([label]) => /^\w+/.exec(label)![0]);
     // Not a Sessions list: one Session's detail, two paths, the hotspot ranking (its states and fact checks are in
     // hotspot-projection.test.ts) and the report, whose hotspot read getReportSources' first page makes the same way.
     // Their snapshots are not tested here.
     const excluded = ["getSessionDetailForAgent", "getHotspots", "getReport"];
-    // Tested on its own above.
-    const alone = ["getAdjacentSessions"];
+    // The first is tested on its own above; the second is what the lists read through.
+    const alone = ["getAdjacentSessions", "private readSessionList"];
     expect([...new Set(opening)].sort()).toEqual([...new Set([...answered, ...alone, ...excluded])].sort());
   });
 });

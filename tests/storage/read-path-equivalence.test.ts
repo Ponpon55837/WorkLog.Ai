@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { ftsTermExpression } from "../../packages/storage/src/search-text.js";
+import { type SessionConditions, withWords } from "../../packages/storage/src/session-text-predicate.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { inRange } from "../helpers/calendar-range.js";
 
@@ -300,10 +301,11 @@ describe("Session list text query in one scan", () => {
         ) => { page: number; pageSize: number };
         mapSession: (row: unknown) => unknown;
       },
-      where: string,
-      parameters: Array<string | number | null>,
       options: { page?: number; pageSize?: number },
+      filter: SessionConditions & { terms: string[] },
     ) {
+      const { clauses, parameters } = withWords(filter, filter.terms);
+      const where = `WHERE ${clauses.join(" AND ")}`;
       const total = db
         .prepare(`SELECT COUNT(*) AS count FROM sessions s JOIN projects p ON p.id = s.project_id ${where}`)
         .get(...parameters) as { count: number };
