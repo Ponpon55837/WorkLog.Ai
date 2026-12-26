@@ -4,7 +4,7 @@
 
 不變式範圍：單點（理由：只在清單讀法加一個先行判斷，答案逐位元組不變）
 
-共用狀態：無（不加欄位、表、快取或進度）；不屬 Phase 2–4 的其他部分不動。
+共用狀態：有（只讀知識頁的審閱位置與已審閱版次，不寫、不推進；不加欄位、表或快取）。入口對照表在 S/redesign/p3-source-marks-state.md；模型 S/redesign/p3-source-marks.model.out。不屬 Phase 2–4 的其他部分不動。這個判斷只能讓清單少讀，任何情況都不可改變審閱位置。
 
 欄位讀者：不增減欄位；`git grep -nE "receipt_revision|reviewed_through_revision|arrivedSessions|SELECT \*" -- packages/storage/src` 列出每個讀者。
 
