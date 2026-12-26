@@ -84,7 +84,6 @@ function answers(store: WorkIntelligenceStore, projects: readonly Project[]): st
   for (const project of projects) {
     out.push(
       JSON.stringify(store.listKnowledgePages({ projectId: project.id })),
-      JSON.stringify(pages.pendingForProject(project.id)),
       JSON.stringify(pages.digestsForProject(project.id)),
       JSON.stringify(store.getAttention({ projectId: project.id, pageSize: 50 })),
     );

@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentReviewRequest, SubmitAgentReviewVerdictsResult } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -21,6 +22,7 @@ function setup(databaseName = ":memory:") {
   tempDirs.push(directory);
   const store = new WorkIntelligenceStore(databaseName === ":memory:" ? databaseName : join(directory, databaseName));
   stores.push(store);
+  buildProjections(store);
   const db = (store as unknown as { db: DatabaseSync }).db;
   const root = join(directory, "orchard");
   const project = store.addProject("Orchard", root);

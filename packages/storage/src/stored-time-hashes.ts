@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataTable } from "@work-intelligence/core";
 import { AgentReviewService, OPEN_STATUS_LIST } from "./agent-review-service.js";
+import { KnowledgePageList } from "./knowledge-page-list.js";
 import { KnowledgeService } from "./knowledge-service.js";
 import { openSnapshotFingerprints } from "./outstanding-cleanup-service.js";
 import { OPEN_CLEANUP_REQUEST, OPEN_CLEANUP_SNAPSHOTS } from "./outstanding-cleanup-requests.js";
@@ -49,8 +50,7 @@ function readers(db: DatabaseSync) {
     checkProjectById: unavailable,
     recordKnowledge: unavailable,
     updateKnowledge: unavailable,
-    pagesCitingSessions: unavailable,
-    pendingPages: unavailable,
+    pages: new KnowledgePageList(db, true),
     withKnowledgeTrustMany: (items) => knowledge.withKnowledgeTrustMany(items),
     knowledgeInDoubt: (projectId) => knowledge.inDoubt(projectId),
     laterSessionsOf: unavailable,
