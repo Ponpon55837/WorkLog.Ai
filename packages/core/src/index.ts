@@ -438,7 +438,11 @@ export type ListOutstandingItemIdsInput = Omit<ListOutstandingItemsInput, "page"
  * The items' walk with each page cut by its answer's budget: `capacity` is B, `frame` gives F for what the page is framed
  * with (the scoped read's project, the first page's total) and `weigh` an item's size in the answer.
  */
-export type ListOutstandingItemWalkInput = ListOutstandingItemIdsInput & { budget?: AnswerBudget<OutstandingItem> };
+export type ListOutstandingItemWalkInput = ListOutstandingItemIdsInput & {
+  budget?: AnswerBudget<OutstandingItem>;
+  /** `arrival` (the default) reaches every item once; `session` is the order a person reads: newest Session first. */
+  order?: "arrival" | "session";
+};
 
 /**
  * The items in walk order (arrival, oldest first): a walk that follows `completeness.nextCursor` lists every item that
@@ -1389,6 +1393,8 @@ export interface KnowledgeCursorQuery<Item = KnowledgeRecord> extends Omit<
 > {
   cursor?: string;
   budget?: AnswerBudget<Item, KnowledgeListFrame>;
+  /** Count the list with its first page. */
+  withTotal?: boolean;
 }
 
 /** A page of the Agent's Knowledge list: display order (newest edit first), no total; `completeness.nextCursor` continues. */
@@ -1398,6 +1404,9 @@ export interface KnowledgeCursorResult<Item = KnowledgeRecord> {
   projects: ProjectRecord[];
   items: Item[];
   completeness: Completeness;
+  /** The first page's total, when it was asked for. */
+  total?: number;
+  totalAtLeast?: true;
   warnings?: string[];
   searchSkippedRecords?: number;
 }

@@ -115,6 +115,26 @@ export const KNOWLEDGE_BY_WALK: KeysetSpec<WalkKeyRow> = {
   maxLimit: 100,
 };
 
+export interface OutstandingKeyRow extends WalkKeyRow {
+  readonly source_session_completed_at: string;
+  readonly session_walk_seq: number;
+  readonly position: number;
+}
+
+/** Display order of outstanding items: their Sessions newest completion first, then their place in the Session. */
+export const OUTSTANDING_BY_SESSION: KeysetSpec<OutstandingKeyRow> = {
+  ...KEYSET_CURSOR_SHAPES.outstandingList,
+  class: "display",
+  columns: [
+    { sql: "o.completed_at", direction: "desc", kind: "timestamp", read: (row) => row.source_session_completed_at },
+    { sql: "o.walk_seq", direction: "desc", kind: "integer", read: (row) => row.session_walk_seq },
+    { sql: "i.position", direction: "asc", kind: "integer", read: (row) => row.position },
+    { sql: "i.walk_seq", direction: "asc", kind: "integer", read: (row) => row.walk_seq },
+  ],
+  defaultLimit: 20,
+  maxLimit: 100,
+};
+
 /** Walk order of outstanding items, oldest arrival first. */
 export const OUTSTANDING_BY_WALK: KeysetSpec<WalkKeyRow> = {
   ...KEYSET_CURSOR_SHAPES.outstandingIds,

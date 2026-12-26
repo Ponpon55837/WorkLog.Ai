@@ -26,6 +26,7 @@ import {
   missingItemId,
 } from "./outstanding-item-membership.js";
 import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowledge-own-session.js";
+import { ITEM_SESSIONS_SQL } from "./item-sessions-schema.js";
 import { clearDerived } from "./projector/derived-tables.js";
 import { convertStoredReports, markedInDoubtIds, readingStoredAnswers } from "./knowledge-feedback.js";
 import { landSourceMarks } from "./knowledge-page-source-landing.js";
@@ -2920,6 +2921,14 @@ const MIGRATIONS: SchemaMigration[] = [
         WHERE update_requested_at IS NOT NULL`,
       );
     },
+  },
+  // Prototype: a temporary number, for the implementing change to replace.
+  {
+    version: 91,
+    name: "web-lists",
+    sql: `${ITEM_SESSIONS_SQL}
+      DROP INDEX idx_knowledge_project_status_updated_walk;
+      CREATE INDEX idx_knowledge_project_status_updated_walk ON knowledge(project_id, status, updated_at DESC, walk_seq DESC, kind);`,
   },
 ];
 

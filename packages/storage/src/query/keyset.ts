@@ -83,6 +83,17 @@ export interface KeysetRequest<Row = unknown> extends KeysetQuery {
   readonly cursor?: string;
   readonly limit?: number;
   readonly budget?: KeysetBudget<Row>;
+  readonly tests?: KeysetTests<Row>;
+}
+
+/**
+ * Filters no key of the index holds. The statement returns every row it examines, in key order, and `listed` says
+ * whether it is of the list, so what one page examines is counted over all its partitions: S <= `limit`. A page that
+ * reaches the limit ends as `work_budget` and goes on after the last row examined: it can be short, even empty.
+ */
+export interface KeysetTests<Row> {
+  readonly limit: number;
+  listed(row: Row): boolean;
 }
 
 /**
@@ -203,15 +214,13 @@ function cutSql(
     const inclusive = last && cut.past === (side === "before");
     return inclusive ? `${later}=` : later;
   };
+  const row = (run: typeof used, op: string) =>
+    run.length === 1
+      ? `AND ${run[0]!.sql} ${op} ?`
+      : `AND (${run.map((column) => column.sql).join(", ")}) ${op} (${run.map(() => "?").join(", ")})`;
   const first = used[0]!.direction;
-  if (used.every((column) => column.direction === first)) {
-    const names = used.map((column) => column.sql).join(", ");
-    const marks = used.map(() => "?").join(", ");
-    const op = operator(first, true);
-    return used.length === 1
-      ? { sql: `AND ${names} ${op} ?`, parameters: [...cut.values] }
-      : { sql: `AND (${names}) ${op} (${marks})`, parameters: [...cut.values] };
-  }
+  const turn = used.findIndex((column) => column.direction !== first);
+  if (turn === -1) return { sql: row(used, operator(first, true)), parameters: [...cut.values] };
   const terms: string[] = [];
   const parameters: CursorValue[] = [];
   used.forEach((column, index) => {
@@ -220,7 +229,12 @@ function cutSql(
     terms.push(`(${parts.join(" AND ")})`);
     parameters.push(...cut.values.slice(0, index + 1));
   });
-  return { sql: `AND (${terms.join(" OR ")})`, parameters };
+  // An OR bounds no index range, so the page would pass every row before the cursor. A row on the side of a cut is, on
+  // the columns before the first turn, on that side or level with it: that run is the bound, the OR settles its last group.
+  return {
+    sql: `${row(used.slice(0, turn), `${operator(first, false)}=`)} AND (${terms.join(" OR ")})`,
+    parameters: [...cut.values.slice(0, turn), ...parameters],
+  };
 }
 
 /**
@@ -309,7 +323,7 @@ export function planKeyset<Row>(
   scope: KeysetScope,
 ): KeysetPlan | KeysetRefusal {
   const limit = clampLimit(spec, request.limit);
-  const base = { orderBySql: orderBy(spec), limit, fetchLimit: limit + 1 };
+  const base = { orderBySql: orderBy(spec), limit, fetchLimit: (request.tests?.limit ?? limit) + 1 };
   if (request.cursor === undefined) {
     const bounds = keyBoundsSql(spec.columns, request.range, undefined);
     return { whereSql: bounds.sql, whereParameters: bounds.parameters, ...base };
@@ -343,7 +357,9 @@ export function readKeysetCursor<Row>(
 /** One page taken from a list in key order: its rows, and why it ended before the list did (none when the list ended). */
 interface TakenPage<Row> {
   readonly items: Row[];
-  readonly cut?: "page_limit" | "response_budget";
+  readonly cut?: "page_limit" | "response_budget" | "work_budget";
+  /** The row the next page comes after, when it is not the page's last. */
+  readonly examined?: Row;
 }
 
 /**
@@ -359,8 +375,13 @@ interface TakenPage<Row> {
  * The page returned is then a prefix of the k_L, so it can be far shorter than W: what a reader does for each weighed
  * row costs |W| <= L, not the page's k.
  */
-function takePage<Row>(source: Iterator<Row>, limit: number, budget?: KeysetBudget<Row>): TakenPage<Row> {
-  const page = takeByWeight(source, limit, budget?.capacity ?? Infinity, (row) => budget?.weigh(row) ?? 0);
+function takePage<Row>(
+  source: Iterator<Row>,
+  limit: number,
+  budget?: KeysetBudget<Row>,
+  tests?: KeysetTests<Row>,
+): TakenPage<Row> {
+  const page = takeByWeight(source, limit, budget?.capacity ?? Infinity, (row) => budget?.weigh(row) ?? 0, tests);
   if (!budget?.exact || page.items.length === 0) return page;
   const weights = budget.exact(page.items);
   const fits = longestPrefix(weights, budget.capacity);
@@ -372,13 +393,22 @@ function takeByWeight<Row>(
   limit: number,
   capacity: number,
   weigh: (row: Row) => number,
+  tests: KeysetTests<Row> | undefined,
 ): TakenPage<Row> {
   const items: Row[] = [];
   let used = 0;
+  let examined = 0;
+  let last: Row | undefined;
   try {
     for (;;) {
       const next = source.next();
       if (next.done) return { items };
+      if (tests) {
+        if (examined === tests.limit) return { items, cut: "work_budget", examined: last! };
+        examined += 1;
+        last = next.value;
+        if (!tests.listed(next.value)) continue;
+      }
       if (items.length >= limit) return { items, cut: "page_limit" };
       used += weigh(next.value);
       if (used > capacity && items.length > 0) return { items, cut: "response_budget" };
@@ -413,7 +443,7 @@ export function finishKeyset<Row>(
 ): KeysetPage<Row> {
   const { items, cut } = page;
   if (cut === undefined) return { items, completeness: COMPLETE };
-  const last = items[items.length - 1];
+  const last = page.examined ?? items[items.length - 1];
   if (last === undefined) throw new Error(`A page of ${spec.name} ended before its first row.`);
   return {
     items,
@@ -462,7 +492,7 @@ export function runKeysetRows<Row>(
   const scope = knownScope ?? keysetScope(db);
   const plan = planKeyset(spec, request, scope);
   if ("outcome" in plan) return plan;
-  return finishKeyset(spec, plan, takePage(rows(plan), plan.limit, request.budget), request, scope);
+  return finishKeyset(spec, plan, takePage(rows(plan), plan.limit, request.budget, request.tests), request, scope);
 }
 
 /** Orders two key tuples of `spec` as its ORDER BY does: negative when `left` comes first. */
@@ -590,7 +620,7 @@ export function runKeysetMerged<Row, Partition>(
     return db.prepare(sql).iterate(...parameters, plan.fetchLimit) as Iterator<Row>;
   });
   const merged = mergedInKeyOrder(sources, compareKeys(spec));
-  return finishKeyset(spec, plan, takePage(merged, plan.limit, request.budget), request, scope);
+  return finishKeyset(spec, plan, takePage(merged, plan.limit, request.budget, request.tests), request, scope);
 }
 
 /** The defined option values only, so a filter hashes the same however a caller spelled the absent ones. */

@@ -73,7 +73,14 @@ import {
   TRACKED_PROJECT_IDS_SQL,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
-import { OUTSTANDING_BY_WALK, type WalkKeyRow } from "./query/keyset-specs.js";
+import { firstPageTotal } from "./query/bounded-total.js";
+import { EXAMINED_ROW_LIMIT } from "./query/examined-rows.js";
+import {
+  OUTSTANDING_BY_SESSION,
+  OUTSTANDING_BY_WALK,
+  type OutstandingKeyRow,
+  type WalkKeyRow,
+} from "./query/keyset-specs.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { windowHit, windowScan } from "./query/scan-window.js";
 import { refusal } from "./policy-helper.js";
@@ -108,6 +115,7 @@ type OutstandingItemRow = {
 
 /** A row of the walk: the item's columns (the IDs projection reads only `id`) and its key. */
 type WalkedItemRow = OutstandingItemRow & WalkKeyRow;
+type SessionOrderedItemRow = OutstandingItemRow & OutstandingKeyRow;
 
 type OutstandingWarnings = NonNullable<
   Extract<ResolveOutstandingItemsResult, { outcome: "outstanding_items_resolved" }>["outstandingItemWarnings"]
@@ -351,6 +359,18 @@ function baseSelect(
               WHERE s.id = i.source_session_id AND s.project_id = i.project_id AND s.voided_at IS NULL ${sessionWhere}) = 1`;
 }
 
+/**
+ * One project's items of one status in display order: the Sessions that have one (`item_sessions`, live by definition)
+ * in their order, then the items of each in their position, both from an index, so a page stops at its LIMIT however rare
+ * the status is. Bound: the source Session when it is named, the project and the status, then the project and the status.
+ */
+function sessionOrderedItems(sourceSession: boolean, project = "?"): string {
+  return `${throughIndex(sourceSession ? "sqlite_autoindex_item_sessions_1" : "idx_item_sessions_order", "o")}
+          CROSS JOIN ${throughIndex("idx_outstanding_items_project_status", "i")} ON i.source_session_id = o.session_id
+          WHERE ${sourceSession ? "o.session_id = ? AND" : ""} o.project_id = ${project} AND o.status = ?
+            AND i.project_id = ${project} AND i.status = ?`;
+}
+
 /** The parameters of a `sessions` walk: its own conditions first, the project id leading them (`baseSelect`). */
 function sessionsParameters(scope: {
   projectId?: string;
@@ -493,6 +513,71 @@ export class OutstandingItemService {
     ).count;
   }
 
+  /**
+   * The items a person reads, newest Session first (`OUTSTANDING_BY_SESSION`), by the same cursor paging as `walk`. The
+   * completion range is the key's own range; who closed an item is read from its events, so that filter alone is a test
+   * on each row and bounds what a page examines (`KeysetTests`).
+   */
+  private sessionOrderedPage(
+    input: ListOutstandingItemWalkInput,
+    scope: Exclude<ReturnType<OutstandingItemService["resolveScope"]>, { outcome: string }>,
+    filter: Record<string, CursorFilterValue>,
+    projects: readonly string[],
+  ) {
+    const status = input.status ?? "pending";
+    const closedBy = new Set(input.closedBy ?? []);
+    const from = sessionOrderedItems(scope.sourceSessionId !== undefined);
+    const bind = (projectId: string) => [
+      ...(scope.sourceSessionId === undefined ? [] : [scope.sourceSessionId]),
+      projectId,
+      status,
+      projectId,
+      status,
+    ];
+    const completed = rangeClauses("o.completed_at", scope.range);
+    const page = runKeysetMerged<SessionOrderedItemRow, string>(
+      this.db,
+      OUTSTANDING_BY_SESSION,
+      {
+        cursor: input.cursor,
+        limit: input.limit,
+        filter,
+        range: { from: scope.range?.start, before: scope.range?.end },
+        ...(closedBy.size > 0
+          ? {
+              tests: {
+                limit: EXAMINED_ROW_LIMIT,
+                listed: (row) => Boolean(row.closed_by && closedBy.has(row.closed_by)),
+              },
+            }
+          : {}),
+      },
+      projects,
+      (plan, projectId) => ({
+        sql: `SELECT ${itemColumns(PROJECT_NAME_SQL("i"), (column) =>
+          column === "title" ? SESSION_COLUMN_SQL("i", "title", "source_session_id") : `o.${column}`,
+        )}, o.walk_seq AS session_walk_seq, i.walk_seq AS walk_seq
+              FROM ${from} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+        parameters: [...bind(projectId), ...plan.whereParameters],
+      }),
+    );
+    if ("outcome" in page || input.cursor !== undefined) return { page };
+    const listed = closedBy.size > 0 ? `(${CLOSED_BY_SQL}) IN (SELECT value FROM json_each(?)) IS TRUE` : "1";
+    const total = firstPageTotal(this.db, page, {
+      sql: `SELECT ${listed} AS listed FROM json_each(?) p CROSS JOIN ${sessionOrderedItems(scope.sourceSessionId !== undefined, "p.value")}
+            ${completed.clauses.map((clause) => `AND ${clause}`).join(" ")}`,
+      parameters: [
+        ...(closedBy.size > 0 ? [JSON.stringify([...closedBy])] : []),
+        JSON.stringify(projects),
+        ...(scope.sourceSessionId === undefined ? [] : [scope.sourceSessionId]),
+        status,
+        status,
+        ...completed.parameters,
+      ],
+    });
+    return { page, total };
+  }
+
   public list(input: ListOutstandingItemsInput = {}): OutstandingItemListQueryResult {
     const scope = this.resolveScope(input);
     if ("outcome" in scope) return scope;
@@ -559,6 +644,21 @@ export class OutstandingItemService {
       range: rangeFilterValue(scope.range) ?? null,
       sourceSessionId: scope.sourceSessionId ?? null,
     };
+    if (input.order === "session" && projection === "items") {
+      const projects = scope.projectId
+        ? [scope.projectId]
+        : (this.db.prepare(TRACKED_PROJECT_IDS_SQL).all() as Array<{ id: string }>).map((row) => row.id);
+      const { page, total } = this.sessionOrderedPage(input, scope, filter, projects);
+      if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+      return {
+        outcome: "outstanding_items",
+        ...(scope.project ? { project: scope.project } : {}),
+        ...total,
+        items: page.items.map(toOutstandingItem),
+        completeness: page.completeness,
+        ...(scope.range ? { timeZone: scope.range.timeZone } : {}),
+      };
+    }
     const items = projection === "items";
     // A cursor call continues the list alone; the total belongs to the first page.
     const total = items && input.cursor === undefined ? this.countMatching(scope) : undefined;

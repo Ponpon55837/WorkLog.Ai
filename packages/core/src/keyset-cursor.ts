@@ -22,6 +22,7 @@ export const KEYSET_CURSOR_SHAPES = {
   threadSegment: { name: "threads.segment", version: 1, kinds: ["timestamp", "integer"] },
   sessionsWalk: { name: "sessions.walk", version: 2, kinds: ["integer"] },
   knowledgeWalk: { name: "knowledge.walk", version: 2, kinds: ["integer"] },
+  outstandingList: { name: "outstanding.list", version: 1, kinds: ["timestamp", "integer", "integer", "integer"] },
   outstandingIds: { name: "outstanding.ids", version: 2, kinds: ["integer"] },
   reportRequestSources: { name: "report.requestSources", version: 1, kinds: ["integer"] },
   sessionsList: { name: "sessions.list", version: 2, kinds: ["timestamp", "integer"] },

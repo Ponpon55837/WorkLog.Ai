@@ -50,6 +50,8 @@ export function serializedLength(value: unknown): number {
 export interface ListFrame {
   project?: { id: string; name: string };
   total?: number;
+  /** The total was not counted to its end: the list has at least that many. */
+  totalAtLeast?: true;
 }
 
 /**
@@ -119,6 +121,7 @@ export function listFrameLength(outcome: string, shape: KeysetCursorShape, frame
     items: [],
     completeness: widestCompleteness(shape),
     ...(frame.total === undefined ? {} : { total: frame.total }),
+    ...(frame.totalAtLeast ? { totalAtLeast: true } : {}),
   });
 }
 

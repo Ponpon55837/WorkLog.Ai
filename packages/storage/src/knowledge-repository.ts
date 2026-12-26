@@ -19,6 +19,7 @@ import {
   KNOWLEDGE_SEARCH_ROW_BYTES,
   listSearchOverBoundWarning,
   runListSearchScan,
+  type ListSearchScan,
   widestOverBoundWarning,
 } from "./list-search-scan.js";
 import { createPageInfo } from "./pagination.js";
@@ -26,6 +27,8 @@ import { knowledgeColumns } from "./session-record-codecs.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, givenTrackedProject, perTrackedProjectRow } from "./query/single-candidate.js";
 import { keysetFilterOf, runKeysetMerged } from "./query/keyset.js";
+import { firstPageTotal } from "./query/bounded-total.js";
+import { EXAMINED_ROW_LIMIT } from "./query/examined-rows.js";
 import { KNOWLEDGE_BY_UPDATED, type KnowledgeKeyRow } from "./query/keyset-specs.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
@@ -67,7 +70,7 @@ type CompactKnowledgeRow = {
 };
 
 /** A row of the Agent's list: its columns and its key. */
-type ListedRow<Row> = Row & KnowledgeKeyRow;
+type ListedRow<Row> = Row & KnowledgeKeyRow & { listed?: number };
 
 type KnowledgeCursorQueryResult<Item> =
   KnowledgeCursorResult<Item> | KnowledgeSkippedResult | { outcome: "invalid_cursor"; reason: string };
@@ -199,7 +202,7 @@ export class KnowledgeRepository {
     const scope = this.resolveScope(options);
     if ("outcome" in scope) return scope;
     const { project, projectId } = scope;
-    const { where, parameters, terms, warnings } = this.whereClause(options, projectId);
+    const { tests, terms, warnings } = this.listConditions(options, projectId);
     const projects = project ? [project] : this.dependencies.listTrackedProjects();
     const filter = keysetFilterOf({
       projectId,
@@ -231,26 +234,55 @@ export class KnowledgeRepository {
       weigh: (row: ListedRow<Row>) => budget.weigh(toItem(row)),
       ...(budget.exact ? { exact: (rows: readonly ListedRow<Row>[]) => budget.exact!(rows.map(toItem)) } : {}),
     };
-    const read = () =>
+    const status = options.status ?? "active";
+    const tested = tests.clauses.length > 0;
+    const listed = tests.clauses.join(" AND ") || "1";
+    const readPage = () =>
       runKeysetMerged<ListedRow<Row>, string>(
         this.db,
         KNOWLEDGE_BY_UPDATED,
-        { cursor: options.cursor, limit: options.limit, filter, ...(keysetBudget ? { budget: keysetBudget } : {}) },
+        {
+          cursor: options.cursor,
+          limit: options.limit,
+          filter,
+          ...(keysetBudget ? { budget: keysetBudget } : {}),
+          ...(tested ? { tests: { limit: EXAMINED_ROW_LIMIT, listed: (row) => row.listed === 1 } } : {}),
+        },
         projects.map((each) => each.id),
         (plan, partition) => {
           const source = knowledgeSource(partition);
+          if (!tested)
+            return {
+              sql: `SELECT ${columns} FROM ${source.from}
+                    WHERE k.status = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+              parameters: [...source.parameters, status, ...plan.whereParameters],
+            };
+          // The walk hands over each row examined with its verdict; only a listed row's columns are read, by its key.
           return {
-            sql: `SELECT ${columns} FROM ${source.from}
-                  WHERE ${where} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
-            parameters: [...source.parameters, ...parameters, ...plan.whereParameters],
+            sql: `SELECT ${columns}, w.updated_at AS updated_at, w.walk_seq AS walk_seq, w.listed AS listed
+                  FROM (SELECT k.updated_at, k.walk_seq, k.project_id, (${listed}) IS TRUE AS listed FROM ${source.from}
+                    WHERE k.status = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?) w
+                  LEFT JOIN ${throughIndex("ux_knowledge_walk_seq", "k")} ON w.listed AND k.walk_seq = w.walk_seq
+                  LEFT JOIN ${throughIndex("sqlite_autoindex_projects_1", "tracked_project")}
+                    ON w.listed AND tracked_project.id = +w.project_id`,
+            parameters: [...tests.parameters, ...source.parameters, status, ...plan.whereParameters],
           };
         },
       );
-    const { value: page, scan } =
-      terms.length > 0
-        ? runListSearchScan(this.db, 1, read, KNOWLEDGE_SEARCH_ROW_BYTES)
-        : { value: read(), scan: undefined };
+    const searched = <T>(read: () => T): { value: T; scan?: ListSearchScan } =>
+      terms.length > 0 ? runListSearchScan(this.db, 1, read, KNOWLEDGE_SEARCH_ROW_BYTES) : { value: read() };
+    const { value: page, scan } = searched(readPage);
     if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+    const source = knowledgeSource(projectId);
+    const total =
+      options.withTotal && options.cursor === undefined
+        ? searched(() =>
+            firstPageTotal(this.db, page, {
+              sql: `SELECT (${listed}) IS TRUE AS listed FROM ${source.from} WHERE k.status = ?`,
+              parameters: [...tests.parameters, ...source.parameters, status],
+            }),
+          ).value
+        : undefined;
     const truncated = scan ? listSearchOverBoundWarning(scan) : undefined;
     const allWarnings = [...warnings, ...(truncated ? [truncated] : [])];
     return {
@@ -259,6 +291,7 @@ export class KnowledgeRepository {
       projects,
       items: page.items.map(toItem),
       completeness: page.completeness,
+      ...total,
       ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
       ...(scan && scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
     };
@@ -309,6 +342,28 @@ export class KnowledgeRepository {
     if (terms.length === 0) return { count: countWhere(), truncated: false };
     const { value, scan } = runListSearchScan(this.db, 1, countWhere, KNOWLEDGE_SEARCH_ROW_BYTES);
     return { count: value, truncated: scan.overBound > 0 };
+  }
+
+  /** How many Knowledge items of the status there are of each kind, from one pass of the index that lists them. */
+  public countKinds(options: { projectId?: string; status?: KnowledgeStatus }): {
+    kinds: Partial<Record<KnowledgeKind, number>>;
+    totalAtLeast?: true;
+  } {
+    const source = knowledgeSource(options.projectId);
+    const rows = this.db
+      .prepare(
+        `SELECT kind, COUNT(*) AS count FROM (
+           SELECT k.kind AS kind FROM ${source.from} WHERE k.status = ? LIMIT ?) GROUP BY kind`,
+      )
+      .all(...source.parameters, options.status ?? "active", EXAMINED_ROW_LIMIT + 1) as Array<{
+      kind: KnowledgeKind;
+      count: number;
+    }>;
+    const examined = rows.reduce((sum, row) => sum + row.count, 0);
+    return {
+      kinds: Object.fromEntries(rows.map((row) => [row.kind, row.count])),
+      ...(examined > EXAMINED_ROW_LIMIT ? { totalAtLeast: true as const } : {}),
+    };
   }
 
   private searchPage<Row>(
@@ -386,12 +441,21 @@ export class KnowledgeRepository {
   }
 
   /** The conditions on the Knowledge row; its project is the source's (`knowledgeSource`). */
-  private whereClause(
+  private whereClause(options: KnowledgeQuery, projectId: string | undefined) {
+    const { tests, ...rest } = this.listConditions(options, projectId);
+    return {
+      where: ["k.status = ?", ...tests.clauses].join(" AND "),
+      parameters: [options.status ?? "active", ...tests.parameters],
+      ...rest,
+    };
+  }
+
+  /** The conditions beside the project and the status, which the index leads with: each is a test on a row examined. */
+  private listConditions(
     options: KnowledgeQuery,
     projectId: string | undefined,
   ): {
-    where: string;
-    parameters: Array<string | number>;
+    tests: { clauses: string[]; parameters: Array<string | number> };
     terms: string[];
     warnings: string[];
     unchecked: number;
@@ -404,11 +468,6 @@ export class KnowledgeRepository {
     }
     if (options.convention) {
       clauses.push("k.convention_confirmed_at IS NOT NULL AND k.convention_confirmed_at <> ''");
-    }
-    const status = options.status ?? "active";
-    if (status) {
-      clauses.push("k.status = ?");
-      parameters.push(status);
     }
     let unchecked = 0;
     // Staleness is compared in JavaScript, so its matches reach the statement as ids.
@@ -437,6 +496,6 @@ export class KnowledgeRepository {
       clauses.push(`(${termClauses.join(" AND ")})`);
       for (const term of terms) parameters.push(...SEARCHED_COLUMNS.map(() => term));
     }
-    return { where: clauses.join(" AND ") || "1", parameters, terms, warnings, unchecked };
+    return { tests: { clauses, parameters }, terms, warnings, unchecked };
   }
 }
