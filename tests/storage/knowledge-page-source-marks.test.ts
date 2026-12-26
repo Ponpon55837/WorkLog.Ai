@@ -324,14 +324,16 @@ describe("a read counts only the sections it showed", () => {
     expect(flagged()).toEqual({});
   });
 
-  it("keeps it through the receipt of a save from that read, also for a section the save added", () => {
-    const { token, save, flagged, first, second } = hiddenB();
+  it("keeps it through further saves, each from another read that leaves it out, also for an added section", () => {
+    const here = hiddenB();
+    const { token, save, flagged, first, second } = here;
     const added = { heading: "Hive C", content: "Smoke first.", sourceSessionIds: [second] };
-    const receipt = save([added], token, true).reviewToken!;
+    const unshown = () => focused(here, ["Hive A"]).reviewToken;
+    save([added], token, true);
     expect(flagged()).toEqual({ "Hive B": [second], "Hive C": [second] });
-    const again = save([{ ...added, content: "Smoke twice." }], receipt, true).reviewToken!;
+    save([{ ...added, content: "Smoke twice." }], unshown(), true);
     expect(flagged()).toEqual({ "Hive B": [second], "Hive C": [second] });
-    save([sections(first, second, "from the receipt")[1]!], again, true);
+    save([sections(first, second, "from another read")[1]!], unshown(), true);
     expect(flagged()).toEqual({ "Hive B": [second], "Hive C": [second] });
   });
 

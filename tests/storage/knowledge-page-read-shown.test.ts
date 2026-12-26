@@ -6,7 +6,7 @@ import type { KnowledgePageSection } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 /*
- * Random histories of focused and full reads, saves of one or all sections, refused saves retried, saves from receipts,
+ * Random histories of focused and full reads, saves of one or all sections, refused saves made again from another read,
  * renamed, reordered and added sections, new and differing citations, Web edits and corrected sources (#659), against
  * what each write really read. `B` are the sections the writer was not shown, `π` the predecessor of σ′:
  *
@@ -33,11 +33,7 @@ interface Token {
   /** `B`: the headings whose sections the holder was not shown. */
   blind: Set<string>;
   version: number;
-  /** The page as the read found it, to tell what another write changed. */
-  seen: Map<string, string>;
 }
-
-const fingerprint = (section: Section) => JSON.stringify([section.content, section.cite]);
 
 function history(store: WorkIntelligenceStore, projectRoot: string, seed: number) {
   let state = (seed * 48271) % 2147483647 || 1;
@@ -67,7 +63,7 @@ function history(store: WorkIntelligenceStore, projectRoot: string, seed: number
   let page: Section[] = [];
   let names = 0;
   let tokens: Token[] = [];
-  const counts = { conflicts: 0, receipts: 0, focused: 0, blindWrites: 0, renames: 0, added: 0 };
+  const counts = { conflicts: 0, focused: 0, blindWrites: 0, renames: 0, added: 0 };
 
   const cite = () => [...new Set([sources[random(4)]!, sources[random(4)]!])];
   const section = (heading: string): Section => ({ heading, cite: cite(), content: key(), unread: new Set() });
@@ -77,7 +73,6 @@ function history(store: WorkIntelligenceStore, projectRoot: string, seed: number
     sourceSessionIds: cite,
   });
 
-  const after = () => new Map(page.map((one) => [one.heading, fingerprint(one)]));
   const read = (focused: boolean): Token => {
     const headings = focused ? page.map((one) => one.heading).filter(() => random(2) === 0) : undefined;
     const result = store.getKnowledgePageContext({
@@ -92,7 +87,6 @@ function history(store: WorkIntelligenceStore, projectRoot: string, seed: number
       start: order,
       blind: new Set(page.map((one) => one.heading).filter((heading) => headings && !headings.includes(heading))),
       version,
-      seen: after(),
     };
   };
 
@@ -122,18 +116,15 @@ function history(store: WorkIntelligenceStore, projectRoot: string, seed: number
     if (result.outcome === "version_conflict") {
       expect(token.version).toBeLessThan(version);
       counts.conflicts += 1;
-      const changed = page.filter((one) => token.seen.get(one.heading) !== fingerprint(one)).map((one) => one.heading);
-      const blind = new Set([...token.blind, ...changed]);
-      save({ text: result.reviewToken!, start: token.start, blind, version, seen: after() }, whole, written);
+      save(read(random(2) > 0), whole, written);
       return;
     }
     if (result.outcome !== "knowledge_page_saved") throw new Error(`${seed}: ${result.outcome}`);
     const next = written.map((one) => ({ ...one, unread: judge(token, one) }));
     // What a write leaves unread from before its read is what its own writer never saw.
-    const unseen = next
-      .filter((one) => [...one.unread].some((id) => (corrected.get(id) ?? 0) <= token.start))
-      .map((one) => one.heading);
-    if (unseen.length > 0) counts.blindWrites += 1;
+    if (next.some((one) => [...one.unread].some((id) => (corrected.get(id) ?? 0) <= token.start))) {
+      counts.blindWrites += 1;
+    }
     page = whole
       ? next
       : [
@@ -141,12 +132,6 @@ function history(store: WorkIntelligenceStore, projectRoot: string, seed: number
           ...next.filter((one) => !page.some((other) => other.heading === one.heading)),
         ];
     version += 1;
-    if (!whole && result.reviewToken) {
-      const names = new Set(written.map((one) => one.heading));
-      const blind = new Set([...[...token.blind].filter((heading) => !names.has(heading)), ...unseen]);
-      tokens.push({ text: result.reviewToken, start: token.start, blind, version, seen: after() });
-      counts.receipts += 1;
-    }
   };
 
   store.requestKnowledgePageUpdate({ projectRoot, slug: SLUG });
@@ -211,7 +196,7 @@ describe("a write counts only what its read showed", () => {
   it(`names exactly the unread sources over ${HISTORIES} histories`, { timeout: 600_000 }, () => {
     const directory = mkdtempSync(join(tmpdir(), "wi-read-shown-"));
     const store = new WorkIntelligenceStore(":memory:");
-    const total = { conflicts: 0, receipts: 0, focused: 0, blindWrites: 0, renames: 0, added: 0 };
+    const total = { conflicts: 0, focused: 0, blindWrites: 0, renames: 0, added: 0 };
     try {
       for (let seed = 1; seed <= HISTORIES; seed += 1) {
         const projectRoot = join(directory, `apiary-${seed}`);

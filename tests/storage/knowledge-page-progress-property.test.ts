@@ -330,8 +330,10 @@ function world(seed: number) {
           ],
           ...(chance(0.4) && listed.length ? { checkedThroughSessionId: listed.at(-1) } : {}),
         });
-        if (saved.outcome === "knowledge_page_saved" && saved.reviewToken && chance(0.6))
-          mark(saved.reviewToken, listed.at(-1));
+        if (saved.outcome === "knowledge_page_saved" && chance(0.6)) {
+          const again = read();
+          mark(again.reviewToken, newOf(again).at(-1));
+        }
       },
     ],
     [
@@ -356,7 +358,10 @@ function world(seed: number) {
         const conflict = update("A", mine.reviewToken);
         if (conflict.outcome !== "version_conflict" || !conflict.reviewToken) return;
         const saved = update("A", conflict.reviewToken);
-        if (saved.outcome === "knowledge_page_saved" && saved.reviewToken) mark(saved.reviewToken, newOf(mine).at(-1));
+        if (saved.outcome === "knowledge_page_saved") {
+          const again = read();
+          mark(again.reviewToken, newOf(again).at(-1));
+        }
       },
     ],
     ["rewrite", 3, () => void save({ reviewToken: read().reviewToken, sections: content(0.7) })],
