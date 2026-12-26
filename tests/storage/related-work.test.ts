@@ -160,6 +160,17 @@ describe("related work candidate boundaries", () => {
     expect(store.getRelatedWork(focus.id)).toMatchObject({ state: "unavailable", items: [] });
   });
 
+  it.each([
+    ["the root after ./", (root: string) => `./${root}/src/a.ts`],
+    ["white space outside ASCII after it", () => "src/a.ts\u00a0"],
+  ])("finds a file stored with %s", (_, spelled) => {
+    const { store, projectRoot, finalize, record } = setup();
+    const focus = finalize("focus", { files: ["src/a.ts"] });
+    const other = finalize("other", { files: ["src/b.ts"] });
+    record(other.id, [spelled(projectRoot)]);
+    expect(store.getRelatedWork(focus.id).items.map(({ id }) => id)).toEqual([other.id]);
+  });
+
   // `normalizePath` strips a leading "<project name>/" from a changed file, so the name is an input of the answer (#672).
   it("compares a name-prefixed path by the project's name at the time of the read", () => {
     const { store, project, finalize } = setup();

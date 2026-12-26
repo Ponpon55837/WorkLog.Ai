@@ -185,6 +185,18 @@ describe("changes the index has not taken in", () => {
     expect(search("pear")).toEqual([first, second]);
   });
 
+  it("finds a Session at its new time when nothing else of it changed", () => {
+    const { db, add, write, search, build } = world();
+    const moved = add("pear tree", { completedAt: "2026-03-01T00:00:00.000Z" });
+    const other = add("pear jam", { completedAt: "2026-03-02T00:00:00.000Z" });
+    build();
+    write(moved, "completed_at", "2026-03-03T00:00:00.000Z");
+    build();
+    expect(isProjectionCurrent(db, SESSION_TEXT)).toBe(true);
+    expect(search("pear")).toEqual([moved, other]);
+    expect(search("tree")).toEqual([moved]);
+  });
+
   it.each(["behind", "being built", "without some Sessions"] as const)("while the index is %s", (state) => {
     const { store, db, directory, add, write, search, build } = world();
     const ids = Array.from({ length: 6 }, (_, n) =>
