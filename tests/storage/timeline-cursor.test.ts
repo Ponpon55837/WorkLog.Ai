@@ -121,7 +121,7 @@ function expectedStream(f: Fixture, zone = "UTC") {
          SELECT created_at, 'c', id FROM knowledge WHERE created_at >= ? AND created_at < ?
          UNION ALL
          SELECT occurred_at, 'f', id FROM knowledge_feedback
-         WHERE reversed_at IS NULL AND occurred_at >= ? AND occurred_at < ?
+         WHERE reversed_at IS NULL AND (session_id IS NULL OR session_id IN (SELECT id FROM sessions WHERE voided_at IS NULL)) AND occurred_at >= ? AND occurred_at < ?
          UNION ALL
          SELECT created_at, 'r', id FROM knowledge
          WHERE supersedes_id IS NOT NULL AND created_at >= ? AND created_at < ?
@@ -201,7 +201,10 @@ describe("timeline stream (timeline.stream)", () => {
     expect(listed).toHaveLength(sessions.length);
     const stream = expectedStream(f, zone);
     const feedback = f.db
-      .prepare("SELECT kind FROM knowledge_feedback WHERE reversed_at IS NULL AND occurred_at >= ? AND occurred_at < ?")
+      .prepare(
+        `SELECT kind FROM knowledge_feedback WHERE reversed_at IS NULL AND (session_id IS NULL OR session_id IN (SELECT id FROM sessions WHERE voided_at IS NULL))
+         AND occurred_at >= ? AND occurred_at < ?`,
+      )
       .all(start, end) as Array<{ kind: string }>;
     expect(first.totals?.knowledgeEvents).toEqual({
       created: stream.filter((id) => id.startsWith("c:")).length,

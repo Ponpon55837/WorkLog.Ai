@@ -31,7 +31,8 @@ describe("kept-state definitions", () => {
   it.each(DEFINITIONS)("agree in SQL and in memory for $column", ({ column, sql, live }) => {
     const db = new DatabaseSync(":memory:");
     try {
-      db.exec(`CREATE TABLE rows (id INTEGER PRIMARY KEY, ${column})`);
+      db.exec(`CREATE TABLE rows (id INTEGER PRIMARY KEY, ${column}, session_id TEXT)`);
+      db.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY, voided_at TEXT)");
       const insert = db.prepare(`INSERT INTO rows (id, ${column}) VALUES (?, ?)`);
       STATES.forEach((state, index) => insert.run(index, state));
       const liveIds = (
@@ -39,6 +40,26 @@ describe("kept-state definitions", () => {
       ).map((row) => row.id);
       expect(liveIds).toEqual(STATES.flatMap((state, index) => (live(state) ? [index] : [])));
       expect(live(undefined)).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("a valid report", () => {
+  it("is one that is not withdrawn and whose Session is stored and not voided; a person's needs no Session", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec("CREATE TABLE reports (id TEXT, session_id TEXT, reversed_at TEXT)");
+      db.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY, voided_at TEXT)");
+      db.exec("INSERT INTO sessions VALUES ('live', NULL), ('voided', '2031-01-01T00:00:00.000Z')");
+      db.exec(`INSERT INTO reports VALUES ('person', NULL, NULL), ('withdrawn-person', NULL, '2031-01-01T00:00:00.000Z'),
+        ('live', 'live', NULL), ('voided', 'voided', NULL), ('gone', 'deleted', NULL),
+        ('withdrawn', 'live', '2031-01-01T00:00:00.000Z')`);
+      expect(db.prepare(`SELECT id FROM reports r WHERE ${LIVE_FEEDBACK_SQL("r")} ORDER BY id`).all()).toEqual([
+        { id: "live" },
+        { id: "person" },
+      ]);
     } finally {
       db.close();
     }

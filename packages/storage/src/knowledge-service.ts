@@ -837,10 +837,10 @@ export class KnowledgeService {
         `SELECT ${knowledgeColumns("k")}, p.name AS project_name,
            EXISTS (SELECT 1 FROM knowledge_feedback f
                    WHERE f.knowledge_id = k.id AND f.session_id = @sessionId AND f.kind = 'applied'
-                     AND ${LIVE_FEEDBACK_SQL("f")}) AS reported_applied,
+                     AND f.reversed_at IS NULL) AS reported_applied,
            EXISTS (SELECT 1 FROM knowledge_feedback f
                    WHERE f.knowledge_id = k.id AND f.session_id = @sessionId AND f.kind = 'contradicted'
-                     AND ${LIVE_FEEDBACK_SQL("f")}) AS reported_contradicted
+                     AND f.reversed_at IS NULL) AS reported_contradicted
          FROM json_each(@ids) ids
          CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
          CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = +k.project_id
