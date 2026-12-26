@@ -2898,7 +2898,7 @@ const MIGRATIONS: SchemaMigration[] = [
     // vocabulary table stores nothing: it reads the terms of `session_text_fts`.
     sql: `CREATE TABLE session_texts (
         session_id TEXT NOT NULL,
-        completed_second INTEGER NOT NULL,
+        completed_minute INTEGER NOT NULL,
         walk_seq INTEGER NOT NULL,
         project_id TEXT NOT NULL,
         completed_at TEXT NOT NULL,
@@ -2907,10 +2907,29 @@ const MIGRATIONS: SchemaMigration[] = [
         PRIMARY KEY (session_id)
       ) WITHOUT ROWID;
       CREATE UNIQUE INDEX idx_session_texts_place
-        ON session_texts(completed_second, walk_seq, voided_at, project_id, completed_at, session_id);
+        ON session_texts(completed_minute, walk_seq, voided_at, project_id, completed_at, session_id);
       CREATE VIRTUAL TABLE session_text_fts USING fts5(
         text, content='', contentless_delete=1, tokenize='trigram case_sensitive 1');
-      CREATE VIRTUAL TABLE session_text_terms USING fts5vocab(session_text_fts, instance);`,
+      CREATE VIRTUAL TABLE session_text_terms USING fts5vocab(session_text_fts, instance);
+      -- The number of paths of the posting's Session, so that a posting ranks without reading the Session.
+      -- Copied, not renamed: a rename checks every trigger of the schema.
+      CREATE TEMP TABLE migration_90_related AS
+        SELECT doc_id, project_id, path, doc_date, COUNT(*) OVER (PARTITION BY doc_id) AS path_count
+        FROM related_work_paths;
+      DROP TABLE related_work_paths;
+      CREATE TABLE related_work_paths (
+        doc_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        path TEXT NOT NULL,
+        doc_date TEXT NOT NULL,
+        path_count INTEGER NOT NULL,
+        PRIMARY KEY (doc_id, path)
+      ) WITHOUT ROWID;
+      INSERT INTO related_work_paths SELECT * FROM temp.migration_90_related ORDER BY doc_id, path;
+      DROP TABLE temp.migration_90_related;
+      CREATE INDEX idx_related_work_project_path
+        ON related_work_paths(project_id, path, doc_id, path_count, doc_date);
+    `,
   },
 ];
 

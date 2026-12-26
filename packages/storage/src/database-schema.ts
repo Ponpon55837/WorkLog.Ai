@@ -197,10 +197,19 @@ CREATE INDEX IF NOT EXISTS idx_session_work_summary_updates_session ON session_w
  * dropped, and that no product statement names an index another way.
  */
 export const NAMED_READ_INDEXES = {
+  idx_related_work_project_path: {
+    table: "related_work_paths",
+    sql: `CREATE INDEX idx_related_work_project_path
+        ON related_work_paths(project_id, path, doc_id, path_count, doc_date)`,
+  },
+  idx_record_changes_revision: {
+    table: "record_changes",
+    sql: "CREATE UNIQUE INDEX idx_record_changes_revision ON record_changes(revision, entity_type, entity_id)",
+  },
   idx_session_texts_place: {
     table: "session_texts",
     sql: `CREATE UNIQUE INDEX idx_session_texts_place
-        ON session_texts(completed_second, walk_seq, voided_at, project_id, completed_at, session_id)`,
+        ON session_texts(completed_minute, walk_seq, voided_at, project_id, completed_at, session_id)`,
   },
   idx_session_paths_key: {
     table: "session_paths",

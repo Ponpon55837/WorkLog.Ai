@@ -3,7 +3,7 @@ export interface RelatedWorkResult {
   sessionId: string;
   state: "ready" | "unavailable";
   reason?: "source_unavailable" | "files_unconfirmed" | "no_files" | "too_many_files";
-  coverage: { partial: boolean; postingLimit: number; examined: number };
+  coverage: { partial: boolean; examined: number };
   items: Array<{
     id: string;
     title: string;

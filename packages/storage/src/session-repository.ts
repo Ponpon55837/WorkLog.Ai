@@ -876,11 +876,7 @@ export class SessionRepository {
   private textSearch(options: SessionListOptions, words: readonly string[]): SessionTextSearch | undefined {
     if (options.commitSha) return undefined;
     const narrowFilter =
-      !options.agentClient &&
-      !options.inProgress &&
-      !options.verification &&
-      !options.startedIn &&
-      !options.updatedIn;
+      !options.agentClient && !options.inProgress && !options.verification && !options.startedIn && !options.updatedIn;
     return SessionTextSearch.open(this.db, words, (left) => {
       const rows = this.buildFilter(options, { words: left });
       return {

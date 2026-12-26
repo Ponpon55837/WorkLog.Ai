@@ -5,8 +5,9 @@
  * and the count and the page need no second look at the Session. `session_texts` holds one row per indexed Session with
  * the columns the common filters name, under the names they have in `sessions`.
  *
- * The full-text rowid is the Session's place in display order, second(completed_at) * 2^30 + walk_seq, so a page is read
- * from the index newest first and stops at its limit. Two Sessions of one second are ordered by the reader.
+ * The full-text rowid is the Session's place in display order, minute(completed_at) * 2^28 + walk_seq, so a page is read
+ * from the index newest first and stops at its limit. Two Sessions of one minute are ordered by the reader. A Session
+ * whose place does not fit is passed over, like an oversized one, and the search reads its text.
  *
  * text(s) = every value the substring predicate reads (`SEARCHED_VALUES_SQL`), folded by SQLite's LOWER, each followed by
  * U+001F, and one more at the end: no word can match across two values, and every character starts a trigram.
@@ -19,17 +20,19 @@ import { SESSION_SEARCH_ROW_BYTES } from "../list-search-scan.js";
 import { runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
 import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow } from "./projector.js";
 
-export const PLACE_SEQ_BITS = 30;
-const PLACE_SECOND_LIMIT = 2 ** (63 - PLACE_SEQ_BITS);
+export const PLACE_SEQ_BITS = 28;
+/** The minutes are counted from here; the limit keeps every rowid an integer that JavaScript holds: 1937 to 2063. */
+const PLACE_EPOCH_MS = Date.UTC(2000, 0, 1);
+const PLACE_MINUTE_LIMIT = 2 ** (53 - PLACE_SEQ_BITS);
 const SEPARATOR = "\x1f";
 
 /** A place in display order as the full-text rowid. */
-export function textRowid(second: number, walkSeq: number): bigint {
-  return (BigInt(second) << BigInt(PLACE_SEQ_BITS)) + BigInt(walkSeq);
+export function textRowid(minute: number, walkSeq: number): bigint {
+  return (BigInt(minute) << BigInt(PLACE_SEQ_BITS)) + BigInt(walkSeq);
 }
 
-export function placeSecond(instant: string): number {
-  return Math.floor(Date.parse(instant) / 1000);
+export function placeMinute(instant: string): number {
+  return Math.floor((Date.parse(instant) - PLACE_EPOCH_MS) / 60_000);
 }
 
 /** The bytes of the values a search reads, as the substring predicate charges them. */
@@ -56,23 +59,22 @@ function derive(db: DatabaseSync, { id }: EntityRef): Derived {
        FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ?`,
     )
     .get(id) as
-    | { project_id: string; completed_at: string; walk_seq: number; voided_at: string | null; bytes: number }
-    | undefined;
+    { project_id: string; completed_at: string; walk_seq: number; voided_at: string | null; bytes: number } | undefined;
   if (!row) return { rows: { session_texts: [] } };
   const skipped = (reason: "oversized" | "invalid_instant"): Derived => ({
     rows: { session_texts: [] },
     skips: [{ reason, projectId: row.project_id }],
   });
   if (row.bytes > SESSION_SEARCH_ROW_BYTES || row.walk_seq >= 2 ** PLACE_SEQ_BITS) return skipped("oversized");
-  const second = placeSecond(row.completed_at);
-  if (parseInstant(row.completed_at) !== row.completed_at || !(Math.abs(second) < PLACE_SECOND_LIMIT))
+  const minute = placeMinute(row.completed_at);
+  if (parseInstant(row.completed_at) !== row.completed_at || !(Math.abs(minute) < PLACE_MINUTE_LIMIT))
     return skipped("invalid_instant");
   const values = db.prepare(SEARCHED_VALUES_SQL).all({ $id: id }) as Array<{ value: string | null }>;
   // A NUL would end the text for the tokenizer; a word with one is never looked up in the index.
   const text = `${values.map(({ value }) => `${(value ?? "").replaceAll("\0", SEPARATOR)}${SEPARATOR}`).join("")}${SEPARATOR}`;
   const stored = {
     session_id: id,
-    completed_second: second,
+    completed_minute: minute,
     walk_seq: row.walk_seq,
     project_id: row.project_id,
     completed_at: row.completed_at,
@@ -110,7 +112,7 @@ function indexTexts(
   removed: readonly ProjectionRow[],
   added: readonly ProjectionRow[],
 ): void {
-  const rowid = (row: ProjectionRow) => textRowid(row.completed_second as number, row.walk_seq as number);
+  const rowid = (row: ProjectionRow) => textRowid(row.completed_minute as number, row.walk_seq as number);
   const [old] = removed;
   const [next] = added;
   if (old && next && rowid(old) === rowid(next) && old.text_hash === next.text_hash) return;

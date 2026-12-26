@@ -11,12 +11,12 @@
  */
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { throughIndex } from "./database-schema.js";
-import { PLACE_SEQ_BITS, placeSecond, SESSION_TEXT, textRowid } from "./projector/session-text.js";
+import { PLACE_SEQ_BITS, placeMinute, SESSION_TEXT, textRowid } from "./projector/session-text.js";
 import { projectionStanding, unreadableReason } from "./projector/projector.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 
-/** Characters the index holds as another one (NUL and the separator, and what the tokenizer replaces). */
-const UNINDEXED = /[\0\x1f\ufffd-\uffff\ud800-\udfff]/u;
+/** What the index holds as another character: NUL, the separator (with all controls), and what the tokenizer replaces. */
+const UNINDEXED = /[\p{Cc}\p{Cs}\ufffd-\uffff]/u;
 const LAST_CHARACTERS = "\u{10ffff}".repeat(3);
 const SEQ_MASK = 2 ** PLACE_SEQ_BITS - 1;
 
@@ -88,23 +88,25 @@ export class SessionTextSearch {
     const places = (word: string) => [word, word + LAST_CHARACTERS];
     this.source = `${this.ordered ? "session_text_fts f" : `(SELECT DISTINCT doc AS rowid FROM (${SHORT_WORD_SQL})) f`}
       CROSS JOIN ${throughIndex("idx_session_texts_place", row)}
-      ON ${row}.completed_second = f.rowid >> ${PLACE_SEQ_BITS} AND ${row}.walk_seq = f.rowid & ${SEQ_MASK}
+      ON ${row}.completed_minute = f.rowid >> ${PLACE_SEQ_BITS} AND ${row}.walk_seq = f.rowid & ${SEQ_MASK}
       ${filter.narrow ? "" : `CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = t.session_id`}`;
     const { from, before } = filter.completed;
-    this.where = [
-      ...(this.ordered ? ["session_text_fts MATCH ?"] : []),
-      ...filters.map(() => `f.rowid IN (${SHORT_WORD_SQL})`),
-      ...(hasUnsettled ? [`${row}.session_id NOT IN (SELECT value FROM json_each(?))`] : []),
-      ...(from === undefined ? [] : ["f.rowid >= ?"]),
-      ...(before === undefined ? [] : ["f.rowid <= ?"]),
-      ...filter.rows.clauses,
-    ].join(" AND ") || "1";
+    this.where =
+      [
+        ...(this.ordered ? ["session_text_fts MATCH ?"] : []),
+        // `+`: as a bound on the rowid, FTS5 would run the MATCH once per place of the short word.
+        ...filters.map(() => `+f.rowid IN (${SHORT_WORD_SQL})`),
+        ...(hasUnsettled ? [`${row}.session_id NOT IN (SELECT value FROM json_each(?))`] : []),
+        ...(from === undefined ? [] : ["f.rowid >= ?"]),
+        ...(before === undefined ? [] : ["f.rowid <= ?"]),
+        ...filter.rows.clauses,
+      ].join(" AND ") || "1";
     this.parameters = [
       ...(this.ordered ? [long.map(phrase).join(" AND ")] : places(short[0]!)),
       ...filters.flatMap(places),
       ...(hasUnsettled ? [unsettled] : []),
-      ...(from === undefined ? [] : [textRowid(placeSecond(from), 0)]),
-      ...(before === undefined ? [] : [textRowid(placeSecond(before), SEQ_MASK)]),
+      ...(from === undefined ? [] : [textRowid(placeMinute(from), 0)]),
+      ...(before === undefined ? [] : [textRowid(placeMinute(before), SEQ_MASK)]),
       ...filter.rows.parameters,
     ];
   }
@@ -126,7 +128,7 @@ export class SessionTextSearch {
     const unsettled = (
       db
         .prepare(
-          `SELECT entity_id AS id FROM record_changes INDEXED BY idx_record_changes_revision
+          `SELECT entity_id AS id FROM ${throughIndex("idx_record_changes_revision", "c")}
            WHERE revision > (SELECT last_revision FROM projection_state WHERE name = $name) AND entity_type = 'session'
            UNION SELECT entity_id FROM projection_skips WHERE name = $name AND entity_type = 'session'`,
         )
@@ -146,25 +148,26 @@ export class SessionTextSearch {
 
   /**
    * The first `limit` matches inside `bound`, newest first (`desc`) or oldest first. The full-text rows come in the
-   * order of their second, so the walk ends with the second that holds the `limit`-th match; that second is read whole
+   * order of their minute, so the walk ends with the minute that holds the `limit`-th match; that minute is read whole
    * and ordered by (completed_at, walk_seq). The places of a short word have no order: all of its matches are sorted.
    */
   public first(limit: number, bound: KeyBound = NO_BOUND, direction: "asc" | "desc" = "desc"): TextMatch[] {
     if (limit <= 0) return [];
     const { sql, parameters } = this.bounded(bound);
     const down = direction === "desc";
-    const last = `(SELECT f.rowid >> ${PLACE_SEQ_BITS} FROM ${this.source} WHERE ${sql}
-      ORDER BY f.rowid ${direction} LIMIT 1 OFFSET ?)`;
+    // The place of the last of the first `limit` matches, or of the last match when there are fewer.
+    const last = `(SELECT ${down ? "MIN" : "MAX"}(place) FROM (SELECT f.rowid AS place FROM ${this.source} WHERE ${sql}
+      ORDER BY f.rowid ${direction} LIMIT ?))`;
     const cut = down
-      ? `f.rowid >= COALESCE(${last} << ${PLACE_SEQ_BITS}, -9223372036854775807)`
-      : `f.rowid <= COALESCE((${last} << ${PLACE_SEQ_BITS}) | ${SEQ_MASK}, 9223372036854775807)`;
+      ? `f.rowid >= ${last} >> ${PLACE_SEQ_BITS} << ${PLACE_SEQ_BITS}`
+      : `f.rowid <= ${last} | ${SEQ_MASK}`;
     const rows = this.db
       .prepare(
         `SELECT s.${this.filter.narrow ? "session_id" : "id"} AS id, s.completed_at, s.walk_seq
          FROM ${this.source} WHERE ${sql} ${this.ordered ? `AND ${cut}` : ""}
          ORDER BY s.completed_at ${direction}, s.walk_seq ${direction} LIMIT ?`,
       )
-      .all(...parameters, ...(this.ordered ? [...parameters, limit - 1] : []), limit) as unknown as TextMatch[];
+      .all(...parameters, ...(this.ordered ? [...parameters, limit] : []), limit) as unknown as TextMatch[];
     const scanned = this.scan(bound);
     if (scanned.length === 0) return rows;
     const sign = down ? -1 : 1;
@@ -186,8 +189,8 @@ export class SessionTextSearch {
       ].join(" AND "),
       parameters: [
         ...this.parameters,
-        ...(from === undefined ? [] : [textRowid(placeSecond(from), 0)]),
-        ...(to === undefined ? [] : [textRowid(placeSecond(to), SEQ_MASK)]),
+        ...(from === undefined ? [] : [textRowid(placeMinute(from), 0)]),
+        ...(to === undefined ? [] : [textRowid(placeMinute(to), SEQ_MASK)]),
         ...parameters,
       ],
     };
