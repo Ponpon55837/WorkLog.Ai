@@ -1455,7 +1455,7 @@ export class SearchRepository {
           .prepare(
             `SELECT content FROM search_chunks
              WHERE doc_type = ? AND doc_id = ? AND field IN ('summary', 'body', 'title')
-             ORDER BY CASE field WHEN 'title' THEN 1 ELSE 0 END LIMIT 1`,
+             ORDER BY CASE field WHEN 'title' THEN 1 ELSE 0 END, id LIMIT 1`,
           )
           .get(doc.type, doc.id) as { content: string } | undefined);
 
