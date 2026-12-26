@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { toAgentReportContext } from "../../packages/storage/src/report-agent-view.js";
 import { reportWorksWorld, type FixtureStatus } from "../helpers/report-works-fixture.js";
 
 const worlds: Array<ReturnType<typeof reportWorksWorld>> = [];
@@ -18,6 +19,15 @@ describe("the state of one work", () => {
       b = add("B", 9, "passed"),
       request = ask();
     expect(read(request, [[a, b]]).works[0]).toMatchObject({ state: "failure_left", leftCount: 1 });
+  });
+
+  it("does not count a record that is only related as what came after", () => {
+    const { store, add, ask, read } = world();
+    const a = add("A", 8, "passed"),
+      request = ask(),
+      b = add("B", 15, "failed");
+    store.linkSessions({ sessionId: b, relatedSessionId: a, relation: "related", linked: true });
+    expect(read(request, [[a]]).works[0]).toMatchObject({ state: "done", later: [] });
   });
 
   it("does not give a work the failure of another block, and names where it continues (F2)", () => {
@@ -300,5 +310,87 @@ describe("works on a stored presentation", () => {
     const created = world();
     const { summary } = save(created, "report-synthesis-v4");
     expect(created.store.getReportPresentation(summary.id)).not.toHaveProperty("works");
+  });
+});
+
+describe("saving a report written by work", () => {
+  const input = (requestId: string, a: string, b: string, promptVersion = "report-synthesis-v5") => ({
+    requestId,
+    title: "Week",
+    executiveSummary: "Fictional.",
+    highlights: [
+      { title: "One", detail: "Fictional.", sourceSessionIds: [a] },
+      { title: "Two", detail: "Fictional.", sourceSessionIds: [b] },
+    ],
+    risks: [],
+    decisions: [],
+    nextSteps: [],
+    sourceSessionIds: [a, b],
+    generatedByAgent: "fixture",
+    promptVersion,
+  });
+  const fresh = () => {
+    const created = world();
+    const a = created.add("A", 8, "passed"),
+      b = created.add("B", 9, "passed"),
+      request = created.ask();
+    return { ...created, a, b, request };
+  };
+
+  it("refuses a source in two blocks, stores nothing and leaves the request open (F7)", () => {
+    const { store, a, b, request } = fresh();
+    const shared = input(request.id, a, b);
+    shared.highlights[1]!.sourceSessionIds = [a, b];
+    expect(store.saveReportSummary(shared)).toMatchObject({
+      outcome: "report_summary_blocks_invalid",
+      requestId: request.id,
+      problems: [{ code: "shared_source", blockIndex: 1 }],
+    });
+    expect(store.listReportSummaries({})).toMatchObject({ summaries: [] });
+    expect(store.saveReportSummary(input(request.id, a, b)).outcome).toBe("report_summary_saved");
+  });
+
+  it("names a section that must be empty and a block without a source (F21)", () => {
+    const { store, a, b, request } = fresh();
+    const filled = input(request.id, a, b);
+    filled.highlights[0]!.sourceSessionIds = [];
+    expect(
+      store.saveReportSummary({ ...filled, nextSteps: [{ title: "N", detail: "N", sourceSessionIds: [b] }] }),
+    ).toMatchObject({
+      outcome: "report_summary_blocks_invalid",
+      problems: [
+        { code: "section_not_empty", section: "nextSteps" },
+        { code: "no_source", blockIndex: 0 },
+      ],
+    });
+  });
+
+  it("does not check the blocks of any other prompt version", () => {
+    const { store, a, b, request } = fresh();
+    const shared = input(request.id, a, b, "report-synthesis-v4");
+    shared.highlights[1]!.sourceSessionIds = [a, b];
+    expect(store.saveReportSummary(shared).outcome).toBe("report_summary_saved");
+  });
+});
+
+describe("the continuation hint of a synthesis context", () => {
+  it("numbers linked Sessions the same on every page and leaves the others without one", () => {
+    const { store, add, ask } = world();
+    const a = add("A", 8, "passed"),
+      b = add("B", 9, "passed", { continues: a }),
+      c = add("C", 10, "passed"),
+      request = ask();
+    const seen = new Map<string, number | undefined>();
+    let cursor: string | undefined;
+    do {
+      const page = store.getReportSynthesisContext({ requestId: request.id, limit: 1, ...(cursor ? { cursor } : {}) });
+      if (page.outcome !== "report_context") throw new Error(page.outcome);
+      // The Agent's answer is what the hint is for.
+      const answer = toAgentReportContext(page, 24_000);
+      if (!("sessions" in answer)) throw new Error(answer.outcome);
+      for (const session of answer.sessions) seen.set(session.id!, session.continuation);
+      cursor = "nextCursor" in page.completeness ? page.completeness.nextCursor : undefined;
+    } while (cursor);
+    expect(Object.fromEntries(seen)).toEqual({ [a]: 1, [b]: 1, [c]: undefined });
   });
 });

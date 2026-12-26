@@ -177,7 +177,7 @@ function boundSourceIds<T extends { sourceSessionIds: string[] }>(item: T, limit
   return omitted === 0 ? item : { ...item, sourceSessionIds: taken, sourceSessionIdsOmittedCount: omitted };
 }
 
-function preview(session: WorkSessionRecord): AgentSourcePreview {
+function preview(session: WorkSessionRecord & Pick<ReportSourcePreview, "continuation">): AgentSourcePreview {
   return {
     ...answerRecordId("id", session.id),
     title: sliceWholeCharacters(session.title, 0, 120),
@@ -187,6 +187,7 @@ function preview(session: WorkSessionRecord): AgentSourcePreview {
     truncatedFields: [session.title.length > 120 ? "title" : "", session.summary.length > 240 ? "summary" : ""].filter(
       Boolean,
     ),
+    ...(session.continuation === undefined ? {} : { continuation: session.continuation }),
   };
 }
 

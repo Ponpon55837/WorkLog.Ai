@@ -38,6 +38,6 @@ Additional rules:
 
 Agents read the rest of the format with the flow that needs it, from the Work Intelligence skill's on-demand guides (each is also the MCP resource `work-intelligence://agent/work-intelligence/references/<guide>.md`):
 
-- [Report synthesis and writing](../.agents/skills/work-intelligence/references/synthesis.md): grouping by period (daily through annual), the `ReportSummary` field mapping, source coverage, and the bilingual writing guides.
+- [Report synthesis and writing](../.agents/skills/work-intelligence/references/synthesis.md): grouping by period (daily through annual), the report written by work, and the bilingual writing guides.
 - [Repair and backfill](../.agents/skills/work-intelligence/references/repair-and-backfill.md): correcting a saved Session in place, records saved at task start, metadata backfill, and normalizing existing work summaries.
 - [Session diagrams](../.agents/skills/work-intelligence/references/diagrams.md): when and how to attach a versioned architecture diagram; every field and limit is in the [architecture diagram format](architecture-diagram-format.md).

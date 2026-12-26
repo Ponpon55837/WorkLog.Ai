@@ -311,6 +311,14 @@ export function toReportCancelReceipt(
 const MAX_SUMMARY_BLOCKS = 290;
 const BLOCK_GROUPS = groupsOf(REPORT_SECTION_KEYS, COUNT, MAX_SUMMARY_BLOCKS);
 
+const WORK_REPORT_PROBLEM_CODES = ["section_not_empty", "no_source", "shared_source"] as const;
+/** At most one problem for each of the four sections that must be empty, and one for each of the 50 highlights blocks. */
+const PROBLEM_GROUPS = groupsOf(
+  WORK_REPORT_PROBLEM_CODES,
+  oneOf("themes", "verification", "comparison", "nextSteps"),
+  54,
+);
+
 const REPORT_SAVE_SHAPES = {
   report_summary_saved: {
     outcome: oneOf("report_summary_saved"),
@@ -324,6 +332,12 @@ const REPORT_SAVE_SHAPES = {
     // Two lists in step: a block's 0-based index in its section, and how many of its ids the top-level list lacks.
     incompleteBlocks: BLOCK_GROUPS,
     missingSessionCounts: BLOCK_GROUPS,
+    server: SERVER,
+  },
+  report_summary_blocks_invalid: {
+    outcome: oneOf("report_summary_blocks_invalid"),
+    // Under each code, the section to empty or the 0-based highlights block to fix.
+    problems: PROBLEM_GROUPS,
     server: SERVER,
   },
   report_summary_request_not_ready: refusedByStatus("report_summary_request_not_ready", REPORT_SYNTHESIS_STATUSES),
@@ -355,6 +369,22 @@ export function toReportSaveReceipt(result: ReportSaveResult, around: ReceiptSur
         result.incompleteBlocks.map(
           ({ section, missingSessionIds }) => [section, count(missingSessionIds.length)] as const,
         ),
+      ),
+    );
+    putServer(receipt, around.server);
+    return receipt.value;
+  }
+  if (result.outcome === "report_summary_blocks_invalid") {
+    const receipt = new Receipt(REPORT_SAVE_SHAPES.report_summary_blocks_invalid);
+    receipt.put("outcome", result.outcome);
+    receipt.put(
+      "problems",
+      groupBy<string | number>(
+        PROBLEM_GROUPS,
+        result.problems.map((problem) => [
+          problem.code,
+          problem.code === "section_not_empty" ? problem.section : problem.blockIndex,
+        ]),
       ),
     );
     putServer(receipt, around.server);
