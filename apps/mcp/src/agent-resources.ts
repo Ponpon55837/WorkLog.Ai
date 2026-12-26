@@ -84,7 +84,7 @@ const AGENT_RESOURCES = [
     name: "work-intelligence-synthesis",
     uri: "work-intelligence://agent/work-intelligence/references/synthesis.md",
     title: "Report synthesis and writing",
-    description: "Report synthesis by period, the ReportSummary field mapping, and source coverage.",
+    description: "Report synthesis: the report written by work, grouping by period, and the source rules.",
     path: ".agents/skills/work-intelligence/references/synthesis.md",
   },
   {

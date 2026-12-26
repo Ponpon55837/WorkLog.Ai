@@ -125,7 +125,7 @@ const PERIOD_SUMMARY_WIDTH = 602;
 const MIN_CHARACTERS = 12_000;
 const MAX_CHARACTERS = 60_000;
 
-function preview(session: WorkSessionRecord): ReportSourcePreview {
+function preview(session: WorkSessionRecord & Pick<ReportSourcePreview, "continuation">): ReportSourcePreview {
   return {
     id: session.id,
     title: sliceWholeCharacters(session.title, 0, 120),
@@ -135,6 +135,7 @@ function preview(session: WorkSessionRecord): ReportSourcePreview {
     truncatedFields: [session.title.length > 120 ? "title" : "", session.summary.length > 240 ? "summary" : ""].filter(
       Boolean,
     ),
+    ...(session.continuation === undefined ? {} : { continuation: session.continuation }),
   };
 }
 

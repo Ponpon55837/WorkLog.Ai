@@ -192,6 +192,12 @@ describe("report works over random records", () => {
       for (let count = next() < 0.05 ? 1 : 2 + Math.floor(next() * 9); count > 0; count -= 1)
         record(7 + Math.floor(next() * 6), finished);
       if (next() < 0.3) link(pick([...facts.values()]), pick([...facts.values()]));
+      // A related link is no continuation: the truth above does not know it exists.
+      for (let count = Math.floor(next() * 3); count > 0; count -= 1) {
+        const [from, to] = [pick([...facts.values()]), pick([...facts.values()])];
+        if (from !== to && !from.links.includes(to.id) && !to.links.includes(from.id))
+          store.linkSessions({ sessionId: from.id, relatedSessionId: to.id, relation: "related", linked: true });
+      }
       for (let count = Math.floor(next() * 3); count > 0; count -= 1) record(15, [...finished, "in_progress"]);
       const scope = next() < 0.6 ? 0 : undefined;
       let readAt: number | null = clock;

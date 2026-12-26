@@ -1,3 +1,4 @@
+import type { WorkReportProblem } from "./report-works.js";
 import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 import type { CalendarRangeIssue } from "./calendar-range.js";
@@ -2058,6 +2059,8 @@ export interface ReportSourcePreview {
   completedAt: string;
   verificationStatus: ReportVerificationStatus;
   truncatedFields: string[];
+  /** In a synthesis context, the same number for the Sessions that continuation links join; absent for the others. */
+  continuation?: number;
 }
 
 /** The period's report without its source Sessions and their evidence, which a report read pages (`ReportSource`). */
@@ -2109,7 +2112,7 @@ export interface ReportSynthesisContextResult {
   request: ReportSynthesisRequest;
   report?: ReportBlock;
   coverage?: ReportSynthesisContextCoverage;
-  sessions: WorkSessionRecord[];
+  sessions: Array<WorkSessionRecord & Pick<ReportSourcePreview, "continuation">>;
   /** The evidence of this page's Sessions, Session by Session. */
   evidence: ReportEvidence[];
   handoffSummaries: ReportSynthesisContextHandoff[];
@@ -2194,11 +2197,20 @@ export interface ReportSummarySourcesIncompleteResult {
   reason: string;
 }
 
+/** A report written by work whose blocks do not divide its sources: nothing was saved. */
+export interface ReportSummaryBlocksInvalidResult {
+  outcome: "report_summary_blocks_invalid";
+  requestId: string;
+  problems: WorkReportProblem[];
+  reason: string;
+}
+
 export type SaveReportSummaryResult =
   | ReportSummarySavedResult
   | ReportSummarySaveNotFoundResult
   | ReportSummaryRequestNotReadyResult
   | ReportSummarySourcesIncompleteResult
+  | ReportSummaryBlocksInvalidResult
   | SkippedReportResult;
 
 export interface ReportSummaryQuery extends ReportSynthesisRequestQuery {

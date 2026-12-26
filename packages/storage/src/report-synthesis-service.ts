@@ -3,11 +3,14 @@ import type { DatabaseSync } from "node:sqlite";
 import type { DisplayLanguage } from "../../../plugins/work-intelligence/scripts/display-language.mjs";
 import {
   REPORT_SECTION_KEYS,
+  WORK_REPORT_PROMPT_VERSION,
   calendarRangeIssue,
+  continuationKeys,
   isCalendarRangeIssue,
   readingZone,
   reportCalendarInstants,
   serializeReportCalendar,
+  workReportProblems,
   type CalendarRangeIssue,
   type ClosedCalendarRange,
 } from "@work-intelligence/core";
@@ -53,6 +56,7 @@ import { advancedAtSql } from "./version-rank.js";
 import { reportPeriods, reportPeriodsFromCalendar, type StoredReportCalendar } from "./report-service.js";
 import { reportSources } from "./report-source-evidence.js";
 import { getReportRange } from "./report-utils.js";
+import { continuationsAmong } from "./query/link-candidates.js";
 import { ReportSynthesisRequestRepository } from "./report-synthesis-request-repository.js";
 import { runImmediateTransaction as runImmediateSqlTransaction } from "./sqlite-transaction.js";
 import { redactFields } from "./secret-redaction.js";
@@ -1100,11 +1104,25 @@ export class ReportSynthesisService {
         };
       }
 
+      // Numbered over the request's whole list, so every page gives a Session the same number.
+      const continuations = continuationKeys(
+        request.sourceSessionIds,
+        continuationsAmong(this.db, idListJson(request.sourceSessionIds)).map(({ later, earlier }) => ({
+          sessionId: later,
+          relatedSessionId: earlier,
+        })),
+      );
+      const continued = (session: WorkSessionRecord) => {
+        const continuation = continuations.get(session.id);
+        return continuation === undefined ? session : { ...session, continuation };
+      };
       // Each Session's sources are read once, whether a weight or the page reads them first.
       const sources = new Map<string, ReportSource>();
       const sourcesOf = (sessions: readonly WorkSessionRecord[]): ReportSource[] => {
         const missing = sessions.filter((session) => !sources.has(session.id));
-        for (const source of reportSources(this.db, missing)) sources.set(source.session.id, source);
+        for (const source of reportSources(this.db, missing)) {
+          sources.set(source.session.id, { ...source, session: continued(source.session) });
+        }
         return sessions.map((session) => sources.get(session.id)!);
       };
       const { budget } = options;
@@ -1124,7 +1142,7 @@ export class ReportSynthesisService {
           : {}),
       });
       if (page.outcome !== "sessions") return page;
-      const sessions = page.items;
+      const sessions = page.items.map(continued);
       const selectedSessionIds = new Set(sessions.map((session) => session.id));
       const handoffRows = selectedSessionIds.size
         ? (this.db
@@ -1258,6 +1276,18 @@ export class ReportSynthesisService {
         incompleteBlocks,
         reason:
           "Every block's sourceSessionIds must also appear in the top-level sourceSessionIds. Nothing was saved and the request is still open: add the listed missingSessionIds to the top-level sourceSessionIds (or remove them from that block; blockIndex is 0-based) and resend with the same requestId.",
+      };
+    }
+
+    const problems =
+      sanitizedInput.value.promptVersion === WORK_REPORT_PROMPT_VERSION ? workReportProblems(sanitizedInput.value) : [];
+    if (problems.length > 0) {
+      return {
+        outcome: "report_summary_blocks_invalid",
+        requestId: request.id,
+        problems,
+        reason:
+          "A report written by work keeps themes, verification, comparison and nextSteps empty, and every highlights block cites at least one source that no other highlights block cites. Nothing was saved and the request is still open: fix the listed section or block (blockIndex is 0-based) and resend with the same requestId.",
       };
     }
 

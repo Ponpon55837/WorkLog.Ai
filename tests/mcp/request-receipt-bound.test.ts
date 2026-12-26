@@ -329,6 +329,7 @@ describe("static bounds", () => {
       work_save_report_summary: {
         report_summary_saved: 667,
         report_summary_sources_incomplete: 5081,
+        report_summary_blocks_invalid: 1065,
         report_summary_request_not_ready: 210,
         not_found: 233,
         skipped: 253,
@@ -572,6 +573,33 @@ describe("work_save_report_summary", () => {
     });
     expect(world.store.listReportSynthesisRequests({ requestId: request.id })).toMatchObject({
       requests: [{ status: "pending" }],
+    });
+  });
+
+  it("names every block and section a report written by work has to fix", async () => {
+    const world = await opened();
+    const [id] = seedRequestable(world, 1) as [string];
+    const { request } = await call(world, "work_request_report_synthesis", { period: "week" });
+    const filled = blocks(1, [id]);
+    const refused = await call(
+      world,
+      "work_save_report_summary",
+      summaryArgs(request.id, [id], {
+        promptVersion: "report-synthesis-v5",
+        themes: filled,
+        verification: filled,
+        comparison: filled,
+        nextSteps: filled,
+        highlights: blocks(50, []),
+      }),
+    );
+    expect(refused).toEqual({
+      outcome: "report_summary_blocks_invalid",
+      problems: {
+        section_not_empty: ["themes", "verification", "comparison", "nextSteps"],
+        no_source: times(50, (index) => index),
+      },
+      server: refused.server,
     });
   });
 

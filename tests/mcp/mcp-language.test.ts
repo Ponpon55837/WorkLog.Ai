@@ -108,7 +108,7 @@ describe("the directives and prompts in 繁體中文", () => {
 
   it("keep both output-language contracts byte for byte as before", () => {
     expect(sha256(reportSynthesisContract("zh-TW"))).toBe(
-      "bae6618e50af5ff2ea38b0731f15a67e7464149ff3adb7ed64c51aff294cb4c0",
+      "e889308117b194fe7da7e7b4cd571196e8f1c6bc533acf969c2e5e46da580231",
     );
     expect(sha256(knowledgePageContract("zh-TW"))).toBe(
       "d8f9067f59b3c2b48321df9c7faedc1cb787bedca6841f2a60d4db736191799b",

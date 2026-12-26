@@ -989,7 +989,7 @@ describe("Work Intelligence MCP server", () => {
     }
     const catalog = await getToolContractCatalog(client);
     const withReportContract = [...catalog.sections.entries()]
-      .filter(([, section]) => section.includes("Report synthesis contract v4"))
+      .filter(([, section]) => section.includes("Report synthesis contract v5"))
       .map(([operation]) => operation);
     expect(withReportContract.sort()).toEqual(["work_get_report_context", "work_save_report_summary"]);
 
