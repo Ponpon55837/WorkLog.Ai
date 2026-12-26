@@ -70,7 +70,8 @@ export interface TimelineRows {
 const KNOWLEDGE_EXISTS_SQL = (id: string) =>
   `SELECT 1 FROM ${throughIndex("sqlite_autoindex_knowledge_1", "existing")} WHERE existing.id = ${id}`;
 /** A project's live Sessions by completion, through the index every timeline read of them names. */
-const SESSIONS_BY_COMPLETION = throughIndex("idx_sessions_project_voided_completed", "s");
+const LIVE_BY_COMPLETION = "idx_sessions_project_voided_completed" as const;
+const SESSIONS_BY_COMPLETION = throughIndex(LIVE_BY_COMPLETION, "s");
 
 /** Which list a stream row comes from. */
 type Source = "s" | KnowledgeSource;
@@ -176,7 +177,7 @@ function overlapWalks(
   const windows = longSessionWindows(end);
   return [
     {
-      index: "idx_sessions_project_voided_completed" as const,
+      index: LIVE_BY_COMPLETION,
       where: "s.voided_at IS NULL",
       bounds: keyBoundsSql(key, { from: start, before: windows[0]?.from }, after),
     },
