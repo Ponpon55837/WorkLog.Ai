@@ -1,9 +1,15 @@
+import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { PROJECT_DATA_EXPORT_COLUMNS, type AgentReviewItemKind } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { hashDatabase } from "./query/cursor-codec.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { compareSqlText } from "./sql-text-order.js";
+import {
+  DERIVED_KNOWLEDGE_COLUMN_SQL,
+  DERIVED_KNOWLEDGE_COLUMNS,
+  type DerivedKnowledgeColumn,
+} from "./knowledge-feedback.js";
 
 /**
  * The one definition of "the Agent decision that stands" on an item, used by the Agent-reviewed list, its count, the
@@ -75,20 +81,32 @@ export function nextDecisionSequence(
   return row.next;
 }
 
+type KnowledgeRevisionRow = { change_seq: number } & Partial<Record<DerivedKnowledgeColumn, string | null>>;
+
 /**
  * The revision a person saw of a Knowledge record, as the API carries it: the database identity (its hash, as cursors
- * carry it) and the row's `change_seq`, which the row's own trigger moves on every write (migration 53). The counter
+ * carry it), the row's `change_seq`, which the row's own trigger moves on every write (migration 53), and a hash of the
+ * answers computed from the reports. The counter
  * never goes back within one database history, but a restore can bring back a row with a value already handed out
  * (rows from before 1.8 all start at 0, and another computer's backup has its own counter); a restore writes a new
  * identity, so a revision listed before it never matches after it. Phase 4 replaces it with the record version.
  */
-export function knowledgeRevision(databaseId: string, changeSeq: number): string {
-  return `${hashDatabase(databaseId)}.${changeSeq}`;
+export function knowledgeRevision(databaseId: string, record: KnowledgeRevisionRow): string {
+  // What a report, a void or a withdrawal changes moves no row of the record, so the answers name the revision too.
+  const answers = createHash("sha256")
+    .update(JSON.stringify(DERIVED_KNOWLEDGE_COLUMNS.map((column) => record[column] ?? null)))
+    .digest("hex")
+    .slice(0, 16);
+  return `${hashDatabase(databaseId)}.${record.change_seq}.${answers}`;
 }
 
 /** The current revision of one Knowledge record (a primary-key seek), or undefined when the record is gone. */
 export function readKnowledgeRevision(db: DatabaseSync, knowledgeId: string): string | undefined {
-  const row = db.prepare("SELECT change_seq FROM knowledge WHERE id = ?").get(knowledgeId) as
-    { change_seq: number } | undefined;
-  return row ? knowledgeRevision(readConnectionDatabaseId(db), row.change_seq) : undefined;
+  const answers = DERIVED_KNOWLEDGE_COLUMNS.map(
+    (column) => `${DERIVED_KNOWLEDGE_COLUMN_SQL("k", column)} AS ${column}`,
+  );
+  const row = db
+    .prepare(`SELECT k.change_seq, ${answers.join(", ")} FROM knowledge k WHERE k.id = ?`)
+    .get(knowledgeId) as KnowledgeRevisionRow | undefined;
+  return row ? knowledgeRevision(readConnectionDatabaseId(db), row) : undefined;
 }

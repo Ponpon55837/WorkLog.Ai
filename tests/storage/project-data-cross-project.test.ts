@@ -233,6 +233,20 @@ describe("importing project data with cross-project references", () => {
       ]),
     );
 
+  /** Each rule row as [origin, who last confirmed it, when], the last two from its report. */
+  const held = (knowledge: ReadonlyArray<Record<string, unknown>>, reports: ReadonlyArray<Record<string, unknown>>) => {
+    const byRule = new Map(reports.map((report) => [String(report.knowledge_id), report]));
+    return confirmations(
+      knowledge
+        .filter((row) => String(row.id).startsWith("rule-"))
+        .map((row) => ({
+          ...row,
+          last_confirmed_session_id: byRule.get(String(row.id))?.session_id ?? null,
+          last_confirmed_at: byRule.get(String(row.id))?.occurred_at ?? null,
+        })),
+    );
+  };
+
   it("removes a last-confirming Session of another project, or a missing one, with its time on upgrade and import", () => {
     // Round 9 M1 (`rtg9/lastconf.mjs`): the column names a Session too, and 1.7.31 refused such rows on import.
     const { store, projectIds, sessionIds } = seedWorld();
@@ -368,7 +382,8 @@ describe("importing project data with cross-project references", () => {
         expect(total(preview.conflicts)).toBe(0);
         expect(preview.knowledgeSessionCleared).toBe(count);
         destination.importProjectData(input);
-        return ruleRows(destination.exportProjectData({ type: "all" }).tables.knowledge);
+        const { tables } = destination.exportProjectData({ type: "all" });
+        return held(tables.knowledge, tables.knowledge_feedback);
       });
     const all = withExportColumnsOf(db, () => store.exportProjectData({ type: "all" }));
     const perProject = projectIds.map((projectId) =>
@@ -381,23 +396,27 @@ describe("importing project data with cross-project references", () => {
           JSON.stringify(expected[id]) !== JSON.stringify(ruleRows(all.tables.knowledge)[id]),
       ).length;
 
-    expect(imported(all, removed)).toEqual([expected, expected]);
+    // Migration 78 keeps a confirmation as a report; a Session named without a time confirmed nothing.
+    const reported = Object.fromEntries(
+      Object.entries(expected).map(([id, [origin, by, time]]) => [id, [origin, time ? by : null, time]]),
+    );
+    expect(imported(all, removed)).toEqual([reported, reported]);
     perProject.forEach((file, index) => {
       const own = Object.fromEntries(
-        Object.entries(expected).filter(([id]) => id.startsWith(`rule-${projectIds[index]}-`)),
+        Object.entries(reported).filter(([id]) => id.startsWith(`rule-${projectIds[index]}-`)),
       );
       expect(imported(file, removedIn(projectIds[index]!))).toEqual([own, own]);
     });
     db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(db, { timeHashes: null });
     db.exec("COMMIT");
+    const rows = (sql: string) => db.prepare(sql).all() as Array<Record<string, unknown>>;
     expect(
-      ruleRows(
-        db.prepare("SELECT id, session_id, last_confirmed_session_id, last_confirmed_at FROM knowledge").all() as Array<
-          Record<string, unknown>
-        >,
+      held(
+        rows("SELECT id, session_id FROM knowledge"),
+        rows("SELECT knowledge_id, session_id, occurred_at FROM knowledge_feedback"),
       ),
-    ).toEqual(expected);
+    ).toEqual(reported);
     const report = db.prepare("SELECT report FROM schema_migrations WHERE version = 61").get() as { report: string };
     expect(JSON.parse(report.report)).toEqual({ knowledgeSessionCleared: removed });
   });
@@ -448,8 +467,9 @@ describe("importing project data with cross-project references", () => {
     expect(
       destination.databaseHandle
         .prepare(
-          `SELECT k.session_id, k.last_confirmed_at, s.project_id
-             FROM knowledge k LEFT JOIN sessions s ON s.id = k.last_confirmed_session_id WHERE k.id = ?`,
+          `SELECT k.session_id, f.occurred_at AS last_confirmed_at, s.project_id
+             FROM knowledge k LEFT JOIN knowledge_feedback f ON f.knowledge_id = k.id
+             LEFT JOIN sessions s ON s.id = f.session_id WHERE k.id = ?`,
         )
         .get(String(item.id)),
     ).toEqual({ session_id: null, last_confirmed_at: at, project_id: projectIds[1] });

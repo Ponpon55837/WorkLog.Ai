@@ -24,6 +24,7 @@ import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import { parseChangedFiles } from "./session-record-codecs.js";
 import { normalizePath, type PathContext } from "./search-text.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
+import { DERIVED_KNOWLEDGE_COLUMN_SQL } from "./knowledge-feedback.js";
 
 export interface KnowledgeReviewFocus {
   projectId: string;
@@ -263,7 +264,8 @@ export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFo
     .prepare(
       `SELECT k.id, k.title, ${appliesToColumnSql("k.applies_to_json")} AS applies_to_json, k.updated_at,
               k.created_at, k.session_id,
-              k.last_confirmed_at, k.last_confirmed_session_id
+              ${DERIVED_KNOWLEDGE_COLUMN_SQL("k", "last_confirmed_at")} AS last_confirmed_at,
+              ${DERIVED_KNOWLEDGE_COLUMN_SQL("k", "last_confirmed_session_id")} AS last_confirmed_session_id
        FROM knowledge k
        WHERE k.project_id = ? AND k.status = 'active' AND ${hasAppliesToSql("k.applies_to_json")}
          AND (k.session_id IS NULL OR k.session_id <> ?)

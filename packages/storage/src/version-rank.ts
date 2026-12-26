@@ -6,7 +6,7 @@ export const VERSION_TIME_FIELDS: Partial<Record<ProjectDataTable, readonly stri
   // updated_at also moves for a link, evidence or a report, which travel as rows of their own: not a version either.
   sessions: ["created_at", "content_updated_at", "voided_at"],
   evidence: ["captured_at", "voided_at", "state_changed_at"],
-  knowledge: ["created_at", "updated_at", "last_confirmed_at"],
+  knowledge: ["created_at", "updated_at"],
   session_decisions: ["reviewed_at"],
   knowledge_pages: ["created_at", "updated_at"],
   session_diagrams: ["created_at", "voided_at", "state_changed_at"],
@@ -76,7 +76,7 @@ export function rankSuccessor(table: ProjectDataTable, row: ProjectDataRow): str
 }
 
 /** `rank(row)` as SQL, read from the row as it was; '' when none of its time columns is set. */
-export function rankSql(table: ProjectDataTable): string {
+function rankSql(table: ProjectDataTable): string {
   const fields = VERSION_TIME_FIELDS[table];
   if (!fields) throw new Error(`${table} has no version time columns.`);
   const columns = fields.map((field) => {

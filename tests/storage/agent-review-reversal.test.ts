@@ -378,7 +378,7 @@ describe("one effective Agent decision", () => {
       const { change_seq: stamp } = db.prepare("SELECT change_seq FROM knowledge WHERE id = ?").get(knowledgeId) as {
         change_seq: number;
       };
-      expect(seen.knowledgeRevision.endsWith(`.${stamp}`)).toBe(true);
+      expect(seen.knowledgeRevision).toContain(`.${stamp}.`);
       const items = () => db.prepare("SELECT * FROM agent_review_request_items ORDER BY id").all();
       const before = { revision: db.prepare("SELECT data_revision FROM change_revisions").get(), items: items() };
       vi.setSystemTime(Date.now() + 60_000);

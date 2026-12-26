@@ -37,6 +37,11 @@ import { LOCAL_FACT_KEYS } from "./server-facts.js";
 import { parseChangedFiles, parseJson } from "./stored-json.js";
 import type { SessionRow } from "./session-repository.js";
 import { LONG_SEGMENT_WARNING_DAYS } from "./work-timestamps.js";
+import {
+  DERIVED_KNOWLEDGE_COLUMN_SQL,
+  DERIVED_KNOWLEDGE_COLUMNS,
+  type DerivedKnowledgeColumn,
+} from "./knowledge-feedback.js";
 
 const MAX_OBSERVED_SEGMENT_MS = LONG_SEGMENT_WARNING_DAYS * 24 * 3_600_000;
 
@@ -136,9 +141,17 @@ const KNOWLEDGE_COLUMNS = [
   "convention_withdrawal_json",
 ] as const satisfies readonly (keyof KnowledgeRow)[];
 
+function isDerived(column: string): column is DerivedKnowledgeColumn {
+  return (DERIVED_KNOWLEDGE_COLUMNS as readonly string[]).includes(column);
+}
+
 /** The select list of a Knowledge read: the columns the mapper uses, plus the reader's own stamps (`knowledgeColumns("k", ["walk_seq"])`). */
 export function knowledgeColumns(alias: string, stamps: readonly ("change_seq" | "walk_seq")[] = []): string {
-  return [...KNOWLEDGE_COLUMNS, ...stamps].map((column) => `${alias}.${column}`).join(", ");
+  return [...KNOWLEDGE_COLUMNS, ...stamps]
+    .map((column) =>
+      isDerived(column) ? `${DERIVED_KNOWLEDGE_COLUMN_SQL(alias, column)} AS ${column}` : `${alias}.${column}`,
+    )
+    .join(", ");
 }
 
 export type KnowledgeAuditRow = {

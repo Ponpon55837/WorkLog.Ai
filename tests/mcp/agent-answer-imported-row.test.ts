@@ -138,10 +138,6 @@ const every =
     for (const row of tables[table]!) row[column] = value(row[column]);
   };
 const json = (merge: Json) => (stored: unknown) => JSON.stringify({ ...JSON.parse(String(stored ?? "{}")), ...merge });
-const review = (merge: Json) => () =>
-  JSON.stringify({ reason: "contradicted", at: "2026-01-02T00:00:00.000Z", ...merge });
-
-/** One record's id, wherever the file names it. */
 const wideId =
   (table: string) =>
   (tables: Tables): void => {
@@ -181,8 +177,6 @@ const FIELDS: ReadonlyArray<readonly [string, ReadonlyArray<keyof typeof LISTS>,
   ],
   ["knowledge.title", ["full", "compact"], every("knowledge", "title")],
   ["knowledge.idempotency_key", ["full"], every("knowledge", "idempotency_key", (key) => `${String(key)}${WIDE}`)],
-  ["knowledge.review_json at", ["full"], every("knowledge", "review_json", review({ at: WIDE }))],
-  ["knowledge.review_json sessionId", ["full"], every("knowledge", "review_json", review({ sessionId: WIDE }))],
   [
     "metadata_backfill_requests.idempotency_key",
     ["backfill"],

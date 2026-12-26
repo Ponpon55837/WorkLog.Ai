@@ -1,0 +1,528 @@
+/**
+ * The one rule of Knowledge reports. Only facts are stored (who said a record was right or wrong, and which
+ * contradictions a person had seen); what is confirmed and what is in doubt is computed when it is read.
+ *
+ *   valid(f)    ⟺ f is not withdrawn ∧ its Session is neither voided nor gone (a person's report has no Session)
+ *   time(f)     = the completion of its Session, or for a person the stored time
+ *   in doubt(k) ⟺ ∃ valid contradiction d: no valid person's confirmation has d's Session in `seen`
+ *                 ∧ no other Session used k without a conflict at time(d) or later
+ *   a person's confirmation from before `seen_json` (NULL) counts as a use at its own time
+ *
+ * A Session that says both is a conflict: neither row counts, and the contradiction stands until it is settled.
+ */
+import { createHash } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import { PROJECT_DATA_EXPORT_COLUMNS, type ProjectDataRow, type ProjectDataValue } from "@work-intelligence/core";
+import { readInstant } from "@work-intelligence/core";
+import { throughIndex } from "./database-schema.js";
+import { byIdList, idListJson } from "./query/single-candidate.js";
+import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
+
+export const DERIVED_KNOWLEDGE_COLUMNS = ["last_confirmed_at", "last_confirmed_session_id", "review_json"] as const;
+export type DerivedKnowledgeColumn = (typeof DERIVED_KNOWLEDGE_COLUMNS)[number];
+
+/** What a Session's report changed: `used` ⟺ this kind was already corrected away once, and nothing is written. */
+export type SessionReportOutcome = "recorded" | "repeated" | "corrected" | "used";
+
+/** A Session as the rule reads it in memory. */
+export interface ReportSession {
+  completed_at?: ProjectDataValue;
+  voided_at?: ProjectDataValue;
+}
+
+export type ReportRow = Partial<
+  Record<"knowledge_id" | "session_id" | "kind" | "occurred_at" | "reversed_at" | "seen_json", ProjectDataValue>
+>;
+
+export interface FileReportTables {
+  sessions: ProjectDataRow[];
+  knowledge: ProjectDataRow[];
+  knowledge_audit: ProjectDataRow[];
+  knowledge_feedback: ProjectDataRow[];
+}
+
+interface Fact {
+  id: string;
+  session: string | null;
+  kind: string;
+  at: string;
+}
+
+const REPORT_COLUMNS = PROJECT_DATA_EXPORT_COLUMNS.knowledge_feedback;
+
+/** The other kind of the same Session is valid too. Its Session is the same, so only the withdrawal is asked. */
+function CONFLICTED_FEEDBACK_SQL(alias: string): string {
+  return `${alias}.session_id IS NOT NULL AND EXISTS (SELECT 1 FROM ${throughIndex("idx_knowledge_feedback_session", "opposite")}
+    WHERE opposite.knowledge_id = ${alias}.knowledge_id AND opposite.session_id = ${alias}.session_id
+      AND opposite.kind <> ${alias}.kind AND opposite.reversed_at IS NULL)`;
+}
+
+/** A report that is counted: valid and not one half of a conflict. */
+export function COUNTED_FEEDBACK_SQL(alias: string): string {
+  return `${LIVE_FEEDBACK_SQL(alias)} AND NOT (${CONFLICTED_FEEDBACK_SQL(alias)})`;
+}
+
+export function REPORT_TIME_SQL(alias: string): string {
+  return `COALESCE((SELECT finished.completed_at FROM ${throughIndex("sqlite_autoindex_sessions_1", "finished")}
+    WHERE finished.id = ${alias}.session_id), ${alias}.occurred_at)`;
+}
+
+/** The reports of the Knowledge row `knowledge`, under `alias`. Ends in a WHERE clause. */
+function reportsOf(knowledge: string, alias: string): string {
+  return `${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", alias)} WHERE ${alias}.knowledge_id = ${knowledge}.id`;
+}
+
+/**
+ * The contradictions of `knowledge` that stand, as `standing.session_id` and `standing.at`. One time (the latest use,
+ * the group without a Session) and one set (what people saw), all in one grouping, so the cost is O(n log n) in the
+ * record's reports.
+ */
+export function STANDING_CONTRADICTIONS_SQL(knowledge: string): string {
+  return `FROM (SELECT said.session_id, MAX(said.at) AS at, MAX(said.seen) AS seen, MAX(MAX(said.used_at)) OVER () AS latest_use
+      FROM (
+        SELECT against.session_id, ${REPORT_TIME_SQL("against")} AS at, 0 AS seen, NULL AS used_at
+          FROM ${reportsOf(knowledge, "against")} AND against.kind = 'contradicted' AND ${LIVE_FEEDBACK_SQL("against")}
+        UNION ALL
+        SELECT looked.value, NULL, 1, NULL FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "person")}
+          CROSS JOIN json_each(person.seen_json) AS looked
+          WHERE person.knowledge_id = ${knowledge}.id AND person.session_id IS NULL AND person.reversed_at IS NULL
+        UNION ALL
+        SELECT NULL, NULL, 0, CASE WHEN used.session_id IS NULL
+            THEN CASE WHEN used.seen_json IS NULL THEN used.occurred_at END ELSE ${REPORT_TIME_SQL("used")} END
+          FROM ${reportsOf(knowledge, "used")} AND ${LIVE_FEEDBACK_SQL("used")}
+            AND (used.session_id IS NULL OR (used.kind = 'applied' AND NOT (${CONFLICTED_FEEDBACK_SQL("used")})))
+      ) AS said GROUP BY said.session_id) AS standing
+    WHERE standing.at IS NOT NULL AND standing.seen = 0 AND standing.at > COALESCE(standing.latest_use, '')`;
+}
+
+/** A record nothing contradicts is not in doubt, so its reports are not walked. */
+function reviewSql(knowledge: string): string {
+  return `CASE WHEN EXISTS (SELECT 1 FROM ${reportsOf(knowledge, "any_against")}
+      AND any_against.kind = 'contradicted' AND any_against.reversed_at IS NULL)
+    THEN (SELECT json_object('reason', 'contradicted', 'sessionId', standing.session_id, 'at', standing.at)
+      ${STANDING_CONTRADICTIONS_SQL(knowledge)} ORDER BY standing.at DESC, standing.session_id LIMIT 1) END`;
+}
+
+function lastConfirmationSql(knowledge: string, column: "time" | "session"): string {
+  return `(SELECT ${column === "time" ? REPORT_TIME_SQL("last") : "last.session_id"}
+    FROM ${reportsOf(knowledge, "last")} AND last.kind <> 'contradicted' AND ${COUNTED_FEEDBACK_SQL("last")}
+    ORDER BY ${REPORT_TIME_SQL("last")} DESC, last.session_id IS NOT NULL, last.session_id LIMIT 1)`;
+}
+
+let columnsHoldAnswers = false;
+
+/** Before migration 78 the columns are the answers and there is no `seen_json`: what a migration reads meanwhile. */
+export function readingStoredAnswers<T>(work: () => T): T {
+  const before = columnsHoldAnswers;
+  columnsHoldAnswers = true;
+  try {
+    return work();
+  } finally {
+    columnsHoldAnswers = before;
+  }
+}
+
+/** The expression that stands for a column of the Knowledge row `knowledge` that is no longer written. */
+export function DERIVED_KNOWLEDGE_COLUMN_SQL(knowledge: string, column: DerivedKnowledgeColumn): string {
+  if (columnsHoldAnswers) return `${knowledge}.${column}`;
+  if (column === "review_json") return reviewSql(knowledge);
+  return lastConfirmationSql(knowledge, column === "last_confirmed_at" ? "time" : "session");
+}
+
+export function IN_DOUBT_SQL(knowledge: string): string {
+  return `(${reviewSql(knowledge)}) IS NOT NULL`;
+}
+
+/** `IN_DOUBT_SQL` for reports and Sessions in memory: what an import will leave. A test holds the two together. */
+export function standsInDoubt(
+  reports: readonly ReportRow[],
+  sessionOf: (sessionId: string) => ReportSession | undefined,
+): boolean {
+  const valid = reports.flatMap((row) => {
+    const session = row.session_id ? sessionOf(String(row.session_id)) : undefined;
+    if (row.reversed_at || (row.session_id && (!session || session.voided_at))) return [];
+    return [{ row, at: String(session?.completed_at ?? row.occurred_at) }];
+  });
+  const kinds = new Map<string, Set<string>>();
+  for (const { row } of valid) {
+    if (!row.session_id) continue;
+    const said = kinds.get(String(row.session_id));
+    if (said) said.add(String(row.kind));
+    else kinds.set(String(row.session_id), new Set([String(row.kind)]));
+  }
+  const seen = new Set<string>();
+  let latestUse = "";
+  for (const { row, at } of valid) {
+    if (!row.session_id && typeof row.seen_json === "string") {
+      for (const id of JSON.parse(row.seen_json) as string[]) seen.add(id);
+    } else if (!row.session_id || (row.kind === "applied" && kinds.get(String(row.session_id))!.size === 1)) {
+      if (at > latestUse) latestUse = at;
+    }
+  }
+  return valid.some(
+    ({ row, at }) => row.kind === "contradicted" && !seen.has(String(row.session_id)) && at > latestUse,
+  );
+}
+
+/** Those of `knowledgeIds` that carry a convention mark and are in doubt. */
+export function markedInDoubtIds(db: DatabaseSync, knowledgeIds: readonly string[]): string[] {
+  if (knowledgeIds.length === 0) return [];
+  return (
+    db
+      .prepare(
+        `SELECT k.id FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+         WHERE k.convention_confirmed_at IS NOT NULL AND k.convention_confirmed_at <> '' AND ${IN_DOUBT_SQL("k")}`,
+      )
+      .all(idListJson(knowledgeIds)) as Array<{ id: string }>
+  ).map(({ id }) => id);
+}
+
+/* ------------------------------------------------------------------------------------------------------- writing */
+
+/** Now, or the first free millisecond after it: a person's report is named by its time, so two never share one. */
+export function personsReportTime(db: DatabaseSync, knowledgeId: string, now: string): string {
+  const taken = db.prepare(
+    `SELECT 1 FROM ${throughIndex("idx_knowledge_feedback_person", "f")}
+     WHERE f.knowledge_id = ? AND f.occurred_at = ? AND f.session_id IS NULL`,
+  );
+  let at = now;
+  while (taken.get(knowledgeId, at)) at = new Date(Date.parse(at) + 1).toISOString();
+  return at;
+}
+
+/** A person's confirmation: the Sessions whose contradictions are valid now are what the person saw. */
+export function insertPersonsReport(
+  db: DatabaseSync,
+  report: { id: string; knowledgeId: string; projectId: string; at: string },
+): void {
+  db.prepare(
+    `INSERT INTO knowledge_feedback (id, knowledge_id, project_id, session_id, kind, occurred_at, seen_json)
+     SELECT @id, @knowledgeId, @projectId, NULL, 'manual_confirm', @at, json_group_array(seen.session_id)
+     FROM (SELECT f.session_id FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")}
+           WHERE f.knowledge_id = @knowledgeId AND f.kind = 'contradicted' AND ${LIVE_FEEDBACK_SQL("f")}
+           ORDER BY f.session_id) AS seen`,
+  ).run(report);
+}
+
+/**
+ * One (Knowledge, Session, kind) is one row. The other kind from the same Session corrects it: the earlier row is
+ * withdrawn and stays as history. A withdrawal never ends, so a Session cannot go back to what it corrected.
+ */
+export function recordSessionReport(
+  db: DatabaseSync,
+  report: {
+    id: string;
+    knowledgeId: string;
+    projectId: string;
+    sessionId: string;
+    kind: "applied" | "contradicted";
+    at: string;
+    now: string;
+  },
+): SessionReportOutcome {
+  const rows = db
+    .prepare(
+      `SELECT f.id, f.kind, f.reversed_at FROM ${throughIndex("idx_knowledge_feedback_session", "f")}
+       WHERE f.knowledge_id = ? AND f.session_id = ?`,
+    )
+    .all(report.knowledgeId, report.sessionId) as Array<{ id: string; kind: string; reversed_at: string | null }>;
+  const same = rows.find((row) => row.kind === report.kind);
+  if (same?.reversed_at) return "used";
+  const other = rows.find((row) => row.kind !== report.kind && row.reversed_at === null);
+  if (other) db.prepare("UPDATE knowledge_feedback SET reversed_at = ? WHERE id = ?").run(report.now, other.id);
+  if (!same) {
+    db.prepare(
+      `INSERT INTO knowledge_feedback (id, knowledge_id, project_id, session_id, kind, occurred_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(report.id, report.knowledgeId, report.projectId, report.sessionId, report.kind, report.at);
+  }
+  return other ? "corrected" : same ? "repeated" : "recorded";
+}
+
+/** The Knowledge the listed Sessions have reported. */
+export function reportedKnowledgeIds(db: DatabaseSync, sessionIds: readonly string[]): string[] {
+  if (sessionIds.length === 0) return [];
+  return (
+    db
+      .prepare(
+        `SELECT DISTINCT f.knowledge_id AS id FROM json_each(?) ids
+         CROSS JOIN ${throughIndex("idx_knowledge_feedback_session_occurred", "f")} ON f.session_id = ids.value`,
+      )
+      .all(JSON.stringify(sessionIds)) as Array<{ id: string }>
+  ).map(({ id }) => id);
+}
+
+/** A permanently deleted Session leaves no mark behind in what a confirmation saw. */
+export function forgetSeenSession(db: DatabaseSync, projectId: string, sessionId: string): void {
+  db.prepare(
+    `UPDATE knowledge_feedback SET seen_json =
+       (SELECT json_group_array(value) FROM json_each(knowledge_feedback.seen_json) WHERE value <> @sessionId)
+     WHERE id IN (SELECT f.id FROM ${throughIndex("idx_knowledge_feedback_project_occurred_walk", "f")}
+                  WHERE f.project_id = @projectId AND f.seen_json IS NOT NULL
+                    AND EXISTS (SELECT 1 FROM json_each(f.seen_json) WHERE value = @sessionId))`,
+  ).run({ projectId, sessionId });
+}
+
+/* ---------------------------------------------------------------------------------------------------- merging */
+
+const earliest = (left: ProjectDataValue | undefined, right: ProjectDataValue | undefined): string | null => {
+  const times = [left, right].filter((time): time is string => typeof time === "string").sort();
+  return times[0] ?? null;
+};
+
+const joinedSeen = (left: ProjectDataValue | undefined, right: ProjectDataValue | undefined): string | null => {
+  if (typeof left !== "string" || typeof right !== "string") {
+    return typeof left === "string" ? left : typeof right === "string" ? right : null;
+  }
+  return JSON.stringify([...new Set([...(JSON.parse(left) as string[]), ...(JSON.parse(right) as string[])])].sort());
+};
+
+/** A Session's report is one per kind, a person's one per instant. */
+const naturalKey = (row: ProjectDataRow): string =>
+  JSON.stringify(row.session_id ? [row.knowledge_id, row.session_id, row.kind] : [row.knowledge_id, row.occurred_at]);
+
+/**
+ * Two copies of one report as one row, the `local` one's id kept: a semilattice join, so every order of merges ends
+ * alike. Withdrawn on either is withdrawn, at the earlier time; the earlier time of the report; what either saw.
+ */
+export function joinReports(local: ProjectDataRow, imported: ProjectDataRow): ProjectDataRow {
+  const own = Object.fromEntries(REPORT_COLUMNS.map((column) => [column, local[column] ?? null])) as ProjectDataRow;
+  return {
+    ...own,
+    occurred_at: earliest(local.occurred_at, imported.occurred_at),
+    reversed_at: earliest(local.reversed_at, imported.reversed_at),
+    seen_json: joinedSeen(local.seen_json, imported.seen_json),
+  };
+}
+
+export function sameReportRow(local: ProjectDataRow, imported: ProjectDataRow): boolean {
+  return ["knowledge_id", "session_id", "kind"].every(
+    (column) => (local[column] ?? null) === (imported[column] ?? null),
+  );
+}
+
+/** The stored row that is the same report as an imported row under another id. */
+export function storedSameReport(db: DatabaseSync, row: ProjectDataRow): ProjectDataRow | undefined {
+  const columns = REPORT_COLUMNS.join(", ");
+  const statement = row.session_id
+    ? db.prepare(
+        `SELECT ${columns} FROM ${throughIndex("idx_knowledge_feedback_session", "f")}
+         WHERE f.knowledge_id = ? AND f.session_id = ? AND f.kind = ?`,
+      )
+    : db.prepare(
+        `SELECT ${columns} FROM ${throughIndex("idx_knowledge_feedback_person", "f")}
+         WHERE f.knowledge_id = ? AND f.occurred_at = ? AND f.session_id IS NULL`,
+      );
+  const keys = row.session_id ? [row.knowledge_id, row.session_id, row.kind] : [row.knowledge_id, row.occurred_at];
+  return statement.get(...(keys as string[])) as ProjectDataRow | undefined;
+}
+
+/** A file does not bring back, in what a confirmation saw, a Session this computer deleted for good. */
+export function dropDeletedSeen(db: DatabaseSync, reports: readonly ProjectDataRow[]): void {
+  const deleted = db.prepare(
+    `SELECT value FROM json_each(?) WHERE value IN (SELECT session_id FROM session_deletion_audit)
+       AND value NOT IN (SELECT id FROM sessions)`,
+  );
+  for (const row of reports) {
+    if (typeof row.seen_json !== "string") continue;
+    const gone = new Set((deleted.all(row.seen_json) as Array<{ value: string }>).map(({ value }) => value));
+    if (gone.size === 0) continue;
+    row.seen_json = JSON.stringify((JSON.parse(row.seen_json) as string[]).filter((id) => !gone.has(id)));
+  }
+}
+
+/* ------------------------------------------------------------------------------- the one conversion of old data */
+
+const instant = (text: ProjectDataValue | undefined): string | undefined => {
+  const read = typeof text === "string" ? readInstant(text) : undefined;
+  return read?.kind === "instant" ? read.value : undefined;
+};
+
+const parsed = (text: ProjectDataValue | undefined): Record<string, unknown> | undefined => {
+  if (typeof text !== "string") return undefined;
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const textOf = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
+
+/** What an audit row says was reported at its own time, compared as instants. */
+function auditedFacts(row: ProjectDataRow): Fact[] {
+  const at = instant(row.occurred_at);
+  const after = parsed(row.after_json);
+  const changed = typeof row.changed_fields_json === "string" ? row.changed_fields_json : "";
+  if (at === undefined || !after) return [];
+  const facts: Fact[] = [];
+  if (changed.includes('"lastConfirmedAt"') && instant(textOf(after.lastConfirmedAt)) === at) {
+    const session = textOf(after.lastConfirmedSessionId) ?? null;
+    facts.push({ id: String(row.id), session, kind: session ? "applied" : "manual_confirm", at });
+  }
+  const review = after.review as { sessionId?: unknown; at?: unknown } | undefined;
+  const reviewSession = textOf(review?.sessionId);
+  if (changed.includes('"review"') && reviewSession && instant(textOf(review?.at)) === at) {
+    facts.push({ id: String(row.id), session: reviewSession, kind: "contradicted", at });
+  }
+  return facts;
+}
+
+/** UUIDv8 of the fact's own words: no clock, machine or project, so two computers make the same row. */
+function contentId(knowledge: ProjectDataValue | undefined, session: string | null, kind: string, at: string): string {
+  const hex = createHash("sha256")
+    .update(JSON.stringify(["knowledge-feedback-backfill/1", knowledge, session, kind, at]))
+    .digest("hex");
+  const variant = ((parseInt(hex[16]!, 16) & 3) | 8).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
+ * The conversion of one Knowledge item's stored state into reports, for the upgrade and for a file alike. `reports`
+ * are its report rows, `audits` its audit rows, `completed` the completion of a Session of its project (undefined when
+ * there is none). Answers the rows to keep (one per natural key), the ids merged away and the rows added. A fact no row
+ * can hold (its Session is gone, or its time cannot be read) is dropped with the column that held it.
+ */
+function convertReports(
+  item: ProjectDataRow,
+  reports: readonly ProjectDataRow[],
+  audits: () => readonly ProjectDataRow[],
+  completed: (sessionId: string) => ProjectDataValue | undefined,
+): { rows: ProjectDataRow[]; dropped: string[]; added: ProjectDataRow[] } {
+  const kept = new Map<string, ProjectDataRow>();
+  const dropped: string[] = [];
+  for (const row of [...reports].sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1))) {
+    const key = naturalKey(row);
+    const first = kept.get(key);
+    if (!first) kept.set(key, row);
+    else {
+      kept.set(key, joinReports(first, row));
+      dropped.push(String(row.id));
+    }
+  }
+  const added: ProjectDataRow[] = [];
+  const doubt = item.review_json ? (parsed(item.review_json) ?? {}) : undefined;
+  const confirmedBy = textOf(item.last_confirmed_session_id) ?? null;
+  const wanted = [
+    ...(item.last_confirmed_at
+      ? [{ session: confirmedBy, kind: confirmedBy ? "applied" : "manual_confirm", said: item.last_confirmed_at }]
+      : []),
+    ...(doubt
+      ? [{ session: textOf(doubt.sessionId) ?? null, kind: "contradicted", said: textOf(doubt.at) ?? null }]
+      : []),
+  ];
+  if (wanted.length === 0) return { rows: [...kept.values()], dropped, added };
+  const facts = audits().flatMap(auditedFacts);
+  const usedIds = new Set(reports.map((row) => String(row.id)));
+  for (const { session, kind, said } of wanted) {
+    // A Session's report happened when the Session completed, so an unreadable time of one is still known.
+    const at = instant(said) ?? (session ? instant(completed(session)) : undefined);
+    if (at === undefined) continue;
+    const row = { knowledge_id: item.id!, project_id: item.project_id!, session_id: session, kind, occurred_at: at };
+    if (kept.has(naturalKey(row))) continue;
+    if (kind !== "manual_confirm" && !(session && completed(session) !== undefined)) continue;
+    // Until 1.8 a permanent deletion cleared the Session and left its time, which then reads as a person's.
+    const sameTime = facts.filter((fact) => fact.at === at && fact.kind !== "contradicted");
+    if (kind === "manual_confirm" && sameTime.length > 0 && sameTime.every((fact) => fact.session !== null)) continue;
+    const id =
+      facts
+        .filter((fact) => fact.at === at && fact.kind === kind && fact.session === session && !usedIds.has(fact.id))
+        .map((fact) => fact.id)
+        .sort()[0] ?? contentId(item.id, session, kind, at);
+    usedIds.add(id);
+    const full: ProjectDataRow = { id, ...row, reversed_at: null, seen_json: null };
+    kept.set(naturalKey(row), full);
+    added.push(full);
+  }
+  return { rows: [...kept.values()], dropped, added };
+}
+
+/** Migration 78: every item's reports and columns become report rows, one item in memory at a time. */
+export function convertStoredReports(db: DatabaseSync): void {
+  const items = db
+    .prepare(
+      `SELECT id, project_id, last_confirmed_at, last_confirmed_session_id, review_json FROM knowledge
+       WHERE last_confirmed_at IS NOT NULL OR review_json IS NOT NULL
+         OR id IN (SELECT knowledge_id FROM knowledge_feedback) ORDER BY id`,
+    )
+    .all() as ProjectDataRow[];
+  const reportsOfItem = db.prepare(
+    `SELECT ${REPORT_COLUMNS.join(", ")} FROM knowledge_feedback WHERE knowledge_id = ?`,
+  );
+  const auditsOfItem = db.prepare(
+    "SELECT id, occurred_at, after_json, changed_fields_json FROM knowledge_audit WHERE knowledge_id = ?",
+  );
+  const session = db.prepare("SELECT completed_at FROM sessions WHERE id = ? AND project_id = ?");
+  const drop = db.prepare("DELETE FROM knowledge_feedback WHERE id = ?");
+  const join = db.prepare("UPDATE knowledge_feedback SET occurred_at = ?, reversed_at = ? WHERE id = ?");
+  const insert = db.prepare(
+    `INSERT INTO knowledge_feedback (id, knowledge_id, project_id, session_id, kind, occurred_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  );
+  for (const item of items) {
+    const stored = reportsOfItem.all(item.id as string) as ProjectDataRow[];
+    const result = convertReports(
+      item,
+      stored,
+      () => auditsOfItem.all(item.id as string) as ProjectDataRow[],
+      (id) => (session.get(id, item.project_id as string) as ProjectDataRow | undefined)?.completed_at,
+    );
+    for (const id of result.dropped) drop.run(id);
+    const added = new Set(result.added);
+    for (const row of result.rows) {
+      if (added.has(row)) {
+        insert.run(
+          row.id as string,
+          row.knowledge_id as string,
+          row.project_id as string,
+          row.session_id as string | null,
+          row.kind as string,
+          row.occurred_at as string,
+        );
+      } else if (result.dropped.length > 0) {
+        join.run(row.occurred_at as string, row.reversed_at as string | null, row.id as string);
+      }
+    }
+  }
+}
+
+/**
+ * The same conversion over a file's rows, judged by the file's own Sessions, before anything is planned from them.
+ * A streamed file keeps the heavy columns out of its rows, so each row the conversion reads is filled in by `hydrate`.
+ */
+export function convertFileReports(tables: FileReportTables, hydrate: (row: ProjectDataRow) => ProjectDataRow): void {
+  const byItem = (rows: readonly ProjectDataRow[]) => {
+    const grouped = new Map<string, ProjectDataRow[]>();
+    for (const row of rows) {
+      const list = grouped.get(String(row.knowledge_id));
+      if (list) list.push(row);
+      else grouped.set(String(row.knowledge_id), [row]);
+    }
+    return grouped;
+  };
+  const reports = byItem(tables.knowledge_feedback);
+  const audits = byItem(tables.knowledge_audit);
+  const sessions = new Map(tables.sessions.map((row) => [String(row.id), row]));
+  const converted: ProjectDataRow[] = [];
+  tables.knowledge = tables.knowledge.map((slim) => {
+    const item = hydrate(slim);
+    const speaks = DERIVED_KNOWLEDGE_COLUMNS.some((column) => Boolean(item[column]));
+    const own = (reports.get(String(item.id)) ?? []).map(hydrate);
+    reports.delete(String(item.id));
+    converted.push(
+      ...convertReports(
+        item,
+        own,
+        () => (audits.get(String(item.id)) ?? []).map(hydrate),
+        (id) => {
+          const session = sessions.get(id);
+          return session && session.project_id === item.project_id ? session.completed_at : undefined;
+        },
+      ).rows,
+    );
+    return speaks ? { ...slim, last_confirmed_at: null, last_confirmed_session_id: null, review_json: null } : slim;
+  });
+  // Reports of an item the file does not carry stay for the planner to refuse.
+  tables.knowledge_feedback = [...converted, ...[...reports.values()].flat()];
+}

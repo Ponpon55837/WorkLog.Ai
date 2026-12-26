@@ -29,6 +29,7 @@ import { keysetFilterOf, runKeysetMerged } from "./query/keyset.js";
 import { KNOWLEDGE_BY_UPDATED, type KnowledgeKeyRow } from "./query/keyset-specs.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
+import { IN_DOUBT_SQL } from "./knowledge-feedback.js";
 
 export interface KnowledgeCount {
   count: number;
@@ -98,7 +99,7 @@ const SEARCHED_BYTES = SEARCHED_COLUMNS.map((column) => `COALESCE(octet_length(k
 const RECORD_COLUMNS = `${knowledgeColumns("k")}, tracked_project.name AS project_name`;
 const COMPACT_COLUMNS = `k.id, k.project_id, tracked_project.name AS project_name, k.kind, k.status, k.title, k.updated_at,
   CASE WHEN json_valid(k.applies_to_json) THEN json_array_length(k.applies_to_json) ELSE 0 END AS applies_to_count,
-  COALESCE(k.review_json, '') <> '' AS needs_review`;
+  ${IN_DOUBT_SQL("k")} AS needs_review`;
 
 /**
  * The Knowledge a list reads, through its (project, status, updated_at, walk_seq) index: one tracked project's rows of

@@ -13,6 +13,7 @@ import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { openRequestHolding, type ItemRequestKind } from "./request-settlement.js";
 import { rewriteFile } from "./sqlite-transaction.js";
 import { dropMarkedSource } from "./knowledge-page-source-marks.js";
+import { forgetSeenSession } from "./knowledge-feedback.js";
 
 export type SessionDeletionErrorCode =
   | "session_not_found"
@@ -116,14 +117,7 @@ export class SessionDeletionService {
           .run(sessionId);
         this.db.prepare("DELETE FROM void_audit WHERE session_id = ?").run(sessionId);
         // Clear references that keep their rows here, not through ON DELETE SET NULL: inside an FK action SQLite
-        // drops the search triggers' OR IGNORE, so an already-dirty Knowledge row would abort the delete. A confirmation
-        // time goes with its Session: kept alone it would read as a manual confirmation (as in migration 61).
-        this.db
-          .prepare(
-            `UPDATE knowledge SET last_confirmed_session_id = NULL, last_confirmed_at = NULL
-             WHERE last_confirmed_session_id = ?`,
-          )
-          .run(sessionId);
+        // drops the search triggers' OR IGNORE, so an already-dirty Knowledge row would abort the delete.
         this.db.prepare("UPDATE knowledge SET session_id = NULL WHERE session_id = ?").run(sessionId);
         this.db.prepare("UPDATE knowledge_candidates SET session_id = NULL WHERE session_id = ?").run(sessionId);
         this.db
@@ -140,6 +134,7 @@ export class SessionDeletionService {
         shrinkReviewBases(this.db, session.project_id, sessionId);
         // Everything else cascades with the Session row.
         this.db.prepare("DELETE FROM sessions WHERE id = ?").run(sessionId);
+        forgetSeenSession(this.db, session.project_id, sessionId);
 
         const deletedAt = nowIso();
         for (const { kind, requestId } of shrunk) if (requestId) this.settleRequest[kind](requestId, deletedAt);

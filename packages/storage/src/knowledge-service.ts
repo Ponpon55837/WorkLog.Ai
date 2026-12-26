@@ -2,12 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import { KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
-import { storedKnowledgeSnapshotSchema } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
-import { advancedAtSql, rankSql, rankSuccessor } from "./version-rank.js";
+import { advancedAtSql, rankSuccessor } from "./version-rank.js";
 import type {
-  ProjectDataRow,
-  ProjectDataValue,
   AgentReviewLaterSession,
   FinalizeSessionInput,
   KnowledgeAuditAction,
@@ -16,7 +13,6 @@ import type {
   KnowledgeConventionWithdrawalReason,
   KnowledgeEvidence,
   KnowledgeFeedbackCounts,
-  KnowledgeFeedbackKind,
   KnowledgeHistoryQuery,
   KnowledgeHistoryResult,
   KnowledgeQuery,
@@ -76,7 +72,18 @@ import { cleanList, knowledgeColumns, parseJson, toKnowledge, withKnowledgeDefau
 import type { KnowledgeRow } from "./session-record-codecs.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { redactStoredCopy } from "./stored-json-shapes.js";
-import { isLiveFeedback, LIVE_FEEDBACK_SQL } from "./query/validity.js";
+import {
+  COUNTED_FEEDBACK_SQL,
+  DERIVED_KNOWLEDGE_COLUMN_SQL,
+  DERIVED_KNOWLEDGE_COLUMNS,
+  IN_DOUBT_SQL,
+  insertPersonsReport,
+  markedInDoubtIds,
+  personsReportTime,
+  recordSessionReport,
+  REPORT_TIME_SQL,
+  STANDING_CONTRADICTIONS_SQL,
+} from "./knowledge-feedback.js";
 import { throughIndex } from "./database-schema.js";
 import {
   byIdList,
@@ -180,14 +187,9 @@ interface AppliedKnowledgeRow {
   knowledge_id: string;
 }
 
-interface FeedbackTargetRow extends KnowledgeRow {
-  reported_applied: number;
-  reported_contradicted: number;
-}
-
 function inDoubtColumns(projectName: string): string {
   return `k.id, k.project_id, ${projectName} AS project_name, k.session_id, k.title, k.created_at, k.updated_at,
-  k.applies_to_json, k.last_confirmed_at, k.last_confirmed_session_id, k.review_json`;
+  k.applies_to_json, ${DERIVED_KNOWLEDGE_COLUMNS.map((column) => `${DERIVED_KNOWLEDGE_COLUMN_SQL("k", column)} AS ${column}`).join(", ")}`;
 }
 
 const IN_DOUBT_COLUMNS = inDoubtColumns(PROJECT_NAME_SQL("k"));
@@ -571,6 +573,7 @@ function inDoubtWith(
 const STALENESS_CACHE_KEYS = 512;
 
 interface KnowledgeAuditInput {
+  id?: string;
   knowledge: KnowledgeRecord;
   before?: KnowledgeRecord;
   action: KnowledgeAuditAction;
@@ -580,7 +583,7 @@ interface KnowledgeAuditInput {
 
 function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): string {
   const audit: KnowledgeAuditRecord = {
-    id: randomUUID(),
+    id: input.id ?? randomUUID(),
     knowledgeId: input.knowledge.id,
     projectId: input.knowledge.projectId,
     action: input.action,
@@ -624,171 +627,32 @@ function knowledgeRowById(db: DatabaseSync, knowledgeId: string): KnowledgeRow |
     .get(knowledgeId) as KnowledgeRow | undefined;
 }
 
-const priorConfirmationSchema = storedKnowledgeSnapshotSchema.pick({
-  lastConfirmedAt: true,
-  lastConfirmedSessionId: true,
-  review: true,
-});
-/** What an audit row's `before_json` says of the confirmation before the change. */
-export type PriorConfirmation = Pick<KnowledgeRecord, "lastConfirmedAt" | "lastConfirmedSessionId" | "review">;
-
 /**
- * prior(t) = the confirmation fields of t ⟺ t is a stored Knowledge snapshot in those fields; undefined otherwise.
- *
- * A file can carry any JSON here. It is read once, by this function, so the plan of an import and its writes cannot
- * read it differently; a text that is no snapshot says nothing of the state before, and the confirmation stays.
+ * A record with a convention mark is not in doubt: every write that can add or bring back a contradiction, or take away
+ * what settled one, calls this. The mark is this computer's own, so no version moves.
  */
-function priorConfirmation(beforeJson: ProjectDataValue | undefined): PriorConfirmation | undefined {
-  if (typeof beforeJson !== "string") return undefined;
-  return priorConfirmationSchema.safeParse(parseJson<unknown>(beforeJson, null)).data;
-}
-
-/** Puts back the confirmation state a manual confirmation's audit row recorded before it, and audits the change. */
-function revertConfirmation(
-  db: DatabaseSync,
-  current: KnowledgeRecord,
-  before: PriorConfirmation,
-  updatedAt: string,
-  projectUpdatedAt = updatedAt,
-): KnowledgeRecord {
-  const projectId = current.projectId;
-  const baselineSession = before.lastConfirmedSessionId
-    ? db
-        .prepare("SELECT 1 AS found FROM sessions WHERE id = ? AND project_id = ?")
-        .get(before.lastConfirmedSessionId, projectId)
-    : undefined;
-  const next: KnowledgeRecord = { ...current };
-  delete next.lastConfirmedAt;
-  delete next.lastConfirmedSessionId;
-  // A Session's confirmation comes back only with its Session: its time alone would read as a manual confirmation.
-  if (before.lastConfirmedAt && (!before.lastConfirmedSessionId || baselineSession)) {
-    next.lastConfirmedAt = before.lastConfirmedAt;
+export function withdrawConventionsInDoubt(db: DatabaseSync, knowledgeIds: readonly string[], at: string): void {
+  for (const id of markedInDoubtIds(db, knowledgeIds)) {
+    const before = toKnowledge(knowledgeRowById(db, id)!);
+    const after = { ...before };
+    withdrawConvention(after, "needs_review", "system", at);
+    writeConventionMark(db, after);
+    insertKnowledgeAuditRow(db, {
+      knowledge: after,
+      before,
+      action: "updated",
+      changedFields: ["convention"],
+      occurredAt: at,
+    });
   }
-  if (baselineSession) next.lastConfirmedSessionId = before.lastConfirmedSessionId;
-  if (!current.review && before.review) next.review = before.review;
-  const conventionWithdrawn =
-    !current.review && next.review !== undefined && withdrawConvention(next, "needs_review", "system", updatedAt);
-  const written = db
-    .prepare(
-      `UPDATE knowledge SET updated_at = ${advancedAtSql("knowledge", "@now")}, last_confirmed_at = ?,
-         last_confirmed_session_id = ?, review_json = ?, convention_confirmed_at = ?, convention_withdrawal_json = ?
-       WHERE id = ? AND project_id = ? RETURNING updated_at`,
-    )
-    .get(
-      { now: updatedAt },
-      next.lastConfirmedAt ?? null,
-      next.lastConfirmedSessionId ?? null,
-      next.review ? JSON.stringify(next.review) : null,
-      next.conventionConfirmedAt ?? null,
-      next.conventionWithdrawal ? JSON.stringify(next.conventionWithdrawal) : null,
-      current.id,
-      projectId,
-    ) as { updated_at: string };
-  next.updatedAt = written.updated_at;
-  db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(projectUpdatedAt, projectId);
-  insertKnowledgeAuditRow(db, {
-    knowledge: next,
-    before: current,
-    action: "updated",
-    changedFields: [
-      "lastConfirmedAt",
-      ...(!current.review && next.review ? ["review"] : []),
-      ...(conventionWithdrawn ? ["convention"] : []),
-    ],
-    occurredAt: updatedAt,
-  });
-  return next;
 }
 
-/** The rows an import writes, by ID, with every column: laid over the stored ones. */
-export interface PlannedConfirmationRows {
-  knowledge: ReadonlyMap<string, ProjectDataRow>;
-  feedback: ReadonlyMap<string, ProjectDataRow>;
-  audit: ReadonlyMap<string, ProjectDataRow>;
-}
-
-/** The columns the withdrawn-confirmation rule reads of a Knowledge row and of a report on it. */
-type ConfirmationSubject = Partial<Record<"id" | "last_confirmed_at" | "last_confirmed_session_id", ProjectDataValue>>;
-type ConfirmationReport = Partial<
-  Record<"id" | "knowledge_id" | "kind" | "occurred_at" | "reversed_at", ProjectDataValue>
->;
-
-/**
- * A Knowledge row can win the newer-wins comparison while the confirmation it shows was withdrawn on the other
- * computer. Such a row goes back to its state before that confirmation, as a withdrawal does: answered here, per ID,
- * with that state, over the rows as the import will leave them.
- */
-export function reversedConfirmations(
-  db: DatabaseSync,
-  knowledgeIds: readonly string[],
-  planned: PlannedConfirmationRows,
-): Array<{ id: string; before: PriorConfirmation }> {
-  if (knowledgeIds.length === 0) return [];
-  const ids = [...new Set(knowledgeIds)].sort();
-  const json = JSON.stringify(ids);
-  const byId = <T extends { id?: ProjectDataValue }>(rows: T[]) => new Map(rows.map((row) => [String(row.id), row]));
-  const stored = byId(
-    db
-      .prepare(
-        `SELECT k.id, k.last_confirmed_at, k.last_confirmed_session_id
-         FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
-      )
-      .all(json) as ConfirmationSubject[],
+function writeConventionMark(db: DatabaseSync, record: KnowledgeRecord): void {
+  db.prepare("UPDATE knowledge SET convention_confirmed_at = ?, convention_withdrawal_json = ? WHERE id = ?").run(
+    record.conventionConfirmedAt ?? null,
+    record.conventionWithdrawal ? JSON.stringify(record.conventionWithdrawal) : null,
+    record.id,
   );
-  const feedback = byId<ConfirmationReport>(
-    db
-      .prepare(
-        `SELECT f.id, f.knowledge_id, f.kind, f.occurred_at, f.reversed_at FROM json_each(?) ids
-         CROSS JOIN ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")} ON f.knowledge_id = ids.value`,
-      )
-      .all(json) as ConfirmationReport[],
-  );
-  for (const [id, row] of planned.feedback) feedback.set(id, row);
-  const byKnowledge = new Map<string, ConfirmationReport[]>();
-  for (const row of feedback.values()) {
-    const list = byKnowledge.get(String(row.knowledge_id));
-    if (list) list.push(row);
-    else byKnowledge.set(String(row.knowledge_id), [row]);
-  }
-  const storedBefore = db.prepare("SELECT before_json FROM knowledge_audit WHERE id = ?");
-  const beforeOf = (id: string) =>
-    (planned.audit.get(id) ?? (storedBefore.get(id) as ProjectDataRow | undefined))?.before_json;
-
-  return ids.flatMap((id) => {
-    const current = planned.knowledge.get(id) ?? stored.get(id);
-    if (!current || typeof current.last_confirmed_session_id === "string") return [];
-    const reports = byKnowledge.get(id) ?? [];
-    const withdrawn = reports
-      .filter(
-        (report) =>
-          report.kind === "manual_confirm" &&
-          !isLiveFeedback(report) &&
-          report.occurred_at === current.last_confirmed_at &&
-          !reports.some(
-            (later) =>
-              later.kind !== "contradicted" &&
-              isLiveFeedback(later) &&
-              String(later.occurred_at) >= String(report.occurred_at),
-          ),
-      )
-      .map((report) => priorConfirmation(beforeOf(String(report.id))))
-      .find((before) => before !== undefined);
-    return withdrawn === undefined ? [] : [{ id, before: withdrawn }];
-  });
-}
-
-/**
- * Puts each planned row back to its state before the withdrawn confirmation. Always automatic, so each is dated by its
- * row alone, as `archiveKnowledge` without a time; the project's own time is this machine's and never compared.
- */
-export function revertConfirmations(
-  db: DatabaseSync,
-  reversed: ReadonlyArray<{ id: string; before: PriorConfirmation }>,
-): void {
-  for (const { id, before } of reversed) {
-    const row = knowledgeRowById(db, id)!;
-    revertConfirmation(db, toKnowledge(row), before, rankSuccessor("knowledge", row), nowIso());
-  }
 }
 
 export class KnowledgeService {
@@ -834,84 +698,66 @@ export class KnowledgeService {
 
     const rows = this.db
       .prepare(
-        `SELECT ${knowledgeColumns("k")}, p.name AS project_name,
-           EXISTS (SELECT 1 FROM knowledge_feedback f
-                   WHERE f.knowledge_id = k.id AND f.session_id = @sessionId AND f.kind = 'applied'
-                     AND f.reversed_at IS NULL) AS reported_applied,
-           EXISTS (SELECT 1 FROM knowledge_feedback f
-                   WHERE f.knowledge_id = k.id AND f.session_id = @sessionId AND f.kind = 'contradicted'
-                     AND f.reversed_at IS NULL) AS reported_contradicted
+        `SELECT ${knowledgeColumns("k")}, p.name AS project_name
          FROM json_each(@ids) ids
          CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
          CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = +k.project_id
          WHERE k.project_id = @projectId`,
       )
-      .all({
-        sessionId,
-        projectId,
-        ids: idListJson(feedback.map(({ id }) => id)),
-      }) as unknown as FeedbackTargetRow[];
+      .all({ projectId, ids: idListJson(feedback.map(({ id }) => id)) }) as unknown as KnowledgeRow[];
     const rowsById = new Map(rows.map((row) => [row.id, row]));
     const counts: KnowledgeFeedbackCounts = { applied: 0, contradicted: 0 };
     for (const { id, applied } of feedback) {
       const row = rowsById.get(id);
+      const kind = applied ? "applied" : "contradicted";
       if (!row) {
-        warn(id, applied ? "applied_not_found" : "contradicted_not_found", "Knowledge was not found in this project.");
+        warn(id, `${kind}_not_found`, "Knowledge was not found in this project.");
         continue;
       }
-      counts[applied ? "applied" : "contradicted"] += 1;
-      if (applied ? row.reported_applied : row.reported_contradicted) continue;
-      const before = toKnowledge(row);
-      // A backfilled Session can predate the last confirmation: the feedback is recorded, but the baseline only moves
-      // forward and an older contradiction does not put the Knowledge in doubt; on a tie the confirmation stands.
-      const confirmationMoves = applied && (!before.lastConfirmedAt || completedAt > before.lastConfirmedAt);
-      const reviewClears = applied && before.review !== undefined && completedAt >= before.review.at;
-      const reviewMoves =
-        !applied &&
-        (!before.lastConfirmedAt || completedAt > before.lastConfirmedAt) &&
-        (!before.review || completedAt >= before.review.at);
-      const after: KnowledgeRecord = {
-        ...before,
-        ...(confirmationMoves ? { lastConfirmedAt: completedAt, lastConfirmedSessionId: sessionId } : {}),
-        ...(reviewMoves ? { review: { reason: "contradicted" as const, sessionId, at: completedAt } } : {}),
-      };
-      if (reviewClears) {
-        delete after.review;
-      }
-      const conventionWithdrawn = reviewMoves && withdrawConvention(after, "needs_review", "system", completedAt);
-      // A change another machine must see needs a higher rank; a confirmation time past the old rank gives it one.
-      const changed = confirmationMoves || reviewClears || reviewMoves;
-      const written = this.db
-        .prepare(
-          `UPDATE knowledge SET updated_at = CASE
-               WHEN @changed AND NOT COALESCE(@confirmedAt > ${rankSql("knowledge")}, 0)
-               THEN ${advancedAtSql("knowledge", "@now")} ELSE updated_at END,
-             last_confirmed_at = ?, last_confirmed_session_id = ?, review_json = ?,
-             convention_confirmed_at = ?, convention_withdrawal_json = ?
-           WHERE id = ? RETURNING updated_at`,
-        )
-        .get(
-          { now: nowIso(), changed: changed ? 1 : 0, confirmedAt: after.lastConfirmedAt ?? null },
-          after.lastConfirmedAt ?? null,
-          after.lastConfirmedSessionId ?? null,
-          after.review ? JSON.stringify(after.review) : null,
-          after.conventionConfirmedAt ?? null,
-          after.conventionWithdrawal ? JSON.stringify(after.conventionWithdrawal) : null,
+      const auditId = randomUUID();
+      const said = recordSessionReport(this.db, {
+        id: auditId,
+        knowledgeId: id,
+        projectId,
+        sessionId,
+        kind,
+        at: completedAt,
+        now: nowIso(),
+      });
+      if (said === "used") {
+        warn(
           id,
-        ) as { updated_at: string };
-      after.updatedAt = written.updated_at;
-      const auditId = this.insertKnowledgeAudit({
+          `${kind}_already_corrected`,
+          "this Session already corrected this report once, so it cannot be changed back; nothing was written.",
+        );
+        continue;
+      }
+      counts[kind] += 1;
+      if (said === "repeated") continue;
+      if (said === "corrected") {
+        warn(
+          id,
+          applied ? "applied_replaced_contradiction" : "contradicted_replaced_application",
+          "the Session's earlier opposite report was withdrawn; this one counts.",
+        );
+      }
+      const before = toKnowledge(row);
+      const after = toKnowledge(knowledgeRowById(this.db, id)!);
+      const conventionWithdrawn =
+        after.review !== undefined && withdrawConvention(after, "needs_review", "system", completedAt);
+      if (conventionWithdrawn) writeConventionMark(this.db, after);
+      this.insertKnowledgeAudit({
+        id: auditId,
         knowledge: after,
         before,
         action: "updated",
         changedFields: [
-          ...(confirmationMoves ? ["lastConfirmedAt"] : []),
-          ...(reviewClears || reviewMoves ? ["review"] : []),
+          ...(before.lastConfirmedAt !== after.lastConfirmedAt ? ["lastConfirmedAt"] : []),
+          ...(isDeepStrictEqual(before.review, after.review) ? [] : ["review"]),
           ...(conventionWithdrawn ? ["convention"] : []),
         ],
         occurredAt: completedAt,
       });
-      this.insertFeedback(auditId, after, applied ? "applied" : "contradicted", completedAt, sessionId);
     }
     return { warnings, warningItems, counts };
   }
@@ -927,7 +773,7 @@ export class KnowledgeService {
          CROSS JOIN ${throughIndex("idx_knowledge_feedback_session_occurred", "f")} ON f.session_id = +s.id
          CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = f.knowledge_id
          WHERE s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")} AND f.project_id = s.project_id
-           AND f.kind = 'applied' AND ${LIVE_FEEDBACK_SQL("f")} AND k.project_id = f.project_id AND k.status = 'active'
+           AND f.kind = 'applied' AND ${COUNTED_FEEDBACK_SQL("f")} AND k.project_id = f.project_id AND k.status = 'active'
            AND NOT EXISTS (${ACTIVE_SUCCESSOR_SQL("k")})
          ORDER BY f.session_id, f.occurred_at DESC, f.knowledge_id ASC`,
       )
@@ -1058,35 +904,15 @@ export class KnowledgeService {
 
   /** The Sessions whose contradiction of each reviewed record stands, by record. */
   private standingContradictions(items: readonly InDoubtKnowledge[]): Map<string, string[]> {
-    const conflicts = new Map<string, string[]>();
     const reviewed = items.filter((item) => item.review);
-    if (reviewed.length === 0) return conflicts;
-    // The mark outlives a void of the Session that set it, so the Sessions still standing are read and not the mark.
-    for (const { id, session_id } of this.db
+    if (reviewed.length === 0) return new Map();
+    const rows = this.db
       .prepare(
-        `SELECT DISTINCT about.id, s.id AS session_id
-         FROM (
-           SELECT f.knowledge_id AS id, f.session_id
-           FROM ${byIdList("idx_knowledge_feedback_knowledge_occurred_walk", "f")} ON f.knowledge_id = ids.value
-           WHERE f.kind = 'contradicted' AND ${LIVE_FEEDBACK_SQL("f")}
-             AND f.occurred_at > COALESCE((SELECT k.last_confirmed_at FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")}
-               WHERE k.id = f.knowledge_id), '')
-           UNION ALL
-           SELECT marked.value ->> 0, marked.value ->> 1 FROM json_each(?) AS marked
-         ) AS about
-         CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = about.session_id
-         WHERE s.voided_at IS NULL
-         ORDER BY about.id, s.id`,
+        `SELECT k.id, (SELECT json_group_array(standing.session_id) ${STANDING_CONTRADICTIONS_SQL("k")}) AS sessions
+         FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
       )
-      .all(
-        idListJson(reviewed.map((item) => item.id)),
-        JSON.stringify(reviewed.map(({ id, review }) => [id, review?.sessionId])),
-      ) as Array<{ id: string; session_id: string }>) {
-      const sessions = conflicts.get(id);
-      if (sessions) sessions.push(session_id);
-      else conflicts.set(id, [session_id]);
-    }
-    return conflicts;
+      .all(idListJson(reviewed.map((item) => item.id))) as Array<{ id: string; sessions: string }>;
+    return new Map(rows.map(({ id, sessions }) => [id, (JSON.parse(sessions) as string[]).sort(compareSqlText)]));
   }
 
   /**
@@ -1111,8 +937,6 @@ export class KnowledgeService {
           ...(item.stalenessUnchecked ? { undetermined: 1 } : {}),
           own: [item.title, bodies.get(item.id) ?? "", [...new Set(item.appliesTo)].sort(compareSqlText)],
           related: [
-            // A mark that names no Session is a record of its own.
-            ...(item.review && !item.review.sessionId ? ["review"] : []),
             ...(conflicts.get(item.id) ?? []).map((id) => `conflict:${id}`),
             ...(item.laterSessions ?? []).map((session) => `changed:${session}`),
           ],
@@ -1290,7 +1114,7 @@ export class KnowledgeService {
     const rows = this.db
       .prepare(
         `SELECT ${inDoubtColumns("?")} FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
-         WHERE k.project_id = ? AND k.status = 'active' AND (${hasAppliesToSql("k.applies_to_json")} OR k.review_json IS NOT NULL)
+         WHERE k.project_id = ? AND k.status = 'active' AND (${hasAppliesToSql("k.applies_to_json")} OR ${IN_DOUBT_SQL("k")})
          ORDER BY k.created_at ASC, k.id ASC`,
       )
       .all(project.name, projectId) as InDoubtRow[];
@@ -1305,7 +1129,7 @@ export class KnowledgeService {
       .prepare(
         `SELECT ${inDoubtColumns("tracked_project.name")}
          FROM ${perTrackedProjectRow("idx_knowledge_project_status_updated_walk", "k")} AND k.status = 'active'
-         WHERE ${hasAppliesToSql("k.applies_to_json")} OR k.review_json IS NOT NULL
+         WHERE ${hasAppliesToSql("k.applies_to_json")} OR ${IN_DOUBT_SQL("k")}
          ORDER BY k.created_at ASC, k.id ASC`,
       )
       .all() as InDoubtRow[];
@@ -1345,10 +1169,10 @@ export class KnowledgeService {
         `SELECT knowledge_id,
                 SUM(kind <> 'contradicted') AS confirmed,
                 SUM(kind = 'contradicted') AS contradicted,
-                MAX(CASE WHEN kind <> 'contradicted' THEN occurred_at END) AS last_confirmed_at,
-                MAX(CASE WHEN kind = 'contradicted' THEN occurred_at END) AS last_contradicted_at
+                MAX(CASE WHEN kind <> 'contradicted' THEN ${REPORT_TIME_SQL("f")} END) AS last_confirmed_at,
+                MAX(CASE WHEN kind = 'contradicted' THEN ${REPORT_TIME_SQL("f")} END) AS last_contradicted_at
          FROM ${byIdList("idx_knowledge_feedback_knowledge_occurred_walk", "f")} ON f.knowledge_id = ids.value
-         WHERE ${LIVE_FEEDBACK_SQL("f")}
+         WHERE ${COUNTED_FEEDBACK_SQL("f")}
          GROUP BY f.knowledge_id`,
       )
       .all(JSON.stringify([...new Set(knowledgeIds)])) as unknown as EvidenceRow[];
@@ -1656,12 +1480,7 @@ export class KnowledgeService {
           status: input.status ?? current.status,
           updatedAt,
           appliesTo: input.appliesTo ? (inputSanitized.value.appliesTo ?? []) : cleanCurrent.appliesTo,
-          ...(input.confirm ? { lastConfirmedAt: updatedAt } : {}),
         };
-        if (input.confirm) {
-          delete next.lastConfirmedSessionId;
-          delete next.review;
-        }
         const textEdited =
           (input.title !== undefined && next.title !== cleanCurrent.title) ||
           (input.body !== undefined && next.body !== cleanCurrent.body);
@@ -1682,8 +1501,6 @@ export class KnowledgeService {
           ...(JSON.stringify(current.references) !== JSON.stringify(next.references) ? ["references"] : []),
           ...(current.status !== next.status ? ["status"] : []),
           ...(JSON.stringify(current.appliesTo) !== JSON.stringify(next.appliesTo) ? ["appliesTo"] : []),
-          ...(input.confirm ? ["lastConfirmedAt"] : []),
-          ...(input.confirm && current.review ? ["review"] : []),
           ...(conventionWithdrawn ? ["convention"] : []),
         ];
         const action: KnowledgeAuditAction =
@@ -1700,9 +1517,6 @@ export class KnowledgeService {
                status = @status,
                updated_at = ${advancedAtSql("knowledge", "@updatedAt")},
                applies_to_json = @appliesTo,
-               last_confirmed_at = @lastConfirmedAt,
-               last_confirmed_session_id = @lastConfirmedSessionId,
-               review_json = @review,
                convention_confirmed_at = @conventionConfirmedAt,
                convention_withdrawal_json = @conventionWithdrawal
            WHERE id = @id AND project_id = @projectId RETURNING updated_at`,
@@ -1718,24 +1532,35 @@ export class KnowledgeService {
             status: next.status,
             updatedAt: next.updatedAt,
             appliesTo: JSON.stringify(next.appliesTo),
-            lastConfirmedAt: next.lastConfirmedAt ?? null,
-            lastConfirmedSessionId: next.lastConfirmedSessionId ?? null,
-            review: next.review ? JSON.stringify(next.review) : null,
             conventionConfirmedAt: next.conventionConfirmedAt ?? null,
             conventionWithdrawal: next.conventionWithdrawal ? JSON.stringify(next.conventionWithdrawal) : null,
           }) as { updated_at: string };
         next.updatedAt = written.updated_at;
         this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
-        const auditId = this.insertKnowledgeAudit({
+        const auditId = randomUUID();
+        if (input.confirm) {
+          insertPersonsReport(this.db, {
+            id: auditId,
+            knowledgeId: next.id,
+            projectId: next.projectId,
+            at: personsReportTime(this.db, next.id, updatedAt),
+          });
+          const confirmed = toKnowledge(knowledgeRowById(this.db, next.id)!);
+          delete next.lastConfirmedSessionId;
+          delete next.review;
+          if (confirmed.lastConfirmedSessionId) next.lastConfirmedSessionId = confirmed.lastConfirmedSessionId;
+          if (confirmed.lastConfirmedAt) next.lastConfirmedAt = confirmed.lastConfirmedAt;
+          if (confirmed.review) next.review = confirmed.review;
+          changedFields.push("lastConfirmedAt", ...(current.review && !next.review ? ["review"] : []));
+        }
+        this.insertKnowledgeAudit({
+          id: auditId,
           knowledge: next,
           before: cleanCurrent,
           action,
           changedFields,
           occurredAt: updatedAt,
         });
-        if (input.confirm) {
-          this.insertFeedback(auditId, next, "manual_confirm", updatedAt);
-        }
         const restored = current.status !== "active" && next.status === "active";
         const predecessorConventions = restored
           ? archiveKnowledge(this.db, supersededKnowledge(this.db, [next.id]), updatedAt).conventionsWithdrawn
@@ -1781,7 +1606,7 @@ export class KnowledgeService {
               .prepare(
                 `SELECT COUNT(*) AS total FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
                WHERE k.project_id = ? AND k.status = 'active' AND k.convention_confirmed_at IS NOT NULL
-                 AND k.convention_confirmed_at <> '' AND k.review_json IS NULL`,
+                 AND k.convention_confirmed_at <> '' AND NOT ${IN_DOUBT_SQL("k")}`,
               )
               .get(project.id) as { total: number }
           ).total;
@@ -1844,7 +1669,7 @@ export class KnowledgeService {
       .prepare(
         `SELECT k.id, k.title FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
          WHERE k.project_id = ? AND k.status = 'active' AND k.convention_confirmed_at IS NOT NULL
-           AND k.convention_confirmed_at <> '' AND k.review_json IS NULL
+           AND k.convention_confirmed_at <> '' AND NOT ${IN_DOUBT_SQL("k")}
          ORDER BY k.convention_confirmed_at ASC, k.id ASC LIMIT ?`,
       )
       .all(projectId, KNOWLEDGE_CONVENTION_LIMIT) as Array<{ id: string; title: string }>;
@@ -1862,31 +1687,34 @@ export class KnowledgeService {
       const current = toKnowledge(row);
       const confirmation = this.db
         .prepare(
-          `SELECT f.id, f.occurred_at, a.before_json,
-                  EXISTS (SELECT 1 FROM knowledge_feedback later
-                          WHERE later.knowledge_id = f.knowledge_id AND later.kind = 'manual_confirm'
-                            AND (later.occurred_at > f.occurred_at
-                                 OR (later.occurred_at = f.occurred_at AND later.id > f.id))
-                            AND ${LIVE_FEEDBACK_SQL("later")}) AS confirmed_again
-           FROM knowledge_feedback f JOIN knowledge_audit a ON a.id = f.id
-           WHERE f.knowledge_id = ? AND f.kind = 'manual_confirm' AND f.occurred_at >= ? AND ${LIVE_FEEDBACK_SQL("f")}
+          `SELECT f.id, f.occurred_at FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")}
+           WHERE f.knowledge_id = ? AND f.kind = 'manual_confirm' AND f.occurred_at >= ? AND f.reversed_at IS NULL
            ORDER BY f.occurred_at ASC, f.id ASC LIMIT 1`,
         )
-        .get(knowledgeId, confirmedSince) as
-        { id: string; occurred_at: string; before_json: string | null; confirmed_again: number } | undefined;
-      const before = priorConfirmation(confirmation?.before_json);
-      const stillLatest =
-        confirmation !== undefined &&
-        !confirmation.confirmed_again &&
-        !current.lastConfirmedSessionId &&
-        current.lastConfirmedAt === confirmation.occurred_at;
-      if (!before || !stillLatest) {
+        .get(knowledgeId, confirmedSince) as { id: string; occurred_at: string } | undefined;
+      // The latest confirmation is this one only when no later one, by a person or a Session, stands.
+      if (current.lastConfirmedSessionId || current.lastConfirmedAt !== confirmation?.occurred_at || !confirmation) {
         return { knowledge: this.withKnowledgeTrust(current), withdrawn: false };
       }
       const updatedAt = nowIso();
-      const next = revertConfirmation(this.db, current, before, updatedAt);
-      // The row stays as reversed so an import from another computer cannot bring the confirmation back.
+      // The row stays as withdrawn so an import from another computer cannot bring the confirmation back.
       this.db.prepare("UPDATE knowledge_feedback SET reversed_at = ? WHERE id = ?").run(updatedAt, confirmation.id);
+      const next = toKnowledge(knowledgeRowById(this.db, knowledgeId)!);
+      const conventionWithdrawn =
+        next.review !== undefined && withdrawConvention(next, "needs_review", "system", updatedAt);
+      if (conventionWithdrawn) writeConventionMark(this.db, next);
+      this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, projectId);
+      this.insertKnowledgeAudit({
+        knowledge: next,
+        before: current,
+        action: "updated",
+        changedFields: [
+          "lastConfirmedAt",
+          ...(isDeepStrictEqual(current.review, next.review) ? [] : ["review"]),
+          ...(conventionWithdrawn ? ["convention"] : []),
+        ],
+        occurredAt: updatedAt,
+      });
       return { knowledge: this.withKnowledgeTrust(next), withdrawn: true };
     });
   }
@@ -2028,20 +1856,5 @@ export class KnowledgeService {
 
   private insertKnowledgeAudit(input: KnowledgeAuditInput): string {
     return insertKnowledgeAuditRow(this.db, input);
-  }
-
-  private insertFeedback(
-    auditId: string,
-    knowledge: KnowledgeRecord,
-    kind: KnowledgeFeedbackKind,
-    occurredAt: string,
-    sessionId?: string,
-  ): void {
-    this.db
-      .prepare(
-        `INSERT OR IGNORE INTO knowledge_feedback (id, knowledge_id, project_id, session_id, kind, occurred_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(auditId, knowledge.id, knowledge.projectId, sessionId ?? null, kind, occurredAt);
   }
 }

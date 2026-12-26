@@ -205,9 +205,7 @@ describe("every public write ranks the rows it changes above what they replace",
       () => items.overturn("candidate", items.candidateId),
       { sameInstant: true },
     );
-    step(fixture, "overturn Knowledge", ["knowledge", "agent_review_request_items"], () =>
-      items.overturn("knowledge", items.stale),
-    );
+    step(fixture, "overturn Knowledge", ["agent_review_request_items"], () => items.overturn("knowledge", items.stale));
     fixture.finalize([], ["Prune in winter"]);
     const review = expectOutcome(
       fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: fixture.key() }),
@@ -234,10 +232,10 @@ describe("every public write ranks the rows it changes above what they replace",
     step(fixture, "archive", ["knowledge"], update({ status: "archived" }), unkeyed);
     step(fixture, "restore", ["knowledge"], update({ status: "active" }), unkeyed);
     tick();
-    step(fixture, "feedback contradicted", ["knowledge"], () =>
+    step(fixture, "feedback contradicted", [], () =>
       fixture.finalize([], [], [], { idempotencyKey: "contradicted", contradictedKnowledgeIds: [id] }),
     );
-    step(fixture, "feedback applied", ["knowledge"], () =>
+    step(fixture, "feedback applied", [], () =>
       fixture.finalize([], [], [], { idempotencyKey: "applied", appliedKnowledgeIds: [id] }),
     );
     step(
@@ -938,7 +936,7 @@ describe("a resent write and a version ahead of the clock", () => {
   });
 
   it.each(["finalize", "metadata"] as const)(
-    "a contradiction moves the version forward once, however often the %s write is sent",
+    "a contradiction writes no Knowledge record, however often the %s write is sent",
     (path) => {
       const fixture = setup();
       const { store } = fixture;
@@ -962,7 +960,7 @@ describe("a resent write and a version ahead of the clock", () => {
       tick();
       report();
       const written = row(fixture, "knowledge", id);
-      expect(written.updated_at > AHEAD).toBe(true);
+      expect(written.updated_at).toBe(AHEAD);
       tick();
       report();
       expect(row(fixture, "knowledge", id)).toEqual(written);

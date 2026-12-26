@@ -361,6 +361,11 @@ describe("Sessions list query plans", () => {
         // A save from a live conversation looks for the Knowledge this Agent read and did not report.
         idx_agent_read_audit_project: (opened) => unreportedKnowledgeSave(opened, "audit"),
         idx_knowledge_feedback_session: (opened) => unreportedKnowledgeSave(opened, "feedback"),
+        idx_knowledge_feedback_person: (opened) => {
+          const listed = opened.searchKnowledge({});
+          if (listed.outcome !== "knowledge") throw new Error("Expected the list.");
+          return opened.updateKnowledge({ projectRoot, knowledgeId: listed.items[0]!.id, confirm: true });
+        },
         idx_knowledge_project_created_walk: (opened) => opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
         idx_knowledge_feedback_project_occurred_walk: (opened) =>
           opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),

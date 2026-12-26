@@ -72,15 +72,20 @@ import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { NEXT_RECEIPT_REVISION_SQL, receiptRevisionAssignment } from "./session-receipt.js";
 import { deleteLocalFacts, LOCAL_FACT_KEYS } from "./server-facts.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
-import { isLiveFeedback, isLiveLink } from "./query/validity.js";
-import { clearFileForeignSessionCitations, KNOWLEDGE_CITATION_RULE_COLUMNS } from "./knowledge-own-session.js";
+import { isLiveLink } from "./query/validity.js";
 import {
-  archiveKnowledge,
-  reversedConfirmations,
-  revertConfirmations,
-  supersededKnowledge,
-  type PriorConfirmation,
-} from "./knowledge-service.js";
+  convertFileReports,
+  dropDeletedSeen,
+  IN_DOUBT_SQL,
+  joinReports,
+  markedInDoubtIds,
+  reportedKnowledgeIds,
+  sameReportRow,
+  standsInDoubt,
+  storedSameReport,
+} from "./knowledge-feedback.js";
+import { clearFileForeignSessionCitations, KNOWLEDGE_CITATION_RULE_COLUMNS } from "./knowledge-own-session.js";
+import { archiveKnowledge, withdrawConventionsInDoubt, supersededKnowledge } from "./knowledge-service.js";
 import { MIGRATION_77_SESSION_CLASSES } from "./schema-migrations.js";
 import {
   SESSION_UNCOMPARED_COLUMNS,
@@ -541,7 +546,7 @@ interface TransferPlan {
   replacedLocal: ProjectDataCounts;
   /** The Knowledge the tail changes beyond the planned rows; the write phase decides nothing of its own. */
   supersededKnowledge: string[];
-  reversedConfirmations: Array<{ id: string; before: PriorConfirmation }>;
+  doubtedConventions: string[];
   conventionsWithdrawn: number;
   instantsRewritten: number;
   knowledgeSessionCleared: number;
@@ -2219,17 +2224,13 @@ const DECISION_REVIEW_COLUMNS = [
 ] as const;
 
 /** An imported pending copy never clears a verdict this machine holds. */
-/**
- * A withdrawn confirmation stays withdrawn on both computers, so this needs no clock: the row keeps the earlier
- * withdrawal time of the two, and a file without the column never brings a local withdrawal back. Returns true when
- * the rows differ only in that state and the row is planned here.
- */
-function planFeedbackReversal(current: ProjectDataRow, row: ProjectDataRow, addPlan: AddPlan): boolean {
-  const reversals = [current, row].filter((side) => !isLiveFeedback(side)).map((side) => String(side.reversed_at));
-  row.reversed_at = reversals.length > 0 ? reversals.sort()[0]! : null;
-  if (!equalRows("knowledge_feedback", current, row, ["reversed_at"])) return false;
-  addPlan("knowledge_feedback", row, (current.reversed_at ?? null) === row.reversed_at ? "skip" : "update");
-  return true;
+/** Two copies of one report are joined, whatever id the file gave it: only a change to the local row is written. */
+function planSameReport(local: ProjectDataRow, row: ProjectDataRow, addPlan: AddPlan): void {
+  const joined = joinReports(local, row);
+  const changed = ["occurred_at", "reversed_at", "seen_json"].some(
+    (column) => (local[column] ?? null) !== joined[column],
+  );
+  addPlan("knowledge_feedback", joined, changed ? "update" : "skip");
 }
 
 /** Link and unlink can alternate, so the later change wins (`VERSION_TIME_FIELDS`); at the same time, removed wins. */
@@ -2358,7 +2359,7 @@ function planExistingRow(
 }
 
 /** `full` carries the columns a streamed file keeps out of the planner row; the result is written to `row`. */
-function withdrawImportedConvention(row: ProjectDataRow, reason: "archived" | "needs_review" | "import_cap"): void {
+function withdrawImportedConvention(row: ProjectDataRow, reason: "archived" | "import_cap"): void {
   row.convention_confirmed_at = null;
   row.convention_withdrawal_json = JSON.stringify({ at: nowIso(), by: "system", reason });
 }
@@ -2368,11 +2369,9 @@ function withdrawConventionOnUpdate(current: ProjectDataRow, full: ProjectDataRo
   const reason =
     full.status !== "active"
       ? "archived"
-      : full.review_json !== null && full.review_json !== undefined
-        ? "needs_review"
-        : full.title !== current.title || full.body !== current.body
-          ? "import_changed"
-          : undefined;
+      : full.title !== current.title || full.body !== current.body
+        ? "import_changed"
+        : undefined;
   if (!reason) return false;
   row.convention_confirmed_at = null;
   row.convention_withdrawal_json = JSON.stringify({ at: nowIso(), by: "system", reason });
@@ -2490,6 +2489,9 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
     ),
   );
   const deletedSessions = applyDeletedSessions(db, selectedBundle.tables);
+  // After the citations of deleted and foreign Sessions are gone, so no report is made from one.
+  convertFileReports(selectedBundle.tables, hydrateRow);
+  dropDeletedSeen(db, selectedBundle.tables.knowledge_feedback);
   const deletedDecisionIds = new Set(
     selectedBundle.tables.session_decisions.flatMap((row) =>
       deletedSessions.has(String(row.session_id)) ? [String(row.id)] : [],
@@ -2829,7 +2831,7 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
     (
       db
         .prepare(
-          "SELECT project_id, COUNT(*) AS total FROM knowledge WHERE convention_confirmed_at IS NOT NULL AND convention_confirmed_at <> '' AND status = 'active' AND review_json IS NULL GROUP BY project_id",
+          `SELECT project_id, COUNT(*) AS total FROM knowledge WHERE convention_confirmed_at IS NOT NULL AND convention_confirmed_at <> '' AND status = 'active' AND NOT ${IN_DOUBT_SQL("knowledge")} GROUP BY project_id`,
         )
         .all() as Array<{ project_id: string; total: number }>
     ).map((entry) => [entry.project_id, entry.total]),
@@ -3030,7 +3032,14 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
         addPlan(table, row, "skip");
         continue;
       }
-      if (current && table === "knowledge_feedback" && planFeedbackReversal(current, row, addPlan)) continue;
+      if (table === "knowledge_feedback") {
+        const full = hydrateRow(row);
+        const local = current ? (sameReportRow(current, full) ? current : undefined) : storedSameReport(db, full);
+        if (local) {
+          planSameReport(local, full, addPlan);
+          continue;
+        }
+      }
       const linkTie = current && table === "session_links" ? linkTieOrder(current, row) : undefined;
       if (linkTie === "keep") {
         plan(table, row, "keep");
@@ -3079,8 +3088,7 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
       const unique = existingUniqueRow(db, table, row, undefined, decisionSets.released);
       if (unique) {
         // One Session applies or contradicts a Knowledge once, whichever computer noted it.
-        const sameFact =
-          table === "knowledge_feedback" || (table === "session_links" && unique.relation === hydrateRow(row).relation);
+        const sameFact = table === "session_links" && unique.relation === hydrateRow(row).relation;
         if (sameFact) {
           addPlan(table, row, "skip");
         } else {
@@ -3098,14 +3106,8 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
           row.convention_confirmed_at = null;
         } else {
           const full = hydrateRow(row);
-          const withdrawnReason =
-            full.status !== "active"
-              ? "archived"
-              : full.review_json !== null && full.review_json !== undefined
-                ? "needs_review"
-                : undefined;
-          if (withdrawnReason) {
-            withdrawImportedConvention(row, withdrawnReason);
+          if (full.status !== "active") {
+            withdrawImportedConvention(row, "archived");
             conventionsWithdrawn.push(id);
           } else {
             pendingConventionAdds.push({
@@ -3240,7 +3242,7 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
     decisionSets,
     itemSets,
     supersededKnowledge: tail.superseded,
-    reversedConfirmations: tail.reversed,
+    doubtedConventions: tail.doubted,
     replacedLocal: replacedLocalCounts(decisionSets, itemSets),
     conventionsWithdrawn: conventionsWithdrawn.length,
     instantsRewritten: validated.instantsRewritten,
@@ -3252,11 +3254,48 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
   };
 }
 
+const hasMark = (row: ProjectDataRow | undefined): boolean =>
+  typeof row?.convention_confirmed_at === "string" && row.convention_confirmed_at !== "";
+
+/**
+ * The records with a convention mark that the planned rows leave in doubt, by the rule over the reports and Sessions as
+ * they will be: the records written, those a written report names and those a written Session reported.
+ */
+function plannedDoubts(
+  db: DatabaseSync,
+  written: ReadonlyMap<string, ProjectDataRow>,
+  feedback: ReadonlyMap<string, ProjectDataRow>,
+  sessions: ReadonlyMap<string, ProjectDataRow>,
+): Set<string> {
+  const affected = [
+    ...new Set([
+      ...written.keys(),
+      ...[...feedback.values()].map((row) => String(row.knowledge_id)),
+      ...reportedKnowledgeIds(db, [...sessions.keys()]),
+    ]),
+  ].sort();
+  const stored = new Map(rowsByIds(db, "knowledge", "id", affected).map((row) => [String(row.id), row]));
+  const marked = affected.filter((id) => hasMark(written.get(id) ?? stored.get(id)));
+  const reports = new Map(
+    rowsByIds(db, "knowledge_feedback", "knowledge_id", marked).map((row) => [String(row.id), row]),
+  );
+  for (const [id, row] of feedback) reports.set(id, row);
+  const byKnowledge = new Map<string, ProjectDataRow[]>();
+  for (const row of reports.values()) {
+    const list = byKnowledge.get(String(row.knowledge_id));
+    if (list) list.push(row);
+    else byKnowledge.set(String(row.knowledge_id), [row]);
+  }
+  const storedSession = db.prepare("SELECT completed_at, voided_at FROM sessions WHERE id = ?");
+  const sessionOf = (id: string) => sessions.get(id) ?? (storedSession.get(id) as ProjectDataRow | undefined);
+  return new Set(marked.filter((id) => standsInDoubt(byKnowledge.get(id) ?? [], sessionOf)));
+}
+
 /**
  * What the import's tail does to Knowledge beyond the planned rows, by the rules it shares with the other writes:
- * confirmations withdrawn elsewhere (`reversedConfirmations`) and superseded items (`supersededKnowledge`), both over
- * the plan. `releases` names the project whose live convention that frees, and `localVersion` puts a stored row in
- * the digest.
+ * convention marks of records the file puts in doubt (`plannedDoubts`) and superseded items (`supersededKnowledge`),
+ * both over the plan. `releases` names the project whose live convention that frees, and `localVersion` puts a stored
+ * row in the digest.
  */
 function planKnowledgeTail(db: DatabaseSync, rows: TransferPlan["rows"]) {
   const writtenRows = (table: ProjectDataTable) =>
@@ -3264,12 +3303,6 @@ function planKnowledgeTail(db: DatabaseSync, rows: TransferPlan["rows"]) {
   const hydrated = (table: ProjectDataTable) =>
     new Map(writtenRows(table).map((row) => [String(row.id), hydrateRow(row)]));
   const written = hydrated("knowledge");
-  const feedback = hydrated("knowledge_feedback");
-  const reversed = reversedConfirmations(
-    db,
-    [...written.keys(), ...[...feedback.values()].map((row) => String(row.knowledge_id))],
-    { knowledge: written, feedback, audit: hydrated("knowledge_audit") },
-  );
   const planned = new Map(
     [...written].map(([id, row]) => [
       id,
@@ -3282,30 +3315,26 @@ function planKnowledgeTail(db: DatabaseSync, rows: TransferPlan["rows"]) {
     ]),
   );
   const superseded = supersededKnowledge(db, [...written.keys()], planned);
+  const doubts = plannedDoubts(db, written, hydrated("knowledge_feedback"), hydrated("sessions"));
 
-  const reversedIds = new Map(reversed.map((entry) => [entry.id, entry]));
-  const ids = [...new Set([...superseded, ...reversedIds.keys()])].sort();
+  const ids = [...new Set([...superseded, ...doubts])].sort();
   const stored = new Map(rowsByIds(db, "knowledge", "id", ids).map((row) => [String(row.id), row]));
-  const marked = (row: ProjectDataRow) =>
-    typeof row.convention_confirmed_at === "string" && row.convention_confirmed_at !== "";
+  const storedDoubts = new Set(markedInDoubtIds(db, ids));
   const supersededIds = new Set(superseded);
   const effects = ids.map((id) => {
     const current = stored.get(id);
     const after = written.get(id) ?? current!;
-    const revert = reversedIds.get(id);
-    // A withdrawn confirmation that brings a review back takes the convention with it.
-    const putInDoubt = after.review_json === null && revert?.before.review !== undefined;
-    const conventionWithdrawn = marked(after) && (supersededIds.has(id) || putInDoubt);
-    const live = current && marked(current) && current.status === "active" && current.review_json === null;
+    const conventionWithdrawn = hasMark(after) && (supersededIds.has(id) || doubts.has(id));
+    const live = hasMark(current) && current!.status === "active" && !storedDoubts.has(id);
     return {
       id,
       archived: supersededIds.has(id),
       conventionWithdrawn,
-      releases: conventionWithdrawn && live ? String(current.project_id) : undefined,
+      releases: conventionWithdrawn && live ? String(current!.project_id) : undefined,
       localVersion: localVersion("knowledge", current) ?? null,
     };
   });
-  return { superseded, reversed, effects };
+  return { superseded, doubted: [...doubts].sort(), effects };
 }
 
 function localVersion(table: ProjectDataTable, row: ProjectDataRow | undefined): string | undefined {
@@ -3365,7 +3394,7 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
       counts.update[table] = (counts.update[table] ?? 0) + 1;
     }
   };
-  countWritten("knowledge", [...plan.supersededKnowledge, ...plan.reversedConfirmations.map((entry) => entry.id)]);
+  countWritten("knowledge", [...plan.supersededKnowledge, ...plan.doubtedConventions]);
   for (const table of ["knowledge_candidate_requests", "report_synthesis_requests"] as const) {
     countWritten(
       table,
@@ -3621,7 +3650,7 @@ export class ProjectDataTransferService {
            WHERE read_revision IS NOT NULL AND id IN (SELECT value FROM json_each(?))`,
         )
         .run(JSON.stringify(written("report_summaries").map(({ row }) => String(row.request_id))));
-      revertConfirmations(this.db, plan.reversedConfirmations);
+      withdrawConventionsInDoubt(this.db, plan.doubtedConventions, nowIso());
       // After every planned row is in place and before nothing else moves a receipt revision.
       const transferred = plan.pages.imports.settle(plan.pages.transfers);
       archiveKnowledge(this.db, plan.supersededKnowledge);

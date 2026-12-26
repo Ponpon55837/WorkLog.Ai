@@ -94,6 +94,19 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
   }
   if (version === 78) {
     db.exec("ALTER TABLE knowledge_pages DROP COLUMN source_marks_json");
+    // The guard names the column; the empty one is the stand-in for the generator's own first DROP.
+    db.exec(`DROP INDEX idx_knowledge_feedback_person;
+    DROP TRIGGER trg_stamp_knowledge_feedback_alone;
+    ALTER TABLE knowledge_feedback DROP COLUMN seen_json;
+    CREATE TRIGGER trg_stamp_knowledge_feedback_alone BEFORE UPDATE OF walk_seq ON knowledge_feedback BEGIN SELECT 1; END;`);
+    db.exec(
+      stampedTableSql(db, {
+        table: "knowledge_feedback",
+        stamps: ["walk_seq"],
+        previous: ["walk_seq"],
+        changes: MIGRATION_76_CHANGES.knowledge_feedback,
+      }),
+    );
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }

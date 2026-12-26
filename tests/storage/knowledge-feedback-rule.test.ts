@@ -1,0 +1,365 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { readKnowledgeRevision } from "../../packages/storage/src/agent-decision-order.js";
+import { closeMachines, Machine, minutesAfter, startClock, tick } from "../helpers/feedback-machine.js";
+
+beforeEach(startClock);
+afterEach(closeMachines);
+
+const here = () => new Machine().addProject();
+
+describe("a voided Session's reports (#603)", () => {
+  it("counts neither its confirmation nor its contradiction, and counts both again after a restore", () => {
+    const m = here();
+    const rule = m.rule();
+    const used = m.say(rule, "applied");
+    const doubted = m.say(rule, "contradicted");
+    expect(m.current(rule)).toMatchObject({ lastConfirmedSessionId: used, review: { sessionId: doubted } });
+    m.setVoided(used, true);
+    m.setVoided(doubted, true);
+    const without = m.current(rule);
+    expect(without.lastConfirmedAt).toBeUndefined();
+    expect(without.review).toBeUndefined();
+    expect(without.evidence).toBeUndefined();
+    m.setVoided(doubted, false);
+    expect(m.current(rule)).toMatchObject({ review: { sessionId: doubted }, evidence: { contradicted: 1 } });
+  });
+
+  it("falls back to the earlier confirmation", () => {
+    const m = here();
+    const rule = m.rule();
+    const first = m.say(rule, "applied");
+    const second = m.say(rule, "applied");
+    m.setVoided(second, true);
+    expect(m.current(rule)).toMatchObject({ lastConfirmedSessionId: first, evidence: { confirmed: 1 } });
+  });
+});
+
+describe("a Session that corrects its report (#623)", () => {
+  it.each([
+    ["applied", "contradicted", { confirmed: 0, contradicted: 1 }, "in doubt"],
+    ["contradicted", "applied", { confirmed: 1, contradicted: 0 }, "settled"],
+  ] as const)("replaces %s with %s in the counts and the doubt", (first, second, evidence, review) => {
+    const m = here();
+    const rule = m.rule();
+    const session = m.say(rule, first);
+    const corrected = m.report(session, rule, second);
+    expect(corrected.knowledgeWarningItems).toEqual([
+      { id: rule, code: second === "applied" ? "applied_replaced_contradiction" : "contradicted_replaced_application" },
+    ]);
+    expect(m.current(rule).evidence).toMatchObject(evidence);
+    expect(m.review(rule)).toBe(review);
+    const back = m.report(session, rule, first);
+    expect(back.knowledgeWarningItems).toEqual([{ id: rule, code: `${first}_already_corrected` }]);
+    expect(back.knowledgeFeedback).toEqual({ applied: 0, contradicted: 0 });
+    expect(m.current(rule).evidence).toMatchObject(evidence);
+    expect(m.liveReports(rule)).toBe(1);
+  });
+});
+
+describe("two rules at a time", () => {
+  it("1: voiding and restoring one of two contradictions adds nothing new, so a hidden reminder stays hidden", () => {
+    const m = here();
+    const rule = m.rule();
+    const first = m.say(rule, "contradicted");
+    m.say(rule, "contradicted");
+    m.hide(rule);
+    const seen = [m.shown(rule)];
+    m.setVoided(first, true);
+    seen.push(m.shown(rule));
+    m.setVoided(first, false);
+    expect([...seen, m.shown(rule)]).toEqual(["review hidden", "review hidden", "review hidden"]);
+  });
+
+  it("2: a change of time alone brings no hidden reminder back", () => {
+    const m = here();
+    const rule = m.rule();
+    const confirms = m.say(rule, "applied", { files: ["docs/other.md"] });
+    m.session({ files: ["src/hive/frame.ts"] });
+    m.hide(rule);
+    const seen = [m.shown(rule)];
+    m.setVoided(confirms, true);
+    expect([...seen, m.shown(rule)]).toEqual(["stale hidden", "stale hidden"]);
+  });
+
+  it("4: two computers correct after the completion moved: the earlier time of the report joins them", () => {
+    const m = here();
+    const rule = m.rule();
+    const session = m.say(rule, "applied");
+    const between = m.say(rule, "applied", { files: ["docs/other.md"] });
+    const other = m.copy();
+    const at = (m.db.prepare("SELECT completed_at AS at FROM sessions WHERE id = ?").get(between) as { at: string }).at;
+    tick();
+    expect(m.store.updateSessionMetadata({ sessionId: session, completedAt: minutesAfter(at, 1) }).outcome).toBe(
+      "updated",
+    );
+    m.report(session, rule, "contradicted");
+    other.report(session, rule, "contradicted");
+    const seen = [m.review(rule), other.review(rule)];
+    m.receive(other.file());
+    other.receive(m.file());
+    expect([...seen, m.review(rule), other.review(rule)]).toEqual(["in doubt", "settled", "in doubt", "in doubt"]);
+  });
+
+  it("5: opposite corrections on two computers withdraw both", () => {
+    const m = here();
+    const rule = m.rule();
+    const session = m.session();
+    const other = m.copy();
+    m.report(session, rule, "applied");
+    other.report(session, rule, "contradicted");
+    m.report(session, rule, "contradicted");
+    other.report(session, rule, "applied");
+    m.receive(other.file());
+    other.receive(m.file());
+    expect([m.review(rule), other.review(rule), m.liveReports(rule)]).toEqual(["settled", "settled", 0]);
+  });
+
+  it("6b: a confirmation given after the Session ahead of the clock was voided hides nothing later", () => {
+    const m = here();
+    const rule = m.rule();
+    const ahead = m.say(rule, "applied", { at: minutesAfter(tick(), 5) });
+    m.setVoided(ahead, true);
+    m.confirm(rule);
+    m.say(rule, "contradicted");
+    expect([m.review(rule), m.shown(rule)]).toEqual(["in doubt", "review shown"]);
+  });
+
+  it.each([
+    ["6c: voided", true, "in doubt"],
+    ["6d: never voided, the stated limit", false, "settled"],
+  ] as const)("a file from a computer a year ahead (%s)", (_name, voided, expected) => {
+    const m = here();
+    const rule = m.rule();
+    const file = m.copy();
+    const session = file.say(rule, "applied");
+    const at = (file.db.prepare("SELECT completed_at AS at FROM sessions WHERE id = ?").get(session) as { at: string })
+      .at;
+    m.receive(JSON.parse(JSON.stringify(file.file()).replaceAll(at, "2031-01-01T00:00:00.000Z")));
+    if (voided) m.setVoided(session, true);
+    m.confirm(rule);
+    tick(600);
+    m.say(rule, "contradicted");
+    expect(m.review(rule)).toBe(expected);
+  });
+
+  it("7: a contradiction reported after the confirmation was never seen, so it stands", () => {
+    const m = here();
+    const rule = m.rule();
+    const session = m.session();
+    m.confirm(rule);
+    m.report(session, rule, "contradicted");
+    expect([m.review(rule), m.shown(rule)]).toEqual(["in doubt", "review shown"]);
+  });
+
+  it("8: the same when it arrives from another computer", () => {
+    const m = here();
+    const rule = m.rule();
+    const other = m.copy();
+    other.say(rule, "contradicted");
+    m.confirm(rule);
+    m.receive(other.file());
+    other.receive(m.file());
+    expect([m.review(rule), other.review(rule)]).toEqual(["in doubt", "in doubt"]);
+  });
+
+  it("9: the revision a decision was made on moves with a report, a void, a restore and a withdrawal", () => {
+    const m = here();
+    const rule = m.rule();
+    const revision = () => readKnowledgeRevision(m.db, rule);
+    const answer = () => JSON.stringify([m.current(rule).review ?? null, m.current(rule).lastConfirmedAt ?? null]);
+    const moved = (work: () => void) => {
+      const before = [revision(), answer()];
+      work();
+      return [before[1] !== answer(), before[0] !== revision()];
+    };
+    let session = "";
+    expect([
+      moved(() => (session = m.say(rule, "contradicted"))),
+      moved(() => m.setVoided(session, true)),
+      moved(() => m.setVoided(session, false)),
+      moved(() => m.confirm(rule)),
+      moved(() => {
+        tick();
+        const confirmedAt = m.current(rule).lastConfirmedAt!;
+        const { knowledgeService } = m.store as unknown as {
+          knowledgeService: { withdrawConfirmation(projectId: string, knowledgeId: string, since: string): unknown };
+        };
+        knowledgeService.withdrawConfirmation(m.projectId, rule, confirmedAt);
+      }),
+    ]).toEqual(Array.from({ length: 5 }, () => [true, true]));
+  });
+
+  it("11: a mark withdrawn by a contradiction does not come back by itself on the computer that imports it", () => {
+    const m = here();
+    const rule = m.rule();
+    expect(m.mark(rule)).toBe(true);
+    const other = m.copy();
+    expect(other.mark(rule)).toBe(true);
+    const session = m.say(rule, "contradicted");
+    other.receive(m.file());
+    const seen = [m.marked(rule), other.marked(rule)];
+    m.setVoided(session, true);
+    other.receive(m.file());
+    expect([...seen, m.marked(rule), other.marked(rule)]).toEqual([false, false, false, false]);
+  });
+
+  it("12: a voided Session's contradiction is in no timeline event", () => {
+    const m = here();
+    const rule = m.rule();
+    const session = m.say(rule, "contradicted");
+    m.setVoided(session, true);
+    const timeline = m.store.getTimeline({ from: "2030-01-01", to: "2030-01-31" });
+    if (timeline.outcome !== "timeline") throw new Error("Expected the timeline.");
+    expect(timeline.knowledgeEvents.filter((event) => event.kind === "contradicted")).toEqual([]);
+    expect(m.review(rule)).toBe("settled");
+  });
+
+  it("13: a hidden doubt that returns when its answer is voided is still hidden", () => {
+    const m = here();
+    const rule = m.rule();
+    m.say(rule, "contradicted");
+    m.hide(rule);
+    const answer = m.say(rule, "applied", { files: ["docs/other.md"] });
+    const seen = [m.shown(rule)];
+    m.setVoided(answer, true);
+    expect([...seen, m.shown(rule)]).toEqual(["none", "review hidden"]);
+  });
+
+  it("14: the same report arriving with an earlier time leaves a hidden doubt hidden", () => {
+    const m = here();
+    const rule = m.rule();
+    const session = m.session();
+    const other = m.copy();
+    other.report(session, rule, "contradicted");
+    tick();
+    m.store.updateSessionMetadata({ sessionId: session, completedAt: minutesAfter(tick(), -1) });
+    m.report(session, rule, "contradicted");
+    m.hide(rule);
+    const seen = [m.shown(rule)];
+    m.receive(other.file());
+    expect([...seen, m.shown(rule)]).toEqual(["review hidden", "review hidden"]);
+  });
+
+  it("15: a Session that said both on two computers is a conflict until a person confirms", () => {
+    const m = here();
+    const rule = m.rule();
+    const session = m.session();
+    const other = m.copy();
+    m.report(session, rule, "applied");
+    other.report(session, rule, "contradicted");
+    m.receive(other.file());
+    expect([m.review(rule), m.liveReports(rule), m.current(rule).evidence]).toEqual(["in doubt", 2, undefined]);
+    m.confirm(rule);
+    expect(m.review(rule)).toBe("settled");
+  });
+
+  it("16: a report withdrawn here does not come back in an older file", () => {
+    const m = here();
+    const rule = m.rule();
+    const session = m.say(rule, "contradicted");
+    const file = m.file();
+    m.report(session, rule, "applied");
+    m.receive(file);
+    expect([m.review(rule), m.liveReports(rule)]).toEqual(["settled", 1]);
+  });
+
+  it("17: a Session corrects itself once", () => {
+    const m = here();
+    const rule = m.rule();
+    const session = m.say(rule, "applied");
+    m.report(session, rule, "contradicted");
+    m.report(session, rule, "applied");
+    expect([m.review(rule), m.liveReports(rule)]).toEqual(["in doubt", 1]);
+  });
+
+  it("18: a confirmation settles a contradiction dated ahead of the clock", () => {
+    const m = here();
+    const rule = m.rule();
+    m.say(rule, "contradicted", { at: minutesAfter(tick(), 5) });
+    const seen = [m.review(rule)];
+    m.confirm(rule);
+    expect([...seen, m.review(rule)]).toEqual(["in doubt", "settled"]);
+  });
+
+  it("19: voiding a settled contradiction leaves a newer hidden one hidden", () => {
+    const m = here();
+    const rule = m.rule();
+    const old = m.say(rule, "contradicted");
+    m.confirm(rule);
+    m.say(rule, "contradicted");
+    m.hide(rule);
+    const seen = [m.shown(rule)];
+    m.setVoided(old, true);
+    expect([...seen, m.shown(rule)]).toEqual(["review hidden", "review hidden"]);
+  });
+
+  it("21: two confirmations in one millisecond, a contradiction between them", () => {
+    const m = here();
+    const rule = m.rule();
+    const session = m.session();
+    m.confirm(rule);
+    expect(m.store.updateSessionMetadata({ sessionId: session, contradictedKnowledgeIds: [rule] }).outcome).toBe(
+      "updated",
+    );
+    const seen = [m.review(rule)];
+    expect(m.store.updateKnowledge({ projectRoot: m.root, knowledgeId: rule, confirm: true }).outcome).toBe(
+      "knowledge_updated",
+    );
+    expect([...seen, m.review(rule), m.liveReports(rule)]).toEqual(["in doubt", "settled", 3]);
+  });
+
+  it("22: two computers confirm in the same millisecond what only each had seen", () => {
+    const m = here();
+    const rule = m.rule();
+    const [first, second] = [m.session(), m.session()];
+    const other = m.copy();
+    m.report(first, rule, "contradicted");
+    other.report(second, rule, "contradicted");
+    tick();
+    m.confirm(rule, { sameInstant: true });
+    other.confirm(rule, { sameInstant: true });
+    m.receive(other.file());
+    other.receive(m.file());
+    expect([m.review(rule), other.review(rule), m.liveReports(rule)]).toEqual(["settled", "settled", 3]);
+  });
+
+  it("26: one confirmation on two computers, the Session it saw deleted for good on one", () => {
+    const m = here();
+    const rule = m.rule();
+    const session = m.say(rule, "contradicted");
+    m.confirm(rule);
+    const other = m.copy();
+    m.setVoided(session, true);
+    expect(m.store.deleteSession(session).outcome).toBe("session_deleted");
+    const seen = (machine: Machine) =>
+      (
+        machine.db
+          .prepare("SELECT seen_json AS seen FROM knowledge_feedback WHERE knowledge_id = ? AND session_id IS NULL")
+          .get(rule) as { seen: string }
+      ).seen;
+    m.receive(other.file());
+    expect([m.review(rule), seen(m)]).toEqual(["settled", "[]"]);
+    other.receive(m.file());
+    expect([other.review(rule), seen(other)]).toEqual(["settled", JSON.stringify([session])]);
+  });
+
+  it("23 and 24: a mark never stays beside a doubt that returns", () => {
+    const m = here();
+    const rule = m.rule();
+    const session = m.say(rule, "contradicted");
+    m.setVoided(session, true);
+    expect(m.mark(rule)).toBe(true);
+    m.setVoided(session, false);
+    expect(m.marked(rule)).toBe(false);
+  });
+
+  it("withdraws a mark when a moved completion leaves a contradiction unsettled", () => {
+    const m = here();
+    const rule = m.rule();
+    const doubt = m.say(rule, "contradicted");
+    m.say(rule, "applied", { files: ["docs/other.md"] });
+    expect(m.mark(rule)).toBe(true);
+    m.store.updateSessionMetadata({ sessionId: doubt, completedAt: minutesAfter(tick(), -1) });
+    expect([m.review(rule), m.marked(rule)]).toEqual(["in doubt", false]);
+  });
+});

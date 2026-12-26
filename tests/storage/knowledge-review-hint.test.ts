@@ -136,11 +136,8 @@ describe("knowledge to review at finalize", () => {
     const after = store.searchKnowledge({ projectRoot: root, limit: 50 });
     if (before.outcome !== "knowledge" || after.outcome !== "knowledge") throw new Error("Expected Knowledge lists.");
     const updatedAt = (list: typeof after) => list.items.map((item) => [item.id, item.updatedAt]);
-    // The contradiction puts its Knowledge in doubt, a change that needs a newer version; nothing else is written.
-    const others = (list: typeof after) => updatedAt(list).filter(([id]) => id !== ids.contradicted);
-    expect(others(after)).toEqual(others(before));
-    const contradictedAt = (list: typeof after) => list.items.find((item) => item.id === ids.contradicted)!.updatedAt;
-    expect(Date.parse(contradictedAt(after))).toBeGreaterThan(Date.parse(contradictedAt(before)));
+    // The contradiction is a report of its own: no Knowledge record is written.
+    expect(updatedAt(after)).toEqual(updatedAt(before));
   });
 
   it("skips Knowledge the Session recorded or gave feedback on, also on a retry", () => {

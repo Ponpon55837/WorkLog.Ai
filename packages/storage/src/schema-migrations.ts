@@ -27,6 +27,7 @@ import {
 } from "./outstanding-item-membership.js";
 import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowledge-own-session.js";
 import { clearDerived } from "./projector/derived-tables.js";
+import { convertStoredReports, markedInDoubtIds, readingStoredAnswers } from "./knowledge-feedback.js";
 import { landSourceMarks } from "./knowledge-page-source-landing.js";
 import { withoutTableTriggers } from "./table-triggers.js";
 
@@ -885,6 +886,9 @@ function archiveBehindSuperseding(db: DatabaseSync, context: SchemaMigrationCont
     rows.map((row) => row.id),
   );
 }
+
+/** The migration from which Knowledge answers are computed from the reports. */
+const DERIVED_ANSWERS_VERSION = 78;
 
 const MIGRATIONS: SchemaMigration[] = [
   {
@@ -2900,15 +2904,56 @@ const MIGRATIONS: SchemaMigration[] = [
     // content times; only then is a content time before `updated_at` cleared, since 1.7.x did not move it for every edit
     // and the version of such a row is its `updated_at`. Both are written with the triggers off: they move no data
     // revision, stamp or queue.
-    sql: "ALTER TABLE knowledge_pages ADD COLUMN source_marks_json TEXT;",
+    sql: `ALTER TABLE knowledge_pages ADD COLUMN source_marks_json TEXT;
+      ALTER TABLE knowledge_feedback ADD COLUMN seen_json TEXT CHECK (seen_json IS NULL OR json_valid(seen_json));`,
     after: (db) => {
       withoutTableTriggers(db, "knowledge_pages", () => landSourceMarks(db));
       withoutTableTriggers(db, "sessions", () =>
         db.exec("UPDATE sessions SET content_updated_at = NULL WHERE content_updated_at < updated_at"),
       );
+      deriveKnowledgeAnswers(db);
     },
   },
 ];
+
+/**
+ * Knowledge stops storing its answers (`knowledge-feedback.ts`): what the columns and reports say becomes reports, one
+ * per natural key, the columns are emptied, and a record left in doubt loses its convention mark. The guard of a stamp
+ * names every column, so the report table's triggers are generated again with the new one.
+ */
+function deriveKnowledgeAnswers(db: DatabaseSync): void {
+  db.exec(
+    stampedTableSql(db, {
+      table: "knowledge_feedback",
+      stamps: ["walk_seq"],
+      previous: ["walk_seq"],
+      changes: MIGRATION_76_CHANGES.knowledge_feedback,
+    }),
+  );
+  convertStoredReports(db);
+  db.exec(
+    `CREATE UNIQUE INDEX idx_knowledge_feedback_person ON knowledge_feedback(knowledge_id, occurred_at)
+       WHERE session_id IS NULL`,
+  );
+  withoutTableTriggers(db, "knowledge", () =>
+    db.exec(
+      `UPDATE knowledge SET last_confirmed_at = NULL, last_confirmed_session_id = NULL, review_json = NULL
+       WHERE last_confirmed_at IS NOT NULL OR last_confirmed_session_id IS NOT NULL OR review_json IS NOT NULL`,
+    ),
+  );
+  const marked = db.prepare("SELECT id FROM knowledge WHERE convention_confirmed_at <> ''").all() as Array<{
+    id: string;
+  }>;
+  const withdrawal = JSON.stringify({ at: nowIso(), by: "system", reason: "needs_review" });
+  const withdraw = db.prepare(
+    "UPDATE knowledge SET convention_confirmed_at = NULL, convention_withdrawal_json = ? WHERE id = ?",
+  );
+  for (const id of markedInDoubtIds(
+    db,
+    marked.map((row) => row.id),
+  ))
+    withdraw.run(withdrawal, id);
+}
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
 
@@ -2953,9 +2998,12 @@ export function applySchemaMigrations(db: DatabaseSync, context: SchemaMigration
     if (applied.has(migration.version)) {
       continue;
     }
-    migration.before?.(db, context);
-    db.exec(typeof migration.sql === "function" ? migration.sql(db) : migration.sql);
-    const report = migration.after?.(db, context);
+    const apply = () => {
+      migration.before?.(db, context);
+      db.exec(typeof migration.sql === "function" ? migration.sql(db) : migration.sql);
+      return migration.after?.(db, context);
+    };
+    const report = migration.version < DERIVED_ANSWERS_VERSION ? readingStoredAnswers(apply) : apply();
     record.run(migration.version, migration.name, nowIso());
     if (report) {
       db.prepare("UPDATE schema_migrations SET report = ? WHERE version = ?").run(

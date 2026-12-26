@@ -44,7 +44,7 @@ import { runReadTransaction } from "./sqlite-transaction.js";
 import { catchUpForRead, projectionReadState, type BesideRead } from "./projector/read-gate.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
 import { SEARCH } from "./projector/search.js";
-import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
+import { COUNTED_FEEDBACK_SQL, IN_DOUBT_SQL } from "./knowledge-feedback.js";
 import { continuationsAmong } from "./query/link-candidates.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import {
@@ -963,26 +963,15 @@ export class SearchRepository {
     }
     const rows = this.db
       .prepare(
-        `SELECT knowledge_id,
-                SUM(kind <> 'contradicted') AS confirmed,
-                MAX(CASE WHEN kind <> 'contradicted' THEN occurred_at END) AS last_confirmed_at,
-                MAX(CASE WHEN kind = 'contradicted' THEN occurred_at END) AS last_contradicted_at
-         FROM knowledge_feedback f
-         WHERE f.knowledge_id IN (SELECT value FROM json_each(?)) AND ${LIVE_FEEDBACK_SQL("f")}
-         GROUP BY f.knowledge_id`,
+        `SELECT k.id AS knowledge_id, ${IN_DOUBT_SQL("k")} AS disputed,
+                (SELECT COUNT(*) FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")}
+                 WHERE f.knowledge_id = k.id AND f.kind <> 'contradicted' AND ${COUNTED_FEEDBACK_SQL("f")}) AS confirmed
+         FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
       )
-      .all(JSON.stringify(knowledgeIds)) as Array<{
-      knowledge_id: string;
-      confirmed: number;
-      last_confirmed_at: string | null;
-      last_contradicted_at: string | null;
-    }>;
+      .all(idListJson(knowledgeIds)) as Array<{ knowledge_id: string; disputed: number; confirmed: number }>;
     for (const row of rows) {
-      const disputed =
-        row.last_contradicted_at !== null &&
-        (row.last_confirmed_at === null || row.last_contradicted_at > row.last_confirmed_at);
       const bonus = 1 + CONFIRMATION_BONUS * Math.min(row.confirmed, CONFIRMATION_CAP);
-      factors.set(row.knowledge_id, disputed ? CONTRADICTED_FACTOR : bonus);
+      factors.set(row.knowledge_id, row.disputed ? CONTRADICTED_FACTOR : bonus);
     }
     return factors;
   }

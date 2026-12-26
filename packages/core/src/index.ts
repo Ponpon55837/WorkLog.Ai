@@ -2832,11 +2832,15 @@ export type HandoffImportBatchResult = HandoffImportResult | SkippedResult;
 export const TIMESTAMP_WARNING_CODES = ["completed_before_started", "started_after_completed", "long_segment"] as const;
 export type TimestampWarningCode = (typeof TIMESTAMP_WARNING_CODES)[number];
 
-/** Why a Knowledge id was not recorded as sent; the code says which of the two lists holds it (`in_both_lists`: applied). */
+/** Why a Knowledge id was not recorded as sent, or what recording it replaced; the code says which of the two lists holds it (`in_both_lists`: applied). */
 export const KNOWLEDGE_FEEDBACK_WARNING_CODES = [
   "applied_not_found",
   "contradicted_not_found",
   "in_both_lists",
+  "applied_already_corrected",
+  "contradicted_already_corrected",
+  "applied_replaced_contradiction",
+  "contradicted_replaced_application",
 ] as const;
 export type KnowledgeFeedbackWarningCode = (typeof KNOWLEDGE_FEEDBACK_WARNING_CODES)[number];
 
