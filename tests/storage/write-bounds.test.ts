@@ -70,7 +70,11 @@ describe("write bounds: one write", () => {
     }));
     const error = refusalOf(() => session(f, root, "p", { changedFiles: files, changedFilesProvenance }));
     expect(error.field).toBe("changedFilesProvenance");
+    // A finalize has no mode to replace with: it is shortened and sent again.
+    expect(error.message).toContain("send the call again with the same idempotencyKey");
     expect(f.db.prepare("SELECT count(*) AS n FROM sessions").get()).toEqual({ n: 0 });
+    const shorter = changedFilesProvenance.map((one) => ({ ...one, references: one.references.slice(0, 2) }));
+    expect(session(f, root, "p", { changedFiles: files, changedFilesProvenance: shorter })).toBeTruthy();
   });
 
   it("takes details of exactly 100 levels and refuses 101 at the schema and in storage", () => {
@@ -193,12 +197,12 @@ describe("write bounds: growth over many writes", () => {
     );
     expect(error.message).toBe(
       "summary would be 2,000,011 characters; the limit is 2,000,000 and it now holds 2,000,005. Nothing was stored. " +
-        "Send a shorter value to replace it (mode `replace`, or changedFilesMode `replace` for file lists), " +
+        "Send a shorter value to replace it (mode `replace`; for file lists changedFilesMode `replace`, with changedFiles sent in the same call), " +
         "or record the rest in another Session linked to this one.",
     );
     expect(error.describe("zh-TW")).toBe(
       "summary 會變成 2,000,011 字元，上限是 2,000,000，目前是 2,000,005。這次沒有寫入任何資料。" +
-        "請用取代的方式寫入較短的內容（摘要用 mode `replace`，檔案清單用 changedFilesMode `replace`），或另開一筆接續這筆的工作記下其餘部分。",
+        "請用取代的方式寫入較短的內容（摘要用 mode `replace`，檔案清單用 changedFilesMode `replace`，並在同一次呼叫連同 changedFiles 一起送），或另開一筆接續這筆的工作記下其餘部分。",
     );
     f.store.updateSessionSummary({ sessionId, idempotencyKey: "r", mode: "replace", summary: "Short." });
     expect(overAfter(f, id)).toEqual([]);

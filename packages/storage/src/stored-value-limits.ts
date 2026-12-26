@@ -11,7 +11,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 type MessageLanguage = "zh-TW" | "en-US";
 /** What the caller can do about a refused write. */
-export type OversizeRemedy = "session" | "event" | "report_request" | "report_summary";
+export type OversizeRemedy = "session" | "resend" | "report_request" | "report_summary";
 
 const SESSION_FIELDS: Readonly<Record<string, string>> = {
   summary: "summary",
@@ -39,8 +39,8 @@ const TEXT: Record<
       `${field} would be ${size} ${unit}; the limit is ${max}${held === undefined ? "" : ` and it now holds ${held}`}. Nothing was stored. `,
     remedy: {
       session:
-        "Send a shorter value to replace it (mode `replace`, or changedFilesMode `replace` for file lists), or record the rest in another Session linked to this one.",
-      event:
+        "Send a shorter value to replace it (mode `replace`; for file lists changedFilesMode `replace`, with changedFiles sent in the same call), or record the rest in another Session linked to this one.",
+      resend:
         "Shorten it (keep the conclusion, not the whole output) and send the call again with the same idempotencyKey.",
       report_request: "Ask for a shorter range, or for one project.",
       report_summary: "Shorten the blocks and publish again.",
@@ -54,8 +54,8 @@ const TEXT: Record<
       `${field}會變成 ${size} ${unit}，上限是 ${max}${held === undefined ? "" : `，目前是 ${held}`}。這次沒有寫入任何資料。`,
     remedy: {
       session:
-        "請用取代的方式寫入較短的內容（摘要用 mode `replace`，檔案清單用 changedFilesMode `replace`），或另開一筆接續這筆的工作記下其餘部分。",
-      event: "請縮短內容（留下結論，不必貼整段輸出），用同一個 idempotencyKey 重送。",
+        "請用取代的方式寫入較短的內容（摘要用 mode `replace`，檔案清單用 changedFilesMode `replace`，並在同一次呼叫連同 changedFiles 一起送），或另開一筆接續這筆的工作記下其餘部分。",
+      resend: "請縮短內容（留下結論，不必貼整段輸出），用同一個 idempotencyKey 重送。",
       report_request: "請改用較短的期間，或只選一個專案。",
       report_summary: "請縮短各段落後再發布。",
     },
@@ -150,12 +150,13 @@ export function mayExceedLimits(values: Readonly<Record<string, unknown>>): bool
 export function refuseGrownSession(
   db: DatabaseSync,
   sessionId: string,
-  before: readonly ProjectDataExcess[] = [],
+  before: readonly ProjectDataExcess[],
+  remedy: OversizeRemedy = "session",
 ): void {
   const grown = sessionExcess(db, sessionId).find((excess) => excess.size > sizeIn(before, excess));
   if (!grown) return;
   const field = grown.column === undefined ? undefined : (SESSION_FIELDS[grown.column] ?? grown.column);
-  throw new StoredValueTooLargeError(field, grown, "session");
+  throw new StoredValueTooLargeError(field, grown, remedy);
 }
 
 /** One write of a Session, in its transaction, refused by `refuseGrownSession`. */

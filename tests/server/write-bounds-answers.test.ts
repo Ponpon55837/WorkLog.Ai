@@ -62,4 +62,33 @@ describe("write bounds over HTTP", () => {
     expect(chinese.body.error).toMatch(/^summary 會變成 2,000,\d{3} 字元，上限是 2,000,000，目前是 1,999,997。/);
     expect(db.prepare("SELECT * FROM sessions").all()).toEqual(before);
   });
+
+  it("takes the replacement the message asks for, whichever list of changed files was too large", async () => {
+    const { root, send, db } = await world();
+    const finalized = await send("POST", "/api/work/finalize", JSON.stringify(finalizeInput(root, "files")));
+    const { id } = finalized.body.session as { id: string };
+    const metadata = (language: string, body: object) =>
+      send("PATCH", `/api/sessions/${id}/metadata?locale=${language}`, JSON.stringify(body));
+    const changes = (round: number, count: number) =>
+      Array.from({ length: count }, (_, i) => ({ path: `r${round}/${i}-${"x".repeat(900)}`, status: "modified" }));
+    let refused = await metadata("en-US", {});
+    for (let round = 0; refused.status !== 413 && round < 20; round += 1)
+      refused = await metadata("en-US", { changedFilesMode: "merge", changedFileChanges: changes(round, 200) });
+    expect(refused.body.error).toContain(
+      "for file lists changedFilesMode `replace`, with changedFiles sent in the same call",
+    );
+    const chinese = await metadata("zh-TW", { changedFilesMode: "merge", changedFileChanges: changes(99, 200) });
+    expect(chinese.body.error).toContain(
+      "檔案清單用 changedFilesMode `replace`，並在同一次呼叫連同 changedFiles 一起送",
+    );
+    const changedFileChanges = changes(100, 199);
+    const followed = await metadata("en-US", {
+      changedFilesMode: "replace",
+      changedFiles: changedFileChanges.map(({ path }) => path),
+      changedFileChanges,
+    });
+    expect(followed.status).toBe(200);
+    const row = db.prepare("SELECT changed_files_json AS files FROM sessions").get() as { files: string };
+    expect(JSON.parse(row.files)).toHaveLength(199);
+  });
 });
