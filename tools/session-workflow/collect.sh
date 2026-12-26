@@ -29,6 +29,8 @@ $G merge-base --is-ancestor "$base" "$tip" || no "基準 ${base:0:9} 不是 $br 
 o=$(cd full-clone && bash ../cloud-intake.sh --range "$base" "$tip" 2>&1) || no "$o"
 o=$(bash contract-scan.sh "$S/full-clone" "$tip" 2>&1); case $? in 0) ;; 10) echo "查詢契約清單下降，合併前調低：$o" ;; *) no "查詢契約掃描上升或失敗：$o" ;; esac
 o=$(python3 outbound-check.py commits "$S/full-clone" "$tip" "$base" 2>&1) || no "外送檢查：$o"
+o=$(nodes/node-v26.15.1-linux-x64/bin/node tidy/check.mjs full-clone "$base" "$tip" w-p3s 2>&1); rc=$?; echo "整潔：$o" # 12-26: 「要讓程式碼也配得上這麼乾淨的做法」
+[ $rc = 0 ] || ! grep -q '整潔關卡' "$b" || no "有函式變得更複雜（分支超過 15 而且比基準多），先拆開或說明為什麼不能拆"
 echo "$name $br ${base:0:9}..${tip:0:9}，$($G rev-list --count "$base..$tip") 個提交，$($G diff --shortstat "$base" "$tip")"
 if [ "$2" != done ]; then
   echo "== 要讀的程式差異"; $G diff --stat=120 "$base" "$tip" -- packages apps scripts | tail -25

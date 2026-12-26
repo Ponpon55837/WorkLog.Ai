@@ -119,6 +119,8 @@ done
 # 規則：任務書只要提到新增欄位或 migration，就要有一行「欄位讀者：<表> …」，寫出該表所有 SELECT *／<別名>.* 讀者
 # （附查詢指令，例如 git grep -nE "SELECT [a-z]+\.\*|SELECT \*" HEAD -- packages/storage/src）與處置：
 # 改成列出欄位，或說明為何該讀者需要新欄位。
+# v27（12-26，使用者：「派出的平行也要讓他們做好程式碼品質 不是只有寫好數學式 演算法 功能能用就叫做好」）
+case "$(basename "$f")" in prompt-impl-*) grep -q '整潔關卡' "$f" && grep -q '## 程式碼品質' "$f" || { echo "擋：實作任務書要附 redesign/quality-block.md 全文（## 程式碼品質、整潔關卡）"; fail=1; } ;; esac
 case "$(basename "$f")" in prompt-impl-*|prompt-advisor-*|prompt-adv-*)
   if grep -qE 'ADD COLUMN|ALTER TABLE|migration ?[0-9]+|新增欄位|新欄位|加欄位' "$f"; then
     grep -qE '欄位讀者：' "$f" || { echo "缺（欄位讀者）：任務書提到新增欄位或 migration，要有一行「欄位讀者：<表> …」，列出該表的 SELECT *／<別名>.* 讀者（附 git grep 指令）與處置；A3 r3 的 origin 欄就是被 SELECT e.* 讀進才讓 Scale 紅"; fail=1; }
