@@ -78,7 +78,7 @@ const {
   clearEvidenceFilter,
 } = useReportsView();
 const reportsStore = useReportsStore();
-const { reportSynthesisSummary: summary } = storeToRefs(reportsStore);
+const { reportSynthesisSummary: summary, linkedSummaryId } = storeToRefs(reportsStore);
 const { data: presentation, saving: presentationSaving } = storeToRefs(useReportPresentationStore());
 const { selectedDetail } = storeToRefs(useSessionsStore());
 const wide = useMediaQuery("(min-width: 768px)");
@@ -156,6 +156,11 @@ async function removeEvidenceFilter(key?: string): Promise<void> {
     (document.getElementById(`report-tab-${tab.value}`) ?? reportTitle())?.focus();
   }
 }
+
+// A linked version is read as written, whichever version of the text was chosen before.
+watch(linkedSummaryId, (id) => {
+  if (id) reportVersion.value = "agent";
+});
 
 watch(tab, async () => {
   await nextTick();

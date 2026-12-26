@@ -1601,6 +1601,8 @@
     "originUser": "You asked",
     "originAgent": "Agent suggested",
     "originUnknown": "Origin not recorded",
+    "linkedReportUnavailable": "The linked report version cannot be opened: it may have been removed, or its project is no longer tracked. No other version is shown in its place.",
+    "showCurrentVersion": "Show this period's current version",
     "decisionRejected": "Overturned",
     "eventNotes": "Closing notes",
     "decidedList": "Decided list",

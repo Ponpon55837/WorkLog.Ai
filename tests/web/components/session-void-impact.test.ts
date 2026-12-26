@@ -83,7 +83,7 @@ describe("what cites the Session about to be voided", () => {
 
     expect(html).toContain(t("session.voidImpactSummary", { pages: 1, reports: 1 }));
     expect(html).toContain('href="/knowledge/pages?knowledgePage=p1"');
-    expect(html).toContain('href="/reports?period=week&amp;date=2031-03-10"');
+    expect(html).toContain('href="/reports/overview?period=week&amp;date=2031-03-10&amp;report=r1"');
     expect(html).toContain("Layout");
   });
 });

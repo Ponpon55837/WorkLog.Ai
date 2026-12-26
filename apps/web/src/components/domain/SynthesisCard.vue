@@ -38,6 +38,8 @@ const {
   reportProjectId,
   reportSynthesisRequest: request,
   reportSynthesisSummary: summary,
+  linkedSummaryId,
+  reportSynthesisLinkUnavailable: linkUnavailable,
   reportSynthesisOtherZoneSummary: otherZoneSummary,
   reportSynthesisForeignZone: foreignZone,
   reportSynthesisCalendarKey: calendarKey,
@@ -80,8 +82,15 @@ useActiveRequestWatch({
 /** Nothing requested and nothing saved: one line and one button, in the open. */
 const showBanner = computed(
   () =>
-    reportSynthesisLoaded.value && !reportSynthesisError.value && !summary.value && !isActive.value && !canRetry.value,
+    reportSynthesisLoaded.value &&
+    !reportSynthesisError.value &&
+    !summary.value &&
+    !linkedSummaryId.value &&
+    !isActive.value &&
+    !canRetry.value,
 );
+/** The period's own text stands in for a synthesis there is none of, never for a linked one that is not there. */
+const showRaw = computed(() => (summary.value ? version.value === "raw" : !linkedSummaryId.value));
 /** A synthesis written from fewer Sessions than the period has now. */
 const partialCoverage = computed(() =>
   Boolean(report.value && summary.value && summary.value.sourceSessionIds.length < report.value.totals.sessions),
@@ -174,6 +183,12 @@ function versionMeta(version: ReportSummary): string {
     </UiFlash>
     <UiFlash v-if="partialCoverage" tone="attention" data-testid="report-partial-coverage">
       {{ coverage }}
+    </UiFlash>
+    <UiFlash v-if="linkUnavailable" tone="attention" data-testid="report-link-unavailable">
+      {{ t("reports.linkedReportUnavailable") }}
+      <UiButton class="synthesis__flash-action" size="sm" @click="linkedSummaryId = ''">{{
+        t("reports.showCurrentVersion")
+      }}</UiButton>
     </UiFlash>
     <ReportSourceNotices v-if="summary" @open-sources="openSources" />
     <slot name="notices" />
@@ -273,7 +288,7 @@ function versionMeta(version: ReportSummary): string {
         </template>
       </SynthesisPresentation>
     </template>
-    <slot v-if="!summary || version === 'raw'" name="raw" />
+    <slot v-if="showRaw" name="raw" />
   </div>
 </template>
 
@@ -282,6 +297,11 @@ function versionMeta(version: ReportSummary): string {
   display: grid;
   gap: var(--space-4);
   min-width: 0;
+}
+
+/* A flash body is a grid; a button in it keeps its own width. */
+.synthesis__flash-action {
+  justify-self: start;
 }
 
 .synthesis__title {

@@ -53,6 +53,7 @@ function createReportsViewModel() {
     appliedEvidenceFilter,
     evidenceFilterChips,
     evidenceExportNote,
+    linkedSummaryId,
   } = storeToRefs(reportsStore);
 
   const { loadReport, loadReportEvidence, clearEvidenceFilter, exportReport } = reportsStore;
@@ -92,6 +93,8 @@ function createReportsViewModel() {
   useRouteQuery("to", reportTo, stringQuery());
 
   useRouteQuery("project", reportProjectId, stringQuery());
+
+  useRouteQuery("report", linkedSummaryId, stringQuery());
 
   function setDefaultCustomRange(): void {
     const today = todayStore.refresh();
@@ -166,6 +169,12 @@ function createReportsViewModel() {
   const listScope = computed(() =>
     JSON.stringify([reportPeriod.value, reportDate.value, reportRange.value, reportProjectId.value]),
   );
+
+  // A link names one version of one period and project: it ends when the reader turns to another. A navigation that
+  // brings its own version changes both at once.
+  watch([listScope, linkedSummaryId], ([scope, linked], [previousScope, previousLinked]) => {
+    if (scope !== previousScope && linked === previousLinked) linkedSummaryId.value = "";
+  });
 
   const tabIcons = {
     overview: PhChartBar,

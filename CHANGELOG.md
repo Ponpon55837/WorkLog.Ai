@@ -25,7 +25,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 - Opening a page asks the server each question once. The overview asked for its reminders twice and three pages asked for the system status twice, which delayed the overview on a large history.
 - A Knowledge page version, current or older, downloads as Markdown from its panel (#586): version details, the sections in order and each section's source Session ids, with the titles visible at export time. The file contains Session identifiers.
 - The data backup page lists the last 10 imports on this computer under "Recent imports" (#575): time, strategy and the added, updated, kept-local, skipped and conflicting counts, broken down by record type, also over `GET /api/import/history`. What an older import did not record reads "Not recorded". The history is not part of a JSON export. Must not be released on its own.
-- The dialog that voids a Session first says which Knowledge pages need a check and which reports will mark a voided source, with links to them (#571). It only informs: the void does not wait for it.
+- The dialog that voids a Session first says which Knowledge pages need a check and which reports will mark a voided source, with links to them (#571). A report link opens that very report, and says so when it can no longer be opened. It only informs: the void does not wait for it.
 - Each project row in the web app opens a Git source dialog (#706): choose the Git checkout that contains a project folder, see where the project sits inside it, clear that choice, or follow the repository's other worktrees. The row says which of these is in effect, and a Session says where its commit and branch were observed only when a checkout recorded them.
 
 ### Changed
