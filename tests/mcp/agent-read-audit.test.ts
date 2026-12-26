@@ -199,6 +199,38 @@ describe("MCP passive read audit", () => {
     expect(JSON.stringify(rows)).not.toMatch(/secret|lantern/);
   });
 
+  it("reads the history of the longest path a save takes, and refuses a longer one on both sides (#592)", async () => {
+    const { client, root } = await connect();
+    const save = (path: string) =>
+      call(client, "work_write_idempotent", "work_finalize_session", {
+        projectRoot: root,
+        idempotencyKey: `longest-path-${path.length}`,
+        title: "Synthetic long path",
+        summary: "Synthetic long path summary.",
+        workSummary: { outcomes: ["Done."], scope: [], decisions: [], verification: [], nextSteps: [] },
+        changedFiles: [path],
+        verification: { status: "passed" },
+      });
+    const read = (path: string, match: string) =>
+      call(client, "work_read", "work_get_file_history", { projectRoot: root, paths: [path], match });
+    const longest = `${"folder/".repeat(142)}lamp.ts`.slice(-1_000);
+    expect(longest).toHaveLength(1_000);
+    expect((await save(longest)).isError).toBeFalsy();
+    for (const match of ["key", "exact"]) {
+      const found = await read(longest, match);
+      expect(found.isError, match).toBeFalsy();
+      expect(JSON.stringify(found), match).toContain("Synthetic long path");
+    }
+    for (const refused of [
+      await save(`x${longest}`),
+      await read(`x${longest}`, "key"),
+      await read(`x${longest}`, "exact"),
+    ]) {
+      expect(refused.isError).toBe(true);
+      expect(JSON.stringify(refused)).toContain("1000");
+    }
+  });
+
   it("audits a file history read with the Sessions and Knowledge it returned, and rejects unsafe paths", async () => {
     const { client, store, root } = await connect();
     await call(client, "work_write_idempotent", "work_finalize_session", {

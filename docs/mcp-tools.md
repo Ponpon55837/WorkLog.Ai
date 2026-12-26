@@ -259,7 +259,7 @@ MCP client 的 stdio 設定可使用：
 | 參數 | 說明 |
 | --- | --- |
 | `projectRoot` | 必填，先通過 policy gate |
-| `paths` | 1–3 個 repository 相對路徑，每個最多 500 字元 |
+| `paths` | 1–3 個 repository 相對路徑，每個最多 1,000 字元，與儲存的上限相同 |
 | `match` | `key`（預設）：忽略大小寫與 Unicode 組合；照原字串沒有紀錄時，依序試去掉開頭的專案名、結尾的 `:行號` 或 `#L行號`。`exact`：只比對這一種拼法 |
 | `limit` | 每個路徑回傳的最新 Session 數，1–10，預設 5 |
 | `cursor` | 上一次回應的 `recent.completeness.nextCursor`（或分頁回應的 `completeness.nextCursor`），讀取更早的 Session；只能搭配單一路徑 |

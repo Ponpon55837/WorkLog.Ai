@@ -2,11 +2,13 @@
 // what a cursor belongs to, and what a read costs.
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import type {
-  Completeness,
-  FileHistoryPageResult,
-  FileHistoryQuery,
-  FileHistoryResult,
+import {
+  MAX_CHANGED_PATH_LENGTH,
+  type Completeness,
+  type FileHistoryPageResult,
+  type FileHistoryQuery,
+  type FileHistoryResult,
+  type ProjectDataExport,
 } from "../../packages/core/src/index.js";
 import { resetProjection } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
@@ -510,6 +512,102 @@ describe("file history over the path tables: hints and spellings in a bounded an
       const full = t.read([`${long}/aa.ts`], { match });
       expect(full.files[0]!.moreSpellings).toBe(true);
       expect(JSON.stringify(full).length).toBeLessThanOrEqual(4_000);
+    }
+  });
+});
+
+describe("file history over the path tables: the longest path a write takes (#592)", () => {
+  const longest = (name: string): string => {
+    const folder = `${"deep-folder/".repeat(82)}`;
+    return `${folder}${"n".repeat(MAX_CHANGED_PATH_LENGTH - folder.length - name.length)}${name}`;
+  };
+  const lower = longest("lamp.ts");
+  const upper = longest("LAMP.ts");
+
+  /** Every Session of the path, over as many pages as the answer's budget makes of them. */
+  function allIds(t: ReturnType<typeof setup>, match: "key" | "exact"): string[] {
+    const first = t.read([lower], { match }).files[0]!.recent;
+    const found = first.items.map((item) => item.id);
+    let { completeness } = first;
+    while (completeness.state !== "complete") {
+      const next = t.page([lower], cursorOf(completeness), { match });
+      found.push(...next.items.map((item) => item.id));
+      completeness = next.completeness;
+    }
+    return found;
+  }
+
+  it("finds it by key and by spelling, each answer in its own scope", () => {
+    const t = setup();
+    expect([lower.length, upper.length]).toEqual([1_000, 1_000]);
+    const [first, second] = [t.finalize([lower]), t.finalize([lower], { status: "failed" })];
+    const other = t.finalize([upper]);
+    t.finalize([lower], { project: t.w.addProject("other") });
+    t.void(t.finalize([lower]));
+    t.w.settle();
+    const byKey = t.read([lower]).files[0]!;
+    expect(allIds(t, "key")).toEqual([other, second, first]);
+    expect(byKey.totals).toMatchObject({ sessions: 3, verification: { passed: 2, failed: 1 } });
+    expect(byKey.spellings).toEqual([
+      { path: lower, sessions: 2 },
+      { path: upper, sessions: 1 },
+    ]);
+    const bySpelling = t.read([lower], { match: "exact" }).files[0]!;
+    expect(allIds(t, "exact")).toEqual([second, first]);
+    expect(bySpelling.totals).toMatchObject({ sessions: 2, verification: { passed: 1, failed: 1 } });
+    for (const written of [`./${lower}`, lower.replaceAll("/", "\\")]) {
+      expect(t.read([written], { match: "exact" }).files[0]!.totals.sessions, written.slice(0, 20)).toBe(2);
+    }
+  });
+
+  it("keeps its cursor to the match mode it was made in", () => {
+    const t = setup();
+    const made = [1, 2].map(() => t.finalize([lower]));
+    t.w.settle();
+    for (const [mode, another] of [
+      ["key", "exact"],
+      ["exact", "key"],
+    ] as const) {
+      const cursor = cursorOf(t.read([lower], { limit: 1, match: mode }).files[0]!.recent.completeness);
+      expect(t.page([lower], cursor, { match: mode }).items.map((each) => each.id)).toEqual([made[0]]);
+      expect(t.w.read({ projectRoot: t.p.root, paths: [lower], match: another, cursor })).toMatchObject({
+        outcome: "invalid_cursor",
+      });
+    }
+  });
+
+  it("keeps three of them, with other spellings of each, within the answer's budget", () => {
+    const t = setup();
+    const paths = ["a.ts", "b.ts", "c.ts"].map(longest);
+    for (const path of paths) {
+      for (const spelling of [path, path.toUpperCase(), path.replace("deep", "Deep")]) {
+        t.finalize([spelling], { status: "failed" });
+      }
+    }
+    t.w.settle();
+    for (const match of ["key", "exact"] as const) {
+      const written = paths.map((path) => path.replaceAll("/", "\\"));
+      const answer = t.read(written, { match });
+      expect(answer.files.map((file) => file.totals.sessions)).toEqual(match === "key" ? [3, 3, 3] : [1, 1, 1]);
+      expect(JSON.stringify(answer).length, match).toBeLessThanOrEqual(10_000);
+      expect(JSON.stringify(t.read([written[0]!], { match })).length, match).toBeLessThanOrEqual(4_000);
+    }
+  });
+
+  it("finds one an import brought", () => {
+    const from = setup();
+    from.finalize([lower]);
+    const bundle = JSON.parse(JSON.stringify(from.w.store.exportProjectData({ type: "all" }))) as ProjectDataExport;
+    const to = world();
+    worlds.push(to);
+    to.store.importProjectData({ bundle, strategy: "newer-wins" });
+    to.store.updateProject(from.p.id, { status: "tracked" });
+    to.settle();
+    for (const match of ["key", "exact"] as const) {
+      expect(to.read({ projectRoot: from.p.root, paths: [lower], match }), match).toMatchObject({
+        outcome: "file_history",
+        files: [{ totals: { sessions: 1 } }],
+      });
     }
   });
 });

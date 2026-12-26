@@ -1,5 +1,10 @@
 import { basename } from "node:path";
-import type { HandoffImportDecision, HandoffImportReason, VerificationSummary } from "@work-intelligence/core";
+import {
+  MAX_CHANGED_PATH_LENGTH,
+  type HandoffImportDecision,
+  type HandoffImportReason,
+  type VerificationSummary,
+} from "@work-intelligence/core";
 import { truncateText, sliceWholeCharacters } from "@work-intelligence/shared";
 import { afterPrefix, fenceAfter } from "./search-text.js";
 
@@ -36,9 +41,8 @@ const NON_WHITESPACE = /\S/g;
 const LINE_TERMINATOR = /[\n\r\u2028\u2029]/g;
 const LAST_LINE_TERMINATOR = /[\n\r\u2028\u2029][^\n\r\u2028\u2029]*$/;
 const LINE_LEAD = /(?:^|[\n\r\u2028\u2029])\s*(?=\S)/g;
-// A separator that starts after this many characters cannot leave a token of at most 1,000 characters.
-const FILE_TOKEN_SEPARATOR_SCAN_LIMIT = 1_000;
-const MAX_FILE_TOKEN_LENGTH = 1_000;
+// A separator that starts after this many characters cannot leave a token short enough to store.
+const FILE_TOKEN_SEPARATOR_SCAN_LIMIT = MAX_CHANGED_PATH_LENGTH;
 
 type LineLeadVisitor = (index: number, lineStart: number) => number | undefined;
 
@@ -252,7 +256,7 @@ function findDescriptionSeparator(text: string, start: number, end: number, limi
 }
 
 function fileTokenFromValue(value: string): string | undefined {
-  if (!value || value.length > MAX_FILE_TOKEN_LENGTH || /^https?:\/\//i.test(value)) {
+  if (!value || value.length > MAX_CHANGED_PATH_LENGTH || /^https?:\/\//i.test(value)) {
     return undefined;
   }
   if (
@@ -290,7 +294,7 @@ function fileTokenFromRange(
       valueEnd -= 1;
     }
   }
-  return valueEnd - valueStart > MAX_FILE_TOKEN_LENGTH
+  return valueEnd - valueStart > MAX_CHANGED_PATH_LENGTH
     ? undefined
     : fileTokenFromValue(text.slice(valueStart, valueEnd));
 }
