@@ -17,11 +17,11 @@ import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { LINKED_TO_LISTED_SQL, linkedSessionRows } from "./query/link-candidates.js";
-import { verificationStateSql } from "./query/session-index-sql.js";
+import { sessionNotInProgressSql } from "./session-repository.js";
 import { parseChangedFiles, parseJson } from "./stored-json.js";
 
 /** A Session row without this is one a read can list. */
-export const NOT_IN_PROGRESS = `${verificationStateSql("verification_json")} <> 'in_progress'`;
+export const NOT_IN_PROGRESS = sessionNotInProgressSql("");
 
 /** A position in completion order; without an id it covers its whole instant. */
 export interface PagePoint {
