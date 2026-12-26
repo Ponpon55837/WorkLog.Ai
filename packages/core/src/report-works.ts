@@ -1,4 +1,5 @@
 import type { ReportSummary, ReportSummaryBlock, SessionVerificationFilter } from "./index.js";
+import type { ReportSourceNotice } from "./report-presentation.js";
 
 /** A summary saved under this prompt version, in the shape below, is read and written as one paragraph per work. */
 export const WORK_REPORT_PROMPT_VERSION = "report-synthesis-v5";
@@ -115,6 +116,11 @@ export interface ReportWorks {
    * answered for an export only.
    */
   running?: { titles: string[]; total: number };
+  /**
+   * Every source of the request, with those not confirmed unchanged since the report: what a copy that names its sources
+   * lists, answered for an export only.
+   */
+  requested?: { ids: string[]; notices: ReportSourceNotice[] };
   /** The database cannot tell which records came after the report. */
   laterUnknown: boolean;
   readAt: string;

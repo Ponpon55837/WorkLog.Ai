@@ -76,10 +76,12 @@ describe("a report written by work, as Markdown", () => {
     const counted = reportPresentationMarkdown(summary, presentation, "zh-TW", "count");
     expect(counted).not.toContain(a);
     expect(counted).not.toContain(b);
-    expect(counted).toContain("根據 2 筆工作記錄 · 報告版本: report-1 · 狀態以");
+    expect(counted).not.toContain("report-1");
+    expect(counted).toContain("根據 2 筆工作記錄 · 狀態以");
     expect(counted).not.toContain("版面調整");
     const listed = reportPresentationMarkdown(summary, { ...presentation, revision: 2 }, "zh-TW", "list");
     expect(listed).toContain(`來源 Sessions: ${a}`);
+    expect(listed).toContain("報告版本: report-1");
     expect(listed).toContain(b);
     expect(listed).toContain("版面調整第 2 次");
   });
@@ -242,6 +244,46 @@ describe("an exported report written by work", () => {
         sources: "count",
       }).content;
   };
+
+  it("names every source of the request, with what became of each, and no internal id at all without them", () => {
+    const created = world();
+    const a = created.add("A", 8, "passed"),
+      unused = created.add("Unused", 9, "passed"),
+      gone = created.add("Gone", 9, "passed");
+    const request = created.ask();
+    const saved = created.store.saveReportSummary({
+      requestId: request.id,
+      title: "Week",
+      executiveSummary: "Fictional.",
+      highlights: created.blocks([a]),
+      risks: [],
+      decisions: [],
+      nextSteps: [],
+      // The report kept only its cited source; the request had three.
+      sourceSessionIds: [a],
+      generatedByAgent: "fixture",
+      promptVersion: "report-synthesis-v5",
+    });
+    if (saved.outcome !== "report_summary_saved") throw new Error(saved.outcome);
+    created.store.setSessionVoid({ sessionId: gone, voided: true, reason: "Fictional" });
+    const copy = (sources: "count" | "list") =>
+      created.store.exportReportPresentation({
+        summaryId: saved.summary.id,
+        revision: 0,
+        locale: "zh-TW",
+        sources,
+      });
+    const listed = copy("list").content;
+    expect(listed).toContain(`- ${unused}`);
+    expect(listed).toContain(`- ${gone} — 已作廢`);
+    const counted = copy("count");
+    expect(counted.filename).toBe("report-2026-09-07-2026-09-13-r0.md");
+    for (const id of [a, unused, gone, saved.summary.id, request.id]) {
+      expect(counted.content).not.toContain(id);
+      expect(counted.filename).not.toContain(id);
+    }
+    expect(counted.content).toContain("根據 3 筆工作記錄");
+  });
 
   it("names what is in progress in the period and that no work leads to, and counts the rest", () => {
     const created = world();

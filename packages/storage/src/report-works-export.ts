@@ -280,16 +280,18 @@ export function reportWorksMarkdown(
       ...(facts.unhandledOmitted ? [`- ${t.moreItems(facts.unhandledOmitted)}`] : []),
     );
 
+  // The request's own list: a source the report did not keep is still one it was made from.
+  const requested = facts.requested ?? { ids: summary.sourceSessionIds, notices: presentation.sources };
   const reasons = new Map<string, number>();
-  for (const { reason } of presentation.sources)
-    reasons.set(l.reasons[reason], (reasons.get(l.reasons[reason]) ?? 0) + 1);
+  for (const { reason } of requested.notices) reasons.set(l.reasons[reason], (reasons.get(l.reasons[reason]) ?? 0) + 1);
   lines.push(
     "",
     "---",
     "",
     [
       l.workRecords(facts.sourceCount),
-      `${l.version}: ${text(summary.id)}`,
+      // The version's id is an internal one, left out with the sources'.
+      ...(form === "list" ? [`${l.version}: ${text(summary.id)}`] : []),
       ...(presentation.revision ? [t.adjusted(presentation.revision)] : []),
       t.statusAsOf(statusTime(facts.readAt, summary.timeZone)),
     ].join(" · "),
@@ -300,12 +302,12 @@ export function reportWorksMarkdown(
       `${t.sourceChanges}${t.colon}${[...reasons].map(([reason, count]) => `${reason} ${count}`).join(t.list)}`,
     );
   if (form === "list") {
-    const noted = new Map(presentation.sources.map(({ sessionId, reason }) => [sessionId, l.reasons[reason]]));
+    const noted = new Map(requested.notices.map(({ sessionId, reason }) => [sessionId, l.reasons[reason]]));
     lines.push(
       "",
       `## ${l.allSources}`,
       "",
-      ...summary.sourceSessionIds.map((id) => `- ${text(id)}${noted.has(id) ? ` — ${noted.get(id)}` : ""}`),
+      ...requested.ids.map((id) => `- ${text(id)}${noted.has(id) ? ` — ${noted.get(id)}` : ""}`),
     );
   }
   lines.push("");
