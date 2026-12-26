@@ -312,7 +312,8 @@ describe("Sessions list query plans", () => {
           opened.listSessionsByCursor({ projectId: project.id, trackedOnly: true }, { limit: 5 }),
         idx_sessions_long_completed: (opened) => opened.getTimeline({ from: "2026-01-01", to: "2026-01-31" }),
         idx_sessions_id_project: (opened) => opened.getRelatedWork(cited),
-        idx_sessions_project_receipt: (opened) => opened.getKnowledgePageContext({ projectRoot, slug: "architecture" }),
+        // An export of a page looks for the first Session that arrived behind its position.
+        idx_sessions_project_receipt: (opened) => opened.exportProjectData({ type: "project", projectId: project.id }),
         idx_sessions_commit_sha: (opened) => opened.listSessionsForAgent({ commitSha: "abc", limit: 5 }),
         idx_outstanding_items_session: (opened) => opened.pendingOutstandingItemsForSessions([cited]),
         // A finalize reads the transitions its Session made (the items it superseded).
