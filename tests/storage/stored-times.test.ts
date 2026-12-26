@@ -186,7 +186,7 @@ function undeclaredTimeCopies(db: DatabaseSync): string[] {
     db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string; sql: string }>
   ).filter(
     (table) =>
-      !/VIRTUAL/i.test(table.sql) &&
+      !/^CREATE VIRTUAL/i.test(table.sql) &&
       !TIME_COLUMNS[table.name] &&
       !NOT_TIME_COLUMNS[table.name] &&
       !table.name.startsWith("sqlite_"),
@@ -505,7 +505,7 @@ describe("the definition of the stored times (B18)", () => {
         name: string;
         sql: string;
       }>
-    ).filter((table) => !/VIRTUAL/i.test(table.sql));
+    ).filter((table) => !/^CREATE VIRTUAL/i.test(table.sql));
     const found: string[] = [];
     for (const { name: table, sql } of tables) {
       const columns = db.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string; dflt_value: unknown }>;

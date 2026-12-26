@@ -15,6 +15,7 @@ export const DERIVED_TABLES = [
   "projection_state",
   "projection_skips",
   "projection_walks",
+  "session_path_sets",
   "session_paths",
   "path_stats",
   "graph_files",

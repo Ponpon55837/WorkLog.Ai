@@ -54,7 +54,8 @@ function totals(store: WorkIntelligenceStore) {
 
 /** The kept rows against the lists, one row per (project, name). */
 function expectKeptCounts(db: DatabaseSync): void {
-  const kept = "SELECT project_id, path, entries FROM graph_files ORDER BY project_id, path";
+  const kept =
+    "SELECT p.id AS project_id, path, entries FROM graph_files JOIN projects p ON p.walk_seq = project ORDER BY 1, 2";
   const facts = `SELECT s.project_id, f.value AS path, COUNT(*) AS entries
     FROM sessions s, json_each(s.changed_files_json) f WHERE s.voided_at IS NULL GROUP BY 1, 2 ORDER BY 1, 2`;
   expect(all(db, kept)).toEqual(all(db, facts));
@@ -121,7 +122,7 @@ it("an upgrade killed in the middle of its rebuild gives exact totals before, an
   open.push(again);
   expect(all(again.db, "SELECT version FROM schema_migrations WHERE version = 78")).toHaveLength(1);
   // The build stopped between its first and its last Session.
-  const built = all<{ n: number }>(again.db, "SELECT COUNT(DISTINCT session_id) AS n FROM session_paths")[0]!.n;
+  const built = all<{ n: number }>(again.db, "SELECT COUNT(*) AS n FROM session_path_sets")[0]!.n;
   expect(built).toBeGreaterThan(0);
   expect(built).toBeLessThan(60);
   expect(projectionStanding(again.db, SESSION_PATHS)).toMatchObject({

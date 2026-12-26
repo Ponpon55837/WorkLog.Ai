@@ -1,10 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
-import { pathExact, type GraphEdge, type GraphNode } from "@work-intelligence/core";
+import { pathExact, pathKey, type GraphEdge, type GraphNode } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
 import { projectionReadState } from "../projector/read-gate.js";
 import { pathHash, SESSION_PATHS } from "../projector/session-paths.js";
+import { NEWEST_FIRST_SQL } from "../session-path-rows.js";
 import { parseChangedFiles } from "../session-record-codecs.js";
-import { byIdList, idListJson } from "./single-candidate.js";
+import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "./single-candidate.js";
 
 /** `[]` for legacy rows whose JSON is malformed or not an array. */
 const CHANGED_FILES_ARRAY_SQL = `CASE WHEN json_valid(s.changed_files_json)
@@ -49,7 +50,8 @@ function keptFileTotals(db: DatabaseSync, projectList: string): GraphFileTotals 
   return db
     .prepare(
       `SELECT COUNT(*) AS files, COALESCE(SUM(g.entries), 0) AS edges
-       FROM json_each(?) ids CROSS JOIN ${byRowid("graph_files", "g")} ON g.project_id = ids.value`,
+       FROM ${byIdList("sqlite_autoindex_projects_1", "p")} ON p.id = ids.value
+       CROSS JOIN ${byRowid("graph_files", "g")} ON g.project = p.walk_seq`,
     )
     .get(projectList) as unknown as GraphFileTotals;
 }
@@ -79,12 +81,14 @@ export function graphFileTotals(db: DatabaseSync, projectIds: readonly string[])
 
 /** Whether a live Session of the project lists the file by this name, as far as the path projection has got. */
 export function hasFile(db: DatabaseSync, projectId: string, path: string): boolean {
-  return db.prepare("SELECT 1 FROM graph_files WHERE project_id = ? AND path = ?").get(projectId, path) !== undefined;
+  const found = db.prepare(`SELECT 1 FROM graph_files WHERE project = ${PROJECT_NUMBER_SQL} AND path = ?`);
+  return found.get(projectId, path) !== undefined;
 }
 
 /** A Session a file's index entry names: a relation only when `listed`. */
 export interface FileSessionRow {
-  id: string;
+  /** Null when the Session is gone. */
+  session_id: string | null;
   /** 1 when the Session is live, of the project, and lists the file by this name. */
   listed: 0 | 1;
   /** Its files when it lists few enough to say something about co-change, else null. */
@@ -92,35 +96,34 @@ export interface FileSessionRow {
 }
 
 /**
- * The project's Sessions that changed the file, newest first, read one row at a time: one seek of the spelling's index
- * range, then each Session by its key. The index narrows and the Session decides, so a row that is a hash's or a
- * rename's other file, another spelling of the name, or behind the Session is returned as not `listed`.
+ * The project's Sessions that changed the file, newest first, read one row at a time: the two index ranges of the key
+ * (`counted` or not) merged, then each Session by its number. The index narrows and the Session decides, so a row that
+ * is a rename's other end, another spelling of the name or behind the Session is returned as not `listed`; the rows of
+ * the key's other spellings are passed over. `coChange` asks for the files of the Sessions that are not broad.
  */
 export function sessionsOfFile(
   db: DatabaseSync,
   projectId: string,
   path: string,
-  narrowLimit: number,
+  coChange: boolean,
 ): Iterable<FileSessionRow> {
   const exact = pathExact(path);
   if (exact === undefined) return [];
-  return db
-    .prepare(
-      `SELECT sp.session_id AS id,
-              COALESCE(sp.project_id = $project AND sp.path_exact = $exact
-                AND s.project_id = $project AND s.voided_at IS NULL
-                AND EXISTS (SELECT 1 FROM json_each(${CHANGED_FILES_ARRAY_SQL}) f WHERE f.value = $path), 0) AS listed,
-              CASE WHEN sp.file_count <= $narrow THEN s.changed_files_json END AS narrow_files_json
-         FROM ${throughIndex("idx_session_paths_exact", "sp")}
-         LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = sp.session_id
-        WHERE sp.exact_hash = $hash
-        ORDER BY sp.completed_at DESC, sp.session_walk_seq DESC`,
-    )
-    .iterate({
-      $project: projectId,
-      $path: path,
-      $exact: exact,
-      $narrow: narrowLimit,
-      $hash: pathHash(projectId, exact),
-    }) as unknown as Iterable<FileSessionRow>;
+  const rows = [1, 0].map(
+    (counted) => `SELECT s.id AS session_id, sp.id AS id, sp.completed_at AS completed_at,
+        COALESCE(s.project_id = $project AND s.voided_at IS NULL
+          AND EXISTS (SELECT 1 FROM json_each(${CHANGED_FILES_ARRAY_SQL}) f WHERE f.value = $path), 0) AS listed,
+        CASE WHEN $coChange AND NOT sp.broad THEN s.changed_files_json END AS narrow_files_json
+      FROM ${throughIndex("idx_session_paths_key", "sp")}
+      LEFT JOIN ${throughIndex("ux_sessions_walk_seq", "s")} ON s.walk_seq = sp.session_walk_seq
+      WHERE sp.key_hash = $hash AND sp.counted = ${counted} AND sp.path_exact = $exact
+        AND sp.project = (SELECT p.walk_seq FROM ${throughIndex("sqlite_autoindex_projects_1", "p")} WHERE p.id = $project)`,
+  );
+  return db.prepare(`${rows.join(" UNION ALL ")} ${NEWEST_FIRST_SQL}`).iterate({
+    $project: projectId,
+    $path: path,
+    $exact: exact,
+    $coChange: coChange ? 1 : 0,
+    $hash: pathHash(projectId, pathKey(exact)),
+  }) as unknown as Iterable<FileSessionRow>;
 }

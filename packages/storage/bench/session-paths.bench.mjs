@@ -46,7 +46,7 @@ function sizes(db) {
   const trees = db
     .prepare(
       `SELECT d.name, SUM(d.pgsize) AS bytes FROM dbstat d JOIN sqlite_master m ON m.name = d.name
-       WHERE m.tbl_name IN ('session_paths', 'path_stats', 'graph_files') GROUP BY d.name ORDER BY d.name`,
+       WHERE m.tbl_name IN ('session_path_sets', 'session_paths', 'path_stats', 'graph_files') GROUP BY d.name ORDER BY d.name`,
     )
     .all();
   // A WITHOUT ROWID table's b-tree goes by the table's name, which the join above covers.

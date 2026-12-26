@@ -4,8 +4,6 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { isProjectionCurrent, runProjectionSlice } from "../../packages/storage/src/projector/projector.js";
-import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import {
   NAMED_READ_INDEXES,
   indexDefinition,
@@ -411,10 +409,6 @@ describe("Sessions list query plans", () => {
           buildProjections(opened);
           return opened.getFileHistory({ projectRoot, paths: ["src/a.ts"] });
         },
-        idx_session_paths_exact: (opened) => {
-          buildProjections(opened);
-          return opened.getFileHistory({ projectRoot, paths: ["src/a.ts"], match: "exact" });
-        },
         idx_search_raw_chunks_hash: (opened) => {
           opened.finalizeSession({
             projectRoot,
@@ -476,22 +470,6 @@ describe("Sessions list query plans", () => {
         idx_path_stats_rank: (opened) => {
           buildProjections(opened);
           return opened.getHotspots({});
-        },
-        // The path projection reads a key's newest time again when the Session that held it leaves.
-        idx_session_paths_narrow: (opened) => {
-          const path = `src/narrow-${Math.random()}.ts`;
-          saveChange(opened, path, 5);
-          const newest = saveChange(opened, path, 6);
-          const catchUp = () => {
-            while (!isProjectionCurrent(opened.databaseHandle, SESSION_PATHS)) {
-              for (const work of ["changes", "walk"] as const) {
-                runProjectionSlice(opened.databaseHandle, SESSION_PATHS, work, { maxEntities: 500 });
-              }
-            }
-          };
-          catchUp();
-          opened.setSessionVoid({ sessionId: newest, voided: true, reason: "x" });
-          catchUp();
         },
       };
       const names = Object.keys(NAMED_READ_INDEXES) as NamedReadIndex[];

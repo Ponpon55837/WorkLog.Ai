@@ -42,7 +42,7 @@ interface Ranked {
 /** The all-time hotspots as they were read: the first `limit` paths of each project, then sorted together here. */
 function formerHotspots(db: DatabaseSync, limit: number) {
   const top = db.prepare(
-    `SELECT * FROM path_stats WHERE project_id = ?
+    `SELECT p.id AS project_id, s.* FROM path_stats s JOIN projects p ON p.walk_seq = s.project WHERE p.id = ?
      ORDER BY session_count DESC, failed_count DESC, last_changed_at DESC, path_key ASC LIMIT ?`,
   );
   const bytes = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
@@ -112,7 +112,7 @@ function check(opened: Opened, next: (n: number) => number, settled: boolean): v
   const paths = all<{ id: string; root: string; path_key: string }>(
     db,
     `SELECT DISTINCT p.id, p.root_path AS root, sp.path_key FROM session_paths sp
-     JOIN projects p ON p.id = sp.project_id AND p.status = 'tracked' ORDER BY 1, 2`,
+     JOIN projects p ON p.walk_seq = sp.project AND p.status = 'tracked' ORDER BY 1, 2`,
   );
   for (let question = 0; paths.length > 0 && question < 5; question += 1) {
     const { id, root, path_key: key } = paths[next(paths.length)]!;

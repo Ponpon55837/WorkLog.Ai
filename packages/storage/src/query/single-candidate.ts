@@ -15,7 +15,7 @@ export function byIdList(index: NamedReadIndex, alias: string): string {
 }
 
 /** The bound list of `byIdList`: each id once, as `IN` matched it once, where a join would return a row per repeat. */
-export function idListJson(ids: Iterable<string>): string {
+export function idListJson(ids: Iterable<string | number>): string {
   return JSON.stringify([...new Set(ids)]);
 }
 
@@ -42,10 +42,14 @@ export function PROJECT_NAME_SQL(alias: string): string {
 }
 
 /** Another column of the row's project, as `PROJECT_NAME_SQL`. */
-export function PROJECT_COLUMN_SQL(alias: string, column: "name" | "status" | "root_path"): string {
+export function PROJECT_COLUMN_SQL(alias: string, column: "name" | "status" | "root_path" | "walk_seq"): string {
   return `(SELECT row_project.${column} FROM ${throughIndex("sqlite_autoindex_projects_1", "row_project")}
     WHERE row_project.id = ${alias}.project_id)`;
 }
+
+/** The number the path tables name one bound project by (one `?`, the project id): a constant of the statement. */
+export const PROJECT_NUMBER_SQL = `(SELECT given_project.walk_seq FROM ${throughIndex("sqlite_autoindex_projects_1", "given_project")}
+  WHERE given_project.id = ?)`;
 
 /**
  * A column of the row's Session, looked up by its key in a subquery of its own (as `PROJECT_NAME_SQL`). The key is

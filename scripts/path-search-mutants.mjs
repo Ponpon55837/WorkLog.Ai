@@ -54,9 +54,9 @@ const MUTANTS = [
   },
   {
     name: "Sessions of many files count as a co-change",
-    file: SEARCH,
-    find: "this.includeDerived ? CO_CHANGE_FILE_LIMIT : -1",
-    replace: "this.includeDerived ? 1_000 : -1",
+    file: join("query", "graph-files.ts"),
+    find: "$coChange AND NOT sp.broad",
+    replace: "$coChange",
   },
   {
     name: "two Sessions are a co-change",
@@ -67,8 +67,8 @@ const MUTANTS = [
   {
     name: "a voided Session the index still holds is a relation",
     file: join("query", "graph-files.ts"),
-    find: "AND s.project_id = $project AND s.voided_at IS NULL",
-    replace: "AND s.project_id = $project",
+    find: "s.project_id = $project AND s.voided_at IS NULL",
+    replace: "s.project_id = $project",
   },
 ];
 

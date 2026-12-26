@@ -13,7 +13,7 @@ import type {
 } from "@work-intelligence/core";
 import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
-import { CO_CHANGE_FILE_LIMIT, coChangedEdge, DEFAULT_CO_CHANGE_SESSIONS, stepReason } from "./graph-derivation.js";
+import { coChangedEdge, DEFAULT_CO_CHANGE_SESSIONS, stepReason } from "./graph-derivation.js";
 import { projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
 import { SESSION_PATHS } from "./projector/session-paths.js";
 import { parseChangedFiles, parseJson } from "./session-record-codecs.js";
@@ -585,12 +585,12 @@ export class GraphPathSearch {
   private *fileCandidates(id: string, projectId: string, path: string): Generator<Candidate> {
     if (!this.fileIndexReadable(projectId)) return;
     const together = new Map<string, number>();
-    for (const row of sessionsOfFile(this.db, projectId, path, this.includeDerived ? CO_CHANGE_FILE_LIMIT : -1)) {
+    for (const row of sessionsOfFile(this.db, projectId, path, this.includeDerived)) {
       if (!row.listed) {
         yield null;
         continue;
       }
-      yield { next: `session:${row.id}`, edge: recorded(changedFileEdge(row.id, projectId, path)) };
+      yield { next: `session:${row.session_id}`, edge: recorded(changedFileEdge(row.session_id!, projectId, path)) };
       if (row.narrow_files_json === null) continue;
       for (const file of new Set(parseChangedFiles(row.narrow_files_json))) {
         if (file !== path) together.set(file, (together.get(file) ?? 0) + 1);

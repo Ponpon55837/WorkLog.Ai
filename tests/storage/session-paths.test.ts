@@ -59,7 +59,8 @@ function world(...names: string[]) {
   const rows = (id: string) =>
     all(
       db,
-      "SELECT path_exact AS path, role, key_head AS head FROM session_paths WHERE session_id = ? ORDER BY path_exact",
+      `SELECT path_exact AS path, counted, key_head AS head FROM session_paths
+       WHERE session_walk_seq = (SELECT walk_seq FROM sessions WHERE id = ?) ORDER BY path_exact`,
       id,
     );
   const skips = () => all(db, "SELECT entity_id AS id, reason, project_id AS project FROM projection_skips");
@@ -104,8 +105,8 @@ describe("path_stats", () => {
     w.files(id, ["src/A.ts", "src/a.ts"]);
     w.settled();
     expect(w.rows(id)).toEqual([
-      { path: "src/A.ts", role: "changed", head: 1 },
-      { path: "src/a.ts", role: "changed", head: 0 },
+      { path: "src/A.ts", counted: 1, head: 1 },
+      { path: "src/a.ts", counted: 0, head: 0 },
     ]);
     expect(w.stats()).toEqual([{ key: "src/a.ts", n: 1, last: day(1) }]);
   });
@@ -116,8 +117,8 @@ describe("path_stats", () => {
     w.renames(id, [{ path: "new.ts", previousPath: "old.ts", status: "renamed" }]);
     w.settled();
     expect(w.rows(id)).toEqual([
-      { path: "new.ts", role: "changed", head: 1 },
-      { path: "old.ts", role: "rename", head: 1 },
+      { path: "new.ts", counted: 1, head: 1 },
+      { path: "old.ts", counted: 0, head: 1 },
     ]);
     expect(w.stats()).toEqual([{ key: "new.ts", n: 1, last: day(1) }]);
   });
@@ -177,18 +178,31 @@ describe("what the rule writes", () => {
     // f0.ts keeps the newer Session's time, so 19 of the 20 keys are written.
     expect(w.writes()).toEqual([
       { name: "path_stats", op: "UPDATE", n: 19 },
-      { name: "session_paths", op: "UPDATE", n: 20 },
+      { name: "session_paths", op: "DELETE", n: 20 },
+      { name: "session_paths", op: "INSERT", n: 20 },
     ]);
   });
 
-  it("is one key taken and one added when one of 20 names changes", () => {
+  it("is one key taken and one added when the last of 20 names changes", () => {
     const w = watched();
-    w.files(w.id, [...names(19), "g.ts"]);
+    // f9.ts is the last of the 20 in byte order. A name in the middle also moves the rows after it by one place.
+    w.files(w.id, [...names(20).filter((name) => name !== "f9.ts"), "g.ts"]);
     expect(w.writes()).toEqual([
       { name: "path_stats", op: "DELETE", n: 1 },
       { name: "path_stats", op: "INSERT", n: 1 },
       { name: "session_paths", op: "DELETE", n: 1 },
       { name: "session_paths", op: "INSERT", n: 1 },
+    ]);
+  });
+
+  it("is every row but only two keys when a name comes before the others", () => {
+    const w = watched();
+    w.files(w.id, ["a.ts", ...names(20).filter((name) => name !== "f9.ts")]);
+    expect(w.writes()).toEqual([
+      { name: "path_stats", op: "DELETE", n: 1 },
+      { name: "path_stats", op: "INSERT", n: 1 },
+      { name: "session_paths", op: "DELETE", n: 20 },
+      { name: "session_paths", op: "INSERT", n: 20 },
     ]);
   });
 });
@@ -238,7 +252,7 @@ describe("the byte limits of the JSON columns", () => {
     const sized = (bytes: number) => `{"status":"failed"}${" ".repeat(bytes - 19)}`;
     w.write(id, "verification_json", sized(1024 * 1024));
     w.settled();
-    expect(all(w.db, "SELECT verification_status AS s FROM session_paths")).toEqual([{ s: "failed" }]);
+    expect(pathTables(w.db).rows.map((row) => row.verification_status)).toEqual(["failed"]);
     w.write(id, "verification_json", sized(1024 * 1024 + 1));
     w.settled();
     expect(w.rows(id)).toEqual([]);
@@ -311,9 +325,8 @@ describe("what cannot be read", () => {
     expect(w.skips().map((skip) => skip.reason)).toEqual(reasons);
     expect(w.rows(other)).toHaveLength(1);
     if (column === "verification_json" && paths.length) {
-      expect(all(w.db, "SELECT verification_status AS s FROM session_paths WHERE session_id = ?", id)).toEqual([
-        { s: status },
-      ]);
+      const held = pathTables(w.db).rows.filter((row) => row.session_id === id);
+      expect(held.map((row) => row.verification_status)).toEqual([status]);
     }
   });
 
@@ -386,7 +399,6 @@ describe("product writers", () => {
     w.settled();
     w.store.setSessionVoid({ sessionId: w.id, voided: true, reason: "x" });
     remove(w, w.id);
-    expect(all(w.db, "SELECT 1 FROM session_paths WHERE session_id = ?", w.id)).toEqual([]);
     expect(pathTables(w.db)).toEqual(pathTruth(w.db));
   });
 

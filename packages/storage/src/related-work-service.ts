@@ -19,7 +19,7 @@ import { byRowid, throughIndex } from "./database-schema.js";
 import { catchUpForRead, projectionReadState } from "./projector/read-gate.js";
 import { pathHash, SESSION_PATHS } from "./projector/session-paths.js";
 import { linkedSessionRows } from "./query/link-candidates.js";
-import { byIdList, idListJson } from "./query/single-candidate.js";
+import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "./query/single-candidate.js";
 import { normalizePath, type PathContext } from "./search-text.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
@@ -37,6 +37,7 @@ interface Focus {
 
 interface CandidateRow {
   readonly id: string;
+  readonly walk_seq: number;
   readonly title: string;
   readonly completed_at: string;
   readonly changed_files_json: string;
@@ -113,7 +114,7 @@ export class RelatedWorkService {
       return { ...answer, state: "unavailable", reason: focus, coverage: { partial: false, examined: 0 }, items: [] };
     }
     const { readable, completeness } = projectionReadState(this.db, [SESSION_PATHS], [focus.projectId]);
-    const bounds = readable ? this.sharedBounds(sessionId, focus) : new Map<string, number>();
+    const bounds = readable ? this.sharedBounds(sessionId, focus) : new Map<number, number>();
     return {
       ...answer,
       state: "ready",
@@ -153,52 +154,52 @@ export class RelatedWorkService {
     return files.size === 0 ? "no_files" : { projectId: session.project_id, files, context };
   }
 
-  /** Each Session that may share a file, and the most it can share, highest first. O(files + their rows). */
-  private sharedBounds(sessionId: string, { projectId, files, context }: Focus): Map<string, number> {
+  /** The `walk_seq` of each Session that may share a file, and the most it can share, highest first. O(files + rows). */
+  private sharedBounds(sessionId: string, { projectId, files, context }: Focus): Map<number, number> {
     const ranges = [...files].flatMap((file, at) => spellingRanges(file, context).map((range) => [at, ...range]));
     const keys = this.db
       .prepare(
         `SELECT DISTINCT json_extract(r.value, '$[0]') AS file, p.path_key AS key
          FROM json_each(?) r CROSS JOIN ${byRowid("path_stats", "p")}
-         WHERE p.project_id = ? AND p.path_key >= json_extract(r.value, '$[1]')
+         WHERE p.project = ${PROJECT_NUMBER_SQL} AND p.path_key >= json_extract(r.value, '$[1]')
            AND p.path_key < json_extract(r.value, '$[2]')`,
       )
       .all(JSON.stringify(ranges), projectId) as Array<{ file: number; key: string }>;
     const linked = linkedSessionRows(this.db, idListJson([sessionId])).map((row) => row.other_id);
     const rows = this.db
       .prepare(
-        `SELECT sp.session_id AS id, COUNT(*) AS bound
-         FROM json_each(?) k CROSS JOIN ${throughIndex("idx_session_paths_narrow", "sp")}
+        `SELECT sp.session_walk_seq AS session, COUNT(*) AS bound
+         FROM json_each(?) k CROSS JOIN ${throughIndex("idx_session_paths_key", "sp")}
            ON sp.key_hash = json_extract(k.value, '$[0]')
-         WHERE sp.key_head = 1 AND sp.role = 'changed' AND sp.file_count <= ${FILE_LIMIT}
-           AND sp.project_id = ? AND sp.path_key = json_extract(k.value, '$[1]') AND sp.confirmed = 1
-           AND sp.session_id NOT IN (SELECT value FROM json_each(?))
-         GROUP BY sp.session_id ORDER BY bound DESC`,
+         WHERE sp.counted = 1 AND sp.project = ${PROJECT_NUMBER_SQL} AND sp.path_key = json_extract(k.value, '$[1]')
+           AND sp.confirmed = 1 AND sp.session_walk_seq NOT IN (
+             SELECT s.walk_seq FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value)
+         GROUP BY sp.session_walk_seq ORDER BY bound DESC`,
       )
       .all(
         JSON.stringify(keys.map(({ key }) => [pathHash(projectId, key), key])),
         projectId,
         idListJson([sessionId, ...linked]),
-      ) as Array<{ id: string; bound: number }>;
-    return new Map(rows.map(({ id, bound }) => [id, bound]));
+      ) as Array<{ session: number; bound: number }>;
+    return new Map(rows.map(({ session, bound }) => [session, bound]));
   }
 
   /** The first `ITEM_LIMIT` in the answer's order, from the facts of the Sessions in `bounds` (highest first). */
-  private nearest({ projectId, files, context }: Focus, bounds: ReadonlyMap<string, number>): Ranked[] {
+  private nearest({ projectId, files, context }: Focus, bounds: ReadonlyMap<number, number>): Ranked[] {
     const best: Ranked[] = [];
     if (bounds.size === 0) return best;
     const filesOf = fileReader(context);
     // No ORDER BY: the loop runs over `json_each` first, which yields the list in order; a sort would read every Session.
     const rows = this.db
       .prepare(
-        `SELECT s.id, s.title, s.completed_at, s.changed_files_json
-         FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ?
+        `SELECT s.id, s.walk_seq, s.title, s.completed_at, s.changed_files_json
+         FROM ${byIdList("ux_sessions_walk_seq", "s")} ON s.walk_seq = ids.value AND s.project_id = ?
          WHERE s.voided_at IS NULL AND s.changed_files_confirmed = 1`,
       )
       .iterate(idListJson(bounds.keys()), projectId) as Iterable<CandidateRow>;
     for (const row of rows) {
       const last = best[ITEM_LIMIT - 1];
-      if (last && last.shared.length > bounds.get(row.id)!) break;
+      if (last && last.shared.length > bounds.get(row.walk_seq)!) break;
       const listed = parseChangedFiles(row.changed_files_json);
       const candidate = filesOf(listed);
       const shared = [...files].filter((file) => candidate.has(file)).sort();

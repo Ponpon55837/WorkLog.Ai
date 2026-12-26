@@ -1,8 +1,9 @@
 import type { GraphEdge, GraphNode } from "@work-intelligence/core";
+import { BROAD_FILE_COUNT } from "./projector/session-paths.js";
 import { fileNodeId } from "./query/graph-files.js";
 
 /** Sessions listing more files are likely a polluted worktree and say nothing about co-change. */
-export const CO_CHANGE_FILE_LIMIT = 20;
+const CO_CHANGE_FILE_LIMIT = BROAD_FILE_COUNT;
 /** In how many Sessions two files must have changed together, unless a drawn graph asks for another number. */
 export const DEFAULT_CO_CHANGE_SESSIONS = 3;
 /** How many derived edges a drawn graph shows. A path search takes each one it meets. */

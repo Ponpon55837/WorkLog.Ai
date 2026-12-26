@@ -203,21 +203,12 @@ export const NAMED_READ_INDEXES = {
   },
   idx_session_paths_key: {
     table: "session_paths",
-    sql: `CREATE INDEX idx_session_paths_key ON session_paths(key_hash, completed_at DESC, session_walk_seq DESC)`,
-  },
-  idx_session_paths_exact: {
-    table: "session_paths",
-    sql: `CREATE INDEX idx_session_paths_exact ON session_paths(exact_hash, completed_at DESC, session_walk_seq DESC)`,
-  },
-  idx_session_paths_narrow: {
-    table: "session_paths",
-    sql: `CREATE INDEX idx_session_paths_narrow ON session_paths(key_hash, completed_at DESC, session_walk_seq DESC)
-      WHERE key_head = 1 AND role = 'changed' AND file_count <= 20`,
+    sql: "CREATE INDEX idx_session_paths_key ON session_paths(key_hash, counted, completed_at)",
   },
   idx_path_stats_rank: {
     table: "path_stats",
     sql: `CREATE INDEX idx_path_stats_rank
-        ON path_stats(project_id, session_count DESC, failed_count DESC, last_changed_at DESC, path_key)`,
+        ON path_stats(project, session_count DESC, failed_count DESC, last_changed_at DESC, path_key)`,
   },
   idx_sessions_completed: {
     table: "sessions",
@@ -560,7 +551,6 @@ export const NAMED_READ_INDEXES = {
   sqlite_autoindex_projects_1: { table: "projects", origin: "pk" },
   sqlite_autoindex_sessions_1: { table: "sessions", origin: "pk" },
   sqlite_autoindex_search_documents_1: { table: "search_documents", origin: "u" },
-  sqlite_autoindex_session_paths_1: { table: "session_paths", origin: "pk" },
   sqlite_autoindex_agent_review_requests_1: { table: "agent_review_requests", origin: "pk" },
   sqlite_autoindex_agent_review_request_items_2: { table: "agent_review_request_items", origin: "u" },
   // UNIQUE(request_id, position), the table's third constraint: a snapshot in position order.
@@ -587,7 +577,7 @@ export function throughIndex(index: NamedReadIndex, alias: string): string {
  * index `throughIndex` could name.
  */
 export function byRowid(
-  table: "search_documents" | "search_raw_chunks" | "search_paths" | "path_stats" | "graph_files",
+  table: "search_documents" | "search_raw_chunks" | "search_paths" | "session_paths" | "path_stats" | "graph_files",
   alias: string,
 ): string {
   return `${table} ${alias} NOT INDEXED`;

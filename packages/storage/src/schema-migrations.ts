@@ -2842,8 +2842,8 @@ const MIGRATIONS: SchemaMigration[] = [
     version: 77,
     name: "session-paths",
     // The tables of the phase 2 projections (#659); until that phase is released, its later tables join this migration.
-    // Both are derived (`DERIVED_TABLES`): no row is filled in here, the projection builds from the facts. Neither has a
-    // DELETE trigger or is referenced, so a reset empties them. The narrow index is exactly the rows `path_stats` counts.
+    // All are derived (`DERIVED_TABLES`): no row is filled in here, the projections build from the facts. None has a
+    // DELETE trigger or is referenced, so a reset empties them. A virtual column stores nothing.
     // `sessions.content_seq` is local: existing rows keep 0, and `report_synthesis_requests.read_revision`, the counter
     // when the Agent started to read, stays NULL (not known) for existing requests. `projects.walk_seq` is the short name
     // a derived row keeps of its project: from the one counter, so no other project has or gets it.
@@ -2867,37 +2867,40 @@ const MIGRATIONS: SchemaMigration[] = [
         order: "id",
         changes: MIGRATION_76_CHANGES.projects,
       })}
-      CREATE TABLE session_paths (
+      CREATE TABLE session_path_sets (
         session_id TEXT NOT NULL,
-        project_id TEXT NOT NULL,
+        walk_seq INTEGER NOT NULL,
+        paths_hash BLOB NOT NULL,
+        PRIMARY KEY (session_id)
+      ) WITHOUT ROWID;
+      CREATE TABLE session_paths (
+        id INTEGER PRIMARY KEY,
+        project INTEGER NOT NULL,
         path_exact TEXT NOT NULL,
-        path_key TEXT NOT NULL,
+        folded_key TEXT,
         key_hash INTEGER NOT NULL,
-        exact_hash INTEGER NOT NULL,
-        key_head INTEGER NOT NULL CHECK (key_head IN (0, 1)),
-        role TEXT NOT NULL CHECK (role IN ('changed', 'rename')),
-        file_count INTEGER NOT NULL,
         completed_at INTEGER NOT NULL,
-        session_walk_seq INTEGER NOT NULL,
-        verification_status TEXT NOT NULL,
+        key_head INTEGER NOT NULL CHECK (key_head IN (0, 1)),
+        changed INTEGER NOT NULL CHECK (changed IN (0, 1)),
+        broad INTEGER NOT NULL CHECK (broad IN (0, 1)),
         confirmed INTEGER NOT NULL CHECK (confirmed IN (0, 1)),
-        PRIMARY KEY (session_id, path_exact)
+        status INTEGER NOT NULL CHECK (status BETWEEN 0 AND 4),
+        session_walk_seq INTEGER AS (id >> 11) VIRTUAL,
+        path_key TEXT AS (COALESCE(folded_key, path_exact)) VIRTUAL,
+        counted INTEGER AS (key_head AND changed AND NOT broad) VIRTUAL
       );
-      CREATE INDEX idx_session_paths_key ON session_paths(key_hash, completed_at DESC, session_walk_seq DESC);
-      CREATE INDEX idx_session_paths_exact ON session_paths(exact_hash, completed_at DESC, session_walk_seq DESC);
-      CREATE INDEX idx_session_paths_narrow ON session_paths(key_hash, completed_at DESC, session_walk_seq DESC)
-        WHERE key_head = 1 AND role = 'changed' AND file_count <= 20;
+      CREATE INDEX idx_session_paths_key ON session_paths(key_hash, counted, completed_at);
       CREATE TABLE path_stats (
-        project_id TEXT NOT NULL,
+        project INTEGER NOT NULL,
         path_key TEXT NOT NULL,
         session_count INTEGER NOT NULL,
         failed_count INTEGER NOT NULL,
         not_run_count INTEGER NOT NULL,
         last_changed_at INTEGER NOT NULL,
-        PRIMARY KEY (project_id, path_key)
+        PRIMARY KEY (project, path_key)
       ) WITHOUT ROWID;
       CREATE INDEX idx_path_stats_rank
-        ON path_stats(project_id, session_count DESC, failed_count DESC, last_changed_at DESC, path_key);
+        ON path_stats(project, session_count DESC, failed_count DESC, last_changed_at DESC, path_key);
       ${MIGRATION_77_SEARCH_SQL}`,
   },
   {
@@ -2906,10 +2909,10 @@ const MIGRATIONS: SchemaMigration[] = [
     // Derived like the rest of migration 77: no row is filled in here, version 2 of the path projection builds them.
     sql: `ALTER TABLE session_paths ADD COLUMN stored_as TEXT;
       CREATE TABLE graph_files (
-        project_id TEXT NOT NULL,
+        project INTEGER NOT NULL,
         path TEXT NOT NULL,
         entries INTEGER NOT NULL,
-        PRIMARY KEY (project_id, path)
+        PRIMARY KEY (project, path)
       ) WITHOUT ROWID;`,
   },
   {

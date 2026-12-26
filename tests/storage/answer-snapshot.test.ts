@@ -154,6 +154,7 @@ const NOT_EACH: Record<string, ["whole" | "adjacent" | "fixed", string]> = {
   "sessions.voided_at": ["whole", "the voided Sessions are { k_i : i < 2n }"],
   "sessions.void_reason": ["whole", "set with voided_at"],
   "projects.id": ["fixed", "key"],
+  "projects.walk_seq": ["fixed", "key: the number the path index names the project by"],
   "projects.root_path": [
     "fixed",
     "written when a project moves; here it only shows an absolute path of changed_files_json, same bound",
