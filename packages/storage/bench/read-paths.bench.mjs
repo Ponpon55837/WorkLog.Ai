@@ -1681,6 +1681,8 @@ try {
       changedFiles: [`src/area-${index}/index.ts`],
       verification: { status: "passed" },
     });
+  // Without its projections the review lists no Knowledge put in doubt by later work.
+  settleProjections(knowledgeReviewStore);
   const seededReview = knowledgeReviewStore.requestAgentReview({
     projectRoot: knowledgeReviewRoot,
     idempotencyKey: "bench-review-knowledge-seed",
@@ -2343,9 +2345,9 @@ try {
         result.outcome !== "knowledge" ||
         result.items.length !== 20 ||
         result.completeness !== undefined ||
-        !result.items.some((item) => item.possiblyStale)
+        result.items.some((item) => item.possiblyStale)
       )
-        throw new Error("The staleness of a distinct-path history must be told.");
+        throw new Error("Sessions of 50 files count for no Knowledge, and the answer must be whole.");
       return result;
     },
     "searchKnowledge (15-star glob over long paths, decided or stopped at the match ceiling)": () => {
@@ -2522,18 +2524,19 @@ try {
   const coldStartHeavyCases = coldStartBaseUrl ? makeHeavyCases(coldStartBaseUrl, false) : {};
   const heavyRuns = 10;
   // A read answers from the projections of its store: each case finds them current, as after a sweep that has had time.
-  const storeOfCase = (name) =>
-    name.startsWith("knowledgeToReview")
-      ? worstText.store
-      : name.startsWith("weighted")
-        ? weightedStore
-        : name.includes("backlog")
-          ? backlogStore
-          : name.includes("Thread")
-            ? threadStore
-            : benchStore;
+  const caseStores = [
+    benchStore,
+    backlogStore,
+    threadStore,
+    weightedStore,
+    knowledgeReviewStore,
+    worstText.store,
+    distinctPaths.store,
+    attentionKnowledge.store,
+  ];
+  const settleCaseStores = () => caseStores.forEach(settleProjections);
   const beforeEachRun = {
-    ...Object.fromEntries(Object.keys(cases).map((name) => [name, () => settleProjections(storeOfCase(name))])),
+    ...Object.fromEntries(Object.keys(cases).map((name) => [name, settleCaseStores])),
     "finalizeSession (changed files, Knowledge review)": seedFreshReviewKnowledge,
     "requestKnowledgeCandidates selection": resetBacklogRequests,
     "getContext with knowledge backlog (cold token)": () => {

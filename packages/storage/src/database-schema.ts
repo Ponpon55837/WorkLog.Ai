@@ -351,10 +351,10 @@ export const NAMED_READ_INDEXES = {
     table: "path_stats",
     sql: "CREATE INDEX idx_path_stats_newest ON path_stats(project, last_changed_at)",
   },
-  // Knowledge that waits for a person, the reason with the least number first (migration 84).
+  // The Knowledge that hold a Session, and through `previous_at` those it alone made stale (migration 84).
   idx_knowledge_waiting_latest_session: {
     table: "knowledge_waiting",
-    sql: `CREATE INDEX idx_knowledge_waiting_latest_session ON knowledge_waiting(latest_walk_seq)
+    sql: `CREATE INDEX idx_knowledge_waiting_latest_session ON knowledge_waiting(latest_walk_seq, previous_at)
       WHERE latest_walk_seq IS NOT NULL`,
   },
   idx_knowledge_waiting_previous_session: {
@@ -362,7 +362,7 @@ export const NAMED_READ_INDEXES = {
     sql: `CREATE INDEX idx_knowledge_waiting_previous_session ON knowledge_waiting(previous_walk_seq)
       WHERE previous_walk_seq IS NOT NULL`,
   },
-  // What waits for a person, in the order it is listed (migration 82).
+  // What waits for a person, in the order it is listed (migration 84).
   idx_knowledge_waiting_reason: {
     table: "knowledge_waiting",
     sql: `CREATE INDEX idx_knowledge_waiting_reason ON knowledge_waiting(project, reason, at)

@@ -3068,7 +3068,7 @@ const MIGRATIONS: SchemaMigration[] = [
       );
       CREATE INDEX idx_knowledge_waiting_reason ON knowledge_waiting(project, reason, at)
         WHERE reason IS NOT NULL;
-      CREATE INDEX idx_knowledge_waiting_latest_session ON knowledge_waiting(latest_walk_seq)
+      CREATE INDEX idx_knowledge_waiting_latest_session ON knowledge_waiting(latest_walk_seq, previous_at)
         WHERE latest_walk_seq IS NOT NULL;
       CREATE INDEX idx_knowledge_waiting_previous_session ON knowledge_waiting(previous_walk_seq)
         WHERE previous_walk_seq IS NOT NULL;

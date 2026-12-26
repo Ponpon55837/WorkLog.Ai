@@ -32,7 +32,7 @@
       ],
       "indexes": {
         "idx_knowledge_waiting_context": ["project", "project_name", "root_path"],
-        "idx_knowledge_waiting_latest_session": ["latest_walk_seq"],
+        "idx_knowledge_waiting_latest_session": ["latest_walk_seq", "previous_at"],
         "idx_knowledge_waiting_previous_session": ["previous_walk_seq"],
         "idx_knowledge_waiting_reason": ["project", "reason", "at"],
         "sqlite_autoindex_knowledge_waiting_1": ["knowledge_id"]
