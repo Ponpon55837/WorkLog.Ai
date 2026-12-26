@@ -203,12 +203,28 @@ function taskContextProjection(store, input) {
     ["r", result.recentSessions],
     ["o", result.pendingOutstandingItems],
   ].flatMap(([prefix, entries]) => entries.map((entry) => [prefix, `${prefix}:${(entry.item ?? entry).id}`]));
+  // Every record of a type the answer shows, in whichever list, and how many matches it says it left out.
+  const supplements = result.relevant?.supplements ?? [];
+  const shownOf = (type, prefix, lists) =>
+    [...lists, supplements.filter((item) => item.type === type)].flatMap((list) =>
+      list.map((entry) => `${prefix}:${(entry.item ?? entry).id}`),
+    );
+  const leftOut = (section) => (result.omitted ?? []).find((omission) => omission.section === section)?.count ?? 0;
   const shownOrPopped = (section) => listed.filter(([prefix]) => prefix === section).length + popped[section];
   return {
     ids: listed.map(([, id]) => id),
     sections: listed.map(([prefix]) => prefix),
     popped,
     omitted,
+    shown: {
+      s: shownOf("session", "s", [result.relevant?.sessions ?? [], result.recentSessions]),
+      k: shownOf("knowledge", "k", [
+        result.relevant?.knowledge ?? [],
+        result.recentKnowledge,
+        result.conventions?.items ?? [],
+      ]),
+    },
+    leftOut: { s: leftOut("relevant.sessions"), k: leftOut("relevant.knowledge") },
     facts: {
       pendingTotal: result.pendingOutstandingItemsTotal,
       pendingShownOrPopped: shownOrPopped("o"),
