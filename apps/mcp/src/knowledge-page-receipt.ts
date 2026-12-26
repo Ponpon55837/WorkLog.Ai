@@ -7,7 +7,6 @@ import {
   type KnowledgePageLimits,
   type KnowledgePageRecord,
 } from "@work-intelligence/core";
-import { saveKnowledgePageInputSchemaBase } from "@work-intelligence/schema";
 import type { WorkIntelligenceStore } from "@work-intelligence/storage";
 import { ID_RULE } from "./agent-form.js";
 import {
@@ -81,11 +80,7 @@ const SENT_HEADINGS = groupsOf(
   2 * KNOWLEDGE_PAGE_MAX_SECTIONS,
 );
 
-/** A token is at most what the input takes back, base64url and a dot, so its JSON text only adds the quotes. */
-const REVIEW_TOKEN: Leaf = { width: saveKnowledgePageInputSchemaBase.shape.reviewToken.unwrap().maxLength! + 2 };
-/** A token too wide to send: the page is read again for one. */
-const REVIEW_TOKEN_OMITTED = oneOf("too_wide");
-/** A section update gives no token: a further write or mark starts from another read. */
+/** A save gives no token: a further write or mark starts from another read. */
 const READ_AGAIN = oneOf("work_get_knowledge_page_context");
 
 /** The longest slug the input takes: 40 characters of `a-z0-9-`. */
@@ -175,8 +170,7 @@ const SAVE_SHAPES = {
     outcome: oneOf("version_conflict"),
     baseVersion: COUNT,
     currentVersion: COUNT,
-    reviewToken: REVIEW_TOKEN,
-    reviewTokenOmitted: REVIEW_TOKEN_OMITTED,
+    next: READ_AGAIN,
     changed: SENT_HEADINGS,
     changedElsewhere: COUNT,
     server: SERVER,
@@ -271,18 +265,6 @@ function putPage(receipt: Pick<Receipt<{ readonly page: typeof PAGE }>, "put">, 
   receipt.put("page.newSessionCount", count(page.newSessionCount));
   if (page.needsReview) receipt.put("page.needsReview", true);
   receipt.put("page.updateRequestedAt", storedInstant(page.updateRequestedAt));
-}
-
-function putReviewToken(
-  receipt: Pick<
-    Receipt<{ readonly reviewToken: Leaf; readonly reviewTokenOmitted: typeof REVIEW_TOKEN_OMITTED }>,
-    "put"
-  >,
-  reviewToken: string,
-): void {
-  const token = within(reviewToken, REVIEW_TOKEN);
-  receipt.put("reviewToken", token);
-  if (!token) receipt.put("reviewTokenOmitted", "too_wide");
 }
 
 function putSplit(
@@ -436,7 +418,7 @@ export function toKnowledgePageSaveReceipt(
       receipt.put("outcome", result.outcome);
       receipt.put("baseVersion", count(result.baseVersion));
       receipt.put("currentVersion", count(result.currentVersion));
-      if (result.reviewToken !== undefined) putReviewToken(receipt, result.reviewToken);
+      receipt.put("next", "work_get_knowledge_page_context");
       if (result.changedHeadings) {
         const changed = new Set(result.changedHeadings.map(headingKey));
         const sent = sentHeadings(input, changed);

@@ -263,53 +263,6 @@ describe("the basis a Knowledge page's progress is judged against", () => {
     expect(env.state()).toBe("fresh/0");
   });
 
-  /** The retry token of a save that lost to another writer's section update. */
-  const retried = (env: Env, stale: string, sourceId: string) => {
-    const other = env.store.getKnowledgePageContext({ projectRoot: env.projectRoot, slug: SLUG, headings: ["B"] });
-    if (other.outcome !== "knowledge_page_context") throw new Error(other.outcome);
-    env.save({ reviewToken: other.reviewToken, upsertSections: [section("B", env.sourcesOf("B"), "Theirs.")] });
-    const upsertSections = [section("A", [sourceId], "Mine.")];
-    env.tick();
-    const conflict = env.store.saveKnowledgePage({
-      projectRoot: env.projectRoot,
-      slug: SLUG,
-      idempotencyKey: "lost",
-      reviewToken: stale,
-      upsertSections,
-    });
-    if (conflict.outcome !== "version_conflict" || !conflict.reviewToken) throw new Error(conflict.outcome);
-    return conflict.reviewToken;
-  };
-
-  it("a retry token does not list the returned Sessions its read left out", () => {
-    const env = setup();
-    const { a, b } = env.base();
-    const returned = many(env, 90, ["src/z.ts"], 2);
-    env.finalize(["src/a.ts"], at(13));
-    env.drain();
-    env.setFiles(b, ["src/b.ts", "src/z.ts"]);
-    const context = env.read();
-
-    env.mark(retried(env, context.reviewToken, a));
-
-    const given = env.drain();
-    for (const id of returned) expect(new Set([...env.listed(context), ...given])).toContain(id);
-  });
-
-  it("a retry token of a read whose basis has changed moves nothing and says so", () => {
-    const env = setup();
-    const { a } = env.base();
-    const x = env.finalize(["src/z.ts"], at(1));
-    env.mark(env.read().reviewToken);
-    const context = env.read();
-    env.setFiles(a, ["src/a.ts", "src/z.ts"]);
-
-    const marked = env.mark(retried(env, context.reviewToken, a));
-
-    expect(marked.warnings).toEqual([expect.stringContaining("changed after that read")]);
-    expect(env.listed()).toContain(x);
-  });
-
   it("says why nothing moved when a mark leaves returned Sessions to list", () => {
     const env = setup();
     const { b } = env.base();
