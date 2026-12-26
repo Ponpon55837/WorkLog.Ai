@@ -203,6 +203,15 @@ describe("appliesTo glob matching", () => {
     }
   });
 
+  it("keeps a later place in the same segment, after a line terminator only `*` passes", () => {
+    for (const [pattern, path] of [
+      ["*b***z", "b\nb/z"],
+      ["*b***z", "b\n/z"],
+    ] as const)
+      expect([path, matchesAppliesTo(path, pattern)]).toEqual([path, referenceGlobMatches(pattern, path)]);
+    expect(matchesAppliesTo("b\nb/z", "*b***z")).toBe(true);
+  });
+
   it("agrees with the reference RegExp on a fixed random table with `**/` segments", () => {
     for (const [pattern, path] of randomGlobTable(20_261_225, 2_000, 8, 10)) {
       expect([pattern, path, matchesAppliesTo(path, pattern)]).toEqual([

@@ -505,5 +505,6 @@ describe("what a Knowledge waits for", () => {
     expect(flagged()).toEqual([false]);
     w.metadata(same, { completedAt: new Date(Date.parse(w.at(5)) + 1).toISOString() });
     expect(flagged()).toEqual([true]);
+    checkRebuilt(w.db);
   });
 });
