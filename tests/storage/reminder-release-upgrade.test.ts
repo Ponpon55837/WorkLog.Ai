@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 /*
  * `fixtures/reminders/release-1.7.36.sqlite.gz` holds reminders the 1.7.36 build itself hid (`generate.mjs` there). This
@@ -40,6 +41,7 @@ function released(): { path: string; backups: string } {
 
 function open({ path, backups }: { path: string; backups: string }): WorkIntelligenceStore {
   const store = new WorkIntelligenceStore(path, { backup: { directory: backups } });
+  buildProjections(store);
   stores.push(store);
   return store;
 }

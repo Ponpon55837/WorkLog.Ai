@@ -52,6 +52,7 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
   mkdirSync(directory, { recursive: true });
   const databasePath = join(directory, "window.sqlite");
   const store = new WorkIntelligenceStore(databasePath);
+  const settle = await projectionSettler(repositoryRoot);
 
   const project = (name) => {
     const root = join(directory, name);
@@ -245,6 +246,8 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
     contradictedKnowledgeIds: [trusted.knowledge.id],
   });
   if (contradicting.outcome !== "finalized") throw new Error("Could not finalize the contradicting Session.");
+  // A verdict on a Knowledge record needs to know what later work changed.
+  settle(store);
   const request = store.requestAgentReview({ projectRoot: trustProject.root, idempotencyKey: "window-review" });
   if (request.outcome !== "agent_review_request") throw new Error("Could not open the window review request.");
   const submitted = store.submitAgentReviewVerdicts({
@@ -432,7 +435,7 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
 
   const reopened = new WorkIntelligenceStore(databasePath);
   reopened.syncSearchIndex?.();
-  (await projectionSettler(repositoryRoot))(reopened);
+  settle(reopened);
   log("window database ready");
   return { store: reopened, databasePath, stats: { fileBytes: statSync(databasePath).size } };
 }

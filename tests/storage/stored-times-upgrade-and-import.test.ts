@@ -347,7 +347,8 @@ describe("the three hashes 1.7 stored over times (B30)", () => {
     expect(storedHashes(handle(reopened))).toEqual(upgraded);
     expect({ cleanup: upgraded.cleanup, review: upgraded.review }).toEqual({
       cleanup: STANDARD.cleanup,
-      review: STANDARD.review,
+      // Placed for later work, which the upgrade cannot tell yet: the item turns stale instead of being carried.
+      review: { ...STANDARD.review, knowledge: before.review.knowledge },
     });
   });
 });

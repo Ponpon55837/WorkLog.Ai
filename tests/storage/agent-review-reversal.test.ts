@@ -20,6 +20,7 @@ import { applySchemaMigrations } from "../../packages/storage/src/schema-migrati
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { expectBoundedPlan } from "../helpers/query-plan.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 
 // One effective Agent decision per item (review F1): the list, its count, the reversal read and the reversal write
@@ -42,6 +43,7 @@ function setup() {
   // On disk: permanent Session deletion takes a backup first.
   const path = join(directory, "data", "work-intelligence.sqlite");
   const store = new WorkIntelligenceStore(path);
+  buildProjections(store);
   stores.push(store);
   const db = (store as unknown as { db: DatabaseSync }).db;
   const project = store.addProject("Orchard", root);

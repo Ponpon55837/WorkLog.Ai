@@ -385,7 +385,7 @@ function candidateFingerprint(row: CandidateRow): string {
   ]);
 }
 
-/** Includes the count of later focused Sessions: one touching appliesTo while a request is open makes a verdict stale. */
+/** Includes the newest later change: one touching appliesTo while a request is open makes a verdict stale. */
 function knowledgeFingerprint(row: KnowledgeRow, change: NewestChange | undefined): string {
   const confirmed = lastConfirmationOf(row);
   return hashJson([
