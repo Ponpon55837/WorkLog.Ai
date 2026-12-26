@@ -23,6 +23,18 @@ const MUTANTS = [
     replace: 'if (read.state !== "ended") {\n          return none("", COMPLETE);',
   },
   {
+    name: "what the meter's last read brought is dropped",
+    file: SEARCH,
+    find: "for (const { next: node, edge } of read.items) {",
+    replace: 'for (const { next: node, edge } of read.state === "ended" ? read.items : []) {',
+  },
+  {
+    name: "a project is weighed by all its Sessions",
+    file: SEARCH,
+    find: ".get(projectId, this.budget.maxEdges + 1)",
+    replace: ".get(projectId, -1)",
+  },
+  {
     name: "only the first 50 nodes of a level are expanded",
     file: SEARCH,
     find: "for (const current of side.frontier) {",
