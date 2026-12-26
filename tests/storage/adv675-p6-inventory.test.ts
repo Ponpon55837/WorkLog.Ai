@@ -60,8 +60,6 @@ const EXPECTED: Record<string, Record<string, number>> = {
   "outstanding-cleanup-service.ts": { redactText: 1 }, // new: a proposal's reason
   // re-read: a Session's rows as today's rules read them, by their list or, of a file, those no place explains together
   "outstanding-item-membership.ts": { redactJsonText: 1 },
-  // re-read: each Session's stored list, masked before the item rows that precede it in the file are written
-  "project-data-export-stream.ts": { redactStoredColumn: 1 },
   // re-read: redactStoredColumn picks one of the other three by column; export and import call it through redactRow
   "project-data-export.ts": {
     redactStoredColumn: 1,
