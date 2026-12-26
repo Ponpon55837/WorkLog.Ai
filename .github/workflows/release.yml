@@ -417,7 +417,7 @@ jobs:
         run: pnpm build:plugin
       # The standalone package serves the built Web UI, so it needs the workspace build first.
       - name: Build the standalone package
-        run: pnpm build && pnpm build:standalone
+        run: pnpm build && pnpm build:standalone && pnpm check:licenses
       - name: Check bundled SQLite version
         run: node scripts/check-sqlite-version.mjs
       - name: Smoke-test the standalone tarball that will be uploaded

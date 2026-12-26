@@ -16,6 +16,8 @@
     "dev": "pnpm --parallel --filter @work-intelligence/server --filter @work-intelligence/web dev",
     "lint": "eslint . --max-warnings 0 && node scripts/sfc-layout.mjs",
     "check:unused-exports": "node scripts/check-unused-exports.mjs",
+    "check:licenses": "node scripts/third-party-licenses.mjs --check",
+    "licenses:write": "node scripts/third-party-licenses.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "start:server": "pnpm --filter @work-intelligence/server start",

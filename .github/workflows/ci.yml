@@ -72,6 +72,11 @@ jobs:
         if: matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
         run: pnpm lint && pnpm format:check && pnpm check:unused-exports
 
+      # THIRD_PARTY_LICENSES.txt ships inside every package, so it must list what the bundles hold now.
+      - name: Third-party license list
+        if: matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
+        run: pnpm check:licenses
+
       - name: Format
         if: matrix.part == 'rest' && matrix.os != 'ubuntu-latest'
         run: pnpm format:check

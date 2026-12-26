@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { build, transformSync } from "esbuild";
+import { SHELL_ENTRIES } from "./shell-entries.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
@@ -40,7 +41,7 @@ const define = {
 
 await build({
   ...common,
-  entryPoints: [join(root, "src/main/index.ts")],
+  entryPoints: [join(root, SHELL_ENTRIES.main)],
   outfile: join(dist, "main/index.mjs"),
   platform: "node",
   format: "esm",
@@ -54,7 +55,7 @@ await build({
 
 await build({
   ...common,
-  entryPoints: [join(root, "src/preload/repair.ts")],
+  entryPoints: [join(root, SHELL_ENTRIES.preload)],
   outfile: join(dist, "preload/repair.cjs"),
   platform: "node",
   // A sandboxed preload cannot be ESM and may only require "electron".
@@ -64,7 +65,7 @@ await build({
 
 await build({
   ...common,
-  entryPoints: [join(root, "src/renderer/repair/repair.ts")],
+  entryPoints: [join(root, SHELL_ENTRIES.renderer)],
   outfile: join(dist, "renderer/repair/repair.js"),
   platform: "browser",
   format: "iife",

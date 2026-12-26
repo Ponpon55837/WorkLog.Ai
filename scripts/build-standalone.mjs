@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import process from "node:process";
 import console from "node:console";
 import { Buffer } from "node:buffer";
@@ -13,6 +13,7 @@ import {
   DESKTOP_INTEGRATION_SCRIPT,
   DISPLAY_LANGUAGE_SCRIPT,
   NODE_RANGE_SCRIPT,
+  THIRD_PARTY_FILE,
   bundleOptions,
   filesUnder,
 } from "./build-plugin.mjs";
@@ -21,8 +22,8 @@ import { isMainModule } from "./main-module.mjs";
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /** The desktop child is not an entry: standalone-cli imports it dynamically and esbuild inlines it. */
 // backup-worker and usage-worker are started by file name next to the bundle (BackupWorkerClient, UsageWorkerClient).
-const SERVER_ENTRIES = ["standalone-cli", "backup-worker", "usage-worker"];
-const MCP_ENTRIES = ["index", "finalize-reminder", "codex-finalize-reminder"];
+export const SERVER_ENTRIES = ["standalone-cli", "backup-worker", "usage-worker"];
+export const MCP_ENTRIES = ["index", "finalize-reminder", "codex-finalize-reminder"];
 /** 2000-01-01T00:00:00Z: every tar entry gets this date so the same input gives the same bytes. */
 const TAR_MTIME = 946684800;
 
@@ -223,6 +224,7 @@ export async function buildStandalone(
   );
   writeFileSync(join(packageDirectory, "README.md"), packageReadme(version));
   cpSync(join(repositoryRoot, "LICENSE"), join(packageDirectory, "LICENSE"));
+  cpSync(THIRD_PARTY_FILE, join(packageDirectory, basename(THIRD_PARTY_FILE)));
 
   writeTarGz(packageDirectory, name, tarball);
   return {
