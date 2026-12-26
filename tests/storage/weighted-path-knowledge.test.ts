@@ -11,7 +11,6 @@ import {
 } from "../../packages/storage/src/applies-to-match.js";
 import { normalizePath } from "../../packages/storage/src/search-text.js";
 import type { WeightedPathKnowledge } from "../../packages/storage/src/search-repository.js";
-import { WINDOW_REGISTRY } from "../../packages/storage/src/query/window-registry.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import type { ScanCompleteness } from "../../packages/core/src/index.js";
 
@@ -27,9 +26,6 @@ interface SearchInternals {
 
 const stores: WorkIntelligenceStore[] = [];
 
-/** The cut point under test is the registry's limit, which window-registry.test.ts checks against the source. */
-  return WINDOW_REGISTRY.find((entry) => entry.id === id)!.limit;
-}
 const tempDirs: string[] = [];
 
 function setup() {
