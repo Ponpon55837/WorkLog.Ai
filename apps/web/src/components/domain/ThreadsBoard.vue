@@ -156,7 +156,7 @@ function rowMeta(item: ThreadSummary): string {
 function positionText(): string {
   if (position.value < 0) return "";
   const counted = { index: position.value + 1, total: threads.value.length };
-  return listHasMore.value ? t("threads.positionAtLeast", counted) : t("threads.position", counted);
+  return listHasMore.value ? t("threads.positionAtLeast", counted) : t("attention.position", counted);
 }
 
 function owedLabel(item: ThreadOwedThing): string {

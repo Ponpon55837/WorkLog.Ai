@@ -445,7 +445,7 @@ test("counts everything the list shows and reads on into today's work and back",
   await finalize(request, root, "Sequence other");
   await page.goto(`/dashboard?attentionProject=${id}&attentionKind=decision`);
   const at = (index: number) => tt("attention.position", { index, total: 3 });
-  const openAt = (index: number) => tt("session.readerPosition", { index, total: 3 });
+  const openAt = (index: number) => tt("attention.position", { index, total: 3 });
   await expect(reader(page)).toContainText(at(1));
   await expect(page.locator('[data-testid="attention-facts"]:visible')).toContainText(tt("common.today"));
 

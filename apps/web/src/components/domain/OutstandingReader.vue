@@ -35,7 +35,7 @@ const { session: source } = storeToRefs(sourceStore);
 
 const summary = computed(() => (source.value ? formatReadableSummary(source.value.summary).split("\n")[0] : ""));
 const place = computed(() =>
-  t("outstanding.readerPosition", {
+  t("attention.position", {
     index: props.position.from + props.position.index,
     total: props.position.total,
   }),

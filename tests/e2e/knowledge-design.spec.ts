@@ -154,7 +154,7 @@ function decisionRow(page: Page, text: string) {
 async function expectCounts(page: Page, total: number): Promise<void> {
   await expect.poll(() => tabCount(page)).toBe(total);
   await expect(listedRows(page)).toHaveCount(total);
-  await expect(page.getByText(tt("knowledge.recordPosition", { position: 1, total }))).toBeVisible();
+  await expect(page.getByText(tt("attention.position", { index: 1, total }))).toBeVisible();
 }
 
 test.describe("Knowledge design", () => {

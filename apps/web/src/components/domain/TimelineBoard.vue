@@ -87,7 +87,7 @@ const position = computed(() => entries.value.findIndex((entry) => entry.key ===
 const positionText = computed(() => {
   if (position.value < 0) return "";
   const counted = { index: position.value + 1, total: entries.value.length };
-  return timelineHasMore.value ? t("threads.positionAtLeast", counted) : t("threads.position", counted);
+  return timelineHasMore.value ? t("threads.positionAtLeast", counted) : t("attention.position", counted);
 });
 const scopeName = computed(
   () => projects.value.find((project) => project.id === graphProjectId.value)?.name ?? t("common.allProjects"),

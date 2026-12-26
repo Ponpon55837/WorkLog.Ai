@@ -242,7 +242,7 @@ defineExpose({ openAt });
       >
       <ReaderTools>
         <span class="reader-position">
-          <template v-if="position > 0">{{ t("knowledge.recordPosition", { position, total }) }}</template>
+          <template v-if="position > 0">{{ t("attention.position", { index: position, total }) }}</template>
         </span>
         <UiIconButton
           :icon="PhPencilSimple"

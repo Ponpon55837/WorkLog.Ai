@@ -43,7 +43,7 @@ const positionText = computed(() => {
   const { index, total } = position.value;
   if (index < 0) return "";
   const more = positionIsLowerBound.value ? "+" : "";
-  return t("session.readerPosition", { index: `${index + 1}${more}`, total: `${total}${more}` });
+  return t("attention.position", { index: `${index + 1}${more}`, total: `${total}${more}` });
 });
 const files = computed(() => (session.value ? changedPaths(session.value) : []));
 const decisions = computed(() => selectedDetail.value?.decisions.filter((item) => !item.retiredAt) ?? []);
