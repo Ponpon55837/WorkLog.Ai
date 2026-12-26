@@ -70,6 +70,8 @@ interface Outcome {
   by?: string;
   actor: "agent" | "person" | "import";
   seenStep?: number;
+  /** A general tool stored something. */
+  wrote?: boolean;
   note?: string;
 }
 
@@ -385,6 +387,7 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
         actor: "agent",
         named: id,
         note: `${id.slice(0, 4)} ${JSON.stringify(change)} ${note}`,
+        wrote: note === "knowledge_updated",
         ...(made ? { by: made.request_id } : {}),
         ...("review" in review ? { seenStep: held!.step } : {}),
       };
@@ -411,8 +414,53 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
         actor: "agent",
         named: id,
         note: `${id.slice(0, 4)} ${result.outcome}`,
+        wrote: result.outcome === "knowledge_recorded",
         ...(made ? { by: made.request_id } : {}),
         ...("review" in review ? { seenStep: held!.step } : {}),
+      };
+    },
+    // Knowledge no person confirmed, read, changed by another write, then sent with that seen.
+    agentStale: (c) => {
+      const reversed = overturned(c);
+      const free = rows(c, "knowledge").filter((row) => !stands(c, row) && !reversed.has(String(row.id)));
+      if (free.length === 0) return undefined;
+      const id = String(pick(free).id);
+      readOne(c, id);
+      const seen = heldSeen.get(`${c.name}/${id}`)?.seen;
+      if (!seen) return undefined;
+      general(c, id, { body: `Between ${key()}` }, "user");
+      observe(c, { actor: "person" });
+      const review = { seen, reason: "Evidence." };
+      const earlier = new Set(verdicts(c).map((row) => row.id));
+      const change = pick<object | "replace">([
+        { status: "archived" },
+        { confirm: true },
+        { tags: [`tag-${key()}`] },
+        "replace",
+      ]);
+      const result =
+        change === "replace"
+          ? c.store.recordKnowledge({
+              projectRoot: c.root,
+              idempotencyKey: key(),
+              kind: "gotcha",
+              title: `Replacement ${key()}`,
+              body: "Replacement.",
+              appliesTo: [],
+              supersedesId: id,
+              review,
+            }).outcome
+          : general(c, id, { ...change, review }, "agent");
+      const made = verdicts(c).find((row) => !earlier.has(row.id));
+      if (made) c.verdictStep.set(`${made.request_id}/${id}`, step);
+      return {
+        actor: "agent",
+        named: id,
+        note: `${id.slice(0, 4)} stale ${JSON.stringify(change)} ${result}`,
+        wrote: result === "knowledge_recorded" || result === "knowledge_updated",
+        // Read before the write between, which is of this step.
+        seenStep: step - 0.5,
+        ...(made ? { by: made.request_id } : {}),
       };
     },
     personUpdate: (c) => {
@@ -590,6 +638,7 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
     ...often("review", 4),
     ...often("agentUpdate", 3),
     ...often("agentReplace", 2),
+    ...often("agentStale", 2),
     ...often("personUpdate", 2),
     ...often("personFlip", 5),
     ...often("convention", 1),
@@ -614,6 +663,11 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
     log[log.length - 1] += ` ${outcome?.note ?? ""}`;
     if (!outcome) continue;
     count(name);
+    if (outcome.seenStep !== undefined) {
+      const stale = c.truth.get(outcome.named!)!.changed > outcome.seenStep;
+      if (stale && outcome.wrote) fail("F1 wrote with an old seen", { outcome });
+      if (stale && !standing.has(outcome.named!)) count("old seen of an unconfirmed record");
+    }
     if (outcome.actor === "agent" && name !== "read") {
       const after = snapshot(c);
       for (const [id, row] of before) {
