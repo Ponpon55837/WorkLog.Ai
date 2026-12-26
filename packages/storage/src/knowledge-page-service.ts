@@ -844,23 +844,19 @@ function readBaseline(readAt: string, now: string): string {
 }
 
 /**
- * `C′` of a section a write sets while it has sources its read did not show (`P′ ≠ ∅`). Its content may be what those
- * unshown sections say, so it is no newer than any of them: `min(readBaseline, min{C(τ) : τ ∈ H})`, unknown (null)
- * when one of them has no known baseline. An export carries this time, so another computer names those sources too.
+ * Whether a section the read did not show has no known baseline (`∃τ ∈ H : C(τ) = null`). A section a write sets while it
+ * has sources its read did not show (`P′ ≠ ∅`) is then unknown too, since its content may be what that one says. Known
+ * times need no lowering here: its named sources lower them where the page leaves this database (`exportedPageRow`).
  */
-function unreadBaseline(
+function unknownUnread(
   stored: readonly StoredKnowledgePageSection[],
   pageSourcedThrough: string | null,
   hidden: bigint | undefined,
-  read: string,
-): string | null {
-  let low: string | null = read;
-  stored.forEach((section, index) => {
-    if (!hidden || !(hidden & (1n << BigInt(index)))) return;
-    const baseline = baselineOf(section, pageSourcedThrough);
-    low = low === null || baseline === null ? null : baseline < low ? baseline : low;
-  });
-  return low;
+): boolean {
+  return stored.some(
+    (section, index) =>
+      !!hidden && !!(hidden & (1n << BigInt(index))) && baselineOf(section, pageSourcedThrough) === null,
+  );
 }
 
 /**
@@ -2442,7 +2438,7 @@ export class KnowledgePageService {
       );
       const k = Math.min(token.readRevision, currentDataRevision(this.db));
       const shown = readBaseline(token.readAt, now);
-      const unshown = unreadBaseline(stored, current.sourced_through, read.hidden, shown);
+      const unshown = unknownUnread(stored, current.sourced_through, read.hidden) ? null : shown;
       this.db
         .prepare(
           `UPDATE knowledge_pages
@@ -3028,7 +3024,7 @@ export class KnowledgePageService {
           const unread = this.unreadSources(current, maskedHeadings(stored, claimed.hidden));
           const stale = readStale(stored, redactedSections.value, unread);
           const shown = readBaseline(claimed.readAt, now);
-          const unshown = unreadBaseline(stored, current.sourced_through, claimed.hidden, shown);
+          const unshown = unknownUnread(stored, current.sourced_through, claimed.hidden) ? null : shown;
           const k = Math.min(claimed.readRevision, revision);
           return {
             baselines: stale.map((ids) => (ids.length > 0 ? unshown : shown)),

@@ -269,9 +269,9 @@ describe("a section written while it has sources the read did not show", () => {
 
     save(token, { upsertSections: [section("B", [x, s], "b2")] });
 
-    // A's time is after the correction; B is no newer than its read, so the other computer names the source in B.
+    // A's time is after the correction; the file lowers it to the source's, so the other computer names both.
     expect(flags()).toEqual({ A: ["s"], B: ["s"] });
-    expect(elsewhere()).toEqual({ B: ["s"] });
+    expect(elsewhere()).toEqual(flags());
   });
 
   it("has no known time when an unshown section has none", () => {

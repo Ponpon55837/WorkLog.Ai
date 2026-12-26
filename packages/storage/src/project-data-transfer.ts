@@ -31,6 +31,7 @@ import {
 } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
 import type { BackupRetentionOptions } from "./backup.js";
+import { parseJson } from "./stored-json.js";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
 import {
   REPORT_GROUP_COLUMNS,
@@ -1970,6 +1971,26 @@ function mergedUpdateRequest(
 
 const PAGE_UNPROVABLE_ORDER_REASON = "無法判斷兩台電腦的版本先後，保留本機正文。";
 
+/** A page row without the check time of each section. */
+function withoutCheckTimes(row: ProjectDataRow): ProjectDataRow {
+  const sections = parseJson<Array<Record<string, unknown>>>(String(row.sections_json), []);
+  return { ...row, sections_json: JSON.stringify(sections.map(({ sourcedThrough: _time, ...section }) => section)) };
+}
+
+/** Whether the file's current version of a page is the one current here; import may have numbered it differently. */
+function sharesCurrentVersion(
+  db: DatabaseSync,
+  current: ProjectDataRow,
+  imported: ProjectDataRow,
+  importedVersions: readonly ProjectDataRow[],
+): boolean {
+  const local = db
+    .prepare("SELECT id FROM knowledge_page_versions WHERE page_id = ? AND version = ?")
+    .get(String(current.id), Number(current.version)) as { id: string } | undefined;
+  const theirs = importedVersions.find((version) => Number(version.version) === Number(imported.version));
+  return local !== undefined && theirs !== undefined && local.id === String(theirs.id);
+}
+
 /**
  * The body (sections, sources, version number) follows the newest history version and the pending update request merges
  * on its own, so a later request never makes an older body win. The review progress never takes the further of two
@@ -1990,7 +2011,7 @@ function planKnowledgePage(
   );
   if (!sameIdentity) return false;
   const identical = equalRows("knowledge_pages", current, row);
-  const sameBody = equalRows("knowledge_pages", current, row, PAGE_NON_BODY_COLUMNS);
+  let sameBody = equalRows("knowledge_pages", current, row, PAGE_NON_BODY_COLUMNS);
   let importedBody = false;
   let newest: OrderedPageVersion | undefined;
   if (!sameBody) {
@@ -2002,6 +2023,13 @@ function planKnowledgePage(
         return true;
       }
       importedBody = newest.row !== undefined;
+    } else if (
+      sharesCurrentVersion(db, current, imported, importedVersions) &&
+      equalRows("knowledge_pages", withoutCheckTimes(current), withoutCheckTimes(imported), PAGE_NON_BODY_COLUMNS)
+    ) {
+      // A file carries an earlier check time for a source its computer still names (`exportedPageRow`). Under the same
+      // version that is the same content, and the times held here stay.
+      sameBody = true;
     } else if (Number(imported.version) !== 0 && !importedBodyIsSettledHistory(history, imported, importedVersions)) {
       const localRank = versionRank("knowledge_pages", current);
       const importedRank = versionRank("knowledge_pages", row);
@@ -2018,11 +2046,8 @@ function planKnowledgePage(
   let adopted = importedBody;
   let sameVersion = false;
   if (sameBody) {
-    const local = db
-      .prepare("SELECT id FROM knowledge_page_versions WHERE page_id = ? AND version = ?")
-      .get(String(current.id), Number(current.version)) as { id: string } | undefined;
     const theirs = importedVersions.find((version) => Number(version.version) === Number(imported.version));
-    sameVersion = local !== undefined && theirs !== undefined && local.id === String(theirs.id);
+    sameVersion = sharesCurrentVersion(db, current, imported, importedVersions);
     if (!sameVersion && theirs !== undefined) {
       const history = pageHistoryOf(db, String(current.id), importedVersions);
       adopted = history.added.length > 0 && newestPageVersion(history)?.row !== undefined;
