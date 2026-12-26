@@ -21,6 +21,11 @@ export const LAUNCHES: ReadonlyArray<{ from: string; to: string; why: string }> 
  */
 export const COMPUTED_LOADS: ReadonlyArray<{ file: string; argument: string; why: string }> = [
   {
+    file: "scripts/third-party-licenses.mjs",
+    argument: 'pathToFileURL(join(root, "node_modules/vite/dist/node/index.js")).href',
+    why: "the license list builds the web bundle with the vite of apps/web, which the repository root does not depend on",
+  },
+  {
     file: "packages/desktop-core/src/runtime/launcher-entry.ts",
     argument: "url",
     why: "importModule(url) loads the runtime bundle the launcher resolved inside its own installation",
