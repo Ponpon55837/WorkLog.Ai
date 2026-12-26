@@ -139,7 +139,7 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
         // The other computer's row, or this one's, which the import may have archived behind an imported replacement.
         const theirs = from.truth.get(id);
         if (theirs && version(theirs.row) === version(now)) by = theirs.by;
-        else if (held && held.status !== status) by = `import ${step}`;
+        else if (held?.status !== status || (theirs && theirs.status !== status)) by = `import ${step}`;
       } else if (held ? held.status !== status : false)
         by = outcome.named === id && outcome.by ? outcome.by : `step ${step}`;
       c.truth.set(id, { row: now, changed: step, status, by });
@@ -220,6 +220,13 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
     const result = c.store.updateKnowledge({ projectRoot: c.root, knowledgeId: id, ...change } as never, actor);
     return result.outcome === "rejected" ? `rejected ${result.reason}` : result.outcome;
   };
+  /** Mostly one record and what replaced it, so that steps meet: rare orders need several writes to one row. */
+  const target = (c: Computer) => {
+    const held = rows(c, "knowledge");
+    const first = held.reduce((oldest, row) => (String(row.title) < String(oldest.title) ? row : oldest));
+    const near = held.filter((row) => row.id === first.id || row.supersedes_id === first.id);
+    return String(pick(chance(0.75) ? [first, ...near] : held).id);
+  };
   const heldSeen = new Map<string, { seen: string; step: number }>();
   const readOne = (c: Computer, id: string) => {
     const read = c.store.getKnowledgeHistory({ knowledgeId: id, view: "current" } as never) as { seen?: string };
@@ -254,6 +261,54 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
   const b = computer("B", pair[1]!, other.id);
   observe(b, { actor: "import" }, a);
 
+  const decide = (c: Computer, read: Read, verdict: string): Outcome => {
+    const row = snapshot(c).get(read.id);
+    const draft =
+      verdict === "promote" || verdict === "supersede"
+        ? { knowledge: { kind: "gotcha", title: `Draft ${key()}`, body: "Draft." } }
+        : {};
+    const before = c.truth.get(read.id);
+    const known = overturned(c).has(read.id) && read.kind === "knowledge";
+    const answer = c.store.submitAgentReviewVerdicts({
+      requestId: read.requestId,
+      idempotencyKey: key(),
+      verdicts: [
+        {
+          itemKind: read.kind,
+          itemId: read.id,
+          verdict,
+          reason: "Evidence.",
+          seen: read.seen ?? "none",
+          ...draft,
+        } as unknown as AgentReviewVerdict,
+      ],
+    });
+    if (answer.outcome !== "agent_review_verdicts_submitted") return { actor: "agent", note: answer.outcome };
+    const outcome = answer.results[0]!.outcome;
+    const applied = outcome === "applied" && !answer.duplicate;
+    count(`${read.kind} ${outcome}`);
+    const unchanged = before !== undefined && before.changed <= read.step;
+    if (applied && !(read.whole && unchanged)) fail("F1 decided what it did not read", { read, before, outcome });
+    if (applied && known) fail("F2 decided what a person overturned", { read });
+    if (
+      !applied &&
+      read.whole &&
+      unchanged &&
+      read.kind !== "knowledge" &&
+      row &&
+      ["pending", "proposed"].includes(statusOf(row)) &&
+      !overturned(c).has(read.id) &&
+      outcome === "not_read"
+    )
+      fail("F1 refused what it read", { read, outcome });
+    if (applied) c.verdictStep.set(`${read.requestId}/${read.id}`, step);
+    return {
+      actor: "agent",
+      note: `${read.kind} ${verdict} ${outcome}`,
+      ...(applied ? { named: read.id, by: read.requestId } : {}),
+    };
+  };
+
   const operations: Record<string, (c: Computer) => Outcome | undefined> = {
     read: (c) => {
       readAll(c);
@@ -264,8 +319,18 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
       else finalize(c, { decisions: [`Decision ${key()}`] });
       return { actor: "agent" };
     },
+    // The whole of a review of the record in doubt, so that what follows meets its verdict.
+    review: (c) => {
+      const id = target(c);
+      finalize(c, { contradicted: [id] });
+      readAll(c);
+      observe(c, { actor: "agent" });
+      const read = c.reads.filter((item) => item.id === id && item.step === step).at(-1);
+      if (!read) return undefined;
+      return decide(c, read, pick(["archive", "archive", "supersede", "confirm"]));
+    },
     doubt: (c) => {
-      finalize(c, { contradicted: [String(pick(rows(c, "knowledge")).id)] });
+      finalize(c, { contradicted: [target(c)] });
       return { actor: "agent" };
     },
     verdict: (c) => {
@@ -286,60 +351,16 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
         : c.reads;
       if (items.length === 0) return undefined;
       const read = chance(0.7) ? items.at(-1)! : pick(items);
-      const row = snapshot(c).get(read.id);
       const verdict =
         read.kind === "decision"
           ? pick(["confirm", "reject", "promote"])
           : read.kind === "candidate"
             ? pick(["accept", "reject"])
-            : pick(["confirm", "archive", "supersede"]);
-      const draft =
-        verdict === "promote" || verdict === "supersede"
-          ? { knowledge: { kind: "gotcha", title: `Draft ${key()}`, body: "Draft." } }
-          : {};
-      const before = c.truth.get(read.id);
-      const known = overturned(c).has(read.id) && read.kind === "knowledge";
-      const answer = c.store.submitAgentReviewVerdicts({
-        requestId: read.requestId,
-        idempotencyKey: key(),
-        verdicts: [
-          {
-            itemKind: read.kind,
-            itemId: read.id,
-            verdict,
-            reason: "Evidence.",
-            seen: read.seen ?? "none",
-            ...draft,
-          } as unknown as AgentReviewVerdict,
-        ],
-      });
-      if (answer.outcome !== "agent_review_verdicts_submitted") return { actor: "agent", note: answer.outcome };
-      const outcome = answer.results[0]!.outcome;
-      const applied = outcome === "applied" && !answer.duplicate;
-      count(`${read.kind} ${outcome}`);
-      const unchanged = before !== undefined && before.changed <= read.step;
-      if (applied && !(read.whole && unchanged)) fail("F1 decided what it did not read", { read, before, outcome });
-      if (applied && known) fail("F2 decided what a person overturned", { read });
-      if (
-        !applied &&
-        read.whole &&
-        unchanged &&
-        read.kind !== "knowledge" &&
-        row &&
-        ["pending", "proposed"].includes(statusOf(row)) &&
-        !overturned(c).has(read.id) &&
-        outcome === "not_read"
-      )
-        fail("F1 refused what it read", { read, outcome });
-      if (applied) c.verdictStep.set(`${read.requestId}/${read.id}`, step);
-      return {
-        actor: "agent",
-        note: `${read.kind} ${verdict} ${outcome}`,
-        ...(applied ? { named: read.id, by: read.requestId } : {}),
-      };
+            : pick(["confirm", "archive", "archive", "supersede"]);
+      return decide(c, read, verdict);
     },
     agentUpdate: (c) => {
-      const id = String(pick(rows(c, "knowledge")).id);
+      const id = target(c);
       if (chance(0.5)) readOne(c, id);
       const held = heldSeen.get(`${c.name}/${id}`);
       const review = held && chance(0.7) ? { review: { seen: held.seen, reason: "Evidence." } } : {};
@@ -364,7 +385,7 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
       };
     },
     agentReplace: (c) => {
-      const id = String(pick(rows(c, "knowledge")).id);
+      const id = target(c);
       if (chance(0.5)) readOne(c, id);
       const held = heldSeen.get(`${c.name}/${id}`);
       const review = held && chance(0.7) ? { review: { seen: held.seen, reason: "Evidence." } } : {};
@@ -390,7 +411,7 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
       };
     },
     personUpdate: (c) => {
-      const id = String(pick(rows(c, "knowledge")).id);
+      const id = target(c);
       const change = pick<object>([
         { status: "archived" },
         { status: "active" },
@@ -402,10 +423,17 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
       if ("confirm" in change && note === "knowledge_updated") c.person.set(id, step);
       return { actor: "person", note: `${id.slice(0, 4)} ${JSON.stringify(change)} ${note}` };
     },
+    // What a person thinks better of, and then does after all.
+    personFlip: (c) => {
+      const id = target(c);
+      const is = statusOf(snapshot(c).get(id)!);
+      const note = general(c, id, { status: is === "active" ? "archived" : "active" }, "user");
+      return { actor: "person", note: `${id.slice(0, 4)} from ${is} ${note}` };
+    },
     convention: (c) => {
       c.store.setKnowledgeConvention({
         projectRoot: c.root,
-        knowledgeId: String(pick(rows(c, "knowledge")).id),
+        knowledgeId: target(c),
         confirmed: chance(0.7),
       });
       return { actor: "person" };
@@ -438,7 +466,9 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
                 .map((row) => String(row.id)),
             );
       if (effective.size === 0) return undefined;
-      const id = pick([...effective]);
+      const verdictOf = new Map(verdicts(c).map((row) => [row.item_id, row.verdict]));
+      const archives = [...effective].filter((item) => ["archive", "supersede"].includes(verdictOf.get(item) ?? ""));
+      const id = pick(archives.length > 0 && chance(0.8) ? archives : [...effective]);
       const marked = new Set(
         verdicts(c)
           .filter((row) => row.item_id === id)
@@ -473,8 +503,29 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
       if (kind === "knowledge" && undone.verdict !== "confirm") {
         const active = [...after.values()].some((row) => row.supersedes_id === id && row.status === "active");
         const own = truth.by === undone.request_id && was2 === "archived";
-        if (own && is !== "active" && !hasActiveSuccessor(after, id))
-          fail("F3 did not restore its own state", { note, active });
+        // An earlier version active again was chosen after the verdict; restoring this one would archive it.
+        const chosen = own && hasActivePredecessor(before, id);
+        // Another computer wrote the same version with the same status: nothing stored tells the two writes apart.
+        const twin = c.db
+          .prepare(
+            `SELECT 1 FROM knowledge_audit d JOIN knowledge_audit o ON o.knowledge_id = d.knowledge_id AND o.id <> d.id
+             WHERE d.id = ? AND json_extract(o.after_json, '$.updatedAt') = json_extract(d.after_json, '$.updatedAt')
+               AND json_extract(o.after_json, '$.status') = json_extract(d.after_json, '$.status')`,
+          )
+          .get(undone.id);
+        if (own && is !== "active" && twin) count("overturn unclaimed: two writes of one version");
+        if (own && !chosen && !twin && is !== "active" && !hasActiveSuccessor(after, id))
+          fail("F3 did not restore its own state", {
+            note,
+            active,
+            result,
+            rows: [...after.values()].map((r) => [r.id, r.status, r.supersedes_id, r.superseded_by_id, r.updated_at]),
+            audit: c.db
+              .prepare(
+                "SELECT id, action, occurred_at, json_extract(before_json,'$.updatedAt') b, json_extract(after_json,'$.updatedAt') a FROM knowledge_audit WHERE knowledge_id = ? ORDER BY sequence",
+              )
+              .all(id),
+          });
         if (!own && is !== was2) fail("F3 took back a state it did not make", { note });
         if (own && is === "active") count("overturn restored");
         else count("overturn left another state");
@@ -483,7 +534,13 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
         const mine = c.verdictStep.get(`${undone.request_id}/${id}`);
         const theirs = c.person.get(id);
         if (is !== was2) fail("F3 a confirmation changed the status", { note });
-        if (mine !== undefined && theirs !== undefined && theirs > mine && after.get(id)!.last_confirmed_at === null)
+        if (
+          mine !== undefined &&
+          theirs !== undefined &&
+          theirs > mine &&
+          after.get(id)!.last_confirmed_at === null &&
+          before.get(id)!.last_confirmed_at !== null
+        )
           fail("F3 took back a person's confirmation", { note });
         count("overturn of a confirmation");
       }
@@ -509,42 +566,31 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
       return { actor: "import", note: strategy };
     },
   };
+  function hasActivePredecessor(held: Map<string, Row>, id: string): boolean {
+    const earlier = held.get(String(held.get(id)?.supersedes_id));
+    return !!earlier && (earlier.status === "active" || hasActivePredecessor(held, String(earlier.id)));
+  }
   function hasActiveSuccessor(held: Map<string, Row>, id: string): boolean {
     return [...held.values()].some(
       (row) => row.supersedes_id === id && (row.status === "active" || hasActiveSuccessor(held, String(row.id))),
     );
   }
 
+  const often = (name: string, times: number) => Array.from({ length: times }, () => name);
   const plan = [
-    "read",
-    "read",
-    "read",
-    "propose",
-    "doubt",
-    "doubt",
-    "verdict",
-    "verdict",
-    "verdict",
-    "verdict",
-    "verdict",
-    "verdict",
-    "agentUpdate",
-    "agentUpdate",
-    "agentUpdate",
-    "agentReplace",
-    "agentReplace",
-    "personUpdate",
-    "personUpdate",
-    "personUpdate",
-    "personUpdate",
-    "convention",
-    "personDecide",
-    "overturn",
-    "overturn",
-    "overturn",
-    "overturn",
-    "move",
-    "move",
+    ...often("read", 3),
+    ...often("propose", 1),
+    ...often("doubt", 3),
+    ...often("verdict", 5),
+    ...often("review", 4),
+    ...often("agentUpdate", 3),
+    ...often("agentReplace", 2),
+    ...often("personUpdate", 2),
+    ...often("personFlip", 5),
+    ...often("convention", 1),
+    ...often("personDecide", 1),
+    ...often("overturn", 5),
+    ...often("move", 3),
   ];
   for (step = 1; step <= STEPS; step += 1) {
     const c = chance(0.6) ? a : b;
@@ -573,8 +619,13 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
         count("person-confirmed record judged");
         if (id !== outcome.named || !outcome.by)
           fail("F2 changed a person's record without a verdict", { id, outcome });
+        if (CONTENT.some((column) => column !== "status" && row[column] !== now[column]))
+          fail("F2 rewrote a person's text, which no overturn brings back", { id });
         if (verdicts(c).length !== listedBefore + 1) fail("F2 not on the list", { id });
-        if (name !== "verdict" && !(outcome.seenStep !== undefined && c.truth.get(id)!.changed <= outcome.seenStep))
+        if (
+          !["verdict", "review"].includes(name) &&
+          !(outcome.seenStep !== undefined && c.truth.get(id)!.changed <= outcome.seenStep)
+        )
           fail("F1 a general tool judged what it did not read", { id, outcome });
       }
       if (standing.has(outcome.named ?? "") && outcome.note?.includes("review_needed")) count("review_needed");
@@ -599,7 +650,9 @@ describe("a verdict is bounded by what was read, an overturn by what its verdict
       const each = Math.ceil(TOTAL / PARTS);
       for (let index = 0; index < each; index += 1) {
         vi.setSystemTime(Date.UTC(2030, 0, 1 + index));
-        history(SEED * 100_000 + block * each + index, pair);
+        const seed = SEED * 100_000 + block * each + index;
+        if (process.env.ONLY && Number(process.env.ONLY) !== seed) continue;
+        history(seed, pair);
       }
       expect(true).toBe(true);
     }, 110_000);

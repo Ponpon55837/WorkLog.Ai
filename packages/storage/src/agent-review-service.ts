@@ -79,7 +79,7 @@ import { advancedAtSql } from "./version-rank.js";
 import { createPageInfo } from "./pagination.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored, redactStoredCopy } from "./stored-json-shapes.js";
-import { CONVENTION_WITHDRAWN_WARNING, type WithdrawnConfirmation } from "./knowledge-service.js";
+import { CONVENTION_WITHDRAWN_WARNING, supersededKnowledge, type WithdrawnConfirmation } from "./knowledge-service.js";
 import { runReadUpkeep } from "./read-upkeep.js";
 import { readReviewStatus, toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { knowledgeColumns, toKnowledge, type KnowledgeRow } from "./session-record-codecs.js";
@@ -203,6 +203,7 @@ type OverturnDetail = Pick<
 >;
 
 type CurrentRows = Omit<PendingRows, "items">;
+type SourceRows = Omit<CurrentRows, "overturned">;
 
 type Decided =
   | { outcome: AgentReviewItemOutcome; knowledgeId?: string; redactions?: RedactionSummary; conventionWithdrawn?: true }
@@ -408,7 +409,7 @@ function currentOf(item: ItemRow, rows: CurrentRows): { pending: boolean; finger
   return current && rows.overturned.has(item.item_id) ? { ...current, pending: false } : current;
 }
 
-function sourceOf(item: ItemRow, rows: CurrentRows): { pending: boolean; fingerprint: string } | undefined {
+function sourceOf(item: ItemRow, rows: SourceRows): { pending: boolean; fingerprint: string } | undefined {
   if (item.item_kind === "decision") {
     const row = rows.decisions.get(item.item_id);
     const pending = row && readReviewStatus(row.review_status, row.origin) === "pending";
@@ -1709,9 +1710,15 @@ export class AgentReviewService {
     };
   }
 
+  /**
+   * Not when an earlier version is active again: that can only have been chosen after the verdict, and restoring this one
+   * would archive it.
+   */
   private restoreArchived(projectId: string, projectRoot: string, knowledgeId: string): "restored" | "unchanged" {
     const [row] = this.knowledgeRows(projectId, [knowledgeId]);
     if (row?.status !== "archived") return "unchanged";
+    const restoredRow = { id: row.id, projectId, status: "active", supersedesId: row.supersedes_id ?? null };
+    if (supersededKnowledge(this.db, [row.id], new Map([[row.id, restoredRow]])).length > 0) return "unchanged";
     const restored = this.dependencies.updateKnowledge({ projectRoot, knowledgeId, status: "active" }, "user");
     return restored.outcome === "knowledge_updated" ? "restored" : "unchanged";
   }
@@ -1743,9 +1750,9 @@ export class AgentReviewService {
     const fingerprints = new Map<string, { stored: string; current: string }>();
     for (const projectId of new Set(itemRows.map((item) => item.project_id))) {
       const items = itemRows.filter((item) => item.project_id === projectId);
-      const rows = this.currentRows(projectId, items);
+      const rows = this.sourceRows(projectId, items);
       for (const item of items) {
-        const current = currentOf(item, rows);
+        const current = sourceOf(item, rows);
         if (current) fingerprints.set(item.id, { stored: item.fingerprint, current: current.fingerprint });
       }
     }
@@ -1753,6 +1760,21 @@ export class AgentReviewService {
   }
 
   private currentRows(projectId: string, itemRows: readonly ItemRow[]): CurrentRows {
+    const overturned = this.db
+      .prepare(
+        `SELECT i.item_id FROM (SELECT DISTINCT value ->> 0 AS kind, value ->> 1 AS id FROM json_each(?)) ids
+         CROSS JOIN ${throughIndex("idx_agent_review_items_overturned", "i")}
+           ON i.project_id = ? AND i.item_kind = ids.kind AND i.item_id = ids.id
+         WHERE i.overturned_at IS NOT NULL`,
+      )
+      .all(JSON.stringify(itemRows.map((item) => [item.item_kind, item.item_id])), projectId) as Array<{
+      item_id: string;
+    }>;
+    return { ...this.sourceRows(projectId, itemRows), overturned: new Set(overturned.map((row) => row.item_id)) };
+  }
+
+  /** What an item's fingerprint is computed from; a migration reads it before the overturned items have their index. */
+  private sourceRows(projectId: string, itemRows: readonly ItemRow[]): SourceRows {
     const idsOf = (kind: AgentReviewItemKind): string[] =>
       itemRows.filter((item) => item.item_kind === kind).map((item) => item.item_id);
     const decisionIds = idsOf("decision");
@@ -1771,18 +1793,7 @@ export class AgentReviewService {
           .prepare(`${CANDIDATE_SELECT} WHERE c.project_id = ? AND c.id IN (SELECT value FROM json_each(?))`)
           .all(projectId, JSON.stringify(candidateIds)) as CandidateRow[])
       : [];
-    const overturned = this.db
-      .prepare(
-        `SELECT i.item_id FROM (SELECT DISTINCT value ->> 0 AS kind, value ->> 1 AS id FROM json_each(?)) ids
-         CROSS JOIN ${throughIndex("idx_agent_review_items_overturned", "i")}
-           ON i.project_id = ? AND i.item_kind = ids.kind AND i.item_id = ids.id
-         WHERE i.overturned_at IS NOT NULL`,
-      )
-      .all(JSON.stringify(itemRows.map((item) => [item.item_kind, item.item_id])), projectId) as Array<{
-      item_id: string;
-    }>;
     return {
-      overturned: new Set(overturned.map((row) => row.item_id)),
       decisions: new Map(decisions.map((row) => [row.id, row])),
       candidates: new Map(candidates.map((row) => [row.id, row])),
       knowledge: new Map(

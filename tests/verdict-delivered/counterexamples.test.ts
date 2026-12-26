@@ -159,6 +159,20 @@ describe("an overturn takes back only the state its verdict made (#608)", () => 
     expect(w.status(id)).toBe("archived");
   });
 
+  it("K22 leaves an earlier version a person chose again, and does not archive it", () => {
+    const w = world();
+    const first = w.recorded("First");
+    const second = w.recorded("Second", first, undefined, "user");
+    w.doubt(second);
+    tick();
+    expect(w.open().submit("knowledge", second, "archive").outcome).toBe("applied");
+    tick();
+    w.update(first, { status: "active" }, "user");
+    tick();
+    w.overturn("knowledge", second);
+    expect([w.status(first), w.status(second)]).toEqual(["active", "archived"]);
+  });
+
   it("K3 leaves it on the other computer after an import", () => {
     const w = world();
     const id = w.recorded("Rule");
@@ -257,6 +271,25 @@ describe("an overturn takes back only the state its verdict made (#608)", () => 
     w.overturn("knowledge", id);
     expect(w.status(id)).toBe("archived");
   });
+
+  for (const [theirs, restored] of [
+    ["an edit", "active"],
+    ["a person's archive", "archived"],
+  ] as const)
+    it(`K23 tells ${theirs} of the same version on another computer from its own write`, () => {
+      const w = world();
+      const id = w.recorded("Rule");
+      w.doubt(id);
+      const other = w.second();
+      tick();
+      if (theirs === "an edit") w.doubt(id);
+      else w.update(id, { status: "archived" }, "user");
+      other.open().submit("knowledge", id, "archive");
+      other.move(w.store, other.store, "merge");
+      tick();
+      other.overturn("knowledge", id);
+      expect(other.status(id)).toBe(restored);
+    });
 
   it("K16 keeps a person's confirmation an import brought, when the Agent's later one is taken back", () => {
     const w = world();
@@ -491,6 +524,16 @@ describe("a general tool cannot step around a person's confirmation (#698)", () 
         reason: "overturned_by_person",
       });
     });
+
+  it("K21 by an edit beside an archive, which an overturn would not bring back", () => {
+    const w = world();
+    const id = w.recorded("Rule");
+    w.update(id, { confirm: true }, "user");
+    tick();
+    const review = { seen: w.seenNow(id), reason: "The file is gone." };
+    w.update(id, { status: "archived", body: "Something else.", review }, "agent");
+    expect(w.db.prepare("SELECT body FROM knowledge WHERE id = ?").get(id)).toEqual({ body: "Rule body." });
+  });
 
   it("K14 an Agent's own confirmation is not a person's, and an old seen is refused", () => {
     const w = world();

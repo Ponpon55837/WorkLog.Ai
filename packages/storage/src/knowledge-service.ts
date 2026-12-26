@@ -1695,8 +1695,8 @@ export class KnowledgeService {
 
   /**
    * An Agent's confirmation is always a verdict, so it is never taken for a person's. Its update of a record a person
-   * stands behind is one too (archive or confirm, nothing beside it) or is refused: other edits belong in a replacement, which keeps the text the person confirmed. A restore may not archive
-   * a person's earlier version either.
+   * stands behind is one too (archive or confirm, nothing beside it) or is refused: other edits belong in a replacement,
+   * which keeps the text the person confirmed. A restore may not archive a person's earlier version either.
    */
   private judgeUpdate(
     row: KnowledgeRow,
