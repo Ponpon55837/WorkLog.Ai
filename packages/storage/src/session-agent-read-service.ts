@@ -121,6 +121,14 @@ function changedFileList(row: SelectedRow): string[] | undefined {
     : undefined;
 }
 
+/** The Knowledge as the detail has it, and why it may lack a staleness flag. */
+function knowledgePart({
+  knowledge,
+  completeness,
+}: SessionDetailResult): Pick<SessionProjectionResult, "knowledge" | "completeness"> {
+  return { knowledge, ...(completeness ? { completeness } : {}) };
+}
+
 function mergeSessionFiles(
   files: string[],
   provenance: ChangedFileProvenance[],
@@ -336,10 +344,7 @@ export class SessionAgentReadService {
       result.evidence = (this.db.prepare(SESSION_PART_SQL.evidence).all(query.sessionId) as EvidenceRow[]).map(
         toEvidence,
       );
-    if (selected.has("knowledge")) {
-      result.knowledge = full.knowledge;
-      if (full.completeness) result.completeness = full.completeness;
-    }
+    if (selected.has("knowledge")) Object.assign(result, knowledgePart(full));
     if (selected.has("diagrams")) result.diagrams = this.dependencies.listDiagrams(query.sessionId);
     if (selected.has("rawSnapshots")) {
       if (query.includeRawSnapshots)
