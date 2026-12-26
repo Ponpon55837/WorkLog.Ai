@@ -300,6 +300,16 @@ function logReplacedLocal(
   if (replaced > 0) log(CLI_TEXT.replacedLocal[language](replaced));
 }
 
+function openRequestCount(preview: ProjectDataImportPreview): number {
+  return (
+    (preview.openRequestsNotCarried?.metadata_backfill_requests ?? 0) +
+    (preview.openRequestsNotCarried?.agent_review_requests ?? 0) +
+    (preview.openRequestsNotCarried?.outstanding_cleanup_requests ?? 0) +
+    (preview.openRequestsNotCarried?.knowledge_candidate_requests ?? 0) +
+    (preview.openRequestsNotCarried?.report_synthesis_requests ?? 0)
+  );
+}
+
 function printImportPreview(
   preview: ProjectDataImportPreview,
   log: (message: string) => void,
@@ -318,12 +328,7 @@ function printImportPreview(
   log(CLI_TEXT.strategy[language](preview.strategy === "newer-wins"));
   log(CLI_TEXT.importChanges[language](totalCounts(updates), totalCounts(keptLocal), totalCounts(renumbered)));
   logReplacedLocal(preview.replacedLocal, log, language);
-  const openRequests =
-    (preview.openRequestsNotCarried?.metadata_backfill_requests ?? 0) +
-    (preview.openRequestsNotCarried?.agent_review_requests ?? 0) +
-    (preview.openRequestsNotCarried?.outstanding_cleanup_requests ?? 0) +
-    (preview.openRequestsNotCarried?.knowledge_candidate_requests ?? 0) +
-    (preview.openRequestsNotCarried?.report_synthesis_requests ?? 0);
+  const openRequests = openRequestCount(preview);
   if (openRequests > 0) log(CLI_TEXT.openRequests[language](openRequests));
   if (preview.conventionsWithdrawn) log(CLI_TEXT.conventionsWithdrawn[language](preview.conventionsWithdrawn));
   if (preview.knowledgeForks) log(CLI_TEXT.knowledgeForks[language](preview.knowledgeForks));

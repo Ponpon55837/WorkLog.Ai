@@ -3292,11 +3292,10 @@ export class WorkIntelligenceStore {
       const knowledgeFeedback = this.applyKnowledgeFeedback(project.id, sessionId, completedAt, input);
       // A start record rewritten in place holds the diagrams of this request, as a new record of it would.
       const diagramRedactions =
-        rewritten && input.diagrams
+        input.diagrams &&
+        (rewritten
           ? this.diagrams.replaceWithFinalize(sessionId, project.id, input.idempotencyKey, input.diagrams, createdAt)
-          : input.diagrams?.length
-            ? this.diagrams.attachWithFinalize(sessionId, project.id, input.idempotencyKey, input.diagrams, createdAt)
-            : undefined;
+          : this.diagrams.attachWithFinalize(sessionId, project.id, input.idempotencyKey, input.diagrams, createdAt));
 
       const knowledgePagesAcknowledged = input.maintainedKnowledgePages?.length
         ? this.knowledgePages.acknowledgeMaintenance(project.id, sessionId, input.maintainedKnowledgePages)

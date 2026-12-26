@@ -437,6 +437,36 @@ function contentId(knowledge: ProjectDataValue | undefined, session: string | nu
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
+/** One row per natural key, in id order, and the ids merged away. */
+function joinByNaturalKey(reports: readonly ProjectDataRow[]) {
+  const kept = new Map<string, ProjectDataRow>();
+  const dropped: string[] = [];
+  for (const row of [...reports].sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1))) {
+    const key = naturalKey(row);
+    const first = kept.get(key);
+    if (!first) kept.set(key, row);
+    else {
+      kept.set(key, joinReports(first, row));
+      dropped.push(String(row.id));
+    }
+  }
+  return { kept, dropped };
+}
+
+/** The reports the item's own columns speak of: its last confirmation and its open contradiction. */
+function reportsOfColumns(item: ProjectDataRow) {
+  const doubt = item.review_json ? (parsed(item.review_json) ?? {}) : undefined;
+  const confirmedBy = textOf(item.last_confirmed_session_id) ?? null;
+  return [
+    ...(item.last_confirmed_at
+      ? [{ session: confirmedBy, kind: confirmedBy ? "applied" : "manual_confirm", said: item.last_confirmed_at }]
+      : []),
+    ...(doubt
+      ? [{ session: textOf(doubt.sessionId) ?? null, kind: "contradicted", said: textOf(doubt.at) ?? null }]
+      : []),
+  ];
+}
+
 /**
  * The conversion of one Knowledge item's stored state into reports, for the upgrade and for a file alike. `reports`
  * are its report rows, `audits` its audit rows, `completed` the completion of a Session of its project (undefined when
@@ -449,28 +479,9 @@ function convertReports(
   audits: () => readonly ProjectDataRow[],
   completed: (sessionId: string) => ProjectDataValue | undefined,
 ): { rows: ProjectDataRow[]; dropped: string[]; added: ProjectDataRow[] } {
-  const kept = new Map<string, ProjectDataRow>();
-  const dropped: string[] = [];
-  for (const row of [...reports].sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1))) {
-    const key = naturalKey(row);
-    const first = kept.get(key);
-    if (!first) kept.set(key, row);
-    else {
-      kept.set(key, joinReports(first, row));
-      dropped.push(String(row.id));
-    }
-  }
+  const { kept, dropped } = joinByNaturalKey(reports);
   const added: ProjectDataRow[] = [];
-  const doubt = item.review_json ? (parsed(item.review_json) ?? {}) : undefined;
-  const confirmedBy = textOf(item.last_confirmed_session_id) ?? null;
-  const wanted = [
-    ...(item.last_confirmed_at
-      ? [{ session: confirmedBy, kind: confirmedBy ? "applied" : "manual_confirm", said: item.last_confirmed_at }]
-      : []),
-    ...(doubt
-      ? [{ session: textOf(doubt.sessionId) ?? null, kind: "contradicted", said: textOf(doubt.at) ?? null }]
-      : []),
-  ];
+  const wanted = reportsOfColumns(item);
   if (wanted.length === 0) return { rows: [...kept.values()], dropped, added };
   const facts = audits().flatMap(auditedFacts);
   const usedIds = new Set(reports.map((row) => String(row.id)));

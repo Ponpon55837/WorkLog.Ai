@@ -2730,6 +2730,20 @@ export function projectDataColumnValue(
   return Object.hasOwn(row, column) ? row[column] : projectDataColumnDefaults[table]?.[column];
 }
 
+function validStoredPresentation(row: Readonly<Record<string, string | number | null>>): boolean {
+  try {
+    return (
+      typeof row.state_json === "string" &&
+      reportPresentationStateSchema.safeParse(JSON.parse(row.state_json)).success &&
+      typeof row.revision === "number" &&
+      Number.isSafeInteger(row.revision) &&
+      row.revision > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
 function validStoredSeen(value: string | number | null | undefined): boolean {
   if (value === undefined || value === null) return true;
   if (typeof value !== "string") return false;
@@ -2898,24 +2912,11 @@ export function createProjectDataRowChecker(
         path: ["tables", table, index],
         message: "Invalid attention preference.",
       });
-    if (table === "report_presentations") {
-      let valid = false;
-      try {
-        valid =
-          typeof row.state_json === "string" &&
-          reportPresentationStateSchema.safeParse(JSON.parse(row.state_json)).success &&
-          typeof row.revision === "number" &&
-          Number.isSafeInteger(row.revision) &&
-          row.revision > 0;
-      } catch {
-        /* invalid portable state */
-      }
-      if (!valid)
-        addIssue({
-          path: ["tables", table, index],
-          message: "Invalid report presentation state or revision.",
-        });
-    }
+    if (table === "report_presentations" && !validStoredPresentation(row))
+      addIssue({
+        path: ["tables", table, index],
+        message: "Invalid report presentation state or revision.",
+      });
     if (table === "knowledge_feedback" && !validStoredSeen(row.seen_json))
       addIssue({ path: [index, "seen_json"], message: "seen_json 必須是 Session ID 的 JSON 陣列。" });
     if (table === "knowledge_candidates" && !validStoredOverlaps(row.overlaps_json))

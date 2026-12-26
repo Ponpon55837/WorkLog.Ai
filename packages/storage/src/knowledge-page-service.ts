@@ -686,6 +686,29 @@ function pageContext(
   };
 }
 
+function boundedText(value: unknown): value is string {
+  return typeof value === "string" && value.length <= REVIEW_TOKEN_FIELD_LIMIT;
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function shownWindow({ fi, n, m, d }: Record<"fi" | "n" | "m" | "d", unknown>): ShownWindow | undefined {
+  return boundedText(fi) &&
+    fi.length > 0 &&
+    typeof n === "number" &&
+    Number.isInteger(n) &&
+    n >= 1 &&
+    n <= CONTEXT_SESSION_LIMIT &&
+    typeof m === "string" &&
+    /^[0-9a-f]{1,16}$/.test(m) &&
+    typeof d === "string" &&
+    /^[0-9a-f]{16}$/.test(d)
+    ? { fromId: fi, count: n, mask: m, digest: d }
+    : undefined;
+}
+
 function decodeReviewToken(token: string): ReviewTokenContent | undefined {
   if (!token.startsWith(REVIEW_TOKEN_PREFIX)) return undefined;
   let payload: unknown;
@@ -696,15 +719,13 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
   }
   if (typeof payload !== "object" || payload === null) return undefined;
   const { p, v, vi, qd, bd, bk, at, id, g, rs, rv, t, sr, hs, fi, n, m, d } = payload as Record<string, unknown>;
-  const boundedText = (value: unknown): value is string =>
-    typeof value === "string" && value.length <= REVIEW_TOKEN_FIELD_LIMIT;
   if (!boundedText(p) || p.length === 0 || !boundedText(at)) return undefined;
   if (!boundedText(vi) || !boundedText(qd) || !boundedText(bd)) return undefined;
-  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) return undefined;
+  if (!isCount(v)) return undefined;
   if (id !== undefined && (!boundedText(id) || id.length === 0)) return undefined;
-  if (rv !== undefined && (typeof rv !== "number" || !Number.isSafeInteger(rv) || rv < 0)) return undefined;
+  if (rv !== undefined && !isCount(rv)) return undefined;
   // A token without the revision its read started at cannot say what it saw: the Agent reads again.
-  if (typeof sr !== "number" || !Number.isSafeInteger(sr) || sr < 0) return undefined;
+  if (!isCount(sr)) return undefined;
   if (hs !== undefined && (!boundedText(hs) || !/^[0-9a-f]+$/.test(hs))) return undefined;
   // A token's times are read like stored times: any spelling (an offset, no fraction) of an instant is that instant.
   // `''` is the start; a text that is no stored instant is no token, and a token without a read time (1.7's `kpr1.`)
@@ -713,19 +734,7 @@ function decodeReviewToken(token: string): ReviewTokenContent | undefined {
   if (read && read.kind !== "instant") return undefined;
   const readAt = boundedText(t) ? readInstant(t) : undefined;
   if (readAt?.kind !== "instant") return undefined;
-  const window: ShownWindow | undefined =
-    boundedText(fi) &&
-    fi.length > 0 &&
-    typeof n === "number" &&
-    Number.isInteger(n) &&
-    n >= 1 &&
-    n <= CONTEXT_SESSION_LIMIT &&
-    typeof m === "string" &&
-    /^[0-9a-f]{1,16}$/.test(m) &&
-    typeof d === "string" &&
-    /^[0-9a-f]{16}$/.test(d)
-      ? { fromId: fi, count: n, mask: m, digest: d }
-      : undefined;
+  const window = shownWindow({ fi, n, m, d });
   const key = (value: unknown): CoveragePoint | undefined => {
     if (!Array.isArray(value) || !value.every(boundedText)) return undefined;
     const [completedAt, ref] = value as string[];

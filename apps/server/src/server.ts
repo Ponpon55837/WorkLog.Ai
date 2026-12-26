@@ -217,6 +217,25 @@ function createInlineBackgroundStore(store: WorkIntelligenceStore): BackgroundSt
   };
 }
 
+/** The answer to a failure that has a status and a code of its own; any other is a 500. */
+function knownFailure(error: unknown): { status: number; message: string; code: ApiErrorCode } | undefined {
+  if (isDatabaseSchemaChangedError(error)) {
+    return { status: 503, message: SERVER_RESTART_REQUIRED_MESSAGE, code: "server_restart_required" };
+  }
+  if (error instanceof SessionContentTimeError) return { status: 409, message: error.message, code: error.code };
+  // 413, not 500: retrying the same document cannot succeed; the code keeps it apart from `payload_too_large`.
+  if (error instanceof BackupWorkerOutOfMemoryError) {
+    return { status: 413, message: BACKUP_WORKER_OUT_OF_MEMORY_MESSAGE, code: error.code };
+  }
+  if (error instanceof BackupWorkerTimeoutError) {
+    return { status: 503, message: BACKUP_WORKER_TIMEOUT_MESSAGE, code: "service_unavailable" };
+  }
+  const unavailable = databaseUnavailableReason(error);
+  return (
+    unavailable && { ...DATABASE_UNAVAILABLE_RESPONSES[unavailable], message: databaseUnavailableMessage(unavailable) }
+  );
+}
+
 export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandlerOptions = {}): ApiHandler {
   const pickFolder = options.pickFolder ?? createFolderPicker();
   const serveWebFiles = options.webDirectory ? createStaticFilesHandler(options.webDirectory) : undefined;
@@ -491,31 +510,9 @@ export function createApiHandler(store: WorkIntelligenceStore, options: ApiHandl
         return;
       }
 
-      if (isDatabaseSchemaChangedError(error)) {
-        sendError(response, 503, SERVER_RESTART_REQUIRED_MESSAGE, undefined, "server_restart_required");
-        return;
-      }
-
-      if (error instanceof SessionContentTimeError) {
-        sendError(response, 409, error.message, undefined, error.code);
-        return;
-      }
-
-      if (error instanceof BackupWorkerOutOfMemoryError) {
-        // 413, not 500: retrying the same document cannot succeed; the code keeps it apart from `payload_too_large`.
-        sendError(response, 413, BACKUP_WORKER_OUT_OF_MEMORY_MESSAGE, undefined, error.code);
-        return;
-      }
-
-      if (error instanceof BackupWorkerTimeoutError) {
-        sendError(response, 503, BACKUP_WORKER_TIMEOUT_MESSAGE, undefined, "service_unavailable");
-        return;
-      }
-
-      const unavailable = databaseUnavailableReason(error);
-      if (unavailable) {
-        const { status, code } = DATABASE_UNAVAILABLE_RESPONSES[unavailable];
-        sendError(response, status, databaseUnavailableMessage(unavailable), undefined, code);
+      const known = knownFailure(error);
+      if (known) {
+        sendError(response, known.status, known.message, undefined, known.code);
         return;
       }
 
