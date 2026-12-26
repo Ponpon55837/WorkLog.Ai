@@ -1,19 +1,21 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { KnowledgePageSection } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 /*
  * Random histories of focused and full reads, saves of one or all sections, refused saves made again from another read,
- * renamed, reordered and added sections, new and differing citations, Web edits and corrected sources (#659), against
- * what each write really read. `B` are the sections the writer was not shown, `π` the predecessor of σ′:
+ * renamed, reordered, added and same-named sections, new and differing citations, Web edits, corrected sources, hidden
+ * reminders and exports to another computer (#659), against what each write really read. `B` are the sections the writer was not shown, `π` the predecessor of σ′:
  *
  *   unread(σ′, s) ⟺ s corrected after the read began
  *                 ∨ (π cites s ? π ∈ B ∧ unread(π, s) : ∃τ ∈ B citing s : unread(τ, s))
  *
- * After every step the sources named are exactly the unread ones.
+ * `π` is the one section of that heading, before and after the write; two of a name have none. After every step the
+ * sources named are exactly the unread ones, a reminder exists while there are any, and a computer that imports the
+ * project names at least them.
  */
 
 const HISTORIES = 500;
@@ -35,7 +37,7 @@ interface Token {
   version: number;
 }
 
-function history(store: WorkIntelligenceStore, projectRoot: string, seed: number) {
+function history(store: WorkIntelligenceStore, other: WorkIntelligenceStore, projectRoot: string, seed: number) {
   let state = (seed * 48271) % 2147483647 || 1;
   const random = (bound: number) => {
     state = (state * 48271) % 2147483647;
@@ -63,7 +65,12 @@ function history(store: WorkIntelligenceStore, projectRoot: string, seed: number
   let page: Section[] = [];
   let names = 0;
   let tokens: Token[] = [];
-  const counts = { conflicts: 0, focused: 0, blindWrites: 0, renames: 0, added: 0 };
+  const counts = { conflicts: 0, focused: 0, blindWrites: 0, renames: 0, added: 0, twins: 0, hidden: 0, exports: 0 };
+  let now = Date.UTC(2030, 0, 1, 8) + seed * 3_600_000;
+  /** Each operation on the store is a second after the one before it, as the other computer compares times. */
+  const tick = () => vi.setSystemTime((now += 1000));
+  const shared = (sections: readonly Section[], heading: string) =>
+    sections.filter((one) => one.heading === heading).length > 1;
 
   const cite = () => [...new Set([sources[random(4)]!, sources[random(4)]!])];
   const section = (heading: string): Section => ({ heading, cite: cite(), content: key(), unread: new Set() });
@@ -75,6 +82,7 @@ function history(store: WorkIntelligenceStore, projectRoot: string, seed: number
 
   const read = (focused: boolean): Token => {
     const headings = focused ? page.map((one) => one.heading).filter(() => random(2) === 0) : undefined;
+    tick();
     const result = store.getKnowledgePageContext({
       projectRoot,
       slug: SLUG,
@@ -90,9 +98,10 @@ function history(store: WorkIntelligenceStore, projectRoot: string, seed: number
     };
   };
 
-  /** What a write of `written` from `token` leaves unread in it. */
-  const judge = (token: Token, written: Section): Set<string> => {
-    const previous = page.find((one) => one.heading === written.heading);
+  /** What a write of `written` from `token` leaves unread in it, one of the sections `after` the write. */
+  const judge = (token: Token, written: Section, after: readonly Section[]): Set<string> => {
+    const twin = shared(page, written.heading) || shared(after, written.heading);
+    const previous = twin ? undefined : page.find((one) => one.heading === written.heading);
     return new Set(
       written.cite.filter(
         (id) =>
@@ -106,6 +115,7 @@ function history(store: WorkIntelligenceStore, projectRoot: string, seed: number
 
   const save = (token: Token, whole: boolean, written: Section[]): void => {
     const sections = written.map(sent);
+    tick();
     const result = store.saveKnowledgePage({
       projectRoot,
       slug: SLUG,
@@ -120,20 +130,71 @@ function history(store: WorkIntelligenceStore, projectRoot: string, seed: number
       return;
     }
     if (result.outcome !== "knowledge_page_saved") throw new Error(`${seed}: ${result.outcome}`);
-    const next = written.map((one) => ({ ...one, unread: judge(token, one) }));
+    // A section update replaces the first of a name; the headings it adds are new ones.
+    const merged = whole
+      ? written
+      : [
+          ...page.map((one, at) => {
+            const first = page.findIndex((other) => other.heading === one.heading) === at;
+            return (first && written.find((other) => other.heading === one.heading)) || one;
+          }),
+          ...written.filter((one) => !page.some((other) => other.heading === one.heading)),
+        ];
+    const judged = new Map(written.map((one) => [one, { ...one, unread: judge(token, one, merged) }]));
     // What a write leaves unread from before its read is what its own writer never saw.
-    if (next.some((one) => [...one.unread].some((id) => (corrected.get(id) ?? 0) <= token.start))) {
+    if ([...judged.values()].some((one) => [...one.unread].some((id) => (corrected.get(id) ?? 0) <= token.start))) {
       counts.blindWrites += 1;
     }
-    page = whole
-      ? next
-      : [
-          ...page.map((one) => next.find((other) => other.heading === one.heading) ?? one),
-          ...next.filter((one) => !page.some((other) => other.heading === one.heading)),
-        ];
+    page = merged.map((one) => judged.get(one) ?? one);
     version += 1;
   };
 
+  const namedBy = (from: WorkIntelligenceStore) => {
+    const listed = from.listKnowledgePages({ projectRoot });
+    if (listed.outcome !== "knowledge_pages") throw new Error(listed.outcome);
+    return new Set(
+      (listed.items[0]!.reviewSections ?? []).flatMap(({ heading, sources }) =>
+        sources.map(({ sourceSessionId }) => `${heading}|${sourceSessionId}`),
+      ),
+    );
+  };
+  const reminders = (view?: "suppressed") => {
+    const result = store.getAttention({
+      projectId: project.id,
+      kind: "knowledge_page",
+      ...(view ? { view } : {}),
+      pageSize: 50,
+    });
+    if (result.outcome !== "attention") throw new Error(result.outcome);
+    return result.items;
+  };
+  const hide = () => {
+    const item = reminders()[0];
+    if (!item) return;
+    tick();
+    store.updateAttentionPreference({
+      projectId: project.id,
+      kind: item.kind,
+      sourceId: item.sourceId,
+      sourceRevision: item.sourceRevision,
+      expectedRevision: item.preference!.revision,
+      action: "hide",
+    });
+    counts.hidden += 1;
+  };
+  /** A computer that imports the project names at least what this one does. */
+  const exported = () => {
+    tick();
+    const bundle = store.exportProjectData({ type: "project", projectId: project.id });
+    other.importProjectData({ bundle, strategy: "newer-wins" });
+    other.updateProject(project.id, { status: "tracked" });
+    const there = namedBy(other);
+    expect([seed, [...namedBy(store)].filter((mark) => !there.has(mark))]).toEqual([seed, []]);
+    counts.exports += 1;
+  };
+  const exportAt = random(STEPS);
+
+  tick();
   store.requestKnowledgePageUpdate({ projectRoot, slug: SLUG });
   const first = [section("Hive 0"), section("Hive 1"), section("Hive 2")];
   save(read(false), true, first);
@@ -144,6 +205,7 @@ function history(store: WorkIntelligenceStore, projectRoot: string, seed: number
       const id = sources[random(4)]!;
       order += 1;
       corrected.set(id, order);
+      tick();
       const result = store.updateSessionSummary({ sessionId: id, idempotencyKey: key(), summary: key() });
       expect(result.outcome).toBe("summary_updated");
       for (const one of page) if (one.cite.includes(id)) one.unread.add(id);
@@ -164,30 +226,34 @@ function history(store: WorkIntelligenceStore, projectRoot: string, seed: number
           token,
           true,
           kept.map((one) => {
+            // Two sections of one name, which neither then has as its predecessor.
+            if (random(8) === 0) {
+              counts.twins += 1;
+              return section(kept[random(kept.length)]!.heading);
+            }
             if (random(6) !== 0) return section(one.heading);
             counts.renames += 1;
             return section(`Name ${(names += 1)}`);
           }),
         );
       }
-    } else {
+    } else if (page.every((one) => !shared(page, one.heading))) {
+      // A Web edit keeps no time for two sections of one name, which names more than was left unread.
       const next = page.map((one) => section(one.heading));
       const listed = store.listKnowledgePages({ projectRoot });
       if (listed.outcome !== "knowledge_pages") throw new Error(listed.outcome);
+      tick();
       store.updateKnowledgePage({ pageId: listed.items[0]!.id, baseVersion: version, sections: next.map(sent) });
       page = next;
       version += 1;
       tokens = tokens.slice(-2);
     }
-    const listed = store.listKnowledgePages({ projectRoot });
-    if (listed.outcome !== "knowledge_pages") throw new Error(listed.outcome);
-    const named = new Set(
-      (listed.items[0]!.reviewSections ?? []).flatMap(({ heading, sources }) =>
-        sources.map(({ sourceSessionId }) => `${heading}|${sourceSessionId}`),
-      ),
-    );
+    const named = namedBy(store);
     const truth = page.flatMap((one) => [...one.unread].map((id) => `${one.heading}|${id}`));
-    expect([seed, step, [...named].sort()]).toEqual([seed, step, truth.sort()]);
+    expect([seed, step, [...named].sort()]).toEqual([seed, step, [...new Set(truth)].sort()]);
+    if (truth.length > 0) expect(reminders().length + reminders("suppressed").length).toBeGreaterThan(0);
+    if (random(5) === 0) hide();
+    if (step === exportAt) exported();
   }
   return counts;
 }
@@ -196,16 +262,20 @@ describe("a write counts only what its read showed", () => {
   it(`names exactly the unread sources over ${HISTORIES} histories`, { timeout: 600_000 }, () => {
     const directory = mkdtempSync(join(tmpdir(), "wi-read-shown-"));
     const store = new WorkIntelligenceStore(":memory:");
-    const total = { conflicts: 0, focused: 0, blindWrites: 0, renames: 0, added: 0 };
+    const other = new WorkIntelligenceStore(":memory:");
+    const total = { conflicts: 0, focused: 0, blindWrites: 0, renames: 0, added: 0, twins: 0, hidden: 0, exports: 0 };
+    vi.useFakeTimers({ toFake: ["Date"] });
     try {
       for (let seed = 1; seed <= HISTORIES; seed += 1) {
         const projectRoot = join(directory, `apiary-${seed}`);
         mkdirSync(projectRoot);
-        const counts = history(store, projectRoot, seed);
+        const counts = history(store, other, projectRoot, seed);
         for (const name of Object.keys(total) as Array<keyof typeof total>) total[name] += counts[name];
       }
     } finally {
+      vi.useRealTimers();
       store.close();
+      other.close();
       rmSync(directory, { recursive: true, force: true });
     }
     // Not vacuous: every path the model covers was taken.
