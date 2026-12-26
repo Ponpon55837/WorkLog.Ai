@@ -345,6 +345,85 @@ describe("the Sessions list in display order", () => {
     db.exec("ROLLBACK");
   });
 
+  it("pages through 2,001 Sessions of one time without a gap or a repeat, and always goes on", () => {
+    db.exec("BEGIN");
+    // One more than a page by cursor examines. Only the first added, which the list reaches last, passed.
+    for (let index = 0; index < 2_001; index += 1)
+      add({
+        project_id: projects[index % 3],
+        completed_at: day(1),
+        voided_at: null,
+        verification_json: index === 0 ? '{"status":"passed"}' : '{"status":"failed"}',
+      });
+    const walk = (filter: Filter, limit: number) => {
+      const ids: string[] = [];
+      const cursors: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const answer = store.listSessionsByCursor(filter, { cursor, limit });
+        if (answer.outcome !== "sessions") throw new Error(answer.outcome);
+        ids.push(...answer.items.map((item) => item.id));
+        cursor = "nextCursor" in answer.completeness ? answer.completeness.nextCursor : undefined;
+        if (cursor) cursors.push(cursor);
+      } while (cursor && cursors.length < 100);
+      expect(cursor).toBeUndefined();
+      expect(new Set(cursors).size).toBe(cursors.length);
+      return { ids, pages: cursors.length + 1 };
+    };
+    const numbered = (filter: Filter) => {
+      const ids: string[] = [];
+      for (let page = 1, total = 1; ids.length < total; page += 1) {
+        const answer = store.listSessionsPage({ ...filter, page, pageSize: 100 });
+        if (answer.outcome !== "sessions" || answer.items.length === 0) throw new Error("a page ended the walk");
+        ids.push(...answer.items.map((item) => item.id));
+        total = answer.pageInfo!.total;
+      }
+      return ids;
+    };
+    for (const scope of [{ trackedOnly: true }, { projectId: projects[0]! }])
+      for (const verification of [undefined, "failed", "passed"] as const) {
+        const filter = { ...scope, ...(verification ? { verification } : {}) };
+        const { keyed, tested } = truthOf(filter);
+        const truth = keyed.filter(tested).map((row) => row.id);
+        expect(walk(filter, 50).ids, JSON.stringify(filter)).toEqual(truth);
+        expect(numbered(filter), JSON.stringify(filter)).toEqual(truth);
+      }
+    // 2,000 rows that do not pass fill the first page's bound: it is empty and goes on.
+    expect(walk({ trackedOnly: true, verification: "passed" }, 50)).toMatchObject({ pages: 2, ids: { length: 1 } });
+    db.exec("ROLLBACK");
+  });
+
+  it("counts and chooses a page by verification state from the index, and reads only the page's rows", () => {
+    db.exec("BEGIN");
+    for (let index = 0; index < 60; index += 1)
+      add({
+        project_id: projects[index % 3],
+        completed_at: day(index % 5),
+        voided_at: index % 7 === 0 ? day(6) : null,
+        verification_json: `{"status":"${index % 2 === 0 ? "passed" : "in_progress"}"}`,
+      });
+    const states = [{ verification: "passed" }, { inProgress: "only" }, { inProgress: "exclude" }] as const;
+    const scopes = [{ trackedOnly: true }, { projectId: projects[0]! }, { voided: "include" }] as const;
+    for (const filter of scopes.flatMap((scope) => states.map((state) => ({ ...scope, ...state })))) {
+      const { result, reads } = observeReads(db, () => store.listSessionsPage({ ...filter, page: 2, pageSize: 5 }));
+      const label = JSON.stringify(filter);
+      const { keyed, tested } = truthOf(filter);
+      const truth = keyed.filter(tested).map((row) => row.id);
+      if (result.outcome !== "sessions") throw new Error(result.outcome);
+      expect(result.pageInfo!.total, label).toBe(truth.length);
+      expect(
+        result.items.map((item) => item.id),
+        label,
+      ).toEqual(truth.slice(5, 10));
+      const listed = reads.filter(({ sql }) => sql.includes("idx_sessions_project_voided_completed"));
+      expect(listed, label).toHaveLength(2);
+      for (const { plan } of listed)
+        expect(plan, label).toContain("USING COVERING INDEX idx_sessions_project_voided_completed");
+      expect(listed[1]!.rows, label).toBe(truth.slice(5, 10).length);
+    }
+    db.exec("ROLLBACK");
+  });
+
   it.skipIf(!vmStepsAvailable())("reads no row its keys reject, and one seek more per tracked project (E1-E4)", () => {
     const live = { completed_at: day(2), agent_client: "codex", voided_at: null };
     const steps = (grow: () => void): number[] => {
