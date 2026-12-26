@@ -41,17 +41,28 @@ const compareKeys = (a: SessionKeyRow, b: SessionKeyRow) =>
   compareSqlText(a.completed_at, b.completed_at) || a.walk_seq - b.walk_seq;
 
 /**
- * How each word is looked up. Three characters or more: a phrase of trigrams. One or two: every place in the index whose
- * trigram starts with it (`short`), which costs the word's occurrences, not the Sessions. Left for the substring
- * predicate: a word with a character the index replaces, and one ASCII character, which occurs more often than there
- * are Sessions to read.
+ * The most places in the index a short word is looked up for, among |S| Sessions. Low enough that asking stays cheap
+ * beside the read that takes fewest texts, the next page of a list, and that this read is no slower by the index; the
+ * others would be faster by it for many more places.
  */
-function lookUp(words: readonly string[]): { long: string[]; short: string[]; left: string[] } {
+const MOST_PLACES_SQL = "SELECT 64 + COALESCE(MAX(rowid), 0) / 32 AS bound FROM sessions";
+
+/**
+ * How each word is looked up. Three characters or more: a phrase of trigrams (`long`). One or two: every place in the
+ * index whose trigram starts with it (`short`), which costs the word's occurrences, so
+ *   short(w) <=> occ(w) <= 64 + |S| / 32
+ * where the count stops one past the bound and |S| is read as the last rowid, which is no less. The rest is `left` for
+ * the substring predicate, with the words that hold a character the index replaces.
+ */
+function lookUp(db: DatabaseSync, words: readonly string[]): { long: string[]; short: string[]; left: string[] } {
   const found = { long: [] as string[], short: [] as string[], left: [] as string[] };
+  const { bound } = db.prepare(MOST_PLACES_SQL).get() as { bound: number };
+  const places = db.prepare(`SELECT COUNT(*) AS n FROM (${SHORT_WORD_SQL} LIMIT ?)`);
+  const isRare = (word: string) => (places.get(word, word + LAST_CHARACTERS, bound + 1) as { n: number }).n <= bound;
   for (const word of words) {
-    const length = [...word].length;
-    if (UNINDEXED.test(word) || (length === 1 && word < "\x80")) found.left.push(word);
-    else (length >= 3 ? found.long : found.short).push(word);
+    if (UNINDEXED.test(word)) found.left.push(word);
+    else if ([...word].length >= 3) found.long.push(word);
+    else (isRare(word) ? found.short : found.left).push(word);
   }
   return found;
 }
@@ -120,7 +131,7 @@ class IndexedTextMatches implements SessionTextMatches {
   public static open(db: DatabaseSync, query: SessionTextQuery): IndexedTextMatches | undefined {
     // The index's state and its rows are of one snapshot, or the state says nothing about the rows.
     if (!db.isTransaction || unreadableReason(projectionStanding(db, SESSION_TEXT), SESSION_TEXT)) return undefined;
-    const words = lookUp(query.words);
+    const words = lookUp(db, query.words);
     if (words.long.length + words.short.length === 0) return undefined;
     return new IndexedTextMatches(db, query, words, unsettledIds(db));
   }

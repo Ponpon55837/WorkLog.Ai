@@ -263,6 +263,18 @@ describe("the work of a search", () => {
     expect((added(60) - added(10)) / 50).toBeLessThan(25);
   });
 
+  it("costs no more than the texts for a short word that stands everywhere, and reads none for a rare one", () => {
+    const made = world();
+    for (let n = 0; n < 20; n += 1) made.add(`pear ${n}`, { summary: "，的".repeat(100) + (n === 7 ? "柿" : "") });
+    const words = ["的", "，", "，的", "， 的"];
+    const before = words.map((word) => work(made, word).vmSteps);
+    made.build();
+    const after = words.map((word) => work(made, word).vmSteps);
+    // Asking how often a word occurs stops one past 64 places, at a few steps each.
+    for (const [n, word] of words.entries()) expect(after[n]! - before[n]!, word).toBeLessThan(2 * 64 * 15);
+    expect(readsTexts(work(made, "柿").statements)).toBe(false);
+  });
+
   it("reads no more rows for voided Sessions, and the answer and its continuation stay", () => {
     const made = world();
     const { store, add, search, build } = made;
