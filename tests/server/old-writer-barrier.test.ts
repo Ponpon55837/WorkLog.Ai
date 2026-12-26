@@ -421,10 +421,10 @@ describe("old writer barrier (DT-04, design R4 section 10.4)", () => {
     const cli = sandbox.spawnEntry("apps/server/src/cli.ts", ["backup"]);
     const cliExit = await cli.exited;
     const mcp = sandbox.spawnEntry(MCP_ENTRY);
-    await mcp.waitForLine(/DATABASE_SCHEMA_VERSION_TOO_NEW/);
     const client = new StdioJsonRpcClient(mcp);
     await client.initialize();
     const refused = await callMcpFinalize(client, sandbox.projectRoot, "refused-late-start");
+    await mcp.waitForLine(/DATABASE_SCHEMA_VERSION_TOO_NEW/);
 
     expect(storeError).toBeInstanceOf(DatabaseInitializationError);
     expect((storeError as DatabaseInitializationError).code).toBe("DATABASE_SCHEMA_VERSION_TOO_NEW");

@@ -72,7 +72,6 @@ async function startMcpServer(runningBuild: RunningBuild): Promise<void> {
         console.error(`Work Intelligence MCP database unavailable (${failure.code}): ${failure.message}`),
     },
   );
-  const startupFailure = storeAccess.startupFailure;
 
   let lease: McpProcessRegistration | undefined;
   try {
@@ -105,11 +104,9 @@ async function startMcpServer(runningBuild: RunningBuild): Promise<void> {
       onError: () => console.error(PROCESS_TEXT.observationUnwritable[serverLanguage()]()),
     }).attach(server, transport);
     await server.connect(transport);
-    if (!startupFailure) {
-      console.error(
-        `Work Intelligence MCP server ${APP_VERSION} (schema ${LATEST_SCHEMA_VERSION}) connected using ${databasePath}`,
-      );
-    }
+    console.error(
+      `Work Intelligence MCP server ${APP_VERSION} (schema ${LATEST_SCHEMA_VERSION}) connected using ${databasePath}`,
+    );
   } catch (error) {
     console.error(PROCESS_TEXT.transportFailed[serverLanguage()]());
     storeAccess.close();

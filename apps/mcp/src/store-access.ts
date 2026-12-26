@@ -15,20 +15,12 @@ export interface McpStartupFailure {
 export type StoreResolution = { store: WorkIntelligenceStore } | { failure: McpStartupFailure };
 
 export interface McpStoreAccessOptions {
-  /** Milliseconds between two open attempts; calls in between answer the last failure without waiting. */
+  /** Milliseconds from a failed open to the next attempt; calls in between answer that failure without waiting. */
   retryIntervalMs?: number;
   now?: () => number;
   onFailure?: (failure: McpStartupFailure) => void;
 }
 
-// Failures the owner can clear without restarting the Agent; every other startup failure stays until restart.
-const TRANSIENT_STARTUP_CODES: ReadonlySet<string> = new Set([
-  "DATABASE_BUSY",
-  "DATABASE_READ_ONLY",
-  "DATABASE_DISK_FULL",
-  // Cleared in the desktop App (undo or restore) while the Agent stays open.
-  "DATABASE_NEEDS_RECOVERY",
-]);
 const DEFAULT_RETRY_INTERVAL_MS = 1000;
 
 /**
@@ -42,18 +34,20 @@ function classifyStartupFailure(error: unknown): McpStartupFailure {
   }
   const message =
     error.cause instanceof StoredTimesNeedReadingError ? error.cause.summary : boundedMessage(error.message);
-  return { code: error.code, message };
+  // A newer database stays newer for this process's code, so updating alone does not clear it.
+  return error.code === "DATABASE_SCHEMA_VERSION_TOO_NEW"
+    ? { code: error.code, message: `${message} ${PROCESS_TEXT.reconnectAfterUpdate[serverLanguage()]()}` }
+    : { code: error.code, message };
 }
 
-export function isTransientStartupFailure(failure: McpStartupFailure): boolean {
-  return TRANSIENT_STARTUP_CODES.has(failure.code);
-}
-
-/** At most one open attempt per call and per retry interval, so a burst of calls against a locked database does not queue a burst of opens. */
+/**
+ * Opens the database at the first call that needs it, so connecting never waits on an upgrade. After a failed open the
+ * next attempt comes at least one retry interval after that one ended, so a burst of calls does not queue a burst of opens.
+ */
 export class McpStoreAccess {
   private store: WorkIntelligenceStore | undefined;
   private failure: McpStartupFailure | undefined;
-  private lastAttemptAt = 0;
+  private failedAt = 0;
   private readonly retryIntervalMs: number;
   private readonly now: () => number;
 
@@ -63,35 +57,24 @@ export class McpStoreAccess {
   ) {
     this.retryIntervalMs = options.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS;
     this.now = options.now ?? Date.now;
-    this.attempt();
-  }
-
-  public get startupFailure(): McpStartupFailure | undefined {
-    return this.failure;
   }
 
   public resolve(): StoreResolution {
     if (this.store) return { store: this.store };
-    const failure = this.failure!;
-    if (isTransientStartupFailure(failure) && this.now() - this.lastAttemptAt >= this.retryIntervalMs) {
-      this.attempt();
+    if (this.failure && this.now() - this.failedAt < this.retryIntervalMs) return { failure: this.failure };
+    try {
+      this.store = this.open();
+      return { store: this.store };
+    } catch (error) {
+      this.failure = classifyStartupFailure(error);
+      this.failedAt = this.now();
+      this.options.onFailure?.(this.failure);
+      return { failure: this.failure };
     }
-    return this.store ? { store: this.store } : { failure: this.failure! };
   }
 
   public close(): void {
     this.store?.close();
     this.store = undefined;
-  }
-
-  private attempt(): void {
-    this.lastAttemptAt = this.now();
-    try {
-      this.store = this.open();
-      this.failure = undefined;
-    } catch (error) {
-      this.failure = classifyStartupFailure(error);
-      this.options.onFailure?.(this.failure);
-    }
   }
 }

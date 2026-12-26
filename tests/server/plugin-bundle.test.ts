@@ -85,6 +85,16 @@ function talkToPlugin(pluginRoot: string, home: string, extra: NodeJS.ProcessEnv
           params: { uri: `work-intelligence://agent/${path}` },
         }),
       ),
+      // The server opens its database at the first tool call that needs it.
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 100,
+        method: "tools/call",
+        params: {
+          name: "work_read",
+          arguments: { operation: "work_get_project_status", arguments: { projectRoot: home } },
+        },
+      }),
     ].join("\n")}\n`,
     encoding: "utf8",
     env: environmentFor(home, extra),
