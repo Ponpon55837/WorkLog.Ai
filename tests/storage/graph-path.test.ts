@@ -491,6 +491,26 @@ describe("graph path search", () => {
       }
     });
 
+    it("relates two files changed together 1,100 times in one step, and tells every one of the Sessions", () => {
+      const f = fixture();
+      const owner = f.project("pair");
+      manySessions(f, owner, "pair", 1_100, ["src/a.ts", "src/b.ts"]);
+      // Neither counts: one lists too many files, the other is voided.
+      const wide = Array.from({ length: 19 }, (_, file) => `src/wide-${file}.ts`);
+      f.finalize(owner, "wide", { completedAt: at(3), files: ["src/a.ts", "src/b.ts", ...wide] });
+      const gone = f.finalize(owner, "gone", { completedAt: at(3), files: ["src/a.ts", "src/b.ts"] });
+      f.store.setSessionVoid({ sessionId: gone, voided: true, reason: "test" });
+      for (const ends of bothWays(`file:${owner.id}:src/a.ts`, `file:${owner.id}:src/b.ts`)) {
+        const answer = ask(f, { ...ends, includeDerived: true });
+        const reason = "1100 筆 Session 同時修改了這兩個檔案";
+        expect(answer).toMatchObject({
+          found: true,
+          steps: [{ reason, edge: { kind: "co_changed", reason } }],
+          completeness: { state: "complete" },
+        });
+      }
+    });
+
     it("stays within the meter between two files 10,000 Sessions changed, and says what it did not prove", () => {
       const f = fixture();
       const [left, right] = [f.project("left"), f.project("right")];
@@ -1033,6 +1053,51 @@ describe("graph path search", () => {
         expect(result.completeness).toEqual({ state: "complete" });
         expect(result.steps).toHaveLength(2);
       }
+    });
+
+    it("finds the target on the last candidate the meter allows, though more are left to read", () => {
+      const f = fixture();
+      const owner = f.project("p");
+      const files = Array.from({ length: 10 }, (_, index) => `src/f-${index}.ts`);
+      const wide = f.finalize(owner, "wide", { completedAt: at(1), files });
+      manySessions(f, owner, "both", 30, ["src/f-4.ts", "src/a.ts"]);
+      const [target, a] = ["src/f-4.ts", "src/a.ts"].map((file) => `file:${owner.id}:${file}`) as [string, string];
+      for (const { query, needed } of [
+        // The Session's fifth file, with five more and its project after it.
+        { query: { from: `session:${wide}`, to: target }, needed: 5 },
+        // The third Session both files share makes them related, right after its own relation; 27 more follow.
+        { query: { from: a, to: target, includeDerived: true }, needed: 4 },
+      ]) {
+        expect(searchWith(f, { maxEdges: needed }, query)).toMatchObject({
+          found: true,
+          steps: [{}],
+          completeness: { state: "complete" },
+        });
+        expect(searchWith(f, { maxEdges: needed - 1 }, query)).toMatchObject({
+          found: false,
+          completeness: { state: "partial" },
+        });
+      }
+    });
+
+    it("counts a project's Sessions no further than the meter to weigh it", () => {
+      const counted = (sessions: number) => {
+        const f = fixture();
+        const [large, other] = [f.project("large"), f.project("other")];
+        manySessions(f, large, "large", sessions, []);
+        const lone = f.finalize(other, "lone", { completedAt: at(1), files: [] });
+        settle(f.db, SESSION_PATHS);
+        const ends = { from: `project:${large.id}`, to: `session:${lone}` };
+        const { value, totals } = withReadProbe(f.db, () => ask(f, ends));
+        expect(value).toMatchObject({ found: false, completeness: { state: "complete" } });
+        return [...totals.bySql]
+          .filter(([sql]) => sql.startsWith("SELECT COUNT(*) AS n FROM (SELECT 1 FROM sessions"))
+          .reduce((sum, [, each]) => sum + each.aggregatedRows, 0);
+      };
+      const small = counted(1_500);
+      // The large project up to one past the meter, and the other project's one Session.
+      expect(small).toBe(1_002);
+      expect(counted(5_000)).toBe(small);
     });
 
     it("reads no changed files for a neighbour it does not expand", () => {

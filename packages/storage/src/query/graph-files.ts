@@ -129,3 +129,43 @@ export function sessionsOfFile(
       $hash: pathHash(projectId, exact),
     }) as unknown as Iterable<FileSessionRow>;
 }
+
+/**
+ * |{ s : s is live, of the project, lists both files and at most `narrowLimit` names }|: the Sessions of the file with
+ * fewer entries, each kept when the index has it under the other file too and its own row lists both. O(the fewer
+ * entries) seeks, and the rows of the Sessions both share.
+ */
+export function sessionsOfBoth(
+  db: DatabaseSync,
+  projectId: string,
+  paths: readonly [string, string],
+  narrowLimit: number,
+): number {
+  const [few, many] = [...paths]
+    .sort((a, b) => fileEntries(db, projectId, a) - fileEntries(db, projectId, b))
+    .map((path) => pathExact(path));
+  if (few === undefined || many === undefined) return 0;
+  const rows = db
+    .prepare(
+      `SELECT s.changed_files_json
+         FROM ${throughIndex("idx_session_paths_exact", "sp")}
+         CROSS JOIN ${throughIndex("sqlite_autoindex_session_paths_1", "other")}
+           ON other.session_id = sp.session_id AND other.path_exact = $many
+         CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = sp.session_id
+        WHERE sp.exact_hash = $hash AND sp.path_exact = $few AND sp.file_count <= $narrow
+          AND s.project_id = $project AND s.voided_at IS NULL`,
+    )
+    .iterate({
+      $many: many,
+      $few: few,
+      $hash: pathHash(projectId, few),
+      $narrow: narrowLimit,
+      $project: projectId,
+    }) as unknown as Iterable<{ changed_files_json: string }>;
+  let count = 0;
+  for (const row of rows) {
+    const files = sessionFiles(row);
+    if (paths.every((path) => files.includes(path))) count += 1;
+  }
+  return count;
+}

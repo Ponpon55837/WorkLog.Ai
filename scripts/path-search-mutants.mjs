@@ -61,14 +61,26 @@ const MUTANTS = [
   {
     name: "two Sessions are a co-change",
     file: SEARCH,
-    find: "count < DEFAULT_CO_CHANGE_SESSIONS",
-    replace: "count < DEFAULT_CO_CHANGE_SESSIONS - 1",
+    find: "count !== DEFAULT_CO_CHANGE_SESSIONS",
+    replace: "count !== DEFAULT_CO_CHANGE_SESSIONS - 1",
+  },
+  {
+    name: "a co-change is told with the threshold for its count",
+    file: SEARCH,
+    find: "Math.max(DEFAULT_CO_CHANGE_SESSIONS, count)",
+    replace: "DEFAULT_CO_CHANGE_SESSIONS",
+  },
+  {
+    name: "a file weighs one Session",
+    file: SEARCH,
+    find: 'parsed?.kind === "file" ? this.fileEntries(',
+    replace: 'parsed?.kind === "none" ? this.fileEntries(',
   },
   {
     name: "a voided Session the index still holds is a relation",
     file: join("query", "graph-files.ts"),
-    find: "AND s.project_id = $project AND s.voided_at IS NULL",
-    replace: "AND s.project_id = $project",
+    find: "AND s.project_id = $project AND s.voided_at IS NULL\n",
+    replace: "AND s.project_id = $project\n",
   },
 ];
 

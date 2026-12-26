@@ -17,7 +17,14 @@ import { CO_CHANGE_FILE_LIMIT, coChangedEdge, DEFAULT_CO_CHANGE_SESSIONS, stepRe
 import { projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
 import { SESSION_PATHS } from "./projector/session-paths.js";
 import { parseChangedFiles, parseJson } from "./session-record-codecs.js";
-import { changedFileEdge, fileEntries, fileNode, sessionFiles, sessionsOfFile } from "./query/graph-files.js";
+import {
+  changedFileEdge,
+  fileEntries,
+  fileNode,
+  sessionFiles,
+  sessionsOfBoth,
+  sessionsOfFile,
+} from "./query/graph-files.js";
 import { linkCandidates, readBounded, METER_ONLY, type ReadMeter } from "./query/link-candidates.js";
 import { throughIndex } from "./database-schema.js";
 import { PROJECT_COLUMN_SQL } from "./query/single-candidate.js";
@@ -109,8 +116,8 @@ function parseNodeId(id: string): { kind: string; parts: string[] } | undefined 
  * complete for the projects whose files were asked for; one recorded relation needs nothing.
  *
  * With `includeDerived` two files are neighbours too when enough Sessions of few files changed both, counted while the
- * file's Sessions are read. Such files already share those Sessions, so the relation shortens paths and connects
- * nothing new.
+ * file's Sessions are read and related at the Session that makes them enough. Such files already share those Sessions,
+ * so the relation shortens paths and connects nothing new.
  */
 export class GraphPathSearch {
   private readonly nodes = new Map<string, GraphNode | null>();
@@ -261,19 +268,33 @@ export class GraphPathSearch {
     const steps: GraphPathStep[] = [];
     for (let current = meeting; forward.reached.get(current)!.depth > 0;) {
       const { previous, edge } = forward.reached.get(current)!;
-      const from = this.node(previous)!;
-      const to = this.node(current)!;
-      steps.unshift({ from, to, edge, reason: stepReason(edge, from, to) });
+      steps.unshift(this.step(previous, current, edge));
       current = previous;
     }
     for (let current = meeting; backward.reached.get(current)!.depth > 0;) {
       const { previous, edge } = backward.reached.get(current)!;
-      const from = this.node(current)!;
-      const to = this.node(previous)!;
-      steps.push({ from, to, edge, reason: stepReason(edge, from, to) });
+      steps.push(this.step(current, previous, edge));
       current = previous;
     }
     return { outcome: "graph_path", found: true, steps, searchedNodes, completeness: COMPLETE };
+  }
+
+  private step(fromId: string, toId: string, met: GraphEdge): GraphPathStep {
+    const from = this.node(fromId)!;
+    const to = this.node(toId)!;
+    const edge = met.provenance === "derived" ? this.coChanged(from, to) : met;
+    return { from, to, edge, reason: stepReason(edge, from, to) };
+  }
+
+  /**
+   * A co-change of the path with its count, which the search left at the threshold: |{ s : s lists both files }|. The
+   * threshold was seen, so it stays the least while the index is behind. Only the file the search ended in can have
+   * more Sessions than the meter, so a path costs at most the meter and the smaller file of that one edge.
+   */
+  private coChanged(a: GraphNode, b: GraphNode): GraphEdge {
+    const paths = [a.label, b.label] as const;
+    const count = sessionsOfBoth(this.db, a.projectId!, paths, CO_CHANGE_FILE_LIMIT);
+    return coChangedEdge(a.id, b.id, Math.max(DEFAULT_CO_CHANGE_SESSIONS, count));
   }
 
   /**
@@ -598,13 +619,14 @@ export class GraphPathSearch {
       yield { next: `session:${row.id}`, edge: recorded(changedFileEdge(row.id, projectId, path)) };
       if (row.narrow_files_json === null) continue;
       for (const file of new Set(parseChangedFiles(row.narrow_files_json))) {
-        if (file !== path) together.set(file, (together.get(file) ?? 0) + 1);
+        if (file === path) continue;
+        const count = (together.get(file) ?? 0) + 1;
+        together.set(file, count);
+        // A count only grows, so the relation holds from here on, however much of the file is read. `coChanged` counts on.
+        if (count !== DEFAULT_CO_CHANGE_SESSIONS) continue;
+        const next = this.knownFile(projectId, file);
+        yield { next, edge: coChangedEdge(id, next, count) };
       }
-    }
-    for (const [file, count] of together) {
-      if (count < DEFAULT_CO_CHANGE_SESSIONS) continue;
-      const next = this.knownFile(projectId, file);
-      yield { next, edge: coChangedEdge(id, next, count) };
     }
   }
 
