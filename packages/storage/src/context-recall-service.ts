@@ -73,8 +73,8 @@ import {
   type ReadMeter,
 } from "./query/link-candidates.js";
 import { windowHit } from "./query/scan-window.js";
-import { GIVEN_PROJECT_TRACKED_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
-import { throughIndex } from "./database-schema.js";
+import { GIVEN_PROJECT_TRACKED_SQL } from "./query/single-candidate.js";
+import { newestTested } from "./query/session-order.js";
 import { CJK_CLASS, parseQueryWords } from "./search-text.js";
 import { staleFlags, type StaleFlags } from "./stale-flags.js";
 import { weighTaskPaths, type InferredPathSource } from "./inferred-task-paths.js";
@@ -2239,31 +2239,30 @@ export class ContextRecallService {
 
   /** From workSummary.decisions only: note/closing events mostly record process state, not decisions. */
   private getRecentDecisions(projectId?: string): RelevantDecisionDigest[] {
-    const rows = this.db
-      .prepare(
-        // Newest first through a completion index, stopping at the limit: one project's live Sessions, its tracked check
-        // a constant tested before the walk (`GIVEN_PROJECT_TRACKED_SQL`), or every Session checked against the tracked
-        // projects (docs/architecture.md, "資料庫沒有規劃器統計").
-        `SELECT s.id, s.title, s.completed_at, json_extract(s.work_summary_json, '$.decisions') AS decisions_json
-         FROM ${
-           projectId
-             ? throughIndex("idx_sessions_project_voided_completed", "s")
-             : throughIndex("idx_sessions_completed", "s")
-         }
-         WHERE ${projectId ? `${GIVEN_PROJECT_TRACKED_SQL} AND s.project_id = ?` : TRACKED_PROJECT_SQL("s")}
-           AND s.voided_at IS NULL
-           AND json_valid(s.work_summary_json)
-           AND json_type(s.work_summary_json, '$.decisions') = 'array'
-           AND json_array_length(s.work_summary_json, '$.decisions') > 0
-         ORDER BY s.completed_at DESC, s.walk_seq DESC
-         LIMIT ${RECENT_DECISION_LIMIT}`,
-      )
-      .all(...(projectId ? [projectId, projectId] : [])) as Array<{
+    // One project's live Sessions, its tracked check a constant (`GIVEN_PROJECT_TRACKED_SQL`), or the tracked
+    // projects' merged; newest first, stopping at the limit, however far back the decisions are.
+    const rows = newestTested<{
       id: string;
       title: string;
       completed_at: string;
+      walk_seq: number;
       decisions_json: string;
-    }>;
+    }>(
+      this.db,
+      { projects: projectId ? { id: projectId } : "tracked", voided: "exclude" },
+      {
+        columns: `s.id, s.title, s.completed_at, s.walk_seq,
+          json_extract(s.work_summary_json, '$.decisions') AS decisions_json`,
+        tests: {
+          sql: `${projectId ? `${GIVEN_PROJECT_TRACKED_SQL} AND` : ""}
+            json_valid(s.work_summary_json)
+            AND json_type(s.work_summary_json, '$.decisions') = 'array'
+            AND json_array_length(s.work_summary_json, '$.decisions') > 0`,
+          parameters: projectId ? [projectId] : [],
+        },
+        limit: RECENT_DECISION_LIMIT,
+      },
+    );
     return rows
       .flatMap((row) =>
         parseJson<unknown[]>(row.decisions_json, [])

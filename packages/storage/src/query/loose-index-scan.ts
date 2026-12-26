@@ -17,7 +17,7 @@ interface AgentClientSource {
 const SOURCES = {
   sessions: {
     index: "idx_sessions_agent_client_project",
-    live: "AND voided_at IS NULL",
+    live: "AND (voided_at IS NULL) = 1",
     projectlessCounts: false,
   },
   agentReads: {

@@ -123,7 +123,7 @@ function trackedIdsSql(given: boolean): string {
  * `tracked.value`): the tracked projects or every project, with `given` the one bound project (one `?`). Part of the
  * reading statement, so the read runs no statement for its projects.
  */
-function leadingProjects(which: "tracked" | "all", given: boolean): string {
+export function leadingProjects(which: "tracked" | "all", given: boolean): string {
   if (which === "tracked") return projectIds(trackedIdsSql(given));
   const every = `SELECT p.id FROM ${throughIndex("sqlite_autoindex_projects_1", "p")}`;
   return projectIds(given ? `${every} WHERE p.id = ?` : every);
