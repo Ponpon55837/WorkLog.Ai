@@ -210,7 +210,6 @@ function openBucket(index: number): void {
   border-bottom: 1px solid var(--border-muted);
   text-align: left;
   font-weight: 400;
-  white-space: nowrap;
 }
 
 /* Name left with a line under it as long as the project's share, count right. */
