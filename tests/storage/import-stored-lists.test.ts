@@ -11,6 +11,7 @@ import {
 import { redactArchitectureDiagramSource } from "../../packages/storage/src/diagram-source-redaction.js";
 import { redactRow } from "../../packages/storage/src/project-data-export.js";
 import { importedForm } from "../../packages/storage/src/project-data-stored-lists.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { seedReportPresentation } from "../helpers/report-presentation-fixture.js";
 import { UNSETTLED } from "./fixtures/unsettled-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -644,17 +645,17 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
   }, 120_000);
 
   it("stores a Session's changed files padded past their byte bound compactly, so the staleness check reads them", () => {
-    const { bundle, knowledgeId } = source();
+    const { bundle } = source();
     const file = withValue(bundle, "sessions", "changed_files_json", padded(["src/a.ts"], 1_500_000));
     for (const path of IMPORT_PATHS) {
       const { store, db } = open();
       importThrough(path, store, file);
       expect(spelling(storedText(db, "sessions", "changed_files_json")), path).toBe(spelling('["src/a.ts"]'));
       store.updateProject(store.listProjects()[0]!.id, { status: "tracked" });
+      buildProjections(store);
       const listed = store.searchKnowledge({ projectRoot: ROOT, limit: 10 });
-      if (listed.outcome !== "knowledge") throw new Error("Expected Knowledge.");
-      const item = listed.items.find((candidate) => candidate.id === knowledgeId)!;
-      expect(item.stalenessUnchecked, path).toBeUndefined();
+      expect(listed, path).toMatchObject({ outcome: "knowledge" });
+      expect(listed, path).not.toHaveProperty("completeness");
     }
   });
 

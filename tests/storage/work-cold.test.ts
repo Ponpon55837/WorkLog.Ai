@@ -27,6 +27,7 @@ import {
 } from "../../packages/storage/src/data-revision-cache.js";
 import { connectionMark, trackConnections, withProcessReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 // Before any store is opened: a connection is new when its first prepare comes after the mark (connectionMark).
 trackConnections();
@@ -57,6 +58,7 @@ function seeded(): { path: string; root: string; open: () => WorkIntelligenceSto
     return store;
   };
   const store = open();
+  buildProjections(store);
   const project = store.addProject("cold", root);
   store.updateProject(project.id, { status: "tracked" });
   for (let index = 0; index < 30; index += 1)
@@ -100,7 +102,7 @@ function finalizeMore(
 }
 
 /**
- * The seven `DataRevisionCache` instances: the property that holds each, a public read that goes through it, and a write
+ * The five `DataRevisionCache` instances: the property that holds each, a public read that goes through it, and a write
  * that changes the value it holds (a row whose write left the value alone would prove nothing about a stale answer).
  */
 const CACHES = [
@@ -109,20 +111,6 @@ const CACHES = [
     field: "followUpCounts",
     read: (store: WorkIntelligenceStore) => store.countMetadataBackfillFollowUps(),
     write: (store: WorkIntelligenceStore, root: string) => finalizeMore(store, root, "w", { verification: "not_run" }),
-  },
-  {
-    cache: "KnowledgeService.stalenessResults",
-    field: "stalenessResults",
-    read: (store: WorkIntelligenceStore, root: string) => store.searchKnowledge({ projectRoot: root, limit: 20 }),
-    write: (store: WorkIntelligenceStore, root: string) =>
-      finalizeMore(store, root, "w", { changedFiles: ["src/a3/more.ts", "src/a4/more.ts"] }),
-  },
-  {
-    cache: "KnowledgeService.inDoubtResults",
-    field: "inDoubtResults",
-    read: (store: WorkIntelligenceStore) => store.getAttention({ kind: "knowledge" }),
-    write: (store: WorkIntelligenceStore, root: string) =>
-      finalizeMore(store, root, "w", { changedFiles: ["src/a3/more.ts", "src/a4/more.ts"] }),
   },
   {
     cache: "KnowledgeCandidates.listedBacklogs",
@@ -252,7 +240,7 @@ async function watchCaches(caches: Map<string, DataRevisionCache<unknown>>, run:
 }
 
 describe("each DataRevisionCache computes once per revision and key, and serves what a recompute would", () => {
-  it("finds exactly the seven caches the rows below name, so an eighth needs its own row", () => {
+  it("finds exactly the five caches the rows below name, so a sixth needs its own row", () => {
     const { open } = seeded();
     expect([...cachesOf(open()).keys()].sort()).toEqual(CACHES.map((row) => row.field).sort());
   });

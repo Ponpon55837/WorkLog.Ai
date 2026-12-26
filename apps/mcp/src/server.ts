@@ -145,6 +145,7 @@ import {
   toAgentReport,
   toAgentReportContext,
   toFullReport,
+  WIDEST_LATER_CHANGE_PENDING,
   type WorkIntelligenceStore,
   type GitObservedChanges,
   type SeenHead,
@@ -1157,7 +1158,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_request_agent_review", {
     title: "Request Agent review",
     description:
-      "Only when the user explicitly asks you to review this tracked project's pending Agent decisions, Knowledge candidates and active Knowledge in doubt; never on your own initiative. Creates the Web UI's snapshot request, or returns the open one (duplicate: true); agent_review_not_needed when nothing is pending; agent_review_unchecked when nothing could be placed but some Knowledge was not checked for staleness (not nothing to review: tell the user unchecked.comparisonBudget and reason). remaining/request.omittedCount count only the 500-item cap's leftovers, for another request; unchecked (also on a created request) is never in them; follow unchecked.reason, never retry with the same arguments. It gives no verdict. " +
+      "Only when the user explicitly asks you to review this tracked project's pending Agent decisions, Knowledge candidates and active Knowledge in doubt; never on your own initiative. Creates the Web UI's snapshot request, or returns the open one (duplicate: true); agent_review_not_needed when nothing is pending; agent_review_unchecked when nothing could be placed but Knowledge that later work put in doubt could not be told in full (not nothing to review: tell the user unchecked.reason). remaining/request.omittedCount count only the 500-item cap's leftovers, for another request; unchecked (also on a created request) is never in them; follow unchecked.reason. It gives no verdict. " +
       agentReviewContract(language),
     inputShape: requestAgentReviewInputSchema.shape,
     schema: requestAgentReviewInputSchema,
@@ -1657,7 +1658,7 @@ export function createWorkIntelligenceMcpServer(
               outcome: "knowledge",
               ...frame,
               items: [],
-              completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.knowledgeList),
+              completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.knowledgeList, [], WIDEST_LATER_CHANGE_PENDING),
             },
             compact,
           ),

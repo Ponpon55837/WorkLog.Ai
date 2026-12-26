@@ -41,6 +41,7 @@ import type {
   SkippedResult,
   WorkSessionRecord,
   Completeness,
+  PendingCompleteness,
   ScanCompleteness,
 } from "@work-intelligence/core";
 import {
@@ -146,7 +147,6 @@ interface OmittedItem {
   reason: string;
   possiblyStale?: boolean;
   staleReason?: StaleFlags["staleReason"];
-  broadChangesSince?: number;
   forked?: true;
   needsReview?: boolean;
   pathKnowledge?: Pick<PathKnowledge, "title" | "path" | "rank">;
@@ -159,7 +159,6 @@ interface PathKnowledge {
   rank: number;
   possiblyStale?: boolean;
   staleReason?: StaleFlags["staleReason"];
-  broadChangesSince?: number;
   forked?: true;
   needsReview?: boolean;
 }
@@ -172,7 +171,7 @@ interface ContextRecallStoreReader {
   getSessionById(sessionId: string): WorkSessionRecord | undefined;
   getProjectById(projectId: string): ProjectRecord | undefined;
   appliedKnowledgeIdsBySessions(sessionIds: readonly string[]): Map<string, string[]>;
-  getKnowledgeWithTrustMany(knowledgeIds: string[]): Map<string, KnowledgeRecord>;
+  getKnowledgeWithTrustMany(knowledgeIds: string[], scans: PendingCompleteness[]): Map<string, KnowledgeRecord>;
   searchKnowledge(options: KnowledgeQuery): KnowledgeQueryResult | KnowledgeSkippedResult;
   listOpenReportSynthesisRequests(projectId: string | undefined, limit: number): ReportSynthesisRequest[];
   listOpenMetadataBackfillRequests(projectId: string | undefined, limit: number): MetadataBackfillRequest[];
@@ -404,7 +403,6 @@ interface InferredKnowledge {
   sourceSessionIds: string[];
   possiblyStale?: boolean;
   staleReason?: StaleFlags["staleReason"];
-  broadChangesSince?: number;
   forked?: true;
   needsReview?: boolean;
 }
@@ -702,9 +700,10 @@ export class ContextRecallService {
         this.contextSessionDigest(session, pendingBySession.get(session.id) ?? []),
       ),
       recentDecisions: this.getRecentDecisions(),
-      recentKnowledge: this.getRecentKnowledge(),
+      recentKnowledge: [],
       knowledgePages: [],
     };
+    context.recentKnowledge = this.getRecentKnowledge(context);
     pending.show(context);
     return this.fitContextBudget(this.deduplicateContext(context, focus), pending, focus);
   }
@@ -728,12 +727,18 @@ export class ContextRecallService {
       range,
       limit: Math.min(Math.max(input.limit ?? RECALL_DEFAULT_LIMIT, 1), RECALL_MAX_LIMIT),
     });
+    const scans: PendingCompleteness[] = [];
+    const trusted = this.store.getKnowledgeWithTrustMany(
+      result.hits.filter((hit) => hit.type === "knowledge").map((hit) => hit.id),
+      scans,
+    );
     return {
       outcome: "recall",
       ...(project ? { project } : {}),
       ...(range ? { timeZone: range.timeZone } : {}),
       ...result,
-      hits: this.withTrust(result.hits).map((hit) => this.compactRecallHit(hit)),
+      completeness: combineCompleteness(result.completeness, scans),
+      hits: this.withTrust(result.hits, trusted).map((hit) => this.compactRecallHit(hit)),
       ...this.recallOmitted(matches, result),
     };
   }
@@ -781,10 +786,7 @@ export class ContextRecallService {
     return bounded.truncated ? { ...hit, excerpt: bounded.text, truncated: true } : hit;
   }
 
-  private withTrust(
-    hits: RecallHit[],
-    trusted = this.store.getKnowledgeWithTrustMany(hits.filter((hit) => hit.type === "knowledge").map((hit) => hit.id)),
-  ): RecallHit[] {
+  private withTrust(hits: readonly RecallHit[], trusted: ReadonlyMap<string, KnowledgeRecord>): RecallHit[] {
     return hits.map((hit) => {
       if (hit.type !== "knowledge") return hit;
       const knowledge = trusted.get(hit.id);
@@ -912,12 +914,13 @@ export class ContextRecallService {
         withoutProjectFields(this.contextSessionDigest(session, pendingBySession.get(session.id) ?? [])),
       ),
       recentDecisions: this.getRecentDecisions(project.id),
-      recentKnowledge: this.getRecentKnowledge(project.id),
+      recentKnowledge: [],
       knowledgePages:
         focus.task?.trim() || (focus.paths ?? []).some((path) => path.trim())
           ? []
           : this.store.knowledgePageDigests(project.id),
     };
+    context.recentKnowledge = this.getRecentKnowledge(context, project.id);
     pending.show(context);
     const fitted = this.fitContextBudget(this.deduplicateContext(context, focus), pending, focus, conventions?.items);
     if (conventions) {
@@ -1443,10 +1446,14 @@ export class ContextRecallService {
     );
     const termHits = recalled.termHits;
     const extraPathKnowledge = recalled.extraPathKnowledge ?? [];
-    const trusted = this.store.getKnowledgeWithTrustMany([
-      ...recalled.hits.filter((hit) => hit.type === "knowledge").map((hit) => hit.id),
-      ...extraPathKnowledge.map((item) => item.id),
-    ]);
+    const scans: PendingCompleteness[] = [];
+    const trusted = this.store.getKnowledgeWithTrustMany(
+      [
+        ...recalled.hits.filter((hit) => hit.type === "knowledge").map((hit) => hit.id),
+        ...extraPathKnowledge.map((item) => item.id),
+      ],
+      scans,
+    );
     const hits = this.withTrust(recalled.hits, trusted).map((hit) => this.contextHit(hit));
     const knowledgeHits = hits.filter((hit) => hit.type === "knowledge");
     const knowledge = knowledgeHits.slice(0, RELEVANT_LIMIT);
@@ -1556,9 +1563,7 @@ export class ContextRecallService {
     if (recalled.matches) {
       matchedByRelevant.set(relevant, { matches: recalled.matches, approximate: isApproximate(recalled) });
     }
-    let scanned = recalled.beside
-      ? combineCompleteness(recalled.completeness, [recalled.beside.completeness as ScanCompleteness])
-      : recalled.completeness;
+    const beside: ScanCompleteness[] = recalled.beside ? [recalled.beside.completeness as ScanCompleteness] : [];
     if (task && paths.length === 0 && projectId && this.inferTaskPaths) {
       const inferred = this.inferredKnowledge(
         sessions.map(({ hit, record }) => ({ id: record.id, score: hit.score, changedFiles: record.changedFiles })),
@@ -1566,9 +1571,9 @@ export class ContextRecallService {
         new Set(knowledgeHits.map((hit) => hit.id)),
       );
       if (inferred.matches.matchedIds.size > 0) inferredKnowledgeByRelevant.set(relevant, inferred.matches);
-      scanned = combineCompleteness(scanned, inferred.scans);
+      beside.push(...inferred.scans);
     }
-    return { relevant, completeness: scanned };
+    return { relevant, completeness: combineCompleteness(recalled.completeness, [...beside, ...scans]) };
   }
 
   /** Never changes first-round content (relevant.*); when nothing fits, the response stays exactly as it was. */
@@ -1694,7 +1699,8 @@ export class ContextRecallService {
       const title = this.searchIndex.titlesOf(type, [id]).get(id);
       return title === undefined ? undefined : { id, title: shortened(title) };
     }
-    const record = this.store.getKnowledgeWithTrustMany([id]).get(id);
+    // The scans of the first read of this record are in the completeness already.
+    const record = this.store.getKnowledgeWithTrustMany([id], []).get(id);
     return (
       record && {
         id,
@@ -1747,7 +1753,12 @@ export class ContextRecallService {
       )
       .slice(0, INFERRED_POINTER_LIMIT + RECENT_KNOWLEDGE_LIMIT);
     if (matched.length === 0) return { matches: { items: [], matchedIds }, scans };
-    const trusted = this.store.getKnowledgeWithTrustMany(matched.map((item) => item.id));
+    const pending: PendingCompleteness[] = [];
+    const trusted = this.store.getKnowledgeWithTrustMany(
+      matched.map((item) => item.id),
+      pending,
+    );
+    scans.push(...pending);
     const items = matched.flatMap((item): InferredKnowledge[] => {
       const record = trusted.get(item.id);
       if (!record || record.status !== "active" || record.projectId !== projectId) return [];
@@ -1800,7 +1811,11 @@ export class ContextRecallService {
       sources.length > 0
         ? this.store.appliedKnowledgeIdsBySessions(sources.map((record) => record.id))
         : new Map<string, string[]>();
-    const appliedKnowledge = this.store.getKnowledgeWithTrustMany([...new Set([...appliedBySession.values()].flat())]);
+    const scans: PendingCompleteness[] = [];
+    const appliedKnowledge = this.store.getKnowledgeWithTrustMany(
+      [...new Set([...appliedBySession.values()].flat())],
+      scans,
+    );
     const limit = CONTEXT_SUPPLEMENT_ITEMS_PER_SOURCE;
     const readLinks = (sourceSessionId: string, read: "parents" | "related"): SupplementLinkRead => {
       const meter: ReadMeter = { remaining: (limit + known.size) * LINK_READ_RANGES[read] };
@@ -1828,7 +1843,7 @@ export class ContextRecallService {
       related: readLinks(record.id, "related"),
     }));
     const marker = supplementLinksMarker(reads);
-    if (marker) context.completeness = combineCompleteness(context.completeness, [marker]);
+    context.completeness = combineCompleteness(context.completeness, [...(marker ? [marker] : []), ...scans]);
     return { reads, appliedBySession, appliedKnowledge };
   }
 
@@ -2109,9 +2124,15 @@ export class ContextRecallService {
     return conventions;
   }
 
-  private getRecentKnowledge(projectId?: string): ProjectScopedItem<KnowledgeDigest>[] {
+  /** The newest active Knowledge, with what could not be told of it in the completeness of `context`. */
+  private getRecentKnowledge(
+    context: Pick<ContextResult, "completeness">,
+    projectId?: string,
+  ): ProjectScopedItem<KnowledgeDigest>[] {
     const result = this.store.searchKnowledge({ projectId, status: "active", limit: RECENT_KNOWLEDGE_LIMIT });
     if (result.outcome !== "knowledge") return [];
+    if (result.completeness)
+      context.completeness = combineCompleteness(context.completeness, [result.completeness as ScanCompleteness]);
     const digests = result.items.map((knowledge) => this.contextKnowledgeDigest(knowledge));
     return projectId ? digests.map(withoutProjectFields) : digests;
   }

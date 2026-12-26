@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { ExternalLink, History } from "lucide-vue-next";
 import { storeToRefs } from "pinia";
 import { useKnowledgeActions } from "../../composables/useKnowledge";
 import { useKnowledgeStore } from "../../stores/knowledge";
 import { useSessionsStore } from "../../stores/sessions";
 import { formatDate, formatRelative } from "../../utils/format";
+import { laterChangeNotes } from "../../utils/knowledge-trust";
 import { knowledgeAuditActionLabels } from "../../utils/labels";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
@@ -15,11 +17,14 @@ import UiSidePanel from "../ui/UiSidePanel.vue";
 import UiSidePanelHeader from "../ui/UiSidePanelHeader.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import VirtualList from "../VirtualList.vue";
+import PendingNotice from "./PendingNotice.vue";
 import { t } from "../../i18n";
 
 const { knowledgeHistoryItem, closeKnowledgeHistory, knowledgeAuditFields } = useKnowledgeActions();
 const knowledgeStore = useKnowledgeStore();
 const {
+  openedKnowledge,
+  openedKnowledgePending,
   knowledgeHistory,
   knowledgeFeedback,
   knowledgeHistoryLoading,
@@ -37,6 +42,8 @@ const feedbackVisual = {
   manual_confirm: { tone: "done", label: t("knowledge.confirmedByHand") },
   contradicted: { tone: "danger", label: t("knowledge.contradictedBySession") },
 } as const;
+
+const laterChanges = computed(() => (openedKnowledge.value ? laterChangeNotes(openedKnowledge.value) : []));
 
 function openFeedbackSession(sessionId: string): void {
   // The Session panel is also a modal side panel; close this one so focus moves cleanly.
@@ -62,9 +69,13 @@ function openFeedbackSession(sessionId: string): void {
         @close="closeKnowledgeHistory"
       >
         <p class="history__note">{{ t("knowledge.showsTheBeforeAndAfter") }}</p>
+        <p v-for="note in laterChanges" :key="note" class="history__note" data-testid="knowledge-later-changes">
+          {{ note }}
+        </p>
       </UiSidePanelHeader>
     </template>
 
+    <PendingNotice v-if="openedKnowledgePending" :reason="openedKnowledgePending" />
     <UiFlash v-if="knowledgeHistoryItem?.status === 'archived'" class="history__archived">{{
       t("knowledge.knowledgeIsArchived")
     }}</UiFlash>

@@ -22,6 +22,7 @@ import KnowledgePagePanel from "../components/domain/KnowledgePagePanel.vue";
 import KnowledgePagesBox from "../components/domain/KnowledgePagesBox.vue";
 import KnowledgeKindOverview from "../components/domain/KnowledgeKindOverview.vue";
 import KnowledgeRow, { type KnowledgeAction } from "../components/domain/KnowledgeRow.vue";
+import PendingNotice from "../components/domain/PendingNotice.vue";
 import type { FilterChip } from "../components/ui/types";
 import UiActionMenu from "../components/ui/UiActionMenu.vue";
 import UiBox from "../components/ui/UiBox.vue";
@@ -51,7 +52,6 @@ import { useKnowledgeKindCountsStore } from "../stores/knowledge-kind-counts";
 import { useKnowledgePagesStore } from "../stores/knowledge-pages";
 import { useSessionDecisionsStore } from "../stores/session-decisions";
 import { knowledgeKindLabels, knowledgeStatusLabels, listPageSizeOptions } from "../utils/labels";
-import { stalenessUncheckedCount } from "../utils/knowledge-trust";
 import { knowledgeKindVisual } from "../utils/status";
 import { filterChip } from "../utils/filter-chips";
 import { t } from "../i18n";
@@ -77,6 +77,7 @@ const {
   knowledgeLoading,
   knowledgeError,
   knowledgeSkippedRecords,
+  knowledgePending,
 } = storeToRefs(knowledgeStore);
 const { loadKnowledge, retryKnowledge, setKnowledgeListActive, setConventionsActive } = knowledgeStore;
 const kindCountsStore = useKnowledgeKindCountsStore();
@@ -179,7 +180,6 @@ const knowledgeFilterChips = computed(() => {
   }
   return chips;
 });
-const stalenessUncheckedOnPage = computed(() => stalenessUncheckedCount(knowledgeItems.value));
 const isAgentView = computed(() => reviewFilter.value === "agent");
 const selectedProjectRoot = computed(
   () => trackedProjects.value.find((project) => project.id === knowledgeProjectId.value)?.rootPath,
@@ -430,13 +430,7 @@ onBeforeUnmount(() => {
   >
     {{ t("common.searchSkippedRecords", { count: knowledgeSkippedRecords }) }}
   </UiFlash>
-  <UiFlash
-    v-if="tab === 'list' && !isAgentView && stalenessUncheckedOnPage > 0"
-    tone="attention"
-    data-testid="knowledge-staleness-unchecked-notice"
-  >
-    {{ t("knowledge.stalenessUncheckedNotice", { count: stalenessUncheckedOnPage }) }}
-  </UiFlash>
+  <PendingNotice v-if="tab === 'list' && !isAgentView && knowledgePending" :reason="knowledgePending" />
 
   <KnowledgeCandidateEditorDialog :project-root="selectedProjectRoot" />
   <KnowledgePagePanel :projects="trackedProjects" />

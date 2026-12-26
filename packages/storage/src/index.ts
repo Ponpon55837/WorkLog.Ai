@@ -1,4 +1,5 @@
 export { AGENT_REVIEW_UNCHECKED_GUIDANCE } from "./agent-review-unchecked.js";
+export { WIDEST_LATER_CHANGE_PENDING } from "./knowledge-staleness.js";
 export {
   agentContextFrameLength,
   agentReportFrameLength,

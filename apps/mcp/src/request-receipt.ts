@@ -4,6 +4,7 @@ import {
   METADATA_BACKFILL_REQUEST_STATUSES,
   METADATA_BACKFILL_SCOPE_TYPES,
   OUTSTANDING_CLEANUP_REQUEST_STATUSES,
+  PENDING_REASONS,
   REPORT_SECTION_KEYS,
   REPORT_SYNTHESIS_SCOPE_TYPES,
   REPORT_SYNTHESIS_STATUSES,
@@ -17,7 +18,11 @@ import {
   type OutstandingCleanupRequest,
   type ReportSynthesisRequest,
 } from "@work-intelligence/core";
-import { AGENT_REVIEW_UNCHECKED_GUIDANCE, type WorkIntelligenceStore } from "@work-intelligence/storage";
+import {
+  AGENT_REVIEW_UNCHECKED_GUIDANCE,
+  WIDEST_LATER_CHANGE_PENDING,
+  type WorkIntelligenceStore,
+} from "@work-intelligence/storage";
 import {
   NOT_FOUND,
   REDACTIONS,
@@ -417,17 +422,25 @@ export function toCleanupRequestReceipt(result: CleanupResult, around: ReceiptSu
   return receipt.value;
 }
 
-/** The product's own text (`AGENT_REVIEW_UNCHECKED_GUIDANCE`); how many it is about is `comparisonBudget`. */
-const UNCHECKED_REASON = `${AGENT_REVIEW_UNCHECKED_GUIDANCE.comparisonBudget}${AGENT_REVIEW_UNCHECKED_GUIDANCE.noRetry}`;
-const UNCHECKED = { comparisonBudget: COUNT, reason: oneOf(UNCHECKED_REASON) } as const satisfies Shape;
+/** `reason` is the product's own text (`AGENT_REVIEW_UNCHECKED_GUIDANCE`). */
+const UNCHECKED = {
+  completeness: {
+    state: oneOf("pending"),
+    projection: oneOf(WIDEST_LATER_CHANGE_PENDING.projection),
+    reason: oneOf(...PENDING_REASONS),
+  },
+  reason: oneOf(...Object.values(AGENT_REVIEW_UNCHECKED_GUIDANCE)),
+} as const satisfies Shape;
 
 function putUnchecked(
   receipt: Pick<Receipt<{ readonly unchecked: typeof UNCHECKED }>, "put">,
   unchecked: AgentReviewUnchecked | undefined,
 ): void {
   if (!unchecked) return;
-  receipt.put("unchecked.comparisonBudget", count(unchecked.comparisonBudget));
-  receipt.put("unchecked.reason", UNCHECKED_REASON);
+  receipt.put("unchecked.completeness.state", unchecked.completeness.state);
+  receipt.put("unchecked.completeness.projection", WIDEST_LATER_CHANGE_PENDING.projection);
+  receipt.put("unchecked.completeness.reason", unchecked.completeness.reason);
+  receipt.put("unchecked.reason", unchecked.reason);
 }
 
 const REVIEW_SHAPES = {

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { builtBeforeReads } from "../helpers/build-projections.js";
+import { builtBeforeReads, buildProjections } from "../helpers/build-projections.js";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -2790,6 +2790,7 @@ describe("Work Intelligence MCP server", () => {
         changedFiles: names.map((name) => `src/${name}/file.ts`),
       });
       tick();
+      buildProjections(store);
       const request = await callJson<{ outcome: string; request: { id: string; knowledgeCount: number } }>(
         client,
         "work_request_agent_review",

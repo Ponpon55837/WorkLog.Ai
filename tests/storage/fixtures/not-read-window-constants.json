@@ -77,8 +77,7 @@
       "UNMAPPED_SESSION_CHAR_BUDGET": "text"
     },
     "packages/storage/src/knowledge-review-hint.ts": {
-      "KNOWLEDGE_TO_REVIEW_LIMIT": "ranked-top-n",
-      "MAX_SCAN_FRAGMENTS": "work-budget"
+      "KNOWLEDGE_TO_REVIEW_LIMIT": "ranked-top-n"
     },
     "packages/storage/src/knowledge-search-service.ts": {
       "RELAXED_APPLIES_TO_LIMIT": "ranked-top-n",
@@ -86,12 +85,6 @@
     },
     "packages/storage/src/knowledge-service.ts": {
       "FORK_RULES_LIMIT": "display-cap-with-count"
-    },
-    "packages/storage/src/later-change-index.ts": {
-      "DIRECT_SCAN_PATTERNS": "work-budget",
-      "RECENT_RAW_LIMIT": "work-budget",
-      "STALENESS_HISTORY_UNIT_LIMIT": "work-budget",
-      "STALENESS_MATCH_UNIT_LIMIT": "work-budget"
     },
     "packages/storage/src/project-data-import-history.ts": {
       "HISTORY_LIMIT": "display-cap-with-count"

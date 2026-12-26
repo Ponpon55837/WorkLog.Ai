@@ -39,9 +39,9 @@ export function completenessResource(): string {
     "",
     "## Agent review: unchecked",
     "",
-    "work_request_agent_review's unchecked counts Knowledge whose staleness was not computed (never in omittedCount); its reason is built from these lines:",
+    "work_request_agent_review's unchecked says that Knowledge later work put in doubt could not be told in full (never in omittedCount); by its completeness.reason, its reason is:",
     "",
-    `- comparisonBudget: ${AGENT_REVIEW_UNCHECKED_GUIDANCE.comparisonBudget}`,
-    `- ${AGENT_REVIEW_UNCHECKED_GUIDANCE.noRetry}`,
+    `- behind, rebuilding, newer_version: ${AGENT_REVIEW_UNCHECKED_GUIDANCE.notReady}`,
+    `- skipped: ${AGENT_REVIEW_UNCHECKED_GUIDANCE.skipped}`,
   ].join("\n");
 }

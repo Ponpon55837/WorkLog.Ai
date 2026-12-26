@@ -63,8 +63,9 @@ export interface WaitingFacts {
   readonly doubted_at: string | null;
 }
 
-interface PatternRow {
+export interface PatternRow {
   readonly walk_seq: number;
+  readonly knowledge_id: string;
   readonly project: number;
   readonly own_walk_seq: number | null;
   readonly project_name: string;
@@ -78,7 +79,8 @@ type SlotRow<Slot extends string> = { [Column in `${Slot}_at` | `${Slot}_walk_se
 type HeldRow = PatternRow & SlotRow<"latest"> & SlotRow<"previous">;
 
 /** A Knowledge ready to be compared. */
-interface Subject {
+export interface Subject {
+  readonly id: string;
   /** Its `walk_seq`, the key of its row. */
   readonly seq: number;
   readonly project: number;
@@ -88,16 +90,19 @@ interface Subject {
   readonly patterns: readonly string[];
   readonly baseline: number;
   /** Takes a path in the form of `comparable`. */
-  readonly matches: (path: string) => boolean;
+  readonly matches: AppliesToMatcher;
 }
 
 /** What the latest change is found by. */
 const COMPARED_COLUMNS = ["walk_seq", "project", "own_walk_seq", "project_name", "root_path", "patterns_json"];
-const PATTERN_ROW_SQL = [...COMPARED_COLUMNS, "baseline_at"].map((column) => `w.${column}`).join(", ");
+/** The columns `toSubject` reads, of the row as `w`. */
+export const PATTERN_ROW_SQL = ["knowledge_id", ...COMPARED_COLUMNS, "baseline_at"]
+  .map((column) => `w.${column}`)
+  .join(", ");
 const HELD_ROW_SQL = `${PATTERN_ROW_SQL}, ${LATEST_COLUMNS.map((column) => `w.${column}`).join(", ")}`;
 
 /** Both sides of the comparison take this one form: the path key, then the search's rules for root, name and anchor. */
-function comparable(text: string, context: PathContext): string {
+export function comparable(text: string, context: PathContext): string {
   return normalizePath(pathKey(text), [context]);
 }
 
@@ -122,12 +127,18 @@ function withChange(held: Held, change: Change, baseline: number): Held {
   return { latest: latest!, ...(previous && previous.at > baseline ? { previous } : {}) };
 }
 
-/** The derived columns of one Knowledge; entries that are no text match nothing. */
-export function waitingRow(id: string, facts: WaitingFacts, entries: readonly unknown[]): ProjectionRow {
-  const context = { name: pathKey(facts.project_name), rootPath: pathKey(facts.root_path) };
+/** What the paths of a project are compared by: its name and root, and the entries of an `appliesTo` that are text. */
+function comparedBy(project: PathContext, entries: readonly unknown[]): { context: PathContext; patterns: string[] } {
+  const context = { name: pathKey(project.name), rootPath: pathKey(project.rootPath) };
   const patterns = new Set(
     entries.flatMap((entry) => (typeof entry === "string" ? comparable(entry, context) || [] : [])),
   );
+  return { context, patterns: [...patterns].sort(compareSqlText) };
+}
+
+/** The derived columns of one Knowledge; entries that are no text match nothing. */
+export function waitingRow(id: string, facts: WaitingFacts, entries: readonly unknown[]): ProjectionRow {
+  const { context, patterns } = comparedBy({ name: facts.project_name, rootPath: facts.root_path }, entries);
   const confirmedAt = lastConfirmationOf(facts).at;
   return {
     walk_seq: facts.walk_seq,
@@ -137,26 +148,42 @@ export function waitingRow(id: string, facts: WaitingFacts, entries: readonly un
     own_walk_seq: facts.own_walk_seq,
     project_name: context.name,
     root_path: context.rootPath,
-    patterns_json: JSON.stringify([...patterns].sort(compareSqlText)),
+    patterns_json: JSON.stringify(patterns),
     baseline_at: Math.max(Date.parse(facts.created_at), confirmedAt === null ? -Infinity : Date.parse(confirmedAt)),
     doubted_at: facts.doubted_at === null ? null : Date.parse(facts.doubted_at),
   };
 }
 
-function toSubject(row: PatternRow): Subject {
+export function toSubject(row: PatternRow): Subject {
   const patterns = JSON.parse(row.patterns_json) as string[];
   // Long patterns cost more to compile than to key, and most rules are never compared with a path.
   let matchers: AppliesToMatcher[] | undefined;
   return {
+    id: row.knowledge_id,
     seq: row.walk_seq,
     project: row.project,
     ownSeq: row.own_walk_seq,
     context: { name: row.project_name, rootPath: row.root_path },
     patterns,
     baseline: row.baseline_at,
-    matches: (path) =>
-      (matchers ??= patterns.map((pattern) => compileAppliesTo(pattern))).some((matches) => matches(path)),
+    matches: (path, budget) =>
+      (matchers ??= patterns.map((pattern) => compileAppliesTo(pattern))).some((matches) => matches(path, budget)),
   };
+}
+
+/** An `appliesTo` that is not stored yet, compared as a stored one is. */
+export function subjectOf(project: PathContext, entries: readonly string[]): Subject {
+  const { context, patterns } = comparedBy(project, entries);
+  return toSubject({
+    walk_seq: 0,
+    knowledge_id: "",
+    project: 0,
+    own_walk_seq: null,
+    project_name: context.name,
+    root_path: context.rootPath,
+    patterns_json: JSON.stringify(patterns),
+    baseline_at: 0,
+  });
 }
 
 /** The names and roots the rows of a project were derived with: one, or more while a rename is being taken in. */
@@ -209,8 +236,11 @@ function store(db: DatabaseSync, seq: number, { latest, previous }: Held): void 
   ).run(...values, seq, ...values);
 }
 
-/** The subjects a path may match, by the pattern keys: patterns and paths are both cut already, so no context is left. */
-function subjectIndex(subjects: readonly Subject[]): (path: string) => Iterable<Subject> {
+/**
+ * The subjects a path (in the form of `comparable`) may match, by the pattern keys. Patterns and paths are both cut
+ * already, so no context is left.
+ */
+export function subjectIndex(subjects: readonly Subject[]): (path: string) => Iterable<Subject> {
   const byTerm = new Map<string, Set<Subject>>();
   for (const subject of subjects) {
     for (const term of subject.patterns.flatMap(appliesToEntryTerms)) {
@@ -228,11 +258,11 @@ function subjectIndex(subjects: readonly Subject[]): (path: string) => Iterable<
  * needs one no more never does again. The subjects are of one project and one context. O(the paths passed + the
  * matches), at worst every distinct path, whatever the number of subjects.
  */
-function* matchedPaths(
+export function* matchedPaths(
   db: DatabaseSync,
   subjects: readonly Subject[],
   needs: (subject: Subject, bound: number) => boolean,
-): Generator<{ readonly key: string; readonly matched: readonly Subject[] }> {
+): Generator<{ readonly key: string; readonly path: string; readonly matched: readonly Subject[] }> {
   const { project, context } = subjects[0]!;
   const paths = db
     .prepare(
@@ -252,7 +282,7 @@ function* matchedPaths(
     const path = comparable(key, context);
     candidatesOf ??= subjectIndex(subjects);
     const matched = [...candidatesOf(path)].filter((subject) => needs(subject, bound) && subject.matches(path));
-    if (matched.length > 0) yield { key, matched };
+    if (matched.length > 0) yield { key, path, matched };
   }
 }
 
@@ -269,9 +299,7 @@ function neededFrom({ baseline }: Subject, held: Held | undefined): number {
  */
 function findLatest(db: DatabaseSync, hash: PathHash, subjects: readonly Subject[]): Map<Subject, Held> {
   const { project } = subjects[0]!;
-  const { id: projectId } = db
-    .prepare(`SELECT p.id FROM ${throughIndex("ux_projects_walk_seq", "p")} WHERE p.walk_seq = ?`)
-    .get(project) as { id: string };
+  const projectId = projectIdOf(db, project);
   const newestOf = db.prepare(
     `SELECT sp.completed_at AS at, sp.session_walk_seq AS seq FROM ${throughIndex("idx_session_paths_key", "sp")}
      WHERE sp.key_hash = ? AND sp.counted = 1 AND sp.project = ? AND sp.path_key = ? ${NEWEST_FIRST_SQL} LIMIT ?`,
@@ -290,6 +318,26 @@ function findLatest(db: DatabaseSync, hash: PathHash, subjects: readonly Subject
   return found;
 }
 
+/** The id of a project the path tables name by number: its paths are hashed with it. */
+export function projectIdOf(db: DatabaseSync, project: number): string {
+  const row = db
+    .prepare(`SELECT p.id FROM ${throughIndex("ux_projects_walk_seq", "p")} WHERE p.walk_seq = ?`)
+    .get(project) as { id: string };
+  return row.id;
+}
+
+/** The subjects one walk of `matchedPaths` can serve together. */
+export function walkGroups(subjects: readonly Subject[]): Subject[][] {
+  const groups = new Map<string, Subject[]>();
+  for (const subject of subjects) {
+    const key = JSON.stringify([subject.project, subject.context]);
+    const group = groups.get(key);
+    if (group) group.push(subject);
+    else groups.set(key, [subject]);
+  }
+  return [...groups.values()];
+}
+
 /** What each of these Knowledge holds, from the rows of `session_paths` alone: one walk for all of a project. */
 export function findAgain(db: DatabaseSync, hash: PathHash, seqs: Iterable<number>): void {
   const rows = db
@@ -299,19 +347,8 @@ export function findAgain(db: DatabaseSync, hash: PathHash, seqs: Iterable<numbe
     )
     .all(idListJson(seqs)) as unknown as PatternRow[];
   const subjects = rows.map(toSubject);
-  const groups = new Map<string, Subject[]>();
-  for (const subject of subjects) {
-    const { project, context, patterns } = subject;
-    if (patterns.length === 0) {
-      store(db, subject.seq, {});
-      continue;
-    }
-    const group = JSON.stringify([project, context]);
-    const held = groups.get(group);
-    if (held) held.push(subject);
-    else groups.set(group, [subject]);
-  }
-  for (const group of groups.values()) {
+  for (const subject of subjects) if (subject.patterns.length === 0) store(db, subject.seq, {});
+  for (const group of walkGroups(subjects.filter(({ patterns }) => patterns.length > 0))) {
     const found = findLatest(db, hash, group);
     for (const subject of group) store(db, subject.seq, found.get(subject) ?? {});
   }

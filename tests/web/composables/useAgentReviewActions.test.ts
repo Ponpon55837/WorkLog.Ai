@@ -100,33 +100,39 @@ describe("useAgentReviewActions overturn", () => {
 });
 
 describe("useAgentReviewActions requestReview", () => {
-  const unchecked = { comparisonBudget: 2, reason: "Fictional Agent guidance: do not retry." };
+  const uncheckedFor = (reason: "behind" | "skipped") => ({
+    completeness: { state: "pending" as const, projection: "session_paths", reason },
+    reason: "Fictional Agent guidance: do not retry.",
+  });
 
-  it("tells the person about unchecked Knowledge in their language, never the Agent's guidance", async () => {
+  it.each([
+    ["behind", "knowledge.agentReviewUncheckedNotReady"],
+    ["skipped", "knowledge.agentReviewUncheckedSkipped"],
+  ] as const)("tells the person about %s in their language, never the Agent's guidance", async (reason, message) => {
+    const unchecked = uncheckedFor(reason);
     harness = createStoreHarness(({ method }) =>
       method === "POST" ? { outcome: "agent_review_unchecked", projectId: "p1", unchecked } : {},
     );
     await useAgentReviewActions().requestReview("p1");
-    expect(showToast.mock.calls).toEqual([[t("knowledge.agentReviewUncheckedBudget", { count: 2 })]]);
+    expect(showToast.mock.calls).toEqual([[t(message)]]);
     expect(JSON.stringify(showToast.mock.calls)).not.toContain(unchecked.reason);
-    expect(t("knowledge.agentReviewUncheckedBudget", { count: 1 })).toMatch(/^1 Knowledge record could not /);
   });
 
-  it("adds the unchecked count to an opened request", async () => {
+  it("adds it to an opened request", async () => {
     harness = createStoreHarness(({ method }) =>
       method === "POST"
         ? {
             outcome: "agent_review_request",
             duplicate: false,
             request: { id: "r1", projectId: "p1" },
-            unchecked: { ...unchecked, comparisonBudget: 1 },
+            unchecked: uncheckedFor("skipped"),
           }
         : {},
     );
     await useAgentReviewActions().requestReview("p1");
     expect(showToast.mock.calls).toEqual([
       [t("knowledge.agentReviewRequested")],
-      [t("knowledge.agentReviewUncheckedBudget", { count: 1 })],
+      [t("knowledge.agentReviewUncheckedSkipped")],
     ]);
   });
 });

@@ -13,16 +13,17 @@ import type {
   SubmitAgentReviewVerdictsResult,
 } from "../../packages/core/src/index.js";
 import { AGENT_REVIEW_UNCHECKED_GUIDANCE } from "../../packages/storage/src/agent-review-unchecked.js";
-import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { refusal } from "../../packages/storage/src/policy-helper.js";
+import { stalenessPending, withholdStaleness } from "../helpers/staleness-pending.js";
+import { buildProjections } from "../helpers/build-projections.js";
+import { openedKnowledge } from "../helpers/opened-knowledge.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 
 afterEach(() => {
-  setStalenessUnitLimits(undefined);
   vi.useRealTimers();
   vi.restoreAllMocks();
   for (const store of stores.splice(0)) store.close();
@@ -31,6 +32,7 @@ afterEach(() => {
 
 function setup() {
   const store = new WorkIntelligenceStore(":memory:");
+  buildProjections(store);
   stores.push(store);
   const db = (store as unknown as { db: DatabaseSync }).db;
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-knowledge-"));
@@ -172,7 +174,7 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
       ...Array.from({ length: 24 }, (_, index) => `vendor/file-${index}.ts`),
     ]);
     fixture.store.updateKnowledge({ projectRoot: fixture.root, knowledgeId: archived, status: "archived" });
-    expect(fixture.read(broad)).toMatchObject({ broadChangesSince: 1 });
+    expect(openedKnowledge(fixture.store, fixture.root, broad)).toMatchObject({ broadChangesSince: 1 });
     expect(fixture.read(broad).possiblyStale).toBeUndefined();
 
     const request = fixture.open();
@@ -218,18 +220,17 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
     });
   });
 
-  it("answers agent_review_unchecked, never agent_review_not_needed, when staleness was not computed", () => {
+  it("answers agent_review_unchecked, never agent_review_not_needed, while staleness cannot be told", () => {
     const fixture = setup();
     for (const key of ["first", "second", "third"]) staleKnowledge(fixture, key);
-    setStalenessUnitLimits({ history: 1 });
+    const unchecked = {
+      completeness: stalenessPending("newer_version"),
+      reason: AGENT_REVIEW_UNCHECKED_GUIDANCE.notReady,
+    };
+    const restore = withholdStaleness(fixture.db);
     const empty = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review-1" });
-    expect(empty).toMatchObject({ outcome: "agent_review_unchecked", unchecked: { comparisonBudget: 3 } });
-    const unchecked = empty.outcome === "agent_review_unchecked" ? empty.unchecked : undefined;
-    expect(Object.keys(unchecked ?? {}).sort()).toEqual(["comparisonBudget", "reason"]);
-    expect(unchecked?.reason).toContain("有 3 筆 Knowledge");
-    expect(unchecked?.reason).toContain(AGENT_REVIEW_UNCHECKED_GUIDANCE.comparisonBudget);
-    expect(unchecked?.reason).toContain(AGENT_REVIEW_UNCHECKED_GUIDANCE.noRetry);
-    // Nothing the Agent can act on: the project is not listed as pending (the Web shows each record as not checked).
+    expect(empty).toEqual({ outcome: "agent_review_unchecked", projectId: fixture.projectId, unchecked });
+    // Nothing the Agent can act on: the project is not listed as pending (the list itself says it is pending).
     expect(fixture.store.listAgentReviewPending().projects).toEqual([]);
 
     fixture.finalize("decided", [], {
@@ -243,13 +244,14 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
     });
     fixture.tick();
     const opened = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review-2" });
-    // omittedCount and remaining are the snapshot cap's leftovers only; another request would not take unchecked Knowledge.
+    // omittedCount and remaining are the snapshot cap's leftovers only; Knowledge that could not be told is not in them.
     expect(opened).toMatchObject({
       outcome: "agent_review_request",
       request: { itemCount: 1, decisionCount: 1, knowledgeCount: 0, omittedCount: 0 },
-      unchecked: { comparisonBudget: 3 },
+      unchecked,
     });
     expect(opened).not.toHaveProperty("remaining");
+    restore();
   });
 
   it("checks an imported appliesTo list above the write limits like any other Knowledge (#659 mcp-a round 4)", () => {
@@ -266,7 +268,7 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
     expect(result).not.toHaveProperty("unchecked");
   });
 
-  it("leaves unchecked Knowledge out of omittedCount when the snapshot cap is reached", () => {
+  it("leaves Knowledge that could not be told out of omittedCount when the snapshot cap is reached", () => {
     const fixture = setup();
     staleKnowledge(fixture, "unchecked");
     fixture.finalize("decided", [], {
@@ -282,7 +284,7 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
       },
     });
 
-    setStalenessUnitLimits({ history: 1 });
+    withholdStaleness(fixture.db);
 
     const opened = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review-1" });
 
@@ -290,7 +292,7 @@ describe("Agent review snapshot of Knowledge in doubt", () => {
       outcome: "agent_review_request",
       request: { itemCount: 500, omittedCount: 1 },
       remaining: 1,
-      unchecked: { comparisonBudget: 1 },
+      unchecked: { completeness: stalenessPending("newer_version") },
     });
   });
 
@@ -544,7 +546,7 @@ describe("Evidence that arrives while a Knowledge item is under review", () => {
       expect.objectContaining({ itemId: id, outcome: "skipped_stale" }),
       expect.objectContaining({ itemId: other, outcome: "applied" }),
     ]);
-    expect(fixture.read(id).possiblyStale).toMatchObject({ sessionCount: 2 });
+    expect(openedKnowledge(fixture.store, fixture.root, id).possiblyStale).toMatchObject({ sessionCount: 2 });
   });
 
   it("still applies a verdict when the Session in between touched nothing the Knowledge applies to", () => {

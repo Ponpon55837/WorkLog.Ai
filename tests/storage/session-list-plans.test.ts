@@ -435,6 +435,10 @@ describe("Sessions list query plans", () => {
         // Keeping what each Knowledge waits for (`projector/knowledge-waiting.ts`).
         idx_path_stats_newest: keepWaiting,
         idx_knowledge_waiting_context: keepWaiting,
+        idx_knowledge_waiting_reason: (opened) => {
+          buildProjections(opened);
+          return opened.getAttention({ projectId: project.id, kind: "knowledge" });
+        },
         idx_knowledge_waiting_latest_session: keepWaiting,
         idx_knowledge_waiting_previous_session: keepWaiting,
         // The names a Session lists are looked for among the others' when it is written, by this index when one has a capital.

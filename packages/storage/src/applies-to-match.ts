@@ -25,7 +25,7 @@ export interface AppliesToBudget {
 
 export type AppliesToMatcher = (path: string, budget?: AppliesToBudget) => boolean;
 
-export interface CompiledAppliesTo {
+interface CompiledAppliesTo {
   matches: AppliesToMatcher;
   never: boolean;
   glob?: { prefix: string; suffix: string };
@@ -64,7 +64,7 @@ export const APPLIES_TO_MATCH_UNIT_LIMIT = 20_000_000;
  * A fixed total cut legitimate 20,000-Session history short, so knowledgeToReview grants this times the ordinary cost
  * before each row: ordinary work uses at most a third, while a crafted entry still runs out.
  */
-export const APPLIES_TO_GRANT_FACTOR = 3;
+const APPLIES_TO_GRANT_FACTOR = 3;
 
 /**
  * The load bound: the import bound with every character a six-byte JSON escape, compactly serialized. Every list an
@@ -80,8 +80,8 @@ export const MAX_STORED_APPLIES_TO_JSON_BYTES =
  * The read bound of a Session's changed files: one request's limit (200 paths of 1,000 characters), every character
  * escaped. It is not a bound on what is stored: `changedFilesMode: "merge"` adds to the stored list with no total, and
  * one finalize stores up to 800 paths (changed files, provenance, renames and their previous paths). A read that meets
- * a longer list does not load it and says so (the staleness check marks the project unchecked, related outstanding
- * items return `outstanding.changedFiles`), and an import stores such a list as it is (compacted), never refusing it.
+ * a longer list does not load it and says so (related outstanding items return `outstanding.changedFiles`), and an
+ * import stores such a list as it is (compacted), never refusing it.
  */
 export const MAX_STORED_CHANGED_FILES_JSON_BYTES = 200 * (6 * MAX_CHANGED_PATH_LENGTH + 3) + 2;
 
@@ -381,17 +381,8 @@ export function setAppliesToBudgetProbe(probe: AppliesToBudget[] | undefined): v
   budgetProbe = probe;
 }
 
-export function grantAppliesTo(budget: AppliesToBudget, units: number): void {
+function grantAppliesTo(budget: AppliesToBudget, units: number): void {
   if (!budget.exhausted) budget.limit += units;
-}
-
-export function appliesToPairEstimate(pathLength: number, patternLength: number): number {
-  return PAIR_UNITS + pathLength + patternLength;
-}
-
-export function chargeGrantedAppliesTo(budget: AppliesToBudget, units: number): boolean {
-  grantAppliesTo(budget, APPLIES_TO_GRANT_FACTOR * units);
-  return charge(budget, units);
 }
 
 export function chargeAppliesTo(budget: AppliesToBudget, units: number): boolean {
@@ -438,12 +429,13 @@ export function storedAppliesTo(
   for (const raw of list) {
     if (typeof raw !== "string") continue;
     const read = (NORMALIZE_UNITS_PER_CHAR + COMPILE_UNITS_PER_CHAR) * raw.length + NORMALIZE_UNITS_PER_CHAR * context;
-    const compared = paths.count * appliesToPairEstimate(0, raw.length) + paths.characters;
+    const compared = paths.count * (PAIR_UNITS + raw.length) + paths.characters;
     grantAppliesTo(budget, APPLIES_TO_GRANT_FACTOR * (read + compared));
   }
   return normalizedAppliesTo(list, contexts, budget);
 }
 
+/** @internal test-only */
 export function normalizedAppliesTo(
   list: readonly unknown[],
   contexts: PathContext[],
@@ -477,27 +469,16 @@ export function hasAppliesToSql(column: string): string {
   return `octet_length(${column}) <> 2`;
 }
 
-export function chargeStoredJson(budget: AppliesToBudget, text: string, granted = false): boolean {
-  const units = JSON_UNITS_PER_CHAR * text.length + 1;
-  return granted ? chargeGrantedAppliesTo(budget, units) : charge(budget, units);
+export function chargeStoredJson(budget: AppliesToBudget, text: string): boolean {
+  return charge(budget, JSON_UNITS_PER_CHAR * text.length + 1);
 }
 
-export function chargeNormalizePath(
-  budget: AppliesToBudget,
-  path: string,
-  contexts: PathContext[],
-  granted = false,
-): boolean {
+export function chargeNormalizePath(budget: AppliesToBudget, path: string, contexts: PathContext[]): boolean {
   const context = contexts.reduce((total, item) => total + item.name.length + item.rootPath.length, 0);
-  const units = NORMALIZE_UNITS_PER_CHAR * (path.length + context) + 1;
-  return granted ? chargeGrantedAppliesTo(budget, units) : charge(budget, units);
+  return charge(budget, NORMALIZE_UNITS_PER_CHAR * (path.length + context) + 1);
 }
 
-export function classifyAppliesTo(pattern: string, budget: AppliesToBudget): boolean | undefined {
-  return chargedIsGlob(pattern, budget);
-}
-
-export function compileAppliesToEntry(pattern: string, budget?: AppliesToBudget): CompiledAppliesTo {
+function compileAppliesToEntry(pattern: string, budget?: AppliesToBudget): CompiledAppliesTo {
   const never = { matches: () => false, never: true };
   if (!pattern) {
     return never;
