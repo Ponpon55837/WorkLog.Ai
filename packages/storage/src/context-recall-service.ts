@@ -78,7 +78,7 @@ import { throughIndex } from "./database-schema.js";
 import { CJK_CLASS, parseQueryWords } from "./search-text.js";
 import { staleFlags, type StaleFlags } from "./stale-flags.js";
 import { weighTaskPaths, type InferredPathSource } from "./inferred-task-paths.js";
-import { limitKnowledgePageReviewSections } from "./knowledge-page-service.js";
+import { limitKnowledgePageReviewSections } from "./knowledge-page-digest.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 
 const RECENT_DECISION_LIMIT = 12;

@@ -1,0 +1,105 @@
+/** Which sources of a Knowledge page's sections need a check, and why. */
+import type { DatabaseSync } from "node:sqlite";
+import type { KnowledgePageReviewReason, KnowledgePageReviewSection } from "@work-intelligence/core";
+import type { SessionFileColumns } from "./knowledge-page-progress.js";
+import { citedSessionIds, type PageRow, type StoredKnowledgePageSection } from "./knowledge-page-row.js";
+import { baselineOf, parseMarks, sourceNeedsCheck, voidReasons } from "./knowledge-page-source-marks.js";
+import { byIdList, ID_PROJECT_MATCH, idProjectListJson } from "./query/single-candidate.js";
+
+type CitedSessionRow = SessionFileColumns & {
+  id: string;
+  project_id: string;
+  title: string;
+  voided_at: string | null;
+  /** `content_seq`: the write that last changed what the Session says. */
+  changed_revision: number;
+};
+
+type CitedSessionVoidEventRow = {
+  target_id: string;
+  action: "voided" | "restored";
+  occurred_at: string;
+};
+
+export interface CitedSources {
+  readonly sessions: ReadonlyMap<string, CitedSessionRow>;
+  readonly voidEvents: ReadonlyMap<string, readonly CitedSessionVoidEventRow[]>;
+}
+
+/** The Sessions the pages cite and what was voided or restored of them, each kind in one read. */
+export function readCitedSources(
+  db: DatabaseSync,
+  rows: readonly PageRow[],
+  sectionsByPage: ReadonlyMap<string, readonly StoredKnowledgePageSection[]>,
+): CitedSources {
+  const sessions = new Map<string, CitedSessionRow>();
+  const voidEvents = new Map<string, CitedSessionVoidEventRow[]>();
+  const citedIds = [...new Set([...sectionsByPage.values()].flatMap(citedSessionIds))];
+  if (citedIds.length === 0) return { sessions, voidEvents };
+  // A cited Session counts only in its page's project (any other reads as missing), so it is read by that key.
+  const citedKeys = idProjectListJson(
+    rows.flatMap((row) => citedSessionIds(sectionsByPage.get(row.id) ?? []).map((id) => [id, row.project_id] as const)),
+  );
+  for (const source of db
+    .prepare(
+      `SELECT s.id, s.project_id, s.title, s.voided_at, s.changed_files_json, s.changed_files_confirmed,
+              s.content_seq AS changed_revision
+       FROM ${byIdList("idx_sessions_id_project", "s")} ON ${ID_PROJECT_MATCH("s")}`,
+    )
+    .all(citedKeys) as unknown as CitedSessionRow[]) {
+    sessions.set(source.id, source);
+  }
+  for (const event of db
+    .prepare(
+      `SELECT target_id, action, occurred_at FROM void_audit
+       WHERE target_type = 'session' AND target_id IN (SELECT value FROM json_each(?))
+       ORDER BY occurred_at ASC, rowid ASC`,
+    )
+    .all(JSON.stringify(citedIds)) as CitedSessionVoidEventRow[]) {
+    const events = voidEvents.get(event.target_id) ?? [];
+    events.push(event);
+    voidEvents.set(event.target_id, events);
+  }
+  return { sessions, voidEvents };
+}
+
+/** The sections of a page with a source to check, each with its sources and what happened to them. */
+export function reviewSectionsOf(
+  row: PageRow,
+  sections: readonly StoredKnowledgePageSection[],
+  cited: CitedSources,
+): KnowledgePageReviewSection[] {
+  const reviewSections: KnowledgePageReviewSection[] = [];
+  const marks = parseMarks(row.source_marks_json);
+  for (const [index, section] of sections.entries()) {
+    const baseline = baselineOf(section, row.sourced_through);
+    const sources = [...new Set(section.sourceSessionIds)].flatMap((sourceSessionId) => {
+      const source = cited.sessions.get(sourceSessionId);
+      let reasons = new Set<KnowledgePageReviewReason>();
+      if (!source || source.project_id !== row.project_id) {
+        reasons.add("source_missing");
+      } else {
+        const events = cited.voidEvents.get(sourceSessionId) ?? [];
+        if (!baseline) {
+          reasons.add("source_state_unknown");
+          voidReasons(reasons, source.voided_at, baseline, events);
+        } else if (sourceNeedsCheck(marks[index], sourceSessionId, source.changed_revision)) {
+          // Whether it needs a check is the marks' alone; the baseline only says what happened to it since.
+          reasons.add("source_updated_after_save");
+          voidReasons(reasons, source.voided_at, baseline, events);
+        }
+      }
+      return reasons.size > 0
+        ? [
+            {
+              sourceSessionId,
+              title: source?.project_id === row.project_id ? source.title : "來源無法存取",
+              reasons: [...reasons],
+            },
+          ]
+        : [];
+    });
+    if (sources.length > 0) reviewSections.push({ heading: section.heading, sources });
+  }
+  return reviewSections;
+}

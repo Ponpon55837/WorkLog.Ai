@@ -15,7 +15,7 @@ import {
 } from "@work-intelligence/core";
 import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
 import { isSeen, type ReminderFacts, SEEN_PREFIX, seenRevisionOf, sourceRevisionOf } from "./attention-facts.js";
-import type { PageReminders } from "./knowledge-page-service.js";
+import type { PageReminders } from "./knowledge-page-reminders.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { createPageInfo } from "./pagination.js";
 import type { InDoubtKnowledge, InDoubtResult } from "./knowledge-service.js";
