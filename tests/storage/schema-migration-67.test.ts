@@ -50,7 +50,9 @@ function schema66({ before72 = false } = {}): DatabaseSync {
     -- Migration 81 adds a column to knowledge_pages, which this file does not test.
     (81, 'attention-seen-records', 'fixture'),
     -- Migration 82 only makes indexes of \`sessions\`, which this file does not test.
-    (82, 'session-time-indexes', 'fixture'), (83, 'session-list-keys', 'fixture')`);
+    (82, 'session-time-indexes', 'fixture'), (83, 'session-list-keys', 'fixture'),
+    -- Migration 84 makes another one, and an index over a table of 77.
+    (84, 'knowledge-waiting', 'fixture')`);
   if (before72)
     db.exec(`INSERT INTO schema_migrations VALUES (72, 'knowledge-page-review-basis', 'fixture'),
       (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture')`);

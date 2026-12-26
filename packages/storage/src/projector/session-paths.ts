@@ -2,7 +2,8 @@
  * The path projection (#659): `session_paths` holds what each live Session changed, one row per spelling, and
  * `path_stats` counts them per project and `pathKey`. A Session's rows are a function of its own `sessions` row, so a
  * voided or deleted Session has none and nothing depends on the project's name or root. `knowledge_applies`
- * (`knowledge-applies.ts`) is kept here too, so both sides of "which paths" share one checkpoint.
+ * (`knowledge-applies.ts`) and `knowledge_waiting` (`knowledge-waiting.ts`) are kept here too, so both sides of "which
+ * paths" share one checkpoint.
  *
  * A row's id names its Session, its place in it and its spelling (`session-path-rows.ts`), and by (completed_at, id) the
  * rows of a path are in display order. The project is its `walk_seq`. `session_path_sets` holds, per Session, what
@@ -26,11 +27,13 @@ import {
   type VerificationStatus,
 } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
+import { reportedKnowledgeIds } from "../knowledge-feedback.js";
 import { PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
 import { FAILED, NOT_RUN, pathRowId, STATUS_NAMES, pathsOfSession, spellingTag } from "../session-path-rows.js";
 import { compareSqlText } from "../sql-text-order.js";
 import { maintainGraphFiles, storedAs } from "./graph-file-counts.js";
-import { deriveKnowledgeApplies } from "./knowledge-applies.js";
+import { deriveKnowledge } from "./knowledge-applies.js";
+import { afterSessionPaths, afterWaitingRow, LATEST_COLUMNS } from "./knowledge-waiting.js";
 import { pathHash, type PathHash } from "./path-hash.js";
 import type {
   Derived,
@@ -365,7 +368,11 @@ function owners(db: DatabaseSync, after: string | null, limit: number): OwnerBat
 }
 
 /** Replaces the rows of one Session that differ, then the counts of their paths. */
-function writePaths(prepare: PrepareOnce, oldSet: ProjectionRow | undefined, newSet: ProjectionRow | undefined): void {
+function writePaths(
+  prepare: PrepareOnce,
+  oldSet: ProjectionRow | undefined,
+  newSet: ProjectionRow | undefined,
+): { readonly removed: readonly PathRow[]; readonly added: readonly PathRow[] } {
   const held = oldSet
     ? (prepare(
         `SELECT ${STORED_COLUMNS.join(", ")}, path_key, counted
@@ -387,6 +394,21 @@ function writePaths(prepare: PrepareOnce, oldSet: ProjectionRow | undefined, new
   for (const row of added) insert.run(...STORED_COLUMNS.map((column) => row[column]));
   maintainPathStats(prepare, removed, added);
   maintainGraphFiles(prepare, removed, added);
+  return { removed, added };
+}
+
+/** The Knowledge of one project by `walk_seq`: whose rows hold the project's name and root. */
+function knowledgeOfProject(db: DatabaseSync, project: EntityRef, after: string | null, limit: number): OwnerBatch {
+  const rows = db
+    .prepare(
+      `SELECT k.id, k.walk_seq FROM ${throughIndex("ux_knowledge_walk_seq", "k")}
+       WHERE k.walk_seq > ? AND k.project_id = ? ORDER BY k.walk_seq LIMIT ?`,
+    )
+    .all(Number(after ?? -1), project.id, limit) as unknown as Array<{ id: string; walk_seq: number }>;
+  return {
+    owners: rows.map(({ id }) => ({ type: "knowledge", id })),
+    next: rows.length < limit ? null : String(rows.at(-1)!.walk_seq),
+  };
 }
 
 /**
@@ -397,17 +419,28 @@ function writePaths(prepare: PrepareOnce, oldSet: ProjectionRow | undefined, new
 export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDefinition {
   return {
     name: "session_paths",
-    version: 3,
-    entityTypes: ["session", "knowledge"],
-    tables: ["session_path_sets", "knowledge_applies"],
-    ownedTables: { session: ["session_path_sets"], knowledge: ["knowledge_applies"] },
+    version: 4,
+    entityTypes: ["session", "knowledge", "project_path_inputs"],
+    tables: ["session_path_sets", "knowledge_applies", "knowledge_waiting"],
+    ownedTables: { session: ["session_path_sets"], knowledge: ["knowledge_applies", "knowledge_waiting"] },
+    // Of `knowledge_applies`: a reader of `knowledge_waiting`, which Sessions and the project change too, names no type.
+    changedBy: { session: ["session"], knowledge: ["knowledge"] },
     aggregates: ["session_paths", "path_stats", "graph_file_totals"],
+    maintained: { knowledge_waiting: LATEST_COLUMNS },
     sourceKeys: { session: ["session_id"], knowledge: ["knowledge_id"] },
-    derive: (db, owner) =>
-      owner.type === "knowledge" ? deriveKnowledgeApplies(db, owner.id) : derive(db, hash, owner),
+    derive: (db, owner) => (owner.type === "knowledge" ? deriveKnowledge(db, owner.id) : derive(db, hash, owner)),
+    // A report counts from the completion of its Session, while that is not voided. A change of a report queues its Knowledge.
+    dependents: (db, { type, id }) =>
+      type === "session"
+        ? reportedKnowledgeIds(db, [id]).map((knowledge) => ({ type: "knowledge", id: knowledge }))
+        : [],
     enumerate: owners,
-    onDifference(_db, table, [removed], [added], prepare) {
-      if (table === "session_path_sets") writePaths(prepare, removed, added);
+    expand: knowledgeOfProject,
+    onDifference(db, table, removed, added, prepare) {
+      if (table === "knowledge_waiting") return afterWaitingRow(db, hash, removed, added);
+      if (table !== "session_path_sets") return;
+      const paths = writePaths(prepare, removed[0], added[0]);
+      afterSessionPaths(db, hash, paths.removed, paths.added);
     },
   };
 }

@@ -264,6 +264,11 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (83, 'session-list-keys', 'fixture')",
   ).run();
+  // Migration 84 generates the triggers of `knowledge_feedback` again and indexes a table of 77, which these stubs lack;
+  // knowledge-waiting.test.ts and record-changes.test.ts cover it on a real database.
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (84, 'knowledge-waiting', 'fixture')",
+  ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
 

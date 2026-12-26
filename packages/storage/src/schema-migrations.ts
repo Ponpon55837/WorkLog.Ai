@@ -152,6 +152,8 @@ const CURRENT_REVISION_SQL = "(SELECT data_revision FROM change_revisions WHERE 
  * key is a table, `type` the entity queued and `id` the column of the table that holds its ID; an entry with `columns`
  * is an input group, queued only by an UPDATE that changes one of them. Frozen: a change to the map is a new migration
  * with a new constant, and `change-map.ts` then points at it.
+ *
+ * @internal test-only (exported)
  */
 export const MIGRATION_76_CHANGES = {
   projects: [
@@ -195,6 +197,15 @@ export const MIGRATION_76_CHANGES = {
   agent_review_submissions: [],
   agent_review_request_items: [],
   report_summary_replacements: [],
+} as const satisfies Readonly<Record<string, readonly ChangeEntry[]>>;
+
+/** The map from migration 84 on: a report also changes the Knowledge it is on, whose stored reason to wait reads it. */
+export const MIGRATION_84_CHANGES = {
+  ...MIGRATION_76_CHANGES,
+  knowledge_feedback: [
+    { type: "feedback", id: "id" },
+    { type: "knowledge", id: "knowledge_id" },
+  ],
 } as const satisfies Readonly<Record<string, readonly ChangeEntry[]>>;
 
 /**
@@ -3023,6 +3034,52 @@ const MIGRATIONS: SchemaMigration[] = [
       CREATE INDEX idx_sessions_project_voided_only ON sessions(project_id, completed_at DESC, walk_seq DESC)
         WHERE voided_at IS NOT NULL;
       DROP INDEX IF EXISTS idx_sessions_completed;`,
+  },
+  {
+    version: 84,
+    name: "knowledge-waiting",
+    // Why a Knowledge waits for a person, and the newest change of a file it applies to (#659). Derived
+    // (`DERIVED_TABLES`): the path projection builds it from the facts. `reason` and `at` are generated, so they cannot
+    // differ from the columns they follow from; the reasons are exclusive and the least number is the first: 0 is kept
+    // for diverged records. The row's key is the Knowledge's `walk_seq`, a project and a Session are theirs; the id of the
+    // Knowledge is kept because the facts no longer give it once it is deleted.
+    sql: (db) => `CREATE TABLE knowledge_waiting (
+        walk_seq INTEGER PRIMARY KEY,
+        knowledge_id TEXT NOT NULL UNIQUE,
+        project INTEGER NOT NULL,
+        active INTEGER NOT NULL CHECK (active IN (0, 1)),
+        own_walk_seq INTEGER,
+        project_name TEXT NOT NULL,
+        root_path TEXT NOT NULL,
+        patterns_json TEXT NOT NULL,
+        baseline_at INTEGER NOT NULL,
+        doubted_at INTEGER,
+        latest_at INTEGER,
+        latest_walk_seq INTEGER,
+        previous_at INTEGER,
+        previous_walk_seq INTEGER,
+        reason INTEGER GENERATED ALWAYS AS (
+          CASE WHEN active = 0 THEN NULL WHEN doubted_at IS NOT NULL THEN 1 WHEN latest_at > baseline_at THEN 2 END
+        ) VIRTUAL,
+        at INTEGER GENERATED ALWAYS AS (
+          CASE WHEN active = 0 THEN NULL WHEN doubted_at IS NOT NULL THEN doubted_at
+            WHEN latest_at > baseline_at THEN latest_at END
+        ) VIRTUAL
+      );
+      CREATE INDEX idx_knowledge_waiting_reason ON knowledge_waiting(project, reason, at)
+        WHERE reason IS NOT NULL;
+      CREATE INDEX idx_knowledge_waiting_latest_session ON knowledge_waiting(latest_walk_seq)
+        WHERE latest_walk_seq IS NOT NULL;
+      CREATE INDEX idx_knowledge_waiting_previous_session ON knowledge_waiting(previous_walk_seq)
+        WHERE previous_walk_seq IS NOT NULL;
+      CREATE INDEX idx_knowledge_waiting_context ON knowledge_waiting(project, project_name, root_path);
+      CREATE INDEX idx_path_stats_newest ON path_stats(project, last_changed_at);
+      ${stampedTableSql(db, {
+        table: "knowledge_feedback",
+        stamps: ["walk_seq"],
+        previous: ["walk_seq"],
+        changes: MIGRATION_84_CHANGES.knowledge_feedback,
+      })}`,
   },
 ];
 

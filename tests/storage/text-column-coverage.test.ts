@@ -121,6 +121,10 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
     ],
   "a projection's rows, read from the record's own row and forgotten whole when it is redacted or restored": [
     "knowledge_applies.status",
+    "knowledge_waiting.knowledge_id",
+    "knowledge_waiting.project_name",
+    "knowledge_waiting.root_path",
+    "knowledge_waiting.patterns_json",
     "session_paths.folded_key",
     "session_paths.path_exact",
     "session_paths.stored_as",

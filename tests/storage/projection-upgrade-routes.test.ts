@@ -11,7 +11,8 @@ import { settle } from "../helpers/session-paths-world.js";
 
 // Migration 81 rewrites rows that exist (content times, page marks, reports, conventions). A released database meets it
 // before any projection was built; a development database stopped at schema 80 has them built already. Both must hold
-// the same facts afterwards, and projections that only catch up must hold what a rebuild gives.
+// the same facts afterwards, and projections that only catch up must hold what a rebuild gives. A projection that a later
+// migration gave another table cannot be built at schema 80 by this build: it stands there as an earlier version left it.
 
 const PROJECTED_SCHEMA = 80;
 const directory = mkdtempSync(join(tmpdir(), "wi-projection-routes-"));
@@ -25,13 +26,22 @@ function released(name: string): string {
   return path;
 }
 
-/** The released database `name` taken to schema 80 with every projection built there, after `change` to its rows. */
+/** The path projection as schema 80 has it: an earlier version, with a row that its next build must not keep. */
+const EARLIER_PATHS = `INSERT INTO projection_state (name, version, last_revision)
+  VALUES ('session_paths', 3, (SELECT data_revision FROM change_revisions));
+  INSERT INTO path_stats VALUES ('gone', 'src/gone.ts', 1, 0, 0, 0)`;
+
+/** The released database `name` taken to schema 80 with its projections built there, after `change` to its rows. */
 function projected(name: string, change: (db: DatabaseSync) => void = () => {}): string {
   const path = released(name);
   const db = new DatabaseSync(path);
   applyMigrationsThrough(db, PROJECTED_SCHEMA);
   change(db);
-  for (const projection of PROJECTIONS) settle(db, projection);
+  const exists = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?");
+  const runs = PROJECTIONS.filter(({ tables }) => tables.every((table) => exists.get(table)));
+  expect(runs.map(({ name }) => name)).toEqual(["search", "session_text"]);
+  for (const projection of runs) settle(db, projection);
+  db.exec(EARLIER_PATHS);
   db.close();
   return path;
 }

@@ -309,6 +309,29 @@ describe("Sessions list query plans", () => {
         if (saved.outcome !== "finalized") throw new Error("Expected a finalized Session.");
         return saved.session.id;
       };
+      // A Knowledge that names a file, a Session that changed it, and that Session voided.
+      const keepWaiting = (opened: WorkIntelligenceStore) => {
+        const text = `Rule ${Math.random()}`;
+        opened.recordKnowledge({
+          projectRoot,
+          idempotencyKey: text,
+          kind: "gotcha",
+          title: text,
+          body: text,
+          appliesTo: ["src/a.ts"],
+        });
+        const changed = opened.finalizeSession({
+          projectRoot,
+          idempotencyKey: `named-indexes-waiting-${Math.random()}`,
+          title: "Changing Session",
+          summary: "A Session that changed the file.",
+          changedFiles: ["src/a.ts"],
+        });
+        if (changed.outcome !== "finalized") throw new Error("Expected a finalized Session.");
+        buildProjections(opened);
+        opened.setSessionVoid({ sessionId: changed.session.id, voided: true, reason: "x" });
+        buildProjections(opened);
+      };
       // The read that names each index; it fails with "no such index" when the index is missing.
       const reads: Record<CreatedNamedIndex, (opened: WorkIntelligenceStore) => unknown> = {
         idx_sessions_project_voided_only: (opened) =>
@@ -409,6 +432,11 @@ describe("Sessions list query plans", () => {
           buildProjections(opened);
           return opened.getFileHistory({ projectRoot, paths: ["src/a.ts"] });
         },
+        // Keeping what each Knowledge waits for (`projector/knowledge-waiting.ts`).
+        idx_path_stats_newest: keepWaiting,
+        idx_knowledge_waiting_context: keepWaiting,
+        idx_knowledge_waiting_latest_session: keepWaiting,
+        idx_knowledge_waiting_previous_session: keepWaiting,
         // The names a Session lists are looked for among the others' when it is written, by this index when one has a capital.
         idx_session_paths_spelling: (opened) => {
           opened.finalizeSession({

@@ -11,9 +11,37 @@
         "sqlite_autoindex_knowledge_applies_1": ["knowledge_id", "key_hash"]
       }
     },
+    "knowledge_waiting": {
+      "columns": [
+        "walk_seq",
+        "knowledge_id",
+        "project",
+        "active",
+        "own_walk_seq",
+        "project_name",
+        "root_path",
+        "patterns_json",
+        "baseline_at",
+        "doubted_at",
+        "latest_at",
+        "latest_walk_seq",
+        "previous_at",
+        "previous_walk_seq",
+        "reason",
+        "at"
+      ],
+      "indexes": {
+        "idx_knowledge_waiting_context": ["project", "project_name", "root_path"],
+        "idx_knowledge_waiting_latest_session": ["latest_walk_seq"],
+        "idx_knowledge_waiting_previous_session": ["previous_walk_seq"],
+        "idx_knowledge_waiting_reason": ["project", "reason", "at"],
+        "sqlite_autoindex_knowledge_waiting_1": ["knowledge_id"]
+      }
+    },
     "path_stats": {
       "columns": ["project", "path_key", "session_count", "failed_count", "not_run_count", "last_changed_at"],
       "indexes": {
+        "idx_path_stats_newest": ["project", "last_changed_at"],
         "idx_path_stats_rank": ["project", "session_count", "failed_count", "last_changed_at", "path_key"],
         "sqlite_autoindex_path_stats_1": ["project", "path_key"]
       }

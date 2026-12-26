@@ -28,6 +28,8 @@ const STAMPED: Readonly<Record<string, readonly string[]>> = {
   metadata_backfill_requests: ["walk_seq"],
   projects: ["walk_seq"],
 };
+/** Projected tables that copy the walk_seq of the row they are derived from; no stamp trigger is on them. */
+const COPIES = ["knowledge_waiting"];
 /** The queue rows of the changed entity an update of a row leaves, by table. */
 const MARKS: Readonly<Record<string, { sql: string; count: number }>> = {
   sessions: { sql: "(SELECT COUNT(*) FROM record_changes WHERE entity_type = 'session')", count: 1 },
@@ -318,6 +320,7 @@ describe("the stamp lists", () => {
       .all() as Array<{ name: string }>;
     const actual = Object.fromEntries(
       tables
+        .filter(({ name }) => !COPIES.includes(name))
         .map(({ name }) => [
           name,
           columnsOf(db, name)
