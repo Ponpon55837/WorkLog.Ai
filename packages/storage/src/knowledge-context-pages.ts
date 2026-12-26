@@ -83,12 +83,12 @@ export class KnowledgeContextPages {
     const next = this.db.prepare(
       `SELECT k.* FROM ${throughIndex("idx_knowledge_pages_project_walk", "k")}
        WHERE k.project_id = ? AND k.walk_seq > ? AND k.version > 0 AND k.slug NOT IN (SELECT value FROM json_each(?))
-       ORDER BY k.walk_seq LIMIT ${DIGEST_BATCH}`,
+       ORDER BY k.walk_seq LIMIT ?`,
     );
     let rows: Array<PageRow & { walk_seq: number }>;
     let passed = 0;
     do {
-      rows = next.all(projectId, passed, DEFAULT_SLUGS) as typeof rows;
+      rows = next.all(projectId, passed, DEFAULT_SLUGS, DIGEST_BATCH) as typeof rows;
       yield* this.pages.records(rows);
       passed = rows.at(-1)?.walk_seq ?? passed;
     } while (rows.length === DIGEST_BATCH);
