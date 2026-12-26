@@ -187,16 +187,26 @@ export function subjectOf(projectId: string, project: PathContext, entries: read
   });
 }
 
-/** The names and roots the rows of a project were derived with: one, or more while a rename is being taken in. */
+/**
+ * The names and roots the rows of a project were derived with: one, or more while a rename is being taken in. Two seeks
+ * per context: SQLite bounds a range by the first column alone of `(project_name, root_path) > (?, ?)`, which would
+ * read every row of the context again.
+ */
 function contextsOf(db: DatabaseSync, projectId: string): PathContext[] {
-  const next = db.prepare(
-    `SELECT w.project_name AS name, w.root_path AS rootPath FROM ${throughIndex("idx_knowledge_waiting_context", "w")}
-     WHERE w.project_id = ? AND (w.project_name, w.root_path) > (?, ?)
-     ORDER BY w.project_name, w.root_path LIMIT 1`,
-  );
+  const after = (condition: string) =>
+    db.prepare(
+      `SELECT w.project_name AS name, w.root_path AS rootPath FROM ${throughIndex("idx_knowledge_waiting_context", "w")}
+       WHERE w.project_id = ? AND ${condition} ORDER BY w.project_name, w.root_path LIMIT 1`,
+    );
+  const sameName = after("w.project_name = ? AND w.root_path > ?");
+  const nextName = after("w.project_name > ?");
   const contexts: PathContext[] = [];
   let last: PathContext | undefined = { name: "", rootPath: "" };
-  while ((last = next.get(projectId, last.name, last.rootPath) as PathContext | undefined)) contexts.push(last);
+  while (
+    (last = (sameName.get(projectId, last.name, last.rootPath) ?? nextName.get(projectId, last.name)) as
+      PathContext | undefined)
+  )
+    contexts.push(last);
   return contexts;
 }
 
@@ -229,16 +239,19 @@ function matching(db: DatabaseSync, projectId: string, paths: readonly string[])
   });
 }
 
-function store(db: DatabaseSync, id: string, { latest, previous }: Held): void {
-  const values = [latest, previous].flatMap((change) => [
-    change?.at ?? null,
-    change?.seq ?? null,
-    change?.sessionId ?? null,
+/** Writes what each Knowledge holds, those that hold it already left alone: one statement, whatever their number. */
+function store(db: DatabaseSync, held: ReadonlyMap<string, Held>): void {
+  if (held.size === 0) return;
+  const rows = [...held].map(([id, { latest, previous }]) => [
+    id,
+    ...[latest, previous].flatMap((change) => [change?.at ?? null, change?.seq ?? null, change?.sessionId ?? null]),
   ]);
+  const valueOf = (index: number) => `json_extract(held.value, '$[${index + 1}]')`;
   db.prepare(
-    `UPDATE knowledge_waiting SET ${LATEST_COLUMNS.map((column) => `${column} = ?`).join(", ")}
-     WHERE knowledge_id = ? AND (${LATEST_COLUMNS.map((column) => `${column} IS NOT ?`).join(" OR ")})`,
-  ).run(...values, id, ...values);
+    `UPDATE knowledge_waiting AS w SET ${LATEST_COLUMNS.map((column, index) => `${column} = ${valueOf(index)}`).join(", ")}
+     FROM json_each(?) AS held WHERE w.knowledge_id = json_extract(held.value, '$[0]')
+       AND (${LATEST_COLUMNS.map((column, index) => `w.${column} IS NOT ${valueOf(index)}`).join(" OR ")})`,
+  ).run(JSON.stringify(rows));
 }
 
 /**
@@ -345,11 +358,10 @@ export function findAgain(db: DatabaseSync, hash: PathHash, ids: readonly string
     )
     .all(idListJson(ids)) as unknown as PatternRow[];
   const subjects = rows.map(toSubject);
-  for (const subject of subjects) if (subject.patterns.length === 0) store(db, subject.id, {});
-  for (const group of walkGroups(subjects.filter(({ patterns }) => patterns.length > 0))) {
-    const found = findLatest(db, hash, group);
-    for (const subject of group) store(db, subject.id, found.get(subject) ?? {});
-  }
+  const held = new Map<string, Held>(subjects.map(({ id }) => [id, {}]));
+  for (const group of walkGroups(subjects.filter(({ patterns }) => patterns.length > 0)))
+    for (const [{ id }, found] of findLatest(db, hash, group)) held.set(id, found);
+  store(db, held);
 }
 
 /**
@@ -395,13 +407,15 @@ export function afterSessionPaths(
       sessionId: first.session_id as string,
     };
     const paths = arrived.map((row) => row.path_key as string);
+    const placed = new Map<string, Held>();
     for (const subject of matching(db, first.project_id as string, paths)) {
       const { id, ownSessionId, held, baseline } = subject;
       const before = [held.latest, held.previous].find((each) => each?.sessionId === change.sessionId);
       // Gone back in time, another Session may be before it: `lostBy` finds the old place gone.
       if (ownSessionId === change.sessionId || (before && isNewer(before, change))) continue;
-      store(db, id, withChange(held, change, baseline));
+      placed.set(id, withChange(held, change, baseline));
     }
+    store(db, placed);
   }
   const left = removed.find(isCountedPath);
   return left ? lostBy(db, left.session_id as string) : [];

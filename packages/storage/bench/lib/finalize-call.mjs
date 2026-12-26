@@ -246,6 +246,13 @@ export const CALL_STATEMENTS = /** @type {Record<string, string>} */ ({
   // KnowledgePageService.pagesForProjects: every page of the project (#659 Phase 3, page_freshness).
   "project pages":
     "SELECT k.* FROM json_each(?) ids CROSS JOIN knowledge_pages k INDEXED BY idx_knowledge_pages_project_slug ON k.project_id = ids.value ORDER BY k.project_id, k.created_at ASC, k.slug ASC",
+  // The path projection's catch-up before the Knowledge hint: every Knowledge one of the changed files matches, for the
+  // Session is the latest change of each. Its cost is the matches; the hint then reads only the Knowledge newly in doubt.
+  "Knowledge that covers the changed files":
+    "SELECT w.knowledge_id, w.project_id, w.own_session_id, w.project_name, w.root_path, w.patterns_json, w.baseline_at, w.latest_at, w.latest_walk_seq, w.latest_session_id, w.previous_at, w.previous_walk_seq, w.previous_session_id FROM (SELECT DISTINCT a.knowledge_id AS id FROM json_each(?) AS wanted CROSS JOIN knowledge_applies a INDEXED BY idx_knowledge_applies_key ON a.key_hash = wanted.value AND a.status IN (?, ?) AND a.project_id = ?) AS candidate CROSS JOIN knowledge_waiting w INDEXED BY sqlite_autoindex_knowledge_waiting_1 ON w.knowledge_id = candidate.id",
+  // The same Knowledge, each given this Session as its latest change.
+  "latest change of that Knowledge":
+    "UPDATE knowledge_waiting AS w SET latest_at = json_extract(held.value, '$[1]'), latest_walk_seq = json_extract(held.value, '$[2]'), latest_session_id = json_extract(held.value, '$[3]'), previous_at = json_extract(held.value, '$[4]'), previous_walk_seq = json_extract(held.value, '$[5]'), previous_session_id = json_extract(held.value, '$[6]') FROM json_each(?) AS held WHERE w.knowledge_id = json_extract(held.value, '$[0]') AND (w.latest_at IS NOT json_extract(held.value, '$[1]') OR w.latest_walk_seq IS NOT json_extract(held.value, '$[2]') OR w.latest_session_id IS NOT json_extract(held.value, '$[3]') OR w.previous_at IS NOT json_extract(held.value, '$[4]') OR w.previous_walk_seq IS NOT json_extract(held.value, '$[5]') OR w.previous_session_id IS NOT json_extract(held.value, '$[6]'))",
   // OutstandingItemService's related pending items (#659): every pending item of the project, scored in JS.
   "related pending items":
     "SELECT i.id, i.source_session_id, i.position, i.text FROM (SELECT p.id AS value FROM (SELECT p.id FROM projects p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked' AND p.id = ?) p ORDER BY p.id LIMIT -1) tracked CROSS JOIN outstanding_items i INDEXED BY idx_outstanding_items_project_status_walk ON i.project_id = tracked.value WHERE i.status = 'pending'",
