@@ -1,0 +1,376 @@
+{
+  "graph (first page)": {
+    "gates": {
+      "growth": {
+        "issue": "#649",
+        "reason": "The page shows the project's exact totals, and each total visits what it counts."
+      }
+    },
+    "statements": [
+      {
+        "statement": "files",
+        "match": ["FROM json_each(?) ids CROSS JOIN graph_files g"],
+        "perRow": [
+          {
+            "fact": "files",
+            "steps": 5,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 20,
+        "reason": "The total of distinct files: one row of graph_files per file, its Sessions summed on the way."
+      },
+      {
+        "statement": "links",
+        "match": ["COUNT(*)", "CROSS JOIN session_links l"],
+        "perRow": [
+          {
+            "fact": "sessions",
+            "steps": 6
+          },
+          {
+            "fact": "links",
+            "steps": 15,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "droppedLinks",
+            "steps": 8
+          }
+        ],
+        "fixedSteps": 39,
+        "reason": "The total of links: a seek per live Session, a row per link, and the other end read to leave out a voided one."
+      },
+      {
+        "statement": "evidence",
+        "match": ["COUNT(*)", "CROSS JOIN evidence e"],
+        "perRow": [
+          {
+            "fact": "sessions",
+            "steps": 6
+          },
+          {
+            "fact": "evidence",
+            "steps": 4,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 23,
+        "reason": "The total of evidence: a seek per live Session and a row per evidence."
+      },
+      {
+        "statement": "sessions",
+        "match": [
+          "SELECT COUNT(*) AS count FROM json_each(?) ids CROSS JOIN sessions s INDEXED BY idx_sessions_project_voided_completed ON s.project_id = ids.value WHERE"
+        ],
+        "perRow": [
+          {
+            "fact": "sessions",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 19,
+        "reason": "The total of live Sessions: an index row per Session."
+      },
+      {
+        "statement": "knowledge",
+        "match": ["COUNT(*)", "CROSS JOIN knowledge k"],
+        "perRow": [
+          {
+            "fact": "knowledge",
+            "steps": 3,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 18,
+        "reason": "The total of active Knowledge: an index row per Knowledge."
+      }
+    ]
+  },
+  "graph (path search)": {
+    "gates": {
+      "rows": {
+        "issue": "#649",
+        "reason": "A file's neighbours in the graph are the Sessions that changed it, so the search reads each of them."
+      }
+    },
+    "statements": [
+      {
+        "statement": "Sessions of the file",
+        "match": ["SELECT sp.session_id AS id, sp.file_count"],
+        "perRow": [
+          {
+            "fact": "sessions",
+            "steps": 22,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 15,
+        "reason": "An index row per Session of the file and the Session's own row, to leave out a voided one."
+      }
+    ]
+  },
+  "fileHistory (hot file)": {
+    "gates": {
+      "growth": {
+        "issue": "#658",
+        "reason": "The history shows exact totals over every Session of the file (how many, verified, with decisions, with pending items)."
+      }
+    },
+    "statements": [
+      {
+        "statement": "totals of the file",
+        "match": ["sp.verification_status AS status, COUNT(*) AS sessions"],
+        "perRow": [
+          {
+            "fact": "sessions",
+            "steps": 75.27,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 39,
+        "reason": "A row per Session of the file, its decisions read from the Session's row and its pending items counted by a seek."
+      },
+      {
+        "statement": "spellings of the file",
+        "match": ["SELECT path_exact AS path, COUNT(*) AS sessions"],
+        "perRow": [
+          {
+            "fact": "sessions",
+            "steps": 18,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 50,
+        "reason": "A row per Session of the file, grouped by how the Session wrote the path."
+      }
+    ]
+  },
+  "hotspots (date range)": {
+    "gates": {
+      "growth": {
+        "issue": "#658",
+        "reason": "The files of a range are ranked by an exact count of its changes; no stored count exists for an arbitrary range."
+      },
+      "rows": {
+        "issue": "#658",
+        "reason": "The ranking sorts every file changed in the range before it can list the first 20."
+      }
+    },
+    "statements": [
+      {
+        "statement": "changes of the range",
+        "match": ["WITH touched AS"],
+        "perRow": [
+          {
+            "fact": "changes",
+            "steps": 37
+          },
+          {
+            "fact": "sessions",
+            "steps": 6
+          },
+          {
+            "fact": "files",
+            "steps": 23,
+            "counted": "rows"
+          },
+          {
+            "fact": "listedFiles",
+            "steps": 9
+          },
+          {
+            "fact": "projects",
+            "steps": 18
+          }
+        ],
+        "fixedSteps": 37,
+        "reason": "A row per change of the range, sorted into a group per file, a seek per Session, and an index seek per tracked project."
+      },
+      {
+        "statement": "newest Sessions of a listed file",
+        "match": ["SELECT s.session_id, s.path_exact, s.verification_status FROM session_paths s"],
+        "executions": "listedFiles",
+        "perRow": [
+          {
+            "fact": "listedFiles",
+            "steps": 22.5
+          },
+          {
+            "fact": "previews",
+            "steps": 11.5,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 0,
+        "reason": "Run once per listed file: the newest 5 Sessions of each."
+      },
+      {
+        "statement": "titles of the shown Sessions",
+        "match": ["SELECT s.id, s.project_id, s.title, s.completed_at FROM json_each(?) ids"],
+        "perRow": [
+          {
+            "fact": "previewedSessions",
+            "steps": 12,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 11,
+        "reason": "A seek per distinct Session the listed files show, at most 5 per listed file."
+      }
+    ]
+  },
+  "sessions.list (query)": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "The list shows an exact number of matches and of pages, so every match is counted."
+      }
+    },
+    "statements": [
+      {
+        "statement": "matches",
+        "match": ["SELECT COUNT(*) AS count FROM session_text_fts f"],
+        "perRow": [
+          {
+            "fact": "matches",
+            "steps": 13,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "voidedMatches",
+            "steps": 10
+          }
+        ],
+        "fixedSteps": 15,
+        "reason": "A row of the full-text index per match and a seek of its Session, to leave out a voided one."
+      }
+    ]
+  },
+  "relatedWork": {
+    "gates": {
+      "growth": {
+        "issue": "#658",
+        "reason": "The nearest Sessions are found from how many files each shares, so every Session that shares one is counted."
+      },
+      "rows": {
+        "issue": "#658",
+        "reason": "The read takes one row per Session that shares a file, to look at the highest counts first."
+      }
+    },
+    "statements": [
+      {
+        "statement": "Sessions that share a file",
+        "match": ["SELECT sp.session_id AS id, COUNT(*) AS bound"],
+        "perRow": [
+          {
+            "fact": "sharedFiles",
+            "steps": 31,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "sessions",
+            "steps": 20,
+            "counted": "rows"
+          },
+          {
+            "fact": "files",
+            "steps": 26
+          }
+        ],
+        "fixedSteps": 45,
+        "reason": "An index row per (Session, shared file), a group per Session, and a seek per file of the start Session."
+      }
+    ]
+  },
+  "recall": {
+    "gates": {
+      "growth": {
+        "issue": "#659",
+        "reason": "Every text that holds a word is scored before the best 8 are known."
+      },
+      "rows": {
+        "issue": "#659",
+        "reason": "The scored texts and the matches of each word come back as rows, to be merged by their owner."
+      }
+    },
+    "statements": [
+      {
+        "statement": "ranked texts",
+        "match": ["-bm25(search_fts) AS score"],
+        "perRow": [
+          {
+            "fact": "sessionTexts",
+            "steps": 37
+          },
+          {
+            "fact": "knowledgeTexts",
+            "steps": 39
+          }
+        ],
+        "fixedSteps": 16,
+        "reason": "Every text that holds a word is scored before the best are known: the full-text row, its score and its owner's row."
+      },
+      {
+        "statement": "matches of a word",
+        "match": ["SELECT rowid AS id FROM search_fts WHERE"],
+        "executions": "listedWords",
+        "perRow": [
+          {
+            "fact": "listedMatches",
+            "steps": 3,
+            "counted": "rows"
+          },
+          {
+            "fact": "listedWords",
+            "steps": 9
+          }
+        ],
+        "fixedSteps": 0,
+        "reason": "Run once per word when there are several, to say which text holds which: a full-text row per match."
+      },
+      {
+        "statement": "number of matches of a word",
+        "match": ["SELECT COUNT(*) AS count FROM search_fts WHERE"],
+        "executions": "words",
+        "perRow": [
+          {
+            "fact": "wordMatches",
+            "steps": 2,
+            "counted": "aggregatedRows"
+          },
+          {
+            "fact": "words",
+            "steps": 12
+          }
+        ],
+        "fixedSteps": 0,
+        "reason": "Run once per word, for the word's weight: a full-text row per match."
+      },
+      {
+        "statement": "feedback of the ranked Knowledge",
+        "match": [
+          "MAX(CASE WHEN kind = 'contradicted' THEN occurred_at END) AS last_contradicted_at FROM knowledge_feedback f"
+        ],
+        "perRow": [
+          {
+            "fact": "knowledge",
+            "steps": 8.07
+          },
+          {
+            "fact": "feedback",
+            "steps": 41.22
+          },
+          {
+            "fact": "knowledgeWithFeedback",
+            "steps": 0,
+            "counted": "rows"
+          }
+        ],
+        "fixedSteps": 19,
+        "reason": "A seek per ranked Knowledge and a row per feedback of it, grouped by Knowledge."
+      }
+    ]
+  }
+}
