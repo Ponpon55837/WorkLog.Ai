@@ -10,6 +10,8 @@ const [k, n] = share.split("/").map(Number);
 const F = "packages/storage/src/knowledge-forks.ts", K = "packages/storage/src/knowledge-service.ts";
 const T = "packages/storage/src/project-data-transfer.ts", A = "packages/storage/src/attention-service.ts";
 const REFUSED = "if (fork.branches.length < 2 || seen.size !== ruleIds.length || !ruleIds.every((id) => seen.has(id))) {";
+const H = "packages/storage/src/knowledge-review-hint.ts", U = "packages/storage/src/unreported-knowledge.ts", R = "packages/storage/src/agent-review-service.ts";
+const BRANCHES = "return node.children.map((child) => ({ id: child.row.id, ...child.under })).filter((branch) => branch.count > 0);";
 const SETTLED = "(decisions.get(id) ?? []).some((kept) => {", COVERS = "return branches.every((branch) => covered.has(branch.id));";
 const MUTANTS = [
   ["模型 1 匯入時自動封存較舊的一條", T, "  const forks = forksOpenedBy(", `  for (const row of planned.values()) if (row.supersedesId && row.status === "active")
@@ -20,7 +22,7 @@ const MUTANTS = [
   ["模型 4 任兩條裁決過就算這兩條", F, SETTLED + "\n        const covered = new Set(kept);\n        " + COVERS + "\n      });",
     "false || branches.every((x) => branches.every((y) => (decisions.get(id) ?? []).some((kept) => kept.includes(x.id) && kept.includes(y.id))));"],
   ["模型 5 集合要相等，不是涵蓋", F, COVERS, "return covered.size === branches.length && branches.every((branch) => covered.has(branch.id));"],
-  ["模型 6 已封存的取代也算分支", F, "return branches.filter((branch) => branch.count > 0);", "return branches;"],
+  ["模型 6 已封存的取代也算分支", F, BRANCHES, BRANCHES.replace("branch.count > 0", "true")],
   ["模型 7 三條以上才算分岔", F, "return branches.length > 1 ? [{", "return branches.length > 2 ? [{"],
   ["模型 8 裁決不跟著匯出檔走", T, `      addPlan(table, row, "add");\n    }\n  }`, `      if (table === "knowledge_audit" && String(row.changed_fields_json).includes("keptSuccessorIds")) { addPlan(table, row, "skip"); continue; }
       addPlan(table, row, "add");\n    }\n  }`],
@@ -33,15 +35,27 @@ const MUTANTS = [
   ["M1c 任何清單都接受", K, REFUSED, "if (fork.branches.length < 2) {"],
   ["M1d 歷程存有效規則，不是分支", K, "fork.branches.map(({ id }) => id) } as", "ruleIds } as"],
   ["M1e 從不接受裁決", K, REFUSED, "if (seen) {"],
-  ["自選 1 只看直接取代是否有效", F, "return branches.filter((branch) => branch.count > 0);", `return branches.filter((branch) => this.nodes.get(branch.id)!.row.status === "active");`],
-  ["自選 2 只說最近的一個分岔", F, "    if (!node.parent.circle) {", "    if (false) {"],
+  ["自選 1 只看直接取代是否有效", F, BRANCHES, BRANCHES.replace("branch.count > 0", `this.nodes.get(branch.id)!.row.status === "active"`)],
+  ["自選 2 只說最近的一個分岔", [[F, "    ids.push(...above.ids.slice(0, NAMED_LIMIT - ids.length));\n", ""], [F, " + above.total }", " }"]]],
   ["自選 3 提醒的版本只有筆數", A, "related: fork.ruleIds };", "related: [String(fork.ruleIds.length)] };"],
   ["自選 4 匯入預覽沒看檔案裡的裁決", F, "    for (const row of audit) {", "    for (const row of []) {"],
   ["自選 5 匯入預覽把已知的分岔也算進去", F, "return rulesOf(fork).every((id) => seen.has(id)) ? [] : [fork.id];", "return [fork.id];"],
   ["自選 6 匯入預覽沒看匯入會封存的項目", F, "  for (const id of archived) {", "  for (const id of []) {"],
   ["自選 7 重複裁決再寫一次歷程", K, "if (!fork.open) return { ...kept, duplicate: true };", ""],
-  ["自選 8 環上的分支沒算", F, "    if (node.circle) {\n      // Round", "    if (false) {\n      // Round"],
+  ["自選 8 圈上的關係也算取代", F, "circular.has(id) ? undefined : previous(id)", "previous(id)"],
   ["自選 9 衝突說明沒提分岔", T, "entry.reason = `${entry.reason}${FORK_REASON}`", "void 0"],
+  ["自選 10 通到圈上的關係也不算", F, "position >= met", "position >= 0"],
+  ["紅隊 1 標示點名已封存的規則", F, "ids.push(...this.names(branch, NAMED_LIMIT - ids.length));", "ids.push(branch.id);"],
+  ["紅隊 2 接受取代之前讀到的清單", K, REFUSED, "if (fork.branches.length < 2 || ![...seen].every((id) => ruleIds.includes(id) || fork.branches.some((branch) => branch.id === id))) {"],
+  ["紅隊 5 匯入時用本機時鐘封存較舊的一條", T, "  const forks = forksOpenedBy(", `  for (const row of planned.values()) if (row.supersedesId && row.status === "active")
+    superseded.push(...db.prepare("SELECT id FROM knowledge WHERE supersedes_id = ? AND status = 'active' AND id <> ? AND created_at <= ?").all(row.supersedesId, row.id, new Date().toISOString()).map(({ id }) => id));
+  const forks = forksOpenedBy(`],
+  ["紅隊 6 復原後沒有封存前一版", K, "archiveKnowledge(this.db, supersededKnowledge(this.db, [next.id]), updatedAt)", "archiveKnowledge(this.db, [], updatedAt)"],
+  ["標示 1 收尾的審查提示沒說", H, "forks.has(candidate.row.id)", "false"],
+  ["標示 2 收尾的未回報清單沒說", U, "forks.has(id)", "false"],
+  ["標示 3 接替的那條沒說", R, "forks.has(successor.id)", "false"],
+  ["標示 4 Agent 審查的那條沒說", R, "...(record.forkedWith ? { forked: true } : {}),", ""],
+  ["標示 5 待處理清單有疑慮的那條沒說", A, "rules.has(item.id)", "false"],
 ];
 MUTANTS.forEach(([name, ...change], index) => {
   if (index % n !== k || (only && !name.includes(only))) return;
