@@ -351,13 +351,13 @@ function world(seed: number) {
             ],
           });
         };
-        // The other writer lists nothing, so only the losing read's Sessions count as given.
+        // The other writer lists nothing; the losing writer reads again, since the conflict hands no token.
         const focused = store.getKnowledgePageContext({ projectRoot, slug: SLUG, headings: ["B"] });
         if (focused.outcome !== "knowledge_page_context") throw new Error(focused.outcome);
         update("B", focused.reviewToken!);
         const conflict = update("A", mine.reviewToken);
-        if (conflict.outcome !== "version_conflict" || !conflict.reviewToken) return;
-        const saved = update("A", conflict.reviewToken);
+        if (conflict.outcome !== "version_conflict") return;
+        const saved = update("A", read().reviewToken);
         if (saved.outcome === "knowledge_page_saved") {
           const again = read();
           mark(again.reviewToken, newOf(again).at(-1));

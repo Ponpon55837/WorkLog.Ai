@@ -298,8 +298,8 @@ describe("more than 20 sourceSessionIds", () => {
   });
 });
 
-describe("retry material on a refused agent save", () => {
-  it("returns a fresh reviewToken and the headings changed since the stale version", () => {
+describe("a refused agent save", () => {
+  it("returns no token, only the headings changed since the stale version", () => {
     const { finalize, section, readToken, sectionSave, writtenPage, page } = setup();
     const first = writtenPage();
     const stale = readToken();
@@ -313,20 +313,22 @@ describe("retry material on a refused agent save", () => {
     expect(conflict).toMatchObject({ outcome: "version_conflict", baseVersion: 1, currentVersion: 3 });
     if (conflict.outcome !== "version_conflict") throw new Error("Expected a conflict");
     expect(conflict.changedHeadings).toEqual(["Winter care", "Feeding", "Hive layout"]);
-    const retried = sectionSave(conflict.reviewToken!, {
+    expect(conflict).not.toHaveProperty("reviewToken");
+    const retried = sectionSave(readToken(), {
       upsertSections: [section("Hive layout", [first], "My edit.")],
     });
     expect(retried).toMatchObject({ outcome: "knowledge_page_saved", page: { version: 4 } });
     expect(page().sections.map((item) => item.heading)).toEqual(["Winter care", "Feeding", "Hive layout"]);
   });
 
-  it("returns retry material for a full save with a stale token and leaves optimistic locking in place", () => {
+  it("names what changed for a full save with a stale token and leaves optimistic locking in place", () => {
     const { section, readToken, fullSave, sectionSave, writtenPage, page } = setup();
     const first = writtenPage();
     const stale = readToken();
     sectionSave(stale, { upsertSections: [section("Winter care", [first], "Changed.")] });
     const conflict = fullSave([section("Hive layout", [first])], stale);
     expect(conflict).toMatchObject({ outcome: "version_conflict", changedHeadings: ["Winter care"] });
+    expect(conflict).not.toHaveProperty("reviewToken");
     expect(page().version).toBe(2);
   });
 
@@ -355,19 +357,6 @@ describe("retry material on a refused agent save", () => {
     const refused = sectionSave(forged, { upsertSections: [section("Hive layout", [first], "Changed.")] });
     expect(refused).toMatchObject({ outcome: "invalid_review_token" });
     expect(refused).not.toHaveProperty("reviewToken");
-  });
-
-  it("keeps only the coverage the page had in the retry token", () => {
-    const { finalize, section, readToken, sectionSave, writtenPage, page } = setup();
-    const first = writtenPage();
-    const stale = readToken();
-    finalize("second");
-    sectionSave(stale, { upsertSections: [section("Winter care", [first], "Changed.")] });
-    const conflict = sectionSave(stale, { upsertSections: [section("Hive layout", [first], "Mine.")] });
-    if (conflict.outcome !== "version_conflict") throw new Error("Expected a conflict");
-    const retried = sectionSave(conflict.reviewToken!, { upsertSections: [section("Hive layout", [first], "Mine.")] });
-    expect(retried).toMatchObject({ outcome: "knowledge_page_saved" });
-    expect(page().newSessionCount).toBe(1);
   });
 
   it("gives the Web editor's version_conflict no retry material", () => {

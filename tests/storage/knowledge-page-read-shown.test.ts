@@ -125,6 +125,7 @@ function history(store: WorkIntelligenceStore, other: WorkIntelligenceStore, pro
     });
     if (result.outcome === "version_conflict") {
       expect(token.version).toBeLessThan(version);
+      expect(result).not.toHaveProperty("reviewToken");
       counts.conflicts += 1;
       save(read(random(2) > 0), whole, written);
       return;
