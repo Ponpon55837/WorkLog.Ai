@@ -1,5 +1,5 @@
 /*
- * What the path projection costs (#659): the size of its two tables, the time and longest write lock of a build over a
+ * What the path projection costs (#659): the size of its tables, the time and longest write lock of a build over a
  * scale tier, and a 200-file Session taken up from the queue. It only reports; it gates nothing and writes no ledger.
  * Times are this machine's. `node packages/storage/bench/session-paths.bench.mjs [--tier=S,M]`, after `pnpm build`.
  */
@@ -46,7 +46,7 @@ function sizes(db) {
   const trees = db
     .prepare(
       `SELECT d.name, SUM(d.pgsize) AS bytes FROM dbstat d JOIN sqlite_master m ON m.name = d.name
-       WHERE m.tbl_name IN ('session_paths', 'path_stats') GROUP BY d.name ORDER BY d.name`,
+       WHERE m.tbl_name IN ('session_paths', 'path_stats', 'graph_files') GROUP BY d.name ORDER BY d.name`,
     )
     .all();
   // A WITHOUT ROWID table's b-tree goes by the table's name, which the join above covers.
@@ -58,6 +58,7 @@ function sizes(db) {
   return {
     rows,
     statsRows: count("path_stats"),
+    graphFileRows: count("graph_files"),
     trees: Object.fromEntries(trees.map((tree) => [tree.name, tree.bytes])),
     bytesPerRow: Math.round(total / rows),
     databaseBytes: pages * size,

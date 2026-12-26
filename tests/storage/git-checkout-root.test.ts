@@ -36,8 +36,8 @@ function world69(): DatabaseSync {
     (71, 'session-request-fingerprint', 'fixture'), (72, 'knowledge-page-review-basis', 'fixture'), (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture'),
     -- Migration 76 renames the counting triggers this file compares with 69's, which it does not test.
     (76, 'record-changes', 'fixture'),
-    -- Migration 77 makes the tables of a projection, which an older schema has not.
-    (77, 'session-paths', 'fixture'),
+    -- Migration 77 makes the tables of a projection, which an older schema has not, and 78 changes them.
+    (77, 'session-paths', 'fixture'), (78, 'graph-files', 'fixture'),
     -- Migration 79 makes another and drops the related-work marks an older schema has.
     (79, 'session-text', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });

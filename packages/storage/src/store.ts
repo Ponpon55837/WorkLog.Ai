@@ -934,6 +934,7 @@ export class WorkIntelligenceStore {
       getProjectById: (projectId) => this.getProjectById(projectId),
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
+      readOnly: this.readOnly,
     });
     this.reportSynthesis = new ReportSynthesisService(
       this.db,

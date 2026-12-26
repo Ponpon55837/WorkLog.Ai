@@ -1,6 +1,6 @@
-// Re-runs the path-search tests against four mutants of the radius proof (external review F2, S1) and fails unless
-// each mutant is caught by a test other than the small-budget differential. Run it after any change to the search:
-// `pnpm run test:path-search-mutants`. The source file is mutated in place and always restored.
+// Re-runs the path-search tests against mutants of the search and of the reads it stands on, and fails unless each is
+// caught by a test other than the small-budget differential. Run it after any change to the search:
+// `pnpm run test:path-search-mutants`. The source files are mutated in place and always restored.
 import { spawnSync } from "node:child_process";
 import console from "node:console";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -10,30 +10,65 @@ import process from "node:process";
 import { URL, fileURLToPath } from "node:url";
 
 const repositoryRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const sourcePath = join(repositoryRoot, "packages", "storage", "src", "graph-path-search.ts");
+const source = (file) => join(repositoryRoot, "packages", "storage", "src", file);
 const testFiles = ["tests/storage/graph-path.test.ts", "tests/redesign/fixed/review-f2-shortest-path.test.ts"];
-const DIFFERENTIAL = "under small budgets is complete and equal to the reference, or partial and never wrong";
+const DIFFERENTIAL = "under small budgets is complete and equal to the reference, or partial with no path";
+const SEARCH = "graph-path-search.ts";
 
 const MUTANTS = [
   {
-    name: "proof rule weakened to + 2",
-    find: "best.length <= forward.closed + backward.closed + 1;",
-    replace: "best.length <= forward.closed + backward.closed + 2;",
+    name: "a search the meter ended answers no path",
+    file: SEARCH,
+    find: 'if (read.state !== "ended") {',
+    replace: 'if (read.state !== "ended") {\n          return none("", COMPLETE);',
   },
   {
-    name: "a cut side still closes its level",
-    find: "      if (side.cut) continue;\n      side.closed += 1;\n      side.frontier = next;\n",
-    replace: "      side.closed += 1;\n      side.frontier = next;\n      if (side.cut) continue;\n",
+    name: "only the first 50 nodes of a level are expanded",
+    file: SEARCH,
+    find: "for (const current of side.frontier) {",
+    replace: "for (const current of side.frontier.slice(0, 50)) {",
   },
   {
-    name: "both sides cut with no meeting answers complete",
-    find: "      completeness: partial(),\n    };\n  }",
-    replace: "      completeness: COMPLETE,\n    };\n  }",
+    name: "what the path index lacks is not told",
+    file: SEARCH,
+    find: "if (gaps.length === 0 || settled) return result;",
+    replace: "if (gaps.length >= 0 || settled) return result;",
   },
   {
-    name: "first meeting returned as proven",
-    find: "const proven = () => best !== undefined && best.length <= forward.closed + backward.closed + 1;",
-    replace: "const proven = () => best !== undefined;",
+    name: "any path found is settled whatever the index lacks",
+    file: SEARCH,
+    find: "result.steps.length === 1 &&",
+    replace: "result.steps.length >= 1 &&",
+  },
+  {
+    name: "a derived relation is settled whatever the index lacks",
+    file: SEARCH,
+    find: ' && result.steps[0]!.edge.provenance === "recorded"',
+    replace: "",
+  },
+  {
+    name: "an index row that is no relation is not paid for",
+    file: SEARCH,
+    find: "if (!row.listed) {\n        yield null;",
+    replace: "if (!row.listed) {",
+  },
+  {
+    name: "Sessions of many files count as a co-change",
+    file: SEARCH,
+    find: "this.includeDerived ? CO_CHANGE_FILE_LIMIT : -1",
+    replace: "this.includeDerived ? 1_000 : -1",
+  },
+  {
+    name: "two Sessions are a co-change",
+    file: SEARCH,
+    find: "count < DEFAULT_CO_CHANGE_SESSIONS",
+    replace: "count < DEFAULT_CO_CHANGE_SESSIONS - 1",
+  },
+  {
+    name: "a voided Session the index still holds is a relation",
+    file: join("query", "graph-files.ts"),
+    find: "AND s.project_id = $project AND s.voided_at IS NULL",
+    replace: "AND s.project_id = $project",
   },
 ];
 
@@ -44,8 +79,10 @@ function failingTests(reportPath) {
   );
 }
 
-const original = readFileSync(sourcePath, "utf8");
-const restore = () => writeFileSync(sourcePath, original);
+const originals = new Map(MUTANTS.map(({ file }) => [file, readFileSync(source(file), "utf8")]));
+const restore = () => {
+  for (const [file, text] of originals) writeFileSync(source(file), text);
+};
 process.on("SIGINT", () => {
   restore();
   process.exit(130);
@@ -54,18 +91,23 @@ const temporaryRoot = mkdtempSync(join(tmpdir(), "wi-path-mutants-"));
 const problems = [];
 try {
   for (const mutant of MUTANTS) {
+    const original = originals.get(mutant.file);
     if (original.split(mutant.find).length !== 2) {
-      problems.push(`${mutant.name}: its source text is not in graph-path-search.ts exactly once; update this script`);
+      problems.push(`${mutant.name}: its source text is not in ${mutant.file} exactly once; update this script`);
       continue;
     }
-    writeFileSync(sourcePath, original.replace(mutant.find, mutant.replace));
+    writeFileSync(
+      source(mutant.file),
+      original.replace(mutant.find, () => mutant.replace),
+    );
     const reportPath = join(temporaryRoot, "report.json");
     spawnSync("pnpm", ["exec", "vitest", "run", ...testFiles, "--reporter=json", `--outputFile=${reportPath}`], {
       cwd: repositoryRoot,
       stdio: "ignore",
     });
+    writeFileSync(source(mutant.file), original);
     const failed = failingTests(reportPath);
-    const beyond = failed.filter((title) => title !== DIFFERENTIAL);
+    const beyond = failed.filter((title) => !title.startsWith(DIFFERENTIAL));
     console.log(`${mutant.name}: ${failed.length} failing (${beyond.length} besides the small-budget differential)`);
     for (const title of failed) console.log(`  - ${title}`);
     if (beyond.length === 0)

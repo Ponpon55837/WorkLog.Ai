@@ -2892,6 +2892,18 @@ const MIGRATIONS: SchemaMigration[] = [
       ${MIGRATION_77_SEARCH_SQL}`,
   },
   {
+    version: 78,
+    name: "graph-files",
+    // Derived like the rest of migration 77: no row is filled in here, version 2 of the path projection builds them.
+    sql: `ALTER TABLE session_paths ADD COLUMN stored_as TEXT;
+      CREATE TABLE graph_files (
+        project_id TEXT NOT NULL,
+        path TEXT NOT NULL,
+        entries INTEGER NOT NULL,
+        PRIMARY KEY (project_id, path)
+      ) WITHOUT ROWID;`,
+  },
+  {
     version: 79,
     name: "session-text",
     // The projection of the Sessions list's text search (projector/session-text.ts), empty until it is built. The

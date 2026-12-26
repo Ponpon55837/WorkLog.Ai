@@ -5,21 +5,18 @@
  */
 import { related, truthDistance } from "./path-truth.mjs";
 
-/** @type {Record<string, string>} */
-const WINDOW_CAUSES = {
-  "graph.pathSearch": "candidates",
-  "graph.pathSearch.scan": "scan",
-  "graph.pathDerived": "derivedCut",
-};
-
-/** @param {{ unresumable?: { window: string }, alsoUnresumable?: ReadonlyArray<{ window: string }> }} completeness */
-function partialCause(completeness) {
-  const windows = [completeness.unresumable, ...(completeness.alsoUnresumable ?? [])].map((item) => {
-    const cause = WINDOW_CAUSES[item?.window ?? ""];
-    if (!cause) throw new Error(`Unknown partial window ${item?.window}`);
-    return cause;
-  });
-  return windows.length > 1 ? "both" : windows[0];
+/**
+ * What an answer that proves nothing lacked: `candidates` when the meter ended, `index` when the path index did not hold
+ * every Session, `both` when both.
+ *
+ * @param {import("@work-intelligence/core").Completeness} completeness
+ */
+function incompleteCause(completeness) {
+  if (completeness.state === "complete") return null;
+  const window = completeness.unresumable?.window;
+  if (window !== undefined && window !== "graph.pathSearch") throw new Error(`Unknown partial window ${window}`);
+  if (completeness.state === "pending") return window ? "both" : "index";
+  return "candidates";
 }
 
 /**
@@ -29,8 +26,6 @@ function partialCause(completeness) {
  */
 export function judgeAnswer(model, query, answer) {
   if (answer.outcome !== "graph_path") throw new Error(`The search did not answer: ${answer.outcome}`);
-  // A projection's "pending" is no answer of today's search; a run that meets one has to be taught what it means.
-  if (answer.completeness.state === "pending") throw new Error("The search answered pending.");
   const truth = truthDistance(model, query.from, query.to, query);
   const complete = answer.completeness.state === "complete";
   let at = query.from;
@@ -44,7 +39,7 @@ export function judgeAnswer(model, query, answer) {
     complete,
     found: answer.found,
     steps: answer.found ? answer.steps.length : null,
-    cause: answer.completeness.state === "complete" ? null : partialCause(answer.completeness),
+    cause: incompleteCause(answer.completeness),
     wrongComplete: complete && (answer.found ? answer.steps.length !== truth : truth !== null),
     invalidPath: answer.found && (!chained || at !== query.to),
   };
@@ -69,7 +64,7 @@ function spread(values) {
 /** @param {Array<Record<string, any>>} results one judged answer per distinct question */
 export function summarizeGroup(results, { timeoutMs = Number.POSITIVE_INFINITY } = {}) {
   const outcomes = { shortest: 0, noPath: 0, partialFound: 0, partialMissing: 0, timeout: 0 };
-  const partialCauses = { candidates: 0, scan: 0, both: 0, derivedCut: 0 };
+  const partialCauses = { candidates: 0, index: 0, both: 0 };
   const truthDistances = {};
   for (const result of results) {
     const slow = result.ms > timeoutMs;
@@ -97,7 +92,6 @@ export function summarizeGroup(results, { timeoutMs = Number.POSITIVE_INFINITY }
     invalidPath: results.filter((result) => result.invalidPath).length,
     truthDistances,
     candidates: spread(results.map((result) => result.candidates)),
-    scannedSessions: spread(results.map((result) => result.scanned)),
     sqlRows: spread(results.map((result) => result.rows)),
     latencyMs: spread(results.map((result) => result.ms)),
     latencyCompleteMs: spread(results.filter((result) => result.complete).map((result) => result.ms)),
