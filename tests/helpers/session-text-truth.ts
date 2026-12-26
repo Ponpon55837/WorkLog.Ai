@@ -1,6 +1,8 @@
 // What a text search of Sessions should find and what its index should hold, from the fact tables alone (#659): its own
 // reading of the texts, lowering, word test and trigrams, sharing nothing with the search or the projection.
+import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
 
 type SessionFacts = {
   id: string;
@@ -70,7 +72,7 @@ function sizeOf(db: DatabaseSync, session: SessionFacts): number {
 }
 
 /** The rows, skips and trigrams of the index as a build from the facts would leave them. */
-export function sessionTextTruth(db: DatabaseSync) {
+function sessionTextTruth(db: DatabaseSync) {
   const truth = { rows: [] as unknown[], skips: [] as unknown[], tokens: [] as string[] };
   for (const session of sessionFacts(db).sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const { id, project_id, completed_at, walk_seq, voided_at } = session;
@@ -99,7 +101,7 @@ export function sessionTextTruth(db: DatabaseSync) {
 }
 
 /** What the index holds, in the shape of `sessionTextTruth`. */
-export function sessionTextTables(db: DatabaseSync) {
+function sessionTextTables(db: DatabaseSync) {
   const plain = (sql: string) =>
     db
       .prepare(sql)
@@ -116,4 +118,15 @@ export function sessionTextTables(db: DatabaseSync) {
       .map(({ doc, offset, term }) => `${doc} ${offset} ${term}`)
       .sort(),
   };
+}
+
+/** The index is the one a build from the facts leaves. Only the first difference is shown: a diff of all trigrams takes minutes. */
+export function assertTextIndexMatchesFacts(db: DatabaseSync): void {
+  const held = sessionTextTables(db);
+  const truth = sessionTextTruth(db);
+  for (const part of ["rows", "skips", "tokens"] as const) {
+    const at = truth[part].findIndex((entry, n) => !isDeepStrictEqual(entry, held[part][n]));
+    if (at >= 0) assert.deepStrictEqual(held[part][at], truth[part][at], part);
+    assert.equal(held[part].length, truth[part].length, part);
+  }
 }

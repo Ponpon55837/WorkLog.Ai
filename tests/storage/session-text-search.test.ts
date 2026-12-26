@@ -20,7 +20,7 @@ import { runImmediateTransaction, runReadTransaction } from "../../packages/stor
 import { randomFrom } from "../helpers/random-text.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
-import { sessionTextTables, sessionTextTruth } from "../helpers/session-text-truth.js";
+import { assertTextIndexMatchesFacts } from "../helpers/session-text-truth.js";
 
 const opened: Opened[] = [];
 const directories: string[] = [];
@@ -370,7 +370,7 @@ describe("the build of the index", () => {
     expect(isProjectionCurrent(after.db, SESSION_TEXT)).toBe(false);
     expect(after.search("pear", {}, 50)).toHaveLength(28);
     after.build();
-    expect(sessionTextTables(after.db)).toEqual(sessionTextTruth(after.db));
+    assertTextIndexMatchesFacts(after.db);
     expect(after.search("plum", {}, 50).sort()).toEqual([ids[0]!, ids[29]!].sort());
   });
 });
