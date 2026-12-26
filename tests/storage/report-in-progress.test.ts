@@ -267,9 +267,10 @@ describe("synthesis requests that pinned a start record", () => {
     const afterCompletion = context(legacy.id);
     expect(afterCompletion.sessions.map((session) => session.id)).toEqual([done]);
     expect(afterCompletion.coverage).toMatchObject({ eligibleSessions: 1, unavailableSessions: 1 });
-    expect(() => store.saveReportSummary(summaryInput(legacy.id, [done, start]))).toThrow(
-      /in progress or completed after/,
-    );
+    expect(store.saveReportSummary(summaryInput(legacy.id, [done, start]))).toMatchObject({
+      outcome: "report_summary_blocks_invalid",
+      invalidSources: [{ sessionId: start, problem: "after_request" }],
+    });
     expect(store.saveReportSummary(summaryInput(legacy.id, [done]))).toMatchObject({ outcome: "report_summary_saved" });
   });
 

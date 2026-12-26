@@ -2197,11 +2197,22 @@ export interface ReportSummarySourcesIncompleteResult {
   reason: string;
 }
 
-/** A report written by work whose blocks do not divide its sources: nothing was saved. */
+/** Why a cited Session cannot be a source of the report. */
+export type ReportSummarySourceProblem =
+  "not_in_request" | "not_available" | "voided" | "in_progress" | "after_request" | "in_two_blocks";
+
+/**
+ * Everything wrong with a summary that was not saved: the blocks that do not divide its sources, the cited Sessions that
+ * cannot be sources, and the blocks citing a Session its top-level list lacks.
+ */
 export interface ReportSummaryBlocksInvalidResult {
   outcome: "report_summary_blocks_invalid";
   requestId: string;
   problems: WorkReportProblem[];
+  invalidSources: Array<{ sessionId: string; problem: ReportSummarySourceProblem }>;
+  /** Those past the list's limit. */
+  invalidSourcesOmitted: number;
+  incompleteBlocks: ReportSummaryIncompleteSource[];
   reason: string;
 }
 

@@ -522,6 +522,64 @@ describe("saving a report written by work", () => {
     });
   });
 
+  it("lists every problem and every unusable source at once, and saves the answer corrected as it says", () => {
+    const { store, projects, add, ask } = world();
+    const [a, b, gone, running] = [
+      add("A", 8, "passed"),
+      add("B", 9, "passed"),
+      add("Gone", 9, "passed"),
+      add("Running", 9, "passed"),
+    ];
+    const paused = add("Paused", 9, "passed", { project: 1 });
+    const request = ask();
+    store.setSessionVoid({ sessionId: gone, voided: true, reason: "Fictional" });
+    store.updateSessionVerification(running, { status: "in_progress" });
+    store.updateProject(projects[1]!.id, { status: "paused" });
+    const later = add("Later", 15, "passed");
+    const bad = {
+      ...input(request.id, a, b),
+      highlights: [
+        { title: "One", detail: "Fictional.", sourceSessionIds: [a, gone, running, paused, later] },
+        { title: "Two", detail: "Fictional.", sourceSessionIds: [a, b] },
+        { title: "Three", detail: "Fictional.", sourceSessionIds: [] },
+      ],
+      nextSteps: [{ title: "N", detail: "N", sourceSessionIds: [b] }],
+      sourceSessionIds: [a, gone, running, paused, later],
+    };
+    const refused = store.saveReportSummary(bad);
+    expect(refused).toMatchObject({
+      outcome: "report_summary_blocks_invalid",
+      problems: [
+        { code: "section_not_empty", section: "nextSteps" },
+        { code: "shared_source", blockIndex: 1 },
+        { code: "no_source", blockIndex: 2 },
+      ],
+      invalidSources: [
+        { sessionId: gone, problem: "voided" },
+        { sessionId: running, problem: "in_progress" },
+        { sessionId: paused, problem: "not_available" },
+        { sessionId: later, problem: "not_in_request" },
+        { sessionId: a, problem: "in_two_blocks" },
+      ],
+      incompleteBlocks: [
+        { section: "highlights", blockIndex: 1, missingSessionIds: [b] },
+        { section: "nextSteps", blockIndex: 0, missingSessionIds: [b] },
+      ],
+    });
+    // As the reason says: unusable ids out, "a" in one block, the block left empty dropped, the named ids listed.
+    expect(
+      store.saveReportSummary({
+        ...bad,
+        highlights: [
+          { title: "One", detail: "Fictional.", sourceSessionIds: [a] },
+          { title: "Two", detail: "Fictional.", sourceSessionIds: [b] },
+        ],
+        nextSteps: [],
+        sourceSessionIds: [a, b],
+      }).outcome,
+    ).toBe("report_summary_saved");
+  });
+
   it("does not check the blocks of any other prompt version", () => {
     const { store, a, b, request } = fresh();
     const shared = input(request.id, a, b, "report-synthesis-v4");

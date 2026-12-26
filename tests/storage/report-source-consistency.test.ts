@@ -140,13 +140,16 @@ describe("report summary block citations", () => {
     const { store, a, b, request, finalize } = fixture();
     const requestId = request();
     const outside = finalize("outside", "2026-10-20T12:00:00.000Z");
-    expect(() => store.saveReportSummary(payload(requestId, { sourceSessionIds: [outside] }))).toThrow(
-      /must belong to the synthesis request/,
-    );
+    expect(store.saveReportSummary(payload(requestId, { sourceSessionIds: [outside] }))).toMatchObject({
+      outcome: "report_summary_blocks_invalid",
+      invalidSources: [{ sessionId: outside, problem: "not_in_request" }],
+    });
     store.setSessionVoid({ sessionId: b, voided: true, reason: "Fictional" });
-    expect(() => store.saveReportSummary(payload(requestId, { sourceSessionIds: [a, b] }))).toThrow(
-      /nonvoided Sessions of tracked projects/,
-    );
+    expect(store.saveReportSummary(payload(requestId, { sourceSessionIds: [a, b] }))).toMatchObject({
+      outcome: "report_summary_blocks_invalid",
+      invalidSources: [{ sessionId: b, problem: "voided" }],
+    });
+    expect(store.listReportSummaries({ currentOnly: false })).toMatchObject({ summaries: [] });
   });
 
   it("reports a block id outside the request without any detail beyond the id the Agent sent", () => {
@@ -155,8 +158,10 @@ describe("report summary block citations", () => {
     const result = store.saveReportSummary(
       payload(request(), { highlights: [block([outside])], sourceSessionIds: [a] }),
     );
+    // Listing it at the top would be refused too, so it is named as unusable at once.
     expect(result).toMatchObject({
-      outcome: "report_summary_sources_incomplete",
+      outcome: "report_summary_blocks_invalid",
+      invalidSources: [{ sessionId: outside, problem: "not_in_request" }],
       incompleteBlocks: [{ section: "highlights", blockIndex: 0, missingSessionIds: [outside] }],
     });
     expect(JSON.stringify(result)).not.toContain("Fictional outside");

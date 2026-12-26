@@ -19,16 +19,7 @@ import { textResult } from "../../apps/mcp/src/result.js";
 import { AGENT_ANSWER_CHARACTERS, REPORT_SECTION_KEYS, SENSITIVE_DATA_KINDS } from "../../packages/core/src/index.js";
 import { saveReportSummaryInputSchema } from "../../packages/schema/src/index.js";
 import { AGENT_REVIEW_UNCHECKED_GUIDANCE } from "../../packages/storage/src/index.js";
-import {
-  connect,
-  openWorld,
-  plain,
-  times,
-  wide,
-  writeOperations,
-  type Answer,
-  type World,
-} from "./write-receipt-bounds/harness.js";
+import { openWorld, times, wide, type Answer, type World } from "./write-receipt-bounds/harness.js";
 import { seedMany } from "./write-receipt-bounds/shared.js";
 
 // The receipts of the operations on stored requests:
@@ -329,7 +320,7 @@ describe("static bounds", () => {
       work_save_report_summary: {
         report_summary_saved: 667,
         report_summary_sources_incomplete: 5081,
-        report_summary_blocks_invalid: 1065,
+        report_summary_blocks_invalid: 9464,
         report_summary_request_not_ready: 210,
         not_found: 233,
         skipped: 253,
@@ -531,9 +522,9 @@ describe("work_save_report_summary", () => {
 
   it("says which blocks lack a source and how many, for the widest legal request", async () => {
     const world = await opened();
-    const [id] = seedRequestable(world, 1) as [string];
+    // Sessions the request lists and the top-level list of the summary lacks.
+    const [id, ...missing] = seedRequestable(world, 101) as [string, ...string[]];
     const { request } = await call(world, "work_request_report_synthesis", { period: "week" });
-    const missing = times(100, (index) => `missing-${index}-${plain(30)}`);
     const sizes = {
       themes: 30,
       highlights: 50,
@@ -559,11 +550,12 @@ describe("work_save_report_summary", () => {
       ),
     });
 
-    const themes = [...blocks(1, [id, "a", "b", "b"]), ...blocks(2, [id]), ...blocks(1, ["a"])];
+    const [a, b, c] = missing as [string, string, string];
+    const themes = [...blocks(1, [id, a, b, b]), ...blocks(2, [id]), ...blocks(1, [a])];
     const some = await call(
       world,
       "work_save_report_summary",
-      summaryArgs(request.id, [id], { themes, risks: [...blocks(1, [id]), ...blocks(1, ["a", "b", "c"])] }),
+      summaryArgs(request.id, [id], { themes, risks: [...blocks(1, [id]), ...blocks(1, [a, b, c])] }),
     );
     expect(some).toEqual({
       outcome: "report_summary_sources_incomplete",
@@ -573,6 +565,23 @@ describe("work_save_report_summary", () => {
     });
     expect(world.store.listReportSynthesisRequests({ requestId: request.id })).toMatchObject({
       requests: [{ status: "pending" }],
+    });
+  });
+
+  it("names the cited ids that cannot be sources, within the answer", async () => {
+    const world = await opened();
+    const [id] = seedRequestable(world, 1) as [string];
+    const { request } = await call(world, "work_request_report_synthesis", { period: "week" });
+    const unknown = Array.from({ length: 60 }, (_, index) => `unknown-${index}`);
+    const refused = await call(
+      world,
+      "work_save_report_summary",
+      summaryArgs(request.id, [id, ...unknown], { highlights: blocks(1, [id, unknown[0]!]) }),
+    );
+    expect(refused).toMatchObject({
+      outcome: "report_summary_blocks_invalid",
+      invalidSources: { not_in_request: unknown.slice(0, 50) },
+      invalidSourcesOmitted: 10,
     });
   });
 
@@ -642,16 +651,11 @@ describe("work_save_report_summary", () => {
     expect(await save(WIDE_ID)).toMatchObject({ outcome: "not_found", idRule: ID_RULE });
     const scope = { projectRoot: world.root, period: "week" };
     const { request } = await call(world, "work_request_report_synthesis", scope);
-    // Not an outcome: the store throws, and the message can only hold the one id the request sent.
-    const client = await connect(world.store);
-    const outside = await client.callTool({
-      name: (await writeOperations(client)).get("work_save_report_summary")!,
-      arguments: { operation: "work_save_report_summary", arguments: summaryArgs(request.id, [WIDE_ID]) },
+    // An id wider than any stored one is counted, never quoted or cut.
+    expect(await save(request.id, [WIDE_ID])).toMatchObject({
+      outcome: "report_summary_blocks_invalid",
+      invalidSourcesOmitted: 1,
     });
-    await client.close();
-    expect(outside).toMatchObject({ isError: true });
-    expect(outside).not.toHaveProperty("structuredContent");
-    expect((outside.content as Array<{ text: string }>)[0]!.text.length).toBeLessThanOrEqual(300);
     world.store.updateProject(world.projectId, { status: "paused" });
     expect(await save(request.id)).toMatchObject({ outcome: "skipped", projectStatus: "paused" });
     world.store.updateProject(world.projectId, { status: "tracked" });

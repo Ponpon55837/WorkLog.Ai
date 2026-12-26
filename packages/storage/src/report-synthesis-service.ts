@@ -42,7 +42,9 @@ import type {
   ReportSynthesisRequestQuery,
   ReportSynthesisStateQuery,
   ReportSynthesisStateQueryResult,
+  ReportSummaryBlocksInvalidResult,
   ReportSummaryIncompleteSource,
+  ReportSummarySourceProblem,
   RetryReportSynthesisRequestResult,
   SaveReportSummaryInput,
   SaveReportSummaryResult,
@@ -378,6 +380,9 @@ function toReportSummary(row: ReportSummaryRow, isCurrent: boolean): ReportSumma
     isCurrent,
   };
 }
+
+/** The ids one refusal names. */
+const INVALID_SOURCE_LINES = 50;
 
 export class ReportSynthesisService {
   public constructor(
@@ -1232,26 +1237,20 @@ export class ReportSynthesisService {
     }
 
     const request = toReportSynthesisRequest(row);
-    const allowedSourceIds = new Set(request.sourceSessionIds);
     const sourceSessionIds = [...new Set(input.sourceSessionIds)];
-    const invalidSourceId = sourceSessionIds.find((sessionId) => !allowedSourceIds.has(sessionId));
-    if (invalidSourceId) {
-      throw new Error(`Summary sourceSessionIds must belong to the synthesis request: ${invalidSourceId}`);
-    }
-    if (sourceSessionIds.length > 0) {
-      const trackedCount = this.db
-        .prepare(
-          `SELECT COUNT(*) AS count
-           FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
-           WHERE s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")}
-             AND ${SESSION_NOT_IN_PROGRESS_SQL} AND (s.completed_at <= ? OR s.updated_at <= ?)`,
-        )
-        .get(idListJson(sourceSessionIds), request.requestedAt, request.requestedAt) as { count: number };
-      if (trackedCount.count !== sourceSessionIds.length) {
-        throw new Error(
-          "Summary sourceSessionIds must reference nonvoided Sessions of tracked projects only, not Sessions still in progress or completed after the request was made.",
-        );
-      }
+    // Everything wrong is answered at once, so one corrected resend is enough.
+    const cited = new Set([
+      ...sourceSessionIds,
+      ...REPORT_SECTION_KEYS.flatMap((section) => (input[section] ?? []).flatMap((block) => block.sourceSessionIds)),
+    ]);
+    const workReport = sanitizedInput.value.promptVersion === WORK_REPORT_PROMPT_VERSION;
+    const invalidSources = this.invalidSources(cited, request);
+    if (workReport) {
+      const owners = new Map<string, number>();
+      for (const block of sanitizedInput.value.highlights)
+        for (const id of new Set(block.sourceSessionIds)) owners.set(id, (owners.get(id) ?? 0) + 1);
+      for (const [sessionId, count] of owners)
+        if (count > 1) invalidSources.push({ sessionId, problem: "in_two_blocks" });
     }
 
     const topLevelSourceIds = new Set(sourceSessionIds);
@@ -1262,6 +1261,19 @@ export class ReportSynthesisService {
         if (missingSessionIds.length > 0) incompleteBlocks.push({ section, blockIndex, missingSessionIds });
       });
     }
+    const problems = workReport ? workReportProblems(sanitizedInput.value) : [];
+    if (problems.length > 0 || invalidSources.length > 0) {
+      return {
+        outcome: "report_summary_blocks_invalid",
+        requestId: request.id,
+        problems,
+        invalidSources: invalidSources.slice(0, INVALID_SOURCE_LINES),
+        invalidSourcesOmitted: Math.max(0, invalidSources.length - INVALID_SOURCE_LINES),
+        incompleteBlocks,
+        reason:
+          "Nothing was saved and the request is still open; fix all of this and resend with the same requestId. Take every invalidSources id (not_in_request, not_available, voided, in_progress or after_request) out of every block and out of sourceSessionIds; leave an in_two_blocks id in one highlights block only; then drop a highlights block left without a source. A report written by work keeps themes, verification, comparison and nextSteps empty, every highlights block cites at least one source, and no source appears in two highlights blocks (blockIndex is 0-based). Every id a block cites must also be in sourceSessionIds (incompleteBlocks).",
+      };
+    }
     if (incompleteBlocks.length > 0) {
       return {
         outcome: "report_summary_sources_incomplete",
@@ -1269,18 +1281,6 @@ export class ReportSynthesisService {
         incompleteBlocks,
         reason:
           "Every block's sourceSessionIds must also appear in the top-level sourceSessionIds. Nothing was saved and the request is still open: add the listed missingSessionIds to the top-level sourceSessionIds (or remove them from that block; blockIndex is 0-based) and resend with the same requestId.",
-      };
-    }
-
-    const problems =
-      sanitizedInput.value.promptVersion === WORK_REPORT_PROMPT_VERSION ? workReportProblems(sanitizedInput.value) : [];
-    if (problems.length > 0) {
-      return {
-        outcome: "report_summary_blocks_invalid",
-        requestId: request.id,
-        problems,
-        reason:
-          "A report written by work keeps themes, verification, comparison and nextSteps empty, every highlights block cites at least one source, and no source appears in two highlights blocks. Nothing was saved and the request is still open: fix the listed section or block (blockIndex is 0-based) and resend with the same requestId.",
       };
     }
 
@@ -1356,6 +1356,46 @@ export class ReportSynthesisService {
       summary: toReportSummary(summaryRow, true),
       redactions: sanitizedInput.redactions,
     };
+  }
+
+  /** The cited Sessions that cannot be sources of a summary of `request`, each with why. */
+  private invalidSources(
+    cited: ReadonlySet<string>,
+    request: ReportSynthesisRequest,
+  ): ReportSummaryBlocksInvalidResult["invalidSources"] {
+    const requested = new Set(request.sourceSessionIds);
+    const rows = this.db
+      .prepare(
+        `SELECT ids.value AS id, s.id IS NOT NULL AND ${TRACKED_PROJECT_SQL("s")} AS available,
+           s.voided_at IS NOT NULL AS voided, ${SESSION_NOT_IN_PROGRESS_SQL} AS finished,
+           s.completed_at <= ?2 OR s.updated_at <= ?2 AS before
+         FROM json_each(?1) ids LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
+      )
+      .all(idListJson([...cited].filter((id) => requested.has(id))), request.requestedAt) as Array<{
+      id: string;
+      available: number | null;
+      voided: number;
+      finished: number;
+      before: number;
+    }>;
+    const why = new Map<string, ReportSummarySourceProblem>(
+      rows.flatMap((row) => {
+        const problem: ReportSummarySourceProblem | undefined = !row.available
+          ? "not_available"
+          : row.voided
+            ? "voided"
+            : !row.finished
+              ? "in_progress"
+              : row.before
+                ? undefined
+                : "after_request";
+        return problem ? [[row.id, problem] as const] : [];
+      }),
+    );
+    return [...cited].flatMap((sessionId) => {
+      const problem = requested.has(sessionId) ? why.get(sessionId) : "not_in_request";
+      return problem ? [{ sessionId, problem }] : [];
+    });
   }
 
   public getReportSummaryById(summaryId: string): ReportSummary | undefined {
