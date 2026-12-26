@@ -74,7 +74,7 @@ import {
 } from "./query/link-candidates.js";
 import { windowHit } from "./query/scan-window.js";
 import { GIVEN_PROJECT_TRACKED_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
-import { PENDING_COLUMN_SIZE, PendingColumn } from "./context-pending-column.js";
+import { listedItemIds, openItemsShownUnder, PENDING_COLUMN_SIZE, PendingColumn } from "./context-pending-column.js";
 import { throughIndex } from "./database-schema.js";
 import { CJK_CLASS, parseQueryWords } from "./search-text.js";
 import { staleFlags, type StaleFlags } from "./stale-flags.js";
@@ -393,6 +393,8 @@ function countMatched(context: ContextResult): void {
 }
 
 const pathKnowledgeByRelevant = new WeakMap<RelevantContext, PathKnowledge[]>();
+/** The pending items of each relevant Session, by Session id. */
+const pendingByRelevant = new WeakMap<RelevantContext, Map<string, OutstandingItem[]>>();
 interface InferredKnowledge {
   id: string;
   title: string;
@@ -675,7 +677,7 @@ export class ContextRecallService {
     const pendingBySession = this.groupOutstandingItems(
       this.store.pendingOutstandingItemsForSessions(recentSessions.map((session) => session.id)),
     );
-    const pending = this.pendingColumn();
+    const pending = this.pendingColumn(recentSessions, pendingBySession, relevant);
     const context: ContextResult = {
       outcome: "context",
       clock: serverClock(),
@@ -881,7 +883,7 @@ export class ContextRecallService {
     const pendingBySession = this.groupOutstandingItems(
       this.store.pendingOutstandingItemsForSessions(recentSessions.map((session) => session.id)),
     );
-    const pending = this.pendingColumn(project.id);
+    const pending = this.pendingColumn(recentSessions, pendingBySession, relevant, project.id);
     // The policy decision that admitted this call doubles as the tracking check.
     const context: ContextResult = {
       outcome: "context",
@@ -917,17 +919,25 @@ export class ContextRecallService {
     return fitted;
   }
 
-  /** The fixed column of one project, or of every tracked project. */
-  private pendingColumn(projectId?: string): PendingColumn {
+  /** The fixed column of one project, or of every tracked project, beside the Session summaries of the answer. */
+  private pendingColumn(
+    recentSessions: readonly WorkSessionRecord[],
+    pendingByRecent: ReadonlyMap<string, OutstandingItem[]>,
+    relevant: RelevantContext | undefined,
+    projectId?: string,
+  ): PendingColumn {
+    const pendingBySession = new Map([...pendingByRecent, ...((relevant && pendingByRelevant.get(relevant)) ?? [])]);
+    const listed = listedItemIds([...recentSessions, ...(relevant?.sessions ?? [])], pendingBySession);
     const result = this.store.listOutstandingItems({
       projectId,
       status: "pending",
       page: 1,
-      pageSize: PENDING_COLUMN_SIZE,
+      pageSize: PENDING_COLUMN_SIZE + listed.size,
     });
     if (result.outcome !== "outstanding_items") return new PendingColumn([], 0);
     const items = result.items.map((item) => this.boundOutstandingItem(item));
-    return new PendingColumn(projectId ? items.map(withoutProjectFields) : items, result.pageInfo.total);
+    const candidates = projectId ? items.map(withoutProjectFields) : items;
+    return new PendingColumn(candidates, result.pageInfo.total, pendingBySession);
   }
 
   private deduplicateContext(context: ContextResult, focus: ContextFocus): ContextResult {
@@ -1528,6 +1538,7 @@ export class ContextRecallService {
         ? { fileHistoryReadWith: "work_get_file_history" as const }
         : {}),
     };
+    pendingByRelevant.set(relevant, pendingBySession);
     if (pathKnowledge.length > 0) pathKnowledgeByRelevant.set(relevant, pathKnowledge);
     if (recalled.matches) {
       matchedByRelevant.set(relevant, { matches: recalled.matches, approximate: isApproximate(recalled) });
@@ -2105,10 +2116,9 @@ export class ContextRecallService {
   }
 
   private openItemsForSession(session: WorkSessionRecord, pendingItems: OutstandingItem[]): string[] {
-    return pendingItems
-      .filter((item) => item.sourceSessionId === session.id)
-      .slice(0, 3)
-      .map((item) => truncateAtSentenceBoundary(item.text, DIGEST_ITEM_LENGTH).text);
+    return openItemsShownUnder(session.id, pendingItems).map(
+      (item) => truncateAtSentenceBoundary(item.text, DIGEST_ITEM_LENGTH).text,
+    );
   }
 
   private groupOutstandingItems(items: OutstandingItem[]): Map<string, OutstandingItem[]> {

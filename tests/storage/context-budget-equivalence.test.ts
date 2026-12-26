@@ -12,8 +12,9 @@ const TASK_CASE = CASES.find((entry) => entry.name === "getContext (task)")!;
 const tempDirs: string[] = [];
 
 /**
- * The trim-order fixture in a file database: twelve Sessions one a minute, each with one next step, under a task that
- * names none of them, so only the recent lists fill the response.
+ * The trim-order fixture in a file database: twelve Sessions one a minute under a task that names none of them, so only
+ * the recent lists fill the response. The pending items belong to an older Session outside the recent list, so the
+ * fixed column is the same whichever recent Sessions the budget trims.
  */
 function setup(summaryRepeat: number, task = "unrelated osprey lantern") {
   const dir = mkdtempSync(join(tmpdir(), "work-intelligence-budget-equivalence-"));
@@ -25,7 +26,7 @@ function setup(summaryRepeat: number, task = "unrelated osprey lantern") {
   const project = store.addProject("Kestrel Weir", root);
   store.updateProject(project.id, { status: "tracked" });
   vi.useFakeTimers({ now: Date.UTC(2026, 11, 1, 12), toFake: ["Date"] });
-  for (let index = 10; index < 22; index += 1) {
+  for (let index = 9; index < 22; index += 1) {
     vi.setSystemTime(Date.now() + 60_000);
     store.finalizeSession({
       projectRoot: root,
@@ -37,7 +38,13 @@ function setup(summaryRepeat: number, task = "unrelated osprey lantern") {
         scope: [],
         decisions: [],
         verification: [],
-        nextSteps: [`Kestrel weir follow-up ${index}: recheck the sluice log`],
+        nextSteps:
+          index === 9
+            ? Array.from(
+                { length: 5 },
+                (_, step) => `Kestrel weir follow-up ${step}: ${"recheck the sluice log ".repeat(8)}`,
+              )
+            : [],
       },
       changedFiles: [],
       verification: { status: "passed" },
@@ -246,9 +253,7 @@ describe("getContext (task) projection under a byte budget", () => {
       const service = (store as unknown as { outstandingItems: { list: (input: { pageSize: number }) => unknown } })
         .outstandingItems;
       const list = service.list.bind(service);
-      vi.spyOn(service, "list").mockImplementation((input) =>
-        list({ ...input, pageSize: input.pageSize === 5 ? 4 : input.pageSize }),
-      );
+      vi.spyOn(service, "list").mockImplementation((input) => list({ ...input, pageSize: input.pageSize - 1 }));
     });
     expect([shownIn(base, "o"), shownIn(branch, "o")]).toEqual([5, 4]);
     expect(base.popped).toEqual({ s: 0, r: 0, o: 0 });

@@ -52,7 +52,13 @@ function setup() {
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
     return result.knowledge;
   };
-  const finalize = (key: string, title: string, changedFiles: string[], heavy = false) => {
+  const finalize = (
+    key: string,
+    title: string,
+    changedFiles: string[],
+    heavy = false,
+    nextSteps = heavy ? [filler.repeat(3)] : [],
+  ) => {
     tick();
     const result = store.finalizeSession({
       projectRoot: root,
@@ -64,7 +70,7 @@ function setup() {
         scope: [],
         decisions: heavy ? [filler.repeat(3)] : [],
         verification: [],
-        nextSteps: heavy ? [filler.repeat(3)] : [],
+        nextSteps,
       },
       changedFiles,
       verification: { status: "passed" },
@@ -97,6 +103,11 @@ function lanternFixture(
   extra: { burnerTitle?: string; matchedRecentTitle?: string; fillerBody?: string } = {},
 ) {
   const fixture = setup();
+  if (heavy) {
+    // The budget trims this unrelated Session out of the recent list, so its steps are what fills the pending column.
+    const backlog = Array.from({ length: Math.min(5, 2 + heavyCount) }, () => filler.repeat(3));
+    fixture.finalize("backlog", "Ledger", [], false, backlog);
+  }
   const scoped = fixture.record("scoped", extra.burnerTitle ?? BURNER_TITLE, "Keep the burner within tolerance.", [
     "src/burner/**",
   ]);
@@ -308,7 +319,7 @@ describe("work_get_context inferred-path budget yield", () => {
   });
 
   it("brings back a record budget trimming took out of recentKnowledge and keeps the omission counts consistent", () => {
-    const { store, root, scoped, matchedRecent, service } = lanternFixture(true, 4, {
+    const { store, root, scoped, matchedRecent, service } = lanternFixture(true, 3, {
       burnerTitle: "Burner rule",
       matchedRecentTitle: "Valve seat rule",
     });
@@ -316,6 +327,16 @@ describe("work_get_context inferred-path budget yield", () => {
     const off = withFeatureOff(service, () => contextOf(store, root, { task: TASK }));
     const on = contextOf(store, root, { task: TASK });
 
+    console.log(
+      "DBG",
+      servedLength(off),
+      servedLength(on),
+      off.recentKnowledge.length,
+      on.recentKnowledge.length,
+      on.pendingOutstandingItems.length,
+      JSON.stringify(off.omitted?.find((i) => i.section === "recentKnowledge")),
+      JSON.stringify(on.omitted?.find((i) => i.section === "relevant.supplements")),
+    );
     const omission = (context: ContextResult) => context.omitted?.find((item) => item.section === "recentKnowledge");
     expect((on.relevant?.supplements ?? []).map((item) => item.id)).toContain(matchedRecent!.id);
     const kept = omission(on);

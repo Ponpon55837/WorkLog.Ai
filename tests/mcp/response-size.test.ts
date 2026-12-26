@@ -533,25 +533,24 @@ describe("synthetic MCP response-size baseline", () => {
       .slice(0, 4_000)
       .trimEnd();
 
-    for (let index = 0; index < 9; index += 1) {
-      const result = store.finalizeSession({
-        projectRoot,
-        idempotencyKey: `outstanding-response-session-${index}`,
-        title: `Synthetic pending source ${index}`,
-        summary: `Saved fictional source Session ${index}.`,
-        workSummary: {
-          outcomes: [`Saved fictional source Session ${index}.`],
-          scope: [],
-          decisions: [],
-          verification: ["The synthetic response fixture is valid."],
-          nextSteps: [fullText],
-        },
-        changedFiles: [],
-        verification: { status: "passed" },
-      });
-      if (result.outcome !== "finalized") {
-        throw new Error(`Expected synthetic pending source ${index}; received ${result.outcome}.`);
-      }
+    // One Session with nine steps: its summary lists the first three, which leaves enough for a full fixed column.
+    const result = store.finalizeSession({
+      projectRoot,
+      idempotencyKey: "outstanding-response-session",
+      title: "Synthetic pending source",
+      summary: "Saved fictional source Session.",
+      workSummary: {
+        outcomes: ["Saved fictional source Session."],
+        scope: [],
+        decisions: [],
+        verification: ["The synthetic response fixture is valid."],
+        nextSteps: Array.from({ length: 9 }, () => fullText),
+      },
+      changedFiles: [],
+      verification: { status: "passed" },
+    });
+    if (result.outcome !== "finalized") {
+      throw new Error(`Expected synthetic pending source; received ${result.outcome}.`);
     }
     const pendingBeforeUpdate = store.listOutstandingItems({ projectRoot });
     if (pendingBeforeUpdate.outcome !== "outstanding_items") {

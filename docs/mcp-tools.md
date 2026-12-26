@@ -188,7 +188,7 @@ MCP client 的 stdio 設定可使用：
 | 欄位 | 內容 | 讀取完整內容 |
 | --- | --- | --- |
 | `recentSessions` | 最近 12 筆 Session（沒有焦點且超出預算時，最新 3 筆會保留到較舊的 Knowledge、決策與知識頁內容之後才省略）的 id、標題、摘要（最多 400 字，句界優先截斷並標示 `summaryTruncated`）、完成時間、branch、verification 狀態、changed files 數量，以及前 3 項 pending 未結項文字（`openItems`） | `work_get_session` |
-| `pendingOutstandingItems` | 最多 5 筆 pending 未結項，每筆含穩定 id、source Session id／標題／完成時間、狀態與最多 500 字文字；`pendingOutstandingItemsTotal`、`pendingOutstandingItemsOmitted`、`pendingOutstandingItemsTruncated` 分別提供總數、省略數與文字截短數，單筆截短另標示 `textTruncated` | `work_list_outstanding_items` |
+| `pendingOutstandingItems` | 最多 5 筆 pending 未結項，依工作由新到舊排序，不重複列出同一回應 `recentSessions`／`relevant.sessions` 的 `openItems` 已列過的項目；每筆含穩定 id、source Session id／標題／完成時間、狀態與最多 500 字文字；`pendingOutstandingItemsTotal`（全部 pending，含上述已列過的）、`pendingOutstandingItemsOmitted`（總數減本欄筆數）、`pendingOutstandingItemsTruncated` 分別提供總數、省略數與文字截短數，單筆截短另標示 `textTruncated` | `work_list_outstanding_items` |
 | `recentDecisions` | 最近 Session 的 `workSummary.decisions`（最多 12 條），每條附來源 `sessionId`；同一 Session 的決策連續排列，只有第一條帶 `sessionTitle` 與 `completedAt`（與 `relevant.decisions` 相同）。有焦點時，已列在 `relevant.decisions` 的決策不重複；剩下的第一條會重新帶上標題與完成時間 | `work_get_session` |
 | `recentKnowledge` | 最近 12 筆 active Knowledge 的 id、kind、標題、tags 與 `excerpt`（最多 400 字，截斷時標示 `excerptTruncated`；附 `possiblyStale`／`needsReview` 時要先核對；`possiblyStale` 另可帶 `staleReason`、`broadChangesSince`，見「可信度」） | `work_search_knowledge` |
 | `metadataFollowUps` | 只有筆數：`needsBackfill`、`changedFilesMissing`、`verificationMissing`、`verificationNotRun` | `work_preview_metadata_backfill` |

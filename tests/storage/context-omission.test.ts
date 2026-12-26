@@ -214,7 +214,7 @@ describe("the relevant lists of a context", () => {
   it("reads no title and no trust state when no entry fits in what is left", () => {
     const made = seeded(30, 30, { weakSessions: false, long: 12 });
     for (let index = 0; index < 5; index += 1) {
-      made.session(made.root, `Pending ${index}`, { nextSteps: [`Sweep shelf ${index} ${"p".repeat(262)}`] });
+      made.session(made.root, `Pending ${index}`, { nextSteps: [`Sweep shelf ${index} ${"p".repeat(237)}`] });
     }
     indexSearch(made.store.databaseHandle);
     const { context, added } = namingReads(made);
