@@ -52,6 +52,8 @@ const counts = computed(() => ({
   knowledge: pendingKnowledgeTotal.value ?? 0,
 }));
 
+const trouble = computed(() => (isApiOffline.value ? t("app.cannotReachTheWorkIntelligence") : errorMessage.value));
+
 /** The management pages are one page with one list, so moving between them keeps it. */
 function pageKey(name: string): string {
   return `${manageRouteNames.includes(name) ? "manage" : name}:${locale.value}`;
@@ -102,7 +104,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <AppShell :refreshing="refreshing" :counts="counts" @refresh="refresh" @search="paletteOpen = true">
+  <AppShell
+    :refreshing="refreshing"
+    :counts="counts"
+    :trouble="trouble"
+    @refresh="refresh"
+    @search="paletteOpen = true"
+  >
     <Transition name="fade" mode="out-in">
       <UiFlash v-if="isApiOffline" key="offline" tone="danger" :title="t('app.cannotReachTheWorkIntelligence')">
         {{ t("app.thisPageReloadsItsData") }}

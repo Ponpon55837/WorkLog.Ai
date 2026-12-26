@@ -118,7 +118,7 @@ watch(open, async (value) => {
     <component
       :is="icon"
       v-else-if="icon"
-      :size="variant === 'nav' ? 24 : 18"
+      :size="variant === 'nav' ? 24 : iconOnly ? 20 : 18"
       :weight="iconWeight"
       aria-hidden="true"
     />
@@ -200,7 +200,7 @@ watch(open, async (value) => {
   width: 6px;
   height: 6px;
   border-radius: var(--radius-pill);
-  background: var(--success);
+  background: var(--danger);
 }
 
 .ui-action-menu__note {

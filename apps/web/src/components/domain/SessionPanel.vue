@@ -10,15 +10,16 @@ import { useSessionLinks } from "../../composables/useSessionLinks";
 import { watchFullTarget, watchKeyHints } from "../../composables/useShellKeys";
 import { useToast } from "../../composables/useToast";
 import { useSessionsStore } from "../../stores/sessions";
+import { changedPaths } from "../../utils/changed-files";
 import { sessionMarkdown } from "../../utils/session-markdown";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiSidePanel from "../ui/UiSidePanel.vue";
 import ChangedFileList from "./ChangedFileList.vue";
 import SessionDecisions from "./SessionDecisions.vue";
-import SessionPanelFacts from "./SessionPanelFacts.vue";
 import SessionPanelHeader from "./SessionPanelHeader.vue";
 import SessionPanelSide from "./SessionPanelSide.vue";
 import SessionPanelSummary from "./SessionPanelSummary.vue";
+import SessionRelations from "./SessionRelations.vue";
 import { t } from "../../i18n";
 
 const route = useRoute();
@@ -44,6 +45,7 @@ const positionText = computed(() => {
   const more = positionIsLowerBound.value ? "+" : "";
   return t("session.readerPosition", { index: `${index + 1}${more}`, total: `${total}${more}` });
 });
+const files = computed(() => (session.value ? changedPaths(session.value) : []));
 const decisions = computed(() => selectedDetail.value?.decisions.filter((item) => !item.retiredAt) ?? []);
 const isDiagramOpen = computed(() =>
   selectedDetail.value?.diagrams.some((item) => item.id === route.query.diagram && !item.voided),
@@ -139,7 +141,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       />
     </template>
 
-    <template #default="{ beside }">
+    <template #default>
       <div
         v-if="selectedDetail && session"
         ref="body"
@@ -152,23 +154,23 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
           @restore-record="restoreRecord"
           @delete-record="deleteVoidedSession"
         >
-          <!-- Without a column beside the text, the facts stand under the title. -->
-          <SessionPanelFacts v-if="!beside" :detail="selectedDetail" />
           <template v-if="decisions.length" #decisions>
             <SessionDecisions :decisions="decisions" :project-root="selectedDetail.project.rootPath" />
           </template>
-          <template v-if="session.changedFiles.length" #after>
+          <template #after>
             <UiDisclosure
+              v-if="files.length"
               :key="session.id"
               flat
               heading
-              open
+              class="session-panel__files"
               :title="t('session.sectionChangedFiles')"
-              :count="session.changedFiles.length"
+              :count="files.length"
               data-testid="session-changed-files"
             >
               <ChangedFileList :session="session" :project="selectedDetail.project" />
             </UiDisclosure>
+            <SessionRelations :detail="selectedDetail" />
           </template>
         </SessionPanelSummary>
       </div>
@@ -178,7 +180,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       <div @pointerdown="commitPreview" @focusin="commitPreview">
         <SessionPanelSide
           :detail="selectedDetail"
-          :show-facts="beside"
+          :beside="beside"
           @add-link="openLinkDialog"
           @remove-link="removeLink"
           @void-record="openVoidDialog"
@@ -190,28 +192,15 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 </template>
 
 <style scoped>
-.session-panel {
-  display: grid;
-  gap: var(--space-6);
+.session-panel__files {
+  margin-top: var(--space-8);
 }
 
-/* From this width the facts stand in a column of their own beside the text; UiSidePanel splits from 1100px. */
+/* The facts stand in the right margin at these widths; UiSidePanel splits from 1100px. */
 @container side-panel (min-width: 900px) and (max-width: 1099.98px) {
   .session-panel {
-    position: relative;
     min-height: 320px;
     padding-right: calc(176px + var(--space-12));
-  }
-
-  .session-panel > :deep(.session-facts) {
-    position: absolute;
-    top: var(--space-2);
-    right: 0;
-    width: 176px;
-  }
-
-  .session-panel > :deep(.session-facts dl) {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

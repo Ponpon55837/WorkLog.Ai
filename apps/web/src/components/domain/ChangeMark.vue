@@ -23,15 +23,14 @@ const statusLetter: Record<ChangedFileChangeStatus, string> = { added: "A", modi
 <style scoped>
 .change-mark {
   display: inline-grid;
-  flex: 0 0 auto;
+  flex: none;
   place-items: center;
-  width: 16px;
-  height: 16px;
-  border: 1px solid var(--border);
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   color: var(--fg-muted);
-  font-size: var(--text-sm);
-  font-weight: 600;
+  font: 600 var(--text-sm) / 1 var(--font-mono);
   vertical-align: middle;
 }
 

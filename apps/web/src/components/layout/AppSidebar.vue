@@ -14,6 +14,8 @@ const props = withDefaults(
     /** Badges: what waits under Work history (open items) and under Work knowledge (decisions and candidates). */
     counts?: Partial<Record<string, number>>;
     refreshing?: boolean;
+    /** What has gone wrong; marks Manage, which is otherwise unmarked. */
+    trouble?: string;
   }>(),
   { counts: () => ({}) },
 );
@@ -116,12 +118,12 @@ function choose(value: string): void {
       <UiActionMenu
         :label="t('nav.manage')"
         :header="t('layout.policyGateEnabled')"
-        :note="`${t('layout.projectsYouHaveNotExplicitly')} ${t('layout.everyHandoffGitOrSource')}`"
+        :note="`${t('layout.projectsYouHaveNotExplicitly')} ${t('layout.everyHandoffGitOrSource')} ${t('layout.localFirst')}：${t('layout.dataStaysInLocalSqlite')}`"
         :items="manageItems"
         :icon="PhGearSix"
         :icon-weight="managing ? 'fill' : 'regular'"
         :current="managing"
-        :status="`${t('layout.localFirst')}：${t('layout.dataStaysInLocalSqlite')}`"
+        :status="trouble || undefined"
         variant="nav"
         @select="choose"
       />
@@ -161,7 +163,7 @@ function choose(value: string): void {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: var(--space-1);
   width: 100%;
   height: auto;
   min-height: 56px;
@@ -171,7 +173,7 @@ function choose(value: string): void {
   background: none;
   color: var(--fg-muted);
   font-size: var(--text-sm);
-  line-height: 1.3;
+  line-height: 1.5;
   text-decoration: none;
   transition:
     background-color var(--duration-instant) ease-out,

@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
-import { PhLink, PhPath } from "@phosphor-icons/vue";
+import { PhLinkSimple, PhPath } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
 import type { ThreadOwedThing, ThreadSummary } from "@work-intelligence/core";
 import Workbench from "../layout/Workbench.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFlash from "../ui/UiFlash.vue";
+import UiGroupLabel from "../ui/UiGroupLabel.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
 import GraphListHead from "./GraphListHead.vue";
+import GraphRow from "./GraphRow.vue";
 import ReaderBar from "./ReaderBar.vue";
 import ThreadDetail from "./ThreadDetail.vue";
 import ThreadView from "./ThreadView.vue";
@@ -28,6 +30,8 @@ import { t } from "../../i18n";
 const tab = defineModel<GraphTab>("tab", { required: true });
 
 const OWED_SHOWN = 5;
+/** With more than this many continuing the first one directly, the line's order says nothing about them. */
+const DIRECT_SHOWN = 5;
 
 const graphStore = useGraphStore();
 const { graphSearch } = storeToRefs(graphStore);
@@ -42,6 +46,7 @@ const {
   owedHasMore,
   missing,
   folds,
+  noted,
   member,
   listLoading,
   listHasMore,
@@ -67,18 +72,41 @@ const { reading, beside, back, toTop, enter, openSession } = useReaderBoard({
   readable: () => threads.value.length > 0,
 });
 const owedExpanded = ref(false);
+/** The record chosen from the owed list, brought into view once its row is there. */
+const sought = ref("");
 
 /** The column stays for as long as there are threads, so the bar in it does not move while the next one loads. */
 const split = computed(() => beside.value && threads.value.length > 0);
 
 const position = computed(() => threads.value.findIndex((item) => item.startSessionId === selectedId.value));
 const owedShown = computed(() => (owedExpanded.value ? owed.value : owed.value.slice(0, OWED_SHOWN)));
-const setbacks = computed(() =>
-  (thread.value?.rows ?? []).reduce((total, row) => {
-    if (row.kind === "fold") return total + row.setbackCount;
-    return total + (row.verificationStatus === "failed" || row.rejectedDecisionCount > 0 ? 1 : 0);
-  }, 0),
-);
+const setbacks = computed(() => {
+  const found = { failed: 0, overturned: 0, folded: 0 };
+  for (const row of thread.value?.rows ?? []) {
+    if (row.kind === "fold") found.folded += row.setbackCount;
+    else {
+      found.failed += row.verificationStatus === "failed" ? 1 : 0;
+      found.overturned += row.rejectedDecisionCount;
+    }
+  }
+  return found;
+});
+/** What went wrong on the way. A fold counts failures and overturned decisions as one, and then so does this. */
+const setbackSentences = computed(() => {
+  const { failed, overturned, folded } = setbacks.value;
+  if (thread.value?.atLeast || folded > 0) {
+    const rows = (thread.value?.rows ?? []).filter(
+      (row) => row.kind === "session" && (row.verificationStatus === "failed" || row.rejectedDecisionCount > 0),
+    );
+    const count = rows.length + folded;
+    if (count === 0) return [];
+    return [thread.value?.atLeast ? t("threads.setbacksAtLeast", { count }) : t("threads.setbacks", { count })];
+  }
+  return [
+    failed > 0 ? t("threads.failedTimes", { count: failed }) : "",
+    overturned > 0 ? t("threads.overturnedTimes", { count: overturned }) : "",
+  ];
+});
 const lead = computed(() => {
   const current = thread.value;
   if (!current) return "";
@@ -91,11 +119,13 @@ const lead = computed(() => {
   };
   const owes = { count: current.owedCount };
   const stillOwes = current.atLeast ? t("threads.stillOwesAtLeast", owes) : t("threads.stillOwes", owes);
-  const bad = { count: setbacks.value };
+  const start = current.rows[0];
+  const together = start?.kind === "session" ? start.continuedByCount : 0;
   return [
     current.atLeast ? t("threads.leadAtLeast", counted) : t("threads.lead", counted),
     current.owedCount > 0 ? stillOwes : t("threads.owesNothing"),
-    setbacks.value === 0 ? "" : current.atLeast ? t("threads.setbacksAtLeast", bad) : t("threads.setbacks", bad),
+    ...setbackSentences.value,
+    together > DIRECT_SHOWN ? t("threads.fromStart", { count: together }) : "",
   ]
     .filter(Boolean)
     .reduce((first, next) => t("threads.sentences", { first, next }));
@@ -153,6 +183,11 @@ function step(by: number): void {
   toTop();
 }
 
+function openOwed(sessionId: string): void {
+  sought.value = sessionId;
+  store.openMember(sessionId);
+}
+
 function readMember(sessionId: string): void {
   openSession(sessionId, t("threads.couldNotLoadMember"));
 }
@@ -167,6 +202,15 @@ function copyLink(): void {
 }
 
 watch(selectedId, () => (owedExpanded.value = false));
+watch(
+  [sought, selectedMemberId],
+  ([wanted, shown]) => {
+    if (!wanted || wanted !== shown) return;
+    sought.value = "";
+    content.value?.querySelector(".thread-line__title[aria-pressed='true']")?.scrollIntoView({ block: "nearest" });
+  },
+  { flush: "post" },
+);
 
 onMounted(() => store.setActive(true));
 onBeforeUnmount(() => store.setActive(false));
@@ -182,7 +226,6 @@ onBeforeUnmount(() => store.setActive(false));
           :placeholder="t('threads.searchPlaceholder')"
           :label="t('threads.search')"
         />
-        <p class="threads__order">{{ t("threads.recentFirst") }}</p>
       </GraphListHead>
     </template>
 
@@ -207,29 +250,29 @@ onBeforeUnmount(() => store.setActive(false));
           }}</UiButton>
         </template>
       </UiEmptyState>
-      <ul v-else class="threads__list">
+      <UiGroupLabel v-if="threads.length > 0">{{ t("threads.recentFirst") }}</UiGroupLabel>
+      <ul v-if="threads.length > 0" class="threads__list">
         <li v-for="item in threads" :key="item.startSessionId">
-          <button
-            type="button"
-            class="threads__row"
-            :aria-current="item.startSessionId === selectedId || undefined"
-            data-testid="thread-list-row"
-            @click="open(item.startSessionId, $event)"
+          <GraphRow
+            :selected="item.startSessionId === selectedId"
+            button-testid="thread-list-row"
+            @select="open(item.startSessionId, $event)"
           >
-            <component
-              :is="shownVerificationStatus[item.latestVerificationStatus].icon"
-              :size="18"
-              :class="[
-                'threads__icon',
-                `threads__icon--${shownVerificationStatus[item.latestVerificationStatus].tone}`,
-              ]"
-              role="img"
-              :aria-label="shownVerificationStatus[item.latestVerificationStatus].label"
-            />
-            <span class="threads__title">{{ item.startTitle }}</span>
-            <time class="threads__date" :datetime="item.latestAt">{{ formatShortDay(item.latestAt) }}</time>
-            <span class="threads__meta">{{ rowMeta(item) }}</span>
-          </button>
+            <template #icon>
+              <component
+                :is="shownVerificationStatus[item.latestVerificationStatus].icon"
+                :size="18"
+                :class="`threads__icon--${shownVerificationStatus[item.latestVerificationStatus].tone}`"
+                role="img"
+                :aria-label="shownVerificationStatus[item.latestVerificationStatus].label"
+              />
+            </template>
+            <template #title>{{ item.startTitle }}</template>
+            <template #meta>{{ rowMeta(item) }}</template>
+            <template #side
+              ><time :datetime="item.latestAt">{{ formatShortDay(item.latestAt) }}</time></template
+            >
+          </GraphRow>
         </li>
       </ul>
       <p v-if="listCheckedNothing" class="threads__note">{{ t("threads.checkedNothing") }}</p>
@@ -251,7 +294,7 @@ onBeforeUnmount(() => store.setActive(false));
           @back="back"
           @step="step"
         >
-          <UiIconButton :icon="PhLink" :label="t('threads.copyLink')" :disabled="!thread" @click="copyLink" />
+          <UiIconButton :icon="PhLinkSimple" :label="t('threads.copyLink')" :disabled="!thread" @click="copyLink" />
         </ReaderBar>
 
         <UiFlash v-if="threadError" tone="danger">
@@ -264,9 +307,9 @@ onBeforeUnmount(() => store.setActive(false));
         <article v-else-if="thread" data-testid="thread">
           <div class="reader-head">
             <p class="reader-kicker">{{ range }}</p>
-            <h2 class="reader-title threads__heading">{{ thread.startTitle }}</h2>
+            <h2 class="reader-title">{{ thread.startTitle }}</h2>
           </div>
-          <p class="threads__lead" data-testid="thread-lead">{{ lead }}</p>
+          <p class="reader-lead" data-testid="thread-lead">{{ lead }}</p>
           <section
             v-if="owed.length > 0"
             class="threads__owed"
@@ -275,9 +318,11 @@ onBeforeUnmount(() => store.setActive(false));
           >
             <ul>
               <li v-for="(item, index) in owedShown" :key="index">
-                <span class="threads__owed-kind">{{ owedLabel(item) }}</span>
-                <span>{{ owedText(item) }}</span>
-                <time :datetime="item.completedAt">{{ formatShortDayTime(item.completedAt) }}</time>
+                <button type="button" @click="openOwed(item.sessionId)">
+                  <span class="threads__owed-kind">{{ owedLabel(item) }}</span>
+                  <span>{{ owedText(item) }}</span>
+                  <time :datetime="item.completedAt">{{ formatShortDayTime(item.completedAt) }}</time>
+                </button>
               </li>
             </ul>
             <UiButton v-if="!owedExpanded && thread.owedCount > OWED_SHOWN" size="sm" @click="owedExpanded = true">{{
@@ -288,9 +333,12 @@ onBeforeUnmount(() => store.setActive(false));
             }}</UiButton>
           </section>
           <ThreadView
+            class="threads__line"
             :rows="thread.rows"
             :folds="folds"
             :owed="owed"
+            :noted="noted"
+            :latest-id="thread.latestSessionId"
             :at-least="thread.atLeast"
             :selected-id="selectedMemberId"
             @select="store.selectMember"
@@ -323,7 +371,7 @@ onBeforeUnmount(() => store.setActive(false));
           @back="back"
           @step="step"
         >
-          <UiIconButton :icon="PhLink" :label="t('threads.copyLink')" :disabled="!thread" @click="copyLink" />
+          <UiIconButton :icon="PhLinkSimple" :label="t('threads.copyLink')" :disabled="!thread" @click="copyLink" />
         </ReaderBar>
         <UiFlash v-if="memberError" tone="danger">{{ memberError }}</UiFlash>
         <ThreadDetail
@@ -345,77 +393,17 @@ onBeforeUnmount(() => store.setActive(false));
   overflow-anchor: none;
 }
 
-.threads__order {
-  padding: var(--space-3) var(--space-2) var(--space-1);
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-  font-weight: 500;
-}
-
 .threads__list {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.threads__row {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) auto;
-  gap: 0 var(--space-3);
-  width: 100%;
-  min-height: 64px;
-  align-content: center;
-  padding: var(--space-2);
-  border: 0;
-  border-radius: var(--radius);
-  background: none;
-  color: var(--fg);
-  text-align: left;
-}
-
-.threads__row:hover {
-  background: var(--bg-muted);
-}
-
-.threads__row[aria-current="true"] {
-  background: var(--accent-soft);
-}
-
-.threads__row[aria-current="true"] :is(.threads__icon--success, .threads__icon--neutral) {
-  color: var(--fg);
-}
-
-.threads__icon {
-  align-self: center;
-  grid-row: 1 / span 2;
-}
-
-.threads__icon--success {
-  color: var(--fg-muted);
-}
 .threads__icon--attention {
   color: var(--attention);
 }
 .threads__icon--danger {
   color: var(--danger);
-}
-.threads__icon--neutral {
-  color: var(--fg-muted);
-}
-
-.threads__title {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-
-.threads__date,
-.threads__meta {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
-.threads__meta {
-  grid-column: 2 / -1;
 }
 
 .threads__note {
@@ -429,38 +417,49 @@ onBeforeUnmount(() => store.setActive(false));
   padding-top: calc(var(--space-12) + var(--space-1));
 }
 
-.threads__lead {
-  margin: var(--space-3) 0;
-  font-size: var(--text-lg);
-  line-height: 1.8;
-  overflow-wrap: anywhere;
-}
-
 .threads__owed {
-  margin-bottom: var(--space-4);
+  margin-top: var(--space-4);
 }
 
 .threads__owed ul {
-  margin: var(--space-2) 0;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.threads__owed li {
+.threads__owed li > button {
   display: grid;
   grid-template-columns: 56px minmax(0, 1fr) auto;
   gap: var(--space-2);
-  padding: var(--space-1) 0;
-  font-size: var(--text-sm);
+  align-items: baseline;
+  width: 100%;
+  min-height: var(--control-height);
+  margin-left: calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--fg);
+  text-align: left;
   overflow-wrap: anywhere;
+}
+
+.threads__owed li > button:hover {
+  background: var(--bg-muted);
 }
 
 .threads__owed-kind {
   color: var(--attention);
+  font-size: var(--text-sm);
 }
 
 .threads__owed time {
   color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.threads__line {
+  margin-top: var(--space-6);
 }
 
 .threads__inline {

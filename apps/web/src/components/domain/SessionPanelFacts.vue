@@ -41,13 +41,15 @@ const tookText = computed(() => {
         <dt>{{ t("session.duration") }}</dt>
         <dd>{{ tookText }}</dd>
       </div>
-      <div>
+      <div v-if="agentLabel">
         <dt>{{ t("session.ranBy") }}</dt>
-        <dd>{{ agentLabel || t("common.notReported") }}</dd>
+        <dd>{{ agentLabel }}</dd>
       </div>
       <div v-if="session.gitBranch">
         <dt>{{ t("session.branch") }}</dt>
-        <dd class="mono">{{ session.gitBranch }}</dd>
+        <dd>
+          <code>{{ session.gitBranch }}</code>
+        </dd>
       </div>
     </dl>
   </section>
@@ -83,6 +85,7 @@ const tookText = computed(() => {
 }
 
 .session-facts time {
+  display: block;
   white-space: normal;
 }
 </style>

@@ -13,6 +13,7 @@ import { t } from "../../i18n";
 defineProps<{
   refreshing?: boolean;
   counts?: Partial<Record<string, number>>;
+  trouble?: string;
 }>();
 const emit = defineEmits<{ refresh: []; search: [] }>();
 
@@ -45,7 +46,13 @@ watch(
       <span></span>
     </div>
     <div class="app-shell__frame">
-      <AppSidebar :counts="counts" :refreshing="refreshing" @search="emit('search')" @refresh="emit('refresh')" />
+      <AppSidebar
+        :counts="counts"
+        :refreshing="refreshing"
+        :trouble="trouble"
+        @search="emit('search')"
+        @refresh="emit('refresh')"
+      />
       <main id="main" ref="main" class="app-shell__main" tabindex="-1">
         <div class="app-shell__content">
           <slot />

@@ -22,13 +22,14 @@ import { watchKeyHints } from "../composables/useShellKeys";
 import { router } from "../router";
 import { useProjectsStore } from "../stores/projects";
 import { manageEntries, projectsTabOf, systemSectionOf, type ManageSection, type SystemSection } from "../utils/manage";
+import { inAddedOrder } from "../utils/project-order";
 import UiStepButtons from "../components/ui/UiStepButtons.vue";
 import { t } from "../i18n";
 
 const route = useRoute();
 const wide = useMediaQuery("(min-width: 768px)");
 const projectsStore = useProjectsStore();
-const { projects, projectsLoaded } = storeToRefs(projectsStore);
+const { projects: trackedOrder, projectsLoaded } = storeToRefs(projectsStore);
 
 const reader = useTemplateRef<HTMLElement>("reader");
 const addOpen = ref(false);
@@ -40,6 +41,7 @@ const projectOpened = ref(false);
 const routeName = ref(String(route.name));
 const section = ref<ManageSection>(sectionOf());
 
+const projects = computed(() => inAddedOrder(trackedOrder.value));
 const selectedProject = computed(
   () => projects.value.find((project) => project.id === selectedProjectId.value) ?? null,
 );
@@ -222,15 +224,17 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
             t("manage.list")
           }}</UiButton>
           <span class="manage__spacer" />
-          <UiStepButtons
-            :previous-label="t('manage.previousItem')"
-            :next-label="t('manage.nextItem')"
-            :has-previous="Boolean(neighbour(-1))"
-            :has-next="Boolean(neighbour(1))"
-            @previous="step(-1)"
-            @next="step(1)"
-          />
-          <ReaderFullButton />
+          <span class="manage__steps">
+            <UiStepButtons
+              :previous-label="t('manage.previousItem')"
+              :next-label="t('manage.nextItem')"
+              :has-previous="Boolean(neighbour(-1))"
+              :has-next="Boolean(neighbour(1))"
+              @previous="step(-1)"
+              @next="step(1)"
+            />
+            <ReaderFullButton />
+          </span>
         </PageToolbar>
         <DeletionNotice v-if="wide || reading" />
         <UsageView v-if="routeName === 'usage'" />
@@ -263,16 +267,31 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 }
 
 .manage__title {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
   font-size: var(--text-xl);
-  font-weight: 700;
+  font-weight: 600;
+  line-height: 1.3;
 }
 
 /* One plain line above the list, as approved: no box around it. */
 .manage__policy {
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
   border: 0;
-  padding-inline: var(--space-2);
+  padding: 0;
   background: none;
   color: var(--fg-muted);
+}
+
+.manage__policy :deep(.ui-flash__close) {
+  justify-content: center;
+  align-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
 }
 
 .manage__policy :deep(.ui-flash__icon) {
@@ -281,19 +300,24 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
 .manage__projects {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
-  padding: 0 var(--space-2);
+  margin: calc(var(--space-2) + var(--space-3)) 0 calc(-1 * var(--space-1));
 }
 
 .manage__projects h3 {
   color: var(--fg-muted);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .manage__add {
   margin-left: auto;
+}
+
+.manage__steps {
+  display: flex;
+  gap: var(--space-1);
 }
 
 .manage__spacer {

@@ -113,7 +113,7 @@ function dayLabel(date: string): string {
 
 /* An arrow that goes nowhere must not look like one that does. */
 .today-week__step :deep(button:disabled) {
-  opacity: 0.4;
+  color: var(--fg-disabled);
 }
 
 .today-week__days {
@@ -167,7 +167,7 @@ function dayLabel(date: string): string {
 
 .today-week__day:disabled,
 .today-week__day:disabled b {
+  color: var(--fg-disabled);
   cursor: default;
-  opacity: 0.5;
 }
 </style>

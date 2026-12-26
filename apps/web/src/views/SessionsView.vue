@@ -515,7 +515,7 @@ onBeforeUnmount(() => {
   display: flex;
   margin-top: var(--space-3);
   flex-wrap: wrap;
-  gap: var(--space-1);
+  gap: var(--space-2);
 }
 
 /* Result and Agent stand side by side at one width. */

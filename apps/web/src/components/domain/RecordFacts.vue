@@ -25,12 +25,13 @@ defineProps<{ facts: readonly RecordFact[]; placement: "under" | "beside" }>();
 <style scoped>
 .record-facts {
   display: grid;
-  gap: var(--space-4);
+  column-gap: var(--space-4);
   margin: 0;
 }
 
 .record-facts--under {
   grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  margin-top: var(--space-8);
 }
 
 .record-facts dt {
@@ -38,8 +39,12 @@ defineProps<{ facts: readonly RecordFact[]; placement: "under" | "beside" }>();
   font-size: var(--text-sm);
 }
 
+.record-facts time {
+  display: block;
+}
+
 .record-facts dd {
-  margin: 0;
+  margin: 0 0 var(--space-4);
   overflow-wrap: anywhere;
 }
 

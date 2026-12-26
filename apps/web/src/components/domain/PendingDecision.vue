@@ -9,6 +9,7 @@ import UiLabel from "../ui/UiLabel.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import AgentReviewVerdict from "./AgentReviewVerdict.vue";
 import RecordFacts from "./RecordFacts.vue";
+import WorkPoint from "./WorkPoint.vue";
 import { t } from "../../i18n";
 import { PhCircleHalfFill } from "../ui/filledIcons";
 
@@ -27,8 +28,7 @@ const source = useSessionBrief(() => props.decision.sessionId);
       </p>
       <h2 class="reader-title reader-title--major pending-record__title">{{ decision.text }}</h2>
     </div>
-    <p class="pending-record__lead">{{ t("knowledge.agentDecidedLead") }}</p>
-    <RecordFacts :facts="facts" placement="under" />
+    <p class="reader-lead pending-record__lead">{{ t("knowledge.agentDecidedLead") }}</p>
     <UiLabel v-if="decision.retiredAt" tone="neutral" data-testid="agent-decision-retired">{{
       t("knowledge.decisionNoLongerInSummary")
     }}</UiLabel>
@@ -38,80 +38,42 @@ const source = useSessionBrief(() => props.decision.sessionId);
       :reason="decision.reviewReason"
       :reviewed-at="decision.reviewedAt"
     />
-    <h3>{{ t("knowledge.decisionSource") }}</h3>
-    <p v-if="source.session.value" class="reader-text pending-record__summary" data-testid="decision-work-summary">
-      {{ source.session.value.summary }}
-    </p>
-    <UiFlash v-else-if="source.failed.value" tone="attention">{{ t("knowledge.workSummaryUnavailable") }}</UiFlash>
-    <UiSkeleton v-else variant="text" :count="3" />
-    <UiButton class="pending-record__source" variant="link" @click="emit('source')">{{
-      t("knowledge.readWholeWork", {
-        title: source.session.value?.title ?? decision.sessionTitle ?? t("common.sourceSession"),
-      })
-    }}</UiButton>
-    <template v-if="source.session.value?.verification?.gaps?.length">
+    <section class="reader-section">
+      <h3>{{ t("knowledge.decisionSource") }}</h3>
+      <p v-if="source.session.value" class="reader-text pending-record__summary" data-testid="decision-work-summary">
+        {{ source.session.value.summary }}
+      </p>
+      <UiFlash v-else-if="source.failed.value" tone="attention">{{ t("knowledge.workSummaryUnavailable") }}</UiFlash>
+      <UiSkeleton v-else variant="text" :count="3" />
+      <UiButton class="reader-cite" variant="link" @click="emit('source')">{{
+        t("knowledge.readWholeWork", {
+          title: source.session.value?.title ?? decision.sessionTitle ?? t("common.sourceSession"),
+        })
+      }}</UiButton>
+    </section>
+    <section v-if="source.session.value?.verification?.gaps?.length" class="reader-section">
       <h3>{{ t("knowledge.stillUnverified") }}</h3>
-      <ul class="reader-text pending-record__gaps" data-testid="decision-work-gaps">
+      <ul class="reader-points" data-testid="decision-work-gaps">
         <li v-for="(gap, index) in source.session.value.verification.gaps" :key="index">
-          <PhCircleHalfFill :size="16" aria-hidden="true" /><span>{{ gap }}</span>
+          <WorkPoint :icon="PhCircleHalfFill" tone="attention">{{ gap }}</WorkPoint>
         </li>
       </ul>
-    </template>
+    </section>
+    <RecordFacts :facts="facts" placement="under" />
   </div>
 </template>
 
 <style scoped>
-.pending-record {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-3);
-}
-
-.pending-record h3 {
-  margin-top: var(--space-4);
-  font-size: var(--text-lg);
-  font-weight: 600;
-}
-
 .pending-record__title {
   white-space: pre-wrap;
 }
 
 .pending-record__lead {
-  margin: 0;
   color: var(--fg-muted);
-  font-size: var(--text-lg);
 }
 
 .pending-record__summary {
   white-space: pre-line;
   overflow-wrap: anywhere;
-}
-
-/* A long Session title wraps inside the button instead of widening the column. */
-.pending-record__source {
-  max-width: 100%;
-  white-space: normal;
-  text-align: start;
-}
-
-.pending-record__gaps {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  overflow-wrap: anywhere;
-}
-
-.pending-record__gaps li {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-}
-
-.pending-record__gaps svg {
-  flex: none;
-  color: var(--attention);
 }
 </style>

@@ -65,7 +65,7 @@ onBeforeUnmount(release);
         aria-keyshortcuts="/ Control+K Meta+K"
         @click="openSearch"
       >
-        <PhMagnifyingGlass :size="16" aria-hidden="true" />
+        <PhMagnifyingGlass :size="18" aria-hidden="true" />
         <span>{{ t("layout.searchSessionsKnowledgeOrJump") }}</span>
         <span class="workbench__find-key" aria-hidden="true">/</span>
       </button>
@@ -140,14 +140,14 @@ onBeforeUnmount(release);
 }
 
 .workbench__find {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--space-2);
   height: 40px;
   margin: var(--space-3) var(--space-4) 0;
-  padding: 0 var(--space-3);
-  border: 1px solid transparent;
+  padding: 0 var(--space-12) 0 calc(var(--space-3) + 18px + var(--space-2));
+  border: 0;
   border-radius: var(--radius);
   background: var(--bg-muted);
   color: var(--fg-muted);
@@ -159,7 +159,14 @@ onBeforeUnmount(release);
   color: var(--fg);
 }
 
+.workbench__find > svg {
+  position: absolute;
+  left: var(--space-3);
+}
+
 .workbench__find-key {
+  position: absolute;
+  right: var(--space-3);
   font-size: var(--text-sm);
 }
 
@@ -293,15 +300,24 @@ onBeforeUnmount(release);
   }
 
   .workbench__reader--split > .workbench__columns > * {
+    --area-inset: var(--reader-gutter);
     --column-inset: var(--reader-gutter);
   }
 
+  /* The text up to 800px, 48px, then a third of the reading area. */
   .workbench__reader--split > .workbench__columns {
+    --side-width: clamp(300px, (100cqw - 2 * var(--reader-gutter)) * 0.36, 520px);
     display: grid;
-    justify-content: space-between;
+    justify-content: center;
     grid-template-rows: minmax(0, 1fr);
-    grid-template-columns: minmax(0, 800px) clamp(320px, 36%, 520px);
+    grid-template-columns:
+      minmax(0, calc(800px + var(--reader-gutter) + var(--space-12)))
+      calc(var(--side-width) + var(--reader-gutter));
     height: 100%;
+  }
+
+  .workbench__reader--split > .workbench__columns > .workbench__main {
+    --column-inset: var(--space-12);
   }
 
   .workbench__reader--split > .workbench__columns > * {
@@ -322,7 +338,7 @@ onBeforeUnmount(release);
   }
 
   .workbench__reader--facts > .workbench__columns > .workbench__main {
-    --column-inset: max(var(--reader-gutter) + 176px + var(--space-12), 100cqw - var(--reader-gutter) - 800px);
+    --column-inset: max(var(--area-inset) + 176px + var(--space-12), 100cqw - var(--reader-gutter) - 800px);
     height: 100%;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -349,12 +365,13 @@ onBeforeUnmount(release);
 }
 
 /*
- * A reading toolbar does not follow the text in: its last button stands 16px from the reading area's edge, as approved.
+ * A reading toolbar does not follow the text in: it starts at the gutter, and its last button stands 16px from the
+ * reading area's edge, as approved.
  */
 @media (min-width: 768px) {
   .workbench__main :deep([data-reader-bar]),
   .workbench__side :deep([data-reader-bar]) {
-    margin-inline-end: calc(var(--space-4) - var(--column-inset));
+    margin-inline: calc(var(--reader-gutter) - var(--area-inset)) calc(var(--space-4) - var(--column-inset));
     padding-inline-end: 0;
   }
 }

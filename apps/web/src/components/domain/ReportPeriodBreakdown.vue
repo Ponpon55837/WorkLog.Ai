@@ -123,7 +123,9 @@ function openBucket(index: number): void {
           :bars="columns"
           @select="openBucket"
         />
-        <p class="report-breakdown__muted">{{ t("reports.busiestColumn", { label: bucketName(busiest) }) }}</p>
+        <p class="report-breakdown__muted report-breakdown__busiest">
+          {{ t("reports.busiestColumn", { label: bucketName(busiest) }) }}
+        </p>
         <UiDisclosure flat :title="t('reports.asTable')">
           <div class="report-breakdown__table" role="region" :aria-label="unit.title" tabindex="0">
             <table>
@@ -160,11 +162,13 @@ function openBucket(index: number): void {
             class="report-breakdown__share"
             :title="shareDetail(share)"
           >
-            <span class="report-breakdown__name">{{ share.label }}</span>
+            <div class="report-breakdown__name">
+              {{ share.label }}
+              <span class="report-breakdown__line" aria-hidden="true"
+                ><i :style="{ width: `${(share.sessions / report.totals.sessions) * 100}%` }"></i
+              ></span>
+            </div>
             <span class="report-breakdown__figures">{{ t("reports.piecesCount", { count: share.sessions }) }}</span>
-            <span class="report-breakdown__line" aria-hidden="true"
-              ><i :style="{ width: `${share.percent}%` }"></i
-            ></span>
             <span class="sr-only">{{ shareDetail(share) }}</span>
           </div>
         </div>
@@ -182,7 +186,11 @@ function openBucket(index: number): void {
 .report-breakdown__muted {
   margin: 0;
   color: var(--fg-muted);
-  font-size: var(--text-sm);
+}
+
+/* Right under the days it speaks of. */
+.report-breakdown__busiest {
+  margin-top: calc(-1 * var(--space-2));
 }
 
 .report-breakdown__table {
@@ -205,26 +213,28 @@ function openBucket(index: number): void {
   white-space: nowrap;
 }
 
-/* Name left, count right, and under both a line as long as the project's share. */
+/* Name left with a line under it as long as the project's share, count right. */
 .report-breakdown__share {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-1) var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
   padding: var(--space-2) 0;
-  font-size: var(--text-sm);
 }
 
 .report-breakdown__name {
+  flex: 1;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .report-breakdown__figures {
-  color: var(--fg-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .report-breakdown__line {
-  grid-column: 1 / -1;
+  display: block;
+  margin-top: var(--space-1);
   height: 4px;
   border-radius: var(--radius-xs);
   background: var(--bg-muted);

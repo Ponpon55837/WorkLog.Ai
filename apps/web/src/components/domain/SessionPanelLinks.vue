@@ -6,7 +6,7 @@ import { PhLinkBreak, PhPlus, PhProhibit } from "@phosphor-icons/vue";
 import type { SessionDetail, WorkSessionRecord } from "@work-intelligence/core";
 import { useSessionsStore } from "../../stores/sessions";
 import { formatDate, formatRelative } from "../../utils/format";
-import { knowledgeKindLabels, sessionLinkDirectionLabels } from "../../utils/labels";
+import { sessionLinkDirectionLabels } from "../../utils/labels";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiFlash from "../ui/UiFlash.vue";
@@ -16,7 +16,7 @@ import VirtualList from "../VirtualList.vue";
 import RelatedWorkBox from "./RelatedWorkBox.vue";
 import { t } from "../../i18n";
 
-/** The Sessions and Knowledge a record is connected to. */
+/** The Sessions a record is connected to, and the ones that may be. */
 const props = defineProps<{ detail: SessionDetail }>();
 const emit = defineEmits<{
   addLink: [session: WorkSessionRecord];
@@ -86,30 +86,6 @@ const session = computed(() => props.detail.session);
       <UiButton size="sm" :icon="PhPlus" @click="emit('addLink', session)">{{ t("session.addLink") }}</UiButton>
     </div>
   </UiDisclosure>
-  <UiDisclosure
-    flat
-    heading
-    v-if="detail.knowledge.length"
-    :title="t('session.sectionKnowledge')"
-    :count="detail.knowledge.length"
-  >
-    <VirtualList
-      :items="detail.knowledge"
-      :enabled="detail.knowledge.length > 2"
-      :estimate-item-height="160"
-      max-height="min(38vh, 360px)"
-      :label="t('session.sessionKnowledgeList')"
-    >
-      <template #default="{ item }">
-        <div class="session-panel__item">
-          <div class="session-panel__item-head">
-            <UiLabel tone="accent">{{ knowledgeKindLabels[item.kind] }}</UiLabel><strong>{{ item.title }}</strong>
-          </div>
-          <p>{{ item.body }}</p>
-        </div>
-      </template>
-    </VirtualList>
-  </UiDisclosure>
   <RelatedWorkBox
     v-if="!session.voided && detail.project.status === 'tracked'"
     :key="session.id"
@@ -156,10 +132,5 @@ const session = computed(() => props.detail.session);
 
 .session-panel__item--action {
   justify-items: start;
-}
-
-.session-panel__item-head strong {
-  color: var(--fg);
-  font-size: var(--text-sm);
 }
 </style>

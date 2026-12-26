@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** A list row of the Connections page: a fixed-width icon, the title with a line under it, and a short value. */
-defineProps<{ selected?: boolean }>();
+defineProps<{ selected?: boolean; buttonTestid?: string }>();
 const emit = defineEmits<{ select: [event: MouseEvent] }>();
 </script>
 
@@ -10,6 +10,7 @@ const emit = defineEmits<{ select: [event: MouseEvent] }>();
       type="button"
       class="graph-row__button"
       :aria-current="selected || undefined"
+      :data-testid="buttonTestid"
       @click="emit('select', $event)"
     >
       <span class="graph-row__icon"><slot name="icon" /></span>
@@ -27,9 +28,11 @@ const emit = defineEmits<{ select: [event: MouseEvent] }>();
 .graph-row__button {
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr) auto;
-  gap: var(--space-2);
+  column-gap: var(--space-3);
+  align-items: center;
   width: 100%;
-  padding: var(--space-3);
+  min-height: 64px;
+  padding: var(--space-2);
   border: 0;
   border-radius: var(--radius);
   background: none;
@@ -48,8 +51,16 @@ const emit = defineEmits<{ select: [event: MouseEvent] }>();
 .graph-row__icon {
   display: flex;
   justify-content: center;
-  padding-top: 2px;
   color: var(--fg-muted);
+}
+
+.graph-row__button[aria-current="true"] .graph-row__icon {
+  color: var(--fg);
+}
+
+.graph-row__side {
+  align-self: start;
+  padding-top: 2px;
 }
 
 .graph-row__body,
@@ -62,6 +73,10 @@ const emit = defineEmits<{ select: [event: MouseEvent] }>();
 
 .graph-row__title {
   font-weight: 500;
+}
+
+.graph-row__button[aria-current="true"] .graph-row__title {
+  font-weight: 600;
 }
 
 .graph-row__meta,

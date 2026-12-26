@@ -4,6 +4,7 @@ import { storeToRefs } from "pinia";
 import { PhArrowRight, PhBookOpen, PhCircleHalf, PhClockCounterClockwise, PhXCircle } from "@phosphor-icons/vue";
 import type { AttentionItem } from "@work-intelligence/core";
 import UiButton from "../ui/UiButton.vue";
+import RelationTree from "./RelationTree.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import { useAttentionDetailStore } from "../../stores/attention-detail";
 import { attentionRoute } from "../../utils/attention";
@@ -100,21 +101,19 @@ onBeforeUnmount(() => detailStore.show(null));
       <p v-if="answer.knowledge.stalenessUnchecked">{{ t("knowledge.stalenessUncheckedReason") }}</p>
       <section v-if="answer.source" data-testid="attention-related">
         <h3>{{ t("attention.detail.related") }}</h3>
-        <div class="attention-detail__tree">
-          <div class="attention-detail__root">
-            <PhBookOpen :size="16" aria-hidden="true" />{{ answer.knowledge.title }}
-          </div>
-          <ul>
-            <li>
-              <RouterLink :to="sessionRoute(answer.source.session.id)">
-                <PhClockCounterClockwise :size="16" aria-hidden="true" />
-                <span
-                  >{{ answer.source.session.title }}<small>{{ t("attention.detail.sourceWork") }}</small></span
-                >
-              </RouterLink>
-            </li>
-          </ul>
-        </div>
+        <RelationTree
+          :icon="PhBookOpen"
+          :title="answer.knowledge.title"
+          :nodes="[
+            {
+              key: answer.source.session.id,
+              icon: PhClockCounterClockwise,
+              title: answer.source.session.title,
+              relation: t('attention.detail.sourceWork'),
+              to: sessionRoute(answer.source.session.id),
+            },
+          ]"
+        />
       </section>
     </template>
 
@@ -209,9 +208,9 @@ onBeforeUnmount(() => detailStore.show(null));
   justify-items: start;
   gap: var(--space-8);
   width: 100%;
-  margin-top: var(--space-4);
+  margin-top: var(--space-8);
   font-size: var(--text-lg);
-  line-height: 1.75;
+  line-height: 1.8;
 }
 
 .attention-detail section {
@@ -232,11 +231,11 @@ onBeforeUnmount(() => detailStore.show(null));
 }
 
 .attention-detail p,
-.attention-detail ul {
+.attention-detail ul:not(.relation-branch) {
   margin: 0;
 }
 
-.attention-detail ul {
+.attention-detail ul:not(.relation-branch) {
   display: grid;
   gap: var(--space-2);
   padding-left: var(--space-4);
@@ -247,15 +246,29 @@ onBeforeUnmount(() => detailStore.show(null));
   list-style: none;
 }
 
+.attention-detail ul.attention-detail__marked {
+  gap: 0;
+}
+
 .attention-detail__marked li {
-  display: flex;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
   gap: var(--space-3);
 }
 
 .attention-detail__marked svg {
-  flex: none;
-  margin-top: 3px;
+  justify-self: center;
+  margin-top: var(--space-2);
   color: var(--attention);
+}
+
+/* The way to the whole record, as every reader writes it under a paragraph. */
+.attention-detail .ui-button--link {
+  min-height: var(--control-height);
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) 0;
+  padding: 0 var(--space-2);
+  font-size: var(--text-md);
+  line-height: 1.5;
 }
 
 .attention-detail__compare {
@@ -277,56 +290,6 @@ onBeforeUnmount(() => detailStore.show(null));
   color: var(--fg-muted);
   font-size: var(--text-sm);
   font-weight: 500;
-}
-
-.attention-detail__root {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 40px;
-  color: var(--fg-muted);
-}
-
-/* One elbow from the root down to each thing it came from. */
-.attention-detail .attention-detail__tree ul {
-  margin-left: var(--space-4);
-  padding-left: 0;
-  list-style: none;
-}
-
-.attention-detail__tree li {
-  position: relative;
-  padding-left: var(--space-6);
-}
-
-.attention-detail__tree li::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: var(--space-4);
-  height: 14px;
-  border: solid var(--border);
-  border-width: 0 0 1px 1px;
-  border-bottom-left-radius: var(--radius);
-}
-
-.attention-detail__tree a {
-  display: flex;
-  gap: var(--space-2);
-  color: var(--fg);
-}
-
-.attention-detail__tree a svg {
-  flex: none;
-  margin-top: 6px;
-  color: var(--fg-muted);
-}
-
-.attention-detail__tree small {
-  display: block;
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
 }
 
 @container workbench-reader (max-width: 520px) {

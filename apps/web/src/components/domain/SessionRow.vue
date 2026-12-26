@@ -3,6 +3,7 @@ import { computed } from "vue";
 import { PhProhibit, PhGitDiff } from "@phosphor-icons/vue";
 import type { WorkSessionRecord } from "@work-intelligence/core";
 import {
+  firstSentence,
   formatClock,
   formatDate,
   formatReadableSummary,
@@ -11,6 +12,7 @@ import {
   formatDuration,
   formatDayTime,
 } from "../../utils/format";
+import { changedPaths } from "../../utils/changed-files";
 import { workSummarySectionLabels } from "../../utils/labels";
 import { sessionGitSource } from "../../utils/session-git";
 import { findSessionMatch, type MatchedField } from "../../utils/session-match";
@@ -46,9 +48,7 @@ const firstOutcome = computed(() => {
   const outcome = props.session.workSummary?.outcomes[0];
   return props.timeline ? summary || outcome : (outcome ?? summary);
 });
-const firstSentence = computed(
-  () => firstOutcome.value?.split(/(?<=[。！？])|(?<=[.!?])\s/)[0]?.replace(/。$/, "") ?? "",
-);
+const lead = computed(() => firstSentence(firstOutcome.value ?? ""));
 /** What was done, as a report's work row says it. */
 const done = computed(() => props.session.workSummary?.outcomes.join(t("session.comma")) || firstOutcome.value);
 /** Empty without a start, and for an old record whose start is after its completion. */
@@ -98,10 +98,9 @@ function fieldLabel(field: MatchedField): string {
     <template #meta>
       <span v-if="aside === 'work'" :title="done">{{ done }}</span>
       <!-- The history list says it in one line: the project, then the first sentence of what was done. -->
-      <span v-else-if="timeline" :title="firstSentence"
+      <span v-else-if="timeline" :title="lead"
         >{{ session.projectName
-        }}<template v-if="firstSentence"
-          >{{ " · " }}<UiHighlightedText :text="firstSentence" :query="highlight" /></template
+        }}<template v-if="lead">{{ " · " }}<UiHighlightedText :text="lead" :query="highlight" /></template
       ></span>
       <span v-else>{{ session.projectName }}</span>
       <template v-if="timeline" />
@@ -110,7 +109,9 @@ function fieldLabel(field: MatchedField): string {
           · {{ agentClientName(session.agentClient) }}</template
         >
         <template v-if="aside === 'agent' && took"> · {{ took }}</template>
-        <template v-if="aside === 'agent'"> · {{ t("common.files", { value: session.changedFiles.length }) }}</template>
+        <template v-if="aside === 'agent'">
+          · {{ t("common.files", { value: changedPaths(session).length }) }}</template
+        >
       </template>
       <template v-else>
         ·
@@ -157,7 +158,7 @@ function fieldLabel(field: MatchedField): string {
         :title="formatDate(session.completedAt)"
         >{{ formatClock(session.completedAt) }}</time
       >
-      <UiLabel v-else-if="!aside" class="hide-sm" :icon="PhGitDiff">{{ session.changedFiles.length }}</UiLabel>
+      <UiLabel v-else-if="!aside" class="hide-sm" :icon="PhGitDiff">{{ changedPaths(session).length }}</UiLabel>
     </template>
   </UiBoxRow>
 </template>

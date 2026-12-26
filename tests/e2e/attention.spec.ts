@@ -159,7 +159,8 @@ test("folds one project's decisions per page and states no count the page cannot
   await expect(group).toHaveCount(1);
   await expect(group).toContainText(tt("attention.groupTitlesPartial.decision"));
   await expect(group).toContainText("Attention Orchard");
-  await expect(group).not.toContainText("40");
+  // The time beside the project name can hold the same digits.
+  await expect(group).not.toContainText(/(?<!:)40/u);
   // Design change: the pages are turned from the fixed foot of the list, not from the end of the box.
   await expect(page.getByRole("button", { name: tt("ui.nextPage"), exact: true })).toBeVisible();
   await expandDecisionGroup(box);

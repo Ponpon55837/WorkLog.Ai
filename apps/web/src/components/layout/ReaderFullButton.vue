@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { PhArrowsIn, PhArrowsOut } from "@phosphor-icons/vue";
+import { PhCornersIn, PhCornersOut } from "@phosphor-icons/vue";
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useReaderFull } from "../../composables/useReaderDock";
 import UiIconButton from "../ui/UiIconButton.vue";
@@ -13,7 +13,7 @@ const wide = useMediaQuery("(min-width: 768px)");
 <template>
   <UiIconButton
     v-if="wide"
-    :icon="full ? PhArrowsIn : PhArrowsOut"
+    :icon="full ? PhCornersIn : PhCornersOut"
     :label="full ? t('session.exitFullPage') : t('session.fullPage')"
     size="sm"
     aria-keyshortcuts="F"

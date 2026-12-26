@@ -42,8 +42,8 @@ function awaitsReview(item: SessionDecisionRecord): boolean {
     max-height="min(38vh, 360px)"
     :label="t('session.sessionDecisionsAndSourcesList')"
   >
-    <template #default="{ item }">
-      <div class="session-decisions__item" data-testid="session-decision">
+    <template #default="{ item, index }">
+      <div :class="['session-decisions__item', { 'is-next': index > 0 }]" data-testid="session-decision">
         <strong>{{ item.text }}</strong>
         <p class="session-decisions__by">
           <span>{{ originLabel(item.origin) }}</span>
@@ -70,32 +70,38 @@ function awaitsReview(item: SessionDecisionRecord): boolean {
 
 <style scoped>
 .session-decisions__item {
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-2) 0;
   overflow-wrap: anywhere;
+}
+
+.session-decisions__item.is-next {
+  padding-top: var(--space-6);
+}
+
+.session-decisions__item strong {
+  display: block;
+  font-size: var(--text-lg);
+  font-weight: 500;
+  line-height: 1.5;
 }
 
 .session-decisions__by {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-3);
+  gap: var(--space-1) var(--space-4);
+  margin-top: var(--space-1);
   color: var(--fg-muted);
-  font-size: var(--text-sm);
 }
 
 .session-decisions__status {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  font-weight: 500;
 }
 
 .session-decisions__status.is-attention {
   color: var(--attention);
-}
-.session-decisions__status.is-plain {
-  color: var(--fg);
 }
 .session-decisions__status.is-danger {
   color: var(--danger);
@@ -106,6 +112,8 @@ function awaitsReview(item: SessionDecisionRecord): boolean {
 
 .session-decisions__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
+  margin-top: var(--space-3);
 }
 </style>

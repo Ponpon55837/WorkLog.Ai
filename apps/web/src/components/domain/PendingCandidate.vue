@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RouterLink } from "vue-router";
-import { PhArrowSquareOut, PhInfo, PhLightbulb } from "@phosphor-icons/vue";
+import { PhInfo, PhLightbulb } from "@phosphor-icons/vue";
 import type { KnowledgeCandidate, KnowledgeCandidateOverlap } from "@work-intelligence/core";
 import { formatPercent } from "../../utils/format";
 import { knowledgeRoute } from "../../utils/knowledge-route";
@@ -32,10 +32,9 @@ function overlapLabel(overlap: KnowledgeCandidateOverlap): string {
       </p>
       <h2 class="reader-title reader-title--major">{{ candidate.title }}</h2>
     </div>
-    <p class="pending-candidate__rationale">
+    <p class="reader-lead pending-candidate__rationale">
       {{ t("knowledge.rationale", { rationale: candidate.rationale }) }}
     </p>
-    <RecordFacts :facts="facts" placement="under" />
     <AgentReviewVerdict
       v-if="reviewed"
       :verdict="candidate.status === 'accepted' ? 'accepted' : 'rejected'"
@@ -73,74 +72,57 @@ function overlapLabel(overlap: KnowledgeCandidateOverlap): string {
         </li>
       </ul>
     </div>
-    <h3>{{ t("knowledge.candidateScope") }}</h3>
-    <div class="pending-candidate__chips">
-      <StatusLabel :status="knowledgeKindVisual[candidate.kind]" />
-      <code v-for="pattern in candidate.appliesTo" :key="`applies-${pattern}`">{{
-        t("knowledge.appliesTo", { pattern })
-      }}</code>
-      <UiLabel v-for="tag in candidate.tags" :key="`tag-${tag}`">#{{ tag }}</UiLabel>
-    </div>
-    <template v-if="candidate.sessionId">
+    <section class="reader-section">
+      <h3>{{ t("knowledge.candidateScope") }}</h3>
+      <div class="pending-candidate__chips">
+        <StatusLabel :status="knowledgeKindVisual[candidate.kind]" />
+        <code v-for="pattern in candidate.appliesTo" :key="`applies-${pattern}`">{{
+          t("knowledge.appliesTo", { pattern })
+        }}</code>
+        <UiLabel v-for="tag in candidate.tags" :key="`tag-${tag}`">#{{ tag }}</UiLabel>
+      </div>
+    </section>
+    <section v-if="candidate.sessionId" class="reader-section">
       <h3>{{ t("knowledge.candidateOrigin") }}</h3>
-      <UiButton
-        class="pending-candidate__source"
-        size="sm"
-        variant="invisible"
-        :icon="PhArrowSquareOut"
-        @click="emit('source', candidate.sessionId)"
-        >{{ candidate.sessionTitle ?? t("common.sourceSession") }}</UiButton
-      >
-    </template>
+      <UiButton class="reader-cite" variant="link" @click="emit('source', candidate.sessionId)">{{
+        t("knowledge.readWholeWork", { title: candidate.sessionTitle ?? t("common.sourceSession") })
+      }}</UiButton>
+    </section>
+    <RecordFacts :facts="facts" placement="under" />
   </div>
 </template>
 
 <style scoped>
-.pending-candidate {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-3);
-}
-
-.pending-candidate h3 {
-  margin-top: var(--space-4);
-  font-size: var(--text-lg);
-  font-weight: 600;
-}
-
 .pending-candidate__panel {
-  justify-self: stretch;
-  padding: var(--space-1) var(--space-6) var(--space-4);
+  margin-top: var(--space-6);
+  padding: var(--space-4) var(--space-6);
   border-radius: var(--radius-outer);
   background: var(--bg-muted);
 }
 
-.pending-candidate__source {
-  max-width: 100%;
-  white-space: normal;
-  text-align: start;
+/* The panel's name is a caption over the text, not a heading of the page. */
+.pending-candidate__panel h3 {
+  margin: 0 0 var(--space-1);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
 
 .pending-candidate__body {
-  margin-top: var(--space-2);
-  color: var(--fg);
   white-space: pre-line;
 }
 
 .pending-candidate__rationale {
-  margin: 0;
   color: var(--fg-muted);
-  font-size: var(--text-sm);
 }
 
 .pending-candidate__overlaps {
-  margin-top: var(--space-2);
+  margin-top: var(--space-6);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border-muted);
   border-radius: var(--radius);
   background: var(--bg-canvas);
   font-size: var(--text-sm);
-  justify-self: stretch;
 }
 
 .pending-candidate__overlaps-note {

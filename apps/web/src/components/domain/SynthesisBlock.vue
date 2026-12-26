@@ -86,12 +86,15 @@ function isInsufficient(detail: string): boolean {
 
 .synthesis-block__head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  min-height: var(--control-height);
   flex-wrap: wrap;
   gap: var(--space-2);
 }
 
 .synthesis-block__actions {
+  --control-height-sm: var(--control-height);
+
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
@@ -102,6 +105,7 @@ function isInsufficient(detail: string): boolean {
   margin: 0;
   font-size: var(--text-lg);
   font-weight: 600;
+  line-height: 1.5;
 }
 
 .synthesis-block__no-source {
@@ -111,7 +115,6 @@ function isInsufficient(detail: string): boolean {
 
 .synthesis-block__item {
   display: grid;
-  gap: var(--space-1);
   min-width: 0;
   overflow-wrap: anywhere;
 }

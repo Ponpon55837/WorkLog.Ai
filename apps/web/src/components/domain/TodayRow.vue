@@ -94,6 +94,10 @@ const emit = defineEmits<{ select: [] }>();
   cursor: pointer;
 }
 
+.today-row.is-selected .today-row__title {
+  font-weight: 600;
+}
+
 .today-row__title::after {
   content: "";
   position: absolute;
@@ -120,6 +124,7 @@ const emit = defineEmits<{ select: [] }>();
 .today-row__side {
   flex: none;
   align-self: flex-start;
+  padding-top: 2px;
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }

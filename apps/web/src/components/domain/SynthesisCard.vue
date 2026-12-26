@@ -309,12 +309,18 @@ function versionMeta(version: ReportSummary): string {
 }
 
 .synthesis__meta {
-  margin-top: calc(-1 * var(--space-2));
+  margin-top: calc(-1 * var(--space-1));
+  font-size: var(--text-md);
 }
 
-/* The three folds over the report stand together. */
+/* The three folds over the report stand together, clear of its title. */
 .synthesis > [data-testid="report-synthesis-history"] {
+  margin-top: var(--space-4);
   margin-bottom: calc(-1 * var(--space-3));
+}
+
+.synthesis .ui-disclosure[data-testid="report-regenerate"] {
+  margin-top: 0;
 }
 
 .synthesis__regenerate {
@@ -324,6 +330,7 @@ function versionMeta(version: ReportSummary): string {
 
 .synthesis__switch {
   display: flex;
+  margin-top: var(--space-2);
 }
 
 .synthesis__versions {

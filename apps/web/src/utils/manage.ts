@@ -4,7 +4,7 @@ import {
   PhEye,
   PhGauge,
   PhPulse,
-  PhPlugs,
+  PhPlugsConnected,
   PhPuzzlePiece,
   PhSlidersHorizontal,
   PhTrash,
@@ -77,7 +77,7 @@ export const manageEntries: readonly ManageEntry[] = [
     group: "system",
     title: "systemStatus.agentConnections",
     sub: "manage.agentsSub",
-    icon: PhPlugs,
+    icon: PhPlugsConnected,
     to: { name: "system-status", query: { section: "agents" } },
   },
   {

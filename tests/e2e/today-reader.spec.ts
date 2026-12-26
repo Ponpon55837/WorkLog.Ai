@@ -263,14 +263,13 @@ test("says so when the source is gone", async ({ page, request }) => {
   await expect(detail(page)).toContainText(tt("attention.detail.gone"));
 });
 
-test("puts the facts beside the text where the reader is wide, and under the title where it is not", async ({
+test("puts the facts beside the text where the reader is wide, and after it where it is not", async ({
   page,
   request,
 }) => {
   const { id, root } = await project(request, "Reader Columns");
   await finalize(request, root, "Column source", { decisions: ["Column decision"] });
   const facts = page.locator('[data-testid="attention-facts"]:visible');
-  const heading = reader(page).getByRole("heading", { level: 2 });
   const rightmost = reader(page).getByRole("button", { name: tt("session.fullPage") });
   await page.setViewportSize({ width: 1800, height: 900 });
   await page.goto(`/dashboard?attentionProject=${id}&attentionKind=decision`);
@@ -286,8 +285,8 @@ test("puts the facts beside the text where the reader is wide, and under the tit
   await page.setViewportSize({ width: 1024, height: 900 });
   await expect(facts).toHaveCount(1);
   const narrow = (await facts.boundingBox())!;
-  expect(narrow.y).toBeGreaterThan((await heading.boundingBox())!.y);
-  expect(narrow.y).toBeLessThan((await detail(page).boundingBox())!.y);
+  const text = (await detail(page).boundingBox())!;
+  expect(narrow.y).toBeGreaterThanOrEqual(text.y + text.height);
 });
 
 test("settles knowledge and a single open item from the toolbar", async ({ page, request }) => {

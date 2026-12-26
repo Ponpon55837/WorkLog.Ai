@@ -393,6 +393,13 @@ onBeforeUnmount(() => {
   }
 }
 
+/* Below its split the side scrolls with the text, so a slot can place part of it beside the text. */
+@container side-panel (max-width: 1099.98px) {
+  .ui-side-panel__content--split-wide > .ui-side-panel__side {
+    position: static;
+  }
+}
+
 @container side-panel (min-width: 1100px) {
   .ui-side-panel__content--split-wide {
     display: grid;

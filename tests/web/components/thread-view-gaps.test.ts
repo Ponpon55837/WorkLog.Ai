@@ -34,7 +34,15 @@ const gaps = (count: number): ThreadOwedThing[] =>
 
 async function line(row: ThreadRow, owed: ThreadOwedThing[]): Promise<string> {
   await loadCatalog(locale.value);
-  const props = { rows: [row], folds: new Map(), owed, atLeast: false, selectedId: "" };
+  const props = {
+    rows: [row],
+    folds: new Map(),
+    owed,
+    noted: new Map(),
+    latestId: "s1",
+    atLeast: false,
+    selectedId: "",
+  };
   return renderToString(createSSRApp({ render: () => h(ThreadView, props) }));
 }
 
@@ -42,8 +50,8 @@ describe("what a thread row says is still not verified", () => {
   it("names each gap under that label", async () => {
     const html = await line(member, gaps(2));
     const label = t("threads.notVerified");
-    const list = ["Gap 0", "Gap 1"].join(t("common.listSeparator"));
-    expect(html).toMatch(new RegExp(`<dt[^>]*>${label}</dt><dd[^>]*>${list}</dd>`));
+    const note = (gap: string): string => `<dt[^>]*>${label}</dt><dd[^>]*>${gap}</dd>`;
+    expect(html).toMatch(new RegExp(`${note("Gap 0")}(<!--[^>]*-->)*${note("Gap 1")}`));
   });
 
   it("says how many there are when the loaded part of the owed list does not hold all of them", async () => {

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { PhArticle, PhCaretRight, PhDotOutline, PhSparkle } from "@phosphor-icons/vue";
-import type { ProjectRecord } from "@work-intelligence/core";
+import { PhArticle, PhCaretRight, PhSparkle } from "@phosphor-icons/vue";
+import { knowledgePageLimits, type ProjectRecord } from "@work-intelligence/core";
 import Workbench from "../layout/Workbench.vue";
+import { PhCircleHalfFill, PhDotOutlineFill } from "../ui/filledIcons";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
@@ -25,7 +26,7 @@ import { useProjectGroups } from "../../composables/useProjectGroups";
 import { useSelectedRecord } from "../../composables/useSelectedRecord";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
-import { errorMessage } from "../../utils/format";
+import { errorMessage, firstSentence } from "../../utils/format";
 import { knowledgePageFacts, knowledgePageUpkeepFacts } from "../../utils/record-facts";
 import { knowledgePageStatusVisual, requestStatus } from "../../utils/status";
 import { t } from "../../i18n";
@@ -75,13 +76,29 @@ const shownMissing = computed(() =>
   shownId.value.startsWith(MISSING) ? ordered.value.find((row) => row.key === shownId.value) : undefined,
 );
 
-/** The one state a row has room to say, the most pressing first; the reader lists them all. */
-function rowState(row: PageRow): string {
-  if (row.page?.needsReview) return t("knowledge.sourcesNeedChecking");
+/** What the page asks for, the one a row has room to say; empty when it can be read as it is. */
+function rowNeed(row: PageRow): string {
   if (row.page?.updateRequestedAt) return t("knowledge.updateRequested");
-  if (row.page?.status === "fresh" && row.page.version > 0)
-    return t("knowledge.version", { version: row.page.version });
-  return knowledgePageStatusVisual[row.page?.status ?? "missing"].label;
+  if (row.page?.status === "has_new_data") return knowledgePageStatusVisual.has_new_data.label;
+  if (row.page?.needsReview) return t("knowledge.sourcesNeedChecking");
+  if (row.page && knowledgePageLimits(row.page.sections).splitSuggestion) return t("knowledge.fillingUp");
+  return "";
+}
+
+function rowState(row: PageRow): string {
+  if (row.page?.version && row.page.status !== "empty")
+    return rowNeed(row) || t("knowledge.version", { version: row.page.version });
+  return rowNeed(row) || knowledgePageStatusVisual[row.page?.status ?? "missing"].label;
+}
+
+function rowIcon(row: PageRow) {
+  if (rowNeed(row)) return PhCircleHalfFill;
+  return row.page?.version ? PhDotOutlineFill : knowledgePageStatusVisual[row.page?.status ?? "missing"].icon;
+}
+
+/** What the page says first; one that says nothing yet is known by its question. */
+function rowText(row: PageRow): string {
+  return firstSentence(row.page?.sections[0]?.content ?? "") || row.question;
 }
 
 async function requestCreation(row: PageRow): Promise<void> {
@@ -190,17 +207,9 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
                 ><span class="knowledge-rows__title" :title="row.title">{{ row.title }}</span></template
               >
               <template #leading>
-                <component
-                  :is="
-                    row.page?.status === 'fresh'
-                      ? PhDotOutline
-                      : knowledgePageStatusVisual[row.page?.status ?? 'missing'].icon
-                  "
-                  :size="18"
-                  aria-hidden="true"
-                />
+                <component :is="rowIcon(row)" :size="18" aria-hidden="true" />
               </template>
-              <template #meta>{{ row.question }}</template>
+              <template #meta>{{ rowText(row) }}</template>
               <template #trailing>
                 <span class="pages__state">{{ rowState(row) }}</span>
               </template>
@@ -210,7 +219,7 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
       </div>
       <button
         type="button"
-        class="pages__new"
+        class="list-entry"
         :disabled="projects.length === 0"
         :title="projects.length === 0 ? t('projects.noTrackedProjects') : undefined"
         @click="requestDialogOpen = true"
@@ -283,7 +292,6 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
 <style scoped>
 .pages__filters {
   display: grid;
-  margin-bottom: var(--space-2);
 }
 
 /* The one filter of this list takes the whole column, past the cap a row of filters needs. */
@@ -308,36 +316,10 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
   list-style: none;
 }
 
-/* The same width on every row, so the titles stop at one edge. */
-.pages__state {
-  min-width: 6em;
-  text-align: end;
-}
-
 .pages__state,
 .pages__contents p {
   color: var(--fg-muted);
   font-size: var(--text-sm);
-}
-
-.pages__new {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: var(--space-3);
-  padding: var(--space-3) var(--space-2);
-  border: 0;
-  background: none;
-  color: var(--fg-muted);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-
-.pages__new:disabled {
-  cursor: default;
-  opacity: 0.6;
 }
 
 .pages__missing {
@@ -353,9 +335,6 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
 
 .pages__contents {
   display: grid;
-
-  gap: 0;
-  margin-top: var(--space-4);
 }
 
 @container workbench-reader (max-width: 899.98px) {
@@ -365,7 +344,7 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
 }
 
 .pages__contents button {
-  width: calc(100% + var(--space-4));
+  width: 100%;
   min-height: 32px;
   margin-left: calc(-1 * var(--space-2));
   padding: 0 var(--space-2);

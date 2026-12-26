@@ -68,7 +68,8 @@ test("the hints name what the keys do here, and a phone has none", async ({ page
   const { id } = await seed(request);
   await page.goto(`/sessions?project=${id}`);
   await expect.poll(() => hints(page)).toEqual(["step", "read", "back", "search", "full"]);
-  await page.goto("/graph");
+  // This project's work continues nothing, so there is no thread to step through; other tests add threads of their own.
+  await page.goto(`/graph?project=${id}`);
   await expect.poll(() => hints(page)).toEqual(["search"]);
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(page.getByTestId("shell-key-hints")).toBeHidden();

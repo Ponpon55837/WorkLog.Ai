@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from "vue";
+import { storeToRefs } from "pinia";
+import { useRoute } from "vue-router";
 import {
   PhArchive,
   PhArrowCounterClockwise,
   PhArrowLeft,
   PhArrowSquareOut,
   PhBookOpen,
-  PhCaretRight,
   PhClockCounterClockwise,
   PhDotsThreeVertical,
   PhFileMagnifyingGlass,
@@ -14,9 +15,10 @@ import {
   PhPushPinSimple,
   PhPushPinSimpleSlash,
   PhSealCheck,
+  PhWarning,
 } from "@phosphor-icons/vue";
 import { KNOWLEDGE_CONVENTION_LIMIT, type KnowledgeRecord } from "@work-intelligence/core";
-import { formatDate, formatRelative } from "../../utils/format";
+import { formatRelative } from "../../utils/format";
 import { knowledgeRoute } from "../../utils/knowledge-route";
 import { knowledgeChangeGroups, knowledgeStaleNotes, trustCells } from "../../utils/knowledge-trust";
 import { knowledgeConventionVisual, knowledgeStatusVisual, knowledgeTrustVisual } from "../../utils/status";
@@ -27,7 +29,10 @@ import UiDisclosure from "../ui/UiDisclosure.vue";
 import KnowledgeRecordHistory from "./KnowledgeRecordHistory.vue";
 import ReaderTools from "./ReaderTools.vue";
 import RecordFacts from "./RecordFacts.vue";
+import RelationTree from "./RelationTree.vue";
 import { useSessionBrief } from "../../composables/useSessionBrief";
+import { useSessionRelations, type RelationNode } from "../../composables/useSessionRelations";
+import { useKnowledgeStore } from "../../stores/knowledge";
 import { knowledgeFacts } from "../../utils/record-facts";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
@@ -71,12 +76,18 @@ const conventionActorKeys = {
   system: "knowledge.conventionBySystem",
 } as const satisfies Record<NonNullable<KnowledgeRecord["conventionWithdrawal"]>["by"], MessageKey>;
 
+const route = useRoute();
+const { knowledgeFeedback, knowledgeHistoryRecord } = storeToRefs(useKnowledgeStore());
 const source = useSessionBrief(() => props.item.sessionId ?? "");
+const sourceRelations = useSessionRelations(() => source.detail.value);
 
 const history = useTemplateRef<InstanceType<typeof KnowledgeRecordHistory>>("history");
 
 const stalenessUnchecked = computed(() => Boolean(props.item.stalenessUnchecked && !props.item.possiblyStale));
-const staleNotes = computed(() => knowledgeStaleNotes(props.item));
+const breadthNotes = computed(() => {
+  const { broadAppliesTo, broadChanges } = knowledgeStaleNotes(props.item);
+  return [broadAppliesTo, broadChanges].filter((note) => note !== null);
+});
 const changeGroups = computed(() => knowledgeChangeGroups(props.item));
 const trustBar = computed(() =>
   props.item.evidence ? trustCells(props.item.evidence.confirmed, props.item.evidence.contradicted) : [],
@@ -131,19 +142,48 @@ const tags = computed(() => [
 ]);
 const confirmed = computed(() => props.item.evidence?.confirmed ?? 0);
 const contradicted = computed(() => props.item.evidence?.contradicted ?? 0);
+/** Whether some of the confirmations were given by hand; unknown until who reported has been read. */
+const byHand = computed(
+  () =>
+    knowledgeHistoryRecord.value?.id !== props.item.id ||
+    knowledgeFeedback.value.some((entry) => entry.kind === "manual_confirm" && !entry.reversedAt),
+);
 const trustSentence = computed(() => {
   if (confirmed.value + contradicted.value === 0) return t("knowledge.trustNone");
-  return contradicted.value === 0
-    ? t("knowledge.trustUncontradicted", { confirmed: confirmed.value })
-    : t("knowledge.trustContradicted", { confirmed: confirmed.value, contradicted: contradicted.value });
+  const counts = { confirmed: confirmed.value, contradicted: contradicted.value };
+  if (contradicted.value > 0) {
+    return t(byHand.value ? "knowledge.trustContradicted" : "knowledge.trustContradictedByWork", counts);
+  }
+  return t(byHand.value ? "knowledge.trustUncontradicted" : "knowledge.trustUncontradictedByWork", counts);
 });
+const confirmedAt = computed(() =>
+  props.item.lastConfirmedAt
+    ? t("knowledge.confirmedValidAt", { value: formatRelative(props.item.lastConfirmedAt) })
+    : undefined,
+);
 const sourceTitle = computed(() => {
   if (source.session.value) return source.session.value.title;
   return source.failed.value ? t("knowledge.sourceWorkUnavailable") : t("common.loading");
 });
 
+const origin = computed<RelationNode[]>(() =>
+  props.item.sessionId
+    ? [
+        {
+          key: props.item.sessionId,
+          icon: PhClockCounterClockwise,
+          title: sourceTitle.value,
+          relation: t("knowledge.sourceWork"),
+          to: { query: { ...route.query, session: props.item.sessionId } },
+          testid: "knowledge-source",
+          nodes: sourceRelations.value.filter((node) => node.key !== props.item.id),
+        },
+      ]
+    : [],
+);
+
 function onMenu(value: KnowledgeAction | "history"): void {
-  if (value === "history") void history.value?.reveal("history");
+  if (value === "history") void history.value?.reveal();
   else emit("action", value, props.item);
 }
 </script>
@@ -153,7 +193,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
     <div class="knowledge-reader__toolbar" data-reader-bar role="toolbar" :aria-label="t('knowledge.recordActions')">
       <UiIconButton v-if="backable" :icon="PhArrowLeft" :label="t('knowledge.backToList')" @click="emit('back')" />
       <ReaderTools>
-        <span class="knowledge-reader__position">
+        <span class="reader-position">
           <template v-if="position > 0">{{ t("knowledge.recordPosition", { position, total }) }}</template>
         </span>
         <UiIconButton :icon="PhPencilSimple" :label="t('knowledge.edit')" @click="emit('action', 'edit', item)" />
@@ -181,10 +221,9 @@ function onMenu(value: KnowledgeAction | "history"): void {
     </div>
 
     <h2 class="reader-title">{{ item.title }}</h2>
-    <RecordFacts :facts="facts" placement="under" />
-    <p class="reader-text knowledge-reader__body">{{ item.body }}</p>
+    <p class="reader-lead knowledge-reader__body">{{ item.body }}</p>
 
-    <UiFlash v-if="item.status === 'archived'">
+    <UiFlash v-if="item.status === 'archived'" class="knowledge-reader__flash">
       {{ t("knowledge.knowledgeIsArchived") }}
       <template #actions
         ><UiButton size="sm" @click="emit('action', 'toggle-status', item)">{{
@@ -192,7 +231,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
         }}</UiButton></template
       >
     </UiFlash>
-    <div v-else-if="item.status !== 'active'">
+    <div v-else-if="item.status !== 'active'" class="knowledge-reader__status">
       <StatusLabel :status="knowledgeStatusVisual[item.status]" />
     </div>
     <div v-if="item.review || item.possiblyStale" class="knowledge-reader__card">
@@ -200,7 +239,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
         <StatusLabel v-if="item.review" :status="knowledgeTrustVisual.needsReview" />
         <StatusLabel v-if="item.possiblyStale" :status="knowledgeTrustVisual.possiblyStale" />
       </div>
-      <p v-if="item.review" class="knowledge-reader__reason knowledge-reader__reason--danger">
+      <p v-if="item.review" class="knowledge-reader__reason">
         {{ t("knowledge.aSessionReportedThatThis", { value: formatRelative(item.review.at) }) }}
       </p>
       <p v-else-if="item.possiblyStale" class="knowledge-reader__reason">
@@ -227,105 +266,91 @@ function onMenu(value: KnowledgeAction | "history"): void {
         <UiButton size="sm" @click="emit('action', 'edit', item)">{{ t("knowledge.updateContent") }}</UiButton>
       </div>
     </div>
-    <p v-if="stalenessUnchecked" class="knowledge-reader__reason">
-      <span data-testid="knowledge-staleness-unchecked">{{ t("knowledge.stalenessUncheckedReason") }}</span>
-      <UiButton variant="link" size="sm" @click="emit('action', 'confirm', item)">{{
-        t("knowledge.stillValid")
-      }}</UiButton>
-    </p>
-    <p v-if="conventionWithdrawalNote" class="knowledge-reader__reason" data-testid="convention-withdrawn">
-      {{ conventionWithdrawalNote }}
-      <UiButton
-        v-if="conventionEligible && !conventionFull"
-        variant="link"
-        size="sm"
-        @click="emit('action', 'convention', item)"
-        >{{ t("knowledge.conventionReconfirm") }}</UiButton
-      >
-    </p>
-    <p v-if="staleNotes.broadAppliesTo" class="knowledge-reader__note">{{ staleNotes.broadAppliesTo }}</p>
-    <p v-if="staleNotes.broadChanges" class="knowledge-reader__note">{{ staleNotes.broadChanges }}</p>
+    <div v-if="stalenessUnchecked" class="reader-caution">
+      <PhWarning :size="18" aria-hidden="true" />
+      <p>
+        <span data-testid="knowledge-staleness-unchecked">{{ t("knowledge.stalenessUncheckedReason") }}</span>
+        <UiButton variant="link" size="sm" @click="emit('action', 'confirm', item)">{{
+          t("knowledge.stillValid")
+        }}</UiButton>
+      </p>
+    </div>
+    <div v-if="conventionWithdrawalNote" class="reader-caution" data-testid="convention-withdrawn">
+      <PhWarning :size="18" aria-hidden="true" />
+      <p>
+        {{ conventionWithdrawalNote }}
+        <UiButton
+          v-if="conventionEligible && !conventionFull"
+          variant="link"
+          size="sm"
+          @click="emit('action', 'convention', item)"
+          >{{ t("knowledge.conventionReconfirm") }}</UiButton
+        >
+      </p>
+    </div>
+    <div v-for="note in breadthNotes" :key="note" class="reader-caution">
+      <PhWarning :size="18" aria-hidden="true" />
+      <p>{{ note }}</p>
+    </div>
 
-    <h3>{{ t("knowledge.trust") }}</h3>
-    <span v-if="trustBar.length > 0" class="knowledge-reader__trust-bar" aria-hidden="true"
-      ><i v-for="(cell, index) in trustBar" :key="index" :class="`knowledge-reader__cell--${cell}`"></i
-    ></span>
-    <p>
-      <UiButton
-        v-if="confirmed + contradicted > 0"
-        variant="link"
-        class="knowledge-reader__wrap knowledge-reader__trust"
-        @click="history?.reveal('feedback')"
-        >{{ trustSentence }}</UiButton
-      >
-      <span v-else class="knowledge-reader__muted">{{ trustSentence }}</span>
-      <template v-if="item.lastConfirmedAt">
-        ·
-        <time :datetime="item.lastConfirmedAt" :title="formatDate(item.lastConfirmedAt)">{{
-          t("knowledge.confirmedValidAt", { value: formatRelative(item.lastConfirmedAt) })
-        }}</time>
-      </template>
-    </p>
+    <section class="reader-section">
+      <h3>{{ t("knowledge.trust") }}</h3>
+      <div class="knowledge-reader__trust">
+        <span v-if="trustBar.length > 0" class="knowledge-reader__trust-bar" aria-hidden="true"
+          ><i v-for="(cell, index) in trustBar" :key="index" :class="`knowledge-reader__cell--${cell}`"></i
+        ></span>
+        <p
+          :class="['reader-text', { 'knowledge-reader__muted': confirmed + contradicted === 0 }]"
+          :title="confirmedAt"
+          data-testid="knowledge-trust"
+        >
+          {{ trustSentence }}
+        </p>
+      </div>
+    </section>
 
-    <template v-if="item.appliesTo.length > 0">
+    <section v-if="item.appliesTo.length > 0" class="reader-section">
       <h3>{{ t("knowledge.appliesToPaths") }}</h3>
       <p class="knowledge-reader__codes">
-        <code v-for="pattern in item.appliesTo" :key="pattern" :title="t('knowledge.appliesToPattern', { pattern })">{{
-          pattern
-        }}</code>
+        <template v-for="(pattern, index) in item.appliesTo" :key="pattern"
+          >{{ index ? t("common.listSeparator") : ""
+          }}<code :title="t('knowledge.appliesToPattern', { pattern })">{{ pattern }}</code></template
+        >
       </p>
-    </template>
-    <template v-if="item.sessionId || item.supersedesId">
+    </section>
+    <section v-if="item.sessionId || item.supersedesId" class="reader-section">
       <h3>{{ t("knowledge.origin") }}</h3>
-      <div class="knowledge-reader__origin">
-        <template v-if="item.sessionId">
-          <p class="knowledge-reader__node">
-            <PhBookOpen :size="18" aria-hidden="true" />
-            <span>{{ item.title }}</span>
-          </p>
-          <button
-            type="button"
-            class="knowledge-reader__source"
-            data-testid="knowledge-source"
-            @click="emit('action', 'source', item)"
-          >
-            <PhClockCounterClockwise :size="18" aria-hidden="true" />
-            <span>
-              <span class="knowledge-reader__source-title">{{ sourceTitle }}</span>
-              <small>{{ t("knowledge.sourceWork") }}</small>
-            </span>
-            <PhCaretRight :size="18" aria-hidden="true" />
-          </button>
-        </template>
-        <RouterLink v-if="item.supersedesId" :to="knowledgeRoute(item.projectId, item.supersedesId)">{{
-          t("knowledge.viewSupersededKnowledge")
-        }}</RouterLink>
-      </div>
-    </template>
-    <h3>{{ t("knowledge.tags") }}</h3>
-    <p>{{ tags.length > 0 ? tags.join(t("common.listSeparator")) : t("knowledge.noTags") }}</p>
+      <RelationTree v-if="item.sessionId" :icon="PhBookOpen" :title="item.title" :nodes="origin" />
+      <RouterLink v-if="item.supersedesId" :to="knowledgeRoute(item.projectId, item.supersedesId)">{{
+        t("knowledge.viewSupersededKnowledge")
+      }}</RouterLink>
+    </section>
+    <section class="reader-section">
+      <h3>{{ t("knowledge.tags") }}</h3>
+      <p class="reader-text">{{ tags.length > 0 ? tags.join(t("common.listSeparator")) : t("knowledge.noTags") }}</p>
+    </section>
 
-    <UiDisclosure
-      v-if="item.references.length > 0"
-      class="knowledge-reader__fold"
-      :title="t('knowledge.references')"
-      :count="item.references.length"
-    >
-      <p class="knowledge-reader__codes">
-        <code v-for="reference in item.references" :key="reference">{{ reference }}</code>
-      </p>
-    </UiDisclosure>
-    <KnowledgeRecordHistory ref="history" :key="item.id" :knowledge-id="item.id" />
+    <div class="reader-folds">
+      <KnowledgeRecordHistory ref="history" :key="item.id" :knowledge-id="item.id" />
+      <UiDisclosure
+        v-if="item.references.length > 0"
+        flat
+        heading
+        :title="t('knowledge.references')"
+        :count="item.references.length"
+      >
+        <p class="knowledge-reader__codes">
+          <template v-for="(reference, index) in item.references" :key="reference"
+            >{{ index ? t("common.listSeparator") : "" }}<code>{{ reference }}</code></template
+          >
+        </p>
+      </UiDisclosure>
+    </div>
+    <RecordFacts :facts="facts" placement="under" />
   </article>
 </template>
 
 <style scoped>
-.knowledge-reader {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
 .knowledge-reader__toolbar {
   position: sticky;
   top: calc(-1 * var(--space-4));
@@ -333,171 +358,75 @@ function onMenu(value: KnowledgeAction | "history"): void {
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  margin: calc(-1 * var(--space-4)) 0 0;
+  margin: calc(-1 * var(--space-4)) 0 var(--space-3);
   background: var(--bg-surface);
 }
 
-.knowledge-reader__position {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
-.knowledge-reader__origin {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-
-.knowledge-reader__node {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--fg-muted);
-  overflow-wrap: anywhere;
-}
-
-.knowledge-reader__node svg,
-.knowledge-reader__source svg {
-  flex: none;
-}
-
-/* The elbow that hangs the source work under the record. */
-.knowledge-reader__source {
-  position: relative;
-  display: flex;
-  max-width: 100%;
-  align-items: center;
-  gap: var(--space-3);
-  margin-inline-start: var(--space-8);
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: var(--radius);
-  background: none;
-  color: var(--fg);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-
-.knowledge-reader__source::before {
-  position: absolute;
-  top: calc(-1 * var(--space-2));
-  bottom: 50%;
-  left: calc(-1 * var(--space-4));
-  width: var(--space-4);
-  border-bottom: 1px solid var(--border);
-  border-left: 1px solid var(--border);
-  border-bottom-left-radius: var(--radius);
-  content: "";
-}
-
-.knowledge-reader__source:hover {
-  background: var(--bg-muted);
-}
-
-.knowledge-reader__source-title {
-  display: block;
-  overflow-wrap: anywhere;
-}
-
-.knowledge-reader__source small {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-}
-
-.knowledge-reader__card-actions,
-.knowledge-reader__codes {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
+.knowledge-reader__body {
+  white-space: pre-line;
 }
 
 .knowledge-reader__card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin-top: var(--space-6);
   padding: var(--space-4) var(--space-6);
   border-radius: var(--radius-outer);
   background: var(--bg-muted);
 }
 
-.knowledge-reader__body {
-  white-space: pre-line;
-  overflow-wrap: anywhere;
+.knowledge-reader__card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 
-.knowledge-reader h3 {
+.knowledge-reader__flash,
+.knowledge-reader__status {
   margin-top: var(--space-4);
-  font-size: var(--text-lg);
-  font-weight: 600;
 }
 
-/* A long sentence or Session title wraps inside its button. */
-/* What others found is a fact about the record, not an invitation: it reads as text and underlines on hover. */
 .knowledge-reader__trust {
-  color: inherit;
-}
-
-.knowledge-reader__wrap {
-  max-width: 100%;
-  white-space: normal;
-  text-align: start;
+  display: grid;
+  gap: var(--space-2);
 }
 
 .knowledge-reader__muted {
   color: var(--fg-muted);
 }
 
-.knowledge-reader__fold {
-  border: 0;
-}
-
-.knowledge-reader__fold :deep(summary) {
-  padding-inline: 0;
-  border-bottom: 0;
-  background: none;
-}
-
 .knowledge-reader__reason {
-  color: var(--attention);
-  font-size: var(--text-sm);
-  line-height: 1.6;
-}
-
-.knowledge-reader__reason--danger {
-  color: var(--danger);
+  font-size: var(--text-lg);
+  line-height: 1.8;
 }
 
 .knowledge-reader__reason code,
 .knowledge-reader__codes code {
-  font-size: var(--text-md);
   overflow-wrap: anywhere;
-}
-
-.knowledge-reader__note,
-.knowledge-reader__groups {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-  line-height: 1.6;
 }
 
 .knowledge-reader__groups {
   margin: 0;
   padding: 0;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
   list-style: none;
 }
 
 .knowledge-reader__trust-bar {
-  display: inline-flex;
-  gap: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
 }
 
 .knowledge-reader__trust-bar i {
-  width: 6px;
-  height: 12px;
-  border-radius: var(--radius-xs);
+  width: 24px;
+  height: 8px;
+  border-radius: 2px;
 }
 
 .knowledge-reader__cell--confirmed {
@@ -505,6 +434,6 @@ function onMenu(value: KnowledgeAction | "history"): void {
 }
 
 .knowledge-reader__cell--contradicted {
-  background: var(--danger);
+  border: 1px solid var(--fg-muted);
 }
 </style>

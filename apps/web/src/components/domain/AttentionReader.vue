@@ -126,9 +126,7 @@ function choose(value: "open" | "hide" | "overview"): void {
 <template>
   <article class="attention-reader" data-testid="attention-reader">
     <div class="attention-reader__bar" data-reader-bar>
-      <UiButton v-if="back" variant="invisible" :icon="PhArrowLeft" @click="emit('back')">{{
-        t("attention.backToList")
-      }}</UiButton>
+      <UiIconButton v-if="back" :icon="PhArrowLeft" :label="t('attention.backToList')" @click="emit('back')" />
       <template v-if="canReview">
         <UiButton variant="primary" :loading="reviewing" :disabled="reviewing" @click="emit('review', 'confirmed')">{{
           t("common.confirm")
@@ -162,9 +160,7 @@ function choose(value: "open" | "hide" | "overview"): void {
       }}</UiButton>
       <!-- One group, so a narrow bar moves it down whole instead of splitting the arrows. -->
       <div class="attention-reader__tools">
-        <span v-if="position" class="attention-reader__position">{{
-          t("attention.position", { index: position, total })
-        }}</span>
+        <span v-if="position" class="reader-position">{{ t("attention.position", { index: position, total }) }}</span>
         <UiIconButton
           v-if="canReview && decision"
           :icon="PhBookmarkSimple"
@@ -212,9 +208,9 @@ function choose(value: "open" | "hide" | "overview"): void {
           </p>
           <h2 class="reader-title reader-title--major">{{ title }}</h2>
         </div>
-        <p v-if="reason" class="attention-reader__reason">{{ reason }}{{ t("common.sentenceEnd") }}</p>
-        <AttentionFacts class="attention-reader__facts" :item="item" />
+        <p v-if="reason" class="reader-lead attention-reader__reason">{{ reason }}{{ t("common.sentenceEnd") }}</p>
         <AttentionDetail :item="item" />
+        <AttentionFacts class="attention-reader__facts" :item="item" />
       </div>
       <aside class="attention-reader__side"><AttentionFacts :item="item" /></aside>
     </div>
@@ -230,13 +226,8 @@ function choose(value: "open" | "hide" | "overview"): void {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-6)) 0;
-  padding-inline: var(--space-6);
+  margin: calc(-1 * var(--space-4)) 0 0;
   background: var(--bg-surface);
-}
-
-.attention-reader__tools :deep(button:disabled) {
-  opacity: 0.4;
 }
 
 .attention-reader__tools {
@@ -246,17 +237,7 @@ function choose(value: "open" | "hide" | "overview"): void {
   margin-left: auto;
 }
 
-.attention-reader__position {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-}
-
 .attention-reader__body {
-  display: grid;
-  justify-items: start;
-  align-content: start;
-  gap: var(--space-3);
   width: 100%;
   max-width: 640px;
   min-width: 0;
@@ -266,9 +247,11 @@ function choose(value: "open" | "hide" | "overview"): void {
 }
 
 .attention-reader__reason {
-  margin: 0;
   color: var(--fg-muted);
-  font-size: var(--text-lg);
+}
+
+.attention-reader__facts {
+  margin-top: var(--space-8);
 }
 
 .attention-reader__side {
@@ -293,7 +276,7 @@ function choose(value: "open" | "hide" | "overview"): void {
   }
 
   .attention-reader__side :deep(.attention-facts) {
-    flex-direction: column;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .attention-reader__facts {
@@ -303,11 +286,6 @@ function choose(value: "open" | "hide" | "overview"): void {
 
 /* The wide window's two columns, the ones every reader splits into. */
 @container workbench-reader (min-width: 1100px) {
-  /* The bar reaches a little past the text on both sides, as far as the buttons' own padding. */
-  .attention-reader__bar {
-    padding-inline: calc(var(--space-6) - var(--space-1));
-  }
-
   .attention-reader__columns {
     grid-template-columns: minmax(0, 800px) clamp(320px, 36%, 520px);
     justify-content: space-between;
@@ -323,15 +301,10 @@ function choose(value: "open" | "hide" | "overview"): void {
 @media (max-width: 767px) {
   .attention-reader__bar {
     gap: var(--space-1);
-    padding-inline: var(--space-3);
   }
 
   .attention-reader__tools {
     gap: var(--space-1);
-  }
-
-  .attention-reader__position {
-    display: none;
   }
 }
 </style>

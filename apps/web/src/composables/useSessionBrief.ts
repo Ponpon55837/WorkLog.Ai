@@ -18,15 +18,13 @@ export function useSessionBrief(sessionId: () => string) {
     query: ({ signal }) => useApi().client.getSessionDetail(sessionId(), signal),
   });
 
-  const session = computed(() => {
-    const read = query.data.value?.session;
-    return read && read.id === sessionId() ? read : undefined;
-  });
+  const detail = computed(() => (query.data.value?.session.id === sessionId() ? query.data.value : undefined));
+  const session = computed(() => detail.value?.session);
   const failed = computed(() => !session.value && Boolean(query.error.value));
 
   watch(sessionId, (_, previous) => {
     if (previous) queryCache.cancelQueries({ key: keyOf(previous), exact: true });
   });
 
-  return { session, failed };
+  return { detail, session, failed };
 }

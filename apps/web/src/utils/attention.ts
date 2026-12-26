@@ -43,6 +43,7 @@ const attentionReasonKeys = {
 export function attentionReasonKey(item: Pick<AttentionItem, "kind">, reason: AttentionItem["reason"]): MessageKey {
   if (item.kind === "knowledge" && reason === "review") return "attention.reasons.knowledgeReview";
   if (item.kind === "knowledge" && reason === "stale") return "attention.reasons.knowledgeStale";
+  if (item.kind === "knowledge_page" && reason === "review") return "attention.reasons.pageReview";
   return item.kind === "decision" && reason === "pending"
     ? "attention.reasons.decisionPending"
     : attentionReasonKeys[reason];

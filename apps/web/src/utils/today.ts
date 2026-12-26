@@ -1,5 +1,5 @@
 import type { AttentionItem, WorkSessionRecord } from "@work-intelligence/core";
-import { PhChartBar, PhDatabase, PhFileText, PhSealQuestion, PhSquare, PhTag, PhWarning } from "@phosphor-icons/vue";
+import { PhArticle, PhChartBar, PhDatabase, PhSealQuestion, PhSquare, PhTag, PhWarning } from "@phosphor-icons/vue";
 import type { IconComponent } from "../components/ui/types";
 import { mondayOf, toDateInputValue } from "./format";
 import { localDayOf } from "./session-day-insights";
@@ -9,7 +9,7 @@ export const attentionKindIcons: Record<AttentionItem["kind"], IconComponent> = 
   backfill: PhDatabase,
   decision: PhSealQuestion,
   knowledge: PhWarning,
-  knowledge_page: PhFileText,
+  knowledge_page: PhArticle,
   outstanding: PhSquare,
   metadata: PhTag,
 };

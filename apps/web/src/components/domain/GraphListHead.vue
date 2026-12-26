@@ -71,6 +71,10 @@ function retryProjectData(): void {
   margin-bottom: 0;
 }
 
+.graph-head > :deep(.page-toolbar) {
+  padding: 0;
+}
+
 /* The list column is narrow: the project select stays on the title's line. */
 .graph-head :deep(.page-header__copy) {
   flex-basis: 0;

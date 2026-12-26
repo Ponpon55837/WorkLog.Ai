@@ -4,7 +4,7 @@
  * wherever there are keys to press.
  */
 :root {
-  --shell-hints-height: 29px;
+  --shell-hints-height: 27.5px;
   --shell-top-height: 0px;
   --shell-bottom-height: var(--shell-hints-height);
 }
@@ -97,8 +97,12 @@ code,
 kbd,
 pre,
 .mono {
-  font-family: var(--font-mono);
+  font-family: var(--font-mono), var(--font-sans);
   font-size: var(--text-sm);
+}
+
+code {
+  font-size: var(--text-md);
 }
 
 /* Keycap: the one shared look for keyboard hints (header search, palette footer, Session panel). */

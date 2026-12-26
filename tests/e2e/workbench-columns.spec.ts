@@ -6,7 +6,10 @@ import { expect, test } from "@playwright/test";
 const source = readFileSync(new URL("../../apps/web/src/components/layout/Workbench.vue", import.meta.url), "utf8");
 const style = /<style scoped>([\s\S]*)<\/style>/.exec(source)![1]!.replace(/:deep\(([^()]*)\)/g, "$1");
 
-const markup = `<style>html,body{margin:0;height:100%}body{display:flex;flex-direction:column}*{box-sizing:border-box}${style}</style>
+// The widths are written in the shared tokens; without them the rules would not apply at all.
+const tokens = readFileSync(new URL("../../packages/ui-tokens/tokens.css", import.meta.url), "utf8");
+
+const markup = `<style>${tokens}</style><style>html,body{margin:0;height:100%}body{display:flex;flex-direction:column}*{box-sizing:border-box}${style}</style>
 <div class="workbench">
   <div class="workbench__list"><div class="workbench__body">list</div></div>
   <div class="workbench__reader workbench__reader--split">

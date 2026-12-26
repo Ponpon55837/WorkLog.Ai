@@ -37,7 +37,7 @@ import { useSessionsStore } from "../stores/sessions";
 import { useSystemStatusStore } from "../stores/system-status";
 import { useTodayStore } from "../stores/today";
 import { isWaitingForAgent } from "../utils/attention";
-import { errorMessage, formatCalendar, formatClock, formatReadableSummary, localDate } from "../utils/format";
+import { errorMessage, formatCalendar, formatClock, firstSentence, localDate } from "../utils/format";
 import type { ListPageSize } from "../utils/labels";
 import { sessionVerificationVisual } from "../utils/status";
 import { completedToday } from "../utils/today";
@@ -389,10 +389,7 @@ onBeforeUnmount(() => {
             "
             :title="session.title"
             :sub="
-              [
-                session.projectName,
-                session.workSummary?.outcomes[0] ?? formatReadableSummary(session.summary).split('\n')[0],
-              ]
+              [session.projectName, firstSentence(session.summary) || session.workSummary?.outcomes[0]]
                 .filter(Boolean)
                 .join(' · ')
             "
@@ -407,28 +404,28 @@ onBeforeUnmount(() => {
       </p>
     </section>
 
-    <template #foot>
+    <div>
+      <RouterLink v-if="weekSessions !== undefined" class="list-entry" :to="weekLink">
+        <span>{{
+          t(projectId ? "dashboard.weekTotalAllProjects" : "dashboard.weekTotal", { count: weekSessions })
+        }}</span>
+        <component :is="PhCaretRight" :size="18" aria-hidden="true" />
+      </RouterLink>
+      <!-- One column has no reader beside the list to carry the menu that opens the overview. -->
+      <button v-if="!wide" type="button" class="list-entry" @click="showOverview">
+        <span>{{ t("dashboard.openOverview") }}</span>
+        <component :is="PhCaretRight" :size="18" aria-hidden="true" />
+      </button>
+    </div>
+
+    <template v-if="loaded && result && result.pageInfo.totalPages > 1" #foot>
       <UiPagination
-        v-if="loaded && result && result.pageInfo.totalPages > 1"
         v-model:page-size="pageSize"
         :page-info="result.pageInfo"
         :size-label="t('attention.perPage')"
         :page-size-options="sizeOptions"
         @page="page = $event"
       />
-      <div class="today__foot">
-        <RouterLink v-if="weekSessions !== undefined" class="today__week-link" :to="weekLink">
-          <span>{{
-            t(projectId ? "dashboard.weekTotalAllProjects" : "dashboard.weekTotal", { count: weekSessions })
-          }}</span>
-          <component :is="PhCaretRight" :size="18" aria-hidden="true" />
-        </RouterLink>
-        <!-- One column has no reader beside the list to carry the menu that opens the overview. -->
-        <button v-if="!wide" type="button" class="today__week-link today__overview-link" @click="showOverview">
-          <span>{{ t("dashboard.openOverview") }}</span>
-          <component :is="PhCaretRight" :size="18" aria-hidden="true" />
-        </button>
-      </div>
     </template>
 
     <template #reader>
@@ -493,7 +490,7 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: var(--text-xl);
   font-weight: 600;
-  line-height: var(--control-height);
+  line-height: 1.3;
   white-space: nowrap;
 }
 
@@ -504,15 +501,17 @@ onBeforeUnmount(() => {
 }
 
 .today__group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
-  align-items: center;
+  background: var(--bg-canvas);
   justify-content: space-between;
-  padding-right: var(--space-2);
+  padding: var(--space-3) var(--space-2) var(--space-1);
 }
 
 .today__group h2 {
   margin: 0;
-  padding: var(--space-3) var(--space-2) var(--space-1);
   color: var(--fg-muted);
   font-size: var(--text-sm);
   font-weight: 500;
@@ -523,33 +522,5 @@ onBeforeUnmount(() => {
   padding: var(--space-2);
   color: var(--fg-muted);
   font-size: var(--text-sm);
-}
-
-.today__foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.today__week-link {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-height: var(--control-height);
-  color: var(--fg-muted);
-}
-
-.today__overview-link {
-  flex-basis: 100%;
-  border: 0;
-  background: none;
-  text-align: left;
-}
-
-.today__week-link:hover {
-  color: var(--fg);
 }
 </style>

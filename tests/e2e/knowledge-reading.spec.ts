@@ -286,7 +286,7 @@ test.describe("Knowledge reading", () => {
       const row = (title: string) => page.getByTestId("knowledge-row").filter({ hasText: title });
       const unchecked = row(titles.unchecked);
       await expect(unchecked).toBeVisible();
-      await expect(unchecked.getByText(tt("status.stalenessUnchecked"), { exact: true })).toBeVisible();
+      await expect(unchecked.getByRole("img", { name: tt("status.stalenessUnchecked"), exact: true })).toBeVisible();
       await expect(page.getByTestId("knowledge-staleness-unchecked-notice")).toHaveText(
         `${tt("knowledge.stalenessUncheckedNotice", { count: 1 })} ${tt("knowledge.showUncheckedRecord")}`,
       );
@@ -305,20 +305,20 @@ test.describe("Knowledge reading", () => {
       await closeRecord();
 
       const both = row(titles.both);
-      await expect(both.getByText(tt("status.possiblyStale"), { exact: true })).toBeVisible();
-      await expect(both.getByText(tt("status.stalenessUnchecked"), { exact: true })).toHaveCount(0);
+      await expect(both.getByRole("img", { name: tt("status.possiblyStale"), exact: true })).toBeVisible();
+      await expect(both.getByRole("img", { name: tt("status.stalenessUnchecked"), exact: true })).toHaveCount(0);
       await openRecord(titles.both);
       await expect(reason).toHaveCount(0);
       await closeRecord();
       const plain = row(titles.plain);
       await expect(plain).toBeVisible();
-      await expect(plain.getByText(tt("status.stalenessUnchecked"), { exact: true })).toHaveCount(0);
+      await expect(plain.getByRole("img", { name: tt("status.stalenessUnchecked"), exact: true })).toHaveCount(0);
       await openRecord(titles.plain);
       await expect(reason).toHaveCount(0);
       await closeRecord();
 
       const title = unchecked.getByText(titles.unchecked, { exact: true });
-      const label = unchecked.getByText(tt("status.stalenessUnchecked"), { exact: true });
+      const label = unchecked.getByRole("img", { name: tt("status.stalenessUnchecked"), exact: true });
       const [titleBox, labelBox, rowBox] = await Promise.all([
         title.boundingBox(),
         label.boundingBox(),
@@ -332,7 +332,7 @@ test.describe("Knowledge reading", () => {
         `/knowledge/list?project=${harbor.id}&status=archived&q=${encodeURIComponent(`tide habit ${suffix}`)}`,
       );
       const archivedRow = row(archivedTitle);
-      await expect(archivedRow.getByText(tt("status.stalenessUnchecked"), { exact: true })).toBeVisible();
+      await expect(archivedRow.getByRole("img", { name: tt("status.stalenessUnchecked") })).toBeVisible();
       await openRecord(archivedTitle);
       await expect(reason).toBeVisible();
 
@@ -485,10 +485,7 @@ test.describe("Knowledge reading", () => {
   });
 });
 
-test("opens the reports when the trust line was pressed before they arrived @cross-browser", async ({
-  page,
-  request,
-}) => {
+test("lists the reports behind the trust line once they arrive @cross-browser", async ({ page, request }) => {
   const fixture = await seedProject(request, "early press");
   const title = `Fictional early press ${fixture.id}`;
   withAgentStore((store) => {
@@ -511,11 +508,13 @@ test("opens the reports when the trust line was pressed before they arrived @cro
 
   await page.goto(`/knowledge/list?project=${fixture.id}&q=${encodeURIComponent(title)}`);
   await page.getByTestId("knowledge-row").filter({ hasText: title }).getByRole("button").click();
-  await page
-    .getByTestId("knowledge-reader")
-    .getByRole("button", { name: ttPattern("knowledge.trustUncontradicted", { confirmed: 1 }) })
-    .click();
+  const reader = page.getByTestId("knowledge-reader");
+  await expect(reader.getByText(ttPattern("knowledge.trustUncontradicted", { confirmed: 1 }))).toBeVisible();
   release();
 
+  await reader
+    .locator("summary")
+    .filter({ hasText: tt("knowledge.confirmationsAndContradictions") })
+    .click();
   await expect(page.getByTestId("knowledge-feedback").getByRole("listitem")).toHaveCount(1);
 });

@@ -132,6 +132,16 @@ function onKeydown(event: KeyboardEvent): void {
   if (key === "j") stepChapter(1);
   else if (key === "k") stepChapter(-1);
   else if (key === "escape" && !wide.value && reading.value) closeChapter();
+  else if (key === "escape" && target?.closest(".reports__article, .reports__toolbar")) focusChapter(tab.value);
+  // On a chapter's own button Enter has already chosen it.
+  else if (key === "enter" && wide.value && (target === document.body || target?.matches("[role='tab']"))) {
+    event.preventDefault();
+    reportTitle()?.focus();
+  }
+}
+
+function focusChapter(value: ReportTab): void {
+  document.getElementById(`report-tab-${value}`)?.focus();
 }
 
 function reportTitle(): HTMLElement | null {
@@ -169,12 +179,12 @@ watch(
     if (wide.value) return;
     await nextTick();
     if (open) reportTitle()?.focus();
-    else document.getElementById(`report-tab-${openChapter}`)?.focus();
+    else focusChapter(openChapter);
   },
   { flush: "post" },
 );
 
-watchKeyHints(() => ["step"]);
+watchKeyHints(() => ["step", "read", "back"]);
 
 onMounted(() => window.addEventListener("keydown", onKeydown));
 onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
@@ -196,18 +206,20 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       />
       <div class="reports__period">
         <p class="reports__range">{{ rangeText }}</p>
-        <UiIconButton
-          :icon="PhCaretLeft"
-          :label="t('reports.previousPeriod')"
-          :disabled="reportPeriod === 'custom'"
-          @click="shiftPeriod(-1)"
-        />
-        <UiIconButton
-          :icon="PhCaretRight"
-          :label="t('reports.nextPeriod')"
-          :disabled="nextPeriodBlocked"
-          @click="shiftPeriod(1)"
-        />
+        <span class="reports__steps">
+          <UiIconButton
+            :icon="PhCaretLeft"
+            :label="t('reports.previousPeriod')"
+            :disabled="reportPeriod === 'custom'"
+            @click="shiftPeriod(-1)"
+          />
+          <UiIconButton
+            :icon="PhCaretRight"
+            :label="t('reports.nextPeriod')"
+            :disabled="nextPeriodBlocked"
+            @click="shiftPeriod(1)"
+          />
+        </span>
       </div>
       <div class="reports__period-control" data-testid="report-period-date-control">
         <!-- The report API requires both bounds and has no unbounded custom-range mode. -->
@@ -364,6 +376,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   margin-top: var(--space-2);
 }
 
+.reports__steps {
+  display: flex;
+}
+
 .reports__range {
   flex: 1;
   min-width: 0;
@@ -373,7 +389,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 }
 
 .reports__period-control {
-  margin-top: var(--space-1);
+  margin-top: var(--space-2);
   min-width: 0;
 }
 
@@ -384,6 +400,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
 .reports__period-control :deep(.ui-date-range__trigger) {
   justify-content: space-between;
+  border-color: var(--border-strong);
 }
 
 /* The date reads like a field: from the left, in normal weight. */

@@ -66,9 +66,9 @@ const timeLabel = computed(() =>
 
 <style scoped>
 .attention-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4) var(--space-8);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: var(--space-4);
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -76,6 +76,10 @@ const timeLabel = computed(() =>
 .attention-facts dt {
   color: var(--fg-muted);
   font-size: var(--text-sm);
+}
+
+.attention-facts time {
+  display: block;
 }
 
 .attention-facts dd {
