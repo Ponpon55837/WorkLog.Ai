@@ -58,6 +58,22 @@ function readFileState(path: string): FileState {
   }
 }
 
+/** Every table's row count, to show a copy holds the rows of the state it was made from. */
+function rowCounts(path: string): Array<[string, number]> {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const tables = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND sql NOT LIKE '%VIRTUAL%' ORDER BY name")
+      .all() as Array<{ name: string }>;
+    return tables.map(({ name }) => [
+      name,
+      (db.prepare(`SELECT count(*) AS n FROM "${name}"`).get() as { n: number }).n,
+    ]);
+  } finally {
+    db.close();
+  }
+}
+
 function setup() {
   const sandbox = new BarrierSandbox();
   sandboxes.push(sandbox);
@@ -65,7 +81,10 @@ function setup() {
   const backupDirectory = join(sandbox.root, "backups");
   const migrationBackups = () =>
     listDatabaseBackups(sandbox.databasePath, backupDirectory).filter((backup) => backup.kind === "migration");
-  return { sandbox, backupDirectory, migrationBackups };
+  /** Each upgrade backup's name and bytes. */
+  const backupFiles = () =>
+    new Map(migrationBackups().map(({ fileName }) => [fileName, readFileSync(join(backupDirectory, fileName))]));
+  return { sandbox, backupDirectory, migrationBackups, backupFiles };
 }
 
 async function preflight(child: Waiter, path: string): Promise<Preflight> {
@@ -196,8 +215,9 @@ afterEach(async () => {
 
 describe("an approved upgrade whose child is killed (G1/M2, COMMIT boundary)", () => {
   it("before COMMIT: the file is the whole old version, recovery offers the upgrade again and it runs once", async () => {
-    const { sandbox, backupDirectory, migrationBackups } = setup();
+    const { sandbox, backupDirectory, migrationBackups, backupFiles } = setup();
     const before = readFileState(sandbox.databasePath);
+    const rows = rowCounts(sandbox.databasePath);
     expect(before.version).toBe(OLD_VERSION);
     const marker = join(sandbox.root, "held-before-commit");
 
@@ -212,6 +232,7 @@ describe("an approved upgrade whose child is killed (G1/M2, COMMIT boundary)", (
     // Nothing of the transaction is in the file: same rows, same user_version, whole.
     expect(readFileState(sandbox.databasePath)).toEqual(before);
     expect(migrationBackups()).toHaveLength(1);
+    const firstCopy = backupFiles();
 
     const journal = await journalOfKilledApp(first.identity!);
     const { child, seen, recovery, record } = await recoverAndRestart(sandbox, journal);
@@ -230,8 +251,36 @@ describe("an approved upgrade whose child is killed (G1/M2, COMMIT boundary)", (
       ...before.migrations.map((row) => row.version),
       ...migrationsAfter(OLD_VERSION),
     ]);
-    // The retry wrote its own copy of the same state; both sit in the upgrade bucket.
-    expect(migrationBackups()).toHaveLength(2);
+    // The retry used the copy of the same state: the same one file, byte for byte, and it restores that state.
+    expect(backupFiles()).toEqual(firstCopy);
+    const copy = join(backupDirectory, [...firstCopy.keys()][0]!);
+    expect(readFileState(copy)).toEqual(before);
+    expect(rowCounts(copy)).toEqual(rows);
+  }, 120_000);
+
+  it("before COMMIT, then the data changes: the retry writes a second copy and leaves the first as it was", async () => {
+    const { sandbox, backupDirectory, backupFiles } = setup();
+    const marker = join(sandbox.root, "held-before-commit");
+    const held = sandbox.spawnIpc(HOLD_ENTRY, [], { WI_TEST_UPGRADE_HOLD_MARKER: marker });
+    const first = await preflight(held, sandbox.databasePath);
+    await sendStart(held, sandbox.databasePath, first.identity!, backupDirectory);
+    await waitForFile(marker);
+    await kill(held);
+    const firstCopy = backupFiles();
+    expect(firstCopy.size).toBe(1);
+
+    const writer = new DatabaseSync(sandbox.databasePath);
+    writer.exec("UPDATE projects SET name = 'Changed after the interrupted upgrade'");
+    writer.close();
+
+    const journal = await journalOfKilledApp(first.identity!);
+    const { child, seen } = await recoverAndRestart(sandbox, journal);
+    await sendStart(child, sandbox.databasePath, seen.identity!, backupDirectory);
+    expect(await child.waitFor("ready")).toMatchObject({ schemaVersion: LATEST_SCHEMA_VERSION });
+
+    const both = backupFiles();
+    expect(both.size).toBe(2);
+    for (const [name, bytes] of firstCopy) expect(both.get(name)).toEqual(bytes);
   }, 120_000);
 
   it("after COMMIT, before ready reaches the App: the file is the whole new version, accepted without a second upgrade", async () => {
