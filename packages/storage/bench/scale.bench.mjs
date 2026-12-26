@@ -385,6 +385,7 @@ function buildCases(context) {
     { name: "attention", items: PAGE, run: () => store.getAttention({}) },
     { name: "dashboard.summary", items: 1, run: () => store.getDashboardSummary() },
     { name: "knowledgePages.list", items: PAGE, run: () => store.listKnowledgePages({}) },
+    { name: "knowledgePages.cursor", items: 20, run: () => store.listKnowledgePagesByCursor({}) },
     {
       name: "knowledgePage.versions",
       items: 50,

@@ -107,6 +107,7 @@ describe("keyset callers", () => {
         "KNOWLEDGE_BY_WALK",
         "KNOWLEDGE_FEEDBACK_BY_OCCURRED",
         "OUTSTANDING_BY_WALK",
+        "PAGES_BY_SAVED",
         "PAGE_VERSIONS_BY_VERSION",
         "PRESENTATION_HISTORY_BY_REVISION",
         "REPORT_REQUEST_SOURCES",

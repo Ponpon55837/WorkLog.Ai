@@ -106,6 +106,9 @@
     "name": "knowledgePages.list"
   },
   {
+    "name": "knowledgePages.cursor"
+  },
+  {
     "name": "knowledgePage.versions",
     "budget": "knowledgePage.versions"
   },

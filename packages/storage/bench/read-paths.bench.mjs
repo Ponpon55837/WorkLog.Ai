@@ -1981,6 +1981,7 @@ try {
       return result;
     },
     "listKnowledgePages (staleness)": () => benchStore.listKnowledgePages({}),
+    "listKnowledgePagesByCursor (all projects)": () => benchStore.listKnowledgePagesByCursor({}),
     "finalizeSession (knowledge page reminder)": finalizeWithKnowledgePageMaintenance,
     "MCP guarded finalize (schema check)": () =>
       benchStore.withCompatibleSchema(LATEST_SCHEMA_VERSION, finalizeWithKnowledgePageMaintenance),

@@ -211,6 +211,8 @@ import type {
   ResolveOutstandingItemsResult,
   KnowledgePageContextQuery,
   KnowledgePageContextResult,
+  KnowledgePageCursorListQuery,
+  KnowledgePageCursorListResult,
   KnowledgePageListQuery,
   KnowledgePageListResult,
   KnowledgePageSearchQuery,
@@ -2167,6 +2169,16 @@ export class WorkIntelligenceStore {
 
   public listKnowledgePages(query: KnowledgePageListQuery = {}): KnowledgePageListResult {
     return this.knowledgePages.listPages(query);
+  }
+
+  /** The pages of tracked projects by their last save, without their text, with the totals of the whole scope. */
+  public listKnowledgePagesByCursor(query: KnowledgePageCursorListQuery = {}): KnowledgePageCursorListResult {
+    const { projectRoot, projectId, ...paging } = query;
+    if (!projectRoot && !projectId) return this.knowledgePageList.page(undefined, paging);
+    const decision = projectRoot ? this.checkProjectRoot(projectRoot) : this.checkProjectById(projectId!);
+    return decision.allowed && decision.project
+      ? this.knowledgePageList.page(decision.project.id, paging)
+      : refusal(decision, { projectRoot: decision.canonicalRoot });
   }
 
   public requestKnowledgePageUpdate(input: RequestKnowledgePageUpdateInput): RequestKnowledgePageUpdateResult {
