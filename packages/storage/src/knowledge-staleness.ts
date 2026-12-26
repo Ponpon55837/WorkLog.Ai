@@ -15,7 +15,7 @@ import { createAppliesToBudget, hasAppliesToSql } from "./applies-to-match.js";
 import { throughIndex } from "./database-schema.js";
 import { appliesToBreadthOf, breadthWindowOf, isBroadAppliesTo, touchedInWindow } from "./knowledge-breadth.js";
 import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeTextRow } from "./knowledge-mentions.js";
-import { COUNTED_PATH_SQL } from "./projector/counted-paths.js";
+import { COUNTED_PATH_SQL, OVER_COUNTED_LIMIT_SQL } from "./projector/counted-paths.js";
 import {
   comparable,
   matchedPaths,
@@ -318,7 +318,7 @@ export function broadChangesSince(db: DatabaseSync, id: string): number {
        FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
        CROSS JOIN ${throughIndex("sqlite_autoindex_session_paths_1", "p")} ON p.session_id = s.id
        WHERE s.project_id = ? AND s.voided_at IS NULL AND s.completed_at > ? AND s.id IS NOT ?
-         AND p.role = 'changed' AND p.key_head = 1 AND NOT (${COUNTED_PATH_SQL("p")})`,
+         AND ${OVER_COUNTED_LIMIT_SQL("s.id")} AND p.role = 'changed' AND p.key_head = 1`,
     )
     .iterate(subject.projectId, new Date(subject.baseline).toISOString(), subject.ownSessionId) as Iterable<{
     id: string;
