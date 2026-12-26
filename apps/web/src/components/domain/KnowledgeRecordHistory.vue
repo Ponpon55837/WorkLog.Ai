@@ -83,7 +83,6 @@ defineExpose({ reveal });
       data-section="feedback"
       :title="t('knowledge.confirmationsAndContradictions')"
       :count="knowledgeFeedbackTotal"
-      :hint="t('knowledge.recordsFromSessionsThatReported')"
     >
       <ul class="history__feedback-list" data-testid="knowledge-feedback">
         <li

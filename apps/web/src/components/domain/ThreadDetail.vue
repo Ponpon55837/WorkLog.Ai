@@ -123,6 +123,12 @@ function reviewLabel(reviewStatus: string): string {
 </template>
 
 <style scoped>
+/* In the narrow column the files are a plain list: no rules between them and no inset. */
+.thread-detail :deep(.changed-files__row) {
+  padding: 2px 0;
+  border-top: 0;
+}
+
 .thread-detail {
   display: grid;
   gap: var(--space-2);
