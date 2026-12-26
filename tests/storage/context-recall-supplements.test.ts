@@ -9,6 +9,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { LINK_READS } from "../../packages/storage/src/query/link-candidates.js";
 import { copyRows } from "../helpers/repro-fixture.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { sizedRoot } from "../helpers/sized-root.js";
 
 interface TestProject {
   root: string;
@@ -46,8 +47,8 @@ afterEach(() => {
 });
 
 function createTrackedProject(): TestProject {
-  const root = mkdtempSync(join(tmpdir(), "worklog-d1-context-"));
-  roots.push(root);
+  const { parent, root } = sizedRoot("worklog-d1-context-");
+  roots.push(parent);
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
   const project = store.addProject("Synthetic D1 context", root);
@@ -582,9 +583,16 @@ describe("task-aware context supplements", () => {
   it("chooses from applied Knowledge whose pointer the fit forgot, as a read after the fit would (review M1, case 2)", () => {
     const { root, store } = createTrackedProject();
     const knowledgeIds = Array.from({ length: 14 }, (_, index) =>
-      recordKnowledge(store, root, `m1-path-${index}`, `Pattern: drawer ${index} ${LONG_TITLE}`, `Body ${index}.`, {
-        appliesTo: ["src/valve.ts"],
-      }),
+      recordKnowledge(
+        store,
+        root,
+        `m1-path-${index}`,
+        `Pattern: drawer ${index} ${LONG_TITLE.slice(0, -40)}`,
+        `Body ${index}.`,
+        {
+          appliesTo: ["src/valve.ts"],
+        },
+      ),
     );
     for (let index = 0; index < 6; index += 1) {
       finalizeSession(store, root, `m1-path-filler-${index}`, `Filler ${index} ${LONG_TITLE}`, "A fictional filler.", {
