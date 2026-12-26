@@ -25,7 +25,7 @@ export const VERSION_TIME_FIELDS: Partial<Record<ProjectDataTable, readonly stri
   session_links: ["created_at", "changed_at"],
 };
 
-/** The column that says it when a version time is NULL: a Session's content time is stored from its first own write on. */
+/** The column that bounds a version time that is NULL: a Session whose content time is not known changed no later. */
 const VERSION_TIME_FALLBACK: Readonly<Record<string, string>> = { content_updated_at: "updated_at" };
 
 /**
@@ -39,8 +39,7 @@ export function versionColumns(table: ProjectDataTable): string[] {
   return (VERSION_TIME_FIELDS[table] ?? []).flatMap((field) => [field, VERSION_TIME_FALLBACK[field] ?? []].flat());
 }
 
-/** One version time of a row, as every reader of a version takes it. */
-export function versionTimeValue(row: ProjectDataRow, field: string): ProjectDataValue {
+function versionTimeValue(row: ProjectDataRow, field: string): ProjectDataValue {
   return row[field] ?? row[VERSION_TIME_FALLBACK[field] ?? field] ?? null;
 }
 
@@ -65,6 +64,28 @@ export function versionRank(table: ProjectDataTable, row: ProjectDataRow): numbe
   }
   // A mutable row with none of its time columns set has never changed: any dated copy is newer.
   return latest;
+}
+
+/**
+ * Which of two copies is newer: positive when `left` is. A Session with a content time stands above one without: only
+ * this schema or a later one writes the time (migration 78 and the import clear every older one), and an older release
+ * refuses the files of this schema, so content without the time never comes after content that has it. Its `updated_at`
+ * is only the latest the content can be from, and orders it against another copy without a time, as 1.7.x did.
+ */
+export function compareVersions(
+  table: ProjectDataTable,
+  left: ProjectDataRow,
+  right: ProjectDataRow,
+): number | undefined {
+  const [leftRank, rightRank] = [versionRank(table, left), versionRank(table, right)];
+  if (leftRank === undefined || rightRank === undefined) return undefined;
+  const known = table === "sessions" ? Number(hasContentTime(left)) - Number(hasContentTime(right)) : 0;
+  return known || Math.sign(leftRank - rightRank);
+}
+
+/** Whether the time of a Session's content is known, not only bounded by its last touch. */
+export function hasContentTime(session: ProjectDataRow): boolean {
+  return (session.content_updated_at ?? null) !== null;
 }
 
 /**
@@ -96,27 +117,4 @@ export function rankSql(table: ProjectDataTable): string {
 export function advancedAtSql(table: ProjectDataTable, now = "?1"): string {
   const rank = rankSql(table);
   return `(SELECT CASE WHEN ${now} > r THEN ${now} ELSE COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', r, '+0.001 seconds'), abs(-9223372036854775808)) END FROM (SELECT ${rank} AS r))`;
-}
-
-/**
- * A content time at the last instant that can be written has no successor (only a file can bring one), so the edit is
- * refused and nothing is written.
- */
-export class SessionContentTimeError extends Error {
-  public readonly code = "conflict";
-
-  public constructor() {
-    super("這筆工作紀錄的內容時間已經是可記錄的最後一刻（來自匯入的檔案），無法再修改；沒有保存任何內容。");
-    this.name = "SessionContentTimeError";
-  }
-}
-
-/** Runs a statement that uses `advancedAtSql` on `sessions`, naming the one failure it has of its own. */
-export function writeContentTime<T>(write: () => T): T {
-  try {
-    return write();
-  } catch (error) {
-    if (error instanceof Error && error.message === "integer overflow") throw new SessionContentTimeError();
-    throw error;
-  }
 }

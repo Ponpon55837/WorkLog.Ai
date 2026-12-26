@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { nowIso } from "@work-intelligence/shared";
-import { listTextOf, privateSelectionFieldOf, PROJECT_DATA_EXPORT_COLUMNS } from "@work-intelligence/core";
+import { listTextOf, privateSelectionFieldOf } from "@work-intelligence/core";
 import type {
   ChangedFileChange,
   InvalidLinkCode,
@@ -107,6 +107,7 @@ import {
   type SentGit,
   type StoredGit,
 } from "./git-facts.js";
+import { advancedAtSql } from "./version-rank.js";
 import { atWrite } from "./observation-stamp.js";
 import { confirmedScope, type HeadObservation, type ConfirmedScope } from "./git-witness.js";
 import {
@@ -157,7 +158,7 @@ import { throughIndex } from "./database-schema.js";
 import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { SESSION_PART_SQL } from "./query/session-parts.js";
 import { refusal } from "./policy-helper.js";
-import { advancedAtSql, SESSION_UNCOMPARED_COLUMNS, writeContentTime } from "./version-rank.js";
+import { holdSessionContent } from "./session-content-time.js";
 
 /** The commit the record holds, when the request sends a prefix of it (or all of it). */
 function heldPrefix(input: UpdateSessionMetadataInput, commitSha: string | null): CommitOid | undefined {
@@ -238,10 +239,6 @@ function stillThere<T>(value: T | undefined): T {
 type TextWriteSource = Exclude<OutstandingItemEventSource, "migration">;
 const prefixed = (prefix: string, tags: readonly UnpairedTags[]): UnpairedTags[] =>
   tags.map((tag) => ({ ...tag, path: tag.path ? `${prefix}.${tag.path}` : prefix }));
-/** What another computer compares of a Session, less the version time itself. */
-const SESSION_CONTENT_COLUMNS = PROJECT_DATA_EXPORT_COLUMNS.sessions.filter(
-  (column) => column !== "content_updated_at" && !(SESSION_UNCOMPARED_COLUMNS as readonly string[]).includes(column),
-) as readonly (keyof SessionRow)[];
 const WORK_SUMMARY_KEYS = ["outcomes", "scope", "decisions", "verification", "nextSteps"] as const;
 
 /** The text each section a work summary request sends will hold, by field. */
@@ -279,14 +276,6 @@ function printedSelection(selection: PrivateSelection | undefined, fallback?: Pr
  */
 export function completes(prev: VerificationSummary | undefined, next: VerificationSummary | undefined): boolean {
   return prev?.status === "in_progress" && next?.status !== "in_progress";
-}
-
-/**
- * Whether a write changed what another computer would compare: `content(row') != content(row)` over the exported columns,
- * so a column added to the export is covered without being named here.
- */
-function contentDiffers(before: SessionRow, after: SessionRow): boolean {
-  return SESSION_CONTENT_COLUMNS.some((column) => (before[column] ?? null) !== (after[column] ?? null));
 }
 
 /** The one statement that writes G = (commit, branch, checkout). */
@@ -395,7 +384,7 @@ export class SessionRecordService {
            WHERE id = ?`,
         )
         .run(JSON.stringify(next), result.redactions.total, next.status === "in_progress" ? 0 : 1, sessionId);
-      this.touchSession(sessionId, updatedAt, { content: true });
+      this.touchSession(sessionId, updatedAt);
       this.insertVerificationUpdate(sessionId, source, previous, next, updatedAt);
       if (row && completes(previous, next)) {
         const held = { commitSha: row.commit_sha, branch: row.git_branch, checkout: row.checkout };
@@ -435,7 +424,10 @@ export class SessionRecordService {
 
     const project = decision.project;
     const { written, session } = runImmediateSqlTransaction(this.db, () => {
-      const written = this.applyVerification(sessionId, project.id, verification, new Map(), source, nowIso());
+      const at = nowIso();
+      const dateContent = holdSessionContent(this.db, sessionId);
+      const written = this.applyVerification(sessionId, project.id, verification, new Map(), source, at);
+      dateContent(at);
       // Read back inside: a write that is reported as failed leaves nothing behind.
       const session = this.dependencies.getSessionById(sessionId);
       if (!session) {
@@ -503,8 +495,8 @@ export class SessionRecordService {
         } else if (input.linked) {
           this.writeSessionLink(input.sessionId, input.relatedSessionId, input.relation, source, changedAt);
         }
-        this.touchSession(input.sessionId, changedAt, { content: false });
-        this.touchSession(input.relatedSessionId, changedAt, { content: false });
+        this.touchSession(input.sessionId, changedAt);
+        this.touchSession(input.relatedSessionId, changedAt);
       }
       return {
         outcome: "session_link_updated",
@@ -578,14 +570,14 @@ export class SessionRecordService {
     return "outcome" in page ? page : { outcome: "session_links_page", sessionId: input.sessionId, ...page };
   }
 
-  /** Called before the write's own `UPDATE`, or once per transaction: it dates the content after the row as it stands. */
-  public touchSession(sessionId: string, at: string, options: { content: boolean }): void {
-    const statement = this.db.prepare(
-      options.content
-        ? `UPDATE sessions SET updated_at = ?1, content_updated_at = ${advancedAtSql("sessions")} WHERE id = ?2`
-        : "UPDATE sessions SET content_updated_at = COALESCE(content_updated_at, updated_at), updated_at = ?1 WHERE id = ?2",
-    );
-    writeContentTime(() => statement.run(at, sessionId));
+  /** The last touch of a Session, by a write of its own or one beside it. When its content is from is `holdSessionContent`. */
+  public touchSession(sessionId: string, at: string): void {
+    this.db.prepare("UPDATE sessions SET updated_at = ? WHERE id = ?").run(at, sessionId);
+  }
+
+  private readSessionRow(sessionId: string): SessionRow | undefined {
+    return this.db.prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`).get(sessionId) as
+      SessionRow | undefined;
   }
 
   public hasConfirmedChangedFilesForSession(sessionId: string): boolean {
@@ -740,6 +732,7 @@ export class SessionRecordService {
           ? mergeChangedFileChanges(root, current, incomingChangedFileChanges, pathResolver)
           : (carried?.changes ?? incomingChangedFileChanges);
       const updatedAt = nowIso();
+      const dateContent = holdSessionContent(this.db, input.sessionId);
       let nextCompletedAt = current.completedAt;
       const requestedCompletedAt = input.completedAtNow ? updatedAt : input.completedAt;
       const completedAtFromServerClock = input.completedAtNow === true;
@@ -918,12 +911,8 @@ export class SessionRecordService {
         );
       }
       const feedback = this.dependencies.applyKnowledgeFeedback(project.id, input.sessionId, nextCompletedAt, input);
-      const stored = this.db
-        .prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`)
-        .get(input.sessionId) as SessionRow;
-      // A verification that changed has moved the content time already.
-      const moved = verificationWrite !== undefined && !verificationWrite.unchanged;
-      this.touchSession(input.sessionId, updatedAt, { content: !moved && contentDiffers(held, stored) });
+      this.touchSession(input.sessionId, updatedAt);
+      dateContent(updatedAt);
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
       // Read back inside: a write that is reported as failed leaves nothing behind.
       const session = this.dependencies.getSessionById(input.sessionId);
@@ -976,15 +965,14 @@ export class SessionRecordService {
     createdAt: string,
     viaWeb = false,
   ) {
-    const currentRow = this.db.prepare("SELECT summary FROM sessions WHERE id = ?").get(input.sessionId) as
-      { summary?: string } | undefined;
-    if (!currentRow) return { refused: { outcome: "not_found" as const, sessionId: input.sessionId } };
+    const held = this.readSessionRow(input.sessionId);
+    if (!held) return { refused: { outcome: "not_found" as const, sessionId: input.sessionId } };
     const revision = readSessionRevision(this.db, input.sessionId)!;
     const refuse = (reason: PrivateSelectionRejectedResult["reason"]) => ({
       refused: privateSelectionRejected(input.sessionId, input.idempotencyKey, reason, revision),
     });
     if (input.privateSelection && input.privateSelection.baseVersion !== revision) return refuse("stale_version");
-    const storedSummary = currentRow.summary ?? "";
+    const storedSummary = held.summary ?? "";
     let applied;
     let hidden: HiddenBlock[];
     if (mode === "append") {
@@ -1003,7 +991,7 @@ export class SessionRecordService {
     this.db
       .prepare("UPDATE sessions SET summary = ?, redaction_count = redaction_count + ? WHERE id = ?")
       .run(applied.value, applied.redactions.total, input.sessionId);
-    this.touchSession(input.sessionId, createdAt, { content: true });
+    this.touchSession(input.sessionId, createdAt);
     this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(createdAt, projectId);
     return {
       refused: undefined,
@@ -1104,9 +1092,11 @@ export class SessionRecordService {
       }
 
       const createdAt = nowIso();
+      const dateContent = holdSessionContent(this.db, input.sessionId);
       const applied = this.applySummary(input, mode, sent, sentBlocks, project.id, createdAt);
       if (applied.refused) return applied.refused;
       hideSessionCopies(this.db, input.sessionId, applied.hidden);
+      dateContent(createdAt);
       const privateTagWarnings = privateTagWarningsOf(applied.tags, mode === "append" ? "new" : "update");
       this.db
         .prepare(
@@ -1179,7 +1169,7 @@ export class SessionRecordService {
         }),
         updatedAt,
       );
-      this.touchSession(sessionId, updatedAt, { content: true });
+      this.touchSession(sessionId, updatedAt);
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, projectId);
     }
     return {
@@ -1225,7 +1215,10 @@ export class SessionRecordService {
           { sessionId: input.sessionId },
         );
       }
-      const applied = this.applyTitle(input.sessionId, project.id, sent, new Map(), nowIso());
+      const at = nowIso();
+      const dateContent = holdSessionContent(this.db, input.sessionId);
+      const applied = this.applyTitle(input.sessionId, project.id, sent, new Map(), at);
+      dateContent(at);
       const session = this.dependencies.getSessionById(input.sessionId);
       if (!session) {
         throw new Error("Session title was updated but the Session could not be loaded.");
@@ -1256,10 +1249,9 @@ export class SessionRecordService {
     source: TextWriteSource,
     createdAt: string,
   ) {
-    const currentRow = this.db.prepare("SELECT work_summary_json FROM sessions WHERE id = ?").get(sessionId) as
-      { work_summary_json?: string | null } | undefined;
-    if (!currentRow) return undefined;
-    const storedWorkSummary = parseWorkSummarySections(currentRow.work_summary_json ?? null);
+    const held = this.readSessionRow(sessionId);
+    if (!held) return undefined;
+    const storedWorkSummary = parseWorkSummarySections(held.work_summary_json);
     const merged = mergeWorkSummary(storedWorkSummary, sentPatch);
     const appliedResult = redactUpdatedValue(merged, undefined, selectedUnder(selected, "workSummary."));
     const appliedWorkSummary = appliedResult.value;
@@ -1295,7 +1287,7 @@ export class SessionRecordService {
       createdAt,
       asSent.nextSteps,
     );
-    this.touchSession(sessionId, createdAt, { content: true });
+    this.touchSession(sessionId, createdAt);
     this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(createdAt, projectId);
     return {
       previousWorkSummary: storedWorkSummary ? redactStoredValue(storedWorkSummary).value : undefined,
@@ -1436,6 +1428,7 @@ export class SessionRecordService {
         return privateSelectionRejected(input.sessionId, input.idempotencyKey, "version_required", revision);
       }
       const createdAt = nowIso();
+      const dateContent = holdSessionContent(this.db, input.sessionId);
       const applied = this.applyWorkSummary(
         input.sessionId,
         project.id,
@@ -1449,6 +1442,7 @@ export class SessionRecordService {
         return { outcome: "not_found", sessionId: input.sessionId };
       }
       hideSessionCopies(this.db, input.sessionId, applied.hidden);
+      dateContent(createdAt);
       const privateTagWarnings = privateTagWarningsOf(applied.tags, "update");
       this.db
         .prepare(
@@ -1618,6 +1612,7 @@ export class SessionRecordService {
         };
       }
       const at = nowIso();
+      const dateContent = holdSessionContent(this.db, input.sessionId);
       const tags: UnpairedTags[] = [];
       const counts: RedactionSummary[] = [];
       const hidden: HiddenBlock[] = [];
@@ -1661,6 +1656,7 @@ export class SessionRecordService {
       // Once, after every field is written: the copies this very save made (the title note, the verification
       // history row) are among the cells read.
       hideSessionCopies(this.db, input.sessionId, hidden);
+      dateContent(at);
       const redactions = combineRedactionSummaries(...counts);
       const privateTagWarnings = privateTagWarningsOf(tags, "update");
       this.db
@@ -1789,7 +1785,8 @@ export class SessionRecordService {
       const duplicate = Boolean(current.voided_at) === input.voided;
       if (!duplicate) {
         const occurredAt = nowIso();
-        this.touchSession(input.sessionId, occurredAt, { content: true });
+        const dateContent = holdSessionContent(this.db, input.sessionId);
+        this.touchSession(input.sessionId, occurredAt);
         this.db
           .prepare(
             `UPDATE sessions SET voided_at = ?, void_reason = ?, redaction_count = redaction_count + ?,
@@ -1803,6 +1800,7 @@ export class SessionRecordService {
             input.voided ? occurredAt : null,
             input.sessionId,
           );
+        dateContent(occurredAt);
         this.insertVoidAudit("session", input.sessionId, input.sessionId, projectId, input.voided, reason, occurredAt);
         this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(occurredAt, projectId);
       }
@@ -1858,7 +1856,7 @@ export class SessionRecordService {
           .prepare("UPDATE sessions SET redaction_count = redaction_count + ? WHERE id = ?")
           .run(reasonResult.redactions.total, row.session_id);
         this.insertVoidAudit("evidence", input.evidenceId, row.session_id, projectId, input.voided, reason, occurredAt);
-        this.touchSession(row.session_id, now, { content: false });
+        this.touchSession(row.session_id, now);
         this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(now, projectId);
       }
       const updated = this.db.prepare("SELECT * FROM evidence WHERE id = ?").get(input.evidenceId) as EvidenceRow;
@@ -1914,7 +1912,7 @@ export class SessionRecordService {
     this.db
       .prepare("UPDATE sessions SET redaction_count = redaction_count + ? WHERE id = ?")
       .run(redactions.total + details.redactions.total, sessionId);
-    this.touchSession(sessionId, now, { content: false });
+    this.touchSession(sessionId, now);
     this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(now, row.project_id);
     return toEvidence(row);
   }

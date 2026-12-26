@@ -676,12 +676,15 @@ describe("migration 61: a Knowledge item cites a Session of its own project or n
     // Migration 70 gives every existing project no granted checkout (NULL), the same kind of change.
     // Migration 71 gives every existing Session no request fingerprint (NULL), the same kind of change.
     // Migration 77 gives every existing Session `content_seq` 0, the same kind of change.
+    // Migration 78 clears every existing Session's content time (#659): earlier versions wrote it for a link too, so it
+    // is no evidence of when the content changed. A contract change of the same kind; every other column still compares.
     before.sessions = before.sessions!.map((row) => ({
       ...row,
       change_seq: 0,
       checkout: null,
       request_fingerprint: null,
       content_seq: 0,
+      content_updated_at: null,
     }));
     before.projects = before.projects!.map((row) => ({ ...row, follow_worktrees: 0, git_checkout_root: null }));
     f.db.exec("BEGIN IMMEDIATE");

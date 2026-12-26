@@ -6,14 +6,14 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { readProjectDataImportBytes } from "../../packages/storage/src/project-data-import-stream.js";
+import { SessionContentTimeError } from "../../packages/storage/src/session-content-time.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { SessionContentTimeError } from "../../packages/storage/src/version-rank.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
 
 /*
- * The version of a Session is max(created_at, content_updated_at ?? updated_at, voided_at) (#659). A content time before
- * `updated_at` was written by 1.7.x, which did not move it for every edit: the upgrade clears it, and a file older than
- * the upgrade is read without the column.
+ * A Session has a content time <=> this schema or a later one wrote its content (#659): 1.7.x did not move the column for
+ * every edit, so the upgrade clears it and a file older than the upgrade is read without it. A copy with the time is
+ * newer than one without; otherwise max(created_at, content_updated_at ?? updated_at, voided_at) orders them.
  */
 
 const HOUR = 3_600_000;
@@ -162,9 +162,12 @@ describe("a content time written before the upgrade", () => {
   );
 
   it.each(imports)("is not read from a file older than the upgrade: %s", (_, read) => {
-    const { a, b, id, other, directory } = computers();
+    const fixture = computers();
+    const { a, id, other, directory, open } = fixture;
+    let { b } = fixture;
     clock(1);
     b.updateSessionTitle({ sessionId: id, title: "Edited at h1" });
+    b = upgrade(b, () => open("b"));
     corrections["files, then a link"](a, id, other);
     times(a, id, at(3), at(0));
     const file = { ...exportOf(a), schemaVersion: 77 };
@@ -240,12 +243,11 @@ describe("the upgrade that clears an unreliable content time", () => {
     expect(named(a, projectRoot)).toEqual([]);
     expect(local(a)).toEqual(before);
     expect(row(a, id).content_updated_at).toBeNull();
-    const version = String(row(a, id).updated_at);
 
-    // The row's version is its last touch before the upgrade, and a later link does not move it.
+    // A later link moves the last touch, which is only a bound: it does not become a content time.
     clock(6);
     a.linkSessions({ sessionId: id, relatedSessionId: other, relation: "related", linked: false });
-    expect(row(a, id).content_updated_at).toBe(version);
+    expect(row(a, id)).toMatchObject({ content_updated_at: null, updated_at: at(6) });
     expect(named(a, projectRoot)).toEqual([]);
   });
 
@@ -253,17 +255,15 @@ describe("the upgrade that clears an unreliable content time", () => {
     const fixture = computers();
     const { id, open } = fixture;
     let { a } = fixture;
-    const untouched = exportOf(a);
     times(a, id, at(3), at(0));
     a = upgrade(a, () => open("a"));
     const bundle = exportOf(a);
     expect(bundle.tables.sessions.find((session) => session.id === id)?.content_updated_at).toBeNull();
 
-    for (const file of [bundle, untouched])
-      expect(a.previewProjectDataImport({ bundle: file, strategy: "newer-wins" })).toMatchObject({
-        writesData: false,
-        conflicts: {},
-      });
+    expect(a.previewProjectDataImport({ bundle, strategy: "newer-wins" })).toMatchObject({
+      writesData: false,
+      conflicts: {},
+    });
   });
 });
 
@@ -284,7 +284,7 @@ describe("what travels with a Session's version", () => {
 
   it("imports by a preview made before evidence was attached to a row with no content time", () => {
     const { a, b, id } = computers();
-    database(a).exec("UPDATE sessions SET content_updated_at = NULL");
+    times(a, id, at(0), null);
     clock(5);
     b.updateSessionTitle({ sessionId: id, title: "B" });
     const input = { bundle: exportOf(b), strategy: "newer-wins" as const };

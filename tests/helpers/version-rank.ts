@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataRow, ProjectDataTable } from "../../packages/core/src/index.js";
 import { projectDataExportTableColumns } from "../../packages/schema/src/index.js";
 import { LOCAL_DERIVED_FIELDS } from "../../packages/storage/src/project-data-transfer.js";
-import { VERSION_TIME_FIELDS, versionRank } from "../../packages/storage/src/version-rank.js";
+import { compareVersions, VERSION_TIME_FIELDS } from "../../packages/storage/src/version-rank.js";
 
 export const RANKED_TABLES = Object.keys(VERSION_TIME_FIELDS) as ProjectDataTable[];
 
@@ -49,7 +49,7 @@ export function compareRanks(before: RankedSnapshot, after: RankedSnapshot) {
         ORDERED_ELSEWHERE[table]!.some((column) => previous[column] !== next[column])
       ) {
         const session = (snapshot: RankedSnapshot) => snapshot.get("sessions")!.get(String(next.source_session_id))!;
-        if (!(versionRank("sessions", session(after))! > versionRank("sessions", session(before))!)) {
+        if (!(compareVersions("sessions", session(after), session(before))! > 0)) {
           violations.push("outstanding_items moved without its Session");
         }
       }
@@ -60,7 +60,7 @@ export function compareRanks(before: RankedSnapshot, after: RankedSnapshot) {
         continue;
       }
       changed.push(table);
-      if (!(versionRank(table, next)! > versionRank(table, previous)!)) {
+      if (!(compareVersions(table, next, previous)! > 0)) {
         violations.push(`${table} ${columns.join(",")}`);
       }
     }

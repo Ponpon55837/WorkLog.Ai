@@ -82,12 +82,14 @@ import {
   type PriorConfirmation,
 } from "./knowledge-service.js";
 import { MIGRATION_77_SESSION_CLASSES } from "./schema-migrations.js";
+import { decisionContent, storedDecisionContent } from "./session-content-time.js";
 import {
   SESSION_UNCOMPARED_COLUMNS,
   VERSION_TIME_FIELDS,
+  compareVersions,
+  hasContentTime,
   versionColumns,
   versionRank,
-  versionTimeValue,
 } from "./version-rank.js";
 import {
   applyRequestEffects,
@@ -188,7 +190,7 @@ const MAX_CONFLICT_ID_LENGTH = 200;
 
 /** Columns an import never compares: each side derives or chooses its own. Exported for tests: @internal test-only. */
 export const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly string[]>> = {
-  // An update still takes the imported updated_at, and the larger count.
+  // An update takes the later updated_at, and the larger count.
   sessions: SESSION_UNCOMPARED_COLUMNS,
   // A copy without one (submitted before schema 33) is the same candidate.
   knowledge_candidates: ["overlaps_json"],
@@ -204,7 +206,7 @@ function keptLocalFields(table: ProjectDataTable): readonly string[] {
 
 /**
  * The first schema whose `content_updated_at` is the time of the content wherever it is not NULL (migration 78). A file
- * from before it may hold an earlier one (1.7.x did not move it for every edit), so the column is read as absent.
+ * from before it is read as the upgrade reads its rows: without the column.
  */
 const CONTENT_TIME_SCHEMA_VERSION = 78;
 
@@ -2316,6 +2318,7 @@ function planExistingRow(
   pages?: PagePlan,
   citations: readonly string[] = [],
   corrections: () => ReadonlySet<string> = () => new Set(),
+  decisionsAlike: () => boolean = () => false,
 ): void {
   addPlan = namingCorrectionNotTaken(table, current, row, addPlan, corrections);
   // Before the identical-row skip: a page both machines store alike can still have progress to take from the file.
@@ -2323,7 +2326,12 @@ function planExistingRow(
     const versions = importedPageVersions.get(String(row.id)) ?? [];
     if (planKnowledgePage(db, current, row, strategy, addPlan, versions, pages!)) return;
   }
-  if (equalRows(table, current, row, citations)) {
+  const order = compareVersions(table, row, current);
+  // A Session that reads alike in a later version still takes that version, and its decision rows follow. They are content
+  // too: an earlier copy that differs in them alone is kept, not alike; where the versions tie they are compared as rows.
+  const laterAlike = table === "sessions" && order! > 0;
+  const alike = !laterAlike && equalRows(table, current, row, citations);
+  if (alike && (table !== "sessions" || !order || decisionsAlike())) {
     addPlan(table, row, "skip");
     return;
   }
@@ -2360,25 +2368,31 @@ function planExistingRow(
     addPlan(table, row, "keep");
     return;
   }
-  const localRank = versionRank(table, current);
-  const importedRank = versionRank(table, row);
-  const order =
+  const standing =
     voidOrder === "update" || merged === "newer"
       ? "newer"
-      : localRank !== undefined && importedRank !== undefined && localRank !== importedRank
-        ? importedRank > localRank
+      : order
+        ? order > 0
           ? "newer"
           : "older"
         : followsSession
           ? "newer"
           : undefined;
-  if (order === "older" || (voidOrder === "update" && strategy !== "newer-wins")) {
+  if (standing === "older" || (voidOrder === "update" && strategy !== "newer-wins")) {
     addPlan(table, row, "keep");
     return;
   }
-  if (order === "newer") {
+  if (standing === "newer") {
+    // A merge takes no newer content, but a version of the very same content is no conflict: only the time moves. A last
+    // touch alone does not say that the content is the same version, so without a content time it is reported, as 1.7.x did.
     if (strategy !== "newer-wins" && !followsSession) {
-      addPlan(table, row, "conflict", NEWER_CONTENT_REASON, "newer_content");
+      const timeOnly =
+        laterAlike &&
+        hasContentTime(row) &&
+        equalRows(table, current, row, [...citations, "content_updated_at"]) &&
+        decisionsAlike();
+      if (timeOnly) addPlan(table, { ...current, content_updated_at: row.content_updated_at! }, "update");
+      else addPlan(table, row, "conflict", NEWER_CONTENT_REASON, "newer_content");
       return;
     }
     if (belongsToAnotherOwner(table, current, row)) {
@@ -2393,8 +2407,12 @@ function planExistingRow(
       row[field] = projectDataColumnValue(table, current, field) ?? null;
     }
     // Either side may have masked values the other never saw; the count only grows, so the larger one never says fewer.
-    if (table === "sessions")
+    if (table === "sessions") {
       row.redaction_count = Math.max(Number(current.redaction_count ?? 0), Number(row.redaction_count ?? 0));
+      // `updated_at` does not go back past a write made beside the Session here. A copy without a content time that got
+      // this far is later than that, so this never changes its version.
+      if (laterTimestamp(row.updated_at, current.updated_at)) row.updated_at = current.updated_at!;
+    }
     if (table === "knowledge" && withdrawConventionOnUpdate(current, full, row)) {
       onConventionWithdrawn(String(row.id), String(current.project_id));
     }
@@ -2924,6 +2942,7 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
     if (list) list.push(version);
     else importedPageVersions.set(pageId, [version]);
   }
+  let fileDecisions: Map<string, ProjectDataRow[]> | undefined;
   let decisionSets = emptyDecisionSets();
   let itemSets = emptyItemSets();
   // The Session as the import leaves it: the file's row where it is written, else the one stored here.
@@ -3123,6 +3142,18 @@ function makePlan(db: DatabaseSync, validated: ValidatedProjectDataImport): Tran
           pages,
           columns,
           importedCorrections,
+          () => {
+            if (!fileDecisions) {
+              fileDecisions = new Map();
+              for (const entry of selectedBundle.tables.session_decisions) {
+                const key = String(entry.session_id);
+                const rows = fileDecisions.get(key);
+                if (rows) rows.push(entry);
+                else fileDecisions.set(key, [entry]);
+              }
+            }
+            return decisionContent((fileDecisions.get(id) ?? []).map(hydrateRow)) === storedDecisionContent(db, id);
+          },
         );
         continue;
       }
@@ -3363,7 +3394,7 @@ function localVersion(table: ProjectDataTable, row: ProjectDataRow | undefined):
   if (!row) return undefined;
   const fields = VERSION_TIME_FIELDS[table] ?? [];
   const extra = table === "outstanding_cleanup_request_items" ? ["examined_submission_id"] : [];
-  return JSON.stringify([...fields, ...extra].map((field) => versionTimeValue(row, field)));
+  return JSON.stringify([...fields, ...extra].map((field) => row[field] ?? null));
 }
 
 function planDigestEntries(
