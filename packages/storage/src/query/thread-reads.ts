@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "../database-schema.js";
-import { LIVE_DECISION_SQL } from "./validity.js";
+import { LIVE_DECISION_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
 import { byIdList, PROJECT_COLUMN_SQL, TRACKED_PROJECT_IDS_SQL, idListJson } from "./single-candidate.js";
 
 /** A Session as a thread's walk holds it, with its project as it is now. */
@@ -76,7 +76,8 @@ export function readThreadMemberFacts(db: DatabaseSync, sessionIds: readonly str
   const list = idListJson(sessionIds);
   const sessions = db
     .prepare(
-      `SELECT s.id, CASE WHEN json_valid(s.verification_json) THEN json_extract(s.verification_json, '$.status') END AS status, s.checkout
+      // A thread names the stored status: a pass with gaps is a pass here, and a missing one stays missing.
+      `SELECT s.id, NULLIF(REPLACE(${SESSION_VERIFICATION_SQL("s")}, 'partial', 'passed'), 'not_supplied') AS status, s.checkout
        FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
     )
     .all(list) as Array<{ id: string; status: string | null; checkout: string | null }>;

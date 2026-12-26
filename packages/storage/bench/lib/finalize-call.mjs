@@ -243,7 +243,7 @@ export const CALL_STATEMENTS = /** @type {Record<string, string>} */ ({
     "SELECT json_extract(span.value, '$[0]') AS reviewed, ( SELECT MIN(s.completed_at) FROM sessions s INDEXED BY idx_sessions_project_receipt WHERE s.project_id = ? AND s.receipt_revision > json_extract(span.value, '$[0]') AND s.receipt_revision > 0 AND s.receipt_revision <= json_extract(span.value, '$[1]') ) AS earliest FROM json_each(?) span ORDER BY span.key",
   // The page reminder's Sessions after the earliest page position of the project (#659 Phase 3, page_freshness).
   "Sessions after page positions":
-    "SELECT id, completed_at FROM sessions sessions INDEXED BY idx_sessions_project_voided_completed WHERE project_id = ? AND voided_at IS NULL AND COALESCE(json_extract(verification_json, '$.status'), '') <> 'in_progress' AND completed_at >= ? ORDER BY completed_at ASC, id ASC",
+    "SELECT id, completed_at FROM sessions sessions INDEXED BY idx_sessions_project_voided_completed WHERE project_id = ? AND voided_at IS NULL AND CASE CASE WHEN json_valid(verification_json) THEN json_extract(verification_json, '$.status') END WHEN 'passed' THEN CASE WHEN json_array_length(verification_json, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run' ELSE 'not_supplied' END <> 'in_progress' AND completed_at >= ? ORDER BY completed_at ASC, id ASC",
   // KnowledgePageService.pagesForProjects: every page of the project (#659 Phase 3, page_freshness).
   "project pages":
     "SELECT k.* FROM json_each(?) ids CROSS JOIN knowledge_pages k INDEXED BY idx_knowledge_pages_project_slug ON k.project_id = ids.value ORDER BY k.project_id, k.created_at ASC, k.slug ASC",
