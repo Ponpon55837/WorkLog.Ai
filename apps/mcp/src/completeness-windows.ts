@@ -27,8 +27,8 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
     "Inferred Knowledge read only the newest 2,000 path references. Pass the files you will change as paths to match Knowledge directly.",
   "search.weightedPaths":
     "Inferred Knowledge compared only the 100 heaviest inferred paths: as search.weightedReferences.",
-  "outstanding.relatedPending":
-    "Only the newest 2,000 pending items (or what the ranking budget allowed) were ranked; total counts those. List every pending item with work_list_outstanding_items.",
+  "outstanding.changedFiles":
+    "Every pending item was ranked, but some source Sessions store too long a list of changed files to compare: their items were ranked without paths, and total may miss them. List every pending item with work_list_outstanding_items.",
   "report.sessions":
     "Only the newest 200 Sessions of the period are listed; counts still cover the period. Use a shorter period, or work_list_sessions with from, to and a cursor.",
   "voidImpact.reports": "No MCP answer has it; only the web preview before a Session void.",

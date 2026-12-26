@@ -25,6 +25,7 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Changed
 
+- The pending items suggested at the start of work and after saving a Session are now picked from every pending item, not only the newest 2,000, and `total` counts all that match (#659). A list is marked incomplete only when a source Session's list of changed files was too long to compare. / 開工與存檔後提示的相關待辦，改從全部待辦裡挑，不再只看最新 2,000 筆，`total` 是真正相符的筆數。只有來源記錄的變更檔案清單太長、沒有比對時，才標示不完整。
 - Start-of-work context and Agent review content read a project's later work once per call instead of once per batch of Knowledge, so they do less repeated work; answers are unchanged, and a batch that used to run out of its comparison limit may now be answered. / 開工脈絡與 Agent 審查內容，同一次讀取裡「之後改了哪些檔案」只整理一份、各批共用，少做重複的工；答案不變，原本某一批比對額度用完的，現在可能答得出來。
 - With many Knowledge pages, opening the overview, starting work and saving a Session are faster. / 知識頁很多時，開總覽、開工與存檔更快。
 - A hidden or snoozed reminder comes back only for something about it that has not been seen: unrelated Sessions, edits of record text, voids and deletions leave it put away, while a new related record, a repeated update request or a Session finishing further work brings it back (#725). So does an item reopened, or a page source changed or voided again after it was checked. After the upgrade, the reminders you hid earlier show once more; hide them again once. Exports no longer carry what was seen.

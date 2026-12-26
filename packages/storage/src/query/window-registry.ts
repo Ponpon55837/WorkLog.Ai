@@ -58,13 +58,16 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
       "Every Knowledge whose appliesTo may cover a path is found by its key (knowledge_applies), whatever their number (#612). Each row is granted the ordinary cost of its own list, so only entries of an extraordinary matching cost spend the budget; the answer is then `work_budget`.",
   },
   {
-    id: "outstanding.relatedPending",
-    file: "packages/storage/src/outstanding-item-service.ts",
-    constant: "RELATED_PENDING_CANDIDATE_LIMIT",
-    limit: 2000,
-    signal: "legacy-flag",
+    id: "outstanding.changedFiles",
+    file: "packages/storage/src/applies-to-match.ts",
+    constant: "MAX_STORED_CHANGED_FILES_JSON_BYTES",
+    expression: "MAX_STORED_CHANGED_FILES_JSON_BYTES = 200 * (6 * 1_000 + 3) + 2",
+    limit: 1200602,
+    signal: "completeness",
     resumable: false,
-    removedIn: 3,
+    removedIn: "kept",
+    reason:
+      "A per-record byte cap of related pending items: every pending item is scored, but a source Session's list of changed files above the read bound is not loaded, so its items score without their paths. In `unresumable`, `examined` is the number of such Sessions and `limit` the byte cap.",
   },
   {
     id: "candidates.overlap",

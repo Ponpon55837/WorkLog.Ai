@@ -233,7 +233,7 @@ describe("MCP completeness contract", () => {
     // The Agent review's unchecked guidance is the same text the request's reason is built from.
     for (const line of Object.values(AGENT_REVIEW_UNCHECKED_GUIDANCE)) expect(resource).toContain(line);
     // Windows whose legacy flag this package replaced with completeness (the `flags` package updates their signal).
-    for (const window of ["outstanding.relatedPending", "report.sessions"]) {
+    for (const window of ["report.sessions"]) {
       expect(Object.keys(COMPLETENESS_WINDOW_ACTIONS), window).toContain(window);
     }
   });

@@ -9,7 +9,6 @@ import { omitWhenComplete, windowCut, type Completeness, type WindowId } from ".
 import { setListSearchScanProbe } from "../../packages/storage/src/list-search-scan.js";
 import { WINDOW_REGISTRY } from "../../packages/storage/src/query/window-registry.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { isStampColumn } from "../helpers/stamp-invariant.js";
 
 /**
  * One place says that something was left unread: `completeness`, on the object the scan belongs to (R1). Each case
@@ -54,8 +53,8 @@ function trackedStore() {
   return { store, root, db: (store as unknown as { db: DatabaseSync }).db };
 }
 
-/** `count` pending items from one earlier Session, all matching the task "lease renewal". */
-function pendingItems(count: number) {
+/** One pending item whose source Session's list of changed files is `bytes` long. */
+function pendingItemOfSession(bytes: number) {
   const { store, root, db } = trackedStore();
   const source = store.finalizeSession({
     projectRoot: root,
@@ -67,40 +66,27 @@ function pendingItems(count: number) {
     verification: { status: "passed" },
   });
   if (source.outcome !== "finalized") throw new Error("Expected the source Session.");
-  const columns = (db.prepare("PRAGMA table_info(outstanding_items)").all() as Array<{ name: string }>)
-    .map((column) => column.name)
-    .filter((name) => !isStampColumn(name));
-  const values = columns.map((name) =>
-    name === "id"
-      ? "id || '-' || n.x"
-      : name === "position"
-        ? "n.x"
-        : name === "text"
-          ? "text || ' copy ' || n.x"
-          : name,
+  const empty = JSON.stringify(["src/lease.ts", ""]).length;
+  db.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?").run(
+    JSON.stringify(["src/lease.ts", "x".repeat(bytes - empty)]),
+    source.session.id,
   );
-  db.prepare(
-    `WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < ?)
-     INSERT INTO outstanding_items (${columns.join(", ")}) SELECT ${values.join(", ")} FROM outstanding_items CROSS JOIN n`,
-  ).run(count - 1);
   vi.setSystemTime(new Date("2026-06-01T09:00:00.000Z"));
   return { store, root };
 }
 
 const CASES: readonly AgreementCase[] = [
   {
-    window: "outstanding.relatedPending",
-    limit: registryLimit("outstanding.relatedPending"),
+    window: "outstanding.changedFiles",
+    limit: registryLimit("outstanding.changedFiles"),
     removed: ["truncated"],
     read: (n) => {
-      const { store, root } = pendingItems(n);
-      const context = store.getContext(root, { task: "lease renewal" });
+      const { store, root } = pendingItemOfSession(n);
+      const context = store.getContext(root, { task: "lease renewal", paths: ["src/lease.ts"] });
       if (context.outcome !== "context") throw new Error("Expected context.");
       const list = context.relevant!.outstandingItems!;
       // The Agent's form keeps the list's completeness only when it is not complete.
-      expect("completeness" in (omitWhenComplete(list) as object)).toBe(
-        n > registryLimit("outstanding.relatedPending"),
-      );
+      expect("completeness" in (omitWhenComplete(list) as object)).toBe(n > registryLimit("outstanding.changedFiles"));
       return { completeness: list.completeness, result: list };
     },
   },

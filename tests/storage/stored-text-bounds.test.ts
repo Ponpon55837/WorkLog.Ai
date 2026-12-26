@@ -20,11 +20,6 @@ import {
 import { findKnowledgeToReview } from "../../packages/storage/src/knowledge-review-hint.js";
 import { STALENESS_HISTORY_UNIT_LIMIT } from "../../packages/storage/src/later-change-index.js";
 import {
-  rankRelatedPending,
-  rankRelatedPendingWithin,
-  RELATED_PENDING_UNIT_LIMIT,
-} from "../../packages/storage/src/outstanding-item-relevance.js";
-import {
   KNOWLEDGE_SEARCH_ROW_BYTES,
   setListSearchScanProbe,
   type ListSearchScanProbe,
@@ -485,45 +480,6 @@ describe("stored appliesTo above the load bound", () => {
     ).toEqual({ hints: [], truncated: true });
     expect(store.searchKnowledgeForAgent({ projectRoot: root, q: "unrelated src/lease.ts" })).toMatchObject({
       completeness: skipped,
-    });
-  });
-});
-
-describe("related pending items", () => {
-  it("charges each candidate's text per term and each stored path per query path before scoring it", () => {
-    const files = JSON.stringify(Array.from({ length: 200 }, (_, file) => `src/${file}/${"a".repeat(990)}`));
-    const candidates = Array.from({ length: 10 }, (_, index) => ({
-      id: `item-${index}`,
-      source_session_id: `session-${index}`,
-      source_session_completed_at: `2026-01-${String(20 - index).padStart(2, "0")}T00:00:00.000Z`,
-      position: 0,
-      text_key: `${index} ${"a".repeat(3_990)}`,
-      title_key: "a".repeat(300),
-      summary_key: "a".repeat(2_000),
-      changed_files_json: files,
-    }));
-    const focus = {
-      terms: Array.from({ length: 24 }, (_, term) => `${"a".repeat(78)}${String.fromCharCode(98 + (term % 20))}z`),
-      paths: Array.from({ length: 20 }, (_, path) => `src/${path}/${"a".repeat(989)}b`),
-      sources: [],
-    };
-    const full = rankRelatedPendingWithin(candidates, focus, Number.POSITIVE_INFINITY);
-    const perCandidate = full.units / candidates.length;
-    // Each candidate: three text keys x 24 terms, plus its Session's list parsed and compared with 20 query paths.
-    const text = (4_000 + 300 + 2_000 + 3) * 24;
-    const paths = 4 * files.length + 1 + 200 * (`src/0/${"a".repeat(990)}`.length + 16) * 20;
-    expect(perCandidate).toBeGreaterThanOrEqual(text + paths - 200 * 20 * 3);
-    const cut = rankRelatedPendingWithin(candidates, focus, perCandidate * 3.5);
-    expect(cut).toMatchObject({ exhausted: true });
-    expect(cut.units).toBeLessThanOrEqual(perCandidate * 3.5);
-    const ordinary = [
-      { ...candidates[0]!, text_key: "fix the lease renewal", changed_files_json: '["src/lease.ts"]' },
-      { ...candidates[1]!, text_key: "update docs", changed_files_json: "[]" },
-    ];
-    const ordinaryFocus = { terms: ["lease"], paths: ["src/lease.ts"], sources: [] };
-    expect(rankRelatedPendingWithin(ordinary, ordinaryFocus, RELATED_PENDING_UNIT_LIMIT)).toMatchObject({
-      ranked: rankRelatedPending(ordinary, ordinaryFocus),
-      exhausted: false,
     });
   });
 });
