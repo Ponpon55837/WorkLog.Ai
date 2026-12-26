@@ -2473,6 +2473,14 @@ export class WorkIntelligenceStore {
         }
         return { outcome: "evidence_attached", duplicate: true, evidence: toEvidence(existing), redactions };
       }
+      // A correction names a record that must be here: a new one under the reference would never merge with it.
+      if (input.correctsVoidedAt !== undefined) {
+        return {
+          outcome: "idempotency_conflict",
+          reason:
+            "這台電腦沒有這筆證據，這次沒有寫入。要更正請先匯入另一台電腦的資料；若是新的觀察，請拿掉 correctsVoidedAt。",
+        };
+      }
 
       const evidence: EvidenceRecord = {
         id: randomUUID(),
