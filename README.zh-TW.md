@@ -83,7 +83,7 @@ Codex 修正報表後，記下 UTC 測試已通過，日光節約時間的案例
 | 未結項 | 查看後續事項、回看來源 Session，並將已處理的項目標記為完成。 |
 | 工作報告 | 依日、週、月、季、年或自訂區間，從已保存的 Session 產生報告，可下載 Markdown 或 JSON。 |
 | 工作知識 | 處理「待確認決策」與「候選」，查閱已接受的 Knowledge 與知識頁。 |
-| 工作圖譜 | 「關係圖」呈現 Session、Knowledge 與檔案的關聯，「時間軸」依專案排列，「熱點」列出被最多 Session 修改的檔案。 |
+| 關聯 | 「脈絡」把用「接續」串起的工作排成一條線並寫出還欠什麼，「時間軸」依驗證結果顯示每天的工作，「常改的檔案」列出被最多 Session 修改的檔案。 |
 | 管理 | 加入專案、設定狀態。備份、匯出與匯入在「備份與還原」。 |
 | 用量 | 讀取這台電腦上 Claude Code 與 Codex 的紀錄，統計 Token 與工具呼叫次數。 |
 | 系統狀態 | MCP 連線、資料庫的可回收空間，以及語言、編輯器等個人偏好。 |
@@ -136,15 +136,6 @@ Codex 修正報表後，記下 UTC 測試已通過，日光節約時間的案例
 切到「知識頁」選取一頁，點選段落下方的來源就能回到原始 Session。
 
 ![開啟知識頁，從段落引用回到來源 Session](docs/images/zh-TW/walkthroughs/knowledge.gif)
-
-</details>
-
-<details>
-<summary>工作圖譜 · 查看節點的關聯</summary>
-
-用關鍵字搜尋節點，點選符合的結果以查看已記錄的關聯。
-
-![搜尋工作圖譜並打開節點詳情查看關聯](docs/images/zh-TW/walkthroughs/graph.gif)
 
 </details>
 
@@ -252,7 +243,7 @@ Work Intelligence 把紀錄存在本機的 SQLite 資料庫，服務只監聽 `1
 
 | 文件 | 什麼時候讀 |
 | --- | --- |
-| [使用手冊](docs/user-guide.md) | 想了解 Dashboard 每一頁與 App 每個分頁，包含[用量](docs/user-guide.md#用量)、[工作報告](docs/user-guide.md#報告與-knowledge)與[工作圖譜](docs/user-guide.md#工作圖譜)。 |
+| [使用手冊](docs/user-guide.md) | 想了解 Dashboard 每一頁與 App 每個分頁，包含[用量](docs/user-guide.md#用量)、[工作報告](docs/user-guide.md#報告與-knowledge)與[關聯](docs/user-guide.md#關聯)。 |
 | [設定 Agent](docs/agent-setup.md) | Agent 卡片不是「已連線」，或想知道 App 寫入了什麼。 |
 | [疑難排解](docs/troubleshooting.md) | App、連線或匯入出現錯誤。 |
 | [獨立套件](docs/standalone.md) · [登入自動啟動](docs/service.md) | 用命令列執行 Work Intelligence。 |

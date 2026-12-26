@@ -144,8 +144,8 @@ $env:WORK_INTELLIGENCE_BACKUP_DIR = "C:\wi-e3-validation\backups"
 
 ## macOS Safari：主要頁面、圖表與時間軸
 
-1. 使用支援版本的 macOS Safari 開啟 Work Intelligence，逐一檢查 Dashboard、專案、工作歷程／Session、報告、Knowledge 與工作圖譜頁。
-2. 在有合成或可分享測試資料的環境中檢查主要圖表、篩選、縮放與日期選擇；在工作圖譜切換到時間軸，檢查專案泳道、Session、Knowledge 標記、縮放／期間選擇、清單檢視及點選 Session。
+1. 使用支援版本的 macOS Safari 開啟 Work Intelligence，逐一檢查 Dashboard、專案、工作歷程／Session、報告、Knowledge 與關聯頁。
+2. 在有合成或可分享測試資料的環境中檢查主要圖表、篩選、縮放與日期選擇；在「關聯」切換到時間軸，檢查每天的堆疊長條、期間選擇、圖與表切換，以及按某一天列出工作。
 3. 檢查窄視窗下沒有遮住主要操作的版面問題；開啟 Safari Web Inspector，確認頁面沒有阻止主要操作的 JavaScript 錯誤。
 
 **預期結果：** 主要頁面可載入及操作；圖表標籤和資料可讀；時間軸縮放、選取期間、切換清單與開啟 Session 正常，沒有阻止操作的錯誤。
