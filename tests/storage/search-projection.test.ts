@@ -276,8 +276,7 @@ describe("the search projection", () => {
     const few = work();
     for (let index = 0; index < 30; index += 1) project(`more-${index}`);
     indexSearch(db);
-    // One list of the projects is the search's own: their roots, to tell a path in the question.
-    expect(work()).toEqual({ executions: few.executions, rows: few.rows + 30 });
+    expect(work()).toEqual(few);
   });
 
   it("takes no chunk of a document whose walk_seq does not fit its ids", () => {

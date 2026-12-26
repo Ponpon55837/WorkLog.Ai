@@ -3,8 +3,9 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FinalizeSessionInput, VerificationStatus } from "../../packages/core/src/index.js";
+import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { builtBeforeReads } from "../helpers/build-projections.js";
+import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -198,5 +199,24 @@ describe("hotspots", () => {
     store.updateProject(project.id, { status: "paused" });
     expect(store.getHotspots({ projectRoot: root })).toMatchObject({ outcome: "skipped" });
     expect(store.getHotspots({})).toMatchObject({ outcome: "hotspots", items: [] });
+  });
+
+  it("reads of a period's other projects nothing but that they are there", () => {
+    const { store, finalize } = setup();
+    finalize("a", ["src/hive/frames.ts"]);
+    const read = () => {
+      buildProjections(store);
+      const query = { from: "2026-01-01", to: "2026-01-31" };
+      return withReadProbe(store.databaseHandle, () => WorkIntelligenceStore.prototype.getHotspots.call(store, query));
+    };
+    const alone = read();
+    for (let index = 0; index < 30; index += 1) {
+      const root = mkdtempSync(join(tmpdir(), "work-intelligence-hotspots-"));
+      tempDirs.push(root);
+      store.updateProject(store.addProject(`Other ${index}`, root).id, { status: "tracked" });
+    }
+    const among = read();
+    expect(among.value).toMatchObject({ outcome: "hotspots", items: [{ projectName: "Apiary" }] });
+    expect([among.totals.executions, among.totals.rows]).toEqual([alone.totals.executions, alone.totals.rows]);
   });
 });
