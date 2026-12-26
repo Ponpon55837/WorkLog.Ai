@@ -153,7 +153,13 @@ export class KnowledgeRepository {
     const scope = this.resolveScope(options);
     if ("outcome" in scope) return scope;
     const { project: scopedProject, projectId } = scope;
-    const { where, parameters, terms, warnings, pending } = this.whereClause(options, projectId);
+    const {
+      where,
+      parameters,
+      terms,
+      warnings,
+      pending: [pending],
+    } = this.whereClause(options, projectId);
     const pageSize = options.pageSize ?? options.limit ?? 50;
     const trackedProjects = this.dependencies.listTrackedProjects();
     const page =
@@ -259,7 +265,7 @@ export class KnowledgeRepository {
       ...(project ? { project } : {}),
       projects,
       items: page.items.map(toItem),
-      completeness: pending ? combineCompleteness(page.completeness, [pending]) : page.completeness,
+      completeness: combineCompleteness(page.completeness, pending),
       ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
       ...(scan && scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
     };
@@ -395,8 +401,8 @@ export class KnowledgeRepository {
     parameters: Array<string | number>;
     terms: string[];
     warnings: string[];
-    /** Why the filter by `possiblyStale` may leave some out. */
-    pending?: PendingCompleteness;
+    /** Why the filter by `possiblyStale` may leave some out; empty when it leaves none out. */
+    pending: readonly PendingCompleteness[];
   } {
     const clauses: string[] = [];
     const parameters: Array<string | number> = [];
@@ -412,10 +418,10 @@ export class KnowledgeRepository {
       clauses.push("k.status = ?");
       parameters.push(status);
     }
-    let pending: PendingCompleteness | undefined;
+    let pending: PendingCompleteness[] = [];
     if (options.possiblyStale) {
       const doubt = this.dependencies.inDoubt(projectId);
-      pending = doubt.pending;
+      if (doubt.pending) pending = [doubt.pending];
       clauses.push("k.id IN (SELECT value FROM json_each(?))");
       parameters.push(idListJson(doubt.items.map((item) => item.id)));
     }
@@ -438,6 +444,6 @@ export class KnowledgeRepository {
       clauses.push(`(${termClauses.join(" AND ")})`);
       for (const term of terms) parameters.push(...SEARCHED_COLUMNS.map(() => term));
     }
-    return { where: clauses.join(" AND ") || "1", parameters, terms, warnings, ...(pending ? { pending } : {}) };
+    return { where: clauses.join(" AND ") || "1", parameters, terms, warnings, pending };
   }
 }
