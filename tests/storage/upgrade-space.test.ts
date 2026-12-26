@@ -444,7 +444,7 @@ describe("the space around a backup copy that is compared first (#676)", () => {
       filling(disk(needed - 1, undefined, true), backupDirectory),
     );
     expect(tooSmall.code).toBe("DATABASE_DISK_FULL");
-    expect(tooSmall.message).toMatch(/更新前會先寫一份備份（約 [\d.]+ GiB）和現有的比對，相同就不會留下/);
+    expect(tooSmall.message).toMatch(/更新前會先寫一份約 [\d.]+ GiB 的備份和現有的比對，相同就不會留下/);
     // On one disk, removing the backup of this state gives no room: the next attempt would keep a new one.
     expect(tooSmall.message).not.toContain("刪除");
     expect(tooSmall.message).toContain("尚未修改資料庫，也沒有留下任何檔案");
@@ -477,7 +477,7 @@ describe("the space around a backup copy that is compared first (#676)", () => {
     expect(attemptWith(databaseNeeds - 1, 1024 * MiB).message).toContain("請在資料庫所在磁碟再釋放");
     const { message } = attemptWith(databaseNeeds, backupNeeds - 1);
     expect(message).toContain("請在備份資料夾所在磁碟再釋放");
-    expect(message).toMatch(/更新前會先寫一份備份（約 [\d.]+ GiB）和現有的比對，相同就不會留下/);
+    expect(message).toMatch(/更新前會先寫一份約 [\d.]+ GiB 的備份和現有的比對，相同就不會留下/);
     expect(message).toMatch(/備份資料夾裡已有 1 份這個資料庫的更新前備份，共約 [\d.]+ GiB/);
     // Removing backups there helps only when it is their room that is short.
     expect(message.includes("不再需要的可以刪除")).toBe(onBackup === 0);

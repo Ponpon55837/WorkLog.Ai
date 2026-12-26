@@ -576,7 +576,7 @@ function upgradeSpaceOrRefuse(
   const needed = `約 ${gibibytes(neededBytes)} GiB`;
   const headroom = `${gibibytes(UPGRADE_HEADROOM_BYTES)} GiB`;
   const only = `這個磁碟只有 ${gibibytes(freeBytes)} GiB 可用`;
-  const compared = `更新前會先寫一份備份（約 ${gibibytes(backupBytes)} GiB）和現有的比對，相同就不會留下`;
+  const compared = `更新前會先寫一份約 ${gibibytes(backupBytes)} GiB 的備份和現有的比對，相同就不會留下`;
   let parts: string;
   if (volume === "database") {
     const journalBytes = neededBytes - (copy === "kept" ? backupBytes : 0) - temporaryBytes - UPGRADE_HEADROOM_BYTES;
