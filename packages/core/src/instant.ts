@@ -45,11 +45,11 @@ const BOUNDED_FIELDS: ReadonlyArray<readonly [letter: string, lowest: string, hi
 ];
 const DIGIT_LETTERS = "YMDHmsS";
 
-function isLeapYear(year: bigint): boolean {
-  return year % 4n === 0n && (year % 100n !== 0n || year % 400n === 0n);
+function isLeapYear(year: number): boolean {
+  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
 }
 
-function daysInMonth(year: bigint, month: number): number {
+function daysInMonth(year: number, month: number): number {
   return month === 2 && isLeapYear(year) ? 29 : MONTH_DAYS[month - 1]!;
 }
 
@@ -113,7 +113,7 @@ export function readInstant(text: string): InstantReading {
     offsetHour = "0",
     offsetMinute = "0",
   ] = parts;
-  const year = BigInt(yearText!);
+  const year = Number(yearText);
   const fields = { month: Number(month), day: Number(day), hour: Number(hour), minute: Number(minute) };
   if (
     fields.month < 1 ||
@@ -128,9 +128,11 @@ export function readInstant(text: string): InstantReading {
   ) {
     return { kind: "unreadable" };
   }
+  // The pattern admits one spelling of this length, the stored one, and a text already in it is its own instant.
+  if (text.length === INSTANT_LAYOUT.length) return { kind: "instant", value: text };
   const offsetMinutes = (sign === "-" ? -1 : 1) * (Number(offsetHour) * 60 + Number(offsetMinute));
   const ms =
-    daysFromCivil(year, BigInt(fields.month), BigInt(fields.day)) * DAY_MS +
+    daysFromCivil(BigInt(year), BigInt(fields.month), BigInt(fields.day)) * DAY_MS +
     BigInt(
       fields.hour * 3_600_000 +
         fields.minute * 60_000 +
