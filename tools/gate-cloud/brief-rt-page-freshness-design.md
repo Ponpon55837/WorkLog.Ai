@@ -3,7 +3,7 @@
 輪次：page-freshness 設計加原型 第 1 輪｜產品改動：無（只在原型分支）
 先前 WI：S/wi-q/q-page-rec.out、S/wi-q/q-page-ctx.out（已看過，要點寫在下面）
 前例研究：S/redesign/research-p3-derived.md、S/redesign/research-prior-art-gaps.md（你讀不到，重點在下面）
-盤點處置：PAGE-CALC、PAGE-WRITE、PAGE-HUMAN、ATTN-SOURCE-WRITE 就是這一項，以你在基準上查到的為準；SESSION-WRITE、IMPORT-DYNAMIC、PROJECT-WRITE 只在改變頁的狀態時有關。
+盤點處置：PAGE-CALC、PAGE-WRITE、PAGE-HUMAN、ATTN-SOURCE-WRITE 就是這一項，以你在基準上查到的為準；SESSION-WRITE、IMPORT-DYNAMIC、PROJECT-WRITE 只在改變頁的狀態時有關。APPLIES-IN、TRUST-CALC、TRUST-STORED、FEEDBACK-WRITE、FEEDBACK-LIVE 屬於規則那幾張卡，ATTN-CALC 屬於「需要處理」清單，RECEIPT 是存檔回條的重用：都不改，只確認你的設計沒有改到它們讀的東西。
 
 基準：51845414e2a21b399709834fad3d8aeaac6636ea（GitHub 分支 claude/phase3-stack，遷移到 78；79–83 已分給別的工作，你的原型用 90 當暫時編號）。
 原型分支：claude/page-freshness-proto（從基準開，只推這個；只當實作參考）。S/ 開頭的檔案你讀不到，需要的都在本檔。
