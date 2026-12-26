@@ -85,6 +85,7 @@ import {
   type SessionFileColumns,
 } from "./knowledge-page-progress.js";
 import { currentDataRevision } from "./session-receipt.js";
+import { ReadScope } from "./read-scope.js";
 import { runImmediateTransaction, runReadTransaction } from "./sqlite-transaction.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { throughIndex } from "./database-schema.js";
@@ -1124,26 +1125,14 @@ export function renderKnowledgePage(sections: readonly KnowledgePageSection[], i
     .join("\n\n");
 }
 
-export class KnowledgePageService {
-  private sharedRecords: Map<string, KnowledgePageRecord[]> | undefined;
+const PAGE_RECORDS = Symbol("knowledge page records");
 
+export class KnowledgePageService {
   public constructor(
     private readonly db: DatabaseSync,
     private readonly dependencies: KnowledgePageDependencies,
+    private readonly readScope = new ReadScope(),
   ) {}
-
-  /** `read` must not write pages: the records are shared until it returns. */
-  public withSharedReads<T>(read: () => T): T {
-    if (this.sharedRecords) {
-      return read();
-    }
-    this.sharedRecords = new Map();
-    try {
-      return read();
-    } finally {
-      this.sharedRecords = undefined;
-    }
-  }
 
   /** `late` are the Sessions each page still waits to have listed before its position. */
   public attentionPages(projectId?: string): {
@@ -1743,7 +1732,9 @@ export class KnowledgePageService {
       return [];
     }
     const key = JSON.stringify(projectIds);
-    const shared = this.sharedRecords?.get(key);
+    // Nothing inside a scope may write pages: these records are not checked again until it ends.
+    const sharedRecords = this.readScope.mapOf<KnowledgePageRecord[]>(PAGE_RECORDS);
+    const shared = sharedRecords?.get(key);
     if (shared) {
       return shared;
     }
@@ -1759,7 +1750,7 @@ export class KnowledgePageService {
         left.projectId.localeCompare(right.projectId) ||
         (defaultOrder.get(left.slug) ?? defaultOrder.size) - (defaultOrder.get(right.slug) ?? defaultOrder.size),
     );
-    this.sharedRecords?.set(key, records);
+    sharedRecords?.set(key, records);
     return records;
   }
 
