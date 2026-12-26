@@ -63,7 +63,7 @@ function seeded() {
         session_id: null,
         supersedes_id: index % 2 === 0 ? recorded.knowledge.id : null,
       });
-      addFeedback.run(`f${suffix}`, recorded.knowledge.id, owner.id, null, at);
+      addFeedback.run(`f${suffix}`, `k${suffix}`, owner.id, null, at);
     }
     f.db.exec("COMMIT");
   });

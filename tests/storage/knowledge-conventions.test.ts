@@ -6,6 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { KNOWLEDGE_CONVENTION_LIMIT, type KnowledgeRecord } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { contradictDirectly } from "../helpers/doubt-knowledge.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -113,14 +114,15 @@ describe("project conventions: marking", () => {
   });
 
   it("counts only active, undoubted flags against the limit; an empty flag cannot be stored", () => {
-    const { db, record, mark } = setup();
+    const { store, root, db, record, mark } = setup();
     const ghosts = [record("archived-ghost"), record("doubted-ghost"), record("empty-ghost")];
     db.prepare(
       "UPDATE knowledge SET convention_confirmed_at = '2030-01-01T00:00:00.000Z', status = 'archived' WHERE id = ?",
     ).run(ghosts[0]!.id);
-    db.prepare(
-      "UPDATE knowledge SET convention_confirmed_at = '2030-01-01T00:00:00.000Z', review_json = ? WHERE id = ?",
-    ).run(JSON.stringify({ reason: "contradicted", at: "2030-01-01T00:00:00.000Z" }), ghosts[1]!.id);
+    db.prepare("UPDATE knowledge SET convention_confirmed_at = '2030-01-01T00:00:00.000Z' WHERE id = ?").run(
+      ghosts[1]!.id,
+    );
+    contradictDirectly(store, db, root, ghosts[1]!.id);
     // 1.7's empty flag is NULL from migration 57 on, and the stored-time trigger refuses it (plan K2).
     expect(() =>
       db.prepare("UPDATE knowledge SET convention_confirmed_at = '' WHERE id = ?").run(ghosts[2]!.id),
@@ -324,10 +326,8 @@ describe("project conventions: context pointers", () => {
     mark(item);
     db.prepare("UPDATE knowledge SET status = 'archived' WHERE id = ?").run(item.id);
     expect("conventions" in contextOf(store, root)).toBe(false);
-    db.prepare("UPDATE knowledge SET status = 'active', review_json = ? WHERE id = ?").run(
-      JSON.stringify({ reason: "contradicted", at: "2030-01-01T00:00:00.000Z" }),
-      item.id,
-    );
+    db.prepare("UPDATE knowledge SET status = 'active' WHERE id = ?").run(item.id);
+    contradictDirectly(store, db, root, item.id);
     expect("conventions" in contextOf(store, root)).toBe(false);
   });
 

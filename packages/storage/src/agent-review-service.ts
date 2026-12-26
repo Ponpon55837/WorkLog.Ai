@@ -90,6 +90,7 @@ import {
   readEffectiveDecision,
   readKnowledgeRevision,
 } from "./agent-decision-order.js";
+import { lastConfirmationOf } from "./knowledge-feedback.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { uncheckedOf } from "./agent-review-unchecked.js";
 import type { InDoubtResult } from "./knowledge-service.js";
@@ -382,6 +383,7 @@ function candidateFingerprint(row: CandidateRow): string {
 
 /** Includes the count of later focused Sessions: one touching appliesTo while a request is open makes a verdict stale. */
 function knowledgeFingerprint(row: KnowledgeRow, sessionCount: number): string {
+  const confirmed = lastConfirmationOf(row);
   return hashJson([
     row.kind,
     row.title,
@@ -390,8 +392,8 @@ function knowledgeFingerprint(row: KnowledgeRow, sessionCount: number): string {
     row.references_json,
     row.applies_to_json ?? "[]",
     row.status,
-    row.last_confirmed_at ?? null,
-    row.last_confirmed_session_id ?? null,
+    confirmed.at,
+    confirmed.sessionId,
     row.review_json ?? null,
     sessionCount,
   ]);
@@ -572,7 +574,10 @@ export class AgentReviewService {
           reason: row.reason,
           reviewedAt: row.decided_at,
           requestId: row.request_id,
-          knowledgeRevision: knowledgeRevision(page.databaseId, knowledge.get(row.item_id)!.change_seq!),
+          knowledgeRevision: knowledgeRevision(
+            page.databaseId,
+            knowledge.get(row.item_id)! as KnowledgeRow & { change_seq: number },
+          ),
           ...(successor ? { successor: { id: successor.id, title: successor.title, status: successor.status } } : {}),
         };
       }),

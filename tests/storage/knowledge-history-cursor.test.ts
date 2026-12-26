@@ -32,6 +32,10 @@ function seeded(audits: number, feedback: number, options: { sequenced?: boolean
     occurred_at: "",
     reversed_at: null,
   });
+  // Two person's reports of one record never share a time, so each tie is a person's report and a Session's.
+  f.finalize(owner, "reporter", { completedAt: "2026-02-01T00:00:00.000Z", files: [] });
+  const template = f.db.prepare("SELECT * FROM sessions WHERE idempotency_key = 'reporter'").get()!;
+  const reporter = copyRows(f.db, "sessions", template);
   f.db.exec("BEGIN");
   // Every two rows share its timestamp with the next, so the sequence (or, at 0, the ID) decides the order inside a tie.
   const stamp = (index: number) => new Date(Date.UTC(2026, 1, 1) + Math.floor(index / 2) * 1000).toISOString();
@@ -41,12 +45,15 @@ function seeded(audits: number, feedback: number, options: { sequenced?: boolean
       occurred_at: stamp(index),
       sequence: options.sequenced ? index + 2 : 0,
     });
-  for (let index = 0; index < feedback; index += 1)
+  for (let index = 0; index < feedback; index += 1) {
+    if (index % 2) reporter({ id: `fs-${index}`, idempotency_key: `fs-${index}` });
     confirm({
+      ...(index % 2 ? { session_id: `fs-${index}`, kind: "applied" } : { session_id: null, kind: "manual_confirm" }),
       id: `fb-${String(index).padStart(5, "0")}`,
       occurred_at: stamp(index),
       reversed_at: options.reversedEvery && index % options.reversedEvery === 0 ? stamp(index + 1) : null,
     });
+  }
   f.db.exec("COMMIT");
   return { f, root: owner.root };
 }
