@@ -13,16 +13,17 @@ export interface FileHistoryQuery {
   match?: "key" | "exact";
   /** How many of the newest Sessions to return per path (default 5, at most 10). */
   limit?: number;
-  /** `recent.completeness.nextCursor` of one path, with that one path: returns that path's next page alone. */
+  /** A `nextCursor` of one path, or a `renamedFrom.cursor`, with that one path: returns that path's next page alone. */
   cursor?: string;
 }
 
 /**
  * What a listed Session renamed into the path asked about, from its own rename list: the paths it came from, with
  * `uncertain` when more than one source is possible; `omitted` when the list is too long to read or to give, or holds a
- * path no read takes.
+ * path no read takes. With the one certain source, `cursor` reads on in that path's list after the renaming Session:
+ * the earlier records of the file, without what a later file of the same name left.
  */
-export type FileRenameHint = { previousPaths: string[]; uncertain: boolean } | { omitted: true };
+export type FileRenameHint = { previousPaths: string[]; uncertain: boolean; cursor?: string } | { omitted: true };
 
 /** The path asked for and, when the answer is about another one, that path; one cut to its width is marked. */
 type AnsweredPath = { path: string } & AnswerLabel<"path" | "resolved">;
