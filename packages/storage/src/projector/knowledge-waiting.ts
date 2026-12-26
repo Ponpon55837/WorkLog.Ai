@@ -1,10 +1,10 @@
 /*
  * What each Knowledge waits for (#659), part of the path projection. For a Knowledge k:
- *   latest(k) = max (completed_at, walk_seq) over the counted `session_paths` rows of k's project that one of its
- *               patterns matches, k's own source Session left out
- *   possibly stale(k) <=> latest(k).completed_at > baseline(k), its last confirmation or its creation, the later one
- *   previous(k) = the same maximum without the Session of latest(k), kept only while it is after the baseline: with none,
- *               the Session of latest(k) alone made k possibly stale
+ *   baseline(k) = its last confirmation or its creation, the later one
+ *   latest(k) = max (completed_at, walk_seq) over the counted `session_paths` rows of k's project after baseline(k) that
+ *               one of its patterns matches, k's own source Session left out
+ *   possibly stale(k) <=> latest(k) exists
+ *   previous(k) = the same maximum without the Session of latest(k): with none, that Session alone made k possibly stale
  *   reason(k) = 1 contradicted, else 2 possibly stale, else NULL; only an active Knowledge has one. 0 is free.
  *
  * One row per Knowledge. `derive` gives what the facts say of k alone, its patterns, project name and root included;
@@ -118,13 +118,12 @@ function heldOf(row: HeldRow): Held {
   };
 }
 
-/** The change of a Session put in its place, in the stead of the one held of the same Session. */
+/** The change of a Session put in its place, in the stead of the one held of the same Session; none up to the baseline. */
 function withChange(held: Held, change: Change, baseline: number): Held {
-  const changes = [held.latest, held.previous, change].filter(
-    (each) => each !== undefined && (each === change || each.seq !== change.seq),
-  ) as Change[];
-  const [latest, previous] = changes.sort((a, b) => b.at - a.at || b.seq - a.seq);
-  return { latest: latest!, ...(previous && previous.at > baseline ? { previous } : {}) };
+  if (change.at <= baseline) return held;
+  const others = [held.latest, held.previous].filter((each) => each !== undefined && each.seq !== change.seq);
+  const [latest, previous] = [change, ...(others as Change[])].sort((a, b) => b.at - a.at || b.seq - a.seq);
+  return { latest: latest!, ...(previous ? { previous } : {}) };
 }
 
 /** What the paths of a project are compared by: its name and root, and the entries of an `appliesTo` that are text. */
@@ -305,8 +304,7 @@ export function* matchedPaths(
 
 /** A path whose newest change is before this time changes nothing of what the subject has. */
 function neededFrom({ baseline }: Subject, held: Held | undefined): number {
-  if (!held?.latest) return -Infinity;
-  return held.previous?.at ?? Math.min(held.latest.at, baseline + 1);
+  return held?.previous?.at ?? baseline + 1;
 }
 
 /**
@@ -372,7 +370,7 @@ export function findAgain(db: DatabaseSync, hash: PathHash, seqs: Iterable<numbe
 
 /**
  * After the derived columns of a Knowledge changed: those to find again. What it is compared by makes its changes other
- * ones, and an earlier baseline can bring back a previous one that was not kept; a later one only drops it.
+ * ones, and an earlier baseline can bring back one that was not kept; a later one only drops those up to it.
  */
 export function afterWaitingRow(
   db: DatabaseSync,
@@ -381,11 +379,13 @@ export function afterWaitingRow(
 ): number[] {
   const before = new Map(removed.map((row) => [row.walk_seq, row]));
   const rows = added as unknown as Array<ProjectionRow & PatternRow>;
-  const drop = db.prepare(
-    `UPDATE knowledge_waiting SET previous_at = NULL, previous_walk_seq = NULL
-     WHERE walk_seq = ? AND previous_at <= baseline_at`,
-  );
-  for (const row of rows) drop.run(row.walk_seq);
+  for (const slot of ["latest", "previous"]) {
+    const drop = db.prepare(
+      `UPDATE knowledge_waiting SET ${slot}_at = NULL, ${slot}_walk_seq = NULL
+       WHERE walk_seq = ? AND ${slot}_at <= baseline_at`,
+    );
+    for (const row of rows) drop.run(row.walk_seq);
+  }
   const again = rows.filter((row) => {
     const old = before.get(row.walk_seq);
     if (!old || COMPARED_COLUMNS.some((column) => old[column] !== row[column])) return true;

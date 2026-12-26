@@ -138,23 +138,22 @@ export function waitingTruths(db: DatabaseSync): Array<{ row: Waiting; stale: bo
   ).map((k) => {
     const { name, root_path: root } = projects.get(k.project_id)!;
     const patterns = (JSON.parse(k.patterns) as string[]).map((text) => formOf(text, name, root)).filter(Boolean);
+    const answers = answersOf(
+      reports.filter((report) => report.knowledge_id === k.id),
+      byId,
+    );
+    const baseline = answers.confirmedAt && answers.confirmedAt > k.created_at ? answers.confirmedAt : k.created_at;
     const touching = sessions
       .filter((s) => s.project_id === k.project_id && s.voided_at === null && s.id !== k.session_id)
+      .filter(({ completed_at: at }) => at > baseline)
       .filter(({ names }) => names.length <= 20)
       .filter(({ names }) =>
         names.some((text) => patterns.some((pattern) => covers(pattern, formOf(text, name, root)))),
       )
       .sort((a, b) => Date.parse(a.completed_at) - Date.parse(b.completed_at) || a.walk_seq - b.walk_seq);
     const latest = touching.at(-1);
-    const next = touching.at(-2);
-    const answers = answersOf(
-      reports.filter((report) => report.knowledge_id === k.id),
-      byId,
-    );
-    const baseline = answers.confirmedAt && answers.confirmedAt > k.created_at ? answers.confirmedAt : k.created_at;
-    const stale = latest !== undefined && latest.completed_at > baseline;
-    const previous = next && next.completed_at > baseline ? next : undefined;
-    const since = k.status !== "active" ? undefined : (answers.doubtedAt ?? (stale ? latest.completed_at : undefined));
+    const previous = touching.at(-2);
+    const since = k.status !== "active" ? undefined : (answers.doubtedAt ?? latest?.completed_at);
     const row = {
       knowledge_id: k.id,
       project_id: k.project_id,
@@ -168,7 +167,7 @@ export function waitingTruths(db: DatabaseSync): Array<{ row: Waiting; stale: bo
       previous_walk_seq: previous?.walk_seq ?? null,
       previous_session_id: previous?.id ?? null,
     };
-    return { row, stale };
+    return { row, stale: latest !== undefined };
   });
 }
 
