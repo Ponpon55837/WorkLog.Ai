@@ -1,0 +1,12 @@
+name: Note a pass that needed a re-run
+description: >-
+  Says that this job passed only on a later attempt (#656): the run itself keeps only its last attempt's colour. Use it as
+  the last step with `if: github.run_attempt > 1`; without a status function it runs only when every earlier step passed.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        line="Passed on attempt $GITHUB_RUN_ATTEMPT of this run ($GITHUB_JOB): see the earlier attempts for what failed."
+        echo "$line" >> "$GITHUB_STEP_SUMMARY"
+        echo "::warning title=Passed only on a re-run::$line"

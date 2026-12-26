@@ -19,6 +19,11 @@ concurrency:
 permissions:
   contents: read
 
+# Where every vitest run writes its JUnit report (tests/helpers/ci-test-report.ts) and the steps that are not vitest tee
+# their output; a red job uploads the folder (#656).
+env:
+  WI_TEST_REPORT_DIR: test-reports
+
 jobs:
   # Each OS runs the suite in two legs on separate runners: the storage package (the longest suite) and the rest;
   # Ubuntu has a third leg for the performance and retrieval-quality gates, so the storage leg is not their wait.
@@ -117,7 +122,10 @@ jobs:
 
       - name: Performance regression gates
         if: matrix.part == 'performance'
-        run: pnpm run test:performance
+        shell: bash
+        run: |
+          mkdir -p "$WI_TEST_REPORT_DIR"
+          pnpm run test:performance 2>&1 | tee "$WI_TEST_REPORT_DIR/performance.log"
 
       - name: Retrieval quality regression
         if: matrix.part == 'performance'
@@ -168,6 +176,23 @@ jobs:
       - name: Script unit tests
         if: matrix.part == 'rest'
         run: pnpm run test:scripts
+
+      # Which tests are slow on Windows, where the runner's file system is what makes them time out.
+      - name: Slow tests
+        if: always() && matrix.os == 'windows-latest'
+        run: node tests/helpers/slow-test-report.mjs test-reports
+
+      # Red: what failed. Windows also on green, for each test's duration (#656).
+      - if: failure() || (always() && matrix.os == 'windows-latest')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report-${{ matrix.os }}-${{ matrix.part }}
+          path: test-reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - if: github.run_attempt > 1
+        uses: ./.github/actions/note-rerun
 
   quality-part-windows-latest:
     name: Quality (${{ matrix.os }}, ${{ matrix.part }})
@@ -280,9 +305,23 @@ jobs:
           node-version: 26.15.1
 
       - name: Read work against the committed baseline
-        run: pnpm run test:work
+        shell: bash
+        run: |
+          mkdir -p "$WI_TEST_REPORT_DIR"
+          pnpm run test:work 2>&1 | tee "$WI_TEST_REPORT_DIR/read-work.log"
         env:
           WI_REQUIRE_VM_STEPS: "1"
+
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report-storage-node-next
+          path: test-reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - if: github.run_attempt > 1
+        uses: ./.github/actions/note-rerun
 
   # The two checks of the baseline's definition, on the Node the baseline was measured with. They are separate from
   # "Storage (Node 26)" so that a failing one is named on its own and the two run beside the storage suite, not after it.
@@ -311,14 +350,31 @@ jobs:
       # advancing data_revision equals the one from a new instance, and the same commit measured twice in two
       # processes says the same thing, `result` and `(fixture)` included. Node 26.15.1, the one of `(measuredWith)`.
       - name: Cold read work equals a new instance
-        run: pnpm run test:work:cold
+        shell: bash
+        run: |
+          mkdir -p "$WI_TEST_REPORT_DIR"
+          pnpm run test:work:cold 2>&1 | tee "$WI_TEST_REPORT_DIR/read-work-cold.log"
         env:
           WI_REQUIRE_VM_STEPS: "1"
 
       - name: Read work is the same in two runs
-        run: pnpm run test:work:stable
+        shell: bash
+        run: |
+          mkdir -p "$WI_TEST_REPORT_DIR"
+          pnpm run test:work:stable 2>&1 | tee "$WI_TEST_REPORT_DIR/read-work-stable.log"
         env:
           WI_REQUIRE_VM_STEPS: "1"
+
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report-work-cold-stable
+          path: test-reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - if: github.run_attempt > 1
+        uses: ./.github/actions/note-rerun
 
   # The supported minimum: 24.24.0 is the Node.js the desktop App bundles. Every job on 24 now pins this exact version
   # (a runner image's cached older 24.x would refuse to open the store), so the Quality legs run on it as well and this
@@ -353,10 +409,21 @@ jobs:
 
       - run: pnpm --filter @work-intelligence/mcp test
 
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report-node-minimum
+          path: test-reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - if: github.run_attempt > 1
+        uses: ./.github/actions/note-rerun
+
   # DT-07: multi-process WAL write + checkpoint stress (integrity_check, snapshot and restore comparison). Evidence next
   # to, never instead of, the SQLite version check above. Not part of `pnpm test`; the vitest suite runs the workers from
-  # the TypeScript sources (a build step below still runs for the shared workspace packages). Only correctness is
-  # asserted; SQLITE_BUSY counts are just reported.
+  # the TypeScript sources (a build step below still runs for the shared workspace packages). Besides correctness it
+  # gates the SQLITE_BUSY a process throws: writers max(5, 2% of their writes), every other role none (docs/testing.md).
   sqlite-stress:
     name: SQLite stress (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -401,8 +468,12 @@ jobs:
           path: |
             perf-results/sqlite-stress-*.json
             perf-results/sqlite-timing-*.jsonl
+            test-reports/
           if-no-files-found: warn
           retention-days: 14
+
+      - if: github.run_attempt > 1
+        uses: ./.github/actions/note-rerun
 
   # One job per browser so the three Playwright projects run in parallel and alongside the quality matrix.
   e2e-browser:
@@ -446,6 +517,9 @@ jobs:
           name: playwright-results-${{ matrix.browser }}
           path: test-results/
           retention-days: 7
+
+      - if: github.run_attempt > 1
+        uses: ./.github/actions/note-rerun
 
   # Keeps the required status check name stable for branch protection.
   e2e:
