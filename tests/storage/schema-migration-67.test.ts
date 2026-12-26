@@ -43,7 +43,7 @@ function schema66({ before72 = false } = {}): DatabaseSync {
   INSERT INTO schema_migrations VALUES (76, 'record-changes', 'fixture'),
     -- Migration 77 makes the tables of a projection, which an older schema has not.
     (77, 'session-paths', 'fixture'),
-    -- Migration 79 makes another.
+    -- Migration 79 makes another and drops the related-work marks this file reads.
     (79, 'session-text', 'fixture')`);
   if (before72)
     db.exec(`INSERT INTO schema_migrations VALUES (72, 'knowledge-page-review-basis', 'fixture'),

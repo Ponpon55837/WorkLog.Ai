@@ -27,12 +27,9 @@ const STAMPED: Readonly<Record<string, readonly string[]>> = {
   report_synthesis_requests: ["walk_seq"],
   metadata_backfill_requests: ["walk_seq"],
 };
-/** The queue rows of the changed entity and the related-work marks an update of a row leaves, by table. */
+/** The queue rows of the changed entity an update of a row leaves, by table. */
 const MARKS: Readonly<Record<string, { sql: string; count: number }>> = {
-  sessions: {
-    sql: "(SELECT COUNT(*) FROM record_changes WHERE entity_type = 'session') + (SELECT COUNT(*) FROM related_work_dirty)",
-    count: 2,
-  },
+  sessions: { sql: "(SELECT COUNT(*) FROM record_changes WHERE entity_type = 'session')", count: 1 },
   knowledge: { sql: "(SELECT COUNT(*) FROM record_changes WHERE entity_type = 'knowledge')", count: 1 },
 };
 const SAMPLE = join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
@@ -127,7 +124,7 @@ function marks(db: DatabaseSync, table: string): number {
 }
 
 function clearMarks(db: DatabaseSync): void {
-  db.exec("DELETE FROM record_changes; DELETE FROM related_work_dirty;");
+  db.exec("DELETE FROM record_changes;");
 }
 
 /** What one statement did: the counter's move, the marks it left (from none) and the row's stamps after it. */
@@ -280,7 +277,7 @@ describe("stamped table triggers", () => {
 });
 
 describe("the walk_seq backfill (migration 55)", () => {
-  /** The sample with related-work marks pending, then the latest migration. */
+  /** The sample with changes queued, then the latest migration. */
   function upgradeWithPendingMarks() {
     const db = new DatabaseSync(copySample(SAMPLE).databasePath);
     databases.push(db);
@@ -290,8 +287,9 @@ describe("the walk_seq backfill (migration 55)", () => {
     applySchemaMigrations(db, { timeHashes: null });
     db.exec(`DELETE FROM schema_migrations WHERE version = ${LATEST_SCHEMA_VERSION}`);
     db.exec("COMMIT");
+    db.exec("UPDATE sessions SET id = id");
     const read = () => ({
-      related: db.prepare("SELECT session_id, project_id FROM related_work_dirty ORDER BY session_id").all(),
+      queued: db.prepare("SELECT * FROM record_changes ORDER BY entity_type, entity_id").all(),
       changeSeq: db.prepare("SELECT id, change_seq FROM knowledge ORDER BY id").all(),
     });
     const before = read();
@@ -303,7 +301,7 @@ describe("the walk_seq backfill (migration 55)", () => {
 
   it("keeps every pending mark, adds none and leaves change_seq as it was", () => {
     const { db, before, after } = upgradeWithPendingMarks();
-    expect(before.related.length).toBeGreaterThan(0);
+    expect(before.queued.length).toBeGreaterThan(0);
     expect(after).toEqual(before);
     expectStampInvariant(db, "after migration 55");
   });

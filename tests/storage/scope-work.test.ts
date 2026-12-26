@@ -256,9 +256,7 @@ beforeAll(() => {
          reviewed_through_revision = (SELECT data_revision FROM change_revisions WHERE singleton = 1)
        WHERE project_id = ? AND slug = 'pitfalls'`,
     ).run(cursor.completed_at, cursor.id, alpha.id);
-    // The first related-work read indexes the copied Sessions, the first search the copied Knowledge; every read after
-    // them only reads.
-    store.getRelatedWork(relatedSessionId);
+    // The first search indexes the copied Knowledge; every read after it only reads.
     store.recall({ q: "summary" });
     const graph = store.getGraph({});
     if (graph.outcome !== "graph") throw new Error(`Could not read the graph: ${graph.outcome}`);
@@ -537,7 +535,6 @@ function copyOf(name: string, change: (store: Store, db: DatabaseSync) => void):
   try {
     const db = dbOf(store);
     change(store, db);
-    store.getRelatedWork(relatedSessionId);
     buildProjections(store);
     db.prepare(
       `UPDATE knowledge_pages SET reviewed_through_revision = (SELECT data_revision FROM change_revisions WHERE singleton = 1)

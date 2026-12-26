@@ -236,7 +236,8 @@ describe("schema 31 to 33 upgrade", () => {
     const holdsNothing = created.filter((name) => !/^session_text_fts_(config|data)$/.test(name));
     expect(holdsNothing.map((name) => afterTables[name]!.rows)).toEqual(holdsNothing.map(() => 0));
     // Every row and value is kept; the counter alone moves, to the largest walk_seq the backfills of migrations 54 and 55 gave.
-    const replaced = (name: string) => name.startsWith("search_");
+    // The search tables are built again, and the related-work ones went with migration 79.
+    const replaced = (name: string) => /^(search|related_work)_/.test(name);
     const { change_revisions: counterAfter, ...keptAfter } = Object.fromEntries(
       Object.entries(afterTables).filter(([name]) => name in before.tables && !replaced(name)),
     );
@@ -316,6 +317,7 @@ describe("schema 31 to 33 upgrade", () => {
       "search_fts_idx",
       "search_paths",
       "related_work_dirty",
+      "related_work_paths",
       // Checked above: the counter moved to the largest walk_seq of the backfill.
       "change_revisions",
     ];

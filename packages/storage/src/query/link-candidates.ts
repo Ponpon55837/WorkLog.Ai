@@ -272,12 +272,6 @@ export function readBounded<Row, Item>(
   }
 }
 
-/** Neither Session, the one bound twice nor the one in column `other`, has a live link to the other. */
-export function unlinkedSql(other: string): string {
-  return `NOT EXISTS (SELECT 1 FROM session_links l WHERE l.session_id=? AND l.related_session_id=${other} AND ${LIVE_LINK_SQL("l")})
-        AND NOT EXISTS (SELECT 1 FROM session_links l WHERE l.related_session_id=? AND l.session_id=${other} AND ${LIVE_LINK_SQL("l")})`;
-}
-
 /**
  * The count of live links from the Sessions `s` that `sessions` and `where` select to a live Session of the bound
  * project list. Parameters: the parameters of `sessions`, then the list.

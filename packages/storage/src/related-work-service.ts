@@ -1,185 +1,211 @@
+/*
+ * Related work: the Sessions of one project that changed the most files in common with one Session. For its files F and
+ * a Session s with n files, `shared` of them in F:
+ *
+ *   answer = the first 5 of { s | eligible(s), s is not linked, shared(s) > 0 }
+ *            by (shared desc, n asc, completed_at desc, id asc)
+ *
+ * With `shared` equal, the Jaccard index shared / (|F| + n - shared) falls as n rises, so n orders by it in integers.
+ *
+ * Two spellings are one file when `normalizePath` says so, which `session_paths` knows nothing about. So the path tables
+ * bound `shared` from above, and the facts of a Session give it, read from the highest bound down until the fifth
+ * answer beats every bound left. That is filter and refine, the optimal multi-step nearest-neighbour search (Seidl and
+ * Kriegel): given the bounds, it reads no Session it could have left out.
+ */
 import type { DatabaseSync } from "node:sqlite";
-import type { RelatedWorkResult } from "@work-intelligence/core";
+import { pathExact, pathKey, type RelatedWorkResult } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
-import { parseChangedFiles } from "./session-record-codecs.js";
-import { normalizePath, type PathContext } from "./search-text.js";
-import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
-import { runImmediateTransaction } from "./sqlite-transaction.js";
-import { throughIndex } from "./database-schema.js";
+import { byRowid, throughIndex } from "./database-schema.js";
+import { catchUpForRead, projectionReadState } from "./projector/read-gate.js";
+import { pathHash, SESSION_PATHS } from "./projector/session-paths.js";
+import { linkedSessionRows } from "./query/link-candidates.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
-import { unlinkedSql } from "./query/link-candidates.js";
+import { normalizePath, type PathContext } from "./search-text.js";
+import { compareSqlText } from "./sql-text-order.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
+import { parseChangedFiles } from "./stored-json.js";
 
-type Source = {
-  id: string;
-  project_id: string;
-  name: string;
-  root_path: string;
-  title: string;
-  completed_at: string;
-  changed_files_json: string;
-  changed_files_confirmed: number;
-};
-type Ranked = { row: Source; shared: string[]; union: number };
-const POSTING_LIMIT = 1000;
+const ITEM_LIMIT = 5;
+/** A Session listing more files than this neither has related work nor is any. */
+const FILE_LIMIT = 20;
 
-function compare(a: Ranked, b: Ranked): number {
-  return (
-    b.shared.length - a.shared.length ||
-    b.shared.length * a.union - a.shared.length * b.union ||
-    b.row.completed_at.localeCompare(a.row.completed_at) ||
-    a.row.id.localeCompare(b.row.id)
-  );
+interface Focus {
+  readonly projectId: string;
+  readonly files: ReadonlySet<string>;
+  readonly context: PathContext;
 }
 
-function paths(json: string, context: PathContext[]): Set<string> {
-  return new Set(
-    parseChangedFiles(json)
-      .map((p) => normalizePath(p, context))
-      .filter((p) => Boolean(p) && !/^(?:\/|[a-z]:\/)/i.test(p)),
-  );
+interface CandidateRow {
+  readonly id: string;
+  readonly title: string;
+  readonly completed_at: string;
+  readonly changed_files_json: string;
+}
+
+interface Ranked {
+  readonly row: CandidateRow;
+  readonly shared: readonly string[];
+  readonly fileCount: number;
+}
+
+type KeyRange = readonly [from: string, before: string];
+
+const compareRanked = (a: Ranked, b: Ranked): number =>
+  b.shared.length - a.shared.length ||
+  a.fileCount - b.fileCount ||
+  compareSqlText(b.row.completed_at, a.row.completed_at) ||
+  compareSqlText(a.row.id, b.row.id);
+
+/** The files of a stored list as one project names them. A path outside the project's root is none of its files. */
+function fileReader(context: PathContext): (listed: readonly string[]) => Set<string> {
+  const known = new Map<string, string>();
+  const nameOf = (path: string): string => {
+    let name = known.get(path);
+    if (name === undefined) known.set(path, (name = normalizePath(path, [context])));
+    return name;
+  };
+  return (listed) => new Set(listed.map(nameOf).filter((path) => path !== "" && !/^(?:\/|[a-z]:\/)/.test(path)));
+}
+
+/** Where a key that starts with one of the characters `String.prototype.trim` removes can be. */
+const LEADING_SPACE: readonly KeyRange[] = [
+  ["\t", "\x0e"],
+  [" ", "!"],
+  ["\u00a0", "\u00a1"],
+  ["\u1680", "\u1681"],
+  ["\u2000", "\u2060"],
+  ["\u3000", "\u3001"],
+  ["\ufeff", "\uff00"],
+];
+
+/**
+ * Ranges of `path_key` that hold every spelling `normalizePath` reads as `file`, and few others: below the root, the
+ * project's name or neither, then nothing or what it cuts from the end (a slash, white space, `#L5`, `:12`).
+ */
+function spellingRanges(file: string, { name, rootPath }: PathContext): KeyRange[] {
+  // `pathExact` leaves a root written after `./` without its first slash.
+  const prefixes = [name, rootPath, `./${rootPath}`];
+  const spellings = [file, ...prefixes.map((prefix) => `${prefix}/${file}`)];
+  const bases = new Set(spellings.map(pathExact).filter((exact) => exact !== undefined));
+  const cutAfter = (base: string): KeyRange[] => [
+    [base, `${base}$`],
+    [`${base}:`, `${base};`],
+    [`${base}\x80`, `${base}\u{10ffff}`],
+  ];
+  return [...LEADING_SPACE, ...[...bases].map(pathKey).flatMap((base) => [...cutAfter(base), ...cutAfter(`${base}/`)])];
 }
 
 export class RelatedWorkService {
-  public constructor(private readonly db: DatabaseSync) {}
+  public constructor(
+    private readonly db: DatabaseSync,
+    private readonly options: { readonly readOnly: boolean },
+  ) {}
 
   public get(sessionId: string): RelatedWorkResult {
-    const result: RelatedWorkResult = {
-      outcome: "related_work",
-      sessionId,
-      state: "unavailable",
-      reason: "source_unavailable",
-      coverage: { partial: false, postingLimit: POSTING_LIMIT, examined: 0 },
-      items: [],
-    };
-    // The Session and its project are each read by their own key in a statement of their own: joined, the planner
-    // statistics chose between the two unique indexes on the Session id and between a seek and a scan of `projects`.
-    const session = this.db
-      .prepare(
-        "SELECT id,project_id,changed_files_json,changed_files_confirmed FROM sessions WHERE id=? AND voided_at IS NULL",
-      )
-      .get(sessionId) as Omit<Source, "name" | "root_path"> | undefined;
-    const project =
-      session &&
-      (this.db
-        .prepare("SELECT name,root_path FROM projects WHERE id=? AND status='tracked'")
-        .get(session.project_id) as Pick<Source, "name" | "root_path"> | undefined);
-    if (!session || !project) return result;
-    const source: Source = { ...session, ...project };
-    if (!source.changed_files_confirmed) return { ...result, reason: "files_unconfirmed" };
-    const raw = parseChangedFiles(source.changed_files_json);
-    if (raw.length > 20) return { ...result, reason: "too_many_files" };
-    const context = [{ name: source.name, rootPath: source.root_path }];
-    const focus = paths(source.changed_files_json, context);
-    if (!focus.size) return { ...result, reason: "no_files" };
-    this.syncPaths(source.project_id, context);
-    const clauses = [...focus].map(
-      // The posting list is the only table walked; each posting's Session is checked by its key in a lookup of its own,
-      // which the planner statistics cannot reorder or put behind a Bloom filter (docs/architecture.md,
-      // "資料庫沒有規劃器統計").
-      () => `SELECT * FROM (SELECT sp.doc_id, ? AS hit_path FROM related_work_paths sp
-      WHERE sp.project_id=? AND sp.path=? AND sp.doc_id<>?
-        AND (SELECT s.voided_at IS NULL AND s.changed_files_confirmed=1 AND json_array_length(CASE WHEN json_valid(s.changed_files_json) AND json_type(s.changed_files_json)='array' THEN s.changed_files_json ELSE '[]' END) BETWEEN 1 AND 20
-          FROM sessions s WHERE s.id=sp.doc_id AND s.project_id=?)
-        AND ${unlinkedSql("sp.doc_id")}
-      ORDER BY sp.doc_date DESC, sp.doc_id LIMIT ?)`,
-    );
-    const values = [...focus].flatMap((p) => [
-      p,
-      source.project_id,
-      p,
-      sessionId,
-      source.project_id,
-      sessionId,
-      sessionId,
-      POSTING_LIMIT + 1,
-    ]);
-    const postings = this.db.prepare(clauses.join(" UNION ALL ")).all(...values) as Array<{
-      doc_id: string;
-      hit_path: string;
-    }>;
-    const counts = new Map<string, number>();
-    const candidates = new Set<string>();
-    let partial = false;
-    for (const hit of postings) {
-      const count = (counts.get(hit.hit_path) ?? 0) + 1;
-      counts.set(hit.hit_path, count);
-      if (count > POSTING_LIMIT) partial = true;
-      else candidates.add(hit.doc_id);
+    catchUpForRead(this.db, [SESSION_PATHS], this.options);
+    return runReadTransaction(this.db, () => this.read(sessionId));
+  }
+
+  private read(sessionId: string): RelatedWorkResult {
+    const focus = this.focus(sessionId);
+    const answer = { outcome: "related_work", sessionId } as const;
+    if (typeof focus === "string") {
+      return { ...answer, state: "unavailable", reason: focus, coverage: { partial: false, examined: 0 }, items: [] };
     }
-    const ids = [...candidates];
-    const best: Ranked[] = [];
-    for (let offset = 0; offset < ids.length; offset += 500) {
-      const batch = ids.slice(offset, offset + 500);
-      const rows = this.db
-        .prepare(
-          `SELECT s.id,s.title,s.completed_at,s.changed_files_json FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id=ids.value AND s.project_id=? AND s.voided_at IS NULL`,
-        )
-        .all(idListJson(batch), source.project_id) as Source[];
-      for (const row of rows) {
-        const candidate = paths(row.changed_files_json, context);
-        const shared = [...focus].filter((p) => candidate.has(p)).sort();
-        if (!shared.length) continue;
-        const item = { row, shared, union: focus.size + candidate.size - shared.length };
-        const position = best.findIndex((other) => compare(item, other) < 0);
-        best.splice(position < 0 ? best.length : position, 0, item);
-        if (best.length > 5) best.pop();
-      }
-    }
+    const { readable, completeness } = projectionReadState(this.db, [SESSION_PATHS], [focus.projectId]);
+    const bounds = readable ? this.sharedBounds(sessionId, focus) : new Map<string, number>();
     return {
-      ...result,
+      ...answer,
       state: "ready",
-      reason: undefined,
-      coverage: { partial, postingLimit: POSTING_LIMIT, examined: ids.length },
-      items: best.map(({ row, shared }) => ({
+      coverage: { partial: completeness.state !== "complete", examined: bounds.size },
+      items: this.nearest(focus, bounds).map(({ row, shared }) => ({
         id: row.id,
         title: truncateText(row.title, 160),
         completedAt: row.completed_at,
         sharedCount: shared.length,
-        sharedPaths: shared.slice(0, 3).map((p) => truncateText(p, 240)),
+        sharedPaths: shared.slice(0, 3).map((path) => truncateText(path, 240)),
         pathsOmitted: Math.max(shared.length - 3, 0),
       })),
     };
   }
-  private syncPaths(projectId: string, context: PathContext[]): void {
-    if (!this.db.prepare(`SELECT 1 FROM related_work_dirty WHERE project_id=? LIMIT 1`).get(projectId)) return;
-    try {
-      this.rebuildPaths(projectId, context);
-    } catch (error) {
-      // A read must not fail because the write lock refuses this build: serve the postings already stored.
-      if (!isDatabaseSchemaChangedError(error)) throw error;
-    }
+
+  /** What the Session is compared by, or why it cannot be. */
+  private focus(sessionId: string): Focus | NonNullable<RelatedWorkResult["reason"]> {
+    // The Session and its project are each read by their own key in a statement of their own: joined, the planner
+    // statistics chose between the two unique indexes on the Session id and between a seek and a scan of `projects`.
+    const session = this.db
+      .prepare(
+        "SELECT project_id, changed_files_json, changed_files_confirmed FROM sessions WHERE id = ? AND voided_at IS NULL",
+      )
+      .get(sessionId) as
+      { project_id: string; changed_files_json: string; changed_files_confirmed: number } | undefined;
+    const project =
+      session &&
+      (this.db
+        .prepare("SELECT name, root_path FROM projects WHERE id = ? AND status = 'tracked'")
+        .get(session.project_id) as { name: string; root_path: string } | undefined);
+    if (!project) return "source_unavailable";
+    if (!session.changed_files_confirmed) return "files_unconfirmed";
+    const listed = parseChangedFiles(session.changed_files_json);
+    if (listed.length > FILE_LIMIT) return "too_many_files";
+    const context = { name: project.name, rootPath: project.root_path };
+    const files = fileReader(context)(listed);
+    return files.size === 0 ? "no_files" : { projectId: session.project_id, files, context };
   }
 
-  private rebuildPaths(projectId: string, context: PathContext[]): void {
-    runImmediateTransaction(this.db, () => {
-      const tracked = this.db.prepare(`SELECT 1 FROM projects WHERE id=? AND status='tracked'`).get(projectId);
-      const dirty = (
-        tracked
-          ? this.db
-              .prepare(
-                `SELECT s.id,s.changed_files_json,s.changed_files_confirmed,s.voided_at,s.completed_at FROM related_work_dirty d CROSS JOIN ${throughIndex("idx_sessions_id_project", "s")} ON s.id=d.session_id AND s.project_id=d.project_id WHERE d.project_id=?`,
-              )
-              .all(projectId)
-          : []
-      ) as Array<{
-        id: string;
-        changed_files_json: string;
-        changed_files_confirmed: number;
-        voided_at: string | null;
-        completed_at: string;
-      }>;
-      const ids = JSON.stringify(dirty.map((row) => row.id));
-      this.db.prepare(`DELETE FROM related_work_paths WHERE doc_id IN (SELECT value FROM json_each(?))`).run(ids);
-      const insert = this.db.prepare(
-        `INSERT INTO related_work_paths (doc_id,project_id,path,doc_date) VALUES (?,?,?,?)`,
-      );
-      for (const row of dirty) {
-        const raw = parseChangedFiles(row.changed_files_json);
-        if (row.voided_at || !row.changed_files_confirmed || raw.length > 20) continue;
-        for (const path of paths(row.changed_files_json, context))
-          insert.run(row.id, projectId, path, row.completed_at);
-      }
-      this.db.prepare(`DELETE FROM related_work_dirty WHERE session_id IN (SELECT value FROM json_each(?))`).run(ids);
-    });
+  /** Each Session that may share a file, and the most it can share, highest first. O(files + their rows). */
+  private sharedBounds(sessionId: string, { projectId, files, context }: Focus): Map<string, number> {
+    const ranges = [...files].flatMap((file, at) => spellingRanges(file, context).map((range) => [at, ...range]));
+    const keys = this.db
+      .prepare(
+        `SELECT DISTINCT json_extract(r.value, '$[0]') AS file, p.path_key AS key
+         FROM json_each(?) r CROSS JOIN ${byRowid("path_stats", "p")}
+         WHERE p.project_id = ? AND p.path_key >= json_extract(r.value, '$[1]')
+           AND p.path_key < json_extract(r.value, '$[2]')`,
+      )
+      .all(JSON.stringify(ranges), projectId) as Array<{ file: number; key: string }>;
+    const linked = linkedSessionRows(this.db, idListJson([sessionId])).map((row) => row.other_id);
+    const rows = this.db
+      .prepare(
+        `SELECT sp.session_id AS id, COUNT(*) AS bound
+         FROM json_each(?) k CROSS JOIN ${throughIndex("idx_session_paths_narrow", "sp")}
+           ON sp.key_hash = json_extract(k.value, '$[0]')
+         WHERE sp.key_head = 1 AND sp.role = 'changed' AND sp.file_count <= ${FILE_LIMIT}
+           AND sp.project_id = ? AND sp.path_key = json_extract(k.value, '$[1]') AND sp.confirmed = 1
+           AND sp.session_id NOT IN (SELECT value FROM json_each(?))
+         GROUP BY sp.session_id ORDER BY bound DESC`,
+      )
+      .all(
+        JSON.stringify(keys.map(({ key }) => [pathHash(projectId, key), key])),
+        projectId,
+        idListJson([sessionId, ...linked]),
+      ) as Array<{ id: string; bound: number }>;
+    return new Map(rows.map(({ id, bound }) => [id, bound]));
+  }
+
+  /** The first `ITEM_LIMIT` in the answer's order, from the facts of the Sessions in `bounds` (highest first). */
+  private nearest({ projectId, files, context }: Focus, bounds: ReadonlyMap<string, number>): Ranked[] {
+    const best: Ranked[] = [];
+    if (bounds.size === 0) return best;
+    const filesOf = fileReader(context);
+    // No ORDER BY: the loop runs over `json_each` first, which yields the list in order; a sort would read every Session.
+    const rows = this.db
+      .prepare(
+        `SELECT s.id, s.title, s.completed_at, s.changed_files_json
+         FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ?
+         WHERE s.voided_at IS NULL AND s.changed_files_confirmed = 1`,
+      )
+      .iterate(idListJson(bounds.keys()), projectId) as Iterable<CandidateRow>;
+    for (const row of rows) {
+      const last = best[ITEM_LIMIT - 1];
+      if (last && last.shared.length > bounds.get(row.id)!) break;
+      const listed = parseChangedFiles(row.changed_files_json);
+      const candidate = filesOf(listed);
+      const shared = [...files].filter((file) => candidate.has(file)).sort();
+      if (shared.length === 0 || listed.length > FILE_LIMIT) continue;
+      best.push({ row, shared, fileCount: candidate.size });
+      best.sort(compareRanked).splice(ITEM_LIMIT);
+    }
+    return best;
   }
 }

@@ -590,7 +590,7 @@ export function throughIndex(index: NamedReadIndex, alias: string): string {
  * index whose leading column a condition names, so such a condition is written `+alias.column`. Neither key has an
  * index `throughIndex` could name.
  */
-export function byRowid(table: "search_chunks" | "search_paths", alias: string): string {
+export function byRowid(table: "search_chunks" | "search_paths" | "path_stats", alias: string): string {
   return `${table} ${alias} NOT INDEXED`;
 }
 

@@ -88,7 +88,7 @@ test("related work distinguishes loading, failure and partial empty coverage @cr
         sessionId: focus,
         state: "ready",
         items: [],
-        coverage: { partial: true, postingLimit: 1000, examined: 1000 },
+        coverage: { partial: true, examined: 0 },
       },
     }),
   );

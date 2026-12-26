@@ -96,6 +96,13 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     db.exec(`DROP TABLE session_text_terms; DROP TABLE session_text_fts; DROP TABLE session_texts;
     DELETE FROM projection_walks WHERE name = 'session_text'; DELETE FROM projection_skips WHERE name = 'session_text';
     DELETE FROM projection_state WHERE name = 'session_text';`);
+    // Migration 28 with the triggers as migrations 60 and 77 left them; every Session is marked, as 28 marks them.
+    const related = schemaMigrationSql(28, db)!;
+    db.exec(`${related.slice(0, related.indexOf("CREATE TRIGGER trg_related_work_update"))}
+    CREATE TRIGGER trg_related_work_update AFTER UPDATE ON sessions WHEN NEW.walk_seq IS OLD.walk_seq AND NEW.change_seq IS OLD.change_seq AND NEW.content_seq IS OLD.content_seq BEGIN
+        INSERT INTO related_work_dirty VALUES (NEW.id,NEW.project_id) ON CONFLICT(session_id) DO UPDATE SET project_id=excluded.project_id;
+      END;
+    ${schemaMigrationSql(60, db)!.replace("DROP TRIGGER trg_related_work_project_update;", "")}`);
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }

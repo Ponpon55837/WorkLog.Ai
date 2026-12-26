@@ -2895,7 +2895,8 @@ const MIGRATIONS: SchemaMigration[] = [
     version: 79,
     name: "session-text",
     // The projection of the Sessions list's text search (projector/session-text.ts), empty until it is built. The
-    // vocabulary table stores nothing: it reads the terms of `session_text_fts`.
+    // vocabulary table stores nothing: it reads the terms of `session_text_fts`. Related work reads `session_paths`, so
+    // the postings it kept for itself go, with the triggers that marked them.
     sql: `CREATE TABLE session_texts (
         session_id TEXT NOT NULL,
         completed_minute INTEGER NOT NULL,
@@ -2910,7 +2911,12 @@ const MIGRATIONS: SchemaMigration[] = [
         ON session_texts(completed_minute, walk_seq, voided_at, project_id, completed_at, session_id);
       CREATE VIRTUAL TABLE session_text_fts USING fts5(
         text, content='', contentless_delete=1, tokenize='trigram case_sensitive 1');
-      CREATE VIRTUAL TABLE session_text_terms USING fts5vocab(session_text_fts, instance);`,
+      CREATE VIRTUAL TABLE session_text_terms USING fts5vocab(session_text_fts, instance);
+      DROP TRIGGER trg_related_work_insert;
+      DROP TRIGGER trg_related_work_update;
+      DROP TRIGGER trg_related_work_project_update;
+      DROP TABLE related_work_dirty;
+      DROP TABLE related_work_paths;`,
   },
 ];
 

@@ -732,6 +732,7 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, l
   reopened.syncSearchIndex?.();
   (await projectionSettler(repositoryRoot))(reopened);
   const searchDrainMs = performance.now() - drainStarted;
+  // An older build also indexes related work, at the first read of each project.
   const relatedStarted = performance.now();
   for (const sessionId of refs.sessionIds) reopened.getRelatedWork(sessionId);
   const relatedDrainMs = performance.now() - relatedStarted;

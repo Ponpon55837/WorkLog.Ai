@@ -1592,7 +1592,7 @@ export class WorkIntelligenceStore {
   }
 
   public getRelatedWork(sessionId: string): RelatedWorkResult {
-    return new RelatedWorkService(this.db).get(sessionId);
+    return new RelatedWorkService(this.db, { readOnly: this.readOnly }).get(sessionId);
   }
 
   public updateAttentionPreference(input: UpdateAttentionPreference): AttentionPreferenceResult {

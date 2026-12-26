@@ -28,11 +28,11 @@ import { FIXTURE_EPOCH_MS, FIXTURE_ROOT, fileSha256, pinFixtureInputs } from "./
  * 57, commit). Two spellings of the same data: T (1 stored time in 67 respelled) and W (every stored time respelled).
  * Each variant runs twice in a fresh process on a fresh copy: once plain (wall time only), once staged, where a probe
  * on node:sqlite records every statement with its stage, time and query plan, so each stage has its time and its scans.
- * The search and related-work indexes copy their document's time (`doc_date`, `TIME_COLUMN_COPIES`): each copy follows
+ * The search index copies its document's time (`doc_date`, `TIME_COLUMN_COPIES`): each copy follows
  * its source's text, and the upgrade sets the copies of what it respells in the same transaction (S-1). It rebuilds, in
  * that transaction too, only the Sessions whose event or snapshot order the respelling changes (F-1, B32 round 3); the
  * plain run times the first search after it.
- * A digest run per variant checks the acceptance: the three index tables and the FTS vocabulary after the upgrade hash
+ * A digest run per variant checks the acceptance: the two index tables and the FTS vocabulary after the upgrade hash
  * the same as after a full rebuild, and no copy differs from its source.
  * Last, each variant runs once more the way the App runs it, on a fresh cold copy: the real desktop child is started
  * over IPC, upgrades the file and reports `ready`, then the first normal search goes over HTTP. Process start, `ready`
@@ -68,7 +68,7 @@ async function copyMismatches(db) {
   return TIME_COLUMN_COPIES.map((copy) => db.prepare(timeColumnCopyMismatchSql(copy)).get().n);
 }
 
-/** The three index tables (per document in id order, without ids) and the FTS vocabulary, hashed. */
+/** The two index tables (per document in id order, without ids) and the FTS vocabulary, hashed. */
 function indexDigest(db) {
   const hash = createHash("sha256");
   const add = (sql) => {
@@ -81,13 +81,7 @@ function indexDigest(db) {
   db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS temp.bench_vocab USING fts5vocab(main, 'search_fts', 'row')");
   add("SELECT term, doc, cnt FROM temp.bench_vocab ORDER BY term");
   db.exec("DROP TABLE temp.bench_vocab");
-  const search = hash.digest("hex");
-  const related = createHash("sha256");
-  for (const row of db
-    .prepare("SELECT doc_id, project_id, path, doc_date FROM related_work_paths ORDER BY doc_id, path")
-    .iterate())
-    related.update(JSON.stringify(row));
-  return { search, related: related.digest("hex") };
+  return hash.digest("hex");
 }
 
 function round(value, digits = 1) {
@@ -354,10 +348,7 @@ async function runChild() {
   // `search` is 1 while the search projection is not built and current: the upgrade leaves it to the sweep.
   const { isProjectionCurrent } = await storageModule(join("projector", "projector.js"));
   const { SEARCH: searchProjection } = await storageModule(join("projector", "search.js"));
-  const dirty = {
-    search: isProjectionCurrent(db, searchProjection) ? 0 : 1,
-    relatedWork: db.prepare("SELECT count(*) AS n FROM related_work_dirty").get().n,
-  };
+  const dirty = { search: isProjectionCurrent(db, searchProjection) ? 0 : 1 };
   let firstSearchMs;
   let walAfterFirstWrite;
   let digest;
@@ -370,28 +361,17 @@ async function runChild() {
     writer.exec("PRAGMA busy_timeout = 60000");
     const mismatchesAfterUpgrade = await copyMismatches(writer);
     settle({ databaseHandle: writer });
-    const dirtyRelated = writer.prepare("SELECT count(*) AS n FROM related_work_dirty").get().n;
     const afterUpgrade = indexDigest(writer);
     rebuildProjectionOn(writer, SEARCH);
-    writer.exec(`INSERT OR IGNORE INTO related_work_dirty (session_id, project_id)
-      SELECT id, project_id FROM sessions WHERE project_id IS NOT NULL`);
-    for (const { id } of writer
-      .prepare(
-        "SELECT min(id) AS id FROM sessions WHERE voided_at IS NULL AND project_id IS NOT NULL GROUP BY project_id",
-      )
-      .all())
-      store.getRelatedWork(id);
     const afterRebuild = indexDigest(writer);
     const mismatchesAfterRebuild = await copyMismatches(writer);
     writer.close();
     digest = {
       mismatchesAfterUpgrade,
       mismatchesAfterRebuild,
-      relatedWorkDirtyBeforeCompare: dirtyRelated,
       afterUpgrade,
       afterRebuild,
-      searchEqual: afterUpgrade.search === afterRebuild.search,
-      relatedEqual: dirtyRelated > 0 || afterUpgrade.related === afterRebuild.related,
+      searchEqual: afterUpgrade === afterRebuild,
     };
   }
   let hashes;
@@ -675,8 +655,6 @@ function countDirty(path, { isProjectionCurrent, SEARCH }) {
     return {
       search: isProjectionCurrent(db, SEARCH) ? 0 : 1,
       walks: JSON.stringify(db.prepare("SELECT name, position FROM projection_walks ORDER BY name").all()),
-      relatedWork: db.prepare("SELECT count(*) AS n FROM related_work_dirty").get().n,
-      relatedSession: db.prepare("SELECT session_id AS id FROM related_work_dirty LIMIT 1").get()?.id,
     };
   } finally {
     db.close();
@@ -775,10 +753,6 @@ async function runDesktop(source, workspace, term) {
     const first = await fetchText(searchPath);
     const dirtyAfterSearch = countDirty(databasePath, projection);
     const warm = await fetchText(searchPath);
-    const related = dirtyAfterSearch.relatedSession
-      ? await fetchText(`/api/sessions/${encodeURIComponent(dirtyAfterSearch.relatedSession)}/related`)
-      : undefined;
-    const dirtyAfterRelated = countDirty(databasePath, projection);
     child.send({ type: "shutdown" });
     await next("stopped");
     await exited;
@@ -807,11 +781,9 @@ async function runDesktop(source, workspace, term) {
       firstSearchMs: round(first.ms),
       warmSearchMs: round(warm.ms),
       rebuildOnFirstSearchMs: round(first.ms - warm.ms),
-      firstRelatedReadMs: related ? round(related.ms) : undefined,
       totalWaitMs: round(first.at),
-      dirtyAtReady: { search: dirtyAtReady.search, relatedWork: dirtyAtReady.relatedWork },
-      dirtyAfterFirstSearch: { search: dirtyAfterSearch.search, relatedWork: dirtyAfterSearch.relatedWork },
-      relatedWorkDirtyAfterFirstRelatedRead: dirtyAfterRelated.relatedWork,
+      dirtyAtReady: { search: dirtyAtReady.search },
+      dirtyAfterFirstSearch: { search: dirtyAfterSearch.search },
       resultCount: Array.isArray(results) ? results.length : undefined,
       fullRebuildMs: round(fullRebuildMs),
       matchesFullRebuild: firstResult === baseline,
@@ -950,10 +922,10 @@ async function runParent() {
         throw new Error(`variant ${variant}: a hash current before the upgrade is not current after it.`);
       const digest = runUpgrade(file, workspace, "digest").digest;
       console.error(
-        `variant ${variant}: index after the upgrade equals a full rebuild: search ${digest.searchEqual}, ` +
-          `related work ${digest.relatedEqual}; copies differing from their source ${digest.mismatchesAfterUpgrade.join("/")}`,
+        `variant ${variant}: index after the upgrade equals a full rebuild: search ${digest.searchEqual}; ` +
+          `copies differing from their source ${digest.mismatchesAfterUpgrade.join("/")}`,
       );
-      if (!digest.searchEqual || !digest.relatedEqual || digest.mismatchesAfterUpgrade.some((count) => count !== 0))
+      if (!digest.searchEqual || digest.mismatchesAfterUpgrade.some((count) => count !== 0))
         throw new Error(`variant ${variant}: the index after the upgrade differs from a full rebuild.`);
       const desktop = await runDesktop(file, workspace, searchTermOf(file));
       console.error(

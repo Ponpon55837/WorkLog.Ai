@@ -197,7 +197,7 @@ describe("lifecycle entries and what is derived", () => {
       "database-initialization.ts": 1, // acquireMaintenanceLock itself
       "database-maintenance.ts": 3, // db:maintain (VACUUM and search) and repair-instants (the open's upgrade)
       "database-redaction.ts": 3, // db:redact --apply, which clears
-      "schema-migrations.ts": 22, // migrations up to 76, the search triggers of 77 (its tables start empty) and the respelling
+      "schema-migrations.ts": 25, // up to 76, the search triggers of 77, the related-work ones of 79 (both only derived) and the respelling
       "stored-time-hashes.ts": 1, // inside a savepoint that is rolled back: no fact changes
       "stored-times.ts": 1, // TEMP triggers of the respelling
     };

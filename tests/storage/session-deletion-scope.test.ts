@@ -10,8 +10,8 @@ type Ids = Record<string, string>;
 
 /**
  * What permanently deleting a Session does, in the order the delete dialog (session.deleteSessionPermanentlyMessage) and
- * docs/user-guide.md name it; the related-work row is a derived index neither names. `rows` counts the class's rows of the
- * fixture; `linked` counts those still pointing at the Session.
+ * docs/user-guide.md name it. `rows` counts the class's rows of the fixture; `linked` counts those still pointing at the
+ * Session.
  */
 interface DeletionClaim {
   name: string;
@@ -86,15 +86,6 @@ const CLAIMS: readonly DeletionClaim[] = [
     rows: [
       bySession("knowledge_feedback", "session_id = :s AND kind = 'applied'"),
       bySession("knowledge_feedback", "session_id = :s AND kind = 'contradicted'"),
-    ],
-  },
-  {
-    name: "related-work file index",
-    fate: "deleted",
-    tables: ["related_work_paths", "related_work_dirty"],
-    rows: [
-      `SELECT (SELECT COUNT(*) FROM related_work_paths WHERE doc_id = :s)
-              + (SELECT COUNT(*) FROM related_work_dirty WHERE session_id = :s) AS count`,
     ],
   },
   {
