@@ -3,6 +3,7 @@ import type { ProjectDataImportPreview } from "@work-intelligence/core";
 import {
   deletedOnlyConflictCount,
   importBreakdown,
+  needsFolder,
   recordedTotal,
   totalCount,
 } from "../../../apps/web/src/utils/project-data-import.js";
@@ -31,6 +32,19 @@ function preview(overrides: Partial<ProjectDataImportPreview>): ProjectDataImpor
 }
 
 describe("project data import summary", () => {
+  it("needs a folder for a project whose folder is not there, never for a placeholder in the file", () => {
+    const project = { id: "p", name: "P", rootPath: "/a", resolution: "new" } as const;
+    const placeholder = "/dev/null/missing-project:p";
+    expect(needsFolder({ ...project, sourceRootPath: "/a", folderStatus: "missing" })).toBe(true);
+    expect(needsFolder({ ...project, sourceRootPath: "/a" })).toBe(true);
+    expect(needsFolder({ ...project, sourceRootPath: "/a", folderStatus: "found" })).toBe(false);
+    expect(needsFolder({ ...project, sourceRootPath: placeholder, folderStatus: "missing" })).toBe(false);
+    // The database's own row is the placeholder and its folder is taken: one can still be chosen.
+    expect(needsFolder({ ...project, sourceRootPath: "/a", rootPath: placeholder, folderStatus: "missing" })).toBe(
+      true,
+    );
+  });
+
   it("totals counts across every record type", () => {
     expect(totalCount({ sessions: 3, work_events: 4, outstanding_items: 2 })).toBe(9);
     expect(totalCount({})).toBe(0);

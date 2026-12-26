@@ -157,6 +157,30 @@ describe("an upgrade of a database that holds rows of a project that is gone", (
     }
   });
 
+  it("keeps a placeholder a placeholder when a restore moves a folder above its root", () => {
+    const directory = temporary();
+    const snapshot = join(directory, "snapshot.sqlite");
+    copyFileSync(join(fixtureDirectory, "schema-42.sqlite"), snapshot);
+    damage(snapshot, (db) => {
+      addSession(db, "orphan-session", GONE);
+      db.exec("UPDATE projects SET root_path = '/dev/old' WHERE id = (SELECT min(id) FROM projects)");
+    });
+    const restored = join(directory, "restored.sqlite");
+
+    const { remapped } = restoreDatabase({
+      source: snapshot,
+      databasePath: restored,
+      upgradeAllowedAt: restored,
+      initializeStaging: (db) => initializeWorkIntelligenceDatabase(db, ":memory:"),
+      remap: [{ from: "/dev", to: "/moved" }],
+    });
+
+    expect(remapped.projects).toBe(1);
+    const roots = projects(restored).map((project) => project.root_path);
+    expect(roots).toContain("/moved/old");
+    expect(roots).toContain(placeholder.root_path);
+  });
+
   it("only reads a database with nothing missing", () => {
     const path = join(temporary(), "work.sqlite");
     copyFileSync(join(fixtureDirectory, "schema-42.sqlite"), path);

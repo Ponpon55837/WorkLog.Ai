@@ -544,6 +544,29 @@ describe("database maintenance CLI", () => {
     expect(messages.log.join("\n")).toContain("找到資料夾");
   });
 
+  it("asks for no folder for a project the file itself holds only a placeholder of", async () => {
+    const root = createRoot();
+    const source = createStore();
+    const { project } = createPortableProject(source, root);
+    const bundle = source.exportProjectData({ type: "project", projectId: project.id });
+    const placeholderRoot = `/dev/null/missing-project:${project.id}`;
+    bundle.tables.projects[0]!.root_path = placeholderRoot;
+    writeFileSync(join(root, "portable.json"), JSON.stringify(bundle));
+    const destination = createStore();
+    const asked: string[] = [];
+    const deps: DatabaseCliDependencies = {
+      ...dependencies(destination, root, { log: [], error: [] }, async () => true),
+      chooseImportProjectLocation: async (selectedProject) => {
+        asked.push(selectedProject.sourceRootPath);
+        return "";
+      },
+    };
+
+    expect(await runDatabaseCli(["import", "portable.json"], deps)).toBe(0);
+    expect(asked).toEqual([]);
+    expect(destination.listProjects()).toMatchObject([{ id: project.id, status: "paused", rootPath: placeholderRoot }]);
+  });
+
   it("reports malformed commands and requires an interactive confirmation for real imports", async () => {
     const root = createRoot();
     const store = createStore();

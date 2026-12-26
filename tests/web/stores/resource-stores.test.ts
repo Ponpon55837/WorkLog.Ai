@@ -716,6 +716,31 @@ describe("resource stores", () => {
       expect(pathsOf("DELETE")).toEqual([]);
     });
 
+    it("suggests no sibling folder for a placeholder in the file", async () => {
+      const project = { resolution: "new", folderStatus: "missing" };
+      const placeholder = "/dev/null/missing-project:gone";
+      const preview = {
+        ...importPreview,
+        selectedProjects: [
+          { ...project, id: "a", name: "Alpha", sourceRootPath: "/old/a", rootPath: "/old/a" },
+          { ...project, id: "gone", name: "Gone", sourceRootPath: placeholder, rootPath: placeholder },
+        ],
+      };
+      harness.setResponder((request) => {
+        if (request.url.pathname === "/api/system/pick-folder")
+          return { outcome: "folder_picked", path: "/new/a", name: "a" };
+        if (request.url.pathname === "/api/import/staged" && request.method === "POST")
+          return jsonResponse({ stagingId: "stage-1", expiresAt: "x", header: stagedHeader, preview }, 201);
+        if (request.url.pathname === "/api/import/staged/stage-1/preview") return preview;
+        return resourceResponder(request);
+      });
+      const store = useProjectDataTransferStore();
+      await store.loadImportFile(exportFile());
+      await store.chooseImportProjectLocation("a");
+
+      expect(harness.count("/api/import/staged/stage-1/preview", "POST")).toBe(1);
+    });
+
     it("reads the recent imports again after an import", async () => {
       const store = useProjectDataTransferStore();
       harness.setResponder((request) => {

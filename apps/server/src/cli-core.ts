@@ -9,7 +9,7 @@ import type {
   ProjectDataImportStrategy,
   ProjectPathRemap,
 } from "@work-intelligence/core";
-import { PROJECT_DATA_IMPORT_STRATEGIES, storedTimeFindingLine } from "@work-intelligence/core";
+import { isMissingProjectRoot, PROJECT_DATA_IMPORT_STRATEGIES, storedTimeFindingLine } from "@work-intelligence/core";
 import {
   assertNodeSqliteSupported,
   maintainDatabase,
@@ -767,7 +767,7 @@ export async function runDatabaseCli(
             Boolean(dependencies.chooseImportProjectLocation) || (process.stdin.isTTY && process.stdout.isTTY);
           if (!dryRun && canAskForLocations) {
             for (const project of preview.selectedProjects) {
-              if (isLocalProjectFolder(project.rootPath)) continue;
+              if (isMissingProjectRoot(project.sourceRootPath) || isLocalProjectFolder(project.rootPath)) continue;
               const selectedRoot = (await chooseImportProjectLocation(project)).trim();
               if (!selectedRoot) continue;
               if (!isLocalProjectFolder(selectedRoot)) {

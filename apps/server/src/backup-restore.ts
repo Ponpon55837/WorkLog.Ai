@@ -13,7 +13,6 @@ import {
   restoreDatabase,
   RestoreDatabaseError,
   type RestoreExpectation,
-  MISSING_PROJECT_ROOT,
 } from "@work-intelligence/storage";
 import {
   DESKTOP_MAX_INSPECTED_BACKUPS,
@@ -25,6 +24,7 @@ import {
   type DesktopRestoreResultMessage,
 } from "@work-intelligence/schema";
 import { publishedIdentity, type DatabaseIdentity } from "./database-preflight.js";
+import { MISSING_PROJECT_ROOT } from "@work-intelligence/core";
 import { sliceWholeCharacters } from "@work-intelligence/shared";
 
 export interface InspectBackupsResult {

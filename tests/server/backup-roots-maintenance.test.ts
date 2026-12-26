@@ -5,7 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { listBackupProjectRoots, restoreFromBackup } from "../../apps/server/src/backup-restore.js";
 import { maintainForApp, readMaintenanceHint } from "../../apps/server/src/database-maintenance-app.js";
-import { MISSING_PROJECT_ROOT, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { MISSING_PROJECT_ROOT } from "../../packages/core/src/index.js";
+import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 
 const directories: string[] = [];
