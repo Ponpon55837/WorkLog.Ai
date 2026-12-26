@@ -16,3 +16,6 @@ README.zh-TW.md
 tests/fixtures/time-hashes/*.json
 # Written by packages/storage/bench/path-search.bench.mjs, kept as it writes them.
 packages/storage/bench/path-search-baseline-*.json
+
+# The agreed screens, kept as they were agreed.
+tests/fixtures/agreed/*.html

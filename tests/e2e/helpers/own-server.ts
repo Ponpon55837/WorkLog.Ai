@@ -8,6 +8,7 @@ import process from "node:process";
 /** An API server with a database of its own, for a test that must not share records with the others. */
 export interface OwnServer {
   url: string;
+  database: string;
   stop: () => Promise<void>;
 }
 
@@ -38,17 +39,22 @@ async function waitForHealth(url: string, child: ChildProcess): Promise<void> {
   throw new Error("Timed out waiting for the isolated API server.");
 }
 
-export async function startOwnServer(name: string): Promise<OwnServer> {
+export async function startOwnServer(
+  name: string,
+  options: { preload?: string; env?: NodeJS.ProcessEnv } = {},
+): Promise<OwnServer> {
   const root = mkdtempSync(join(tmpdir(), `work-intelligence-e2e-${name}-server-`));
   const home = join(root, "home");
   mkdirSync(home);
   const port = await freePort();
-  const server = spawn(process.execPath, ["tests/e2e/server.mjs"], {
+  const database = join(root, "work-intelligence.sqlite");
+  const preload = options.preload ? ["--import", options.preload] : [];
+  const server = spawn(process.execPath, [...preload, "tests/e2e/server.mjs"], {
     stdio: "ignore",
     env: {
       ...process.env,
       WORK_INTELLIGENCE_PORT: String(port),
-      WORK_INTELLIGENCE_DB: join(root, "work-intelligence.sqlite"),
+      WORK_INTELLIGENCE_DB: database,
       WORK_INTELLIGENCE_BACKUP: "off",
       WORK_INTELLIGENCE_BACKUP_DIR: join(root, "backups"),
       WORK_INTELLIGENCE_ALLOWED_ORIGINS: "",
@@ -59,12 +65,14 @@ export async function startOwnServer(name: string): Promise<OwnServer> {
       LOCALAPPDATA: join(home, "AppData", "Local"),
       CODEX_HOME: join(home, ".codex"),
       CLAUDE_CONFIG_DIR: join(home, ".claude"),
+      ...options.env,
     },
   });
   const url = `http://127.0.0.1:${port}`;
   await waitForHealth(url, server);
   return {
     url,
+    database,
     stop: async () => {
       if (server.exitCode === null) {
         const exited = new Promise((resolve) => server.once("exit", resolve));
