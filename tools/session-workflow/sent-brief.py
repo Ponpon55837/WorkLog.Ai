@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Hook check before create_session / send_message (12-26): what is sent is the brief that was checked, not a retyped copy.
-A text is a brief when a line of it starts with '# 任務'. It must equal a redesign/ or gates/ prompt-*.md, byte for byte but for
+The rule gate.sh has for local agents: over 600 characters is work, whatever its heading. It must equal a redesign/ or gates/ prompt-*.md, byte for byte but for
 outer blanks, and that file must pass check-brief.sh and outbound-check.py. Any other text only has to pass outbound-check.py."""
 import glob, json, os, re, subprocess, sys, tempfile
 S = os.path.dirname(os.path.abspath(__file__))
@@ -15,7 +15,7 @@ with tempfile.NamedTemporaryFile("w", suffix=".md", encoding="utf8") as t:
     t.write(text + "\n"); t.flush()
     r = run("python3", "outbound-check.py", "text", t.name)
     if r.returncode: stop("外送檢查沒過：" + (r.stdout + r.stderr).strip()[:600])
-if not re.search(r"^# 任務", text, re.M): sys.exit(0)
+if len(text) <= 600 and not re.search(r"^# 任務", text, re.M): sys.exit(0)
 for f in glob.glob(S + "/redesign/**/prompt-*.md", recursive=True) + glob.glob(S + "/gates/**/prompt-*.md", recursive=True):
     if open(f, "rb").read().strip() == text.encode():
         r = run("bash", "check-brief.sh", os.path.relpath(f, S))

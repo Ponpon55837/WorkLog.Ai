@@ -6,6 +6,7 @@ send() { python3 -c 'import json,sys;print(json.dumps({"tool_input":{"message":o
 B=redesign/prompt-impl-verdict-delivered-2.md; T=$(mktemp -d)
 t 0 "原文照送放行" send $B
 sed 's/3,000 段/300 段/' $B > $T/a.md; t 2 "改過一個字的任務書擋下" send $T/a.md
+(sed "s/^# 任務/# 工作/" $B) > $T/d.md; t 2 "換個標題也繞不過" send $T/d.md
 echo "進度如何？" > $T/b.md; t 0 "一般訊息放行" send $T/b.md
 printf '\xe6\x82\xa8\n' > $T/c.md; t 2 "一般訊息也過外送檢查" send $T/c.md
 t 2 "檢查自己壞掉時擋下" bash -c "echo not-json | python3 sent-brief.py"

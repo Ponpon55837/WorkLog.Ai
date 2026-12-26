@@ -21,12 +21,13 @@ fi
 [ -s "$rep" ] || python3 save-report.py "$head" "$rep" >/dev/null 2>&1 || no "找不到標題「$head」的報告：先 list_events（kinds result、limit 100），再跑一次"
 if [ -s "$rep" ]; then
   grep -qF "$tip" "$rep" || no "報告沒有寫出分支現在的完整提交 $tip（報告舊了，或之後又推過）"
-  for k in 根因 同類 公式 測試; do grep -q "$k" "$rep" || no "報告沒答四問：$k"; done
+  o=$(bash check-review.sh "$rep") || no "報告沒過 check-review：$o"
 fi
 $G merge-base --is-ancestor "$base" "$tip" || no "基準 ${base:0:9} 不是 $br 的祖先"
 [ "$tip" != "$base" ] || no "沒有新提交"
 [ -z "$($G rev-list --merges "$base..$tip")" ] || no "有合併提交"
 o=$(cd full-clone && bash ../cloud-intake.sh --range "$base" "$tip" 2>&1) || no "$o"
+o=$(bash contract-scan.sh "$S/full-clone" "$tip" 2>&1); case $? in 0) ;; 10) echo "查詢契約清單下降，合併前調低：$o" ;; *) no "查詢契約掃描上升或失敗：$o" ;; esac
 o=$(python3 outbound-check.py commits "$S/full-clone" "$tip" "$base" 2>&1) || no "外送檢查：$o"
 echo "$name $br ${base:0:9}..${tip:0:9}，$($G rev-list --count "$base..$tip") 個提交，$($G diff --shortstat "$base" "$tip")"
 if [ "$2" != done ]; then
@@ -39,4 +40,4 @@ rv=redesign/review-$name.md; [ -s "$rv" ] || no "缺四問複檢 $rv"
 [ -s "$rv" ] && { bash check-review.sh "$rv" >/dev/null || no "複檢沒通過 check-review"; grep -qF "${tip:0:9}" "$rv" || no "複檢寫的不是現在的提交 ${tip:0:9}"; }
 ev=collected/$tip.tests; grep -q '^ok ' "$ev" 2>/dev/null || no "沒有在 ${tip:0:9} 重跑過測試（bash vt.sh <工作目錄> <測試檔>）"
 [ -s "$ev" ] && tail -1 "$ev" | grep -q '^FAIL' && no "最後一次重跑是失敗的"
-[ $bad = 0 ] && { printf '%s\t%s\t%s\t%s\n' "$(TZ=Asia/Taipei date '+%m-%d %H:%M')" "$name" "$br" "$tip" >> collected/done.tsv; echo "收件完成：$name ${tip:0:9}"; }; exit $bad
+[ $bad = 0 ] && echo "收件完成：$name ${tip:0:9}"; exit $bad
