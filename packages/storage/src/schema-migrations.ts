@@ -2905,7 +2905,7 @@ const MIGRATIONS: SchemaMigration[] = [
         PRIMARY KEY (project, path_key)
       ) WITHOUT ROWID;
       CREATE INDEX idx_path_stats_rank
-        ON path_stats(project, session_count DESC, failed_count DESC, last_changed_at DESC, path_key);
+        ON path_stats(project, session_count, failed_count, last_changed_at, path_key DESC);
       ${MIGRATION_77_SEARCH_SQL}`,
   },
   {
