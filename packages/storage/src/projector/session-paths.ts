@@ -11,7 +11,7 @@
  * rather than only the other end of a rename, and its Session is not broad. At rest:
  *   path_stats = SELECT project, path_key, COUNT(*), SUM(failed), SUM(not_run), MAX(completed_at)
  *                FROM session_paths WHERE counted GROUP BY project, path_key
- * `graph-file-counts.ts` keeps `graph_files`, the same Sessions' lists by the name as stored.
+ * `graph-file-counts.ts` keeps `graph_file_totals`, which count the same lists by the name as stored.
  * Readers seek by `key_hash` and must check the project and the text: a hash only narrows.
  */
 import { createHash } from "node:crypto";
@@ -367,7 +367,7 @@ export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDef
     version: 2,
     entityTypes: ["session"],
     tables: ["session_path_sets"],
-    aggregates: ["session_paths", "path_stats", "graph_files"],
+    aggregates: ["session_paths", "path_stats", "graph_file_totals"],
     sourceKeys: { session: ["session_id"] },
     derive: (db, owner) => derive(db, hash, owner),
     enumerate(db, after, limit) {

@@ -46,7 +46,7 @@ function sizes(db) {
   const trees = db
     .prepare(
       `SELECT d.name, SUM(d.pgsize) AS bytes FROM dbstat d JOIN sqlite_master m ON m.name = d.name
-       WHERE m.tbl_name IN ('session_path_sets', 'session_paths', 'path_stats', 'graph_files') GROUP BY d.name ORDER BY d.name`,
+       WHERE m.tbl_name IN ('session_path_sets', 'session_paths', 'path_stats', 'graph_file_totals') GROUP BY d.name ORDER BY d.name`,
     )
     .all();
   // A WITHOUT ROWID table's b-tree goes by the table's name, which the join above covers.
@@ -58,7 +58,7 @@ function sizes(db) {
   return {
     rows,
     statsRows: count("path_stats"),
-    graphFileRows: count("graph_files"),
+    graphFileRows: count("graph_file_totals"),
     trees: Object.fromEntries(trees.map((tree) => [tree.name, tree.bytes])),
     bytesPerRow: Math.round(total / rows),
     databaseBytes: pages * size,

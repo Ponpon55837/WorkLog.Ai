@@ -216,7 +216,7 @@ describe("schema 31 to 33 upgrade", () => {
       "agent_review_request_items",
       "agent_review_requests",
       "agent_review_submissions",
-      "graph_files",
+      "graph_file_totals",
       "knowledge_page_deletion_audit",
       "path_stats",
       "projection_skips",

@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { pathExact, pathKey, type GraphEdge, type GraphNode } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
+import { isListed } from "../projector/graph-file-counts.js";
 import { projectionReadState } from "../projector/read-gate.js";
 import { pathHash, SESSION_PATHS } from "../projector/session-paths.js";
 import { NEWEST_FIRST_SQL } from "../session-path-rows.js";
@@ -45,13 +46,13 @@ export interface GraphFileTotals {
   readonly edges: number;
 }
 
-/** From the counts the path projection keeps per name: one index range per project, a few steps per file. */
+/** From the totals the path projection keeps: one row per project. */
 function keptFileTotals(db: DatabaseSync, projectList: string): GraphFileTotals {
   return db
     .prepare(
-      `SELECT COUNT(*) AS files, COALESCE(SUM(g.entries), 0) AS edges
+      `SELECT COALESCE(SUM(g.files), 0) AS files, COALESCE(SUM(g.edges), 0) AS edges
        FROM ${byIdList("sqlite_autoindex_projects_1", "p")} ON p.id = ids.value
-       CROSS JOIN ${byRowid("graph_files", "g")} ON g.project = p.walk_seq`,
+       CROSS JOIN ${byRowid("graph_file_totals", "g")} ON g.project = p.walk_seq`,
     )
     .get(projectList) as unknown as GraphFileTotals;
 }
@@ -81,8 +82,13 @@ export function graphFileTotals(db: DatabaseSync, projectIds: readonly string[])
 
 /** Whether a live Session of the project lists the file by this name, as far as the path projection has got. */
 export function hasFile(db: DatabaseSync, projectId: string, path: string): boolean {
-  const found = db.prepare(`SELECT 1 FROM graph_files WHERE project = ${PROJECT_NUMBER_SQL} AND path = ?`);
-  return found.get(projectId, path) !== undefined;
+  // A name with half a surrogate pair is asked for as SQLite text holds it, so it finds no name stored with one.
+  const name = path.replace(/\p{Surrogate}/gu, "\ufffd");
+  const exact = pathExact(name);
+  const project = exact === undefined ? undefined : db.prepare(`SELECT ${PROJECT_NUMBER_SQL} AS number`).get(projectId);
+  if (exact === undefined || typeof project?.number !== "number") return false;
+  const file = { project: project.number, keyHash: pathHash(projectId, pathKey(exact)), name };
+  return isListed((sql) => db.prepare(sql), file);
 }
 
 /** A Session a file's index entry names: a relation only when `listed`. */

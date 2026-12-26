@@ -95,7 +95,8 @@ function parseNodeId(id: string): { kind: string; parts: string[] } | undefined 
  * project's history. Each node's relations are one lazy stream of candidates; a statement's WHERE holds only what its
  * index serves, and everything else that decides whether a row is a relation (a voided Session, a project that is not
  * tracked or out of scope, a removed Knowledge) is returned as a column and decided here, so every row SQLite reads is
- * a candidate this search pays for. One meter of `maxEdges` candidates serves the whole search.
+ * a candidate this search pays for, but for the rows of a file's other spellings (case, Unicode form), which stand in
+ * the same index range. One meter of `maxEdges` candidates serves the whole search.
  *
  * Shortest-path proof: `closed` counts a side's fully expanded levels, so between two levels each side holds exactly the
  * nodes within `closed` of its start. While no node is held by both, the distance is above closed_from + closed_to: a

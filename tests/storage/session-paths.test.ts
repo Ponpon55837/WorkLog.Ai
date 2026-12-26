@@ -426,7 +426,7 @@ describe("product writers", () => {
     w.settled();
     const bundle = JSON.stringify(w.store.exportProjectData({ type: "project", projectId: w.projects[0]!.id }));
     expect(bundle).toContain("changed_files_json");
-    expect(bundle).not.toMatch(/path_exact|path_stats|graph_files|session_paths/);
+    expect(bundle).not.toMatch(/path_exact|path_stats|graph_file_totals|session_paths/);
   });
 });
 

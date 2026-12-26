@@ -52,12 +52,12 @@ function totals(store: WorkIntelligenceStore) {
   return { totalNodes, totalEdges, totalNodesByKind };
 }
 
-/** The kept rows against the lists, one row per (project, name). */
+/** The kept totals against the lists, one row per project. */
 function expectKeptCounts(db: DatabaseSync): void {
   const kept =
-    "SELECT p.id AS project_id, path, entries FROM graph_files JOIN projects p ON p.walk_seq = project ORDER BY 1, 2";
-  const facts = `SELECT s.project_id, f.value AS path, COUNT(*) AS entries
-    FROM sessions s, json_each(s.changed_files_json) f WHERE s.voided_at IS NULL GROUP BY 1, 2 ORDER BY 1, 2`;
+    "SELECT p.id AS project_id, files, edges FROM graph_file_totals JOIN projects p ON p.walk_seq = project ORDER BY 1";
+  const facts = `SELECT s.project_id, COUNT(DISTINCT f.value) AS files, COUNT(*) AS edges
+    FROM sessions s, json_each(s.changed_files_json) f WHERE s.voided_at IS NULL GROUP BY 1 ORDER BY 1`;
   expect(all(db, kept)).toEqual(all(db, facts));
 }
 
