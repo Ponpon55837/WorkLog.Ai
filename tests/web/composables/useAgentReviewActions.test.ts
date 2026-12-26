@@ -100,13 +100,15 @@ describe("useAgentReviewActions overturn", () => {
 });
 
 describe("useAgentReviewActions requestReview", () => {
-  const uncheckedFor = (reason: "behind" | "skipped") => ({
+  const uncheckedFor = (reason: "behind" | "rebuilding" | "newer_version" | "skipped") => ({
     completeness: { state: "pending" as const, projection: "session_paths", reason },
     reason: "Fictional Agent guidance: do not retry.",
   });
 
   it.each([
     ["behind", "knowledge.agentReviewUncheckedNotReady"],
+    ["rebuilding", "knowledge.agentReviewUncheckedNotReady"],
+    ["newer_version", "knowledge.agentReviewUncheckedNewerVersion"],
     ["skipped", "knowledge.agentReviewUncheckedSkipped"],
   ] as const)("tells the person about %s in their language, never the Agent's guidance", async (reason, message) => {
     const unchecked = uncheckedFor(reason);
