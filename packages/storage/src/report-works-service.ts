@@ -211,10 +211,10 @@ export function readReportWorks(
     : [];
   const shownUnhandled = unhandled.slice(0, UNHANDLED_ITEM_LINES);
 
-  // What was not checked is read from the newest record and from those that name something.
+  // Details are read for a work's newest record and for those of its records that name something unchecked.
   const details = readReportWorkDetails(db, [
     ...drafts.flatMap((draft) => draft.last?.id ?? []),
-    ...[...drafts, ...others].flatMap(({ all }) => all.flatMap((row) => (row.gaps ? row.id : []))),
+    ...drafts.flatMap(({ all }) => all.flatMap((row) => (row.gaps ? row.id : []))),
   ]);
   const gapsOf = (row: ReportWorkRow): string[] => {
     const verification = parseJson<{ gaps?: unknown } | null>(details.get(row.id)?.verification_json ?? null, null);
@@ -228,7 +228,7 @@ export function readReportWorks(
     return unchecked;
   };
   const verificationOf = (last: ReportWorkRow, records: readonly ReportWorkRow[]): SessionVerificationFilter =>
-    last.verification === "passed" && uncheckedOf(records).size > 0 ? "partial" : last.verification;
+    last.verification === "passed" && records.some((row) => row.gaps) ? "partial" : last.verification;
 
   const titles = readReportWorkTitles(db, [
     ...drafts.flatMap((draft) => draft.outside.slice(0, LATER_RECORD_LINES).map((row) => row.id)),
