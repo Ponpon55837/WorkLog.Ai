@@ -14,10 +14,21 @@ export function createPathQueryCounter(queries: readonly string[]): (storedPaths
   const heads = createTrie(units);
   const tails = createTrie(units.map((query) => [...query].reverse()));
   for (const trie of [heads, tails]) trie.columns[BACKSLASH] = trie.columns[SLASH]!;
+  const lengths = [...new Set(queries.map((query) => query.length))].sort((left, right) => left - right);
   const all = 2 ** queries.length - 1;
 
+  /** Few paths have a slash where a query ends; the others need no walk from their start. */
+  const canHaveHead = (path: string): boolean => {
+    for (const length of lengths) {
+      if (length >= path.length) return false;
+      const unit = path.charCodeAt(length);
+      if (unit === SLASH || unit === BACKSLASH) return true;
+    }
+    return false;
+  };
   /** The queries that are a directory above the path. */
   const aboveIt = (path: string): number => {
+    if (!canHaveHead(path)) return 0;
     const { columns, next, ends, width } = heads;
     let seen = 0;
     let state = 0;
