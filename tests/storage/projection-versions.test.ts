@@ -10,6 +10,7 @@ import { SCHEMA_MIGRATION_VERSIONS } from "../../packages/storage/src/schema-mig
  */
 const VERSIONS_AT: Readonly<Record<number, Readonly<Record<string, number>>>> = {
   77: { session_paths: 1, search: 2 },
+  79: { session_paths: 1, search: 2, session_text: 1 },
 };
 
 describe("projection versions", () => {

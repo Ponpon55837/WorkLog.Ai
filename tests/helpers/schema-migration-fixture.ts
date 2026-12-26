@@ -92,6 +92,13 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }
+  if (version === 79) {
+    db.exec(`DROP TABLE session_text_terms; DROP TABLE session_text_fts; DROP TABLE session_texts;
+    DELETE FROM projection_walks WHERE name = 'session_text'; DELETE FROM projection_skips WHERE name = 'session_text';
+    DELETE FROM projection_state WHERE name = 'session_text';`);
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 77) {
     // Schema 76 has the projection state tables and no projection.
     db.exec("DELETE FROM projection_walks; DELETE FROM projection_skips; DELETE FROM projection_state;");

@@ -2,6 +2,7 @@
   "_comment": "Module constants named *_LIMIT, *_WINDOW, *_SCAN* or *_BUDGET that are not a fixed read window of the registry. Each carries one category: input-cap, display-cap-with-count, ranked-top-n, work-budget, cache or text. A new name has to be added to the registry or here with a category, after a review of whether it can hide rows from a read.",
   "categories": ["input-cap", "display-cap-with-count", "ranked-top-n", "work-budget", "cache", "text"],
   "notes": {
+    "packages/storage/src/projector/session-text.ts|PLACE_MINUTE_LIMIT": "A Session completed before 1937 or after 2063 is not indexed but skipped, and every text search reads the skipped ones by their text.",
     "packages/storage/src/projector/session-paths.ts|SESSION_PATH_LIMIT": "A Session over it has no rows and an oversized skip, so no project holding it may read as complete.",
     "packages/storage/src/file-history-service.ts|ATTENTION_LIMIT": "Shows the first 3 failing Sessions of a file history; it inherits the file-history window (Phase 2), so it is not a separate window."
   },
@@ -90,6 +91,9 @@
     },
     "packages/storage/src/projector/search.ts": {
       "WALK_SEQ_LIMIT": "input-cap"
+    },
+    "packages/storage/src/projector/session-text.ts": {
+      "PLACE_MINUTE_LIMIT": "input-cap"
     },
     "packages/storage/src/projector/session-paths.ts": {
       "SESSION_PATH_LIMIT": "input-cap",

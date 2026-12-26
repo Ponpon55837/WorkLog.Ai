@@ -103,6 +103,10 @@ export const NOT_TIME_COLUMNS: Readonly<Record<string, Readonly<Record<string, s
   session_paths: {
     completed_at: "derived: milliseconds of sessions.completed_at, written by the path projection",
   },
+  session_texts: {
+    completed_at: "derived: the text of sessions.completed_at, written by the text projection",
+    voided_at: "derived: the text of sessions.voided_at, written by the text projection",
+  },
   path_stats: {
     last_changed_at: "derived: the newest session_paths.completed_at of a path, in milliseconds",
   },

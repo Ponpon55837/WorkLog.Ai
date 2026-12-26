@@ -19,6 +19,22 @@ const SUMMARY_LINES_SQL = `json_each(CASE WHEN json_valid(s.work_summary_json) T
               json_each(CASE WHEN section.type = 'array' THEN section.value ELSE '[]' END) line`;
 const CHANGED_FILES_SQL = `json_each(CASE WHEN json_valid(s.changed_files_json) AND json_type(s.changed_files_json) = 'array' THEN s.changed_files_json ELSE '[]' END) file`;
 
+/** Conditions on a `sessions` row `s`, joined with AND. */
+export interface SessionConditions {
+  readonly clauses: readonly string[];
+  readonly parameters: ReadonlyArray<string | number | null>;
+}
+
+/** The bytes of everything a search may read of `s`, which the row cap is held against. */
+export const SESSION_TEXT_BYTES_SQL = `${COLUMN_BYTES_SQL} + ${EVENT_BYTES_SQL}`;
+
+/** Each value `sessionTextClause` compares of the Session `$id`, lowered as it lowers it, one per row. */
+export const SESSION_TEXT_VALUES_SQL = `SELECT LOWER(s.title) AS value FROM sessions s WHERE s.id = $id
+  UNION ALL SELECT LOWER(s.summary) FROM sessions s WHERE s.id = $id
+  UNION ALL SELECT LOWER(line.value) FROM sessions s, ${SUMMARY_LINES_SQL} WHERE s.id = $id
+  UNION ALL SELECT LOWER(file.value) FROM sessions s, ${CHANGED_FILES_SQL} WHERE s.id = $id
+  UNION ALL SELECT LOWER(e.summary) FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = $id`;
+
 /**
  * True for a Session that holds every word, compared as `instr(LOWER(value), word)`. The check sits in a CASE WHEN
  * condition, which SQLite evaluates left to right and short-circuits; in a THEN branch every field was searched for

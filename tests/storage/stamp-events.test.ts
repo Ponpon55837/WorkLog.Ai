@@ -327,6 +327,9 @@ describe("the stamp lists", () => {
         ])
         .filter(([, stamps]) => stamps!.length > 0),
     );
+    // A projection's copy of the Session's, not a stamp a trigger gives.
+    expect(actual.session_texts).toEqual(["walk_seq"]);
+    delete actual.session_texts;
     expect(actual).toEqual(
       Object.fromEntries(Object.entries(STAMPED).map(([table, stamps]) => [table, [...stamps].sort()])),
     );

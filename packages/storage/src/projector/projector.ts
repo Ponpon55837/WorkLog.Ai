@@ -86,8 +86,8 @@ export interface ProjectionDefinition {
   derive(db: DatabaseSync, owner: EntityRef): Derived;
   /**
    * All owners, for the build: at most `limit` after the position `after` (null at the start), in a keyset order of the
-   * projection's own, so that every owner that exists past a position is in a later batch. A position is made of ids and
-   * integers only: it is stored, and a deletion does not look into it.
+   * projection's own, so that every owner that exists past a position is in a later batch. A position is made of ids,
+   * integers and stored times only: it is stored, and a deletion does not look into it.
    */
   enumerate(db: DatabaseSync, after: string | null, limit: number): OwnerBatch;
   /** The same for the owners of an input group (a queue type that changes rows other entities own). */

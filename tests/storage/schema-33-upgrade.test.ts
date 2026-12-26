@@ -224,15 +224,24 @@ describe("schema 31 to 33 upgrade", () => {
       "record_changes",
       "report_summary_replacements",
       "session_paths",
+      "session_text_fts",
+      "session_text_fts_config",
+      "session_text_fts_data",
+      "session_text_fts_docsize",
+      "session_text_fts_idx",
+      "session_text_terms",
+      "session_texts",
     ]);
-    expect(created.map((name) => afterTables[name]!.rows)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    // An empty full-text index holds its version and its structure.
+    const holdsNothing = created.filter((name) => !/^session_text_fts_(config|data)$/.test(name));
+    expect(holdsNothing.map((name) => afterTables[name]!.rows)).toEqual(holdsNothing.map(() => 0));
     // Every row and value is kept; the counter alone moves, to the largest walk_seq the backfills of migrations 54 and 55 gave.
-    const derivedSearch = (name: string) => name.startsWith("search_");
+    const replaced = (name: string) => name.startsWith("search_");
     const { change_revisions: counterAfter, ...keptAfter } = Object.fromEntries(
-      Object.entries(afterTables).filter(([name]) => name in before.tables && !derivedSearch(name)),
+      Object.entries(afterTables).filter(([name]) => name in before.tables && !replaced(name)),
     );
     const { change_revisions: counterBefore, ...keptBefore } = Object.fromEntries(
-      Object.entries(keptBeforeTables).filter(([name]) => !derivedSearch(name)),
+      Object.entries(keptBeforeTables).filter(([name]) => !replaced(name)),
     );
     expect(keptAfter).toEqual(keptBefore);
     expect(counterAfter?.rows).toBe(counterBefore?.rows);
