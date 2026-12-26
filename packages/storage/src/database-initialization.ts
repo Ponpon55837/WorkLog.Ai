@@ -2,12 +2,13 @@ import type { DatabaseSync } from "node:sqlite";
 import { canonicalizeProjectRoot } from "@work-intelligence/project-policy";
 import type { UpgradeStop } from "@work-intelligence/schema";
 import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "@work-intelligence/shared";
+import { readBackupSource } from "./backup-source.js";
 import type { BackupRetentionOptions } from "./backup.js";
 import {
   backupDatabaseBeforeMigration,
   backupFromSeparateReader,
   defaultBackupDirectory,
-  MIGRATION_BACKUP_KEEP,
+  findReusableBackup,
   type PendingBackup,
 } from "./backup.js";
 import {
@@ -337,7 +338,6 @@ interface BeforeUpgrade {
 interface SettledBackup {
   backup: PendingBackup | undefined;
   unchanged: boolean;
-  discarded: boolean;
 }
 
 interface MigrationState {
@@ -389,18 +389,18 @@ function backupFailed(error: unknown): DatabaseInitializationError {
   );
 }
 
-/* The caller holds the write lock and has written nothing yet (`backupFromSeparateReader`). */
-function backupInsideMigrationLock(
-  databasePath: string,
-  schemaVersion: number,
-  backupOptions: BackupRetentionOptions,
-): PendingBackup {
+/**
+ * Makes or finds the backup of what `reader` reads. The caller holds the lock no other writer can take, so every read of
+ * `reader`, the copy included, is of the state the upgrade starts from.
+ */
+type BackUp = (reader: DatabaseSync, schemaVersion: number) => PendingBackup;
+
+function backupOrStop(attempt: () => PendingBackup): PendingBackup {
   try {
-    return backupFromSeparateReader(databasePath, (source) =>
-      backupDatabaseBeforeMigration(source, databasePath, schemaVersion, backupOptions),
-    );
+    return attempt();
   } catch (error) {
-    throw backupFailed(error);
+    // The space check refuses in its own words.
+    throw error instanceof DatabaseInitializationError ? error : backupFailed(error);
   }
 }
 
@@ -412,19 +412,6 @@ function backupInsideMigrationLock(
 function usesExclusiveLocking(db: DatabaseSync): boolean {
   const row = db.prepare("PRAGMA locking_mode").get() as { locking_mode?: string } | undefined;
   return row?.locking_mode?.toLowerCase() === "exclusive";
-}
-
-function backupBeforeExclusiveMigration(
-  db: DatabaseSync,
-  databasePath: string,
-  schemaVersion: number,
-  backupOptions: BackupRetentionOptions,
-): PendingBackup {
-  try {
-    return backupDatabaseBeforeMigration(db, databasePath, schemaVersion, backupOptions);
-  } catch (error) {
-    throw backupFailed(error);
-  }
 }
 
 /**
@@ -466,13 +453,12 @@ function assertUpgradeAllowed(upgradeFence: (() => UpgradeFenceVerdict) | undefi
 
 function migrateInsideLock(
   db: DatabaseSync,
-  databasePath: string,
-  backupOptions: BackupRetentionOptions,
   /** The exclusive lock was held from before the transaction, and the preflight and backup ran there. */
   preparedUnderExclusiveLock: boolean,
   context: SchemaMigrationContext,
   upgradeFence: (() => UpgradeFenceVerdict) | undefined,
-  onBackup: (backup: PendingBackup) => void,
+  /** Undefined when the backup was made before the transaction, or none is needed. */
+  backUp: ((schemaVersion: number) => void) | undefined,
 ): void {
   assertSchemaVersionSupported(db);
   const state = readMigrationState(db);
@@ -483,11 +469,8 @@ function migrateInsideLock(
   assertUpgradeAllowed(upgradeFence);
   assertWritable(db);
   if (!preparedUnderExclusiveLock) stopOnStoredTimes(db, state, context);
-  if (!preparedUnderExclusiveLock && !state.isFreshDatabase && state.migrationPending && databasePath !== ":memory:") {
-    onBackup(
-      backupInsideMigrationLock(databasePath, state.nextMigrationVersion ?? LATEST_SCHEMA_VERSION, backupOptions),
-    );
-  }
+  if (backUp && !state.isFreshDatabase && state.migrationPending)
+    backUp(state.nextMigrationVersion ?? LATEST_SCHEMA_VERSION);
   db.exec(DATABASE_SCHEMA);
   migrateLegacySchema(db);
   applySchemaMigrations(db, context);
@@ -561,24 +544,30 @@ function reclaimJournal(db: DatabaseSync, databasePath: string): boolean {
 }
 
 function leftoverJournalNote(databasePath: string): string {
-  const leftover = journalBytesOnDisk(databasePath);
+  // The WAL only: asked under the write lock, where a rollback-journal file has this transaction's own journal beside it.
+  const leftover = journalBytesOnDisk(databasePath, ["-wal"]);
   return leftover === 0
     ? ""
     : `另外，資料庫旁的暫存檔（-wal）目前占用約 ${gibibytes(leftover)} GiB：還有其他程式（例如 Agent 的 MCP）開著這個資料庫，SQLite 要等它們讀完才能清空；它們關閉後，下次更新前 Work Intelligence 會自動回收。`;
 }
 
-/** Refused before the lock, the backup and any write when what the upgrade writes cannot fit. */
+/**
+ * Refused under the lock, before the backup and any write, when what the upgrade writes cannot fit. Asked once, when it
+ * is known whether a backup is written, so nothing is estimated twice.
+ */
 function upgradeSpaceOrRefuse(
   db: DatabaseSync,
   databasePath: string,
   backupOptions: BackupRetentionOptions,
   disk: UpgradeDisk | undefined,
+  writesBackup: boolean,
 ): number | undefined {
   const plan = planUpgradeSpace(
     db,
     databasePath,
     backupOptions.directory ?? defaultBackupDirectory(databasePath),
     disk,
+    writesBackup,
   );
   if (plan.fits) return plan.maxPageCount;
   const { neededBytes, freeBytes, backupBytes, temporaryBytes, volume, directory } = plan.shortfall;
@@ -604,10 +593,9 @@ function upgradeSpaceOrRefuse(
 
 /**
  * A disk that filled during the upgrade's transaction, or a migration that needed more pages than the room allowed
- * (`max_page_count`). The error only names the cause: whether the backup went was decided as for any upgrade that did
- * not commit (`settleBackup`, B32 round 9), so a disk that filled near COMMIT, where the rollback cannot be shown, keeps
- * it and the message does not claim the file is as it was. A file shown unchanged has its WAL emptied unless a reader
- * still needs it.
+ * (`max_page_count`). The error only names the cause; the backup stays, as after any upgrade that did not commit
+ * (#676). After a disk that filled near COMMIT, where the rollback cannot be shown, the message does not claim the file
+ * is as it was. A file shown unchanged has its WAL emptied unless a reader still needs it.
  */
 function upgradeDiskFull(
   db: DatabaseSync,
@@ -618,25 +606,22 @@ function upgradeDiskFull(
   error: unknown,
 ): DatabaseInitializationError {
   const upgrade = upgradeStopOf(settled);
-  const { backup, discarded } = settled;
+  const { backup } = settled;
   const unchanged = upgrade.database === "unchanged";
   // A file not shown unchanged is left for SQLite to recover at its next open: its journal is not touched here, and the
   // connection may be in SQLite's error state, where reading the journal mode fails too.
   const written = !unchanged || databasePath === ":memory:" ? 0 : journalBytesOnDisk(databasePath);
   const emptied = written === 0 || reclaimJournal(db, databasePath);
-  const returned = [
-    ...(backup && discarded
-      ? [`刪除了這次寫出的更新前備份（約 ${gibibytes(backup.bytes)} GiB，內容與現在的資料庫相同）`]
-      : []),
-    ...(written > 0 && emptied ? [`清空了更新過程的暫存（約 ${gibibytes(written)} GiB）`] : []),
-  ];
-  const keptBytes = backup && upgrade.backup === "kept" ? gibibytes(backup.bytes) : undefined;
+  const returned = [...(written > 0 && emptied ? [`清空了更新過程的暫存（約 ${gibibytes(written)} GiB）`] : [])];
+  const keptBytes = backup ? gibibytes(backup.bytes) : undefined;
   const state = unchanged
     ? `更新已整個取消，資料庫仍是更新前的版本，沒有任何變更。${
-        keptBytes ? `這次寫出的更新前備份（約 ${keptBytes} GiB）沒能刪除，已保留。` : ""
+        keptBytes
+          ? `更新前的備份（約 ${keptBytes} GiB）已保留；資料庫沒有變動時，下次更新會直接沿用它，不會再寫一份。需要空間時可以在備份資料夾刪除它，下次更新會重寫。`
+          : ""
       }`
     : `更新已取消，但無法確認資料庫仍是更新前的版本${
-        keptBytes ? `；這次寫出的更新前備份（約 ${keptBytes} GiB）已保留` : ""
+        keptBytes ? `；更新前的備份（約 ${keptBytes} GiB）已保留` : ""
       }。資料庫旁若留下沒有完成的變更，下一次開啟會停下說明；請在桌面 App 按「撤銷沒有完成的變更」，或從備份還原。`;
   const kept =
     written > 0 && !emptied
@@ -741,59 +726,26 @@ function unchangedSinceBackup(db: DatabaseSync, before: BeforeUpgrade, reachedCo
   }
 }
 
-/** Removes a backup shown to copy the file as it still is; one that cannot be removed (a scanner holding it) stays. */
-function discardBackup(backup: PendingBackup): boolean {
-  try {
-    backup.discard();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The backup of an upgrade that ended before it committed, whatever the cause (B32 round 9): removed only when the file
- * is shown unchanged, kept otherwise. Nothing older is pruned here (B32 round 10, L-1): a kept copy may only duplicate
- * the file, and must not push out an older, different snapshot; the prune before the next backup bounds the folder. The
- * cause only shapes the message.
- */
-function settleBackup(
-  db: DatabaseSync,
-  backup: PendingBackup | undefined,
-  before: BeforeUpgrade,
-  reachedCommit: boolean,
-): SettledBackup {
-  const unchanged = unchangedSinceBackup(db, before, reachedCommit);
-  const discarded = unchanged && backup !== undefined && discardBackup(backup);
-  return { backup, unchanged, discarded };
-}
-
-/** A backup removed because it copied the file as it still is counts as none: nothing of this attempt is left. */
 function upgradeStopOf(settled: SettledBackup): UpgradeStop {
   return {
     database: settled.unchanged ? "unchanged" : "unconfirmed",
-    backup: settled.backup && !settled.discarded ? "kept" : "none",
+    backup: settled.backup ? "kept" : "none",
   };
 }
 
-/** An upgrade that ended before it committed, for a reason other than space; the message follows `settleBackup`. */
+/** An upgrade that ended before it committed, for a reason other than space; the message follows what was seen of the file. */
 function upgradeNotCommitted(settled: SettledBackup, error: unknown): DatabaseInitializationError {
   const upgrade = upgradeStopOf(settled);
   const known = knownInitializationError(error);
   if (known) return stopped(known, upgrade);
-  const { discarded } = settled;
   const unchanged = upgrade.database === "unchanged";
   const disk = isDiskIoError(error)
     ? "讀寫資料庫或 SQLite 的暫存檔時磁碟回報錯誤，更新 Work Intelligence 無法解決：請確認資料庫所在的磁碟與 SQLite 的暫存資料夾正常、可以寫入，檔案沒有被其他程式（例如防毒軟體）鎖住，再開啟一次"
     : undefined;
-  const kept = upgrade.backup === "kept" ? "這次寫出的更新前備份已保留" : "";
+  const kept = upgrade.backup === "kept" ? "更新前的備份已保留" : "";
   const message = unchanged
     ? `Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更${
-        discarded
-          ? `（這次寫出的更新前備份與它相同，已刪除；更新前備份只保留最近 ${MIGRATION_BACKUP_KEEP} 份）`
-          : kept
-            ? `（${kept}）`
-            : ""
+        kept ? `（${kept}；資料庫沒有變動時，下次更新會直接沿用它）` : ""
       }。${disk ? `${disk}。` : "請更新 Work Intelligence。"}`
     : `Work Intelligence 無法安全完成資料庫升級，也無法確認資料庫仍是更新前的版本${kept ? `；${kept}` : ""}。${
         disk
@@ -834,7 +786,8 @@ export function acquireMaintenanceLock(db: DatabaseSync, lockError: (error: unkn
 
 /*
  * A current database is only read: opening it needs no write lock, so another process's write cannot block it.
- * Otherwise one write transaction re-reads the state, writes the pre-migration backup and migrates, so a process that
+ * Otherwise one write transaction re-reads the state, writes the pre-migration backup (or takes the one already there of
+ * this state) and migrates, so a process that
  * lost the race finds the database current once it has the lock and writes no second backup. Nothing is written to the
  * file before the stored-time preflight has passed: the switch to WAL, which rewrites a rollback-journal file's header,
  * comes after the upgrade commits. A new database runs this on a private staging file (`createDatabaseFile`), so its
@@ -858,8 +811,7 @@ export function initializeWorkIntelligenceDatabase(
   let pendingBackupVersion: number;
   let exclusiveLocking: boolean;
   let state: MigrationState;
-  let maxPageCount: number | undefined;
-  // A failed upgrade's backup is removed only if the file is shown to be as it was here.
+  // A failed upgrade's message says "unchanged" only if the file is shown to be as it was here.
   let before: BeforeUpgrade;
   try {
     assertUtf8(db);
@@ -884,7 +836,6 @@ export function initializeWorkIntelligenceDatabase(
     if (waitsForMigrationLock) {
       // A WAL an earlier attempt could not empty (a reader still needed it) is given back here, the next chance.
       reclaimJournal(db, databasePath);
-      maxPageCount = upgradeSpaceOrRefuse(db, databasePath, backupOptions, disk);
     }
   } catch (error) {
     const known = knownInitializationError(error);
@@ -902,7 +853,16 @@ export function initializeWorkIntelligenceDatabase(
       previousBusyTimeout = undefined;
     }
   };
-  const previousMaxPageCount = maxPageCount === undefined ? undefined : readMaxPageCount(db);
+  const previousMaxPageCount = waitsForMigrationLock ? readMaxPageCount(db) : undefined;
+  const directory = backupOptions.directory ?? defaultBackupDirectory(databasePath);
+  const backUp: BackUp = (reader, schemaVersion) => {
+    const source = readBackupSource(reader);
+    const reuse = findReusableBackup(databasePath, source, directory);
+    // The upgrade's pages are capped to the room the disk has, so a migration that needs more fails before it is full.
+    const maxPageCount = upgradeSpaceOrRefuse(db, databasePath, backupOptions, disk, reuse === undefined);
+    if (maxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${maxPageCount}`);
+    return backupDatabaseBeforeMigration(reader, databasePath, schemaVersion, backupOptions, { source, reuse });
+  };
   let backup: PendingBackup | undefined;
   // Whether the upgrade's transaction has committed: what fails after it (the switch to WAL) leaves the new version.
   let committed = false;
@@ -916,15 +876,23 @@ export function initializeWorkIntelligenceDatabase(
     if (exclusiveLocking) {
       // The exclusive lock is held already, so the file cannot change between this check and the backup.
       stopOnStoredTimes(db, state, context, storedTimePreflight);
-      backup = backupBeforeExclusiveMigration(db, databasePath, pendingBackupVersion, backupOptions);
+      backup = backupOrStop(() => backUp(db, pendingBackupVersion));
     }
-    // The upgrade's pages are capped to the room the disk has, so a migration that needs more fails before it is full.
-    if (maxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${maxPageCount}`);
     runImmediateTransaction(db, () => {
       restoreBusyTimeout();
-      migrateInsideLock(db, databasePath, backupOptions, exclusiveLocking, context, upgradeFence, (written) => {
-        backup = written;
-      });
+      migrateInsideLock(
+        db,
+        exclusiveLocking,
+        context,
+        upgradeFence,
+        exclusiveLocking || databasePath === ":memory:"
+          ? undefined
+          : (schemaVersion) => {
+              backup = backupOrStop(() =>
+                backupFromSeparateReader(databasePath, (reader) => backUp(reader, schemaVersion)),
+              );
+            },
+      );
       reachedCommit = true;
     });
     committed = true;
@@ -941,24 +909,15 @@ export function initializeWorkIntelligenceDatabase(
       keepBackup(backup);
       throw failedAfterCommit(error, backup, state.migrationPending);
     }
-    const settled = settleBackup(db, backup, before, reachedCommit);
+    // Nothing is removed for an upgrade that did not commit: its backup is the next attempt's (#676).
+    const settled = { backup, unchanged: unchangedSinceBackup(db, before, reachedCommit) };
     if (!(error instanceof DatabaseInitializationError) && databaseUnavailableReason(error) === "disk_full") {
-      throw forUpgrade(
-        upgradeDiskFull(
-          db,
-          databasePath,
-          settled,
-          backupOptions.directory ?? defaultBackupDirectory(databasePath),
-          disk,
-          error,
-        ),
-        pending,
-      );
+      throw forUpgrade(upgradeDiskFull(db, databasePath, settled, directory, disk, error), pending);
     }
     throw forUpgrade(upgradeNotCommitted(settled, error), pending);
   } finally {
     restoreBusyTimeout();
-    // Kept, discarded, or neither (an upgrade that failed with the file changed): what it ranked out is let go.
+    // An upgrade that did not commit lets go of what its backup ranked out.
     backup?.close();
   }
 }

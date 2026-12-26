@@ -41,6 +41,7 @@ import {
   stagingDirectoryOwner,
 } from "@work-intelligence/shared/database-path";
 import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
+import { haveSamePages, isSealedCopyOf, sealBackup } from "./backup-source.js";
 import { type ChangeRevisions, readChangeRevisions } from "./change-revisions.js";
 import { assertDatabaseSchemaVersion, openDatabaseConnection } from "./database-connection.js";
 import { readDatabaseLineageId } from "./database-lineage.js";
@@ -58,14 +59,15 @@ const DEFAULT_AUTOMATIC_BACKUP_KEEP = 3;
 /** @internal test-only */
 export const SESSION_DELETION_BACKUP_KEEP = 3;
 /**
- * @internal test-only. Pre-migration backups keep their own two: a retried upgrade writes another copy of the same
- * state, which must not push the user's manual, pre-delete or pre-maintenance backups out (#667).
+ * @internal test-only. Pre-migration backups keep their own two, so upgrades never push the user's manual, pre-delete or
+ * pre-maintenance backups out (#667).
  */
 export const MIGRATION_BACKUP_KEEP = 2;
 
 /**
  * Rule G (#659 M-r1, a theorem from rule P and locks that exist; pruning takes none): a backup is in use from the moment
- * it takes its name until the write it was taken for has ended (no time at all for a backup no write follows). While a
+ * it takes its name (a pre-upgrade backup used again: from the moment it is found under the upgrade's lock) until the
+ * write it was taken for has ended (no time at all for a backup no write follows). While a
  * backup is in use, no other backup of its group takes a name. So what any backup `b` ranks out (`D(b)`, fixed before
  * `b` took its name, rule P) holds no backup in use when it is removed. Each group keeps the rule by one of two
  * disciplines, and no group mixes them:
@@ -115,6 +117,10 @@ export interface BackupWriteOptions extends BackupRetentionOptions {
 /** A backup made for a restore carries the file it restores from, which that backup's prune never removes. */
 interface BackupFileOptions extends BackupWriteOptions {
   spared?: string;
+  /** A pre-upgrade backup only: the state it copies, sealed into it before it is published (`backup-source.ts`). */
+  source?: string;
+  /** Asked of the finished copy, still in its staging directory: throwing leaves the folder as it was. */
+  beforePublish?: (file: string) => void;
 }
 
 export function defaultBackupDirectory(databasePath: string): string {
@@ -649,10 +655,12 @@ function holdStale(
   room: number,
   lineage: string | null,
   spared?: string,
+  /** The group's backup this attempt uses again: it has one of the kept places already and is not ranked itself. */
+  reused?: string,
 ): HeldBackup[] {
   if (lineage === null) return [];
   const group = listDatabaseBackups(databasePath, directory).filter(
-    (backup) => retentionBucket(backup.kind) === bucket,
+    (backup) => retentionBucket(backup.kind) === bucket && backup.fileName !== reused,
   );
   if (group.length <= room) return [];
   const source = spared === undefined ? undefined : statSync(spared, { bigint: true, throwIfNoEntry: false });
@@ -737,6 +745,8 @@ function writeBackupFile<Bucket extends RetentionBucket>(
   let bytes = 0;
   const verify = (path: string, label: string): void => {
     assertHealthy(path, label, expectedSchemaVersion);
+    options.beforePublish?.(path);
+    if (options.source !== undefined) sealBackup(path, options.source);
     bytes = statSync(path).size;
   };
   // The new backup takes one of the kept places; the newest kindKeep − 1 of the others keep the rest, whatever its name
@@ -828,8 +838,9 @@ export function deleteDatabaseBackup(
 /**
  * A snapshot whose fate follows the write it was taken before: an upgrade, or a write a person asked for (an import, a
  * project or Session deletion). Nothing older is pruned until the write has committed, so a write that does not commit
- * leaves the older snapshots as it found them; its own goes only when the file is shown unchanged, and otherwise stays
- * beside them (B32 round 10, L-1). The older snapshots it ranked out are held open until `keep`, `discard` or `close`.
+ * leaves the older snapshots as it found them (B32 round 10, L-1). Its own goes only by `discard`, which the writes a
+ * person asked for call and an upgrade does not: the next attempt uses its backup (#676). The older snapshots it ranked
+ * out are held open until `keep`, `discard` or `close`.
  */
 export interface PendingBackup {
   readonly fileName: string;
@@ -878,39 +889,119 @@ export function backupFromSeparateReader<T>(databasePath: string, backUp: (sourc
   }
 }
 
+/** The newest pre-upgrade backup that `isCopy` accepts and that passes, now, the check a new one passes. */
+function findMigrationBackup(
+  databasePath: string,
+  directory: string,
+  isCopy: (fd: number) => boolean,
+): string | undefined {
+  for (const { kind, fileName } of listDatabaseBackups(databasePath, directory)) {
+    if (kind !== "migration") continue;
+    const path = join(directory, fileName);
+    let fd: number | undefined;
+    try {
+      fd = openSync(path, "r");
+      if (!isSingleFileDatabase(fd) || !isCopy(fd)) continue;
+      assertHealthy(path, "The backup");
+      if (namesHeldFile(path, fd)) return fileName;
+    } catch {
+      // Damaged, unreadable or gone: not shown to be a copy.
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
+  }
+  return undefined;
+}
+
+/** A pre-upgrade backup shown to copy the state `source` names. Any doubt is no answer: the caller writes a new one. */
+export function findReusableBackup(
+  databasePath: string,
+  source: string | undefined,
+  directory = defaultBackupDirectory(databasePath),
+): string | undefined {
+  if (source === undefined) return undefined;
+  return findMigrationBackup(databasePath, directory, (fd) => isSealedCopyOf(fd, source));
+}
+
+/** The finished copy is the same as a backup that is already there, so it is not published beside it. */
+class SameBackupExistsError extends Error {
+  public constructor(public readonly fileName: string) {
+    super(`The backup ${fileName} is the same copy.`);
+  }
+}
+
+/** What the upgrade's lock showed of the state to back up: its name, when it has one, and the backup of it already there. */
+export interface UpgradeState {
+  readonly source: string | undefined;
+  readonly reuse: string | undefined;
+}
+
+/**
+ * The backup an upgrade is made under: `state.reuse`, one `findReusableBackup` found under this same lock, or a new one.
+ * Nothing is removed until the upgrade commits, so an attempt that does not commit leaves the folder with every file it
+ * had (#676); then the group goes down to its kept count, never the one used here.
+ */
 export function backupDatabaseBeforeMigration(
   db: DatabaseSync,
   databasePath: string,
   schemaVersion: number,
   options: BackupRetentionOptions = {},
+  state?: UpgradeState,
 ): PendingBackup {
   if (!Number.isSafeInteger(schemaVersion) || schemaVersion < 1) {
     throw new TypeError("The pre-migration schema version must be a positive integer.");
   }
-  // What earlier attempts left goes down to the kept count first (an attempt that did not commit prunes nothing, and
-  // one killed or not shown to have rolled back leaves its copy), so the snapshots of upgrades never pass that count by
-  // more than this one. Only such an extra copy is removed here; an attempt that discards this one leaves the count.
-  // The caller holds the write lock, as every writer of this group does, so none of its backups is pending (rule G).
-  const stale = holdStale(
-    databasePath,
-    options.directory ?? defaultBackupDirectory(databasePath),
-    "migration",
-    MIGRATION_BACKUP_KEEP,
-    lineageOf(db),
-  );
+  const directory = options.directory ?? defaultBackupDirectory(databasePath);
+  const useAgain = (fileName: string): PendingBackup => {
+    const target = join(directory, fileName);
+    return pendingBackup(databasePath, {
+      bucket: "migration",
+      directory,
+      target,
+      kind: "manual",
+      keep: Math.max(1, Math.trunc(options.keep ?? DEFAULT_BACKUP_KEEP)),
+      automaticKeep: Math.max(1, Math.trunc(options.automaticKeep ?? DEFAULT_AUTOMATIC_BACKUP_KEEP)),
+      kindKeep: MIGRATION_BACKUP_KEEP,
+      bytes: statSync(target).size,
+      doomed: holdStale(
+        databasePath,
+        directory,
+        "migration",
+        MIGRATION_BACKUP_KEEP - 1,
+        lineageOf(db),
+        undefined,
+        fileName,
+      ),
+    });
+  };
+  if (state?.reuse !== undefined) return useAgain(state.reuse);
+  // A state without a name (`readBackupSource`) cannot be looked for before the copy is made; the copy itself can.
+  const beforePublish = (file: string): void => {
+    const copy = openSync(file, "r");
+    try {
+      const same = findMigrationBackup(databasePath, directory, (fd) => haveSamePages(fd, copy));
+      if (same !== undefined) throw new SameBackupExistsError(same);
+    } finally {
+      closeSync(copy);
+    }
+  };
   try {
-    removeHeld(stale);
-  } finally {
-    letGo(stale);
+    const written = writeBackupFile(
+      db,
+      databasePath,
+      {
+        ...options,
+        kind: "manual",
+        ...(state && (state.source === undefined ? { beforePublish } : { source: state.source })),
+      },
+      `pre-migration-v${schemaVersion}-`,
+      "migration",
+    );
+    return pendingBackup(databasePath, written);
+  } catch (error) {
+    if (error instanceof SameBackupExistsError) return useAgain(error.fileName);
+    throw error;
   }
-  const written = writeBackupFile(
-    db,
-    databasePath,
-    { ...options, kind: "manual" },
-    `pre-migration-v${schemaVersion}-`,
-    "migration",
-  );
-  return pendingBackup(databasePath, written);
 }
 
 /** The writes a person asks for that are backed up first, with each one's file name prefix and retention group. */

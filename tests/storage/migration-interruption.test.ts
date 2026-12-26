@@ -7,7 +7,6 @@ import {
   backupDatabaseBeforeMaintenance,
   backupBeforeWrite,
   listDatabaseBackups,
-  MIGRATION_BACKUP_KEEP,
   restoreDatabase,
   type BackupRetentionOptions,
   type BackupWriteOptions,
@@ -195,7 +194,7 @@ describe("an upgrade killed at a known point", () => {
     }
   });
 
-  it("killed in four retries in a row (the App quit each time): only the upgrade's own backups turn over (#667)", async () => {
+  it("killed in four retries in a row (the App quit each time): one backup of the one state they start from (#667, #676)", async () => {
     const location = copyOfSource("retried");
     const raw = new DatabaseSync(location.databasePath);
     const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute));
@@ -214,19 +213,16 @@ describe("an upgrade killed at a known point", () => {
       expect(inspectDatabase(location.databasePath).highestMigration).toBe(OLD_VERSION);
       const names = publishedBackups(location).map((backup) => backup.fileName);
       expect(names).toEqual(expect.arrayContaining(users));
-      // An attempt prunes what earlier attempts left down to the kept count before it writes its own snapshot, and
-      // prunes again only when it ends (B32 round 4, MF-A): a killed attempt leaves at most one past the count.
-      expect(publishedBackups(location).filter((backup) => backup.kind === "migration")).toHaveLength(
-        Math.min(retry + 1, MIGRATION_BACKUP_KEEP + 1),
-      );
+      // The file is as it was, so each retry uses the backup the first attempt wrote.
+      expect(publishedBackups(location).filter((backup) => backup.kind === "migration")).toHaveLength(1);
     }
     openAndClose(location);
 
     expect(inspectDatabase(location.databasePath).highestMigration).toBe(LATEST_SCHEMA_VERSION);
     const kept = publishedBackups(location);
     expect(kept.map((backup) => backup.fileName)).toEqual(expect.arrayContaining(users));
-    expect(kept.filter((backup) => backup.kind === "migration")).toHaveLength(MIGRATION_BACKUP_KEEP);
-    expect(kept).toHaveLength(users.length + MIGRATION_BACKUP_KEEP);
+    expect(kept.filter((backup) => backup.kind === "migration")).toHaveLength(1);
+    expect(kept).toHaveLength(users.length + 1);
     // Four killed upgrades and a full one: this only catches a hang.
   }, 30_000);
 
