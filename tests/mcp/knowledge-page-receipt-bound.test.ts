@@ -77,7 +77,7 @@ describe("static bounds", () => {
     expect(KNOWLEDGE_PAGE_RECEIPT_BOUNDS).toEqual({
       work_request_knowledge_page_update: { knowledge_page_update_requested: 717, invalid_page: 202, skipped: 253 },
       work_save_knowledge_page: {
-        knowledge_page_saved: 11_952,
+        knowledge_page_saved: 10_944,
         not_found: 209,
         invalid_sources: 9_937,
         invalid_review_token: 202,
@@ -129,7 +129,6 @@ describe("a saved page, at its widest", () => {
       // As the page has them; the request may write a heading in another case.
       removed: removeHeadings.map((text) => ` ${text.toUpperCase()} `),
     },
-    reviewToken: TOKEN,
     warnings: KNOWLEDGE_PAGE_WARNING_CODES.map(() => IMPORTED),
     warningCodes: [...KNOWLEDGE_PAGE_WARNING_CODES],
     unreadHistory: MOST,
@@ -153,7 +152,7 @@ describe("a saved page, at its widest", () => {
         unchanged: [8, 9, 10, 11],
         removed: times(12, (index) => index),
       },
-      reviewToken: TOKEN,
+      next: "work_get_knowledge_page_context",
       warnings: [...KNOWLEDGE_PAGE_WARNING_CODES],
       unreadHistory: MOST,
       droppedSources: EVERY_POSITION,
@@ -164,14 +163,16 @@ describe("a saved page, at its widest", () => {
     });
   });
 
-  it("marks a token too wide to send back, and one a replay has not", () => {
-    const token = (reviewToken?: string) =>
-      made("work_save_knowledge_page", toKnowledgePageSaveReceipt(input, { ...saved, reviewToken }, AROUND));
-    expect(token(`${TOKEN}t`)).toMatchObject({ reviewTokenOmitted: "too_wide" });
-    expect(token(`${TOKEN}t`)).not.toHaveProperty("reviewToken");
-    expect(token()).toMatchObject({ reviewTokenOmitted: "replay" });
-    expect(token()).not.toHaveProperty("reviewToken");
-    expect(token(TOKEN)).not.toHaveProperty("reviewTokenOmitted");
+  it("sends a section update no token, only where to read again", () => {
+    const answer = (more: Any = {}) =>
+      made("work_save_knowledge_page", toKnowledgePageSaveReceipt(input, { ...saved, ...more }, AROUND));
+    for (const receipt of [answer(), answer({ duplicate: true })]) {
+      expect(receipt).toMatchObject({ next: "work_get_knowledge_page_context" });
+      expect(receipt).not.toHaveProperty("reviewToken");
+      expect(receipt).not.toHaveProperty("reviewTokenOmitted");
+    }
+    const whole = toKnowledgePageSaveReceipt(input, { ...saved, sectionChanges: undefined }, AROUND);
+    expect(made("work_save_knowledge_page", whole)).not.toHaveProperty("next");
   });
 
   it("points at the right section when only some lost sources, also under one heading twice", () => {
@@ -396,10 +397,10 @@ describe("through the store", () => {
       sectionChanges: { added: [0], unchanged: [2], replaced: [1] },
       droppedSources: { "2": [0, 1, 2, 3, 4] },
       warnings: ["coverage_not_advanced", "sources_dropped"],
-      reviewToken: expect.stringMatching(/^kpr3\./),
+      next: "work_get_knowledge_page_context",
     });
-    const { reviewToken: _token, ...facts } = updated;
-    expect(await save(world, "update", update)).toEqual({ ...facts, duplicate: true, reviewTokenOmitted: "replay" });
+    expect(updated).not.toHaveProperty("reviewToken");
+    expect(await save(world, "update", update)).toEqual({ ...updated, duplicate: true });
 
     const token = read(world);
     const checked = await mark(world, { reviewToken: token });
@@ -502,7 +503,8 @@ describe("through the store", () => {
       upsertSections: [section(wide(120), [ids[0]!])],
     });
     expect(updated).toMatchObject({ sectionChanges: { added: [0] } });
-    expect(Boolean(updated.reviewToken) !== Boolean(updated.reviewTokenOmitted)).toBe(true);
+    expect(updated).toMatchObject({ next: "work_get_knowledge_page_context" });
+    expect(updated).not.toHaveProperty("reviewToken");
     expect(await call(world, "work_request_knowledge_page_update", target(world))).toMatchObject({
       page: { needsReview: true },
     });
