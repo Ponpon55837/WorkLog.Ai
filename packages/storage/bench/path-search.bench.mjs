@@ -8,9 +8,8 @@
  * put to the product: only their count and hash are reported. Exits 1 when a complete answer is wrong or a returned
  * path is not a path of the data. The product's budgets are read, never set.
  *
- * Answers are the public `getGraphPath`. Candidate and scanned-Session counts are not part of a complete answer, so
- * they are counted around the search's candidate stream and scan cost, and checked against the `examined` values a
- * partial answer states.
+ * Answers are the public `getGraphPath`. The candidate count is not part of a complete answer, so it is counted around
+ * the search's candidate stream and checked against the `examined` value a partial answer states.
  */
 import console from "node:console";
 import { createHash } from "node:crypto";
@@ -30,6 +29,7 @@ import {
   serializeQuestions,
 } from "./lib/path-questions.mjs";
 import { readPathModel, truthDistance } from "./lib/path-truth.mjs";
+import { projectionSettler } from "./lib/settle-projections.mjs";
 import { SCALE_SEED, generateScaleDatabase } from "./lib/synthetic-scale.mjs";
 import { fixtureRoot, pinClock, seedRandomUuids } from "./lib/work-baseline.mjs";
 
@@ -52,36 +52,24 @@ const { WorkIntelligenceStore, withReadProbe } = await dist("index.js");
 const { GraphPathSearch } = await dist("graph-path-search.js");
 const { WINDOW_REGISTRY } = await dist("query/window-registry.js");
 
-const limitOf = (id) => {
-  const window = WINDOW_REGISTRY.find((entry) => entry.id === id);
-  if (!window) throw new Error(`No window ${id}`);
-  return window.limit;
-};
-const budget = {
-  maxEdges: limitOf("graph.pathSearch"),
-  maxScannedSessions: limitOf("graph.pathSearch.scan"),
-  timeoutMs: TIMEOUT_MS,
-};
+const searchWindow = WINDOW_REGISTRY.find((entry) => entry.id === "graph.pathSearch");
+if (!searchWindow) throw new Error("No window graph.pathSearch");
+const budget = { maxEdges: searchWindow.limit, timeoutMs: TIMEOUT_MS };
 
-/** Counts what the search charged: candidates up to the meter, and the scan costs it accepted. */
+/** Counts the candidates the search pulled. */
 function countSearchWork() {
-  const work = { yielded: 0, scanned: 0 };
+  const work = { yielded: 0 };
   const prototype = GraphPathSearch.prototype;
-  const { candidates, scanCost } = prototype;
+  const { candidates } = prototype;
   prototype.candidates = function* (id) {
     for (const candidate of candidates.call(this, id)) {
       work.yielded += 1;
       yield candidate;
     }
   };
-  prototype.scanCost = function (id) {
-    const cost = scanCost.call(this, id);
-    if (work.scanned + cost <= budget.maxScannedSessions) work.scanned += cost;
-    return cost;
-  };
   return {
     work,
-    restore: () => Object.assign(prototype, { candidates, scanCost }),
+    restore: () => Object.assign(prototype, { candidates }),
   };
 }
 
@@ -96,15 +84,10 @@ function measure(store, model, question) {
   }
   const answer = probed.value;
   // The bounded read looks one row past a spent meter without charging it.
-  const candidates = query.includeDerived ? null : Math.min(counter.work.yielded, budget.maxEdges);
-  const scanned = query.includeDerived ? null : counter.work.scanned;
-  if (!query.includeDerived && answer.completeness.state === "partial") {
-    for (const window of [answer.completeness.unresumable, ...(answer.completeness.alsoUnresumable ?? [])]) {
-      const counted = window.window === "graph.pathSearch" ? candidates : scanned;
-      if (window.examined !== counted)
-        throw new Error(`${window.window}: the answer states ${window.examined}, the bench counted ${counted}.`);
-    }
-  }
+  const candidates = Math.min(counter.work.yielded, budget.maxEdges);
+  const stated = answer.completeness.unresumable?.examined;
+  if (stated !== undefined && stated !== candidates)
+    throw new Error(`The answer states ${stated} candidates, the bench counted ${candidates}.`);
   const samples = [];
   for (let run = 0; run < runs; run += 1) {
     const started = performance.now();
@@ -116,7 +99,6 @@ function measure(store, model, question) {
     ...question,
     ...judgeAnswer(model, query, answer),
     candidates,
-    scanned,
     rows: probed.totals.rows,
     ms: Number(samples[Math.floor((samples.length - 1) / 2)].toFixed(2)),
   };
@@ -180,7 +162,7 @@ try {
     console.log(name, JSON.stringify(groups[name]));
   }
   const violations = violationsOf(groups);
-  const identity = identityReport(WorkIntelligenceStore);
+  const identity = identityReport(WorkIntelligenceStore, await projectionSettler(repositoryRoot));
   if (identity.questions.some((question) => question.wrongComplete))
     violations.push("identity: a complete answer differs from the truth");
   const report = {

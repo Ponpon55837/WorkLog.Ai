@@ -1,9 +1,11 @@
-import type { GraphEdge, GraphNode, GraphPathStep } from "@work-intelligence/core";
+import type { GraphEdge, GraphNode } from "@work-intelligence/core";
 import { fileNodeId } from "./query/graph-files.js";
 
 /** Sessions listing more files are likely a polluted worktree and say nothing about co-change. */
-const CO_CHANGE_FILE_LIMIT = 20;
-/** How many derived edges a drawn graph shows. A path search takes all of them. */
+export const CO_CHANGE_FILE_LIMIT = 20;
+/** In how many Sessions two files must have changed together, unless a drawn graph asks for another number. */
+export const DEFAULT_CO_CHANGE_SESSIONS = 3;
+/** How many derived edges a drawn graph shows. A path search takes each one it meets. */
 export const MAX_DERIVED_EDGES = 300;
 
 export interface CoChangeSession {
@@ -42,14 +44,20 @@ export function coChangedEdges(
     .filter((pair) => pair.count >= minSessions)
     .sort((left, right) => right.count - left.count || left.from.localeCompare(right.from))
     .slice(0, limit)
-    .map((pair) => ({
-      id: `co-changed:${pair.from}:${pair.to}`,
-      from: pair.from,
-      to: pair.to,
-      kind: "co_changed",
-      provenance: "derived",
-      reason: `${pair.count} 筆 Session 同時修改了這兩個檔案`,
-    }));
+    .map((pair) => coChangedEdge(pair.from, pair.to, pair.count));
+}
+
+/** The edge of two file nodes that `count` Sessions changed together, whichever of them comes first. */
+export function coChangedEdge(a: string, b: string, count: number): GraphEdge {
+  const [from, to] = a < b ? [a, b] : [b, a];
+  return {
+    id: `co-changed:${from}:${to}`,
+    from,
+    to,
+    kind: "co_changed",
+    provenance: "derived",
+    reason: `${count} 筆 Session 同時修改了這兩個檔案`,
+  };
 }
 
 export function stepReason(edge: GraphEdge, from: GraphNode, to: GraphNode): string {
@@ -72,66 +80,4 @@ export function stepReason(edge: GraphEdge, from: GraphNode, to: GraphNode): str
     default:
       return `${source.label} 與 ${target.label} 相關`;
   }
-}
-
-export function shortestPath(
-  nodes: readonly GraphNode[],
-  edges: readonly GraphEdge[],
-  fromId: string,
-  toId: string,
-): GraphPathStep[] | undefined {
-  const byId = new Map(nodes.map((node) => [node.id, node]));
-  if (!byId.has(fromId) || !byId.has(toId)) {
-    return undefined;
-  }
-  if (fromId === toId) {
-    return [];
-  }
-  const adjacency = new Map<string, Array<{ next: string; edge: GraphEdge }>>();
-  const link = (a: string, b: string, edge: GraphEdge) => {
-    const list = adjacency.get(a);
-    if (list) {
-      list.push({ next: b, edge });
-    } else {
-      adjacency.set(a, [{ next: b, edge }]);
-    }
-  };
-  // A project "contains" every Session, so walking through it explains little: those edges are explored last.
-  const ordered = [...edges].sort(
-    (left, right) => Number(left.kind === "contains") - Number(right.kind === "contains"),
-  );
-  for (const edge of ordered) {
-    if (byId.has(edge.from) && byId.has(edge.to)) {
-      link(edge.from, edge.to, edge);
-      link(edge.to, edge.from, edge);
-    }
-  }
-  const queue = [fromId];
-  const cameFrom = new Map<string, { previous: string; edge: GraphEdge }>();
-  const visited = new Set([fromId]);
-  for (let head = 0; head < queue.length; head += 1) {
-    const current = queue[head]!;
-    if (current === toId) {
-      break;
-    }
-    for (const { next, edge } of adjacency.get(current) ?? []) {
-      if (!visited.has(next)) {
-        visited.add(next);
-        cameFrom.set(next, { previous: current, edge });
-        queue.push(next);
-      }
-    }
-  }
-  if (!visited.has(toId)) {
-    return undefined;
-  }
-  const steps: GraphPathStep[] = [];
-  for (let current = toId; current !== fromId;) {
-    const { previous, edge } = cameFrom.get(current)!;
-    const from = byId.get(previous)!;
-    const to = byId.get(current)!;
-    steps.push({ from, to, edge, reason: stepReason(edge, from, to) });
-    current = previous;
-  }
-  return steps.reverse();
 }

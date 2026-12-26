@@ -3418,11 +3418,21 @@ describe("Work Intelligence MCP server", () => {
       changedFiles: ["docs/plan.md", "src/build.ts"],
     });
 
-    const path = await callJson<{ found: boolean; steps: Array<{ reason: string }> }>(client, "work_get_graph_path", {
-      projectRoot: root,
-      from: `session:${first.session.id}`,
-      to: `file:${project.id}:src/build.ts`,
-    });
+    // Before the path index is built the answer says it is not evidence; the running process builds it.
+    type PathAnswer = { found: boolean; steps: Array<{ reason: string }>; completeness?: { state: string } };
+    const findPath = () =>
+      callJson<PathAnswer>(client, "work_get_graph_path", {
+        projectRoot: root,
+        from: `session:${first.session.id}`,
+        to: `file:${project.id}:src/build.ts`,
+      });
+    expect(await findPath()).toMatchObject({ found: false, completeness: { state: "pending", reason: "rebuilding" } });
+    store.startProjectionSweep();
+    const path = await vi.waitFor(async () => {
+      const answer = await findPath();
+      expect(answer.completeness).toBeUndefined();
+      return answer;
+    }, 10_000);
     expect(path.found).toBe(true);
     expect(path.steps.at(-1)?.reason).toBe("Session「Build」修改了 src/build.ts");
 
