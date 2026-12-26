@@ -3,7 +3,9 @@ import { pathToFileURL } from "node:url";
 
 /**
  * What the sweep does in an app, at once, for a build's own store: a read of a projection answers from its tables, so a
- * measurement or a comparison builds them first. A build with no projections (an older base) gets a no-op.
+ * measurement or a comparison builds them first. Its slices end by count and not by time, as the sweep's do: where one
+ * ends decides how the full-text segments are cut, and a measured read must meet the same ones on every run. A build
+ * with no projections (an older base) gets a no-op.
  */
 export async function projectionSettler(buildRoot) {
   const dist = join(buildRoot, "packages", "storage", "dist");
