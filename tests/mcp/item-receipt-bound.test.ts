@@ -80,8 +80,8 @@ describe("static bounds", () => {
         not_found: 233,
         skipped: 253,
       },
-      work_record_knowledge: { knowledge_recorded: 965, idempotency_conflict: 176, not_found: 233, skipped: 253 },
-      work_update_knowledge: { knowledge_updated: 946, rejected: 309, not_found: 233, skipped: 253 },
+      work_record_knowledge: { knowledge_recorded: 979, idempotency_conflict: 176, not_found: 233, skipped: 253 },
+      work_update_knowledge: { knowledge_updated: 960, rejected: 309, not_found: 233, skipped: 253 },
     });
     for (const outcomes of Object.values(ITEM_RECEIPT_BOUNDS)) {
       expect(Math.max(...Object.values(outcomes))).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
@@ -260,6 +260,7 @@ describe("Knowledge", () => {
     createdAt: AT,
     updatedAt: AT,
     lastConfirmedAt: AT,
+    forkedWith: { sourceId: WIDE_ID, ids: [WIDE_ID], total: 1 },
   };
   const written = {
     duplicate: false,
@@ -270,7 +271,7 @@ describe("Knowledge", () => {
     redactions: EVERY_KIND,
   };
   const receiptOf = {
-    knowledge: { id: FULL_ID, status: "archived", createdAt: AT, updatedAt: AT, lastConfirmedAt: AT },
+    knowledge: { id: FULL_ID, status: "archived", createdAt: AT, updatedAt: AT, lastConfirmedAt: AT, forked: true },
     appliesToBreadth: written.appliesToBreadth,
     redactions: EVERY_KIND,
     server: SERVER,
@@ -314,6 +315,7 @@ describe("Knowledge", () => {
       createdAt: "other",
       updatedAt: "other",
       lastConfirmedAt: "other",
+      forked: true,
     });
     expect(receipt).not.toHaveProperty("warnings");
   });
