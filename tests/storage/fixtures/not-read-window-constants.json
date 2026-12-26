@@ -106,10 +106,7 @@
     "packages/storage/src/projector/session-paths.ts": {
       "SESSION_PATH_LIMIT": "input-cap"
     },
-    "packages/storage/src/outstanding-item-relevance.ts": {
-      "RELATED_PENDING_UNIT_LIMIT": "work-budget"
-    },
-    "packages/storage/src/outstanding-item-service.ts": {
+    "packages/storage/src/related-pending.ts": {
       "RELATED_PENDING_LIMIT": "ranked-top-n"
     },
     "packages/storage/src/project-data-transfer.ts": {

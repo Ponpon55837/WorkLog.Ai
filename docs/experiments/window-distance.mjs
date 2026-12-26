@@ -30,11 +30,6 @@ const WINDOWS = [
     sql: "SELECT project_id AS key, COUNT(*) AS n FROM knowledge_candidates WHERE status IN ('proposed', 'rejected') GROUP BY project_id",
   },
   {
-    id: "outstanding.relatedPending",
-    limit: 2000,
-    sql: "SELECT project_id AS key, COUNT(*) AS n FROM outstanding_items WHERE status = 'pending' GROUP BY project_id",
-  },
-  {
     id: "knowledge.breadth",
     limit: 200,
     sql: "SELECT project_id AS key, COUNT(*) AS n FROM sessions WHERE voided_at IS NULL GROUP BY project_id",
