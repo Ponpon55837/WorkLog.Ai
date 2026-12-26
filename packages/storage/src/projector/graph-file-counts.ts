@@ -22,7 +22,7 @@ function listedNames(row: ProjectionRow): readonly string[] {
  * A stored name as `graph_files` keys it. SQLite text holds no unpaired surrogate, so each is written as U+0000 and its
  * code: a name with U+0000 of its own has no row, so two names never share a key.
  */
-function graphFileKey(name: string): string {
+export function graphFileKey(name: string): string {
   return name.replace(/\p{Surrogate}/gu, (half) => `\0${half.charCodeAt(0).toString(16)}`);
 }
 

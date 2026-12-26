@@ -51,7 +51,7 @@ function sharedSessions(db: Opened["db"], from: GraphNode, to: GraphNode): numbe
 function check({ store, db }: Opened, next: (n: number) => number, settled: boolean): void {
   if (!settled && next(4) !== 0) return;
   const model: PathModel = readPathModel(db);
-  const names = model.names.filter((name) => !/\p{Surrogate}/u.test(name));
+  const { names } = model;
   const files = names.filter((name) => name.startsWith("file:"));
   const derivable = !repeatsAcrossTheLimit(db);
   for (let question = 0; names.length > 1 && question < 4; question += 1) {

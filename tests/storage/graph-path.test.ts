@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import type { GraphPathQuery, GraphPathResult } from "../../packages/core/src/index.js";
+import type { GraphPathQuery, GraphPathResult, GraphResult } from "../../packages/core/src/index.js";
 import {
   GraphPathSearch,
   type PathSearchBudget,
@@ -547,6 +547,30 @@ describe("graph path search", () => {
     expect(behind).toMatchObject({ found: false, steps: [], completeness: { state: "pending", reason: "behind" } });
     expect(behind.reason).toContain("不能當成兩者沒有關係");
     expect(ask(f, query)).toMatchObject({ found: false, completeness: { state: "complete" } });
+  });
+
+  it("finds a file whose name holds half a surrogate pair by the name the graph gives it", () => {
+    const f = fixture();
+    const owner = f.project("p");
+    const [half, whole, alone] = ["src/\ud800.ts", "src/\ufffd.ts", "src/alone-\ud800.ts"];
+    const listed = f.finalize(owner, "half", { completedAt: at(1), files: ["src/x.ts"] });
+    f.db.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?").run(JSON.stringify([half, alone]), listed);
+    const other = f.finalize(owner, "whole", { completedAt: at(2), files: [whole] });
+    settle(f.db, SESSION_PATHS);
+    const graph = f.store.getGraph({}) as GraphResult;
+    const id = (label: string) => graph.nodes.find((node) => node.label === label)!.id;
+    const steps = (from: string, to: string) => {
+      const answer = ask(f, { from, to }) as unknown as PathResult;
+      expect(answer.completeness.state).toBe("complete");
+      return answer.steps.length;
+    };
+    // The index reads both names as U+FFFD: each Session lists one of them only.
+    expect([steps(`session:${listed}`, id(half)), steps(`session:${other}`, id(whole))]).toEqual([1, 1]);
+    // No file has the name the third is read as, so only its own key finds it.
+    expect(steps(`session:${listed}`, id(alone))).toBe(1);
+    expect([steps(`session:${listed}`, id(whole)), steps(id(half), id(whole))]).toEqual([3, 4]);
+    // How the kept counts spell the half is no name of a file.
+    expect(ask(f, { from: `session:${listed}`, to: `file:${owner.id}:src/\0d800.ts` })).toMatchObject({ found: false });
   });
 
   it("counts no voided Session in a co-change while the index still holds it, and says the count may be short", () => {
