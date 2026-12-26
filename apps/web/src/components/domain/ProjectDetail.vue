@@ -198,7 +198,9 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
 </template>
 
 <style scoped>
+/* The path on a line of its own, so two typefaces never share a line box and the height is the declared one. */
 .project-detail__path {
+  display: flex;
   margin: var(--space-3) 0 0;
   color: var(--fg-muted);
   overflow-wrap: anywhere;

@@ -77,6 +77,11 @@ function goTo(page: number): void {
   font-size: var(--text-sm);
 }
 
+/* The agreed pager's choice is 96px, whatever the fonts make its words; a longer choice may still take more. */
+.ui-pagination > .ui-select {
+  min-width: 96px;
+}
+
 .ui-pagination__end {
   display: inline-flex;
   flex-wrap: wrap;
