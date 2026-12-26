@@ -10,6 +10,7 @@ import type {
   OutstandingItemEventSource,
   OutstandingItemSyncSummary,
   KnowledgeRecord,
+  PendingCompleteness,
   PolicyDecision,
   PrivateSelection,
   PrivateSelectionField,
@@ -209,7 +210,7 @@ export interface SessionRecordDependencies {
   observesRecord(session: { id: string; checkout: string | null }, projectId: string, standing: Standing): boolean;
   getSessionById(sessionId: string): WorkSessionRecord | undefined;
   getProjectById(projectId: string): ProjectRecord | undefined;
-  withKnowledgeTrustMany(knowledge: KnowledgeRecord[]): KnowledgeRecord[];
+  withKnowledgeTrustMany(knowledge: KnowledgeRecord[], scans: PendingCompleteness[]): KnowledgeRecord[];
   applyKnowledgeFeedback(
     projectId: string,
     sessionId: string,
@@ -1741,6 +1742,8 @@ export class SessionRecordService {
     const knowledge = this.db.prepare(SESSION_PART_SQL.knowledge).all(sessionId) as KnowledgeRow[];
     const decisions = this.db.prepare(SESSION_PART_SQL.decisions).all(sessionId) as SessionDecisionDbRow[];
 
+    const scans: PendingCompleteness[] = [];
+    const trusted = this.dependencies.withKnowledgeTrustMany(knowledge.map(toKnowledge), scans);
     return {
       // The detail is what an editor shows and an Agent reads before a write: it carries what the write is made against.
       session:
@@ -1751,7 +1754,8 @@ export class SessionRecordService {
       events: events.map(toEvent),
       rawSnapshots: snapshots.map(toSnapshot),
       evidence: evidence.map(toEvidence),
-      knowledge: this.dependencies.withKnowledgeTrustMany(knowledge.map(toKnowledge)),
+      knowledge: trusted,
+      ...(scans[0] ? { completeness: scans[0] } : {}),
       decisions: decisions.map(toSessionDecision),
       links: this.getSessionLinks(sessionId),
       diagrams: this.dependencies.listDiagrams(sessionId),

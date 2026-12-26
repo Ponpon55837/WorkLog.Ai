@@ -6,9 +6,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AttentionItem, UpdateAttentionPreference } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { AttentionService, AttentionPreferenceError } from "../../packages/storage/src/attention-service.js";
-import { KnowledgeService } from "../../packages/storage/src/knowledge-service.js";
-import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
+import { KnowledgeDoubtReader } from "../../packages/storage/src/knowledge-doubt.js";
 import { contradictDirectly } from "../helpers/doubt-knowledge.js";
+import { withholdStaleness } from "../helpers/staleness-pending.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 const resources: Array<{ store: WorkIntelligenceStore; root: string }> = [];
 
@@ -22,6 +23,7 @@ function setup() {
   mkdirSync(otherRoot);
   const databasePath = join(root, "fictional.sqlite");
   const store = new WorkIntelligenceStore(databasePath);
+  buildProjections(store);
   resources.push({ store, root });
   const project = store.addProject("Orchard", projectRoot);
   store.updateProject(project.id, { status: "tracked" });
@@ -104,10 +106,10 @@ function seedKnowledge(
   const root = (db.prepare("SELECT root_path FROM projects WHERE id = ?").get(projectId) as { root_path: string })
     .root_path;
   for (let i = 0; i < (options.reviewed ?? 0); i += 1) contradictDirectly(store, db, root, `${prefix}-${i}`);
+  buildProjections(store);
 }
 
 afterEach(() => {
-  setStalenessUnitLimits(undefined);
   vi.restoreAllMocks();
   vi.useRealTimers();
   for (const { store, root } of resources.splice(0)) {
@@ -245,6 +247,7 @@ describe("attention aggregate", () => {
         k.tags_json, k.references_json, k.status, k.created_at, k.updated_at, k.applies_to_json
       FROM knowledge k CROSS JOIN n
     `);
+    buildProjections(store);
     expect(store.getAttention({ kind: "knowledge" })).toMatchObject({
       items: [],
       total: 0,
@@ -296,36 +299,21 @@ describe("attention aggregate", () => {
     expect(result.groups[0]).toMatchObject({ state: "complete", total: 2, examined: 260, available: 260 });
   });
 
-  it("reports partial coverage with an unknown total when the staleness budget runs out", () => {
+  it("reports partial coverage with an unknown total while staleness cannot be told", () => {
     const { store, project, finalize } = setup();
     seedKnowledge(store, project.id, "rule", 40, { appliesTo: true });
     finalize("touch", { files: ["src/rule-0.ts"] });
-    setStalenessUnitLimits({ history: 1 });
+    const restore = withholdStaleness(store.databaseHandle);
     const result = store.getAttention({ projectId: project.id, kind: "knowledge" });
     if (result.outcome !== "attention") throw new Error("Expected aggregate");
     expect(result.items).toEqual([]);
     expect(result.total).toBeNull();
     expect(result.groups[0]).toEqual({ kind: "knowledge", state: "partial", total: null, examined: 0, available: 40 });
-    setStalenessUnitLimits(undefined);
+    restore();
     expect(store.getAttention({ projectId: project.id, kind: "knowledge" })).toMatchObject({
       total: 1,
       groups: [{ state: "complete", total: 1, examined: 40, available: 40 }],
     });
-  });
-
-  it("does not remember an incomplete answer", () => {
-    const { store, project, finalize } = setup();
-    seedKnowledge(store, project.id, "rule", 40, { appliesTo: true });
-    finalize("touch", { files: ["src/rule-0.ts"] });
-    setStalenessUnitLimits({ history: 1 });
-    const compute = vi.spyOn(KnowledgeService.prototype as never, "readInDoubt");
-    store.getAttention({ projectId: project.id, kind: "knowledge" });
-    store.getAttention({ projectId: project.id, kind: "knowledge" });
-    expect(compute).toHaveBeenCalledTimes(2);
-    setStalenessUnitLimits(undefined);
-    store.getAttention({ projectId: project.id, kind: "knowledge" });
-    store.getAttention({ projectId: project.id, kind: "knowledge" });
-    expect(compute).toHaveBeenCalledTimes(3);
   });
 
   it("masks a failed source and continues to report the known coverage", () => {
@@ -335,13 +323,12 @@ describe("attention aggregate", () => {
         checkProjectById: () => ({ allowed: false, projectStatus: "paused", canonicalRoot: "/fictional" }),
         refreshRequests: () => {},
         pages: () => ({ items: [], total: 0, examined: 0, factsOf: () => new Map(), revisionsOf: () => new Map() }),
-        knowledgeInDoubtByKey: () => [],
         knowledgeFacts: () => new Map(),
         knowledgeStates: () => new Map(),
         knowledgeInDoubt: () => {
           throw new Error("private SQL body secret");
         },
-        knowledgeInDoubtOf: () => undefined,
+        knowledgeInDoubtOf: () => ({}),
       });
       const result = service.list({ kind: "knowledge" });
       expect(result).toMatchObject({
@@ -367,6 +354,7 @@ describe("a kind whose comparison read fails", () => {
       id: "fictional-knowledge",
       projectId: project.id,
       title: "Fictional knowledge",
+      appliesTo: [],
       updatedAt: "2026-09-07T12:00:00.000Z",
     };
     const db = store["db"];
@@ -380,9 +368,8 @@ describe("a kind whose comparison read fails", () => {
       checkProjectById: () => ({ allowed: true, projectStatus: "tracked", canonicalRoot: "/fictional" }),
       refreshRequests: () => {},
       pages: () => ({ items: [], total: 0, examined: 0, factsOf: () => new Map(), revisionsOf: () => new Map() }),
-      knowledgeInDoubt: () => ({ items: [item as never], available: 1, unchecked: 0 }),
-      knowledgeInDoubtOf: () => undefined,
-      knowledgeInDoubtByKey: () => [],
+      knowledgeInDoubt: () => ({ items: [item], available: 1 }),
+      knowledgeInDoubtOf: () => ({}),
       knowledgeFacts: read,
       knowledgeStates: read,
       [broken]: () => {
@@ -462,13 +449,13 @@ describe("attention display preferences", () => {
       store.updateAttentionPreference({ ...intent(changed, "hide"), sourceRevision: item.sourceRevision }),
     ).toThrow(AttentionPreferenceError);
   });
-  it("hides a Knowledge reminder from the whole list without recomputing staleness for the project", () => {
+  it("hides a Knowledge reminder from the whole list without reading every one in doubt", () => {
     const { store, project, finalize } = setup();
     seedKnowledge(store, project.id, "rule", 260, { appliesTo: true });
     finalize("touch", { files: ["src/rule-0.ts"] });
     const item = firstItem(store, project.id, "knowledge");
     expect(item.sourceId).toBe("rule-0");
-    const readAll = vi.spyOn(KnowledgeService.prototype as never, "readInDoubt");
+    const readAll = vi.spyOn(KnowledgeDoubtReader.prototype, "inDoubt");
     expect(store.updateAttentionPreference(intent(item, "hide"))).toMatchObject({
       preference: { state: "hidden", revision: 1 },
     });

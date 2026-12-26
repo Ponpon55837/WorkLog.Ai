@@ -9,16 +9,13 @@ import {
 } from "../../packages/core/src/list-search-terms.js";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  APPLIES_TO_MATCH_UNIT_LIMIT,
   appliesToStrength,
   createAppliesToBudget,
   MAX_STORED_APPLIES_TO_JSON_BYTES,
-  MAX_STORED_CHANGED_FILES_JSON_BYTES,
   setAppliesToBudgetProbe,
   type AppliesToBudget,
 } from "../../packages/storage/src/applies-to-match.js";
 import { findKnowledgeToReview } from "../../packages/storage/src/knowledge-review-hint.js";
-import { STALENESS_HISTORY_UNIT_LIMIT } from "../../packages/storage/src/later-change-index.js";
 import {
   rankRelatedPending,
   rankRelatedPendingWithin,
@@ -32,6 +29,8 @@ import {
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { isStampColumn } from "../helpers/stamp-invariant.js";
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
+import { openedKnowledge } from "../helpers/opened-knowledge.js";
+import { stalenessPending } from "../helpers/staleness-pending.js";
 
 const ENTRY = "a".repeat(1_000);
 /** 30 entries of 1,000 characters; the last ends with every near-miss word's tail, so each word matches only there. */
@@ -112,6 +111,9 @@ function knowledgeBytes(db: DatabaseSync): { bytes: number; rows: number } {
 afterEach(() => {
   for (const cleanup of cleanups.splice(0).reverse()) cleanup();
 });
+
+/** One path more than the path projection reads of a Session. */
+const TOO_MANY_PATHS = JSON.stringify(Array.from({ length: 2_001 }, (_, file) => `src/${file}.ts`));
 
 describe("list search terms", () => {
   it("cuts a word to its first 200 characters and ignores words after the eighth, saying so", () => {
@@ -297,28 +299,6 @@ describe("Sessions list search, row checks", () => {
   });
 });
 
-describe("staleness index charges", () => {
-  it("charges every stored list, path and new distinct path to the history budget before it is read", () => {
-    const { store, root, db } = trackedStore();
-    recordKnowledge(store, root, "k", ["src/0.ts"]);
-    db.prepare("UPDATE knowledge SET created_at = '2026-01-01T00:00:00.000Z'").run();
-    const lists = Array.from({ length: 5 }, (_, index) =>
-      Array.from({ length: 40 }, (_, file) => `src/${index}/${file}/${"p".repeat(200)}.ts`),
-    );
-    lists.forEach((files, index) => finalize(store, root, `s${index}`, files, `2026-02-0${index + 1}T00:00:00.000Z`));
-    const budgets: AppliesToBudget[] = [];
-    setAppliesToBudgetProbe(budgets);
-    cleanups.push(() => setAppliesToBudgetProbe(undefined));
-    store.searchKnowledge({ projectRoot: root });
-    // At least: the JSON text at 4 units per character, then each path normalized (4 per character) and hashed (1),
-    // plus the constant work of each Session, each file and each new distinct path.
-    const text = lists.reduce((total, files) => total + JSON.stringify(files).length, 0);
-    const characters = lists.flat().reduce((total, file) => total + file.length, 0);
-    expect(budgets[0]!.units).toBeGreaterThanOrEqual(4 * text + characters * (4 + 1) + 200 * (32 + 500) + 5 * 2_000);
-    expect(budgets[0]!.exhausted).toBe(false);
-  });
-});
-
 describe("recall path comparison", () => {
   it("checks each stored path against the per-path cap before the substring test and reports skipped paths once", () => {
     const { store, root } = trackedStore();
@@ -338,9 +318,9 @@ describe("recall path comparison", () => {
 });
 
 describe("finalize knowledgeToReview", () => {
-  it("reads later Sessions in one pass shared by every candidate", () => {
+  it("lists nothing that an earlier Session already put in doubt", () => {
     const { store, root, db, projectId } = trackedStore();
-    const ids = Array.from({ length: 40 }, (_, index) => recordKnowledge(store, root, `c${index}`, ["src/lease.ts"]));
+    for (let index = 0; index < 40; index += 1) recordKnowledge(store, root, `c${index}`, ["src/lease.ts"]);
     db.prepare("UPDATE knowledge SET created_at = ?, updated_at = ?").run(
       "2026-01-01T00:00:00.000Z",
       "2026-01-01T00:00:00.000Z",
@@ -356,50 +336,42 @@ describe("finalize knowledgeToReview", () => {
       );
     }
     const session = finalize(store, root, "focus", ["src/lease.ts"], "2026-03-01T00:00:00.000Z").session;
-    const scans = probe();
     const result = findKnowledgeToReview(db, {
       projectId,
       sessionId: session.id,
-      completedAt: session.completedAt,
       changedFiles: ["src/lease.ts"],
       project: { name: "Synthetic Bounds", rootPath: root },
     });
     expect(result).toEqual({ hints: [], truncated: false });
-    expect(scans.scans).toHaveLength(1);
-    expect(scans.scans[0]!.rowsCharged).toBe(61);
-    expect(ids).toHaveLength(40);
   });
 
-  it("stops with knowledgeToReviewTruncated at a later Session whose list is above the load bound", () => {
+  it("lists what is known and says it may lack some when a later Session lists too many paths to read", () => {
     const { store, root, db, projectId } = trackedStore();
-    recordKnowledge(store, root, "c", ["src/lease.ts"]);
+    const id = recordKnowledge(store, root, "c", ["src/lease.ts"]);
     db.prepare("UPDATE knowledge SET created_at = ?, updated_at = ?").run(
       "2026-01-01T00:00:00.000Z",
       "2026-01-01T00:00:00.000Z",
     );
     finalize(store, root, "huge", ["src/other.ts"], "2026-02-01T00:00:00.000Z");
-    db.prepare("UPDATE sessions SET changed_files_json = ? WHERE idempotency_key = 'huge'").run(
-      JSON.stringify([`src/lease.ts.${"x".repeat(MAX_STORED_CHANGED_FILES_JSON_BYTES)}`]),
-    );
+    db.prepare("UPDATE sessions SET changed_files_json = ? WHERE idempotency_key = 'huge'").run(TOO_MANY_PATHS);
     const session = finalize(store, root, "focus", ["src/lease.ts"], "2026-03-01T00:00:00.000Z").session;
     const result = findKnowledgeToReview(db, {
       projectId,
       sessionId: session.id,
-      completedAt: session.completedAt,
       changedFiles: ["src/lease.ts"],
       project: { name: "Synthetic Bounds", rootPath: root },
     });
-    expect(result).toEqual({ hints: [], truncated: true });
+    expect(result).toEqual({ hints: [{ id, title: "Synthetic rule c", path: "src/lease.ts" }], truncated: true });
   });
 
-  it("lets legitimate history of any length finish: the budget grows with the Sessions it reads", () => {
+  it("compares only the files of the Session, however long the history is", () => {
     const { store, root, db, projectId } = trackedStore();
     recordKnowledge(store, root, "c", ["src/lease.ts"]);
     db.prepare("UPDATE knowledge SET created_at = ?, updated_at = ?").run(
       "2026-01-01T00:00:00.000Z",
       "2026-01-01T00:00:00.000Z",
     );
-    // 60 Sessions of 200 long paths that all contain the fragment: parsed and compared, about 60M units in total.
+    // 60 Sessions of 200 long paths: comparing them would cost about 60M units.
     const files = Array.from({ length: 200 }, (_, file) => `src/lease.ts.${file}.${"y".repeat(900)}`);
     for (let index = 0; index < 60; index += 1) {
       finalize(store, root, `long${index}`, files, `2026-02-02T00:${String(index).padStart(2, "0")}:00.000Z`);
@@ -413,18 +385,16 @@ describe("finalize knowledgeToReview", () => {
     const result = findKnowledgeToReview(db, {
       projectId,
       sessionId: session.id,
-      completedAt: session.completedAt,
       changedFiles: ["src/lease.ts"],
       project: { name: "Synthetic Bounds", rootPath: root },
     });
     expect(result).toMatchObject({ hints: [{}], truncated: false });
-    expect(budgets[0]!.units).toBeGreaterThan(APPLIES_TO_MATCH_UNIT_LIMIT);
-    expect(budgets[0]!.units).toBeLessThanOrEqual(budgets[0]!.limit / 2);
+    expect(budgets[0]!.units).toBeLessThan(1_000);
   });
 });
 
 describe("staleness check", () => {
-  it("reads long legitimate history to the end, and marks the record unchecked only when it cannot", () => {
+  it("reads long legitimate history to the end, and says so when a Session lists too many paths to read", () => {
     const { store, root, db } = trackedStore();
     const id = recordKnowledge(store, root, "stale", ["src/target.ts"]);
     db.prepare("UPDATE knowledge SET created_at = ?, updated_at = ?").run(
@@ -444,20 +414,14 @@ describe("staleness check", () => {
       insert.run(...(columns.map((column) => copy[column]) as Array<string | number | null>));
     }
     finalize(store, root, "touch", ["src/target.ts"], "2026-02-02T00:00:00.000Z");
-    const budgets: AppliesToBudget[] = [];
-    setAppliesToBudgetProbe(budgets);
-    cleanups.push(() => setAppliesToBudgetProbe(undefined));
+    buildProjections(store);
+    expect(openedKnowledge(store, root, id).possiblyStale).toMatchObject({ sessionCount: 1 });
+    db.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = 'copy-0'").run(TOO_MANY_PATHS);
+    // What is known stands: a Session that was passed over can hide a flag, never make one.
     expect(store.searchKnowledge({ projectRoot: root })).toMatchObject({
-      items: [{ id, possiblyStale: { sessionCount: 1 } }],
+      items: [{ id, possiblyStale: { paths: ["src/target.ts"] } }],
+      completeness: stalenessPending("skipped"),
     });
-    expect(budgets[0]!.exhausted).toBe(false);
-    expect(budgets[0]!.units * 10).toBeLessThanOrEqual(STALENESS_HISTORY_UNIT_LIMIT);
-    db.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = 'copy-0'").run(
-      JSON.stringify([`src/${"x".repeat(MAX_STORED_CHANGED_FILES_JSON_BYTES)}`]),
-    );
-    const result = store.searchKnowledge({ projectRoot: root });
-    expect(result).toMatchObject({ items: [{ id, stalenessUnchecked: true }] });
-    expect(result.outcome === "knowledge" && result.items[0]!.possiblyStale).toBeFalsy();
   });
 });
 
@@ -478,7 +442,6 @@ describe("stored appliesTo above the load bound", () => {
       findKnowledgeToReview(db, {
         projectId,
         sessionId: session.id,
-        completedAt: session.completedAt,
         changedFiles: ["src/lease.ts"],
         project: { name: "Synthetic Bounds", rootPath: root },
       }),

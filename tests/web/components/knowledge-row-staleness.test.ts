@@ -9,8 +9,6 @@ vi.mock("../../../apps/web/src/components/ui/UiActionMenu.vue", () => ({
   default: defineComponent({ setup: () => () => h("span") }),
 }));
 
-const REASON_TESTID = 'data-testid="knowledge-staleness-unchecked"';
-
 function item(overrides: Partial<KnowledgeRecord> = {}): KnowledgeRecord {
   return {
     id: "k1",
@@ -38,7 +36,6 @@ const possiblyStale: NonNullable<KnowledgeRecord["possiblyStale"]> = {
   sessionTitle: "Change jars",
   completedAt: "2030-01-02T00:00:00.000Z",
   paths: ["docs/jars.md"],
-  sessionCount: 1,
   reason: "applies_to_changed",
 };
 
@@ -47,31 +44,25 @@ beforeAll(async () => {
   locale.value = "en-US";
 });
 
-describe("KnowledgeRow staleness not checked", () => {
-  it("shows the label and a visible explanation for a flagged record", async () => {
-    const html = await render(item({ stalenessUnchecked: true }));
-    expect(html).toContain(t("status.stalenessUnchecked"));
-    expect(html).toContain(REASON_TESTID);
-    expect(html).toContain(t("knowledge.stalenessUncheckedReason"));
-  });
-
-  it("looks the same as before for a record without the flag", async () => {
-    const html = await render(item());
-    expect(html).not.toContain(t("status.stalenessUnchecked"));
-    expect(html).not.toContain(REASON_TESTID);
-  });
-
-  it("shows only Possibly stale when the record is also possibly stale", async () => {
-    const html = await render(item({ stalenessUnchecked: true, possiblyStale }));
+describe("KnowledgeRow possibly stale", () => {
+  it("shows the label, the newest change and its paths, without a count of Sessions", async () => {
+    const html = await render(item({ possiblyStale }));
     expect(html).toContain(t("status.possiblyStale"));
-    expect(html).not.toContain(t("status.stalenessUnchecked"));
-    expect(html).not.toContain(REASON_TESTID);
+    expect(html).toContain("Change jars");
+    expect(html).toContain("docs/jars.md");
+    expect(html).not.toMatch(/changed these paths since/);
   });
 
-  it("shows the state on an archived record too", async () => {
-    const html = await render(item({ status: "archived", stalenessUnchecked: true }));
-    expect(html).toContain(t("status.archived"));
-    expect(html).toContain(t("status.stalenessUnchecked"));
-    expect(html).toContain(REASON_TESTID);
+  it("explains a broad appliesTo as a weak signal", async () => {
+    const appliesToBreadth = { share: 0.333, sessions: 12 };
+    const html = await render(
+      item({ possiblyStale: { ...possiblyStale, reason: "broad_applies_to", appliesToBreadth } }),
+    );
+    const note = t("knowledge.broadAppliesToWeakSignal", { sessions: 12, percent: 33 });
+    expect(html).toContain(note.replaceAll("'", "&#39;"));
+  });
+
+  it("shows neither for a record without the flag", async () => {
+    expect(await render(item())).not.toContain(t("status.possiblyStale"));
   });
 });

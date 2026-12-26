@@ -74,9 +74,8 @@ export const TEMPLATE_COMPLETED_AT = "2022-11-30T00:00:00.000Z";
 /**
  * When a bench's Knowledge in doubt was created: before the oldest Session of both fixtures (TEMPLATE_COMPLETED_AT
  * here, 2025-10-01 in read-paths), as Knowledge in a real file was written long before the change that puts it in
- * doubt. The finalize walk back to it (knowledge-review-hint.ts, selectNewlyInDoubt) starts at max(created_at, last
- * confirmation), so it reads every Session of the project after this time, not only the ones the bench wrote just
- * before the call (docs/testing.md, "寫入成本").
+ * doubt. Work that follows the Sessions since its confirmation then covers every Session of the project, not only the
+ * ones the bench wrote just before the call (docs/testing.md, "寫入成本").
  */
 export const KNOWLEDGE_IN_DOUBT_CREATED_AT = "2022-11-01T00:00:00.000Z";
 const SPAN_MS = 4 * 365 * 24 * 3600 * 1000;

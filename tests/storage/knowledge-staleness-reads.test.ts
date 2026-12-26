@@ -1,0 +1,341 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it } from "vitest";
+import type { KnowledgeRecord } from "../../packages/core/src/index.js";
+import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { resetProjection } from "../../packages/storage/src/projector/projector.js";
+import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
+import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
+import { buildProjections } from "../helpers/build-projections.js";
+import { WaitingHistory, waitingTruths } from "../helpers/knowledge-waiting-world.js";
+import { openedKnowledge } from "../helpers/opened-knowledge.js";
+import { all } from "../helpers/projector-toy.js";
+import { closeStore, openStore, type Opened } from "../helpers/session-paths-world.js";
+import { withholdStaleness } from "../helpers/staleness-pending.js";
+
+const HISTORIES = Number(process.env.READS_HISTORIES ?? 12);
+const FIRST = Number(process.env.READS_FIRST ?? 0);
+const PATH = "src/a.ts";
+
+function ids(items: ReadonlyArray<{ id: string }>): string[] {
+  return items.map(({ id }) => id).sort();
+}
+
+/** The lists, one opened record and the reminders against the truth found Session by Session. */
+function checkReads({ store, db }: Opened, seen: { stale: number; contradicted: number }): void {
+  const truths = waitingTruths(db);
+  const roots = new Map(
+    all<{ id: string; root_path: string }>(db, "SELECT id, root_path FROM projects").map((row) => [row.id, row]),
+  );
+  const listed = new Map<string, KnowledgeRecord>();
+  for (const status of ["active", "archived"] as const) {
+    const answer = store.searchKnowledge({ status, pageSize: 200 });
+    if (answer.outcome !== "knowledge") throw new Error("Expected Knowledge.");
+    expect(answer).not.toHaveProperty("completeness");
+    for (const item of answer.items) listed.set(item.id, item);
+  }
+  expect(listed.size).toBe(truths.length);
+  for (const { row, stale } of truths) {
+    const flag = listed.get(row.knowledge_id)!.possiblyStale;
+    const opened = openedKnowledge(store, roots.get(row.project_id)!.root_path, row.knowledge_id).possiblyStale;
+    const newest = stale ? [row.latest_session_id, new Date(row.latest_at!).toISOString()] : [undefined, undefined];
+    expect([flag?.sessionId, flag?.completedAt]).toEqual(newest);
+    expect([opened?.sessionId, opened?.completedAt]).toEqual(newest);
+    if (stale) expect(opened!.sessionCount! > 1).toBe(row.previous_session_id !== null);
+  }
+  const waiting = truths.filter(({ row }) => row.reason !== null).map(({ row }) => ({ ...row, id: row.knowledge_id }));
+  const reminders = store.getAttention({ kind: "knowledge", pageSize: 100 });
+  if (reminders.outcome !== "attention") throw new Error("Expected the reminders.");
+  expect(reminders.items.map(({ sourceId }) => sourceId).sort()).toEqual(ids(waiting));
+  const filtered = store.searchKnowledge({ possiblyStale: true, pageSize: 200 });
+  if (filtered.outcome !== "knowledge") throw new Error("Expected Knowledge.");
+  expect(ids(filtered.items)).toEqual(ids(waiting));
+  seen.stale += waiting.filter(({ reason }) => reason === 2).length;
+  seen.contradicted += waiting.filter(({ reason }) => reason === 1).length;
+}
+
+describe("what the readers tell of later work", () => {
+  it("equals the truth found Session by Session, in random histories", { timeout: 600_000 }, () => {
+    const seen = { stale: 0, contradicted: 0 };
+    for (let seed = FIRST; seed < FIRST + HISTORIES; seed += 1) {
+      const history = new WaitingHistory(seed, SESSION_PATHS, (opened) => checkReads(opened, seen));
+      try {
+        history.run(25);
+      } catch (error) {
+        throw new Error(`seed ${seed}: ${(error as Error).message}`, { cause: error });
+      } finally {
+        history.close();
+      }
+    }
+    expect(seen.stale).toBeGreaterThan(20);
+    expect(seen.contradicted).toBeGreaterThan(0);
+  });
+});
+
+const opened: Opened[] = [];
+const others: Array<{ close: () => void }> = [];
+afterEach(() => {
+  for (const other of others.splice(0)) other.close();
+  opened.splice(0).forEach(closeStore);
+});
+
+/** One rule about `PATH` that a later Session changed, one that nobody changed, and the path tables built. */
+function world() {
+  const o = openStore();
+  opened.push(o);
+  const { store, directory } = o;
+  const root = join(directory, "app");
+  mkdirSync(root);
+  const { id: projectId } = store.addProject("app", root);
+  store.updateProject(projectId, { status: "tracked" });
+  let count = 0;
+  const rule = (appliesTo: string[]): string => {
+    const key = `rule-${(count += 1)}`;
+    const saved = store.recordKnowledge({
+      projectRoot: root,
+      idempotencyKey: key,
+      kind: "gotcha",
+      title: `Orchard ${key}`,
+      body: "Orchard ladder.",
+      appliesTo,
+    });
+    if (saved.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge.");
+    return saved.knowledge.id;
+  };
+  const session = (files: string[]) => {
+    const key = `session-${(count += 1)}`;
+    const saved = store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: key,
+      title: `Orchard ${key}`,
+      summary: "Orchard ladder.",
+      changedFiles: files,
+      completedAt: new Date(Date.UTC(2031, 0, 1, 0, count)).toISOString(),
+    });
+    if (saved.outcome !== "finalized") throw new Error("Expected finalize.");
+    return { id: saved.session.id, review: saved.knowledgeToReview, truncated: saved.knowledgeToReviewTruncated };
+  };
+  const stale = rule([PATH]);
+  const quiet = rule(["docs/**"]);
+  buildProjections(store);
+  const later = session([PATH]);
+  buildProjections(store);
+  return { ...o, root, projectId, stale, quiet, later, rule, session };
+}
+
+function readOnly(directory: string): WorkIntelligenceStore {
+  return new WorkIntelligenceStore(join(directory, "w.sqlite"), {
+    mode: "read-only",
+    expectedSchemaVersion: LATEST_SCHEMA_VERSION,
+  });
+}
+
+type World = ReturnType<typeof world>;
+
+interface Told {
+  /** What the answer holds of the changed rule. */
+  flagged: boolean;
+  completeness?: unknown;
+  partial?: boolean;
+}
+
+/** Every reader of the flags, each through the entry the apps call. */
+const READERS: Record<string, (store: WorkIntelligenceStore, w: World) => Told> = {
+  list: (store, w) => {
+    const answer = store.searchKnowledge({ projectRoot: w.root });
+    if (answer.outcome !== "knowledge") throw new Error(answer.outcome);
+    const item = answer.items.find(({ id }) => id === w.stale);
+    return { flagged: item!.possiblyStale !== undefined, completeness: answer.completeness };
+  },
+  "list of the possibly stale": (store, w) => {
+    const answer = store.searchKnowledge({ projectRoot: w.root, possiblyStale: true });
+    if (answer.outcome !== "knowledge") throw new Error(answer.outcome);
+    return { flagged: answer.items.some(({ id }) => id === w.stale), completeness: answer.completeness };
+  },
+  "Agent list": (store, w) => {
+    const answer = store.searchKnowledgeForAgent({ projectRoot: w.root });
+    if (answer.outcome !== "knowledge") throw new Error(answer.outcome);
+    const item = answer.items.find(({ id }) => id === w.stale);
+    return { flagged: item!.possiblyStale !== undefined, completeness: answer.completeness };
+  },
+  "compact Agent list of the possibly stale": (store, w) => {
+    const answer = store.searchKnowledgeCompactForAgent({ projectRoot: w.root, possiblyStale: true });
+    if (answer.outcome !== "knowledge") throw new Error(answer.outcome);
+    return { flagged: answer.items.some(({ id }) => id === w.stale), completeness: answer.completeness };
+  },
+  "opened record": (store, w) => {
+    const answer = store.getKnowledgeHistory({ projectRoot: w.root, knowledgeId: w.stale, view: "current" });
+    if (answer.outcome !== "knowledge_current") throw new Error(answer.outcome);
+    return { flagged: answer.knowledge.possiblyStale !== undefined, completeness: answer.completeness };
+  },
+  "opened record with its history": (store, w) => {
+    const answer = store.getKnowledgeHistory({ projectRoot: w.root, knowledgeId: w.stale });
+    if (answer.outcome !== "knowledge_history") throw new Error(answer.outcome);
+    return { flagged: answer.knowledge.possiblyStale !== undefined, completeness: answer.completeness };
+  },
+  reminders: (store, w) => {
+    const answer = store.getAttention({ kind: "knowledge", projectId: w.projectId });
+    if (answer.outcome !== "attention") throw new Error(answer.outcome);
+    const group = answer.groups.find(({ kind }) => kind === "knowledge")!;
+    // The group has only its own three states; what it lacks shows as a total it does not give.
+    return {
+      flagged: answer.items.some(({ sourceId }) => sourceId === w.stale),
+      partial: group.state === "partial" && group.total === null,
+    };
+  },
+  context: (store, w) => {
+    const answer = store.getContext(w.root, { task: "orchard ladder", paths: [PATH] });
+    if (answer.outcome !== "context") throw new Error(answer.outcome);
+    const items = [...answer.recentKnowledge, ...(answer.relevant?.knowledge ?? [])].filter(({ id }) => id === w.stale);
+    expect(items.length).toBeGreaterThan(0);
+    return { flagged: items.some((item) => item.possiblyStale), completeness: answer.completeness };
+  },
+  recall: (store, w) => {
+    const answer = store.recall({ projectRoot: w.root, q: "orchard ladder", types: ["knowledge"] });
+    if (answer.outcome !== "recall") throw new Error(answer.outcome);
+    const item = answer.hits.find(({ id }) => id === w.stale);
+    return { flagged: item?.possiblyStale === true, completeness: answer.completeness };
+  },
+};
+
+/** What each state is made of, and whether the flags that are there are told in it. */
+const STATES: Array<
+  [string, "newer_version" | "rebuilding" | "behind" | "skipped", boolean, (w: World) => WorkIntelligenceStore]
+> = [
+  [
+    "written by a newer app",
+    "newer_version",
+    false,
+    ({ store, db }) => {
+      withholdStaleness(db);
+      return store;
+    },
+  ],
+  [
+    "being rebuilt",
+    "rebuilding",
+    false,
+    ({ store, db }) => {
+      runImmediateTransaction(db, () => resetProjection(db, SESSION_PATHS));
+      return store;
+    },
+  ],
+  [
+    "behind, while another connection writes",
+    "behind",
+    false,
+    ({ store, directory, later }) => {
+      const other = new DatabaseSync(join(directory, "w.sqlite"));
+      others.push(other);
+      other.prepare("UPDATE sessions SET changed_files_json = '[]' WHERE id = ?").run(later.id);
+      other.exec("BEGIN IMMEDIATE");
+      return store;
+    },
+  ],
+  [
+    "behind, in an app that only reads",
+    "behind",
+    false,
+    ({ db, directory, later }) => {
+      db.prepare("UPDATE sessions SET changed_files_json = '[]' WHERE id = ?").run(later.id);
+      const reading = readOnly(directory);
+      others.push(reading);
+      return reading;
+    },
+  ],
+  [
+    "without a Session that cannot be read",
+    "skipped",
+    true,
+    ({ store, db, session }) => {
+      const damaged = session(["docs/a.md"]).id;
+      db.prepare("UPDATE sessions SET changed_files_json = '[7]' WHERE id = ?").run(damaged);
+      buildProjections(store);
+      return store;
+    },
+  ],
+];
+
+describe("a reader of what later work says", () => {
+  it.each(Object.entries(READERS))("%s: flags the changed rule and calls the answer whole", (_, read) => {
+    const w = world();
+    const { flagged, completeness, partial } = read(w.store, w);
+    expect([flagged, partial ?? false]).toEqual([true, false]);
+    expect(JSON.stringify(completeness) ?? "").not.toContain("session_paths");
+  });
+
+  it.each(
+    STATES.flatMap(([state, reason, told, enter]) =>
+      Object.entries(READERS).map(([name, read]) => [name, state, reason, told, enter, read] as const),
+    ),
+  )("%s, %s: says so and guesses nothing", (_, __, reason, told, enter, read) => {
+    const w = world();
+    const store = enter(w);
+    const { flagged, completeness, partial } = read(store, w);
+    expect(flagged).toBe(told);
+    // A context also reads the search index, which can be behind as well.
+    if (partial === undefined) expect(completeness).toMatchObject({ state: "pending", reason });
+    else expect(partial).toBe(true);
+  });
+
+  it("tells them in an app that only reads, once they are built", () => {
+    const w = world();
+    const reading = readOnly(w.directory);
+    others.push(reading);
+    for (const read of Object.values(READERS)) expect(read(reading, w).flagged).toBe(true);
+  });
+
+  it("follows another connection's write on the next read", () => {
+    const w = world();
+    const other = new DatabaseSync(join(w.directory, "w.sqlite"));
+    others.push(other);
+    const list = () => READERS.list!(w.store, w);
+    expect(list().flagged).toBe(true);
+    other.prepare("UPDATE sessions SET voided_at = completed_at WHERE id = ?").run(w.later.id);
+    expect(list()).toEqual({ flagged: false, completeness: undefined });
+    other.prepare("UPDATE sessions SET voided_at = NULL WHERE id = ?").run(w.later.id);
+    expect(list()).toEqual({ flagged: true, completeness: undefined });
+  });
+
+  it("no longer flags a rule confirmed after the change, and again after a newer one", () => {
+    const w = world();
+    const confirm = (completedAt: string) =>
+      w.store.finalizeSession({
+        projectRoot: w.root,
+        idempotencyKey: `applied-${completedAt}`,
+        title: "Applied",
+        summary: "Applied.",
+        changedFiles: [],
+        appliedKnowledgeIds: [w.stale],
+        completedAt,
+      });
+    expect(READERS.reminders!(w.store, w).flagged).toBe(true);
+    confirm("2031-02-01T00:00:00.000Z");
+    for (const read of Object.values(READERS)) expect(read(w.store, w).flagged).toBe(false);
+    w.store.finalizeSession({
+      projectRoot: w.root,
+      idempotencyKey: "after",
+      title: "After",
+      summary: "After.",
+      changedFiles: [PATH],
+      completedAt: "2031-03-01T00:00:00.000Z",
+    });
+    for (const read of Object.values(READERS)) expect(read(w.store, w).flagged).toBe(true);
+  });
+});
+
+describe("the Knowledge a finalize puts in doubt", () => {
+  it("is listed by that finalize alone, and never guessed without the path tables", () => {
+    const w = world();
+    expect(w.later).toMatchObject({ review: [{ id: w.stale, path: PATH }] });
+    expect(w.later.truncated).toBeUndefined();
+    expect(w.session([PATH]).review).toBeUndefined();
+    const fresh = w.rule(["src/b.ts"]);
+    const restore = withholdStaleness(w.db);
+    expect(w.session(["src/b.ts"])).toMatchObject({ review: undefined, truncated: true });
+    restore();
+    expect(w.rule(["src/c.ts"])).not.toBe(fresh);
+    expect(w.session(["src/c.ts"]).review).toHaveLength(1);
+  });
+});

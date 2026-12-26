@@ -22,43 +22,24 @@ export function trustCells(confirmed: number, contradicted: number, max = MAX_TR
   ];
 }
 
-export interface KnowledgeStaleNotes {
-  broadAppliesTo: string | null;
-  broadChanges: string | null;
+export function broadAppliesToNote({ possiblyStale }: Pick<KnowledgeRecord, "possiblyStale">): string | null {
+  const breadth = possiblyStale?.reason === "broad_applies_to" ? possiblyStale.appliesToBreadth : undefined;
+  if (!breadth) return null;
+  return t("knowledge.broadAppliesToWeakSignal", {
+    sessions: breadth.sessions,
+    percent: Math.round(breadth.share * 100),
+  });
 }
 
-export function knowledgeStaleNotes(
-  item: Pick<KnowledgeRecord, "possiblyStale" | "broadChangesSince">,
-): KnowledgeStaleNotes {
-  const stale = item.possiblyStale;
-  const breadth = stale?.reason === "broad_applies_to" ? stale.appliesToBreadth : undefined;
-  return {
-    broadAppliesTo: breadth
-      ? t("knowledge.broadAppliesToWeakSignal", {
-          sessions: breadth.sessions,
-          percent: Math.round(breadth.share * 100),
-        })
-      : null,
-    broadChanges:
-      item.broadChangesSince && item.broadChangesSince > 0
-        ? t("knowledge.broadChangesSince", { count: item.broadChangesSince })
-        : null,
-  };
-}
-
-export function knowledgeChangeGroups(item: Pick<KnowledgeRecord, "possiblyStale">): string[] {
-  const stale = item.possiblyStale;
+/** How much later work changed what one opened record covers; a list only tells the newest change. */
+export function laterChangeNotes(record: Pick<KnowledgeRecord, "possiblyStale" | "broadChangesSince">): string[] {
+  const { sessionCount, directSessions, areaSessions } = record.possiblyStale ?? {};
   return [
-    ...(stale?.directSessions ? [t("knowledge.directSessions", { count: stale.directSessions })] : []),
-    ...(stale?.areaSessions ? [t("knowledge.areaSessions", { count: stale.areaSessions })] : []),
+    ...(sessionCount ? [t("knowledge.sessionsChangedThesePathsSince", { sessionCount })] : []),
+    ...(directSessions ? [t("knowledge.directSessions", { count: directSessions })] : []),
+    ...(areaSessions ? [t("knowledge.areaSessions", { count: areaSessions })] : []),
+    ...(record.broadChangesSince ? [t("knowledge.broadChangesSince", { count: record.broadChangesSince })] : []),
   ];
-}
-
-/** Counts the records whose staleness check did not finish; a record that is also possibly stale is already flagged. */
-export function stalenessUncheckedCount(
-  items: readonly Pick<KnowledgeRecord, "stalenessUnchecked" | "possiblyStale">[],
-): number {
-  return items.filter((item) => item.stalenessUnchecked && !item.possiblyStale).length;
 }
 
 export function appliesToBreadthNotice(result: {

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import type { KnowledgeRecord } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 
@@ -20,6 +21,7 @@ afterEach(async () => {
 async function connect() {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-signals-"));
   const store = new WorkIntelligenceStore(":memory:");
+  buildProjections(store);
   const project = store.addProject("Saffron Farm", root);
   store.updateProject(project.id, { status: "tracked" });
   const server = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION);
@@ -96,7 +98,7 @@ describe("MCP Knowledge staleness signals", () => {
     expect(narrowed.warnings).toBeUndefined();
   });
 
-  it("passes possiblyStale.reason, appliesToBreadth and broadChangesSince through work_search_knowledge", async () => {
+  it("passes possiblyStale.reason, appliesToBreadth and broadChangesSince to the Agent", async () => {
     const { client, store, root } = await connect();
     vi.setSystemTime(Date.now() + 60_000);
     const make = (key: string, appliesTo: string[]) => {
@@ -124,13 +126,23 @@ describe("MCP Knowledge staleness signals", () => {
     const focused = result.items.find((item) => item.title === "Synthetic focused rule")!;
     const bulk = result.items.find((item) => item.title === "Synthetic bulk rule")!;
     expect(focused.possiblyStale).toMatchObject({
-      sessionCount: 1,
       reason: "applies_to_changed",
       appliesToBreadth: { share: 1, sessions: 1 },
     });
-    expect(focused.broadChangesSince).toBeUndefined();
     expect(bulk.possiblyStale).toBeUndefined();
-    expect(bulk.broadChangesSince).toBe(1);
+    // How many Sessions, and what they changed, is told of the one record that is opened.
+    const opened = async (knowledgeId: string) =>
+      (
+        await callJson<{ knowledge: KnowledgeRecord }>(client, "work_read", "work_get_knowledge_history", {
+          projectRoot: root,
+          knowledgeId,
+          view: "current",
+        })
+      ).knowledge;
+    expect(await opened(focused.id)).toMatchObject({
+      possiblyStale: { sessionCount: 1, directSessions: 0, areaSessions: 1 },
+    });
+    expect(await opened(bulk.id)).toMatchObject({ broadChangesSince: 1 });
   });
 
   it("returns the rejected restore outcome with the successor id", async () => {

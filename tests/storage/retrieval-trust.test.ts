@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
-import { builtBeforeReads } from "../helpers/build-projections.js";
+import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ import type {
 } from "../../packages/core/src/index.js";
 import { staleFlags } from "../../packages/storage/src/stale-flags.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { openedKnowledge } from "../helpers/opened-knowledge.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -30,6 +31,7 @@ function setup() {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-retrieval-trust-"));
   tempDirs.push(root);
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
+  buildProjections(store);
   stores.push(store);
   const project = store.addProject("Saffron Farm", root);
   store.updateProject(project.id, { status: "tracked" });
@@ -381,26 +383,24 @@ describe("relevant Knowledge pages for a Chinese task", () => {
 });
 
 describe("compact staleness detail", () => {
-  it("keeps possiblyStale and adds the reason and count only when they carry information", () => {
+  it("keeps possiblyStale and adds the reason only when it carries information", () => {
     expect(staleFlags({})).toEqual({});
     expect(staleFlags({ possiblyStale: { reason: "applies_to_changed" } })).toEqual({ possiblyStale: true });
-    expect(staleFlags({ possiblyStale: { reason: "broad_applies_to" }, broadChangesSince: 2 })).toEqual({
+    expect(staleFlags({ possiblyStale: { reason: "broad_applies_to" } })).toEqual({
       possiblyStale: true,
       staleReason: "broad_applies_to",
-      broadChangesSince: 2,
     });
     expect(staleFlags({ possiblyStale: true, staleReason: "broad_applies_to" })).toEqual({
       possiblyStale: true,
       staleReason: "broad_applies_to",
     });
-    expect(staleFlags({ broadChangesSince: 0 })).toEqual({});
   });
 
-  it("carries broadChangesSince onto recall hits and relaxed matches", () => {
+  it("tells broad later changes of an opened record only, not of recall hits and relaxed matches", () => {
     const { store, root } = setup();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2031, 2, 1));
-    record(store, root, "k", "Valve pressure limits", { appliesTo: ["src/valves/**"] });
+    const id = record(store, root, "k", "Valve pressure limits", { appliesTo: ["src/valves/**"] });
     vi.setSystemTime(Date.UTC(2031, 2, 2));
     finalize(store, root, "bulk", {
       title: "Bulk rename",
@@ -411,8 +411,10 @@ describe("compact staleness detail", () => {
       (item) => item.type === "knowledge",
     );
     expect(hit).not.toHaveProperty("possiblyStale");
-    expect(hit?.broadChangesSince).toBe(1);
+    expect(hit).not.toHaveProperty("broadChangesSince");
     const relaxed = searchKnowledge(store, { projectRoot: root, q: "valve zzyzx" });
-    expect(relaxed.relaxedMatches?.[0]?.broadChangesSince).toBe(1);
+    expect(relaxed.relaxedMatches?.[0]).toMatchObject({ id });
+    expect(relaxed.relaxedMatches?.[0]).not.toHaveProperty("broadChangesSince");
+    expect(openedKnowledge(store, root, id).broadChangesSince).toBe(1);
   });
 });

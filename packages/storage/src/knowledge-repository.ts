@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { parseListSearchTerms } from "@work-intelligence/core";
+import { combineCompleteness, parseListSearchTerms } from "@work-intelligence/core";
 import type {
   CompactKnowledgeItem,
   KnowledgeCursorQuery,
@@ -11,6 +11,7 @@ import type {
   KnowledgeSkippedResult,
   KnowledgeStatus,
   PageInfo,
+  PendingCompleteness,
   PolicyDecision,
   ProjectRecord,
 } from "@work-intelligence/core";
@@ -86,7 +87,7 @@ interface KnowledgeRepositoryDependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
   /** The attention list's Knowledge: active, of tracked projects, needing review or possibly stale. */
-  inDoubt(projectId?: string): { items: ReadonlyArray<{ id: string }>; unchecked: number };
+  inDoubt(projectId?: string): { items: ReadonlyArray<{ id: string }>; pending?: PendingCompleteness };
 }
 
 const SEARCHED_COLUMNS = ["title", "body", "tags_json", "references_json", "applies_to_json"] as const;
@@ -152,7 +153,7 @@ export class KnowledgeRepository {
     const scope = this.resolveScope(options);
     if ("outcome" in scope) return scope;
     const { project: scopedProject, projectId } = scope;
-    const { where, parameters, terms, warnings, unchecked } = this.whereClause(options, projectId);
+    const { where, parameters, terms, warnings, pending } = this.whereClause(options, projectId);
     const pageSize = options.pageSize ?? options.limit ?? 50;
     const trackedProjects = this.dependencies.listTrackedProjects();
     const page =
@@ -169,7 +170,7 @@ export class KnowledgeRepository {
       pageInfo: page.pageInfo,
       ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
       ...(skipped > 0 ? { searchSkippedRecords: skipped } : {}),
-      ...(unchecked > 0 ? { stalenessUnchecked: unchecked } : {}),
+      ...(pending ? { completeness: pending } : {}),
     };
   }
 
@@ -199,7 +200,7 @@ export class KnowledgeRepository {
     const scope = this.resolveScope(options);
     if ("outcome" in scope) return scope;
     const { project, projectId } = scope;
-    const { where, parameters, terms, warnings } = this.whereClause(options, projectId);
+    const { where, parameters, terms, warnings, pending } = this.whereClause(options, projectId);
     const projects = project ? [project] : this.dependencies.listTrackedProjects();
     const filter = keysetFilterOf({
       projectId,
@@ -258,7 +259,7 @@ export class KnowledgeRepository {
       ...(project ? { project } : {}),
       projects,
       items: page.items.map(toItem),
-      completeness: page.completeness,
+      completeness: pending ? combineCompleteness(page.completeness, [pending]) : page.completeness,
       ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
       ...(scan && scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
     };
@@ -394,7 +395,8 @@ export class KnowledgeRepository {
     parameters: Array<string | number>;
     terms: string[];
     warnings: string[];
-    unchecked: number;
+    /** Why the filter by `possiblyStale` may leave some out. */
+    pending?: PendingCompleteness;
   } {
     const clauses: string[] = [];
     const parameters: Array<string | number> = [];
@@ -410,11 +412,10 @@ export class KnowledgeRepository {
       clauses.push("k.status = ?");
       parameters.push(status);
     }
-    let unchecked = 0;
-    // Staleness is compared in JavaScript, so its matches reach the statement as ids.
+    let pending: PendingCompleteness | undefined;
     if (options.possiblyStale) {
       const doubt = this.dependencies.inDoubt(projectId);
-      unchecked = doubt.unchecked;
+      pending = doubt.pending;
       clauses.push("k.id IN (SELECT value FROM json_each(?))");
       parameters.push(idListJson(doubt.items.map((item) => item.id)));
     }
@@ -437,6 +438,6 @@ export class KnowledgeRepository {
       clauses.push(`(${termClauses.join(" AND ")})`);
       for (const term of terms) parameters.push(...SEARCHED_COLUMNS.map(() => term));
     }
-    return { where: clauses.join(" AND ") || "1", parameters, terms, warnings, unchecked };
+    return { where: clauses.join(" AND ") || "1", parameters, terms, warnings, ...(pending ? { pending } : {}) };
   }
 }

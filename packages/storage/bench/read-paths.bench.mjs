@@ -1709,7 +1709,7 @@ try {
     });
     const item =
       result.outcome === "knowledge" ? result.items.find((entry) => entry.title.includes("recent wide")) : undefined;
-    if (!item || item.stalenessUnchecked || item.possiblyStale?.appliesToBreadth?.sessions !== 200)
+    if (!item || result.completeness || item.possiblyStale?.appliesToBreadth?.sessions !== 200)
       throw new Error("The breadth of a recently recorded Knowledge must be measured over the newest 200 Sessions.");
     return result;
   };
@@ -2308,7 +2308,7 @@ try {
     "knowledgeToReview (200 candidates, 5,000 later Sessions)": () => {
       const result = findKnowledgeToReview(worstTextDatabase, worstText.focus);
       if (result.hints.length !== 0 || result.truncated)
-        throw new Error("The one-pass review check must decide every candidate within its budget.");
+        throw new Error("Knowledge that an earlier Session put in doubt must not be listed.");
       return result;
     },
     "unreportedKnowledge (5,000 reads x 50 Knowledge, one client)": () => {
@@ -2319,19 +2319,17 @@ try {
     },
     "scanAppliesToBreadth (write-time, newest 200 of 5,000 Sessions)": () => {
       const { projectId, project } = worstText.focus;
-      const result = scanAppliesToBreadth(
-        worstTextDatabase,
-        projectId,
-        [project],
-        ["src/other/**", "src/shared/lease.ts"],
-      );
+      const result = scanAppliesToBreadth(worstTextDatabase, projectId, project, [
+        "src/other/**",
+        "src/shared/lease.ts",
+      ]);
       if (result.unchecked || result.breadth?.sessions !== 200 || result.breadth.truncated !== true)
         throw new Error("The breadth scan must read exactly the newest 200 focused Sessions and say it was cut.");
       return result;
     },
     "searchKnowledge (staleness over 5,000 Sessions of 20 x 100-char files)": () => {
       const result = worstText.store.searchKnowledge({ projectRoot: worstText.root, kind: "decision" });
-      if (result.outcome !== "knowledge" || result.items.length !== 1 || result.items[0].stalenessUnchecked)
+      if (result.outcome !== "knowledge" || result.items.length !== 1 || result.completeness)
         throw new Error("The staleness check must finish on legitimate history.");
       return result;
     },
@@ -2341,16 +2339,16 @@ try {
       if (
         result.outcome !== "knowledge" ||
         result.items.length !== 20 ||
-        result.items.some((item) => item.stalenessUnchecked) ||
-        !result.items.some((item) => item.possiblyStale || item.broadChangesSince)
+        result.completeness !== undefined ||
+        !result.items.some((item) => item.possiblyStale)
       )
-        throw new Error("The indexed staleness check must finish on distinct-path history.");
+        throw new Error("The staleness of a distinct-path history must be told.");
       return result;
     },
     "searchKnowledge (15-star glob over long paths, decided or stopped at the match ceiling)": () => {
       const result = distinctPaths.store.searchKnowledge({ projectRoot: distinctPaths.starRoot, pageSize: 20 });
       if (result.outcome !== "knowledge" || result.items.length === 0)
-        throw new Error("A 15-star glob tested against every long path must be answered or marked unchecked.");
+        throw new Error("A 15-star glob tested against every long path must be answered.");
       return result;
     },
     "summarizeAgentReads (5,000 rows)": () => {

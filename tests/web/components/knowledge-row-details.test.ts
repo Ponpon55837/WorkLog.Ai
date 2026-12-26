@@ -85,12 +85,6 @@ describe("KnowledgeRow collapsed layout", () => {
     expect(html).toContain(`id="${id}"`);
   });
 
-  it("keeps the broad-change note visible while collapsed", async () => {
-    const html = await render({ item: item({ broadChangesSince: 3 }) });
-
-    expect(html).toContain(t("knowledge.broadChangesSince", { count: 3 }));
-  });
-
   it("keeps the title, kind and summary in the collapsed row", async () => {
     const html = await render({ item: item() });
 

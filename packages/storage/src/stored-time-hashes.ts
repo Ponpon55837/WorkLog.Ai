@@ -1,10 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataTable } from "@work-intelligence/core";
 import { AgentReviewService, OPEN_STATUS_LIST } from "./agent-review-service.js";
-import { KnowledgeService } from "./knowledge-service.js";
 import { openSnapshotFingerprints } from "./outstanding-cleanup-service.js";
 import { OPEN_CLEANUP_REQUEST, OPEN_CLEANUP_SNAPSHOTS } from "./outstanding-cleanup-requests.js";
-import { ProjectRepository } from "./project-repository.js";
 import type { StoredTimeHashCarrier } from "./schema-migrations.js";
 
 /*
@@ -27,36 +25,28 @@ interface HashHolder {
 }
 
 /**
- * The current-hash readers, built read-only over `db` and fresh each time, so no cached result outlives the rewrite.
- * What a hash read uses is given for real (a Knowledge record's staleness reads its project's name and root); what only a
- * write or a search needs throws, and that error ends the upgrade (B32 round 6: a catch-all had hidden that the Knowledge
- * kind's revisions read `getProjectById`, so they were never carried).
+ * The current-hash reader, built read-only over `db` and fresh each time, so no cached result outlives the rewrite. What
+ * only a write or a search needs throws, and that error ends the upgrade. The path projection is not there yet, so a
+ * Knowledge record is read without what later work says of it: an item placed for that turns stale, one placed for a
+ * contradiction is carried.
  */
-function readers(db: DatabaseSync) {
+function reviewReader(db: DatabaseSync): AgentReviewService {
   const unavailable = (): never => {
     throw new Error("Not available while the stored times are respelled.");
   };
-  const projects = new ProjectRepository(db);
-  const knowledge = new KnowledgeService(db, {
-    checkProjectRoot: unavailable,
-    checkProjectById: unavailable,
-    getProjectById: (projectId) => projects.getById(projectId),
-    searchKnowledge: unavailable,
-    searchKnowledgeByCursor: unavailable,
-  });
-  const reviews = new AgentReviewService(db, {
+  return new AgentReviewService(db, {
     checkProjectRoot: unavailable,
     checkProjectById: unavailable,
     recordKnowledge: unavailable,
     updateKnowledge: unavailable,
     pagesCitingSessions: unavailable,
     pendingPages: unavailable,
-    withKnowledgeTrustMany: (items) => knowledge.withKnowledgeTrustMany(items),
-    knowledgeInDoubt: (projectId) => knowledge.inDoubt(projectId),
+    withKnowledgeTrustMany: (items) => items,
+    trustedOnceCommitted: unavailable,
+    knowledgeInDoubt: unavailable,
     laterSessionsOf: unavailable,
     withdrawConfirmation: unavailable,
   });
-  return { knowledge, reviews };
 }
 
 const CLEANUP_SNAPSHOTS: HashHolder = {
@@ -75,7 +65,7 @@ const AGENT_REVIEW_ITEMS: HashHolder = {
     db
       .prepare("SELECT 1 FROM agent_review_requests WHERE status IN (SELECT value FROM json_each(?)) LIMIT 1")
       .get(JSON.stringify(OPEN_STATUS_LIST)) !== undefined,
-  read: (db) => readers(db).reviews.openItemFingerprints(),
+  read: (db) => reviewReader(db).openItemFingerprints(),
   write(db, key, value) {
     db.prepare("UPDATE agent_review_request_items SET fingerprint = ? WHERE id = ?").run(value, key);
   },

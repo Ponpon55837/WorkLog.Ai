@@ -45,8 +45,10 @@ function overturnedMessage(result: OverturnedResult): string {
 }
 
 /** `unchecked.reason` is written for the Agent and is not shown. */
-function uncheckedMessage(unchecked: AgentReviewUnchecked): string {
-  return t("knowledge.agentReviewUncheckedBudget", { count: unchecked.comparisonBudget });
+function uncheckedMessage({ completeness }: AgentReviewUnchecked): string {
+  return completeness.reason === "skipped"
+    ? t("knowledge.agentReviewUncheckedSkipped")
+    : t("knowledge.agentReviewUncheckedNotReady");
 }
 
 /** Conflicts that mean the list was out of date: another decision now stands, or the Knowledge changed. */
@@ -68,7 +70,7 @@ export function useAgentReviewActions() {
         showToast(result.duplicate ? t("knowledge.agentReviewAlreadyOpen") : t("knowledge.agentReviewRequested"));
         if (result.unchecked) showToast(uncheckedMessage(result.unchecked));
       } else if (result.outcome === "agent_review_unchecked") {
-        // Not "nothing to review": staleness of some Knowledge was not computed.
+        // Not "nothing to review": what later work put in doubt could not be told in full.
         showToast(uncheckedMessage(result.unchecked));
       } else if (result.outcome === "agent_review_not_needed" || result.outcome === "skipped") {
         showToast(result.reason ?? t("common.trackingIsNotEnabledFor"));

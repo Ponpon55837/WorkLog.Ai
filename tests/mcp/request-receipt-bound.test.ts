@@ -51,7 +51,8 @@ const SERVER = {
 };
 const AROUND: ReceiptSurroundings = { server: SERVER, matchingProjects: MOST };
 const EVERY_KIND = { total: MOST, byKind: Object.fromEntries(SENSITIVE_DATA_KINDS.map((kind) => [kind, MOST])) };
-const UNCHECKED_REASON = `${AGENT_REVIEW_UNCHECKED_GUIDANCE.comparisonBudget}${AGENT_REVIEW_UNCHECKED_GUIDANCE.noRetry}`;
+const PENDING = { state: "pending", projection: "session_paths", reason: "newer_version" } as const;
+const UNCHECKED = { completeness: PENDING, reason: AGENT_REVIEW_UNCHECKED_GUIDANCE.notReady };
 
 const FILLERS: Record<Operation, (result: any, around: ReceiptSurroundings) => Any> = {
   work_request_report_synthesis: toReportRequestReceipt,
@@ -246,14 +247,14 @@ const WITH_REQUEST: Array<{ operation: Operation; result: Any; receipt: Any }> =
       duplicate: false,
       request: { ...WIDEST, ...REVIEW_COUNTS },
       remaining: MOST,
-      unchecked: { comparisonBudget: MOST, reason: IMPORTED },
+      unchecked: UNCHECKED,
     },
     receipt: {
       outcome: "agent_review_request",
       duplicate: false,
       request: { ...WIDEST_WRITTEN, status: "processing", ...REVIEW_COUNTS },
       remaining: MOST,
-      unchecked: { comparisonBudget: MOST, reason: UNCHECKED_REASON },
+      unchecked: UNCHECKED,
     },
   },
   {
@@ -341,9 +342,9 @@ describe("static bounds", () => {
         skipped: 253,
       },
       work_request_agent_review: {
-        agent_review_request: 1307,
+        agent_review_request: 1340,
         agent_review_not_needed: 179,
-        agent_review_unchecked: 344,
+        agent_review_unchecked: 377,
         rejected: 196,
         not_found: 233,
         skipped: 253,
@@ -499,13 +500,16 @@ describe("refusals and answers without a request", () => {
     }
   });
 
-  it("agent_review_unchecked counts what was not compared and says what to do", () => {
-    const unchecked = { comparisonBudget: MOST, reason: IMPORTED };
+  it("agent_review_unchecked says why the staleness is unknown and what to do", () => {
     expect(
-      made("work_request_agent_review", { outcome: "agent_review_unchecked", projectId: WIDE_ID, unchecked }),
+      made("work_request_agent_review", {
+        outcome: "agent_review_unchecked",
+        projectId: WIDE_ID,
+        unchecked: UNCHECKED,
+      }),
     ).toEqual({
       outcome: "agent_review_unchecked",
-      unchecked: { comparisonBudget: MOST, reason: UNCHECKED_REASON },
+      unchecked: UNCHECKED,
       server: SERVER,
     });
   });

@@ -1,11 +1,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
-import { builtBeforeReads } from "../helpers/build-projections.js";
+import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput, KnowledgeRecord } from "../../packages/core/src/index.js";
 import { matchesAppliesTo } from "../../packages/storage/src/applies-to-match.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { openedKnowledge } from "../helpers/opened-knowledge.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -24,6 +25,7 @@ function setup() {
   const root = mkdtempSync(join(tmpdir(), "work-intelligence-knowledge-trust-"));
   tempDirs.push(root);
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
+  buildProjections(store);
   stores.push(store);
   const project = store.addProject("Apiary", root);
   store.updateProject(project.id, { status: "tracked" });
@@ -124,14 +126,14 @@ describe("Knowledge trust", () => {
 
     finalize("unrelated", { changedFiles: ["docs/readme.md"] });
     expect(knowledgeById(knowledge.id)?.possiblyStale).toBeUndefined();
-    const touching = finalize("touching", { changedFiles: ["src/hive/queen.ts", "docs/readme.md"] });
-    finalize("touching-again", { changedFiles: ["src/hive/drone.ts"] });
+    finalize("touching", { changedFiles: ["src/hive/queen.ts", "docs/readme.md"] });
+    const newest = finalize("touching-again", { changedFiles: ["src/hive/drone.ts"] });
 
     expect(knowledgeById(knowledge.id)?.possiblyStale).toMatchObject({
-      sessionId: touching.session.id,
-      paths: ["src/hive/queen.ts"],
-      sessionCount: 2,
+      sessionId: newest.session.id,
+      paths: ["src/hive/drone.ts"],
     });
+    expect(openedKnowledge(store, root, knowledge.id).possiblyStale).toMatchObject({ sessionCount: 2 });
     const context = store.getContext(root);
     expect(context.outcome === "context" && context.recentKnowledge[0]).toMatchObject({ possiblyStale: true });
 
@@ -147,7 +149,7 @@ describe("Knowledge trust", () => {
   it("computes staleness per Knowledge from its own start time when a whole list is checked at once", () => {
     const { store, root, finalize, record } = setup();
     const early = record("early", { appliesTo: ["src/hive/**"] });
-    const firstTouch = finalize("first-touch", { changedFiles: ["src/hive/queen.ts"] });
+    finalize("first-touch", { changedFiles: ["src/hive/queen.ts"] });
     const late = record("late", { appliesTo: ["src/hive/**"] });
     const glob = record("glob", { appliesTo: ["src/*/drone.ts"] });
     const plain = record("plain", { appliesTo: ["docs"] });
@@ -155,8 +157,10 @@ describe("Knowledge trust", () => {
 
     const result = store.searchKnowledge({ projectRoot: root, limit: 50 });
     const byId = new Map(result.outcome === "knowledge" ? result.items.map((item) => [item.id, item]) : []);
-    expect(byId.get(early.id)?.possiblyStale).toMatchObject({ sessionId: firstTouch.session.id, sessionCount: 2 });
-    expect(byId.get(late.id)?.possiblyStale).toMatchObject({ sessionId: secondTouch.session.id, sessionCount: 1 });
+    for (const { id } of [early, late])
+      expect(byId.get(id)?.possiblyStale).toMatchObject({ sessionId: secondTouch.session.id });
+    expect(openedKnowledge(store, root, early.id).possiblyStale).toMatchObject({ sessionCount: 2 });
+    expect(openedKnowledge(store, root, late.id).possiblyStale).toMatchObject({ sessionCount: 1 });
     expect(byId.get(glob.id)?.possiblyStale).toMatchObject({
       sessionId: secondTouch.session.id,
       paths: ["src/hive/drone.ts"],

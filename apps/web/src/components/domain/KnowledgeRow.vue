@@ -13,7 +13,7 @@ import {
 } from "lucide-vue-next";
 import { KNOWLEDGE_CONVENTION_LIMIT, type KnowledgeRecord } from "@work-intelligence/core";
 import { formatDate, formatRelative } from "../../utils/format";
-import { knowledgeChangeGroups, knowledgeStaleNotes, trustCells } from "../../utils/knowledge-trust";
+import { broadAppliesToNote, trustCells } from "../../utils/knowledge-trust";
 import {
   knowledgeConventionVisual,
   knowledgeKindVisual,
@@ -51,9 +51,7 @@ const detailsId = useId();
 
 const expanded = ref(false);
 
-const stalenessUnchecked = computed(() => Boolean(props.item.stalenessUnchecked && !props.item.possiblyStale));
-const staleNotes = computed(() => knowledgeStaleNotes(props.item));
-const changeGroups = computed(() => knowledgeChangeGroups(props.item));
+const broadNote = computed(() => broadAppliesToNote(props.item));
 const hasChips = computed(
   () => props.item.tags.length > 0 || props.item.references.length > 0 || props.item.appliesTo.length > 0,
 );
@@ -120,7 +118,6 @@ const actions = computed(() => [
       <StatusLabel v-if="item.status !== 'active'" :status="knowledgeStatusVisual[item.status]" />
       <StatusLabel v-if="item.review" :status="knowledgeTrustVisual.needsReview" />
       <StatusLabel v-if="item.possiblyStale" :status="knowledgeTrustVisual.possiblyStale" />
-      <StatusLabel v-else-if="stalenessUnchecked" :status="knowledgeTrustVisual.stalenessUnchecked" />
     </template>
     <p v-if="item.review" class="knowledge-row__reason knowledge-row__reason--danger">
       {{
@@ -136,15 +133,7 @@ const actions = computed(() => [
           when: formatRelative(item.possiblyStale.completedAt),
         })
       }}
-      <code>{{ item.possiblyStale.paths.join(t("common.listSeparator")) }}</code><template
-        v-if="item.possiblyStale.sessionCount > 1"
-        >{{
-          t("knowledge.sessionsChangedThesePathsSince", { sessionCount: item.possiblyStale.sessionCount })
-        }}</template
-      >{{ t("common.sentenceEnd") }}
-    </p>
-    <p v-if="stalenessUnchecked" class="knowledge-row__reason" data-testid="knowledge-staleness-unchecked">
-      {{ t("knowledge.stalenessUncheckedReason") }}
+      <code>{{ item.possiblyStale.paths.join(t("common.listSeparator")) }}</code>{{ t("common.sentenceEnd") }}
     </p>
     <p v-if="conventionWithdrawalNote" class="knowledge-row__reason" data-testid="convention-withdrawn">
       {{ conventionWithdrawalNote }}
@@ -156,13 +145,9 @@ const actions = computed(() => [
         >{{ t("knowledge.conventionReconfirm") }}</UiButton
       >
     </p>
-    <p v-if="staleNotes.broadAppliesTo" class="knowledge-row__note">{{ staleNotes.broadAppliesTo }}</p>
-    <p v-if="staleNotes.broadChanges" class="knowledge-row__note">{{ staleNotes.broadChanges }}</p>
+    <p v-if="broadNote" class="knowledge-row__note">{{ broadNote }}</p>
     <div :id="detailsId" class="knowledge-row__details">
       <p :class="['knowledge-row__body', { 'is-expanded': expanded }]">{{ item.body }}</p>
-      <ul v-if="expanded && changeGroups.length > 0" class="knowledge-row__groups">
-        <li v-for="group in changeGroups" :key="group">{{ group }}</li>
-      </ul>
       <div v-if="expanded && hasChips" class="knowledge-row__chips">
         <span v-for="tag in item.tags" :key="`tag-${tag}`" class="knowledge-row__tag">#{{ tag }}</span>
         <code v-for="reference in item.references" :key="`ref-${reference}`" class="knowledge-row__ref">{{
@@ -311,15 +296,6 @@ const actions = computed(() => [
 
 .knowledge-row__cell--contradicted {
   background: var(--danger);
-}
-
-.knowledge-row__groups {
-  margin-top: var(--space-1);
-  padding: 0;
-  color: var(--fg-muted);
-  font-size: var(--text-xs);
-  line-height: 1.6;
-  list-style: none;
 }
 
 .knowledge-row__chips {

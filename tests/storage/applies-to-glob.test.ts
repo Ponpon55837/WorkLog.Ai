@@ -13,7 +13,6 @@ import {
   setAppliesToWorkCounter,
 } from "../../packages/storage/src/applies-to-match.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
-import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 import { referenceGlobMatches } from "../helpers/glob-reference.js";
 
@@ -126,6 +125,7 @@ function randomGlobTable(seed: number, rounds: number, maxPattern: number, maxPa
 
 function syntheticStore(): { store: WorkIntelligenceStore; root: string; otherRoot: string } {
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
+  buildProjections(store);
   const roots = ["wi-glob-a-", "wi-glob-b-"].map((prefix) => mkdtempSync(join(tmpdir(), prefix)));
   cleanups.push(
     () => roots.forEach((root) => rmSync(root, { recursive: true, force: true })),
@@ -153,7 +153,6 @@ function recordScoped(store: WorkIntelligenceStore, projectRoot: string, key: st
 
 afterEach(() => {
   vi.useRealTimers();
-  setStalenessUnitLimits(undefined);
   for (const cleanup of cleanups.splice(0).reverse()) cleanup();
 });
 
@@ -445,15 +444,8 @@ describe("appliesTo match budget", () => {
       changedFiles: Array.from({ length: 10 }, (_, index) => "a".repeat(HEAVY_PATH.length - index)),
       verification: { status: "passed" },
     });
-    expect(finalized).toMatchObject({ outcome: "finalized", knowledgeToReviewTruncated: true });
-    expect(finalized).not.toHaveProperty("knowledgeToReview");
-    // A ceiling this small data can reach: the shipped one sits far above it so that ordinary pages always finish.
-    setStalenessUnitLimits({ match: 50_000_000 });
-    const listed = store.searchKnowledge({ projectRoot: root, limit: 10 });
-    if (listed.outcome !== "knowledge") throw new Error("Expected a Knowledge list.");
-    expect(listed.items[0]).toMatchObject({ stalenessUnchecked: true });
-    expect(listed.items[0]).not.toHaveProperty("possiblyStale");
-    // Four scans each run until their whole budget is spent (seconds by design, more under coverage), hence the timeout.
+    expect(finalized).toMatchObject({ outcome: "finalized" });
+    // Three scans each run until their whole budget is spent (seconds by design, more under coverage), hence the timeout.
   }, 120_000);
 
   it("keeps ordinary scans of another project whole and unflagged", () => {

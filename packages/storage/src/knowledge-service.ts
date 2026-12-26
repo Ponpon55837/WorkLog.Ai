@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
-import { KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
+import { combineCompleteness, KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { advancedAtSql, rankSuccessor } from "./version-rank.js";
 import type {
@@ -20,10 +20,10 @@ import type {
   KnowledgeCursorQuery,
   KnowledgeCursorResult,
   KnowledgeRecord,
-  KnowledgeReview,
   KnowledgeSkippedResult,
   KnowledgeStaleness,
   KnowledgeWarningCode,
+  PendingCompleteness,
   PolicyDecision,
   ProjectRecord,
   RecordedKnowledgeResult,
@@ -35,41 +35,23 @@ import type {
   UpdateKnowledgeInput,
   UpdateKnowledgeResult,
 } from "@work-intelligence/core";
-import {
-  chargeAppliesTo,
-  classifyAppliesTo,
-  createAppliesToBudget,
-  hasAppliesToSql,
-  MAX_STORED_CHANGED_FILES_JSON_BYTES,
-  normalizedAppliesTo,
-  type AppliesToBudget,
-} from "./applies-to-match.js";
-import { DataRevisionCache } from "./data-revision-cache.js";
-import {
-  appliesToBreadthOf,
-  BREADTH_SCAN_LIMIT,
-  breadthWindowOf,
-  broadAppliesToWarning,
-  FOCUSED_SESSION_SQL,
-  isBroadAppliesTo,
-  scanAppliesToBreadth,
-  touchedInWindow,
-  type BreadthWindow,
-} from "./knowledge-breadth.js";
+import { broadAppliesToWarning, scanAppliesToBreadth } from "./knowledge-breadth.js";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
-import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeText } from "./knowledge-mentions.js";
-import { LaterChangeIndex, stalenessUnitLimits, type PatternCoverage } from "./later-change-index.js";
-import { ReadScope } from "./read-scope.js";
-import type { PathContext } from "./search-text.js";
-import type { ReminderFacts } from "./attention-facts.js";
-import { compareSqlText } from "./sql-text-order.js";
+import {
+  broadChangesSince,
+  laterChanges,
+  newestChanges,
+  readStaleness,
+  type LaterChanges,
+} from "./knowledge-staleness.js";
+import { SESSION_PATHS } from "./projector/session-paths.js";
 import {
   runAfterImmediateTransaction,
   runImmediateTransaction as runImmediateSqlTransaction,
 } from "./sqlite-transaction.js";
 import { readAuditPage, readChangesPage, readFeedbackPage, readHistoryCursorPage } from "./knowledge-history-pages.js";
 import { keysetScope } from "./query/keyset.js";
-import { cleanList, knowledgeColumns, parseJson, toKnowledge, withKnowledgeDefaults } from "./session-record-codecs.js";
+import { cleanList, knowledgeColumns, toKnowledge, withKnowledgeDefaults } from "./session-record-codecs.js";
 import type { KnowledgeRow } from "./session-record-codecs.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
 import { redactStoredCopy } from "./stored-json-shapes.js";
@@ -77,23 +59,13 @@ import {
   COUNTED_FEEDBACK_SQL,
   IN_DOUBT_SQL,
   insertPersonsReport,
-  KNOWLEDGE_ANSWERS_SQL,
-  lastConfirmationOf,
   markedInDoubtIds,
   personsReportTime,
   recordSessionReport,
-  STANDING_CONTRADICTIONS_SQL,
   VALID_TIME_SQL,
 } from "./knowledge-feedback.js";
 import { throughIndex } from "./database-schema.js";
-import {
-  byIdList,
-  idListJson,
-  PROJECT_NAME_SQL,
-  perTrackedProject,
-  perTrackedProjectRow,
-  TRACKED_PROJECT_SQL,
-} from "./query/single-candidate.js";
+import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 import { writeFor } from "./observation-stamp.js";
 
@@ -105,14 +77,12 @@ export interface KnowledgeFeedbackResult {
 }
 
 export interface WithdrawnConfirmation {
-  knowledge: KnowledgeRecord;
   withdrawn: boolean;
 }
 
 export interface KnowledgeServiceDependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
-  getProjectById(projectId: string): ProjectRecord | undefined;
   searchKnowledge(options: KnowledgeQuery): KnowledgeQueryResult | KnowledgeSkippedResult;
   searchKnowledgeByCursor(options: KnowledgeCursorQuery): KnowledgeCursorQueryResult;
 }
@@ -120,58 +90,19 @@ export interface KnowledgeServiceDependencies {
 export type KnowledgeCursorQueryResult =
   KnowledgeCursorResult | KnowledgeSkippedResult | { outcome: "invalid_cursor"; reason: string };
 
-type StalenessSubject = Pick<
-  KnowledgeRecord,
-  "id" | "projectId" | "appliesTo" | "createdAt" | "lastConfirmedAt" | "lastConfirmedSessionId" | "sessionId"
->;
+type StalenessSignals = Pick<KnowledgeRecord, "possiblyStale" | "broadChangesSince">;
 
-export type InDoubtKnowledge = StalenessSubject &
-  Pick<KnowledgeRecord, "projectName" | "title" | "updatedAt" | "review" | "possiblyStale"> & {
-    /** Every Session `possiblyStale.sessionCount` counts, each as `<id>@<completed>`. */
-    laterSessions?: readonly string[];
-    /** The comparison with later Sessions ran out of budget even for this record alone. */
-    stalenessUnchecked?: true;
-  };
-
-export interface InDoubtResult {
-  items: InDoubtKnowledge[];
-  available: number;
-  /** Knowledge whose staleness was not computed: the comparison budget ran out. */
-  unchecked: number;
+/** A record with what later work says of it; `completeness` only when that could not be told in full. */
+export interface TrustedKnowledge {
+  knowledge: KnowledgeRecord;
+  completeness?: PendingCompleteness;
 }
 
-type InDoubtRow = Pick<
-  KnowledgeRow,
-  | "id"
-  | "project_id"
-  | "project_name"
-  | "session_id"
-  | "title"
-  | "created_at"
-  | "updated_at"
-  | "applies_to_json"
-  | "last_confirmation"
-  | "review_json"
->;
+type LaterCounts = Pick<KnowledgeStaleness, "sessionCount" | "directSessions" | "areaSessions">;
 
-interface ItemPatterns {
-  patterns: string[];
-}
-
-interface StalenessSignals {
-  laterSessions?: readonly string[];
-  possiblyStale?: KnowledgeStaleness;
-  broadChangesSince?: number;
-}
-
-interface LaterChanges {
-  coverage: PatternCoverage[];
-  touched: Set<number>;
-}
-
-interface LaterSplit {
-  focused: number[];
-  direct: ReadonlySet<number>;
+export interface LaterSessions {
+  sessions: readonly AgentReviewLaterSession[];
+  counts: LaterCounts;
 }
 
 interface AppliedKnowledgeRow {
@@ -179,14 +110,6 @@ interface AppliedKnowledgeRow {
   knowledge_id: string;
 }
 
-function inDoubtColumns(projectName: string): string {
-  return `k.id, k.project_id, ${projectName} AS project_name, k.session_id, k.title, k.created_at, k.updated_at,
-  k.applies_to_json, ${KNOWLEDGE_ANSWERS_SQL("k")}`;
-}
-
-const IN_DOUBT_COLUMNS = inDoubtColumns(PROJECT_NAME_SQL("k"));
-/** The active Knowledge of every tracked project, one seek of the project-and-status index per project. */
-const ACTIVE_TRACKED_FROM = `${perTrackedProject("idx_knowledge_project_status_updated_walk", "k")} AND k.status = 'active'`;
 /** One Knowledge item by its key, with its project's name; the project is checked by the caller. */
 const KNOWLEDGE_IN_PROJECT_SQL = `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name
   FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")} WHERE k.id = ? AND k.project_id = ?`;
@@ -353,232 +276,11 @@ function withdrawConvention(
   return true;
 }
 
-/** A confirmation recorded for a Session that finished before the Knowledge existed does not move the baseline back. */
-function stalenessSince(knowledge: StalenessSubject): string {
-  return knowledge.lastConfirmedAt && knowledge.lastConfirmedAt > knowledge.createdAt
-    ? knowledge.lastConfirmedAt
-    : knowledge.createdAt;
-}
-
-function itemPatterns(knowledge: StalenessSubject, contexts: PathContext[], budget: AppliesToBudget): ItemPatterns {
-  const patterns = [
-    ...new Set(normalizedAppliesTo(knowledge.appliesTo, contexts, budget).map((entry) => entry.pattern)),
-  ];
-  return { patterns };
-}
-
-function lowerBound(values: Int32Array, target: number): number {
-  let low = 0;
-  let high = values.length;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (values[middle]! >= target) {
-      high = middle;
-    } else {
-      low = middle + 1;
-    }
-  }
-  return low;
-}
-
-function laterChanges(
-  knowledge: StalenessSubject,
-  patterns: readonly string[],
-  later: LaterChangeIndex,
-  budget: AppliesToBudget,
-): LaterChanges | undefined {
-  const start = later.firstAfter(stalenessSince(knowledge));
-  const coverage: PatternCoverage[] = [];
-  for (const pattern of patterns) {
-    const covered = later.coverage(pattern, budget);
-    if (!covered) return undefined;
-    coverage.push(covered);
-  }
-  const touched = new Set<number>();
-  for (const { sessions } of coverage) {
-    const from = lowerBound(sessions, start);
-    if (!chargeAppliesTo(budget, sessions.length - from + 1)) return undefined;
-    for (let at = from; at < sessions.length; at += 1) {
-      touched.add(sessions[at]!);
-    }
-  }
-  for (const id of [knowledge.sessionId, knowledge.lastConfirmedSessionId]) {
-    const excludedIndex = id ? later.indexOfSession(id) : undefined;
-    if (excludedIndex !== undefined) touched.delete(excludedIndex);
-  }
-  return { coverage, touched };
-}
-
-function coveredPaths(
-  later: LaterChangeIndex,
-  sessionIndex: number,
-  coverage: readonly PatternCoverage[],
-  budget: AppliesToBudget,
-): string[] | undefined {
-  const session = later.sessions[sessionIndex]!;
-  if (!chargeAppliesTo(budget, session.files.length * coverage.length + 1)) return undefined;
-  return session.files.filter((_, index) => {
-    const pathId = session.pathIds[index]!;
-    return pathId >= 0 && coverage.some(({ paths: covered }) => covered.has(pathId));
-  });
-}
-
-function coveredBy(coverage: readonly PatternCoverage[]): (pathId: number) => boolean {
-  return (pathId) => coverage.some(({ paths }) => paths.has(pathId));
-}
-
-/** Labels only: `undefined` when the budget ran out, and it never changes what is flagged. */
-function splitLaterSessions(
-  { coverage, touched }: LaterChanges,
-  patterns: readonly string[],
-  text: KnowledgeText,
-  later: LaterChangeIndex,
-  contexts: PathContext[],
-  budget: AppliesToBudget,
-): LaterSplit | undefined {
-  const isCovered = coveredBy(coverage);
-  const focused = [...touched].filter((sessionIndex) => !later.isBroad(sessionIndex));
-  const focusedPaths = new Set<number>();
-  for (const sessionIndex of focused) {
-    const { pathIds } = later.sessions[sessionIndex]!;
-    if (!chargeAppliesTo(budget, pathIds.length * coverage.length + 1)) return undefined;
-    for (const pathId of pathIds) if (pathId >= 0 && isCovered(pathId)) focusedPaths.add(pathId);
-  }
-  const plain: string[] = [];
-  for (const pattern of patterns) {
-    const isGlob = classifyAppliesTo(pattern, budget);
-    if (isGlob === undefined || !chargeAppliesTo(budget, pattern.length + 1)) return undefined;
-    if (!isGlob) plain.push(pattern);
-  }
-  const mentions = mentionSetOf(text, plain, contexts, budget);
-  if (!mentions) return undefined;
-  const pathIds = [...focusedPaths];
-  const flags = directFlags(
-    mentions,
-    pathIds.map((pathId) => later.pathOf(pathId)),
-    true,
-    budget,
-  );
-  if (!flags) return undefined;
-  const directPaths = new Set(pathIds.filter((_, index) => flags[index]));
-  const direct = new Set<number>();
-  for (const sessionIndex of focused) {
-    if (later.sessions[sessionIndex]!.pathIds.some((pathId) => directPaths.has(pathId))) direct.add(sessionIndex);
-  }
-  return { focused, direct };
-}
-
-/** "unchecked" when the budget ran out: a partial comparison can neither prove nor rule out staleness. */
-function knowledgeStaleness(
-  knowledge: StalenessSubject,
-  { patterns }: ItemPatterns,
-  later: LaterChangeIndex,
-  window: BreadthWindow,
-  budget: AppliesToBudget,
-): StalenessSignals | "unchecked" | undefined {
-  if (budget.exhausted) {
-    return "unchecked";
-  }
-  if (patterns.length === 0) {
-    return undefined;
-  }
-  const changes = laterChanges(knowledge, patterns, later, budget);
-  if (!changes) return "unchecked";
-  const { coverage, touched } = changes;
-  let broadSessions = 0;
-  const focused: string[] = [];
-  let firstIndex = Number.POSITIVE_INFINITY;
-  for (const sessionIndex of touched) {
-    if (later.isBroad(sessionIndex)) {
-      broadSessions += 1;
-    } else {
-      const { id, completedAt } = later.sessions[sessionIndex]!;
-      focused.push(`${id}@${completedAt}`);
-      if (sessionIndex < firstIndex) {
-        firstIndex = sessionIndex;
-      }
-    }
-  }
-  const broadChangesSince = broadSessions > 0 ? { broadChangesSince: broadSessions } : {};
-  if (focused.length === 0) {
-    return broadSessions > 0 ? broadChangesSince : undefined;
-  }
-  const session = later.sessions[firstIndex]!;
-  const paths = coveredPaths(later, firstIndex, coverage, budget);
-  if (!paths) return "unchecked";
-  const windowTouched = touchedInWindow(later, coverage, window, budget);
-  if (windowTouched === undefined) return "unchecked";
-  const appliesToBreadth = appliesToBreadthOf(windowTouched, window.sessions);
+function countsOf({ all, direct }: LaterChanges): LaterCounts {
   return {
-    laterSessions: focused,
-    possiblyStale: {
-      sessionId: session.id,
-      sessionTitle: session.title,
-      completedAt: session.completedAt,
-      paths: paths.slice(0, 5),
-      sessionCount: focused.length,
-      reason: isBroadAppliesTo(windowTouched, window.sessions) ? "broad_applies_to" : "applies_to_changed",
-      ...(appliesToBreadth ? { appliesToBreadth } : {}),
-    },
-    ...broadChangesSince,
+    sessionCount: all.length,
+    ...(direct === undefined ? {} : { directSessions: direct, areaSessions: all.length - direct }),
   };
-}
-
-function toInDoubtCandidate(row: InDoubtRow): InDoubtKnowledge {
-  const confirmed = lastConfirmationOf(row);
-  return {
-    id: row.id,
-    projectId: row.project_id,
-    projectName: row.project_name ?? undefined,
-    ...(row.session_id ? { sessionId: row.session_id } : {}),
-    title: row.title,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    appliesTo: parseJson<string[]>(row.applies_to_json ?? null, []),
-    ...(confirmed.at ? { lastConfirmedAt: confirmed.at } : {}),
-    ...(confirmed.sessionId ? { lastConfirmedSessionId: confirmed.sessionId } : {}),
-    ...(row.review_json
-      ? { review: parseJson<KnowledgeReview>(row.review_json, { reason: "contradicted", at: "" }) }
-      : {}),
-  };
-}
-
-function groupByProject<T extends { projectId: string }>(items: readonly T[]): Map<string, T[]> {
-  const byProject = new Map<string, T[]>();
-  for (const item of items) {
-    const group = byProject.get(item.projectId);
-    if (group) group.push(item);
-    else byProject.set(item.projectId, [item]);
-  }
-  return byProject;
-}
-
-function inDoubtWith(
-  candidate: InDoubtKnowledge,
-  staleness: StalenessSignals | "unchecked" | undefined,
-): InDoubtKnowledge | undefined {
-  const { possiblyStale, laterSessions } = staleness && staleness !== "unchecked" ? staleness : {};
-  if (!candidate.review && !possiblyStale) return undefined;
-  if (staleness === "unchecked") return { ...candidate, stalenessUnchecked: true };
-  return possiblyStale ? { ...candidate, possiblyStale, laterSessions: laterSessions ?? [] } : candidate;
-}
-
-const STALENESS_CACHE_KEYS = 512;
-
-const LATER_INDEXES = Symbol("later change indexes");
-
-type LaterIndexLoader = (
-  projectId: string,
-  since: string,
-  contexts: PathContext[],
-  history: AppliesToBudget,
-) => LaterChangeIndex | undefined;
-
-interface SharedLaterIndex {
-  revision: string;
-  since: string;
-  history: AppliesToBudget;
-  index: LaterChangeIndex;
 }
 
 interface KnowledgeAuditInput {
@@ -665,19 +367,12 @@ function writeConventionMark(db: DatabaseSync, record: KnowledgeRecord): void {
 }
 
 export class KnowledgeService {
-  /** Whether the last comparison could not load a project's history within its budget. */
-  private historyLeftOut = false;
-  private readonly stalenessResults: DataRevisionCache<StalenessSignals | null>;
-  private readonly inDoubtResults: DataRevisionCache<InDoubtResult>;
-
   public constructor(
     private readonly db: DatabaseSync,
     private readonly dependencies: KnowledgeServiceDependencies,
-    private readonly readScope = new ReadScope(),
-  ) {
-    this.stalenessResults = new DataRevisionCache(db, STALENESS_CACHE_KEYS);
-    this.inDoubtResults = new DataRevisionCache(db);
-  }
+    /** A read-only store writes nothing, so its reads do not catch the path projection up. */
+    private readonly readOnly = false,
+  ) {}
 
   public applyKnowledgeFeedback(
     projectId: string,
@@ -797,419 +492,101 @@ export class KnowledgeService {
     return knowledgeBySession;
   }
 
-  public withKnowledgeTrust(knowledge: KnowledgeRecord): KnowledgeRecord {
-    return this.withKnowledgeTrustMany([knowledge])[0] ?? knowledge;
-  }
-
-  public withKnowledgeTrustMany(items: KnowledgeRecord[]): KnowledgeRecord[] {
+  /**
+   * Each record with its evidence and whether later work put it in doubt, the newest change alone. While that cannot be
+   * told nothing is flagged, and `scans` takes why; without `scans` the caller answers for it otherwise.
+   */
+  public withKnowledgeTrustMany(items: readonly KnowledgeRecord[], scans: PendingCompleteness[]): KnowledgeRecord[] {
     const evidence = this.evidenceFor(items);
-    const staleness = this.stalenessOf(groupByProject(items.filter((item) => item.appliesTo.length > 0)));
+    const stale = this.staleOf(items, scans);
     return items.map((item) => {
-      const result = staleness.get(item.id);
+      const possiblyStale = stale.get(item.id);
       const counts = evidence.get(item.id);
-      const { laterSessions: _internal, ...signals } = result && result !== "unchecked" ? result : {};
       return {
         ...item,
-        ...(result === "unchecked" ? { stalenessUnchecked: true as const } : signals),
+        ...(possiblyStale ? { possiblyStale } : {}),
         ...(counts ? { evidence: counts } : {}),
       };
     });
   }
 
-  /** Active Knowledge of tracked projects that needs a person: a pending review, or Sessions that changed its appliesTo. */
-  public inDoubt(projectId?: string): InDoubtResult {
-    const limits = stalenessUnitLimits();
-    return this.inDoubtResults.get(
-      `${limits.history}:${limits.match}:${projectId ?? "*"}`,
-      () => this.readInDoubt(projectId),
-      (result) => result.unchecked === 0,
-    );
-  }
-
-  public inDoubtOf(projectId: string, id: string): InDoubtKnowledge | undefined {
-    const row = this.db
-      .prepare(
-        `SELECT ${IN_DOUBT_COLUMNS} FROM ${throughIndex("sqlite_autoindex_knowledge_1", "k")}
-         WHERE k.id = ? AND k.project_id = ? AND k.status = 'active' AND ${TRACKED_PROJECT_SQL("k")}`,
-      )
-      .get(id, projectId) as InDoubtRow | undefined;
-    return row && this.inDoubtAmong([toInDoubtCandidate(row)])[0];
-  }
-
-  /** The named active Knowledge of one project that is in doubt, whatever the project's status. */
-  public inDoubtByKey(projectId: string, ids: readonly string[]): InDoubtKnowledge[] {
-    const rows = this.db
-      .prepare(
-        `SELECT ${IN_DOUBT_COLUMNS} FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
-         WHERE k.project_id = ? AND k.status = 'active'`,
-      )
-      .all(idListJson(ids), projectId) as InDoubtRow[];
-    return this.inDoubtAmong(rows.map(toInDoubtCandidate));
-  }
-
-  /** Those of `candidates` that need a person, compared with the later Sessions of their projects. */
-  public inDoubtAmong(candidates: readonly InDoubtKnowledge[]): InDoubtKnowledge[] {
-    const compared = candidates.filter(({ appliesTo }) => appliesTo.length > 0);
-    const staleness = this.stalenessOf(groupByProject(compared));
-    this.compareLeftOut(compared, staleness);
-    return candidates.flatMap((candidate) => inDoubtWith(candidate, staleness.get(candidate.id)) ?? []);
-  }
-
-  /**
-   * One call has one budget, so what it left out is compared again until each record has had one to itself: the rest
-   * together, or the first of them alone when a pass gets none through. At most two passes a record left out. A pass that
-   * gets none through because the history did not fit leaves its first project out whole: one record at a time would
-   * read that history again for each.
-   */
-  private compareLeftOut(
-    compared: readonly InDoubtKnowledge[],
-    staleness: Map<string, StalenessSignals | "unchecked">,
-  ): void {
-    if (compared.length < 2) return;
-    const compare = (items: readonly InDoubtKnowledge[]): InDoubtKnowledge[] => {
-      this.historyLeftOut = false;
-      const again = this.stalenessOf(groupByProject(items));
-      for (const { id } of items) {
-        const result = again.get(id);
-        if (result) staleness.set(id, result);
-        else staleness.delete(id);
-      }
-      return items.filter(({ id }) => staleness.get(id) === "unchecked");
-    };
-    let left = compared.filter(({ id }) => staleness.get(id) === "unchecked");
-    while (left.length > 0) {
-      const still = compare(left);
-      if (still.length === left.length && this.historyLeftOut) {
-        left = still.filter((item) => item.projectId !== still[0]!.projectId);
-      } else if (still.length === left.length) {
-        compare(still.slice(0, 1));
-        left = still.slice(1);
-      } else {
-        left = still;
-      }
-    }
-  }
-
-  /**
-   * What the check that nothing changed before a choice arrived is made of, for each reminder: what the list already
-   * holds of the record and the contradictions that stand. No text is read.
-   */
-  public reminderStates(items: readonly InDoubtKnowledge[]): Map<string, unknown> {
-    const conflicts = this.standingContradictions(items);
-    return new Map(
-      items.map((item) => [
-        item.id,
-        [
-          item.title,
-          item.updatedAt,
-          item.appliesTo,
-          item.review,
-          item.laterSessions,
-          item.stalenessUnchecked,
-          conflicts.get(item.id),
-        ],
-      ]),
-    );
-  }
-
-  /** The Sessions whose contradiction of each reviewed record stands, by record. */
-  private standingContradictions(items: readonly InDoubtKnowledge[]): Map<string, string[]> {
-    const reviewed = items.filter((item) => item.review);
-    if (reviewed.length === 0) return new Map();
-    const rows = this.db
-      .prepare(
-        `SELECT k.id, (SELECT json_group_array(standing.session_id) ${STANDING_CONTRADICTIONS_SQL("k")}) AS sessions
-         FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
-      )
-      .all(idListJson(reviewed.map((item) => item.id))) as Array<{ id: string; sessions: string }>;
-    return new Map(rows.map(({ id, sessions }) => [id, (JSON.parse(sessions) as string[]).sort(compareSqlText)]));
-  }
-
-  /**
-   * What each reminder is compared by: the record's text and scope, the Sessions whose contradiction stands and the
-   * later ones that changed its files. A review and staleness are one set, so an answered part is never news.
-   */
-  public reminderFacts(items: readonly InDoubtKnowledge[]): Map<string, ReminderFacts> {
-    if (items.length === 0) return new Map();
-    const ids = idListJson(items.map((item) => item.id));
-    const bodies = new Map(
-      (
-        this.db
-          .prepare(`SELECT k.id, k.body FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`)
-          .all(ids) as Array<{ id: string; body: string }>
-      ).map(({ id, body }) => [id, body]),
-    );
-    const conflicts = this.standingContradictions(items);
-    return new Map(
-      items.map((item) => [
-        item.id,
-        {
-          ...(item.stalenessUnchecked ? { undetermined: 1 } : {}),
-          own: [item.title, bodies.get(item.id) ?? "", [...new Set(item.appliesTo)].sort(compareSqlText)],
-          related: [
-            ...(conflicts.get(item.id) ?? []).map((id) => `conflict:${id}`),
-            ...(item.laterSessions ?? []).map((session) => `changed:${session}`),
-          ],
-        },
-      ]),
-    );
-  }
-
-  public laterSessionsOf(items: readonly KnowledgeRecord[], limit: number): Map<string, AgentReviewLaterSession[]> {
-    const byProject = groupByProject(items.filter((item) => item.appliesTo.length > 0));
-    const revision = this.readScope.active && byProject.size > 0 ? this.stalenessResults.currentRevision() : undefined;
-    return this.withLaterIndexes(revision, (load) => this.compareLaterSessions(byProject, limit, load)).result;
-  }
-
-  private compareLaterSessions(
-    byProject: Map<string, KnowledgeRecord[]>,
-    limit: number,
-    load: LaterIndexLoader,
-  ): { result: Map<string, AgentReviewLaterSession[]>; complete: boolean } {
-    const result = new Map<string, AgentReviewLaterSession[]>();
-    const limits = stalenessUnitLimits();
-    const history = createAppliesToBudget(limits.history);
-    const budget = createAppliesToBudget(limits.match);
-    const labelBudget = createAppliesToBudget(limits.match);
-    for (const [projectId, group] of byProject) {
-      const project = this.dependencies.getProjectById(projectId);
-      const contexts = project ? [{ name: project.name, rootPath: project.rootPath }] : [];
-      const earliest = group.map(stalenessSince).reduce((min, since) => (since < min ? since : min));
-      const later = load(projectId, earliest, contexts, history);
-      if (!later) continue;
-      const prepared = group.map((item) => itemPatterns(item, contexts, budget));
-      later.expect(new Set(prepared.flatMap(({ patterns }) => patterns)).size);
-      group.forEach((item, index) => {
-        const { patterns } = prepared[index]!;
-        if (budget.exhausted || patterns.length === 0) return;
-        const changes = laterChanges(item, patterns, later, budget);
-        if (!changes) return;
-        const newest = [...changes.touched]
-          .filter((at) => !later.isBroad(at))
-          .sort((left, right) => right - left)
-          .slice(0, limit);
-        const sessions: AgentReviewLaterSession[] = [];
-        for (const at of newest) {
-          const paths = coveredPaths(later, at, changes.coverage, budget);
-          if (!paths) return;
-          const session = later.sessions[at]!;
-          sessions.push({
-            id: session.id,
-            title: session.title,
-            completedAt: session.completedAt,
-            paths: paths.slice(0, 5),
-          });
-        }
-        const split = splitLaterSessions(changes, patterns, item, later, contexts, labelBudget);
-        if (split) {
-          newest.forEach((at, position) => {
-            sessions[position]!.scope = split.direct.has(at) ? "direct" : "area";
-          });
-        }
-        result.set(item.id, sessions);
-      });
-    }
-    return { result, complete: !history.exhausted && !budget.exhausted && !labelBudget.exhausted };
-  }
-
-  /** Nothing is remembered from a call whose budget ran out: such answers depend on which records shared the budget. */
-  private stalenessOf(byProject: Map<string, StalenessSubject[]>): Map<string, StalenessSignals | "unchecked"> {
-    const limits = stalenessUnitLimits();
-    const keyOf = (id: string): string => `${limits.history}:${limits.match}:${id}`;
-    const items = new Map<string, StalenessSubject>();
-    for (const group of byProject.values()) for (const item of group) items.set(keyOf(item.id), item);
-    const results = this.stalenessResults.getMany([...items.keys()], (missing, revision) => {
-      const byMissingProject = groupByProject(missing.map((key) => items.get(key)!));
-      const computed = this.withLaterIndexes(revision, (load) => this.computeStaleness(byMissingProject, limits, load));
-      const values = new Map<string, StalenessSignals | null>();
-      for (const key of missing) {
-        const result = computed.results.get(items.get(key)!.id);
-        if (result !== "unchecked") values.set(key, result ?? null);
-      }
-      return { values, cacheable: computed.complete };
-    });
-    const staleness = new Map<string, StalenessSignals | "unchecked">();
-    for (const item of items.values()) {
-      const result = results.get(keyOf(item.id));
-      if (result) staleness.set(item.id, result);
-      else if (result === undefined) staleness.set(item.id, "unchecked");
-    }
-    return staleness;
-  }
-
-  private computeStaleness(
-    byProject: Map<string, StalenessSubject[]>,
-    limits: ReturnType<typeof stalenessUnitLimits>,
-    load: LaterIndexLoader,
-  ): {
-    results: Map<string, StalenessSignals | "unchecked">;
-    complete: boolean;
-  } {
-    const staleness = new Map<string, StalenessSignals | "unchecked">();
-    const history = createAppliesToBudget(limits.history);
-    const budget = createAppliesToBudget(limits.match);
-    const labelBudget = createAppliesToBudget(limits.match);
-    for (const [projectId, group] of byProject) {
-      const project = this.dependencies.getProjectById(projectId);
-      const contexts = project ? [{ name: project.name, rootPath: project.rootPath }] : [];
-      const earliest = group.map(stalenessSince).reduce((min, since) => (since < min ? since : min));
-      // Patterns first, so the index knows how many it will resolve (one or two skip the segment index).
-      const prepared = group.map((item) => itemPatterns(item, contexts, budget));
-      const later = load(projectId, earliest, contexts, history);
-      if (!later) {
-        for (const item of group) staleness.set(item.id, "unchecked");
-        continue;
-      }
-      const window = breadthWindowOf(later);
-      later.expect(new Set(prepared.flatMap(({ patterns }) => patterns)).size);
-      group.forEach((item, index) => {
-        const result = knowledgeStaleness(item, prepared[index]!, later, window, budget);
-        if (result) {
-          staleness.set(item.id, result);
-        }
-      });
-      this.labelStaleness(group, prepared, staleness, later, contexts, labelBudget);
-    }
-    this.historyLeftOut = history.exhausted;
-    const complete =
-      !history.exhausted &&
-      !budget.exhausted &&
-      !labelBudget.exhausted &&
-      ![...staleness.values()].includes("unchecked");
-    return { results: staleness, complete };
-  }
-
-  /**
-   * The indexes of the later Sessions a read scope holds are reused: same data revision, and built from a time no later
-   * than the one asked, so it holds every Session a fresh one would, and each Knowledge still compares from its own
-   * time. A built index keeps the history budget of the call that built it. An answer that reused one and ran out of
-   * any budget is computed again with none reused, so only complete answers can differ from building every time.
-   */
-  private withLaterIndexes<T extends { complete: boolean }>(
-    revision: string | undefined,
-    compute: (load: LaterIndexLoader) => T,
-  ): T {
-    const fresh: LaterIndexLoader = (projectId, since, contexts, history) =>
-      this.loadLaterSessions(projectId, since, contexts, history);
-    const shared = revision === undefined ? undefined : this.readScope.mapOf<SharedLaterIndex>(LATER_INDEXES);
-    if (!shared) return compute(fresh);
-    const reused: AppliesToBudget[] = [];
-    const answer = compute((projectId, since, contexts, history) => {
-      const held = shared.get(projectId);
-      if (
-        held &&
-        held.revision === revision &&
-        held.since <= since &&
-        held.history.limit === history.limit &&
-        !held.history.exhausted
-      ) {
-        reused.push(held.history);
-        return held.index;
-      }
-      // Dropped before the next is built, so two of one project are never held at once.
-      shared.delete(projectId);
-      const index = fresh(projectId, since, contexts, history);
-      if (index) shared.set(projectId, { revision: revision!, since, history, index });
-      return index;
-    });
-    if (reused.length === 0 || (answer.complete && !reused.some((history) => history.exhausted))) return answer;
-    return compute(fresh);
-  }
-
-  /** Adds the direct and area counts to what is already flagged; the flags themselves are never touched. */
-  private labelStaleness(
-    group: readonly StalenessSubject[],
-    prepared: readonly ItemPatterns[],
-    staleness: Map<string, StalenessSignals | "unchecked">,
-    later: LaterChangeIndex,
-    contexts: PathContext[],
-    budget: AppliesToBudget,
-  ): void {
-    const flagged = group.filter((item) => {
-      const signals = staleness.get(item.id);
-      return signals !== undefined && signals !== "unchecked" && signals.possiblyStale !== undefined;
-    });
-    if (flagged.length === 0) return;
-    const texts = new Map<string, KnowledgeText>();
-    for (const row of knowledgeTextRows(
-      this.db,
-      flagged.map((item) => item.id),
-    ))
-      texts.set(row.id, row);
-    group.forEach((item, index) => {
-      const signals = staleness.get(item.id);
-      const text = texts.get(item.id);
-      if (!signals || signals === "unchecked" || !signals.possiblyStale || !text) return;
-      const changes = laterChanges(item, prepared[index]!.patterns, later, budget);
-      const split = changes && splitLaterSessions(changes, prepared[index]!.patterns, text, later, contexts, budget);
-      if (!split) return;
-      staleness.set(item.id, {
-        ...signals,
-        possiblyStale: {
-          ...signals.possiblyStale,
-          directSessions: split.direct.size,
-          areaSessions: split.focused.length - split.direct.size,
-        },
-      });
+  private staleOf(items: readonly KnowledgeRecord[], scans: PendingCompleteness[]): Map<string, KnowledgeStaleness> {
+    const compared = items.filter((item) => item.appliesTo.length > 0);
+    if (compared.length === 0) return new Map();
+    const projects = [...new Set(compared.map((item) => item.projectId))];
+    return readStaleness(this.db, projects, this.readOnly, ({ pending, told }) => {
+      if (pending) scans.push(pending);
+      return told
+        ? newestChanges(
+            this.db,
+            compared.map(({ id }) => id),
+          )
+        : new Map();
     });
   }
 
+  /** What later work says against a record opened by itself: also how many Sessions, and how direct their changes are. */
+  private stalenessOfOne(knowledge: KnowledgeRecord): Omit<TrustedKnowledge, "knowledge"> & StalenessSignals {
+    if (knowledge.appliesTo.length === 0) return {};
+    const { id, projectId } = knowledge;
+    return readStaleness(this.db, [projectId], this.readOnly, ({ pending, told }) => {
+      const state = pending ? { completeness: pending } : {};
+      if (!told) return state;
+      const newest = newestChanges(this.db, [id]).get(id);
+      const later = laterChanges(this.db, [id], 0).get(id);
+      const broad = broadChangesSince(this.db, id);
+      return {
+        ...state,
+        ...(newest && later ? { possiblyStale: { ...newest, ...countsOf(later) } } : {}),
+        ...(broad > 0 ? { broadChangesSince: broad } : {}),
+      };
+    });
+  }
+
+  private withEvidence(knowledge: KnowledgeRecord): KnowledgeRecord {
+    const evidence = this.evidenceFor([knowledge]).get(knowledge.id);
+    return evidence ? { ...knowledge, evidence } : knowledge;
+  }
+
+  /** A record opened by itself. */
+  private withKnowledgeTrust(knowledge: KnowledgeRecord): TrustedKnowledge {
+    const { completeness, ...signals } = this.stalenessOfOne(knowledge);
+    return { knowledge: { ...this.withEvidence(knowledge), ...signals }, ...(completeness ? { completeness } : {}) };
+  }
+
   /**
-   * One project is checked once and read as one table, its active Knowledge by their index and then sorted (the read
-   * has no LIMIT, so an index order would save nothing); a joined `projects` was read first or per row as the planner
-   * statistics decided (docs/architecture.md, "資料庫沒有規劃器統計").
+   * The answer of a write: the path projection takes the write in only after the commit, so what later work says is
+   * added then. A failed read must not fail a committed write; the answer then says it could not tell.
    */
-  private inDoubtRowsOf(projectId: string): { available: number; rows: InDoubtRow[] } {
-    const project = this.db.prepare("SELECT name FROM projects WHERE id = ? AND status = 'tracked'").get(projectId) as
-      { name: string } | undefined;
-    if (!project) return { available: 0, rows: [] };
-    const { available } = this.db
-      .prepare(
-        `SELECT COUNT(*) AS available FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
-         WHERE k.project_id = ? AND k.status = 'active'`,
-      )
-      .get(projectId) as { available: number };
-    const rows = this.db
-      .prepare(
-        `SELECT ${inDoubtColumns("?")} FROM ${throughIndex("idx_knowledge_project_status_updated_walk", "k")}
-         WHERE k.project_id = ? AND k.status = 'active' AND (${hasAppliesToSql("k.applies_to_json")} OR ${IN_DOUBT_SQL("k")})
-         ORDER BY k.created_at ASC, k.id ASC`,
-      )
-      .all(project.name, projectId) as InDoubtRow[];
-    return { available, rows };
-  }
-
-  private inDoubtRowsAcross(): { available: number; rows: InDoubtRow[] } {
-    const { available } = this.db.prepare(`SELECT COUNT(*) AS available FROM ${ACTIVE_TRACKED_FROM}`).get() as {
-      available: number;
-    };
-    const rows = this.db
-      .prepare(
-        `SELECT ${inDoubtColumns("tracked_project.name")}
-         FROM ${perTrackedProjectRow("idx_knowledge_project_status_updated_walk", "k")} AND k.status = 'active'
-         WHERE ${hasAppliesToSql("k.applies_to_json")} OR ${IN_DOUBT_SQL("k")}
-         ORDER BY k.created_at ASC, k.id ASC`,
-      )
-      .all() as InDoubtRow[];
-    return { available, rows };
-  }
-
-  private readInDoubt(projectId: string | undefined): InDoubtResult {
-    const { available, rows } = projectId ? this.inDoubtRowsOf(projectId) : this.inDoubtRowsAcross();
-    const candidates = rows.map(toInDoubtCandidate);
-    // Through the per-item cache, so a page of these items in the same request reads its staleness from here.
-    const results = this.stalenessOf(groupByProject(candidates.filter((candidate) => candidate.appliesTo.length > 0)));
-    const items: InDoubtKnowledge[] = [];
-    let unchecked = 0;
-    for (const candidate of candidates) {
-      const staleness = results.get(candidate.id);
-      if (staleness === "unchecked") {
-        unchecked += 1;
+  public trustedOnceCommitted<Answer extends TrustedKnowledge>(answer: Answer): Answer {
+    answer.knowledge = this.withEvidence(answer.knowledge);
+    runAfterImmediateTransaction(this.db, () => {
+      try {
+        const { completeness, ...signals } = this.stalenessOfOne(answer.knowledge);
+        Object.assign(answer.knowledge, signals);
+        if (completeness) answer.completeness = completeness;
+      } catch {
+        answer.completeness = { state: "pending", projection: SESSION_PATHS.name, reason: "behind" };
       }
-      const item = inDoubtWith(candidate, staleness);
-      if (item) items.push(item);
-    }
-    return { items, available, unchecked };
+    });
+    return answer;
+  }
+
+  /** What later work changed under each stale record of a few, `limit` Sessions of each; `{}` while it cannot be told. */
+  public laterSessionsOf(items: readonly KnowledgeRecord[], limit: number): Map<string, LaterSessions> {
+    const projects = [...new Set(items.map((item) => item.projectId))];
+    if (projects.length === 0) return new Map();
+    const ids = items.map((item) => item.id);
+    return readStaleness(this.db, projects, this.readOnly, ({ told }) =>
+      told
+        ? new Map(
+            [...laterChanges(this.db, ids, limit)].map(([id, later]) => [
+              id,
+              { sessions: later.newest, counts: countsOf(later) },
+            ]),
+          )
+        : new Map<string, LaterSessions>(),
+    );
   }
 
   /**
@@ -1245,56 +622,6 @@ export class KnowledgeService {
       });
     }
     return evidence;
-  }
-
-  /**
-   * The project's live Sessions completed after `since`, and its newest `BREADTH_SCAN_LIMIT` focused ones, oldest first.
-   * Both sets lie at or after the older of `since` and the oldest of those focused Sessions (`floor`), so the walk is one
-   * range of the project's live-Session index from there: its cost is the Sessions after that bound, not the project's
-   * history. The two conditions only filter that range (the hint leaves the walk one index): as an `OR` of two ranges,
-   * the planner statistics chose between reading every live Session of the project and a `MULTI-INDEX OR` that sorted
-   * every match with its changed files (docs/architecture.md, "資料庫沒有規劃器統計"). Read one row at a time: one .all()
-   * of 5,000 Sessions of 50 x 100 characters took 433 ms and 235 MB.
-   */
-  private loadLaterSessions(
-    projectId: string,
-    since: string,
-    contexts: PathContext[],
-    history: AppliesToBudget,
-  ): LaterChangeIndex | undefined {
-    const live = throughIndex("idx_sessions_project_voided_completed", "s");
-    const floor = this.db
-      .prepare(
-        `SELECT s.completed_at, s.walk_seq FROM ${live}
-         WHERE s.project_id = ? AND s.voided_at IS NULL AND ${FOCUSED_SESSION_SQL}
-         ORDER BY s.completed_at DESC, s.walk_seq DESC
-         LIMIT 1 OFFSET ?`,
-      )
-      .get(projectId, BREADTH_SCAN_LIMIT - 1) as { completed_at: string; walk_seq: number } | undefined;
-    // With fewer focused Sessions than the limit, every focused one is read: the floor is the start of the index.
-    const floorKey = floor ?? { completed_at: "", walk_seq: 0 };
-    const lower = floorKey.completed_at < since ? floorKey.completed_at : since;
-    const rows = this.db
-      .prepare(
-        `SELECT s.id, s.title, s.completed_at,
-                CASE WHEN octet_length(s.changed_files_json) <= ${MAX_STORED_CHANGED_FILES_JSON_BYTES}
-                     THEN s.changed_files_json END AS changed_files_json
-         FROM ${live}
-         WHERE s.project_id = ? AND s.voided_at IS NULL AND s.completed_at >= ?
-           AND (s.completed_at > ? OR (${FOCUSED_SESSION_SQL} AND (s.completed_at, s.walk_seq) >= (?, ?)))
-         ORDER BY s.completed_at ASC, s.walk_seq ASC`,
-      )
-      .iterate(projectId, lower, since, floorKey.completed_at, floorKey.walk_seq) as Iterable<{
-      id: string;
-      title: string;
-      completed_at: string;
-      changed_files_json: string | null;
-    }>;
-    const index = new LaterChangeIndex(contexts, history);
-    for (const row of rows) {
-      if (!index.add(row.id, row.title, row.completed_at, row.changed_files_json)) return undefined;
-    }
-    return index;
   }
 
   public recordKnowledge(input: RecordKnowledgeInput): RecordKnowledgeResult {
@@ -1336,12 +663,12 @@ export class KnowledgeService {
                 "這個 idempotencyKey 已經記錄過內容不同的 Knowledge；這次沒有寫入。要另外記錄請換一個 idempotencyKey。",
             };
           }
-          return {
-            outcome: "knowledge_recorded",
+          return this.trustedOnceCommitted({
+            outcome: "knowledge_recorded" as const,
             duplicate: true,
-            knowledge: this.withKnowledgeTrust(toKnowledge(existing)),
+            knowledge: toKnowledge(existing),
             redactions: sanitizedContent.redactions,
-          };
+          });
         }
 
         const createdAt = nowIso();
@@ -1419,13 +746,13 @@ export class KnowledgeService {
           if (archived.conventionsWithdrawn > 0) warnings.push(["convention_withdrawn", CONVENTION_WITHDRAWN_WARNING]);
         }
 
-        const recorded: RecordedKnowledgeResult = {
+        const recorded = this.trustedOnceCommitted<RecordedKnowledgeResult>({
           outcome: "knowledge_recorded",
           duplicate: false,
-          knowledge: this.withKnowledgeTrust(knowledge),
+          knowledge,
           ...codedWarnings(warnings),
           redactions: sanitizedContent.redactions,
-        };
+        });
         this.addBreadthAfterCommit(recorded, project, knowledge.appliesTo);
         return recorded;
       });
@@ -1626,14 +953,14 @@ export class KnowledgeService {
           ? archiveKnowledge(this.db, supersededKnowledge(this.db, [next.id]), updatedAt).conventionsWithdrawn
           : 0;
 
-        const updated: UpdatedKnowledgeResult = {
+        const updated = this.trustedOnceCommitted<UpdatedKnowledgeResult>({
           outcome: "knowledge_updated",
-          knowledge: this.withKnowledgeTrust(next),
+          knowledge: next,
           redactions,
           ...((conventionWithdrawn && actor === "agent") || predecessorConventions > 0
             ? codedWarnings<KnowledgeWarningCode>([["convention_withdrawn", CONVENTION_WITHDRAWN_WARNING]])
             : {}),
-        };
+        });
         if (changedFields.includes("appliesTo") && next.status === "active") {
           this.addBreadthAfterCommit(updated, project, next.appliesTo);
         }
@@ -1671,11 +998,11 @@ export class KnowledgeService {
               .get(project.id) as { total: number }
           ).total;
         if (input.confirmed === Boolean(before.conventionConfirmedAt)) {
-          return {
-            outcome: "knowledge_updated",
-            knowledge: this.withKnowledgeTrust(before),
+          return this.trustedOnceCommitted({
+            outcome: "knowledge_updated" as const,
+            knowledge: before,
             conventionCount: countConventions(),
-          };
+          });
         }
         if (input.confirmed) {
           if (before.status !== "active") {
@@ -1714,11 +1041,11 @@ export class KnowledgeService {
           changedFields: ["convention"],
           occurredAt: at,
         });
-        return {
-          outcome: "knowledge_updated",
-          knowledge: this.withKnowledgeTrust(after),
+        return this.trustedOnceCommitted({
+          outcome: "knowledge_updated" as const,
+          knowledge: after,
           conventionCount: countConventions(),
-        };
+        });
       });
     };
     return writeFor(this.db, decision, write);
@@ -1754,7 +1081,7 @@ export class KnowledgeService {
         .get(knowledgeId, confirmedSince) as { id: string; occurred_at: string } | undefined;
       // The latest confirmation is this one only when no later one, by a person or a Session, stands.
       if (current.lastConfirmedSessionId || current.lastConfirmedAt !== confirmation?.occurred_at || !confirmation) {
-        return { knowledge: this.withKnowledgeTrust(current), withdrawn: false };
+        return { withdrawn: false };
       }
       const updatedAt = nowIso();
       // The row stays as withdrawn so an import from another computer cannot bring the confirmation back.
@@ -1775,7 +1102,7 @@ export class KnowledgeService {
         ],
         occurredAt: updatedAt,
       });
-      return { knowledge: this.withKnowledgeTrust(next), withdrawn: true };
+      return { withdrawn: true };
     });
   }
 
@@ -1820,7 +1147,7 @@ export class KnowledgeService {
       return {
         outcome: "knowledge_current",
         project: { id, name },
-        knowledge: this.withKnowledgeTrust(toKnowledge(row)),
+        ...this.withKnowledgeTrust(toKnowledge(row)),
       };
     }
 
@@ -1843,7 +1170,7 @@ export class KnowledgeService {
     return {
       outcome: "knowledge_history",
       project: projectAsAsked(decision.project, decision),
-      knowledge: this.withKnowledgeTrust(toKnowledge(row)),
+      ...this.withKnowledgeTrust(toKnowledge(row)),
       history,
       feedback,
     };
@@ -1851,7 +1178,11 @@ export class KnowledgeService {
 
   public searchKnowledge(options: KnowledgeQuery = {}): KnowledgeQueryResult | KnowledgeSkippedResult {
     const result = this.dependencies.searchKnowledge(options);
-    return result.outcome === "knowledge" ? { ...result, items: this.withKnowledgeTrustMany(result.items) } : result;
+    if (result.outcome !== "knowledge") return result;
+    const scans: PendingCompleteness[] = [];
+    const items = this.withKnowledgeTrustMany(result.items, scans);
+    const pending = result.completeness ?? scans[0];
+    return { ...result, items, ...(pending ? { completeness: pending } : {}) };
   }
 
   /**
@@ -1861,8 +1192,12 @@ export class KnowledgeService {
    */
   public searchKnowledgeByCursor(options: KnowledgeCursorQuery = {}): KnowledgeCursorQueryResult {
     const trusted = new Map<string, KnowledgeRecord>();
+    const scans: PendingCompleteness[] = [];
     const withTrust = (items: readonly KnowledgeRecord[]): KnowledgeRecord[] => {
-      for (const item of this.withKnowledgeTrustMany(items.filter((each) => !trusted.has(each.id))))
+      for (const item of this.withKnowledgeTrustMany(
+        items.filter((each) => !trusted.has(each.id)),
+        scans,
+      ))
         trusted.set(item.id, item);
       return items.map((item) => trusted.get(item.id)!);
     };
@@ -1878,7 +1213,9 @@ export class KnowledgeService {
           }
         : {}),
     });
-    return result.outcome === "knowledge" ? { ...result, items: withTrust(result.items) } : result;
+    if (result.outcome !== "knowledge") return result;
+    const items = withTrust(result.items);
+    return { ...result, items, completeness: combineCompleteness(result.completeness, scans) };
   }
 
   /** After the commit and outside the write lock; any failure leaves the result as it is. */
@@ -1893,7 +1230,7 @@ export class KnowledgeService {
         const scan = scanAppliesToBreadth(
           this.db,
           project.id,
-          [{ name: project.name, rootPath: project.rootPath }],
+          { name: project.name, rootPath: project.rootPath },
           appliesTo,
         );
         if (scan.breadth) result.appliesToBreadth = scan.breadth;

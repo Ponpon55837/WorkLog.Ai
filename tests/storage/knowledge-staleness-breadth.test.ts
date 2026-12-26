@@ -3,17 +3,22 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { FinalizeSessionInput, KnowledgeRecord } from "../../packages/core/src/index.js";
-import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "../../packages/storage/src/applies-to-match.js";
+import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
+import {
+  MAX_STORED_CHANGED_FILES_JSON_BYTES,
+  setAppliesToBudgetProbe,
+  type AppliesToBudget,
+} from "../../packages/storage/src/applies-to-match.js";
 import {
   BREADTH_SCAN_LIMIT,
   BROAD_APPLIES_TO_SHARE,
   MIN_BREADTH_SESSIONS,
   scanAppliesToBreadth,
 } from "../../packages/storage/src/knowledge-breadth.js";
-import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { openedKnowledge } from "../helpers/opened-knowledge.js";
 import { isStampColumn } from "../helpers/stamp-invariant.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 // Later Sessions listing more than 20 files only count toward broadChangesSince; breadth is the share of the project's
 // newest 200 Sessions with 1-20 files that touch appliesTo.
@@ -21,8 +26,8 @@ const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 
 afterEach(() => {
+  setAppliesToBudgetProbe(undefined);
   vi.useRealTimers();
-  setStalenessUnitLimits(undefined);
   for (const store of stores.splice(0)) store.close();
   for (const directory of tempDirs.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
@@ -32,6 +37,7 @@ function setup() {
   tempDirs.push(root);
   const databasePath = join(root, "breadth.sqlite");
   const store = new WorkIntelligenceStore(databasePath);
+  buildProjections(store);
   stores.push(store);
   const project = store.addProject("Meadow", root);
   store.updateProject(project.id, { status: "tracked" });
@@ -70,12 +76,7 @@ function setup() {
     if (result.outcome !== "knowledge_recorded") throw new Error("Expected Knowledge");
     return result;
   };
-  const read = (id: string): KnowledgeRecord => {
-    const result = store.searchKnowledge({ projectRoot: root, limit: 50 });
-    const item = result.outcome === "knowledge" ? result.items.find((candidate) => candidate.id === id) : undefined;
-    if (!item) throw new Error("Expected the Knowledge in the list");
-    return item;
-  };
+  const read = (id: string) => openedKnowledge(store, root, id);
   const insertRaw = (rows: Array<{ id: string; changedFilesJson: string; completedAt: string }>) => {
     const template = finalize("template", ["template.ts"], { completedAt: "2029-01-01T00:00:00.000Z" });
     const db = new DatabaseSync(databasePath);
@@ -116,7 +117,6 @@ describe("broad Sessions in the staleness check", () => {
     const item = read(knowledge.id);
     expect(item.possiblyStale).toBeUndefined();
     expect(item.broadChangesSince).toBe(1);
-    expect(item.stalenessUnchecked).toBeUndefined();
   });
 
   it("treats exactly 20 files as focused and 21 as broad", () => {
@@ -134,19 +134,19 @@ describe("broad Sessions in the staleness check", () => {
     expect(read(knowledge.id).broadChangesSince).toBe(1);
   });
 
-  it("reports the first focused Session and counts only focused ones in sessionCount, whatever the order", () => {
+  it("reports the newest focused Session and counts only focused ones in sessionCount, whatever the order", () => {
     const { finalize, wide, record, read } = setup();
     const knowledge = record("mixed", ["src/field/**"]).knowledge;
     finalize("bulk-first", wide("first", "src/field/a.ts"));
-    const focused = finalize("focused", ["src/field/b.ts"]);
+    finalize("focused", ["src/field/b.ts"]);
+    const newest = finalize("focused-again", ["src/field/d.ts"]);
     finalize("bulk-second", wide("second", "src/field/c.ts"));
-    finalize("focused-again", ["src/field/d.ts"]);
 
     const item = read(knowledge.id);
     expect(item.possiblyStale).toMatchObject({
-      sessionId: focused.session.id,
-      sessionTitle: "Session focused",
-      paths: ["src/field/b.ts"],
+      sessionId: newest.session.id,
+      sessionTitle: "Session focused-again",
+      paths: ["src/field/d.ts"],
       sessionCount: 2,
     });
     expect(item.broadChangesSince).toBe(2);
@@ -243,7 +243,7 @@ describe("broad Sessions in the staleness check", () => {
     expect(item.possiblyStale).toMatchObject({ sessionId: before.session.id, sessionCount: 1 });
   });
 
-  it("remembers both signals while the data is unchanged and drops them when it changes", () => {
+  it("follows every write, and drops both signals when the record is confirmed", () => {
     const { store, root, finalize, wide, record, read, tick } = setup();
     const knowledge = record("cached", ["src/field/**"]).knowledge;
     finalize("bulk", wide("bulk", "src/field/a.ts"));
@@ -275,7 +275,7 @@ describe("project-wide breadth of a possibly stale Knowledge", () => {
   ) => {
     const db = new DatabaseSync(context.databasePath);
     try {
-      return scanAppliesToBreadth(db, context.project.id, [{ name: "Meadow", rootPath: context.root }], appliesTo);
+      return scanAppliesToBreadth(db, context.project.id, { name: "Meadow", rootPath: context.root }, appliesTo);
     } finally {
       db.close();
     }
@@ -347,7 +347,7 @@ describe("project-wide breadth of a possibly stale Knowledge", () => {
     expect(writeTimeBreadth(context, ["src/**"]).breadth).toMatchObject({ share: 0.11, sessions: BREADTH_SCAN_LIMIT });
   });
 
-  it("does not load older broad Sessions: they change neither the result nor the unchecked state", () => {
+  it("does not load older broad Sessions: they do not change the result", () => {
     const withoutBroad = setup();
     const withBroad = setup();
     const oversized = JSON.stringify(Array.from({ length: 2 }, () => "x".repeat(MAX_STORED_CHANGED_FILES_JSON_BYTES)));
@@ -369,7 +369,6 @@ describe("project-wide breadth of a possibly stale Knowledge", () => {
       context.finalize("later-1", ["src/field/z.ts"]);
       return context.read(knowledge.id);
     });
-    expect(results[1]!.stalenessUnchecked).toBeUndefined();
     expect(results[1]!.broadChangesSince).toBeUndefined();
     // Four of 14: the 12 older and the later Session, plus the one focused template Session insertRaw copies; none of
     // the 31 broad rows count. The plain project has the same Sessions without the template and the broad rows.
@@ -519,7 +518,9 @@ describe("appliesTo breadth when Knowledge is written", () => {
   it("leaves the result without a breadth, and says so, when the comparison budget runs out", () => {
     const { finalize, record } = setup();
     for (let index = 0; index < 12; index += 1) finalize(`s${index}`, [`src/field/${index}.ts`]);
-    setStalenessUnitLimits({ history: 1 });
+    const spent: AppliesToBudget[] = [];
+    spent.push = (budget) => (budget.limit = 1);
+    setAppliesToBudgetProbe(spent);
     const result = record("unchecked", ["src/**"]);
     expect(result.outcome).toBe("knowledge_recorded");
     expect(result.appliesToBreadth).toBeUndefined();

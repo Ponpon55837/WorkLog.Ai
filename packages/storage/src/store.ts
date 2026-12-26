@@ -144,6 +144,7 @@ import type {
   MetadataBackfillRequestContextQueryResult,
   MetadataBackfillRequestListQueryResult,
   MetadataBackfillRequestQuery,
+  PendingCompleteness,
   PolicyDecision,
   ProjectIdSkippedResult,
   FinalizeSessionInput,
@@ -390,6 +391,8 @@ import { KnowledgeSearchService } from "./knowledge-search-service.js";
 import { FileHistoryService } from "./file-history-service.js";
 import { findFinalizeRequestContradiction } from "./finalize-request-checks.js";
 import { KnowledgeService, type KnowledgeFeedbackResult } from "./knowledge-service.js";
+import { KnowledgeDoubtReader } from "./knowledge-doubt.js";
+import { catchUpStaleness } from "./knowledge-staleness.js";
 import { AgentReadAuditService } from "./agent-read-audit-service.js";
 import type {
   AgentReadAuditPage,
@@ -763,6 +766,7 @@ export class WorkIntelligenceStore {
   private readonly knowledgePageDeletion: KnowledgePageDeletionService;
   private readonly attention: AttentionService;
   private readonly knowledge: KnowledgeRepository;
+  private readonly knowledgeDoubt: KnowledgeDoubtReader;
   private readonly knowledgeService: KnowledgeService;
   private readonly knowledgeSearch: KnowledgeSearchService;
   private readonly graphBuilder: GraphBuilder;
@@ -874,7 +878,7 @@ export class WorkIntelligenceStore {
       observesRecord: (session, projectId, standing) => this.observesRecord(session, projectId, standing),
       getSessionById: (sessionId) => this.getSessionById(sessionId),
       getProjectById: (projectId) => this.getProjectById(projectId),
-      withKnowledgeTrustMany: (knowledge) => this.knowledgeService.withKnowledgeTrustMany(knowledge),
+      withKnowledgeTrustMany: (knowledge, scans) => this.knowledgeService.withKnowledgeTrustMany(knowledge, scans),
       applyKnowledgeFeedback: (projectId, sessionId, completedAt, input) =>
         this.applyKnowledgeFeedback(projectId, sessionId, completedAt, input),
       listDiagrams: (sessionId) => this.diagrams.listForSession(sessionId),
@@ -891,7 +895,6 @@ export class WorkIntelligenceStore {
     });
     this.sessionAgentReads = new SessionAgentReadService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      withKnowledgeTrustMany: (knowledge) => this.knowledgeService.withKnowledgeTrustMany(knowledge),
       listDiagrams: (sessionId) => this.diagrams.listForSession(sessionId),
       getSessionLinks: (sessionId) => this.sessionRecords.getSessionLinks(sessionId),
       agentSessionDetail: (sessionId) => {
@@ -904,18 +907,18 @@ export class WorkIntelligenceStore {
       listTrackedProjects: () => this.projects.listTracked(),
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
-      inDoubt: (projectId) => this.knowledgeService.inDoubt(projectId),
+      inDoubt: (projectId) => this.knowledgeDoubt.inDoubt(projectId),
     });
+    this.knowledgeDoubt = new KnowledgeDoubtReader(this.db, this.readOnly);
     this.knowledgeService = new KnowledgeService(
       this.db,
       {
         checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
         checkProjectById: (projectId) => this.checkProjectById(projectId),
-        getProjectById: (projectId) => this.getProjectById(projectId),
         searchKnowledge: (query) => this.knowledge.search(query),
         searchKnowledgeByCursor: (query) => this.knowledge.searchByCursor(query),
       },
-      this.readScope,
+      this.readOnly,
     );
     this.sessionDecisions = new SessionDecisionService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
@@ -965,7 +968,7 @@ export class WorkIntelligenceStore {
       searchKnowledgeCompactByCursor: (query) => this.knowledge.searchCompactByCursor(query),
       countKnowledge: (query) => this.knowledge.count(query),
       rankKnowledge: (options) => this.searchIndex.rankKnowledge(options),
-      getKnowledgeWithTrustMany: (knowledgeIds) => this.trackedKnowledgeWithTrust(knowledgeIds),
+      getKnowledgeWithTrustMany: (knowledgeIds, scans) => this.trackedKnowledgeWithTrust(knowledgeIds, scans),
     });
     this.agentReadAudit = new AgentReadAuditService(this.db);
     this.hotspots = new HotspotRepository(this.db);
@@ -1000,8 +1003,9 @@ export class WorkIntelligenceStore {
       updateKnowledge: (input, actor) => this.updateKnowledge(input, actor),
       pagesCitingSessions: (projectId, sessionIds) => this.knowledgePages.pagesCitingSessions(projectId, sessionIds),
       pendingPages: (projectId) => this.knowledgePages.pendingForProject(projectId),
-      withKnowledgeTrustMany: (items) => this.knowledgeService.withKnowledgeTrustMany(items),
-      knowledgeInDoubt: (projectId) => this.knowledgeService.inDoubt(projectId),
+      withKnowledgeTrustMany: (items, scans) => this.knowledgeService.withKnowledgeTrustMany(items, scans),
+      trustedOnceCommitted: (answer) => this.knowledgeService.trustedOnceCommitted(answer),
+      knowledgeInDoubt: (projectId) => this.knowledgeDoubt.inDoubt(projectId),
       laterSessionsOf: (items, limit) => this.knowledgeService.laterSessionsOf(items, limit),
       withdrawConfirmation: (projectId, knowledgeId, confirmedSince) =>
         this.knowledgeService.withdrawConfirmation(projectId, knowledgeId, confirmedSince),
@@ -1013,11 +1017,10 @@ export class WorkIntelligenceStore {
         if (kind === "synthesis") this.reportSynthesis.recoverStaleReportSynthesisRequests();
         else this.metadataBackfillService.recoverStaleRequests();
       },
-      knowledgeInDoubt: (projectId) => this.knowledgeService.inDoubt(projectId),
-      knowledgeInDoubtOf: (projectId, id) => this.knowledgeService.inDoubtOf(projectId, id),
-      knowledgeInDoubtByKey: (projectId, ids) => this.knowledgeService.inDoubtByKey(projectId, ids),
-      knowledgeFacts: (items) => this.knowledgeService.reminderFacts(items),
-      knowledgeStates: (items) => this.knowledgeService.reminderStates(items),
+      knowledgeInDoubt: (projectId) => this.knowledgeDoubt.inDoubt(projectId),
+      knowledgeInDoubtOf: (projectId, id) => this.knowledgeDoubt.inDoubtOf(projectId, id),
+      knowledgeFacts: (items) => this.knowledgeDoubt.reminderFacts(items),
+      knowledgeStates: (items) => this.knowledgeDoubt.reminderStates(items),
       pages: (projectId) => this.knowledgePages.attentionPages(projectId),
     });
     this.contextRecallService = new ContextRecallService(this.db, this.searchIndex, {
@@ -1027,14 +1030,14 @@ export class WorkIntelligenceStore {
       getSessionById: (sessionId) => this.getSessionById(sessionId),
       getProjectById: (projectId) => this.getProjectById(projectId),
       appliedKnowledgeIdsBySessions: (sessionIds) => this.knowledgeService.appliedKnowledgeIdsBySessions(sessionIds),
-      getKnowledgeWithTrustMany: (knowledgeIds) => {
+      getKnowledgeWithTrustMany: (knowledgeIds, scans) => {
         if (knowledgeIds.length === 0) return new Map();
         const rows = this.db
           .prepare(
             `SELECT ${knowledgeColumns("k")}, NULL AS project_name FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
           )
           .all(idListJson(knowledgeIds)) as unknown as KnowledgeRow[];
-        const trusted = this.knowledgeService.withKnowledgeTrustMany(rows.map(toKnowledge));
+        const trusted = this.knowledgeService.withKnowledgeTrustMany(rows.map(toKnowledge), scans);
         return new Map(trusted.map((knowledge) => [knowledge.id, knowledge]));
       },
       searchKnowledge: (query) => this.searchKnowledge(query),
@@ -2251,7 +2254,10 @@ export class WorkIntelligenceStore {
     return this.knowledgeSearch.searchCompact(options);
   }
 
-  private trackedKnowledgeWithTrust(knowledgeIds: string[]): Map<string, KnowledgeRecord> {
+  private trackedKnowledgeWithTrust(
+    knowledgeIds: string[],
+    scans: PendingCompleteness[],
+  ): Map<string, KnowledgeRecord> {
     if (knowledgeIds.length === 0) return new Map();
     const rows = this.db
       .prepare(
@@ -2260,7 +2266,7 @@ export class WorkIntelligenceStore {
          WHERE p.status = 'tracked'`,
       )
       .all(idListJson(knowledgeIds)) as unknown as KnowledgeRow[];
-    const trusted = this.knowledgeService.withKnowledgeTrustMany(rows.map(toKnowledge));
+    const trusted = this.knowledgeService.withKnowledgeTrustMany(rows.map(toKnowledge), scans);
     return new Map(trusted.map((knowledge) => [knowledge.id, knowledge]));
   }
 
@@ -3374,7 +3380,6 @@ export class WorkIntelligenceStore {
             ? findKnowledgeToReview(this.db, {
                 projectId: project.id,
                 sessionId: session.id,
-                completedAt: session.completedAt,
                 changedFiles: session.changedFiles,
                 project: { name: project.name, rootPath: project.rootPath },
               })
@@ -3461,6 +3466,7 @@ export class WorkIntelligenceStore {
       sessionDetailQuerySchema.parse(query);
       return runReadTransaction(this.db, () => this.readSessionLinksForAgent(query.sessionId, query.linksCursor!));
     }
+    catchUpStaleness(this.db, this.readOnly);
     if (query.view !== undefined || query.select !== undefined) return this.sessionAgentReads.read(query);
     if (query.knownRevision !== undefined) sessionDetailQuerySchema.parse(query);
     return runReadTransaction(this.db, () => this.readFullSessionForAgent(query));

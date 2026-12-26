@@ -355,6 +355,12 @@ export const NAMED_READ_INDEXES = {
     sql: `CREATE INDEX idx_knowledge_waiting_previous_session ON knowledge_waiting(previous_session_id)
       WHERE previous_session_id IS NOT NULL`,
   },
+  // What waits for a person, in the order it is listed (migration 82).
+  idx_knowledge_waiting_reason: {
+    table: "knowledge_waiting",
+    sql: `CREATE INDEX idx_knowledge_waiting_reason ON knowledge_waiting(project_id, reason, at, walk_seq, knowledge_id)
+      WHERE reason IS NOT NULL`,
+  },
   idx_knowledge_waiting_context: {
     table: "knowledge_waiting",
     sql: "CREATE INDEX idx_knowledge_waiting_context ON knowledge_waiting(project_id, project_name, root_path)",

@@ -1,7 +1,7 @@
 import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 import type { CalendarRangeIssue } from "./calendar-range.js";
-import type { Completeness, Page, ScanCompleteness } from "./query-contract.js";
+import type { Completeness, Page, PendingCompleteness, ScanCompleteness } from "./query-contract.js";
 import type { AnswerBudget, AnswerId, AnswerLabel, CountedSources, ListFrame } from "./agent-answer.js";
 
 export * from "./agent-answer.js";
@@ -701,6 +701,8 @@ export interface SessionDetail {
   /** The first page of the Session's links in the order they were made; `GET /api/sessions/:id/links` continues it. */
   links: Page<SessionLinkRecord>;
   diagrams: SessionDiagramRecord[];
+  /** Present only when what later work says of `knowledge` could not be told in full. */
+  completeness?: PendingCompleteness;
   /** Web and REST only: the status now of each `session.workSummary.nextSteps` item, by position. */
   nextStepStatuses?: NextStepStatus[];
 }
@@ -1048,8 +1050,8 @@ export interface KnowledgeRecord {
   conventionWithdrawal?: KnowledgeConventionWithdrawal;
   /** Computed on read, never stored. */
   possiblyStale?: KnowledgeStaleness;
+  /** Later Sessions with more than 20 changed files; they flag nothing. Only on a record opened by itself. */
   broadChangesSince?: number;
-  stalenessUnchecked?: true;
   evidence?: KnowledgeEvidence;
 }
 
@@ -1115,13 +1117,13 @@ export interface KnowledgeWriteBreadth extends KnowledgeAppliesToBreadth {
 }
 
 export interface KnowledgeStaleness {
-  /** The earliest later Session with at most 20 changed files that touched a matching path. */
+  /** The newest later Session with at most 20 changed files that touched a matching path. */
   sessionId: string;
   sessionTitle: string;
   completedAt: string;
   paths: string[];
-  /** How many later Sessions with at most 20 changed files touched matching paths. */
-  sessionCount: number;
+  /** How many later Sessions with at most 20 changed files touched matching paths. Only on a record opened by itself. */
+  sessionCount?: number;
   /** Of `sessionCount`, the Sessions that changed a path this Knowledge mentions. Labels only; never part of the flag decision. */
   directSessions?: number;
   /** Of `sessionCount`, the Sessions that changed only other paths its `appliesTo` covers. */
@@ -1170,6 +1172,8 @@ export interface RecordedKnowledgeResult {
   outcome: "knowledge_recorded";
   duplicate: boolean;
   knowledge: KnowledgeRecord;
+  /** Present only while `possiblyStale` could not be told. */
+  completeness?: PendingCompleteness;
   warnings?: string[];
   /** The code of each warning, in the same order. */
   warningCodes?: KnowledgeWarningCode[];
@@ -1193,6 +1197,8 @@ export interface UpdateKnowledgeInput {
 export interface UpdatedKnowledgeResult {
   outcome: "knowledge_updated";
   knowledge: KnowledgeRecord;
+  /** Present only while `possiblyStale` could not be told. */
+  completeness?: PendingCompleteness;
   redactions?: RedactionSummary;
   warnings?: string[];
   /** The code of each warning, in the same order. */
@@ -1201,7 +1207,13 @@ export interface UpdatedKnowledgeResult {
 }
 
 export type SetKnowledgeConventionResult =
-  | { outcome: "knowledge_updated"; knowledge: KnowledgeRecord; conventionCount: number }
+  | {
+      outcome: "knowledge_updated";
+      knowledge: KnowledgeRecord;
+      conventionCount: number;
+      /** Present only while `possiblyStale` could not be told. */
+      completeness?: PendingCompleteness;
+    }
   | { outcome: "not_found"; knowledgeId: string }
   | { outcome: "rejected"; reason: "not_active" | "needs_review" | "convention_limit_reached"; knowledgeId: string }
   | KnowledgeSkippedResult;
@@ -1340,8 +1352,8 @@ export interface KnowledgeQueryResult<Item = KnowledgeRecord> {
   pageInfo: PageInfo;
   warnings?: string[];
   searchSkippedRecords?: number;
-  /** With `possiblyStale`: Knowledge of the asked projects whose staleness was not computed, so it may be missing. */
-  stalenessUnchecked?: number;
+  /** Present only while the answer lacks something: `possiblyStale` could not be told of every record. */
+  completeness?: PendingCompleteness;
 }
 
 export type KnowledgeSearchResult = KnowledgeQueryResult | KnowledgeSkippedResult;
@@ -1365,7 +1377,6 @@ export interface RelaxedKnowledgeMatch {
   excerptTruncated?: true;
   possiblyStale?: true;
   staleReason?: "broad_applies_to";
-  broadChangesSince?: number;
   needsReview?: true;
 }
 
@@ -1434,6 +1445,8 @@ export interface KnowledgeCurrentResult {
   outcome: "knowledge_current";
   project: Pick<ProjectRecord, "id" | "name">;
   knowledge: KnowledgeRecord;
+  /** Present only when what later work says of the record could not be told in full. */
+  completeness?: PendingCompleteness;
 }
 
 /**
@@ -1460,6 +1473,8 @@ export interface KnowledgeHistoryQueryResult {
   outcome: "knowledge_history";
   project: ProjectRecord;
   knowledge: KnowledgeRecord;
+  /** Present only when what later work says of the record could not be told in full. */
+  completeness?: PendingCompleteness;
   /** Audit rows, newest first. */
   history: Page<KnowledgeAuditRecord>;
   /** Confirmations and contradictions, newest first; a withdrawn one carries `reversedAt` and counts for nothing. */
@@ -3123,7 +3138,6 @@ export interface KnowledgeDigest {
   updatedAt: string;
   possiblyStale?: boolean;
   staleReason?: "broad_applies_to";
-  broadChangesSince?: number;
   needsReview?: boolean;
 }
 
@@ -3945,7 +3959,6 @@ export interface ContextOmission {
     path?: string;
     possiblyStale?: true;
     staleReason?: "broad_applies_to";
-    broadChangesSince?: number;
     needsReview?: true;
   }>;
   readWith: string;
@@ -4004,7 +4017,6 @@ export interface RecallHit {
   score: number;
   possiblyStale?: boolean;
   staleReason?: "broad_applies_to";
-  broadChangesSince?: number;
   needsReview?: boolean;
   evidence?: { confirmed: number; contradicted: number };
 }
@@ -4028,7 +4040,6 @@ export type ContextSupplementIndicator =
       includedBecause: Extract<ContextSupplementReason, { kind: "applied_knowledge" | "inferred_path" }>;
       possiblyStale?: boolean;
       staleReason?: "broad_applies_to";
-      broadChangesSince?: number;
       needsReview?: boolean;
     };
 
@@ -4491,7 +4502,9 @@ export type AgentReviewRejectedReason =
   /** An overturn named a decision that no longer stands; `requestId` names the request of the one that does. */
   | "decision_changed"
   /** An overturn named a Knowledge revision that is no longer current: the record changed after it was read. */
-  | "knowledge_changed";
+  | "knowledge_changed"
+  /** What later work says of the Knowledge could not be read yet: nothing was written, and the same call can be sent again. */
+  | "staleness_pending";
 
 export type AgentReviewSkippedResult = KnowledgeCandidateSkippedResult | ProjectIdSkippedResult;
 
@@ -4501,13 +4514,11 @@ export type AgentReviewFailure =
   | { outcome: "not_found"; requestId?: string; itemId?: string };
 
 /**
- * Active Knowledge whose staleness was not computed, so nothing tells whether it needs a review. It is never in a
- * snapshot, and another request does not take it while the cause stays: `comparisonBudget` ran out of the budget for
- * comparing its appliesTo with later Sessions.
+ * Which active Knowledge later work put in doubt could not be told in full, so a snapshot may lack some of it
+ * (`completeness` says why, `reason` what to do).
  */
 export interface AgentReviewUnchecked {
-  comparisonBudget: number;
-  /** What was not done and why; never retry or page with the same arguments. */
+  completeness: PendingCompleteness;
   reason: string;
 }
 
@@ -4538,7 +4549,12 @@ export interface AgentReviewPendingProject {
   knowledgeCount: number;
 }
 
-export type AgentReviewPendingListResult = { outcome: "agent_review_pending"; projects: AgentReviewPendingProject[] };
+export interface AgentReviewPendingListResult {
+  outcome: "agent_review_pending";
+  projects: AgentReviewPendingProject[];
+  /** Present only when `knowledgeCount` may lack Knowledge that later work put in doubt. */
+  completeness?: PendingCompleteness;
+}
 
 export type AgentReviewContextResult =
   | AgentReviewContext
@@ -4617,6 +4633,8 @@ export type OverturnAgentReviewResult =
       reviewedKnowledge?: {
         knowledge: KnowledgeRecord;
         action: "confirmation_withdrawn" | "restored" | "unchanged";
+        /** Present only when what later work says of the record could not be told in full. */
+        completeness?: PendingCompleteness;
       };
       knowledge?: {
         id?: string;
@@ -5042,6 +5060,8 @@ export interface SessionProjectionResult {
   events?: WorkEventRecord[];
   evidence?: EvidenceRecord[];
   knowledge?: KnowledgeRecord[];
+  /** Present only when what later work says of `knowledge` could not be told in full. */
+  completeness?: PendingCompleteness;
   diagrams?: SessionDiagramRecord[];
   rawSnapshots?: Array<RawSnapshotRecord | RawSnapshotSummary>;
 }
