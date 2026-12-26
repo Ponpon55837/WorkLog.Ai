@@ -10,8 +10,6 @@ type Context = Extract<ContextResult, { outcome: "context" }>;
 const TASK_BUDGET = 9_800;
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
-/** The pending items listed, newest Session first: the five newest Sessions' follow-ups. */
-const NEWEST_FIVE_FOLLOW_UPS = [21, 20, 19, 18, 17];
 
 /** What every caller receives at most: the compact JSON REST serves (the measure getContext fits). */
 function servedLength(context: Context): number {
@@ -96,9 +94,10 @@ describe("context budget trim order", () => {
 
     expect(servedLength(context)).toBeLessThanOrEqual(TASK_BUDGET);
     expect(context.recentSessions.map((session) => session.id)).toEqual(sessionIds);
-    expect(context.pendingOutstandingItems.map(followUpNumber)).toEqual(NEWEST_FIVE_FOLLOW_UPS);
+    // Every follow-up is listed under its Session, so the fixed column has nothing left to add.
+    expect(context.pendingOutstandingItems).toEqual([]);
     expect(context.omitted?.map((omission) => omission.section)).toEqual(["pendingOutstandingItems"]);
-    expect(context.pendingOutstandingItemsOmitted).toBe(7);
+    expect(context.pendingOutstandingItemsOmitted).toBe(12);
   });
 
   it("trims the oldest recent Sessions first and stops at the first response that fits", () => {
@@ -107,8 +106,10 @@ describe("context budget trim order", () => {
     const kept = context.recentSessions.map((session) => session.id);
     const trimmed = sessionIds.slice(kept.length);
 
-    expect(context.pendingOutstandingItems.map(followUpNumber)).toEqual(NEWEST_FIVE_FOLLOW_UPS);
-    expect(context.pendingOutstandingItemsOmitted).toBe(7);
+    // The column holds the newest follow-ups of the Sessions that were trimmed (the follow-ups count down from 21).
+    const unlisted = trimmed.map((_, index) => 21 - kept.length - index);
+    expect(context.pendingOutstandingItems.map(followUpNumber)).toEqual(unlisted.slice(0, 5));
+    expect(context.pendingOutstandingItemsOmitted).toBe(12 - Math.min(5, unlisted.length));
     expect(kept.length).toBeGreaterThanOrEqual(2);
     expect(kept.length).toBeLessThanOrEqual(sessionIds.length - 4);
     expect(kept).toEqual(sessionIds.slice(0, kept.length));
