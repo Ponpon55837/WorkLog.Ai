@@ -206,6 +206,8 @@ vitest 裡也是同一條規則：**量工作量，不量毫秒**（#678）。�
 
 仍是牆鐘、尚未改的線性時間斷言：`transient-next-steps`、`handoff-parser-linear-time`、`schema/project-data-transfer` 的 500 萬字元 2 秒；正規表示式回溯（`secret-redaction*`、`diagnostics-linear-time`）JavaScript 數不到引擎內部的步數，保留校正後的上限。`runtime-install-prewarm.test.ts` 與 `applies-to-glob.test.ts` 的 store 層案例已改成精確值：前者只假 `performance`，由測試在改名時推進；後者比較兩種路徑長度的額度單位、語句數與列數。
 
+匯入「已存在」資料與匯入預覽的工作量（`tests/storage/project-data-import-work.test.ts`）：同一份匯出檔以 N 與約 2N 列各匯入一次，語句數必須相同，讀取列數的增量不超過 `3 × 檔案列數 ＋ Session 數` 的增量，會隨檔案長大的資料表只准為了列出 ID 而整表走訪，握著寫入鎖的工作與檔案大小無關；Node 26.8 起另限制 VM steps 的增量不超過每列 33（實測 31.3）。這些都是次數，與機器快慢無關。它只看得到 SQL：解析、驗證、逐欄比對等 JavaScript 成本仍由 `test:performance` 的時間門檻看守。
+
 Storage 的匯入測試（`tests/storage/project-data-transfer.test.ts`）以虛構資料組成 5,000 個 Session 與 50,000 筆 events，改以讀取探針限制語句數不超過「每列 3 個 ＋ 1,000」，Node 26.8 以上另限制 VM steps 不超過每列 600（實測約 2.7 與 300）；不再要求 20 秒。讀取基準在暫存目錄建立 2 個 tracked 專案與 5,000 個 Session，預熱後各執行 15 次。下表是 1.8.0 以前各讀取路徑的 p90 上限，保留作為歷史量測參考；除了上面列出的項目，這些上限已不再判定成敗：
 
 | 關鍵路徑 | p90 上限 |
