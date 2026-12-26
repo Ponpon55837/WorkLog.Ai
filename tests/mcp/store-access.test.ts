@@ -67,22 +67,48 @@ describe("MCP store access", () => {
     });
   });
 
-  it("waits one retry interval from the end of a failed open, however long it took", () => {
+  it.each([
+    { took: 0, wait: 1000 },
+    { took: 1000, wait: 1000 },
+    { took: 40_000, wait: 40_000 },
+  ])(
+    "after an open that failed in $took ms, tries again $wait ms after it ended, not 1 ms sooner",
+    ({ took, wait }) => {
+      const clock = manualClock();
+      const open = vi.fn<() => WorkIntelligenceStore>(() => {
+        clock.advance(took);
+        return failing("DATABASE_MIGRATION_FAILED")();
+      });
+      const access = new McpStoreAccess(open, { now: clock.now, retryIntervalMs: 1000 });
+
+      // The second round shows the wait follows the latest attempt, counted from its end again.
+      for (const attempts of [1, 2]) {
+        const answer = access.resolve();
+        expect(open).toHaveBeenCalledTimes(attempts);
+        clock.advance(wait - 1);
+        expect(access.resolve()).toEqual(answer);
+        expect(open).toHaveBeenCalledTimes(attempts);
+        clock.advance(1);
+      }
+      access.resolve();
+      expect(open).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it("waits no longer once an open succeeds, however long the failed one took", () => {
     const clock = manualClock();
-    const open = vi.fn<() => WorkIntelligenceStore>(() => {
+    const store = fakeStore();
+    const open = vi.fn<() => WorkIntelligenceStore>().mockImplementationOnce(() => {
       clock.advance(40_000);
       return failing("DATABASE_MIGRATION_FAILED")();
     });
-    const access = new McpStoreAccess(open, { now: clock.now, retryIntervalMs: 1000 });
+    open.mockImplementation(() => store);
+    const access = new McpStoreAccess(open, { now: clock.now });
 
-    for (let call = 0; call < 5; call += 1) access.resolve();
-    expect(open).toHaveBeenCalledTimes(1);
-
-    clock.advance(999);
     access.resolve();
-    expect(open).toHaveBeenCalledTimes(1);
-    clock.advance(1);
-    access.resolve();
+    clock.advance(40_000);
+    expect(access.resolve()).toEqual({ store });
+    expect(access.resolve()).toEqual({ store });
     expect(open).toHaveBeenCalledTimes(2);
   });
 

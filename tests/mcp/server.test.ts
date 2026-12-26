@@ -926,6 +926,7 @@ describe("Work Intelligence MCP server", () => {
 
     const holder = new DatabaseSync(databasePath);
     holder.exec("BEGIN IMMEDIATE");
+    let skippedMs = 0;
     const access = new McpStoreAccess(
       () =>
         builtBeforeReads(
@@ -934,7 +935,7 @@ describe("Work Intelligence MCP server", () => {
             migrationLockTimeoutMs: 100,
           }),
         ),
-      { retryIntervalMs: 0 },
+      { retryIntervalMs: 0, now: () => Date.now() + skippedMs },
     );
     cleanups.push(() => access.close());
     const server = createWorkIntelligenceMcpServer(access, "9.9.9", LATEST_SCHEMA_VERSION);
@@ -952,6 +953,8 @@ describe("Work Intelligence MCP server", () => {
       holder.exec("ROLLBACK");
       holder.close();
     }
+    // Longer than the failed open took, which is how long the next one waits.
+    skippedMs = 60_000;
 
     const status = await callReadOperation(client, "work_get_project_status", { projectRoot: root });
     expect(status).toMatchObject({ outcome: "project_status", tracked: true });
