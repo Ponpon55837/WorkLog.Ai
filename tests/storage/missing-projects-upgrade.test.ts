@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { DATABASE_SCHEMA } from "../../packages/storage/src/database-schema.js";
 import { restoreDatabase } from "../../packages/storage/src/backup.js";
-import { addMissingProjects } from "../../packages/storage/src/missing-parents.js";
+import { addMissingProjects, describeMissingParents } from "../../packages/storage/src/missing-parents.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { applyMigrationsThrough } from "../helpers/schema-migration-fixture.js";
 
@@ -181,6 +181,40 @@ describe("an upgrade of a database that holds rows of a project that is gone", (
     expect(roots).toContain(placeholder.root_path);
   });
 
+  it("dates a placeholder by the oldest time its rows hold, whatever else a time column holds", () => {
+    const path = join(temporary(), "work.sqlite");
+    copyFileSync(join(fixtureDirectory, "schema-42.sqlite"), path);
+    const db = new DatabaseSync(path, { enableForeignKeyConstraints: false });
+    const page = (id: string, project: string, covered: string | Uint8Array | null, at: string | Uint8Array) =>
+      db
+        .prepare(
+          `INSERT INTO knowledge_pages (id, project_id, slug, title, question, covered_through_completed_at, created_at,
+             updated_at) VALUES (?, ?, ?, 'Page', 'What?', ?, ?, ?)`,
+        )
+        .run(id, project, id, covered, at, at);
+    try {
+      page("empty", "gone-empty", "", AT);
+      page("later", "gone-two", null, "2025-05-05T00:00:00.000Z");
+      page("earlier", "gone-two", null, AT);
+      page("blob", "gone-blob", new Uint8Array([1]), new Uint8Array([1]));
+
+      const before = new Date().toISOString();
+      addMissingProjects(db);
+
+      const times = new Map(
+        (db.prepare("SELECT id, created_at, updated_at FROM projects").all() as Array<Record<string, string>>).map(
+          (project) => [project.id, [project.created_at, project.updated_at]],
+        ),
+      );
+      expect(times.get("gone-empty")).toEqual([AT, AT]);
+      expect(times.get("gone-two")).toEqual([AT, AT]);
+      // No text at all: the time it was added.
+      expect(times.get("gone-blob")![0]! >= before).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
   it("only reads a database with nothing missing", () => {
     const path = join(temporary(), "work.sqlite");
     copyFileSync(join(fixtureDirectory, "schema-42.sqlite"), path);
@@ -244,6 +278,21 @@ describe("an upgrade of a database that holds rows of a project that is gone", (
     expect(projects(path)).toEqual([]);
   });
 
+  it("adds no placeholder when only an index of the current version is put back", () => {
+    const path = join(temporary(), "work.sqlite");
+    upgrade(path);
+    damage(path, (db) => {
+      addSession(db, "orphan-session", GONE);
+      db.exec("DROP INDEX idx_projects_status_updated");
+    });
+
+    upgrade(path);
+
+    expect(projects(path)).toEqual([]);
+    const index = "SELECT count(*) AS n FROM sqlite_schema WHERE name = 'idx_projects_status_updated'";
+    expect(read(path, (db) => db.prepare(index).get())).toEqual({ n: 1 });
+  });
+
   it("drops the related-work queue of a session that is gone and makes up no project for it", () => {
     const path = databaseAt(42);
     damage(path, (db) =>
@@ -270,5 +319,41 @@ describe("an upgrade of a database that holds rows of a project that is gone", (
     expect(() => upgrade(path)).toThrow("session_diagrams 1 筆（第一筆 ID diagram-1）。原本使用的版本仍可開啟");
 
     expect(readFileSync(path)).toEqual(before);
+  });
+
+  it("counts the rows of a table without rowids", () => {
+    const path = join(temporary(), "work.sqlite");
+    copyFileSync(join(fixtureDirectory, "schema-42.sqlite"), path);
+    const db = new DatabaseSync(path, { enableForeignKeyConstraints: false });
+    try {
+      const insert = db.prepare(
+        "INSERT INTO related_work_paths (doc_id, project_id, path, doc_date) VALUES (?, ?, ?, ?)",
+      );
+      const { id } = db.prepare("SELECT id FROM projects LIMIT 1").get() as { id: string };
+      for (let row = 0; row < 7; row += 1) insert.run(`gone-${row}`, id, `path-${row}`, AT);
+      // A row whose project alone is missing is not one of them: the upgrade fills that parent in.
+      const session = db.prepare("SELECT id FROM sessions LIMIT 1").get() as { id: string };
+      insert.run(session.id, "gone-project", "path-of-a-project", AT);
+
+      expect(describeMissingParents(db)).toBe("related_work_paths 7 筆（第一筆 ID 無法取得）");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("names a row by at most 64 units of its id, without control characters", () => {
+    const path = join(temporary(), "work.sqlite");
+    copyFileSync(join(fixtureDirectory, "schema-42.sqlite"), path);
+    const db = new DatabaseSync(path, { enableForeignKeyConstraints: false });
+    try {
+      db.prepare(
+        `INSERT INTO session_diagrams (id, session_id, project_id, idempotency_key, title, kind, source, created_at)
+         VALUES (?, 'no-such-session', (SELECT id FROM projects LIMIT 1), 'd', 'Map', 'mermaid', 'graph TD', ?)`,
+      ).run(`a\n${"b".repeat(8000)}`, AT);
+
+      expect(describeMissingParents(db)).toBe(`session_diagrams 1 筆（第一筆 ID a\uFFFD${"b".repeat(62)}…）`);
+    } finally {
+      db.close();
+    }
   });
 });

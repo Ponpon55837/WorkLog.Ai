@@ -21,6 +21,31 @@ function primaryKey(db: DatabaseSync, table: string): string[] {
   ).map((column) => column.name);
 }
 
+interface BrokenConstraint {
+  readonly columns: ReadonlyArray<{ readonly from: string; readonly to: string | undefined }>;
+  /** Over the rows of the table, as `c`: every referring column is set and no row of the parent matches. */
+  readonly condition: string;
+}
+
+/** The rows that break constraint `id` of `table`, as SQLite's own check finds them. */
+export function brokenConstraint(db: DatabaseSync, table: string, parent: string, id: number): BrokenConstraint {
+  const columns = (
+    db
+      .prepare(`SELECT id, "table", "from", "to" FROM pragma_foreign_key_list(?) WHERE id = ? ORDER BY seq`)
+      .all(table, id) as unknown as ForeignKeyColumn[]
+  ).map((column, position) => ({ from: column.from, to: column.to ?? primaryKey(db, parent)[position] }));
+  const parentThere = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(parent);
+  const missing = parentThere
+    ? ` AND NOT EXISTS (SELECT 1 FROM ${quoted(parent)} p WHERE ${columns
+        .map(({ from, to }) => `p.${quoted(to ?? "rowid")} = c.${quoted(from)}`)
+        .join(" AND ")})`
+    : "";
+  return {
+    columns,
+    condition: `${columns.map(({ from }) => `c.${quoted(from)} IS NOT NULL`).join(" AND ")}${missing}`,
+  };
+}
+
 export function foreignKeyViolations(db: DatabaseSync): Map<string, number> {
   const found = new Map<string, number>();
   const broken = new Map<string, { table: string; parent: string; id: number; rows: number }>();
@@ -35,22 +60,12 @@ export function foreignKeyViolations(db: DatabaseSync): Map<string, number> {
     broken.set(name, group);
   }
   for (const { table, parent, id, rows } of broken.values()) {
-    const columns = (
-      db
-        .prepare(`SELECT id, "table", "from", "to" FROM pragma_foreign_key_list(?) WHERE id = ? ORDER BY seq`)
-        .all(table, id) as unknown as ForeignKeyColumn[]
-    ).map((column, position) => ({ from: column.from, to: column.to ?? primaryKey(db, parent)[position] }));
-    const parentThere = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(parent);
+    const { columns, condition } = brokenConstraint(db, table, parent, id);
     const key = primaryKey(db, table).map((name) => `quote(c.${quoted(name)})`);
     const pairs = columns.map(({ from }) => from).sort();
-    const missing = parentThere
-      ? `AND NOT EXISTS (SELECT 1 FROM ${quoted(parent)} p WHERE ${columns
-          .map(({ from, to }) => `p.${quoted(to ?? "rowid")} = c.${quoted(from)}`)
-          .join(" AND ")})`
-      : "";
     const statement = db.prepare(
       `SELECT json_array(${[...pairs.map((from) => `quote(c.${quoted(from)})`), "'|'", ...key].join(", ")}) AS named
-       FROM ${quoted(table)} c WHERE ${columns.map(({ from }) => `c.${quoted(from)} IS NOT NULL`).join(" AND ")} ${missing}`,
+       FROM ${quoted(table)} c WHERE ${condition}`,
     );
     const refers = columns
       .map(({ from, to }) => `${from}>${to ?? ""}`)

@@ -752,7 +752,6 @@ function upgradeStopOf(settled: SettledBackup): UpgradeStop {
   };
 }
 
-/** An upgrade that ended before it committed, for a reason other than space; the message follows what was seen of the file. */
 /** What stopped an upgrade over a foreign key, read from the rolled back file; a failed read leaves the plain message. */
 function missingParentsBehind(db: DatabaseSync, error: unknown): string | undefined {
   if (!(error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))) return undefined;
@@ -763,6 +762,7 @@ function missingParentsBehind(db: DatabaseSync, error: unknown): string | undefi
   }
 }
 
+/** An upgrade that ended before it committed, for a reason other than space; the message follows what was seen of the file. */
 function upgradeNotCommitted(db: DatabaseSync, settled: SettledBackup, error: unknown): DatabaseInitializationError {
   const upgrade = upgradeStopOf(settled);
   const known = knownInitializationError(error);
