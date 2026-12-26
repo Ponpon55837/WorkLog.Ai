@@ -684,7 +684,8 @@ export class AgentReviewService {
     this.recoverStale();
     catchUpStaleness(this.db);
     const rootPath = policy.project.rootPath;
-    if (input.complete === true) this.dependencies.pages.catchUp();
+    // Any verdict may be the last one, which completes the request and keeps its list of pages.
+    this.dependencies.pages.catchUp();
     const itemIds = input.verdicts.map((verdict) => verdict.itemId);
     const pending = readAhead(this.db, () => this.pendingRows(row, itemIds));
     const outcome = runImmediateTransaction(this.db, (): SubmitAgentReviewVerdictsResult | { applied: Applied } => {
