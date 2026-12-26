@@ -1,4 +1,4 @@
-import { KNOWLEDGE_STATUSES, parseListSearchTerms } from "@work-intelligence/core";
+import { combineCompleteness, KNOWLEDGE_STATUSES, parseListSearchTerms } from "@work-intelligence/core";
 import type {
   AgentKnowledgeQueryAnswer,
   CompactKnowledgeItem,
@@ -9,6 +9,7 @@ import type {
   KnowledgeRecord,
   KnowledgeSkippedResult,
   KnowledgeStatus,
+  PendingCompleteness,
   RelaxedKnowledgeMatch,
 } from "@work-intelligence/core";
 import type { KnowledgeCount } from "./knowledge-repository.js";
@@ -27,7 +28,7 @@ export interface KnowledgeSearchServiceDependencies {
   ): CursorAnswer<CompactKnowledgeItem>;
   countKnowledge(options: KnowledgeQuery & { status: KnowledgeStatus }): KnowledgeCount;
   rankKnowledge(options: KnowledgeRankOptions): KnowledgeRanking;
-  getKnowledgeWithTrustMany(knowledgeIds: string[]): Map<string, KnowledgeRecord>;
+  getKnowledgeWithTrustMany(knowledgeIds: string[], scans: PendingCompleteness[]): Map<string, KnowledgeRecord>;
 }
 
 const RELAXED_MATCH_LIMIT = 3;
@@ -113,7 +114,11 @@ export class KnowledgeSearchService {
       kind: options.kind,
       limit: RELAXED_MATCH_LIMIT,
     });
-    const records = this.dependencies.getKnowledgeWithTrustMany(ranking.hits.map((hit) => hit.id));
+    const scans: PendingCompleteness[] = [];
+    const records = this.dependencies.getKnowledgeWithTrustMany(
+      ranking.hits.map((hit) => hit.id),
+      scans,
+    );
     const relaxedMatches = ranking.hits.flatMap((hit): RelaxedKnowledgeMatch[] => {
       const record = records.get(hit.id);
       if (!record) {
@@ -174,7 +179,7 @@ export class KnowledgeSearchService {
       ...(ranking.termHitsTruncated ? { termHitsTruncated: true as const } : {}),
       ...(effectiveQuery !== undefined ? { effectiveQuery } : {}),
       ...(ranking.queryTruncated ? { queryTruncated: true as const } : {}),
-      completeness: ranking.completeness,
+      completeness: combineCompleteness(ranking.completeness, scans),
       ...(warnings.length > 0 ? { warnings } : {}),
       hint: hints.join(" "),
     };

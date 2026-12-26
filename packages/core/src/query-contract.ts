@@ -11,7 +11,7 @@ export interface UnresumableWindow {
 }
 
 /** Why an answer may not reflect the facts yet, the most severe first: a merge of several keeps the first of these. */
-const PENDING_REASONS = ["newer_version", "rebuilding", "behind", "skipped"] as const;
+export const PENDING_REASONS = ["newer_version", "rebuilding", "behind", "skipped"] as const;
 
 export type PendingReason = (typeof PENDING_REASONS)[number];
 

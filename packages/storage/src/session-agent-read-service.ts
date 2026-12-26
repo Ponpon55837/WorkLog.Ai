@@ -4,7 +4,6 @@ import {
   SESSION_READ_FIELDS,
   type ChangedFileChange,
   type ChangedFileProvenance,
-  type KnowledgeRecord,
   type PolicyDecision,
   type SessionAgentReadQuery,
   type SessionAgentReadResult,
@@ -28,13 +27,11 @@ import {
   toEvent,
   toSnapshot,
   toEvidence,
-  toKnowledge,
   toVerificationUpdate,
   toVoidAudit,
   type EventRow,
   type SnapshotRow,
   type EvidenceRow,
-  type KnowledgeRow,
   type VerificationUpdateRow,
   type VoidAuditRow,
 } from "./session-record-codecs.js";
@@ -50,7 +47,6 @@ import { refusal } from "./policy-helper.js";
 
 export interface SessionAgentReadDependencies {
   checkProjectById(projectId: string): PolicyDecision;
-  withKnowledgeTrustMany(knowledge: KnowledgeRecord[]): KnowledgeRecord[];
   listDiagrams(sessionId: string): SessionDiagramRecord[];
   getSessionLinks(sessionId: string): Page<SessionLinkRecord>;
   agentSessionDetail(sessionId: string): SessionDetailResult | undefined;
@@ -340,10 +336,10 @@ export class SessionAgentReadService {
       result.evidence = (this.db.prepare(SESSION_PART_SQL.evidence).all(query.sessionId) as EvidenceRow[]).map(
         toEvidence,
       );
-    if (selected.has("knowledge"))
-      result.knowledge = this.dependencies.withKnowledgeTrustMany(
-        (this.db.prepare(SESSION_PART_SQL.knowledge).all(query.sessionId) as KnowledgeRow[]).map(toKnowledge),
-      );
+    if (selected.has("knowledge")) {
+      result.knowledge = full.knowledge;
+      if (full.completeness) result.completeness = full.completeness;
+    }
     if (selected.has("diagrams")) result.diagrams = this.dependencies.listDiagrams(query.sessionId);
     if (selected.has("rawSnapshots")) {
       if (query.includeRawSnapshots)

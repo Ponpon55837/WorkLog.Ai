@@ -60,7 +60,7 @@ describe("#659 L2", () => {
   it("#659 L2: 40 large appliesTo rows leave none of 40 ordinary Knowledge unchecked, in the Web list or the Agent review", () => {
     const later = seeded(false);
     const listed = later.f.store.searchKnowledge({ projectRoot: later.root, limit: 100 }) as unknown as {
-      items: Array<{ id: string; possiblyStale?: unknown; stalenessUnchecked?: true }>;
+      items: Array<{ id: string; possiblyStale?: unknown }>;
     };
     const webStale = listed.items.filter((item) => later.normals.includes(item.id) && item.possiblyStale).length;
 

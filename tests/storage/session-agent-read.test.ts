@@ -7,11 +7,13 @@ import { SESSION_READ_FIELDS, type SessionProjectionResult } from "../../package
 import { sessionDetailQuerySchema } from "../../packages/schema/src/index.js";
 import { extractAgentReadRecords } from "../../packages/storage/src/agent-read-audit-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 const cleanup: Array<() => void> = [];
 function setup(disk = false) {
   const root = mkdtempSync(join(tmpdir(), "wi-projection-test-"));
   const store = new WorkIntelligenceStore(disk ? join(root, "test.sqlite") : ":memory:");
+  buildProjections(store);
   cleanup.push(() => {
     store.close();
     rmSync(root, { recursive: true, force: true });

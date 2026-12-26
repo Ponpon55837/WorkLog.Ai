@@ -62,8 +62,8 @@ export function callSample(measured) {
  * and at every tier, so every sample's transaction does the same work: a linked parent Session whose three next steps
  * become the items this finalize resolves, supersedes and continues, a related Session with one more, Knowledge it
  * applies and contradicts, and Knowledge on a file no Session touched that its changed files put in doubt, created
- * before the project's oldest Session (KNOWLEDGE_IN_DOUBT_CREATED_AT) as in a real file, so the walk back to it reads
- * every Session of the project (reviewDataState checks it). Returns their ids.
+ * before the project's oldest Session (KNOWLEDGE_IN_DOUBT_CREATED_AT) as in a real file, so a review that read the
+ * Sessions since then would read every one of the project (reviewDataState checks it). Returns their ids.
  * @param {FinalizeStore} store
  * @param {string} root
  * @param {number} index
@@ -128,10 +128,9 @@ export function prepareFinalizeReferences(store, root, index) {
 }
 
 /**
- * The data state the review's walk back is measured in, as problems (none when it holds): the Knowledge in doubt was
- * created before the oldest Session of the project, so the walk (selectNewlyInDoubt, from max(created_at, last
- * confirmation)) reads all of the project's Sessions, and the call listed it, so the review found it by its path key
- * (findKnowledgeToReview) and the walk ran for it.
+ * The data state the Knowledge review is measured in, as problems (none when it holds): the Knowledge in doubt was
+ * created before the oldest Session of the project, so work that follows the Sessions since its confirmation would
+ * show as growth, and the call listed it, so the review (findKnowledgeToReview) ran to its end.
  * @param {import("node:sqlite").DatabaseSync} database
  * @param {FinalizeReferences} references
  * @param {{ knowledgeToReview?: ReadonlyArray<{ id: string }> }} result
@@ -154,7 +153,7 @@ export function reviewDataState(database, references, result) {
       `The Knowledge in doubt was created at ${createdAt}, not before the project's oldest Session (${oldest}).`,
     );
   if (!result.knowledgeToReview?.some((hint) => hint.id === references.reviewKnowledgeId))
-    problems.push("The call did not list the Knowledge in doubt, so its walk back was not measured.");
+    problems.push("The call did not list the Knowledge in doubt, so its review was not measured.");
   return problems;
 }
 
@@ -247,15 +246,6 @@ export const CALL_STATEMENTS = /** @type {Record<string, string>} */ ({
   // KnowledgePageService.pagesForProjects: every page of the project (#659 Phase 3, page_freshness).
   "project pages":
     "SELECT k.* FROM json_each(?) ids CROSS JOIN knowledge_pages k INDEXED BY idx_knowledge_pages_project_slug ON k.project_id = ids.value ORDER BY k.project_id, k.created_at ASC, k.slug ASC",
-  // findKnowledgeToReview: the project's Knowledge that shares a path key with a changed file, newest first (#612).
-  "Knowledge to review":
-    "SELECT k.id, k.title, k.updated_at, k.created_at, k.session_id, CASE WHEN octet_length(k.applies_to_json) > 2457902 THEN NULL ELSE COALESCE(k.applies_to_json, '[]') END AS applies_to_json FROM (SELECT DISTINCT a.knowledge_id AS id FROM json_each(?) wanted CROSS JOIN knowledge_applies a INDEXED BY idx_knowledge_applies_key ON a.key_hash = wanted.value AND a.status IN (?) AND a.project_id = ?) candidate CROSS JOIN knowledge k INDEXED BY sqlite_autoindex_knowledge_1 ON k.id = candidate.id WHERE k.project_id = ? AND k.status = 'active' AND (k.session_id IS NULL OR k.session_id <> ?) AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f WHERE f.knowledge_id = k.id AND f.session_id = ? AND f.reversed_at IS NULL AND (f.session_id IS NULL OR EXISTS ( SELECT 1 FROM sessions reporting_session INDEXED BY sqlite_autoindex_sessions_1 WHERE reporting_session.id = f.session_id AND reporting_session.voided_at IS NULL))) ORDER BY k.updated_at DESC, k.walk_seq DESC",
-  // findKnowledgeToReview's walk back (selectNewlyInDoubt, sessionsSince): the project's Sessions since the Knowledge in
-  // doubt was last confirmed, newest first, until one touched its path; costs the project's Sessions after that time,
-  // which page_freshness does not bound (#659 Phase 3, the Knowledge review reminder). One text at every tier: the
-  // required fragments are one JSON parameter.
-  "Knowledge to review: Sessions since confirmation":
-    "SELECT id, completed_at, CASE WHEN octet_length(changed_files_json) <= 1200602 THEN changed_files_json END AS changed_files_json FROM sessions WHERE project_id = ? AND voided_at IS NULL AND completed_at > ? AND id <> ? AND (? = 0 OR CASE WHEN NOT wi_list_search_charge(octet_length(changed_files_json)) OR EXISTS (SELECT 1 FROM json_each(?) WHERE instr(lower(changed_files_json), value) > 0) THEN 1 ELSE 0 END) ORDER BY completed_at DESC, id DESC",
   // OutstandingItemService's related pending items (#659): every pending item of the project, scored in JS.
   "related pending items":
     "SELECT i.id, i.source_session_id, i.position, i.text FROM (SELECT p.id AS value FROM (SELECT p.id FROM projects p INDEXED BY idx_projects_status_id WHERE p.status = 'tracked' AND p.id = ?) p ORDER BY p.id LIMIT -1) tracked CROSS JOIN outstanding_items i INDEXED BY idx_outstanding_items_project_status_walk ON i.project_id = tracked.value WHERE i.status = 'pending'",

@@ -106,6 +106,11 @@ function answersOf(reports: readonly ReportFact[], sessions: ReadonlyMap<string,
 
 /** O(Knowledge x Sessions x files): no index, no bound, nothing shared with the product. */
 export function waitingTruth(db: DatabaseSync): Waiting[] {
+  return waitingTruths(db).map(({ row }) => row);
+}
+
+/** Each row with whether later work changed what the record covers, which a contradiction or the archive hides in it. */
+export function waitingTruths(db: DatabaseSync): Array<{ row: Waiting; stale: boolean }> {
   const projects = new Map(
     all<{ id: string; name: string; root_path: string }>(db, "SELECT id, name, root_path FROM projects").map((row) => [
       row.id,
@@ -150,7 +155,7 @@ export function waitingTruth(db: DatabaseSync): Waiting[] {
     const stale = latest !== undefined && latest.completed_at > baseline;
     const previous = next && next.completed_at > baseline ? next : undefined;
     const since = k.status !== "active" ? undefined : (answers.doubtedAt ?? (stale ? latest.completed_at : undefined));
-    return {
+    const row = {
       knowledge_id: k.id,
       project_id: k.project_id,
       walk_seq: k.walk_seq,
@@ -163,6 +168,7 @@ export function waitingTruth(db: DatabaseSync): Waiting[] {
       previous_walk_seq: previous?.walk_seq ?? null,
       previous_session_id: previous?.id ?? null,
     };
+    return { row, stale };
   });
 }
 
@@ -237,6 +243,8 @@ export class WaitingHistory {
   constructor(
     seed: number,
     private readonly projection: ProjectionDefinition = SESSION_PATHS,
+    /** Run whenever the projection is current. */
+    private readonly check: (opened: Opened) => void = ({ db }) => checkWaiting(db),
   ) {
     this.next = random(seed);
     this.opened = openStore();
@@ -250,7 +258,7 @@ export class WaitingHistory {
     if (this.next(3) === 0) checkRebuilt(this.db, this.projection, 1 + this.next(9));
     else {
       settle(this.db, this.projection, 1 + this.next(9));
-      checkWaiting(this.db);
+      this.check(this.opened);
     }
     this.checks += 1;
   }
@@ -276,7 +284,7 @@ export class WaitingHistory {
       slice(this.db, this.projection, this.pick(["changes", "changes", "walk"]), 1 + this.next(3));
     }
     if (isProjectionCurrent(this.db, this.projection)) {
-      checkWaiting(this.db);
+      this.check(this.opened);
       this.checks += 1;
     }
   }

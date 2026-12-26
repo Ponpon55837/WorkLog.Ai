@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeRecord, WorkSessionRecord } from "../../packages/core/src/index.js";
 import type { KnowledgeRepository } from "../../packages/storage/src/knowledge-repository.js";
-import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { at, fixture, type Fixture } from "../helpers/repro-fixture.js";
+import { stalenessPending, withholdStaleness } from "../helpers/staleness-pending.js";
 
 const HISTORIES = 200;
 const FILTERS = ["passed", "partial", "failed", "in_progress", "not_run", "not_supplied"] as const;
@@ -243,6 +244,7 @@ describe("the Knowledge list filtered by what needs attention", () => {
         ...(next(5) === 0 ? { status: "archived" as const } : {}),
         ...(next(4) === 0 ? { q: "orchard" } : {}),
       };
+      buildProjections(f.store);
       const all = f.store.searchKnowledge({ ...scope, pageSize: 200 });
       if (all.outcome !== "knowledge") throw new Error("Expected Knowledge.");
       const doubted = inAttention(f, projectId);
@@ -291,7 +293,7 @@ describe("the Knowledge list filtered by what needs attention", () => {
     );
   });
 
-  it("says how much Knowledge it could not check for staleness", () => {
+  it("says why possibly stale Knowledge could not be told", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2030, 0, 1) });
     const f = fixture();
     const owner = f.project("unchecked");
@@ -305,9 +307,13 @@ describe("the Knowledge list filtered by what needs attention", () => {
     });
     vi.setSystemTime(Date.UTC(2030, 0, 2));
     f.finalize(owner, "later", { completedAt: new Date().toISOString(), files: ["src/a.ts"] });
-    setStalenessUnitLimits({ history: 0, match: 0 });
-    const result = f.store.searchKnowledge({ possiblyStale: true });
-    setStalenessUnitLimits(undefined);
-    expect(result).toMatchObject({ outcome: "knowledge", items: [], stalenessUnchecked: 1 });
+    buildProjections(f.store);
+    const restore = withholdStaleness(f.db);
+    const completeness = stalenessPending("newer_version");
+    expect(f.store.searchKnowledge({ possiblyStale: true })).toMatchObject({ items: [], completeness });
+    restore();
+    const told = f.store.searchKnowledge({ possiblyStale: true });
+    expect(told).toMatchObject({ items: [{ title: "Rule" }] });
+    expect(told).not.toHaveProperty("completeness");
   });
 });

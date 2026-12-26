@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler, type ApiHandler } from "../../apps/server/src/server.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 const resources: Array<{ handler: ApiHandler; store: WorkIntelligenceStore; root: string }> = [];
 
@@ -63,6 +64,7 @@ function createFixture(name: string) {
   const store = new WorkIntelligenceStore(":memory:");
   const project = store.addProject(name, root);
   store.updateProject(project.id, { status: "tracked" });
+  buildProjections(store);
   return { root, store, project };
 }
 

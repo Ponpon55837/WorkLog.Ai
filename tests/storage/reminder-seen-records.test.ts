@@ -5,7 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AttentionItem, AttentionKind } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-index.js";
+import { withholdStaleness } from "../helpers/staleness-pending.js";
+import { buildProjections } from "../helpers/build-projections.js";
 
 /* A hidden reminder comes back only for something about it that the user has not seen (#725). */
 
@@ -17,7 +18,6 @@ const stores: WorkIntelligenceStore[] = [];
 const database = (store: WorkIntelligenceStore) => (store as unknown as { db: DatabaseSync }).db;
 
 afterEach(() => {
-  setStalenessUnitLimits(undefined);
   for (const store of stores.splice(0)) if (database(store).isOpen) store.close();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   vi.useRealTimers();
@@ -35,6 +35,7 @@ function hive() {
   const path = join(root, "work.db");
   const open = () => {
     const opened = new WorkIntelligenceStore(path, { backup: { directory: join(root, "backups") } });
+    buildProjections(opened);
     stores.push(opened);
     return opened;
   };
@@ -577,53 +578,28 @@ describe("a comparison that runs out of budget", () => {
     return rules;
   }
 
-  /** The least budget that compares one rule alone. It grows with the length of the project's folder. */
-  function unitsAlone(scene: (h: Hive, count: number) => string[]): number {
+  it("compares every hidden rule, however many there are", () => {
     const h = hive();
-    scene(h, 1);
-    const compares = (match: number) => {
-      setStalenessUnitLimits({ match });
-      return listed(h).length === 1;
-    };
-    let enough = 1;
-    while (!compares(enough)) enough *= 2;
-    let short = enough === 1 ? 0 : enough / 2;
-    while (enough - short > 1) {
-      const middle = Math.floor((short + enough) / 2);
-      if (compares(middle)) enough = middle;
-      else short = middle;
-    }
-    setStalenessUnitLimits(undefined);
-    return enough;
-  }
-
-  it.each([1, 2, 3, 5, 10, 20])(
-    "compares each hidden rule by itself when the list's budget is that of %i of them",
-    (times) => {
-      const match = times * unitsAlone(conflicted);
-      const h = hive();
-      const rules = conflicted(h, RULES);
-      setStalenessUnitLimits({ match });
-      expect(listed(h).map((item) => item.sourceId)).toHaveLength(rules.length);
-      expect(listed(h, "suppressed")).toEqual([]);
-      const [first] = listed(h);
-      expect(h.click(first!).outcome).toBe("attention_preference");
-    },
-  );
-
-  it("keeps a rule hidden and counts it when it cannot be compared even by itself", () => {
-    const h = hive();
-    conflicted(h, RULES);
-    setStalenessUnitLimits({ match: 0, history: 0 });
-    expect(listed(h)).toEqual([]);
-    expect(listed(h, "suppressed").map((item) => item.undetermined)).toEqual(Array(RULES).fill(1));
+    const rules = conflicted(h, RULES);
+    expect(listed(h).map((item) => item.sourceId)).toHaveLength(rules.length);
+    expect(listed(h, "suppressed")).toEqual([]);
+    const [first] = listed(h);
+    expect(h.click(first!).outcome).toBe("attention_preference");
   });
 
-  it("finds a hidden rule that is only out of date, which the list left out", () => {
-    const match = unitsAlone(outOfDate);
+  it("keeps a rule hidden and counts it while what changed cannot be told", () => {
+    const h = hive();
+    conflicted(h, RULES);
+    const restore = withholdStaleness(h.store.databaseHandle);
+    expect(listed(h)).toEqual([]);
+    expect(listed(h, "suppressed").map((item) => item.undetermined)).toEqual(Array(RULES).fill(1));
+    restore();
+    expect(listed(h)).toHaveLength(RULES);
+  });
+
+  it("shows a hidden rule that is only out of date once something new was not seen", () => {
     const h = hive();
     outOfDate(h, RULES);
-    setStalenessUnitLimits({ match });
     expect(listed(h)).toHaveLength(RULES);
   });
 });

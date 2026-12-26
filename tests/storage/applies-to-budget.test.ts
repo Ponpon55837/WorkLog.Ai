@@ -334,9 +334,10 @@ describe("stored appliesTo above the write-time limits", () => {
       JSON.stringify(stored),
       recorded.knowledge.id,
     );
+    buildProjections(store);
     const listed = store.searchKnowledge({ projectRoot: root, limit: 10 });
     expect(listed).toMatchObject({ items: [{ id: recorded.knowledge.id, appliesTo: stored }] });
-    expect(listed.outcome === "knowledge" ? listed.items[0] : undefined).not.toHaveProperty("stalenessUnchecked");
+    expect(listed).not.toHaveProperty("completeness");
     expect(store.getFileHistory({ projectRoot: root, paths: ["src/a.ts"] })).toMatchObject({
       knowledge: [{ id: recorded.knowledge.id }],
       completeness: { state: "complete" },
@@ -433,9 +434,7 @@ describe("stored appliesTo above the write-time limits", () => {
     destination.updateProject(imported.id, { status: "tracked" });
     const listedAtBound = destination.searchKnowledge({ projectRoot: imported.rootPath, limit: 10 });
     expect(listedAtBound).toMatchObject({ items: [{ appliesTo: atBound }] });
-    expect(listedAtBound.outcome === "knowledge" ? listedAtBound.items[0] : undefined).not.toHaveProperty(
-      "stalenessUnchecked",
-    );
+    expect(listedAtBound).not.toHaveProperty("completeness");
     expect(destination.getFileHistory({ projectRoot: imported.rootPath, paths: ["src/a.ts"] })).toMatchObject({
       knowledge: [],
       completeness: { state: "complete" },

@@ -11,6 +11,7 @@ import {
   type AttentionPreference,
   type AttentionPreferenceResult,
   type UpdateAttentionPreference,
+  type PendingCompleteness,
   type PolicyDecision,
 } from "@work-intelligence/core";
 import { nowIso, sliceWholeCharacters } from "@work-intelligence/shared";
@@ -20,7 +21,8 @@ import { openForkOf, openForks, type UndecidedFork } from "./knowledge-forks.js"
 import type { PageReminders } from "./knowledge-page-service.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { createPageInfo } from "./pagination.js";
-import type { InDoubtKnowledge, InDoubtResult } from "./knowledge-service.js";
+import type { InDoubtKnowledge, InDoubtResult } from "./knowledge-doubt.js";
+import { catchUpStaleness } from "./knowledge-staleness.js";
 import {
   byIdList,
   idListJson,
@@ -39,8 +41,7 @@ export interface AttentionDependencies {
   checkProjectById(projectId: string): PolicyDecision;
   refreshRequests(kind: "synthesis" | "backfill"): void;
   knowledgeInDoubt(projectId?: string): InDoubtResult;
-  knowledgeInDoubtOf(projectId: string, id: string): InDoubtKnowledge | undefined;
-  knowledgeInDoubtByKey(projectId: string, ids: readonly string[]): InDoubtKnowledge[];
+  knowledgeInDoubtOf(projectId: string, id: string): { item?: InDoubtKnowledge; pending?: PendingCompleteness };
   knowledgeFacts(items: readonly InDoubtKnowledge[]): ReadonlyMap<string, ReminderFacts>;
   knowledgeStates(items: readonly InDoubtKnowledge[]): ReadonlyMap<string, unknown>;
   pages(projectId?: string): PageReminders & { total: number };
@@ -140,8 +141,9 @@ function knowledgePointer(item: InDoubtKnowledge): Reminder {
     project_name: item.projectName ?? null,
     title: item.title,
     reason: item.review ? "review" : "stale",
-    count: item.possiblyStale?.sessionCount ?? 0,
-    updated_at: item.review?.at ?? item.possiblyStale?.completedAt ?? item.updatedAt,
+    // How many later Sessions there are is read for one record, not for a list.
+    count: 0,
+    updated_at: item.review?.at ?? item.newestChange?.completedAt ?? item.updatedAt,
   });
 }
 
@@ -325,6 +327,7 @@ export class AttentionService {
   }
 
   public updatePreference(input: UpdateAttentionPreference): AttentionPreferenceResult {
+    if (input.kind === "knowledge") catchUpStaleness(this.db);
     return runImmediateTransaction(this.db, () => {
       const decision = this.dependencies.checkProjectById(input.projectId);
       if (!decision.allowed) return refusal(decision, { projectId: input.projectId });
@@ -389,7 +392,9 @@ export class AttentionService {
     if (input.kind === "knowledge") {
       const fork = openForkOf(this.db, input.projectId, input.sourceId);
       if (fork) return { id: forkPointer(fork).id, state: fork.ruleIds, facts: forkFacts(fork) };
-      const item = this.dependencies.knowledgeInDoubtOf(input.projectId, input.sourceId);
+      const { item, pending } = this.dependencies.knowledgeInDoubtOf(input.projectId, input.sourceId);
+      // Not in doubt as far as can be told now: the client reads the list again.
+      if (!item && pending) throw new AttentionPreferenceError("conflict");
       const facts = item && this.dependencies.knowledgeFacts([item]).get(item.id);
       return (
         facts && { id: knowledgePointer(item).id, state: this.dependencies.knowledgeStates([item]).get(item.id), facts }
@@ -443,18 +448,8 @@ export class AttentionService {
   }
 
   private knowledgeReminders(projectId?: string): KindReminders {
-    const result = this.dependencies.knowledgeInDoubt(projectId);
-    const listed = new Map(result.items.map((item) => [item.id, item]));
-    // The list compares every record under one budget. One put away that it left out is compared by itself, so a
-    // record that can be compared is never passed over.
-    if (result.unchecked > 0)
-      for (const [project, ids] of this.putAwayKnowledge(projectId)) {
-        const left = ids.filter((id) => {
-          const item = listed.get(id);
-          return !item || item.stalenessUnchecked;
-        });
-        for (const item of this.dependencies.knowledgeInDoubtByKey(project, left)) listed.set(item.id, item);
-      }
+    const { items: inDoubt, available, pending } = this.dependencies.knowledgeInDoubt(projectId);
+    const listed = new Map(inDoubt.map((item) => [item.id, item]));
     // An item both forked and in doubt shows the fork: the two would share one id and one stored choice.
     const forks = new Map(
       this.forks.get(projectId ?? "*", () => openForks(this.db, projectId)).map((fork) => [fork.id, fork]),
@@ -462,63 +457,40 @@ export class AttentionService {
     const rules = new Set([...forks.values()].flatMap(({ ruleIds }) => ruleIds));
     const items: Reminder[] = [
       ...[...forks.values()].map(forkPointer),
-      ...[...listed.values()]
+      ...inDoubt
         .filter(({ id }) => !forks.has(id))
         .map((item): Reminder => ({ ...knowledgePointer(item), ...(rules.has(item.id) ? { forked: true } : {}) })),
     ];
-    const inDoubt = (item: Reminder) => !forks.has(item.sourceId);
-    const complete = result.unchecked === 0;
-    /** The records of `wanted`, one the list's shared budget left out compared again by itself. */
-    const compared = (wanted: readonly Reminder[]): InDoubtKnowledge[] => {
-      const asked = wanted.map((item) => listed.get(item.sourceId)!);
-      const left = asked.filter((item) => item.stalenessUnchecked);
-      for (const project of new Set(left.map((item) => item.projectId))) {
-        const ids = left.filter((item) => item.projectId === project).map((item) => item.id);
-        for (const item of this.dependencies.knowledgeInDoubtByKey(project, ids)) listed.set(item.id, item);
-      }
-      return asked.map((item) => listed.get(item.id)!);
+    const read = <T>(
+      wanted: readonly Reminder[],
+      ofFork: (fork: UndecidedFork) => T,
+      of: (items: InDoubtKnowledge[]) => ReadonlyMap<string, T>,
+    ) => {
+      const found = of(wanted.flatMap(({ sourceId }) => (forks.has(sourceId) ? [] : [listed.get(sourceId)!])));
+      return new Map(
+        wanted.map(({ id, sourceId }) => {
+          const fork = forks.get(sourceId);
+          return [id, fork ? ofFork(fork) : found.get(sourceId)!];
+        }),
+      );
     };
     return {
       items,
       coverage: {
         kind: "knowledge",
-        state: complete ? "complete" : "partial",
-        total: complete ? items.length : null,
-        examined: result.available - result.unchecked,
-        available: result.available,
+        state: pending ? "partial" : "complete",
+        total: pending ? null : items.length,
+        examined: pending ? listed.size : available,
+        available,
       },
-      facts: (wanted) => {
-        const facts = this.dependencies.knowledgeFacts(compared(wanted.filter(inDoubt)));
-        return new Map(
-          wanted.map((item) => {
-            const fork = forks.get(item.sourceId);
-            return [item.id, fork ? forkFacts(fork) : facts.get(item.sourceId)!];
-          }),
-        );
-      },
-      states: (wanted) => {
-        const states = this.dependencies.knowledgeStates(compared(wanted.filter(inDoubt)));
-        return new Map(wanted.map((item) => [item.id, forks.get(item.sourceId)?.ruleIds ?? states.get(item.sourceId)]));
-      },
+      facts: (wanted) => read(wanted, forkFacts, (asked) => this.dependencies.knowledgeFacts(asked)),
+      states: (wanted) =>
+        read<unknown>(
+          wanted,
+          (fork) => fork.ruleIds,
+          (asked) => this.dependencies.knowledgeStates(asked),
+        ),
     };
-  }
-
-  /** The Knowledge of the tracked projects in scope whose reminder is hidden or snoozed, by project. */
-  private putAwayKnowledge(projectId?: string): Map<string, string[]> {
-    const rows = this.db
-      .prepare(
-        `SELECT a.project_id, a.source_id FROM attention_preferences a
-         CROSS JOIN ${TRACKED_PROJECT_OF("+a.project_id")}
-         WHERE a.kind = 'knowledge' AND a.state <> 'visible'${projectId ? " AND a.project_id = ?" : ""}`,
-      )
-      .all(...(projectId ? [projectId] : [])) as Array<{ project_id: string; source_id: string }>;
-    const byProject = new Map<string, string[]>();
-    for (const { project_id: project, source_id: sourceId } of rows) {
-      const ids = byProject.get(project);
-      if (ids) ids.push(sourceId);
-      else byProject.set(project, [sourceId]);
-    }
-    return byProject;
   }
 
   private pageReminders(projectId?: string): KindReminders {
