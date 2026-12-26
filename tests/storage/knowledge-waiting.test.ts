@@ -334,6 +334,23 @@ describe("what a Knowledge waits for", () => {
     expect(between).not.toBe(other);
   });
 
+  it("looks a path up by each root the project's rows were derived with while a move is taken in", () => {
+    const w = world();
+    // A pattern anchored at the root itself: only a lookup that knows the root finds it.
+    const root = `${w.root}-moved`;
+    const [moved, waiting] = [w.rule(["lib"]), w.rule([`${w.root}/*.ts`])];
+    const session = w.session(5, ["docs/a.md"]);
+    expect([w.latest(moved), w.latest(waiting)]).toEqual([undefined, undefined]);
+    // One record is read first, with the new root, then the Session, and the project's other records last.
+    w.patterns(moved, [`${root}/*.ts`]);
+    w.db.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?").run('["a.ts"]', session);
+    w.db.prepare("UPDATE projects SET root_path = ? WHERE id = ?").run(root, w.id);
+    slice(w.db, SESSION_PATHS, "changes", 1);
+    slice(w.db, SESSION_PATHS, "changes", 1);
+    expect(all(w.db, "SELECT DISTINCT root_path FROM knowledge_waiting")).toHaveLength(2);
+    expect(w.latest(moved)).toBe(session);
+  });
+
   it("tells a decomposed spelling from no other", () => {
     const w = world();
     const rule = w.rule(["cafe\u0301/**"]);
