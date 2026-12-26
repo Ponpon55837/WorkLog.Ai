@@ -1,7 +1,10 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { MAX_STORED_APPLIES_TO_JSON_BYTES } from "../../packages/storage/src/applies-to-match.js";
+import {
+  MAX_STORED_APPLIES_TO_JSON_BYTES,
+  setAppliesToWorkCounter,
+} from "../../packages/storage/src/applies-to-match.js";
 import { projectionStanding, resetProjection } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
@@ -285,6 +288,35 @@ describe("what a Knowledge waits for", () => {
       }
     },
   );
+
+  // The write side has no match budget, so its comparisons must be cheap in themselves: layers x path per pair.
+  it("compares the costliest patterns a write accepts with long paths in a bounded number of steps", () => {
+    const w = world();
+    const [rules, layers, length] = [12, 15, 1_000];
+    const steps = (write: () => void) => {
+      const counter = { examined: 0 };
+      setAppliesToWorkCounter(counter);
+      try {
+        write();
+        settle(w.db, SESSION_PATHS);
+      } finally {
+        setAppliesToWorkCounter(undefined);
+      }
+      return counter.examined;
+    };
+    const files = (session: number) => Array.from({ length: 20 }, (_, n) => `${"a".repeat(960)}/${session}-${n}`);
+    for (let session = 0; session < 4; session += 1) w.session(session, files(session));
+    const patterns = Array.from(
+      { length: rules },
+      (_, n) => `*${`${"a".repeat(60)}*`.repeat(layers - 1)}${"a".repeat(n + 1)}*`,
+    );
+    const recorded = steps(() => w.rule(patterns));
+    const finalized = steps(() => w.session(9, files(9)));
+    expect(recorded).toBeGreaterThan(0);
+    expect(recorded).toBeLessThanOrEqual(2 * 80 * rules * layers * length);
+    expect(finalized).toBeGreaterThan(0);
+    expect(finalized).toBeLessThanOrEqual(2 * 20 * rules * layers * length);
+  });
 
   it("leaves out the record's own Session, also when it completes after the record", () => {
     const w = world();
