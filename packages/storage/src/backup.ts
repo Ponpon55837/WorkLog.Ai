@@ -959,12 +959,14 @@ class SameBackupExistsError extends Error {
  * staging folder, and compared: when a backup of this very state is already there that one is used and the copy goes,
  * else the copy is published. Nothing is removed until the upgrade commits, so an attempt that does not commit leaves
  * the folder with every file it had (#676); then the group goes down to its kept count, never the one used here.
+ * `beforeUpgrade` is asked once that is settled, the copy gone or about to take its name; when it throws, the copy goes.
  */
 export function backupDatabaseBeforeMigration(
   db: DatabaseSync,
   databasePath: string,
   schemaVersion: number,
   options: BackupRetentionOptions = {},
+  beforeUpgrade: () => void = () => undefined,
 ): PendingBackup {
   if (!Number.isSafeInteger(schemaVersion) || schemaVersion < 1) {
     throw new TypeError("The pre-migration schema version must be a positive integer.");
@@ -973,6 +975,7 @@ export function backupDatabaseBeforeMigration(
   const beforePublish = (copy: string): void => {
     const same = findMigrationBackup(databasePath, directory, copy);
     if (same !== undefined) throw new SameBackupExistsError(same);
+    beforeUpgrade();
   };
   try {
     const written = writeBackupFile(
@@ -985,6 +988,7 @@ export function backupDatabaseBeforeMigration(
     return pendingBackup(databasePath, written);
   } catch (error) {
     if (!(error instanceof SameBackupExistsError)) throw error;
+    beforeUpgrade();
     const target = join(directory, error.fileName);
     return pendingBackup(databasePath, {
       bucket: "migration",
