@@ -39,7 +39,6 @@ const DECLARED: Record<string, readonly [readonly string[], string]> = {
   "apps/server/src/static-files.ts": [["createReadStream×1"], "a file of the web build"],
   "apps/server/src/transfer-workspace.ts": [["readFileSync×1"], "a marker file"],
   "apps/server/src/user-service.ts": [["readFileSync×1"], "the service configuration"],
-  "packages/storage/src/backup-source.ts": [["openSync×1"], "a finished copy that is not published yet"],
   "packages/storage/src/backup.ts": [["openSync×4"], "a backup, a staged copy, or a name it reserves"],
   "packages/storage/src/baseline-fingerprint.ts": [["readFile×1"], "a file of a tracked project"],
   "packages/storage/src/checkout-location.ts": [["openSync×1"], "a file of a Git folder"],
@@ -109,5 +108,13 @@ describe("no product code opens the live database by another handle (#676)", () 
     );
     // One more open, anywhere, is a line to add here with what it opens.
     expect(found).toEqual(Object.fromEntries(Object.entries(DECLARED).map(([file, [openers]]) => [file, openers])));
+  });
+
+  // `serialize()` holds the whole database in memory: an upgrade of a large one is then ended by the system (#676).
+  it("never reads a whole database into memory", () => {
+    const found = SOURCES.flatMap((root) => sources(join(repositoryRoot, root))).filter((path) =>
+      /\.serialize\s*\(/.test(readFileSync(path, "utf8")),
+    );
+    expect(found).toEqual([]);
   });
 });

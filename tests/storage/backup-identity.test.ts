@@ -1,5 +1,15 @@
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -14,7 +24,21 @@ const FIXTURE = join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite"
 const LOCK_BYTE = 2 ** 30;
 /** A statement the upgrade runs first after its backup. */
 const AFTER_BACKUP = "CREATE TABLE IF NOT EXISTS sessions";
+const MiB = 2 ** 20;
 const directories: string[] = [];
+
+/** One upgrade in a process of its own, by the built package; prints the most memory it held, in KiB. */
+const UPGRADE = `
+  const { openDatabaseConnection } = await import(${JSON.stringify(dist("database-connection"))});
+  const { initializeWorkIntelligenceDatabase } = await import(${JSON.stringify(dist("database-initialization"))});
+  const db = openDatabaseConnection(process.argv[1]);
+  initializeWorkIntelligenceDatabase(db, process.argv[1], { directory: process.argv[2] });
+  db.close();
+  console.log(process.resourceUsage().maxRSS);`;
+
+function dist(module: string): string {
+  return new URL(`../../packages/storage/dist/${module}.js`, import.meta.url).href;
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -81,20 +105,6 @@ describe("an upgrade uses the backup of the same state again (#676)", () => {
     expect(statSync(join(old.directory, first[0]!)).mtimeMs).toBe(mtimeMs);
   });
 
-  it("keeps one backup where the state cannot be named, by comparing the finished copy", () => {
-    const old = oldFile();
-    vi.spyOn(DatabaseSync.prototype, "serialize").mockImplementation(() => {
-      throw new RangeError("too large to hand over");
-    });
-    const first = failedUpgrade(old);
-    expect(first).toHaveLength(1);
-    const before = contents(old.directory);
-    expect(failedUpgrade(old)).toEqual(first);
-    expect(contents(old.directory)).toEqual(before);
-    edit(old, "UPDATE projects SET name = 'changed'");
-    expect(failedUpgrade(old)).toHaveLength(2);
-  });
-
   it("writes another when only the WAL holds the change", () => {
     const old = oldFile();
     edit(old, "PRAGMA journal_mode = WAL");
@@ -142,12 +152,62 @@ describe("an upgrade uses the backup of the same state again (#676)", () => {
     expect(kept).toContain(first);
   });
 
+  it("uses the first backup again when the data was changed and changed back", () => {
+    const old = oldFile();
+    const first = failedUpgrade(old);
+    const away = "UPDATE projects SET name = name || '!'";
+    const back = "UPDATE projects SET name = substr(name, 1, length(name) - 1)";
+    // Every write is counted in the database too, so the count is put back with the text.
+    edit(old, `${away}; UPDATE change_revisions SET data_revision = data_revision + 1`);
+    const second = failedUpgrade(old);
+    expect(second).toHaveLength(2);
+    const db = new DatabaseSync(old.databasePath);
+    const { n } = db.prepare("SELECT data_revision AS n FROM change_revisions").get() as { n: number };
+    db.exec(back);
+    const fresh = new DatabaseSync(FIXTURE, { readOnly: true });
+    const start = fresh.prepare("SELECT data_revision AS n FROM change_revisions").get() as { n: number };
+    fresh.close();
+    expect(n).toBeGreaterThan(start.n);
+    db.prepare("UPDATE change_revisions SET data_revision = ?").run(start.n);
+    db.close();
+    expect(failedUpgrade(old)).toEqual(second);
+    expect(second).toContain(first[0]);
+  });
+
+  it("clears the staging folder of a killed attempt when it uses a backup again", () => {
+    const old = oldFile();
+    const first = failedUpgrade(old);
+    // Killed between the backup taking its name and its staging folder going: a second link to the backup is left.
+    const { pid } = spawnSync(process.execPath, ["-e", ""]);
+    const left = join(old.directory, `.wi-${pid}-00000000-0000-0000-0000-000000000000.tmp`);
+    mkdirSync(left);
+    linkSync(join(old.directory, first[0]!), join(left, "snapshot.sqlite"));
+    expect(failedUpgrade(old)).toEqual(first);
+    expect(statSync(join(old.directory, first[0]!)).nlink).toBe(1);
+  });
+
+  it("needs no more memory for a larger database", () => {
+    const peakOf = (padding: number) => {
+      const old = oldFile();
+      const db = new DatabaseSync(old.databasePath);
+      db.exec(`PRAGMA synchronous = OFF; CREATE TABLE padding (x)`);
+      if (padding > 0) db.prepare("INSERT INTO padding VALUES (zeroblob(?))").run(padding);
+      db.close();
+      const run = spawnSync(process.execPath, ["--input-type=module", "-e", UPGRADE, old.databasePath, old.directory], {
+        encoding: "utf8",
+      });
+      expect(run.stderr).toBe("");
+      return Number(run.stdout) * 1024;
+    };
+    expect(peakOf(256 * MiB) - peakOf(0)).toBeLessThan(100 * MiB);
+  });
+
   /*
    * Past 1 GiB the file has the lock-byte page, which another handle cannot read on Windows while the lock is held. Runs
-   * on the Windows check (and with WI_LARGE_DATABASE=1): about 2.2 GiB of temporary disk and 1.1 GiB of memory.
+   * on the Windows check (and with WI_LARGE_DATABASE=1): about 3.3 GiB of temporary disk.
    */
   it.runIf(process.platform === "win32" || process.env.WI_LARGE_DATABASE === "1")(
-    "names the state of a file past the lock-byte page",
+    "keeps one backup of a file past the lock-byte page",
     () => {
       const old = oldFile();
       const db = new DatabaseSync(old.databasePath);
@@ -158,8 +218,10 @@ describe("an upgrade uses the backup of the same state again (#676)", () => {
       db.close();
       expect(statSync(old.databasePath).size).toBeGreaterThan(LOCK_BYTE);
       const first = failedUpgrade(old);
-      expect(statSync(join(old.directory, first[0]!)).size % 4096, "the seal").toBeGreaterThan(0);
+      expect(first).toHaveLength(1);
+      const started = performance.now();
       expect(failedUpgrade(old)).toEqual(first);
+      console.info(`a retry past the lock-byte page took ${((performance.now() - started) / 1000).toFixed(1)} s`);
     },
     300_000,
   );
@@ -215,17 +277,9 @@ describe("the upgrade keeps its lock on the live file while it backs it up", () 
 describe("two processes upgrading the same file at once", () => {
   it("both finish, with one backup of the state they started from", async () => {
     const old = oldFile();
-    const initialization = new URL("../../packages/storage/dist/database-initialization.js", import.meta.url).href;
-    const connection = new URL("../../packages/storage/dist/database-connection.js", import.meta.url).href;
-    const source = `
-      const { openDatabaseConnection } = await import(${JSON.stringify(connection)});
-      const { initializeWorkIntelligenceDatabase } = await import(${JSON.stringify(initialization)});
-      const db = openDatabaseConnection(process.argv[1]);
-      initializeWorkIntelligenceDatabase(db, process.argv[1], { directory: process.argv[2] });
-      db.close();`;
     const run = () =>
       new Promise<{ code: number | null; error: string }>((resolve) => {
-        const child = spawn(process.execPath, ["--input-type=module", "-e", source, old.databasePath, old.directory]);
+        const child = spawn(process.execPath, ["--input-type=module", "-e", UPGRADE, old.databasePath, old.directory]);
         let error = "";
         child.stderr.on("data", (chunk) => (error += String(chunk)));
         child.on("close", (code) => resolve({ code, error }));

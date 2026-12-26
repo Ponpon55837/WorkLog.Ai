@@ -30,7 +30,8 @@ const io = () =>
           .map(([k, v]) => [k, Number(v)]),
       )
     : { rchar: 0, wchar: 0 };
-const memory = () => Math.round(process.memoryUsage().rss / 2 ** 20);
+/** The most this process has held so far. */
+const memory = () => Math.round(process.resourceUsage().maxRSS / 2 ** 10);
 try {
   copyFileSync(new URL("../fixtures/upgrade/schema-46.sqlite", import.meta.url), path);
   const setup = new DatabaseSync(path);
@@ -66,15 +67,12 @@ try {
     db.close();
     const files = readdirSync(directory).map((name) => {
       const file = join(directory, name);
-      return `${name} ${statSync(file).size}${readFileSyncTail(file)}`;
+      return `${name} ${statSync(file).size}`;
     });
     console.log(
-      `${answer}: ${ms} ms, read ${Math.round((after.rchar - before.rchar) / 2 ** 20)} MiB, wrote ${Math.round((after.wchar - before.wchar) / 2 ** 20)} MiB, rss ${memory()} MiB; ${files.join(", ")}`,
+      `${answer}: ${ms} ms, read ${Math.round((after.rchar - before.rchar) / 2 ** 20)} MiB, wrote ${Math.round((after.wchar - before.wchar) / 2 ** 20)} MiB, peak rss ${memory()} MiB; ${files.join(", ")}`,
     );
   }
 } finally {
   rmSync(root, { recursive: true, force: true });
-}
-function readFileSyncTail(file) {
-  return statSync(file).size % 4096 === 149 ? " sealed" : " NOT SEALED";
 }

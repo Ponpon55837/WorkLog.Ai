@@ -155,7 +155,9 @@ scene("another file put at the name, same size and time", (s) => {
   });
 });
 scene("backup cut short", (s) => twice(s, ([file]) => truncateSync(file, 500_000)));
-scene("backup cut short by its seal only", (s) => twice(s, ([file]) => truncateSync(file, statSync(file).size - 149)));
+scene("backup cut short by its last page only", (s) =>
+  twice(s, ([file]) => truncateSync(file, statSync(file).size - 4096)),
+);
 scene("backup emptied", (s) => twice(s, ([file]) => truncateSync(file, 0)));
 scene("one letter of a stored text changed", (s) =>
   twice(s, ([file]) => {

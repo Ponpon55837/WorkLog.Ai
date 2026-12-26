@@ -1,25 +1,23 @@
-"""Wrong versions of the prototype: each is the built module with one rule broken. python3 mutants.py <dist> <out dir>"""
+"""Wrong versions: each is the built module with one rule broken. python3 mutants.py <dist> <out dir>"""
 import shutil, sys, os
 dist, out = sys.argv[1], sys.argv[2]
-B, S, I, F = "backup.js", "backup-source.js", "database-initialization.js", "foreign-key-violations.js"
-SEAL = 'return "source" in seal && seal.source === source && seal.pages === hashFile(fd, seal.length);'
+B, I, F = "backup.js", "database-initialization.js", "foreign-key-violations.js"
+SAME = "if (!isSingleFileDatabase(fd) || sha256Of(fd) !== hash)"
+FOUND = "if (same !== undefined)"
 KEEP = "const settled = { backup, unchanged: unchangedSinceBackup(db, before, reachedCommit) };"
 M = {
- "no-hash-compare": [(S, SEAL, "return \"source\" in seal && seal.pages === hashFile(fd, seal.length);")],
- "no-page-hash": [(S, SEAL, "return \"source\" in seal && seal.source === source;")],
+ "same-by-size": [(B, SAME, "if (!isSingleFileDatabase(fd))")],
+ "same-by-schema-version": [(B, "|| bytes !== size)", ")"), (B, SAME, 'if (!fileName.includes("-v47-"))')],
+ "same-by-newest": [(B, "|| bytes !== size)", ")"), (B, SAME, "if (false)"), (B, 'assertHealthy(path, "The backup");\n', "\n")],
  "no-quick-check": [(B, 'assertHealthy(path, "The backup");\n', "\n")],
- "no-quick-check-no-page-hash": [(B, 'assertHealthy(path, "The backup");\n', "\n"), (S, SEAL, "return \"source\" in seal && seal.source === source;")],
  "prune-without-commit": [(I, KEEP, KEEP + " keepBackup(backup);")],
- "prune-before-write": [(B, "if (state?.reuse !== undefined)\n", 'removeHeld(holdStale(databasePath, options.directory ?? defaultBackupDirectory(databasePath), "migration", MIGRATION_BACKUP_KEEP, lineageOf(db)));\n    if (state?.reuse !== undefined)\n')],
+ "prune-before-write": [(B, "    const beforePublish = (copy) => {\n", '    removeHeld(holdStale(databasePath, directory, "migration", MIGRATION_BACKUP_KEEP, lineageOf(db)));\n    const beforePublish = (copy) => {\n')],
  "discard-on-failure": [(I, KEEP, KEEP + " if (settled.unchanged) backup?.discard();")],
  "reused-is-ranked": [(B, "backup.fileName !== reused", "true")],
- "reused-room-k": [(B, '"migration", MIGRATION_BACKUP_KEEP - 1, lineageOf(db), undefined, fileName', '"migration", MIGRATION_BACKUP_KEEP, lineageOf(db), undefined, fileName')],
+ "reused-room-k": [(B, '"migration", MIGRATION_BACKUP_KEEP - 1, lineageOf(db), undefined, error.fileName', '"migration", MIGRATION_BACKUP_KEEP, lineageOf(db), undefined, error.fileName')],
  "prune-ignores-lineage": [(B, "found === lineage && ", "")],
- "identity-by-size": [(S, 'return createHash("sha256").update(db.serialize()).digest("hex");', 'return createHash("sha256").update(String(db.serialize().length)).digest("hex");')],
- "identity-of-main-file": [(S, 'return createHash("sha256").update(db.serialize()).digest("hex");', 'return createHash("sha256").update(readFileSync(db.location())).digest("hex");'), (S, "from \"node:fs\";", 'from "node:fs"; import { readFileSync } from "node:fs";')],
- "nameless-must-pass": [(S, 'return createHash("sha256").update(db.serialize()).digest("hex");', 'return undefined;')],
- "nameless-always-publishes": [(S, 'return createHash("sha256").update(db.serialize()).digest("hex");', 'return undefined;'), (S, 'return sealOf(right).length === length && ', 'return false && ')],
- "never-reuse": [(I, "findReusableBackup(databasePath, source, directory)", "undefined")],
+ "never-reuse": [(B, FOUND, "if (false)")],
+ "copy-left-beside-the-reused": [(B, FOUND, 'if (same !== undefined) linkSync(copy, join(directory, same.replace("-v47-", "-v48-")));\n        if (same !== undefined)')],
  "violations-by-count": [(B, "addsNoViolation(before, after)", "(countViolations(after) <= countViolations(before))")],
  "violations-must-be-none": [(B, "addsNoViolation(before, after)", "(after.size === 0)")],
  "violations-not-checked": [(B, "addsNoViolation(before, after)", "true")],
