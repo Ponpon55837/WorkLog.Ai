@@ -44,7 +44,7 @@ Work Intelligence 的資料模型、Session metadata 契約、一致性保證、
 - **query key**：前綴集中在 `stores/query-keys.ts`。key 包含查詢讀取的所有參數（見 `worklog-web-code-style` skill §4），參數改變就是新的查詢，不手動 `refetch`。
 - **對話框與表單狀態**：編輯器、作廢、確認框與 Toast 等狀態也放在 Pinia store，並提供 `$reset`；模組層級的 ref 只保留 `worklog-code-layout` skill 列出的例外。離開頁面時以 Pinia Colada 的 `cancelQueries()` 取消進行中的查詢。
 - **寫入後的失效**：每個 mutation 宣告會影響哪些 key 前綴，成功後讓它們失效。Pinia Colada 只會重新載入目前有畫面在使用的 query。
-- **即時更新**：schema 31 的 `change_revisions` 保存資料庫識別、專案資料 revision 與 Agent 讀取稽核 revision。`/api/events` 的 `changed` 與 `agent-reads-changed` 都不帶資料；前者讓使用中的查詢更新，後者只讓 `queryKeys.agentReads` 更新。分頁回到前景或 API 從離線恢復時，Web 會讓使用中的查詢更新，涵蓋資料庫維護、遮蔽及還原後的重新啟動。
+- **即時更新**：schema 31 的 `change_revisions` 保存資料庫識別、專案資料 revision 與 Agent 讀取稽核 revision。`/api/events` 的 `changed` 與 `agent-reads-changed` 都不帶資料；前者讓使用中的查詢更新，後者只讓 `queryKeys.agentReads` 更新。索引落後或建立中的答案不必由畫面定時重問：server 在記憶體中記下每個投影回過幾次這種答案、每條串流已被告知到第幾次，投影追平後才對還沒被告知的串流送一次 `changed`。串流若被 server 或 proxy 以錯誤回應，瀏覽器不會自己重連；Web 會等 `EVENT_STREAM_RETRY_SECONDS`（與 `Retry-After` 同一個值）後重連，並讓使用中的查詢更新一次。分頁回到前景或 API 從離線恢復時，Web 會讓使用中的查詢更新，涵蓋資料庫維護、遮蔽及還原後的重新啟動。
 - **網址是篩選條件的唯一來源**：`useRouteQuery` 讓網址與篩選 ref 雙向同步；`useListReload` 處理「篩選改變回到第 1 頁、搜尋 debounce」。
 - **API 呼叫**：只有 `api/transport.ts` 會呼叫 `fetch()`；各領域的 API 模組（`api/projects.ts`、`api/sessions.ts`…）由 `api/client.ts` 組合。錯誤帶有機器可讀的 `code`，前端依 `code` 顯示目前介面語言的訊息。
 - **離線判斷**：只有網路錯誤或不是 API 自己回的 5xx（例如開發模式的 proxy）才顯示「無法連線」；API 回傳的 JSON 5xx（包含 `database_busy`）不算離線。
