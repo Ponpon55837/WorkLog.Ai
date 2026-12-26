@@ -21,7 +21,7 @@ function statusOf(item: SessionDecisionRecord) {
   const visuals = {
     pending: { icon: PhSealQuestion, tone: "attention", label: t("session.decisionPending") },
     confirmed: { icon: PhCheck, tone: "plain", label: t("common.confirmed") },
-    rejected: { icon: PhXCircle, tone: "danger", label: t("session.decisionOverturned") },
+    rejected: { icon: PhXCircle, tone: "danger", label: t("status.decisionOverturned") },
     promoted: { icon: PhCheckCircle, tone: "done", label: t("session.turnedIntoKnowledge") },
   };
   return visuals[item.reviewStatus];

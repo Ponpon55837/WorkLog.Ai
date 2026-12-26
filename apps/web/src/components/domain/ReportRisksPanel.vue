@@ -144,7 +144,7 @@ onBeforeUnmount(() => reportsStore.setReportDecisionsActive(false));
               <span
                 class="report-chapter__icon"
                 role="img"
-                :aria-label="t(decision.reviewStatus === 'rejected' ? 'reports.decisionRejected' : 'common.confirmed')"
+                :aria-label="t(decision.reviewStatus === 'rejected' ? 'status.decisionOverturned' : 'common.confirmed')"
               >
                 <component
                   :is="decision.reviewStatus === 'rejected' ? PhXCircle : PhCheck"
