@@ -13,6 +13,7 @@ import {
   restoreDatabase,
   RestoreDatabaseError,
   type RestoreExpectation,
+  MISSING_PROJECT_ROOT,
 } from "@work-intelligence/storage";
 import {
   DESKTOP_MAX_INSPECTED_BACKUPS,
@@ -245,8 +246,12 @@ export function listBackupProjectRoots(source: string): Omit<DesktopBackupRootsR
   try {
     database = openDatabaseConnection(source, { readOnly: true });
     const rows = database
-      .prepare("SELECT name, root_path AS path FROM projects WHERE root_path IS NOT NULL ORDER BY root_path LIMIT ?")
-      .all(DESKTOP_MAX_BACKUP_ROOTS + 1) as Array<{ name: unknown; path: unknown }>;
+      // A placeholder for a project that was gone has no folder to look for or point elsewhere (#736).
+      .prepare(
+        `SELECT name, root_path AS path FROM projects WHERE root_path IS NOT NULL AND root_path NOT GLOB ?
+         ORDER BY root_path LIMIT ?`,
+      )
+      .all(`${MISSING_PROJECT_ROOT}*`, DESKTOP_MAX_BACKUP_ROOTS + 1) as Array<{ name: unknown; path: unknown }>;
     const roots = rows
       .filter((row) => typeof row.path === "string" && row.path.length > 0 && row.path.length <= 4096)
       .slice(0, DESKTOP_MAX_BACKUP_ROOTS)

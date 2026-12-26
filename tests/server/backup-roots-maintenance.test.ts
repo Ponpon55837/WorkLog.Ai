@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { listBackupProjectRoots, restoreFromBackup } from "../../apps/server/src/backup-restore.js";
 import { maintainForApp, readMaintenanceHint } from "../../apps/server/src/database-maintenance-app.js";
-import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { MISSING_PROJECT_ROOT, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 
 const directories: string[] = [];
@@ -38,6 +38,18 @@ describe("listBackupProjectRoots", () => {
     // The store keeps Windows paths in one case, so compare the way Windows does.
     const fold = (value: string): string => (process.platform === "win32" ? value.toLowerCase() : value);
     expect(found.roots.map((root) => fold(root.path)).sort()).toEqual(roots.map(fold).sort());
+  });
+
+  it("leaves out the placeholder of a project that was gone, which has no folder to find", () => {
+    const base = directory();
+    const file = databaseWithProjects(base, "snapshot", [join(base, "alpha")]);
+    const db = new DatabaseSync(file);
+    db.prepare(
+      "INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('gone', 'Gone', ?, 'paused', ?, ?)",
+    ).run(`${MISSING_PROJECT_ROOT}gone`, "2025-01-01T00:00:00.000Z", "2025-01-01T00:00:00.000Z");
+    db.close();
+
+    expect(listBackupProjectRoots(file).roots.map((root) => root.name)).toEqual(["alpha"]);
   });
 
   it("reports a file that is not a database as a failure with no roots", () => {

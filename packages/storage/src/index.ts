@@ -181,3 +181,4 @@ export {
   type ReadProbeSqlTotals,
   type ReadProbeTotals,
 } from "./query/read-probe.js";
+export { MISSING_PROJECT_ROOT } from "./missing-parents.js";
