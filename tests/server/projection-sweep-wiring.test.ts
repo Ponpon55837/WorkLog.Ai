@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import { BarrierSandbox, freePort } from "../helpers/old-writer-barrier.js";
+import { BarrierSandbox, freePort, StdioJsonRpcClient } from "../helpers/old-writer-barrier.js";
 
 const cleanups: Array<() => unknown> = [];
 afterEach(async () => {
@@ -15,10 +15,7 @@ function reclaimable(db: DatabaseSync): number {
 }
 
 describe("every process that keeps a store open runs the projection sweep", () => {
-  it.each([
-    ["the API", "apps/server/src/index.ts"],
-    ["the MCP server", "apps/mcp/src/index.ts"],
-  ])("%s, with no request made to it", async (_name, entry) => {
+  async function behind(): Promise<{ sandbox: BarrierSandbox; db: DatabaseSync }> {
     const sandbox = new BarrierSandbox();
     cleanups.push(() => sandbox.stopAll());
     const store = new WorkIntelligenceStore(sandbox.databasePath, { backup: { directory: join(sandbox.root, "b") } });
@@ -28,8 +25,25 @@ describe("every process that keeps a store open runs the projection sweep", () =
     cleanups.push(() => db.close());
     db.exec("UPDATE projects SET status = 'tracked'");
     expect(reclaimable(db)).toBeGreaterThan(0);
+    return { sandbox, db };
+  }
 
-    sandbox.spawnEntry(entry, [], { WORK_INTELLIGENCE_PORT: `${await freePort()}` });
-    await expect.poll(() => reclaimable(db), { timeout: 20_000, interval: 50 }).toBe(0);
+  const reclaimed = (db: DatabaseSync) => expect.poll(() => reclaimable(db), { timeout: 20_000, interval: 50 }).toBe(0);
+
+  it("the API, with no request made to it", async () => {
+    const { sandbox, db } = await behind();
+    sandbox.spawnEntry("apps/server/src/index.ts", [], { WORK_INTELLIGENCE_PORT: `${await freePort()}` });
+    await reclaimed(db);
+  });
+
+  it("the MCP server, from the tool call that opens its store", async () => {
+    const { sandbox, db } = await behind();
+    const client = new StdioJsonRpcClient(sandbox.spawnEntry("apps/mcp/src/index.ts"));
+    await client.initialize();
+    await client.request("tools/call", {
+      name: "work_read",
+      arguments: { operation: "work_get_project_status", arguments: { projectRoot: sandbox.projectRoot } },
+    });
+    await reclaimed(db);
   });
 });

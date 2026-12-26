@@ -79,7 +79,7 @@ Schema 31 新增資料與 Agent 讀取稽核 revisions。MCP build 相容性識�
 
 ## 資料庫錯誤與啟動失敗
 
-MCP 啟動失敗（instructions 與每次工具回答裡的 `error`）的長度不隨資料庫內容變大：升級因無法保存的時間而停止（`DATABASE_UNREADABLE_TIMES`）時，訊息只有標題（含值的個數）和一句固定指引，請使用者在終端機不帶參數執行 `db:repair-instants`，它會列出每個值與修復命令；其他啟動失敗的訊息最多 8,192 個單位。MCP SDK 自己回答的協定層錯誤（未知的工具、資源或 prompt 名稱）會回顯呼叫者送來的名稱，回應大小等於請求大小加固定字樣。
+MCP 開啟資料庫失敗（每次工具回答裡的 `error`）的長度不隨資料庫內容變大：升級因無法保存的時間而停止（`DATABASE_UNREADABLE_TIMES`）時，訊息只有標題（含值的個數）和一句固定指引，請使用者在終端機不帶參數執行 `db:repair-instants`，它會列出每個值與修復命令；其他啟動失敗的訊息最多 8,192 個單位。MCP SDK 自己回答的協定層錯誤（未知的工具、資源或 prompt 名稱）會回顯呼叫者送來的名稱，回應大小等於請求大小加固定字樣。
 
 資料庫無法完成操作時，operation 回傳 `isError: true` 與 JSON `{ "code": "...", "error": "..." }`；`error` 是固定的使用者文字，不含 SQL、SQLite 訊息或路徑。下列三種都表示這次寫入沒有改動任何資料，問題排除後可以直接重試同一個 idempotency key：
 
@@ -89,7 +89,7 @@ MCP 啟動失敗（instructions 與每次工具回答裡的 `error`）的長度�
 | `DATABASE_READ_ONLY` | 資料庫檔案或所在資料夾目前唯讀；讀取 operation 仍可使用 | 請使用者確認檔案與資料夾可以寫入，再重試 |
 | `DATABASE_DISK_FULL` | 磁碟空間不足 | 請使用者釋放資料庫所在磁碟的空間，再重試 |
 
-MCP 啟動時，已是最新 schema 的資料庫只讀取 schema 版本，不需要寫入鎖，所以另一個行程正在寫入時仍能啟動並提供讀取；只有需要 migration 時才取得寫入鎖並先建立 migration 前備份。MCP 以寫入方式開啟資料庫之前會先唯讀看一次：資料庫旁有沒有完成的變更（寫入中途被中斷留下的「-journal」），或資料庫檔案不存在而旁邊留著「-journal」等檔案、還原改名保留的檔案（名稱含「.replaced-」）或舊版還原留下的暫存檔（名稱含「.restoring」）時，MCP 不開啟、不建立新的資料庫，也不寫任何東西，回 `DATABASE_NEEDS_RECOVERY`；以寫入方式開啟會讓 SQLite 套用或刪除那個檔案，而它不一定屬於這個資料庫。訊息只給資料，不組指令：停下的資料庫與最新一份更新前備份（有這份備份時）的完整路徑各占一行，再說明怎麼還原；`db:restore` 沒有選擇資料庫的選項，還原的是 `WORK_INTELLIGENCE_DB` 指向的資料庫，所以使用者要先把它設成訊息裡停下的資料庫路徑（MCP 設定裡設了 `WORK_INTELLIGENCE_DB`、終端機沒有時，不設會還原到別的資料庫）。Agent 應把訊息轉告使用者，請他開啟桌面 App，依「狀態」分頁「資料庫」卡片的說明按「撤銷沒有完成的變更」或「從備份還原」（沒有 App 時照訊息用 `db:backups` 列出備份、`db:restore` 還原），不要自己刪除、改名或移動資料庫旁的檔案；資料庫檔案不存在、只留著那些檔案時，確定不需要它們的使用者可以自己移走，Agent 不替他做。Work Intelligence 建立新的資料庫時先在旁邊的暫存資料夾建好、已是 WAL 模式，才放到資料庫的位置，建立途中被中斷不會在那裡留下任何東西；WAL 模式的寫入中途被中斷也不會留下「-journal」。會遇到的是 1.7 的檔案升級到一半被中斷、從備份或匯出複製來的檔案第一次開啟時被中斷，或其他程式寫過的檔案。資料庫因 `DATABASE_BUSY`、`DATABASE_READ_ONLY`、`DATABASE_DISK_FULL` 或 `DATABASE_NEEDS_RECOVERY` 無法開啟時，instructions 會說明原因，之後每次 tool 呼叫都會再嘗試開啟一次（兩次嘗試至少間隔 1 秒，期間的呼叫直接回傳同一個錯誤），開啟成功後就照常服務，不必重新連線。schema 比程式新（`DATABASE_SCHEMA_VERSION_TOO_NEW`）、schema 版本資訊無效、migration 前備份失敗、migration 失敗或檔案無法開啟（`DATABASE_INITIALIZATION_FAILED`）需要使用者處理，所有 tool 會回傳同一個錯誤直到 MCP 重新啟動。處理方式見[疑難排解](troubleshooting.md)。
+MCP 連線時不開啟資料庫，第一次需要資料庫的工具呼叫才開啟，之後沿用同一個連線；所以 `initialize`、`tools/list` 的回應時間和資料庫大小無關，需要升級時由那一次呼叫完成（資料庫大時那一次要等，升級期間同一個 MCP 不回應其他請求）。開啟時，已是最新 schema 的資料庫只讀取 schema 版本，不需要寫入鎖，所以另一個行程正在寫入時仍能開啟並提供讀取；只有需要 migration 時才取得寫入鎖並先建立 migration 前備份。MCP 以寫入方式開啟資料庫之前會先唯讀看一次：資料庫旁有沒有完成的變更（寫入中途被中斷留下的「-journal」），或資料庫檔案不存在而旁邊留著「-journal」等檔案、還原改名保留的檔案（名稱含「.replaced-」）或舊版還原留下的暫存檔（名稱含「.restoring」）時，MCP 不開啟、不建立新的資料庫，也不寫任何東西，回 `DATABASE_NEEDS_RECOVERY`；以寫入方式開啟會讓 SQLite 套用或刪除那個檔案，而它不一定屬於這個資料庫。訊息只給資料，不組指令：停下的資料庫與最新一份更新前備份（有這份備份時）的完整路徑各占一行，再說明怎麼還原；`db:restore` 沒有選擇資料庫的選項，還原的是 `WORK_INTELLIGENCE_DB` 指向的資料庫，所以使用者要先把它設成訊息裡停下的資料庫路徑（MCP 設定裡設了 `WORK_INTELLIGENCE_DB`、終端機沒有時，不設會還原到別的資料庫）。Agent 應把訊息轉告使用者，請他開啟桌面 App，依「狀態」分頁「資料庫」卡片的說明按「撤銷沒有完成的變更」或「從備份還原」（沒有 App 時照訊息用 `db:backups` 列出備份、`db:restore` 還原），不要自己刪除、改名或移動資料庫旁的檔案；資料庫檔案不存在、只留著那些檔案時，確定不需要它們的使用者可以自己移走，Agent 不替他做。Work Intelligence 建立新的資料庫時先在旁邊的暫存資料夾建好、已是 WAL 模式，才放到資料庫的位置，建立途中被中斷不會在那裡留下任何東西；WAL 模式的寫入中途被中斷也不會留下「-journal」。會遇到的是 1.7 的檔案升級到一半被中斷、從備份或匯出複製來的檔案第一次開啟時被中斷，或其他程式寫過的檔案。開啟失敗時，那一次工具呼叫回傳錯誤代碼與怎麼處理；之後的工具呼叫會再嘗試開啟（距上一次失敗結束至少 1 秒，期間的呼叫直接回傳同一個錯誤），排除原因後就照常服務，不必重新連線。schema 比程式新（`DATABASE_SCHEMA_VERSION_TOO_NEW`）時，更新 Work Intelligence 之後要重新連線 MCP，訊息會提示。原因沒排除時，每次重試都會重做一次開啟；migration 本身失敗的大型資料庫，一次重試可能要數十秒。處理方式見[疑難排解](troubleshooting.md)。
 
 ## `work_finalize_session`
 

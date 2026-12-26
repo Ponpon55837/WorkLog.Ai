@@ -926,32 +926,32 @@ describe("Work Intelligence MCP server", () => {
 
     const holder = new DatabaseSync(databasePath);
     holder.exec("BEGIN IMMEDIATE");
-    let access: McpStoreAccess;
-    try {
-      access = new McpStoreAccess(
-        () =>
-          builtBeforeReads(
-            new WorkIntelligenceStore(databasePath, {
-              backup: { directory: join(root, "backups") },
-              migrationLockTimeoutMs: 100,
-            }),
-          ),
-        { retryIntervalMs: 0 },
-      );
-    } finally {
-      holder.exec("ROLLBACK");
-      holder.close();
-    }
+    const access = new McpStoreAccess(
+      () =>
+        builtBeforeReads(
+          new WorkIntelligenceStore(databasePath, {
+            backup: { directory: join(root, "backups") },
+            migrationLockTimeoutMs: 100,
+          }),
+        ),
+      { retryIntervalMs: 0 },
+    );
     cleanups.push(() => access.close());
-    expect(access.startupFailure).toEqual({ code: "DATABASE_BUSY", message: DATABASE_BUSY_MESSAGE });
-
     const server = createWorkIntelligenceMcpServer(access, "9.9.9", LATEST_SCHEMA_VERSION);
     const client = new Client({ name: "test-client", version: "1.0.0" });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     cleanups.push(() => client.close());
-    expect(client.getInstructions()).toContain("DATABASE_BUSY");
-    expect(client.getInstructions()).toContain("Each tool call tries to open the database again");
+    expect(client.getInstructions()).not.toContain("Database startup failed");
+    try {
+      expect(await callJson(client, "work_get_project_status", { projectRoot: root })).toEqual({
+        code: "DATABASE_BUSY",
+        error: DATABASE_BUSY_MESSAGE,
+      });
+    } finally {
+      holder.exec("ROLLBACK");
+      holder.close();
+    }
 
     const status = await callReadOperation(client, "work_get_project_status", { projectRoot: root });
     expect(status).toMatchObject({ outcome: "project_status", tracked: true });

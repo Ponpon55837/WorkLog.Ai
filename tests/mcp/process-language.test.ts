@@ -45,6 +45,7 @@ const ZH_PROCESS = {
   buildSwitches: "磁碟上的 MCP 建置已更新；launcher 會在下一個請求前自動切換，不必重新連線。",
   reconnectAfterSchema: "資料庫 schema 已更新，請重新連線 Work Intelligence MCP。",
   reconnectBeforeWrite: "請重新連線 Work Intelligence MCP 後再寫入。",
+  reconnectAfterUpdate: "若剛更新過，請重新連線 Work Intelligence MCP。",
 } as const;
 const ZH_LAUNCHER = {
   swapFailed: "Work Intelligence MCP 新版 server 無法啟動，仍使用目前版本；請檢查 pnpm build 的輸出後再試。",
@@ -188,7 +189,8 @@ describe("what the running processes send", () => {
     const access = new McpStoreAccess(() => {
       throw new Error("synthetic");
     });
-    expect(access.startupFailure?.message).toBe(PROCESS_TEXT.databaseUnopenable["en-US"]());
+    const resolution = access.resolve();
+    expect("failure" in resolution && resolution.failure.message).toBe(PROCESS_TEXT.databaseUnopenable["en-US"]());
   });
 
   it("both reconnect answers of a tool are in English", async () => {
