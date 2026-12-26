@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
 import { isDatabaseBusyError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import {
   CHECKPOINT_MODES,
@@ -68,10 +69,6 @@ function recordFailure(error: unknown, context: string): void {
     counters.busy += 1;
     log(`busy during ${context}`);
   } else fail(error, context);
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 process.on("message", (message: Message) => {

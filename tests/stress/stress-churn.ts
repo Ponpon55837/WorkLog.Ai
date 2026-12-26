@@ -1,6 +1,7 @@
 // The part of the stress load that leaves work for the projections (#659): Sessions deleted for good, and one commit
 // that queues more Sessions than a slice takes. Both are of a project of their own, beside the writers' numbered ones.
 import type { DatabaseSync } from "node:sqlite";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { type ProjectionDefinition, resetProjection } from "../../packages/storage/src/projector/projector.js";
 import { SWEEP_IDLE_MS, SWEEP_MAX_UNITS, startSweep } from "../../packages/storage/src/projector/sweep.js";
@@ -53,10 +54,6 @@ function deleteSessionWhere(db: DatabaseSync, condition: string, ...values: stri
 export function addAndDelete(store: WorkIntelligenceStore, projectRoot: string, key: string): void {
   const sessionId = addChurnSession(store, projectRoot, `${CHURN_KEY_PREFIX}${key}`);
   deleteSessionWhere(store.databaseHandle, "id = ?", sessionId);
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /**

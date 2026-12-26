@@ -1,6 +1,7 @@
 // Whether the projections may stay on the thread that answers requests (#659): one load run twice, with every process
 // sweeping as in the product, and with no projection at all. Writes are offered at the same times in both, so that the
 // difference is the projections' and not that of a faster closed loop.
+import { setTimeout as sleep } from "node:timers/promises";
 import { BarrierSandbox, type Waiter } from "../helpers/old-writer-barrier.js";
 import { prepareDatabase, removeTree, spawnRole } from "./stress-sandbox.js";
 import { type Distribution, type Measure, type Samples, SampleSet } from "./stress-samples.js";
@@ -26,10 +27,6 @@ interface Comparison {
 }
 
 export type Placement = Record<Percentile, Comparison>;
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 /** Writes due every WRITE_EVERY_MS, each sent once the one before it was acknowledged. Returns how many were. */
 async function driveWriter(writer: Waiter, offset: number, until: number): Promise<number> {
