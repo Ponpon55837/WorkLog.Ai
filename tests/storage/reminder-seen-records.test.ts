@@ -556,21 +556,53 @@ describe("what is stored", () => {
 });
 
 describe("a comparison that runs out of budget", () => {
-  function conflicted(h: Hive): string[] {
-    const rules = Array.from({ length: 40 }, () => h.rule());
+  const RULES = 40;
+  const listed = (h: Hive, view?: "suppressed") =>
+    h.must(h.store.getAttention({ projectId: h.projectId, kind: "knowledge", view, pageSize: 50 }), "attention").items;
+
+  /** Hidden rules, each with something about it that was not seen. */
+  function conflicted(h: Hive, count: number): string[] {
+    const rules = Array.from({ length: count }, () => h.rule());
     h.session({ files: [FRAME], contradicts: rules });
     for (const id of rules) h.put("knowledge", id);
     h.session({ files: [FRAME] });
     return rules;
   }
-  const listed = (h: Hive, view?: "suppressed") =>
-    h.must(h.store.getAttention({ projectId: h.projectId, kind: "knowledge", view, pageSize: 50 }), "attention").items;
 
-  it.each([500, 800, 1200, 2000, 4000, 8000, 20_000])(
-    "compares each hidden rule by itself when the list's budget of %i is not enough",
-    (match) => {
+  function outOfDate(h: Hive, count: number): string[] {
+    const rules = Array.from({ length: count }, () => h.rule());
+    h.session({ files: [FRAME] });
+    for (const id of rules) h.put("knowledge", id);
+    h.session({ files: [FRAME] });
+    return rules;
+  }
+
+  /** The least budget that compares one rule alone. It grows with the length of the project's folder. */
+  function unitsAlone(scene: (h: Hive, count: number) => string[]): number {
+    const h = hive();
+    scene(h, 1);
+    const compares = (match: number) => {
+      setStalenessUnitLimits({ match });
+      return listed(h).length === 1;
+    };
+    let enough = 1;
+    while (!compares(enough)) enough *= 2;
+    let short = enough === 1 ? 0 : enough / 2;
+    while (enough - short > 1) {
+      const middle = Math.floor((short + enough) / 2);
+      if (compares(middle)) enough = middle;
+      else short = middle;
+    }
+    setStalenessUnitLimits(undefined);
+    return enough;
+  }
+
+  it.each([1, 2, 3, 5, 10, 20])(
+    "compares each hidden rule by itself when the list's budget is that of %i of them",
+    (times) => {
+      const match = times * unitsAlone(conflicted);
       const h = hive();
-      const rules = conflicted(h);
+      const rules = conflicted(h, RULES);
       setStalenessUnitLimits({ match });
       expect(listed(h).map((item) => item.sourceId)).toHaveLength(rules.length);
       expect(listed(h, "suppressed")).toEqual([]);
@@ -581,20 +613,18 @@ describe("a comparison that runs out of budget", () => {
 
   it("keeps a rule hidden and counts it when it cannot be compared even by itself", () => {
     const h = hive();
-    conflicted(h);
+    conflicted(h, RULES);
     setStalenessUnitLimits({ match: 0, history: 0 });
     expect(listed(h)).toEqual([]);
-    expect(listed(h, "suppressed").map((item) => item.undetermined)).toEqual(Array(40).fill(1));
+    expect(listed(h, "suppressed").map((item) => item.undetermined)).toEqual(Array(RULES).fill(1));
   });
 
   it("finds a hidden rule that is only out of date, which the list left out", () => {
+    const match = unitsAlone(outOfDate);
     const h = hive();
-    const rules = Array.from({ length: 40 }, () => h.rule());
-    h.session({ files: [FRAME] });
-    for (const id of rules) h.put("knowledge", id);
-    h.session({ files: [FRAME] });
-    setStalenessUnitLimits({ match: 500 });
-    expect(listed(h)).toHaveLength(40);
+    outOfDate(h, RULES);
+    setStalenessUnitLimits({ match });
+    expect(listed(h)).toHaveLength(RULES);
   });
 });
 
