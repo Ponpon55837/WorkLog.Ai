@@ -34,7 +34,7 @@ export interface SessionTextMatches {
 /** A list with words to search, said once for both ways of finding them. */
 export interface SessionTextQuery {
   readonly words: readonly string[];
-  /** The list's own source of Sessions (alias `s`) in display order. */
+  /** A source of every Session the filter may keep (alias `s`), in any order. */
   readonly source: string;
   /** The source already names a few Sessions, so their text is read rather than looked up. */
   readonly sourceIsNarrow: boolean;
@@ -48,7 +48,10 @@ export interface SessionTextQuery {
 export const pageSlice = (ids: readonly string[], { page, pageSize }: PageInfo): string[] =>
   ids.slice((page - 1) * pageSize, page * pageSize);
 
-/** Every Session the filter leaves is read and compared, within `runListSearchScan`'s size cap per Session. */
+/**
+ * Every Session of the source is tested, and with words the text of those the filter leaves is compared, within
+ * `runListSearchScan`'s size cap per Session.
+ */
 export class ScannedTextMatches implements SessionTextMatches {
   private readonly from: string;
   private readonly parameters: SessionConditions["parameters"];
@@ -58,7 +61,7 @@ export class ScannedTextMatches implements SessionTextMatches {
     query: SessionTextQuery,
   ) {
     const { clauses, parameters } = withWords(query.filter, query.words);
-    this.from = `FROM ${query.source} WHERE ${clauses.join(" AND ")}`;
+    this.from = `FROM ${query.source} WHERE ${clauses.join(" AND ") || "1"}`;
     this.parameters = parameters;
   }
 

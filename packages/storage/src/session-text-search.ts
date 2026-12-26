@@ -127,8 +127,12 @@ class IndexedTextMatches implements SessionTextMatches {
     ];
   }
 
-  /** The search, or undefined when the text has to be read: no index to read in this snapshot, or no word it can find. */
+  /**
+   * The search, or undefined when the text has to be read: a source of few Sessions, no index to read in this snapshot,
+   * or no word it can find.
+   */
   public static open(db: DatabaseSync, query: SessionTextQuery): IndexedTextMatches | undefined {
+    if (query.words.length === 0 || query.sourceIsNarrow) return undefined;
     // The index's state and its rows are of one snapshot, or the state says nothing about the rows.
     if (!db.isTransaction || unreadableReason(projectionStanding(db, SESSION_TEXT), SESSION_TEXT)) return undefined;
     const words = lookUp(db, query.words);
@@ -232,7 +236,15 @@ class IndexedTextMatches implements SessionTextMatches {
   }
 }
 
-/** The one place that decides how a text search is answered. */
+/**
+ * The one place that decides whether the index answers a search. Where it does not, a read that stops early tests the
+ * text of each row in display order (`testedInOrder`), and one that needs every match reads them all (below).
+ */
+export function indexedTextMatches(db: DatabaseSync, query: SessionTextQuery): SessionTextMatches | undefined {
+  return IndexedTextMatches.open(db, query);
+}
+
+/** The matches of a search that has to find every one of them: a total, or a place among them. */
 export function sessionTextMatches(db: DatabaseSync, query: SessionTextQuery): SessionTextMatches {
-  return (query.sourceIsNarrow ? undefined : IndexedTextMatches.open(db, query)) ?? new ScannedTextMatches(db, query);
+  return indexedTextMatches(db, query) ?? new ScannedTextMatches(db, query);
 }

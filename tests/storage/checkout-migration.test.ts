@@ -42,8 +42,8 @@ function schema67(): DatabaseSync {
     (80, 'knowledge-applies', 'fixture'),
     -- Migration 81 adds a column to knowledge_pages, which this file does not test.
     (81, 'attention-seen-records', 'fixture'),
-    -- Migration 82 only makes indexes of \`sessions\`, which this file does not test.
-    (82, 'session-time-indexes', 'fixture')`);
+    -- Migrations 82 and 83 only change indexes of \`sessions\`, which this file does not test.
+    (82, 'session-time-indexes', 'fixture'), (83, 'session-list-keys', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name LIKE 'held back%'");

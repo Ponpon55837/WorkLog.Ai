@@ -70,23 +70,30 @@ function derive(db: DatabaseSync, { id }: EntityRef): Derived {
   return { rows: { session_texts: [{ ...stored, text }] } };
 }
 
-/** In display order, oldest first: the full-text index takes rowids that rise within a transaction in one segment. */
+/**
+ * One project after another, each oldest first: the full-text index takes rowids that rise within a transaction in one
+ * segment. The position is the last Session's key, its project last.
+ */
 function enumerate(db: DatabaseSync, after: string | null, limit: number): OwnerBatch {
-  const [, walkSeq, completedAt] = after?.match(/^(\d+):(.*)$/s) ?? [null, "-1", ""];
+  const [, walkSeq, completedAt, projectId] = after?.match(/^(\d+)\|([^|]*)\|(.*)$/s) ?? [null, "-1", "", "\u{10ffff}"];
+  const read = (where: string) => `SELECT * FROM (SELECT s.id, s.project_id, s.completed_at, s.walk_seq
+    FROM ${throughIndex("idx_sessions_project_completed_walk", "s")} WHERE ${where}
+    ORDER BY s.project_id DESC, s.completed_at, s.walk_seq LIMIT ?)`;
   const rows = db
     .prepare(
-      `SELECT s.id, s.completed_at, s.walk_seq FROM ${throughIndex("idx_sessions_completed", "s")}
-       WHERE (s.completed_at, s.walk_seq) > (?, ?) ORDER BY s.completed_at, s.walk_seq LIMIT ?`,
+      `${read("s.project_id = ? AND (s.completed_at, s.walk_seq) > (?, ?)")}
+       UNION ALL ${read("s.project_id < ?")} LIMIT ?`,
     )
-    .all(completedAt!, Number(walkSeq), limit) as Array<{
+    .all(projectId!, completedAt!, Number(walkSeq), limit, projectId!, limit, limit) as Array<{
     id: string;
+    project_id: string;
     completed_at: string;
     walk_seq: number;
   }>;
   const last = rows.at(-1);
   return {
     owners: rows.map(({ id }) => ({ type: "session", id })),
-    next: last && rows.length === limit ? `${last.walk_seq}:${last.completed_at}` : null,
+    next: last && rows.length === limit ? `${last.walk_seq}|${last.completed_at}|${last.project_id}` : null,
   };
 }
 
