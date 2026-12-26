@@ -187,8 +187,8 @@ describe("lifecycle entries and what is derived", () => {
   });
 
   it("knows every migration after the change queue's: one that changes facts without triggers clears, with a row", () => {
-    // 77 makes empty derived tables and changes no fact; 78 adds one, and a column of a derived table.
-    expect(SCHEMA_MIGRATION_VERSIONS.filter((version) => version > 76)).toEqual([77, 78]);
+    // 77 and 79 make empty derived tables and change no fact; 78 adds one, and a column of a derived table.
+    expect(SCHEMA_MIGRATION_VERSIONS.filter((version) => version > 76)).toEqual([77, 78, 79]);
   });
 
   it("lists every place that drops a trigger or takes the maintenance lock", () => {

@@ -19,6 +19,8 @@ const DERIVED: Record<string, string> = {
   session_paths: "the paths each Session changed, read from its own row",
   path_stats: "counts per path, kept from session_paths",
   graph_files: "how often the live Sessions list each file, kept from session_paths",
+  session_texts: "which Sessions the list's text search holds, read from the Session rows",
+  session_text_fts: "full-text index of the Sessions' own text",
   search_chunks: "search index and derived raw-content hashes, built from the source rows",
   search_paths: "search index paths, built from the source rows",
   search_fts: "full-text index of the chunks",
@@ -62,7 +64,7 @@ function userTables(db: DatabaseSync): string[] {
       .all() as Array<{ name: string }>
   )
     .map((row) => row.name)
-    .filter((name) => !name.startsWith("search_fts_"));
+    .filter((name) => !/^(search_fts|session_text_fts)_|^session_text_terms$/.test(name));
 }
 
 function columns(db: DatabaseSync, table: string): string[] {
@@ -95,6 +97,8 @@ describe("project data coverage", () => {
       "search_fts",
       "search_paths",
       "session_paths",
+      "session_text_fts",
+      "session_texts",
     ]);
     // What a restore, redaction or upgrade forgets is exactly the derived side.
     expect([...DERIVED_TABLES].sort()).toEqual(Object.keys(DERIVED).sort());

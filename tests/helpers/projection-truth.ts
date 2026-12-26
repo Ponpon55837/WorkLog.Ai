@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { expect } from "vitest";
 import { ftsState, ftsTruth, searchTruth } from "./search-truth.js";
 import { checkPaths } from "./session-paths-world.js";
+import { sessionTextTables, sessionTextTruth } from "./session-text-truth.js";
 
 const rows = (db: DatabaseSync, sql: string) =>
   db
@@ -9,7 +10,7 @@ const rows = (db: DatabaseSync, sql: string) =>
     .all()
     .map((row) => ({ ...row }));
 
-/** Every table of both projections holds what a plain reading of the facts gives. */
+/** Every table of the projections holds what a plain reading of the facts gives. */
 export function expectProjectionsMatchFacts(db: DatabaseSync): void {
   checkPaths(db);
   const wanted = searchTruth(db);
@@ -29,4 +30,5 @@ export function expectProjectionsMatchFacts(db: DatabaseSync): void {
     ),
   ).toEqual(wanted.skips);
   expect(ftsState(db, "search_fts")).toEqual(ftsTruth(wanted.chunks));
+  expect(sessionTextTables(db)).toEqual(sessionTextTruth(db));
 }

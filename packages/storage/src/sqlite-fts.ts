@@ -14,7 +14,7 @@ export function runFtsWrite(statement: StatementSync, ...parameters: SQLInputVal
  * `delete-all` forgets those with the rows.
  */
 export const emptyDerivedTableSql = (table: string): string =>
-  table === "search_fts" ? "INSERT INTO search_fts(search_fts) VALUES ('delete-all')" : `DELETE FROM ${table}`;
+  table.endsWith("_fts") ? `INSERT INTO ${table}(${table}) VALUES ('delete-all')` : `DELETE FROM ${table}`;
 
 /**
  * Every write to an FTS5 table goes through here: whether `operation` returns or throws (a delete that finds the disk
@@ -30,4 +30,12 @@ export function withFtsWrites(db: DatabaseSync, operation: () => void): void {
     db.prepare("CREATE TEMP TABLE IF NOT EXISTS work_intelligence_rowid_reset (id INTEGER PRIMARY KEY)").all();
     db.prepare("INSERT OR REPLACE INTO temp.work_intelligence_rowid_reset (id) VALUES (1)").all();
   }
+}
+
+/**
+ * A delete only marks a full-text row as gone; its words stay until segments are merged. `optimize` merges them all, in
+ * O(size of the index), on each permanent deletion (which already copies the whole database as its backup).
+ */
+export function mergeFtsSegments(db: DatabaseSync, table: "search_fts" | "session_text_fts"): void {
+  withFtsWrites(db, () => runFtsWrite(db.prepare(`INSERT INTO ${table}(${table}) VALUES ('optimize')`)));
 }

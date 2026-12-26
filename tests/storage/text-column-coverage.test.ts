@@ -123,6 +123,10 @@ const NOT_PROSE: Readonly<Record<string, readonly string[]>> = {
     "session_paths.project_id",
     "session_paths.stored_as",
     "session_paths.verification_status",
+    "session_texts.completed_at",
+    "session_texts.project_id",
+    "session_texts.text_hash",
+    "session_texts.voided_at",
   ],
   "a projection's bookkeeping: ids and cursors the server writes": [
     "projection_skips.project_id",
@@ -154,7 +158,7 @@ function unaccounted(db: DatabaseSync): string[] {
     db
       .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
       .all() as Array<{ name: string; sql: string }>
-  ).filter((table) => !table.name.startsWith("search_fts"));
+  ).filter((table) => !/^(search_fts|session_text_(fts|terms))/.test(table.name));
   const found: string[] = [];
   for (const table of tables) {
     const keys = new Set(

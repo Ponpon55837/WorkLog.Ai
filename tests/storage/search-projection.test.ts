@@ -465,10 +465,13 @@ describe("the search projection", () => {
       .filter((file) => written.test(readFileSync(file, "utf8")))
       .map((file) => file.replaceAll("\\", "/").split("/src/")[1]);
     // Migration 77 empties `search_fts` in place; it is the one other write, and only that statement.
-    expect(writers).toEqual(["projector/search.ts", "schema-migrations.ts", "sqlite-fts.ts"]);
-    const emptying = readFileSync(join(REPOSITORY, "packages/storage/src/sqlite-fts.ts"), "utf8");
-    expect(emptying.match(new RegExp(written.source, "gu"))).toEqual(["INSERT INTO search_fts"]);
-    expect(emptying).toContain("INSERT INTO search_fts(search_fts) VALUES ('delete-all')");
+    expect(writers).toEqual(["projector/search.ts", "schema-migrations.ts"]);
+    // The full-text module names the table by parameter: it empties one whole or merges its segments, and adds no row.
+    const shared = readFileSync(join(REPOSITORY, "packages/storage/src/sqlite-fts.ts"), "utf8");
+    expect(shared.match(/INSERT INTO \$\{table\}\(\$\{table\}\) VALUES \('[\w-]+'\)/gu)).toEqual([
+      "INSERT INTO ${table}(${table}) VALUES ('delete-all')",
+      "INSERT INTO ${table}(${table}) VALUES ('optimize')",
+    ]);
     const migrations = readFileSync(join(REPOSITORY, "packages/storage/src/schema-migrations.ts"), "utf8");
     expect(migrations.match(new RegExp(written.source, "gu"))).toEqual(["INSERT INTO search_fts"]);
     expect(migrations).toContain("INSERT INTO search_fts(search_fts) VALUES ('delete-all');");

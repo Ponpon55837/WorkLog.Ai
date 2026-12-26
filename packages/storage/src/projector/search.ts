@@ -11,7 +11,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "../database-schema.js";
 import { prepareSearchFactReads, searchDocument, type DocType, type SearchDocument } from "../search-documents.js";
 import { tokenize } from "../search-text.js";
-import { runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
+import { mergeFtsSegments, runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
 import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow } from "./projector.js";
 
 const ORDINAL_BITS = 12;
@@ -124,14 +124,6 @@ function indexChunks(
   });
 }
 
-/**
- * A delete only marks a full-text row as gone; its words stay until segments are merged. `optimize` merges them all, in
- * O(size of the index), on each permanent deletion (which already copies the whole database as its backup).
- */
-function mergeIndex(db: DatabaseSync): void {
-  withFtsWrites(db, () => runFtsWrite(db.prepare("INSERT INTO search_fts(search_fts) VALUES ('optimize')")));
-}
-
 export const SEARCH: ProjectionDefinition = {
   name: "search",
   version: 2,
@@ -143,5 +135,5 @@ export const SEARCH: ProjectionDefinition = {
   enumerate: (db, after, limit) => owners(db, after, limit),
   expand: (db, { id }, after, limit) => owners(db, after, limit, id),
   onDifference: indexChunks,
-  afterDeletions: mergeIndex,
+  afterDeletions: (db) => mergeFtsSegments(db, "search_fts"),
 };
