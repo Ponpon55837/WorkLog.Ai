@@ -559,6 +559,96 @@ describe("Evidence that arrives while a Knowledge item is under review", () => {
       expect.objectContaining({ itemId: id, outcome: "applied" }),
     ]);
   });
+
+  /** A Knowledge of 2030-01-01 with a Session of June that changed it, the newest, and `earlier` ones of May. */
+  function reviewedSinceJune(earlier: number) {
+    const fixture = setup();
+    const id = fixture.record("hives", ["src/hives/**"]);
+    const may = (key: string, files: string[] = ["src/hives/one.ts"]) =>
+      fixture.finalize(key, files, { completedAt: "2030-05-01T00:00:00.000Z" });
+    vi.setSystemTime(Date.UTC(2030, 6, 1));
+    const sessionIds = Array.from({ length: earlier }, (_, index) => may(`may-${index}`));
+    const june = fixture.finalize("june", ["src/hives/two.ts"], { completedAt: "2030-06-01T00:00:00.000Z" });
+    return { ...fixture, id, may, june, sessionIds };
+  }
+  type Reviewed = ReturnType<typeof reviewedSinceJune>;
+  const edit = ({ store }: Reviewed, sessionId: string, fields: object) =>
+    expect(store.updateSessionMetadata({ sessionId, ...fields })).toMatchObject({ outcome: "updated" });
+
+  it.each<[string, (reviewed: Reviewed) => unknown]>([
+    ["is backfilled", ({ may }) => may("backfilled")],
+    [
+      "is voided",
+      ({ store, sessionIds }) =>
+        store.setSessionVoid({ sessionId: sessionIds[0]!, voided: true, reason: "A duplicate." }),
+    ],
+    [
+      "is moved in time",
+      (reviewed) => edit(reviewed, reviewed.sessionIds[0]!, { completedAt: "2030-04-01T00:00:00.000Z" }),
+    ],
+    [
+      "is given another file the Knowledge covers",
+      (reviewed) => edit(reviewed, reviewed.sessionIds[0]!, { changedFiles: ["src/hives/three.ts"] }),
+    ],
+  ])("skips a verdict once an earlier Session %s, the newest being the same", (_, change) => {
+    const reviewed = reviewedSinceJune(1);
+    const request = reviewed.open();
+    reviewed.context(request.id);
+    change(reviewed);
+
+    expect(reviewed.submit(request.id, [verdict(reviewed.id, "confirm")]).results).toEqual([
+      expect.objectContaining({ itemId: reviewed.id, outcome: "skipped_stale" }),
+    ]);
+    expect(openedKnowledge(reviewed.store, reviewed.root, reviewed.id).possiblyStale).toMatchObject({
+      sessionId: reviewed.june,
+    });
+  });
+
+  it("skips a verdict once an earlier voided Session is restored", () => {
+    const reviewed = reviewedSinceJune(1);
+    reviewed.store.setSessionVoid({ sessionId: reviewed.sessionIds[0]!, voided: true, reason: "A duplicate." });
+    const request = reviewed.open();
+    reviewed.store.setSessionVoid({ sessionId: reviewed.sessionIds[0]!, voided: false, reason: "Not a duplicate." });
+
+    expect(reviewed.submit(request.id, [verdict(reviewed.id, "confirm")]).results).toEqual([
+      expect.objectContaining({ itemId: reviewed.id, outcome: "skipped_stale" }),
+    ]);
+  });
+
+  it.each(["submitting a verdict", "opening a request"])(
+    "reads again what another process changed between the reading and the write of %s",
+    (step) => {
+      const reviewed = reviewedSinceJune(1);
+      const writeAtTheLock = () => {
+        const exec = reviewed.db.exec.bind(reviewed.db);
+        const spy = vi.spyOn(reviewed.db, "exec").mockImplementation((sql) => {
+          if (sql.startsWith("BEGIN IMMEDIATE")) {
+            spy.mockRestore();
+            reviewed.may("meanwhile");
+          }
+          exec(sql);
+        });
+      };
+      if (step === "opening a request") writeAtTheLock();
+      const request = reviewed.open();
+      if (step === "submitting a verdict") writeAtTheLock();
+
+      expect(reviewed.submit(request.id, [verdict(reviewed.id, "confirm")]).results).toEqual([
+        expect.objectContaining({ outcome: step === "opening a request" ? "applied" : "skipped_stale" }),
+      ]);
+    },
+  );
+
+  it("applies a verdict when an earlier Session was only retitled or given a file the Knowledge does not cover", () => {
+    const reviewed = reviewedSinceJune(1);
+    const request = reviewed.open();
+    edit(reviewed, reviewed.sessionIds[0]!, { title: "Another title", summary: "Another summary." });
+    edit(reviewed, reviewed.sessionIds[0]!, { changedFiles: ["src/hives/one.ts", "docs/unrelated.md"] });
+
+    expect(reviewed.submit(request.id, [verdict(reviewed.id, "confirm")]).results).toEqual([
+      expect.objectContaining({ itemId: reviewed.id, outcome: "applied" }),
+    ]);
+  });
 });
 
 describe("Overturning Agent verdicts on Knowledge", () => {

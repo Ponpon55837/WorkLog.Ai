@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { runReadTransaction } from "./sqlite-transaction.js";
 
 /**
  * Which database a file holds and how far it has changed: every write raises a revision through the triggers, and a
@@ -27,4 +28,20 @@ export function readChangeRevisions(database: DatabaseSync): ChangeRevisions {
     dataRevision: Number(row?.dataRevision ?? 0),
     auditRevision: Number(row?.auditRevision ?? 0),
   };
+}
+
+export function readDataRevision(db: DatabaseSync): number {
+  const row = db.prepare("SELECT data_revision AS revision FROM change_revisions WHERE singleton = 1").get() as
+    { revision?: number } | undefined;
+  return Number(row?.revision ?? 0);
+}
+
+/**
+ * Reads in a snapshot before a write, so that its cost is not paid under the write lock. The function it gives answers
+ * the same while the data is as it was, and reads again once it is not: every table `read` looks at must raise
+ * `data_revision`.
+ */
+export function readAhead<T>(db: DatabaseSync, read: () => T): () => T {
+  const ahead = runReadTransaction(db, () => ({ revision: readDataRevision(db), value: read() }));
+  return () => (readDataRevision(db) === ahead.revision ? ahead.value : read());
 }

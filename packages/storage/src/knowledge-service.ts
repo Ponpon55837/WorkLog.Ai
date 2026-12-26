@@ -46,7 +46,9 @@ import {
   laterChanges,
   newestChanges,
   readStaleness,
-  type LaterChanges,
+  shownChanges,
+  type LaterChange,
+  type ShownChanges,
 } from "./knowledge-staleness.js";
 import { SESSION_PATHS } from "./projector/session-paths.js";
 import {
@@ -105,9 +107,10 @@ export interface TrustedKnowledge {
 
 type LaterCounts = Pick<KnowledgeStaleness, "sessionCount" | "directSessions" | "areaSessions">;
 
+/** The later Sessions of a record, and what a reader is shown of them when that was asked for. */
 export interface LaterSessions {
-  sessions: readonly AgentReviewLaterSession[];
-  counts: LaterCounts;
+  changes: readonly LaterChange[];
+  shown?: { sessions: readonly AgentReviewLaterSession[]; counts: LaterCounts };
 }
 
 interface AppliedKnowledgeRow {
@@ -273,10 +276,10 @@ function withdrawConvention(
   return true;
 }
 
-function countsOf({ all, direct }: LaterChanges): LaterCounts {
+function countsOf({ changes, direct }: ShownChanges): LaterCounts {
   return {
-    sessionCount: all.length,
-    ...(direct === undefined ? {} : { directSessions: direct, areaSessions: all.length - direct }),
+    sessionCount: changes.length,
+    ...(direct === undefined ? {} : { directSessions: direct, areaSessions: changes.length - direct }),
   };
 }
 
@@ -533,7 +536,7 @@ export class KnowledgeService {
       const state = pending ? { completeness: pending } : {};
       if (!told) return state;
       const newest = newestChanges(this.db, [id]).get(id);
-      const later = laterChanges(this.db, [id], 0).get(id);
+      const later = shownChanges(this.db, [id], 0).get(id);
       const broad = broadChangesSince(this.db, id);
       return {
         ...state,
@@ -574,21 +577,31 @@ export class KnowledgeService {
     return answer;
   }
 
-  /** What later work changed under each stale record of a few, `limit` Sessions of each; `{}` while it cannot be told. */
-  public laterSessionsOf(items: readonly KnowledgeRecord[], limit: number): Map<string, LaterSessions> {
-    const projects = [...new Set(items.map((item) => item.projectId))];
-    if (projects.length === 0) return new Map();
-    const ids = items.map((item) => item.id);
-    return readStaleness(this.db, projects, this.readOnly, ({ told }) =>
-      told
-        ? new Map(
-            [...laterChanges(this.db, ids, limit)].map(([id, later]) => [
-              id,
-              { sessions: later.newest, counts: countsOf(later) },
-            ]),
-          )
-        : new Map<string, LaterSessions>(),
-    );
+  /**
+   * What later work changed under each stale record of a few, with `shown` Sessions of each in full when that is given.
+   * While it cannot be told there is none, and `scans` takes why.
+   */
+  public laterSessionsOf(
+    items: readonly KnowledgeRecord[],
+    scans: PendingCompleteness[],
+    shown?: number,
+  ): Map<string, LaterSessions> {
+    const compared = items.filter((item) => item.appliesTo.length > 0);
+    if (compared.length === 0) return new Map();
+    const projects = [...new Set(compared.map((item) => item.projectId))];
+    const ids = compared.map((item) => item.id);
+    return readStaleness(this.db, projects, this.readOnly, ({ pending, told }): Map<string, LaterSessions> => {
+      if (pending) scans.push(pending);
+      if (!told) return new Map();
+      if (shown === undefined)
+        return new Map([...laterChanges(this.db, ids)].map(([id, changes]) => [id, { changes }]));
+      return new Map(
+        [...shownChanges(this.db, ids, shown)].map(([id, later]) => [
+          id,
+          { changes: later.changes, shown: { sessions: later.newest, counts: countsOf(later) } },
+        ]),
+      );
+    });
   }
 
   /**

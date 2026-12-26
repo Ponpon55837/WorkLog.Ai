@@ -193,7 +193,7 @@ export class KnowledgeDoubtReader {
     const list = items.map((item) => item.id);
     const projects = [...new Set(items.map((item) => item.projectId))];
     return readStaleness(this.db, projects, this.readOnly, ({ pending, told }) => {
-      const later = told ? laterChanges(this.db, list, 0) : new Map<string, never>();
+      const later = told ? laterChanges(this.db, list) : new Map<string, never>();
       const bodies = new Map(
         (
           this.db
@@ -210,7 +210,7 @@ export class KnowledgeDoubtReader {
             own: [item.title, bodies.get(item.id) ?? "", [...new Set(item.appliesTo)].sort(compareSqlText)],
             related: [
               ...(conflicts.get(item.id) ?? []).map((id) => `conflict:${id}`),
-              ...(later.get(item.id)?.all ?? []).map((session) => `changed:${session}`),
+              ...(later.get(item.id) ?? []).map(({ id, completedAt }) => `changed:${id}@${completedAt}`),
             ],
           },
         ]),
