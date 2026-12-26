@@ -15,6 +15,9 @@ directory the scripts call `S`), with briefs and reports under `S/redesign/` and
 | `wi-send.sh <payload.json>` | Every Work Intelligence call goes through the local broker; refuses a finalize without a full OID or changed files |
 | `gh-comment.sh <n> <file>` | Posts an issue comment; refuses one that contains an email address |
 | `cloud-intake.sh --range <base> <sha>` | Every commit about to be merged, by content and whoever wrote it: a registered value changes only with the user's recorded approval of that exact change, a test file is deleted only after the coordinator read why |
+| `collect.sh <brief> [done]` | Takes in what a cloud session handed back, reading base, branch and report title from the brief: the report names the branch's tip and answers the four questions, and no commit breaks a rule. `done` also needs the written review and a passing rerun on that tip |
+| `vt.sh <worktree> <test file>...` | Reruns test files under the config their package uses, on a clean commit, and keeps the result by commit; a file that did not load is a failure |
+| `sent-brief.py` | Hook before a session is created or messaged: a brief is sent exactly as the checked file has it; a check that crashes blocks |
 | `principles-block.md` | The principles and the four review questions in full. `check-brief.sh` refuses a brief that only points to them, because a cloud session cannot read the coordinator's folder |
 | `handoff-final.sh` | Refuses the last pack while a report has no Work Intelligence record, no issue comment or no four-question review |
 | `gate-hook.sh` | The PreToolUse hook (installed at `~/.claude/hooks/gate.sh`) that routes WI calls, merges and issue comments through the scripts above and requires a checked brief for long agent messages |
