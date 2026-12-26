@@ -11,8 +11,8 @@ import {
   initializeWorkIntelligenceDatabase,
   readMigrationState,
 } from "./database-initialization.js";
-import { purgeOwed, rebuildProjectionOn } from "./projector/maintenance.js";
-import { PROJECTIONS } from "./projector/projections.js";
+import { clearOwedDerived } from "./projector/derived-tables.js";
+import { rebuildProjectionOn } from "./projector/maintenance.js";
 import { SEARCH } from "./projector/search.js";
 import { readStoredTimePreflight, storedTimesPending } from "./schema-migrations.js";
 import { assertUtf8, storedReading, UnsupportedTextEncodingError } from "./stored-times.js";
@@ -209,8 +209,8 @@ export function maintainDatabase(options: {
       .run(id, startedAt, backupFileName);
 
     try {
-      // First, so that the rewrite also drops what an interrupted deletion left.
-      purgeOwed(database, PROJECTIONS, { alone: true });
+      // First: the rewrite would copy the words that an interrupted deletion left in an index.
+      clearOwedDerived(database);
       database.exec("VACUUM;");
       // The exclusive lock is held here. An index a newer build made is left to that build.
       rebuildProjectionOn(database, SEARCH, { alone: true });

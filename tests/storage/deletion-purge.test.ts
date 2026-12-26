@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { maintainDatabase } from "../../packages/storage/src/database-maintenance.js";
 import { PROJECTIONS, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { clearDerived } from "../../packages/storage/src/projector/derived-tables.js";
 import { finishDeletion } from "../../packages/storage/src/projector/maintenance.js";
 import { owesPurge, resetProjection, runProjectionSlice } from "../../packages/storage/src/projector/projector.js";
 import { SEARCH } from "../../packages/storage/src/projector/search.js";
@@ -99,6 +100,13 @@ function oneStepEach(db: DatabaseSync): void {
   for (const projection of INDEXED) runProjectionSlice(db, projection, "purge", { maxEntities: 1, budgetMs: 0 });
 }
 
+/** A deletion whose merges all fail: everything it owes is left. */
+function owedAfterDeleting(store: WorkIntelligenceStore, sessionId: string): void {
+  const failing = mergesFailAfter(0);
+  expect(store.deleteSession(sessionId)).toMatchObject({ fileRewritten: false });
+  failing.mockRestore();
+}
+
 describe("what a permanent deletion owes the full-text indexes", () => {
   it("is done when the deletion answers that the file was rewritten", () => {
     const { store, db, first } = fixture();
@@ -173,17 +181,78 @@ describe("what a permanent deletion owes the full-text indexes", () => {
     expect(owed(store.databaseHandle)).toBe(2);
   });
 
-  it("is done by the maintenance of the database", () => {
-    const { directory, store, first } = fixture();
-    const failing = mergesFailAfter(0);
-    expect(store.deleteSession(first)).toMatchObject({ fileRewritten: false });
-    failing.mockRestore();
+  it.each([
+    ["this build", 0],
+    ["an older build", -1],
+    ["a newer build", 1],
+  ])("is done by the maintenance of the database, whoever keeps the first index: %s", (_, versions) => {
+    const { directory, store, db, first } = fixture();
+    owedAfterDeleting(store, first);
+    db.prepare("UPDATE projection_state SET version = version + ? WHERE name = 'search'").run(versions);
     const { databasePath } = store;
     stores.splice(stores.indexOf(store), 1);
     store.close();
     expect(inFile(databasePath, FIRST)).toBe(true);
     maintainDatabase({ databasePath, backup: { directory: join(directory, "backups") } });
     expect(inFile(databasePath, FIRST)).toBe(false);
+  });
+
+  it("is done by the deletion of a Knowledge page, which owes nothing itself", () => {
+    const { directory, store, db, first } = fixture();
+    owedAfterDeleting(store, first);
+    const page = store.requestKnowledgePageUpdate({
+      projectRoot: join(directory, "root"),
+      slug: "pears",
+      title: "Pears",
+      question: "Which pears?",
+    });
+    if (page.outcome !== "knowledge_page_update_requested") throw new Error(page.outcome);
+    expect(store.deleteKnowledgePage(page.page.id)).toMatchObject({ fileRewritten: true });
+    expect(owed(db)).toBe(0);
+    expect(inFile(store.databasePath, FIRST)).toBe(false);
+  });
+
+  it("leaves every merge to the slices, however many Sessions go at once", () => {
+    const directory = mkdtempSync(join(tmpdir(), "wi-deletion-purge-"));
+    directories.push(directory);
+    const store = open(directory);
+    const db = store.databaseHandle;
+    const add = (name: string, count: number) => {
+      const root = join(directory, name);
+      mkdirSync(root);
+      const project = store.addProject(name, root);
+      store.updateProject(project.id, { status: "tracked" });
+      for (let i = 0; i < count; i += 1) {
+        const made = store.finalizeSession({
+          projectRoot: root,
+          idempotencyKey: `${name}${i}`,
+          title: `${name} ${i}`,
+          summary: "s",
+        });
+        if (made.outcome !== "finalized") throw new Error(made.outcome);
+        // Each index gets a segment per twenty Sessions: from four on, a COMMIT may merge them.
+        if (i % 20 === 19) buildProjections(store);
+      }
+      return project;
+    };
+    add("kept", 60);
+    const doomed = add("doomed", 120);
+    const segments = () =>
+      BOTH.map((table) =>
+        db
+          .prepare(`SELECT DISTINCT segid FROM ${table}_idx ORDER BY 1`)
+          .all()
+          .map((row) => row.segid),
+      );
+    const before = segments();
+    const failing = mergesFailAfter(0);
+    expect(store.deleteProject(doomed.id, doomed.name)).toMatchObject({ fileRewritten: false });
+    failing.mockRestore();
+    expect(segments()).toEqual(before);
+    // The ordinary writes merge again.
+    for (const table of BOTH) {
+      expect(db.prepare(`SELECT v FROM ${table}_config WHERE k = 'automerge'`).get()?.v ?? 4).toBe(4);
+    }
   });
 
   it("is zeroed in the file when the index is reset instead, with no VACUUM to follow", () => {
@@ -196,6 +265,27 @@ describe("what a permanent deletion owes the full-text indexes", () => {
     for (const projection of INDEXED) resetProjection(db, projection);
     db.exec("COMMIT; PRAGMA wal_checkpoint(TRUNCATE)");
     expect(owed(db)).toBe(0);
+    expect(inFile(store.databasePath, FIRST)).toBe(false);
+  });
+
+  it("is zeroed in the file when everything derived is cleared, with no VACUUM to follow", () => {
+    const { store, db, first } = fixture();
+    owedAfterDeleting(store, first);
+    db.exec("BEGIN IMMEDIATE");
+    clearDerived(db);
+    db.exec("COMMIT; PRAGMA wal_checkpoint(TRUNCATE)");
+    expect(inFile(store.databasePath, FIRST)).toBe(false);
+  });
+
+  it("is zeroed in the file by a deletion that resets an older index, though the rewrite fails", () => {
+    const { store, db, first } = fixture();
+    db.prepare("UPDATE projection_state SET version = version - 1").run();
+    const exec = DatabaseSync.prototype.exec;
+    vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql) {
+      if (sql === "VACUUM") throw new Error("database or disk is full");
+      return exec.call(this, sql);
+    });
+    expect(store.deleteSession(first)).toMatchObject({ outcome: "session_deleted", fileRewritten: false });
     expect(inFile(store.databasePath, FIRST)).toBe(false);
   });
 

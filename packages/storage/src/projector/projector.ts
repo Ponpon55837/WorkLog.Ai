@@ -13,7 +13,13 @@ import type { DatabaseSync, SQLOutputValue, StatementSync } from "node:sqlite";
 import { PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
 import { compareSqlText } from "../sql-text-order.js";
 import { hasSqliteBusyCode, hasSqliteResultCode } from "../sqlite-errors.js";
-import { emptyDerivedTables, fullTextTable, mergeFtsStep, tombstonedSegments } from "../sqlite-fts.js";
+import {
+  emptyDerivedTables,
+  fullTextTable,
+  mergeFtsStep,
+  tombstonedSegments,
+  withoutAutomerge,
+} from "../sqlite-fts.js";
 import { runImmediateTransaction, withoutBusyWait } from "../sqlite-transaction.js";
 
 /** @internal test-only until a product projection is written. */
@@ -578,12 +584,17 @@ export function applyDeletions(db: DatabaseSync, projections: readonly Projectio
          WHERE op <> 'upsert' AND op = 'delete' AND revision > ? ORDER BY revision`,
       )
       .all(state.last_revision) as unknown as QueueRow[];
-    for (const row of rows) cover(slice, projection, row);
+    const apply = () => rows.forEach((row) => cover(slice, projection, row));
     // By the rows' types, not by what differed: an earlier slice may have taken the entity's rows out already.
-    const table = fullTextTable(projection.aggregates);
-    if (table && rows.some((row) => projection.entityTypes.includes(row.type))) {
-      owe(db, projection, tombstonedSegments(db, table));
+    const table = rows.some((row) => projection.entityTypes.includes(row.type))
+      ? fullTextTable(projection.aggregates)
+      : undefined;
+    if (!table) {
+      apply();
+      continue;
     }
+    withoutAutomerge(db, table, apply);
+    owe(db, projection, tombstonedSegments(db, table));
   }
 }
 

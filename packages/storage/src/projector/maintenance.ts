@@ -226,19 +226,18 @@ export function rebuildProjectionOn(
 /**
  * Merges away what the full-text tables owe (`owed_segments`), in slices that leave other processes their turn. False
  * when something is left: the database stayed busy, or a newer build has taken a projection over, which this one does
- * not write; the sweep goes on with it. `alone` as for a rebuild.
+ * not write; the sweep goes on with it.
  */
-export function purgeOwed(
-  db: DatabaseSync,
-  projections: readonly ProjectionDefinition[],
-  { alone = false }: { alone?: boolean } = {},
-): boolean {
+function purgeOwed(db: DatabaseSync, projections: readonly ProjectionDefinition[]): boolean {
   for (const projection of projections) {
     while (owesPurge(db, projection)) {
-      if (!untilFree(() => sliceAndGap(db, projection, "purge", alone), PURGE_BUSY_PAUSES)) return false;
+      const steps = untilFree(() => sliceAndGap(db, projection, "purge"), PURGE_BUSY_PAUSES);
+      if (steps === undefined) return false;
+      // No step: an older index was reset, which leaves nothing owed, or a newer build's is not ours to write.
+      if (steps === 0) break;
     }
   }
-  return true;
+  return !projections.some((projection) => owesPurge(db, projection));
 }
 
 /**

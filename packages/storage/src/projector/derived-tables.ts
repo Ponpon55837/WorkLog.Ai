@@ -42,15 +42,16 @@ export function clearDerived(db: DatabaseSync): void {
 }
 
 /**
- * Forgets everything derived in a copy of a database that still owes a purge (`owed_segments`), and rewrites it: a copy
- * cannot wait for the merges, and whoever opens it builds the projections again. `copy`: open for writing, no one else's.
+ * Forgets everything derived in a database that still owes a purge (`owed_segments`), whichever build keeps its indexes,
+ * and rewrites it: with no other process to wait for the merges, building the projections again is the shorter way.
+ * `db`: open for writing, and no one else's.
  */
-export function clearOwedDerived(copy: DatabaseSync): void {
-  // Not in a copy of a schema before migration 79.
+export function clearOwedDerived(db: DatabaseSync): void {
+  // Not in a schema before migration 79.
   const column = "SELECT 1 FROM pragma_table_info('projection_state') WHERE name = 'owed_segments'";
-  if (!copy.prepare(column).get()) return;
-  if (!copy.prepare("SELECT 1 FROM projection_state WHERE owed_segments IS NOT NULL").get()) return;
-  copy.exec("BEGIN");
-  clearDerived(copy);
-  copy.exec("COMMIT; VACUUM");
+  if (!db.prepare(column).get()) return;
+  if (!db.prepare("SELECT 1 FROM projection_state WHERE owed_segments IS NOT NULL").get()) return;
+  db.exec("BEGIN");
+  clearDerived(db);
+  db.exec("COMMIT; VACUUM");
 }

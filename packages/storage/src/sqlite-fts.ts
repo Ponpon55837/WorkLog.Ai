@@ -81,6 +81,28 @@ export function tombstonedSegments(db: DatabaseSync, table: string): number[] {
   return rows.map(({ segment }) => segment);
 }
 
+/** What `automerge` is when the table's configuration does not say (https://www.sqlite.org/fts5.html). */
+const DEFAULT_AUTOMERGE = 4;
+
+/**
+ * Runs deletions with no merge at their COMMIT: SQLite merges segments there by itself, more of them the more rows were
+ * deleted, while the transaction holds the write lock. Setting the value back writes out what `operation` left in memory
+ * first, so nothing is left to merge at the COMMIT, and the writes after it merge as before.
+ */
+export function withoutAutomerge(db: DatabaseSync, table: string, operation: () => void): void {
+  const setting = db.prepare(`SELECT v FROM ${table}_config WHERE k = 'automerge'`).get() as { v: number } | undefined;
+  // Cast: a number is bound as a REAL, which this setting refuses.
+  const set = db.prepare(`INSERT INTO ${table}(${table}, rank) VALUES ('automerge', CAST(? AS INTEGER))`);
+  withFtsWrites(db, () => {
+    runFtsWrite(set, 0);
+    try {
+      operation();
+    } finally {
+      runFtsWrite(set, setting?.v ?? DEFAULT_AUTOMERGE);
+    }
+  });
+}
+
 /**
  * One bounded step of merging a full-text table into one segment. A positive count goes on with a merge in progress; when
  * that has nothing to do, a negative one begins to merge every segment there is. False when neither changed anything.
