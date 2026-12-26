@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { DERIVED_TABLES } from "../../packages/storage/src/projector/derived-tables.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const tempDirs: string[] = [];
 const stores: WorkIntelligenceStore[] = [];
@@ -272,11 +273,13 @@ describe("database redaction", () => {
     const request = store.requestAgentReview({ projectRoot, idempotencyKey: "review-redaction-request" });
     if (request.outcome !== "agent_review_request") throw new Error("Expected a review request.");
     const decisionId = store.getSessionDetail(finalized.session.id)!.decisions![0]!.id;
-    store.submitAgentReviewVerdicts({
-      requestId: request.request.id,
-      idempotencyKey: "review-redaction-submit",
-      verdicts: [{ itemKind: "decision", itemId: decisionId, verdict: "confirm", reason: "Safe reason." }],
-    });
+    store.submitAgentReviewVerdicts(
+      asRead(store, {
+        requestId: request.request.id,
+        idempotencyKey: "review-redaction-submit",
+        verdicts: [{ itemKind: "decision", itemId: decisionId, verdict: "confirm", reason: "Safe reason." }],
+      }),
+    );
     store.close();
     stores.splice(stores.indexOf(store), 1);
 

@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { KnowledgeCandidateInput } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -155,11 +156,13 @@ describe("Knowledge candidates of a voided source Session (#605)", () => {
     const opened = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review" });
     if (opened.outcome !== "agent_review_request") throw new Error(opened.outcome);
     expect(
-      fixture.store.submitAgentReviewVerdicts({
-        requestId: opened.request.id,
-        idempotencyKey: "after-deletion",
-        verdicts: [{ itemKind: "candidate", itemId: id, verdict: "accept", reason: "Fictional." }],
-      }),
+      fixture.store.submitAgentReviewVerdicts(
+        asRead(fixture.store, {
+          requestId: opened.request.id,
+          idempotencyKey: "after-deletion",
+          verdicts: [{ itemKind: "candidate", itemId: id, verdict: "accept", reason: "Fictional." }],
+        }),
+      ),
     ).toMatchObject({ results: [{ outcome: "applied" }] });
     expect(written(fixture)).toBe(1);
   });
@@ -170,11 +173,13 @@ describe("Knowledge candidates of a voided source Session (#605)", () => {
     const opened = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review" });
     if (opened.outcome !== "agent_review_request") throw new Error(opened.outcome);
     const accept = (idempotencyKey: string) =>
-      fixture.store.submitAgentReviewVerdicts({
-        requestId: opened.request.id,
-        idempotencyKey,
-        verdicts: [{ itemKind: "candidate", itemId: id, verdict: "accept", reason: "Fictional." }],
-      });
+      fixture.store.submitAgentReviewVerdicts(
+        asRead(fixture.store, {
+          requestId: opened.request.id,
+          idempotencyKey,
+          verdicts: [{ itemKind: "candidate", itemId: id, verdict: "accept", reason: "Fictional." }],
+        }),
+      );
     voidSession(fixture, fixture.a);
     expect(accept("while-void")).toMatchObject({
       results: [{ outcome: "knowledge_rejected", knowledgeOutcome: "rejected", knowledgeReason: "source_voided" }],

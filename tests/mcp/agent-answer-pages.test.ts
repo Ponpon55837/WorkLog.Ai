@@ -87,6 +87,10 @@ function expectRow(shown: Json, stored: Json): boolean {
       if (key === "laterSessions") {
         expect(shown.laterSessionsOmitted).toBe(whole.length - value.length + Number(stored.laterSessionsOmitted ?? 0));
       } else expect(count).toBe(whole.length);
+    } else if (key === "seen" && value === undefined) {
+      // Only a row sent with something a verdict decides on cut may come without it (#698).
+      const judged = ["text", "title", "body", "tags", "references", "appliesTo"];
+      expect(judged.some((field) => JSON.stringify(shown[field]) !== JSON.stringify(stored[field]))).toBe(true);
     } else if (key !== "laterSessionsOmitted" && !TRUNCATED.test(key)) compare(value, whole);
   }
   const marks = Object.keys(shown).filter((key) => !(key in stored));

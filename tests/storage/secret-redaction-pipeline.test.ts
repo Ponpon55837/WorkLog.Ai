@@ -14,6 +14,7 @@ import { redactArchitectureDiagramSource } from "../../packages/storage/src/diag
 import { REDACTABLE_FIELDS, redactRow } from "../../packages/storage/src/project-data-export.js";
 import { redactCallerName, redactText } from "../../packages/storage/src/secret-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 // Fictional data only; credential-shaped text is joined at runtime. Every write API stores each field as its own
 // document: bait split across two fields must not mask either field, and every stored row must already be what
@@ -688,12 +689,14 @@ describe("Agent review text stored beside the request", () => {
     const request = store.requestAgentReview({ projectRoot: root, idempotencyKey: "review" });
     if (request.outcome !== "agent_review_request") throw new Error(`Got ${request.outcome}.`);
     const decisionId = store.getSessionDetail(session.id)!.decisions![0]!.id;
-    store.submitAgentReviewVerdicts({
-      requestId: request.request.id,
-      idempotencyKey: "submit",
-      complete: true,
-      verdicts: [{ itemKind: "decision", itemId: decisionId, verdict: "confirm", reason: "Holds." }],
-    });
+    store.submitAgentReviewVerdicts(
+      asRead(store, {
+        requestId: request.request.id,
+        idempotencyKey: "submit",
+        complete: true,
+        verdicts: [{ itemKind: "decision", itemId: decisionId, verdict: "confirm", reason: "Holds." }],
+      }),
+    );
     const stored = dbOf(store).prepare("SELECT completion_pages_json AS json FROM agent_review_requests").get() as {
       json: string;
     };

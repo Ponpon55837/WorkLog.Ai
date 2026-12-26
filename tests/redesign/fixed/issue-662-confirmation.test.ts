@@ -2,6 +2,7 @@
 import { mkdirSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fixture } from "../../helpers/repro-fixture.js";
+import { asRead } from "../../helpers/submit-as-read.js";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -45,11 +46,13 @@ describe("#662 confirmation", () => {
     const request = a.store.requestAgentReview({ projectRoot: shared.root, idempotencyKey: "review" });
     if (request.outcome !== "agent_review_request") throw new Error("Could not open a review request.");
     tick();
-    const submitted = a.store.submitAgentReviewVerdicts({
-      requestId: request.request.id,
-      idempotencyKey: "submit",
-      verdicts: [{ itemKind: "knowledge", itemId: knowledgeId, verdict: "confirm", reason: "Still holds." }],
-    });
+    const submitted = a.store.submitAgentReviewVerdicts(
+      asRead(a.store, {
+        requestId: request.request.id,
+        idempotencyKey: "submit",
+        verdicts: [{ itemKind: "knowledge", itemId: knowledgeId, verdict: "confirm", reason: "Still holds." }],
+      }),
+    );
     if (submitted.outcome !== "agent_review_verdicts_submitted") throw new Error("Could not submit.");
 
     tick();

@@ -3,15 +3,12 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type {
-  AgentReviewRequest,
-  AgentReviewVerdict,
-  SubmitAgentReviewVerdictsResult,
-} from "../../packages/core/src/index.js";
+import type { AgentReviewRequest, SubmitAgentReviewVerdictsResult } from "../../packages/core/src/index.js";
 import { replaceSessionDecisions } from "../../packages/storage/src/session-decision-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { refusal } from "../../packages/storage/src/policy-helper.js";
+import { asRead, type UnreadVerdict } from "../helpers/submit-as-read.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -121,16 +118,18 @@ function contextPages(fixture: Fixture, input: { requestId?: string; projectRoot
 function submitted(
   fixture: Fixture,
   requestId: string,
-  verdicts: AgentReviewVerdict[],
+  verdicts: UnreadVerdict[],
   key = "submit-1",
   complete?: boolean,
 ): Extract<SubmitAgentReviewVerdictsResult, { outcome: "agent_review_verdicts_submitted" }> {
-  const result = fixture.store.submitAgentReviewVerdicts({
-    requestId,
-    idempotencyKey: key,
-    verdicts,
-    ...(complete === undefined ? {} : { complete }),
-  });
+  const result = fixture.store.submitAgentReviewVerdicts(
+    asRead(fixture.store, {
+      requestId,
+      idempotencyKey: key,
+      verdicts,
+      ...(complete === undefined ? {} : { complete }),
+    }),
+  );
   if (result.outcome !== "agent_review_verdicts_submitted")
     throw new Error(`Expected a submission, got ${result.outcome}.`);
   return result;
@@ -148,8 +147,8 @@ function listedRequests(
 function decisionVerdict(
   itemId: string,
   verdict: "confirm" | "reject" | "promote",
-  extra: Partial<Extract<AgentReviewVerdict, { itemKind: "decision" }>> = {},
-): AgentReviewVerdict {
+  extra: Partial<Extract<UnreadVerdict, { itemKind: "decision" }>> = {},
+): UnreadVerdict {
   return { itemKind: "decision", itemId, verdict, reason: `Fictional reason for ${verdict}.`, ...extra };
 }
 
@@ -854,11 +853,13 @@ describe("Agent review verdicts", () => {
     const replay = submitted(fixture, request.id, verdicts);
     expect(replay).toMatchObject({ duplicate: true, results: first.results });
     expect(
-      fixture.store.submitAgentReviewVerdicts({
-        requestId: request.id,
-        idempotencyKey: "submit-1",
-        verdicts: [decisionVerdict(decisionIds[1]!, "confirm")],
-      }),
+      fixture.store.submitAgentReviewVerdicts(
+        asRead(fixture.store, {
+          requestId: request.id,
+          idempotencyKey: "submit-1",
+          verdicts: [decisionVerdict(decisionIds[1]!, "confirm")],
+        }),
+      ),
     ).toEqual({ outcome: "rejected", reason: "idempotency_conflict", requestId: request.id });
     expect(fixture.db.prepare("SELECT COUNT(*) AS count FROM agent_review_submissions").get()).toEqual({ count: 1 });
   });
@@ -869,14 +870,18 @@ describe("Agent review verdicts", () => {
     const request = openReview(fixture);
     submitted(fixture, request.id, [], "close", true);
     expect(
-      fixture.store.submitAgentReviewVerdicts({
-        requestId: request.id,
-        idempotencyKey: "late",
-        verdicts: [decisionVerdict(decisionIds[0]!, "confirm")],
-      }),
+      fixture.store.submitAgentReviewVerdicts(
+        asRead(fixture.store, {
+          requestId: request.id,
+          idempotencyKey: "late",
+          verdicts: [decisionVerdict(decisionIds[0]!, "confirm")],
+        }),
+      ),
     ).toEqual({ outcome: "rejected", reason: "request_not_open", requestId: request.id });
     expect(
-      fixture.store.submitAgentReviewVerdicts({ requestId: "missing", idempotencyKey: "late", verdicts: [] }),
+      fixture.store.submitAgentReviewVerdicts(
+        asRead(fixture.store, { requestId: "missing", idempotencyKey: "late", verdicts: [] }),
+      ),
     ).toMatchObject({ outcome: "not_found" });
     expect(fixture.store.listSessionDecisions({ projectRoot: fixture.root })).toMatchObject({ pendingCount: 2 });
   });
@@ -906,11 +911,13 @@ describe("Agent review cancellation", () => {
     });
     expect(fixture.store.cancelAgentReviewRequest(request.id)).toMatchObject({ duplicate: true });
     expect(
-      fixture.store.submitAgentReviewVerdicts({
-        requestId: request.id,
-        idempotencyKey: "late",
-        verdicts: [decisionVerdict(decisionIds[0]!, "confirm")],
-      }),
+      fixture.store.submitAgentReviewVerdicts(
+        asRead(fixture.store, {
+          requestId: request.id,
+          idempotencyKey: "late",
+          verdicts: [decisionVerdict(decisionIds[0]!, "confirm")],
+        }),
+      ),
     ).toMatchObject({ outcome: "rejected", reason: "request_not_open" });
 
     const next = openReview(fixture, "review-2");

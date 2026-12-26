@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   AgentReviewContext,
   AgentReviewRequest,
-  AgentReviewVerdict,
   FinalizeSessionInput,
   KnowledgeRecord,
   OverturnAgentReviewResult,
@@ -17,6 +16,7 @@ import { setStalenessUnitLimits } from "../../packages/storage/src/later-change-
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { refusal } from "../../packages/storage/src/policy-helper.js";
+import { asRead, type UnreadVerdict } from "../helpers/submit-as-read.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -99,11 +99,11 @@ function setup() {
   };
   const submit = (
     requestId: string,
-    verdicts: AgentReviewVerdict[],
+    verdicts: UnreadVerdict[],
     key = "submit-1",
   ): Extract<SubmitAgentReviewVerdictsResult, { outcome: "agent_review_verdicts_submitted" }> => {
     tick();
-    const result = store.submitAgentReviewVerdicts({ requestId, idempotencyKey: key, verdicts });
+    const result = store.submitAgentReviewVerdicts(asRead(store, { requestId, idempotencyKey: key, verdicts }));
     if (result.outcome !== "agent_review_verdicts_submitted") throw new Error(`Got ${result.outcome}.`);
     return result;
   };
@@ -146,7 +146,7 @@ function verdict(
   itemId: string,
   kind: "confirm" | "archive" | "supersede",
   extra: { knowledge?: { title: string; body: string } } = {},
-): AgentReviewVerdict {
+): UnreadVerdict {
   return { itemKind: "knowledge", itemId, verdict: kind, reason: `Fictional reason to ${kind}.`, ...extra };
 }
 

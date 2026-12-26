@@ -10,7 +10,6 @@
       "REFERENCE_LIMIT": "display-cap-with-count"
     },
     "packages/storage/src/agent-review-service.ts": {
-      "BODY_LIMIT": "text",
       "KNOWLEDGE_REASON_LIMIT": "text",
       "RATIONALE_LIMIT": "text",
       "SESSION_OUTCOME_LIMIT": "text",

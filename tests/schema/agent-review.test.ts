@@ -12,9 +12,27 @@ import {
   submitAgentReviewVerdictsInputSchema,
 } from "../../packages/schema/src/index.js";
 
-const decisionVerdict = { itemKind: "decision", itemId: "decision-1", verdict: "confirm", reason: "Matches the diff." };
-const candidateVerdict = { itemKind: "candidate", itemId: "candidate-1", verdict: "accept", reason: "Quotes the fix." };
-const knowledgeVerdict = { itemKind: "knowledge", itemId: "knowledge-1", verdict: "confirm", reason: "Still true." };
+const decisionVerdict = {
+  itemKind: "decision",
+  itemId: "decision-1",
+  seen: "s1",
+  verdict: "confirm",
+  reason: "Matches the diff.",
+};
+const candidateVerdict = {
+  itemKind: "candidate",
+  itemId: "candidate-1",
+  seen: "s1",
+  verdict: "accept",
+  reason: "Quotes the fix.",
+};
+const knowledgeVerdict = {
+  itemKind: "knowledge",
+  itemId: "knowledge-1",
+  seen: "s1",
+  verdict: "confirm",
+  reason: "Still true.",
+};
 const submission = (verdicts: unknown[], extra: Record<string, unknown> = {}) => ({
   requestId: "request-1",
   idempotencyKey: "submit-1",

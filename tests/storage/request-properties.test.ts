@@ -9,6 +9,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { shareRequests } from "../helpers/shared-request.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const SEEDS = [1, 2, 3, 4, 5, 6];
 const STEPS = 70;
@@ -129,11 +130,13 @@ function world(seed: number, path: ImportPath) {
       const context = m.store.getAgentReviewContext({ requestId });
       if (context.outcome !== "agent_review_context" || context.items.length === 0) return;
       const item = context.items[random(context.items.length)]!;
-      m.store.submitAgentReviewVerdicts({
-        requestId,
-        idempotencyKey: key(),
-        verdicts: [{ itemKind: "decision", itemId: item.id, verdict: "confirm", reason: "Fictional." }],
-      });
+      m.store.submitAgentReviewVerdicts(
+        asRead(m.store, {
+          requestId,
+          idempotencyKey: key(),
+          verdicts: [{ itemKind: "decision", itemId: item.id, verdict: "confirm", reason: "Fictional." }],
+        }),
+      );
     },
     // Examine one item of a cleanup.
     (m) => {

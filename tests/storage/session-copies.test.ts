@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { listTextOf, privateBlocksOf } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 type Any = Record<string, any>;
 const S = (f: string) => `RTSECRET${f}xyz`;
@@ -552,17 +553,19 @@ describe("the rows that are the Session's own list are not copies (#675 M-1, rou
     const [d0, d1] = decisions(w);
     const request = w.store.requestAgentReview({ projectRoot: w.root, idempotencyKey: "rv" }) as Any;
     expect(request.outcome).toBe("agent_review_request");
-    const submitted = w.store.submitAgentReviewVerdicts({
-      requestId: request.request.id,
-      idempotencyKey: "rv-s",
-      complete: true,
-      verdicts: [d0!, d1!].map((d) => ({
-        itemKind: "decision",
-        itemId: d.id,
-        verdict: "confirm",
-        reason: "Fictional.",
-      })),
-    } as never) as Any;
+    const submitted = w.store.submitAgentReviewVerdicts(
+      asRead(w.store, {
+        requestId: request.request.id,
+        idempotencyKey: "rv-s",
+        complete: true,
+        verdicts: [d0!, d1!].map((d) => ({
+          itemKind: "decision",
+          itemId: d.id,
+          verdict: "confirm",
+          reason: "Fictional.",
+        })),
+      } as never),
+    ) as Any;
     expect(submitted.outcome).toBe("agent_review_verdicts_submitted");
     s = w.store.getSessionById(s.id) as Any;
     expect(resend(w, s, "x4-u1", "patch", { decisions: [{ text: X, origin: "agent_autonomous" }] }).outcome).toBe(

@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentReviewRequest, SubmitAgentReviewVerdictsResult } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -89,17 +90,19 @@ function setup(databaseName = ":memory:") {
     key = "submit-1",
   ): Extract<SubmitAgentReviewVerdictsResult, { outcome: "agent_review_verdicts_submitted" }> => {
     tick();
-    const result = store.submitAgentReviewVerdicts({
-      requestId,
-      idempotencyKey: key,
-      complete: true,
-      verdicts: verdicts.map(({ decisionId }) => ({
-        itemKind: "decision" as const,
-        itemId: decisionId,
-        verdict: "confirm" as const,
-        reason: "Fictional reason.",
-      })),
-    });
+    const result = store.submitAgentReviewVerdicts(
+      asRead(store, {
+        requestId,
+        idempotencyKey: key,
+        complete: true,
+        verdicts: verdicts.map(({ decisionId }) => ({
+          itemKind: "decision" as const,
+          itemId: decisionId,
+          verdict: "confirm" as const,
+          reason: "Fictional reason.",
+        })),
+      }),
+    );
     if (result.outcome !== "agent_review_verdicts_submitted") throw new Error(`Got ${result.outcome}.`);
     return result;
   };

@@ -2278,7 +2278,7 @@ describe("Work Intelligence MCP server", () => {
 
     type Page = {
       items: Array<{ id: string; action?: string }>;
-      completeness?: { state: string; nextCursor?: string };
+      completeness?: { state: string; seen: string; nextCursor?: string };
     };
     const first = await callJson<{ outcome: string; history: Page; feedback: Page }>(
       client,
@@ -2708,7 +2708,7 @@ describe("Work Intelligence MCP server", () => {
     const context = await callJson<{
       outcome: string;
       request: { status: string };
-      items: Array<{ itemKind: string; id: string; text?: string; state: string }>;
+      items: Array<{ itemKind: string; id: string; text?: string; state: string; seen: string }>;
     }>(client, "work_get_agent_review_context", { projectRoot: root });
     expect(context).toMatchObject({ outcome: "agent_review_context", request: { status: "processing" } });
     expect(context.items.map((item) => [item.itemKind, item.state])).toEqual([
@@ -2724,6 +2724,7 @@ describe("Work Intelligence MCP server", () => {
         {
           itemKind: "decision",
           itemId: kept!.id,
+          seen: kept!.seen,
           verdict: "confirm",
           reason: `The Session ${finalized.session.id} outcomes state the budget was verified.`,
         },
@@ -2747,7 +2748,13 @@ describe("Work Intelligence MCP server", () => {
         requestId: request.request.id,
         idempotencyKey: "mcp-review-complete",
         verdicts: [
-          { itemKind: "decision", itemId: cached!.id, verdict: "reject", reason: "Contradicted by later work." },
+          {
+            itemKind: "decision",
+            itemId: cached!.id,
+            seen: cached!.seen,
+            verdict: "reject",
+            reason: "Contradicted by later work.",
+          },
         ],
         complete: true,
       },
@@ -2814,6 +2821,7 @@ describe("Work Intelligence MCP server", () => {
           itemKind: string;
           id: string;
           state: string;
+          seen: string;
           title: string;
           doubt: { possiblyStale?: { sessionCount: number } };
           laterSessions?: Array<{ title: string; paths: string[] }>;
@@ -2830,6 +2838,7 @@ describe("Work Intelligence MCP server", () => {
       });
       expect(context.items[0]!.createdAt).toBeTruthy();
 
+      const seen = (name: string) => context.items.find((item) => item.id === ids.get(name))!.seen;
       const submitted = await callJson<{
         results: Record<string, number[]>;
         knowledgeIds: Record<string, string>;
@@ -2841,18 +2850,21 @@ describe("Work Intelligence MCP server", () => {
           {
             itemKind: "knowledge",
             itemId: ids.get("hives"),
+            seen: seen("hives"),
             verdict: "confirm",
             reason: "The current hive code still matches the Knowledge.",
           },
           {
             itemKind: "knowledge",
             itemId: ids.get("bees"),
+            seen: seen("bees"),
             verdict: "archive",
             reason: "The later Session removed the bee handling this described.",
           },
           {
             itemKind: "knowledge",
             itemId: ids.get("wax"),
+            seen: seen("wax"),
             verdict: "supersede",
             reason: "The later Session changed how wax is handled.",
             knowledge: { title: "Orchard wax now", body: "Wax is handled in the new module." },
@@ -2876,9 +2888,13 @@ describe("Work Intelligence MCP server", () => {
 
     it("keeps a Knowledge item open when its write is refused and applies it when resubmitted", async () => {
       const { client, store, root, ids, request, status } = await knowledgeInDoubt(["hives"]);
+      const context = await callJson<{ items: Array<{ seen: string }> }>(client, "work_get_agent_review_context", {
+        projectRoot: root,
+      });
       const supersede = {
         itemKind: "knowledge",
         itemId: ids.get("hives"),
+        seen: context.items[0]!.seen,
         verdict: "supersede",
         reason: "The later Session changed how hives are handled.",
         knowledge: { title: "Orchard hives now", body: "Hives are handled in the new module." },

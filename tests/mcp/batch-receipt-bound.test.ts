@@ -33,6 +33,7 @@ import {
 import { openWorld, plain, times, wide, wideName, type Answer, type World } from "./write-receipt-bounds/harness.js";
 import { backfillRequest, history, update } from "./write-receipt-bounds/requests.js";
 import { hours, seedMany } from "./write-receipt-bounds/shared.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 // The receipts of the writes that take a list:
 //   R1  max(T, S) ≤ bound(shape) ≤ AGENT_ANSWER_CHARACTERS    R2  every outcome has a shape
@@ -160,7 +161,7 @@ describe("static bounds", () => {
     // docs/mcp-tools.md and CHANGELOG.md name these.
     expect(BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved).toBe(2_577);
     expect(BATCH_RECEIPT_BOUNDS[CLEANUP].rejected).toBe(7_778);
-    expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(7_002);
+    expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(7_016);
     expect(BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted).toBe(21_822);
     expect(BATCH_RECEIPT_BOUNDS[BACKFILL]).toEqual({
       backfill_applied: 4_066,
@@ -201,7 +202,13 @@ describe("static bounds", () => {
     accepts(submitAgentReviewVerdictsInputSchema, (count) => ({
       requestId: "r",
       idempotencyKey: "k",
-      verdicts: ids(count).map((itemId) => ({ itemKind: "decision", itemId, verdict: "confirm", reason: "r" })),
+      verdicts: ids(count).map((itemId) => ({
+        itemKind: "decision",
+        itemId,
+        seen: "s",
+        verdict: "confirm",
+        reason: "r",
+      })),
     }))(BATCH_LIMITS.verdicts);
     accepts(submitKnowledgeCandidatesInputSchema, (count) => ({
       requestId: "r",
@@ -631,7 +638,7 @@ describe(VERDICTS, () => {
       ...overrides,
     }) as any;
   const decisions = (ids: string[], reason = "Synthetic.") =>
-    ids.map((itemId) => ({ itemKind: "decision" as const, itemId, verdict: "confirm" as const, reason }));
+    ids.map((itemId) => ({ itemKind: "decision" as const, itemId, seen: "s", verdict: "confirm" as const, reason }));
 
   /** Pending decisions of one Session in an open review request, by their text. */
   const requested = async (count: number) => {
@@ -647,11 +654,12 @@ describe(VERDICTS, () => {
     const page = world.store.getAgentReviewContext({ requestId: request.request.id });
     if (page.outcome !== "agent_review_context") throw new Error(page.outcome);
     const ids = page.items.map((item) => item.id);
+    const seen = new Map(page.items.map((item) => [item.id, item.seen]));
     const submit = (key: string, verdicts: Any[], complete?: boolean) =>
       call(world, VERDICTS, {
         requestId: request.request.id,
         idempotencyKey: key,
-        verdicts,
+        verdicts: verdicts.map((verdict) => ({ ...verdict, seen: seen.get(verdict.itemId) ?? "not-in-request" })),
         ...(complete === undefined ? {} : { complete }),
       });
     return { world, requestId: request.request.id, ids, submit };
@@ -684,7 +692,7 @@ describe(VERDICTS, () => {
       ),
     );
     expect(positionsOf(receipt.results)).toEqual(range(50));
-    expect(Object.keys(receipt.results)).toHaveLength(6);
+    expect(Object.keys(receipt.results)).toHaveLength(7);
     expect(positionsOf(receipt.knowledgeOutcome)).toEqual(range(50));
     expect(receipt.knowledgeReason.superseded_by_active[0]).toBe(1);
     expect(receipt.warnings).toEqual({ convention_withdrawn: range(50) });
@@ -793,7 +801,7 @@ describe(VERDICTS, () => {
       },
       { itemKind: "decision", itemId: third, verdict: "reject", reason: "Plain." },
     ] as any;
-    const input = { requestId, idempotencyKey: "masked", verdicts };
+    const input = asRead(world.store, { requestId, idempotencyKey: "masked", verdicts });
     const result = world.store.submitAgentReviewVerdicts(input);
     if (result.outcome !== "agent_review_verdicts_submitted") throw new Error(result.outcome);
     const { total, byKind } = result.redactions!;

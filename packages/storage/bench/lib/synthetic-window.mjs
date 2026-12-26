@@ -247,11 +247,19 @@ export async function generateWindowDatabase({ directory, repositoryRoot, log = 
   if (contradicting.outcome !== "finalized") throw new Error("Could not finalize the contradicting Session.");
   const request = store.requestAgentReview({ projectRoot: trustProject.root, idempotencyKey: "window-review" });
   if (request.outcome !== "agent_review_request") throw new Error("Could not open the window review request.");
+  const context = store.getAgentReviewContext({ requestId: request.request.id });
+  if (context.outcome !== "agent_review_context") throw new Error("Could not read the window review request.");
   const submitted = store.submitAgentReviewVerdicts({
     requestId: request.request.id,
     idempotencyKey: "window-review-submit",
     verdicts: [
-      { itemKind: "knowledge", itemId: trusted.knowledge.id, verdict: "confirm", reason: "Still holds in the window." },
+      {
+        itemKind: "knowledge",
+        itemId: trusted.knowledge.id,
+        seen: context.items.find((item) => item.id === trusted.knowledge.id)?.seen,
+        verdict: "confirm",
+        reason: "Still holds in the window.",
+      },
     ],
   });
   if (submitted.outcome !== "agent_review_verdicts_submitted") throw new Error("Could not confirm the window rule.");

@@ -9,6 +9,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { shareRequests } from "../helpers/shared-request.js";
+import { asRead } from "../helpers/submit-as-read.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -391,11 +392,13 @@ describe("a pending decision", () => {
     tick();
     const review = a.store.createAgentReviewRequest({ projectId: a.projectId, idempotencyKey: "tail-review" });
     if (review.outcome !== "agent_review_request") throw new Error(review.outcome);
-    a.store.submitAgentReviewVerdicts({
-      requestId: review.request.id,
-      idempotencyKey: "tail-verdicts",
-      verdicts: [{ itemKind: "decision", itemId: id, verdict: "confirm", reason: "Fictional." }],
-    });
+    a.store.submitAgentReviewVerdicts(
+      asRead(a.store, {
+        requestId: review.request.id,
+        idempotencyKey: "tail-verdicts",
+        verdicts: [{ itemKind: "decision", itemId: id, verdict: "confirm", reason: "Fictional." }],
+      }),
+    );
     tick();
     overturnAsListed(a.store, a.db, { projectRoot: a.root, itemKind: "decision", itemId: id });
 
