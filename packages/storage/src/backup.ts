@@ -148,6 +148,22 @@ function retentionBucket(kind: DatabaseBackupKind): RetentionBucket {
     : "manual";
 }
 
+/** The file at the database's name, links followed. A file system that gives no index (0) has no two names for a file. */
+function liveFile(databasePath: string): { dev: bigint; ino: bigint } | undefined {
+  try {
+    const stats = statSync(databasePath, { bigint: true });
+    return stats.ino === 0n ? undefined : stats;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The backups in the folder, newest first. A backup's name can also name the live database (a hard link, or a database
+ * path that is a link to a backup), and that is no backup: whoever opens and closes it drops this process's locks on
+ * the database, whoever removes it removes the database (#676). Every caller that opens or removes a backup takes its
+ * name from here, so it is told here, by stat, which opens nothing.
+ */
 export function listDatabaseBackups(
   databasePath: string,
   directory = defaultBackupDirectory(databasePath),
@@ -161,6 +177,7 @@ export function listDatabaseBackups(
   if (!directoryStats.isDirectory() || directoryStats.isSymbolicLink()) {
     return [];
   }
+  const live = liveFile(databasePath);
   return readdirSync(directory)
     .flatMap((fileName) => {
       const parsed = parseDatabaseBackupFileName(databasePath, fileName);
@@ -169,14 +186,14 @@ export function listDatabaseBackups(
       }
       let stats;
       try {
-        stats = lstatSync(join(directory, fileName));
+        stats = lstatSync(join(directory, fileName), { bigint: true });
       } catch {
         return [];
       }
-      if (!stats.isFile() || stats.isSymbolicLink()) {
+      if (!stats.isFile() || stats.isSymbolicLink() || (live && stats.dev === live.dev && stats.ino === live.ino)) {
         return [];
       }
-      const bytes = stats.size;
+      const bytes = Number(stats.size);
       return [
         { backup: { kind: parsed.kind, fileName, createdAt: parsed.createdAt, bytes }, sequence: parsed.sequence },
       ];
