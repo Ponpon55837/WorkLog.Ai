@@ -91,7 +91,7 @@ import {
   readEffectiveDecision,
   readKnowledgeRevision,
 } from "./agent-decision-order.js";
-import { standsAsArchivedBy, type VerdictId } from "./agent-verdicts.js";
+import { standsAsArchivedBy, takenOver, type VerdictId } from "./agent-verdicts.js";
 import { runImmediateTransaction } from "./sqlite-transaction.js";
 import { uncheckedOf } from "./agent-review-unchecked.js";
 import type { InDoubtResult } from "./knowledge-service.js";
@@ -204,6 +204,7 @@ type OverturnDetail = Pick<
   Extract<OverturnAgentReviewResult, { outcome: "agent_review_overturned" }>,
   "decision" | "candidate" | "reviewedKnowledge" | "knowledge" | "duplicate"
 >;
+type CreatedKnowledge = NonNullable<OverturnDetail["knowledge"]>;
 
 type CurrentRows = Omit<PendingRows, "items">;
 type SourceRows = Omit<CurrentRows, "overturned">;
@@ -856,6 +857,7 @@ export class AgentReviewService {
       reviewed.knowledgeId !== undefined || createdKnowledge
         ? this.archiveCreated(projectId, projectRoot, reviewed.knowledgeId ?? decision?.knowledge_id ?? undefined)
         : undefined;
+    if (knowledge && "outcome" in knowledge) return knowledge;
     if (itemKind === "decision") {
       this.db
         .prepare(
@@ -1673,12 +1675,15 @@ export class AgentReviewService {
     return { knowledgeId: row.knowledge_id ?? undefined, requestId: row.review_request_id ?? undefined };
   }
 
-  /** Only while still active: an edited, replaced or deleted Knowledge is left alone. */
+  /**
+   * Archives the rule a verdict created, only while it is still active: a replaced or deleted one is left alone. One that
+   * is someone else's decision by now refuses the whole overturn, before anything is written.
+   */
   private archiveCreated(
     projectId: string,
     projectRoot: string,
     knowledgeId: string | undefined,
-  ): { id?: string; action: "archived" | "unchanged" | "missing"; status?: KnowledgeStatus } {
+  ): CreatedKnowledge | AgentReviewFailure {
     const current = knowledgeId
       ? (this.db
           .prepare("SELECT id, status FROM knowledge WHERE id = ? AND project_id = ?")
@@ -1686,27 +1691,34 @@ export class AgentReviewService {
       : undefined;
     if (!current) return { ...(knowledgeId ? { id: knowledgeId } : {}), action: "missing" };
     if (current.status !== "active") return { id: current.id, action: "unchanged", status: current.status };
+    if (takenOver(this.db, current.id))
+      return { outcome: "rejected", reason: "created_knowledge_kept", knowledgeId: current.id };
     const updated = this.dependencies.updateKnowledge(
       { projectRoot, knowledgeId: current.id, status: "archived" },
       "user",
     );
-    return updated.outcome === "knowledge_updated"
-      ? { id: current.id, action: "archived", status: "archived" }
-      : { id: current.id, action: "unchanged", status: current.status };
+    if (updated.outcome !== "knowledge_updated") throw new Error(`Created Knowledge not archived: ${updated.outcome}`);
+    return { id: current.id, action: "archived", status: "archived" };
   }
 
   /** Undoes one Knowledge verdict. Each undo step happens only while nothing else changed that Knowledge since then. */
-  private undoKnowledgeVerdict(projectId: string, projectRoot: string, decision: ItemRow): OverturnDetail {
+  private undoKnowledgeVerdict(
+    projectId: string,
+    projectRoot: string,
+    decision: ItemRow,
+  ): OverturnDetail | AgentReviewFailure {
     const knowledgeId = decision.item_id;
     let action: "confirmation_withdrawn" | "restored" | "unchanged" = "unchanged";
-    let created: ReturnType<AgentReviewService["archiveCreated"]> | undefined;
+    let created: CreatedKnowledge | undefined;
     if (decision.verdict === "confirm") {
       const since = decision.decided_at ?? "";
       const withdrawn = this.dependencies.withdrawConfirmation(projectId, knowledgeId, since, decision.id);
       if (withdrawn?.withdrawn) action = "confirmation_withdrawn";
     } else {
       if (decision.verdict === "supersede") {
-        created = this.archiveCreated(projectId, projectRoot, decision.knowledge_id ?? undefined);
+        const successor = this.archiveCreated(projectId, projectRoot, decision.knowledge_id ?? undefined);
+        if ("outcome" in successor) return successor;
+        created = successor;
       }
       action = standsAsArchivedBy(this.db, knowledgeId, decision)
         ? this.restoreArchived(projectId, projectRoot, knowledgeId)

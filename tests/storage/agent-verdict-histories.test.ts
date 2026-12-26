@@ -2,6 +2,8 @@
 // The truth is kept beside the product, from what each step was and what the rows show after it; it asks the product's
 // judgement nothing. F1: only what was read is judged. F2: what a person confirmed or reversed changes only by a listed
 // verdict, its title and body never in place. F3: an overturn takes back only what its verdict made.
+// I1: it moves no rule but the item's that someone else has taken over. I2: a refused one stores nothing. I3: a done one
+// moves only the item and the rule the verdict created.
 // HISTORIES (default 96, a few seconds; thousands by hand) split over the cases below; SEED moves them, ONLY replays one, COUNTS names a file for how
 // often each case came up.
 import { appendFileSync } from "node:fs";
@@ -63,6 +65,8 @@ interface Computer {
   /** Steps in which a person confirmed the Knowledge, here or in a file imported since. */
   person: Map<string, number>;
   verdictStep: Map<string, number>;
+  /** Knowledge whose status, title or body a write that was no verdict has changed, here or in a file imported since. */
+  taken: Set<string>;
   reads: Read[];
 }
 interface Outcome {
@@ -98,6 +102,7 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
     truth: new Map(),
     person: new Map(),
     verdictStep: new Map(),
+    taken: new Set(),
     reads: [],
   });
   const a = computer("A", pair[0]!, owner.id);
@@ -429,6 +434,7 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
       const seen = heldSeen.get(`${c.name}/${id}`)?.seen;
       if (!seen) return undefined;
       general(c, id, { body: `Between ${key()}` }, "user");
+      c.taken.add(id);
       observe(c, { actor: "person" });
       const review = { seen, reason: "Evidence." };
       const earlier = new Set(verdicts(c).map((row) => row.id));
@@ -491,6 +497,33 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
       });
       return { actor: "person" };
     },
+    // A person takes over a rule a verdict created: what the overturn of that verdict has to leave alone.
+    personOnCreated: (c) => {
+      const made = c.db
+        .prepare(
+          `SELECT knowledge_id AS id FROM session_decisions WHERE reviewed_by = 'agent' AND knowledge_id IS NOT NULL
+           UNION SELECT knowledge_id FROM knowledge_candidates
+                 WHERE project_id = @projectId AND reviewed_by = 'agent' AND knowledge_id IS NOT NULL
+           UNION SELECT knowledge_id FROM agent_review_request_items
+                 WHERE project_id = @projectId AND item_kind = 'knowledge' AND verdict = 'supersede'
+                   AND outcome = 'applied' AND overturned_at IS NULL AND knowledge_id IS NOT NULL`,
+        )
+        .all({ projectId: c.projectId }) as Array<{ id: string }>;
+      const held = snapshot(c);
+      const here = made.filter((row) => held.has(row.id));
+      if (here.length === 0) return undefined;
+      const id = pick(here).id;
+      const what = pick(["body", "flip", "confirm", "convention", "agent tags"]);
+      if (what === "body") general(c, id, { body: `Written ${key()}` }, "user");
+      if (what === "flip") for (const status of ["archived", "active"]) general(c, id, { status }, "user");
+      if (what === "flip") c.taken.add(id);
+      if (what === "confirm" && general(c, id, { confirm: true }, "user") === "knowledge_updated")
+        c.person.set(id, step);
+      if (what === "convention")
+        c.store.setKnowledgeConvention({ projectRoot: c.root, knowledgeId: id, confirmed: true });
+      if (what === "agent tags") general(c, id, { tags: [`tag-${key()}`] }, "agent");
+      return { actor: what === "agent tags" ? "agent" : "person", note: `${id.slice(0, 4)} ${what}` };
+    },
     personDecide: (c) => {
       const decision = pick(rows(c, "decision"));
       c.store.reviewSessionDecision({
@@ -531,6 +564,25 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
       const was = new Map(
         [...marked].map((d) => [d, (isOverturned.get(d) as { overturned_at: unknown }).overturned_at]),
       );
+      const revision = () => (c.db.prepare("SELECT data_revision AS n FROM change_revisions").get() as { n: number }).n;
+      const written = revision();
+      const gone = overturned(c);
+      const taken = new Set(
+        [...before.values()]
+          .filter((row) => c.taken.has(String(row.id)) || stands(c, row) || gone.has(String(row.id)))
+          .map((row) => String(row.id)),
+      );
+      const creates = new Set(
+        kind === "knowledge"
+          ? (
+              c.db
+                .prepare(
+                  "SELECT knowledge_id AS k FROM agent_review_request_items WHERE item_id = ? AND knowledge_id IS NOT NULL",
+                )
+                .all(id) as Array<{ k: string }>
+            ).map((row) => row.k)
+          : [String(before.get(id)!.knowledge_id)],
+      );
       const result = overturnAsListed(c.store, c.db, { projectRoot: c.root, itemKind: kind, itemId: id });
       count(`overturn ${kind} ${result.outcome === "rejected" ? result.reason : result.outcome}`);
       const undone = verdicts(c).find(
@@ -540,6 +592,18 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
           (isOverturned.get(row.id) as { overturned_at: unknown }).overturned_at !== null,
       );
       const after = snapshot(c);
+      if (result.outcome === "rejected" && revision() !== written) fail("I2 a refused overturn stored", { result });
+      for (const row of rows(c, "knowledge")) {
+        const other = String(row.id);
+        if (other === id || before.get(other)?.change_seq === row.change_seq) continue;
+        if (taken.has(other)) fail("I1 an overturn wrote over a rule someone took over", { kind, id, other, result });
+        if (!creates.has(other)) fail("I3 an overturn wrote a rule its verdict did not create", { kind, id, other });
+        count("overturn wrote the created rule");
+      }
+      if (result.outcome === "rejected" && result.reason === "created_knowledge_kept") {
+        count(`kept ${kind}`);
+        return { actor: "person", note: `${kind} ${id.slice(0, 4)} kept` };
+      }
       const truth = c.truth.get(id)!;
       const note = `${kind} ${id.slice(0, 4)} ${undone?.verdict} by=${truth.by} d=${undone?.request_id} ${result.outcome}`;
       const created =
@@ -616,6 +680,7 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
       const has = c.db.prepare("SELECT 1 FROM knowledge WHERE id = ?");
       for (const [id, when] of from.person) if (has.get(id)) c.person.set(id, Math.max(when, c.person.get(id) ?? 0));
       for (const [verdict, when] of from.verdictStep) c.verdictStep.set(verdict, when);
+      for (const id of from.taken) if (has.get(id)) c.taken.add(id);
       return { actor: "import", note: strategy };
     },
   };
@@ -644,6 +709,7 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
     ...often("convention", 1),
     ...often("personDecide", 1),
     ...often("overturn", 5),
+    ...often("personOnCreated", 3),
     ...often("move", 3),
   ];
   for (step = 1; step <= STEPS; step += 1) {
@@ -688,6 +754,13 @@ function history(seed: number, pair: Array<ReturnType<typeof fixture>>) {
           fail("F1 a general tool judged what it did not read", { id, outcome });
       }
       if (standing.has(outcome.named ?? "") && outcome.note?.includes("review_needed")) count("review_needed");
+    }
+    // By the audit rows, a write that was no verdict: a person's, or a general tool's that recorded none.
+    if (outcome.actor === "person" || (outcome.actor === "agent" && !outcome.by)) {
+      const after = snapshot(c);
+      for (const [id, row] of before)
+        if (row.supersedes_id !== undefined && CONTENT.some((column) => row[column] !== after.get(id)?.[column]))
+          c.taken.add(id);
     }
     if (outcome.actor !== "import") observe(c, outcome);
   }

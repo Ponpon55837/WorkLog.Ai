@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAgentReviewActions } from "../../../apps/web/src/composables/useAgentReviewActions.js";
+import { useAgentReviewStore } from "../../../apps/web/src/stores/agent-review.js";
 import { useConfirmStore } from "../../../apps/web/src/stores/confirm.js";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
@@ -64,6 +65,26 @@ describe("useAgentReviewActions overturn", () => {
       expect(showToast).toHaveBeenCalledWith(t("knowledge.overturnRecordChanged"), "danger");
     },
   );
+
+  it("says why a rule taken over since keeps the verdict standing", async () => {
+    harness = createStoreHarness(({ url }) =>
+      url.pathname.endsWith("/overturn")
+        ? jsonResponse(
+            {
+              error: "Agent review request could not be applied.",
+              code: "conflict",
+              details: { reason: "created_knowledge_kept", knowledgeId: "k2" },
+            },
+            409,
+          )
+        : {},
+    );
+    const { overturn } = useAgentReviewActions();
+    const reload = vi.spyOn(useAgentReviewStore(), "refreshAfterOverturn");
+    await overturnConfirmed(overturn("decision", "d1", "/work/orchard", { requestId: "r1" }));
+    expect(reload).toHaveBeenCalledOnce();
+    expect(showToast.mock.calls).toEqual([[t("knowledge.overturnCreatedKept"), "danger"]]);
+  });
 
   it("keeps the not-Agent-reviewed message for other conflicts", async () => {
     harness = createStoreHarness(({ url }) =>

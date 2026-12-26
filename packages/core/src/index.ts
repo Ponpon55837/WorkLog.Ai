@@ -4534,13 +4534,18 @@ export type AgentReviewRejectedReason =
   /** An overturn named a decision that no longer stands; `requestId` names the request of the one that does. */
   | "decision_changed"
   /** An overturn named a Knowledge revision that is no longer current: the record changed after it was read. */
-  | "knowledge_changed";
+  | "knowledge_changed"
+  /**
+   * The rule the verdict created (`knowledgeId`) was changed, confirmed or made a convention since, so overturning would
+   * take that back too. Nothing was written.
+   */
+  | "created_knowledge_kept";
 
 export type AgentReviewSkippedResult = KnowledgeCandidateSkippedResult | ProjectIdSkippedResult;
 
 export type AgentReviewFailure =
   | AgentReviewSkippedResult
-  | { outcome: "rejected"; reason: AgentReviewRejectedReason; requestId?: string }
+  | { outcome: "rejected"; reason: AgentReviewRejectedReason; requestId?: string; knowledgeId?: string }
   | { outcome: "not_found"; requestId?: string; itemId?: string };
 
 /**
