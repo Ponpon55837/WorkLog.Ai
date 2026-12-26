@@ -27,6 +27,7 @@ import {
   type MarkKnowledgePageCheckedInput,
   type MarkKnowledgePageCheckedResult,
   type KnowledgePageLimits,
+  type KnowledgePageReadCursorRefusal,
   type KnowledgePageRecord,
   type KnowledgePageReviewContext,
   type KnowledgePageReviewFallback,
@@ -1007,6 +1008,22 @@ const CONTENT_CHANGED_RESULT = {
   fix: "Read the page again and pass its reviewToken. A section update returns none: read after it before writing again.",
 };
 
+const READ_CURSOR_REFUSALS = {
+  written: {
+    outcome: "invalid_cursor" as const,
+    reason: "This page has been written, so its read lists what is new and what changed. Read it without cursor.",
+  },
+  anotherRead: {
+    outcome: "invalid_cursor" as const,
+    reason:
+      "cursor is not the reviewToken of a read of this page as it is now, without query, headings and reviewOnly. Read it again without cursor.",
+  },
+  nothingOlder: {
+    outcome: "invalid_cursor" as const,
+    reason: "The read this cursor is from reached the oldest Session: there is nothing older to read.",
+  },
+};
+
 const CURSOR_PAST_READ_RESULT = {
   outcome: "invalid_cursor" as const,
   code: "past_read" as const,
@@ -1191,6 +1208,7 @@ export class KnowledgePageService {
     const page = this.recordFor(row, read);
     const limits = knowledgePageLimits(page.sections);
     const hint = emptyPageHint(row, page.sections);
+    if (query.cursor !== undefined) return this.continuedContext(row, page, query.cursor, hint, read);
     if (query.reviewOnly) {
       const seen = this.seenSessions(row, query.sessionsSeenIn, true);
       const context = this.reviewOnlyContext(row, page, limits.size, seen.ids, read);
@@ -2637,19 +2655,7 @@ export class KnowledgePageService {
    * Session shown. The late list, in receipt order, claims a revision only through its leading listed rows.
    */
   private contextSessions(row: PageRow, sections: readonly KnowledgePageSection[], read: ContextRead): ContextSessions {
-    const rows = this.db
-      .prepare(
-        `SELECT id, title, completed_at, work_summary_json FROM ${LIVE_SESSIONS_OF_PROJECT}
-         WHERE ${READABLE_SESSIONS}
-         ORDER BY completed_at DESC, id DESC
-         LIMIT ?`,
-      )
-      .all(row.project_id, CONTEXT_SESSION_LIMIT + 1) as ContextSessionRow[];
-    const budgeted = this.budgetSessions(
-      rows.slice(0, CONTEXT_SESSION_LIMIT).map((session) => ({ row: session })),
-      rows.length > CONTEXT_SESSION_LIMIT,
-    );
-    const shown = budgeted.shown.map(({ row: session }) => session);
+    const { shown, readStart, ...budgeted } = this.newestSessions(row.project_id);
     const newest = shown[0];
     const position = row.version === 0 ? undefined : this.reviewedPoint(row);
     const first =
@@ -2664,23 +2670,44 @@ export class KnowledgePageService {
     const listable = [...late.returned, ...late.rows];
     const unlisted = listable.findIndex((session) => !shownIds.has(session.id));
     const newestKey = newest && { completedAt: newest.completed_at, id: newest.id };
-    const oldest = shown.at(-1);
-    const earlierLeftOut = rows.length > shown.length;
-    // A page never written records where its first read started; a read that showed nothing of something has no start.
-    const readStart =
-      row.version > 0 || (!oldest && earlierLeftOut)
-        ? undefined
-        : earlierLeftOut
-          ? { completedAt: oldest!.completed_at, id: oldest!.id }
-          : { completedAt: "" };
     return {
-      sessions: budgeted.sessions,
-      truncated: budgeted.truncated,
+      ...budgeted,
       through: delivered && newestKey ? newestKey : (position ?? { completedAt: "" }),
-      ...(readStart ? { readStart } : {}),
+      ...(row.version === 0 && readStart ? { readStart } : {}),
       ...readClaim(row.reviewed_through_revision, late, unlisted === -1 ? listable.length : unlisted),
       shownRows: [...shown].reverse(),
     };
+  }
+
+  /**
+   * The newest Sessions in the budget, or the newest before one, newest first in `shown`. `readStart` is the oldest of
+   * them, or the start when none is older; a read that showed nothing of something has none.
+   */
+  private newestSessions(
+    projectId: string,
+    before?: CoveragePoint,
+  ): Pick<ContextSessions, "sessions" | "truncated" | "readStart"> & { shown: ContextSessionRow[] } {
+    const rows = this.db
+      .prepare(
+        `SELECT id, title, completed_at, work_summary_json FROM ${LIVE_SESSIONS_OF_PROJECT}
+         WHERE ${READABLE_SESSIONS} ${before ? "AND completed_at <= ? AND (completed_at < ? OR id < ?)" : ""}
+         ORDER BY completed_at DESC, id DESC
+         LIMIT ?`,
+      )
+      .all(
+        projectId,
+        ...(before ? [before.completedAt, before.completedAt, before.id!] : []),
+        CONTEXT_SESSION_LIMIT + 1,
+      ) as ContextSessionRow[];
+    const { sessions, truncated, ...budgeted } = this.budgetSessions(
+      rows.slice(0, CONTEXT_SESSION_LIMIT).map((session) => ({ row: session })),
+      rows.length > CONTEXT_SESSION_LIMIT,
+    );
+    const shown = budgeted.shown.map(({ row }) => row);
+    const oldest = shown.at(-1);
+    const all = rows.length === shown.length;
+    const readStart = all ? { completedAt: "" } : oldest && { completedAt: oldest.completed_at, id: oldest.id };
+    return { sessions, truncated, shown, ...(readStart ? { readStart } : {}) };
   }
 
   private budgetSessions(
@@ -2790,6 +2817,39 @@ export class KnowledgePageService {
       ),
       ...(seen.warning ? { warnings: [seen.warning] } : {}),
       ...nearLimitFields(limits),
+      ...hint,
+    };
+  }
+
+  /**
+   * The Sessions before those a read of a page never written showed. The new token vouches for both reads as one: they
+   * are contiguous, so it keeps the point and the newest Session of the first and starts at the oldest of this one.
+   */
+  private continuedContext(
+    row: PageRow,
+    page: KnowledgePageRecord,
+    cursor: string,
+    hint: { emptyPageHint?: string },
+    read: ContextRead,
+  ): KnowledgePageContext | KnowledgePageReadCursorRefusal {
+    if (row.version > 0) return READ_CURSOR_REFUSALS.written;
+    const token = decodeReviewToken(cursor);
+    const before = token?.pageRef === tokenRef(row.id) ? this.checkReviewToken(row, token) : undefined;
+    if (!before || "refusal" in before || !before.readStart || before.revision === undefined)
+      return READ_CURSOR_REFUSALS.anotherRead;
+    if (before.readStart.id === undefined) return READ_CURSOR_REFUSALS.nothingOlder;
+    const { shown, ...older } = this.newestSessions(row.project_id, before.readStart);
+    const sessions = { ...before, revision: before.revision, ...older, shownRows: [...shown].reverse() };
+    return {
+      ...this.notListed(row, sessions, read, "next older"),
+      ...this.sessionContext(
+        row,
+        { ...page, ...read.origin },
+        "full",
+        sessions,
+        { at: before.readAt, revision: before.readRevision, basis: before.basis, versionId: read.versionId },
+        this.shownWindow(row.project_id, sessions.shownRows),
+      ),
       ...hint,
     };
   }
@@ -2938,6 +2998,7 @@ export class KnowledgePageService {
     row: PageRow,
     sessions: Pick<ContextSessions, "readStart" | "shownRows">,
     read: ContextRead,
+    which: "newest" | "next older" = "newest",
   ): { notListed?: KnowledgePageNotListed } {
     const counts: Omit<KnowledgePageNotListed, "notes"> = {};
     const notes: string[] = [];
@@ -2959,7 +3020,7 @@ export class KnowledgePageService {
       if (unreadHistory > 0) {
         counts.unreadHistory = unreadHistory;
         notes.push(
-          `This page has never been written. This read shows the newest ${sessions.shownRows.length} Sessions; ${unreadHistory} older ones are not shown. They stay unread history after you save: not read, and not counted as new data.`,
+          `This page has never been written. This read shows the ${which} ${sessions.shownRows.length} Sessions; ${unreadHistory} older ones are not shown. To read on, call again with this reviewToken as cursor, and save with the last reviewToken. What you do not read stays unread history after you save: not read, and not counted as new data.`,
         );
       }
     }

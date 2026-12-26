@@ -3360,6 +3360,41 @@ describe("Work Intelligence MCP server", () => {
     expect(content?.text).toContain("send it without query and headings");
   });
 
+  it("reads on in a page never written with the reviewToken of the last read as cursor", async () => {
+    const { client, store, root } = await connect();
+    const project = store.addProject("Long project", root);
+    store.updateProject(project.id, { status: "tracked" });
+    for (let index = 0; index < 62; index += 1) {
+      const saved = store.finalizeSession({
+        projectRoot: root,
+        idempotencyKey: `mcp-long-${index}`,
+        title: `Long ${index}`,
+        summary: "Fictional.",
+        completedAt: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(),
+        verification: { status: "passed" },
+      });
+      if (saved.outcome !== "finalized") throw new Error(saved.outcome);
+    }
+    const target = { projectRoot: root, slug: "architecture" };
+    await callJson(client, "work_request_knowledge_page_update", target);
+    const read = (cursor?: string) =>
+      callJson<{ outcome: string; reviewToken: string; sessions: unknown[]; notListed?: { unreadHistory: number } }>(
+        client,
+        "work_get_knowledge_page_context",
+        { ...target, ...(cursor === undefined ? {} : { cursor }) },
+      );
+    const first = await read();
+    const left = 62 - first.sessions.length;
+    expect(first.notListed).toMatchObject({ unreadHistory: left });
+    const second = await read(first.reviewToken);
+    expect(second.sessions).toHaveLength(left);
+    expect(second).not.toHaveProperty("notListed");
+    expect(await read(second.reviewToken)).toMatchObject({
+      outcome: "invalid_cursor",
+      reason: expect.stringContaining("nothing older"),
+    });
+  });
+
   it("returns previewSeen stubs for Sessions an earlier read showed when sessionsSeenIn is passed", async () => {
     const { client, store, root } = await connect();
     const project = store.addProject("Seen project", root);

@@ -1485,6 +1485,15 @@ export const knowledgePageContextQuerySchemaBase = z
       .describe(
         "reviewToken of the first plain or reviewOnly page read; Sessions it showed return as previewSeen stubs.",
       ),
+    cursor: z
+      .string()
+      .trim()
+      .min(1)
+      .max(1_000)
+      .optional()
+      .describe(
+        "Only for a page never written, whose read left older Sessions out (notListed.unreadHistory): its reviewToken, to read the next older ones. Send it alone with projectRoot and slug.",
+      ),
   })
   .strict();
 export const knowledgePageContextQuerySchema = knowledgePageContextQuerySchemaBase.superRefine((value, context) => {
@@ -1493,6 +1502,16 @@ export const knowledgePageContextQuerySchema = knowledgePageContextQuerySchemaBa
       code: "custom",
       message: "reviewOnly reads the sections that need review; send it without query and headings.",
       path: ["reviewOnly"],
+    });
+  }
+  if (
+    value.cursor !== undefined &&
+    [value.query, value.headings, value.reviewOnly, value.sessionsSeenIn].some((other) => other !== undefined)
+  ) {
+    context.addIssue({
+      code: "custom",
+      message: "cursor reads on from one read; send it without query, headings, reviewOnly and sessionsSeenIn.",
+      path: ["cursor"],
     });
   }
 });
