@@ -3,11 +3,12 @@
 # Runs test files under the config their package tests with, so nobody picks it by hand; keeps the proof by commit.
 #   config(tests/D/...) = the --config of the "test" script of packages/D or apps/D, none if it has none;
 #   redesign -> storage; scripts, stress -> tests/D's own.
+#   Node 26 by default: the step ceilings skip themselves on 24, so a pass there said nothing about them.
 #   pass <=> clean worktree, every group exits 0, and files run = files asked for (one that did not load is not a pass)
 S=$(cd "$(dirname "$0")" && pwd); wt=$(cd "$1" && pwd) || exit 2; shift; cd "$wt" || exit 2
 [ $# -gt 0 ] || { echo "vt: 沒有指定測試檔"; exit 2; }
 [ -z "$(git status --porcelain)" ] || { echo "vt: 工作目錄不乾淨，結果不能算在這個提交上"; exit 2; }
-sha=$(git rev-parse HEAD); mkdir -p "$S/collected"; ev=$S/collected/$sha.tests; export PATH=$S/nodes/node-${NODE:-v24.24.0}-linux-x64/bin:$PATH
+sha=$(git rev-parse HEAD); mkdir -p "$S/collected"; ev=$S/collected/$sha.tests; export PATH=$S/nodes/node-${NODE:-v26.15.1}-linux-x64/bin:$PATH
 declare -A group; for f in "$@"; do
   [ -f "$f" ] || { echo "vt: 沒有這個檔：$f"; exit 2; }
   d=$(cut -d/ -f2 <<<"$f"); case $d in

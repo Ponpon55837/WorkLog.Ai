@@ -8,7 +8,7 @@ S=$(cd "$(dirname "$0")" && pwd); O=$S/handoff; T=$O/tmp; cd "$S"
 mkdir -p "$T/data" "$T/claude"; rm -f "$O"/[0-9]-*
 NODE=$S/nodes/node-v26.15.1-linux-x64/bin/node
 { find . -maxdepth 1 -type f -size -1500k \( -name '*.sh' -o -name '*.py' -o -name '*.mjs' -o -name '*.md' -o -name '*.sha256' -o -name '*.accepted' -o -name '*.tsv' -o -name 'cleanup-keep.txt' \) -printf '%P\0'
-  find redesign -maxdepth 1 -type f -size -3M ! -name '*.sqlite*' ! -name '*.db' -printf '%p\0'
+  find redesign collected -maxdepth 1 -type f -size -3M ! -name '*.sqlite*' ! -name '*.db' -printf '%p\0'
   for d in redesign/cloud for-user comments issue-bodies wi-q gates ci-ready cloud-open agents-running realuse impl-p33 rtrot value-end wi/call.js; do
     [ -e "$d" ] || { echo "沒有 $d" >&2; continue; }
     find "$d" \( -name node_modules -o -name .git \) -prune -o -type f -size -3M ! -name '*.sqlite*' ! -name '*.png' -printf '%p\0'
