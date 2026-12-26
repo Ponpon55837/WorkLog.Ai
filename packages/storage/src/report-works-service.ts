@@ -282,7 +282,6 @@ export function readReportWorks(
           verification: row.verification,
           when: whenOf(row),
         })),
-        laterOmitted: Math.max(0, outside.length - LATER_RECORD_LINES),
         openItems: open.slice(0, WORK_ITEM_LINES),
         openItemsOmitted: Math.max(0, open.length - WORK_ITEM_LINES),
         gaps: gaps.slice(0, WORK_CLUE_LINES),
@@ -316,6 +315,8 @@ export function readReportWorks(
     unhandled: shownUnhandled.map((item) => ({ sessionTitle: titles.get(item.id)!, text: item.text })),
     unhandledOmitted: unhandled.length - shownUnhandled.length,
     sourceCount: sources.length,
+    // A union before any work's list is cut: two works may share a record that neither lists.
+    laterCount: new Set(drafts.flatMap(({ outside }) => outside.map((row) => row.id))).size,
     ...(request.running
       ? {
           running: readReportRunning(
