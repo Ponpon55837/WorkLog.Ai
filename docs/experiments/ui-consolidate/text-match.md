@@ -2,7 +2,7 @@
 
 比對的兩邊是「定案檔吃產品實際回傳的值，再蓋上已裁定的差異」（下稱 R′）和產品本身。原檔 `tests/fixtures/agreed/workbench.html` 沒有改；值由 `tests/e2e/agreed/data-layer.mjs` 從產品 API 讀回，差異逐條寫在 `tests/e2e/agreed/rulings.mjs`。
 
-**現在：八個畫面 0 條。** 由 `tests/e2e/agreed-text.spec.ts` 每次把關（chromium、1440×900，容許 ±2），同一支也確認 R′ 對自己是 0、二十種錯版每一種都會變紅。要看圖與明細：
+**現在：八個畫面 0 條。** 由 `tests/e2e/agreed-text.spec.ts` 每次把關（chromium、1440×900，容許 ±2），同一支也確認 R′ 對自己是 0、二十一種錯版每一種都會變紅。要看圖與明細：
 
 ```
 AGREED_MATCH_OUT=<資料夾> pnpm exec playwright test tests/e2e/agreed-text.spec.ts --project=chromium --trace off

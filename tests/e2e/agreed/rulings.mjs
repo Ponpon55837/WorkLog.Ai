@@ -1,11 +1,11 @@
 // What the owner settled as different from the agreed file, one function each, drawn onto that file before the two are
-// compared. `by` is "裁定" for what the task names, "另列" for what this round found and reports for a decision.
+// compared. `by` is "裁定" once the owner has settled it; a difference found later is reported before it is listed here.
 // Everything here is written out by hand; nothing is copied from what the product measured.
 /* global DATA, KINDS, icon */
 export const RULINGS = [
   {
     name: "preview-only",
-    by: "另列",
+    by: "裁定",
     reason: "「虛構資料，僅供比較設計」是定案檔對自己的說明，產品沒有這句話要說。",
     screens: "all",
     after() {
@@ -47,7 +47,7 @@ export const RULINGS = [
   },
   {
     name: "page-kind",
-    by: "另列",
+    by: "裁定",
     reason: "今天的待處理也列出來源要核對的知識頁；定案檔的種類表沒有這一種，只給它圖示的說明。",
     screens: ["home"],
     before() {
@@ -56,7 +56,7 @@ export const RULINGS = [
   },
   {
     name: "unstored-reason",
-    by: "另列",
+    by: "裁定",
     reason: "決策只存內容、來源與狀態，沒有存理由；存不進去的那一格拿掉，不留空段落。",
     screens: ["home", "pending", "log"],
     after() {
@@ -106,7 +106,7 @@ export const RULINGS = [
   },
   {
     name: "unchecked-notice",
-    by: "另列",
+    by: "裁定",
     reason: "定案檔把「有 1 條這次沒完成過時檢查」寫死在畫面上；沒有這種條目時不說這句話。",
     screens: ["know"],
     after({ values }) {
@@ -117,7 +117,7 @@ export const RULINGS = [
   },
   {
     name: "kind-count",
-    by: "另列",
+    by: "裁定",
     reason: "知識的種類是產品自己的五種，沒有「事實」；只數有的種類。知識由工作整理出來，沒有「新增一條」。",
     screens: ["know"],
     after() {
@@ -171,7 +171,7 @@ export const RULINGS = [
   },
   {
     name: "thread-owed",
-    by: "另列",
+    by: "裁定",
     reason:
       "「還欠 N 件」是算法不同，不是資料不同：API 數的是整條脈絡沒通過的工作、待確認的決策與未結項，加上最後一筆還沒驗的；定案檔不數沒通過的工作。件數與列出的事照 API。",
     screens: ["graph"],
@@ -202,7 +202,7 @@ export const RULINGS = [
   },
   {
     name: "thread-duration",
-    by: "另列",
+    by: "裁定",
     reason: "多久做完的寫法全產品一種：歷程裁定寫「1 小時 35 分」，脈絡的明細跟著寫，不寫「95 分鐘」。",
     screens: ["graph"],
     after() {
@@ -214,7 +214,7 @@ export const RULINGS = [
   },
   {
     name: "thread-loose-count",
-    by: "另列",
+    by: "裁定",
     reason: "定案檔把「另有 18 筆」寫死；API 沒有給沒接著別的工作的筆數，產品只說它們在哪裡看。",
     screens: ["graph"],
     after() {
@@ -224,7 +224,7 @@ export const RULINGS = [
   },
   {
     name: "backfill-words",
-    by: "另列",
+    by: "裁定",
     reason: "補上缺的資料補的是改過的檔案與驗證紀錄；定案檔寫成分支、提交、來源，那些不從這裡補。",
     screens: ["manage"],
     after() {
@@ -237,7 +237,7 @@ export const RULINGS = [
   },
   {
     name: "project-note",
-    by: "另列",
+    by: "裁定",
     reason: "專案沒有「說明」這個欄位可以存，也沒有地方填；整列拿掉，不留空的一列。",
     screens: ["manage"],
     after() {
