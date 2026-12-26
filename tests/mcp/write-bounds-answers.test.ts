@@ -63,4 +63,20 @@ describe("write bounds over MCP", () => {
     });
     expect(refused).toMatchObject({ isError: true, body: { field: "summary", stored: V - 3, limit: V } });
   });
+
+  it("leads from the receipt's merge of change statuses to a replacement that is stored", async () => {
+    const { f, root, call } = await world();
+    const finalized = await call("work_write_idempotent", "work_finalize_session", input(root));
+    const sessionId = (finalized.body.session as { id: string }).id;
+    f.db.prepare("UPDATE sessions SET changed_files_json = ?").run(JSON.stringify([textOf("w", V - 10)]));
+    const metadata = (args: object) =>
+      call("work_write_overwrite", "work_update_session_metadata", { sessionId, ...args });
+    const changedFileChanges = [{ path: "src/a.ts", status: "modified" }];
+    const refused = await metadata({ changedFilesMode: "merge", changedFileChanges });
+    expect(refused).toMatchObject({ isError: true, body: { code: "stored_value_too_large", field: "changedFiles" } });
+    expect(refused.body.error).toMatch(/changedFilesMode `replace`.*changedFiles/);
+    const followed = await metadata({ changedFilesMode: "replace", changedFiles: ["src/a.ts"], changedFileChanges });
+    expect(followed.isError).toBe(false);
+    expect(f.db.prepare("SELECT changed_files_json AS files FROM sessions").get()).toEqual({ files: '["src/a.ts"]' });
+  });
 });

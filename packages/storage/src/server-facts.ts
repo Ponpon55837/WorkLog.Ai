@@ -78,7 +78,7 @@ export function insertEvent(
     "work_events",
     { summary: event.summary, details_json: details },
     (column) => (column === "details_json" ? `${field}.details` : field),
-    "event",
+    "resend",
   );
   db.prepare(
     `INSERT INTO work_events (id, session_id, type, summary, details_json, occurred_at, origin)

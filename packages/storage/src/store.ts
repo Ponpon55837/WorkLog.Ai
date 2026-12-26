@@ -3240,7 +3240,7 @@ export class WorkIntelligenceStore {
         ? this.knowledgePages.acknowledgeMaintenance(project.id, sessionId, input.maintainedKnowledgePages)
         : [];
       hideSessionCopies(this.db, sessionId, hidden);
-      if (hidden.length > 0 || mayExceed) refuseGrownSession(this.db, sessionId, excessBefore);
+      if (hidden.length > 0 || mayExceed) refuseGrownSession(this.db, sessionId, excessBefore, "resend");
       const session = this.getSessionByIdempotencyKey(input.idempotencyKey, project.id);
       if (!session) {
         throw new Error("Session was inserted but could not be loaded.");
