@@ -1,6 +1,8 @@
 import {
   MAX_STORED_APPLIES_TO_ENTRIES,
   MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
+  MAX_PROJECT_DATA_ROW_BYTES,
+  projectDataRowExcess,
   readStoredJsonTimes,
   readStoredTime,
   TIME_COLUMNS,
@@ -15,7 +17,6 @@ import {
   isCommitPrefix,
   isFullOid,
   isValidBranchName,
-  MAX_PROJECT_DATA_VALUE_LENGTH,
   projectDataValueTooLongMessage,
   reportPresentationStateSchema,
 } from "@work-intelligence/schema";
@@ -238,6 +239,11 @@ export function importedGitFacts(table: ProjectDataTable, row: ProjectDataRow): 
   };
 }
 
+/** The one wording of a row over the row limit, for both import paths. */
+export function projectDataRowTooLargeMessage(table: ProjectDataTable, index: number): string {
+  return `tables.${table}[${index}] 超過單筆資料 ${MAX_PROJECT_DATA_ROW_BYTES / (1024 * 1024)} MiB 的大小上限。`;
+}
+
 /**
  * The row an import stores, and what masking it hid: the file's row with its list in its one spelling, masked once.
  * Masking is a fixed point (#675: the text with its markers read again hides nothing more) and never changes what
@@ -262,6 +268,9 @@ export function importedForm(
  * spelling of each time respelled to a text (`spelledBack`).
  */
 export function importedRow(table: ProjectDataTable, input: ProjectDataRow, index: number): ImportedRow {
+  // The file's row as it was read, then the row that will be stored: the stream meets the first in the file's bytes.
+  if (projectDataRowExcess(table, input).some(({ limit }) => limit === "bytes"))
+    return { issue: { path: ["tables", table, index], message: projectDataRowTooLargeMessage(table, index) } };
   const timed = storedTimesForm(table, importedGitFacts(table, input));
   const stored = importedForm(table, timed.row);
   const issue = storedRowIssue(table, stored.row, index);
@@ -284,17 +293,15 @@ export function importedRow(table: ProjectDataTable, input: ProjectDataRow, inde
 
 /**
  * Why an import refuses the row it would store (`importedForm`'s row), or undefined. Three checks, all on the stored
- * value and none on the file's: a stored value is at most 2,000,000 characters and a report presentation's state is
- * valid (redaction lengthens a value, so the file's own check does not bound what is stored); appliesTo is at most 100
- * strings of at most 4,096 characters. A row that fails would fail the same check when its export is imported, so this
- * refuses nothing that could be exported and imported again. Within the appliesTo bound a compact list is below
- * MAX_STORED_APPLIES_TO_JSON_BYTES (every character at most a six-byte escape), so the reads load every list an import
- * stores. Together: every row an import stores exports and imports again as the same row.
+ * value and none on the file's: no limit of one value or one row is passed (`projectDataRowExcess`, the measure writes
+ * and exports use too; redaction lengthens a value, so the file's own check does not bound what is stored), a report
+ * presentation's state is valid, and appliesTo is at most 100 strings of at most 4,096 characters. A row that fails
+ * would fail the same check when its export is imported, so this refuses nothing that could be exported and imported
+ * again. Within the appliesTo bound a compact list is below MAX_STORED_APPLIES_TO_JSON_BYTES (every character at most a
+ * six-byte escape), so the reads load every list an import stores. Together: every row an import stores exports and
+ * imports again as the same row.
  *
- * Exceptions, known and open (tests/redesign/open, phase 3, to close before 1.8.0): the rule "an import's refusal
- * bound is at least the largest value a write can store" does not hold for three resource bounds, so a write can store
- * what the product's own export then cannot import: 2,000,000 characters per value (a metadata merge or a summary
- * append has no total), 200,000 rows, and 100 levels of JSON nesting. Write-side appliesTo (V2) is open too.
+ * Open (tests/redesign/open): write-side appliesTo (V2).
  *
  * @internal test-only (the import paths call it through `importedRow`)
  */
@@ -303,12 +310,19 @@ export function storedRowIssue(
   row: ProjectDataRow,
   index: number,
 ): StoredListIssue | undefined {
-  for (const [column, value] of Object.entries(row))
-    if (typeof value === "string" && value.length > MAX_PROJECT_DATA_VALUE_LENGTH)
-      return {
-        path: ["tables", table, index, column],
-        message: projectDataValueTooLongMessage(["tables", table, index, column]),
-      };
+  const [excess] = projectDataRowExcess(table, row);
+  if (excess) {
+    const path = ["tables", table, index, ...(excess.column === undefined ? [] : [excess.column])];
+    return {
+      path,
+      message:
+        excess.limit === "bytes"
+          ? projectDataRowTooLargeMessage(table, index)
+          : excess.limit === "depth"
+            ? `tables.${table}[${index}].${excess.column} 的巢狀層數不可超過 ${excess.max} 層。`
+            : projectDataValueTooLongMessage(path),
+    };
+  }
   if (table === "report_presentations" && !validPresentationState(row.state_json))
     return {
       path: ["tables", table, index, "state_json"],

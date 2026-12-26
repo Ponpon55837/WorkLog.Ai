@@ -340,32 +340,28 @@
     "issue": 659,
     "phase": 3,
     "kind": "test",
-    "status": "open",
-    "file": "tests/redesign/open/issue-659-write-bounds.test.ts",
-    "name": "#659 V3a: changed files merged until the list is 2,191,102 characters export and import again"
+    "file": "tests/redesign/fixed/issue-659-write-bounds.test.ts",
+    "name": "#659 V3a: a merge that would take changed files past the limit stores nothing, and a replacement is stored"
   },
   {
     "issue": 659,
     "phase": 3,
     "kind": "test",
-    "status": "open",
-    "file": "tests/redesign/open/issue-659-write-bounds.test.ts",
-    "name": "#659 V3b: a summary appended to until it is 2,020,204 characters exports and imports again"
+    "file": "tests/redesign/fixed/issue-659-write-bounds.test.ts",
+    "name": "#659 V3b: an append that would take the summary past the limit stores nothing, and a replacement is stored"
   },
   {
     "issue": 659,
     "phase": 3,
     "kind": "test",
-    "status": "open",
-    "file": "tests/redesign/open/issue-659-write-bounds.test.ts",
-    "name": "#659 V4: an export with 200,000 work events imports again"
+    "file": "tests/redesign/fixed/issue-659-write-bounds.test.ts",
+    "name": "#659 V4: exactly 200,000 rows import on both paths, and 200,001 are not exported"
   },
   {
     "issue": 659,
     "phase": 3,
     "kind": "test",
-    "status": "open",
-    "file": "tests/redesign/open/issue-659-write-bounds.test.ts",
-    "name": "#659 V5: an event whose details are 120 levels deep exports and imports again"
+    "file": "tests/redesign/fixed/issue-659-write-bounds.test.ts",
+    "name": "#659 V5: details of 120 levels store nothing, and a flattened resend with the same key is stored"
   }
 ]
