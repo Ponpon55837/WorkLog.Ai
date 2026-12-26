@@ -54,10 +54,6 @@
     "selectStar": {
       "count": 4,
       "reason": "the written pages a context shows, searches or names, by project or id, at most four at a time for the digests"
-    },
-    "windows": {
-      "constants": ["DIGEST_BATCH"],
-      "reason": "the size of one read; the digests read on until their text is full or no page is left"
     }
   },
   "packages/storage/src/knowledge-page-reminder.ts": {
