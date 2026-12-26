@@ -291,10 +291,11 @@ describe("reading on in a page never written", () => {
     const ids = made.finalize(150);
     made.request();
     const first = made.read();
-    // What finishes, arrives late or changes between the two reads was in neither.
+    // What finishes between the two reads is listed by the second, and the page still answers for the first read only.
     const [newer] = made.finalize();
     const second = next(made, first.reviewToken);
-    const shown = [...idsOf(first), ...idsOf(second)];
+    expect(idsOf(second)[0]).toBe(newer);
+    const shown = [...idsOf(first), ...idsOf(second).slice(1)];
     expect(shown).toEqual([...ids].reverse().slice(0, shown.length));
 
     const saved = made.save("first", ids.at(-1)!, second.reviewToken);
