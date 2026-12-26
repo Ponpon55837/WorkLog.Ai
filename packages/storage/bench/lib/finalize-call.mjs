@@ -236,17 +236,6 @@ export function finalizeInput(root, index, refs, now = Date.now()) {
  * statfree 2, L-1).
  */
 export const CALL_STATEMENTS = /** @type {Record<string, string>} */ ({
-  // KnowledgePageService.noArrivalsCheck, once per project with two or more pages that have unreviewed Sessions: the
-  // minimum completion time of the Sessions received since each page's last review, which rules out the late Sessions
-  // read of a page that cannot have one (#659 Phase 3, page_freshness).
-  "late Sessions":
-    "SELECT json_extract(span.value, '$[0]') AS reviewed, ( SELECT MIN(s.completed_at) FROM sessions s INDEXED BY idx_sessions_project_receipt WHERE s.project_id = ? AND s.receipt_revision > json_extract(span.value, '$[0]') AND s.receipt_revision > 0 AND s.receipt_revision <= json_extract(span.value, '$[1]') ) AS earliest FROM json_each(?) span ORDER BY span.key",
-  // The page reminder's Sessions after the earliest page position of the project (#659 Phase 3, page_freshness).
-  "Sessions after page positions":
-    "SELECT id, completed_at FROM sessions sessions INDEXED BY idx_sessions_project_voided_completed WHERE project_id = ? AND voided_at IS NULL AND COALESCE(json_extract(verification_json, '$.status'), '') <> 'in_progress' AND completed_at >= ? ORDER BY completed_at ASC, id ASC",
-  // KnowledgePageService.pagesForProjects: every page of the project (#659 Phase 3, page_freshness).
-  "project pages":
-    "SELECT k.* FROM json_each(?) ids CROSS JOIN knowledge_pages k INDEXED BY idx_knowledge_pages_project_slug ON k.project_id = ids.value ORDER BY k.project_id, k.created_at ASC, k.slug ASC",
   // findKnowledgeToReview: the project's Knowledge with applies-to, newest first (#659 Phase 3).
   "Knowledge to review":
     "SELECT k.id, k.title, CASE WHEN octet_length(k.applies_to_json) > 2457902 THEN NULL ELSE COALESCE(k.applies_to_json, '[]') END AS applies_to_json, k.updated_at, k.created_at, k.session_id FROM knowledge k WHERE k.project_id = ? AND k.status = 'active' AND octet_length(k.applies_to_json) <> 2 AND (k.session_id IS NULL OR k.session_id <> ?) AND NOT EXISTS (SELECT 1 FROM knowledge_feedback f WHERE f.knowledge_id = k.id AND f.session_id = ? AND f.reversed_at IS NULL AND (f.session_id IS NULL OR EXISTS ( SELECT 1 FROM sessions reporting_session INDEXED BY sqlite_autoindex_sessions_1 WHERE reporting_session.id = f.session_id AND reporting_session.voided_at IS NULL))) ORDER BY k.updated_at DESC, k.id ASC LIMIT ?",
@@ -256,6 +245,10 @@ export const CALL_STATEMENTS = /** @type {Record<string, string>} */ ({
   // required fragments are one JSON parameter.
   "Knowledge to review: Sessions since confirmation":
     "SELECT id, completed_at, CASE WHEN octet_length(changed_files_json) <= 1200602 THEN changed_files_json END AS changed_files_json FROM sessions WHERE project_id = ? AND voided_at IS NULL AND completed_at > ? AND id <> ? AND (? = 0 OR CASE WHEN NOT wi_list_search_charge(octet_length(changed_files_json)) OR EXISTS (SELECT 1 FROM json_each(?) WHERE instr(lower(changed_files_json), value) > 0) THEN 1 ELSE 0 END) ORDER BY completed_at DESC, id DESC",
+  // findKnowledgeToReview: the last confirmation of each Knowledge its query returned (#659 Phase 3, the Knowledge
+  // review reminder).
+  "Knowledge to review: last confirmations":
+    "SELECT k.id, (SELECT MAX((CASE WHEN last.session_id IS NULL THEN last.occurred_at ELSE (SELECT finished.completed_at FROM sessions finished INDEXED BY sqlite_autoindex_sessions_1 WHERE finished.id = last.session_id AND finished.voided_at IS NULL) END) || COALESCE(' ' || last.session_id, '~')) FROM knowledge_feedback last INDEXED BY idx_knowledge_feedback_knowledge_occurred_walk WHERE last.knowledge_id = k.id AND last.reversed_at IS NULL AND last.kind <> 'contradicted' AND NOT (last.session_id IS NOT NULL AND EXISTS (SELECT 1 FROM knowledge_feedback opposite INDEXED BY idx_knowledge_feedback_session WHERE opposite.knowledge_id = last.knowledge_id AND opposite.session_id = last.session_id AND opposite.kind <> last.kind AND opposite.reversed_at IS NULL))) AS last_confirmation FROM json_each(?) ids CROSS JOIN knowledge k INDEXED BY sqlite_autoindex_knowledge_1 ON k.id = ids.value",
   // OutstandingItemService's related pending items: the newest pending items of the project, at most W + 1 (#659,
   // P2-7), read newest first and scored in JS.
   "related pending items":

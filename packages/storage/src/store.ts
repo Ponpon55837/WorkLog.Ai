@@ -382,6 +382,8 @@ import type { FileHistoryQuery, FileHistoryQueryResult, RelatedWorkResult } from
 import { AttentionService } from "./attention-service.js";
 import { searchKnowledgePages } from "./knowledge-page-search.js";
 import { ReadScope } from "./read-scope.js";
+import { KnowledgePageList } from "./knowledge-page-list.js";
+import { PAGE_WAITS_HINT, somePageWaits } from "./knowledge-page-reminder.js";
 import { KnowledgePageService } from "./knowledge-page-service.js";
 import { KnowledgePageDeletionService } from "./knowledge-page-deletion-service.js";
 import { findKnowledgeToReview } from "./knowledge-review-hint.js";
@@ -759,6 +761,7 @@ export class WorkIntelligenceStore {
   private readonly outstandingItems: OutstandingItemService;
   private readonly outstandingCleanup: OutstandingCleanupService;
   private readonly knowledgePages: KnowledgePageService;
+  private readonly knowledgePageList: KnowledgePageList;
   private readonly readScope = new ReadScope();
   private readonly knowledgePageDeletion: KnowledgePageDeletionService;
   private readonly attention: AttentionService;
@@ -927,7 +930,9 @@ export class WorkIntelligenceStore {
         checkProjectById: (projectId) => this.checkProjectById(projectId),
       },
       this.readScope,
+      this.readOnly,
     );
+    this.knowledgePageList = new KnowledgePageList(this.db, this.readOnly);
     this.graphBuilder = new GraphBuilder(this.db, {
       listTrackedProjects: () => this.projects.listTracked(),
       getProjectById: (projectId) => this.getProjectById(projectId),
@@ -1058,7 +1063,21 @@ export class WorkIntelligenceStore {
         const result = this.knowledgePages.listPages(projectId ? { projectId } : {});
         return result.outcome === "knowledge_pages" ? result.items.filter((page) => page.version > 0) : [];
       },
-      pendingKnowledgePages: (projectId) => this.knowledgePages.pendingForProject(projectId),
+      pendingKnowledgePages: (projectId) => {
+        const { items, total, state } = this.knowledgePageList.waiting(projectId);
+        return {
+          knowledgePages: items.map((page) => ({
+            slug: page.slug,
+            title: page.title,
+            status: page.version === 0 ? "empty" : (page.newSessionCount ?? 0) > 0 ? "has_new_data" : "fresh",
+            newSessionCount: page.newSessionCount ?? 0,
+            updateRequested: page.updateRequestedAt !== undefined,
+            ...(page.needsReview ? { needsReview: true } : {}),
+          })),
+          ...(total === undefined ? {} : { knowledgePagesTotal: total }),
+          ...(state.state === "complete" ? {} : { knowledgePagesCompleteness: state }),
+        };
+      },
       hotspotHints: (projectId, paths) => this.hotspots.hintsBeside(projectId, paths),
       withSharedReads: (read) => this.readScope.run(read),
     });
@@ -2149,6 +2168,16 @@ export class WorkIntelligenceStore {
 
   public listKnowledgePages(query: KnowledgePageListQuery = {}): KnowledgePageListResult {
     return this.knowledgePages.listPages(query);
+  }
+
+  /** One page of the Knowledge pages, last saved first, with the totals. */
+  public listKnowledgePagesByCursor(query: { projectId?: string; cursor?: string; limit?: number } = {}) {
+    return this.knowledgePageList.page(query);
+  }
+
+  /** The first Knowledge pages that need an update, and how many do. */
+  public listWaitingKnowledgePages(projectId?: string) {
+    return this.knowledgePageList.waiting(projectId);
   }
 
   public requestKnowledgePageUpdate(input: RequestKnowledgePageUpdateInput): RequestKnowledgePageUpdateResult {
@@ -3337,8 +3366,7 @@ export class WorkIntelligenceStore {
       // come back under relatedOutstandingItems instead of continuedOutstandingItems.
       runAfterImmediateTransaction(this.db, () => {
         try {
-          const knowledgePageMaintenanceHint = this.knowledgePages.maintenanceHintForProject(session.projectId);
-          if (knowledgePageMaintenanceHint) result.knowledgePageMaintenanceHint = knowledgePageMaintenanceHint;
+          if (somePageWaits(this.db, session.projectId)) result.knowledgePageMaintenanceHint = PAGE_WAITS_HINT;
         } catch {
           delete result.knowledgePageMaintenanceHint;
         }

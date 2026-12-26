@@ -376,7 +376,7 @@ function buildCases(context) {
     { name: "timeline (year)", items: 1, run: () => store.getTimeline({ from: "2026-01-01", to: "2026-12-31" }) },
     { name: "attention", items: PAGE, run: () => store.getAttention({}) },
     { name: "dashboard.summary", items: 1, run: () => store.getDashboardSummary() },
-    { name: "knowledgePages.list", items: PAGE, run: () => store.listKnowledgePages({}) },
+    { name: "knowledgePages.list", items: PAGE, run: () => store.listKnowledgePagesByCursor({ limit: PAGE }) },
     {
       name: "knowledgePage.versions",
       items: 50,

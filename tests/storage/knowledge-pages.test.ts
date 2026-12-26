@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageContextSession, KnowledgePageSection } from "../../packages/core/src/index.js";
+import { PAGE_WAITS_HINT } from "../../packages/storage/src/knowledge-page-reminder.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 
@@ -311,8 +313,9 @@ describe("Knowledge pages", () => {
     ]);
   });
 
-  it("prompts after three new Sessions and orders source review before requests and new data", () => {
+  it("prompts after three new Sessions and orders requests before source review and new data", () => {
     const { store, projectRoot, finalize, tick, sections } = setup();
+    buildProjections(store);
     const source = finalize("maintenance-source");
     store.requestKnowledgePageUpdate({ projectRoot, slug: "pitfalls" });
     store.saveKnowledgePage({
@@ -341,7 +344,7 @@ describe("Knowledge pages", () => {
     const third = finalizeWithResult("maintenance-new-3");
     expect(third).toMatchObject({
       outcome: "finalized",
-      knowledgePageMaintenanceHint: expect.stringContaining("常見陷阱（3 筆新 Session）"),
+      knowledgePageMaintenanceHint: PAGE_WAITS_HINT,
     });
     expect(store.getContext(projectRoot)).toMatchObject({
       pendingRequests: {
@@ -366,8 +369,8 @@ describe("Knowledge pages", () => {
     expect(store.getContext(projectRoot)).toMatchObject({
       pendingRequests: {
         knowledgePages: [
-          { slug: "architecture", needsReview: true, newSessionCount: 0 },
           { slug: "in-progress", updateRequested: true, newSessionCount: 0 },
+          { slug: "architecture", needsReview: true, newSessionCount: 0 },
         ],
       },
     });
@@ -375,20 +378,15 @@ describe("Knowledge pages", () => {
     expect(fourth).toMatchObject({ outcome: "finalized" });
     if (fourth.outcome !== "finalized") throw new Error("Expected the fourth Session to finalize.");
 
-    const hint = fourth.knowledgePageMaintenanceHint ?? "";
-    expect(hint.indexOf("架構與慣例（來源需要核對）")).toBeLessThan(
-      hint.indexOf("進行中的工作與未結項（已有更新請求）"),
-    );
-    expect(hint.indexOf("進行中的工作與未結項（已有更新請求）")).toBeLessThan(
-      hint.indexOf("常見陷阱（3 筆新 Session）"),
-    );
+    expect(fourth.knowledgePageMaintenanceHint).toBe(PAGE_WAITS_HINT);
     expect(store.getContext(projectRoot)).toMatchObject({
       pendingRequests: {
         knowledgePages: [
-          { slug: "architecture", needsReview: true, newSessionCount: 1 },
           { slug: "in-progress", updateRequested: true, newSessionCount: 0 },
+          { slug: "architecture", needsReview: true, newSessionCount: 1 },
           { slug: "pitfalls", newSessionCount: 3 },
         ],
+        knowledgePagesTotal: 3,
       },
     });
   });
@@ -431,6 +429,7 @@ describe("Knowledge pages", () => {
 
   it("keeps cited-source review warnings through void and restore until a new page version is saved", () => {
     const { store, projectRoot, finalize, tick } = setup();
+    buildProjections(store);
     const cited = finalize("cited-source");
     const uncited = finalize("uncited-source");
     store.requestKnowledgePageUpdate({ projectRoot, slug: "pitfalls" });

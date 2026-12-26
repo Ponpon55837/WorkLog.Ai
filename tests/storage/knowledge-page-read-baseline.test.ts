@@ -257,10 +257,10 @@ describe("a section's baseline is bounded by the read behind the save (#697)", (
     expect(flagged()).toEqual({ "Hive A": ["source_updated_after_save"] });
   });
 
-  it("sets the read time even below a later baseline a write committed during the read set (no max)", () => {
+  it("reads one snapshot, so a page saved during the read is not in it and its token is refused", () => {
     const { duringRead, step, read, correctNow, save, sections, flagged, baselines, page, first, second } = setup();
     // After the read starts and before it reads the page, another connection corrects a source and then a Web edit
-    // (the user's check) saves the page with a later baseline; the read sees both.
+    // (the user's check) saves the page with a later baseline; the read sees neither.
     const token = duringRead("FROM knowledge_pages WHERE project_id", read, (other) => {
       step();
       correctNow(first, other);
@@ -269,22 +269,18 @@ describe("a section's baseline is bounded by the read behind the save (#697)", (
       if (edited.outcome !== "knowledge_page_updated") throw new Error(`Expected a Web edit, got ${edited.outcome}.`);
       step();
     });
-    expect(decodeToken(token).v).toBe(2);
+    expect(decodeToken(token).v).toBe(1);
     expect(flagged()).toEqual({});
+    // Its content is that of the older version, so saving over the edit the read never saw is refused.
+    const before = baselines();
     expect(save("v3", { sections: sections(first, second, "agent") }, token)).toMatchObject({
+      outcome: "version_conflict",
+    });
+    expect(baselines()).toEqual(before);
+    // The next read sees the edit, and its save lands.
+    expect(save("v3-again", { sections: sections(first, second, "rechecked") }, tokenOf(read()))).toMatchObject({
       outcome: "knowledge_page_saved",
       page: { version: 3 },
-    });
-    // The written sections hold the evidence time of this read, not the Web edit's later one: a baseline is the read
-    // the content was written from, not a forward-only position. The read started before the correction, so the
-    // section is flagged once more (the accepted cost of dropping max, which hid case 5b) ...
-    const readAt = String(decodeToken(token).t);
-    expect(baselines()).toEqual({ "Hive A": readAt, "Hive B": readAt });
-    expect(flagged()).toEqual({ "Hive A": ["source_updated_after_save"] });
-    // ... and a re-read clears it.
-    expect(save("v4", { sections: sections(first, second, "rechecked") }, tokenOf(read()))).toMatchObject({
-      outcome: "knowledge_page_saved",
-      page: { version: 4 },
     });
     expect(flagged()).toEqual({});
   });

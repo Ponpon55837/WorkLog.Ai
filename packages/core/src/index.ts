@@ -3914,6 +3914,10 @@ export interface ContextResult {
       updateRequested: boolean;
       needsReview?: boolean;
     }>;
+    /** How many Knowledge pages need an update in all; absent while that is not known, which the next field explains. */
+    knowledgePagesTotal?: number;
+    /** Only when `knowledgePages` may not be those of the records now. */
+    knowledgePagesCompleteness?: Completeness;
   };
   /** User-confirmed project conventions (at most 5, titles at most 60 characters); never trimmed by the budget. */
   conventions?: {

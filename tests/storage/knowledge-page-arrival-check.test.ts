@@ -86,7 +86,6 @@ function answers(store: WorkIntelligenceStore, projects: readonly Project[]): st
       JSON.stringify(store.listKnowledgePages({ projectId: project.id })),
       JSON.stringify(pages.pendingForProject(project.id)),
       JSON.stringify(pages.digestsForProject(project.id)),
-      JSON.stringify(pages.maintenanceHintForProject(project.id) ?? null),
       JSON.stringify(store.getAttention({ projectId: project.id, pageSize: 50 })),
     );
   }

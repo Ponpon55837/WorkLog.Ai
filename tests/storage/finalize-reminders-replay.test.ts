@@ -4,7 +4,10 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
+import * as reminder from "../../packages/storage/src/knowledge-page-reminder.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+
+vi.mock("../../packages/storage/src/knowledge-page-reminder.js", { spy: true });
 
 // The reminders of a finalize are read after its commit, and a failed lookup only leaves its reminder out: the answer
 // does not tell "none" from "not looked up". What makes that safe is held here: the same request sent again under its
@@ -98,9 +101,7 @@ it("a request sent again under its idempotencyKey looks its reminders up again a
   });
 
   const request = { startedAt, parentSessionId: parent.id };
-  const service = (store as unknown as { knowledgePages: { maintenanceHintForProject(id: string): string } })
-    .knowledgePages;
-  const failing = vi.spyOn(service, "maintenanceHintForProject").mockImplementation(() => {
+  const failing = vi.spyOn(reminder, "somePageWaits").mockImplementation(() => {
     throw new Error("Synthetic lookup failure");
   });
   const first = finalize("child", [], request);
@@ -118,7 +119,7 @@ it("a request sent again under its idempotencyKey looks its reminders up again a
   expect(changes()).toBe(before);
   expect(again.session.id).toBe(first.session.id);
   // The one that failed is there now, and the two that read Knowledge are the same.
-  expect(again.knowledgePageMaintenanceHint).toContain("3");
+  expect(again.knowledgePageMaintenanceHint).toBe(reminder.PAGE_WAITS_HINT);
   expect(again.knowledgeToReview).toEqual(first.knowledgeToReview);
   expect(again.unreportedKnowledge).toEqual(first.unreportedKnowledge);
   // A duplicate writes no links, so what the first answer listed as continued is listed as related: no item is lost.

@@ -182,7 +182,9 @@ interface ContextRecallStoreReader {
   projectConventions(projectId: string): Array<{ id: string; title: string }>;
   knowledgePageDigests(projectId: string): KnowledgePageDigest[];
   knowledgePagesForContext(projectId?: string): KnowledgePageRecord[];
-  pendingKnowledgePages(projectId?: string): ContextResult["pendingRequests"]["knowledgePages"];
+  pendingKnowledgePages(
+    projectId?: string,
+  ): Pick<ContextResult["pendingRequests"], "knowledgePages" | "knowledgePagesTotal" | "knowledgePagesCompleteness">;
   listOutstandingItems(input: {
     projectId?: string;
     status: "pending";
@@ -2053,7 +2055,7 @@ export class ContextRecallService {
           }
         : {}),
       agentDecisions: this.store.countPendingAgentDecisions(projectId),
-      knowledgePages: this.store.pendingKnowledgePages(projectId),
+      ...this.store.pendingKnowledgePages(projectId),
     };
   }
 
