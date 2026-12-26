@@ -458,11 +458,22 @@ export function runKeysetRows<Row>(
   request: KeysetRequest<Row>,
   rows: (plan: KeysetPlan) => Iterator<Row>,
   knownScope?: KeysetScope,
+  /**
+   * For `rows` that test a bounded number of rows: asked when they end before the page is full, the last row examined
+   * when the list goes on after it, or undefined. The page then ends as `work_budget` and continues after that row, so
+   * it can be short, even empty.
+   */
+  lastExamined?: () => Row | undefined,
 ): KeysetPage<Row> | KeysetRefusal {
   const scope = knownScope ?? keysetScope(db);
   const plan = planKeyset(spec, request, scope);
   if ("outcome" in plan) return plan;
-  return finishKeyset(spec, plan, takePage(rows(plan), plan.limit, request.budget), request, scope);
+  const page = finishKeyset(spec, plan, takePage(rows(plan), plan.limit, request.budget), request, scope);
+  if (page.completeness.state !== "complete") return page;
+  const last = lastExamined?.();
+  if (last === undefined) return page;
+  const nextCursor = resumeCursor(spec, last, plan.from, request, scope);
+  return { items: page.items, completeness: { state: "partial", reason: "work_budget", nextCursor } };
 }
 
 /** Orders two key tuples of `spec` as its ORDER BY does: negative when `left` comes first. */

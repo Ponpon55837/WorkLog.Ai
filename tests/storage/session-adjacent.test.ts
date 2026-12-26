@@ -194,7 +194,7 @@ describe("adjacent Sessions read bounds", () => {
     f.db.exec("COMMIT");
     const scopes = [
       { filter: { projectId: owner.id, trackedOnly: true }, index: /^idx_sessions_project_voided_completed$/ },
-      { filter: { trackedOnly: true }, index: /^idx_sessions_completed$/ },
+      { filter: { trackedOnly: true }, index: /^idx_sessions_project_voided_completed$/ },
     ];
     for (const { filter, index } of scopes) {
       for (const [id, range] of [
@@ -209,9 +209,7 @@ describe("adjacent Sessions read bounds", () => {
         );
         expect(seeks).toHaveLength(2);
         for (const call of seeks) {
-          const columns = filter.projectId
-            ? ["project_id", "completed_at", ...("from" in range ? [] : ["walk_seq"])]
-            : ["completed_at"];
+          const columns = ["project_id", "completed_at", ...("from" in range ? [] : ["walk_seq"])];
           expectBoundedPlan(f.db, call, { index: "from" in range ? /^idx_sessions_/ : index, columns }, call.sql);
         }
       }

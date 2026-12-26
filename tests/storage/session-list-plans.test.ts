@@ -103,7 +103,7 @@ const SEEKS: Record<
   },
   "cursor, first page, all projects": {},
   "cursor, later page, all projects": {
-    page: { index: /^idx_sessions_completed$/, columns: ["completed_at", "walk_seq"] },
+    page: { index: PROJECT_PAGE, columns: ["project_id", "completed_at", "walk_seq"] },
   },
   "cursor, date range": { page: { index: /^idx_sessions_project_/, columns: ["project_id", "completed_at"] } },
   "cursor, all projects, voided only": {},
@@ -127,7 +127,11 @@ function checkPlans(f: ReturnType<typeof fixture>, big: { id: string }) {
       const isCount = /COUNT\(\*\)/.test(call.sql);
       const label = `${name}${isCount ? " (total)" : ""}`;
       const facts = expectBoundedPlan(f.db, call, SEEKS[name]?.[isCount ? "total" : "page"], label);
-      expect(facts.detail, label).toMatch(/USING (COVERING )?INDEX idx_sessions/);
+      // A filter that tests rows reads them by their key, in the order another statement merged (`testedInOrder`).
+      const byKey = call.sql.includes("ON s.walk_seq = part.value");
+      expect(facts.detail, label).toMatch(
+        byKey ? /USING INDEX ux_sessions_walk_seq/ : /USING (COVERING )?INDEX idx_sessions/,
+      );
       // The exact total reads only the index: it never touches a Session row. A filter on a column outside the index
       // (the Agent) reads the rows it counts; exact totals become counters in Phase 3.
       if (isCount && !name.includes("one Agent")) expect(facts.detail, label).toContain("COVERING INDEX idx_sessions");
@@ -292,7 +296,8 @@ describe("Sessions list query plans", () => {
         );
       // The read that names each index; it fails with "no such index" when the index is missing.
       const reads: Record<CreatedNamedIndex, (opened: WorkIntelligenceStore) => unknown> = {
-        idx_sessions_completed: (opened) => opened.listSessionsByCursor({ trackedOnly: true }, { limit: 5 }),
+        idx_sessions_project_voided_only: (opened) =>
+          opened.listSessionsByCursor({ trackedOnly: true, voided: "only" }, { limit: 5 }),
         idx_agent_review_items_effective: (opened) => opened.listAgentReviewedKnowledge({ limit: 5 }),
         idx_agent_review_items_project_kind_decided: (opened) => opened.listAgentReviewedKnowledge({ limit: 5 }),
         idx_knowledge_page_versions_list: (opened) => opened.listKnowledgePageVersions(pageId, { limit: 5 }),
@@ -349,7 +354,7 @@ describe("Sessions list query plans", () => {
         idx_session_decisions_pending_project: (opened) =>
           opened.getReport({ language: "zh-TW", period: "month", date: "2026-01-02" }),
         idx_sessions_project_completed_walk: (opened) =>
-          opened.listSessionsByCursor({ projectId: project.id, trackedOnly: true, voided: "only" }, { limit: 5 }),
+          opened.listSessionsByCursor({ projectId: project.id, trackedOnly: true, voided: "include" }, { limit: 5 }),
         idx_sessions_agent_client_project: (opened) =>
           opened.listSessionsPage({ trackedOnly: true, agentClient: "codex", page: 1, pageSize: 5 }),
         idx_knowledge_candidates_project_status: (opened) =>

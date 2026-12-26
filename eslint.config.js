@@ -211,6 +211,7 @@ export default [
       "packages/storage/src/knowledge-service.ts",
       "packages/storage/src/outstanding-cleanup-service.ts",
       "packages/storage/src/outstanding-item-service.ts",
+      "packages/storage/src/query/session-order.ts",
       "packages/storage/src/session-repository.ts",
     ],
     rules: {

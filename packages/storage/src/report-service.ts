@@ -133,7 +133,7 @@ export function reportPeriods(options: {
 
 interface ReportStoreReader {
   getProjectById(projectId: string): ProjectRecord | undefined;
-  listSessions(options: SessionListOptions): WorkSessionRecord[];
+  listReportSessions(options: SessionListOptions): WorkSessionRecord[];
 }
 
 type ReportAttachedEvidenceRow = {
@@ -231,10 +231,6 @@ export class ReportReadService {
     return this.store.getProjectById(projectId);
   }
 
-  private listSessions(options: SessionListOptions): WorkSessionRecord[] {
-    return this.store.listSessions(options);
-  }
-
   private getReportSpanningSessions(
     range: ClosedCalendarRange,
     sessions: WorkSessionRecord[],
@@ -247,16 +243,20 @@ export class ReportReadService {
         .filter((session) => session.startedAt && session.startedAt < range.start)
         .slice(0, limit)
         .map(digestSpanningSession),
-      continuedLater: this.listSessions({
-        ...scope,
-        startedIn: range,
-        completedAfter: range,
-      }).map(digestSpanningSession),
-      updatedInPeriod: this.listSessions({
-        ...scope,
-        updatedIn: range,
-        completedBefore: range,
-      }).map(digestSpanningSession),
+      continuedLater: this.store
+        .listReportSessions({
+          ...scope,
+          startedIn: range,
+          completedAfter: range,
+        })
+        .map(digestSpanningSession),
+      updatedInPeriod: this.store
+        .listReportSessions({
+          ...scope,
+          updatedIn: range,
+          completedBefore: range,
+        })
+        .map(digestSpanningSession),
     };
   }
 
@@ -270,13 +270,15 @@ export class ReportReadService {
     }
     return {
       total: total.count,
-      sessions: this.listSessions({
-        completedIn: range,
-        projectId,
-        trackedOnly: true,
-        limit: REPORT_IN_PROGRESS_LIMIT,
-        inProgress: "only",
-      }).map(digestSpanningSession),
+      sessions: this.store
+        .listReportSessions({
+          completedIn: range,
+          projectId,
+          trackedOnly: true,
+          limit: REPORT_IN_PROGRESS_LIMIT,
+          inProgress: "only",
+        })
+        .map(digestSpanningSession),
     };
   }
 
@@ -335,7 +337,7 @@ export class ReportReadService {
     const { period, range, previous } = periods;
     const { timeZone } = range;
     const agentAutonomousDecisions = this.getAgentAutonomousDecisions(range, project?.id);
-    const sessions = this.listSessions({
+    const sessions = this.store.listReportSessions({
       completedIn: range,
       projectId: project?.id,
       trackedOnly: true,

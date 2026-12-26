@@ -80,6 +80,19 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
       "Two scans, one for Knowledge and one for candidates, each binding LIMIT + 1; a cut sets `completeness` partial on the submit result, its replay and the Agent review context (#551).",
   },
   {
+    id: "sessions.list.tests",
+    file: "packages/storage/src/session-repository.ts",
+    constant: "SESSION_EXAMINE_LIMIT",
+    limit: 2000,
+    signal: "exact",
+    boundedBy:
+      "A page that reaches it ends as `work_budget` with a cursor, so reading on returns every matching Session.",
+    resumable: true,
+    removedIn: "kept",
+    reason:
+      "A page of the Sessions list by cursor examines at most that many when a filter tests each row (verification, in progress, start or update day, text), so it can be short, even empty (#659).",
+  },
+  {
     id: "thread.walk",
     file: "packages/storage/src/query/link-candidates.ts",
     constant: "LINK_CANDIDATE_METER",

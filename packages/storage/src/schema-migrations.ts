@@ -2242,7 +2242,7 @@ const MIGRATIONS: SchemaMigration[] = [
       DROP INDEX idx_sessions_project_voided_completed;
       CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC);
       DROP INDEX idx_sessions_created_id;
-      DROP INDEX idx_sessions_completed;
+      DROP INDEX IF EXISTS idx_sessions_completed;
       CREATE INDEX idx_sessions_completed ON sessions(completed_at DESC, walk_seq DESC);
       DROP INDEX idx_knowledge_feedback_knowledge_occurred_id;
       CREATE INDEX idx_knowledge_feedback_knowledge_occurred_walk ON knowledge_feedback(knowledge_id, occurred_at DESC, walk_seq DESC);
@@ -2920,6 +2920,20 @@ const MIGRATIONS: SchemaMigration[] = [
         WHERE update_requested_at IS NOT NULL`,
       );
     },
+  },
+  {
+    version: 80,
+    name: "session-list-keys",
+    // Every equality of the Sessions list leads an index that ends in the list's order (`sessionsInOrder`). An Agent's
+    // Sessions: the index of the filter's options and counts, with live or voided as a value (`voided_at IS NULL`, an
+    // equality for both) and the order after it. The voided Sessions of a project: their own index, which holds no live
+    // row. No list walks every project's Sessions by completion time any more, so that index goes.
+    sql: `DROP INDEX IF EXISTS idx_sessions_agent_client_project;
+      CREATE INDEX idx_sessions_agent_client_project
+        ON sessions(agent_client, project_id, (voided_at IS NULL), completed_at DESC, walk_seq DESC);
+      CREATE INDEX idx_sessions_project_voided_only ON sessions(project_id, completed_at DESC, walk_seq DESC)
+        WHERE voided_at IS NOT NULL;
+      DROP INDEX IF EXISTS idx_sessions_completed;`,
   },
 ];
 
