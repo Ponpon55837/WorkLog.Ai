@@ -48,8 +48,8 @@ export const useThreadsStore = defineStore("threads", () => {
   const memberId = ref("");
   /** The person chose the thread or the record: the address then names them. */
   const chosen = ref(false);
-  /** A record named by the address that may be inside a fold, to be opened up to it. */
-  let wanted = "";
+  /** Why the named record is not on show; while it is set, no other record stands in for it. */
+  const refusal = ref("");
   const owedPages = ref(1);
   const openFolds = ref<OpenFold[]>([]);
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -90,9 +90,7 @@ export const useThreadsStore = defineStore("threads", () => {
   const linkedMember = computed({
     get: () => (chosen.value ? memberId.value : ""),
     set: (sessionId: string) => {
-      if (!sessionId) return;
-      wanted = sessionId;
-      selectMember(sessionId);
+      if (sessionId) openMember(sessionId);
     },
   });
   /** The opened thread, else the newest one, which a wide screen reads beside the list. */
@@ -208,10 +206,11 @@ export const useThreadsStore = defineStore("threads", () => {
   });
   const noted = computed(() => new Map((notedQuery.data.value ?? []).map((detail) => [detail.session.id, detail])));
 
-  /** The member read beside the line: the one the person chose, else where the thread stopped. */
+  /** The member read beside the line: the one the person chose, or where the thread stopped when none was. */
   const selectedMember = computed<ThreadMember | undefined>(() => {
-    const byId = (id: string) => shownMembers.value.find((item) => item.sessionId === id);
-    return byId(memberId.value) ?? byId(thread.value?.latestSessionId ?? "");
+    if (refusal.value) return undefined;
+    const id = memberId.value || thread.value?.latestSessionId;
+    return shownMembers.value.find((item) => item.sessionId === id);
   });
   const selectedMemberId = computed(() => selectedMember.value?.sessionId ?? "");
 
@@ -245,6 +244,7 @@ export const useThreadsStore = defineStore("threads", () => {
   }
 
   function resetThreadView(): void {
+    refusal.value = "";
     memberId.value = "";
     owedPages.value = 1;
     openFolds.value = [];
@@ -257,39 +257,58 @@ export const useThreadsStore = defineStore("threads", () => {
   }
 
   function selectMember(sessionId: string): void {
+    refusal.value = "";
     memberId.value = sessionId;
     chosen.value = true;
   }
 
-  /** Reads the folds of the thread until the record is found, and leaves that one open. */
-  async function reveal(sessionId: string, rows: NonNullable<typeof thread.value>["rows"]): Promise<void> {
-    if (rows.some((row) => row.kind === "session" && row.sessionId === sessionId)) return;
+  /** Reads the folds of the open thread until the record is found, and leaves that one open; false when none holds it. */
+  async function reveal(sessionId: string): Promise<boolean> {
     const threadId = selectedId.value;
     const client = useApi().client;
-    for (const row of rows) {
+    for (const row of thread.value?.rows ?? []) {
       if (row.kind !== "fold") continue;
       const bounds = { after: row.afterSessionId, before: row.beforeSessionId };
       let cursor: string | undefined;
       let pages = 0;
       do {
         const result = await client.getThreadSegment(threadId, { ...bounds, cursor });
-        if (result.outcome !== "thread_segment_page" || selectedId.value !== threadId) return;
+        if (selectedId.value !== threadId) return true;
+        if (result.outcome !== "thread_segment_page") throw new Error("The fold moved while it was read.");
         pages += 1;
         if (result.items.some((item) => item.sessionId === sessionId)) {
-          openFolds.value = [...openFolds.value, { ...bounds, pages }];
-          return;
+          const open = shownFolds.value.find((fold) => fold.after === bounds.after && fold.before === bounds.before);
+          openFolds.value = [
+            ...openFolds.value.filter((fold) => foldKey(fold) !== open?.openKey),
+            { ...bounds, pages: Math.max(pages, open?.pages ?? 0) },
+          ];
+          return true;
         }
         cursor = nextCursorOf(result.completeness);
       } while (cursor);
     }
+    return false;
+  }
+
+  /** Brings the chosen record onto the line, or says why it cannot be shown. */
+  async function seekMember(): Promise<void> {
+    const sessionId = memberId.value;
+    if (!thread.value || !sessionId || shownMembers.value.some((item) => item.sessionId === sessionId)) return;
+    let reason = "";
+    try {
+      if (!(await reveal(sessionId))) reason = t("threads.memberNotInThread");
+    } catch (error) {
+      reason = errorMessage(error, t("threads.couldNotLoadMember"));
+    }
+    if (!reason || memberId.value !== sessionId) return;
+    refusal.value = reason;
+    memberId.value = "";
   }
 
   /** Chooses a record of the open thread by name, opening the fold it is in. */
   function openMember(sessionId: string): void {
-    const rows = thread.value?.rows ?? [];
-    const shown = shownMembers.value.some((item) => item.sessionId === sessionId);
     selectMember(sessionId);
-    if (!shown) void reveal(sessionId, rows).catch(() => undefined);
+    void seekMember();
   }
 
   function loadMoreOwed(): void {
@@ -298,6 +317,9 @@ export const useThreadsStore = defineStore("threads", () => {
 
   function toggleFold(after: string, before: string): void {
     const shown = shownFolds.value.find((fold) => fold.after === after && fold.before === before);
+    const held = shown ? (folds.value.get(foldKey({ after, before }))?.items ?? []) : [];
+    // Folding the record being read away leaves the thread where it stopped.
+    if (held.some((item) => item.sessionId === memberId.value)) memberId.value = "";
     openFolds.value = shown
       ? openFolds.value.filter((fold) => foldKey(fold) !== shown.openKey)
       : [...openFolds.value, { after, before, pages: 1 }];
@@ -358,12 +380,8 @@ export const useThreadsStore = defineStore("threads", () => {
   watch(missing, (gone) => {
     if (gone && memberId.value && memberId.value !== openedId.value) openedId.value = memberId.value;
   });
-  watch(thread, (current) => {
-    if (!current || !wanted) return;
-    const sessionId = wanted;
-    wanted = "";
-    void reveal(sessionId, current.rows).catch(() => undefined);
-  });
+  // The chosen record may be inside a fold, or a write elsewhere has just put it in one.
+  watch(thread, () => void seekMember());
 
   return {
     threads,
@@ -376,6 +394,7 @@ export const useThreadsStore = defineStore("threads", () => {
     owed: computed(() => answer.value?.owed ?? []),
     owedHasMore: computed(() => answer.value?.owedHasMore ?? false),
     missing,
+    refusal,
     folds,
     noted,
     member,

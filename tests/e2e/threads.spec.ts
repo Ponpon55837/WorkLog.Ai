@@ -381,3 +381,28 @@ test("keeps the chosen record when an earlier one becomes the thread's start", a
   await expect(page).not.toHaveURL(new RegExp(`thread=${start}`));
   rmSync(harbour, { recursive: true, force: true });
 });
+
+test("a link to a record that is not in the thread reads no other one", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const none = "00000000-0000-4000-8000-000000000000";
+  await page.goto(`/graph?project=${projectId}&thread=${longIds[0]}&member=${none}`);
+  const refusal = page.locator(".ui-empty", { hasText: tt("threads.memberNotInThread") });
+  await expect(refusal).toBeVisible();
+  await expect(page.getByTestId("thread-detail")).toHaveCount(0);
+  await lineRows(page).last().click();
+  await expect(page.getByTestId("thread-detail")).toContainText(`Pier step ${LONG}`);
+  await expect(refusal).toHaveCount(0);
+
+  // A thread that is gone shows none, not the newest.
+  await page.goto(`/graph?project=${projectId}&thread=${none}`);
+  await expect(page.locator(".workbench__main .ui-flash")).toBeVisible();
+  await expect(page.getByTestId("thread")).toHaveCount(0);
+  await expect(page.getByTestId("thread-detail")).toHaveCount(0);
+});
+
+test("a link to a record inside a fold opens the fold and reads that record", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/graph?project=${projectId}&thread=${longIds[0]}&member=${longIds[99]}`);
+  await expect(page.getByTestId("thread-fold").first()).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("thread-detail")).toContainText("Pier step 100");
+});

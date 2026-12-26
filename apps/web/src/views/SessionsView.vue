@@ -82,6 +82,7 @@ const {
   voidedFilter,
   verificationFilter,
   selectedDetail,
+  refusal,
   sessionFilterError,
   hasSessionFilters,
 } = storeToRefs(sessionsStore);
@@ -455,6 +456,10 @@ onBeforeUnmount(() => {
         </template>
       </VirtualList>
     </section>
+
+    <template v-if="refusal" #reader>
+      <UiEmptyState :icon="PhClockCounterClockwise" :title="refusal" />
+    </template>
 
     <template v-if="sessionsLoaded && sessionPageInfo.total > 0" #foot>
       <UiPagination
