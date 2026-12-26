@@ -1,25 +1,45 @@
-import { bitCount, createTrie, unitsOf, type Trie } from "./pattern-trie.js";
+import { bitCount, createTrie, foldUnit, unitsOf } from "./pattern-trie.js";
+
+const CODE_UNITS = 65_536;
+
+interface Automaton {
+  /** The column of each UTF-16 unit, a capital's being its small letter's; column 0 is a unit in no term. */
+  columns: Uint16Array;
+  /** The state after `state` reads a unit: `next[state * width + columns[unit]]`. */
+  next: Int32Array;
+  /** The bits of the terms a state's text ends with. */
+  ends: Int32Array;
+  width: number;
+}
+
+function columnsOf(units: Iterable<number>): { columns: Uint16Array; width: number } {
+  const columns = new Uint16Array(CODE_UNITS);
+  let width = 1;
+  for (const unit of units) if (columns[unit] === 0) columns[unit] = width++;
+  return { columns, width };
+}
 
 /**
- * Aho-Corasick: gives each missing transition that of the state's longest proper suffix in the trie, and each state the
- * words its suffixes end. Breadth first: a suffix is shorter, so it is complete before a state copies from it.
+ * Aho-Corasick: a state goes on as its longest proper suffix in the trie does, but for its own children, and ends the
+ * terms that suffix ends. Breadth first: a suffix is shorter, so it is complete before a state copies from it.
  */
-function followSuffixes({ next, ends, width }: Trie): void {
+function automatonOf(terms: readonly string[]): Automaton {
+  const { firstChild, nextSibling, unit, ends } = createTrie(terms.map(unitsOf));
+  const { columns, width } = columnsOf(terms.flatMap(unitsOf));
+  const next = new Int32Array(ends.length * width);
   const suffix = new Int32Array(ends.length);
   const queue = [0];
   for (const state of queue) {
     ends[state]! |= ends[suffix[state]!]!;
-    for (let column = 1; column < width; column += 1) {
-      const edge = state * width + column;
-      const shorter = state === 0 ? 0 : next[suffix[state]! * width + column]!;
-      const child = next[edge]!;
-      if (child === 0) next[edge] = shorter;
-      else {
-        suffix[child] = shorter;
-        queue.push(child);
-      }
+    next.copyWithin(state * width, suffix[state]! * width, (suffix[state]! + 1) * width);
+    for (let child = firstChild[state]!; child !== 0; child = nextSibling[child]!) {
+      const edge = state * width + columns[unit[child]!]!;
+      suffix[child] = next[edge]!;
+      next[edge] = child;
+      queue.push(child);
     }
   }
+  return { columns: columns.map((_, read) => columns[foldUnit(read)]!), next, ends, width };
 }
 
 /**
@@ -27,9 +47,7 @@ function followSuffixes({ next, ends, width }: Trie): void {
  * capitals small. One table step per UTF-16 unit, whatever the number of terms.
  */
 export function createTermCounter(terms: readonly string[]): (text: string) => number {
-  const trie = createTrie(terms.map(unitsOf));
-  followSuffixes(trie);
-  const { columns, next, ends, width } = trie;
+  const { columns, next, ends, width } = automatonOf(terms);
   const all = 2 ** terms.length - 1;
   return (text) => {
     let state = 0;
