@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
-import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
+import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 /*
  * Counterexamples to earlier orders of two copies of a Session (#659), each on three computers or with a start record:
@@ -86,13 +86,13 @@ function computers() {
     return store;
   }) as [WorkIntelligenceStore, WorkIntelligenceStore];
   const upgrade = (store: WorkIntelligenceStore, name: string) => {
-    undoSchemaMigration(database(store), 78);
+    undoMigrationsAfter(database(store), 77);
     store.close();
     return open(name);
   };
   /** Upgrades a database and can put the copy saved before the upgrade back; opening that upgrades it again. */
   const saveAsOlder = (store: WorkIntelligenceStore, name: string) => {
-    undoSchemaMigration(database(store), 78);
+    undoMigrationsAfter(database(store), 77);
     store.close();
     const [file, saved] = [join(directory, `${name}.db`), join(directory, `${name}.saved`)];
     copyFileSync(file, saved);

@@ -76,6 +76,8 @@ export interface ProjectionDefinition {
    * owner: a permanent deletion takes out the rows of what it deletes and no others.
    */
   readonly sourceKeys: Readonly<Record<string, readonly OwnerColumn[]>>;
+  /** Per type of an owner that has rows in some of the tables only: those. Its columns are in these, and `derive` gives these. */
+  readonly ownedTables?: Readonly<Record<string, readonly string[]>>;
   /**
    * The rows that should exist now for one owner, per table, read from the facts: all of the rows the owner columns
    * would find, with no key twice, and an entry for every table. A source that is gone derives none. It is given no
@@ -259,7 +261,7 @@ function deriveOrSkip(db: DatabaseSync, projection: ProjectionDefinition, owner:
 function applyRule(slice: Slice, projection: ProjectionDefinition, owner: EntityRef): void {
   const derived = deriveOrSkip(slice.db, projection, owner);
   const owned = ownedBy(projection.sourceKeys[owner.type]!, owner);
-  for (const table of projection.tables) {
+  for (const table of projection.ownedTables?.[owner.type] ?? projection.tables) {
     const wanted = derived.rows[table];
     // A table left out is a fault of the projection, never "no rows": that would delete the owner's rows.
     if (!wanted) throw new Error(`Projection ${projection.name} derived nothing for its table ${table}.`);

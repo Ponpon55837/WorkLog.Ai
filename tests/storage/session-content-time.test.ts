@@ -8,7 +8,7 @@ import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { readProjectDataImportBytes } from "../../packages/storage/src/project-data-import-stream.js";
 import { SessionContentTimeError } from "../../packages/storage/src/session-content-time.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
+import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 /*
  * A Session has a content time <=> this schema or a later one wrote its content (#659): 1.7.x did not move the column for
@@ -86,7 +86,7 @@ const times = (store: WorkIntelligenceStore, id: string, updatedAt: string, cont
 
 /** The database as the release before this upgrade left it, then upgraded. */
 function upgrade(store: WorkIntelligenceStore, reopen: () => WorkIntelligenceStore) {
-  undoSchemaMigration(database(store), 78);
+  undoMigrationsAfter(database(store), 77);
   store.close();
   return reopen();
 }
@@ -241,7 +241,9 @@ describe("the upgrade that clears an unreliable content time", () => {
     a = upgrade(a, () => open("a"));
 
     expect(named(a, projectRoot)).toEqual([]);
-    expect(local(a)).toEqual(before);
+    // Migration 90 stamps the one page, which moves the revision by one.
+    const [{ data_revision }] = before.revision as [{ data_revision: number }];
+    expect(local(a)).toEqual({ ...before, revision: [{ data_revision: data_revision + 1 }] });
     expect(row(a, id).content_updated_at).toBeNull();
 
     // A later link moves the last touch, which is only a bound: it does not become a content time.

@@ -18,6 +18,11 @@ const DERIVED: Record<string, string> = {
   projection_walks: "where a projection's unfinished walk stands",
   session_paths: "the paths each Session changed, read from its own row",
   path_stats: "counts per path, kept from session_paths",
+  knowledge_page_state: "what each Knowledge page waits for, from the pages, Sessions and links",
+  knowledge_page_sources: "the Sessions each page cites, read from its sections",
+  knowledge_page_projects: "the number of readable Sessions of each project",
+  knowledge_waiting: "the pages that need an update, kept from the two above",
+  knowledge_page_counts: "the pages of each project and those that wait, counted",
   search_chunks: "search index and derived raw-content hashes, built from the source rows",
   search_paths: "search index paths, built from the source rows",
   search_fts: "full-text index of the chunks",
@@ -84,6 +89,11 @@ describe("project data coverage", () => {
     expect(Object.keys(DERIVED).filter((table) => table in KEPT_AFTER_RESTORE)).toEqual([]);
     expect(Object.keys(NOT_PROJECT_DATA).filter((table) => !userTables(db).includes(table))).toEqual([]);
     expect(Object.keys(DERIVED).sort()).toEqual([
+      "knowledge_page_counts",
+      "knowledge_page_projects",
+      "knowledge_page_sources",
+      "knowledge_page_state",
+      "knowledge_waiting",
       "path_stats",
       "projection_skips",
       "projection_state",

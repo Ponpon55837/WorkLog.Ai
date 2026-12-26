@@ -20,10 +20,14 @@ const OWNING_TABLE: Readonly<Record<string, string>> = {
   outstanding_item: "outstanding_items",
   item_event: "outstanding_item_events",
   cleanup_evidence: "outstanding_cleanup_proposal_evidence",
+  page_project: "projects",
 };
 
 /** The types that are an input of others, not a record: no table owns them. */
-const INPUT_TYPES = ["project_status", "project_path_inputs", "session_link_inputs"];
+const INPUT_TYPES = ["project_status", "project_path_inputs", "session_link_inputs", "page_inputs", "page_source"];
+
+/** The table whose row an input entry on a foreign key names. */
+const NAMED_BY_INPUT: Readonly<Record<string, string>> = { page_inputs: "projects", page_source: "sessions" };
 
 /** Where a column that holds another table's ID points, when the schema declares no foreign key on it. */
 const REFERENCES: Readonly<Record<string, string>> = {
@@ -73,7 +77,7 @@ describe("the change map", () => {
           table,
           missing: [],
         });
-        const owns = entry.id === primaryKey && !entry.columns;
+        const owns = entry.id === primaryKey && !INPUT_TYPES.includes(entry.type);
         if (entry.id === primaryKey) {
           if (owns) (owners[entry.type] ??= []).push(table);
           continue;
@@ -82,17 +86,17 @@ describe("the change map", () => {
         expect({ table, column: entry.id, target }).toEqual({
           table,
           column: entry.id,
-          target: OWNING_TABLE[entry.type],
+          target: OWNING_TABLE[entry.type] ?? NAMED_BY_INPUT[entry.type],
         });
       }
     }
     expect(owners).toEqual(Object.fromEntries(Object.entries(OWNING_TABLE).map(([type, table]) => [type, [table]])));
     const types = new Set(entries.flatMap(([, list]) => list.map((entry) => entry.type)));
     expect([...types].sort()).toEqual([...Object.keys(OWNING_TABLE), ...INPUT_TYPES].sort());
-    // An input type is only ever a group of columns of the row it names.
+    // An input type is a group of columns of the row it names, or has a condition on which rows count.
     for (const [, list] of entries) {
       for (const entry of list.filter((each) => INPUT_TYPES.includes(each.type))) {
-        expect(entry.columns?.length).toBeGreaterThan(0);
+        expect((entry.columns?.length ?? 0) > 0 || entry.when !== undefined).toBe(true);
       }
     }
   });

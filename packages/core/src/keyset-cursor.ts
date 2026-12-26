@@ -39,6 +39,7 @@ export const KEYSET_CURSOR_SHAPES = {
   cleanupLaterSessions: { name: "outstandingCleanup.laterSessions", version: 1, kinds: ["timestamp", "integer"] },
   auditHistory: { name: "knowledge.auditHistory", version: 3, kinds: ["timestamp", "integer", "integer"] },
   feedbackHistory: { name: "knowledge.feedbackHistory", version: 3, kinds: ["timestamp", "integer"] },
+  pagesList: { name: "pages.list", version: 1, kinds: ["timestamp", "integer"] },
   pageVersions: { name: "page.versions", version: 3, kinds: ["integer", "integer"] },
   presentationHistory: { name: "report.presentationHistory", version: 1, kinds: ["integer"] },
   timeline: { name: "timeline.stream", version: 3, kinds: ["timestamp", "integer", "integer", "integer"] },

@@ -7,7 +7,7 @@ import type { ProjectDataExport, WorkSummaryDecisionOrigin } from "../../package
 import { SessionContentTimeError } from "../../packages/storage/src/session-content-time.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
-import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
+import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 /*
  * C is the compared columns of a Session and its decision rows. A write of its own dates the content when C changed and
@@ -93,7 +93,7 @@ function computers() {
 
 /** The database as the release before the upgrade left it, then upgraded. */
 function upgrade(store: WorkIntelligenceStore, reopen: () => WorkIntelligenceStore) {
-  undoSchemaMigration(database(store), 78);
+  undoMigrationsAfter(database(store), 77);
   store.close();
   return reopen();
 }

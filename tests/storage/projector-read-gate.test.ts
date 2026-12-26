@@ -235,11 +235,12 @@ describe("catchUpForRead", () => {
     expect(stateRows(db)).toEqual([]);
   });
 
-  it("ends when what is left is a group walk", () => {
+  it("takes a group walk once no change is queued", () => {
     const { db } = toy(S);
     run(db, "INSERT INTO projection_walks (name, entity_type, entity_id) VALUES ('s', 'toy_group_label', 'g')");
-    catchUp(db, [S]);
     expect(state(db, [S]).completeness).toEqual(pending("s", "behind"));
+    catchUp(db, [S]);
+    expect(state(db, [S]).completeness).toEqual({ state: "complete" });
   });
 
   it("does nothing inside a read or a write transaction", () => {

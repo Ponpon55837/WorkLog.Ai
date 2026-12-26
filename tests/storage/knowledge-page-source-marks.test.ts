@@ -7,7 +7,7 @@ import type { KnowledgePageRecord, KnowledgePageSection } from "../../packages/c
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { withoutTableTriggers } from "../../packages/storage/src/table-triggers.js";
-import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 
 /*
  * A cited source needs a check when `s ∈ P(σ) ∨ content_seq(s) > k(σ)`: the order of this database's writes, never a
@@ -591,7 +591,7 @@ describe("the upgrade lands every section by the released rules", () => {
     triggers: db
       .prepare(
         `SELECT tbl_name, name, sql FROM sqlite_master
-         WHERE type = 'trigger' AND tbl_name <> 'knowledge_feedback' ORDER BY rowid`,
+         WHERE type = 'trigger' AND tbl_name <> 'knowledge_feedback' ORDER BY tbl_name, name`,
       )
       .all(),
   });
@@ -619,13 +619,13 @@ describe("the upgrade lands every section by the released rules", () => {
     const db = database(store);
     undoMigrationsAfter(db, 77);
     const untouched = moved(db);
+    // Migration 90 stamps the pages, which moves the revision by design, so everything is compared before it.
+    applyMigrationsThrough(db, 78);
+    expect(moved(db)).toEqual(untouched);
+    const revision = (db.prepare("SELECT data_revision AS r FROM change_revisions").get() as { r: number }).r;
     store.close();
     const upgraded = here.open();
-    expect(moved(database(upgraded))).toEqual(untouched);
     expect(flagged(upgraded)).toEqual(before);
-    const revision = (
-      database(upgraded).prepare("SELECT data_revision AS r FROM change_revisions").get() as { r: number }
-    ).r;
     expect(here.marks(upgraded).map((mark) => mark.k)).toEqual([revision, revision, revision, revision]);
     expect(here.marks(upgraded).map((mark) => mark.stale)).toEqual([[first], [], [], [voided]]);
   });

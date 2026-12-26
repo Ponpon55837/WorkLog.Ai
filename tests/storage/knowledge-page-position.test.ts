@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageContext } from "../../packages/core/src/index.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 
 const SLUG = "architecture";
@@ -74,9 +74,13 @@ function setup() {
       .get(SLUG) as { at: string | null; id: string | null; label: string | null };
   const upgradeAgain = () => {
     undoMigrationsAfter(db, 71);
+    // Migration 90 stamps the pages, which moves the revision by design, so the revision is read before it.
+    applyMigrationsThrough(db, 78);
+    const revision = db.prepare("SELECT data_revision FROM change_revisions").get();
     db.exec("BEGIN IMMEDIATE");
     applySchemaMigrations(db, { timeHashes: null });
     db.exec("COMMIT");
+    return revision;
   };
   return { store, projectRoot, db, finalize, read, newIds, write, stored, upgradeAgain };
 }
@@ -138,10 +142,10 @@ describe("migration 72 fills in the positions", () => {
       .sourced_through;
     const before = revision(db);
 
-    upgradeAgain();
+    const upgraded = upgradeAgain();
 
     expect(stored()).toEqual({ at: saved, id: null, label: null });
-    expect(revision(db)).toEqual(before);
+    expect(upgraded).toEqual(before);
     expect(newIds()).toEqual(pending);
   });
 

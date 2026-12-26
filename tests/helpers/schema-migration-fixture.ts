@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { DATABASE_SCHEMA } from "../../packages/storage/src/database-schema.js";
 import {
   applySchemaMigrations,
+  changeTriggersSql,
   MIGRATION_76_CHANGES,
   schemaMigrationSql,
   stampedTableSql,
@@ -89,6 +90,32 @@ export function undoSchemaMigration(db: DatabaseSync, version: number): void {
     }
     db.exec(`DROP TABLE projection_walks; DROP TABLE projection_skips; DROP TABLE projection_state;
     DROP TABLE record_changes;`);
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
+  if (version === 90) {
+    // The pages had no stamp before, and the queue triggers of four tables were made again with more entries.
+    for (const name of ["given", "alone", "insert", "update"])
+      db.exec(`DROP TRIGGER IF EXISTS trg_stamp_knowledge_pages_${name}`);
+    const { projects, sessions, session_links, knowledge_pages } = MIGRATION_76_CHANGES;
+    const changes = { projects, sessions, session_links, knowledge_pages };
+    for (const table of Object.keys(changes)) {
+      for (const operation of ["insert", "update", "delete"]) db.exec(`DROP TRIGGER trg_queue_${table}_${operation}`);
+    }
+    db.exec(`DROP INDEX idx_sessions_readable;
+    DROP INDEX ux_knowledge_pages_walk_seq;
+    DROP INDEX idx_knowledge_pages_position;
+    DROP INDEX idx_knowledge_pages_project_id;
+    DROP INDEX idx_knowledge_pages_project_saved;
+    DROP INDEX idx_knowledge_pages_saved;
+    DROP TABLE knowledge_page_state;
+    DROP TABLE knowledge_page_sources;
+    DROP TABLE knowledge_page_projects;
+    DROP TABLE knowledge_waiting;
+    DROP TABLE knowledge_page_counts;
+    ALTER TABLE knowledge_pages DROP COLUMN walk_seq;`);
+    // Generated from the tables as they are now.
+    db.exec(changeTriggersSql(db, changes));
     db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
     return;
   }

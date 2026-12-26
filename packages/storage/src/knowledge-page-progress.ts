@@ -15,12 +15,13 @@ import type { KnowledgePageSection } from "@work-intelligence/core";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
+import { sessionNotInProgressSql } from "./session-repository.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { LINKED_TO_LISTED_SQL, linkedSessionRows } from "./query/link-candidates.js";
 import { parseChangedFiles, parseJson } from "./stored-json.js";
 
 /** A Session row without this is one a read can list. */
-export const NOT_IN_PROGRESS = "COALESCE(json_extract(verification_json, '$.status'), '') <> 'in_progress'";
+export const NOT_IN_PROGRESS = sessionNotInProgressSql("");
 
 /** A position in completion order; without an id it covers its whole instant. */
 export interface PagePoint {

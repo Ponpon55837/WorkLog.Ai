@@ -293,6 +293,48 @@ export const NAMED_READ_INDEXES = {
     table: "sessions",
     sql: "CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC)",
   },
+  // Partial: a statement that names it states `voided_at IS NULL` and `sessionNotInProgressSql` as written.
+  idx_sessions_readable: {
+    table: "sessions",
+    sql: `CREATE INDEX idx_sessions_readable ON sessions(project_id, completed_at, id, receipt_revision)
+        WHERE voided_at IS NULL AND COALESCE(CASE WHEN json_valid(verification_json)
+          THEN json_extract(verification_json, '$.status') END, '') <> 'in_progress'`,
+  },
+  idx_knowledge_pages_position: {
+    table: "knowledge_pages",
+    sql: `CREATE INDEX idx_knowledge_pages_position
+        ON knowledge_pages(project_id, covered_through_completed_at, covered_through_session_id)`,
+  },
+  idx_knowledge_pages_project_id: {
+    table: "knowledge_pages",
+    sql: `CREATE INDEX idx_knowledge_pages_project_id ON knowledge_pages(project_id, id)`,
+  },
+  idx_knowledge_pages_project_saved: {
+    table: "knowledge_pages",
+    sql: `CREATE INDEX idx_knowledge_pages_project_saved
+        ON knowledge_pages(project_id, updated_at DESC, walk_seq DESC, id, version, update_requested_at)`,
+  },
+  idx_knowledge_pages_saved: {
+    table: "knowledge_pages",
+    sql: `CREATE INDEX idx_knowledge_pages_saved
+        ON knowledge_pages(updated_at DESC, walk_seq DESC, project_id, id, version, update_requested_at)`,
+  },
+  idx_knowledge_page_state_seen: {
+    table: "knowledge_page_state",
+    sql: `CREATE INDEX idx_knowledge_page_state_seen ON knowledge_page_state(project_id, seen)`,
+  },
+  idx_knowledge_page_sources_session: {
+    table: "knowledge_page_sources",
+    sql: `CREATE INDEX idx_knowledge_page_sources_session ON knowledge_page_sources(session_id, page_id)`,
+  },
+  idx_knowledge_waiting_project: {
+    table: "knowledge_waiting",
+    sql: `CREATE INDEX idx_knowledge_waiting_project ON knowledge_waiting(project_id, reason, at, walk_seq)`,
+  },
+  idx_knowledge_waiting_all: {
+    table: "knowledge_waiting",
+    sql: `CREATE INDEX idx_knowledge_waiting_all ON knowledge_waiting(reason, at, walk_seq, project_id)`,
+  },
   idx_sessions_id_project: {
     table: "sessions",
     sql: "CREATE UNIQUE INDEX idx_sessions_id_project ON sessions(id, project_id)",
@@ -547,6 +589,7 @@ export const NAMED_READ_INDEXES = {
     table: "void_audit",
     sql: "CREATE INDEX idx_void_audit_session ON void_audit(session_id, occurred_at DESC)",
   },
+  sqlite_autoindex_knowledge_pages_1: { table: "knowledge_pages", origin: "pk" },
   sqlite_autoindex_knowledge_1: { table: "knowledge", origin: "pk" },
   sqlite_autoindex_knowledge_2: { table: "knowledge", origin: "u" },
   sqlite_autoindex_evidence_1: { table: "evidence", origin: "pk" },

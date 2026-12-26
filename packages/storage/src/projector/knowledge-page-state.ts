@@ -1,0 +1,297 @@
+/*
+ * The state of every Knowledge page (#659). With, for a page p of project P,
+ *
+ *   R(P)  = the readable Sessions of P
+ *   seen(p) = the readable Sessions at or before p's position, less those of them that wait again (`late`)
+ *   n(p)  = R(P) − seen(p) = the Sessions after the position + the ones before it that arrived late or came back
+ *
+ * a page waits for new work ⟺ n(p) ≥ 3 ⟺ seen(p) ≤ R(P) − 3. A Session after every position changes R only, one row, and
+ * the pages it makes wait are one range of the index on `seen`: a finalize never visits the pages of its project.
+ * `knowledge_waiting` holds one row per page that needs an update, under its first reason, and `knowledge_page_counts`
+ * the totals; both follow the rows above by their differences.
+ */
+import type { DatabaseSync } from "node:sqlite";
+import type { KnowledgePageSection } from "@work-intelligence/core";
+import { throughIndex } from "../database-schema.js";
+import {
+  candidateUnder,
+  mayReturn,
+  NOT_IN_PROGRESS,
+  parseBasis,
+  readPageBasis,
+  type PagePoint,
+} from "../knowledge-page-progress.js";
+import { baselineOf, parseMarks, sourceNeedsCheck } from "../knowledge-page-source-marks.js";
+import { byIdList, idListJson } from "../query/single-candidate.js";
+import { parseJson } from "../stored-json.js";
+import { ReadableSessions } from "./readable-sessions.js";
+import type { Derived, EntityRef, OwnerBatch, ProjectionDefinition, ProjectionRow } from "./projector.js";
+
+/** A page needs an update from this many Sessions that wait for it. */
+export const NEW_WORK_THRESHOLD = 3;
+
+/** Why a page needs an update, the first that holds; a smaller number is asked for first. */
+export const WAITING_REASONS = { requested: 0, sourceCheck: 3, newWork: 4 } as const;
+
+interface StateRow {
+  readonly page_id: string;
+  readonly project_id: string;
+  readonly seen: number | null;
+  readonly late: number;
+  readonly apart: number;
+  readonly stale: number;
+  readonly requested_at: string | null;
+  readonly saved_at: string;
+  readonly walk_seq: number;
+}
+
+interface PageFacts {
+  id: string;
+  project_id: string;
+  sections_json: string;
+  version: number;
+  sourced_through: string | null;
+  update_requested_at: string | null;
+  updated_at: string;
+  covered_through_completed_at: string | null;
+  covered_through_session_id: string | null;
+  reviewed_through_revision: number;
+  review_basis_json: string | null;
+  source_marks_json: string | null;
+  walk_seq: number;
+}
+
+type Sections = Array<Pick<KnowledgePageSection, "sourceSessionIds"> & { sourcedThrough?: string | null }>;
+
+const READABLE = `voided_at IS NULL AND ${NOT_IN_PROGRESS}`;
+
+const COUNT_READABLE = `SELECT COUNT(*) AS count FROM ${throughIndex("idx_sessions_readable", "sessions")}
+    WHERE project_id = ? AND ${READABLE}`;
+
+/** The readable Sessions of a project, or those after a position. O(those), in the index alone. */
+export function countReadable(db: DatabaseSync, projectId: string, after?: PagePoint): number {
+  const [where, values] = !after
+    ? ["", []]
+    : after.id === undefined
+      ? ["AND completed_at > ?", [after.completedAt]]
+      : ["AND (completed_at, id) > (?, ?)", [after.completedAt, after.id]];
+  return (db.prepare(`${COUNT_READABLE} ${where}`).get(projectId, ...values) as { count: number }).count;
+}
+
+/**
+ * Of the readable Sessions at or before the position, `rank` of them: `late` wait for the page again and `apart` are
+ * arrivals no file and no link ties to a source. With e the revision of a Session's receipt, r the reviewed revision, N
+ * the basis now and W the stored one with its horizon h:
+ *
+ *   late  = |{e > r ∧ candidate(N)}| + |{h < e ≤ r ∧ candidate(N) ∧ ¬candidate(W)}|
+ *   apart = |{e > r ∧ uncited ∧ ¬candidate(N)}|
+ *
+ * O(rank), and the files of the Sessions with e > r, or e > h when some Session can come back.
+ */
+function passedSessions(
+  db: DatabaseSync,
+  page: PageFacts,
+  sections: Sections,
+  position: PagePoint,
+): { rank: number; late: number; apart: number } {
+  const sessions = ReadableSessions.of(db, page.project_id);
+  const passed = sessions.through(position);
+  if (page.version === 0) return { rank: passed.length, late: 0, apart: 0 };
+  const reviewed = page.reviewed_through_revision;
+  const { basis } = readPageBasis(db, page.project_id, sections);
+  const before = parseBasis(page.review_basis_json);
+  const horizon = before && mayReturn(basis, before) ? (before.h ?? -Infinity) : Infinity;
+  const judged = passed.filter(({ receipt_revision: e }) => e > reviewed || e > horizon);
+  const files = sessions.filesOf(basis.lack && horizon === Infinity ? [] : judged);
+  const cited = new Set(basis.cited);
+  const isCandidate = candidateUnder(basis);
+  const wasCandidate = before && candidateUnder(before);
+  let late = 0;
+  let apart = 0;
+  for (const { id, receipt_revision: e } of judged) {
+    const matters = isCandidate(id, files.get(id));
+    if (matters && (e > reviewed || !wasCandidate!(id, files.get(id)))) late += 1;
+    else if (!matters && e > reviewed && !cited.has(id)) apart += 1;
+  }
+  return { rank: passed.length, late, apart };
+}
+
+/** Whether some section cites a Session that is not there, has no known baseline, or changed since the section knew it. */
+function needsSourceCheck(db: DatabaseSync, page: PageFacts, sections: Sections, cited: readonly string[]): boolean {
+  if (cited.length === 0) return false;
+  const changed = new Map(
+    (
+      db
+        .prepare(
+          `SELECT s.id, s.content_seq FROM ${byIdList("idx_sessions_id_project", "s")}
+           ON s.id = ids.value AND s.project_id = ?`,
+        )
+        .all(idListJson(cited), page.project_id) as Array<{ id: string; content_seq: number }>
+    ).map((row) => [row.id, row.content_seq]),
+  );
+  const marks = parseMarks(page.source_marks_json);
+  return sections.some((section, index) =>
+    (section.sourceSessionIds ?? []).some((id) => {
+      const at = changed.get(id);
+      return at === undefined || !baselineOf(section, page.sourced_through) || sourceNeedsCheck(marks[index], id, at);
+    }),
+  );
+}
+
+function derivePage(db: DatabaseSync, id: string): Derived {
+  const page = db
+    .prepare(
+      `SELECT id, project_id, sections_json, version, sourced_through, update_requested_at, updated_at,
+         covered_through_completed_at, covered_through_session_id, reviewed_through_revision, review_basis_json,
+         source_marks_json, walk_seq
+       FROM knowledge_pages WHERE id = ?`,
+    )
+    .get(id) as PageFacts | undefined;
+  if (!page) return { rows: { knowledge_page_state: [], knowledge_page_sources: [] } };
+  const sections = parseJson<Sections>(page.sections_json, []);
+  const cited = [...new Set(sections.flatMap((section) => section.sourceSessionIds ?? []))];
+  const position: PagePoint | undefined =
+    page.covered_through_completed_at === null
+      ? undefined
+      : { completedAt: page.covered_through_completed_at, id: page.covered_through_session_id ?? undefined };
+  const { rank, late, apart } = position
+    ? passedSessions(db, page, sections, position)
+    : { rank: 0, late: 0, apart: 0 };
+  return {
+    rows: {
+      knowledge_page_state: [
+        {
+          page_id: page.id,
+          project_id: page.project_id,
+          seen: position ? rank - late : null,
+          late,
+          apart,
+          stale: needsSourceCheck(db, page, sections, cited) ? 1 : 0,
+          requested_at: page.update_requested_at,
+          saved_at: page.updated_at,
+          walk_seq: page.walk_seq,
+        },
+      ],
+      knowledge_page_sources: cited.map((session_id) => ({ page_id: page.id, session_id })),
+    },
+  };
+}
+
+function deriveProject(db: DatabaseSync, id: string): Derived {
+  const known = db.prepare("SELECT 1 FROM projects WHERE id = ?").get(id);
+  return {
+    rows: { knowledge_page_projects: known ? [{ project_id: id, readable: countReadable(db, id) }] : [] },
+  };
+}
+
+/** Every project, then every page. A position is the kind of the last owner and its id. */
+function enumerate(db: DatabaseSync, after: string | null, limit: number): OwnerBatch {
+  const kind = after?.[0] ?? "a";
+  const from = after?.slice(1) ?? "";
+  const [table, type] = kind === "a" ? ["projects", "page_project"] : ["knowledge_pages", "knowledge_page"];
+  const ids = db.prepare(`SELECT id FROM ${table} WHERE id > ? ORDER BY id LIMIT ?`).all(from, limit) as Array<{
+    id: string;
+  }>;
+  const next = ids.length === limit ? `${kind}${ids.at(-1)!.id}` : kind === "a" ? "b" : null;
+  return { owners: ids.map(({ id }) => ({ type: type!, id })), next };
+}
+
+/** The pages of a project (`page_inputs`), or the pages that cite a Session (`page_source`). */
+function expand(db: DatabaseSync, { type, id }: EntityRef, after: string | null, limit: number): OwnerBatch {
+  const from =
+    type === "page_source"
+      ? `SELECT page_id AS id FROM ${throughIndex("idx_knowledge_page_sources_session", "k")}
+         WHERE k.session_id = ? AND k.page_id > ? ORDER BY k.page_id`
+      : `SELECT id FROM ${throughIndex("idx_knowledge_pages_project_id", "k")}
+         WHERE k.project_id = ? AND k.id > ? ORDER BY k.id`;
+  const ids = db.prepare(`${from} LIMIT ?`).all(id, after ?? "", limit) as Array<{ id: string }>;
+  return {
+    owners: ids.map((page) => ({ type: "knowledge_page", id: page.id })),
+    next: ids.length === limit ? ids.at(-1)!.id : null,
+  };
+}
+
+const count = (db: DatabaseSync, projectId: string, pages: number, waiting: number): void => {
+  if (pages === 0 && waiting === 0) return;
+  db.prepare(
+    `INSERT INTO knowledge_page_counts (project_id, pages, waiting) VALUES (?, ?, ?)
+     ON CONFLICT (project_id) DO UPDATE SET pages = pages + excluded.pages, waiting = waiting + excluded.waiting`,
+  ).run(projectId, pages, waiting);
+  db.prepare("DELETE FROM knowledge_page_counts WHERE project_id = ? AND pages = 0").run(projectId);
+};
+
+/** One page's row of `knowledge_waiting` replaced by the one its state gives. */
+function followPages(db: DatabaseSync, removed: readonly StateRow[], added: readonly StateRow[]): void {
+  const readableOf = db.prepare("SELECT readable FROM knowledge_page_projects WHERE project_id = ?");
+  for (const page of removed) {
+    const waited = db.prepare("DELETE FROM knowledge_waiting WHERE page_id = ?").run(page.page_id).changes;
+    count(db, page.project_id, -1, -Number(waited));
+  }
+  for (const page of added) {
+    const readable = (readableOf.get(page.project_id) as { readable: number } | undefined)?.readable ?? 0;
+    const reason =
+      page.requested_at !== null
+        ? WAITING_REASONS.requested
+        : page.stale === 1
+          ? WAITING_REASONS.sourceCheck
+          : page.seen !== null && page.seen <= readable - NEW_WORK_THRESHOLD
+            ? WAITING_REASONS.newWork
+            : undefined;
+    if (reason !== undefined) {
+      db.prepare(
+        "INSERT INTO knowledge_waiting (page_id, project_id, reason, at, walk_seq) VALUES (?, ?, ?, ?, ?)",
+      ).run(page.page_id, page.project_id, reason, page.requested_at ?? page.saved_at, page.walk_seq);
+    }
+    count(db, page.project_id, 1, reason === undefined ? 0 : 1);
+  }
+}
+
+/**
+ * R moved from r to r′: the pages with r − 3 < seen ≤ r′ − 3 start to wait for new work, those with r′ − 3 < seen ≤ r − 3
+ * stop, unless they wait for another reason. Cost: the pages in the range between the two bounds.
+ */
+function followReadable(
+  db: DatabaseSync,
+  removed: readonly { project_id: string; readable: number }[],
+  added: readonly { project_id: string; readable: number }[],
+): void {
+  for (const { project_id } of added.length > 0 ? added : removed) {
+    const was = (removed[0]?.readable ?? 0) - NEW_WORK_THRESHOLD;
+    const is = (added[0]?.readable ?? 0) - NEW_WORK_THRESHOLD;
+    const between = `FROM ${throughIndex("idx_knowledge_page_state_seen", "p")}
+      WHERE p.project_id = ? AND p.seen > ? AND p.seen <= ? AND p.stale = 0 AND p.requested_at IS NULL`;
+    const { changes } =
+      is >= was
+        ? db
+            .prepare(
+              `INSERT INTO knowledge_waiting (page_id, project_id, reason, at, walk_seq)
+               SELECT p.page_id, p.project_id, ${WAITING_REASONS.newWork}, p.saved_at, p.walk_seq ${between}`,
+            )
+            .run(project_id, was, is)
+        : db
+            .prepare(`DELETE FROM knowledge_waiting WHERE page_id IN (SELECT p.page_id ${between})`)
+            .run(project_id, is, was);
+    count(db, project_id, 0, is >= was ? Number(changes) : -Number(changes));
+  }
+}
+
+export const KNOWLEDGE_PAGE_STATE: ProjectionDefinition = {
+  name: "knowledge_page_state",
+  version: 1,
+  entityTypes: ["knowledge_page", "page_project", "page_inputs", "page_source"],
+  tables: ["knowledge_page_state", "knowledge_page_sources", "knowledge_page_projects"],
+  aggregates: ["knowledge_waiting", "knowledge_page_counts"],
+  sourceKeys: { knowledge_page: ["page_id"], page_project: ["project_id"] },
+  ownedTables: {
+    knowledge_page: ["knowledge_page_state", "knowledge_page_sources"],
+    page_project: ["knowledge_page_projects"],
+  },
+  derive: (db, { type, id }) => (type === "page_project" ? deriveProject(db, id) : derivePage(db, id)),
+  enumerate,
+  expand,
+  onDifference(db, table, removed, added) {
+    const rows = <Row>(list: readonly ProjectionRow[]) => list as unknown as readonly Row[];
+    if (table === "knowledge_page_state") followPages(db, rows(removed), rows(added));
+    else if (table === "knowledge_page_projects") followReadable(db, rows(removed), rows(added));
+  },
+};
