@@ -68,6 +68,11 @@ async function citingReport(
 
 async function openImpactList(page: Page, sessionId: string) {
   await page.goto(`/sessions?session=${sessionId}`);
+  return showImpactList(page);
+}
+
+/** Opens the void dialog over the Session already on screen, with what cites it listed. */
+async function showImpactList(page: Page) {
   await page.getByRole("button", { name: textIn("zh-TW", "session.moreActions") }).click();
   await page.getByRole("menuitem", { name: textIn("zh-TW", "session.voidSession") }).click();
   const impact = page.getByTestId("void-impact");
@@ -85,12 +90,8 @@ test("the void dialog lists what cites the Session and cancelling leaves it as i
   const cited = await citedSession(request);
   await citingReport(request, cited, "Fictional citing report");
 
-  await page.goto(`/sessions?session=${cited.sessionId}`);
-  await page.getByRole("button", { name: textIn("zh-TW", "session.moreActions") }).click();
-  await page.getByRole("menuitem", { name: textIn("zh-TW", "session.voidSession") }).click();
+  const impact = await openImpactList(page, cited.sessionId);
   const dialog = page.getByRole("dialog", { name: textIn("zh-TW", "session.voidSession") });
-  const impact = dialog.getByTestId("void-impact");
-  await impact.getByText(textIn("zh-TW", "session.voidImpactShowList")).click();
   await expect(impact.getByRole("link", { name: "Fictional citing report" })).toBeVisible();
   await dialog.getByRole("button", { name: textIn("zh-TW", "common.cancel") }).click();
   await expect(dialog).toBeHidden();
@@ -99,9 +100,7 @@ test("the void dialog lists what cites the Session and cancelling leaves it as i
   };
   expect(detail.session.voided).toBeUndefined();
 
-  await page.getByRole("button", { name: textIn("zh-TW", "session.moreActions") }).click();
-  await page.getByRole("menuitem", { name: textIn("zh-TW", "session.voidSession") }).click();
-  await impact.getByText(textIn("zh-TW", "session.voidImpactShowList")).click();
+  await showImpactList(page);
   await impact.getByRole("link", { name: "Fictional citing report" }).click();
   await expect(page).toHaveURL(/\/reports\/overview\?period=week&date=\d{4}-\d{2}-\d{2}&project=[^&]+&report=/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -109,14 +108,10 @@ test("the void dialog lists what cites the Session and cancelling leaves it as i
 
 test("a report link opens that report or says why it cannot @cross-browser", async ({ page, request }) => {
   const cited = await citedSession(request);
-  const taipei = {
-    title: "Fictional Taipei report",
-    id: await citingReport(request, cited, "Fictional Taipei report", "Asia/Taipei"),
-  };
-  const newYork = {
-    title: "Fictional New York report",
-    id: await citingReport(request, cited, "Fictional New York report", "America/New_York"),
-  };
+  const write = (title: string, timeZone: string) => citingReport(request, cited, title, timeZone);
+  const taipei = { title: "Fictional Taipei report", timeZone: "Asia/Taipei", id: "" };
+  const newYork = { title: "Fictional New York report", timeZone: "America/New_York", id: "" };
+  for (const report of [taipei, newYork]) report.id = await write(report.title, report.timeZone);
   const heading = page.locator("[data-report-title]");
 
   for (const report of [taipei, newYork]) {
@@ -161,11 +156,6 @@ test("a report link opens that report or says why it cannot @cross-browser", asy
     await page.unroute("**/void-impact");
     await page.setViewportSize({ width: 1280, height: 720 });
     // Put it back for the next round.
-    removed.id = await citingReport(
-      request,
-      cited,
-      removed.title,
-      removed === taipei ? "Asia/Taipei" : "America/New_York",
-    );
+    removed.id = await write(removed.title, removed.timeZone);
   }
 });
