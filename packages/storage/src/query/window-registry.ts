@@ -132,29 +132,6 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     reason: "A larger set is refused with `too_many_items`, never cut silently.",
   },
   {
-    id: "search.weightedReferences",
-    file: "packages/storage/src/search-repository.ts",
-    constant: "WEIGHTED_REFERENCE_ROW_LIMIT",
-    limit: 2000,
-    signal: "completeness",
-    resumable: false,
-    removedIn: 2,
-    markerIn: 1,
-    reason:
-      "Yes, it can miss a hit: path references are read newest first, so a file match that exists only in an older Session is dropped; one extra row is read and the cut is merged into the context's `completeness`.",
-  },
-  {
-    id: "search.weightedPaths",
-    file: "packages/storage/src/search-repository.ts",
-    constant: "WEIGHTED_PATH_LIMIT",
-    limit: 100,
-    signal: "completeness",
-    resumable: false,
-    removedIn: 2,
-    reason:
-      "Yes, it can miss a hit: only the 100 heaviest inferred paths are compared, so Knowledge that matches only a lighter path is dropped; the cut is merged into the context's `completeness`. work_get_context cannot reach it today (inference reads at most 5 Sessions with at most 20 changed files each), so it reports for direct callers and for any change to those limits.",
-  },
-  {
     id: "search.continuation",
     file: "packages/storage/src/search-repository.ts",
     constant: "CONTINUATION_WINDOW",

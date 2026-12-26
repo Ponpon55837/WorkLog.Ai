@@ -38,7 +38,7 @@ import {
 import { LIST_SEARCH_CHARGE_FUNCTION, PATH_SEARCH_ROW_BYTES, runListSearchScan } from "./list-search-scan.js";
 import { APPLIES_TO_FETCH_ROWS, AppliesToScanWindow } from "./query/applies-to-scan.js";
 import { rangeClauses } from "./query/calendar-range.js";
-import { windowHit, windowScan } from "./query/scan-window.js";
+import { windowHit } from "./query/scan-window.js";
 import { compareSqlText } from "./sql-text-order.js";
 import type { DocType } from "./search-documents.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
@@ -66,8 +66,6 @@ const KNOWLEDGE_PROJECT_COLUMNS = "tracked_project.name AS name, tracked_project
 const KNOWLEDGE_WALK_ORDER = "k.updated_at DESC, k.walk_seq DESC";
 const DUPLICATE_RAW_WEIGHT_FACTOR = 0.1;
 const PATH_WEIGHT = 4;
-const WEIGHTED_PATH_LIMIT = 100;
-const WEIGHTED_REFERENCE_ROW_LIMIT = 2_000;
 const RECENCY_DAYS = 180;
 const MAX_QUERY_TERMS = 32;
 const MAX_QUERY_PATH_WORDS = 5;
@@ -567,8 +565,8 @@ export class SearchRepository {
   }
 
   /**
-   * Ranked Knowledge for weighted paths. When `scans` is given, the scans behind the ranking are added to it: the cut to
-   * the heaviest paths, the appliesTo window with its match budget, and the window of newest path references.
+   * Ranked Knowledge for weighted paths. When `scans` is given, the scans behind the ranking are added to it: the
+   * appliesTo window with its match budget. The references have none: every one of a file's name is scored.
    */
   public knowledgeForWeightedPaths(
     weights: ReadonlyMap<string, number>,
@@ -611,10 +609,8 @@ export class SearchRepository {
     }
     const files = [...merged]
       .sort(([leftPath, left], [rightPath, right]) => right.weight - left.weight || compareSqlText(leftPath, rightPath))
-      .slice(0, WEIGHTED_PATH_LIMIT)
       .map(([file, { weight }]) => [file, weight] as const);
     if (files.length === 0) return [];
-    scans?.push(windowScan("search.weightedPaths", merged.size, WEIGHTED_PATH_LIMIT));
 
     const scored = new Map<string, { score: number; best: number; matchedPath: string; files: Set<string> }>();
     const add = (id: string, contribution: number, file: string): void => {
@@ -688,21 +684,16 @@ export class SearchRepository {
            ON sp.project_id = tracked.value AND sp.basename = wanted.value
          LEFT JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON sp.doc_type = 'knowledge' AND k.id = sp.doc_id
          WHERE ${referenceScope.clause}
-         ORDER BY sp.doc_date DESC, sp.doc_type, sp.doc_id, sp.path LIMIT ?`,
+         ORDER BY sp.doc_id, sp.path`,
       )
-      .all(
-        projectId,
-        JSON.stringify([...filesByBasename.keys()]),
-        ...referenceScope.parameters,
-        WEIGHTED_REFERENCE_ROW_LIMIT + 1,
-      ) as unknown as Array<{ doc_id: string; path: string; weight: number }>;
-    // The row past the window only tells that older references were left unread.
-    scans?.push(
-      scan.completeness(),
-      windowScan("search.weightedReferences", references.length, WEIGHTED_REFERENCE_ROW_LIMIT),
-    );
+      .iterate(projectId, JSON.stringify([...filesByBasename.keys()]), ...referenceScope.parameters) as Iterable<{
+      doc_id: string;
+      path: string;
+      weight: number;
+    }>;
+    scans?.push(scan.completeness());
     const bestPerFile = new Map<string, { id: string; contribution: number; file: string }>();
-    for (const row of references.slice(0, WEIGHTED_REFERENCE_ROW_LIMIT)) {
+    for (const row of references) {
       for (const [file, weight] of filesByBasename.get(pathBasename(row.path)) ?? []) {
         const contribution = weight * pathMatchStrength(row.path, file) * row.weight;
         const key = `${row.doc_id}\u0000${file}`;

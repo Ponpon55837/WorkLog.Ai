@@ -159,16 +159,6 @@ const CASES: readonly AgreementCase[] = [
     coveredBy: "tests/storage/report-custom.test.ts",
   },
   {
-    window: "search.weightedReferences",
-    limit: registryLimit("search.weightedReferences"),
-    coveredBy: "tests/storage/weighted-path-knowledge.test.ts",
-  },
-  {
-    window: "search.weightedPaths",
-    limit: registryLimit("search.weightedPaths"),
-    coveredBy: "tests/storage/weighted-path-knowledge.test.ts",
-  },
-  {
     window: "knowledge.appliesTo.scan",
     limit: registryLimit("knowledge.appliesTo.scan"),
     coveredBy: "tests/storage/applies-to-scan-window.test.ts",
