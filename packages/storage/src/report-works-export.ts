@@ -61,14 +61,8 @@ export function reportWorksMarkdown(
   const blocks = shown.get("highlights") ?? [];
   const titleOf = (ordinal: number) =>
     line(blocks.find((block) => block.ordinal === ordinal)?.title ?? summary.highlights[ordinal]!.title);
-  const paired = blocks.map((block) => ({ block, work: facts.works[block.ordinal]! }));
-  // Unfinished works newest first; the rest keep the order the agent wrote them in.
-  const works = [
-    ...paired
-      .filter(({ work }) => isUnfinished(work))
-      .sort((a, b) => (b.work.completedAt ?? "").localeCompare(a.work.completedAt ?? "")),
-    ...paired.filter(({ work }) => !isUnfinished(work)),
-  ];
+  // In the order the agent wrote them, which the report keeps everywhere.
+  const works = blocks.map((block) => ({ block, work: facts.works[block.ordinal]! }));
 
   const state = (work: ReportWork): string => {
     switch (work.state) {
@@ -99,7 +93,7 @@ export function reportWorksMarkdown(
 
   const decisions = shown.get("decisions") ?? [];
   const workOf = (ids: readonly string[]) =>
-    paired.find(({ block }) => ids.length > 0 && ids.every((id) => block.sourceSessionIds.includes(id)));
+    works.find(({ block }) => ids.length > 0 && ids.every((id) => block.sourceSessionIds.includes(id)));
 
   const from = summary.range.from.slice(0, 10),
     to = summary.range.to.slice(0, 10);
@@ -118,9 +112,12 @@ export function reportWorksMarkdown(
 
   const limits = topLimits(days, works.length);
   if (limits) {
-    const unfinished = works.filter(({ work }) => isUnfinished(work));
-    const rest = works.filter(({ work }) => !isUnfinished(work));
-    let top = [...unfinished.slice(0, limits.unfinished), ...rest.slice(0, limits.done)];
+    // The top has so many unfinished works and so many others, each at its own place.
+    const chosen = new Set([
+      ...works.filter(({ work }) => isUnfinished(work)).slice(0, limits.unfinished),
+      ...works.filter(({ work }) => !isUnfinished(work)).slice(0, limits.done),
+    ]);
+    let top = works.filter((entry) => chosen.has(entry));
     if (works.length - top.length === 1) top = works;
     if (top.length)
       lines.push(

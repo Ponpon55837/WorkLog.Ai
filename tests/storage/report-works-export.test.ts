@@ -159,7 +159,7 @@ describe("a report written by work, as Markdown", () => {
     expect(rows(reportPresentationMarkdown(summary, presentation, "zh-TW", "count"))).toEqual([]);
   });
 
-  it("puts unfinished works first, newest first, and says what came after the report", () => {
+  it("keeps the order the agent wrote, unfinished or not, and says what came after the report", () => {
     const created = world();
     const done = created.add("Done", 12, "passed"),
       older = created.add("Older", 8, "failed"),
@@ -171,12 +171,26 @@ describe("a report written by work, as Markdown", () => {
     const summary = summaryOf(created.blocks(...ids), ids.flat());
     const presentation = presentationOf({ works: created.read(request, ids) });
     const markdown = reportPresentationMarkdown(summary, presentation, "zh-TW", "count");
-    expect(rows(markdown).map((line) => line.split("|")[1]!.trim())).toEqual(["Work 2", "Work 1", "Work 0", "Work 3"]);
+    expect(rows(markdown).map((line) => line.split("|")[1]!.trim())).toEqual(["Work 0", "Work 1", "Work 2", "Work 3"]);
     expect(markdown).toContain("當時：驗證失敗 → 之後「Follow up」：完成");
     expect(markdown).toContain("**報告之後才發生的**\n\n- Follow up（通過）");
     created.store.updateSessionVerification(after, { status: "failed" });
     const changed = presentationOf({ works: created.read(request, ids) });
     expect(reportPresentationMarkdown(summary, changed, "zh-TW", "count")).toContain("- Follow up（驗證失敗）");
+  });
+
+  it("keeps results first where a work still being planned is written last, on the top and below", () => {
+    const created = world();
+    const ids = [7, 8, 9, 10, 11].map((day) => created.add(`R${day}`, day, "passed"));
+    const planned = created.add("Planned", 12, "failed");
+    const { summary, presentation } = weekOf(
+      created,
+      [...ids, planned].map((id) => [id]),
+    );
+    const markdown = reportPresentationMarkdown(summary, presentation, "zh-TW", "count");
+    // Three finished and the unfinished one, each where the agent put it.
+    expect(rows(markdown).map((line) => line.split("|")[1]!.trim())).toEqual(["Work 0", "Work 1", "Work 2", "Work 5"]);
+    expect(markdown.indexOf("## Work 5")).toBeGreaterThan(markdown.indexOf("## Work 4"));
   });
 
   it("marks a record changed after the report apart from a new one", () => {
