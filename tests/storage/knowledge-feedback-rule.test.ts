@@ -494,4 +494,54 @@ describe("two rules at a time", () => {
     m.store.updateSessionMetadata({ sessionId: doubt, completedAt: minutesAfter(tick(), -1) });
     expect([m.review(rule), m.marked(rule)]).toEqual(["in doubt", false]);
   });
+
+  describe("an edit that leaves a contradiction unsettled dates the Session and withdraws the mark together", () => {
+    const scene = (write: "completion" | "void") => {
+      const m = here();
+      const rule = m.rule();
+      const doubt = m.say(rule, "contradicted");
+      const settled = m.say(rule, "applied", { files: ["docs/other.md"] });
+      expect(m.mark(rule)).toBe(true);
+      const session = write === "completion" ? doubt : settled;
+      const run = () =>
+        write === "completion"
+          ? m.store.updateSessionMetadata({ sessionId: doubt, completedAt: minutesAfter(tick(), -1) })
+          : m.setVoided(settled, true);
+      const stored = () => ({
+        session: m.db.prepare("SELECT * FROM sessions WHERE id = ?").get(session) as Record<string, unknown>,
+        rule: m.db.prepare("SELECT * FROM knowledge WHERE id = ?").get(rule),
+        events: m.db.prepare("SELECT COUNT(*) AS n FROM work_events").get(),
+        audit: m.db.prepare("SELECT COUNT(*) AS n FROM void_audit").get(),
+        revisions: m.db.prepare("SELECT * FROM change_revisions").get(),
+      });
+      return { m, rule, run, stored };
+    };
+
+    it.each(["completion", "void"] as const)("%s", (write) => {
+      const { m, rule, run, stored } = scene(write);
+      const before = stored().session.content_updated_at as string;
+      run();
+      expect([m.review(rule), m.marked(rule)]).toEqual(["in doubt", false]);
+      expect((stored().session.content_updated_at as string) > before).toBe(true);
+    });
+
+    it.each([
+      ["completion", "sessions", "content_updated_at"],
+      ["completion", "knowledge", "convention_confirmed_at"],
+      ["void", "sessions", "content_updated_at"],
+      ["void", "knowledge", "convention_confirmed_at"],
+    ] as const)("%s: neither is left when writing %s.%s fails", (write, table, column) => {
+      const { m, rule, run, stored } = scene(write);
+      const before = stored();
+      m.db.exec(
+        `CREATE TEMP TRIGGER fails BEFORE UPDATE OF ${column} ON main.${table}
+         WHEN NEW.${column} IS NOT OLD.${column} BEGIN SELECT RAISE(ABORT, 'fictional failure'); END`,
+      );
+      expect(run).toThrow("fictional failure");
+      expect(stored()).toEqual(before);
+      m.db.exec("DROP TRIGGER temp.fails");
+      run();
+      expect([m.review(rule), m.marked(rule)]).toEqual(["in doubt", false]);
+    });
+  });
 });
