@@ -101,6 +101,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- **An Agent can ask for a report over a custom interval again (MCP).** `work_request_report_synthesis` dropped `from` and `to`, so `period=custom` was always answered as missing its dates, and dates given with a named period were ignored.
+- **Agent 又能要自訂區間的報告（MCP）。** `work_request_report_synthesis` 把 `from`、`to` 丟掉了，`period=custom` 一律回說缺日期，搭配其他期間給的日期也被忽略。
 - **Search finds Japanese words with a long vowel mark, and words with combining marks (storage, Web, MCP).** `サーバー` was cut into single characters, and Thai or Hindi words lost their vowel marks or were not indexed. The index is rebuilt by the 1.8 upgrade. In a database that mixes Japanese, Thai or Hindi text, the order of search results may differ slightly from before.
 - **搜尋找得到含長音的日文詞和含組合記號的詞（儲存層、Web、MCP）。** 以前 `サーバー` 被切成單字，泰文、印地文的詞會掉母音記號或沒被索引。1.8 升級本來就會重建索引。資料庫混有日文、泰文、印地文時，搜尋結果的先後可能和以前略有不同。
 - **File history finds paths under a folder or project whose name grows when lowercased (storage, MCP).** With a name containing `İ`, one character too many was cut and the answer was "0 records". This came from 1.8 work and is in no released version.

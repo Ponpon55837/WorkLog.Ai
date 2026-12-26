@@ -3510,11 +3510,11 @@ export class WorkIntelligenceStore {
       return scope;
     }
     const { decision } = scope;
+    // Everything but the two names of the scope is passed on as given: a field added to the input cannot be left behind.
+    const { projectRoot: _projectRoot, projectId: _projectId, ...request } = input;
     return writeFor(this.db, decision, () =>
       this.createReportSynthesisRequest({
-        period: input.period,
-        ...(input.date ? { date: input.date } : {}),
-        ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+        ...request,
         ...(scope.projectId ? { projectId: scope.projectId } : {}),
       }),
     );
@@ -3528,9 +3528,10 @@ export class WorkIntelligenceStore {
       return scope;
     }
     const { decision } = scope;
+    const { projectRoot: _projectRoot, projectId: _projectId, ...request } = input;
     return writeFor(this.db, decision, () =>
       this.createMetadataBackfillRequest({
-        ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+        ...request,
         ...(scope.projectId ? { projectId: scope.projectId } : {}),
       }),
     );
