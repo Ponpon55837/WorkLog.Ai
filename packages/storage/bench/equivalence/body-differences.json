@@ -362,6 +362,55 @@
         "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
       }
+    },
+    "[].omitted[]": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "This build adds what the task matched and the answer does not show: relevant.sessions and relevant.knowledge with count and high (#659). At W only relevant.sessions; at S and M both, the M base's count of 4 budget-trimmed relevant.sessions becoming the count of all matches. At S and M the other entries move with them: more pending items are popped, and recentKnowledge and recentDecisions are trimmed or deduplicated against what is now listed.",
+      "digests": {
+        "W": "d2e50847aafcf8b7cf540c4c1849b7d6ab7785d42eda4fe594ea438520cbf618",
+        "S": "2b49c7c7113b7066c41fd2a8ddd114626f8d52c444ffcd52248f4b4630c26e10",
+        "M": "c27f62c00d887692ffed4f5e405968010dce3188e57a864fb4d2c8413d30f31f"
+      }
+    },
+    "[].pendingOutstandingItemsOmitted": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "Follows [].pendingOutstandingItems[]: the pending items the byte budget popped are counted here (#659).",
+      "digests": { "S": "96e7f8228c6086f81a921fc21cec2d32100c201af9a57d04188993425bf4bfeb" }
+    },
+    "[].pendingOutstandingItems[]": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "The 9,800-character budget pops listed pending items from the end of the page to make room for the Knowledge now listed and for the relevant.sessions and relevant.knowledge notes (#659). The answer says so: the pendingOutstandingItems omission and pendingOutstandingItemsOmitted count them, and name work_list_outstanding_items to read them.",
+      "digests": { "S": "89e8c52e66d7e1f5cde29a244b3e96afe43606fd48fa28d0fb5b7546273f4cff" }
+    },
+    "[].relevant.knowledgeConfidence": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "Follows [].relevant.knowledge[]: the base build had no Knowledge hit and said none; this build has matched Knowledge and says how well it matched (#659).",
+      "digests": {
+        "S": "cab51691b7c40e955a96c2a2139629f8e3eea0938740c6a2ccb61152aa935c06",
+        "M": "cab51691b7c40e955a96c2a2139629f8e3eea0938740c6a2ccb61152aa935c06"
+      }
+    },
+    "[].relevant.knowledgeHint": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "Follows [].relevant.knowledge[]: the base build's hint that no Knowledge text matched the task was wrong here, and this build does not send it (#659).",
+      "digests": {
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "[].relevant.knowledge[]": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "The base build cut Sessions and Knowledge together at 20 hits, so no matched Knowledge was left; this build ranks each type on its own and lists the best one that fits (#659).",
+      "digests": {
+        "S": "84ac4eb2640b530fe5a4008ab8e0273ad7fcf6ed0e4e9702ea8689ebc7ddb6e8",
+        "M": "679900599086850ae2973fba3879ae8cd2a9542c037ac1b6e9a523de93228a50"
+      }
     }
   },
   "getContext (task, a week after the last candidate request)": {
@@ -383,6 +432,55 @@
         "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
+    },
+    "[].omitted[]": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "This build adds what the task matched and the answer does not show: relevant.sessions and relevant.knowledge with count and high (#659). At W only relevant.sessions; at S and M both, the M base's count of 4 budget-trimmed relevant.sessions becoming the count of all matches. At S and M the other entries move with them: more pending items are popped, and recentKnowledge and recentDecisions are trimmed or deduplicated against what is now listed. At S the base build's relevant.supplements note (3 Knowledge found through inferred paths, not text matches, so in no other count) is absent here: what this build's answer already holds leaves no room for it in the 9,800 characters, so the answer no longer says those 3 were left out.",
+      "digests": {
+        "W": "d2e50847aafcf8b7cf540c4c1849b7d6ab7785d42eda4fe594ea438520cbf618",
+        "S": "8df8089ea7657597529c05ca65314a4690a40e6623a9740f00e5248fa9123443",
+        "M": "c27f62c00d887692ffed4f5e405968010dce3188e57a864fb4d2c8413d30f31f"
+      }
+    },
+    "[].pendingOutstandingItemsOmitted": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "Follows [].pendingOutstandingItems[]: the pending items the byte budget popped are counted here (#659).",
+      "digests": { "S": "96e7f8228c6086f81a921fc21cec2d32100c201af9a57d04188993425bf4bfeb" }
+    },
+    "[].pendingOutstandingItems[]": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "The 9,800-character budget pops listed pending items from the end of the page to make room for the Knowledge now listed and for the relevant.sessions and relevant.knowledge notes (#659). The answer says so: the pendingOutstandingItems omission and pendingOutstandingItemsOmitted count them, and name work_list_outstanding_items to read them.",
+      "digests": { "S": "89e8c52e66d7e1f5cde29a244b3e96afe43606fd48fa28d0fb5b7546273f4cff" }
+    },
+    "[].relevant.knowledgeConfidence": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "Follows [].relevant.knowledge[]: the base build had no Knowledge hit and said none; this build has matched Knowledge and says how well it matched (#659).",
+      "digests": {
+        "S": "cab51691b7c40e955a96c2a2139629f8e3eea0938740c6a2ccb61152aa935c06",
+        "M": "cab51691b7c40e955a96c2a2139629f8e3eea0938740c6a2ccb61152aa935c06"
+      }
+    },
+    "[].relevant.knowledgeHint": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "Follows [].relevant.knowledge[]: the base build's hint that no Knowledge text matched the task was wrong here, and this build does not send it (#659).",
+      "digests": {
+        "S": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "M": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "[].relevant.knowledge[]": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "The base build cut Sessions and Knowledge together at 20 hits, so no matched Knowledge was left; this build ranks each type on its own and lists the best one that fits (#659).",
+      "digests": {
+        "S": "4c66e339253afb730993db46ec1539034b8eeb43ed20dc323d1ecf96f10bcf9b",
+        "M": "49601965d684b840ad2d967302772d6119546b91c6a944dd7a7cea8fcafbacab"
       }
     }
   },
@@ -1022,6 +1120,21 @@
         "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
       }
+    },
+    "[].relevant.knowledgeHint": {
+      "tiers": ["W"],
+      "issue": "#659",
+      "why": "At W the appliesTo scan stops at its window and the answer says it is partial, so this build does not claim that no Knowledge matched (#659); the base build sent the hint although it had not read every record.",
+      "digests": { "W": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }
+    },
+    "[].omitted[].high": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "Each relevant list's omission now says how many of the left-out matches are strong ones (high) (#659).",
+      "digests": {
+        "S": "b8052ff5fb11d29db179b9c8d144d317abf2014bd069a1b691093ee88934873b",
+        "M": "6ba63b815c9845b46e7b27d5863e5e2f501401f622d04ef33d1cc414f10fbe79"
+      }
     }
   },
   "knowledge.appliesTo (recall)": {
@@ -1034,6 +1147,12 @@
         "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
       }
+    },
+    "[].omitted": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "Recall now says what it matched and did not return, per type, with count, high and how to read the rest (#659); the base build said nothing.",
+      "digests": { "S": "7a8d02a573efc31e5d8f5e1cc364b87fd575c20ce6adec9f5bc7fff6a96bb3e5" }
     }
   },
   "knowledge.appliesTo (search)": {
@@ -1242,6 +1361,16 @@
         "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
+    },
+    "[].omitted": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "Recall now says what it matched and did not return, per type, with count, high and how to read the rest (#659); the base build said nothing.",
+      "digests": {
+        "W": "c3c08f7569f9b8701c2367c4ebf6f7a4e7c8d95f5b5eb4439f0647f654ca74ab",
+        "S": "f56ca4e09b0405bd0ce193d680e599777a2dc1364a714e255daf5d23af08bb21",
+        "M": "e466cf6d487621c87be39d0f8eac464356c575a5e44f12e19b4d0bf159d563ac"
       }
     }
   },
@@ -1494,6 +1623,16 @@
         "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
       }
+    },
+    "[].omitted": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "Recall now says what it matched and did not return, per type, with count, high and how to read the rest (#659); the base build said nothing.",
+      "digests": {
+        "W": "aa9fcdb55a81d637a1ddf8224a9216989e62e5bde51467b540c451f9e1530dc4",
+        "S": "a675b69cedc9e4a417c35a896cb54f03d5e08e4eb3b369748972946118dc5d60",
+        "M": "348a33f668140a3dd70ba014b0dc89cbc12688f491118cc109fa759de3a0d941"
+      }
     }
   },
   "recall (paths, cold path hot basename)": {
@@ -1525,6 +1664,15 @@
         "S": "b4d9da60bc331c636c81224d3d189615d4c0be812a2cfc6b252fb4df70cf9a87",
         "M": "e5b6592397a0a36badcb0970dd1fdb6f0c80870fb43f9de6e984c4f420ef373c"
       }
+    },
+    "[].omitted": {
+      "tiers": ["S", "M"],
+      "issue": "#659",
+      "why": "Recall now says what it matched and did not return, per type, with count, high and how to read the rest (#659); the base build said nothing.",
+      "digests": {
+        "S": "01d3476ebf4498cc7850b49919421252c4a876cca3c09934e319883286f6116f",
+        "M": "dd1f80ddc26272255e68c286bba800f19beacaecf97b894de270b22c91700997"
+      }
     }
   },
   "recall (paths, longer query)": {
@@ -1537,6 +1685,16 @@
         "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
       }
+    },
+    "[].omitted": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "Recall now says what it matched and did not return, per type, with count, high and how to read the rest (#659); the base build said nothing.",
+      "digests": {
+        "W": "aa9fcdb55a81d637a1ddf8224a9216989e62e5bde51467b540c451f9e1530dc4",
+        "S": "12f6b3a4ee06625879f50220470eb05c22d2d386e72ae1fc0fdcf69700dd5fe3",
+        "M": "dc41ae951e427d0de3b8f23f7210bf089fc6eb98986bc2fb132bcc17e4b9bea6"
+      }
     }
   },
   "recall (paths + q)": {
@@ -1548,6 +1706,16 @@
         "W": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "S": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345",
         "M": "716193832abe04d9558f66530974a361cfdd8cb639d91ea625c3453976d5a345"
+      }
+    },
+    "[].omitted": {
+      "tiers": ["W", "S", "M"],
+      "issue": "#659",
+      "why": "Recall now says what it matched and did not return, per type, with count, high and how to read the rest (#659); the base build said nothing.",
+      "digests": {
+        "W": "1007764288661d00cc37f2571a64f07dba7279b60735e1594af030b72de4f068",
+        "S": "6689fcaadf05ff1c67c30d4a37cb88db0973bf81b717896e5d2b7eb58c21c444",
+        "M": "b3304c65b6a7a61fdf581a1f6c576501958cacf0888d44cfa64f7b5a09b56738"
       }
     }
   },
@@ -1575,6 +1743,60 @@
       "issue": "#659",
       "why": "Among stored paths of one document that match equally strongly, the example named is now the first in byte order; the base build names the first as stored (the order changedFiles was written in).",
       "digests": { "S": "79eaff5192e0c9a15887cd666bbe36664c14b5d86b64a269c5770b0e9f8662ce" }
+    },
+    "[].omitted[]": {
+      "tiers": ["S"],
+      "issue": "#659",
+      "why": "relevant.knowledge and relevant.sessions now count every record the paths matched and the answer does not show, not only those past a per-list cap or trimmed by the budget, with high; the other entries shift to fit (#659).",
+      "digests": { "S": "a1227c13b73c2edae39c8e9db046c7c81a629df71dc6f8b5c7b75c26676908d4" }
+    },
+    "[].omitted[].count": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows from counting every matched record left out of relevant.knowledge and relevant.sessions (#659): at M this changes omitted[].count, as the two entries grow to all matches and the other entries are reordered and re-trimmed to fit.",
+      "digests": { "M": "4624ae9a92c20d5eddd1f64b87613d5cee374dcf195e4d768518a72461d1492f" }
+    },
+    "[].omitted[].entries": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows from counting every matched record left out of relevant.knowledge and relevant.sessions (#659): at M this changes omitted[].entries, as the two entries grow to all matches and the other entries are reordered and re-trimmed to fit.",
+      "digests": { "M": "3dc467d76305e1cfcb338f3a8dec6efa18b487826c2b0976aed7e7c4ac60acc0" }
+    },
+    "[].omitted[].high": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Each relevant list's omission now says how many of the left-out matches are strong ones (high) (#659).",
+      "digests": { "M": "eac974204ca334142ff42c13c6147365c3643c456e2c7e2cb8153548614ca6ce" }
+    },
+    "[].omitted[].ids": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows from counting every matched record left out of relevant.knowledge and relevant.sessions (#659): at M this changes omitted[].ids, as the two entries grow to all matches and the other entries are reordered and re-trimmed to fit.",
+      "digests": { "M": "872f428ad5960a703ea528c8c612341a88a0824baf575bd8c5f3204d03dc4ea0" }
+    },
+    "[].omitted[].moreIds": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows from counting every matched record left out of relevant.knowledge and relevant.sessions (#659): at M this changes omitted[].moreIds, as the two entries grow to all matches and the other entries are reordered and re-trimmed to fit.",
+      "digests": { "M": "9157b15d1f521e8b5183c21cf31443bd11ddd595bf2eb3ab110efa87c71685ea" }
+    },
+    "[].omitted[].readWith": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows from counting every matched record left out of relevant.knowledge and relevant.sessions (#659): at M this changes omitted[].readWith, as the two entries grow to all matches and the other entries are reordered and re-trimmed to fit.",
+      "digests": { "M": "b8d8110cbe1d6fc96dbcca04f0ed7185c261d95415e65beb26e824d034489270" }
+    },
+    "[].omitted[].reasons[]": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows from counting every matched record left out of relevant.knowledge and relevant.sessions (#659): at M this changes omitted[].reasons[], as the two entries grow to all matches and the other entries are reordered and re-trimmed to fit.",
+      "digests": { "M": "01897a9f8b6ff14b3f660155171c9008e685ed72a37d5ca6902895ed2ee4e470" }
+    },
+    "[].omitted[].section": {
+      "tiers": ["M"],
+      "issue": "#659",
+      "why": "Follows from counting every matched record left out of relevant.knowledge and relevant.sessions (#659): at M this changes omitted[].section, as the two entries grow to all matches and the other entries are reordered and re-trimmed to fit.",
+      "digests": { "M": "797c1067beae6ca0421426f0e4a47c294f6163d58924302afe4fe7c1e359f5ba" }
     }
   }
 }
