@@ -19,7 +19,7 @@ import { SESSION_PATHS } from "./projector/session-paths.js";
 import { parseJson } from "./session-record-codecs.js";
 import {
   changedFileEdge,
-  fileEntries,
+  fileEntriesOf,
   fileNode,
   sessionFiles,
   sessionsOfBoth,
@@ -130,12 +130,15 @@ export class GraphPathSearch {
   /** The folder a request by `projectRoot` named; the project node shows it as `projectAsAsked` does. */
   private askedRoot: string | undefined;
   private includeDerived = false;
+  private readonly fileEntries: ReturnType<typeof fileEntriesOf>;
 
   public constructor(
     private readonly db: DatabaseSync,
     private readonly scope: PathSearchScope,
     private readonly budget: PathSearchBudget = PATH_SEARCH_BUDGET,
-  ) {}
+  ) {
+    this.fileEntries = fileEntriesOf(db);
+  }
 
   /** In the caller's read transaction, after its try to bring the path index up to date. */
   public run(query: GraphPathQuery): GraphPathResult {
@@ -315,7 +318,7 @@ export class GraphPathSearch {
   private readSize(nodeId: string): number {
     const parsed = parseNodeId(nodeId);
     if (parsed?.kind === "project") return this.projectWeight(parsed.parts[0]!);
-    return parsed?.kind === "file" ? fileEntries(this.db, parsed.parts[0]!, parsed.parts[1]!) : 1;
+    return parsed?.kind === "file" ? this.fileEntries(parsed.parts[0]!, parsed.parts[1]!) : 1;
   }
 
   /**
@@ -414,7 +417,7 @@ export class GraphPathSearch {
   }
 
   private fileInScope(projectId: string, path: string): boolean {
-    return this.inScope(projectId) && this.fileIndexReadable(projectId) && fileEntries(this.db, projectId, path) > 0;
+    return this.inScope(projectId) && this.fileIndexReadable(projectId) && this.fileEntries(projectId, path) > 0;
   }
 
   private knowledgeNode(row: KnowledgeNodeRow): GraphNode {
